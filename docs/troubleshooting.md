@@ -809,7 +809,10 @@ merge it through a bypass actor.
 | `<key> references GitHub variable '<name>', which is not a GitHub variable name` | the name is empty or holds a character GitHub refuses in a variable name. Names are `[A-Z_][A-Z0-9_]*` |
 | `<key> references GitHub variable <NAME>, but this step received no GitHub variables` | either the engine did not pass `github-vars` to the step reading the file, or no repository or organization variable reaches the repository at all. With variables set, report it as an engine defect |
 | `needs is cyclic: <a> -> <b> -> <a>` | the environments' `needs` order them in a loop, so none of them can go first. The path names the loop in apply order; an env listing itself is the one-node case. Drop one of the `needs` items |
-| `needs spans <n> env levels: <a> -> <b> -> …. A deploy applies at most 4 env levels` | the longest `needs` chain, named deepest-last, has more env levels than a deploy applies. Shorten the chain to at most 4 levels |
+| `the apply spans <n> stages (> 256), one per populated env-level and stack-wave pair; split the change.` | detect refused before any cell ran. Each populated pair of env-level and stack wave is one stage, and one run holds at most 256. Split the change across pull requests |
+| `stage <key> holds <n> cells (> 256); split the change.` | one stage, the cells of one stack wave across the environments of one env-level, holds more cells than one matrix runs. Split the change so fewer of those cells change in one pull request |
+| `env-level L<i> holds <n> cells whose stage map is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.` | the env-level's stage map reaches its steps in one environment variable, which Linux refuses past 128 KiB. Split the change across pull requests so fewer cells of that env-level change together |
+| `the outputs for <n> cells total <m> characters (> 500000), past what a job's outputs carry; split the change.` | detect's outputs carry every cell's row, more than one job's outputs pass on. Split the change across pull requests |
 
 **The indentation trap: a setting indented under the wrong key.** YAML nests a
 line under the key above it that is indented less, so a mis-indented line is
