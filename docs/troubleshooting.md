@@ -2245,7 +2245,9 @@ the refused stage is released, so its checks stay pending.
 | `the run attempt's jobs could not be listed`, or `the run attempt's jobs do not list job <id>` | the jobs listing failed or lagged for 2 minutes |
 
 Read the named cell's job log, fix the cause, then comment `shipmate apply`
-again.
+again. A merge deploy posts no apply result comment: re-run the deploy, which
+starts from the checks still open ([`../CONTRACT.md`](../CONTRACT.md) §Apply
+check lifecycle, Re-runs).
 
 ### An apply comment line says a cell waits on another cell
 
