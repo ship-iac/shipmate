@@ -399,7 +399,7 @@ writing `false` gives something up. `apply_mode` is the one enum.
 | `apply_mode: targeted` (`bare`) | The environment from a bare apply | Skips it: its checks and the gate stay pending | — | Applies it: environment reviewers are this path's control, and a shared environment has none | — | A bare apply does not complete the pull request: the gate stays pending until `shipmate apply <env>` names it |
 | `apply_mode: auto` (`bare`) | — | Applies it | — | — | Requires `review: false` on the entry. The autoplan applies it with no comment, authorized by the write access of the pusher or of whoever marked the pull request ready. Environment reviewers untouched | The comment before a pre-merge apply |
 | `split: false` (`true`) | — | Binds the bare `<env>` | Binds the bare `<env>` | Binds the bare `<env>` | Environment reviewers would stall its plans and drift sweeps too | The reviewer gate and the plan/apply OIDC subject split |
-| `needs: [<env>]` (none) | Its applies, until the earlier env-levels complete (bare apply and deploy) | Env-levels in order; a failure skips the later levels | One env-level, not ordered by `needs`; `needs` still picks which upstream cells a cell waits on | Env-levels in order; a failure skips the later levels | — | Later levels wait for every earlier one; at most four levels |
+| `needs: [<env>]` (none) | Its applies, until the earlier env-levels complete (bare apply and deploy) | Env-levels in order; a failure skips the later levels | One env-level, not ordered by `needs`; `needs` still picks which upstream cells a cell waits on | Env-levels in order; a failure skips the later levels | — | Later levels wait for every earlier one |
 | `after = [...]` (none) | A cell, until its upstream cells apply | Stack waves; a cell after a pending cell not applying in the run waits | Stack waves; a cell after a pending cell of another environment, or after a cell another pull request locks, waits | Stack waves | — | A dependent that reads its upstream's change takes two pull requests: plans do not follow `after` |
 
 On a bare apply, an environment held for review, left out as `targeted`, holding a
@@ -494,7 +494,7 @@ Which trigger reaches which job, and which engine workflow it calls:
 | `verb: unlock` | `unlock` | `unlock.yml` |
 
 Every job below passes a `runs_on:` input, which sets the runner of every
-engine job except twenty-six that run neither `terramate` nor `tofu` and stay on
+engine job except eighteen that run neither `terramate` nor `tofu` and stay on
 `ubuntu-slim`. The `plan` job sets it once as the `&runner` anchor,
 `ubuntu-26.04-arm` by default, and the other six repeat it with `*runner`.
 The drift fence writes the label itself, because an anchor cannot cross
@@ -604,7 +604,7 @@ jobs:
     with:
       runs_on: *runner
   deploy:
-    # Display only: the job path reads `shipmate / deploy / L<n> / <env> / <stack> / apply`.
+    # Display only: the job path reads `shipmate / deploy / waves / L<i>-W<w> / <env> / <stack> / apply`.
     name: deploy
     if: github.event_name == 'push'
     concurrency:
@@ -941,7 +941,7 @@ the file whose `secrets:` block names no engine credential.
 The `deploy` job applies, on push to the default branch, every reviewed plan
 whose apply check is still pending — so it no-ops when everything was applied
 pre-merge. Its `name: deploy` is display only: the run's job path reads
-`shipmate / deploy / L<n> / <env> / <stack> / apply`.
+`shipmate / deploy / waves / L<i>-W<w> / <env> / <stack> / apply`.
 
 ### Why the jobs name their secrets
 
