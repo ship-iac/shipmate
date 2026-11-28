@@ -163,7 +163,8 @@ refuses the run before any cell applies.
    `save` job's `Save the cell's state` step succeeded. The stage's `complete`
    job runs only when the stage's `entry` job or one of its cells failed or was
    cancelled, or the run was cancelled, and then writes every check of the
-   stage. A stage refused before its release (§Fan-out) writes nothing.
+   stage. A stage refused before its release (§Fan-out) writes nothing, nor
+   does one whose `entry` job was cancelled before it started.
 
 | Cell outcome | Write |
 | --- | --- |

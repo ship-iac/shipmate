@@ -1670,8 +1670,9 @@ _APP = {
 STAGE_COMPLETE = {
     "needs": ["entry", "cell"],
     "if": (
-        "${{ always() && needs.entry.outputs.phase != 'refused' && (cancelled() || "
-        "needs.entry.result == 'failure' || needs.entry.result == 'cancelled' || "
+        "${{ always() && needs.entry.outputs.phase != 'refused' && "
+        "!(needs.entry.result == 'cancelled' && needs.entry.outputs.phase == '') && "
+        "(cancelled() || needs.entry.result == 'failure' || needs.entry.result == 'cancelled' || "
         "needs.cell.result == 'failure' || needs.cell.result == 'cancelled') }}"
     ),
     "runs-on": "ubuntu-slim",
@@ -1710,7 +1711,8 @@ STAGE_COMPLETE = {
 
 
 def test_a_stages_complete_job_writes_its_own_stage_from_its_cells_result():
-    """Mutations: drop `needs.entry.outputs.phase != 'refused' &&` from `if:`; drop
+    """Mutations: drop `needs.entry.outputs.phase != 'refused' &&` from `if:`; drop the
+    `!(needs.entry.result == 'cancelled' && needs.entry.outputs.phase == '') &&` clause; drop
     `needs.cell.result == 'cancelled' ||` from it; drop `key` from `resnap`; replace it with
     `waves-json: ${{ toJSON(fromJSON(inputs.level_waves)[inputs.key]) }}`; `wave-results`
     keyed `L0-W0`; drop `phase`; `continue-on-error: true` on the job."""

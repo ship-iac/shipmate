@@ -41,8 +41,9 @@ jobs:
     # private repository, listing environments 403s without actions:read (measured; undocumented).
     permissions: { actions: read, checks: read }
     environment: { name: shipmate-engine, deployment: false }
-    # `refused` until the release starts, so `complete` writes nothing for a stage never
-    # released; a lost runner reads empty, and `complete` then writes it.
+    # `refused` until the release starts, so `complete` skips a stage never released. Empty after
+    # a lost runner (`failure`: `complete` writes) or a cancel before `mark` (`cancelled`: skips);
+    # outputs written before a run cancel or a job timeout still reach `complete`.
     outputs:
       phase: ${{ steps.releasing.outputs.phase || steps.mark.outputs.phase }}
       by_wave: ${{ steps.snap.outputs.by_wave }}
@@ -129,7 +130,7 @@ jobs:
   # `entry` and `cell`, so no flip lands after it.
   complete:
     needs: [entry, cell]
-    if: ${{ always() && needs.entry.outputs.phase != 'refused' && (cancelled() || needs.entry.result == 'failure' || needs.entry.result == 'cancelled' || needs.cell.result == 'failure' || needs.cell.result == 'cancelled') }}
+    if: ${{ always() && needs.entry.outputs.phase != 'refused' && !(needs.entry.result == 'cancelled' && needs.entry.outputs.phase == '') && (cancelled() || needs.entry.result == 'failure' || needs.entry.result == 'cancelled' || needs.cell.result == 'failure' || needs.cell.result == 'cancelled') }}
     runs-on: ubuntu-slim
     permissions: { actions: read, checks: read }
     environment: { name: shipmate-engine, deployment: false }
