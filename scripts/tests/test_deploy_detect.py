@@ -933,7 +933,7 @@ def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp
     with pytest.raises(SystemExit) as exc:
         _long_deploy(tmp_path, monkeypatch)
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 528818 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 528854 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert github_outputs(tmp_path / "out.txt") == {
@@ -986,6 +986,39 @@ def test_a_warm_matrix_past_the_cap_warms_only_the_tools_and_never_refuses(
     assert capsys.readouterr().err.splitlines()[-1] == (
         f"::warning::the provider cache warm-up matrix ({len(warm)} characters) would carry the "
         "outputs past 500000 characters, so it warms only the OpenTofu release"
+    )
+
+
+def _deploy_with_push(tmp_path, monkeypatch, push):
+    """A one-cell deploy whose earlier `push` output is `push` and whose warm matrix is wider
+    than the tools row; returns the outputs file's text and its parsed outputs."""
+    tmp_path.mkdir()
+    monkeypatch.setattr(dd, "push_stacks", lambda *_: push)
+    monkeypatch.setattr(dd, "warm_rows", lambda *_: [{"stack": "w" * 100, "tf_vars": {}}])
+    parsed = _run_main(
+        tmp_path,
+        monkeypatch,
+        cells=[_cell("stacks/app", "dev")],
+        checks=[_apply_check("stacks/app", "dev", cells=1)],
+    )
+    return (tmp_path / "out.txt").read_text(encoding="utf-8"), parsed
+
+
+def test_the_cap_reserves_the_tools_warm_line(tmp_path, monkeypatch):
+    """Required outputs exactly at the cap less the tools-only `warm` line pass, and that line
+    fills the cap exactly; one character more refuses. Mutation: drop `reserve` from the
+    capped `write_outputs` call -- the one-more case passes over the cap, red."""
+    line = f"warm={dd.TOOLS_WARM}\n"
+    probe, _ = _deploy_with_push(tmp_path / "probe", monkeypatch, "")
+    required = len(probe) - len(probe.splitlines(True)[-1])
+    pad = 500_000 - len(line) - required
+    text, parsed = _deploy_with_push(tmp_path / "fits", monkeypatch, "p" * pad)
+    assert (len(text), parsed["warm"]) == (500_000, dd.TOOLS_WARM)
+    with pytest.raises(SystemExit) as exc:
+        _deploy_with_push(tmp_path / "over", monkeypatch, "p" * (pad + 1))
+    assert str(exc.value) == (
+        "::error::the outputs for 1 cells total 500001 characters (> 500000), past what a "
+        "job's outputs carry; split the change."
     )
 
 

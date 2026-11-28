@@ -422,21 +422,24 @@ def selected_stage(waves, key):
     return {key: waves[key]}
 
 
-def write_outputs(*, cap_cells=None, **pairs):
+def write_outputs(*, cap_cells=None, reserve=0, **pairs):
     """Append each `name=value` pair to the calling step's `GITHUB_OUTPUT`, a bool as
     `true`/`false`. A value holding CR or LF would end its line early. Lines end in LF on every
     platform.
 
     With `cap_cells`, the run's cell count, refuses before writing when the step's outputs, those
-    it wrote earlier included, would total more than `OUTPUT_CAP` characters."""
+    it wrote earlier and `reserve` characters it writes later included, would total more than
+    `OUTPUT_CAP` characters."""
     text = "".join(
         f"{name}={('true' if value else 'false') if isinstance(value, bool) else value}\n"
         for name, value in pairs.items()
     )
     path = os.environ["GITHUB_OUTPUT"]
     if cap_cells is not None:
-        total = len(text) + (
-            len(pathlib.Path(path).read_text(encoding="utf-8")) if os.path.exists(path) else 0
+        total = (
+            len(text)
+            + reserve
+            + (len(pathlib.Path(path).read_text(encoding="utf-8")) if os.path.exists(path) else 0)
         )
         if total > OUTPUT_CAP:
             raise SystemExit(

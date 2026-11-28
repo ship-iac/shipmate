@@ -397,6 +397,10 @@ def warm_rows(tag_map, table):
     return rows or [TOOLS_ROW]
 
 
+#: The fallback `warm` output, whose line the required outputs' cap check reserves.
+TOOLS_WARM = json.dumps([TOOLS_ROW])
+
+
 def warm_output(tag_map, table):
     """`warm_rows` as JSON, or `[TOOLS_ROW]` with a warning when it would carry the step's
     outputs, those written earlier included, past `OUTPUT_CAP`: `warm` only fills caches, so
@@ -409,7 +413,7 @@ def warm_output(tag_map, table):
             f"::warning::the provider cache warm-up matrix ({len(warm)} characters) would carry "
             f"the outputs past {OUTPUT_CAP} characters, so it warms only the OpenTofu release\n"
         )
-        return json.dumps([TOOLS_ROW])
+        return TOOLS_WARM
     return warm
 
 
@@ -497,7 +501,12 @@ def main():
     )
     # deploy.yml reads no `cells`, and every output counts against the output cap.
     del stages["cells"]
-    write_outputs(cap_cells=len(pending), **stages, max_parallel=bm.ec.max_parallel(table))
+    write_outputs(
+        cap_cells=len(pending),
+        reserve=len(f"warm={TOOLS_WARM}\n"),
+        **stages,
+        max_parallel=bm.ec.max_parallel(table),
+    )
     write_outputs(warm=warm_output(tag_map, table))
 
 
