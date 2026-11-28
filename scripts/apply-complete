@@ -59,8 +59,10 @@ to `queued` either way, and only the title differs.
 
 `unflip` runs as `<caller> / run / unflip` and reads the first stage `<caller> / run / waves /
 <first key>`. It prints no row when that stage's `complete` job of this attempt concluded
-`success` or `skipped`; otherwise it classifies that stage as `skipped` when no attempt lists a
-cell job of it, else as started, so a missing cell beside a listed one is retried.
+`success` or `skipped`; otherwise it classifies that stage as `skipped` when this attempt lists no
+cell job of it, else as started, so a missing cell beside a listed one is retried. It reads only
+this attempt's rows, as `classify` does, so after "Re-run all jobs" a cell that ran only in an
+earlier attempt is `Not run`, not unresolved.
 """
 
 import json
@@ -195,7 +197,9 @@ def unflip(by_wave, jobs, job_id, key):
     ):
         return [], []
     cell_job = rf"{re.escape(stage)} / .+ / .+ / (?:apply|save)"
-    started = any(re.fullmatch(cell_job, j.get("name", "")) for j in jobs)
+    started = any(
+        re.fullmatch(cell_job, j.get("name", "")) and j.get("run_attempt") == attempt for j in jobs
+    )
     return classify(by_wave, {key: "started" if started else "skipped"}, jobs, stage, attempt)
 
 

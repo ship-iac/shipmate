@@ -266,8 +266,8 @@ Every later level, and every level of a merge deploy, snapshots its own. When
 `lock` that failed after its snapshot, or a stage that failed or was
 cancelled), `apply-run.yml`'s `unflip` job writes the first stage's checks
 from its cells' jobs as `complete` would, unless that stage's own `complete`
-succeeded or was skipped; a cell of it with no job in any attempt of the run is
-written `queued`, titled `Not run`. A refusal `lock` records before the flip (a
+succeeded or was skipped; a cell of it with no job in `unflip`'s own run attempt
+is written `queued`, titled `Not run`. A refusal `lock` records before the flip (a
 changed review decision, a cell lock another pull request holds, a missing or
 unprotected environment, a failed check listing) skips `unflip`. A `lock` that
 ends before the flip without recording one (a failed key check or token mint, a

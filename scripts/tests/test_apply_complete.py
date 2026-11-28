@@ -548,17 +548,32 @@ def test_unflip_writes_not_run_when_no_cell_row_of_the_stage_exists(jobs):
 
 
 def test_unflip_holds_a_cell_an_earlier_attempt_applied_and_did_not_save(run_env):
-    """The hold reads the cell's rows of any attempt; that row starts the stage, so DNS, not
-    listed, is retried. Mutation: drop the `ag.unsaved` branch of `_decide` -> APP is
-    unresolved and unwritten."""
+    """The hold reads the cell's rows of any attempt; only this attempt's rows start the stage,
+    so DNS, listed in no attempt, is `Not run`. Mutation: drop the `ag.unsaved` branch of
+    `_decide` -> APP is written `Not run`."""
     earlier = cell("apply / run / waves / L0-W0 / dev-eu / stacks/app", "success", "failure")
     held_body = {"status": "in_progress", "details_url": HELD_URL}
     assert _unflip(earlier, attempt=2) == (
         [
             {"id": 2, "body": held_body, "title": "State not saved", "held": True},
             {"id": 3, "body": held_body, "title": "State not saved", "held": True},
+            {"id": 1, **NOT_RUN},
         ],
-        ["dev-eu / stacks/dns"],
+        [],
+    )
+
+
+def test_unflip_on_a_rerun_reads_only_its_own_attempts_cell_rows(run_env):
+    """After "Re-run all jobs", attempt 1's saved cells are no rows of attempt 2, whose stage
+    never started: `Not run` at once, which `patch-checks` drops on a pre-merge re-run.
+    Mutation: count a cell row of any attempt as started -> both cells unresolved."""
+    earlier = [
+        *cell("apply / run / waves / L0-W0 / dev-eu / stacks/dns", "success"),
+        *cell("apply / run / waves / L0-W0 / dev-eu / stacks/app", "success"),
+    ]
+    assert _unflip(earlier, attempt=2) == (
+        [{"id": 2, **NOT_RUN}, {"id": 3, **NOT_RUN}, {"id": 1, **NOT_RUN}],
+        [],
     )
 
 
