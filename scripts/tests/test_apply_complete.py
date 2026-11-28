@@ -575,6 +575,32 @@ def test_unflip_holds_a_cell_an_earlier_attempt_applied_and_did_not_save(run_env
     )
 
 
+STAGE_LITERAL = "apply / run / waves / ${{ matrix.key }}"
+
+
+def test_unflip_writes_not_run_after_a_concluded_unexpanded_stage_matrix_row():
+    """`waves` was cancelled before its stage matrix expanded: GitHub lists one concluded
+    `... / waves / ${{ matrix.key }}` row and no cell row. Mutation: ignore the stage-matrix
+    row -> both cells unresolved."""
+    assert _unflip([job(STAGE_LITERAL, "cancelled")], waves="cancelled") == (
+        [{"id": 2, **NOT_RUN}, {"id": 3, **NOT_RUN}, {"id": 1, **NOT_RUN}],
+        [],
+    )
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        pytest.param(job(STAGE_LITERAL, None), id="unconcluded"),
+        pytest.param(job(STAGE_LITERAL, "cancelled", attempt=2), id="other-attempt"),
+    ],
+)
+def test_an_unexpanded_stage_matrix_row_is_evidence_only_concluded_in_this_attempt(row):
+    """Mutations: accept an unconcluded row -> unconcluded writes `Not run`; accept any
+    attempt -> other-attempt writes `Not run`."""
+    assert _unflip([row], waves="cancelled") == BOTH_UNRESOLVED
+
+
 def test_unflip_on_a_rerun_with_a_skipped_waves_writes_not_run(run_env):
     """After "Re-run all jobs" with `waves` skipped, attempt 1's saved cells are no rows of
     attempt 2: `Not run` at once, which `patch-checks` drops on a pre-merge re-run. With

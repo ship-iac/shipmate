@@ -62,9 +62,11 @@ to `queued` either way, and only the title differs.
 <first key>`. It prints no row when that stage's `complete` job of this attempt concluded
 `success` or `skipped`; otherwise it classifies that stage as `skipped` only on evidence that it
 never ran: `SHIPMATE_WAVES_RESULT`, the caller's `waves` job result, is `skipped`, or this
-attempt lists the stage's literal cell matrix row concluded (`apply-gate.unexpanded_rows`).
-Otherwise it classifies the stage as started, so a missing cell is retried and, still missing,
-stranded: a listing that lags this job never writes `Not run` over a held cell.
+attempt lists, concluded, the stage's literal cell matrix row or the `waves` job's literal stage
+matrix row (`apply-gate.unexpanded_rows`). No job listed under `waves` is no evidence: the
+listing may lag. Otherwise it classifies the stage as started, so a missing cell is retried
+and, still missing, stranded: a listing that lags this job never writes `Not run` over a held
+cell.
 """
 
 import json
@@ -190,7 +192,8 @@ def unflip(by_wave, jobs, job_id, key, waves_result=""):
     name = own.get("name", "")
     if name.split(" / ")[-1] != "unflip" or not re.fullmatch(ag.STAGE, key):
         raise SystemExit("::error::unflip needs its own job named '... / unflip' and a stage key")
-    stage = name.removesuffix("unflip") + f"waves / {key}"
+    waves = name.removesuffix("unflip") + "waves"
+    stage = f"{waves} / {key}"
     attempt = own.get("run_attempt")
     if any(
         j.get("name") == f"{stage} / complete"
@@ -201,9 +204,12 @@ def unflip(by_wave, jobs, job_id, key, waves_result=""):
         return [], []
     # Only positive evidence skips the stage: a lagging listing must not write `Not run` over
     # a cell whose state may not be saved.
+    literal = [
+        *ag.unexpanded_rows(jobs, stage),
+        *ag.unexpanded_rows(jobs, waves, ag.UNEXPANDED_STAGE),
+    ]
     never = waves_result == "skipped" or any(
-        j.get("conclusion") and j.get("run_attempt") == attempt
-        for j in ag.unexpanded_rows(jobs, stage)
+        j.get("conclusion") and j.get("run_attempt") == attempt for j in literal
     )
     return classify(by_wave, {key: "skipped" if never else "started"}, jobs, stage, attempt)
 
