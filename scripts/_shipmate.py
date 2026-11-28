@@ -704,10 +704,10 @@ LIVE_RUN_STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
 #: GitHub's page size cap; a listing longer than `_MAX_PAGES` pages counts as incomplete.
 _PAGE = 100
 _MAX_PAGES = 10
-#: A 256-cell deploy lists about 881 jobs per run attempt and `filter=all` lists every attempt, so
-#: 40 pages (at most 3,999 jobs: 39 full pages and a short one) cover attempt 4; attempt 5 reads
-#: as unreadable.
-JOB_PAGES = 40
+#: Worst attempt: 2 x 256 cell jobs + 2 x 256 stage jobs + 257 warm legs + 9 fixed (deploy.yml's 3,
+#: the consumer's 6 other jobs) = 1,290. `filter=all` lists every attempt, so 78 pages (at most
+#: 7,799 jobs: 77 full pages and a short one) cover 6 attempts (7,740); more reads as unreadable.
+JOB_PAGES = 78
 
 
 def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES):
