@@ -59,10 +59,11 @@ to `queued` either way, and only the title differs.
 
 `unflip` runs as `<caller> / run / unflip` and reads the first stage `<caller> / run / waves /
 <first key>`. It prints no row when that stage's `complete` job of this attempt concluded
-`success` or `skipped`; otherwise it classifies that stage as `skipped` when this attempt lists no
-cell job of it, else as started, so a missing cell beside a listed one is retried. It reads only
-this attempt's rows, as `classify` does, so after "Re-run all jobs" a cell that ran only in an
-earlier attempt is `Not run`, not unresolved.
+`success` or `skipped`; otherwise it classifies that stage as `skipped` only on evidence that it
+never ran: `SHIPMATE_WAVES_RESULT`, the caller's `waves` job result, is `skipped`, or this
+attempt lists the stage's literal cell matrix row concluded (`apply-gate.unexpanded_rows`).
+Otherwise it classifies the stage as started, so a missing cell is retried and, still missing,
+stranded: a listing that lags this job never writes `Not run` over a held cell.
 """
 
 import json
@@ -176,10 +177,11 @@ def _own(jobs, job_id):
     return next((j for j in jobs if str(j.get("id")) == str(job_id)), {})
 
 
-def unflip(by_wave, jobs, job_id, key):
+def unflip(by_wave, jobs, job_id, key, waves_result=""):
     """`(rows, unresolved)` of the first stage `key` for `unflip`, the listed job `job_id`
-    (module docstring). Exits `UNRESOLVED_EXIT` when `jobs` does not list that job; refuses one
-    whose name does not end in the segment `unflip`, or a key that is not `apply-gate.STAGE`."""
+    (module docstring); `waves_result` is the caller's `waves` job result. Exits
+    `UNRESOLVED_EXIT` when `jobs` does not list that job; refuses one whose name does not end in
+    the segment `unflip`, or a key that is not `apply-gate.STAGE`."""
     own = _own(jobs, job_id)
     if not own:
         print(RETRY_PREFIX + "the run jobs listing does not list this unflip job", file=sys.stderr)
@@ -196,11 +198,13 @@ def unflip(by_wave, jobs, job_id, key):
         for j in jobs
     ):
         return [], []
-    cell_job = rf"{re.escape(stage)} / .+ / .+ / (?:apply|save)"
-    started = any(
-        re.fullmatch(cell_job, j.get("name", "")) and j.get("run_attempt") == attempt for j in jobs
+    # Only positive evidence skips the stage: a lagging listing must not write `Not run` over
+    # a cell whose state may not be saved.
+    never = waves_result == "skipped" or any(
+        j.get("conclusion") and j.get("run_attempt") == attempt
+        for j in ag.unexpanded_rows(jobs, stage)
     )
-    return classify(by_wave, {key: "started" if started else "skipped"}, jobs, stage, attempt)
+    return classify(by_wave, {key: "skipped" if never else "started"}, jobs, stage, attempt)
 
 
 def error_line(job_id, repo):
@@ -363,7 +367,8 @@ def _print_rows(rows, unresolved):
 def _unflip_mode(key):
     jobs = ag.parse_jsonl(sys.stdin)
     by_wave = json.loads(os.environ["SHIPMATE_BY_WAVE_JSON"])
-    _print_rows(*unflip(by_wave, jobs, os.environ["SHIPMATE_JOB_ID"], key))
+    waves_result = os.environ.get("SHIPMATE_WAVES_RESULT", "")
+    _print_rows(*unflip(by_wave, jobs, os.environ["SHIPMATE_JOB_ID"], key, waves_result))
 
 
 MODES = {

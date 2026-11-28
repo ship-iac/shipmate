@@ -17,6 +17,9 @@ inputs:
   first-key:
     description: With `mode` `unflip`, the first stage's key.
     default: ""
+  waves-result:
+    description: With `mode` `unflip`, the calling `waves` job's result. `skipped` writes the first stage's unlisted cells `Not run`; any other value retries them, as does a listing with no concluded literal matrix row of that stage.
+    default: ""
   phase:
     description: With `mode` `complete`, the stage `entry` job's `phase` output. `refused` writes nothing; `releasing` or empty writes the stage.
     default: ""
@@ -49,6 +52,7 @@ runs:
         SHIPMATE_JOB_ID: ${{ inputs.job-id }}
         SHIPMATE_MODE: ${{ inputs.mode }}
         SHIPMATE_FIRST_KEY: ${{ inputs.first-key }}
+        SHIPMATE_WAVES_RESULT: ${{ inputs.waves-result }}
         SHIPMATE_ENTRY_PHASE: ${{ inputs.phase }}
       # `apply-complete list` paginates because a 256-cell stage exceeds the 100-per-page cap.
       # Unlike apply-summary's cosmetic listing, this one decides which checks complete, so it

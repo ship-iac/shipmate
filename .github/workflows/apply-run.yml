@@ -363,6 +363,7 @@ jobs:
         with:
           mode: unflip
           first-key: ${{ fromJSON(needs.detect.outputs.keys)[0] }}
+          waves-result: ${{ needs.waves.result }}
           by-wave: ${{ needs.lock.outputs.by_wave || steps.resnap.outputs.by_wave }}
           job-id: ${{ job.check_run_id }}
           deploy: false
