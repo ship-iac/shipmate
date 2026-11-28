@@ -404,8 +404,9 @@ def gh_json(path, run=None, *, retry=True):
     return json.loads(retried(fetch) if retry else fetch())
 
 
-#: Half of GitHub's 1 MB cap on a job's outputs, which it counts in UTF-16 (workflow-syntax
-#: docs, `jobs.<job_id>.outputs`; not probed).
+#: Half of GitHub's 1 MB cap on a job's outputs (workflow-syntax docs, `jobs.<job_id>.outputs`;
+#: not probed). It counts Python characters; GitHub counts UTF-16, where an astral character
+#: counts twice, and the half-size margin covers that.
 OUTPUT_CAP = 500_000
 
 

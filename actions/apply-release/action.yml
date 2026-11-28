@@ -37,8 +37,8 @@ inputs:
 runs:
   using: composite
   steps:
-    # Release steps run on every mode but `guard`, so a mistyped mode reaches the script's
-    # usage refusal instead of skipping every step.
+    # Release steps run on every mode but `guard`, so a mistyped mode fails in the key steps or at
+    # the script's usage refusal instead of skipping every step.
     - name: Verify the App key arrived
       if: ${{ inputs.mode != 'guard' }}
       uses: $/actions/verify-app-key
