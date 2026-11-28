@@ -17,11 +17,11 @@ Nothing here reads anything: the callers pass the mapping `env-config` already
 loaded for the operation, which comes from the default branch. A pull request
 therefore cannot reorder its own apply waves or drop its own exclusion.
 
-`stage_outputs` keys each populated (env-level, wave) pair `L<i>-W<w>`; the callers
-run those stages in order, one at a time.
+`stage_outputs` keys each populated (env-level, wave) pair `L<i>-W<w>`; the stages run
+in that order, one at a time.
 
-A module, never a program: the detects and `build-matrix` `_load` it.
-It runs nothing on import -- it only defines functions and constants.
+A module, never a program: it runs nothing on import -- it only defines functions and
+constants.
 """
 
 import json
@@ -34,7 +34,7 @@ from _shipmate import StackCycle
 #: cell.
 MATRIX_LIMIT = 256
 #: Linux refuses exec for one environment string over 128 KiB (`MAX_ARG_STRLEN`), and
-#: `verify-environments` and `apply-snapshot` take a whole env-level's stage map in one.
+#: a step reads a whole env-level's stage map from one.
 ENV_STRING_LIMIT = 128_000
 _NODE = re.compile(r'(\w+)\s*\[label="([^"]+)"\]')
 _EDGE = re.compile(r"^\s*(\w+)\s*->\s*(\w+)")
@@ -148,7 +148,7 @@ def env_sequence(order, envs):
 
 
 def stage_outputs(order, deps, cells):
-    """The stage outputs for `write_outputs`, shared by deploy-detect and both apply-detect forms.
+    """The stage outputs for `write_outputs`.
 
     Cells are bucketed by their env's level in `order` (`env_levels`), then by their stack's
     full-graph wave (`assign_waves`); each populated bucket is the stage `L<i>-W<w>`, run in
