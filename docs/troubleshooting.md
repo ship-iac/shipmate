@@ -2229,6 +2229,24 @@ A targeted `shipmate apply <env>` never refuses this: it does not order by
 `needs`, and a cell whose upstream is pending in another environment waits
 instead (next entry).
 
+### `stage <key> cannot start: <reason>`
+
+Each stage after the first, before its release, reads this run attempt's jobs
+and starts only when every cell of every earlier stage has `apply` and `save`
+jobs that succeeded ([`../CONTRACT.md`](../CONTRACT.md) §Fan-out). Nothing of
+the refused stage is released, so its checks stay pending.
+
+| `<reason>` | Cause |
+| --- | --- |
+| `cell <env> / <stack> of stage <key> concluded <conclusion> in its <apply or save> job` | that earlier cell did not succeed; refused at once. `cancelled` with no run cancel is a job timeout |
+| `the cell matrix of stage <key> never expanded: it concluded <conclusion>` | the earlier stage's cells never started; refused at once |
+| `stage <key> lists <n> cells, not <m>` | the jobs list more cells under the earlier stage than detect counted; refused at once |
+| `stage <key> lists <n> of <m> cells applied and saved`, or `cell ... has no conclusion in its ... job` | after 2 minutes of re-reads, the earlier stage still showed no finished, successful cell job for each of its cells |
+| `the run attempt's jobs could not be listed`, or `the run attempt's jobs do not list job <id>` | the jobs listing failed or lagged for 2 minutes |
+
+Read the named cell's job log, fix the cause, then comment `shipmate apply`
+again.
+
 ### An apply comment line says a cell waits on another cell
 
 The apply comment carries a line

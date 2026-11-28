@@ -2277,7 +2277,7 @@ A cancelled stale run writes, by where it waited:
   already have posted a waits reply.
 - On an `<env>-apply` environment's approval (b): the waiting stage ends `cancelled`,
   so its `complete` returns its flipped checks to `queued` titled
-  `Cancelled`, and later stages never start, so their checks stay `queued`
+  `Cancelled`, and the run's cancel starts no later stage, so their checks stay `queued`
   (§Apply check lifecycle): all stay pending. `summary` runs after a
   successful `review`, posts the apply comment and refreshes the old head's gate,
   so `outcome` stays silent.
@@ -4026,7 +4026,11 @@ and `docs/github-app.md` §Key-exposure boundary for a branch-authored workflow.
   `<caller> / waves / L<i>-W<w>` (`apply / run / waves / ...` in an apply run,
   `deploy / waves / ...` in a merge deploy), its cells
   `... / L<i>-W<w> / <env> / <stack> / apply` and `... / save` in parallel.
-  A stage that fails or is cancelled starts no later stage. Each stage after
+  A stage that fails starts no later stage, and neither does a run cancel. A
+  stage whose cell ends `cancelled` without a run cancel (a job timeout) lets
+  the next stage's `entry` start, and that `entry` refuses:
+  `::error::stage <key> cannot start: cell <env> / <stack> of stage <key> concluded cancelled in its apply job`.
+  Each stage after
   the first starts only when this run attempt's jobs show every cell of every
   earlier stage with `apply` and `save` jobs that succeeded; otherwise, after
   up to 2 minutes of re-reads, it refuses before its release with
