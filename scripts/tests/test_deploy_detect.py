@@ -923,8 +923,9 @@ def test_main_writes_stage_outputs_under_the_output_cap(tmp_path, monkeypatch):
 
 
 def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp_path, monkeypatch):
-    """The stage outputs and `warm` fit alone; with the `push` written earlier in the step they
-    cross the cap. The early writes stay, so a refused deploy's summary still has its head.
+    """The required stage outputs fit alone; with the `push` written earlier in the step they
+    cross the cap, which counts no `warm`. The early writes stay, so a refused deploy's summary
+    still has its head.
 
     Mutations: count only the current call's outputs in `write_outputs` -- no refusal, red;
     drop the cap check -- no refusal, red."""
@@ -932,7 +933,7 @@ def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp
     with pytest.raises(SystemExit) as exc:
         _long_deploy(tmp_path, monkeypatch)
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 528854 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 528818 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert github_outputs(tmp_path / "out.txt") == {
@@ -963,6 +964,29 @@ def test_main_writes_no_cells_output(tmp_path, monkeypatch):
         "stages",
         "warm",
     ]
+
+
+def test_a_warm_matrix_past_the_cap_warms_only_the_tools_and_never_refuses(
+    tmp_path, monkeypatch, capsys
+):
+    """The required outputs fit; a 600,000-character warm matrix would cross the cap, so `warm`
+    falls back to the tools row with a warning. Mutation: write `warm` in the capped
+    `write_outputs` call -- refused, red."""
+    huge = [{"stack": "s" * 600_000, "tf_vars": {}}]
+    monkeypatch.setattr(dd, "warm_rows", lambda *_: huge)
+    parsed = _run_main(
+        tmp_path,
+        monkeypatch,
+        cells=[_cell("stacks/app", "dev")],
+        checks=[_apply_check("stacks/app", "dev", cells=1)],
+    )
+    assert json.loads(parsed["warm"]) == [dd.TOOLS_ROW]
+    assert json.loads(parsed["counts"]) == [1]
+    warm = json.dumps(huge)
+    assert capsys.readouterr().err.splitlines()[-1] == (
+        f"::warning::the provider cache warm-up matrix ({len(warm)} characters) would carry the "
+        "outputs past 500000 characters, so it warms only the OpenTofu release"
+    )
 
 
 def test_main_takes_the_ordering_map_from_the_loaded_table(tmp_path, monkeypatch):

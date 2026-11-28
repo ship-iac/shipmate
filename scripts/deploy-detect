@@ -26,11 +26,13 @@ It also writes `warm`, the cache warm-up matrix (`warm_rows`), which never refus
 
 import json
 import os
+import pathlib
 import sys
 import time
 from urllib.parse import quote
 
 from _shipmate import (
+    OUTPUT_CAP,
     StackCycle,
     _load,
     command_data,
@@ -395,6 +397,22 @@ def warm_rows(tag_map, table):
     return rows or [TOOLS_ROW]
 
 
+def warm_output(tag_map, table):
+    """`warm_rows` as JSON, or `[TOOLS_ROW]` with a warning when it would carry the step's
+    outputs, those written earlier included, past `OUTPUT_CAP`: `warm` only fills caches, so
+    the cap refuses the deploy over its required outputs alone."""
+    warm = json.dumps(warm_rows(tag_map, table))
+    path = os.environ["GITHUB_OUTPUT"]
+    written = len(pathlib.Path(path).read_text(encoding="utf-8")) if os.path.exists(path) else 0
+    if written + len(f"warm={warm}\n") > OUTPUT_CAP:
+        sys.stderr.write(
+            f"::warning::the provider cache warm-up matrix ({len(warm)} characters) would carry "
+            f"the outputs past {OUTPUT_CAP} characters, so it warms only the OpenTofu release\n"
+        )
+        return json.dumps([TOOLS_ROW])
+    return warm
+
+
 #: The largest serialized `push`: it reaches a step `env:` string, capped at 128 KiB.
 PUSH_CAP = 64 * 1024
 
@@ -479,12 +497,8 @@ def main():
     )
     # deploy.yml reads no `cells`, and every output counts against the output cap.
     del stages["cells"]
-    write_outputs(
-        cap_cells=len(pending),
-        **stages,
-        warm=json.dumps(warm_rows(tag_map, table)),
-        max_parallel=bm.ec.max_parallel(table),
-    )
+    write_outputs(cap_cells=len(pending), **stages, max_parallel=bm.ec.max_parallel(table))
+    write_outputs(warm=warm_output(tag_map, table))
 
 
 if __name__ == "__main__":
