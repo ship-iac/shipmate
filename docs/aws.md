@@ -269,7 +269,7 @@ engine job but eighteen:
 - `drift.yml`: `detect`, `drift` and `issues`.
 - `apply-run.yml` and `deploy.yml`: `detect`, each apply cell's `apply` and
   `save` jobs in `cell.yml`, which `stage.yml` calls with the
-  `runs_on` both pass through `waves.yml` (`apply.yml` passes it to `apply-run.yml`), `lock` in `apply-run.yml`, and `warm` and `replan` in
+  `runs_on` both pass through `waves.yml` and `lane.yml` (`apply.yml` passes it to `apply-run.yml`), `lock` in `apply-run.yml`, and `warm` and `replan` in
   `deploy.yml`.
 - `unlock.yml`: `detect` and `unlock`.
 - `comment-ops.yml`: `ops`.

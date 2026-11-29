@@ -11,7 +11,7 @@ inputs:
     description: Release mode. The stage key to release, selected from by-wave by exact name.
     required: false
   keys:
-    description: Guard mode. JSON list of the run's stage keys in run order.
+    description: Guard mode. JSON list of the lane's stage keys in run order.
     required: false
   counts:
     description: Guard mode. JSON list of each stage's cell count, in the order of keys.

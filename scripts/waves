@@ -31,8 +31,8 @@ from graphlib import CycleError, TopologicalSorter
 
 from _shipmate import StackCycle
 
-#: GitHub's matrix cap: the stage matrix holds one row per stage, a stage's cell matrix one per
-#: cell.
+#: GitHub's matrix cap: the lane matrix holds one row per lane, a lane's stage matrix one per
+#: stage, a stage's cell matrix one per cell.
 MATRIX_LIMIT = 256
 #: Linux refuses exec for one environment string over 128 KiB (`MAX_ARG_STRLEN`), and
 #: a step reads a whole env-level's stage map from one.

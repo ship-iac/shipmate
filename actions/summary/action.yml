@@ -128,7 +128,7 @@ inputs:
       build-matrix's `targeted_envs` output: JSON [env, ...], the default branch table's
       `apply_mode: targeted` environments. The command section names `shipmate apply <env>` for
       each one holding a changed cell. An empty (detect skipped) or unreadable value names no
-      targeted environment, so the section offers the bare `shipmate apply` as before; an
+      targeted environment, so the section offers the bare `shipmate apply`; an
       unreadable one warns once.
     required: false
     default: ""

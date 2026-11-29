@@ -604,7 +604,7 @@ jobs:
     with:
       runs_on: *runner
   deploy:
-    # Display only: the job path reads `shipmate / deploy / waves / L<i>-W<w> / <env> / <stack> / apply`.
+    # Display only: the job path reads `shipmate / deploy / waves / lane <k> of <n> / L<i>-W<w> / <env> / <stack> / apply`.
     name: deploy
     if: github.event_name == 'push'
     concurrency:
@@ -941,7 +941,7 @@ the file whose `secrets:` block names no engine credential.
 The `deploy` job applies, on push to the default branch, every reviewed plan
 whose apply check is still pending — so it no-ops when everything was applied
 pre-merge. Its `name: deploy` is display only: the run's job path reads
-`shipmate / deploy / waves / L<i>-W<w> / <env> / <stack> / apply`.
+`shipmate / deploy / waves / lane <k> of <n> / L<i>-W<w> / <env> / <stack> / apply`.
 
 ### Why the jobs name their secrets
 

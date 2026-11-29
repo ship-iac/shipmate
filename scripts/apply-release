@@ -22,7 +22,7 @@ second>}` through `patch-checks`, which also writes nothing on a pre-merge re-ru
 pre-merge run whose pull request, `SHIPMATE_PR_NUMBER`, reads merged (one read, one notice; a
 merge deploy reads none). Never `output`: that would replace the check's plan text. A failed
 write or read fails the job, which skips the stage; its `complete`, or `apply-run.yml`'s
-`unflip` for the first stage that `lock` released, returns every check of it to `queued`,
+`unflip` for lane 0's first stage that `lock` released, returns every check of it to `queued`,
 titled `Not run`.
 """
 
