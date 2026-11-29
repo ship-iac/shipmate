@@ -314,12 +314,10 @@ apply check another run holds in progress). Each pre-merge refusal starts
 
 Accepted limits:
 
-- When the run attempt's jobs listing shows no cell of a cancelled stage and
-  shows the stage's literal cell matrix row,
-  `${{ matrix.environment }} / ${{ matrix.stack }}`, listed `completed`,
-  concluded `cancelled` or `skipped`, its cells are written `Not run` (First level, above, says when
-  that write lands), even if a cell started before the cancel; the check
-  returns to `queued` either way (fail closed), and only the title differs.
+- A cancelled stage whose cell matrix the run's jobs listing shows as never
+  started writes its cells `Not run` (First level, above, says when that write
+  lands), even if a cell started before the cancel; the check returns to
+  `queued` either way (fail closed), and only the title differs.
 - `in_progress` marks the stage's release, not the cell's start, and lands after
   a runner delay: a cell waiting on an environment approval, or for another run
   of the same cell to finish, already reads `in_progress`.

@@ -126,7 +126,7 @@ def test_a_cancelled_earlier_cell_refuses_at_once(monkeypatch, listing):
 
 @pytest.mark.parametrize(
     ("status", "cause", "sleeps"),
-    [("waiting", "concluded cancelled", []), ("in_progress", "has no conclusion", [10] * 12)],
+    [("waiting", "concluded cancelled", []), ("in_progress", "has not ended", [10] * 12)],
 )
 def test_an_earlier_cell_cancelled_on_its_environment_wait_refuses_at_once(
     monkeypatch, listing, status, cause, sleeps
@@ -242,7 +242,7 @@ def test_an_unconcluded_row_refuses_at_the_deadline(monkeypatch, listing):
     ]
     set_listings([[*running, own(APPLY, "L0-W1")]])
     assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) == (
-        "::error::stage L0-W1 cannot start: cell dev / dns of stage L0-W0 has no conclusion in "
+        "::error::stage L0-W1 cannot start: cell dev / dns of stage L0-W0 has not ended in "
         "its save job"
     )
     assert sleeps == [10] * 12

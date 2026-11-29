@@ -102,7 +102,7 @@ def guard_verdict(jobs, prefix, keys, counts, n):
                     f"cell {cell} of stage {key} concluded {conclusion} in its {part} job",
                 )
             else:
-                waits.append(f"cell {cell} of stage {key} has no conclusion in its {part} job")
+                waits.append(f"cell {cell} of stage {key} has not ended in its {part} job")
         refusal = _shape_refusal(jobs, f"{prefix} / {key}", key, len(parts), count)
         if refusal:
             return "refuse", refusal
