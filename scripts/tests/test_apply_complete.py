@@ -373,6 +373,30 @@ def test_a_cell_cancelled_while_pending_is_cancelled():
     assert (rows, unresolved) == ([row(APP, [2, 3], pending)], [])
 
 
+def test_a_cell_cancelled_on_its_environment_wait_is_cancelled():
+    """Sample run 46253526552: s0's `apply` is listed `waiting` `cancelled` with no steps, and
+    its `save` `failure`. With that `save` turned `success`, the shape a `state-save` skip
+    gives (l0's), s0 writes `Cancelled`; with the `save` as captured, s0 is not held. Mutations:
+    read a row as lagging while its `status` is not `completed` -> s0 unresolved; require
+    `status` `completed` again in `apply-gate._applied` -> the captured s0 is held."""
+    text = (
+        ENGINE / "scripts" / "tests" / "fixtures" / "jobs-cancel-waiting-46253526552.txt"
+    ).read_text(encoding="utf-8")
+    jobs = json.loads("".join(x for x in text.splitlines(True) if not x.startswith("#")))["jobs"]
+    by_id = {j["id"]: j for j in jobs}
+    s0_apply, s0_save, l0_apply = by_id[141317123665], by_id[141317127369], by_id[141317123699]
+    s0, l0 = "apply / dev-eu / stacks/m37b/s0", "apply / dev-eu / stacks/m37b/l0"
+    by_wave = {"L0-W0": {s0: [1], l0: [2]}}
+    saved = [{**j, "conclusion": "success"} if j is s0_save else j for j in jobs]
+    rows, unresolved = _from_listing(by_wave, {"L0-W0": "cancelled"}, saved, "141317179893")
+    assert (rows, unresolved) == ([row(l0, [2], l0_apply), row(s0, [1], s0_apply)], [])
+    assert apply_complete.writes(rows[1], "o/r") == [
+        {"id": 1, "body": {"status": "queued"}, "title": "Cancelled"}
+    ]
+    rows, unresolved = _from_listing(by_wave, {"L0-W0": "cancelled"}, jobs, "141317179893")
+    assert (rows, unresolved) == ([row(l0, [2], l0_apply), row(s0, [1], s0_save)], [])
+
+
 @pytest.mark.parametrize(
     "steps", [pytest.param(APPLIED, id="with-steps"), pytest.param([], id="no-steps")]
 )

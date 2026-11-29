@@ -630,6 +630,12 @@ HELD_CASES = {
         [cell_job("apply", steps=(("Apply the cell", "skipped"),))],
         None,
     ),
+    "ended cancelled waiting": (
+        "",
+        _ENDED,
+        [{**cell_job("apply", steps=(), conclusion="cancelled"), "status": "waiting"}],
+        None,
+    ),
     "unreadable": (
         "",
         {"status": "completed"},

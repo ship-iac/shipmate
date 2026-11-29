@@ -432,6 +432,31 @@ def test_attempt_one_with_an_empty_output_reads_the_apply_row(
     assert job.calls == [JOBS_LISTED]
 
 
+def _captured_jobs(name):
+    """The jobs of a raw `gh api` capture in `fixtures/`, its `#` header lines dropped."""
+    text = (ENGINE / "scripts" / "tests" / "fixtures" / name).read_text(encoding="utf-8")
+    return json.loads("".join(x for x in text.splitlines(True) if not x.startswith("#")))["jobs"]
+
+
+def test_a_cell_cancelled_on_its_environment_wait_skips(monkeypatch, tmp_path):
+    """Sample run 46253526552, its listing as captured: s0's `apply` stays `waiting`
+    `cancelled` with no steps, its state output empty, and its `save` (job 141317127369)
+    refused that empty output in the run. Mutation: require `status`
+    `completed` again in `apply-gate._applied` -- the empty-output refusal, red."""
+    jobs = _captured_jobs("jobs-cancel-waiting-46253526552.txt")
+    job = _Job(
+        monkeypatch,
+        tmp_path,
+        state="",
+        jobs=jobs,
+        STACK="stacks/m37b/s0",
+        JOB_ID="141317127369",
+        GITHUB_RUN_ID="46253526552",
+    )
+    listed = ("jobs", "o/r", "46253526552", "all", True)
+    assert (job(), job.calls) == ((0, {"kind": "skip"}), [listed])
+
+
 _UNREADABLE = "the run's job listing failed or does not list this job"
 _ONE_UNLANED = [_apply(1, NOT_STARTED), _save(1, None)]
 

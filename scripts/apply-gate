@@ -191,13 +191,9 @@ def _applied(row):
     unknown."""
     steps = row.get("steps")
     if steps == []:
-        # Ended with no steps: cancelled while pending, or failed before it started (a rejected
-        # deployment, a group conflict). A queued, waiting, running or successful one is unknown.
-        ended = row.get("status") == "completed" and row.get("conclusion") in (
-            "cancelled",
-            "skipped",
-            "failure",
-        )
+        # Concluded with no steps ran nothing, whatever its status: GitHub leaves a job cancelled
+        # while it waits on its environment listed `waiting`. Unconcluded or `success` is unknown.
+        ended = row.get("conclusion") in ("cancelled", "skipped", "failure")
         return False if ended else None
     if not isinstance(steps, list):
         return None
