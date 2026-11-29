@@ -373,8 +373,9 @@ def test_a_cell_cancelled_while_pending_is_cancelled():
     assert (rows, unresolved) == ([row(APP, [2, 3], pending)], [])
 
 
-def test_a_cell_cancelled_on_its_environment_wait_is_cancelled():
-    """Sample run 46253526552: s0's `apply` is listed `waiting` `cancelled` with no steps, and
+def test_a_cell_cancelled_before_a_runner_picked_it_up_is_cancelled():
+    """Sample run 46253526552: s0's `apply` is listed `waiting` `cancelled` with no steps and
+    runner 0, and
     its `save` `failure`. With that `save` turned `success`, the shape a `state-save` skip
     gives (l0's), s0 writes `Cancelled`; with the `save` as captured, s0 is not held. Mutations:
     read a row as lagging while its `status` is not `completed` -> s0 unresolved; require

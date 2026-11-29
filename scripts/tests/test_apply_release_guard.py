@@ -125,19 +125,24 @@ def test_a_cancelled_earlier_cell_refuses_at_once(monkeypatch, listing):
 
 
 @pytest.mark.parametrize(
-    ("status", "cause", "sleeps"),
-    [("waiting", "concluded cancelled", []), ("in_progress", "has not ended", [10] * 12)],
+    ("status", "runner", "cause", "sleeps"),
+    [
+        ("waiting", 0, "concluded cancelled", []),
+        ("queued", 0, "concluded cancelled", []),
+        ("in_progress", 1000029338, "has not ended", [10] * 12),
+    ],
 )
-def test_an_earlier_cell_cancelled_on_its_environment_wait_refuses_at_once(
-    monkeypatch, listing, status, cause, sleeps
+def test_an_earlier_cell_cancelled_before_a_runner_picked_it_up_refuses_at_once(
+    monkeypatch, listing, status, runner, cause, sleeps
 ):
-    """GitHub leaves an `apply` job cancelled on its environment wait listed `waiting`
-    `cancelled`; one listed `in_progress` with a conclusion has not ended, so it waits to the
-    deadline. Mutations: read a conclusion only under `completed` -> waiting waits to the
-    deadline; read it under any status -> in_progress refuses at once."""
+    """GitHub leaves an `apply` job cancelled before a runner picked it up listed `waiting` or
+    `queued` `cancelled` with runner 0; one listed `in_progress` with a runner and a conclusion
+    has not ended, so it waits to the deadline. Mutations: read a conclusion only under
+    `completed` -> waiting and queued wait to the deadline; read it whatever the runner ->
+    in_progress refuses at once."""
     set_listings, slept, _ = listing
     dns = cell(APPLY, "L0-W0", "dns")
-    dns[0] = {**dns[0], "status": status, "conclusion": "cancelled"}
+    dns[0] = {**dns[0], "status": status, "conclusion": "cancelled", "runner_id": runner}
     set_listings([[*dns, own(APPLY, "L0-W1")]])
     assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) == (
         f"::error::stage L0-W1 cannot start: cell dev / dns of stage L0-W0 {cause} in its apply job"

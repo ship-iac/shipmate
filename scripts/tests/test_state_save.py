@@ -438,22 +438,32 @@ def _captured_jobs(name):
     return json.loads("".join(x for x in text.splitlines(True) if not x.startswith("#")))["jobs"]
 
 
-def test_a_cell_cancelled_on_its_environment_wait_skips(monkeypatch, tmp_path):
-    """Sample run 46253526552, its listing as captured: s0's `apply` stays `waiting`
-    `cancelled` with no steps, its state output empty, and its `save` (job 141317127369)
-    refused that empty output in the run. Mutation: require `status`
-    `completed` again in `apply-gate._applied` -- the empty-output refusal, red."""
-    jobs = _captured_jobs("jobs-cancel-waiting-46253526552.txt")
+@pytest.mark.parametrize(
+    ("capture", "save_id", "run_id"),
+    [
+        ("jobs-cancel-waiting-46253526552.txt", "141317127369", "46253526552"),
+        ("jobs-cancel-queued-46268829353.txt", "141365174051", "46268829353"),
+    ],
+    ids=["waiting", "queued"],
+)
+def test_a_cell_cancelled_before_a_runner_picked_it_up_skips(
+    monkeypatch, tmp_path, capture, save_id, run_id
+):
+    """Sample runs, their listings as captured: s0's `apply` stays `waiting` or `queued`
+    `cancelled` with no steps and runner 0, its state output empty, and its `save` refused that
+    empty output in the run. Mutations: read the conclusion only under `completed` in
+    `apply-gate.concluded` -- both refuse, red; only under `completed` or `waiting` -- queued
+    refuses, red."""
     job = _Job(
         monkeypatch,
         tmp_path,
         state="",
-        jobs=jobs,
+        jobs=_captured_jobs(capture),
         STACK="stacks/m37b/s0",
-        JOB_ID="141317127369",
-        GITHUB_RUN_ID="46253526552",
+        JOB_ID=save_id,
+        GITHUB_RUN_ID=run_id,
     )
-    listed = ("jobs", "o/r", "46253526552", "all", True)
+    listed = ("jobs", "o/r", run_id, "all", True)
     assert (job(), job.calls) == ((0, {"kind": "skip"}), [listed])
 
 

@@ -16,7 +16,7 @@ section below names the SHA the release tags.
 
 ### Fixed
 
-- **A cell cancelled while it waits on its `<env>-apply` environment writes `Cancelled`, not `State not saved`.** GitHub keeps such a job listed `waiting`, concluded `cancelled` with no steps, and its `save` skips it as never applied. An apply or merge deploy no longer reads a check held by an ended run that lists such a job as held by a run still running.
+- **A cell cancelled before a runner picked up its `apply` job writes `Cancelled`, not `State not saved`.** GitHub can leave such a job listed `queued` or `waiting`, concluded `cancelled` with no steps and no runner, and its `save` skips it as never applied. An apply or merge deploy no longer reads a check held by an ended run that lists such a job as held by a run still running.
 
 ## [0.59.0] — 2026-11-28
 

@@ -1775,10 +1775,10 @@ def test_a_targeted_apply_refuses_a_cell_another_run_holds_unless_it_never_appli
     row of the cell's job grammar (`<stage> / <env> / <stack>` with no part, or
     `L0 / <env> / <stack> / <part>`, whose stage is not `STAGE`) applies, red. Mutation:
     `cell_part` accepts `L[0-9]+` as the stage -- the `L0` listing applies, red. Mutation: read a
-    cell job as live while its `status` is not `completed` -- `ended cancelled waiting`, a job
-    cancelled on its environment wait, refuses as still running, red. Mutation: read a cell job
-    as live only while it has no conclusion -- `ended cancelled in progress` refuses as unsaved,
-    red."""
+    cell job as live while its `status` is not `completed` -- `ended cancelled waiting` and
+    `ended cancelled queued`, jobs cancelled before a runner picked them up, refuse as still
+    running, red. Mutation: read a cell job as live only while it has no conclusion -- `ended
+    cancelled in progress`, which has a runner, refuses as unsaved, red."""
     out = _apply_env(monkeypatch, tmp_path)
     answers = [*base_answers("acme/iac"), *holder_answers("acme/iac", run, jobs)]
     _stub_apply(

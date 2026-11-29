@@ -378,30 +378,35 @@ def test_steps_free_apply_rows_read_by_whether_an_earlier_row_explains_them():
 
 
 @pytest.mark.parametrize(
-    ("status", "conclusion", "applied"),
+    ("status", "conclusion", "runner", "applied"),
     [
-        ("completed", "cancelled", False),
-        ("completed", "skipped", False),
-        ("completed", "failure", False),
-        ("completed", "success", None),
-        ("waiting", "cancelled", False),
-        ("in_progress", "cancelled", None),
-        ("queued", None, None),
-        ("waiting", None, None),
-        ("in_progress", None, None),
+        ("completed", "cancelled", 1, False),
+        ("completed", "skipped", 1, False),
+        ("completed", "failure", 1, False),
+        ("completed", "success", 1, None),
+        ("waiting", "cancelled", 0, False),
+        ("queued", "cancelled", 0, False),
+        ("queued", "cancelled", None, False),
+        ("in_progress", "cancelled", 1000029338, None),
+        ("queued", None, 0, None),
+        ("waiting", None, 0, None),
+        ("in_progress", None, 1, None),
     ],
 )
 def test_a_steps_free_row_with_no_earlier_row_reads_not_applied_only_once_it_ended(
-    status, conclusion, applied
+    status, conclusion, runner, applied
 ):
     """`failure` is a job that never started: the probe's group-conflict job failed with no
     steps and no runner, as an `<env>-apply` deployment rejected at the job's start does (that
-    shape is unprobed). `waiting` `cancelled` is sample run 46253526552's s0 `apply`, cancelled
-    while it waited on its environment. Mutations: drop `waiting` from `concluded` ->
-    waiting-cancelled reads None; read the conclusion whatever the status -> in_progress-cancelled
-    reads False; read a steps-free row as not applied whatever its conclusion -> the unconcluded
-    rows read False; drop `failure` from the ended conclusions."""
+    shape is unprobed). `waiting` and `queued` `cancelled` with runner 0 are s0's `apply` in
+    sample runs 46253526552 and 46268829353, cancelled before a runner picked it up. Mutations:
+    read the conclusion only under `completed` or `waiting` -> queued-cancelled reads None; read
+    it whatever the runner -> in_progress-cancelled reads False; read a steps-free row as not
+    applied whatever its conclusion -> the unconcluded rows read False; drop `failure` from the
+    ended conclusions."""
     row = {**_PENDING_CANCEL, "status": status, "conclusion": conclusion}
+    if runner is not None:
+        row["runner_id"] = runner
     assert ag.attempts([row], "stacks/app", "dev-eu") == {1: {"applied": applied, "saved": None}}
 
 
