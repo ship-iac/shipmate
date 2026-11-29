@@ -533,7 +533,7 @@ for the bare one, so a cell planned before the change and applied
 after it reads its variables and its envelope from a different environment.
 Re-plan after such a change. A mis-binding is a separate failure, refused by the
 pre-flight of §`this apply would bind GitHub Environment(s) that do not exist`
-before any wave starts.
+before the stage that binds it applies.
 
 ### `plan-cell needs the expected-head input`, or `The plan would describe a tree nobody reviewed`
 
@@ -701,7 +701,10 @@ stage applied:
   env-level, across every lane.
 - In an apply run and a merge deploy, the `entry` of each lane's first stage of
   an env-level, lane 0's first level included, verifies that whole lane-level.
-- Each later stage's `entry` verifies its own stage key.
+- The `entry` of each later stage of the same env-level verifies its own stage
+  key.
+- A `shipmate unlock` run's `detect` runs the same pre-flight over the cells it
+  unlocks and refuses with the same text.
 
 The error names
 every environment the applies would have bound that the repository does not have.
@@ -3434,9 +3437,9 @@ back to `queued`, titled with the outcome; the plan summary is unchanged
 - `Cancelled`: the cell's job was cancelled, by a cancel of the run or by a
   newer apply run of the pull request (§`cancelled an apply run of this pull
   request waiting at an older head`). Comment `shipmate apply`.
-- `Not run`: the cell's job never started: its stage's `entry` job failed
-  after the release, or lost its runner at any step so no `phase` reached
-  `complete`, or the run was cancelled before the cell started. Fix what
+- `Not run`: the job listing shows no start of the cell's job: its stage's
+  `entry` job failed after release began, or lost its runner at any step so no
+  `phase` reached `complete`, or the run was cancelled before the cell started. Fix what
   stopped the stage, then comment `shipmate apply`.
 - `Not applied (<conclusion>)`: the job ended with another conclusion, such as
   `timed_out` or a rejected environment approval. Comment `shipmate apply`.
@@ -3446,9 +3449,14 @@ plan title; a check whose record holds no title, or that has no summary, keeps i
 current title after the success. An apply run that ends before a stage's `entry` job
 started, or whose `entry` recorded a refusal, leaves that stage's checks with the
 status and title they had. An `entry` that loses its runner at any step is the
-exception: the stage's `complete` writes its checks `Not run`; whether a later
-`auto` run then holds those cells is decided by CONTRACT.md §`apply_mode: auto`,
-Attempted cells. A check that stays `in_progress` and is
+exception: the stage's `complete` writes `Not run` as the fallback for each cell
+with no other evidence (an earlier `success` or a hold takes precedence), on a
+first attempt of a pull request not yet merged or in a merge deploy. A pre-merge
+re-run, or a run whose pull request has merged, writes only `success` and held
+entries, so a check an earlier attempt released stays `in_progress`: follow
+[Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
+Whether a later `auto` run holds a `Not run` cell is decided by CONTRACT.md
+§`apply_mode: auto`, Attempted cells. A check that stays `in_progress` and is
 titled `State not saved` is a deliberate hold, not a dead run: follow
 [`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
 first. Any other check that stays `in_progress` after its run ended was left by a
