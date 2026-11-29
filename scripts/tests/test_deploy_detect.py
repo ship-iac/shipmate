@@ -809,6 +809,7 @@ def test_main_queues_an_in_progress_check_as_pending(tmp_path, monkeypatch):
                     name="deploy / waves / L0-W0 / dev-us / stacks/app / apply",
                     steps=[],
                     conclusion="cancelled",
+                    runner_id=0,
                 )
             ],
         ),
@@ -2029,11 +2030,13 @@ _STARTS = itertools.count()
 _RAN = [("Set up job", "success"), ("Apply the cell", "success")]
 
 
-def _job(name=APP_APPLY, steps=None, status="completed", attempt=1, conclusion="", started=None):
+def _job(
+    name=APP_APPLY, steps=None, status="completed", attempt=1, conclusion="", started=None, **extra
+):
     """One listed job of run attempt `attempt`; `steps`, `(name, conclusion)` pairs, default
     to a started apply. `conclusion` defaults to `success` once `completed`, else none;
     `started`, the `started_at` a carried copy shares with its original, defaults to a fresh
-    one."""
+    one; `extra` adds keys, `runner_id` 0 on a job no runner took."""
     if steps is None:
         steps = _RAN
     if conclusion == "":
@@ -2045,6 +2048,7 @@ def _job(name=APP_APPLY, steps=None, status="completed", attempt=1, conclusion="
         "run_attempt": attempt,
         "started_at": started or f"2026-11-20T10:{next(_STARTS):05d}Z",
         "steps": [{"name": n, "status": "completed", "conclusion": c} for n, c in steps],
+        **extra,
     }
 
 
@@ -2058,7 +2062,7 @@ def _newest(jobs):
 
 
 #: An `apply` job cancelled while pending: it never applied.
-_CANCELLED = _job(steps=[], conclusion="cancelled")
+_CANCELLED = _job(steps=[], conclusion="cancelled", runner_id=0)
 
 
 def _two_cells(tmp_path, monkeypatch, runs, check=None, urls=None, attempt="1"):
@@ -2194,8 +2198,10 @@ _NOT_STARTED = {
         _job(steps=[("Pre-apply check", "failure"), ("Apply the cell", "success")])
     ],
     "never applied, carried": [
-        _job(steps=[], conclusion="cancelled", started="2026-11-20T09:00:00Z"),
-        _job(steps=[], conclusion="cancelled", started="2026-11-20T09:00:00Z", attempt=2),
+        _job(steps=[], conclusion="cancelled", started="2026-11-20T09:00:00Z", runner_id=0),
+        _job(
+            steps=[], conclusion="cancelled", started="2026-11-20T09:00:00Z", attempt=2, runner_id=0
+        ),
     ],
 }
 

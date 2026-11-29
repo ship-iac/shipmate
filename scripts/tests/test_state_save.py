@@ -409,24 +409,33 @@ def _empty_reason(state):
 
 
 @pytest.mark.parametrize(
-    ("steps", "conclusion", "expected"),
+    ("steps", "conclusion", "runner", "expected"),
     [
-        (NOT_STARTED, "failure", (0, {"kind": "skip"})),
-        ([], "cancelled", (0, {"kind": "skip"})),
-        (STARTED, "failure", (_refusal(_empty_reason(""), 1), {})),
-        ([], "failure", (0, {"kind": "skip"})),
-        ([], "success", (_refusal(_empty_reason(""), 1), {})),
+        (NOT_STARTED, "failure", 7, (0, {"kind": "skip"})),
+        ([], "cancelled", 0, (0, {"kind": "skip"})),
+        (STARTED, "failure", 7, (_refusal(_empty_reason(""), 1), {})),
+        ([], "failure", 0, (0, {"kind": "skip"})),
+        ([], "failure", 7, (_refusal(_empty_reason(""), 1), {})),
+        ([], "success", 0, (_refusal(_empty_reason(""), 1), {})),
     ],
-    ids=["skipped", "cancelled-pending", "started", "rejected-deployment", "no-steps-success"],
+    ids=[
+        "skipped",
+        "cancelled-pending",
+        "started",
+        "rejected-deployment",
+        "no-steps-runner-took",
+        "no-steps-success",
+    ],
 )
 def test_attempt_one_with_an_empty_output_reads_the_apply_row(
-    monkeypatch, tmp_path, steps, conclusion, expected
+    monkeypatch, tmp_path, steps, conclusion, runner, expected
 ):
     """An empty output after `Apply the cell` started refuses; an `apply` job that failed with
-    no steps, as one whose `<env>-apply` deployment was rejected, never started and skips.
-    Mutations: read a missing output as `not-applied`; read `steps: []` as never started
-    (`apply-gate._applied`); drop `failure` from the conclusions `_applied` reads as ended."""
-    jobs = [_apply(1, steps, conclusion=conclusion), _save(1, None)]
+    no steps and no runner, as one whose `<env>-apply` deployment was rejected, never started and
+    skips; one a runner took may have applied and refuses. Mutations: read a missing output as
+    `not-applied`; read `steps: []` as never started (`apply-gate._applied`); read `failure`
+    as not ended in `_applied`; drop the runner test."""
+    jobs = [{**_apply(1, steps, conclusion=conclusion), "runner_id": runner}, _save(1, None)]
     job = _Job(monkeypatch, tmp_path, state="", jobs=jobs)
     assert job() == expected
     assert job.calls == [JOBS_LISTED]
@@ -683,7 +692,7 @@ def test_a_rerun_cell_cancelled_while_pending_skips(monkeypatch, tmp_path):
     """Attempt 1 applied and saved; attempt 2 ran its own `apply` again, cancelled before it
     started, so it lists no steps under a new start. Mutation: read a steps-free row whose name an
     earlier attempt lists as unknown (`apply-gate._applied`) -- refuses, red."""
-    pending = _apply(2, [], conclusion="cancelled")
+    pending = {**_apply(2, [], conclusion="cancelled"), "runner_id": 0}
     jobs = [_A1, _save(1, "success"), pending, _save(2, None)]
     job = _Job(monkeypatch, tmp_path, state="", attempt=2, jobs=jobs)
     assert job() == (0, {"kind": "skip"})

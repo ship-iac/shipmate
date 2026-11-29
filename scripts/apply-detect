@@ -445,6 +445,8 @@ def _holding_run(repo, run_id):
 
 
 def _has_runner(job):
+    # A missing runner_id reads as not live here and as unproven in apply-gate._no_runner;
+    # both readings fail closed.
     return job.get("runner_id") not in (0, None)
 
 

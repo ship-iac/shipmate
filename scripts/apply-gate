@@ -186,28 +186,46 @@ def is_carried(row, jobs):
     )
 
 
+def _no_runner(job):
+    """Whether the listed job `job` was never assigned to a runner: its `runner_id` key is
+    present and 0 or null. Sample runs 46268829353 and 46253526552 list 0 on the cell `apply`
+    jobs cancelled before a runner took them (s0's `queued` and `waiting`, l0's `completed`)
+    and null on the jobs no runner ran (`apply / guard` and `apply / outcome` `completed`
+    `cancelled`, a stage `entry` `completed` `skipped`). A positive or missing `runner_id` is
+    no such proof. A rejected `<env>-apply` deployment and a concurrency-group conflict were not
+    captured. For an `apply` job that ended with no steps, a positive `runner_id` leaves the
+    apply outcome unknown; whether and when the cell is held follows CONTRACT.md's apply check
+    lifecycle table."""
+    return "runner_id" in job and job["runner_id"] in (0, None)
+
+
 def concluded(job):
     """The conclusion of the listed job `job` once it ended, else None: listed `completed`, or
-    listed `queued` or `waiting` with `runner_id` 0 or null, the shapes GitHub left on a job
-    cancelled before a runner picked it up (sample runs 46268829353 and 46253526552). A
-    conclusion in any other shape is not read."""
-    status = job.get("status")
+    listed `queued` or `waiting`, never assigned to a runner (`_no_runner`: `runner_id` 0 or
+    null), with any conclusion but `success`, each an end without a run; s0's `apply` in sample
+    runs 46268829353 and 46253526552 is `cancelled` in that shape. A `success` in that shape
+    is not read: no runner ran the job."""
+    status, conclusion = job.get("status"), job.get("conclusion")
     if status == "completed" or (
-        status in ("queued", "waiting") and job.get("runner_id") in (0, None)
+        status in ("queued", "waiting")
+        and conclusion not in (None, "", "success")
+        and _no_runner(job)
     ):
-        return job.get("conclusion")
+        return conclusion
     return None
 
 
 def _applied(row):
     """Whether the `apply` row `row`, no carried copy, applied: True, False, or None when
-    unknown."""
+    unknown. A row with no steps is False only when it ended (`concluded`) with any conclusion
+    but `success` and was never assigned to a runner (`_no_runner`: `runner_id` 0 or null, as
+    on the cell `apply` and the runnerless jobs of sample runs 46268829353 and 46253526552). A
+    runner that took the job may have applied before its steps were reported, so a positive or
+    missing `runner_id` is unknown."""
     steps = row.get("steps")
     if steps == []:
-        # Ended with no steps: cancelled before a runner picked it up, or failed before it started
-        # (a rejected deployment, a group conflict). Anything else is unknown.
-        ended = concluded(row) in ("cancelled", "skipped", "failure")
-        return False if ended else None
+        ended = concluded(row) not in (None, "", "success")
+        return False if ended and _no_runner(row) else None
     if not isinstance(steps, list):
         return None
 
