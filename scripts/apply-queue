@@ -164,8 +164,8 @@ def own_waits(repo, own):
     `review` in a complete jobs listing of run `own`: `pending` waits; `in_progress`,
     `completed` or ended (`apply-gate.concluded`, so a `review` cancelled before a runner took
     it) does not. Any other listing (incomplete, no `review`, or `review` in another status
-    such as `queued`) is undecided: re-lists up to `_OWN_RELISTS` times, `_OWN_PAUSE`
-    seconds apart; still undecided, it warns and counts as a wait."""
+    such as `queued` and not ended) is undecided: re-lists up to `_OWN_RELISTS` times,
+    `_OWN_PAUSE` seconds apart; still undecided, it warns and counts as a wait."""
     for relist in range(_OWN_RELISTS + 1):
         if relist:
             time.sleep(_OWN_PAUSE)
