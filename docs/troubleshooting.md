@@ -695,8 +695,9 @@ stack.
 ### `this apply would bind GitHub Environment(s) that do not exist`
 
 The apply run stopped in its pre-flight, before the stage applied: `lock` for
-an apply run's first populated env-level, a stage's `entry` for a later level,
-another lane's first stage, or a merge deploy. The error names
+an apply run's first populated env-level, or a stage's `entry`, which every
+lane's first stage of a level, lane 0's included, and every later stage run
+again, in an apply run and a merge deploy alike. The error names
 every environment the applies would have bound that the repository does not have.
 
 Why the pre-flight refuses instead of warning: GitHub creates a missing environment
@@ -3436,11 +3437,16 @@ back to `queued`, titled with the outcome; the plan summary is unchanged
 A successful apply of the cell completes the check `success` and restores its
 plan title; a check whose record holds no title, or that has no summary, keeps its
 current title after the success. An apply run that ends before a stage's `entry` job
-released it leaves that stage's checks with the status and title they had. A
-check that stays `in_progress` after its run ended was left by a run that died,
-or by a stage's `complete` job that failed, whatever the stage, such as one whose
-jobs listing never showed the cell's job (`the retries were exhausted and these
-apply checks are left pending`). Follow
+started, or whose `entry` recorded a refusal, leaves that stage's checks with the
+status and title they had. An `entry` that loses its runner during its pre-flight
+is the exception: the stage's `complete` writes its checks `Not run`, and a later
+`auto` run holds those cells as attempted. A check that stays `in_progress` and is
+titled `State not saved` is a deliberate hold, not a dead run: follow
+[`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
+first. Any other check that stays `in_progress` after its run ended was left by a
+run that died, or by a stage's `complete` job that failed, whatever the stage,
+such as one whose jobs listing never showed the cell's job (`the retries were
+exhausted and these apply checks are left pending`). Follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
 for those checks. The
 next apply reads that run: a bare or targeted `shipmate apply` applies the cell
