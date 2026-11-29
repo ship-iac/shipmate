@@ -3240,7 +3240,10 @@ it, and the holding run. It comes from the holding run's `waiters` job, so
 it can arrive after the command's own run has started waiting. The remedy is the
 one above: the waiting run starts once the holding run ends, and an
 `<env>-apply` approval the holding run waits on is approved, rejected or
-cancelled from that run's page. A waiting run that will not own its command
+cancelled from that run's page. shipmate does not cancel a holding run at an
+older head while one of its lanes has finished and another waits on an
+approval (`CONTRACT.md` §Comment-ops, "One apply run per pull request"): reject that run's pending deployment, or
+cancel the run, from its run page. A waiting run that will not own its command
 gets this reply too; once it starts it applies nothing and posts no result or
 outcome reply, though its own `waiters` job can tell the runs waiting behind it
 when its claim reads taken (a refused claim fails `review` and runs none), and
@@ -3260,8 +3263,11 @@ A `shipmate apply` or `auto` run was dispatched for a head the pull request no
 longer has, and it was still waiting: in the apply queue, or on an
 `<env>-apply` environment's approval. This run cancelled it. A run cancelled in
 the queue changed nothing. A run cancelled at an approval leaves the apply
-checks of each lane's waiting stage's cells pending on the old head, titled
-`Cancelled`, and those of later stages `queued` as they were. The gate that counts is
+check of each cell that waited on the approval pending on the old head, titled
+`Cancelled`. A cell of the same stage whose `apply` and `save` had already
+succeeded keeps its `success`; any other finished cell is written as
+`CONTRACT.md` §Apply check lifecycle says. The checks of later stages stay `queued` as
+they were. The gate that counts is
 the current head's, which carries its own apply checks.
 
 ### `may wait for an earlier apply run of this pull request; its apply runs could not all be listed`
@@ -3432,7 +3438,12 @@ A successful apply of the cell completes the check `success` and restores its
 plan title; a check created before shipmate recorded that title keeps `Failed: ...`
 after the success. A check that stays `in_progress` after its run ended was left by a
 run that died, or by a completion whose jobs listing never showed the cell's
-job (`the retries were exhausted and these apply checks are left pending`). The
+job (`the retries were exhausted and these apply checks are left pending`). An
+apply run whose `waves` job fails before listing any job leaves lane 0's first
+stage this way: `lock` flipped those checks, and `unflip` fails with that
+annotation because it lists no job of their cells. Follow
+[Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
+for those checks. The
 next apply reads that run: a bare or targeted `shipmate apply` applies the cell
 when the run never applied it, and an `auto` run holds it as attempted when that check is the cell's newest and the run would otherwise apply it, and under a newer autoplan re-plan check applies it like a bare apply (CONTRACT.md §`apply_mode: auto`, Attempted cells; §`⚪ held, an earlier apply run did not apply these cells`). Otherwise the
 apply refuses with one of the sentences in §An apply refused an apply check

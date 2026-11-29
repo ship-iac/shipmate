@@ -108,8 +108,8 @@ def cell_part(job_name, stack, env):
     `cell.yml`, `<stage> / <env> / <stack> / <part>` (`lane.yml` names each stage `STAGE`, under
     its lane `LANE`), whole or after a ` / ` boundary, since the calling jobs prepend their own
     names; else None. The stage segment keeps out any other job ending in the cell's name, and the
-    boundary keeps env `eu` from matching a job of env `dev-eu`. The prefix is not read, so an
-    earlier attempt's row from before the lanes reads too."""
+    boundary keeps env `eu` from matching a job of env `dev-eu`. The prefix before the stage
+    segment is not read."""
     pattern = rf"(?:.* / )?{STAGE} / {re.escape(cell_job_name(stack, env))} / (apply|save)"
     match = re.fullmatch(pattern, job_name)
     return match.group(1) if match else None

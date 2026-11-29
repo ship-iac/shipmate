@@ -2211,7 +2211,8 @@ and such a run is kept) either:
   started, and the listing shows every lane `lane <k> of <n>` of the call, `<k>`
   from 0 to `<n>` - 1 and one `<n>` throughout, with such an unfinished job. A
   finished lane cannot be told from one between its stages, so a run with a
-  finished lane beside a lane waiting on approval is kept.
+  finished lane beside a lane waiting on approval is kept. To free the queue,
+  reject the old run's pending deployment, or cancel that run, from its run page.
 
 `queue` reads a stale run's jobs again right before its cancel and cancels it
 only when they still show (a) or (b).
@@ -2291,9 +2292,11 @@ A cancelled stale run writes, by where it waited:
   its own after the cancel: it never claimed its comment. Its `queue` job may
   already have posted a waits reply.
 - On an `<env>-apply` environment's approval (b): each lane's waiting stage ends `cancelled`,
-  so its `complete` returns its flipped checks to `queued` titled
-  `Cancelled`, and the run's cancel starts no later stage in any lane, so their checks stay `queued`
-  (§Apply check lifecycle): all stay pending. `summary` runs after a
+  and its `complete` writes each cell's check from that cell's own jobs (§Apply check
+  lifecycle): a cell whose `apply` waited returns to `queued` titled `Cancelled`, a
+  cell of the stage whose `apply` and `save` had already succeeded keeps its `success`,
+  and any other finished cell is written per that table. The run's cancel starts no later stage in any lane, so their checks stay
+  `queued`. `summary` runs after a
   successful `review`, posts the apply comment and refreshes the old head's gate,
   so `outcome` stays silent.
 
