@@ -569,7 +569,8 @@ def test_main_writes_stage_outputs_under_the_output_cap(monkeypatch, tmp_path):
     """Mutation: `OUTPUT_CAP = 400_000` -- refuses, red."""
     out = _long_targeted(monkeypatch, tmp_path, 117_000)
     ad.main()
-    assert json.loads(github_outputs(out)["counts"]) == [2]
+    lanes = json.loads(github_outputs(out)["lanes"])
+    assert [lane["counts"] for lane in lanes] == [[2]]
 
 
 def test_main_refuses_outputs_over_the_cap_before_the_report(monkeypatch, tmp_path):
@@ -579,7 +580,7 @@ def test_main_refuses_outputs_over_the_cap_before_the_report(monkeypatch, tmp_pa
     with pytest.raises(SystemExit) as exc:
         ad.main()
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 520959 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 521026 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert not out.exists()
@@ -968,15 +969,15 @@ def test_main_writes_the_whole_output_file_verbatim(monkeypatch, tmp_path):
     )
     ad.main()
     assert out.read_text(encoding="utf-8") == (
+        'lanes=[{"lane": 0, "of": 1, "stages": [{"key": "L0-W0", "n": 0, "level": 0, "first": '
+        'true}], "keys": ["L0-W0"], "counts": [1]}]\n'
         'levels=["{\\"L0-W0\\": [{\\"stack\\": \\"stacks/app\\", \\"environment\\": '
         '\\"dev-eu\\", \\"workload\\": \\"app\\", \\"role_arn\\": \\"\\", '
         '\\"cred_region\\": \\"\\", \\"tf_vars\\": {}, \\"config_path\\": \\"apply\\", '
         '\\"env_binding\\": \\"dev-eu-apply\\", \\"plan_run_id\\": \\"42\\", '
         '\\"plan_sha256\\": \\"dddddddddddddddd'
         'dddddddddddddddddddddddddddddddddddddddddddddddd\\"}]}"]\n'
-        'stages=[{"key": "L0-W0", "n": 0, "level": 0, "first": true}]\n'
-        'keys=["L0-W0"]\n'
-        "counts=[1]\n"
+        'bindings=["dev-eu-apply"]\n'
         'cells=[{"stack": "stacks/app", "environment": "dev-eu"}]\n'
         "empty=false\n"
         "head_sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
@@ -992,7 +993,7 @@ def test_main_writes_the_whole_output_file_verbatim(monkeypatch, tmp_path):
 
 
 def test_main_notice_counts_every_stage(monkeypatch, tmp_path, capsys):
-    """Mutation: print `stages['keys']` for `stages=` in the notice -- red."""
+    """Mutation: print each lane's `keys` for `counts=` in `lane_counts` -- red."""
     _apply_env(monkeypatch, tmp_path)
     _stub_apply(
         monkeypatch,
@@ -1003,7 +1004,7 @@ def test_main_notice_counts_every_stage(monkeypatch, tmp_path, capsys):
     assert (
         f"::notice title=apply-detect::env=dev-eu head={'a' * 40} "
         "cells=2 completed=0 pending=2 waiting=0 locked=0 "
-        "stages=[1, 1] empty=False" in capsys.readouterr().out.splitlines()
+        "lanes=1 counts=[[1, 1]] empty=False" in capsys.readouterr().out.splitlines()
     )
 
 
@@ -1411,7 +1412,7 @@ def test_main_notice_counts_a_waiting_cell_as_pending(monkeypatch, tmp_path, cap
     _zigzag(monkeypatch, tmp_path, checks)
     assert (
         f"::notice title=apply-detect::env=dev-eu head={'a' * 40} "
-        "cells=1 completed=0 pending=1 waiting=1 locked=0 stages=[] empty=True"
+        "cells=1 completed=0 pending=1 waiting=1 locked=0 lanes=0 counts=[] empty=True"
         in capsys.readouterr().out.splitlines()
     )
 
@@ -1454,7 +1455,7 @@ def test_a_cell_another_pull_request_holds_stays_pending_and_its_dependent_waits
     ]
     assert (
         f"::notice title=apply-detect::env=dev-eu head={'a' * 40} cells=3 completed=0 "
-        "pending=3 waiting=1 locked=1 stages=[1] empty=False"
+        "pending=3 waiting=1 locked=1 lanes=1 counts=[[1]] empty=False"
         in capsys.readouterr().out.splitlines()
     )
 
@@ -2208,3 +2209,23 @@ def test_a_targeted_apply_retries_a_cell_an_earlier_apply_run_attempted(
     ad.main()
     assert first_stage(github_outputs(out))[0]["stack"] == "stacks/app"
     assert detect_report()["held_cells"] == []
+
+
+def test_main_partitions_lanes_by_the_env_order_reach(monkeypatch, tmp_path):
+    """`r` runs after `b`, `b` after `a`; `b` is in qa and prod, prod needs qa. `r`'s walk
+    crosses `b` in qa alone, prod being ordered after it, so it never reaches `a/dev-eu`: two
+    lanes. Mutation: pass `{}` for `levels` to `stage_outputs` in `main` -- `b/prod` reaches
+    `a/dev-eu`, one lane: red."""
+    table = {"layout": "folder", "environments": {"prod": {"needs": ["qa"]}}}
+    out = _apply_env(monkeypatch, tmp_path, table=table)
+    deps = {"stacks/a": set(), "stacks/b": {"stacks/a"}, "stacks/r": {"stacks/b"}}
+    _stub_apply(monkeypatch, deps, [_apply_check(s, cells=2) for s in ("stacks/r", "stacks/a")])
+    tags = {
+        "stacks/r": ["env/dev-eu"],
+        "stacks/b": ["env/qa", "env/prod"],
+        "stacks/a": ["env/qa", "env/dev-eu"],
+    }
+    monkeypatch.setattr(ad.bm, "all_tags", lambda: tags)
+    ad.main()
+    lanes = json.loads(github_outputs(out)["lanes"])
+    assert [lane["keys"] for lane in lanes] == [["L0-W0"], ["L0-W2"]]

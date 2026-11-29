@@ -782,10 +782,8 @@ def test_a_transposed_one_segment_cell_reads_the_stack_first_check_as_its_own(
         "head_sha": HEAD,
         "pr_number": "7",
         "push": '{"stacks": ["dev-us"], "outside": true}',
+        "lanes": "[]",
         "levels": "[]",
-        "stages": "[]",
-        "keys": "[]",
-        "counts": "[]",
         "empty": "true",
         "warm": '[{"stack": "", "tf_vars": {}}]',
         "max_parallel": "10",
@@ -833,7 +831,7 @@ def test_main_notice_reports_the_no_op_evidence(tmp_path, monkeypatch, capsys):
     )
     assert (
         f"::notice title=deploy-detect::base= head={HEAD} cells=2 completed=1 pending=1 "
-        "stages=[1] empty=False" in capsys.readouterr().out.splitlines()
+        "lanes=1 counts=[[1]] empty=False" in capsys.readouterr().out.splitlines()
     )
 
 
@@ -919,7 +917,7 @@ def test_main_writes_stage_outputs_under_the_output_cap(tmp_path, monkeypatch):
     """The no-refusal side of the over-cap test below. Mutation: `OUTPUT_CAP = 400_000` --
     refuses, red."""
     parsed = _long_deploy(tmp_path, monkeypatch)
-    assert json.loads(parsed["counts"]) == [2]
+    assert [lane["counts"] for lane in json.loads(parsed["lanes"])] == [[2]]
 
 
 def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp_path, monkeypatch):
@@ -933,7 +931,7 @@ def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp
     with pytest.raises(SystemExit) as exc:
         _long_deploy(tmp_path, monkeypatch)
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 528854 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 528895 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert github_outputs(tmp_path / "out.txt") == {
@@ -944,8 +942,8 @@ def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp
 
 
 def test_main_writes_no_cells_output(tmp_path, monkeypatch):
-    """deploy.yml reads no `cells`, and it would count against the output cap. Mutation: write
-    `stage_outputs`' `cells` again -- red."""
+    """deploy.yml reads no `cells` or `bindings`, and they would count against the output cap.
+    Mutations: write `stage_outputs`' `cells` again -- red; its `bindings` -- red."""
     parsed = _run_main(
         tmp_path,
         monkeypatch,
@@ -953,15 +951,13 @@ def test_main_writes_no_cells_output(tmp_path, monkeypatch):
         checks=[_apply_check("stacks/app", "dev", cells=1)],
     )
     assert sorted(parsed) == [
-        "counts",
         "empty",
         "head_sha",
-        "keys",
+        "lanes",
         "levels",
         "max_parallel",
         "pr_number",
         "push",
-        "stages",
         "warm",
     ]
 
@@ -981,7 +977,7 @@ def test_a_warm_matrix_past_the_cap_warms_only_the_tools_and_never_refuses(
         checks=[_apply_check("stacks/app", "dev", cells=1)],
     )
     assert json.loads(parsed["warm"]) == [dd.TOOLS_ROW]
-    assert json.loads(parsed["counts"]) == [1]
+    assert [lane["counts"] for lane in json.loads(parsed["lanes"])] == [[1]]
     warm = json.dumps(huge)
     assert capsys.readouterr().err.splitlines()[-1] == (
         f"::warning::the provider cache warm-up matrix ({len(warm)} characters) would carry the "
@@ -2083,16 +2079,16 @@ def _two_cells(tmp_path, monkeypatch, runs, check=None, urls=None, attempt="1"):
 @pytest.mark.parametrize("status", ["in_progress", "queued", "waiting"])
 def test_a_check_a_live_run_holds_refuses_the_deploy(tmp_path, monkeypatch, status):
     """Run 77 still runs, so its cell may be applying: the deploy refuses, naming the run, what a
-    re-run after it ends does, and the other pending cell, and writes no stages.
+    re-run after it ends does, and the other pending cell, and writes no lanes.
 
     Mutation: drop the `refuse_in_flight` call -- deploys, red.
-    Mutation: call `refuse_in_flight` after `write_outputs` -- `stages` written, red.
+    Mutation: call `refuse_in_flight` after `write_outputs` -- `lanes` written, red.
     Mutation: treat only `in_progress` as live -- `queued` and `waiting` read a jobs listing
     the stub does not hold and refuse as unreadable, red."""
     with pytest.raises(SystemExit) as exc:
         _two_cells(tmp_path, monkeypatch, _holder(status))
     assert str(exc.value) == _LIVE
-    assert "stages" not in github_outputs(tmp_path / "out.txt")
+    assert "lanes" not in github_outputs(tmp_path / "out.txt")
 
 
 def test_a_newer_replan_check_does_not_hide_an_older_held_one(tmp_path, monkeypatch):
@@ -2114,7 +2110,7 @@ def test_a_newer_replan_check_does_not_hide_an_older_held_one(tmp_path, monkeypa
             runs=_holder("in_progress"),
         )
     assert str(exc.value) == _LIVE
-    assert "stages" not in github_outputs(tmp_path / "out.txt")
+    assert "lanes" not in github_outputs(tmp_path / "out.txt")
 
 
 @pytest.mark.parametrize("name", [APP_APPLY, APP_SAVE], ids=["apply", "save"])
@@ -2638,3 +2634,16 @@ def test_the_cell_names_the_steps_the_deploy_reads():
         if s.get("uses", "").endswith(("/pre-apply", "/apply-cell"))
     ]
     assert names == [("Pre-apply check", "pre-apply"), ("Apply the cell", "apply-cell")]
+
+
+def test_main_keeps_a_chain_in_one_lane(tmp_path, monkeypatch):
+    """`b` runs after `a`, both in dev: one lane of two stages. Mutation: pass `{}` for the tags to
+    `stage_outputs` in `main` -- no walk reaches `a`, two lanes: red."""
+    parsed = _run_main(
+        tmp_path,
+        monkeypatch,
+        cells=[_cell("stacks/a", "dev"), _cell("stacks/b", "dev")],
+        checks=[_apply_check(s, "dev", cells=2) for s in ("stacks/a", "stacks/b")],
+        deps={"stacks/a": set(), "stacks/b": {"stacks/a"}},
+    )
+    assert [lane["keys"] for lane in json.loads(parsed["lanes"])] == [["L0-W0", "L0-W1"]]

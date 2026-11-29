@@ -13,6 +13,7 @@ _FLOORED = [
     "cell.yml",
     "comment-ops.yml",
     "drift.yml",
+    "lane.yml",
     "plan.yml",
     "stage.yml",
     "unlock.yml",

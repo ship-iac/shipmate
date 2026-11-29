@@ -182,8 +182,14 @@ def test_every_stage_call_grants_what_the_cell_requests():
     cell requests fails at load. The `waves` calls' `with:` blocks, the deploy's passing the
     merged pull request with `deploy` true among them, are pinned whole by
     `test_no_stage_call_passes_a_cap`. Mutation: drop `pull-requests: read` from
-    `apply-run.yml`'s, then `deploy.yml`'s, `waves` permissions; from `waves.yml`'s `stage`."""
-    calls = [("apply-run.yml", "waves"), ("deploy.yml", "waves"), ("waves.yml", "stage")]
+    `apply-run.yml`'s, then `deploy.yml`'s, `waves` permissions; from `waves.yml`'s `lane`; from
+    `lane.yml`'s `stage`."""
+    calls = [
+        ("apply-run.yml", "waves"),
+        ("deploy.yml", "waves"),
+        ("waves.yml", "lane"),
+        ("lane.yml", "stage"),
+    ]
     found = {(w, j): workflow_jobs(w)[j]["permissions"] for w, j in calls}
     assert found == dict.fromkeys(
         calls,

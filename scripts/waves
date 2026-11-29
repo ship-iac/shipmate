@@ -17,8 +17,9 @@ Nothing here reads anything: the callers pass the mapping `env-config` already
 loaded for the operation, which comes from the default branch. A pull request
 therefore cannot reorder its own apply waves or drop its own exclusion.
 
-`stage_outputs` keys each populated (env-level, wave) pair `L<i>-W<w>`; the stages run
-in that order, one at a time.
+`stage_outputs` keys each populated (env-level, wave) pair `L<i>-W<w>` and partitions the
+stages into lanes (`lanes`): cells that order against each other, directly or through other
+stacks, share a lane. Lanes run side by side; a lane's stages run in that order, one at a time.
 
 A module, never a program: it runs nothing on import -- it only defines functions and
 constants.
@@ -147,79 +148,171 @@ def env_sequence(order, envs):
     return sorted(envs, key=lambda e: (level[e], e))
 
 
-def stage_outputs(order, deps, cells):
-    """The stage outputs for `write_outputs`.
+def stage_outputs(order, deps, cells, tags, level):
+    """The lane outputs for `write_outputs`, self-checked by `check_handoff` before they return.
 
     Cells are bucketed by their env's level in `order` (`env_levels`), then by their stack's
     full-graph wave (`assign_waves`); each populated bucket is the stage `L<i>-W<w>`, run in
-    numeric (i, w) order. The targeted `shipmate apply <env>` passes an empty order: one level.
+    numeric (i, w) order, and the stages are partitioned into lanes (`lanes`; `tags` and `level`
+    as `waiting_cells` takes them). The targeted `shipmate apply <env>` passes an empty order:
+    one level.
 
-    - `levels`: a JSON list, one JSON *string* per populated env-level, of `{key: [cell, ...]}`.
-    - `stages`: a JSON list in run order of `{key, n, level, first}`; `level` indexes `levels`,
-      `first` marks the first stage of its level.
-    - `keys`, `counts`: JSON lists in run order of the stage keys and their cell counts.
+    - `levels`: a JSON list, one JSON *string* per populated (lane, env-level) pair, lane-major,
+      of `{key: [cell, ...]}`; `levels[0]` is lane 0's first level.
+    - `lanes`: a JSON list of `{lane, of, stages, keys, counts}`: `of` is the lane count, `stages`
+      the lane's `{key, n, level, first}` in run order (`n` lane-local, `level` an index into
+      `levels`, `first` the first stage of its env-level within the lane), `keys` and `counts`
+      its stage keys and cell counts.
+    - `bindings`: a JSON list of the sorted distinct `env_binding` of every cell of the run's first
+      env-level, across lanes.
     - `cells`: a JSON list of every cell's `{stack, environment}`, in run order.
     - `empty`: true when there is no stage.
 
-    Refuses more than `MATRIX_LIMIT` stages, a stage of more than `MATRIX_LIMIT` cells, or a
-    `levels` string over `ENV_STRING_LIMIT` UTF-8 bytes (`refuse_oversized_level`)."""
+    Refuses more than `MATRIX_LIMIT` stages, a stage of more than `MATRIX_LIMIT` cells (both over
+    the run's stages, whatever lane holds them), more than `MATRIX_LIMIT` lanes, or a `levels`
+    string over `ENV_STRING_LIMIT` UTF-8 bytes (`refuse_oversized_level`)."""
     env_level = env_levels(order, {c["environment"] for c in cells})
-    graph_levels = stack_levels(deps)
+    run = _run_order(cells, deps, env_level)
+    _refuse_oversized_stages(run)
+    # One ordered row list, (lane, key, env-level, cells), is the one source of every field.
+    rows = []
+    for k, group in enumerate(_lane_groups(run, deps, tags, level)):
+        for n in group:
+            key, i, c = run[n]
+            if rows and rows[-1][:2] == (k, key):
+                rows[-1][3].append(c)
+            else:
+                rows.append((k, key, i, [c]))
+    out = _emit(rows, run)
+    if run:
+        first = min(env_level.values())
+        check_handoff(out, rows, cells, [c for c in cells if env_level[c["environment"]] == first])
+    return out
+
+
+def _refuse_oversized_stages(run):
+    """Refuse more than `MATRIX_LIMIT` stages in `_run_order`'s `run`, or a stage of more than
+    `MATRIX_LIMIT` cells."""
     stages = {}
-    for i in sorted(set(env_level.values())):
-        bucket = [c for c in cells if env_level[c["environment"]] == i]
-        for w, wave in enumerate(assign_waves(graph_levels, bucket)):
-            if wave:
-                stages[(i, w)] = wave
+    for key, _, c in run:
+        stages.setdefault(key, []).append(c)
     if len(stages) > MATRIX_LIMIT:
         raise SystemExit(
             f"::error::the apply spans {len(stages)} stages (> {MATRIX_LIMIT}), one per "
             "populated env-level and stack-wave pair; split the change."
         )
-    rows = [(f"L{i}-W{w}", i, stages[(i, w)]) for i, w in sorted(stages)]
-    for key, _, stage in rows:
+    for key, stage in stages.items():
         if len(stage) > MATRIX_LIMIT:
             raise SystemExit(
                 f"::error::stage {key} holds {len(stage)} cells (> {MATRIX_LIMIT}); "
                 "split the change."
             )
-    populated = sorted({i for _, i, _ in rows})
+
+
+def _emit(rows, run):
+    """`stage_outputs`' outputs from its rows and its run order."""
+    maps = {}
+    for k, key, i, s in rows:
+        maps.setdefault((k, i), {})[key] = s
+    index = {pair: n for n, pair in enumerate(maps)}
     level_maps = []
-    for lvl in populated:
-        text = json.dumps({k: s for k, i, s in rows if i == lvl})
-        refuse_oversized_level(text, lvl, sum(len(s) for _, i, s in rows if i == lvl))
+    for (k, i), stage_map in maps.items():
+        text = json.dumps(stage_map)
+        refuse_oversized_level(text, k, i, sum(len(s) for s in stage_map.values()))
         level_maps.append(text)
+    count = len({k for k, *_ in rows})
+    lane_rows = []
+    for k in range(count):
+        mine = [r for r in rows if r[0] == k]
+        stages = [
+            {
+                "key": key,
+                "n": n,
+                "level": index[(k, i)],
+                "first": n == 0 or mine[n - 1][2] != i,
+            }
+            for n, (_, key, i, _) in enumerate(mine)
+        ]
+        keys = [key for _, key, _, _ in mine]
+        counts = [len(s) for *_, s in mine]
+        lane_rows.append({"lane": k, "of": count, "stages": stages, "keys": keys, "counts": counts})
+    first = rows[0][2] if rows else None
+    bindings = {c["env_binding"] for _, _, i, s in rows if i == first for c in s}
     return {
+        "lanes": json.dumps(lane_rows),
         "levels": json.dumps(level_maps),
-        "stages": json.dumps(
-            [
-                {
-                    "key": k,
-                    "n": n,
-                    "level": populated.index(i),
-                    "first": n == 0 or rows[n - 1][1] != i,
-                }
-                for n, (k, i, _) in enumerate(rows)
-            ]
-        ),
-        "keys": json.dumps([k for k, _, _ in rows]),
-        "counts": json.dumps([len(s) for _, _, s in rows]),
+        "bindings": json.dumps(sorted(bindings)),
         "cells": json.dumps(
-            [{"stack": c["stack"], "environment": c["environment"]} for _, _, s in rows for c in s]
+            [{"stack": c["stack"], "environment": c["environment"]} for _, _, c in run]
         ),
-        "empty": not rows,
+        "empty": not run,
     }
 
 
-def refuse_oversized_level(text, level, cells):
-    """Refuse env-level `level`'s stage map `text`, of `cells` cells, when it is over
+def _refuse_handoff(reason):
+    raise SystemExit(
+        f"::error::the apply's lane handoff does not resolve to its stages ({reason}); this is "
+        "an engine defect, so nothing applies. Report it with this run's detect log."
+    )
+
+
+def check_handoff(out, rows, cells, first):
+    """Refuse unless `out`, `stage_outputs`' outputs, resolves the way the workflows read it to
+    `rows`, the (lane, key, env-level, cells) rows they were built from: every lane sits at its
+    position and holds a stage; each stage's `levels[level][key]` is that row's cells, non-empty,
+    `n` its position, `keys[n]` its key and `counts[n]` its cell count; every cell of `cells` is
+    scheduled exactly once; and `bindings` is the sorted distinct `env_binding` of `first`, the
+    cells of the run's first env-level, which a non-empty run populates."""
+    want = {(k, key): s for k, key, _, s in rows}
+    maps = [json.loads(text) for text in json.loads(out["levels"])]
+    lanes_ = json.loads(out["lanes"])
+    scheduled = []
+    for pos, lane in enumerate(lanes_):
+        if (lane["lane"], lane["of"]) != (pos, len(lanes_)):
+            _refuse_handoff(f"lane {pos} is numbered {lane['lane']} of {lane['of']}")
+        if not lane["stages"]:
+            _refuse_handoff(f"lane {pos} holds no stage")
+        for n, stage in enumerate(lane["stages"]):
+            got = _resolved(lane, n, stage, maps, want.get((pos, stage["key"])))
+            if got is None:
+                _refuse_handoff(f"lane {pos} stage {n} does not resolve to its cells")
+            scheduled += got
+    if sorted(map(_ident, scheduled)) != sorted(map(_ident, cells)):
+        _refuse_handoff("a cell is scheduled other than once")
+    if json.loads(out["bindings"]) != sorted({c["env_binding"] for c in first}):
+        _refuse_handoff("the bindings are not those of the first env-level")
+
+
+def _resolved(lane, n, stage, maps, row):
+    """Stage `n` of `lane`'s cells as `levels` (`maps`) resolves them, or None unless they are
+    the non-empty `row` and the lane's `n`, `keys[n]` and `counts[n]` agree."""
+    try:
+        got = maps[stage["level"]][stage["key"]]
+        ok = (
+            got
+            and got == row
+            and stage["n"] == n
+            and lane["keys"][n] == stage["key"]
+            and lane["counts"][n] == len(got)
+        )
+    except (IndexError, KeyError):
+        return None
+    return got if ok else None
+
+
+def _ident(cell):
+    return json.dumps(cell, sort_keys=True)
+
+
+def refuse_oversized_level(text, lane, level, cells):
+    """Refuse lane `lane`'s env-level `level` stage map `text`, of `cells` cells, when it is over
     `ENV_STRING_LIMIT` UTF-8 bytes: the step that reads it would fail at exec with no reason."""
     size = len(text.encode("utf-8"))
     if size > ENV_STRING_LIMIT:
         raise SystemExit(
-            f"::error::env-level L{level} holds {cells} cells whose stage map is {size} bytes "
-            f"(> {ENV_STRING_LIMIT}), past what one environment variable carries; split the "
-            "change across pull requests so each env-level holds fewer cells."
+            f"::error::lane {lane} env-level L{level} holds {cells} cells whose stage map is "
+            f"{size} bytes (> {ENV_STRING_LIMIT}), past what one environment variable carries; "
+            "split the change across pull requests so each env-level holds fewer cells."
         )
 
 
@@ -389,16 +482,27 @@ def lanes(cells, deps, tags, level, env_level):
     env-level is one lane, since `needs` orders every cell of a level after the level before.
     Components with equal stage-key lists merge. Lanes order by their first cell's run position.
     Refuses more than `MATRIX_LIMIT` lanes."""
+    run = _run_order(cells, deps, env_level)
+    return [[run[n][2] for n in group] for group in _lane_groups(run, deps, tags, level)]
+
+
+def _run_order(cells, deps, env_level):
+    """[(key, env-level, cell)] of `cells` in run order (`lanes`)."""
     graph_levels = stack_levels(deps)
     run = []
     for i in sorted({env_level[c["environment"]] for c in cells}):
         bucket = [c for c in cells if env_level[c["environment"]] == i]
         for w, wave in enumerate(assign_waves(graph_levels, bucket)):
-            run += [(f"L{i}-W{w}", c) for c in wave]
-    if len({env_level[c["environment"]] for c in cells}) > 1:
+            run += [(f"L{i}-W{w}", i, c) for c in wave]
+    return run
+
+
+def _lane_groups(run, deps, tags, level):
+    """`lanes` over `_run_order`'s `run`, as ascending index lists into it."""
+    if len({i for _, i, _ in run}) > 1:
         groups = [list(range(len(run)))]
     else:
-        groups = _components([(c["stack"], c["environment"]) for _, c in run], deps, tags, level)
+        groups = _components([(c["stack"], c["environment"]) for _, _, c in run], deps, tags, level)
     merged = {}
     for g in groups:
         merged.setdefault(tuple(dict.fromkeys(run[n][0] for n in g)), []).extend(g)
@@ -407,7 +511,7 @@ def lanes(cells, deps, tags, level, env_level):
             f"::error::the apply spans {len(merged)} lanes (> {MATRIX_LIMIT}), one per set of "
             "cells that order against each other; split the change."
         )
-    return [[run[n][1] for n in sorted(g)] for g in sorted(merged.values(), key=min)]
+    return [sorted(g) for g in sorted(merged.values(), key=min)]
 
 
 def _components(ids, deps, tags, level):

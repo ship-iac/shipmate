@@ -2,6 +2,7 @@
 
 import json
 import pathlib
+import re
 from typing import Any
 
 import _shipmate
@@ -342,8 +343,13 @@ def partial_message(listed, *, rerun, several=False, merged=False):
 
 
 def stage_map(parsed):
-    """`{key: cells}` over every level of the `levels` output in `parsed`, in run order."""
-    return {k: v for raw in json.loads(parsed["levels"]) for k, v in json.loads(raw).items()}
+    """`{key: cells}` over every lane and level of the `levels` output in `parsed`, keys in run
+    order, each stage's cells lane by lane."""
+    out = {}
+    for raw in json.loads(parsed["levels"]):
+        for k, v in json.loads(raw).items():
+            out.setdefault(k, []).extend(v)
+    return dict(sorted(out.items(), key=lambda kv: [int(n) for n in re.findall(r"[0-9]+", kv[0])]))
 
 
 def wave_cells(parsed):

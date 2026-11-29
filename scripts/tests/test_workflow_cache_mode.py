@@ -7,8 +7,8 @@ on a job that saves state or providers denies the save with the step still green
 
 `cell.yml`'s `apply` runs pull-request code with `read`; its `save`, which runs none, writes the
 state entry. A caller's job-level `cache-mode` applies to every job it calls, so a `read` on a
-calling job (`waves`, `stage`, `cell`) fails `save` at startup. `apply-run.yml`'s `detect` checks
-out the pull request's tree and restores only.
+calling job (`waves`, `lane`, `stage`, `cell`) fails `save` at startup. `apply-run.yml`'s
+`detect` checks out the pull request's tree and restores only.
 
 Mutations: delete `cache-mode: read` from `unlock.yml`; set `plan.yml`'s to `none`; add a
 job-level `cache-mode: write` to `plan.yml`'s `plan` job; add a job-level `cache-mode: read` to
@@ -31,6 +31,7 @@ _EXPECTED = {
     "comment-ops.yml": (_ABSENT, {}),
     "deploy.yml": (_ABSENT, {}),
     "drift.yml": (_ABSENT, {}),
+    "lane.yml": (_ABSENT, {}),
     "manifest-load.yml": (_ABSENT, {}),
     "plan.yml": ("read", {}),
     "release.yml": (_ABSENT, {}),

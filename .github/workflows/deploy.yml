@@ -19,9 +19,7 @@ jobs:
     permissions: { contents: read, checks: read, actions: read, pull-requests: read }
     outputs:
       levels: ${{ steps.d.outputs.levels }}
-      stages: ${{ steps.d.outputs.stages }}
-      keys: ${{ steps.d.outputs.keys }}
-      counts: ${{ steps.d.outputs.counts }}
+      lanes: ${{ steps.d.outputs.lanes }}
       empty: ${{ steps.d.outputs.empty }}
       head_sha: ${{ steps.d.outputs.head_sha }}
       pr_number: ${{ steps.d.outputs.pr_number }}
@@ -85,10 +83,8 @@ jobs:
     uses: ./.github/workflows/waves.yml
     permissions: { contents: read, checks: read, actions: read, pull-requests: read, id-token: write }
     with:
-      stages: ${{ needs.detect.outputs.stages }}
+      lanes: ${{ needs.detect.outputs.lanes }}
       levels: ${{ needs.detect.outputs.levels }}
-      keys: ${{ needs.detect.outputs.keys }}
-      counts: ${{ needs.detect.outputs.counts }}
       head_sha: ${{ needs.detect.outputs.head_sha }}
       runs_on: ${{ inputs.runs_on }}
       tools: ${{ needs.detect.outputs.tools }}
@@ -97,7 +93,7 @@ jobs:
       deploy: true
     # Named, never inherit: see the `waves` job in apply-run.yml.
     secrets:
-      # Declare a new secret in waves.yml and stage.yml first: see the `waves` job in apply-run.yml.
+      # Declare a new secret in waves.yml, lane.yml and stage.yml first: see the `waves` job in apply-run.yml.
       SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
       SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
       SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}

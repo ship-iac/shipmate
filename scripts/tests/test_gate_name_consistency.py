@@ -266,7 +266,7 @@ def test_credentialed_action_steps_thread_app_credentials():
     `_loader.ENGINE_CALL_SECRETS` names for that callee, and that a callee whose block holds
     `SHIPMATE_APP_PRIVATE_KEY` declares it under `on.workflow_call.secrets`. Mutations: drop
     `SHIPMATE_APP_PRIVATE_KEY` from `stage.yml`'s declared secrets; drop `SHIPMATE_SECRETS` from
-    `waves.yml`'s `stage` `secrets:`; `secrets: inherit` on `apply-run.yml`'s `waves`.
+    `waves.yml`'s `lane` `secrets:`; `secrets: inherit` on `apply-run.yml`'s `waves`.
 
     Never `secrets: inherit`, including on these engine-internal hops. The files sit in one
     organization but the run belongs to the consumer, and inherit is evaluated against the run:

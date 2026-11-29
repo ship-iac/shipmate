@@ -10,7 +10,7 @@ Both forms source the work set from the head's own apply checks: a stack
 belongs to this run when `apply / <env> / <path>` is among the App-authored
 checks on the head, and the plan run it applies from is the one that check
 records. Cells whose apply check already completed are dropped (idempotent
-no-op), and the rest wave-ordered. Both write the stage output contract
+no-op), and the rest wave-ordered. Both write the lane output contract
 deploy-detect writes (`waves.stage_outputs`), and the apply result comment's fields to a
 report file (`write_report`).
 
@@ -1152,12 +1152,12 @@ def bare_main(auto=False):
 
     # Before `stage_outputs`, whose stage-count refusal is where this line helps most.
     print(dag_shape_notice(deps))
-    stages = wv.stage_outputs(order, deps, runnable)
+    stages = wv.stage_outputs(order, deps, runnable, tags_by_stack, levels)
     # The title is what `apply-comment`'s held-env remedy and CONTRACT.md tell reviewers to
     # read; rename all three together.
     print(
         f"::notice title=apply-all-detect::head={head} "
-        f"cells={len(cells)} pending={len(pending)} stages={stages['counts']} "
+        f"cells={len(cells)} pending={len(pending)} {lane_counts(stages)} "
         f"excluded_targeted={excluded} skipped_after_targeted={skipped} "
         f"review_held={held} waiting={len(waiting)} locked={len(locked)} overlap={len(overlap)} "
         f"attempted={len(attempted)} applied_exempt={applied_exempt} "
@@ -1183,6 +1183,13 @@ def bare_main(auto=False):
             **auto_report,
         }
     )
+
+
+def lane_counts(outputs):
+    """`lanes=<n> counts=<each lane's stage cell counts>` of `waves.stage_outputs`' `outputs`, for
+    a detect notice."""
+    lanes = json.loads(outputs["lanes"])
+    return f"lanes={len(lanes)} counts={[lane['counts'] for lane in lanes]}"
 
 
 def main():
@@ -1245,12 +1252,12 @@ def main():
 
     # Before `stage_outputs`, whose stage-count refusal is where this line helps most.
     print(dag_shape_notice(deps))
-    stages = wv.stage_outputs({}, deps, runnable)
+    stages = wv.stage_outputs({}, deps, runnable, tag_map, levels)
     print(
         f"::notice title=apply-detect::env={env} head={head} "
         f"cells={len(cells)} completed={len(completed)} pending={len(pending)} "
         f"waiting={len(waiting)} locked={len(locked)} "
-        f"stages={stages['counts']} empty={stages['empty']}"
+        f"{lane_counts(stages)} empty={stages['empty']}"
     )
     write_outputs(cap_cells=len(runnable), **stages, head_sha=head, base_sha=base_sha)
     write_report(

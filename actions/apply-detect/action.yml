@@ -32,10 +32,9 @@ inputs:
     required: false
     default: ""
 outputs:
-  levels: { description: "JSON list, one element per populated env-level in run order; each element is a JSON string of that level's `{\"L<i>-W<w>\": [cell row, ...]}` stage map. A targeted apply has one level.", value: "${{ steps.d.outputs.levels }}" }
-  stages: { description: "JSON list in run order of `{key, n, level, first}`: the stage key, its run position, its index into `levels`, and whether it is its level's first stage.", value: "${{ steps.d.outputs.stages }}" }
-  keys: { description: "JSON list of the stage keys in run order.", value: "${{ steps.d.outputs.keys }}" }
-  counts: { description: "JSON list of each stage's cell count in run order.", value: "${{ steps.d.outputs.counts }}" }
+  levels: { description: "JSON list, one element per populated (lane, env-level) pair, lane-major, so element 0 is lane 0's first level; each element is a JSON string of that pair's `{\"L<i>-W<w>\": [cell row, ...]}` stage map. A targeted apply has one level.", value: "${{ steps.d.outputs.levels }}" }
+  lanes: { description: "JSON list of `{lane, of, stages, keys, counts}`, one per lane: its position, the lane count, its `{key, n, level, first}` stages in run order (`n` its position in the lane, `level` its index into `levels`, `first` whether it is the first stage of its env-level in the lane), and its stage keys and cell counts in run order.", value: "${{ steps.d.outputs.lanes }}" }
+  bindings: { description: "JSON list of the sorted distinct GitHub Environments the cells of the run's first env-level bind, across lanes.", value: "${{ steps.d.outputs.bindings }}" }
   cells: { description: "JSON list of every cell's `{stack, environment}`, in run order.", value: "${{ steps.d.outputs.cells }}" }
   empty: { description: "'true' when no stage has a cell.", value: "${{ steps.d.outputs.empty }}" }
   head_sha: { description: "The echoed head SHA.", value: "${{ steps.d.outputs.head_sha }}" }
