@@ -46,6 +46,7 @@ CALLABLE_WORKFLOWS = [
     "comment-ops.yml",
     "deploy.yml",
     "drift.yml",
+    "lane.yml",
     "plan.yml",
     "release.yml",
     "stage.yml",

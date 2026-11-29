@@ -16,20 +16,17 @@ inputs:
 outputs:
   levels:
     description: >-
-      JSON list, one element per populated env-level in run order; each element is a JSON string
-      of that level's `{"L<i>-W<w>": [cell row, ...]}` stage map.
+      JSON list, one element per populated (lane, env-level) pair, lane-major, so element 0 is
+      lane 0's first level; each element is a JSON string of that pair's
+      `{"L<i>-W<w>": [cell row, ...]}` stage map.
     value: "${{ steps.detect.outputs.levels }}"
-  stages:
+  lanes:
     description: >-
-      JSON list in run order of `{key, n, level, first}`: the stage key, its run position, its
-      index into `levels`, and whether it is its level's first stage.
-    value: "${{ steps.detect.outputs.stages }}"
-  keys:
-    description: JSON list of the stage keys in run order.
-    value: "${{ steps.detect.outputs.keys }}"
-  counts:
-    description: JSON list of each stage's cell count in run order.
-    value: "${{ steps.detect.outputs.counts }}"
+      JSON list of `{lane, of, stages, keys, counts}`, one per lane: its position, the lane count,
+      its `{key, n, level, first}` stages in run order (`n` its position in the lane, `level` its
+      index into `levels`, `first` whether it is the first stage of its env-level in the lane),
+      and its stage keys and cell counts in run order.
+    value: "${{ steps.detect.outputs.lanes }}"
   empty:
     description: "'true' when no stage has a cell."
     value: "${{ steps.detect.outputs.empty }}"

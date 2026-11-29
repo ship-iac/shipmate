@@ -470,10 +470,12 @@ CALLERS = ["apply", "auto"]
 
 
 def _unflip(jobs, attempt=1, caller="apply", waves="failure"):
-    """The writes `apply-run.yml`'s `unflip` (check run id 950) decides for stage L0-W0, its
-    `waves` job ended `waves`."""
+    """The writes `apply-run.yml`'s `unflip` (check run id 950) decides for lane 0's stage L0-W0
+    in a run of two lanes, its `waves` job ended `waves`."""
     own = job(f"{caller} / run / unflip", None, jid=950, attempt=attempt)
-    rows, unresolved = apply_complete.unflip(UNFLIP_BY_WAVE, [own, *jobs], "950", "L0-W0", waves)
+    rows, unresolved = apply_complete.unflip(
+        UNFLIP_BY_WAVE, [own, *jobs], "950", "L0-W0", "2", waves
+    )
     return [w for r in rows for w in apply_complete.writes(r, "acme/demo")], unresolved
 
 
@@ -482,9 +484,11 @@ def test_unflip_completes_a_saved_cell_and_retries_its_absent_sibling(caller):
     """APP applied and saved its state, then its own check write failed; DNS is not listed yet,
     so the stage started and DNS is a lagging listing. Mutation: classify the stage `skipped`
     whenever a cell row exists -> DNS is written `Not run`."""
-    apply = job(f"{caller} / run / waves / L0-W0 / dev-eu / stacks/app / apply", "success")
+    apply = job(
+        f"{caller} / run / waves / lane 0 of 2 / L0-W0 / dev-eu / stacks/app / apply", "success"
+    )
     save = job(
-        f"{caller} / run / waves / L0-W0 / dev-eu / stacks/app / save",
+        f"{caller} / run / waves / lane 0 of 2 / L0-W0 / dev-eu / stacks/app / save",
         "failure",
         steps=_save_steps("success", "failure"),
     )
@@ -501,18 +505,39 @@ def test_unflip_writes_nothing_once_its_stages_complete_succeeded_or_was_skipped
     classify regardless -> APP is written `Cancelled`; drop `success`, or `skipped`, from the
     conclusions -> that case writes."""
     jobs = [
-        job("apply / run / waves / L0-W0 / complete", conclusion),
-        *cell("apply / run / waves / L0-W0 / dev-eu / stacks/app", "cancelled"),
+        job("apply / run / waves / lane 0 of 2 / L0-W0 / complete", conclusion),
+        *cell("apply / run / waves / lane 0 of 2 / L0-W0 / dev-eu / stacks/app", "cancelled"),
     ]
     assert _unflip(jobs) == ([], [])
+
+
+def test_unflip_reads_lane_0s_stage_only():
+    """Lane 1 also holds an `L0-W0`, whose `complete` succeeded and whose cells are listed;
+    lane 0's cells are not listed yet, so both are retried. Mutation: drop `lane 0 of <n>` from
+    the stage path -> lane 1's rows are not read either, but lane 0's own `complete` is missed:
+    `test_unflip_writes_nothing_once_its_stages_complete_succeeded_or_was_skipped` reddens;
+    read `lane 1` -> lane 1's `complete` reads as lane 0's: nothing written, red."""
+    jobs = [
+        job("apply / run / waves / lane 1 of 2 / L0-W0 / complete", "success"),
+        *cell("apply / run / waves / lane 1 of 2 / L0-W0 / dev-eu / stacks/app", "success"),
+    ]
+    assert _unflip(jobs) == BOTH_UNRESOLVED
 
 
 def test_unflip_classifies_when_the_complete_row_is_another_attempts():
     """Mutation: read the `complete` row of any attempt -> nothing is written."""
     jobs = [
-        job("apply / run / waves / L0-W0 / complete", "success"),
-        *cell("apply / run / waves / L0-W0 / dev-eu / stacks/app", "cancelled", attempt=2),
-        *cell("apply / run / waves / L0-W0 / dev-eu / stacks/dns", "cancelled", attempt=2),
+        job("apply / run / waves / lane 0 of 2 / L0-W0 / complete", "success"),
+        *cell(
+            "apply / run / waves / lane 0 of 2 / L0-W0 / dev-eu / stacks/app",
+            "cancelled",
+            attempt=2,
+        ),
+        *cell(
+            "apply / run / waves / lane 0 of 2 / L0-W0 / dev-eu / stacks/dns",
+            "cancelled",
+            attempt=2,
+        ),
     ]
     cancelled = {"body": {"status": "queued"}, "title": "Cancelled"}
     assert _unflip(jobs, attempt=2) == (
@@ -521,8 +546,14 @@ def test_unflip_classifies_when_the_complete_row_is_another_attempts():
     )
 
 
-LITERAL_L0 = "apply / run / waves / L0-W0 / ${{ matrix.environment }} / ${{ matrix.stack }}"
+LITERAL_L0 = (
+    "apply / run / waves / lane 0 of 2 / L0-W0 / ${{ matrix.environment }} / ${{ matrix.stack }}"
+)
 BOTH_UNRESOLVED = ([], ["dev-eu / stacks/app", "dev-eu / stacks/dns"])
+#: The lane matrix row before GitHub expands it, evidence that no lane ran; lane 1's stage
+#: matrix row is no evidence that lane 0's first stage never ran.
+LANE_LITERAL = "apply / run / waves / lane ${{ matrix.lane }} of ${{ matrix.of }}"
+LANE_1_STAGE_LITERAL = "apply / run / waves / lane 1 of 2 / ${{ matrix.key }}"
 
 
 @pytest.mark.parametrize(
@@ -531,12 +562,14 @@ BOTH_UNRESOLVED = ([], ["dev-eu / stacks/app", "dev-eu / stacks/dns"])
         pytest.param([], "skipped", id="waves-skipped"),
         pytest.param([job(LITERAL_L0, "skipped")], "failure", id="skipped-literal-row"),
         pytest.param([job(LITERAL_L0, "cancelled")], "cancelled", id="cancelled-literal-row"),
+        pytest.param([job(LANE_LITERAL, "cancelled")], "cancelled", id="lane-matrix-literal-row"),
     ],
 )
 def test_unflip_writes_not_run_on_evidence_the_stage_never_ran(jobs, waves):
-    """A skipped `waves` job, or a concluded literal cell matrix row of this attempt, and stage
-    L0-W1's check is not written. Mutations: ignore `waves_result` -> waves-skipped
-    unresolved; drop the literal-row evidence -> both literal cases unresolved."""
+    """A skipped `waves` job, or a concluded literal cell or lane matrix row of this attempt, and
+    stage L0-W1's check is not written. Mutations: ignore `waves_result` -> waves-skipped
+    unresolved; drop the literal-row evidence -> all three literal cases unresolved; drop the lane
+    matrix row from `unflip`'s evidence list -> lane-matrix-literal-row unresolved."""
     assert _unflip(jobs, waves=waves) == (
         [{"id": 2, **NOT_RUN}, {"id": 3, **NOT_RUN}, {"id": 1, **NOT_RUN}],
         [],
@@ -547,24 +580,39 @@ def test_unflip_writes_not_run_on_evidence_the_stage_never_ran(jobs, waves):
     "jobs",
     [
         pytest.param([], id="lagging-listing"),
-        pytest.param([job("apply / run / waves / L0-W0 / entry", "skipped")], id="skipped-entry"),
-        pytest.param([job("apply / run / waves / L0-W0 / complete", "failure")], id="complete-row"),
+        pytest.param(
+            [job("apply / run / waves / lane 0 of 2 / L0-W0 / entry", "skipped")],
+            id="skipped-entry",
+        ),
+        pytest.param(
+            [job("apply / run / waves / lane 0 of 2 / L0-W0 / complete", "failure")],
+            id="complete-row",
+        ),
         pytest.param([job(LITERAL_L0, None)], id="unconcluded-literal-row"),
         pytest.param([job(LITERAL_L0, "cancelled", attempt=2)], id="other-attempts-literal-row"),
+        pytest.param([job(LANE_LITERAL, None)], id="unconcluded-lane-matrix-literal-row"),
+        pytest.param(
+            [job(LANE_LITERAL, "cancelled", attempt=2)], id="other-attempts-lane-matrix-literal-row"
+        ),
+        pytest.param([job(LANE_1_STAGE_LITERAL, "cancelled")], id="lane-1-stage-literal-row"),
     ],
 )
 def test_unflip_retries_cells_with_no_evidence_the_stage_never_ran(jobs):
     """`waves` failed and no concluded literal row of this attempt is listed: a lagging listing
     must not write `Not run` over a held cell, so both cells are retried. Mutations: classify
     the stage `skipped` when no cell row is listed -> `Not run`; drop the conclusion or the
-    attempt check on the literal row -> that case writes `Not run`."""
+    attempt check on the literal row -> that case writes `Not run`; read the stage-matrix
+    literal under `waves` with any lane segment -> lane-1-stage-literal-row writes `Not run`; drop
+    the conclusion or the attempt check -> that lane-matrix case writes `Not run`."""
     assert _unflip(jobs) == BOTH_UNRESOLVED
 
 
 def test_unflip_holds_a_cell_an_earlier_attempt_applied_and_did_not_save(run_env):
     """The hold reads the cell's rows of any attempt; DNS, listed in no attempt, is retried.
     Mutation: drop the `ag.unsaved` branch of `_decide` -> APP is unresolved and unwritten."""
-    earlier = cell("apply / run / waves / L0-W0 / dev-eu / stacks/app", "success", "failure")
+    earlier = cell(
+        "apply / run / waves / lane 0 of 2 / L0-W0 / dev-eu / stacks/app", "success", "failure"
+    )
     held_body = {"status": "in_progress", "details_url": HELD_URL}
     assert _unflip(earlier, attempt=2) == (
         [
@@ -575,7 +623,7 @@ def test_unflip_holds_a_cell_an_earlier_attempt_applied_and_did_not_save(run_env
     )
 
 
-STAGE_LITERAL = "apply / run / waves / ${{ matrix.key }}"
+STAGE_LITERAL = "apply / run / waves / lane 0 of 2 / ${{ matrix.key }}"
 
 
 def test_unflip_writes_not_run_after_a_concluded_unexpanded_stage_matrix_row():
@@ -607,8 +655,8 @@ def test_unflip_on_a_rerun_with_a_skipped_waves_writes_not_run(run_env):
     `waves` failed instead, the same listing retries both. Mutation: ignore `waves_result` ->
     the skipped case is unresolved."""
     earlier = [
-        *cell("apply / run / waves / L0-W0 / dev-eu / stacks/dns", "success"),
-        *cell("apply / run / waves / L0-W0 / dev-eu / stacks/app", "success"),
+        *cell("apply / run / waves / lane 0 of 2 / L0-W0 / dev-eu / stacks/dns", "success"),
+        *cell("apply / run / waves / lane 0 of 2 / L0-W0 / dev-eu / stacks/app", "success"),
     ]
     assert _unflip(earlier, attempt=2, waves="skipped") == (
         [{"id": 2, **NOT_RUN}, {"id": 3, **NOT_RUN}, {"id": 1, **NOT_RUN}],
@@ -620,7 +668,7 @@ def test_unflip_on_a_rerun_with_a_skipped_waves_writes_not_run(run_env):
 def test_unflip_retries_a_listing_that_does_not_list_it(capsys):
     """Mutation: drop the unlisted-job check -> it refuses with the naming error."""
     with pytest.raises(SystemExit) as exc:
-        apply_complete.unflip(UNFLIP_BY_WAVE, [], "950", "L0-W0")
+        apply_complete.unflip(UNFLIP_BY_WAVE, [], "950", "L0-W0", "2")
     assert exc.value.code == apply_complete.UNRESOLVED_EXIT
     assert capsys.readouterr().err == (
         apply_complete.RETRY_PREFIX + "the run jobs listing does not list this unflip job\n"
@@ -628,23 +676,35 @@ def test_unflip_retries_a_listing_that_does_not_list_it(capsys):
 
 
 @pytest.mark.parametrize(
-    ("name", "key"),
+    ("name", "key", "lanes"),
     [
-        ("apply / run / waves / L0-W0 / complete", "L0-W0"),
-        ("apply / run / unflipped", "L0-W0"),
-        ("apply / run / unflip", ""),
-        ("apply / run / unflip", "wave0"),
+        ("apply / run / waves / lane 0 of 2 / L0-W0 / complete", "L0-W0", "2"),
+        ("apply / run / unflipped", "L0-W0", "2"),
+        ("apply / run / unflip", "", "2"),
+        ("apply / run / unflip", "wave0", "2"),
+        ("apply / run / unflip", "L0-W0", ""),
+        ("apply / run / unflip", "L0-W0", "two"),
     ],
-    ids=["complete-job", "longer-segment", "empty-key", "not-a-stage-key"],
+    ids=[
+        "complete-job",
+        "longer-segment",
+        "empty-key",
+        "not-a-stage-key",
+        "empty-lanes",
+        "not-a-count",
+    ],
 )
-def test_unflip_refuses_a_job_not_named_unflip_or_a_key_that_is_no_stage(name, key):
+def test_unflip_refuses_a_job_not_named_unflip_a_key_that_is_no_stage_or_no_lane_count(
+    name, key, lanes
+):
     """Mutations: drop the segment check -> complete-job and longer-segment classify; drop the
-    key check -> empty-key and not-a-stage-key classify."""
+    key check -> empty-key and not-a-stage-key classify; drop the lane check -> empty-lanes and
+    not-a-count classify."""
     own = job(name, None, jid=950)
     with pytest.raises(SystemExit) as exc:
-        apply_complete.unflip(UNFLIP_BY_WAVE, [own], "950", key)
+        apply_complete.unflip(UNFLIP_BY_WAVE, [own], "950", key, lanes)
     assert str(exc.value) == (
-        "::error::unflip needs its own job named '... / unflip' and a stage key"
+        "::error::unflip needs its own job named '... / unflip', a stage key and a lane count"
     )
 
 
@@ -652,7 +712,7 @@ def test_unflip_refuses_a_first_key_the_snapshot_lacks():
     """Mutation: restore `by_wave.get(wave) or {}` without the refusal -- no row, exit 0, red."""
     own = job("apply / run / unflip", None, jid=950)
     with pytest.raises(SystemExit) as exc:
-        apply_complete.unflip(UNFLIP_BY_WAVE, [own], "950", "L0-W2")
+        apply_complete.unflip(UNFLIP_BY_WAVE, [own], "950", "L0-W2", "2")
     assert str(exc.value) == "::error::the stage snapshot holds no stage 'L0-W2'"
 
 
@@ -1267,6 +1327,7 @@ def _select(
         "FAKE_LIST_STDERR": list_stderr,
         "SHIPMATE_MODE": "complete",
         "SHIPMATE_FIRST_KEY": "",
+        "SHIPMATE_LANE_COUNT": "",
         "SHIPMATE_WAVES_RESULT": "",
         "SHIPMATE_ENTRY_PHASE": "",
         **(extra_env or {}),
@@ -1569,6 +1630,7 @@ def test_unflip_mode_runs_the_unflip_classifier_on_each_listing(tmp_path):
         extra_env={
             "SHIPMATE_MODE": "unflip",
             "SHIPMATE_FIRST_KEY": "L0-W0",
+            "SHIPMATE_LANE_COUNT": "2",
             "SHIPMATE_WAVES_RESULT": "skipped",
             "SHIPMATE_BY_WAVE_JSON": json.dumps(by_wave),
         },
@@ -1668,7 +1730,7 @@ def test_the_write_step_writes_the_plan(tmp_path):
 
 def test_the_listing_step_reads_this_job_and_the_wave_results():
     """Mutations: drop `SHIPMATE_JOB_ID`; map `SHIPMATE_WAVE_RESULTS_JSON` to `by-wave`; drop
-    `SHIPMATE_ENTRY_PHASE`; drop `SHIPMATE_WAVES_RESULT`."""
+    `SHIPMATE_ENTRY_PHASE`; drop `SHIPMATE_WAVES_RESULT`; drop `SHIPMATE_LANE_COUNT`."""
     assert _step("List run jobs and decide each apply check's write")["env"] == {
         "GH_TOKEN": "${{ github.token }}",
         "SHIPMATE_BY_WAVE_JSON": "${{ inputs.by-wave }}",
@@ -1676,6 +1738,7 @@ def test_the_listing_step_reads_this_job_and_the_wave_results():
         "SHIPMATE_JOB_ID": "${{ inputs.job-id }}",
         "SHIPMATE_MODE": "${{ inputs.mode }}",
         "SHIPMATE_FIRST_KEY": "${{ inputs.first-key }}",
+        "SHIPMATE_LANE_COUNT": "${{ inputs.lane-count }}",
         "SHIPMATE_WAVES_RESULT": "${{ inputs.waves-result }}",
         "SHIPMATE_ENTRY_PHASE": "${{ inputs.phase }}",
     }

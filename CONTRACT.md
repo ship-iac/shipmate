@@ -23,11 +23,6 @@ environment name and the Terramate stack path (as emitted by
 order every cell job name uses. The check name uses the stack path, never a
 display name.
 
-An apply check named in the earlier `apply / <stack> / <env>` order is not
-read, with one exception: the old name of stack `A` in environment `B`,
-`apply / A / B`, is the new name of stack `B` in environment `A`, and is read
-as that cell.
-
 The engine creates no plan check: it is the plan matrix job's own
 auto-generated check-run, whose name is the job's `name:` (`<env> / <stack>`),
 and GitHub names a called workflow's check runs `<caller job> / <callee job>`.
@@ -154,8 +149,8 @@ refuses the run before any cell applies.
    that refuses the plan summary.
 2. Flipped to `in_progress` when its stage is released, linked to the apply run,
    its start time set to the release, so GitHub's duration counts from the
-   release. In an apply run, `apply-run.yml`'s `lock` releases the first
-   stage (First level, below).
+   release. In an apply run, `apply-run.yml`'s `lock` releases lane 0's
+   first stage (First level, below).
 3. Written once the cell's outcome is read. The summary is never rewritten; the
    error goes in the title. A check returned to `queued` keeps its last start
    time. A cell's `save` job writes its `success`, at its step
@@ -171,7 +166,7 @@ refuses the run before any cell applies.
 | applied, state saved | `completed` / `success`, linked to the cell's apply job, titled with the plan's counts. A check created before its record carried a title keeps its current title, so one retitled `Failed: ...` keeps that title after a later success |
 | failed | `queued`, titled `Failed: <first error line>`, linked to the failed job: the cell's apply job, or its `save` job when the apply never ran |
 | cancelled | `queued`, titled `Cancelled` |
-| not run: the cell's job never started, after its stage was released or, for the first stage, after a `lock` that ended before the flip without recording a refusal (`unflip`, below) | `queued`, titled `Not run` |
+| not run: the cell's job never started, after its stage was released or, for lane 0's first stage, after a `lock` that ended before the flip without recording a refusal (`unflip`, below) | `queued`, titled `Not run` |
 | any other conclusion (`timed_out`, `action_required`, `neutral`, `stale`, an unknown value) | `queued`, titled `Not applied (<conclusion>)` |
 | held: in some attempt of the run, the apply may have run and its state is not known saved | `in_progress`, titled `State not saved`, linked to the run page. The apply result comment names the cell under `state not saved:`, links its `save` job's log and names [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and its state was not saved` |
 | unresolved: the run cannot read the cell's outcome | none: the check is left as it was and the run fails; the next apply of the cell reads a check left `in_progress` as **Dead runs** and **Failed completion** describe |
@@ -184,8 +179,8 @@ read.
 
 A cell's state counts as saved when its `save` job's `Save the cell's state`
 step succeeded, whatever the job's conclusion. A `save` job that fails after
-that step, at the check write, saved the state: its stage fails, so later
-stages do not start, and the stage's `complete` writes the
+that step, at the check write, saved the state: its stage fails, so its
+lane's later stages do not start, and the stage's `complete` writes the
 cell's check `success`. The apply result comment then shows that cell applied,
 the cells that did not start `not attempted`, and
 ``retry with `shipmate apply` ``: comment `shipmate apply` again, which applies
@@ -259,24 +254,28 @@ A merge deploy whose own `complete` fails this way leaves the checks
   §`The apply step ran and its state was not saved`, then apply the stack
   through a new pull request touching it.
 
-**First level.** In an apply run, `apply-run.yml`'s `lock` snapshots the first
-populated env-level's checks and releases its first stage, so that stage's
-`entry` job skips, and the first level's stages write on `lock`'s check ids.
-Every later level, and every level of a merge deploy, snapshots its own. When
+**First level.** In an apply run, `apply-run.yml`'s `lock` runs the
+environment pre-flight (§Env model) over every cell of the run's first
+populated env-level, in every lane (§Fan-out), then snapshots lane 0's first
+level's checks and releases lane 0's first stage, so that stage's `entry` job
+skips, and lane 0's first-level stages write on `lock`'s check ids. Every other
+lane's first stage, every later level, and every level of a merge deploy
+pre-flights and snapshots its own, so a check record that lane's snapshot
+refuses stops that lane after lane 0 has started. When
 `waves` does not succeed after `lock` ran (a run cancelled between them, a
-`lock` that failed after its snapshot, or a stage that failed or was
-cancelled), `apply-run.yml`'s `unflip` job writes the first stage's checks
+`lock` that failed after its snapshot, or a stage of any lane that failed or was
+cancelled), `apply-run.yml`'s `unflip` job writes lane 0's first stage's checks
 from its cells' jobs as `complete` would, unless that stage's own `complete`
 succeeded or was skipped. A cell of it with no job is written `queued`, titled
-`Not run`, only when `waves` was skipped or `unflip`'s run attempt lists the
-first stage's cell matrix, or the `waves` stage matrix, ended unexpanded;
+`Not run`, only when `waves` was skipped or `unflip`'s run attempt lists that
+stage's cell matrix, lane 0's stage matrix, or the lane matrix ended unexpanded;
 otherwise it reads as a lagging
 listing, is retried for about 2 minutes, and is then left as it was while
 `unflip` fails. A refusal `lock` records before the flip (a
 changed review decision, a cell lock another pull request holds, a missing or
 unprotected environment, a failed check listing) skips `unflip`. A `lock` that
 ends before the flip without recording one (a failed key check or token mint, a
-cancel) still runs `unflip`, which retitles the first stage's `queued` checks `Not run`.
+cancel) still runs `unflip`, which retitles lane 0's first stage's `queued` checks `Not run`.
 After a lost `lock` runner, `unflip` lists the head's checks again and fails
 when the listing holds fewer rows than its total count. Accepted limits:
 
@@ -502,11 +501,16 @@ off the pull request's checks list.
   inside an auto-created environment holds no reviewers, no wait timer and no
   deployment branch policy, against the right code and the right state.
 - **A binding that names no existing environment, or one with no deployment
-  branch policy, is refused before its stage applies.** The pre-flight —
-  `apply-run.yml`'s `lock` for an apply run's first populated level, and
-  `stage.yml`'s `entry` for every later level and every level of a merge
-  deploy: the whole level at its first stage, then each later stage's own
-  cells again — reads the `env_binding` of
+  branch policy, is refused before its stage applies.** The pre-flight runs:
+  - in `apply-run.yml`'s `lock`, over every cell of an apply run's first
+    populated env-level, in every lane;
+  - in `stage.yml`'s `entry` at a lane's first stage of an env-level, over the
+    lane's whole level: in a merge deploy at every level, in an apply run at
+    every level except lane 0's first;
+  - in `entry` at each later stage of such a level, over that stage's own cells
+    again.
+
+  It reads the `env_binding` of
   every cell it covers, lists the repository's environments once,
   and fails the run naming every binding the repository does not have, plus
   both ways to fix it: create that environment, or correct the environment's
@@ -516,8 +520,7 @@ off the pull request's checks list.
   policy (custom branches or protected branches) is the consumer's choice. It is
   what refuses a binding naming no environment: it compares existence and the
   presence of a branch policy, not table content, and a cell resolves its variables
-  from the table whatever it bound. It runs at each env-level's first stage and
-  again at each later stage of the level, except in an apply run's first level, so a run can
+  from the table whatever it bound. A run can therefore
   have completed earlier stages' applies before a later stage is refused — a
   partial deploy, not an unverified apply: every stage's environments are
   verified before it applies.
@@ -532,11 +535,11 @@ off the pull request's checks list.
     call site already grants `actions: read` for its stages, so
     the `uses:` permission cap is already high enough; `lock` and `entry`
     request `actions: read` and `checks: read` themselves. A hand-written wrapper
-    calling `waves.yml` or `stage.yml` must grant it. The environment check uses no
+    calling `waves.yml`, `lane.yml` or `stage.yml` must grant it. The environment check uses no
     App key or App permission. The pre-flight job binds `shipmate-engine`, verifies
     the App key arrived and mints an App token whose only use is to prove the
     key authenticates, so a missing, revoked or wrong key fails the pre-flight
-    job (`lock` for the first level, `entry` for later ones) before its stage.
+    job (`lock` for the first level, `entry` for the others) before its stage.
   - Deliberately out of scope, so what it promises stays readable: the
     plan-side environments, which engine `plan.yml` and `drift.yml` bind but
     this pre-flight does not enumerate; an environment whose branch policy names
@@ -2196,8 +2199,8 @@ is stale, and `queue` cancels it only when this run's own listed `ref` is the
 live head (a run whose own title is not listed at the live head cancels nothing;
 stale runs stay until a run at the live head cancels them or they reach `review`,
 which refuses the moved head), its jobs listing is complete, both head reads agree, and its `run` call (jobs listed `<caller> / run / ...`; a
-cell's jobs are exactly `<caller> / run / waves / L<i>-W<w> / <env> / <stack> / apply` and
-`... / save`, seven segments, so a caller job name containing ` / ` never matches
+cell's jobs are exactly `<caller> / run / waves / lane <k> of <n> / L<i>-W<w> / <env> / <stack> / apply` and
+`... / save`, eight segments, so a caller job name containing ` / ` never matches
 and such a run is kept) either:
 
 - (a) waits for `shipmate-apply-<pr_number>`: its job named exactly
@@ -2205,7 +2208,14 @@ and such a run is kept) either:
   call has run (a full re-run's earlier attempt may have applied); or
 - (b) waits on environment approval: every unfinished job of the call is a
   cell's `apply` job listed `waiting`, or that cell's `save` job, which has not
-  started.
+  started, and the listing shows every lane `lane <k> of <n>` of the call, `<k>`
+  from 0 to `<n>` - 1 and one `<n>` throughout, with such an unfinished job. A
+  finished lane cannot be told from one between its stages, so a run with a
+  finished lane beside a lane waiting on approval is kept. To free the queue,
+  reject the old run's pending deployment, or cancel that run, from its run page.
+
+`queue` reads a stale run's jobs again right before its cancel and cancels it
+only when they still show (a) or (b).
 
 Anything else keeps the run, whatever its status. A run past `review` with a job
 `pending` on its own concurrency group is kept: the engine cancels only a run
@@ -2242,7 +2252,9 @@ when it cancelled no run:
 - ``[the apply run](<url>) cancelled [an apply run](<url>) of this pull request waiting at an older head (<short sha>).``
   One per cancelled run.
 - ``[the apply run](<url>) may wait for an earlier apply run of this pull request; its apply runs could not all be listed.``
-  Alone, when the runs listing is incomplete.
+  Alone, when the runs listing is incomplete and this run's own call's `review`
+  is not listed running or done, read as for the first sentence; an `auto` run
+  posts nothing then.
 
 A reply holding the first sentence starts with the line
 ``<!-- shipmate:waits-<run id> -->``, `<run id>` this run's; no other queue reply carries it.
@@ -2279,16 +2291,18 @@ A cancelled stale run writes, by where it waited:
   apply checks and `shipmate / gate` stay as they were, and it posts no reply of
   its own after the cancel: it never claimed its comment. Its `queue` job may
   already have posted a waits reply.
-- On an `<env>-apply` environment's approval (b): the waiting stage ends `cancelled`,
-  so its `complete` returns its flipped checks to `queued` titled
-  `Cancelled`, and the run's cancel starts no later stage, so their checks stay `queued`
-  (§Apply check lifecycle): all stay pending. `summary` runs after a
+- On an `<env>-apply` environment's approval (b): each lane's waiting stage ends `cancelled`,
+  and its `complete` writes each cell's check from that cell's own jobs (§Apply check
+  lifecycle): a cell whose `apply` waited returns to `queued` titled `Cancelled`, a
+  cell of the stage whose `apply` and `save` had already succeeded keeps its `success`,
+  and any other finished cell is written per that table. The run's cancel starts no later stage in any lane, so their checks stay
+  `queued`. `summary` runs after a
   successful `review`, posts the apply comment and refreshes the old head's gate,
   so `outcome` stays silent.
 
 These limits are accepted:
 
-- A stale run's job can start between `queue`'s jobs read and its cancel, and
+- A stale run's job can start between `queue`'s last jobs read and its cancel, and
   the cancel then stops it mid-run; only a cell whose `ref` is the live head
   passes `pre-apply`, so that window needs a force-push back to the stale head.
 - A run that changes status between two of the per-status listings, or within
@@ -2566,11 +2580,11 @@ check/status/comment/issue that crosses a workflow-run boundary:
   `actions/summary`, completed by `actions/cell-complete` in each cell's `save`
   job in `cell.yml`, by `actions/apply-complete` in `stage.yml`'s
   `complete` job, and by `apply-run.yml`'s `unflip` for
-  a first stage whose own `complete` did not succeed and was not skipped (all
+  lane 0's first stage when its own `complete` did not succeed and was not skipped (all
   bound to `shipmate-engine`) — creator and completers each mint an App installation token, so completion works across the create/complete
   workflow-run boundary (check runs are only updatable by the app that
   created them; using the same App on both sides keeps that identity
-  consistent). Each stage's `entry` job, and `apply-run.yml`'s `lock` for the
+  consistent). Each stage's `entry` job, and `apply-run.yml`'s `lock` for lane 0's
   first stage, flip them `in_progress` first. A completion sends
   `output` only with the check's own summary, read back first, so the plan a
   changed cell's check was created with stays on it (§Apply check lifecycle).
@@ -2782,7 +2796,7 @@ not this deleter's lock, and done; still on the same commit refuses.
 | Event | Job | Effect |
 | --- | --- | --- |
 | `shipmate apply`, bare or targeted | `apply-run.yml` `detect` | Refuses the whole run first when a cell it would apply is behind the base (§`apply_mode: auto`, Behind the base, bare and targeted). Reads the locks of the pending cells' environments; a bare apply reads none in an environment held for review or excluded as targeted. A pending cell another pull request, or an unknown holder, locks stays pending and out of the waves, exactly like a waiting cell: the cells that run after it wait, and on a bare apply the environments `needs` orders after its environment are skipped (§Env apply order). The apply result comment names it on a locked line (§Apply result comment) |
-| the same run | `apply-run.yml` `lock`, after `review` and `detect` and before the first stage | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply, then runs the first populated env-level's pre-flight and the first stage's release (§Apply check lifecycle, First level). A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
+| the same run | `apply-run.yml` `lock`, after `review` and `detect` and before the first stage | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply, then runs the first populated env-level's pre-flight and lane 0's first stage's release (§Apply check lifecycle, First level). A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
 | merge | consumer `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the merge deploy refuses the cell, and the next pull request's `--evict` releases it |
 | merge deploy | `deploy.yml` `detect` | Reads the locks of the pending cells' environments. A pending cell another pull request, or an unknown holder, locks refuses the whole run before any stage, and no cell applies (below) |
 | merge deploy | `deploy.yml` stage cell | Refuses the cell when a pull request other than the merged one, or an unknown holder, holds its lock (below) |
@@ -3695,7 +3709,7 @@ The nine jobs:
   it holds the App key only for a head `summary` would admit, except after a
   failed `facts` on an owned claim, when no head is known; it checks nothing
   out. It runs on `ubuntu-slim` whatever `runs_on` the caller passes.
-- **`apply.yml` / `apply-run.yml` / `waves.yml` / `stage.yml` /
+- **`apply.yml` / `apply-run.yml` / `waves.yml` / `lane.yml` / `stage.yml` /
   `cell.yml` / `deploy.yml`** (engine, reached through the `apply` and `deploy` jobs —
   `workflow_dispatch` via comment-ops, or `push` to the default branch) — the
   jobs that mint an App token (claiming the command comment, reading the review decision, telling the
@@ -3878,7 +3892,7 @@ and `docs/github-app.md` §Key-exposure boundary for a branch-authored workflow.
 - `plan.yml`, `drift.yml`, `apply.yml`, `deploy.yml`, `unlock.yml`,
   `comment-ops.yml` and `release.yml` take a `runs_on` input, default `ubuntu-26.04-arm`;
   `apply.yml` passes it to `apply-run.yml`, and `apply-run.yml` and `deploy.yml`
-  pass it through `waves.yml` to `stage.yml`, where it is required. It sets the runner of
+  pass it through `waves.yml` and `lane.yml` to `stage.yml`, where it is required. It sets the runner of
   every engine job but eighteen, which run on
   `ubuntu-slim` whatever `runs_on` the caller passes: `plan.yml`'s `claim`, `facts`, `defer`,
   `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters`, `unflip` and `summary`, `deploy.yml`'s `summary`,
@@ -4013,10 +4027,10 @@ and `docs/github-app.md` §Key-exposure boundary for a branch-authored workflow.
   (§Environment table).
 - Applies run in waves: the `after` relationships between Terramate stacks
   form a DAG over the full run-graph, and applies execute in topological
-  levels of that DAG — all units at one level must complete before the next
-  level's units start. A wave spans every environment of its env-level (§Env
-  apply order), so `after` orders cells across environments: a cell waits on
-  every lower wave of its env-level, in any environment. A cycle in the
+  levels of that DAG. A wave spans every environment of its env-level (§Env
+  apply order), so `after` orders cells across environments. Within a lane
+  (below), every cell of a lower wave completes before a cell of the next
+  wave starts. A cycle in the
   `after`/`before` graph, a stack ordered after itself included, has no first
   level. Every plan but a drift sweep refuses it, a plan with no cell
   included. Every apply form and the merge deploy refuse it. Each refuses when
@@ -4025,31 +4039,47 @@ and `docs/github-app.md` §Key-exposure boundary for a branch-authored workflow.
   covers the whole tree, so a cycle anywhere refuses every pull request's plan.
 - An apply runs in stages, one per populated pair of env-level `<i>` (§Env
   apply order) and wave `<w>`, the stack's level in the full run-graph, keyed
-  `L<i>-W<w>`. A pair with no cell in the run takes no stage. The stages run
-  one at a time, ordered by `<i>`, then `<w>`, each as the job
-  `<caller> / waves / L<i>-W<w>` (`apply / run / waves / ...` in an apply run,
-  `deploy / waves / ...` in a merge deploy), its cells
-  `... / L<i>-W<w> / <env> / <stack> / apply` and `... / save` in parallel.
-  A stage that fails starts no later stage, and neither does a run cancel. A
-  stage whose cell ends `cancelled` without a run cancel (a job timeout) lets
-  the next stage's `entry` start, and that `entry` refuses:
+  `L<i>-W<w>`. A pair with no cell in the run takes no stage.
+- The stages run in lanes. Two cells share a lane when one runs after the
+  other (the cell order below), directly or through other stacks, unchanged
+  ones included; a run that populates more than one env-level is one lane,
+  since `needs` orders every cell of a later level after every cell of an
+  earlier one. Lanes that hold the same stage keys merge into one. Lane 0
+  holds the run's first stage. Each lane runs as the job
+  `<caller> / waves / lane <k> of <n>` (`apply / run / waves / ...` in an apply
+  run, `deploy / waves / ...` in a merge deploy), `<n>` the lane count, and
+  the lanes run side by side. A lane's stages run one at a time, ordered by
+  `<i>`, then `<w>`, each as the job `... / lane <k> of <n> / L<i>-W<w>`, its
+  cells `... / L<i>-W<w> / <env> / <stack> / apply` and `... / save` in
+  parallel. Two lanes can hold the same stage key. Each lane's cells wait on
+  their own `<env>-apply` approvals, so approvals arrive per lane.
+- A stage that fails starts no later stage of its lane; the other lanes run to
+  their end, and `waves` ends `failure` (`cancelled` after a job timeout or
+  a run cancel). Lanes merged into one share its
+  fate: a failure or a slow approval in one holds the other's later stages. A
+  run cancel starts no later stage in any lane. A stage whose cell ends
+  `cancelled` without a run cancel (a job timeout) lets its lane's next
+  stage's `entry` start, and that `entry` refuses:
   `::error::stage <key> cannot start: cell <env> / <stack> of stage <key> concluded cancelled in its apply job`.
   Each stage after
-  the first starts only when this run attempt's jobs show every cell of every
-  earlier stage with `apply` and `save` jobs that succeeded; otherwise, after
+  its lane's first starts only when this run attempt's jobs show every cell of
+  every earlier stage of its lane with `apply` and `save` jobs that succeeded; otherwise, after
   up to 2 minutes of re-reads, it refuses before its release with
   `::error::stage <key> cannot start: <reason>`, where `<reason>` names the
   first unproven cell or the stage's observed and expected cell counts. An
   earlier stage whose cell matrix ended unexpanded with no cell job refuses at
   once: `the cell matrix of stage <key> never expanded: it concluded <conclusion>`.
 - Detect refuses before any cell runs when the apply spans more than 256
-  stages:
+  stages, counted across lanes:
   `::error::the apply spans <n> stages (> 256), one per populated env-level and stack-wave pair; split the change.`;
-  when a stage holds more than 256 cells:
-  `::error::stage <key> holds <n> cells (> 256); split the change.`; when one
-  env-level's stage map, `<i>` of its stage keys `L<i>-W<w>`, is more than
-  128,000 UTF-8 bytes, what one environment variable carries:
-  `::error::env-level L<i> holds <n> cells whose stage map is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.`;
+  when a stage holds more than 256 cells, across lanes:
+  `::error::stage <key> holds <n> cells (> 256); split the change.`; when it
+  spans more than 256 lanes:
+  `::error::the apply spans <n> lanes (> 256), one per set of cells that order against each other; split the change.`;
+  when one lane's stage map for env-level `<i>` (the `<i>` of its stage keys
+  `L<i>-W<w>`) is more than 128,000 UTF-8 bytes, what one environment variable
+  carries:
+  `::error::lane <k> env-level L<i> holds <n> cells whose stage map is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.`;
   and when its outputs total more than 500,000 characters:
   `::error::the outputs for <n> cells total <m> characters (> 500000), past what a job's outputs carry; split the change.`
 - A cell `(stack, env)` runs after these cells of each stack its stack is
@@ -5986,8 +6016,9 @@ overlap cells as `overlap=<n>` and the attempted cells as `attempted=<n>`, and n
 
 The engine ships this as the reusable workflow `.github/workflows/waves.yml`,
 which the engine's own `deploy.yml` and `apply-run.yml` reusable workflows
-call once, passing every stage; it runs each stage through `stage.yml`, one at
-a time in env-level, then wave order (see Fan-out).
+call once, passing every stage; it runs the lanes side by side through
+`lane.yml`, which runs a lane's stages through `stage.yml`, one at a time in
+env-level, then wave order (see Fan-out).
 
 The engine ships the merge-deploy path as the reusable workflow
 `.github/workflows/deploy.yml` (deploy-detect → stages via
@@ -5997,7 +6028,7 @@ stages, `warm` saves the provider cache entry of each distinct lock and the
 OpenTofu cache entry (§Terramate safeguards); the
 run waits for it, but no job, the gate, the cells or the lock release read it), the
 apply path as `.github/workflows/apply.yml` (guard on a refused dispatch; otherwise queue beside
-`apply-run.yml`, one run per pull request at a time: review, which claims the comment, beside detect, waiters after review → cell lock acquisition and the first level's pre-flight and the first stage's release →
+`apply-run.yml`, one run per pull request at a time: review, which claims the comment, beside detect, waiters after review → cell lock acquisition and the first level's pre-flight and lane 0's first stage's release →
 stages via `waves.yml` → unflip when the stages did not succeed → result comment + gate refresh;
 then the outcome reply when no result comment posted; a targeted apply is one
 env-level, a bare one every pending environment in `needs` order, an `auto` one

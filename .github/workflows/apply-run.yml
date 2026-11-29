@@ -45,8 +45,8 @@ concurrency:
   queue: max
 jobs:
   review:
-    # No `if:`: reads the decision server-side for every form `apply.yml` admits to the call,
-    # and with `detect` binds `ref` to the open PR's head (CONTRACT.md §Comment-ops).
+    # No `if:`: reads the decision server-side for every admitted run, and with `detect` binds
+    # `ref` to the open PR's head (CONTRACT.md §Comment-ops).
     runs-on: ubuntu-slim
     # Reaches the App key the same way `summary` does.
     environment: { name: shipmate-engine, deployment: false }
@@ -172,9 +172,8 @@ jobs:
     # An unwritten `empty` reads '', runs `waves` and dies at fromJSON.
     outputs:
       levels: ${{ steps.d.outputs.levels }}
-      stages: ${{ steps.d.outputs.stages }}
-      keys: ${{ steps.d.outputs.keys }}
-      counts: ${{ steps.d.outputs.counts }}
+      lanes: ${{ steps.d.outputs.lanes }}
+      bindings: ${{ steps.d.outputs.bindings }}
       cells: ${{ steps.d.outputs.cells }}
       empty: ${{ steps.d.outputs.empty }}
       head_sha: ${{ steps.d.outputs.head_sha }}
@@ -240,9 +239,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Locks every cell the run applies, then runs the first level's pre-flight and snapshot and
-  # releases its first stage. A cell another pull request took after `detect` read the locks
-  # refuses the run; a new `shipmate apply` recomputes.
+  # Locks every cell the run applies, then pre-flights the run's first env-level across lanes,
+  # snapshots lane 0's first level and releases its first stage. A cell another pull request took
+  # after `detect` read the locks refuses the run; a new `shipmate apply` recomputes.
   lock:
     needs: [review, detect]
     if: ${{ !failure() && !cancelled() && needs.review.outputs.admitted == 'true' }}
@@ -286,7 +285,7 @@ jobs:
         if: ${{ needs.detect.outputs.empty != 'true' }}
         uses: $/actions/verify-environments
         with:
-          waves-json: ${{ fromJSON(needs.detect.outputs.levels)[0] }}
+          bindings: ${{ needs.detect.outputs.bindings }}
       - id: snap
         if: ${{ needs.detect.outputs.empty != 'true' }}
         uses: $/actions/apply-snapshot
@@ -300,7 +299,7 @@ jobs:
         with:
           mode: release
           by-wave: ${{ steps.snap.outputs.by_wave }}
-          key: ${{ fromJSON(needs.detect.outputs.keys)[0] }}
+          key: ${{ fromJSON(needs.detect.outputs.lanes)[0].keys[0] }}
           deploy: false
           pr-number: ${{ inputs.pr_number }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
@@ -315,10 +314,8 @@ jobs:
     uses: ./.github/workflows/waves.yml
     permissions: { contents: read, checks: read, actions: read, pull-requests: read, id-token: write }
     with:
-      stages: ${{ needs.detect.outputs.stages }}
+      lanes: ${{ needs.detect.outputs.lanes }}
       levels: ${{ needs.detect.outputs.levels }}
-      keys: ${{ needs.detect.outputs.keys }}
-      counts: ${{ needs.detect.outputs.counts }}
       head_sha: ${{ needs.detect.outputs.head_sha }}
       runs_on: ${{ inputs.runs_on }}
       tools: ${{ needs.detect.outputs.tools }}
@@ -331,9 +328,9 @@ jobs:
     # consumer's `complete` jobs and cells' `save` jobs would hold no key, its applies would
     # execute, and their apply checks would strand pending forever.
     secrets:
-      # Declare a new secret in waves.yml and stage.yml in the same change that maps it here: a
-      # `./` callee is read at this commit, and mapping a secret it does not declare is a hard
-      # load-time error, unlike an undeclared action input, which is silently ignored.
+      # Declare a new secret in waves.yml, lane.yml and stage.yml in the same change that maps it
+      # here: a `./` callee is read at this commit, and mapping a secret it does not declare is a
+      # hard load-time error, unlike an undeclared action input, which is silently ignored.
       SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
       SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
       SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
@@ -362,7 +359,8 @@ jobs:
       - uses: $/actions/apply-complete
         with:
           mode: unflip
-          first-key: ${{ fromJSON(needs.detect.outputs.keys)[0] }}
+          first-key: ${{ fromJSON(needs.detect.outputs.lanes)[0].keys[0] }}
+          lane-count: ${{ fromJSON(needs.detect.outputs.lanes)[0].of }}
           waves-result: ${{ needs.waves.result }}
           by-wave: ${{ needs.lock.outputs.by_wave || steps.resnap.outputs.by_wave }}
           job-id: ${{ job.check_run_id }}

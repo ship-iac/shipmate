@@ -9,16 +9,19 @@ inputs:
     required: false
     default: ""
   job-id:
-    description: This job's own check run id (`job.check_run_id`), whose listed name names its stage (`... / waves / L<i>-W<w> / complete`), or `... / run / unflip` with `mode` `unflip`.
+    description: This job's own check run id (`job.check_run_id`), whose listed name names its stage (`... / waves / lane <k> of <n> / L<i>-W<w> / complete`), or `... / run / unflip` with `mode` `unflip`.
     required: true
   mode:
-    description: "`complete` writes the stage of this job; `unflip` writes the first stage, `first-key`, unless that stage's own `complete` job of this attempt succeeded or was skipped."
+    description: "`complete` writes the stage of this job; `unflip` writes lane 0's first stage, `first-key`, unless that stage's own `complete` job of this attempt succeeded or was skipped."
     default: complete
   first-key:
-    description: With `mode` `unflip`, the first stage's key.
+    description: With `mode` `unflip`, lane 0's first stage's key.
+    default: ""
+  lane-count:
+    description: With `mode` `unflip`, the run's lane count, `<n>` of lane 0's job name `lane 0 of <n>`.
     default: ""
   waves-result:
-    description: With `mode` `unflip`, the calling `waves` job's result. `skipped` writes the first stage's unlisted cells `Not run`; any other value retries them, as does a listing with no concluded literal matrix row of that stage.
+    description: With `mode` `unflip`, the calling `waves` job's result. `skipped` writes lane 0's first stage's unlisted cells `Not run`; any other value retries them, as does a listing with no concluded literal matrix row of that stage, of lane 0's stage matrix or of the lane matrix.
     default: ""
   phase:
     description: With `mode` `complete`, the stage `entry` job's `phase` output. `refused` writes nothing; `releasing` or empty writes the stage.
@@ -52,6 +55,7 @@ runs:
         SHIPMATE_JOB_ID: ${{ inputs.job-id }}
         SHIPMATE_MODE: ${{ inputs.mode }}
         SHIPMATE_FIRST_KEY: ${{ inputs.first-key }}
+        SHIPMATE_LANE_COUNT: ${{ inputs.lane-count }}
         SHIPMATE_WAVES_RESULT: ${{ inputs.waves-result }}
         SHIPMATE_ENTRY_PHASE: ${{ inputs.phase }}
       # `apply-complete list` paginates because a 256-cell stage exceeds the 100-per-page cap.
@@ -68,7 +72,7 @@ runs:
         : > "$RUNNER_TEMP/stranded.txt"
         ok=""
         # ~2 minutes, not the ~30s a lag needs: exhausting it fails the stage, and the
-        # fail-fast stage matrix then starts no later stage, halting a multi-region deploy
+        # fail-fast stage matrix then starts no later stage of its lane, halting a multi-region deploy
         # over infrastructure that already applied.
         delays=(2 3 5 10 10 10 10 10 10 10 10 10 10)
         attempts=$(( ${#delays[@]} + 1 ))

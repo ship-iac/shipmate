@@ -3,8 +3,8 @@
 Invariants:
 - every cell job -- `plan`, `drift`, `unlock` and `cell.yml`'s `apply` -- binds the row's
   `env_binding` (`${{ matrix.env_binding }}`, or `fromJSON(inputs.cell)`'s in `cell.yml`) and
-  nothing else; `waves.yml`'s `stage` and `stage.yml`'s `cell`, which call a workflow, bind none,
-  which a calling job cannot.
+  nothing else; `waves.yml`'s `lane`, `lane.yml`'s `stage` and `stage.yml`'s `cell`, which call a
+  workflow, bind none, which a calling job cannot.
   `env-config`'s `resolve` stamps that value on every detect row, so the binding is decided in
   one place, from the default branch's environment table; a job that computes its own is the
   regression. Where the bound environment does not exist, `entry`'s pre-flight refuses the
@@ -76,14 +76,19 @@ def test_every_cell_job_binds_the_resolved_environment():
 
 #: Matrix jobs that bind no environment, written by hand. `warm` runs `init -backend=false` on
 #: the merged commit to fill the provider cache: no backend, no credentials, and a protected apply
-#: environment would hold each leg for a reviewer. `stage` calls `stage.yml` and `cell` calls
-#: `cell.yml`, whose `apply` binds.
-UNBOUND_MATRIX = {("deploy.yml", "warm"), ("waves.yml", "stage"), ("stage.yml", "cell")}
+#: environment would hold each leg for a reviewer. `lane` calls `lane.yml`, `stage` calls
+#: `stage.yml` and `cell` calls `cell.yml`, whose `apply` binds.
+UNBOUND_MATRIX = {
+    ("deploy.yml", "warm"),
+    ("waves.yml", "lane"),
+    ("lane.yml", "stage"),
+    ("stage.yml", "cell"),
+}
 
 
 def test_the_unbound_matrix_jobs_bind_no_environment():
     """Mutations: add `environment: ${{ matrix.env_binding }}` to `deploy.yml`'s `warm`, then to
-    `stage.yml`'s `cell`."""
+    `stage.yml`'s `cell`, then to `waves.yml`'s `lane`, then to `lane.yml`'s `stage`."""
     for workflow, job_id in sorted(UNBOUND_MATRIX):
         assert "environment" not in workflow_jobs(workflow)[job_id]
 

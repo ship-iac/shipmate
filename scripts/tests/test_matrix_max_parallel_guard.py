@@ -3,8 +3,10 @@ jobs at once; apply cells and unlock do not.
 
 Only jobs binding `<env>-apply` are exempt: its reviewers and wait timer would fire again for
 every batch, so a stage's cells and unlock stay uncapped. `warm` binds no environment, so it is
-capped. `waves.yml`'s stage matrix binds nothing and runs one stage at a time, in order, and a
-failed stage stops the later ones (`max-parallel: 1`, `fail-fast: true`).
+capped. `waves.yml`'s lane matrix binds nothing and runs every lane at once, and a failed lane
+stops none of the others (`fail-fast: false`, no `max-parallel`). `lane.yml`'s stage matrix binds
+nothing and runs one stage at a time, in order, and a failed stage stops the later ones
+(`max-parallel: 1`, `fail-fast: true`).
 
 Threat model: an accidental regression -- a dropped or edited `max-parallel`, a new matrix job
 written without one, a cap added to a stage's cells or to unlock -- not a hostile edit to a
@@ -35,7 +37,11 @@ EXPECTED_STRATEGIES = {
         "fail-fast": False,
         "matrix": {"include": "${{ fromJSON(needs.detect.outputs.cells) }}"},
     },
-    ("waves.yml", "stage"): {
+    ("waves.yml", "lane"): {
+        "fail-fast": False,
+        "matrix": {"include": "${{ fromJSON(inputs.lanes) }}"},
+    },
+    ("lane.yml", "stage"): {
         "max-parallel": 1,
         "fail-fast": True,
         "matrix": {"include": "${{ fromJSON(inputs.stages) }}"},
@@ -57,10 +63,8 @@ _PASS_THROUGH = {
     "tools": "${{ needs.detect.outputs.tools }}",
 }
 _STAGES = {
-    "stages": "${{ needs.detect.outputs.stages }}",
+    "lanes": "${{ needs.detect.outputs.lanes }}",
     "levels": "${{ needs.detect.outputs.levels }}",
-    "keys": "${{ needs.detect.outputs.keys }}",
-    "counts": "${{ needs.detect.outputs.counts }}",
 }
 
 #: Each caller's whole `waves` `with:`. The pre-merge apply passes its pull request and `lock`'s
@@ -85,15 +89,7 @@ EXPECTED_WAVES_WITH = {
     },
 }
 
-#: `waves.yml`'s whole `stage` `with:`. Only level 0's stages take the caller's `by_wave`.
-EXPECTED_STAGE_WITH = {
-    "level_waves": "${{ fromJSON(inputs.levels)[matrix.level] }}",
-    "key": "${{ matrix.key }}",
-    "n": "${{ matrix.n }}",
-    "first": "${{ matrix.first }}",
-    "keys": "${{ inputs.keys }}",
-    "counts": "${{ inputs.counts }}",
-    "by_wave": "${{ matrix.level == 0 && inputs.by_wave || '' }}",
+_CALL_PASS_THROUGH = {
     "head_sha": "${{ inputs.head_sha }}",
     "runs_on": "${{ inputs.runs_on }}",
     "tools": "${{ inputs.tools }}",
@@ -102,6 +98,28 @@ EXPECTED_STAGE_WITH = {
     "provenance_run": "${{ inputs.provenance_run }}",
     "base_sha": "${{ inputs.base_sha }}",
     "deploy": "${{ inputs.deploy }}",
+}
+
+#: `waves.yml`'s whole `lane` `with:`. Only lane 0 takes the caller's `by_wave`.
+EXPECTED_LANE_WITH = {
+    "stages": "${{ toJSON(matrix.stages) }}",
+    "keys": "${{ toJSON(matrix.keys) }}",
+    "counts": "${{ toJSON(matrix.counts) }}",
+    "levels": "${{ inputs.levels }}",
+    "by_wave": "${{ matrix.lane == 0 && inputs.by_wave || '' }}",
+    **_CALL_PASS_THROUGH,
+}
+
+#: `lane.yml`'s whole `stage` `with:`. Only level 0's stages take the caller's `by_wave`.
+EXPECTED_STAGE_WITH = {
+    "level_waves": "${{ fromJSON(inputs.levels)[matrix.level] }}",
+    "key": "${{ matrix.key }}",
+    "n": "${{ matrix.n }}",
+    "first": "${{ matrix.first }}",
+    "keys": "${{ inputs.keys }}",
+    "counts": "${{ inputs.counts }}",
+    "by_wave": "${{ matrix.level == 0 && inputs.by_wave || '' }}",
+    **_CALL_PASS_THROUGH,
 }
 
 _OPTIONAL = {
@@ -118,13 +136,19 @@ _REQUIRED = {
     "tools": {"required": True, "type": "string"},
 }
 
-#: The whole `workflow_call.inputs` of the two stage workflows.
+#: The whole `workflow_call.inputs` of the three stage workflows.
 EXPECTED_INPUTS = {
     "waves.yml": {
-        "stages": {"required": True, "type": "string"},
+        "lanes": {"required": True, "type": "string"},
         "levels": {"required": True, "type": "string"},
+        **_REQUIRED,
+        **_OPTIONAL,
+    },
+    "lane.yml": {
+        "stages": {"required": True, "type": "string"},
         "keys": {"required": True, "type": "string"},
         "counts": {"required": True, "type": "string"},
+        "levels": {"required": True, "type": "string"},
         **_REQUIRED,
         **_OPTIONAL,
     },
@@ -164,7 +188,7 @@ def test_every_matrix_job_carries_exactly_this_strategy():
     write `drift`'s as `${{ needs.detect.outputs.max_parallel }}` with no `fromJSON`; drop it from
     `deploy.yml`'s `warm`; add a matrix
     job to `unlock.yml`; add a `foo.yaml` holding a matrix job; `max-parallel: 2` or
-    `fail-fast: false` on `waves.yml`'s `stage`."""
+    `fail-fast: false` on `lane.yml`'s `stage`; `fail-fast: true` on `waves.yml`'s `lane`."""
     found = {
         (path.name, job_id): job["strategy"]
         for path in _workflow_files()
@@ -176,7 +200,7 @@ def test_every_matrix_job_carries_exactly_this_strategy():
 
 def test_the_stage_workflows_take_no_cap():
     """Mutations: declare a `max_parallel` input on `stage.yml`; make `waves.yml`'s `tools`
-    optional; `stage.yml`'s `n` of type `string`."""
+    optional; `stage.yml`'s `n` of type `string`; make `lane.yml`'s `keys` optional."""
     found = {w: workflow_yaml(w)["on"]["workflow_call"]["inputs"] for w in EXPECTED_INPUTS}
     assert found == EXPECTED_INPUTS
 
@@ -184,13 +208,14 @@ def test_the_stage_workflows_take_no_cap():
 def test_the_stage_workflows_publish_no_output():
     """Mutation: declare `on.workflow_call.outputs` with a `by_wave` output on `waves.yml`."""
     found = {w: "outputs" in workflow_yaml(w)["on"]["workflow_call"] for w in EXPECTED_INPUTS}
-    assert found == {"waves.yml": False, "stage.yml": False}
+    assert found == {"waves.yml": False, "lane.yml": False, "stage.yml": False}
 
 
 def test_no_stage_call_passes_a_cap():
     """Mutations: pass `max_parallel` in `deploy.yml`'s `waves` call; drop `deploy: true`
     from it; pass `deploy` in `apply-run.yml`'s; `by_wave: ''` in `apply-run.yml`'s, so the
-    first stage snapshots again; `matrix.level == 1` in `waves.yml`'s `by_wave`."""
+    first stage snapshots again; `matrix.level == 1` in `lane.yml`'s `by_wave`; `matrix.lane == 1`
+    in `waves.yml`'s."""
     found = {
         workflow: job["with"]
         for workflow in ("apply-run.yml", "deploy.yml")
@@ -198,7 +223,8 @@ def test_no_stage_call_passes_a_cap():
         if job.get("uses") == "./.github/workflows/waves.yml"
     }
     assert found == EXPECTED_WAVES_WITH
-    assert workflow_jobs("waves.yml")["stage"]["with"] == EXPECTED_STAGE_WITH
+    assert workflow_jobs("waves.yml")["lane"]["with"] == EXPECTED_LANE_WITH
+    assert workflow_jobs("lane.yml")["stage"]["with"] == EXPECTED_STAGE_WITH
 
 
 def test_only_the_capped_workflows_expose_the_detect_output():

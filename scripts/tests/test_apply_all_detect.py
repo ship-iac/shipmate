@@ -1010,7 +1010,7 @@ def _long_bare(tmp_path, monkeypatch, length):
 def test_main_writes_stage_outputs_under_the_output_cap(tmp_path, monkeypatch):
     """Mutation: `OUTPUT_CAP = 400_000` -- refuses, red."""
     parsed = _long_bare(tmp_path, monkeypatch, 117_000)
-    assert json.loads(parsed["counts"]) == [2]
+    assert [lane["counts"] for lane in json.loads(parsed["lanes"])] == [[2]]
 
 
 def test_main_refuses_outputs_over_the_cap_before_the_report(tmp_path, monkeypatch):
@@ -1019,7 +1019,7 @@ def test_main_refuses_outputs_over_the_cap_before_the_report(tmp_path, monkeypat
     with pytest.raises(SystemExit) as exc:
         _long_bare(tmp_path, monkeypatch, 130_000)
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 520953 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 521020 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert not (tmp_path / "out").exists()
@@ -1039,7 +1039,7 @@ def test_main_emits_the_apply_all_detect_notice_named_by_the_held_remedy(
     ]
     assert notices == [
         (
-            f"::notice title=apply-all-detect::head={HEAD} cells=1 pending=1 stages=[1] "
+            f"::notice title=apply-all-detect::head={HEAD} cells=1 pending=1 lanes=1 counts=[[1]] "
             "excluded_targeted=[] skipped_after_targeted=[] review_held=[] waiting=0 locked=0 "
             "overlap=0 attempted=0 applied_exempt=[] "
             "review_decision='APPROVED'"
@@ -1370,7 +1370,7 @@ def test_main_holds_a_cell_after_a_cell_that_waits_through_a_dead_end(
     assert detect_report()["skipped_envs"] == []
     assert detect_report()["excluded_envs"] == ["ex"]
     assert (
-        f"::notice title=apply-all-detect::head={HEAD} cells=3 pending=3 stages=[] "
+        f"::notice title=apply-all-detect::head={HEAD} cells=3 pending=3 lanes=0 counts=[] "
         "excluded_targeted=['ex'] skipped_after_targeted=[] review_held=[] waiting=2 locked=0 "
         "overlap=0 attempted=0 applied_exempt=[] review_decision='APPROVED'"
     ) in capsys.readouterr().out.splitlines()
@@ -1426,7 +1426,7 @@ def test_main_leaves_a_locked_cell_pending_and_skips_its_envs_needs_successor(
     ]
     assert detect_report()["skipped_envs"] == ["prod-eu"]
     assert (
-        f"::notice title=apply-all-detect::head={HEAD} cells=4 pending=4 stages=[1] "
+        f"::notice title=apply-all-detect::head={HEAD} cells=4 pending=4 lanes=1 counts=[[1]] "
         "excluded_targeted=[] skipped_after_targeted=['prod-eu'] review_held=[] waiting=1 "
         "locked=1 overlap=0 attempted=0 applied_exempt=[] review_decision='APPROVED'"
     ) in capsys.readouterr().out.splitlines()
@@ -1850,3 +1850,37 @@ def test_a_bare_apply_retries_a_cell_an_earlier_apply_run_attempted(tmp_path, mo
     parsed = _run_main(tmp_path, monkeypatch, envs=["dev-eu"], decision="APPROVED", checks=[check])
     assert _wave_envs(parsed) == ["dev-eu"]
     assert detect_report()["held_cells"] == []
+
+
+def test_main_partitions_lanes_by_the_env_order_reach(tmp_path, monkeypatch):
+    """`r` runs after `b`, `b` after `a`; `b` is in qa and prod, prod needs qa. `r`'s walk
+    crosses `b` in qa alone, so it never reaches `a/dev-eu`: two lanes. Mutation: pass `{}` for
+    `levels` to `stage_outputs` in `bare_main` -- `b/prod` reaches `a/dev-eu`, one lane: red."""
+    parsed = _run_main(
+        tmp_path,
+        monkeypatch,
+        envs=[],
+        tree={"dev-eu": ["r", "a"]},
+        tags={"r": ["env/dev-eu"], "b": ["env/qa", "env/prod"], "a": ["env/qa", "env/dev-eu"]},
+        deps={"a": set(), "b": {"a"}, "r": {"b"}},
+        checks=[_apply_check("r", "dev-eu", cells=2), _apply_check("a", "dev-eu", cells=2)],
+        order={"prod": ["qa"]},
+        decision="APPROVED",
+    )
+    assert [lane["keys"] for lane in json.loads(parsed["lanes"])] == [["L0-W0"], ["L0-W2"]]
+
+
+def test_main_keeps_a_chain_in_one_lane(tmp_path, monkeypatch):
+    """`b` runs after `a`, both in dev-eu: one lane of two stages. Mutation: pass `{}` for the tags
+    to `stage_outputs` in `bare_main` -- no walk reaches `a`, two lanes: red."""
+    parsed = _run_main(
+        tmp_path,
+        monkeypatch,
+        envs=[],
+        tree={"dev-eu": ["a", "b"]},
+        tags={"a": ["env/dev-eu"], "b": ["env/dev-eu"]},
+        deps={"a": set(), "b": {"a"}},
+        checks=[_apply_check("a", "dev-eu", cells=2), _apply_check("b", "dev-eu", cells=2)],
+        decision="APPROVED",
+    )
+    assert [lane["keys"] for lane in json.loads(parsed["lanes"])] == [["L0-W0", "L0-W1"]]

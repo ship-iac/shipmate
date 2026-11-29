@@ -36,7 +36,7 @@ ss = load_script("state-save")
 
 PATH = "stacks/app/.state/dev-eu/terraform.tfstate"
 CIPHER = b"SHPS1" + b"\x00\x01\xff" * 30
-LEVEL = "apply / run / waves / L0-W0"
+LEVEL = "apply / run / waves / lane 0 of 1 / L0-W0"
 APPLY = f"{LEVEL} / dev-eu / stacks/app / apply"
 SAVE = f"{LEVEL} / dev-eu / stacks/app / save"
 STARTED = [
@@ -433,6 +433,7 @@ def test_attempt_one_with_an_empty_output_reads_the_apply_row(
 
 
 _UNREADABLE = "the run's job listing failed or does not list this job"
+_ONE_UNLANED = [_apply(1, NOT_STARTED), _save(1, None)]
 
 
 @pytest.mark.parametrize(
@@ -441,12 +442,17 @@ _UNREADABLE = "the run's job listing failed or does not list this job"
         (None, _UNREADABLE),
         ([_apply(1, NOT_STARTED)], _UNREADABLE),
         ([_save(1, None)], _empty_reason("")),
+        (
+            [{**j, "name": j["name"].replace("lane 0 of 1 / ", "")} for j in _ONE_UNLANED],
+            "the stage path 'apply / run / waves' does not end in a lane",
+        ),
     ],
-    ids=["failed", "own-job-unlisted", "no-apply-row"],
+    ids=["failed", "own-job-unlisted", "no-apply-row", "no-lane"],
 )
 def test_an_unreadable_listing_refuses(monkeypatch, tmp_path, jobs, reason):
     """Mutations: read a failed listing as empty; read a listing without this job as nothing
-    unsaved; read a missing `apply` row as never started."""
+    unsaved; read a missing `apply` row as never started; `cell_rows_any_stage` returns no rows
+    for a prefix that ends in no lane (`no-lane`)."""
     job = _Job(monkeypatch, tmp_path, state="", jobs=jobs)
     assert job() == (_refusal(reason, 1), {})
 
@@ -536,14 +542,15 @@ def test_rerun_all_jobs_looks_up_the_unsaved_attempt(monkeypatch, tmp_path):
 
 
 def test_a_cell_that_moved_stage_looks_up_the_earlier_stages_attempt(monkeypatch, tmp_path):
-    """A changed `needs` edge moved the cell from `L0-W1` (attempt 1) to `L0-W2` (attempt 2).
-    Mutation: read the rows of this job's stage only (`cell_rows` at `level_of`) -- skips,
-    red."""
+    """A changed `needs` edge moved the cell from lane 1 of 2, `L0-W1` (attempt 1) to lane 0 of 1,
+    `L0-W2` (attempt 2). Mutations: read the rows of this job's stage only (`cell_rows` at
+    `level_of`) -- skips, red; keep the lane in `cell_rows_any_stage`'s prefix -- skips, red."""
     earlier = [_A1, _save(1, "failure")]
     own = [_apply(2, NOT_STARTED, conclusion="failure"), _save(2, None)]
-    jobs = [{**j, "name": j["name"].replace("L0-W0", "L0-W1")} for j in earlier] + [
-        {**j, "name": j["name"].replace("L0-W0", "L0-W2")} for j in own
-    ]
+    jobs = [
+        {**j, "name": j["name"].replace("lane 0 of 1 / L0-W0", "lane 1 of 2 / L0-W1")}
+        for j in earlier
+    ] + [{**j, "name": j["name"].replace("L0-W0", "L0-W2")} for j in own]
     job = _Job(monkeypatch, tmp_path, state="not-applied attempt=2", attempt=2, jobs=jobs, **_one())
     assert job() == (0, {"kind": "lookup", "attempt": "1", "path": PATH, "slug": "stacks-app"})
 

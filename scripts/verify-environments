@@ -47,6 +47,49 @@ def required_bindings(waves):
     return sorted(bindings)
 
 
+def given_bindings(raw):
+    """The sorted distinct names of `raw`, a JSON list of environment names; refuses anything
+    else, an empty list included."""
+    try:
+        names = json.loads(raw)
+    except ValueError as exc:
+        raise SystemExit(
+            f"::error::the binding list did not parse as JSON ({exc}), so no environment could "
+            "be checked; refusing to apply."
+        ) from exc
+    if not (isinstance(names, list) and names and all(isinstance(n, str) and n for n in names)):
+        raise SystemExit(
+            "::error::the binding list is not a non-empty JSON list of environment names, so no "
+            "environment could be checked; this is a malformed hand-off rather than an empty "
+            "run; refusing to apply."
+        )
+    return sorted(set(names))
+
+
+def selected_bindings():
+    """The bindings to verify: `SHIPMATE_BINDINGS`'s (`given_bindings`) or those of the stage
+    map `SHIPMATE_WAVES_JSON` narrowed to `SHIPMATE_STAGE_KEY`. Refuses unless exactly one of
+    the two is set."""
+    raw_waves = os.environ.get("SHIPMATE_WAVES_JSON", "")
+    raw_bindings = os.environ.get("SHIPMATE_BINDINGS", "")
+    if bool(raw_waves) == bool(raw_bindings):
+        raise SystemExit(
+            "::error::the pre-flight takes exactly one of the wave matrices and the binding "
+            f"list, and got {'both' if raw_waves else 'neither'}; this is a malformed hand-off; "
+            "refusing to apply."
+        )
+    if raw_bindings:
+        return given_bindings(raw_bindings)
+    try:
+        waves = json.loads(raw_waves)
+    except ValueError as exc:
+        raise SystemExit(
+            f"::error::the wave matrices did not parse as JSON ({exc}), so no "
+            "environment could be checked; refusing to apply."
+        ) from exc
+    return required_bindings(selected_stage(waves, os.environ.get("SHIPMATE_STAGE_KEY", "")))
+
+
 def existing_names(listing):
     """{name: deployment_branch_policy} for the repository's environments, or a refusal
     if the listing is partial. A missing policy key reads as no policy.
@@ -69,15 +112,7 @@ def existing_names(listing):
 
 
 def main():
-    raw_waves = os.environ["SHIPMATE_WAVES_JSON"]
-    try:
-        waves = json.loads(raw_waves)
-    except ValueError as exc:
-        raise SystemExit(
-            f"::error::the wave matrices did not parse as JSON ({exc}), so no "
-            "environment could be checked; refusing to apply."
-        ) from exc
-    bindings = required_bindings(selected_stage(waves, os.environ.get("SHIPMATE_STAGE_KEY", "")))
+    bindings = selected_bindings()
     existing = existing_names(json.load(sys.stdin))
     missing = [b for b in bindings if b not in existing]
     if missing:

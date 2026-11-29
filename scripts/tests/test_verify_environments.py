@@ -107,7 +107,7 @@ def test_a_complete_listing_yields_each_name_with_its_policy():
     }
 
 
-def _run_step(tmp_path, listing, waves_json, gh_exit=0, key=""):
+def _run_step(tmp_path, listing, waves_json, gh_exit=0, key="", bindings=""):
     stub = (
         "gh() { "
         f'[ "{gh_exit}" = 0 ] || return {gh_exit}; '
@@ -129,6 +129,7 @@ def _run_step(tmp_path, listing, waves_json, gh_exit=0, key=""):
             "FAKE_LISTING": json.dumps(listing),
             "SHIPMATE_WAVES_JSON": waves_json,
             "SHIPMATE_STAGE_KEY": key,
+            "SHIPMATE_BINDINGS": bindings,
             "PYTHON": sys.executable,
             # The refusals carry an em dash; pinned both ends so the host locale cannot garble it.
             "PYTHONIOENCODING": "utf-8",
@@ -366,3 +367,77 @@ def test_the_key_input_reaches_the_script():
     }
     step = next(s for s in action_steps("verify-environments") if s.get("id") == "verify")
     assert step["env"]["SHIPMATE_STAGE_KEY"] == "${{ inputs.key }}"
+
+
+@bash_only
+def test_a_binding_list_refuses_its_missing_environment(tmp_path):
+    """Mutation: `given_bindings` returns `sorted(set(names))[:1]` -- `prod-apply` goes unchecked
+    and the run passes, red."""
+    proc = _run_step(
+        tmp_path, _listing(["dev-eu-apply"]), "", bindings='["prod-apply", "dev-eu-apply"]'
+    )
+    assert proc.returncode == 1, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    assert proc.stderr == (
+        "::error::this apply would bind GitHub Environment(s) that do not exist: prod-apply. "
+        "GitHub creates a missing environment on demand with no reviewers, no wait timer and "
+        "no deployment branch policy, so the apply would run outside every control that "
+        "environment is meant to carry. Two ways to fix it: create each environment named "
+        "above, or correct the environment's entry in `.github/shipmate-config.yml` so the "
+        "apply binds the environments you did create (`split: false` binds the bare <env>, "
+        "anything else binds <env>-apply).\n"
+    )
+
+
+@bash_only
+def test_a_binding_list_of_existing_environments_passes(tmp_path):
+    proc = _run_step(
+        tmp_path, _listing(["dev-eu-apply", "prod"]), "", bindings='["prod", "dev-eu-apply"]'
+    )
+    assert (proc.returncode, proc.stdout) == (
+        0,
+        "::notice::apply-path environments verified: dev-eu-apply, prod\n",
+    ), proc.stderr
+
+
+@bash_only
+@pytest.mark.parametrize(
+    ("waves_json", "bindings", "got"),
+    [(json.dumps(WAVES), '["dev-eu-apply"]', "both"), ("", "", "neither")],
+    ids=["both", "neither"],
+)
+def test_exactly_one_of_waves_json_and_bindings_is_set(tmp_path, waves_json, bindings, got):
+    """Mutation: delete the exactly-one refusal in `selected_bindings` -- both passes on the
+    binding list, neither refuses with the JSON parse error: red."""
+    listing = _listing(["dev-eu-apply"])
+    proc = _run_step(tmp_path, listing, waves_json, bindings=bindings)
+    assert proc.returncode == 1, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    assert proc.stderr == (
+        "::error::the pre-flight takes exactly one of the wave matrices and the binding list, "
+        f"and got {got}; this is a malformed hand-off; refusing to apply.\n"
+    )
+
+
+@bash_only
+@pytest.mark.parametrize(
+    "bindings", ["[]", '"dev-eu-apply"', '[""]'], ids=["empty", "string", "blank"]
+)
+def test_a_binding_list_that_names_no_environment_refuses(tmp_path, bindings):
+    """Mutations: drop `and names` from `given_bindings` -- `[]` verifies nothing and passes,
+    red; drop `isinstance(names, list)` -- the string is read as its characters and refuses as
+    missing environments, red; drop `and n` -- `""` refuses as a missing environment, red."""
+    proc = _run_step(tmp_path, _listing(["dev-eu-apply", "", "d", "e", "v"]), "", bindings=bindings)
+    assert proc.returncode == 1, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+    assert proc.stderr == (
+        "::error::the binding list is not a non-empty JSON list of environment names, so no "
+        "environment could be checked; this is a malformed hand-off rather than an empty run; "
+        "refusing to apply.\n"
+    )
+
+
+def test_the_bindings_input_reaches_the_script():
+    """Mutation: rename the step's `SHIPMATE_BINDINGS` env -- red."""
+    inputs = action_yaml("verify-environments")["inputs"]
+    assert (inputs["bindings"]["required"], inputs["bindings"]["default"]) == (False, "")
+    assert (inputs["waves-json"]["required"], inputs["waves-json"]["default"]) == (False, "")
+    step = next(s for s in action_steps("verify-environments") if s.get("id") == "verify")
+    assert step["env"]["SHIPMATE_BINDINGS"] == "${{ inputs.bindings }}"

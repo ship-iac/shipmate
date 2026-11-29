@@ -36,9 +36,9 @@ _MATCH_RUN = (
     "fi\n"
 )
 
-#: The first level, the raw string detect wrote, and the first stage's key, hand-written.
+#: Lane 0's first level, the raw string detect wrote, and its first stage's key, hand-written.
 FIRST_WAVES = "${{ fromJSON(needs.detect.outputs.levels)[0] }}"
-FIRST_KEY = "${{ fromJSON(needs.detect.outputs.keys)[0] }}"
+FIRST_KEY = "${{ fromJSON(needs.detect.outputs.lanes)[0].keys[0] }}"
 NOT_EMPTY = "${{ needs.detect.outputs.empty != 'true' }}"
 APP_KEY = {
     "app-id": "${{ vars.SHIPMATE_APP_ID }}",
@@ -82,7 +82,7 @@ LOCK_JOB = {
             "id": "verify",
             "if": NOT_EMPTY,
             "uses": "$/actions/verify-environments",
-            "with": {"waves-json": FIRST_WAVES},
+            "with": {"bindings": "${{ needs.detect.outputs.bindings }}"},
         },
         {
             "id": "snap",
@@ -112,11 +112,14 @@ LOCK_JOB = {
 
 def test_the_lock_job_acquires_every_cell_with_the_engine_key():
     """`match` is the first step, so a changed decision refuses before any lock is taken; the
-    first level's pre-flight, snapshot and release follow `lock-acquire`, in that order.
+    pre-flight of the run's first env-level across lanes, lane 0's first-level snapshot and its
+    first stage's release follow `lock-acquire`, in that order.
 
-    Mutations: drop `cells` from `lock-acquire`; remove `environment`; `if:` to `always()`;
-    move `verify` after `snap`; snapshot `levels)[1]`; release `by-wave:` as the expression
-    slice `toJSON(fromJSON(steps.snap.outputs.by_wave)[fromJSON(needs.detect.outputs.keys)[0]])`;
+    Mutations: drop `cells` from `lock-acquire`; pre-flight lane 0's first level as `waves-json`
+    in place of `bindings`; release `key:` `lanes)[1].keys[0]`; remove `environment`; `if:` to
+    `always()`; move `verify` after `snap`; snapshot `levels)[1]`; release `by-wave:` as the
+    expression slice
+    `toJSON(fromJSON(steps.snap.outputs.by_wave)[fromJSON(needs.detect.outputs.lanes)[0].keys[0]])`;
     `permissions: { actions: read, checks: write }`; drop the `admitted` clause from `if:`, so a
     `taken` run locks."""
     assert workflow_jobs("apply-run.yml")["lock"] == LOCK_JOB
@@ -152,6 +155,7 @@ UNFLIP_JOB = {
             "with": {
                 "mode": "unflip",
                 "first-key": FIRST_KEY,
+                "lane-count": "${{ fromJSON(needs.detect.outputs.lanes)[0].of }}",
                 "waves-result": "${{ needs.waves.result }}",
                 "by-wave": "${{ needs.lock.outputs.by_wave || steps.resnap.outputs.by_wave }}",
                 "job-id": "${{ job.check_run_id }}",
@@ -169,9 +173,9 @@ def test_unflip_classifies_the_first_stage_when_waves_did_not_succeed():
     `<caller> / run / unflip`, so the job takes no `name:`.
 
     Mutations: add `name: stages`; drop `&& needs.lock.outputs.refusal == ''`;
-    `!= 'success'` to `== 'skipped'`; drop `mode: unflip`; `first-key` `keys)[1]`; drop
+    `!= 'success'` to `== 'skipped'`; drop `mode: unflip`; `first-key` `lanes)[0].keys[1]`; drop
     `needs.lock.outputs.by_wave ||` from `by-wave`; drop `counted: "true"` from `resnap`; drop
-    `waves-result`."""
+    `waves-result`; `lane-count` `lanes)[1].of`."""
     assert workflow_jobs("apply-run.yml")["unflip"] == UNFLIP_JOB
 
 

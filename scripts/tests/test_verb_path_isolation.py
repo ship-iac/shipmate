@@ -30,7 +30,8 @@ Pinned on the unlock side:
   missing environment on demand with no reviewers and no branch policy, then keeps it, so an
   unlock into a missing environment would retire the reviewer gate for every later apply of
   that env. The apply path gets this refusal from apply-run's `lock` job for the first populated
-  env-level and from each later level's first `entry` job in `stage.yml` for the others.
+  env-level and from the first `entry` job of each later level, and of each lane's first level
+  but lane 0's, in `stage.yml` for the others.
 - `detect`'s and `unlock`'s `permissions`, whole, keyed by job id. The consumer's `unlock` job
   grants `pull-requests: write`, and these blocks keep it from reaching `unlock`, which runs the
   pull request's HCL.
@@ -142,7 +143,7 @@ APPLY_FAMILY = ("apply-cell", "apply-complete", "gate-refresh", "apply-summary")
 #: Every workflow each verb's file reaches through the `uses:` of its jobs, whole: `apply.yml`
 #: reaches `apply-cell` only through this chain, and `unlock.yml` reaches no workflow at all.
 REACHED_WORKFLOWS = {
-    APPLY: ["apply-run.yml", "waves.yml", "stage.yml", "cell.yml"],
+    APPLY: ["apply-run.yml", "waves.yml", "lane.yml", "stage.yml", "cell.yml"],
     UNLOCK: [],
 }
 
@@ -312,11 +313,11 @@ def test_the_unlock_workflow_applies_nothing():
 
 @pytest.mark.parametrize("workflow", sorted(REACHED_WORKFLOWS))
 def test_each_verb_reaches_exactly_these_workflows(workflow):
-    """`apply.yml` reaches `apply-cell` through `apply-run.yml`, `waves.yml`, `stage.yml` and
-    `cell.yml`; `unlock.yml` calls no workflow, so neither the stage engine nor the cell that
-    applies. Mutations: point `unlock.yml`'s `unlock` job at `./.github/workflows/cell.yml`;
-    point `stage.yml`'s `cell` at `./.github/workflows/unlock.yml`; point
-    `cell.yml`'s `Apply the cell` step at `$/actions/plan-cell`."""
+    """`apply.yml` reaches `apply-cell` through `apply-run.yml`, `waves.yml`, `lane.yml`,
+    `stage.yml` and `cell.yml`; `unlock.yml` calls no workflow, so neither the stage engine nor
+    the cell that applies. Mutations: point `unlock.yml`'s `unlock` job at
+    `./.github/workflows/cell.yml`; point `stage.yml`'s `cell` at `./.github/workflows/unlock.yml`;
+    point `cell.yml`'s `Apply the cell` step at `$/actions/plan-cell`."""
     workflows, actions = _reached(workflow)
     assert workflows == REACHED_WORKFLOWS[workflow]
     assert (local_action("apply-cell") in actions) == (workflow == APPLY)
@@ -385,7 +386,7 @@ def test_the_unlock_job_references_exactly_these_secrets():
     assert secrets_refs(_job(UNLOCK, "unlock")) == ["secrets.SHIPMATE_SECRETS"]
 
 
-@pytest.mark.parametrize("workflow", ["plan.yml", "waves.yml", "stage.yml", UNLOCK])
+@pytest.mark.parametrize("workflow", ["plan.yml", "waves.yml", "lane.yml", "stage.yml", UNLOCK])
 def test_no_workflow_level_value_hands_a_secret_to_every_job(workflow):
     """A workflow-level `env:` reaches every job, the cells that run the pull request's HCL
     included, so the per-job secret pins would not see it. Mutation: add a top-level

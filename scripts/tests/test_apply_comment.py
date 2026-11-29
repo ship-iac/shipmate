@@ -9,6 +9,7 @@ from _loader import ENGINE as _ENGINE
 from _loader import load_script, workflow_yaml
 
 ac = load_script("apply-comment")
+ag = load_script("apply-gate")
 
 RUN_URL = "https://gh/run/1"
 
@@ -1805,16 +1806,19 @@ def test_check_name_grammar_matches_apply_cells_construction():
 def test_every_stage_job_is_named_for_the_cell_job_grammar():
     """`apply-queue._cell_part` and `apply-complete`'s `unflip` read the callers' job id `waves`,
     with no `name:` of its own, and `apply-gate.cell_part` reads `L<i>-W<w> / <env> / <stack> /
-    <part>`: `waves.yml`'s `stage` named by its stage key, `stage.yml`'s `cell` named
-    `<env> / <stack>` and its other jobs unnamed, compared whole.
-    Mutations: add `name: stages` to deploy.yml's `waves`; name `waves.yml`'s `stage`
-    `${{ matrix.n }}`; give `stage.yml`'s `entry` a `name:`."""
+    <part>`: `waves.yml`'s `lane` named `lane <k> of <n>`, `lane.yml`'s `stage` named by its
+    stage key, `stage.yml`'s `cell` named `<env> / <stack>` and its other jobs unnamed, compared
+    whole. Mutations: add `name: stages` to deploy.yml's `waves`; name `lane.yml`'s `stage`
+    `${{ matrix.n }}`; name `waves.yml`'s `lane` `lane ${{ matrix.lane }}`; give `stage.yml`'s
+    `entry` a `name:`; change `apply-gate.UNEXPANDED_LANE`."""
     callers = {
         wf: {j: v.get("name") for j, v in workflow_yaml(wf)["jobs"].items() if j == "waves"}
         for wf in ("apply-run.yml", "deploy.yml")
     }
     assert callers == {"apply-run.yml": {"waves": None}, "deploy.yml": {"waves": None}}
-    stage = {j: v.get("name") for j, v in workflow_yaml("waves.yml")["jobs"].items()}
+    lane = {j: v.get("name") for j, v in workflow_yaml("waves.yml")["jobs"].items()}
+    assert lane == {"lane": "lane ${{ matrix.lane }} of ${{ matrix.of }}"}
+    stage = {j: v.get("name") for j, v in workflow_yaml("lane.yml")["jobs"].items()}
     assert stage == {"stage": "${{ matrix.key }}"}
     jobs = {j: v.get("name") for j, v in workflow_yaml("stage.yml")["jobs"].items()}
     assert jobs == {
@@ -1822,6 +1826,11 @@ def test_every_stage_job_is_named_for_the_cell_job_grammar():
         "cell": "${{ matrix.environment }} / ${{ matrix.stack }}",
         "complete": None,
     }
+    assert (lane["lane"], stage["stage"], jobs["cell"]) == (
+        ag.UNEXPANDED_LANE,
+        ag.UNEXPANDED_STAGE,
+        ag.UNEXPANDED,
+    )
 
 
 def test_wave_job_name_matches_the_cell_job_grammar():

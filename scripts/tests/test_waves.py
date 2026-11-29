@@ -1,3 +1,4 @@
+import itertools
 import json
 import subprocess
 
@@ -35,7 +36,7 @@ def test_a_root_stack_cell_gets_a_wave():
     node; this pins a root cell under an empty env order. Mutation: drop `or "."` from
     `parse_dot` -> `stage_outputs` refuses "stack '.' is not a node in the run-graph"."""
     cell = {"stack": ".", "environment": "dev-eu", "workload": ""}
-    out = w.stage_outputs({}, w.parse_dot(ROOT_FIXTURE), [cell])
+    out = _outputs({}, w.parse_dot(ROOT_FIXTURE), [cell])
     assert json.loads(out["levels"]) == [json.dumps({"L0-W1": [cell]})]  # After `child`.
 
 
@@ -110,6 +111,22 @@ def test_assign_waves_raises_when_stack_missing_from_graph():
     assert "stacks/does-not-exist" in str(exc_info.value)
 
 
+def _outputs(order, deps, cells):
+    """`stage_outputs` with every stack tagged with its cells' envs, `level` from `order`. Binds
+    each cell without an `env_binding` to `<env>-apply`, in place."""
+    for c in cells:
+        c.setdefault("env_binding", f"{c['environment']}-apply")
+    tags = {}
+    for c in cells:
+        tags.setdefault(c["stack"], []).append(f"env/{c['environment']}")
+    return w.stage_outputs(order, deps, cells, tags, w.cell_levels(order, tags))
+
+
+def _keys(out):
+    """Each lane's stage keys."""
+    return [lane["keys"] for lane in json.loads(out["lanes"])]
+
+
 def test_stage_outputs_keeps_transitive_order_through_an_unchanged_stack():
     """Only `a` and `c` of a -> b -> c are pending: `c` still applies a stage after `a`.
 
@@ -118,7 +135,7 @@ def test_stage_outputs_keeps_transitive_order_through_an_unchanged_stack():
     a = {"stack": "stacks/a", "environment": "dev-eu"}
     c = {"stack": "stacks/c", "environment": "dev-eu"}
     deps = {"stacks/a": set(), "stacks/b": {"stacks/a"}, "stacks/c": {"stacks/b"}}
-    assert json.loads(w.stage_outputs({}, deps, [a, c])["keys"]) == ["L0-W0", "L0-W2"]
+    assert _keys(_outputs({}, deps, [a, c])) == [["L0-W0", "L0-W2"]]
 
 
 def _linear_chain_dot(n):
@@ -138,32 +155,34 @@ def test_stage_outputs_runs_an_eleven_wave_chain_in_eleven_stages():
     """Eleven stack-waves, refused by the old eight-wave cap, run as stages `L0-W0`..`L0-W10`.
 
     Mutation: `MATRIX_LIMIT = 8` in `waves` -- the chain refuses, red."""
-    out = w.stage_outputs({}, w.parse_dot(_linear_chain_dot(11)), _chain_cells(11))
-    assert json.loads(out["keys"]) == [f"L0-W{i}" for i in range(11)]
+    out = _outputs({}, w.parse_dot(_linear_chain_dot(11)), _chain_cells(11))
+    assert _keys(out) == [[f"L0-W{i}" for i in range(11)]]
 
 
 def test_stage_outputs_orders_waves_numerically():
     """`L0-W2` runs before `L0-W10`.
 
-    Mutation: sort the formatted keys instead of the (i, w) pairs -- `L0-W10` sorts first, red."""
+    Mutation: `return sorted(run, key=lambda r: r[0])` in `_run_order` -- `L0-W10` sorts first,
+    red."""
     deps = w.parse_dot(_linear_chain_dot(11))
     cells = [
         {"stack": "stacks/s3", "environment": "dev"},
         {"stack": "stacks/s11", "environment": "dev"},
     ]
-    assert json.loads(w.stage_outputs({}, deps, cells)["keys"]) == ["L0-W2", "L0-W10"]
+    assert _keys(_outputs({}, deps, cells)) == [["L0-W2", "L0-W10"]]
 
 
 def test_stage_outputs_orders_env_levels_numerically():
     """`L2` runs before `L10`.
 
-    Mutation: sort the formatted keys instead of the (i, w) pairs -- `L10-W0` sorts first, red."""
+    Mutation: `return sorted(run, key=lambda r: r[0])` in `_run_order` -- `L10-W0` sorts first,
+    red."""
     cells = [
         {"stack": "stacks/app", "environment": "prod"},
         {"stack": "stacks/app", "environment": "e2"},
     ]
-    out = w.stage_outputs(_chain(10), {"stacks/app": set()}, cells)  # prod at 10, e2 at 2.
-    assert json.loads(out["keys"]) == ["L2-W0", "L10-W0"]
+    out = _outputs(_chain(10), {"stacks/app": set()}, cells)  # prod at 10, e2 at 2.
+    assert _keys(out) == [["L2-W0", "L10-W0"]]
 
 
 def test_stage_outputs_keeps_a_key_when_the_pending_set_shrinks():
@@ -176,7 +195,7 @@ def test_stage_outputs_keeps_a_key_when_the_pending_set_shrinks():
         {"stack": "stacks/s1", "environment": "dev"},
         {"stack": "stacks/s3", "environment": "dev"},
     ]
-    assert json.loads(w.stage_outputs({}, deps, cells)["keys"]) == ["L0-W0", "L0-W2"]
+    assert _keys(_outputs({}, deps, cells)) == [["L0-W0", "L0-W2"]]
 
 
 def test_stage_outputs_levels_a_cell_after_a_predecessor_env_with_no_pending_cell():
@@ -185,13 +204,14 @@ def test_stage_outputs_levels_a_cell_after_a_predecessor_env_with_no_pending_cel
     Mutation: compute the env levels over the pending envs only (drop every predecessor
     outside them) -- `prod` reads `L0-W0`, red."""
     cell = {"stack": "stacks/app", "environment": "prod"}
-    out = w.stage_outputs({"prod": ["dev"]}, {"stacks/app": set()}, [cell])
-    assert json.loads(out["keys"]) == ["L1-W0"]
+    out = _outputs({"prod": ["dev"]}, {"stacks/app": set()}, [cell])
+    assert _keys(out) == [["L1-W0"]]
 
 
 def test_stage_outputs_emits_every_output_whole():
-    """Two env-levels, the first with two stages. `levels[k]` is a JSON string of that level's
-    stage map; `first` is true once per level.
+    """Two env-levels, so one lane, the first level with two stages. `levels[k]` is a JSON string
+    of that level's stage map; `first` is true once per level; `bindings` holds the first
+    env-level's alone.
 
     Mutations: emit each `levels` element as an object (no inner `json.dumps`) -- red;
     `first` true only for `n == 0` -- red; `level` as the env-level `i` -- red."""
@@ -199,23 +219,30 @@ def test_stage_outputs_emits_every_output_whole():
     app_eu = {"stack": "stacks/app", "environment": "dev-eu", "workload": "x"}
     dns_us = {"stack": "stacks/dns", "environment": "dev-us", "workload": "x"}
     deps = {"stacks/dns": set(), "stacks/app": {"stacks/dns"}}
-    out = w.stage_outputs({"dev-us": ["mid"], "mid": ["dev-eu"]}, deps, [dns_eu, app_eu, dns_us])
+    out = _outputs({"dev-us": ["mid"], "mid": ["dev-eu"]}, deps, [dns_eu, app_eu, dns_us])
     assert out == {
+        "lanes": json.dumps(
+            [
+                {
+                    "lane": 0,
+                    "of": 1,
+                    "stages": [
+                        {"key": "L0-W0", "n": 0, "level": 0, "first": True},
+                        {"key": "L0-W1", "n": 1, "level": 0, "first": False},
+                        {"key": "L2-W0", "n": 2, "level": 1, "first": True},
+                    ],
+                    "keys": ["L0-W0", "L0-W1", "L2-W0"],
+                    "counts": [1, 1, 1],
+                }
+            ]
+        ),
         "levels": json.dumps(
             [
                 json.dumps({"L0-W0": [dns_eu], "L0-W1": [app_eu]}),
                 json.dumps({"L2-W0": [dns_us]}),
             ]
         ),
-        "stages": json.dumps(
-            [
-                {"key": "L0-W0", "n": 0, "level": 0, "first": True},
-                {"key": "L0-W1", "n": 1, "level": 0, "first": False},
-                {"key": "L2-W0", "n": 2, "level": 1, "first": True},
-            ]
-        ),
-        "keys": '["L0-W0", "L0-W1", "L2-W0"]',
-        "counts": "[1, 1, 1]",
+        "bindings": '["dev-eu-apply"]',
         "cells": json.dumps(
             [
                 {"stack": "stacks/dns", "environment": "dev-eu"},
@@ -229,11 +256,10 @@ def test_stage_outputs_emits_every_output_whole():
 
 def test_stage_outputs_of_no_cell_is_empty():
     """Mutation: `"empty": False` -- red."""
-    assert w.stage_outputs({}, {"stacks/a": set()}, []) == {
+    assert w.stage_outputs({}, {"stacks/a": set()}, [], {}, {}) == {
+        "lanes": "[]",
         "levels": "[]",
-        "stages": "[]",
-        "keys": "[]",
-        "counts": "[]",
+        "bindings": "[]",
         "cells": "[]",
         "empty": True,
     }
@@ -247,17 +273,17 @@ def test_stage_outputs_empty_order_is_a_single_level():
         {"stack": "stacks/dns", "environment": "dev-eu"},
         {"stack": "stacks/dns", "environment": "dev-us"},
     ]
-    out = w.stage_outputs({}, {"stacks/dns": set()}, pending)
+    out = _outputs({}, {"stacks/dns": set()}, pending)
     assert json.loads(out["levels"]) == [json.dumps({"L0-W0": pending})]
 
 
 def test_stage_outputs_allows_256_stages_and_refuses_257():
     """Mutations: `> 257` in the stage-count refusal -- 257 passes, red; `>= 256` -- 256
     refuses, red."""
-    ok = w.stage_outputs({}, w.parse_dot(_linear_chain_dot(256)), _chain_cells(256))
-    assert len(json.loads(ok["keys"])) == 256
+    ok = _outputs({}, w.parse_dot(_linear_chain_dot(256)), _chain_cells(256))
+    assert [len(keys) for keys in _keys(ok)] == [256]
     with pytest.raises(SystemExit) as exc:
-        w.stage_outputs({}, w.parse_dot(_linear_chain_dot(257)), _chain_cells(257))
+        _outputs({}, w.parse_dot(_linear_chain_dot(257)), _chain_cells(257))
     assert str(exc.value) == (
         "::error::the apply spans 257 stages (> 256), one per populated env-level and "
         "stack-wave pair; split the change."
@@ -271,42 +297,43 @@ def test_stage_outputs_allows_a_256_cell_stage_and_refuses_257():
     def cells(n):
         return [{"stack": "stacks/app", "environment": f"e{i}"} for i in range(n)]
 
-    ok = w.stage_outputs({}, {"stacks/app": set()}, cells(256))
-    assert json.loads(ok["counts"]) == [256]
+    ok = _outputs({}, {"stacks/app": set()}, cells(256))
+    assert [lane["counts"] for lane in json.loads(ok["lanes"])] == [[256]]
     with pytest.raises(SystemExit) as exc:
-        w.stage_outputs({}, {"stacks/app": set()}, cells(257))
+        _outputs({}, {"stacks/app": set()}, cells(257))
     assert str(exc.value) == "::error::stage L0-W0 holds 257 cells (> 256); split the change."
 
 
 def _padded_level(size):
     """One-cell `stage_outputs` input whose level string is exactly `size` bytes."""
-    cell = {"stack": "stacks/app", "environment": "dev", "pad": ""}
+    cell = {"stack": "stacks/app", "environment": "dev", "env_binding": "dev-apply", "pad": ""}
     base = len(json.dumps({"L0-W0": [cell]}))
     return [{**cell, "pad": "x" * (size - base)}]
 
 
 def test_stage_outputs_allows_a_128000_byte_level_and_refuses_128001():
     """Mutations: drop the size check -- 128001 passes, red; `>=` -- 128000 refuses, red."""
-    ok = w.stage_outputs({}, {"stacks/app": set()}, _padded_level(128_000))
+    ok = _outputs({}, {"stacks/app": set()}, _padded_level(128_000))
     assert len(json.loads(ok["levels"])[0]) == 128_000
     with pytest.raises(SystemExit) as exc:
-        w.stage_outputs({}, {"stacks/app": set()}, _padded_level(128_001))
+        _outputs({}, {"stacks/app": set()}, _padded_level(128_001))
     assert str(exc.value) == (
-        "::error::env-level L0 holds 1 cells whose stage map is 128001 bytes (> 128000), past "
-        "what one environment variable carries; split the change across pull requests so each "
-        "env-level holds fewer cells."
+        "::error::lane 0 env-level L0 holds 1 cells whose stage map is 128001 bytes (> 128000), "
+        "past what one environment variable carries; split the change across pull requests so "
+        "each env-level holds fewer cells."
     )
 
 
 def test_refuse_oversized_level_counts_utf8_bytes_not_characters():
     """64,001 characters, 128,002 UTF-8 bytes. `stage_outputs` escapes non-ASCII today, so this
-    pins the measure directly. Mutation: `len(text)` -- passes, red."""
+    pins the measure directly. Mutations: `len(text)` -- passes, red; drop `lane {lane} ` from the
+    message -- red."""
     with pytest.raises(SystemExit) as exc:
-        w.refuse_oversized_level("\xe9" * 64_001, 2, 7)
+        w.refuse_oversized_level("\xe9" * 64_001, 3, 2, 7)
     assert str(exc.value) == (
-        "::error::env-level L2 holds 7 cells whose stage map is 128002 bytes (> 128000), past "
-        "what one environment variable carries; split the change across pull requests so each "
-        "env-level holds fewer cells."
+        "::error::lane 3 env-level L2 holds 7 cells whose stage map is 128002 bytes (> 128000), "
+        "past what one environment variable carries; split the change across pull requests so "
+        "each env-level holds fewer cells."
     )
 
 
@@ -425,7 +452,7 @@ def test_stage_outputs_refuses_a_cyclic_stack_graph():
     Mutation: `levels` for `stack_levels` in `stage_outputs` -- a raw `CycleError`
     escapes instead of the `SystemExit`."""
     with pytest.raises(SystemExit) as exc:
-        w.stage_outputs(
+        _outputs(
             {},
             {"stacks/a": {"stacks/b"}, "stacks/b": {"stacks/a"}},
             [{"stack": "stacks/a", "environment": "prod"}],
@@ -442,7 +469,7 @@ def test_stage_outputs_levels_the_cells_by_the_env_order():
     dev-us lands in `L0-W0` beside dev-eu, red."""
     eu = {"stack": "stacks/app", "environment": "dev-eu"}
     us = {"stack": "stacks/app", "environment": "dev-us"}
-    out = w.stage_outputs({"dev-us": ["dev-eu"]}, {"stacks/app": set()}, [eu, us])
+    out = _outputs({"dev-us": ["dev-eu"]}, {"stacks/app": set()}, [eu, us])
     assert json.loads(out["levels"]) == [json.dumps({"L0-W0": [eu]}), json.dumps({"L1-W0": [us]})]
 
 
@@ -707,3 +734,390 @@ def test_upstream_excludes_the_root_on_a_cycle():
     tags = _tags(a="e", b="e")
     got = w.upstream(("a", "e"), {"a": {"b"}, "b": {"a"}}, tags, w.cell_levels({}, tags))
     assert got == {("b", "e")}
+
+
+def _bound(stack, env):
+    return {"stack": stack, "environment": env, "env_binding": f"{env}-apply"}
+
+
+def _lane_ids(order, deps, cells, tags, level):
+    """Each lane's (stack, env) cells in run order, as `stage_outputs`' `lanes` and `levels`
+    resolve them."""
+    out = w.stage_outputs(order, deps, cells, tags, level)
+    maps = [json.loads(text) for text in json.loads(out["levels"])]
+    return [
+        [(c["stack"], c["environment"]) for s in lane["stages"] for c in maps[s["level"]][s["key"]]]
+        for lane in json.loads(out["lanes"])
+    ]
+
+
+def test_lanes_join_cells_through_an_unchanged_middle_stack():
+    """Pin: a cell shares its upstream cell's lane, later in run order. Mutation: union only on
+    direct `deps` between present cells (`_components` iterates
+    `{(s, k[1]) for s in deps.get(k[0], ())}` instead of `upstream`) -- `a` and `c` split, `a`
+    merges with `d` on key list [L0-W0]: red. Within a stage, run order is `cells` order, so
+    `d`'s lane is first. Mutation: `sorted(g, reverse=True)` in `_lane_groups`' return -- `c`
+    before `a`: red."""
+    tags = _tags(a="dev", b="dev", c="dev", d="dev")
+    deps = {"a": set(), "b": {"a"}, "c": {"b"}, "d": set()}
+    cells = [_bound("c", "dev"), _bound("d", "dev"), _bound("a", "dev")]
+    level = w.cell_levels({}, tags)
+    assert _lane_ids({}, deps, cells, tags, level) == [[("d", "dev")], [("a", "dev"), ("c", "dev")]]
+
+
+def test_lanes_partition_the_cells():
+    """Pin: every cell in exactly one lane. Mutation: `_components` returns
+    `list(out.values())[:-1]` -- `c`'s lane drops and `check_handoff` refuses: red."""
+    tags = _tags(a="dev", b="dev prod", c="dev")
+    deps = {"a": set(), "m": set(), "b": {"m"}, "n": {"m"}, "c": {"n"}}
+    cells = [_bound("c", "dev"), _bound("b", "prod"), _bound("a", "dev"), _bound("b", "dev")]
+    out = _lane_ids({}, deps, cells, tags, w.cell_levels({}, tags))
+    assert len(out) == 3
+    flat = [c for lane in out for c in lane]
+    assert sorted(flat) == sorted((c["stack"], c["environment"]) for c in cells)
+    assert len(flat) == len(cells)
+
+
+def test_lanes_two_populated_env_levels_are_one_lane():
+    """Pin: two independent chains on two env-levels run as one lane, in run order. Mutation:
+    delete the more-than-one-env-level branch of `_lane_groups` -- two lanes: red."""
+    tags = _tags(a="dev", b="dev", c="prod", d="prod")
+    deps = {"a": set(), "b": {"a"}, "c": set(), "d": {"c"}}
+    order = {"prod": ["dev"]}
+    cells = [_bound("d", "prod"), _bound("b", "dev"), _bound("c", "prod"), _bound("a", "dev")]
+    assert _lane_ids(order, deps, cells, tags, w.cell_levels(order, tags)) == [
+        [("a", "dev"), ("b", "dev"), ("c", "prod"), ("d", "prod")]
+    ]
+
+
+def test_lanes_merge_equal_key_lists_and_split_different_ones():
+    """Pin: independent components on the same stages share a lane; a different key list is
+    its own. Mutation: key `merged` by `min(g)` instead of the key tuple -- `a` and `c`
+    split into two lanes: red; `g` for `sorted(g)` in `_lane_groups`' return -- the merged lane
+    leaves run order and `check_handoff` refuses: red."""
+    tags = _tags(a="dev", b="dev", c="dev", d="dev", e="dev")
+    deps = {"a": set(), "b": {"a"}, "c": set(), "d": {"c"}, "e": set()}
+    cells = [_bound(s, "dev") for s in "edcba"]
+    assert _lane_ids({}, deps, cells, tags, w.cell_levels({}, tags)) == [
+        [("e", "dev")],
+        [("c", "dev"), ("a", "dev"), ("d", "dev"), ("b", "dev")],
+    ]
+
+
+def test_lanes_read_the_level_map_for_reach():
+    """Pin: `level` narrows `upstream`'s reach, so `R/e` does not reach `A/e` through
+    `B/z`, an instance `needs` orders after the root. Mutation: pass `{}` as `level` to
+    `upstream` in `_components` -- one lane: red."""
+    order = {"z": ["x"]}
+    tags = _tags(R="e", B="x z", A="x e")
+    deps = {"A": set(), "B": {"A"}, "R": {"B"}}
+    level = w.cell_levels(order, tags)
+    assert level == {"e": 0, "x": 0, "z": 1}
+    cells = [_bound("R", "e"), _bound("A", "e")]
+    assert _lane_ids(order, deps, cells, tags, level) == [[("A", "e")], [("R", "e")]]
+
+
+def _paired(n):
+    """`n` lanes of two `dev` cells each, `p<i>-<j>` on wave `i` and `q<i>-<j>` after it on wave
+    `j`, waves set by an untagged backbone `b<k>` on wave `k`: each lane's key list is its own
+    pair, so none merge, over at most 24 stages."""
+    deps = {f"b{k}": ({f"b{k - 1}"} if k else set()) for k in range(24)}
+    cells = []
+    for i, j in list(itertools.combinations(range(24), 2))[:n]:
+        lo, hi = f"p{i}-{j}", f"q{i}-{j}"
+        deps[lo] = {f"b{i - 1}"} if i else set()
+        deps[hi] = {lo, f"b{j - 1}"}
+        cells += [_bound(lo, "dev"), _bound(hi, "dev")]
+    return cells, deps, {c["stack"]: ["env/dev"] for c in cells}
+
+
+def test_lanes_allow_256_and_refuse_257():
+    """Mutations: `> 257` in the lane-count refusal -- 257 passes: red; `>= 256` -- 256
+    refuses: red."""
+    cells, deps, tags = _paired(256)
+    assert len(_lane_ids({}, deps, cells, tags, {})) == 256
+    cells, deps, tags = _paired(257)
+    with pytest.raises(SystemExit) as exc:
+        w.stage_outputs({}, deps, cells, tags, {})
+    assert str(exc.value) == (
+        "::error::the apply spans 257 lanes (> 256), one per set of cells that order against "
+        "each other; split the change."
+    )
+
+
+def _two_lanes():
+    """`a` then `b` in `dev`, and `c` in `qa` ordered against neither: lane 0 holds `L0-W0` and
+    `L0-W1`, lane 1 `L0-W0` alone. Returns (cells, deps, tags)."""
+    cells = [_bound("a", "dev"), _bound("c", "qa"), _bound("b", "dev")]
+    return cells, {"a": set(), "b": {"a"}, "c": set()}, _tags(a="dev", b="dev", c="qa")
+
+
+def test_stage_outputs_emits_two_lanes_whole():
+    """Both lanes hold `L0-W0`; `levels` is lane-major, `n` lane-local, `cells` in global run
+    order. Mutations: build `cells` from the rows (lane-major: `a`, `b`, `c`) -- red; drop
+    `"of"` from each lane -- red."""
+    cells, deps, tags = _two_lanes()
+    a, c, b = cells
+    out = w.stage_outputs({}, deps, cells, tags, w.cell_levels({}, tags))
+    assert out == {
+        "lanes": json.dumps(
+            [
+                {
+                    "lane": 0,
+                    "of": 2,
+                    "stages": [
+                        {"key": "L0-W0", "n": 0, "level": 0, "first": True},
+                        {"key": "L0-W1", "n": 1, "level": 0, "first": False},
+                    ],
+                    "keys": ["L0-W0", "L0-W1"],
+                    "counts": [1, 1],
+                },
+                {
+                    "lane": 1,
+                    "of": 2,
+                    "stages": [{"key": "L0-W0", "n": 0, "level": 1, "first": True}],
+                    "keys": ["L0-W0"],
+                    "counts": [1],
+                },
+            ]
+        ),
+        "levels": json.dumps(
+            [json.dumps({"L0-W0": [a], "L0-W1": [b]}), json.dumps({"L0-W0": [c]})]
+        ),
+        "bindings": '["dev-apply", "qa-apply"]',
+        "cells": json.dumps(
+            [
+                {"stack": "a", "environment": "dev"},
+                {"stack": "c", "environment": "qa"},
+                {"stack": "b", "environment": "dev"},
+            ]
+        ),
+        "empty": False,
+    }
+
+
+def test_bindings_cover_every_lane_of_the_first_env_level_and_no_later_one():
+    """Mutations: emit only `levels[0]`'s bindings (`rows[:1]` in `_emit`'s binding set) --
+    `qa-apply` drops and the self-check refuses: red; emit every level's (drop `if i == first`)
+    -- `prod-apply` joins and the self-check refuses: red."""
+    cells, deps, tags = _two_lanes()
+    out = w.stage_outputs({}, deps, cells, tags, w.cell_levels({}, tags))
+    assert json.loads(out["bindings"]) == ["dev-apply", "qa-apply"]
+    order = {"prod": ["dev"]}
+    cells = [_bound("a", "prod"), _bound("a", "dev")]
+    tags = _tags(a="dev prod")
+    out = w.stage_outputs(order, {"a": set()}, cells, tags, w.cell_levels(order, tags))
+    assert (_keys(out), json.loads(out["bindings"])) == ([["L0-W0", "L1-W0"]], ["dev-apply"])
+
+
+def _handoff():
+    """`_two_lanes`' outputs parsed, with the rows, cells and first-level cells they came from."""
+    cells, deps, tags = _two_lanes()
+    a, c, b = cells
+    out = w.stage_outputs({}, deps, cells, tags, w.cell_levels({}, tags))
+    parsed = {
+        "lanes": json.loads(out["lanes"]),
+        "levels": [json.loads(t) for t in json.loads(out["levels"])],
+        "bindings": json.loads(out["bindings"]),
+        "empty": out["empty"],
+    }
+    rows = [(0, "L0-W0", 0, [a]), (0, "L0-W1", 0, [b]), (1, "L0-W0", 0, [c])]
+    return parsed, rows, cells
+
+
+def _check(parsed, rows, cells):
+    out = {
+        "lanes": json.dumps(parsed["lanes"]),
+        "levels": json.dumps([json.dumps(m) for m in parsed["levels"]]),
+        "bindings": json.dumps(parsed["bindings"]),
+        "empty": parsed["empty"],
+    }
+    w.check_handoff(out, rows, cells, cells)
+
+
+def _wrong_n(p, rows, cells):
+    p["lanes"][0]["stages"][1]["n"] = 0
+    return rows, cells
+
+
+def _level_as_text(p, rows, cells):
+    p["lanes"][0]["stages"][0]["level"] = "0"
+    return rows, cells
+
+
+def _wrong_key(p, rows, cells):
+    p["lanes"][0]["keys"][1] = "L0-W0"
+    return rows, cells
+
+
+def _wrong_count(p, rows, cells):
+    p["lanes"][0]["counts"][0] = 2
+    return rows, cells
+
+
+def _lane_1_reads_lane_0s_map(p, rows, cells):
+    p["lanes"][1]["stages"][0]["level"] = 0
+    return rows, cells
+
+
+def _empty_stage(p, rows, cells):
+    p["levels"][1]["L0-W0"] = []
+    p["lanes"][1]["counts"][0] = 0
+    p["bindings"] = ["dev-apply"]
+    return [*rows[:2], (1, "L0-W0", 0, [])], cells[::2]
+
+
+def _empty_lane(p, rows, cells):
+    p["lanes"][1].update(stages=[], keys=[], counts=[])
+    p["bindings"] = ["dev-apply"]
+    return rows[:2], cells[::2]
+
+
+def _dropped_lane(p, rows, cells):
+    del p["lanes"][1]
+    p["lanes"][0]["of"] = 1
+    return rows[:2], cells
+
+
+def _scheduled_twice(p, rows, cells):
+    p["levels"][0]["L0-W1"].append(cells[1])
+    p["lanes"][0]["counts"][1] = 2
+    return [rows[0], (0, "L0-W1", 0, [cells[2], cells[1]]), rows[2]], cells
+
+
+def _no_bindings(p, rows, cells):
+    p["bindings"] = []
+    return rows, cells
+
+
+def _lane_0s_binding_missing(p, rows, cells):
+    p["bindings"] = ["qa-apply"]
+    return rows, cells
+
+
+def _lanes_swapped(p, rows, cells):
+    p["lanes"].reverse()
+    return rows, cells
+
+
+def _extra_stage(p, rows, cells):
+    lane = p["lanes"][0]
+    lane["stages"].append({"key": "L0-W0", "n": 2, "level": 1, "first": False})
+    lane["keys"].append("L0-W0")
+    lane["counts"].append(1)
+    return rows, cells
+
+
+def _lane_as_false(p, rows, cells):
+    p["lanes"][0]["lane"] = False
+    return rows, cells
+
+
+def _empty_over_cells(p, rows, cells):
+    p["empty"] = True
+    return rows, cells
+
+
+def _wrong_first(p, rows, cells):
+    p["lanes"][0]["stages"][1]["first"] = True
+    return rows, cells
+
+
+def _first_as_one(p, rows, cells):
+    p["lanes"][0]["stages"][0]["first"] = 1
+    return rows, cells
+
+
+def _stages_reversed(p, rows, cells):
+    """Lane 0 runs `L0-W1` before `L0-W0`, renumbered and with `first` by position, so every
+    stage resolves by its own key."""
+    lane = p["lanes"][0]
+    lane["stages"].reverse()
+    for n, stage in enumerate(lane["stages"]):
+        stage.update(n=n, first=n == 0)
+    lane["keys"].reverse()
+    lane["counts"].reverse()
+    return rows, cells
+
+
+@pytest.mark.parametrize(
+    ("corrupt", "reason"),
+    [
+        (_wrong_n, "lane 0 stage 1 does not resolve to its cells"),
+        (_wrong_key, "lane 0 stage 1 does not resolve to its cells"),
+        (_level_as_text, "lane 0 stage 0 does not resolve to its cells"),
+        (_wrong_count, "lane 0 stage 0 does not resolve to its cells"),
+        (_lane_1_reads_lane_0s_map, "lane 1 stage 0 does not resolve to its cells"),
+        (_empty_stage, "lane 1 stage 0 does not resolve to its cells"),
+        (_empty_lane, "lane 1 holds no stage"),
+        (_dropped_lane, "a cell is scheduled other than once"),
+        (_scheduled_twice, "a cell is scheduled other than once"),
+        (_no_bindings, "the bindings are not those of the first env-level"),
+        (_lane_0s_binding_missing, "the bindings are not those of the first env-level"),
+        (_lanes_swapped, "lane 0 is numbered 1 of 2"),
+        (_lane_as_false, "lane 0 is numbered False of 2"),
+        (_extra_stage, "lane 0 holds 3 stages, not 2"),
+        (_empty_over_cells, "empty reads True for 3 cells"),
+        (_wrong_first, "lane 0 stage 1 does not resolve to its cells"),
+        (_first_as_one, "lane 0 stage 0 does not resolve to its cells"),
+        (_stages_reversed, "lane 0 stage 0 does not resolve to its cells"),
+    ],
+)
+def test_check_handoff_refuses_a_corrupted_handoff(corrupt, reason):
+    """Each case breaks one property alone. Mutations, one per check in `check_handoff` and
+    `_resolved`, each turns its cases red: drop `and _is(stage["n"], n)` (`_wrong_n`); the
+    `keys[n]` test (`_wrong_key`); the `counts[n]` test (`_wrong_count`); `and got == row`
+    (`_lane_1_reads_lane_0s_map`); `got and` (`_empty_stage`); the no-stage refusal
+    (`_empty_lane`); the scheduled-once refusal (`_dropped_lane`, `_scheduled_twice`); the
+    bindings refusal (`_no_bindings`, `_lane_0s_binding_missing`); the numbering refusal
+    (`_lanes_swapped`); drop `_is`'s int type test (`_lane_as_false`, as `0 == False`); catch
+    only `IndexError` and `KeyError` in `_resolved` (`_level_as_text` raises `TypeError`);
+    drop the stage-count refusal (`_extra_stage`, an `IndexError`); drop the
+    `empty` refusal (`_empty_over_cells`); drop the `first` comparison (`_wrong_first`); compare
+    `first` with `!=` (`_first_as_one`, as `1 == True`); look the row up by the stage's own key,
+    `(lane, key)`, instead of by position (`_stages_reversed`)."""
+    parsed, rows, cells = _handoff()
+    _check(parsed, rows, cells)
+    rows, cells = corrupt(parsed, rows, cells)
+    with pytest.raises(SystemExit) as exc:
+        _check(parsed, rows, cells)
+    assert str(exc.value) == (
+        f"::error::the apply's lane handoff does not resolve to its stages ({reason}); this is an "
+        "engine defect, so nothing applies. Report it with this run's detect log."
+    )
+
+
+def test_stage_outputs_refuses_a_corrupted_emitter(monkeypatch):
+    """Mutation: delete the `check_handoff` call in `stage_outputs` -- the wrong `n` is returned:
+    red."""
+    emit = w._emit
+
+    def corrupted(rows, run):
+        out = emit(rows, run)
+        lanes = json.loads(out["lanes"])
+        lanes[0]["stages"][1]["n"] = 0
+        return {**out, "lanes": json.dumps(lanes)}
+
+    monkeypatch.setattr(w, "_emit", corrupted)
+    cells, deps, tags = _two_lanes()
+    with pytest.raises(SystemExit) as exc:
+        w.stage_outputs({}, deps, cells, tags, w.cell_levels({}, tags))
+    assert str(exc.value) == (
+        "::error::the apply's lane handoff does not resolve to its stages (lane 0 stage 1 does not "
+        "resolve to its cells); this is an engine defect, so nothing applies. Report it with this "
+        "run's detect log."
+    )
+
+
+def test_stage_outputs_refuses_a_zero_cell_handoff_read_as_work(monkeypatch):
+    """With no cell, an emitter that writes `empty: False` is refused. Mutation: call
+    `check_handoff` only when the run holds a cell (`if run:`) -- returned, red."""
+    emit = w._emit
+    monkeypatch.setattr(w, "_emit", lambda rows, run: {**emit(rows, run), "empty": False})
+    with pytest.raises(SystemExit) as exc:
+        w.stage_outputs({}, {"stacks/a": set()}, [], {}, {})
+    assert str(exc.value) == (
+        "::error::the apply's lane handoff does not resolve to its stages (empty reads False for 0 "
+        "cells); this is an engine defect, so nothing applies. Report it with this run's detect "
+        "log."
+    )

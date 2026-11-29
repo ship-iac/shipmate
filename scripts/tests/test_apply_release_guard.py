@@ -92,6 +92,27 @@ def test_a_healthy_second_stage_passes_under_either_prefix(monkeypatch, listing,
     assert paths == ["repos/acme/demo/actions/runs/77/attempts/2/jobs?per_page=100&page=1"]
 
 
+def test_a_lanes_guard_reads_only_its_own_lane(monkeypatch, listing):
+    """Lanes 0 and 1 both hold `L0-W0`; lane 1's failed and holds two cells. Lane 0's second
+    stage passes on lane 0's one green cell. Mutation: strip the lane from the prefix in
+    `_listed_verdict` after its stage check (`prefix.rpartition(" / ")[0]`) -> no row is read,
+    refused at the deadline."""
+    lane0, lane1 = f"{APPLY} / lane 0 of 2", f"{APPLY} / lane 1 of 2"
+    set_listings, sleeps, _ = listing
+    set_listings(
+        [
+            [
+                *cell(lane0, "L0-W0", "dns"),
+                *cell(lane1, "L0-W0", "app", apply="failure"),
+                *cell(lane1, "L0-W0", "web"),
+                own(lane0, "L0-W1"),
+            ]
+        ]
+    )
+    assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) is None
+    assert sleeps == []
+
+
 def test_a_cancelled_earlier_cell_refuses_at_once(monkeypatch, listing):
     """Mutation: drop the conclusion check (`if conclusion:` for `== "success"`) -> passes."""
     set_listings, sleeps, _ = listing

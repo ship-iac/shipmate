@@ -696,8 +696,8 @@ stack.
 ### `this apply would bind GitHub Environment(s) that do not exist`
 
 The apply run stopped in its pre-flight, before the stage applied: `lock` for
-an apply run's first populated env-level, a stage's `entry` for a later level
-or a merge deploy. The error names
+an apply run's first populated env-level, a stage's `entry` for a later level,
+another lane's first stage, or a merge deploy. The error names
 every environment the applies would have bound that the repository does not have.
 
 Why the pre-flight refuses instead of warning: GitHub creates a missing environment
@@ -731,7 +731,7 @@ Two neighbouring failures from the same step, both also fail-closed:
 
 - **`could not list this repository's GitHub Environments`.** The check did not
   happen, so the applies are refused rather than permitted. Check first that the
-  job calling `waves.yml` or `stage.yml` grants `actions: read`: permissions cap at
+  job calling `waves.yml`, `lane.yml` or `stage.yml` grants `actions: read`: permissions cap at
   each `uses:` boundary, and on a private repository listing environments 403s
   with `checks: read` alone. Every apply route shipped here grants it already, so
   a persistent 403 points at a hand-written caller. A 5xx or a rate limit clears
@@ -811,7 +811,8 @@ merge it through a bypass actor.
 | `needs is cyclic: <a> -> <b> -> <a>` | the environments' `needs` order them in a loop, so none of them can go first. The path names the loop in apply order; an env listing itself is the one-node case. Drop one of the `needs` items |
 | `the apply spans <n> stages (> 256), one per populated env-level and stack-wave pair; split the change.` | detect refused before any cell ran. Each populated pair of env-level and stack wave is one stage, and one run holds at most 256. Split the change across pull requests |
 | `stage <key> holds <n> cells (> 256); split the change.` | one stage, the cells of one stack wave across the environments of one env-level, holds more cells than one matrix runs. Split the change so fewer of those cells change in one pull request |
-| `env-level L<i> holds <n> cells whose stage map is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.` | the env-level's stage map reaches its steps in one environment variable, which Linux refuses past 128 KiB. Split the change across pull requests so fewer cells of that env-level change together |
+| `lane <k> env-level L<i> holds <n> cells whose stage map is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.` | the lane's stage map for that env-level reaches its steps in one environment variable, which Linux refuses past 128 KiB. Split the change across pull requests so fewer cells of that env-level change together |
+| `the apply spans <n> lanes (> 256), one per set of cells that order against each other; split the change.` | detect refused before any cell ran. Cells that order against each other share a lane, and one run holds at most 256 lanes. Split the change across pull requests |
 | `the outputs for <n> cells total <m> characters (> 500000), past what a job's outputs carry; split the change.` | detect's outputs carry every cell's row, more than one job's outputs pass on. Split the change across pull requests |
 
 **The indentation trap: a setting indented under the wrong key.** YAML nests a
@@ -1308,8 +1309,8 @@ unknown holder alone it is left out.
 
 Another pull request, or an unknown holder, took the cell's lock after this
 deploy's `detect` read the locks. The cell assumes no cloud role and its apply
-check stays pending; the stages before it have applied, and the later stages
-do not start, as after any failed cell. Follow the steps in §A
+check stays pending; the stages before it have applied, and its lane's later
+stages do not start, as after any failed cell. Follow the steps in §A
 merge deploy refused: `deploy refused: <n> pending cell(s) are locked by another
 pull request`, with this stack and every other stack whose cell did not apply.
 The merged pull request keeps its locks on the cells that did not apply, other
@@ -1459,7 +1460,7 @@ before `Save the cell's state` reports `success`.
 
 A `save` job that fails after `Save the cell's state` succeeded, at
 `Complete this cell's apply check`, saved the state; this section does not
-apply. Its check write failed, so the stage fails, later stages do not start,
+apply. Its check write failed, so the stage fails, its lane's later stages do not start,
 and the stage's `complete` job writes the check `success`.
 
 A `save` job whose apply never ran saves nothing and succeeds. When an earlier
@@ -2231,9 +2232,9 @@ instead (next entry).
 
 ### `stage <key> cannot start: <reason>`
 
-Each stage after the first, before its release, reads this run attempt's jobs
-and starts only when every cell of every earlier stage has `apply` and `save`
-jobs that succeeded ([`../CONTRACT.md`](../CONTRACT.md) §Fan-out). Nothing of
+Each stage after its lane's first, before its release, reads this run attempt's
+jobs and starts only when every cell of every earlier stage of its lane has
+`apply` and `save` jobs that succeeded ([`../CONTRACT.md`](../CONTRACT.md) §Fan-out). Nothing of
 the refused stage is released, so its checks stay pending.
 
 | `<reason>` | Cause |
@@ -3239,7 +3240,10 @@ it, and the holding run. It comes from the holding run's `waiters` job, so
 it can arrive after the command's own run has started waiting. The remedy is the
 one above: the waiting run starts once the holding run ends, and an
 `<env>-apply` approval the holding run waits on is approved, rejected or
-cancelled from that run's page. A waiting run that will not own its command
+cancelled from that run's page. shipmate does not cancel a holding run at an
+older head while one of its lanes has finished and another waits on an
+approval (`CONTRACT.md` §Comment-ops, "One apply run per pull request"): reject that run's pending deployment, or
+cancel the run, from its run page. A waiting run that will not own its command
 gets this reply too; once it starts it applies nothing and posts no result or
 outcome reply, though its own `waiters` job can tell the runs waiting behind it
 when its claim reads taken (a refused claim fails `review` and runs none), and
@@ -3259,8 +3263,11 @@ A `shipmate apply` or `auto` run was dispatched for a head the pull request no
 longer has, and it was still waiting: in the apply queue, or on an
 `<env>-apply` environment's approval. This run cancelled it. A run cancelled in
 the queue changed nothing. A run cancelled at an approval leaves the apply
-checks of that stage's cells pending on the old head, titled `Cancelled`, and
-those of its later stages `queued` as they were. The gate that counts is
+check of each cell that waited on the approval pending on the old head, titled
+`Cancelled`. A cell of the same stage whose `apply` and `save` had already
+succeeded keeps its `success`; any other finished cell is written as
+`CONTRACT.md` §Apply check lifecycle says. The checks of later stages stay `queued` as
+they were. The gate that counts is
 the current head's, which carries its own apply checks.
 
 ### `may wait for an earlier apply run of this pull request; its apply runs could not all be listed`
@@ -3431,7 +3438,12 @@ A successful apply of the cell completes the check `success` and restores its
 plan title; a check created before shipmate recorded that title keeps `Failed: ...`
 after the success. A check that stays `in_progress` after its run ended was left by a
 run that died, or by a completion whose jobs listing never showed the cell's
-job (`the retries were exhausted and these apply checks are left pending`). The
+job (`the retries were exhausted and these apply checks are left pending`). An
+apply run whose `waves` job fails before listing any job leaves lane 0's first
+stage this way: `lock` flipped those checks, and `unflip` fails with that
+annotation because it lists no job of their cells. Follow
+[Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
+for those checks. The
 next apply reads that run: a bare or targeted `shipmate apply` applies the cell
 when the run never applied it, and an `auto` run holds it as attempted when that check is the cell's newest and the run would otherwise apply it, and under a newer autoplan re-plan check applies it like a bare apply (CONTRACT.md §`apply_mode: auto`, Attempted cells; §`⚪ held, an earlier apply run did not apply these cells`). Otherwise the
 apply refuses with one of the sentences in §An apply refused an apply check
@@ -3589,7 +3601,7 @@ an apply check `in_progress` under a run other than this deploy, the newest or a
 older one under a newer re-plan check. It ends
 naming every other pending cell of the merge, which the refused deploy does not
 apply either. A stage's `entry` job flips a cell's check to `in_progress` with a link to its run (in an
-apply run, `lock` flips the first stage instead), and that run's completion writes it again. A gate-bypassing merge while
+apply run, `lock` flips lane 0's first stage instead), and that run's completion writes it again. A gate-bypassing merge while
 that run is live, or a run that ended before its completion wrote the check,
 leaves the check `in_progress` on the merged head. The deploy reads the linked
 run before it applies the cell: a live run may still apply it, and an ended one

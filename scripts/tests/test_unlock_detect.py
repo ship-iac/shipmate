@@ -216,7 +216,7 @@ def test_unlock_emits_no_wave_array_with_any_member(monkeypatch, tmp_path):
     ud.main()
     parsed = github_outputs(out)
     assert len(json.loads(parsed["cells"])) == 3  # Not vacuous: there is a queue.
-    stage_keys = [k for k in parsed if k in {"levels", "stages", "keys", "counts", "empty"}]
+    stage_keys = [k for k in parsed if k in {"levels", "lanes", "bindings", "empty"}]
     assert stage_keys == []
 
 

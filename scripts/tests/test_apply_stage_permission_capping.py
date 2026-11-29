@@ -1,9 +1,10 @@
 """A reusable workflow's jobs cannot request a `GITHUB_TOKEN` scope above what the calling job
 granted: permissions only ever narrow across a `uses:` boundary, never widen.
 `stage.yml`'s `entry` job requests `checks: read`, so every caller job that `uses:` it, and
-every caller of `waves.yml` above it, must grant at least that, and `apply.yml`'s `run` must grant
-everything `apply-run.yml`'s jobs request. Otherwise GitHub fails the run at workflow-resolution
-time, and every `shipmate apply` and post-merge `deploy` breaks before a single stage runs.
+every caller of `lane.yml` and `waves.yml` above it, must grant at least that, and
+`apply.yml`'s `run` must grant everything `apply-run.yml`'s jobs request. Otherwise GitHub fails
+the run at workflow-resolution time, and every `shipmate apply` and post-merge `deploy` breaks
+before a single stage runs.
 
 The ceiling is the consumer's published grant on its `apply`, `auto` and `deploy` jobs: a hop that
 requests more start-fails every consumer, and every sample following `@main`, until each re-pins.
@@ -25,6 +26,7 @@ from _shipmate import load_workflow_text
 CALLEES = {
     "apply-run.yml": re.compile(r"/apply-run\.yml(?:@|$)"),
     "waves.yml": re.compile(r"/waves\.yml(?:@|$)"),
+    "lane.yml": re.compile(r"/lane\.yml(?:@|$)"),
     "stage.yml": re.compile(r"/stage\.yml(?:@|$)"),
     "cell.yml": re.compile(r"/cell\.yml(?:@|$)"),
 }
@@ -71,7 +73,8 @@ def _callers(callee):
 EXPECTED_CALLERS = {
     "apply-run.yml": {("apply.yml", "run")},
     "waves.yml": {("apply-run.yml", "waves"), ("deploy.yml", "waves")},
-    "stage.yml": {("waves.yml", "stage")},
+    "lane.yml": {("waves.yml", "lane")},
+    "stage.yml": {("lane.yml", "stage")},
     "cell.yml": {("stage.yml", "cell")},
 }
 
@@ -119,7 +122,8 @@ HOPS = [
     ("apply.yml", "run"),
     ("apply-run.yml", "waves"),
     ("deploy.yml", "waves"),
-    ("waves.yml", "stage"),
+    ("waves.yml", "lane"),
+    ("lane.yml", "stage"),
     ("stage.yml", "cell"),
 ]
 
@@ -147,16 +151,18 @@ def test_the_published_consumer_grant_is_exactly_this():
 
 def test_every_hop_grants_exactly_the_published_grant():
     """Mutations: `checks: write` on `stage.yml`'s `cell`; drop `id-token: write` from
-    `waves.yml`'s `stage`."""
+    `waves.yml`'s `lane`, then from `lane.yml`'s `stage`."""
     found = {hop: workflow_yaml(hop[0])["jobs"][hop[1]].get("permissions") for hop in HOPS}
     assert found == dict.fromkeys(HOPS, GRANT)
 
 
 @pytest.mark.parametrize(
-    "workflow", ["apply.yml", "apply-run.yml", "deploy.yml", "waves.yml", "stage.yml", "cell.yml"]
+    "workflow",
+    ["apply.yml", "apply-run.yml", "deploy.yml", "waves.yml", "lane.yml", "stage.yml", "cell.yml"],
 )
 def test_no_job_on_the_apply_path_requests_more_than_the_published_grant(workflow):
-    """Mutation: `checks: write` on `stage.yml`'s `entry`."""
+    """Mutations: `checks: write` on `stage.yml`'s `entry`; `issues: read` on `lane.yml`'s
+    `stage`."""
     for scope, level in _callee_permission_union(workflow).items():
         assert _rank(level) <= _rank(GRANT.get(scope, "none")), (
             f"{workflow} requests {scope}: {level}, above the published consumer grant"

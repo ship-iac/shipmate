@@ -52,10 +52,14 @@ APPLY_PREFIX = "apply / "
 CALLER_PREFIX = "plan / "
 #: A stage's job name segment, `L<env level>-W<wave>`, under which its cell and stage jobs run.
 STAGE = r"L[0-9]+-W[0-9]+"
+#: A lane's job name segment, `lane <k> of <n>`, under which its stages run; `<n>` counts the lanes.
+LANE = r"lane [0-9]+ of [0-9]+"
 #: `stage.yml`'s `cell` job name before GitHub expands its matrix.
 UNEXPANDED = "${{ matrix.environment }} / ${{ matrix.stack }}"
-#: `waves.yml`'s `stage` job name before GitHub expands its matrix.
+#: `lane.yml`'s `stage` job name before GitHub expands its matrix.
 UNEXPANDED_STAGE = "${{ matrix.key }}"
+#: `waves.yml`'s `lane` job name before GitHub expands its matrix.
+UNEXPANDED_LANE = "lane ${{ matrix.lane }} of ${{ matrix.of }}"
 #: The most cell names a refusal lists before eliding the rest.
 NAMED = 10
 DONE_CONCLUSIONS = {"success", "neutral"}
@@ -103,10 +107,11 @@ def plan_check_name(stack, env):
 
 def cell_part(job_name, stack, env):
     """`"apply"` or `"save"` when the listed job `job_name` is that job of the cell's
-    `cell.yml`, `<stage> / <env> / <stack> / <part>` (`waves.yml` names each stage `STAGE`),
-    whole or after a ` / ` boundary, since the calling jobs prepend their own names; else None.
-    The stage segment keeps out any other job ending in the cell's name, and the boundary keeps
-    env `eu` from matching a job of env `dev-eu`."""
+    `cell.yml`, `<stage> / <env> / <stack> / <part>` (`lane.yml` names each stage `STAGE`, under
+    its lane `LANE`), whole or after a ` / ` boundary, since the calling jobs prepend their own
+    names; else None. The stage segment keeps out any other job ending in the cell's name, and the
+    boundary keeps env `eu` from matching a job of env `dev-eu`. The prefix before the stage
+    segment is not read."""
     pattern = rf"(?:.* / )?{STAGE} / {re.escape(cell_job_name(stack, env))} / (apply|save)"
     match = re.fullmatch(pattern, job_name)
     return match.group(1) if match else None
@@ -114,9 +119,10 @@ def cell_part(job_name, stack, env):
 
 def level_of(jobs, job_id):
     """The stage of the listed job `job_id`, its name up to the `STAGE` segment (`apply / run /
-    waves / L0-W2`): for a cell job, `<stage> / <env> / <stack> / <part>`, or a job directly
-    under the stage. The segment sits at a fixed position from the end, so a caller named like a
-    stage cannot shift it. "" when `jobs` does not list it or its name has neither shape."""
+    waves / lane 0 of 2 / L0-W2`): for a cell job, `<stage> / <env> / <stack> / <part>`, or a
+    job directly under the stage. The segment sits at a fixed position from the end, so a caller
+    named like a stage cannot shift it. "" when `jobs` does not list it or its name has neither
+    shape."""
     own = next((j.get("name", "") for j in jobs if str(j.get("id")) == str(job_id)), "")
     segments = own.split(" / ")
     cell = len(segments) >= 4 and segments[-1] in ("apply", "save")
@@ -127,9 +133,9 @@ def level_of(jobs, job_id):
 
 
 def stage_prefix(level):
-    """The name before the stage segment of `level`, a `level_of` result (`apply / run / waves /
-    L0-W2` -> `apply / run / waves`); "" when its last segment is not `STAGE` or nothing
-    precedes it."""
+    """The name before the stage segment of `level`, a `level_of` result, which ends in the
+    stage's lane (`apply / run / waves / lane 0 of 2 / L0-W2` -> `apply / run / waves / lane 0 of
+    2`); "" when its last segment is not `STAGE` or nothing precedes it."""
     prefix, _, stage = level.rpartition(" / ")
     return prefix if re.fullmatch(STAGE, stage) else ""
 
@@ -137,7 +143,9 @@ def stage_prefix(level):
 def unexpanded_rows(jobs, level, literal=UNEXPANDED):
     """The listed jobs of `jobs` named `<level> / <literal>`: by default stage `level`'s cell
     matrix row as GitHub lists it when the matrix never expanded, or with `UNEXPANDED_STAGE` and
-    `level` the `waves` job's path, the stage matrix row; none when `level` is empty."""
+    `level` a lane's path (`... / waves / lane 0 of 2`), the stage matrix row, or with
+    `UNEXPANDED_LANE` and `level` the `waves` job's path (`... / waves`), the lane matrix row;
+    none when `level` is empty."""
     name = f"{level} / {literal}"
     return [j for j in jobs if level and j.get("name") == name]
 
@@ -156,15 +164,19 @@ def cell_rows(jobs, level, stack, env):
 
 def cell_rows_any_stage(jobs, prefix, stack, env):
     """`{"apply": [...], "save": [...]}`: the listed jobs of `jobs` named
-    `<prefix> / <any STAGE> / <env> / <stack> / <part>`, `prefix` from `stage_prefix`. A cell
-    runs in one stage per attempt and may run in another on a later one. Both empty when
-    `prefix` is empty."""
+    `<waves> / <any LANE> / <any STAGE> / <env> / <stack> / <part>`, `<waves>` being `prefix`, a
+    `stage_prefix` result, without its last segment, the lane. A cell runs in one stage per
+    attempt and may run in another lane and stage on a later one: a re-run re-runs detect, which
+    can renumber the lanes. Raises `ValueError` unless `prefix` is a non-empty path followed by
+    a `LANE` segment: no rows would read as no earlier attempt."""
+    waves, _, lane = prefix.rpartition(" / ")
+    if not (waves and re.fullmatch(LANE, lane)):
+        raise ValueError(f"the stage path {prefix!r} does not end in a lane")
     rows = {"apply": [], "save": []}
     cell = re.escape(cell_job_name(stack, env))
     for part in rows:
-        pattern = rf"{re.escape(prefix)} / {STAGE} / {cell} / {part}"
-        if prefix:
-            rows[part] = [j for j in jobs if re.fullmatch(pattern, j.get("name", ""))]
+        pattern = rf"{re.escape(waves)} / {LANE} / {STAGE} / {cell} / {part}"
+        rows[part] = [j for j in jobs if re.fullmatch(pattern, j.get("name", ""))]
     return rows
 
 

@@ -89,9 +89,8 @@ _DETECT_STEPS = {
 #: `empty` reads '' and runs `waves` red, never skips it.
 _APPLY_DETECT_OUTPUTS = {
     "levels": "${{ steps.d.outputs.levels }}",
-    "stages": "${{ steps.d.outputs.stages }}",
-    "keys": "${{ steps.d.outputs.keys }}",
-    "counts": "${{ steps.d.outputs.counts }}",
+    "lanes": "${{ steps.d.outputs.lanes }}",
+    "bindings": "${{ steps.d.outputs.bindings }}",
     "cells": "${{ steps.d.outputs.cells }}",
     "empty": "${{ steps.d.outputs.empty }}",
     "head_sha": "${{ steps.d.outputs.head_sha }}",
@@ -110,9 +109,7 @@ _APPLY_DETECT_OUTPUTS = {
 #: cells install; dropped, each cell's `versions` reads '' and refuses.
 _DEPLOY_DETECT_OUTPUTS = {
     "levels": "${{ steps.d.outputs.levels }}",
-    "stages": "${{ steps.d.outputs.stages }}",
-    "keys": "${{ steps.d.outputs.keys }}",
-    "counts": "${{ steps.d.outputs.counts }}",
+    "lanes": "${{ steps.d.outputs.lanes }}",
     "empty": "${{ steps.d.outputs.empty }}",
     "head_sha": "${{ steps.d.outputs.head_sha }}",
     "pr_number": "${{ steps.d.outputs.pr_number }}",
@@ -226,7 +223,8 @@ def test_the_apply_detect_checkout_is_one_blobless_full_history_step():
 
 
 def test_the_apply_detect_job_outputs_exactly_these_expressions():
-    """Mutations: change `keys` to read `steps.d.outputs.stages`; delete
+    """Mutations: change `lanes` to read `steps.d.outputs.levels`; delete `bindings`, so `lock`'s
+    pre-flight refuses every run; delete
     `refusal`, so the apply comment never names a detect refusal; add
     `report: ${{ steps.d.outputs.report }}`, a job output GitHub drops whole when any part of it
     is masked; restore `held_cells: ${{ steps.d.outputs.held_cells }}`; delete `provenance_run`;
@@ -240,7 +238,8 @@ def test_the_apply_detect_job_outputs_exactly_these_expressions():
 
 
 def test_the_deploy_detect_job_outputs_exactly_these_expressions():
-    """Mutations: delete `tools`, so every cell refuses; read it from `steps.d`; delete
+    """Mutations: delete `tools`, so every cell refuses; read it from `steps.d`; delete `lanes`,
+    so `waves` dies at fromJSON; delete
     `push`, so `replan` re-plans no open pull request; delete `empty`, so `waves` runs over no
     stage and dies at fromJSON."""
     assert workflow_yaml("deploy.yml")["jobs"]["detect"]["outputs"] == _DEPLOY_DETECT_OUTPUTS
@@ -273,26 +272,27 @@ def test_only_the_listed_steps_carry_the_variables():
 _APPLY_DETECT_ACTION_OUTPUTS = {
     "levels": {
         "description": (
-            "JSON list, one element per populated env-level in run order; each element is a JSON "
-            'string of that level\'s `{"L<i>-W<w>": [cell row, ...]}` stage map. A targeted apply '
-            "has one level."
+            "JSON list, one element per populated (lane, env-level) pair, lane-major, so element 0 "
+            "is lane 0's first level; each element is a JSON string of that pair's "
+            '`{"L<i>-W<w>": [cell row, ...]}` stage map. A targeted apply has one level.'
         ),
         "value": "${{ steps.d.outputs.levels }}",
     },
-    "stages": {
+    "lanes": {
         "description": (
-            "JSON list in run order of `{key, n, level, first}`: the stage key, its run position, "
-            "its index into `levels`, and whether it is its level's first stage."
+            "JSON list of `{lane, of, stages, keys, counts}`, one per lane: its position, the lane "
+            "count, its `{key, n, level, first}` stages in run order (`n` its position in the "
+            "lane, `level` its index into `levels`, `first` whether it is the first stage of its "
+            "env-level in the lane), and its stage keys and cell counts in run order."
         ),
-        "value": "${{ steps.d.outputs.stages }}",
+        "value": "${{ steps.d.outputs.lanes }}",
     },
-    "keys": {
-        "description": "JSON list of the stage keys in run order.",
-        "value": "${{ steps.d.outputs.keys }}",
-    },
-    "counts": {
-        "description": "JSON list of each stage's cell count in run order.",
-        "value": "${{ steps.d.outputs.counts }}",
+    "bindings": {
+        "description": (
+            "JSON list of the sorted distinct GitHub Environments the cells of the run's first "
+            "env-level bind, across lanes."
+        ),
+        "value": "${{ steps.d.outputs.bindings }}",
     },
     "cells": {
         "description": "JSON list of every cell's `{stack, environment}`, in run order.",
@@ -346,7 +346,7 @@ def test_the_apply_detect_action_declares_exactly_these_outputs():
     """Mutations: add a `report` output to `actions/apply-detect/action.yml`; restore its
     `pusher` output; delete its `refusal` output; delete its `provenance_run` output; delete its
     `base_sha` output; restore `held_cells` in `base_sha`'s description; delete its
-    `refused_by_rule` output; delete its `cells` output."""
+    `refused_by_rule` output; delete its `cells` output; delete its `bindings` output."""
     assert action_yaml("apply-detect")["outputs"] == _APPLY_DETECT_ACTION_OUTPUTS
 
 
