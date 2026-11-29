@@ -419,6 +419,18 @@ def test_a_run_whose_own_call_ended_names_no_untrusted_run(gh):
     assert gh.job_reads == [50]
 
 
+def test_a_run_whose_review_was_cancelled_before_a_runner_names_no_untrusted_run(gh):
+    """Its `review` is listed `queued` `cancelled` with runner 0, as sample run 46268829353
+    lists a job cancelled before a runner took it, so its call has ended. Mutation: drop the
+    `concluded` test in `own_waits` -- re-listed, then counted a wait, red (30 named)."""
+    gh.runs = [_r(30, by_app=False)]
+    review = {**_rv("queued"), "conclusion": "cancelled", "runner_id": 0}
+    gh.own_jobs = [([_QUEUE, review], True)]
+    gh.go()
+    assert gh.posts == []
+    assert gh.job_reads == [50]
+
+
 def test_a_failed_cancel_keeps_the_run(gh, monkeypatch):
     """Mutation: count the run cancelled whatever `cancel` returns -- red."""
 

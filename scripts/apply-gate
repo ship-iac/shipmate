@@ -204,7 +204,8 @@ def concluded(job):
     listed `queued` or `waiting`, never assigned to a runner (`_no_runner`: `runner_id` 0 or
     null), with any conclusion but `success`, each an end without a run; s0's `apply` in sample
     runs 46268829353 and 46253526552 is `cancelled` in that shape. A `success` in that shape
-    is not read: no runner ran the job."""
+    is not read: no runner ran the job. A job cancelled while `pending` on its concurrency group
+    lists `completed` (sample run 46272812443), so no `pending` shape is read."""
     status, conclusion = job.get("status"), job.get("conclusion")
     if status == "completed" or (
         status in ("queued", "waiting")

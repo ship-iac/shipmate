@@ -1203,9 +1203,9 @@ DEFERRED_REFUSALS = {
         },
         _SOURCE.format(2002, 2002),
     ),
-    # Cancelled before a runner picked it up: listed `queued` `cancelled` with runner 0, as
-    # sample run 46268829353 lists such a job. Mutation: drop the `concluded` test of the
-    # live-status clause of `_ready_run`.
+    # A `defer` job cancelled before a runner picked it up stays listed `queued` `cancelled`
+    # with runner 0, as sample run 46268829353 lists such a job. Mutation: drop the `concluded`
+    # test of the live-status clause of `_ready_run`.
     "newer run defer cancelled before a runner": (
         {
             "runs": jsonl(_push(2002), _ready(), _push()),

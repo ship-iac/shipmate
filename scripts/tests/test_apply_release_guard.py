@@ -301,6 +301,20 @@ def test_an_earlier_stage_whose_matrix_never_expanded_refuses_at_once(
     assert sleeps == []
 
 
+def test_a_literal_row_cancelled_before_a_runner_refuses_at_once(monkeypatch, listing):
+    """The literal row listed `queued` `cancelled` with runner 0, the shape sample run
+    46268829353 lists for a job cancelled before a runner took it, has ended. Mutation: read
+    `status == "completed"` in `_shape_refusal` -- waits twelve sleeps, then the count reason."""
+    set_listings, sleeps, _ = listing
+    literal = {**row(LITERAL, None, "queued"), "conclusion": "cancelled", "runner_id": 0}
+    set_listings([[literal, own(APPLY, "L0-W1")]])
+    assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) == (
+        "::error::stage L0-W1 cannot start: the cell matrix of stage L0-W0 never expanded: it "
+        "concluded cancelled"
+    )
+    assert sleeps == []
+
+
 def test_an_unconcluded_literal_row_still_waits(monkeypatch, listing):
     """A queued literal row expands later; then the cell rows prove the stage. A concluded one
     beside the cell rows refuses nothing. Mutation: drop the `completed` filter -- refused at
