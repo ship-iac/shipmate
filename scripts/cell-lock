@@ -608,15 +608,15 @@ def _deploy_line(repo, holder, run_id, attempt, run):
 
 def _deploying(jobs, attempt):
     """Whether a deploy run on `attempt` listing `jobs` may still apply: until its `summary`,
-    which runs after every env-level, is listed `completed`; while any job but a `warm` leg is
-    not; and while a job is listed from another attempt (a re-run whose jobs are not all
-    listed yet). `warm` applies nothing, and a job blocked on `needs` may not be listed yet.
-    Names are matched after the first ` / `, so the consumer's job name does not matter."""
+    which runs after every env-level, has ended (`apply-gate.ended`); while any job but a
+    `warm` leg has not; and while a job is listed from another attempt (a re-run whose jobs are
+    not all listed yet). `warm` applies nothing, and a job blocked on `needs` may not be listed
+    yet. Names are matched after the first ` / `, so the consumer's job name does not matter."""
     called = [(j["name"].partition(" / ")[2], j) for j in jobs]
     return (
-        not any(name == "summary" and j["status"] == "completed" for name, j in called)
+        not any(name == "summary" and ag.ended(j) for name, j in called)
         or any(j.get("run_attempt") != attempt for j in jobs)
-        or any(j["status"] != "completed" for name, j in called if not _warm(name))
+        or any(not ag.ended(j) for name, j in called if not _warm(name))
     )
 
 

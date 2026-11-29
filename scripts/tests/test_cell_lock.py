@@ -2128,7 +2128,12 @@ def jobs_listing(run_id):
 def deploy_jobs(caller="deploy", attempt=1, **statuses):
     """A deploy run's jobs listing on `attempt`, `{job name after "<caller> / ": status}`."""
     jobs = [
-        {"name": f"{caller} / {name}", "status": s, "run_attempt": attempt}
+        {
+            "name": f"{caller} / {name}",
+            "status": s,
+            "conclusion": "success" if s == "completed" else None,
+            "run_attempt": attempt,
+        }
         for name, s in statuses.items()
     ]
     return json.dumps({"jobs": jobs})
@@ -2205,6 +2210,43 @@ def test_evict_refuses_a_deploy_run_with_a_job_besides_warm_unfinished(
         del statuses[job]
     gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), deploy_jobs(**statuses))
     assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
+
+
+@pytest.mark.parametrize("job", ["waves / L0-W0 / dev / stacks/app / apply", "summary"])
+def test_evict_proceeds_past_a_deploy_job_cancelled_before_a_runner(monkeypatch, tmp_path, job):
+    """A job cancelled before a runner picked it up stays listed `queued` `cancelled` with
+    runner 0 (sample run 46268829353) and has ended. Mutations: read the non-`warm` clause of
+    `_deploying` by `j["status"] != "completed"` -- both rows are refused; read the `summary`
+    clause by `j["status"] == "completed"` -- the summary row is refused."""
+    jobs = json.loads(deploy_jobs(**WARMING))
+    for j in jobs["jobs"]:
+        if j["name"] == f"deploy / {job}":
+            j.update(status="queued", conclusion="cancelled", runner_id=0)
+    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps(jobs))
+    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), "{}")
+    assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
+        "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
+        "refused": "[]",
+    }
+    assert gh.drained()
+
+
+def test_evict_proceeds_past_a_deploy_run_whose_jobs_completed_with_no_conclusion(
+    monkeypatch, tmp_path
+):
+    """`completed` alone ends a job. Mutation: read `ag.concluded(j) is None` in
+    `_deploying`'s non-`warm` clause -- refused, red."""
+    jobs = json.loads(deploy_jobs(**WARMING))
+    for j in jobs["jobs"]:
+        if j["status"] == "completed":
+            j["conclusion"] = None
+    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps(jobs))
+    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), "{}")
+    assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
+        "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
+        "refused": "[]",
+    }
+    assert gh.drained()
 
 
 def test_evict_refuses_a_deploy_run_with_a_job_of_another_attempt(monkeypatch, tmp_path):

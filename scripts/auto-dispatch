@@ -236,18 +236,22 @@ def _gate_reason(head, plan_run):
 
 def _ready_run(repo, listed):
     """Whether listed run `listed` took over the decision: its `defer` job is listed `queued`,
-    `waiting`, `pending`, `requested` or `in_progress`, or `completed` `success`. A reopened
-    or other non-ready run skips `defer` and states its own auto line in its plan comment, so a
-    `defer` job `completed` `skipped`, `cancelled` or `failure`, or none listed, leaves this
-    run to reply. Raises `ValueError` when its jobs cannot be listed."""
+    `waiting`, `pending`, `requested` or `in_progress` and has not ended
+    (`apply-gate.ended`), or ended `success`. A reopened or other non-ready run skips
+    `defer` and states its own auto line in its plan comment, so a `defer` job that ended
+    `skipped`, `cancelled` or `failure`, or none listed, leaves this run to reply. Raises
+    `ValueError` when its jobs cannot be listed."""
     jobs = listed_jobs(repo, listed["id"], _run, counted=True)
     if jobs is None:
         raise ValueError(f"the jobs of autoplan run {listed['id']} could not be listed")
     return any(
         j["name"] == ag.CALLER_PREFIX + "defer"
         and (
-            j["status"] in ("queued", "waiting", "pending", "requested", "in_progress")
-            or (j["status"], j.get("conclusion")) == ("completed", "success")
+            ag.concluded(j) == "success"
+            or (
+                not ag.ended(j)
+                and j["status"] in ("queued", "waiting", "pending", "requested", "in_progress")
+            )
         )
         for j in jobs
     )

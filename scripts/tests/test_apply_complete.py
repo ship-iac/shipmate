@@ -475,6 +475,17 @@ def test_a_cancelled_wave_that_never_expanded_is_not_run(literal):
     assert (rows, unresolved) == ([row(APP, [2, 3])], [])
 
 
+def test_a_literal_row_cancelled_before_a_runner_writes_the_stage_not_run():
+    """The literal row listed `queued` `cancelled` with runner 0, the shape sample run
+    46268829353 lists for a job cancelled before a runner took it, has ended. Mutation: read
+    `status == "completed"` in `unexpanded` -> APP unresolved."""
+    literal = {**job(SKIPPED_ROW, "cancelled"), "status": "queued", "runner_id": 0}
+    rows, unresolved = _from_listing(
+        {"L0-W1": BY_WAVE["L0-W1"]}, {"L0-W1": "cancelled"}, [OWN_L1, literal], "900"
+    )
+    assert (rows, unresolved) == ([row(APP, [2, 3])], [])
+
+
 def test_a_cancel_right_after_the_release_writes_the_stage_not_run():
     """Sample run 46262231780, which pins the lane path `... / waves / lane <k> of <n> / L<i>-W<w>`
     the parametrized case above does not: the run was cancelled right after lane 0's first

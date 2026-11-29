@@ -473,6 +473,40 @@ def test_concluded_reads_a_runnerless_queued_or_waiting_job_only_when_it_ended_u
     assert ag.concluded(job) == expected
 
 
+@pytest.mark.parametrize(
+    ("status", "conclusion", "runner", "expected"),
+    [
+        ("completed", None, 7, True),
+        ("queued", "cancelled", 0, True),
+        ("queued", False, 0, False),
+        ("queued", "", 0, False),
+        ("queued", "cancelled", False, False),
+    ],
+    ids=[
+        "completed-null",
+        "queued-cancelled",
+        "false-conclusion",
+        "empty-conclusion",
+        "false-runner",
+    ],
+)
+def test_ended_needs_a_str_conclusion_and_an_int_or_null_runner(
+    status, conclusion, runner, expected
+):
+    """Mutations: drop the str test on the conclusion -> false-conclusion reads ended; read
+    the runner by `in (0, None)` -> false-runner reads ended (`False == 0`)."""
+    job = {"status": status, "conclusion": conclusion, "runner_id": runner}
+    assert ag.ended(job) is expected
+
+
+@pytest.mark.parametrize("conclusion", [None, "", 5])
+def test_concluded_reads_no_conclusion_that_is_not_a_non_empty_str(conclusion):
+    """An ended job with no usable conclusion has none to read. Mutation: return the raw
+    `conclusion` once `ended` -- the empty and int rows read it, red."""
+    job = {"status": "completed", "conclusion": conclusion, "runner_id": 7}
+    assert ag.concluded(job) is None
+
+
 def test_an_empty_steps_apply_a_runner_took_with_a_failed_save_is_unsaved():
     """A runner took the job, so it may have applied before its steps were reported; its save
     failed. Mutation: drop the runner test from `_applied` -> attempt 1 reads not applied and
@@ -1595,6 +1629,34 @@ def test_newest_autoplan_returns_a_live_ready_run_without_reading_its_jobs(statu
     ready = _ended(9, conclusion=None, status=status)
     newest, argv = _walk([_EARLIER, ready], {9: _jobs_body("deferred")})
     assert (newest, argv) == (ready, [autoplans_read("o/r", _HEAD)])
+
+
+@pytest.mark.parametrize(
+    ("status", "runner"), [("queued", 0), ("waiting", None)], ids=["queued-0", "waiting-null"]
+)
+def test_a_detect_cancelled_before_a_runner_did_not_plan(status, runner):
+    """A `detect` listed `queued` or `waiting` `cancelled` with runner 0 or null, the shapes
+    sample runs 46268829353 and 46253526552 list for a job cancelled before a runner took it,
+    has ended. Mutation: raise unless `status == "completed"` in `planned` -- ValueError,
+    red."""
+    detect = {"name": "plan / detect", "status": status, "conclusion": "cancelled"}
+    assert ag.planned([{**detect, "runner_id": runner}]) is False
+
+
+def test_a_detect_completed_with_an_empty_conclusion_cannot_tell():
+    """An ended `detect` with no conclusion fails closed. Mutation: return `False` in
+    `planned` when `concluded` reads None -- no raise, red."""
+    with pytest.raises(ValueError, match="detect ended with no conclusion"):
+        ag.planned([{"name": "plan / detect", "status": "completed", "conclusion": ""}])
+
+
+def test_a_queued_detect_with_a_runner_has_not_ended():
+    """A `detect` listed `queued` with a conclusion and runner 5 is no ended shape, so the
+    caller cannot tell. Mutation: test the raw `conclusion` for a str in place of `ended` in
+    `planned`'s raise -- False, red."""
+    detect = {"name": "plan / detect", "status": "queued", "conclusion": "cancelled"}
+    with pytest.raises(ValueError, match="is 'queued' in a run that has ended"):
+        ag.planned([{**detect, "runner_id": 5}])
 
 
 def test_newest_autoplan_returns_a_ready_run_that_did_not_defer():

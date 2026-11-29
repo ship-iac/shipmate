@@ -1558,10 +1558,11 @@ whose title does not parse, since it may be the holder's; or, when the holder
 has merged, a live `push` run of its merge commit (its deploy) that may still
 apply. Its jobs are named after their first ` / `, whatever the consumer names
 its calling job; the run is live until its `summary` job, which runs after every
-env-level, is listed `completed`, while any job but a `warm` leg (`warm` or
-`warm / <stack>`, which applies nothing) is not `completed`, and while a job is
+env-level, has ended, while any job but a `warm` leg (`warm` or
+`warm / <stack>`, which applies nothing) has not ended, and while a job is
 listed with a `run_attempt` other than the run's (a re-run not yet fully
-listed). A job waiting on `needs` may not be listed yet, so the `summary` clause
+listed). A job has ended once it is listed `completed`; a job listed `queued` or `waiting`
+that ended without a runner, with any conclusion but `success`, has ended too. A job waiting on `needs` may not be listed yet, so the `summary` clause
 keeps such a run live, and a run that lists no job yet refuses as not started. A listing that
 fails, answers malformed, holds a run whose id is not a run id or (a
 `workflow_dispatch` listing) a run without a string `display_title` or `event`,
@@ -2221,6 +2222,9 @@ and such a run is kept) either:
   finished lane cannot be told from one between its stages, so a run with a
   finished lane beside a lane waiting on approval is kept. To free the queue,
   reject the old run's pending deployment, or cancel that run, from its run page.
+
+A job is unfinished until it is listed `completed`; a job listed `queued` or `waiting`
+that ended without a runner, with any conclusion but `success`, has ended too.
 
 `queue` reads a stale run's jobs again right before its cancel and cancels it
 only when they still show (a) or (b).
@@ -3058,12 +3062,12 @@ A failed condition logs `no auto apply dispatched: <reason>` and dispatches
 nothing. Past that change, a provenance mismatch posts no reply only when the
 head's autoplans resolve, as the authorizer, to a newer run that took over the
 decision: its `plan / defer` job is listed `queued`, `waiting`, `pending`,
-`requested` or `in_progress`, or `completed` `success`. A newer run whose
-`plan / defer` job is `completed` `skipped`, `cancelled` or `failure`, or not
+`requested` or `in_progress` and has not ended, or ended `success`. A newer run whose
+`plan / defer` job ended `skipped`, `cancelled` or `failure`, or is not
 listed, has not taken over: a reopened or other non-ready run skips `defer` and
 states its own auto line in its plan comment. Accepted limits, both without a
 reply: a newer ready-for-review run cancelled after its `defer` job succeeded,
-and a newer run whose `defer` job is listed but not yet `completed` and that
+and a newer run whose `defer` job is listed but has not ended and that
 later does not succeed (skipped, cancelled or failed; a reopened run states its
 own auto line). Any other mismatch, such as a
 listing that does not show this run yet, posts one reply, ``🔴 refused: auto apply not started:
@@ -3235,7 +3239,8 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   - a judged run's `status`, or a completed one's `conclusion`, is not a string;
   - a completed run's `run_attempt` is not an int, or its jobs carry another
     attempt;
-  - its jobs list two `plan / detect` jobs, or one not `completed` or with no
+  - its jobs list two `plan / detect` jobs, or one that has not ended (listed
+    `completed`, or cancelled before a runner took it) or one with no non-empty
     string `conclusion`;
   - the plan run's `created_at` is not a whole-second UTC time (GitHub answers a
     malformed `created` filter with an empty listing, so nothing is read).
