@@ -69,7 +69,9 @@ def in_call(jobs):
 
 
 def _unfinished(jobs):
-    return [j for j in in_call(jobs) if j["status"] != "completed"]
+    """The jobs of the call that have not ended (`apply-gate.concluded`): a job cancelled before
+    a runner picked it up stays listed `queued` or `waiting` and has ended."""
+    return [j for j in in_call(jobs) if ag.concluded(j) is None]
 
 
 def _segments(job):

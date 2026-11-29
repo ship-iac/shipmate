@@ -1097,13 +1097,13 @@ _SOURCE = (
 _NO_AUTO = "no changed cell is in an apply_mode auto environment"
 
 
-def _defer_jobs(run_id, status, conclusion=None):
+def _defer_jobs(run_id, status, conclusion=None, **extra):
     """The jobs listing of autoplan run `run_id` with a `plan / defer` job `status`
-    `conclusion` added."""
+    `conclusion`, plus the keys `extra`, added."""
     listing = json.loads(plan_jobs(run_id))
     listing["jobs"].append(
         listing["jobs"][0]
-        | {"id": 1, "name": "plan / defer", "status": status, "conclusion": conclusion}
+        | {"id": 1, "name": "plan / defer", "status": status, "conclusion": conclusion, **extra}
     )
     listing["total_count"] += 1
     return json.dumps(listing)
@@ -1200,6 +1200,16 @@ DEFERRED_REFUSALS = {
         {
             "runs": jsonl(_push(2002), _ready(), _push()),
             "jobs": _defer_jobs(2002, "completed", "cancelled"),
+        },
+        _SOURCE.format(2002, 2002),
+    ),
+    # Cancelled before a runner picked it up: listed `queued` `cancelled` with runner 0, as
+    # sample run 46268829353 lists such a job. Mutation: drop the `concluded` test of the
+    # live-status clause of `_ready_run`.
+    "newer run defer cancelled before a runner": (
+        {
+            "runs": jsonl(_push(2002), _ready(), _push()),
+            "jobs": _defer_jobs(2002, "queued", "cancelled", runner_id=0),
         },
         _SOURCE.format(2002, 2002),
     ),

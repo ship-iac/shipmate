@@ -1,8 +1,10 @@
 """`scripts/apply-queue`: which stale apply runs it cancels and the reply it posts, each compared
 whole against hand-written text."""
 
+import json
+
 import pytest
-from _loader import load_script
+from _loader import ENGINE, load_script
 
 aq = load_script("apply-queue")
 
@@ -38,10 +40,16 @@ def _r(id_, ref=_OLD, by_app=True, status="pending", comment="11"):
     }
 
 
+def _st(status):
+    """A job's `status` and the `conclusion` GitHub lists with it: `success` once
+    `completed`, else null."""
+    return {"status": status, "conclusion": "success" if status == "completed" else None}
+
+
 def _j(*statuses):
     """Wave cells of the `run` call, named as a jobs listing names them."""
     return [
-        {"name": f"apply / run / waves / lane 0 of 1 / L0-W0 / dev / s{i} / apply", "status": s}
+        {"name": f"apply / run / waves / lane 0 of 1 / L0-W0 / dev / s{i} / apply", **_st(s)}
         for i, s in enumerate(statuses)
     ]
 
@@ -49,11 +57,11 @@ def _j(*statuses):
 def _rv(status):
     """The call's `review` job: `pending` while the call waits for the group (run 43538585572
     listed exactly `apply / run / review` `pending`)."""
-    return {"name": "apply / run / review", "status": status}
+    return {"name": "apply / run / review", **_st(status)}
 
 
 def _job(name, status):
-    return {"name": f"apply / run / {name}", "status": status}
+    return {"name": f"apply / run / {name}", **_st(status)}
 
 
 def _save(cell, status, steps=()):
@@ -659,7 +667,7 @@ def test_a_cell_under_a_caller_name_holding_a_separator_keeps_the_run(gh):
     checks and reads `ag.cell_part(name, segments[-2], segments[-3])` -- red (cancelled)."""
     gh.runs, gh.jobs = _stale(
         [
-            {"name": "outer / apply / run / review", "status": "completed"},
+            {"name": "outer / apply / run / review", **_st("completed")},
             {
                 "name": "outer / apply / run / waves / lane 0 of 1 / L0-W0 / prod / app / apply",
                 "status": "waiting",
@@ -1229,7 +1237,7 @@ def _lane_jobs(k, n, *statuses):
     return [
         {
             "name": f"apply / run / waves / lane {k} of {n} / L0-W0 / dev / s{k}{i} / apply",
-            "status": s,
+            **_st(s),
         }
         for i, s in enumerate(statuses)
     ]
@@ -1251,3 +1259,22 @@ def test_idle_needs_every_lane_listed_and_waiting(jobs, idle):
     lane-set check) -- beside-a-finished-lane red; drop the lane-set check -- lane-1-unlisted
     and two-counts red."""
     assert aq.idle([_rv("completed"), *jobs]) is idle
+
+
+def _capture(name):
+    """The jobs of a sample run read from fixture `name`, its `#` header lines dropped."""
+    text = (ENGINE / "scripts" / "tests" / "fixtures" / name).read_text(encoding="utf-8")
+    return json.loads("".join(x for x in text.splitlines(True) if not x.startswith("#")))["jobs"]
+
+
+@pytest.mark.parametrize(
+    "capture",
+    ["jobs-cancel-waiting-46253526552.txt", "jobs-cancel-queued-46268829353.txt"],
+    ids=["waiting", "queued"],
+)
+def test_a_run_whose_cell_was_cancelled_before_a_runner_holds_nothing(capture):
+    """Sample runs 46253526552 and 46268829353 ended with s0's `apply` listed `waiting` or
+    `queued` `cancelled` with runner 0, so the run neither holds the group nor waits.
+    Mutation: `_unfinished` reads `j["status"] != "completed"` -- both hold, red."""
+    jobs = _capture(capture)
+    assert (aq.idle(jobs), aq.holds(jobs)) == (False, False)
