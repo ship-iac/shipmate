@@ -193,8 +193,9 @@ def _no_runner(job):
     and null on the jobs no runner ran (`apply / guard` and `apply / outcome` `completed`
     `cancelled`, a stage `entry` `completed` `skipped`). A positive or missing `runner_id` is
     no such proof. A rejected `<env>-apply` deployment and a concurrency-group conflict were not
-    captured; if GitHub lists either with a positive `runner_id`, the cell is held by design
-    (fail-closed)."""
+    captured; if GitHub lists either with a positive `runner_id`, its apply outcome is unknown
+    and the cell is held by design (fail-closed); the apply check lifecycle table in CONTRACT.md
+    gives when the hold is written."""
     return "runner_id" in job and job["runner_id"] in (0, None)
 
 

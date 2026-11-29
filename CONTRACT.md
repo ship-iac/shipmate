@@ -173,7 +173,7 @@ be after another lane or an earlier stage applied (First level, below).
 | cancelled, except an `apply` job held below | `queued`, titled `Cancelled` |
 | not run: the job listing shows no start of the cell's job, after its stage's release began, or after its `entry` lost its runner (First level, below, says when that write lands) | `queued`, titled `Not run` |
 | any other conclusion (`timed_out`, `action_required`, `neutral`, `stale`, an unknown value), except an `apply` job held below | `queued`, titled `Not applied (<conclusion>)` |
-| held: in some attempt of the run, the apply may have run and its state is not known saved, including an `apply` job a runner took (`runner_id` above 0) that reported no step before it ended, whatever its conclusion, when its `save` job is listed and concluded; until then the check is left untouched and retried (unresolved), and a lone `cancelled` apply with no listed `save` is held at once | `in_progress`, titled `State not saved`, linked to the run page. The apply result comment names the cell under `state not saved:`, links its `save` job's log when the run lists one and names [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and its state was not saved` |
+| held: in some attempt of the run, the apply may have run and its state is not known saved, including an `apply` job a runner took (`runner_id` above 0) that reported no step before it ended: held once its `save` job is listed and concluded, or at once when the run lists that apply `cancelled` with no `save` job; until then the check is left untouched and retried | `in_progress`, titled `State not saved`, linked to the run page. The apply result comment names the cell under `state not saved:`, links its `save` job's log when the run lists one and names [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and its state was not saved` |
 | unresolved: the run cannot read the cell's outcome | none: the check is left as it was and the run fails; the next apply of the cell reads a check left `in_progress` as **Dead runs** and **Failed completion** describe |
 
 A write other than `success` leaves alone a check another writer, such as a
@@ -340,9 +340,10 @@ Accepted limits:
   in-progress apply check by hand).
 - A cell whose `apply` job a runner took (`runner_id` above 0) but that reported
   no step before it ended, for example on a run cancel just after the
-  assignment, is held `State not saved` rather than written `Cancelled`,
-  `Failed: ...` or `Not applied (<conclusion>)`: the
-  job may have applied before its steps were reported. Follow
+  assignment, leaves its apply outcome unknown: the job may have applied before
+  its steps were reported. The cell is held `State not saved` rather than
+  written `Cancelled`, `Failed: ...` or `Not applied (<conclusion>)`; the
+  table above gives when the hold is written. Follow
   [`docs/troubleshooting.md`](docs/troubleshooting.md) §The apply step ran and
   its state was not saved, as for any other held cell.
 - A plan re-run can create a fresh duplicate apply check after the run's
