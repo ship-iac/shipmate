@@ -1344,7 +1344,7 @@ _PLANS_AFRESH = (
 
 
 def test_an_open_stack_first_name_refuses_naming_the_cells_left_unapplied():
-    """An open `apply / stacks/app / dev`, written before the upgrade, is outside the grammar, so
+    """An open `apply / stacks/app / dev`, named stack first, is outside the grammar, so
     no cell can be read from it and the deploy refuses, naming it and the pending cells. Mutation:
     skip a name `parse_check_name` cannot read again -- the call returns None."""
     with pytest.raises(SystemExit) as exc_info:
@@ -1353,7 +1353,7 @@ def test_an_open_stack_first_name_refuses_naming_the_cells_left_unapplied():
         )
     assert str(exc_info.value) == (
         "::error::deploy aborted: apply / stacks/app / dev, apply / x: each is an apply check "
-        "written before the upgrade that named apply checks env first, so no cell can be read "
+        "whose name does not parse as `apply / <env> / <stack>`, so no cell can be read "
         "from it and its reviewed change was not applied. This deploy applies nothing, so these "
         "other cells of this merge are not applied either: stacks/app / dev-eu. Open a new pull "
         "request that changes each of their stacks that still exists and every other listed stack "
@@ -1368,8 +1368,8 @@ def test_an_unreadable_name_refuses_before_a_stranded_one():
     with pytest.raises(SystemExit) as exc_info:
         dd.refuse_stranded_checks([], ["stacks/app"], names, [])
     assert str(exc_info.value) == (
-        "::error::deploy aborted: apply / stacks/app / dev: each is an apply check written before "
-        "the upgrade that named apply checks env first, so no cell can be read from it and its "
+        "::error::deploy aborted: apply / stacks/app / dev: each is an apply check whose name does "
+        "not parse as `apply / <env> / <stack>`, so no cell can be read from it and its "
         "reviewed change was not applied. Open a new pull request that changes each of their "
         "stacks that still exists and every other listed stack " + _PLANS_AFRESH
     )
