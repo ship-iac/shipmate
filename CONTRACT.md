@@ -339,13 +339,12 @@ Accepted limits:
   by hand ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an
   in-progress apply check by hand).
 - A cell whose `apply` job a runner took (`runner_id` above 0) but that reported
-  no step before it ended, for example on a run cancel just after the
-  assignment, leaves its apply outcome unknown: the job may have applied before
-  its steps were reported. The cell is held `State not saved` rather than
-  written `Cancelled`, `Failed: ...` or `Not applied (<conclusion>)`; the
-  table above gives when the hold is written. Follow
+  no step before it ended has an unknown apply outcome: the apply check
+  lifecycle table above decides whether and when it is held `State not saved`
+  rather than written `Cancelled`, `Failed: ...` or `Not applied (<conclusion>)`;
+  only a held cell needs the recovery in
   [`docs/troubleshooting.md`](docs/troubleshooting.md) §The apply step ran and
-  its state was not saved, as for any other held cell.
+  its state was not saved.
 - A plan re-run can create a fresh duplicate apply check after the run's
   detect; it is left pending (its plan was not applied by this run), which
   keeps `shipmate / gate` from greening on a plan the apply never used.
