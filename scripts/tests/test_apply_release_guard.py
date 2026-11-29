@@ -130,16 +130,17 @@ def test_a_cancelled_earlier_cell_refuses_at_once(monkeypatch, listing):
         ("waiting", 0, "concluded cancelled", []),
         ("queued", 0, "concluded cancelled", []),
         ("in_progress", 1000029338, "has not ended", [10] * 12),
+        ("in_progress", 0, "has not ended", [10] * 12),
     ],
 )
 def test_an_earlier_cell_cancelled_before_a_runner_picked_it_up_refuses_at_once(
     monkeypatch, listing, status, runner, cause, sleeps
 ):
     """GitHub leaves an `apply` job cancelled before a runner picked it up listed `waiting` or
-    `queued` `cancelled` with runner 0; one listed `in_progress` with a runner and a conclusion
-    has not ended, so it waits to the deadline. Mutations: read a conclusion only under
-    `completed` -> waiting and queued wait to the deadline; read it whatever the runner ->
-    in_progress refuses at once."""
+    `queued` `cancelled` with runner 0; one listed `in_progress` with a conclusion, whatever its
+    runner, has not ended, so it waits to the deadline. Mutations: read a conclusion only under
+    `completed` -> waiting and queued wait to the deadline; also read it for a runnerless
+    `in_progress` -> in_progress with runner 0 refuses at once."""
     set_listings, slept, _ = listing
     dns = cell(APPLY, "L0-W0", "dns")
     dns[0] = {**dns[0], "status": status, "conclusion": "cancelled", "runner_id": runner}

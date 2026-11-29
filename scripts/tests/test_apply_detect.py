@@ -1778,7 +1778,8 @@ def test_a_targeted_apply_refuses_a_cell_another_run_holds_unless_it_never_appli
     cell job as live while its `status` is not `completed` -- `ended cancelled waiting` and
     `ended cancelled queued`, jobs cancelled before a runner picked them up, refuse as still
     running, red. Mutation: read a cell job as live only while it has no conclusion -- `ended
-    cancelled in progress`, which has a runner, refuses as unsaved, red."""
+    cancelled in progress` refuses as unsaved, red; so does ending a runnerless `in_progress` job
+    in `apply-gate.concluded`."""
     out = _apply_env(monkeypatch, tmp_path)
     answers = [*base_answers("acme/iac"), *holder_answers("acme/iac", run, jobs)]
     _stub_apply(

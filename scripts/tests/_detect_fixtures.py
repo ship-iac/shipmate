@@ -655,7 +655,7 @@ HELD_CASES = {
             {
                 **cell_job("apply", steps=(), conclusion="cancelled"),
                 "status": "in_progress",
-                "runner_id": 1000029338,
+                "runner_id": 0,
             }
         ],
         (
