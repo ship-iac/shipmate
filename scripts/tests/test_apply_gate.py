@@ -1597,12 +1597,24 @@ def test_newest_autoplan_returns_a_live_ready_run_without_reading_its_jobs(statu
     assert (newest, argv) == (ready, [autoplans_read("o/r", _HEAD)])
 
 
-def test_a_detect_cancelled_before_a_runner_did_not_plan():
-    """A `detect` listed `queued` `cancelled` with runner 0, the shape sample run 46268829353
-    lists for a job cancelled before a runner took it, has ended. Mutation: raise unless
-    `status == "completed"` in `planned` -- ValueError, red."""
+@pytest.mark.parametrize(
+    ("status", "runner"), [("queued", 0), ("waiting", None)], ids=["queued-0", "waiting-null"]
+)
+def test_a_detect_cancelled_before_a_runner_did_not_plan(status, runner):
+    """A `detect` listed `queued` or `waiting` `cancelled` with runner 0 or null, the shapes
+    sample runs 46268829353 and 46253526552 list for a job cancelled before a runner took it,
+    has ended. Mutation: raise unless `status == "completed"` in `planned` -- ValueError,
+    red."""
+    detect = {"name": "plan / detect", "status": status, "conclusion": "cancelled"}
+    assert ag.planned([{**detect, "runner_id": runner}]) is False
+
+
+def test_a_queued_detect_with_a_runner_has_not_ended():
+    """A `detect` listed `queued` with a conclusion and runner 5 is no ended shape, so the
+    caller cannot tell. Mutation: read the raw `conclusion` in `planned` -- False, red."""
     detect = {"name": "plan / detect", "status": "queued", "conclusion": "cancelled"}
-    assert ag.planned([{**detect, "runner_id": 0}]) is False
+    with pytest.raises(ValueError, match="is 'queued' in a run that has ended"):
+        ag.planned([{**detect, "runner_id": 5}])
 
 
 def test_newest_autoplan_returns_a_ready_run_that_did_not_defer():

@@ -2686,8 +2686,9 @@ comment `shipmate apply`.
 - a newer run's `status`, or a completed one's `conclusion`, is not a string;
 - a newer completed run's `run_attempt` is not an int, or its jobs carry
   another attempt;
-- its jobs list two `plan / detect` jobs, or one not `completed` or with no
-  string `conclusion`;
+- its jobs list two `plan / detect` jobs, or one that has not ended (listed
+  `completed`, or cancelled before a runner took it) or with no string
+  `conclusion`;
 - the autoplan's `created_at` is not a whole-second UTC time.
 
 A failed or malformed page and a count mismatch log a warning naming the
