@@ -473,6 +473,40 @@ def test_concluded_reads_a_runnerless_queued_or_waiting_job_only_when_it_ended_u
     assert ag.concluded(job) == expected
 
 
+@pytest.mark.parametrize(
+    ("status", "conclusion", "runner", "expected"),
+    [
+        ("completed", None, 7, True),
+        ("queued", "cancelled", 0, True),
+        ("queued", False, 0, False),
+        ("queued", "", 0, False),
+        ("queued", "cancelled", False, False),
+    ],
+    ids=[
+        "completed-null",
+        "queued-cancelled",
+        "false-conclusion",
+        "empty-conclusion",
+        "false-runner",
+    ],
+)
+def test_ended_needs_a_str_conclusion_and_an_int_or_null_runner(
+    status, conclusion, runner, expected
+):
+    """Mutations: drop the str test on the conclusion -> false-conclusion reads ended; read
+    the runner by `in (0, None)` -> false-runner reads ended (`False == 0`)."""
+    job = {"status": status, "conclusion": conclusion, "runner_id": runner}
+    assert ag.ended(job) is expected
+
+
+@pytest.mark.parametrize("conclusion", [None, "", 5])
+def test_concluded_reads_no_conclusion_that_is_not_a_non_empty_str(conclusion):
+    """An ended job with no usable conclusion has none to read. Mutation: return the raw
+    `conclusion` once `ended` -- the empty and int rows read it, red."""
+    job = {"status": "completed", "conclusion": conclusion, "runner_id": 7}
+    assert ag.concluded(job) is None
+
+
 def test_an_empty_steps_apply_a_runner_took_with_a_failed_save_is_unsaved():
     """A runner took the job, so it may have applied before its steps were reported; its save
     failed. Mutation: drop the runner test from `_applied` -> attempt 1 reads not applied and

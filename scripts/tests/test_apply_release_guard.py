@@ -315,10 +315,22 @@ def test_a_literal_row_cancelled_before_a_runner_refuses_at_once(monkeypatch, li
     assert sleeps == []
 
 
+def test_a_literal_row_completed_with_no_conclusion_refuses_at_once(monkeypatch, listing):
+    """`completed` alone ends the literal row. Mutation: read `ag.concluded(j) is not None` in
+    `_shape_refusal` -- waits twelve sleeps, then the count reason."""
+    set_listings, sleeps, _ = listing
+    set_listings([[{**row(LITERAL), "conclusion": None}, own(APPLY, "L0-W1")]])
+    assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) == (
+        "::error::stage L0-W1 cannot start: the cell matrix of stage L0-W0 never expanded: it "
+        "concluded None"
+    )
+    assert sleeps == []
+
+
 def test_an_unconcluded_literal_row_still_waits(monkeypatch, listing):
     """A queued literal row expands later; then the cell rows prove the stage. A concluded one
-    beside the cell rows refuses nothing. Mutation: drop the `completed` filter -- refused at
-    once."""
+    beside the cell rows refuses nothing. Mutation: drop the `ag.ended` filter in
+    `_shape_refusal` -- refused at once."""
     set_listings, sleeps, _ = listing
     queued = row(LITERAL, None, "queued")
     set_listings(

@@ -431,6 +431,16 @@ def test_a_run_whose_review_was_cancelled_before_a_runner_names_no_untrusted_run
     assert gh.job_reads == [50]
 
 
+def test_a_call_whose_jobs_completed_with_no_conclusion_holds_nothing():
+    """`completed` alone ends a job. Mutation: `_unfinished` reads `ag.concluded(j) is None`
+    -- holds, red."""
+    jobs = [
+        {**_rv("completed"), "conclusion": None},
+        {**_job("summary", "completed"), "conclusion": None},
+    ]
+    assert (aq.idle(jobs), aq.holds(jobs)) == (False, False)
+
+
 def test_a_failed_cancel_keeps_the_run(gh, monkeypatch):
     """Mutation: count the run cancelled whatever `cancel` returns -- red."""
 

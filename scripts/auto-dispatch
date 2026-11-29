@@ -237,7 +237,7 @@ def _gate_reason(head, plan_run):
 def _ready_run(repo, listed):
     """Whether listed run `listed` took over the decision: its `defer` job is listed `queued`,
     `waiting`, `pending`, `requested` or `in_progress` and has not ended
-    (`apply-gate.concluded`), or ended `success`. A reopened or other non-ready run skips
+    (`apply-gate.ended`), or ended `success`. A reopened or other non-ready run skips
     `defer` and states its own auto line in its plan comment, so a `defer` job that ended
     `skipped`, `cancelled` or `failure`, or none listed, leaves this run to reply. Raises
     `ValueError` when its jobs cannot be listed."""
@@ -249,7 +249,7 @@ def _ready_run(repo, listed):
         and (
             ag.concluded(j) == "success"
             or (
-                ag.concluded(j) is None
+                not ag.ended(j)
                 and j["status"] in ("queued", "waiting", "pending", "requested", "in_progress")
             )
         )

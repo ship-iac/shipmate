@@ -62,11 +62,11 @@ def flips(snapshot, url, started):
 
 def _shape_refusal(jobs, level, key, cells, count):
     """Why stage `key` at `level`, listing `cells` cells of `count`, can never prove itself:
-    its cell matrix ended unexpanded (`apply-gate.unexpanded_rows` ended, `apply-gate.concluded`,
+    its cell matrix ended unexpanded (`apply-gate.unexpanded_rows` ended, `apply-gate.ended`,
     any conclusion, no cell rows) or it lists more cells than `count`; "" otherwise. Any ended
     literal row refuses here, while `apply-complete.unexpanded` writes `Not run` only for a
     `skipped` or `cancelled` one: each errs to its own safe side, a refusal or a retry."""
-    ended = [c for c in map(ag.concluded, ag.unexpanded_rows(jobs, level)) if c is not None]
+    ended = [j.get("conclusion") for j in ag.unexpanded_rows(jobs, level) if ag.ended(j)]
     if ended and not cells:
         return f"the cell matrix of stage {key} never expanded: it concluded {ended[0]}"
     if cells > count:

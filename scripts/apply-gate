@@ -188,32 +188,39 @@ def is_carried(row, jobs):
 
 def _no_runner(job):
     """Whether the listed job `job` was never assigned to a runner: its `runner_id` key is
-    present and 0 or null. Sample runs 46268829353 and 46253526552 list 0 on the cell `apply`
-    jobs cancelled before a runner took them (s0's `queued` and `waiting`, l0's `completed`)
-    and null on the jobs no runner ran (`apply / guard` and `apply / outcome` `completed`
-    `cancelled`, a stage `entry` `completed` `skipped`). A positive or missing `runner_id` is
-    no such proof. A rejected `<env>-apply` deployment and a concurrency-group conflict were not
-    captured. For an `apply` job that ended with no steps, a positive `runner_id` leaves the
-    apply outcome unknown; whether and when the cell is held follows CONTRACT.md's apply check
-    lifecycle table."""
-    return "runner_id" in job and job["runner_id"] in (0, None)
+    present and int 0 (not `False`) or null. Sample runs 46268829353 and 46253526552 list 0
+    on the cell `apply` jobs cancelled before a runner took them (s0's `queued` and `waiting`,
+    l0's `completed`) and null on the jobs no runner ran (`apply / guard` and `apply / outcome`
+    `completed` `cancelled`, a stage `entry` `completed` `skipped`). A positive or missing
+    `runner_id` is no such proof. A rejected `<env>-apply` deployment and a concurrency-group
+    conflict were not captured. For an `apply` job that ended with no steps, a positive
+    `runner_id` leaves the apply outcome unknown; whether and when the cell is held follows
+    CONTRACT.md's apply check lifecycle table."""
+    runner = job.get("runner_id", 1)
+    return runner is None or (type(runner) is int and runner == 0)
+
+
+def ended(job):
+    """Whether the listed job `job` has ended: listed `completed`, or listed `queued` or
+    `waiting`, never assigned to a runner (`_no_runner`: `runner_id` 0 or null), with a
+    non-empty str conclusion other than `success`, each an end without a run; s0's `apply` in
+    sample runs 46268829353 and 46253526552 is `cancelled` in that shape. A `success` in that
+    shape is not read: no runner ran the job. A job cancelled while `pending` on its concurrency
+    group lists `completed` (sample run 46272812443), so no `pending` shape is read."""
+    status, conclusion = job.get("status"), job.get("conclusion")
+    return status == "completed" or (
+        status in ("queued", "waiting")
+        and isinstance(conclusion, str)
+        and conclusion not in ("", "success")
+        and _no_runner(job)
+    )
 
 
 def concluded(job):
-    """The conclusion of the listed job `job` once it ended, else None: listed `completed`, or
-    listed `queued` or `waiting`, never assigned to a runner (`_no_runner`: `runner_id` 0 or
-    null), with any conclusion but `success`, each an end without a run; s0's `apply` in sample
-    runs 46268829353 and 46253526552 is `cancelled` in that shape. A `success` in that shape
-    is not read: no runner ran the job. A job cancelled while `pending` on its concurrency group
-    lists `completed` (sample run 46272812443), so no `pending` shape is read."""
-    status, conclusion = job.get("status"), job.get("conclusion")
-    if status == "completed" or (
-        status in ("queued", "waiting")
-        and conclusion not in (None, "", "success")
-        and _no_runner(job)
-    ):
-        return conclusion
-    return None
+    """The conclusion of the listed job `job` once it `ended`, a non-empty str, else None: an
+    ended job without one is not read."""
+    conclusion = job.get("conclusion")
+    return conclusion if ended(job) and isinstance(conclusion, str) and conclusion else None
 
 
 def _applied(row):

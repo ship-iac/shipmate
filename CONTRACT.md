@@ -1561,8 +1561,9 @@ its calling job; the run is live until its `summary` job, which runs after every
 env-level, has ended, while any job but a `warm` leg (`warm` or
 `warm / <stack>`, which applies nothing) has not ended, and while a job is
 listed with a `run_attempt` other than the run's (a re-run not yet fully
-listed). A job has ended once it is listed `completed`, or listed `queued` or `waiting` with a
-conclusion and no runner, as a job cancelled before a runner picked it up stays listed. A job waiting on `needs` may not be listed yet, so the `summary` clause
+listed). A job has ended once it is listed `completed`, or listed `queued` or `waiting` with
+any conclusion but `success` and no runner (`runner_id` 0 or null), as a job cancelled before
+a runner picked it up stays listed. A job waiting on `needs` may not be listed yet, so the `summary` clause
 keeps such a run live, and a run that lists no job yet refuses as not started. A listing that
 fails, answers malformed, holds a run whose id is not a run id or (a
 `workflow_dispatch` listing) a run without a string `display_title` or `event`,
@@ -2224,8 +2225,8 @@ and such a run is kept) either:
   reject the old run's pending deployment, or cancel that run, from its run page.
 
 A job is unfinished until it is listed `completed`, or listed `queued` or `waiting`
-with a conclusion and no runner, as a job cancelled before a runner picked it up
-stays listed.
+with any conclusion but `success` and no runner (`runner_id` 0 or null), as a job
+cancelled before a runner picked it up stays listed.
 
 `queue` reads a stale run's jobs again right before its cancel and cancels it
 only when they still show (a) or (b).

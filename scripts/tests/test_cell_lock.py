@@ -2231,6 +2231,24 @@ def test_evict_proceeds_past_a_deploy_job_cancelled_before_a_runner(monkeypatch,
     assert gh.drained()
 
 
+def test_evict_proceeds_past_a_deploy_run_whose_jobs_completed_with_no_conclusion(
+    monkeypatch, tmp_path
+):
+    """`completed` alone ends a job. Mutation: read `ag.concluded(j) is None` in
+    `_deploying`'s non-`warm` clause -- refused, red."""
+    jobs = json.loads(deploy_jobs(**WARMING))
+    for j in jobs["jobs"]:
+        if j["status"] == "completed":
+            j["conclusion"] = None
+    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps(jobs))
+    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), "{}")
+    assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
+        "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
+        "refused": "[]",
+    }
+    assert gh.drained()
+
+
 def test_evict_refuses_a_deploy_run_with_a_job_of_another_attempt(monkeypatch, tmp_path):
     """The run is on attempt 2, and its listing still holds an attempt-1 job, so a re-run's
     jobs may not all be listed. Mutation: drop the `run_attempt` clause -- the delete is an
