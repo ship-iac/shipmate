@@ -2411,6 +2411,29 @@ def test_holder_state_and_unsaved_read_rows_with_and_without_a_lane(
     assert dd.ad.ag.unsaved(listing, "stacks/app", "dev-eu") == unsaved
 
 
+def test_holder_state_reads_a_bool_runner_as_a_runner(monkeypatch):
+    """`runner_id` `False` is no proof that no runner took the job, so a `queued` `cancelled`
+    job with it has not ended and is live. Mutation: `_has_runner` reads
+    `job.get("runner_id") not in (0, None)` -- `False == 0`, `ended`, red."""
+    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/iac")
+    job = _job(steps=[], status="queued", conclusion="cancelled", runner_id=False)
+    check = {"id": 1, "details_url": f"https://github.com/acme/iac/actions/runs/{HOLDER}"}
+    runs = {HOLDER: ("ended", [job])}
+    assert dd.ad.holder_state("acme/iac", _cell("stacks/app"), check, runs) == ("live", HOLDER)
+
+
+def test_holder_state_reads_a_job_completed_with_no_conclusion_as_ended(monkeypatch):
+    """`completed` alone ends a job, so its run no longer holds the cell live. Mutation: read
+    `ag.concluded(j) is None` in place of `not ag.ended(j)` in `holder_state` -- `live`, red."""
+    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/iac")
+    job = {**_job(), "conclusion": None}
+    check = {"id": 1, "details_url": f"https://github.com/acme/iac/actions/runs/{HOLDER}"}
+    runs = {HOLDER: ("ended", [job])}
+    assert dd.ad.holder_state("acme/iac", _cell("stacks/app"), check, runs) == ("ended", HOLDER)
+
+
 _GH_500 = SystemExit("::error::gh api repos/acme/iac/actions/runs/77 failed\nHTTP 500: boom")
 
 

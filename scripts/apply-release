@@ -60,15 +60,21 @@ def flips(snapshot, url, started):
     ]
 
 
+def _ending(job):
+    conclusion = ag.concluded(job)
+    return f"concluded {conclusion}" if conclusion else "ended with no conclusion"
+
+
 def _shape_refusal(jobs, level, key, cells, count):
     """Why stage `key` at `level`, listing `cells` cells of `count`, can never prove itself:
     its cell matrix ended unexpanded (`apply-gate.unexpanded_rows` ended, `apply-gate.ended`,
-    any conclusion, no cell rows) or it lists more cells than `count`; "" otherwise. Any ended
-    literal row refuses here, while `apply-complete.unexpanded` writes `Not run` only for a
-    `skipped` or `cancelled` one: each errs to its own safe side, a refusal or a retry."""
-    ended = [j.get("conclusion") for j in ag.unexpanded_rows(jobs, level) if ag.ended(j)]
+    with any conclusion or none, no cell rows) or it lists more cells than `count`; ""
+    otherwise. Any ended literal row refuses here, while `apply-complete.unexpanded` writes
+    `Not run` only for a `skipped` or `cancelled` one: each errs to its own safe side, a refusal
+    or a retry."""
+    ended = [j for j in ag.unexpanded_rows(jobs, level) if ag.ended(j)]
     if ended and not cells:
-        return f"the cell matrix of stage {key} never expanded: it concluded {ended[0]}"
+        return f"the cell matrix of stage {key} never expanded: it {_ending(ended[0])}"
     if cells > count:
         return f"stage {key} lists {cells} cells, not {count}"
     return ""
@@ -89,16 +95,12 @@ def guard_verdict(jobs, prefix, keys, counts, n):
             if not (name.startswith(head) and cell and part in ("apply", "save")):
                 continue
             done = parts.setdefault(cell, set())
-            conclusion = ag.concluded(job)
-            if conclusion == "success":
-                done.add(part)
-            elif conclusion:
-                return (
-                    "refuse",
-                    f"cell {cell} of stage {key} concluded {conclusion} in its {part} job",
-                )
-            else:
+            if not ag.ended(job):
                 waits.append(f"cell {cell} of stage {key} has not ended in its {part} job")
+            elif ag.concluded(job) == "success":
+                done.add(part)
+            else:
+                return "refuse", f"cell {cell} of stage {key} {_ending(job)} in its {part} job"
         refusal = _shape_refusal(jobs, f"{prefix} / {key}", key, len(parts), count)
         if refusal:
             return "refuse", refusal

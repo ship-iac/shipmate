@@ -167,6 +167,21 @@ def test_a_save_listed_queued_success_with_no_runner_waits(monkeypatch, listing)
     assert slept == [10] * 12
 
 
+def test_an_earlier_cell_ended_with_no_conclusion_refuses_at_once(monkeypatch, listing):
+    """An `apply` job listed `completed` with a null conclusion has ended, so no later listing
+    proves it. Mutation: read a job `ended` with no conclusion as a wait in `guard_verdict` --
+    waits twelve sleeps, red."""
+    set_listings, sleeps, _ = listing
+    dns = cell(APPLY, "L0-W0", "dns")
+    dns[0] = {**dns[0], "conclusion": None}
+    set_listings([[*dns, own(APPLY, "L0-W1")]])
+    assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) == (
+        "::error::stage L0-W1 cannot start: cell dev / dns of stage L0-W0 ended with no "
+        "conclusion in its apply job"
+    )
+    assert sleeps == []
+
+
 def test_a_present_failed_save_refuses_at_once(monkeypatch, listing):
     """A `save` job whose state step succeeded and whose check write failed still refuses.
     Mutation: count `save` rows without their conclusion -> passes."""
@@ -322,7 +337,7 @@ def test_a_literal_row_completed_with_no_conclusion_refuses_at_once(monkeypatch,
     set_listings([[{**row(LITERAL), "conclusion": None}, own(APPLY, "L0-W1")]])
     assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) == (
         "::error::stage L0-W1 cannot start: the cell matrix of stage L0-W0 never expanded: it "
-        "concluded None"
+        "ended with no conclusion"
     )
     assert sleeps == []
 

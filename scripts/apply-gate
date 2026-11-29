@@ -225,15 +225,15 @@ def concluded(job):
 
 def _applied(row):
     """Whether the `apply` row `row`, no carried copy, applied: True, False, or None when
-    unknown. A row with no steps is False only when it ended (`concluded`) with any conclusion
-    but `success` and was never assigned to a runner (`_no_runner`: `runner_id` 0 or null, as
+    unknown. A row with no steps is False only when it `ended` with a conclusion (`concluded`)
+    other than `success` and was never assigned to a runner (`_no_runner`: `runner_id` 0 or null, as
     on the cell `apply` and the runnerless jobs of sample runs 46268829353 and 46253526552). A
     runner that took the job may have applied before its steps were reported, so a positive or
     missing `runner_id` is unknown."""
     steps = row.get("steps")
     if steps == []:
-        ended = concluded(row) not in (None, "", "success")
-        return False if ended and _no_runner(row) else None
+        unrun = concluded(row) not in (None, "success")
+        return False if unrun and _no_runner(row) else None
     if not isinstance(steps, list):
         return None
 
@@ -635,21 +635,21 @@ def planned(jobs):
     """Whether a plan run planned, from `jobs`: a complete, counted jobs listing
     (`_shipmate.listed_jobs(..., counted=True)`) of a run attempt that has ended, every job of that
     attempt, which the caller checks. It planned when exactly one job is named `CALLER_PREFIX +
-    "detect"`, ended (`concluded`) `success`. A draft-skipped or deferred run lists that job
+    "detect"`, `ended` with conclusion (`concluded`) `success`; one that ended with any other
+    conclusion, or an empty one, did not. A draft-skipped or deferred run lists that job
     `skipped`, a `closed`-event run and a run cancelled before `detect` list none, a run cancelled
     before a runner took `detect` lists it `cancelled`, and a zero-cell plan lists it `success`.
     Raises `ValueError` when it cannot tell: two such jobs, or one whose `status` is not a str,
-    that has not ended, or that ended with a `conclusion` that is not a str."""
+    that is `completed` with a `conclusion` that is not a str, or that has not ended."""
     detects = [j for j in jobs if j.get("name") == CALLER_PREFIX + "detect"]
     if len(detects) > 1:
         raise ValueError(f"{len(detects)} jobs are named {CALLER_PREFIX}detect")
     if not detects:
         return False
     status, _ = status_and_conclusion(detects[0], f"job {CALLER_PREFIX}detect")
-    conclusion = concluded(detects[0])
-    if not isinstance(conclusion, str):
+    if not ended(detects[0]):
         raise ValueError(f"job {CALLER_PREFIX}detect is {status!r} in a run that has ended")
-    return conclusion == "success"
+    return concluded(detects[0]) == "success"
 
 
 def deferred(jobs):
