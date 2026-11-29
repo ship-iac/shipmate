@@ -17,7 +17,7 @@ section below names the SHA the release tags.
 ### Fixed
 
 - **A cell cancelled before a runner picked up its `apply` job writes `Cancelled`, not `State not saved`.** GitHub can leave such a job listed `queued` or `waiting`, concluded `cancelled` with no steps and no runner, and its `save` skips it as never applied. An apply or merge deploy no longer reads a check held by an ended run that lists such a job as held by a run still running.
-- **An `apply` job that ended with no steps reads as never applied only when it was never assigned to a runner: `runner_id` 0 or null for that cell's `apply` job in `gh api --paginate 'repos/<repo>/actions/runs/<id>/jobs?filter=all'`, the attempt that held the check.** Any other such job may have applied before its steps were reported, so its cell is held `State not saved` unless its state is known saved. A job listed `queued` or `waiting` and never assigned to a runner reads as ended with any conclusion but `success`, so a stage guard waits on a `success` in that shape.
+- **An `apply` job that ended with no steps reads as never applied only when it was never assigned to a runner: `runner_id` 0 or null for that cell's `apply` job in `gh api --paginate 'repos/<repo>/actions/runs/<id>/jobs?filter=all'`, every attempt of the run, not counting re-run copies.** Any other such job may have applied before its steps were reported, so its cell is held `State not saved` unless its state is known saved. A job listed `queued` or `waiting` and never assigned to a runner reads as ended with any conclusion but `success`, so a stage guard waits on a `success` in that shape.
 
 ## [0.59.0] — 2026-11-28
 

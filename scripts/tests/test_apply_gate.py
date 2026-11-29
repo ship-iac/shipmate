@@ -482,10 +482,9 @@ def test_an_empty_steps_apply_a_runner_took_with_a_failed_save_is_unsaved():
 
 
 def test_an_applied_cell_whose_save_is_listed_queued_success_is_unsaved():
-    """A queued or waiting job with no runner reads as ended only when concluded `cancelled`,
-    `failure` or `skipped`, so a `success` save in that shape has not ended. Mutation: accept
-    `success` in that shape -> the save
-    reads safe and nothing is unsaved."""
+    """A queued or waiting job with no runner reads as ended with any conclusion but `success`,
+    so a `success` save in that shape has not ended. Mutation: accept `success` in that shape ->
+    the save reads safe and nothing is unsaved."""
     save = {**_RR_SAVE_1, "status": "queued", "conclusion": "success", "runner_id": 0, "steps": []}
     assert ag.unsaved([_RR_APPLY_1, save], "stacks/app", "dev-eu") == [1]
 

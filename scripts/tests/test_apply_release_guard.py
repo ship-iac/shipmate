@@ -152,8 +152,8 @@ def test_an_earlier_cell_cancelled_before_a_runner_picked_it_up_refuses_at_once(
 
 
 def test_a_save_listed_queued_success_with_no_runner_waits(monkeypatch, listing):
-    """A queued or waiting job with no runner reads as ended only when concluded `cancelled`,
-    `failure` or `skipped`, so a `success` save in that shape has not ended and the cell is
+    """A queued or waiting job with no runner reads as ended with any conclusion but `success`,
+    so a `success` save in that shape has not ended and the cell is
     unproven. Mutation: accept `success` in that shape (`apply-gate.concluded`) -> the stage
     passes."""
     set_listings, slept, _ = listing
