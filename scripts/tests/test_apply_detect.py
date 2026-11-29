@@ -1086,7 +1086,7 @@ def test_a_run_that_published_part_of_its_checks_refuses():
 
 
 def test_a_run_whose_records_declare_no_count_refuses():
-    """A record published before the count existed; no re-run is offered. Mutations: count an
+    """A record that declares no count; no re-run is offered. Mutations: count an
     empty declared tuple as complete in `apply-gate.incomplete_runs` (`counts[run] not in
     ({len(named)}, {None})`) -- the cell applies, red; always offer the re-run (`if True:` for
     the `all(...)` test in `refuse_incomplete`) -- red."""
@@ -1280,7 +1280,7 @@ def test_a_newer_incomplete_run_refuses_a_cell_of_an_older_complete_one():
 
 
 def test_no_cell_to_apply_never_reads_the_counts():
-    """A fully applied pull request whose records predate the count: nothing to apply, so
+    """A fully applied pull request whose records hold no count: nothing to apply, so
     nothing refuses. Mutation: call `refuse_incomplete` with no cell to apply (drop
     `if cells:`) -- run 42 is the newest run and has no count, red."""
     lines = _lines(_check(name=_APP, external_id=_record("42", cells=None)))

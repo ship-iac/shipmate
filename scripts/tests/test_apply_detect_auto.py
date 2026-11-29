@@ -1111,7 +1111,7 @@ def test_a_draft_origin_plan_under_a_deferred_ready_run_applies_as_its_clicker(
 
 
 def test_a_plan_whose_record_holds_no_draft_key_applies_as_its_pusher(tmp_path, monkeypatch):
-    """An older engine's record has no `draft` key. Mutation: read an absent key as draft
+    """A record with no `draft` key is not a draft. Mutation: read an absent key as draft
     (`record.get("draft", True) is True` in `draft_names`; the draft refusal fires)."""
     parsed = _run_auto(tmp_path, monkeypatch)
     assert _applied(parsed) == [("stacks/app", "dev-eu")]

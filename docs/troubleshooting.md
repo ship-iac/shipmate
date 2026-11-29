@@ -3434,7 +3434,7 @@ back to `queued`, titled with the outcome; the plan summary is unchanged
   `timed_out` or a rejected environment approval. Comment `shipmate apply`.
 
 A successful apply of the cell completes the check `success` and restores its
-plan title; a check whose record holds no title keeps `Failed: ...`
+plan title; a check whose record holds no title, or that has no summary, keeps `Failed: ...`
 after the success. A check that stays `in_progress` after its run ended was left by a
 run that died, or by a completion whose jobs listing never showed the cell's
 job (`the retries were exhausted and these apply checks are left pending`). An

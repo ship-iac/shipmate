@@ -862,7 +862,7 @@ def test_behind_names_reads_only_a_newest_app_record_whose_behind_is_true():
 
 def test_draft_names_reads_only_a_newest_app_record_whose_draft_is_true():
     """`a` is draft on its newest run; `b`'s draft record sits under a newer plain one; `c` and
-    `d` hold `"true"` and `1`; `e` holds no `draft` key, as an older engine's record does;
+    `d` hold `"true"` and `1`; `e` holds no `draft` key;
     `f`'s newest draft record is another App's, over ours.
 
     Mutation: test `record.get("draft")` for truth -- `c` and `d` are listed, red.

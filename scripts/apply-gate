@@ -86,8 +86,8 @@ def parse_check_name(name):
     """`(stack, env)` of the apply check name `name`, or None when `name` is outside the
     grammar: no `APPLY_PREFIX`, a first segment that is no env name, or an empty stack. An env
     name holds no ` / ` and a stack path may, so the env is the text before the first one.
-    Shape cannot tell an old-order one-segment name from a new one: `apply / dns / dev-us`
-    parses as stack `dev-us` in env `dns`."""
+    Shape cannot tell a one-segment stack named first from an env named first:
+    `apply / dns / dev-us` parses as stack `dev-us` in env `dns`."""
     if not name.startswith(APPLY_PREFIX):
         return None
     env, _, stack = name.removeprefix(APPLY_PREFIX).partition(" / ")
@@ -398,9 +398,9 @@ def is_plan_digest(value):
 
 def plan_actions(check_run_lines, app_id):
     """Map each App-authored apply check name to the `action` its newest record holds, None
-    when it holds none; callers compare it with `AUTO_ACTIONS`. A
-    name whose newest check carries no decodable record is absent. Read beside
-    `plan_records`, whose tuple every reader unpacks."""
+    when it holds none; callers compare it with `AUTO_ACTIONS`. A name whose newest check
+    carries no decodable record is absent. Read beside `plan_records`, whose tuple every
+    reader unpacks."""
     return {name: record.get("action") for name, record in _newest_records(check_run_lines, app_id)}
 
 
