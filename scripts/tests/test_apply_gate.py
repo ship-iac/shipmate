@@ -385,6 +385,7 @@ def test_steps_free_apply_rows_read_by_whether_an_earlier_row_explains_them():
         ("completed", "failure", False),
         ("completed", "success", None),
         ("waiting", "cancelled", False),
+        ("in_progress", "cancelled", None),
         ("queued", None, None),
         ("waiting", None, None),
         ("in_progress", None, None),
@@ -396,9 +397,10 @@ def test_a_steps_free_row_with_no_earlier_row_reads_not_applied_only_once_it_end
     """`failure` is a job that never started: the probe's group-conflict job failed with no
     steps and no runner, as an `<env>-apply` deployment rejected at the job's start does (that
     shape is unprobed). `waiting` `cancelled` is sample run 46253526552's s0 `apply`, cancelled
-    while it waited on its environment. Mutations: require `status` `completed` again ->
-    waiting-cancelled reads None; read a steps-free row as not applied whatever its conclusion ->
-    the unconcluded rows read False; drop `failure` from the ended conclusions."""
+    while it waited on its environment. Mutations: drop `waiting` from `concluded` ->
+    waiting-cancelled reads None; read the conclusion whatever the status -> in_progress-cancelled
+    reads False; read a steps-free row as not applied whatever its conclusion -> the unconcluded
+    rows read False; drop `failure` from the ended conclusions."""
     row = {**_PENDING_CANCEL, "status": status, "conclusion": conclusion}
     assert ag.attempts([row], "stacks/app", "dev-eu") == {1: {"applied": applied, "saved": None}}
 

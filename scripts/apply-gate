@@ -186,14 +186,21 @@ def is_carried(row, jobs):
     )
 
 
+def concluded(job):
+    """The conclusion of the listed job `job` once it ended, else None: listed `completed`, or
+    `waiting` with a conclusion, the shape GitHub leaves on a job cancelled while it waits on its
+    environment. A conclusion under any other status is not read."""
+    return job.get("conclusion") if job.get("status") in ("completed", "waiting") else None
+
+
 def _applied(row):
     """Whether the `apply` row `row`, no carried copy, applied: True, False, or None when
     unknown."""
     steps = row.get("steps")
     if steps == []:
-        # Concluded with no steps ran nothing, whatever its status: GitHub leaves a job cancelled
-        # while it waits on its environment listed `waiting`. Unconcluded or `success` is unknown.
-        ended = row.get("conclusion") in ("cancelled", "skipped", "failure")
+        # Ended with no steps: cancelled while pending or on its environment wait, or failed before
+        # it started (a rejected deployment, a group conflict). Anything else is unknown.
+        ended = concluded(row) in ("cancelled", "skipped", "failure")
         return False if ended else None
     if not isinstance(steps, list):
         return None

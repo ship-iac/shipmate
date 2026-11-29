@@ -124,6 +124,27 @@ def test_a_cancelled_earlier_cell_refuses_at_once(monkeypatch, listing):
     assert sleeps == []
 
 
+@pytest.mark.parametrize(
+    ("status", "cause", "sleeps"),
+    [("waiting", "concluded cancelled", []), ("in_progress", "has no conclusion", [10] * 12)],
+)
+def test_an_earlier_cell_cancelled_on_its_environment_wait_refuses_at_once(
+    monkeypatch, listing, status, cause, sleeps
+):
+    """GitHub leaves an `apply` job cancelled on its environment wait listed `waiting`
+    `cancelled`; one listed `in_progress` with a conclusion has not ended, so it waits to the
+    deadline. Mutations: read a conclusion only under `completed` -> waiting waits to the
+    deadline; read it under any status -> in_progress refuses at once."""
+    set_listings, slept, _ = listing
+    dns = cell(APPLY, "L0-W0", "dns")
+    dns[0] = {**dns[0], "status": status, "conclusion": "cancelled"}
+    set_listings([[*dns, own(APPLY, "L0-W1")]])
+    assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) == (
+        f"::error::stage L0-W1 cannot start: cell dev / dns of stage L0-W0 {cause} in its apply job"
+    )
+    assert slept == sleeps
+
+
 def test_a_present_failed_save_refuses_at_once(monkeypatch, listing):
     """A `save` job whose state step succeeded and whose check write failed still refuses.
     Mutation: count `save` rows without their conclusion -> passes."""

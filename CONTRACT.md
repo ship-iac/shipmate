@@ -299,7 +299,7 @@ held it refuses through its earlier attempt (§Re-runs above).
 
 | Holding run | Merge deploy | Pre-merge apply |
 | --- | --- | --- |
-| still running, or a job of the cell has no conclusion | refuses: ``<cells> are held in progress by run <id>, which is still running. Once it ends, re-run this deploy: a cell whose check that run left in progress deploys if the run never applied it and is refused otherwise.`` If the run's page shows it ended and the deploy still refuses with this text, follow [`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an in-progress apply check by hand | refuses: ``<cells> are held in progress by run <id>, which is still running. Wait for it to end, then re-run `shipmate apply`.`` |
+| still running, or a job of the cell has not ended | refuses: ``<cells> are held in progress by run <id>, which is still running. Once it ends, re-run this deploy: a cell whose check that run left in progress deploys if the run never applied it and is refused otherwise.`` If the run's page shows it ended and the deploy still refuses with this text, follow [`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an in-progress apply check by hand | refuses: ``<cells> are held in progress by run <id>, which is still running. Wait for it to end, then re-run `shipmate apply`.`` |
 | ended, never applied the cell | queues the cell, with ``::warning::<stack> / <env>: run <id> ended before applying this cell and left its apply check in progress; this deploy queues it`` | a bare or targeted apply applies the cell; an `auto` run holds it as attempted when that check is the cell's newest and the run would otherwise apply it, and under a newer autoplan re-plan check applies it like a bare apply (§`apply_mode: auto`, Attempted cells) |
 | ended, may have applied the cell without saving its state, or lists no job of the cell | refuses: ``<cells> were left in progress by run <id>, which ended after their apply may have started, so their state may not be saved. Follow docs/troubleshooting.md section The apply step ran and its state was not saved before applying them again.`` | refuses: ``<cells> may have been applied by run <id> without saving their state; follow docs/troubleshooting.md section The apply step ran and its state was not saved, then return or complete each check as in docs/troubleshooting.md section Return an in-progress apply check by hand.`` |
 | ended; its save job saved any state the apply left, and it may have applied the cell | refuses: ``<cells> were left in progress by run <id>, which may have applied them and saved any state their apply left. Follow docs/troubleshooting.md section Return an in-progress apply check by hand, then re-run this deploy.`` | refuses with the same text, ending ``then re-run `shipmate apply`.`` |
@@ -316,8 +316,8 @@ Accepted limits:
 
 - When the run attempt's jobs listing shows no cell of a cancelled stage and
   shows the stage's literal cell matrix row,
-  `${{ matrix.environment }} / ${{ matrix.stack }}`, `completed` `cancelled`
-  or `skipped`, its cells are written `Not run` (First level, above, says when
+  `${{ matrix.environment }} / ${{ matrix.stack }}`, listed `completed`,
+  concluded `cancelled` or `skipped`, its cells are written `Not run` (First level, above, says when
   that write lands), even if a cell started before the cancel; the check
   returns to `queued` either way (fail closed), and only the title differs.
 - `in_progress` marks the stage's release, not the cell's start, and lands after

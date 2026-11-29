@@ -93,7 +93,7 @@ def guard_verdict(jobs, prefix, keys, counts, n):
             if not (name.startswith(head) and cell and part in ("apply", "save")):
                 continue
             done = parts.setdefault(cell, set())
-            conclusion = job.get("conclusion") if job.get("status") == "completed" else None
+            conclusion = ag.concluded(job)
             if conclusion == "success":
                 done.add(part)
             elif conclusion:
