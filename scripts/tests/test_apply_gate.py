@@ -417,6 +417,15 @@ def test_a_steps_free_row_with_no_earlier_row_reads_not_applied_only_once_it_end
     assert ag.attempts([row], "stacks/app", "dev-eu") == {1: {"applied": applied, "saved": None}}
 
 
+def test_a_save_listed_running_with_a_success_conclusion_is_not_safe():
+    """Mutation: read the job conclusion raw in `state_safe` -> the running save is safe."""
+    running = {"status": "in_progress", "conclusion": "success", "runner_id": 1, "steps": []}
+    assert (ag.state_safe(running), ag.state_safe({**running, "status": "completed"})) == (
+        False,
+        True,
+    )
+
+
 def test_a_rerun_row_cancelled_while_pending_reads_not_applied():
     """Attempt 2 re-ran the cell's `apply`, cancelled before it started: its own row, under a
     new start, is no carried copy and never applied. Mutation: read a steps-free row whose name an

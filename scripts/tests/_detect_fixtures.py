@@ -648,6 +648,21 @@ HELD_CASES = {
         ],
         None,
     ),
+    "ended cancelled running": (
+        "",
+        _ENDED,
+        [
+            {
+                **cell_job("apply", steps=(), conclusion="cancelled"),
+                "status": "in_progress",
+                "runner_id": 1000029338,
+            }
+        ],
+        (
+            "::error::apply refused: stacks/app / dev-eu are held in progress by run 77, which is "
+            "still running. Wait for it to end, then re-run `shipmate apply`."
+        ),
+    ),
     "ended cancelled in progress": (
         "",
         _ENDED,
