@@ -233,11 +233,11 @@ _APP_KEY = {
 #: A level's first stage pre-flights and snapshots the whole level, a later stage its own key.
 _ONE_STAGE = "${{ !inputs.first && inputs.key || '' }}"
 
-#: `stage.yml`'s whole `entry` job, hand-written. `releasing` overrides `mark`'s `refused` just
-#: before the release, which selects `key` from the raw `by_wave` by exact name: an expression
-#: lookup folds case.
+#: `stage.yml`'s whole `entry` job, hand-written. It has no `if:`: every stage, each lane's first
+#: included, pre-flights, snapshots and releases itself. `releasing` overrides `mark`'s `refused`
+#: just before the release, which selects `key` from the raw `by_wave` by exact name: an
+#: expression lookup folds case.
 STAGE_ENTRY = {
-    "if": "${{ inputs.n > 0 || inputs.by_wave == '' }}",
     "runs-on": "ubuntu-slim",
     "permissions": {"actions": "read", "checks": "read"},
     "environment": ENGINE_ENVIRONMENT,
@@ -260,13 +260,11 @@ STAGE_ENTRY = {
             },
         },
         {
-            "if": "${{ inputs.by_wave == '' }}",
             "uses": "$/actions/verify-environments",
             "with": {"waves-json": "${{ inputs.level_waves }}", "key": _ONE_STAGE},
         },
         {
             "id": "snap",
-            "if": "${{ inputs.by_wave == '' }}",
             "uses": "$/actions/apply-snapshot",
             "with": {
                 "head-sha": "${{ inputs.head_sha }}",
@@ -280,7 +278,7 @@ STAGE_ENTRY = {
             "uses": "$/actions/apply-release",
             "with": {
                 "mode": "release",
-                "by-wave": "${{ inputs.by_wave || steps.snap.outputs.by_wave }}",
+                "by-wave": "${{ steps.snap.outputs.by_wave }}",
                 "key": "${{ inputs.key }}",
                 "deploy": "${{ inputs.deploy }}",
                 "pr-number": "${{ inputs.pr_number }}",
@@ -293,7 +291,8 @@ STAGE_ENTRY = {
 
 def test_a_stages_entry_guards_preflights_and_releases_by_exact_name():
     """Mutations: move `releasing` after the release step; swap the `||` operands of the
-    `phase` output; release `by-wave: ${{ toJSON(fromJSON(inputs.by_wave ||
-    steps.snap.outputs.by_wave)[inputs.key]) }}`; drop `key` from the snapshot; `inputs.n > 1`
-    on the guard; `inputs.n > 0 && inputs.by_wave == ''` in the job's `if:`."""
+    `phase` output; release `by-wave: ${{ toJSON(fromJSON(steps.snap.outputs.by_wave)[inputs.key])
+    }}`; drop `key` from the snapshot; `inputs.n > 1` on the guard; restore the job's
+    `if: ${{ inputs.n > 0 || inputs.by_wave == '' }}`; `if: ${{ inputs.by_wave == '' }}` on the
+    snapshot step."""
     assert workflow_jobs("stage.yml")["entry"] == STAGE_ENTRY

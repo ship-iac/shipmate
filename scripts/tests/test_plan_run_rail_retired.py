@@ -41,7 +41,6 @@ EXPECTED_INPUTS = {
         "workflow_call": [
             "auto",
             "base_sha",
-            "by_wave",
             "counts",
             "deploy",
             "head_sha",
@@ -61,7 +60,6 @@ EXPECTED_INPUTS = {
         "workflow_call": [
             "auto",
             "base_sha",
-            "by_wave",
             "counts",
             "deploy",
             "first",
@@ -81,7 +79,6 @@ EXPECTED_INPUTS = {
         "workflow_call": [
             "auto",
             "base_sha",
-            "by_wave",
             "deploy",
             "head_sha",
             "lanes",

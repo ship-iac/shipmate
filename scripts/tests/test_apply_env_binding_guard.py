@@ -132,7 +132,7 @@ def test_entry_verifies_the_environments_before_snapshotting_the_checks():
         "stage's cells apply anyway"
     )
     assert jobs["cell"]["needs"] == ["entry"], (
-        "the cells must wait for entry whenever it runs, or the pre-flight refuses a stage "
+        "the cells must wait for entry, or the pre-flight refuses a stage "
         "whose cells are already applying"
     )
 
@@ -141,12 +141,12 @@ def test_entry_verifies_the_environments_before_snapshotting_the_checks():
 LOCK_TAIL = [
     local_action("verify-environments"),
     local_action("apply-snapshot"),
-    local_action("apply-release"),
 ]
 
 
-def test_lock_verifies_the_first_levels_environments_before_snapshotting_and_releasing():
-    """Mutation: swap `lock`'s `verify` and `snap` steps."""
+def test_lock_verifies_the_first_levels_environments_before_snapshotting():
+    """Nothing follows the snapshot: `lock` releases no stage. Mutations: swap `lock`'s `verify`
+    and `snap` steps; re-add the `apply-release` step after `snap`."""
     uses = [s.get("uses", "") for s in workflow_jobs("apply-run.yml")["lock"]["steps"]]
     assert uses[2:] == LOCK_TAIL
 

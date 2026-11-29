@@ -89,7 +89,6 @@ jobs:
       runs_on: ${{ inputs.runs_on }}
       tools: ${{ needs.detect.outputs.tools }}
       pr_number: ${{ needs.detect.outputs.pr_number }}
-      by_wave: ''
       deploy: true
     # Named, never inherit: see the `waves` job in apply-run.yml.
     secrets:

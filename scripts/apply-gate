@@ -56,10 +56,6 @@ STAGE = r"L[0-9]+-W[0-9]+"
 LANE = r"lane [0-9]+ of [0-9]+"
 #: `stage.yml`'s `cell` job name before GitHub expands its matrix.
 UNEXPANDED = "${{ matrix.environment }} / ${{ matrix.stack }}"
-#: `lane.yml`'s `stage` job name before GitHub expands its matrix.
-UNEXPANDED_STAGE = "${{ matrix.key }}"
-#: `waves.yml`'s `lane` job name before GitHub expands its matrix.
-UNEXPANDED_LANE = "lane ${{ matrix.lane }} of ${{ matrix.of }}"
 #: The most cell names a refusal lists before eliding the rest.
 NAMED = 10
 DONE_CONCLUSIONS = {"success", "neutral"}
@@ -140,13 +136,10 @@ def stage_prefix(level):
     return prefix if re.fullmatch(STAGE, stage) else ""
 
 
-def unexpanded_rows(jobs, level, literal=UNEXPANDED):
-    """The listed jobs of `jobs` named `<level> / <literal>`: by default stage `level`'s cell
-    matrix row as GitHub lists it when the matrix never expanded, or with `UNEXPANDED_STAGE` and
-    `level` a lane's path (`... / waves / lane 0 of 2`), the stage matrix row, or with
-    `UNEXPANDED_LANE` and `level` the `waves` job's path (`... / waves`), the lane matrix row;
-    none when `level` is empty."""
-    name = f"{level} / {literal}"
+def unexpanded_rows(jobs, level):
+    """The listed jobs of `jobs` named `<level> / UNEXPANDED`: stage `level`'s cell matrix row as
+    GitHub lists it when the matrix never expanded; none when `level` is empty."""
+    name = f"{level} / {UNEXPANDED}"
     return [j for j in jobs if level and j.get("name") == name]
 
 

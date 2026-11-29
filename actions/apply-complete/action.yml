@@ -5,26 +5,13 @@ inputs:
     description: JSON object, apply-snapshot's by_wave, mapping each stage key to its cells' apply-check ids.
     required: true
   wave-results:
-    description: With `mode` `complete`, JSON object mapping this stage's key to the result of its cell matrix. A cell with no job is not run when its stage is `skipped`, or `cancelled` with the stage's `cancelled` literal matrix row listed and none of its cells listed; any other cell with no job is retried and then left unwritten; empty refuses. Unused by `unflip`, which passes none.
-    required: false
-    default: ""
-  job-id:
-    description: This job's own check run id (`job.check_run_id`), whose listed name names its stage (`... / waves / lane <k> of <n> / L<i>-W<w> / complete`), or `... / run / unflip` with `mode` `unflip`.
+    description: JSON object mapping this stage's key to the result of its cell matrix. A cell with no job is not run when its stage is `skipped`, or `cancelled` with the stage's `cancelled` literal matrix row listed and none of its cells listed; any other cell with no job is retried and then left unwritten; empty refuses.
     required: true
-  mode:
-    description: "`complete` writes the stage of this job; `unflip` writes lane 0's first stage, `first-key`, unless that stage's own `complete` job of this attempt succeeded or was skipped."
-    default: complete
-  first-key:
-    description: With `mode` `unflip`, lane 0's first stage's key.
-    default: ""
-  lane-count:
-    description: With `mode` `unflip`, the run's lane count, `<n>` of lane 0's job name `lane 0 of <n>`.
-    default: ""
-  waves-result:
-    description: With `mode` `unflip`, the calling `waves` job's result. `skipped` writes lane 0's first stage's unlisted cells `Not run`; any other value retries them, as does a listing with no concluded literal matrix row of that stage, of lane 0's stage matrix or of the lane matrix.
-    default: ""
+  job-id:
+    description: This job's own check run id (`job.check_run_id`), whose listed name names its stage (`... / waves / lane <k> of <n> / L<i>-W<w> / complete`).
+    required: true
   phase:
-    description: With `mode` `complete`, the stage `entry` job's `phase` output. `refused` writes nothing; `releasing` or empty writes the stage.
+    description: The stage `entry` job's `phase` output. `refused` writes nothing; `releasing` or empty writes the stage.
     default: ""
   deploy:
     description: "`true` on the merge deploy. Otherwise a re-run writes only its `success` and held entries, and a merged pull request gets only those."
@@ -53,21 +40,12 @@ runs:
         SHIPMATE_BY_WAVE_JSON: ${{ inputs.by-wave }}
         SHIPMATE_WAVE_RESULTS_JSON: ${{ inputs.wave-results }}
         SHIPMATE_JOB_ID: ${{ inputs.job-id }}
-        SHIPMATE_MODE: ${{ inputs.mode }}
-        SHIPMATE_FIRST_KEY: ${{ inputs.first-key }}
-        SHIPMATE_LANE_COUNT: ${{ inputs.lane-count }}
-        SHIPMATE_WAVES_RESULT: ${{ inputs.waves-result }}
         SHIPMATE_ENTRY_PHASE: ${{ inputs.phase }}
       # `apply-complete list` paginates because a 256-cell stage exceeds the 100-per-page cap.
       # Unlike apply-summary's cosmetic listing, this one decides which checks complete, so it
       # never degrades to no data: that would silently strand every applied check pending.
       run: |
         set -euo pipefail
-        case "$SHIPMATE_MODE" in
-          complete) select=() ;;
-          unflip) select=(unflip "$SHIPMATE_FIRST_KEY") ;;
-          *) echo "::error::mode must be complete or unflip" >&2; exit 1 ;;
-        esac
         : > "$RUNNER_TEMP/rows.jsonl"
         : > "$RUNNER_TEMP/stranded.txt"
         ok=""
@@ -86,7 +64,7 @@ runs:
           # is classified: a truncated listing would write `Not run` over the cells it lost.
           if python3 "$GITHUB_ACTION_PATH/../../scripts/apply-complete" list \
                > "$RUNNER_TEMP/jobs.jsonl" 2> "$RUNNER_TEMP/diagnostics.txt"; then
-            python3 "$GITHUB_ACTION_PATH/../../scripts/apply-complete" "${select[@]}" \
+            python3 "$GITHUB_ACTION_PATH/../../scripts/apply-complete" \
               < "$RUNNER_TEMP/jobs.jsonl" \
               > "$RUNNER_TEMP/attempt-rows.jsonl" \
               2> "$RUNNER_TEMP/diagnostics.txt" || rc=$?

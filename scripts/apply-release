@@ -21,9 +21,8 @@ key the snapshot lacks. Each id gets one PATCH, one at a time, of exactly `{"sta
 second>}` through `patch-checks`, which also writes nothing on a pre-merge re-run, nor on a
 pre-merge run whose pull request, `SHIPMATE_PR_NUMBER`, reads merged (one read, one notice; a
 merge deploy reads none). Never `output`: that would replace the check's plan text. A failed
-write or read fails the job, which skips the stage; its `complete`, or `apply-run.yml`'s
-`unflip` for lane 0's first stage that `lock` released, returns every check of it to `queued`,
-titled `Not run`.
+write or read fails the job, which skips the stage; its `complete` returns every check of it to
+`queued`, titled `Not run`.
 """
 
 import json

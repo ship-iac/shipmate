@@ -205,8 +205,7 @@ DOWNSTREAM_NEEDS = {
     "apply-run.yml": {
         "lock": ["review", "detect"],
         "waves": ["review", "detect", "lock"],
-        "unflip": ["review", "detect", "lock", "waves"],
-        "summary": ["review", "detect", "lock", "waves", "unflip"],
+        "summary": ["review", "detect", "lock", "waves"],
     },
     # No `summary` job: an unlock refreshes no gate and `result` replies with the job token, so
     # nothing here mints the App key. `result` needs `guard` so a rejected dispatch skips it.
@@ -366,8 +365,8 @@ def test_every_fan_out_job_needs_every_job_that_runs_before_detect():
     """`DOWNSTREAM_NEEDS`, whole list per job.
 
     Mutations: drop `lock` from `apply-run.yml`'s `waves` `needs:` -- red; drop
-    `review` from `lock`'s -- red; drop `unflip` from `summary`'s, so its gate refresh can read
-    before `unflip` wrote -- red."""
+    `review` from `lock`'s -- red; re-add the `unflip` job to `apply-run.yml` and to `summary`'s
+    `needs:` -- red."""
     for name, expected_by_job in DOWNSTREAM_NEEDS.items():
         jobs = workflow_jobs(name)
         # Discovery decides the scope: a job added downstream of `detect` and left out of the map

@@ -29,7 +29,7 @@ CELL_WITH = {
     "base_sha": "${{ inputs.base_sha }}",
     "deploy": "${{ inputs.deploy }}",
     # Unparsed: an expression lookup ignores case, so `save` matches the check name exactly.
-    "by_wave": "${{ inputs.by_wave || needs.entry.outputs.by_wave }}",
+    "by_wave": "${{ needs.entry.outputs.by_wave }}",
 }
 #: The App key passes through: with an empty literal, `save` did not receive shipmate-engine's key
 #: (sample run 45911273841).
@@ -39,14 +39,10 @@ CELL_SECRETS = {
     "SHIPMATE_APP_PRIVATE_KEY": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
 }
 #: `stage.yml`'s whole `cell` job. A calling job takes no `runs-on`, `environment`, `concurrency`
-#: or `cache-mode`. The cells run once `entry` released the stage, or, `entry` skipped, once the
-#: caller released it and passed `by_wave`.
+#: or `cache-mode`. The cells run only once `entry` released the stage.
 CELL_JOB = {
     "needs": ["entry"],
-    "if": (
-        "${{ !cancelled() && (needs.entry.result == 'success' || "
-        "needs.entry.result == 'skipped' && inputs.by_wave != '') }}"
-    ),
+    "if": "${{ !cancelled() && needs.entry.result == 'success' }}",
     "uses": "./.github/workflows/cell.yml",
     "permissions": {
         "contents": "read",
@@ -130,10 +126,10 @@ APPLY_ORDER = [
 
 def test_the_stage_calls_the_cell_with_one_block():
     """Mutations: `stack: ${{ matrix.environment }}`; add `cache-mode: read` to `cell`;
-    `by_wave: ${{ toJSON(fromJSON(inputs.by_wave || needs.entry.outputs.by_wave)) }}`
-    (re-serializing merges names differing only in case); the empty literal `""` for the App
-    key, which left `save` without the key in sample run 45911273841; drop `!cancelled() &&`
-    from `if:`; `'failure'` for `'skipped'` in it; drop `&& inputs.by_wave != ''` from it."""
+    `by_wave: ${{ toJSON(fromJSON(needs.entry.outputs.by_wave)) }}` (re-serializing merges names
+    differing only in case); drop `by_wave`; the empty literal `""` for the App key, which left
+    `save` without the key in sample run 45911273841; drop `!cancelled() &&` from `if:`; restore
+    `|| needs.entry.result == 'skipped' && inputs.by_wave != ''` in it."""
     assert workflow_jobs("stage.yml")["cell"] == CELL_JOB
 
 

@@ -10,9 +10,6 @@ on:
       first: { required: true, type: boolean }
       keys: { required: true, type: string }
       counts: { required: true, type: string }
-      # The level's check ids, which the caller already snapshotted, with the level's first
-      # stage already released. When it is set, `entry` neither verifies nor snapshots.
-      by_wave: { required: false, type: string, default: "" }
       head_sha: { required: true, type: string }
       runs_on: { required: true, type: string }
       tools: { required: true, type: string }
@@ -32,10 +29,9 @@ on:
 # id-token: write.
 permissions: {}
 jobs:
-  # Guards that every earlier stage applied and saved, pre-flights and snapshots unless the caller
-  # supplied `by_wave`, then releases this stage. Skipped only for the stage the caller released.
+  # Guards that every earlier stage applied and saved, pre-flights and snapshots, then releases
+  # this stage.
   entry:
-    if: ${{ inputs.n > 0 || inputs.by_wave == '' }}
     runs-on: ubuntu-slim
     # Permissions cap at each `uses:` boundary, so every calling job must grant these too. On a
     # private repository, listing environments 403s without actions:read (measured; undocumented).
@@ -62,13 +58,11 @@ jobs:
           job-id: ${{ job.check_run_id }}
       # Before any cell binds the environments it checks: binding one nobody created auto-creates
       # it with no protection. A level's first stage checks the whole level, later ones their own.
-      - if: ${{ inputs.by_wave == '' }}
-        uses: $/actions/verify-environments
+      - uses: $/actions/verify-environments
         with:
           waves-json: ${{ inputs.level_waves }}
           key: ${{ !inputs.first && inputs.key || '' }}
       - id: snap
-        if: ${{ inputs.by_wave == '' }}
         uses: $/actions/apply-snapshot
         with:
           head-sha: ${{ inputs.head_sha }}
@@ -84,7 +78,7 @@ jobs:
       - uses: $/actions/apply-release
         with:
           mode: release
-          by-wave: ${{ inputs.by_wave || steps.snap.outputs.by_wave }}
+          by-wave: ${{ steps.snap.outputs.by_wave }}
           key: ${{ inputs.key }}
           deploy: ${{ inputs.deploy }}
           pr-number: ${{ inputs.pr_number }}
@@ -93,7 +87,7 @@ jobs:
 
   cell:
     needs: [entry]
-    if: ${{ !cancelled() && (needs.entry.result == 'success' || needs.entry.result == 'skipped' && inputs.by_wave != '') }}
+    if: ${{ !cancelled() && needs.entry.result == 'success' }}
     # A job that calls a workflow takes no `runs-on`, `environment` or `cache-mode`: `cell.yml`
     # sets each per job. No `concurrency` either: a group repeated here and in `cell.yml` fails
     # the call at once, and `cell.yml` holds it from `apply` through `save`.
@@ -116,7 +110,7 @@ jobs:
       provenance_run: ${{ inputs.provenance_run }}
       base_sha: ${{ inputs.base_sha }}
       deploy: ${{ inputs.deploy }}
-      by_wave: ${{ inputs.by_wave || needs.entry.outputs.by_wave }}
+      by_wave: ${{ needs.entry.outputs.by_wave }}
     # Named, never `inherit`: see the `waves` job in apply-run.yml. Do not map the App key to
     # an empty literal: with "" here, `save` did not receive shipmate-engine's key (sample run
     # 45911273841).
@@ -138,7 +132,7 @@ jobs:
       # A lost `entry` runner discards its outputs. The counted listing fails short rather than
       # leave an unlisted check `in_progress`.
       - id: resnap
-        if: ${{ inputs.by_wave == '' && needs.entry.outputs.by_wave == '' }}
+        if: ${{ needs.entry.outputs.by_wave == '' }}
         uses: $/actions/apply-snapshot
         with:
           head-sha: ${{ inputs.head_sha }}
@@ -149,7 +143,7 @@ jobs:
           counted: "true"
       - uses: $/actions/apply-complete
         with:
-          by-wave: ${{ inputs.by_wave || needs.entry.outputs.by_wave || steps.resnap.outputs.by_wave }}
+          by-wave: ${{ needs.entry.outputs.by_wave || steps.resnap.outputs.by_wave }}
           wave-results: '{"${{ inputs.key }}": "${{ needs.cell.result }}"}'
           phase: ${{ needs.entry.outputs.phase }}
           job-id: ${{ job.check_run_id }}
