@@ -295,7 +295,7 @@ def _resolved(lane, n, stage, maps, row):
             and lane["keys"][n] == stage["key"]
             and lane["counts"][n] == len(got)
         )
-    except (IndexError, KeyError):
+    except (IndexError, KeyError, TypeError):
         return None
     return got if ok else None
 

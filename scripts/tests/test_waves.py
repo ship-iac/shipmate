@@ -928,6 +928,11 @@ def _wrong_n(p, rows, cells):
     return rows, cells
 
 
+def _level_as_text(p, rows, cells):
+    p["lanes"][0]["stages"][0]["level"] = "0"
+    return rows, cells
+
+
 def _wrong_key(p, rows, cells):
     p["lanes"][0]["keys"][1] = "L0-W0"
     return rows, cells
@@ -988,6 +993,7 @@ def _lanes_swapped(p, rows, cells):
     [
         (_wrong_n, "lane 0 stage 1 does not resolve to its cells"),
         (_wrong_key, "lane 0 stage 1 does not resolve to its cells"),
+        (_level_as_text, "lane 0 stage 0 does not resolve to its cells"),
         (_wrong_count, "lane 0 stage 0 does not resolve to its cells"),
         (_lane_1_reads_lane_0s_map, "lane 1 stage 0 does not resolve to its cells"),
         (_empty_stage, "lane 1 stage 0 does not resolve to its cells"),
@@ -1006,7 +1012,8 @@ def test_check_handoff_refuses_a_corrupted_handoff(corrupt, reason):
     (`_lane_1_reads_lane_0s_map`); `got and` (`_empty_stage`); the no-stage refusal
     (`_empty_lane`); the scheduled-once refusal (`_dropped_lane`, `_scheduled_twice`); the
     bindings refusal (`_no_bindings`, `_lane_0s_binding_missing`); the numbering refusal
-    (`_lanes_swapped`)."""
+    (`_lanes_swapped`); catch only `IndexError` and `KeyError` in `_resolved` (`_level_as_text`
+    raises `TypeError`)."""
     parsed, rows, cells = _handoff()
     _check(parsed, rows, cells)
     rows, cells = corrupt(parsed, rows, cells)
@@ -1033,4 +1040,8 @@ def test_stage_outputs_refuses_a_corrupted_emitter(monkeypatch):
     cells, deps, tags = _two_lanes()
     with pytest.raises(SystemExit) as exc:
         w.stage_outputs({}, deps, cells, tags, w.cell_levels({}, tags))
-    assert "(lane 0 stage 1 does not resolve to its cells)" in str(exc.value)
+    assert str(exc.value) == (
+        "::error::the apply's lane handoff does not resolve to its stages (lane 0 stage 1 does not "
+        "resolve to its cells); this is an engine defect, so nothing applies. Report it with this "
+        "run's detect log."
+    )
