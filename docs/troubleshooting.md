@@ -604,8 +604,7 @@ it planned. Three causes produce this:
 - Its summary job failed partway through publishing them.
 - A "Re-run all jobs" attempt of that run planned a different cell set and
   published checks beside the first attempt's.
-- Its checks were published before shipmate recorded a planned cell count on
-  them.
+- One of its apply checks records no planned cell count.
 
 The message says what it found: `published <n> apply checks for <m> planned
 cells` (fewer or more checks than cells), `records no planned cell count`, or
@@ -3435,7 +3434,7 @@ back to `queued`, titled with the outcome; the plan summary is unchanged
   `timed_out` or a rejected environment approval. Comment `shipmate apply`.
 
 A successful apply of the cell completes the check `success` and restores its
-plan title; a check created before shipmate recorded that title keeps `Failed: ...`
+plan title; a check whose record holds no title, or that has no summary, keeps `Failed: ...`
 after the success. A check that stays `in_progress` after its run ended was left by a
 run that died, or by a completion whose jobs listing never showed the cell's
 job (`the retries were exhausted and these apply checks are left pending`). An

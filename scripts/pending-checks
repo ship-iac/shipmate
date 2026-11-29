@@ -196,7 +196,7 @@ def external_id(record):
 def published(check_run_lines, app_id, plan_run):
     """The names whose newest App-authored check carries a record from this run.
 
-    A check with no decodable record (an older engine's, a hand-made one) or an older run's is
+    A check with no decodable record, such as a hand-made one, or an older run's is
     not this run's, so it is published again. Any record from a run newer than this one refuses
     with `NEWER_RUN`. Run ids compare as integers."""
     this_run = int(plan_run)

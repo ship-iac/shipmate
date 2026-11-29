@@ -163,7 +163,7 @@ refuses the run before any cell applies.
 
 | Cell outcome | Write |
 | --- | --- |
-| applied, state saved | `completed` / `success`, linked to the cell's apply job, titled with the plan's counts. A check created before its record carried a title keeps its current title, so one retitled `Failed: ...` keeps that title after a later success |
+| applied, state saved | `completed` / `success`, linked to the cell's apply job, titled with the plan's counts. A check whose record holds no title, or that has no summary, keeps its current title, so one retitled `Failed: ...` keeps that title after a later success |
 | failed | `queued`, titled `Failed: <first error line>`, linked to the failed job: the cell's apply job, or its `save` job when the apply never ran |
 | cancelled | `queued`, titled `Cancelled` |
 | not run: the cell's job never started, after its stage was released or, for lane 0's first stage, after a `lock` that ended before the flip without recording a refusal (`unflip`, below) | `queued`, titled `Not run` |

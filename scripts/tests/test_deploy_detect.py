@@ -1344,7 +1344,7 @@ _PLANS_AFRESH = (
 
 
 def test_an_open_stack_first_name_refuses_naming_the_cells_left_unapplied():
-    """An open `apply / stacks/app / dev`, written before the upgrade, is outside the grammar, so
+    """An open `apply / stacks/app / dev`, named stack first, is outside the grammar, so
     no cell can be read from it and the deploy refuses, naming it and the pending cells. Mutation:
     skip a name `parse_check_name` cannot read again -- the call returns None."""
     with pytest.raises(SystemExit) as exc_info:
@@ -1353,11 +1353,12 @@ def test_an_open_stack_first_name_refuses_naming_the_cells_left_unapplied():
         )
     assert str(exc_info.value) == (
         "::error::deploy aborted: apply / stacks/app / dev, apply / x: each is an apply check "
-        "written before the upgrade that named apply checks env first, so no cell can be read "
-        "from it and its reviewed change was not applied. This deploy applies nothing, so these "
+        "whose name is not `apply / <env> / <stack>` with a valid environment name and a "
+        "non-empty stack, so no cell can be read from it and its reviewed change was not "
+        "applied. This deploy applies nothing, so these "
         "other cells of this merge are not applied either: stacks/app / dev-eu. Open a new pull "
-        "request that changes each of their stacks that still exists and every other listed stack "
-        + _PLANS_AFRESH
+        "request that changes each stack these checks were planned for that still exists and "
+        "every other listed stack " + _PLANS_AFRESH
     )
 
 
@@ -1368,10 +1369,11 @@ def test_an_unreadable_name_refuses_before_a_stranded_one():
     with pytest.raises(SystemExit) as exc_info:
         dd.refuse_stranded_checks([], ["stacks/app"], names, [])
     assert str(exc_info.value) == (
-        "::error::deploy aborted: apply / stacks/app / dev: each is an apply check written before "
-        "the upgrade that named apply checks env first, so no cell can be read from it and its "
-        "reviewed change was not applied. Open a new pull request that changes each of their "
-        "stacks that still exists and every other listed stack " + _PLANS_AFRESH
+        "::error::deploy aborted: apply / stacks/app / dev: each is an apply check whose name is "
+        "not `apply / <env> / <stack>` with a valid environment name and a non-empty stack, so "
+        "no cell can be read from it and its reviewed change was not applied. Open a new pull "
+        "request that changes each stack these checks were planned for that still exists and "
+        "every other listed stack " + _PLANS_AFRESH
     )
 
 
@@ -2249,7 +2251,7 @@ _STARTED = {
 def test_an_ended_run_whose_apply_may_have_started_refuses(tmp_path, monkeypatch, jobs):
     """Run 77 ended and an attempt's `apply` job lists `Apply the cell` as started (any
     conclusion but `skipped`) after a `Pre-apply check` that did not fail, or lists steps
-    without either (an older engine), or one of two jobs did, and no `save` of that attempt or a
+    without either, or one of two jobs did, and no `save` of that attempt or a
     later one succeeded; or the run lists no job of the cell under the job names this engine
     reads: the cell may have applied without saving its state, so the deploy refuses and names
     the procedure.
@@ -2371,7 +2373,7 @@ def test_the_held_check_apply_complete_writes_refuses_as_a_state_loss(tmp_path, 
 def test_holder_state_and_unsaved_read_rows_with_and_without_a_lane(
     monkeypatch, stage, save, cause, unsaved
 ):
-    """An earlier attempt's rows may predate the lanes; `cell_part` reads either shape.
+    """A row names its stage with or without a lane before it; `cell_part` reads either shape.
     Mutation: `cell_part`'s pattern requires `LANE` before the stage -- the `m36` cases
     read no row: `ended` and `[]`, red."""
     monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")

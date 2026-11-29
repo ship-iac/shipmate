@@ -188,7 +188,7 @@ def with_plan_runs(cells, check_run_lines, app_id, *, pr_number):
     apply's view, and with it an ordering. It follows the pull-request binding so
     that a cell planned on another pull request is refused as that, not over the
     other pull request's run. With no cell to apply nothing is read, so a fully
-    applied pull request whose records predate the count never refuses."""
+    applied pull request whose records hold no count never refuses."""
     records = ag.plan_records(check_run_lines, app_id)
     rows = []
     for c in cells:
@@ -806,7 +806,7 @@ def refuse_provenance(repo, head, runnable, actions, drafts, pr_number):
     head that recorded no cell must not leave an older one applying. A reopen autoplan
     dispatches no auto apply yet becomes the newest autoplan; a ready-for-review run that
     deferred to an earlier plan leaves that plan applying, authorized as the run's clicker; a
-    record with no action is an older engine's."""
+    record with no action refuses, as one with any action outside `AUTO_ACTIONS` does."""
     runs = sorted({c["plan_run_id"] for c in runnable}, key=int)
     if len(runs) > 1:
         listed = "; ".join(

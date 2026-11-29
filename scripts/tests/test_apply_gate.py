@@ -59,15 +59,15 @@ def test_the_cell_names_are_these_whole_values():
     ],
 )
 def test_a_name_outside_the_grammar_parses_to_none(name):
-    """An old-order name, a plan check name, a name without a stack, an environment outside
+    """A stack-first name, a plan check name, a name without a stack, an environment outside
     the charset, a name without the prefix and the empty string each parse to None.
-    Mutations: fall back to the old order when the first segment is no environment name; drop
+    Mutations: read the name stack first when the first segment is no environment name; drop
     the `is_env_name` check; drop the prefix check; drop the empty-stack check."""
     assert ag.parse_check_name(name) is None
 
 
 def test_a_one_segment_stack_parses_env_first():
-    """A one-segment stack parses like any other. An old-order one-segment name, `apply / dns
+    """A one-segment stack parses like any other. A stack-first one-segment name, `apply / dns
     / dev-us`, parses the same way, as stack `dev-us` in environment `dns`: shape cannot tell
     the two orders apart. Mutation: reject a stack without `/`."""
     assert ag.parse_check_name("apply / dev-us / dns") == ("dns", "dev-us")
@@ -862,7 +862,7 @@ def test_behind_names_reads_only_a_newest_app_record_whose_behind_is_true():
 
 def test_draft_names_reads_only_a_newest_app_record_whose_draft_is_true():
     """`a` is draft on its newest run; `b`'s draft record sits under a newer plain one; `c` and
-    `d` hold `"true"` and `1`; `e` holds no `draft` key, as an older engine's record does;
+    `d` hold `"true"` and `1`; `e` holds no `draft` key;
     `f`'s newest draft record is another App's, over ours.
 
     Mutation: test `record.get("draft")` for truth -- `c` and `d` are listed, red.
