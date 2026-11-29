@@ -378,3 +378,53 @@ def waiting_cells(run, pending, deps, tags, level):
         {"stack": s, "environment": e, "after_stack": b[0], "after_environment": b[1]}
         for (s, e), b in sorted(blocker.items(), key=lambda kv: (kv[0][1], kv[0][0]))
     ]
+
+
+def lanes(cells, deps, tags, level, env_level):
+    """The run's lanes: lists of `cells`, each in run order, lane 0 holding the first stage.
+
+    Run order is `stage_outputs`': by (`env_level` of the cell's env, full-graph wave), each
+    stage in `cells` order. Two cells share a lane when one is in the other's `upstream` (`tags`
+    and `level` as `waiting_cells` takes them), closed transitively; more than one populated
+    env-level is one lane, since `needs` orders every cell of a level after the level before.
+    Components with equal stage-key lists merge. Lanes order by their first cell's run position.
+    Refuses more than `MATRIX_LIMIT` lanes."""
+    graph_levels = stack_levels(deps)
+    run = []
+    for i in sorted({env_level[c["environment"]] for c in cells}):
+        bucket = [c for c in cells if env_level[c["environment"]] == i]
+        for w, wave in enumerate(assign_waves(graph_levels, bucket)):
+            run += [(f"L{i}-W{w}", c) for c in wave]
+    if len({env_level[c["environment"]] for c in cells}) > 1:
+        groups = [list(range(len(run)))]
+    else:
+        groups = _components([(c["stack"], c["environment"]) for _, c in run], deps, tags, level)
+    merged = {}
+    for g in groups:
+        merged.setdefault(tuple(dict.fromkeys(run[n][0] for n in g)), []).extend(g)
+    if len(merged) > MATRIX_LIMIT:
+        raise SystemExit(
+            f"::error::the apply spans {len(merged)} lanes (> {MATRIX_LIMIT}), one per set of "
+            "cells that order against each other; split the change."
+        )
+    return [[run[n][1] for n in sorted(g)] for g in sorted(merged.values(), key=min)]
+
+
+def _components(ids, deps, tags, level):
+    """Union-find over the (stack, env) `ids` joined by `upstream`: lists of indexes into `ids`,
+    each ascending, in order of first index."""
+    parent = list(range(len(ids)))
+
+    def find(n):
+        while parent[n] != n:
+            n = parent[n]
+        return n
+
+    pos = {k: n for n, k in enumerate(ids)}
+    for n, k in enumerate(ids):
+        for u in upstream(k, deps, tags, level) & pos.keys():
+            parent[find(pos[u])] = find(n)
+    out = {}
+    for n in range(len(ids)):
+        out.setdefault(find(n), []).append(n)
+    return list(out.values())

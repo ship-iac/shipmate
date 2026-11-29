@@ -707,3 +707,99 @@ def test_upstream_excludes_the_root_on_a_cycle():
     tags = _tags(a="e", b="e")
     got = w.upstream(("a", "e"), {"a": {"b"}, "b": {"a"}}, tags, w.cell_levels({}, tags))
     assert got == {("b", "e")}
+
+
+def _lane_ids(lanes):
+    return [[(c["stack"], c["environment"]) for c in lane] for lane in lanes]
+
+
+def test_lanes_join_cells_through_an_unchanged_middle_stack():
+    """Pin: a cell shares its upstream cell's lane, later in run order. Mutation: union only on
+    direct `deps` between present cells (`_components` iterates
+    `{(s, k[1]) for s in deps.get(k[0], ())}` instead of `upstream`) -- `a` and `c` split, `a`
+    merges with `d` on key list [L0-W0]: red. Within a stage, run order is `cells` order, so
+    `d`'s lane is first. Mutation: `sorted(g, reverse=True)` in `lanes`' return -- `c` before `a`:
+    red."""
+    tags = _tags(a="dev", b="dev", c="dev", d="dev")
+    deps = {"a": set(), "b": {"a"}, "c": {"b"}, "d": set()}
+    cells = [_cell("c", "dev"), _cell("d", "dev"), _cell("a", "dev")]
+    level = w.cell_levels({}, tags)
+    out = w.lanes(cells, deps, tags, level, w.env_levels({}, {"dev"}))
+    assert _lane_ids(out) == [[("d", "dev")], [("a", "dev"), ("c", "dev")]]
+
+
+def test_lanes_partition_the_cells():
+    """Pin: every cell in exactly one lane. Mutation: `_components` returns
+    `list(out.values())[:-1]` -- `c`'s lane drops: red."""
+    tags = _tags(a="dev", b="dev prod", c="dev")
+    deps = {"a": set(), "m": set(), "b": {"m"}, "n": {"m"}, "c": {"n"}}
+    cells = [_cell("c", "dev"), _cell("b", "prod"), _cell("a", "dev"), _cell("b", "dev")]
+    level = w.cell_levels({}, tags)
+    out = w.lanes(cells, deps, tags, level, w.env_levels({}, {"dev", "prod"}))
+    assert len(out) == 3
+    flat = [c for lane in out for c in lane]
+    assert sorted(_lane_ids([flat])[0]) == sorted(_lane_ids([cells])[0])
+    assert len(flat) == len(cells)
+
+
+def test_lanes_two_populated_env_levels_are_one_lane():
+    """Pin: two independent chains on two env-levels run as one lane, in run order. Mutation:
+    delete the more-than-one-env-level branch -- two lanes: red."""
+    tags = _tags(a="dev", b="dev", c="prod", d="prod")
+    deps = {"a": set(), "b": {"a"}, "c": set(), "d": {"c"}}
+    order = {"prod": ["dev"]}
+    cells = [_cell("d", "prod"), _cell("b", "dev"), _cell("c", "prod"), _cell("a", "dev")]
+    level = w.cell_levels(order, tags)
+    out = w.lanes(cells, deps, tags, level, w.env_levels(order, {"dev", "prod"}))
+    assert _lane_ids(out) == [[("a", "dev"), ("b", "dev"), ("c", "prod"), ("d", "prod")]]
+
+
+def test_lanes_merge_equal_key_lists_and_split_different_ones():
+    """Pin: independent components on the same stages share a lane; a different key list is
+    its own. Mutation: key `merged` by `min(g)` instead of the key tuple -- `a` and `c`
+    split into two lanes: red; `g` for `sorted(g)` in `lanes`' return -- the merged lane leaves run
+    order: red."""
+    tags = _tags(a="dev", b="dev", c="dev", d="dev", e="dev")
+    deps = {"a": set(), "b": {"a"}, "c": set(), "d": {"c"}, "e": set()}
+    cells = [_cell(s, "dev") for s in "edcba"]
+    level = w.cell_levels({}, tags)
+    out = w.lanes(cells, deps, tags, level, w.env_levels({}, {"dev"}))
+    assert _lane_ids(out) == [
+        [("e", "dev")],
+        [("c", "dev"), ("a", "dev"), ("d", "dev"), ("b", "dev")],
+    ]
+
+
+def test_lanes_read_the_level_map_for_reach():
+    """Pin: `level` narrows `upstream`'s reach, so `R/e` does not reach `A/e` through
+    `B/z`, an instance `needs` orders after the root. Mutation: pass `{}` as `level` to
+    `upstream` in `_components` -- one lane: red."""
+    tags = _tags(R="e", B="x z", A="x e")
+    deps = {"A": set(), "B": {"A"}, "R": {"B"}}
+    level = w.cell_levels({"z": ["x"]}, tags)
+    assert level == {"e": 0, "x": 0, "z": 1}
+    cells = [_cell("R", "e"), _cell("A", "e")]
+    out = w.lanes(cells, deps, tags, level, w.env_levels({"z": ["x"]}, {"e"}))
+    assert _lane_ids(out) == [[("A", "e")], [("R", "e")]]
+
+
+def _fanned(n):
+    """`n` cells `c<k>`, each after an untagged backbone stack `b<k>`: one lane each."""
+    deps = {f"b{k}": ({f"b{k - 1}"} if k else set()) for k in range(n)}
+    deps |= {f"c{k}": {f"b{k}"} for k in range(n)}
+    tags = {f"c{k}": ["env/dev"] for k in range(n)}
+    return [_cell(f"c{k}", "dev") for k in range(n)], deps, tags
+
+
+def test_lanes_allow_256_and_refuse_257():
+    """Mutations: `> 257` in the lane-count refusal -- 257 passes: red; `>= 256` -- 256
+    refuses: red."""
+    cells, deps, tags = _fanned(256)
+    assert len(w.lanes(cells, deps, tags, {}, {"dev": 0})) == 256
+    cells, deps, tags = _fanned(257)
+    with pytest.raises(SystemExit) as exc:
+        w.lanes(cells, deps, tags, {}, {"dev": 0})
+    assert str(exc.value) == (
+        "::error::the apply spans 257 lanes (> 256), one per set of cells that order against "
+        "each other; split the change."
+    )
