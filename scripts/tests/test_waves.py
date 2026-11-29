@@ -909,6 +909,7 @@ def _handoff():
         "lanes": json.loads(out["lanes"]),
         "levels": [json.loads(t) for t in json.loads(out["levels"])],
         "bindings": json.loads(out["bindings"]),
+        "empty": out["empty"],
     }
     rows = [(0, "L0-W0", 0, [a]), (0, "L0-W1", 0, [b]), (1, "L0-W0", 0, [c])]
     return parsed, rows, cells
@@ -919,6 +920,7 @@ def _check(parsed, rows, cells):
         "lanes": json.dumps(parsed["lanes"]),
         "levels": json.dumps([json.dumps(m) for m in parsed["levels"]]),
         "bindings": json.dumps(parsed["bindings"]),
+        "empty": parsed["empty"],
     }
     w.check_handoff(out, rows, cells, cells)
 
@@ -988,6 +990,36 @@ def _lanes_swapped(p, rows, cells):
     return rows, cells
 
 
+def _extra_stage(p, rows, cells):
+    lane = p["lanes"][0]
+    lane["stages"].append({"key": "L0-W0", "n": 2, "level": 1, "first": False})
+    lane["keys"].append("L0-W0")
+    lane["counts"].append(1)
+    return rows, cells
+
+
+def _empty_over_cells(p, rows, cells):
+    p["empty"] = True
+    return rows, cells
+
+
+def _wrong_first(p, rows, cells):
+    p["lanes"][0]["stages"][1]["first"] = True
+    return rows, cells
+
+
+def _stages_reversed(p, rows, cells):
+    """Lane 0 runs `L0-W1` before `L0-W0`, renumbered and with `first` by position, so every
+    stage resolves by its own key."""
+    lane = p["lanes"][0]
+    lane["stages"].reverse()
+    for n, stage in enumerate(lane["stages"]):
+        stage.update(n=n, first=n == 0)
+    lane["keys"].reverse()
+    lane["counts"].reverse()
+    return rows, cells
+
+
 @pytest.mark.parametrize(
     ("corrupt", "reason"),
     [
@@ -1003,6 +1035,10 @@ def _lanes_swapped(p, rows, cells):
         (_no_bindings, "the bindings are not those of the first env-level"),
         (_lane_0s_binding_missing, "the bindings are not those of the first env-level"),
         (_lanes_swapped, "lane 0 is numbered 1 of 2"),
+        (_extra_stage, "lane 0 holds 3 stages, not 2"),
+        (_empty_over_cells, "empty reads True for 3 cells"),
+        (_wrong_first, "lane 0 stage 1 does not resolve to its cells"),
+        (_stages_reversed, "lane 0 stage 0 does not resolve to its cells"),
     ],
 )
 def test_check_handoff_refuses_a_corrupted_handoff(corrupt, reason):
@@ -1013,7 +1049,10 @@ def test_check_handoff_refuses_a_corrupted_handoff(corrupt, reason):
     (`_empty_lane`); the scheduled-once refusal (`_dropped_lane`, `_scheduled_twice`); the
     bindings refusal (`_no_bindings`, `_lane_0s_binding_missing`); the numbering refusal
     (`_lanes_swapped`); catch only `IndexError` and `KeyError` in `_resolved` (`_level_as_text`
-    raises `TypeError`)."""
+    raises `TypeError`); drop the stage-count refusal (`_extra_stage`, an `IndexError`); drop the
+    `empty` refusal (`_empty_over_cells`); drop the `first`
+    comparison (`_wrong_first`); look the row up by the stage's own key, `(lane, key)`, instead of
+    by position (`_stages_reversed`)."""
     parsed, rows, cells = _handoff()
     _check(parsed, rows, cells)
     rows, cells = corrupt(parsed, rows, cells)
@@ -1044,4 +1083,18 @@ def test_stage_outputs_refuses_a_corrupted_emitter(monkeypatch):
         "::error::the apply's lane handoff does not resolve to its stages (lane 0 stage 1 does not "
         "resolve to its cells); this is an engine defect, so nothing applies. Report it with this "
         "run's detect log."
+    )
+
+
+def test_stage_outputs_refuses_a_zero_cell_handoff_read_as_work(monkeypatch):
+    """With no cell, an emitter that writes `empty: False` is refused. Mutation: call
+    `check_handoff` only when the run holds a cell (`if run:`) -- returned, red."""
+    emit = w._emit
+    monkeypatch.setattr(w, "_emit", lambda rows, run: {**emit(rows, run), "empty": False})
+    with pytest.raises(SystemExit) as exc:
+        w.stage_outputs({}, {"stacks/a": set()}, [], {}, {})
+    assert str(exc.value) == (
+        "::error::the apply's lane handoff does not resolve to its stages (empty reads False for 0 "
+        "cells); this is an engine defect, so nothing applies. Report it with this run's detect "
+        "log."
     )

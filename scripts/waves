@@ -184,9 +184,8 @@ def stage_outputs(order, deps, cells, tags, level):
             else:
                 rows.append((k, key, i, [c]))
     out = _emit(rows, run)
-    if run:
-        first = min(env_level.values())
-        check_handoff(out, rows, cells, [c for c in cells if env_level[c["environment"]] == first])
+    first = min(env_level.values(), default=None)
+    check_handoff(out, rows, cells, [c for c in cells if env_level[c["environment"]] == first])
     return out
 
 
@@ -258,29 +257,47 @@ def _refuse_handoff(reason):
 
 def check_handoff(out, rows, cells, first):
     """Refuse unless `out`, `stage_outputs`' outputs, resolves the way the workflows read it to
-    `rows`, the (lane, key, env-level, cells) rows they were built from: every lane sits at its
-    position and holds a stage; each stage's `levels[level][key]` is that row's cells, non-empty,
-    `n` its position, `keys[n]` its key and `counts[n]` its cell count; every cell of `cells` is
-    scheduled exactly once; and `bindings` is the sorted distinct `env_binding` of `first`, the
-    cells of the run's first env-level, which a non-empty run populates."""
-    want = {(k, key): s for k, key, _, s in rows}
+    `rows`, the (lane, key, env-level, cells) rows they were built from: `empty` is True exactly
+    when `cells` is empty; every lane sits at its position and holds its rows' stages, no more;
+    each stage's `key` and `first` are those of the row at its lane and position,
+    `levels[level][key]` is that row's cells, non-empty, `n` its position, `keys[n]` its key and
+    `counts[n]` its cell count; every cell of `cells` is scheduled exactly once; and `bindings`
+    is the sorted distinct `env_binding` of `first`, the cells of the run's first env-level, which
+    a non-empty run populates."""
+    if out["empty"] is not (not cells):
+        _refuse_handoff(f"empty reads {out['empty']!r} for {len(cells)} cells")
+    want = {}
+    for k, key, i, s in rows:
+        want.setdefault(k, []).append((key, i, s))
     maps = [json.loads(text) for text in json.loads(out["levels"])]
     lanes_ = json.loads(out["lanes"])
     scheduled = []
     for pos, lane in enumerate(lanes_):
         if (lane["lane"], lane["of"]) != (pos, len(lanes_)):
             _refuse_handoff(f"lane {pos} is numbered {lane['lane']} of {lane['of']}")
-        if not lane["stages"]:
-            _refuse_handoff(f"lane {pos} holds no stage")
-        for n, stage in enumerate(lane["stages"]):
-            got = _resolved(lane, n, stage, maps, want.get((pos, stage["key"])))
-            if got is None:
-                _refuse_handoff(f"lane {pos} stage {n} does not resolve to its cells")
-            scheduled += got
+        scheduled += _lane_cells(pos, lane, want.get(pos, []), maps)
     if sorted(map(_ident, scheduled)) != sorted(map(_ident, cells)):
         _refuse_handoff("a cell is scheduled other than once")
     if json.loads(out["bindings"]) != sorted({c["env_binding"] for c in first}):
         _refuse_handoff("the bindings are not those of the first env-level")
+
+
+def _lane_cells(pos, lane, mine, maps):
+    """The cells of lane `pos`'s stages, refused unless each resolves to the row of `mine`, the
+    lane's (key, env-level, cells) rows in run order, at its position (`check_handoff`)."""
+    if not lane["stages"]:
+        _refuse_handoff(f"lane {pos} holds no stage")
+    if len(lane["stages"]) > len(mine):
+        _refuse_handoff(f"lane {pos} holds {len(lane['stages'])} stages, not {len(mine)}")
+    cells = []
+    for n, stage in enumerate(lane["stages"]):
+        key, i, s = mine[n]
+        opens = n == 0 or mine[n - 1][1] != i
+        got = _resolved(lane, n, stage, maps, s)
+        if got is None or (stage.get("key"), stage.get("first")) != (key, opens):
+            _refuse_handoff(f"lane {pos} stage {n} does not resolve to its cells")
+        cells += got
+    return cells
 
 
 def _resolved(lane, n, stage, maps, row):
