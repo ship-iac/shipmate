@@ -388,16 +388,21 @@ _NO_RUNNER = object()
         ("completed", "skipped", 0, False),
         ("completed", "failure", 0, False),
         ("completed", "success", 0, None),
+        ("completed", "cancelled", None, False),
+        ("completed", "failure", None, False),
         ("completed", "cancelled", 7, None),
-        ("completed", "cancelled", None, None),
+        ("completed", "failure", 7, None),
         ("completed", "cancelled", _NO_RUNNER, None),
+        ("completed", "failure", _NO_RUNNER, None),
         ("waiting", "cancelled", 0, False),
         ("queued", "cancelled", 0, False),
-        ("queued", "cancelled", None, None),
+        ("queued", "cancelled", None, False),
+        ("queued", "failure", None, False),
+        ("waiting", "skipped", 0, False),
         ("queued", "cancelled", 123, None),
         ("waiting", "cancelled", 123, None),
-        ("queued", "failure", 0, None),
-        ("waiting", "skipped", 0, None),
+        ("queued", "cancelled", _NO_RUNNER, None),
+        ("queued", "success", None, None),
         ("pending", "cancelled", 0, None),
         ("requested", "cancelled", 0, None),
         ("in_progress", "cancelled", 1000029338, None),
@@ -413,16 +418,16 @@ def test_a_steps_free_row_with_no_earlier_row_reads_not_applied_only_once_it_end
 ):
     """`waiting` and `queued` `cancelled` with runner 0 are s0's `apply`, and `completed`
     `cancelled` with runner 0 l0's, in sample runs 46253526552 and 46268829353, cancelled before
-    a runner picked them up. `failure` is the probe's group-conflict job, which failed with no
-    steps and no runner, its `runner_id` value unrecorded; `skipped`, a rejected `<env>-apply`
-    deployment, `pending` and `requested` are unprobed. Any other runner, null or missing, may
-    have applied. Mutations: read the conclusion only under `completed` or
-    `waiting` -> queued-cancelled reads None; drop the runner 0 test from `_applied` -> the
-    completed-cancelled rows with runner 7, null and missing read False; also read it for a
-    runnerless `in_progress` -> the in_progress row with runner 0 reads False; read a
-    steps-free row as not applied whatever its conclusion -> the unconcluded rows read False;
-    drop `failure` from the ended conclusions; read any conclusion of a queued or waiting
-    runnerless row -> queued-failure and waiting-skipped read False."""
+    a runner picked them up; the same runs list null on the jobs no runner ran. `failure` and
+    `skipped` with no runner (a group conflict, a rejected `<env>-apply` deployment), `pending`
+    and `requested` are unprobed. A positive or missing runner may have applied. Mutations: read
+    the conclusion only under `completed` or `waiting` -> queued-cancelled reads None; drop the
+    runner test from `_applied` -> the completed rows with runner 7 and missing read False; drop
+    the key-present test -> the missing-runner rows read False; accept a positive runner -> the
+    runner-7 and runner-123 rows read False; also read it for a runnerless `in_progress` -> the
+    in_progress rows with runner 0 and null read False; read a steps-free row as not applied
+    whatever its conclusion -> the unconcluded rows read False; drop `failure` from the ended
+    conclusions."""
     row = {**_PENDING_CANCEL, "status": status, "conclusion": conclusion, "runner_id": runner}
     if runner is _NO_RUNNER:
         del row["runner_id"]
@@ -435,26 +440,33 @@ def test_a_steps_free_row_with_no_earlier_row_reads_not_applied_only_once_it_end
         ("queued", "cancelled", 0, "cancelled"),
         ("waiting", "cancelled", 0, "cancelled"),
         ("queued", "cancelled", None, "cancelled"),
-        ("queued", "success", 0, None),
-        ("waiting", "failure", 0, None),
-        ("queued", "cancelled", 123, None),
+        ("queued", "failure", None, "failure"),
+        ("waiting", "skipped", 0, "skipped"),
+        ("queued", "success", None, None),
+        ("waiting", "success", 0, None),
+        ("queued", "neutral", None, None),
+        ("queued", "cancelled", 7, None),
+        ("queued", "failure", 7, None),
+        ("queued", "cancelled", _NO_RUNNER, None),
         ("in_progress", "cancelled", 0, None),
         ("completed", "success", 7, "success"),
     ],
 )
-def test_concluded_reads_a_queued_or_waiting_job_only_cancelled_with_no_runner(
+def test_concluded_reads_a_runnerless_queued_or_waiting_job_only_when_it_ended_unrun(
     status, conclusion, runner, expected
 ):
-    """Mutations: read any conclusion of a queued or waiting runnerless job -> queued-success and
-    waiting-failure read their conclusion; drop the runner test -> queued-cancelled with runner
-    123 reads cancelled."""
+    """Mutations: accept `success` in the queued or waiting exception -> queued-success and
+    waiting-success read success; drop the key-present test -> queued-cancelled with no runner key
+    reads cancelled; accept a positive runner -> the runner-7 rows read their conclusion."""
     job = {"status": status, "conclusion": conclusion, "runner_id": runner, "steps": []}
+    if runner is _NO_RUNNER:
+        del job["runner_id"]
     assert ag.concluded(job) == expected
 
 
 def test_an_empty_steps_apply_a_runner_took_with_a_failed_save_is_unsaved():
     """A runner took the job, so it may have applied before its steps were reported; its save
-    failed. Mutation: drop the runner 0 test from `_applied` -> attempt 1 reads not applied and
+    failed. Mutation: drop the runner test from `_applied` -> attempt 1 reads not applied and
     nothing is unsaved."""
     took = {**_PENDING_CANCEL, "runner_id": 7}
     jobs = [took, {**_RR_SAVE_1, "started_at": "2026-11-17T19:58:40Z"}]
@@ -463,8 +475,9 @@ def test_an_empty_steps_apply_a_runner_took_with_a_failed_save_is_unsaved():
 
 
 def test_an_applied_cell_whose_save_is_listed_queued_success_is_unsaved():
-    """GitHub left only `cancelled` on a queued runnerless job, so a `success` save in that shape
-    has not ended. Mutation: read any conclusion of a queued or waiting runnerless job -> the save
+    """A queued or waiting job with no runner reads as ended only when concluded `cancelled`,
+    `failure` or `skipped`, so a `success` save in that shape has not ended. Mutation: accept
+    `success` in that shape -> the save
     reads safe and nothing is unsaved."""
     save = {**_RR_SAVE_1, "status": "queued", "conclusion": "success", "runner_id": 0, "steps": []}
     assert ag.unsaved([_RR_APPLY_1, save], "stacks/app", "dev-eu") == [1]
