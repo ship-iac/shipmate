@@ -398,7 +398,7 @@ def is_plan_digest(value):
 
 def plan_actions(check_run_lines, app_id):
     """Map each App-authored apply check name to the `action` its newest record holds, None
-    when it holds none, as an older engine's does; callers compare it with `AUTO_ACTIONS`. A
+    when it holds none; callers compare it with `AUTO_ACTIONS`. A
     name whose newest check carries no decodable record is absent. Read beside
     `plan_records`, whose tuple every reader unpacks."""
     return {name: record.get("action") for name, record in _newest_records(check_run_lines, app_id)}

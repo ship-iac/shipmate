@@ -132,8 +132,8 @@ def refuse_stranded_checks(tree, unmanaged, open_names, pending):
 
     A check names its env only in its name, and after the merge no env set holds the one a
     stack lost (under `folder` or `workspace` a table may declare none), so the env is read
-    back with `parse_check_name`. An open name outside its grammar, such as one written stack
-    first before the upgrade, refuses first: no cell can be read from it, so it fails closed."""
+    back with `parse_check_name`. An open name outside its grammar refuses first: no cell can be
+    read from it, so it fails closed."""
     unreadable = sorted(n for n in open_names if not ad.ag.parse_check_name(n))
     if unreadable:
         raise SystemExit(
