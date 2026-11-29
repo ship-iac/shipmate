@@ -501,12 +501,16 @@ off the pull request's checks list.
   inside an auto-created environment holds no reviewers, no wait timer and no
   deployment branch policy, against the right code and the right state.
 - **A binding that names no existing environment, or one with no deployment
-  branch policy, is refused before its stage applies.** The pre-flight —
-  `apply-run.yml`'s `lock` for an apply run's first populated level, every
-  lane's cells of it, and `stage.yml`'s `entry` for each lane's other levels,
-  for every lane but lane 0 in the first level too, and every level of a merge
-  deploy: the lane's whole level at its first stage, then each later stage's
-  own cells again — reads the `env_binding` of
+  branch policy, is refused before its stage applies.** The pre-flight runs:
+  - in `apply-run.yml`'s `lock`, over every cell of an apply run's first
+    populated env-level, in every lane;
+  - in `stage.yml`'s `entry` at a lane's first stage of an env-level, over the
+    lane's whole level: in a merge deploy at every level, in an apply run at
+    every level except lane 0's first;
+  - in `entry` at each later stage of such a level, over that stage's own cells
+    again.
+
+  It reads the `env_binding` of
   every cell it covers, lists the repository's environments once,
   and fails the run naming every binding the repository does not have, plus
   both ways to fix it: create that environment, or correct the environment's
@@ -516,8 +520,7 @@ off the pull request's checks list.
   policy (custom branches or protected branches) is the consumer's choice. It is
   what refuses a binding naming no environment: it compares existence and the
   presence of a branch policy, not table content, and a cell resolves its variables
-  from the table whatever it bound. It runs at each lane's first stage of an
-  env-level and again at each later stage of it, except in lane 0 of an apply run's first level, so a run can
+  from the table whatever it bound. A run can therefore
   have completed earlier stages' applies before a later stage is refused — a
   partial deploy, not an unverified apply: every stage's environments are
   verified before it applies.

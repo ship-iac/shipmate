@@ -35,7 +35,7 @@ from _shipmate import StackCycle
 #: stage, a stage's cell matrix one per cell.
 MATRIX_LIMIT = 256
 #: Linux refuses exec for one environment string over 128 KiB (`MAX_ARG_STRLEN`), and
-#: a step reads a whole env-level's stage map from one.
+#: a step reads one lane's stage map for one env-level from one.
 ENV_STRING_LIMIT = 128_000
 _NODE = re.compile(r'(\w+)\s*\[label="([^"]+)"\]')
 _EDGE = re.compile(r"^\s*(\w+)\s*->\s*(\w+)")
