@@ -21,7 +21,7 @@ inputs:
     description: With `mode` `unflip`, the run's lane count, `<n>` of lane 0's job name `lane 0 of <n>`.
     default: ""
   waves-result:
-    description: With `mode` `unflip`, the calling `waves` job's result. `skipped` writes lane 0's first stage's unlisted cells `Not run`; any other value retries them, as does a listing with no concluded literal matrix row of that stage.
+    description: With `mode` `unflip`, the calling `waves` job's result. `skipped` writes lane 0's first stage's unlisted cells `Not run`; any other value retries them, as does a listing with no concluded literal matrix row of that stage, of lane 0's stage matrix or of the lane matrix.
     default: ""
   phase:
     description: With `mode` `complete`, the stage `entry` job's `phase` output. `refused` writes nothing; `releasing` or empty writes the stage.

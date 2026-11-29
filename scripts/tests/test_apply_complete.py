@@ -550,8 +550,8 @@ LITERAL_L0 = (
     "apply / run / waves / lane 0 of 2 / L0-W0 / ${{ matrix.environment }} / ${{ matrix.stack }}"
 )
 BOTH_UNRESOLVED = ([], ["dev-eu / stacks/app", "dev-eu / stacks/dns"])
-#: The lane matrix row before GitHub expands it, which no probe listed, and lane 1's stage
-#: matrix row: neither is evidence that lane 0's first stage never ran.
+#: The lane matrix row before GitHub expands it, evidence that no lane ran; lane 1's stage
+#: matrix row is no evidence that lane 0's first stage never ran.
 LANE_LITERAL = "apply / run / waves / lane ${{ matrix.lane }} of ${{ matrix.of }}"
 LANE_1_STAGE_LITERAL = "apply / run / waves / lane 1 of 2 / ${{ matrix.key }}"
 
@@ -562,12 +562,14 @@ LANE_1_STAGE_LITERAL = "apply / run / waves / lane 1 of 2 / ${{ matrix.key }}"
         pytest.param([], "skipped", id="waves-skipped"),
         pytest.param([job(LITERAL_L0, "skipped")], "failure", id="skipped-literal-row"),
         pytest.param([job(LITERAL_L0, "cancelled")], "cancelled", id="cancelled-literal-row"),
+        pytest.param([job(LANE_LITERAL, "cancelled")], "cancelled", id="lane-matrix-literal-row"),
     ],
 )
 def test_unflip_writes_not_run_on_evidence_the_stage_never_ran(jobs, waves):
-    """A skipped `waves` job, or a concluded literal cell matrix row of this attempt, and stage
-    L0-W1's check is not written. Mutations: ignore `waves_result` -> waves-skipped
-    unresolved; drop the literal-row evidence -> both literal cases unresolved."""
+    """A skipped `waves` job, or a concluded literal cell or lane matrix row of this attempt, and
+    stage L0-W1's check is not written. Mutations: ignore `waves_result` -> waves-skipped
+    unresolved; drop the literal-row evidence -> both literal cases unresolved; drop the lane
+    matrix row from `unflip`'s evidence list -> lane-matrix-literal-row unresolved."""
     assert _unflip(jobs, waves=waves) == (
         [{"id": 2, **NOT_RUN}, {"id": 3, **NOT_RUN}, {"id": 1, **NOT_RUN}],
         [],
@@ -588,7 +590,10 @@ def test_unflip_writes_not_run_on_evidence_the_stage_never_ran(jobs, waves):
         ),
         pytest.param([job(LITERAL_L0, None)], id="unconcluded-literal-row"),
         pytest.param([job(LITERAL_L0, "cancelled", attempt=2)], id="other-attempts-literal-row"),
-        pytest.param([job(LANE_LITERAL, "cancelled")], id="lane-matrix-literal-row"),
+        pytest.param([job(LANE_LITERAL, None)], id="unconcluded-lane-matrix-literal-row"),
+        pytest.param(
+            [job(LANE_LITERAL, "cancelled", attempt=2)], id="other-attempts-lane-matrix-literal-row"
+        ),
         pytest.param([job(LANE_1_STAGE_LITERAL, "cancelled")], id="lane-1-stage-literal-row"),
     ],
 )
@@ -597,7 +602,8 @@ def test_unflip_retries_cells_with_no_evidence_the_stage_never_ran(jobs):
     must not write `Not run` over a held cell, so both cells are retried. Mutations: classify
     the stage `skipped` when no cell row is listed -> `Not run`; drop the conclusion or the
     attempt check on the literal row -> that case writes `Not run`; read the stage-matrix
-    literal under `waves` with any lane segment -> lane-1-stage-literal-row writes `Not run`."""
+    literal under `waves` with any lane segment -> lane-1-stage-literal-row writes `Not run`; drop
+    the conclusion or the attempt check -> that lane-matrix case writes `Not run`."""
     assert _unflip(jobs) == BOTH_UNRESOLVED
 
 

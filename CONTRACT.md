@@ -268,7 +268,7 @@ cancelled), `apply-run.yml`'s `unflip` job writes lane 0's first stage's checks
 from its cells' jobs as `complete` would, unless that stage's own `complete`
 succeeded or was skipped. A cell of it with no job is written `queued`, titled
 `Not run`, only when `waves` was skipped or `unflip`'s run attempt lists that
-stage's cell matrix, or lane 0's stage matrix, ended unexpanded;
+stage's cell matrix, lane 0's stage matrix, or the lane matrix ended unexpanded;
 otherwise it reads as a lagging
 listing, is retried for about 2 minutes, and is then left as it was while
 `unflip` fails. A refusal `lock` records before the flip (a

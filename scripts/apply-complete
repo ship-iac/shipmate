@@ -63,11 +63,11 @@ lane 0 of <n> / <first key>`, `<n>` being `SHIPMATE_LANE_COUNT`, the run's lane 
 no row when that stage's `complete` job of this attempt concluded `success` or `skipped`;
 otherwise it classifies that stage as `skipped` only on evidence that it never ran:
 `SHIPMATE_WAVES_RESULT`, the caller's `waves` job result, is `skipped`, or this attempt lists,
-concluded, the stage's literal cell matrix row or lane 0's literal stage matrix row
-(`apply-gate.unexpanded_rows`). A literal lane matrix row is no evidence: no probe listed one.
-No job listed under `waves` is no evidence: the listing may lag. Otherwise it classifies the
-stage as started, so a missing cell is retried and, still missing, stranded: a listing that lags
-this job never writes `Not run` over a held cell.
+concluded, the stage's literal cell matrix row, lane 0's literal stage matrix row or the
+literal lane matrix row (`apply-gate.unexpanded_rows`). No job listed under `waves` is no
+evidence: the listing may lag. Otherwise it classifies the stage as started, so a missing cell
+is retried and, still missing, stranded: a listing that lags this job never writes `Not run`
+over a held cell.
 """
 
 import json
@@ -215,6 +215,7 @@ def unflip(by_wave, jobs, job_id, key, lanes, waves_result=""):
     literal = [
         *ag.unexpanded_rows(jobs, stage),
         *ag.unexpanded_rows(jobs, lane, ag.UNEXPANDED_STAGE),
+        *ag.unexpanded_rows(jobs, lane.rpartition(" / ")[0], ag.UNEXPANDED_LANE),
     ]
     never = waves_result == "skipped" or any(
         j.get("conclusion") and j.get("run_attempt") == attempt for j in literal
