@@ -46,16 +46,17 @@ A wave that did not run (a failed or skipped release, a failed earlier wave, a c
 started) lists one row under its literal `${{ matrix.environment }} / ${{ matrix.stack }}` name,
 since GitHub expands a matrix only for a job it starts, so its cells match nothing and are not
 run. That holds for every `skipped` wave; a `cancelled` wave may have started, so its missing
-cell is not run only when this attempt lists that literal row concluded, `cancelled` or
-`skipped` (a cancel after the release skips the cell job), under this job's level and lists no
-cell of the same wave. Any other missing cell is a lost or lagging listing: it
-is retried. `plan` takes, per cell, a `success` row from any attempt; else a held row from any
+cell is not run only when this attempt lists that literal row `completed`, concluded
+`cancelled` or `skipped` (a cancel after the release skips the cell job), under this job's
+level and lists no cell of the same wave. Any other missing cell is a lost or lagging listing:
+it is retried. `plan` takes, per cell, a `success` row from any attempt; else a held row from any
 attempt; else the last row any attempt printed for it, so a resolved outcome an earlier attempt
 saw is written unless a later attempt listed the cell unresolved, which writes nothing. A cell
 no attempt resolved gets no write, so a stale listing never turns a completed `success` back to
 `queued`. Accepted limit: when every cell of a cancelled wave is missing while that literal row is
-listed, the cells are written `Not run` even if one started before the cancel; the check returns
-to `queued` either way, and only the title differs.
+listed `completed`, concluded `cancelled` or `skipped`, the cells are written `Not run` even if
+one started before the cancel; the check returns to `queued` either way, and only the title
+differs.
 """
 
 import json
@@ -99,7 +100,9 @@ def _row(check, ids, job=None):
 
 def unexpanded(jobs, level, attempt):
     """Whether `jobs` holds a literal unexpanded cell matrix row of the stage path `level` in
-    run attempt `attempt`, completed `cancelled` or `skipped`."""
+    run attempt `attempt`, listed `completed` and concluded `cancelled` or `skipped`. Any
+    other row is no evidence the cells did not run, so they are retried, not written `Not run`;
+    `apply-release._shape_refusal` refuses on any completed literal row, its own safe side."""
     return any(
         j.get("status") == "completed"
         and j.get("conclusion") in ("skipped", "cancelled")
@@ -118,7 +121,7 @@ def _decide(check, ids, own, jobs, not_run):
         and applies[0].get("conclusion") == "cancelled"
         and applies[0].get("steps") == []
     )
-    lagging = any(j.get("conclusion") is None for j in applies + saves)
+    lagging = any(ag.concluded(j) is None for j in applies + saves)
     if lagging or (bool(applies) != bool(saves) and not pending_cancel):
         return {**_row(check, ids), "unresolved": True}
     if ag.unsaved(jobs, *ag.parse_check_name(check)):

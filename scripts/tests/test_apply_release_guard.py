@@ -124,6 +124,33 @@ def test_a_cancelled_earlier_cell_refuses_at_once(monkeypatch, listing):
     assert sleeps == []
 
 
+@pytest.mark.parametrize(
+    ("status", "runner", "cause", "sleeps"),
+    [
+        ("waiting", 0, "concluded cancelled", []),
+        ("queued", 0, "concluded cancelled", []),
+        ("in_progress", 1000029338, "has not ended", [10] * 12),
+        ("in_progress", 0, "has not ended", [10] * 12),
+    ],
+)
+def test_an_earlier_cell_cancelled_before_a_runner_picked_it_up_refuses_at_once(
+    monkeypatch, listing, status, runner, cause, sleeps
+):
+    """GitHub leaves an `apply` job cancelled before a runner picked it up listed `waiting` or
+    `queued` `cancelled` with runner 0; one listed `in_progress` with a conclusion, whatever its
+    runner, has not ended, so it waits to the deadline. Mutations: read a conclusion only under
+    `completed` -> waiting and queued wait to the deadline; also read it for a runnerless
+    `in_progress` -> in_progress with runner 0 refuses at once."""
+    set_listings, slept, _ = listing
+    dns = cell(APPLY, "L0-W0", "dns")
+    dns[0] = {**dns[0], "status": status, "conclusion": "cancelled", "runner_id": runner}
+    set_listings([[*dns, own(APPLY, "L0-W1")]])
+    assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) == (
+        f"::error::stage L0-W1 cannot start: cell dev / dns of stage L0-W0 {cause} in its apply job"
+    )
+    assert slept == sleeps
+
+
 def test_a_present_failed_save_refuses_at_once(monkeypatch, listing):
     """A `save` job whose state step succeeded and whose check write failed still refuses.
     Mutation: count `save` rows without their conclusion -> passes."""
@@ -221,7 +248,7 @@ def test_an_unconcluded_row_refuses_at_the_deadline(monkeypatch, listing):
     ]
     set_listings([[*running, own(APPLY, "L0-W1")]])
     assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) == (
-        "::error::stage L0-W1 cannot start: cell dev / dns of stage L0-W0 has no conclusion in "
+        "::error::stage L0-W1 cannot start: cell dev / dns of stage L0-W0 has not ended in "
         "its save job"
     )
     assert sleeps == [10] * 12

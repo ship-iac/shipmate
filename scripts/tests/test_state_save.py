@@ -432,6 +432,41 @@ def test_attempt_one_with_an_empty_output_reads_the_apply_row(
     assert job.calls == [JOBS_LISTED]
 
 
+def _captured_jobs(name):
+    """The jobs of a raw `gh api` capture in `fixtures/`, its `#` header lines dropped."""
+    text = (ENGINE / "scripts" / "tests" / "fixtures" / name).read_text(encoding="utf-8")
+    return json.loads("".join(x for x in text.splitlines(True) if not x.startswith("#")))["jobs"]
+
+
+@pytest.mark.parametrize(
+    ("capture", "save_id", "run_id"),
+    [
+        ("jobs-cancel-waiting-46253526552.txt", "141317127369", "46253526552"),
+        ("jobs-cancel-queued-46268829353.txt", "141365174051", "46268829353"),
+    ],
+    ids=["waiting", "queued"],
+)
+def test_a_cell_cancelled_before_a_runner_picked_it_up_skips(
+    monkeypatch, tmp_path, capture, save_id, run_id
+):
+    """Sample runs, their listings as captured: s0's `apply` stays `waiting` or `queued`
+    `cancelled` with no steps and runner 0, its state output empty, and its `save` refused that
+    empty output in the run. Mutations: read the conclusion only under `completed` in
+    `apply-gate.concluded` -- both refuse, red; only under `completed` or `waiting` -- queued
+    refuses, red."""
+    job = _Job(
+        monkeypatch,
+        tmp_path,
+        state="",
+        jobs=_captured_jobs(capture),
+        STACK="stacks/m37b/s0",
+        JOB_ID=save_id,
+        GITHUB_RUN_ID=run_id,
+    )
+    listed = ("jobs", "o/r", run_id, "all", True)
+    assert (job(), job.calls) == ((0, {"kind": "skip"}), [listed])
+
+
 _UNREADABLE = "the run's job listing failed or does not list this job"
 _ONE_UNLANED = [_apply(1, NOT_STARTED), _save(1, None)]
 

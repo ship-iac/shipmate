@@ -630,6 +630,56 @@ HELD_CASES = {
         [cell_job("apply", steps=(("Apply the cell", "skipped"),))],
         None,
     ),
+    "ended cancelled waiting": (
+        "",
+        _ENDED,
+        [{**cell_job("apply", steps=(), conclusion="cancelled"), "status": "waiting"}],
+        None,
+    ),
+    "ended cancelled queued": (
+        "",
+        _ENDED,
+        [
+            {
+                **cell_job("apply", steps=(), conclusion="cancelled"),
+                "status": "queued",
+                "runner_id": 0,
+            }
+        ],
+        None,
+    ),
+    "ended cancelled running": (
+        "",
+        _ENDED,
+        [
+            {
+                **cell_job("apply", steps=(), conclusion="cancelled"),
+                "status": "in_progress",
+                "runner_id": 1000029338,
+            }
+        ],
+        (
+            "::error::apply refused: stacks/app / dev-eu are held in progress by run 77, which is "
+            "still running. Wait for it to end, then re-run `shipmate apply`."
+        ),
+    ),
+    "ended cancelled in progress": (
+        "",
+        _ENDED,
+        [
+            {
+                **cell_job("apply", steps=(), conclusion="cancelled"),
+                "status": "in_progress",
+                "runner_id": 0,
+            }
+        ],
+        (
+            "::error::apply refused: stacks/app / dev-eu may have been applied by run 77 without "
+            "saving their state; follow docs/troubleshooting.md section The apply step ran and its "
+            "state was not saved, then return or complete each check as in docs/troubleshooting.md "
+            "section Return an in-progress apply check by hand."
+        ),
+    ),
     "unreadable": (
         "",
         {"status": "completed"},

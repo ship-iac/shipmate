@@ -62,8 +62,10 @@ def flips(snapshot, url, started):
 
 def _shape_refusal(jobs, level, key, cells, count):
     """Why stage `key` at `level`, listing `cells` cells of `count`, can never prove itself:
-    its cell matrix ended unexpanded (`apply-gate.unexpanded_rows` concluded, no cell rows) or
-    it lists more cells than `count`; "" otherwise."""
+    its cell matrix ended unexpanded (`apply-gate.unexpanded_rows` listed `completed`, any
+    conclusion, no cell rows) or it lists more cells than `count`; "" otherwise. Any completed
+    literal row refuses here, while `apply-complete.unexpanded` writes `Not run` only for a
+    `skipped` or `cancelled` one: each errs to its own safe side, a refusal or a retry."""
     ended = [
         j.get("conclusion")
         for j in ag.unexpanded_rows(jobs, level)
@@ -91,7 +93,7 @@ def guard_verdict(jobs, prefix, keys, counts, n):
             if not (name.startswith(head) and cell and part in ("apply", "save")):
                 continue
             done = parts.setdefault(cell, set())
-            conclusion = job.get("conclusion") if job.get("status") == "completed" else None
+            conclusion = ag.concluded(job)
             if conclusion == "success":
                 done.add(part)
             elif conclusion:
@@ -100,7 +102,7 @@ def guard_verdict(jobs, prefix, keys, counts, n):
                     f"cell {cell} of stage {key} concluded {conclusion} in its {part} job",
                 )
             else:
-                waits.append(f"cell {cell} of stage {key} has no conclusion in its {part} job")
+                waits.append(f"cell {cell} of stage {key} has not ended in its {part} job")
         refusal = _shape_refusal(jobs, f"{prefix} / {key}", key, len(parts), count)
         if refusal:
             return "refuse", refusal

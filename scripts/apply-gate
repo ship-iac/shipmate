@@ -186,18 +186,27 @@ def is_carried(row, jobs):
     )
 
 
+def concluded(job):
+    """The conclusion of the listed job `job` once it ended, else None: listed `completed`, or
+    listed `queued` or `waiting` with `runner_id` 0 or null, the shapes GitHub left on a job
+    cancelled before a runner picked it up (sample runs 46268829353 and 46253526552). A
+    conclusion in any other shape is not read."""
+    status = job.get("status")
+    if status == "completed" or (
+        status in ("queued", "waiting") and job.get("runner_id") in (0, None)
+    ):
+        return job.get("conclusion")
+    return None
+
+
 def _applied(row):
     """Whether the `apply` row `row`, no carried copy, applied: True, False, or None when
     unknown."""
     steps = row.get("steps")
     if steps == []:
-        # Ended with no steps: cancelled while pending, or failed before it started (a rejected
-        # deployment, a group conflict). A queued, waiting, running or successful one is unknown.
-        ended = row.get("status") == "completed" and row.get("conclusion") in (
-            "cancelled",
-            "skipped",
-            "failure",
-        )
+        # Ended with no steps: cancelled before a runner picked it up, or failed before it started
+        # (a rejected deployment, a group conflict). Anything else is unknown.
+        ended = concluded(row) in ("cancelled", "skipped", "failure")
         return False if ended else None
     if not isinstance(steps, list):
         return None
@@ -210,11 +219,12 @@ def _applied(row):
 
 
 def state_safe(save_row):
-    """Whether the `save` row `save_row` saved its cell's state: the job succeeded, or its step
+    """Whether the `save` row `save_row` saved its cell's state: the job ended `success`
+    (`concluded`), or its step
     named exactly `STATE_STEP` succeeded, so a later step failing in the same job (the check
     write) leaves the state safe. A row listing no steps (a lost runner) is safe only by its
     job conclusion."""
-    if save_row.get("conclusion") == "success":
+    if concluded(save_row) == "success":
         return True
     steps = save_row.get("steps")
     return isinstance(steps, list) and any(
