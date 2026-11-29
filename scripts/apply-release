@@ -69,9 +69,9 @@ def _shape_refusal(jobs, level, key, cells, count):
     refuses here, while `apply-complete.unexpanded` writes
     `Not run` only for a `skipped` or `cancelled` one: each errs to its own safe side, a refusal
     or a retry."""
-    ended = [c for c in map(ag.concluded, ag.unexpanded_rows(jobs, level)) if c]
-    if ended and not cells:
-        return f"the cell matrix of stage {key} never expanded: it concluded {ended[0]}"
+    conclusions = [c for c in map(ag.concluded, ag.unexpanded_rows(jobs, level)) if c]
+    if conclusions and not cells:
+        return f"the cell matrix of stage {key} never expanded: it concluded {conclusions[0]}"
     if cells > count:
         return f"stage {key} lists {cells} cells, not {count}"
     return ""

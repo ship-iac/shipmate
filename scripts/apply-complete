@@ -103,7 +103,8 @@ def unexpanded(jobs, level, attempt):
     """Whether `jobs` holds a literal unexpanded cell matrix row of the stage path `level` in
     run attempt `attempt`, concluded (`apply-gate.concluded`) `cancelled` or `skipped`. Any other
     row is no evidence the cells did not run, so they are retried, not written `Not run`;
-    `apply-release._shape_refusal` refuses on any ended literal row, its own safe side."""
+    `apply-release._shape_refusal` refuses on any concluded literal row (`apply-gate.concluded`),
+    its own safe side."""
     return any(
         ag.concluded(j) in ("skipped", "cancelled") and j.get("run_attempt") == attempt
         for j in ag.unexpanded_rows(jobs, level)

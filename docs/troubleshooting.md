@@ -2251,7 +2251,7 @@ the refused stage is released, so its checks stay pending.
 | `cell <env> / <stack> of stage <key> concluded <conclusion> in its <apply or save> job` | that earlier cell did not succeed; refused at once. `cancelled` with no run cancel is a job timeout |
 | `the cell matrix of stage <key> never expanded: it concluded <conclusion>` | the earlier stage's cells never started; refused at once |
 | `stage <key> lists <n> cells, not <m>` | the jobs list more cells under the earlier stage than detect counted; refused at once |
-| `stage <key> lists <n> of <m> cells applied and saved`, or `cell ... has not ended in its ... job` | after 2 minutes of re-reads, the earlier stage still showed no finished, successful cell job for each of its cells |
+| `stage <key> lists <n> of <m> cells applied and saved`, `cell ... has not ended in its ... job`, or `cell ... ended with no conclusion in its <apply or save> job` | after 2 minutes of re-reads, the earlier stage still showed no finished, successful cell job for each of its cells |
 | `the run attempt's jobs could not be listed`, or `the run attempt's jobs do not list job <id>` | the jobs listing failed or lagged for 2 minutes |
 
 Read the named cell's job log, fix the cause, then comment `shipmate apply`
@@ -2687,8 +2687,8 @@ comment `shipmate apply`.
 - a newer completed run's `run_attempt` is not an int, or its jobs carry
   another attempt;
 - its jobs list two `plan / detect` jobs, or one that has not ended (listed
-  `completed`, or cancelled before a runner took it) or with no string
-  `conclusion`;
+  `completed`, or cancelled before a runner took it) or one with no non-empty
+  string `conclusion`;
 - the autoplan's `created_at` is not a whole-second UTC time.
 
 A failed or malformed page and a count mismatch log a warning naming the

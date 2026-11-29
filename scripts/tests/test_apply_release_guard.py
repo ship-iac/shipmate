@@ -345,7 +345,7 @@ def test_a_literal_row_completed_with_no_conclusion_waits_to_the_deadline(monkey
 def test_an_unconcluded_literal_row_still_waits(monkeypatch, listing):
     """A queued literal row expands later; then the cell rows prove the stage. A concluded one
     beside the cell rows refuses nothing. Mutation: refuse on any listed literal row in
-    `_shape_refusal` (`ended = ag.unexpanded_rows(jobs, level)`) -- refused at once."""
+    `_shape_refusal` (`conclusions = ag.unexpanded_rows(jobs, level)`) -- refused at once."""
     set_listings, sleeps, _ = listing
     queued = row(LITERAL, None, "queued")
     set_listings(

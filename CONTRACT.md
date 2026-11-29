@@ -3240,8 +3240,8 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   - a completed run's `run_attempt` is not an int, or its jobs carry another
     attempt;
   - its jobs list two `plan / detect` jobs, or one that has not ended (listed
-    `completed`, or cancelled before a runner took it) or with no string
-    `conclusion`;
+    `completed`, or cancelled before a runner took it) or one with no non-empty
+    string `conclusion`;
   - the plan run's `created_at` is not a whole-second UTC time (GitHub answers a
     malformed `created` filter with an empty listing, so nothing is read).
 
