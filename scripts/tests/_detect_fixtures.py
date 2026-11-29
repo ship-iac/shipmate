@@ -633,7 +633,13 @@ HELD_CASES = {
     "ended cancelled waiting": (
         "",
         _ENDED,
-        [{**cell_job("apply", steps=(), conclusion="cancelled"), "status": "waiting"}],
+        [
+            {
+                **cell_job("apply", steps=(), conclusion="cancelled"),
+                "status": "waiting",
+                "runner_id": 0,
+            }
+        ],
         None,
     ),
     "ended cancelled queued": (

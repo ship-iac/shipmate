@@ -151,6 +151,21 @@ def test_an_earlier_cell_cancelled_before_a_runner_picked_it_up_refuses_at_once(
     assert slept == sleeps
 
 
+def test_a_save_listed_queued_success_with_no_runner_waits(monkeypatch, listing):
+    """GitHub left only `cancelled` on a queued runnerless job, so a `success` save in that shape
+    has not ended and the cell is unproven. Mutation: read any conclusion of a queued or waiting
+    runnerless job (`apply-gate.concluded`) -> the stage passes."""
+    set_listings, slept, _ = listing
+    dns = cell(APPLY, "L0-W0", "dns")
+    dns[1] = {**dns[1], "status": "queued", "conclusion": "success", "runner_id": 0}
+    set_listings([[*dns, own(APPLY, "L0-W1")]])
+    assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) == (
+        "::error::stage L0-W1 cannot start: cell dev / dns of stage L0-W0 has not ended in its "
+        "save job"
+    )
+    assert slept == [10] * 12
+
+
 def test_a_present_failed_save_refuses_at_once(monkeypatch, listing):
     """A `save` job whose state step succeeded and whose check write failed still refuses.
     Mutation: count `save` rows without their conclusion -> passes."""

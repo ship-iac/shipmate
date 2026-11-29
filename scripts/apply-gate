@@ -188,26 +188,33 @@ def is_carried(row, jobs):
 
 def concluded(job):
     """The conclusion of the listed job `job` once it ended, else None: listed `completed`, or
-    listed `queued` or `waiting` with `runner_id` 0 or null, the shapes GitHub left on a job
-    cancelled before a runner picked it up (sample runs 46268829353 and 46253526552). A
-    conclusion in any other shape is not read."""
-    status = job.get("status")
+    listed `queued` or `waiting` concluded `cancelled` with `runner_id` 0 or null, the shape
+    GitHub left, with runner 0, on a job cancelled before a runner picked it up (sample runs
+    46268829353 and 46253526552). A conclusion in any other shape is not read."""
+    status, conclusion = job.get("status"), job.get("conclusion")
     if status == "completed" or (
-        status in ("queued", "waiting") and job.get("runner_id") in (0, None)
+        status in ("queued", "waiting")
+        and conclusion == "cancelled"
+        and job.get("runner_id") in (0, None)
     ):
-        return job.get("conclusion")
+        return conclusion
     return None
 
 
 def _applied(row):
     """Whether the `apply` row `row`, no carried copy, applied: True, False, or None when
+    unknown. A row with no steps is False only when it ended (`concluded`) `cancelled`,
+    `skipped` or `failure` with `runner_id` 0, the evidence no runner took the job: s0's
+    `queued` and `waiting` and l0's `completed` `apply`, all `cancelled` with runner 0, in
+    sample runs 46268829353 and 46253526552. A probed group-conflict job failed with no steps
+    and no runner, its `runner_id` value unrecorded; a rejected deployment and `skipped` are
+    unprobed. A runner that took the job may have
+    applied before its steps were reported, so any other runner, null or missing included, is
     unknown."""
     steps = row.get("steps")
     if steps == []:
-        # Ended with no steps: cancelled before a runner picked it up, or failed before it started
-        # (a rejected deployment, a group conflict). Anything else is unknown.
         ended = concluded(row) in ("cancelled", "skipped", "failure")
-        return False if ended else None
+        return False if ended and row.get("runner_id") == 0 else None
     if not isinstance(steps, list):
         return None
 

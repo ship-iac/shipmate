@@ -366,9 +366,10 @@ def test_a_failed_save_of_a_cell_that_never_applied_fails_with_the_save_job():
 def test_a_cell_cancelled_while_pending_is_cancelled():
     """Cancelled while waiting on its group: the `apply` row ended with no steps and no `save`
     row is listed. Mutation: retry it (unresolved) -> APP has an unresolved row."""
-    pending = job(
-        "apply / run / waves / L0-W0 / dev-eu / stacks/app / apply", "cancelled", steps=[]
-    )
+    pending = {
+        **job("apply / run / waves / L0-W0 / dev-eu / stacks/app / apply", "cancelled", steps=[]),
+        "runner_id": 0,
+    }
     rows, unresolved = _classify([pending], {"L0-W1": BY_WAVE["L0-W1"]})
     assert (rows, unresolved) == ([row(APP, [2, 3], pending)], [])
 

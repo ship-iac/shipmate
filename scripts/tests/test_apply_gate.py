@@ -328,6 +328,7 @@ _PENDING_CANCEL = {
     "conclusion": "cancelled",
     "started_at": "2026-11-17T19:58:24Z",
     "steps": [],
+    "runner_id": 0,
 }
 _RR = [_RR_APPLY_1, _RR_SAVE_1, _RR_APPLY_2, _RR_SAVE_2]
 
@@ -377,20 +378,28 @@ def test_steps_free_apply_rows_read_by_whether_an_earlier_row_explains_them():
     assert ag.unsaved([_RR_APPLY_1, unexplained], "stacks/app", "dev-eu") == [1, 2]
 
 
+_NO_RUNNER = object()
+
+
 @pytest.mark.parametrize(
     ("status", "conclusion", "runner", "applied"),
     [
-        ("completed", "cancelled", 1, False),
-        ("completed", "skipped", 1, False),
-        ("completed", "failure", 1, False),
-        ("completed", "success", 1, None),
+        ("completed", "cancelled", 0, False),
+        ("completed", "skipped", 0, False),
+        ("completed", "failure", 0, False),
+        ("completed", "success", 0, None),
+        ("completed", "cancelled", 7, None),
+        ("completed", "cancelled", None, None),
+        ("completed", "cancelled", _NO_RUNNER, None),
         ("waiting", "cancelled", 0, False),
         ("queued", "cancelled", 0, False),
-        ("queued", "cancelled", None, False),
+        ("queued", "cancelled", None, None),
         ("queued", "cancelled", 123, None),
         ("waiting", "cancelled", 123, None),
-        ("pending", "cancelled", None, None),
-        ("requested", "cancelled", None, None),
+        ("queued", "failure", 0, None),
+        ("waiting", "skipped", 0, None),
+        ("pending", "cancelled", 0, None),
+        ("requested", "cancelled", 0, None),
         ("in_progress", "cancelled", 1000029338, None),
         ("in_progress", "cancelled", 0, None),
         ("in_progress", "cancelled", None, None),
@@ -402,19 +411,63 @@ def test_steps_free_apply_rows_read_by_whether_an_earlier_row_explains_them():
 def test_a_steps_free_row_with_no_earlier_row_reads_not_applied_only_once_it_ended(
     status, conclusion, runner, applied
 ):
-    """`failure` is a job that never started: the probe's group-conflict job failed with no
-    steps and no runner, as an `<env>-apply` deployment rejected at the job's start does (that
-    shape is unprobed). `waiting` and `queued` `cancelled` with runner 0 are s0's `apply` in
-    sample runs 46253526552 and 46268829353, cancelled before a runner picked it up; `pending`
-    and `requested` are unprobed. Mutations: read the conclusion only under `completed` or
-    `waiting` -> queued-cancelled reads None; drop the runner test -> the runner-123 rows read
-    False; also read it for a runnerless `in_progress` -> those in_progress rows read False; read
-    a steps-free row as not applied whatever its conclusion -> the unconcluded rows read False;
-    drop `failure` from the ended conclusions."""
-    row = {**_PENDING_CANCEL, "status": status, "conclusion": conclusion}
-    if runner is not None:
-        row["runner_id"] = runner
+    """`waiting` and `queued` `cancelled` with runner 0 are s0's `apply`, and `completed`
+    `cancelled` with runner 0 l0's, in sample runs 46253526552 and 46268829353, cancelled before
+    a runner picked them up. `failure` is the probe's group-conflict job, which failed with no
+    steps and no runner, its `runner_id` value unrecorded; `skipped`, a rejected `<env>-apply`
+    deployment, `pending` and `requested` are unprobed. Any other runner, null or missing, may
+    have applied. Mutations: read the conclusion only under `completed` or
+    `waiting` -> queued-cancelled reads None; drop the runner 0 test from `_applied` -> the
+    completed-cancelled rows with runner 7, null and missing read False; also read it for a
+    runnerless `in_progress` -> the in_progress row with runner 0 reads False; read a
+    steps-free row as not applied whatever its conclusion -> the unconcluded rows read False;
+    drop `failure` from the ended conclusions; read any conclusion of a queued or waiting
+    runnerless row -> queued-failure and waiting-skipped read False."""
+    row = {**_PENDING_CANCEL, "status": status, "conclusion": conclusion, "runner_id": runner}
+    if runner is _NO_RUNNER:
+        del row["runner_id"]
     assert ag.attempts([row], "stacks/app", "dev-eu") == {1: {"applied": applied, "saved": None}}
+
+
+@pytest.mark.parametrize(
+    ("status", "conclusion", "runner", "expected"),
+    [
+        ("queued", "cancelled", 0, "cancelled"),
+        ("waiting", "cancelled", 0, "cancelled"),
+        ("queued", "cancelled", None, "cancelled"),
+        ("queued", "success", 0, None),
+        ("waiting", "failure", 0, None),
+        ("queued", "cancelled", 123, None),
+        ("in_progress", "cancelled", 0, None),
+        ("completed", "success", 7, "success"),
+    ],
+)
+def test_concluded_reads_a_queued_or_waiting_job_only_cancelled_with_no_runner(
+    status, conclusion, runner, expected
+):
+    """Mutations: read any conclusion of a queued or waiting runnerless job -> queued-success and
+    waiting-failure read their conclusion; drop the runner test -> queued-cancelled with runner
+    123 reads cancelled."""
+    job = {"status": status, "conclusion": conclusion, "runner_id": runner, "steps": []}
+    assert ag.concluded(job) == expected
+
+
+def test_an_empty_steps_apply_a_runner_took_with_a_failed_save_is_unsaved():
+    """A runner took the job, so it may have applied before its steps were reported; its save
+    failed. Mutation: drop the runner 0 test from `_applied` -> attempt 1 reads not applied and
+    nothing is unsaved."""
+    took = {**_PENDING_CANCEL, "runner_id": 7}
+    jobs = [took, {**_RR_SAVE_1, "started_at": "2026-11-17T19:58:40Z"}]
+    assert ag.attempts(jobs, "stacks/app", "dev-eu") == {1: {"applied": None, "saved": False}}
+    assert ag.unsaved(jobs, "stacks/app", "dev-eu") == [1]
+
+
+def test_an_applied_cell_whose_save_is_listed_queued_success_is_unsaved():
+    """GitHub left only `cancelled` on a queued runnerless job, so a `success` save in that shape
+    has not ended. Mutation: read any conclusion of a queued or waiting runnerless job -> the save
+    reads safe and nothing is unsaved."""
+    save = {**_RR_SAVE_1, "status": "queued", "conclusion": "success", "runner_id": 0, "steps": []}
+    assert ag.unsaved([_RR_APPLY_1, save], "stacks/app", "dev-eu") == [1]
 
 
 def test_a_save_listed_running_with_a_success_conclusion_is_not_safe():
