@@ -425,8 +425,9 @@ def test_a_steps_free_row_with_no_earlier_row_reads_not_applied_only_once_it_end
     `skipped` with no runner (a group conflict, a rejected `<env>-apply` deployment), `pending`
     and `requested` are unprobed. A positive or missing runner may have applied. Mutations: read
     the conclusion only under `completed` or `waiting` -> queued-cancelled reads None; drop the
-    runner test from `_applied` -> the completed rows with runner 7 and missing read False; drop
-    the key-present test -> the missing-runner rows read False; accept a positive runner -> the
+    runner test from `_applied` -> the completed rows with runner 7 and missing read False;
+    replace the key-present test with `job.get("runner_id") in (0, None)` -> the missing-runner
+    rows read False; accept a positive runner -> the
     runner-7 and runner-123 rows read False; also read it for a runnerless `in_progress` -> the
     in_progress rows with runner 0 and null read False; read a steps-free row as not applied
     whatever its conclusion -> the unconcluded rows read False; read only `cancelled`,
@@ -462,8 +463,9 @@ def test_concluded_reads_a_runnerless_queued_or_waiting_job_only_when_it_ended_u
     status, conclusion, runner, expected
 ):
     """Mutations: accept `success` in the queued or waiting exception -> queued-success and
-    waiting-success read success; drop the key-present test -> queued-cancelled with no runner key
-    reads cancelled; accept a positive runner -> the runner-7 rows read their conclusion; read only
+    waiting-success read success; replace the key-present test with
+    `job.get("runner_id") in (0, None)` -> queued-cancelled with no runner key reads cancelled;
+    accept a positive runner -> the runner-7 rows read their conclusion; read only
     `cancelled`, `failure` and `skipped` -> queued-neutral and waiting-timed_out read None."""
     job = {"status": status, "conclusion": conclusion, "runner_id": runner, "steps": []}
     if runner is _NO_RUNNER:

@@ -192,7 +192,9 @@ def _no_runner(job):
     jobs cancelled before a runner took them (s0's `queued` and `waiting`, l0's `completed`)
     and null on the jobs no runner ran (`apply / guard` and `apply / outcome` `completed`
     `cancelled`, a stage `entry` `completed` `skipped`). A positive or missing `runner_id` is
-    no such proof."""
+    no such proof. A rejected `<env>-apply` deployment and a concurrency-group conflict were not
+    captured; if GitHub lists either with a positive `runner_id`, the cell is held by design
+    (fail-closed)."""
     return "runner_id" in job and job["runner_id"] in (0, None)
 
 
