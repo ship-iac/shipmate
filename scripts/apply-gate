@@ -193,8 +193,9 @@ def _no_runner(job):
     and null on the jobs no runner ran (`apply / guard` and `apply / outcome` `completed`
     `cancelled`, a stage `entry` `completed` `skipped`). A positive or missing `runner_id` is
     no such proof. A rejected `<env>-apply` deployment and a concurrency-group conflict were not
-    captured. A positive `runner_id` leaves the apply outcome unknown; whether and when the cell
-    is held follows CONTRACT.md's apply check lifecycle table."""
+    captured. For an `apply` job that ended with no steps, a positive `runner_id` leaves the
+    apply outcome unknown; whether and when the cell is held follows CONTRACT.md's apply check
+    lifecycle table."""
     return "runner_id" in job and job["runner_id"] in (0, None)
 
 

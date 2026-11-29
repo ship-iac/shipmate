@@ -342,7 +342,8 @@ Accepted limits:
   no step before it ended has an unknown apply outcome: the apply check
   lifecycle table above decides whether and when it is held `State not saved`
   rather than written `Cancelled`, `Failed: ...` or `Not applied (<conclusion>)`;
-  only a held cell needs the recovery in
+  a held cell, or one a later apply or deploy refuses as possibly applied without
+  saving its state, needs the recovery in
   [`docs/troubleshooting.md`](docs/troubleshooting.md) §The apply step ran and
   its state was not saved.
 - A plan re-run can create a fresh duplicate apply check after the run's
