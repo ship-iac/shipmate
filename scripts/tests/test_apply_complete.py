@@ -406,9 +406,8 @@ def test_a_cell_of_a_skipped_wave_gets_a_not_run_row():
 def test_a_cancelled_wave_that_never_expanded_is_not_run(literal):
     """A cancel between the release and the wave lists the wave's literal row under this job's
     level, concluded: `cancelled`, or `skipped` when the cancel landed after `entry`'s release
-    and the cell job's `if:` skipped it (sample run 46262231780). Mutations: read a `cancelled`
-    wave like one that ran -> both unresolved; require the literal row `cancelled` -> skipped
-    unresolved."""
+    and the cell job's `if:` skipped it. Mutations: read a `cancelled` wave like one that ran ->
+    both unresolved; require the literal row `cancelled` -> skipped unresolved."""
     unexpanded = job(SKIPPED_ROW, literal)
     rows, unresolved = _from_listing(
         {"L0-W1": BY_WAVE["L0-W1"]}, {"L0-W1": "cancelled"}, [OWN_L1, unexpanded], "900"
@@ -417,10 +416,10 @@ def test_a_cancelled_wave_that_never_expanded_is_not_run(literal):
 
 
 def test_a_cancel_right_after_the_release_writes_the_stage_not_run():
-    """Sample run 46262231780: the run was cancelled right after lane 0's first `entry` released
-    L0-W0, `entry` concluded `cancelled` with `phase` `releasing`, and the cell matrix never
-    expanded: its literal row is listed `skipped` and no cell row is listed. Mutation: require
-    the literal row `cancelled` in `unexpanded` -> DNS unresolved, retried until exhausted."""
+    """Sample run 46262231780, which pins the lane path `... / waves / lane <k> of <n> / L<i>-W<w>`
+    the parametrized case above does not: the run was cancelled right after lane 0's first
+    `entry` released L0-W0, and the cell matrix's literal row is listed `skipped` with no cell
+    row. Mutation: require the literal row `cancelled` in `unexpanded` -> DNS unresolved."""
     stage = "apply / run / waves / lane 0 of 1 / L0-W0"
     own = job(f"{stage} / complete", None, jid=900)
     literal = job(stage + " / ${{ matrix.environment }} / ${{ matrix.stack }}", "skipped")
@@ -445,6 +444,7 @@ def test_a_cancel_right_after_the_release_writes_the_stage_not_run():
             id="another-level",
         ),
         pytest.param([OWN_L1, job(SKIPPED_ROW, None)], id="unconcluded-row"),
+        pytest.param([OWN_L1, job(SKIPPED_ROW, "failure")], id="failed-row"),
         pytest.param([job(SKIPPED_ROW, "cancelled")], id="own-job-not-listed"),
         pytest.param(
             [{**OWN_L1, "run_attempt": 2}, job(SKIPPED_ROW, "cancelled")], id="another-attempt"
@@ -454,8 +454,9 @@ def test_a_cancel_right_after_the_release_writes_the_stage_not_run():
 def test_a_missing_cell_of_a_cancelled_wave_that_may_have_started_is_unresolved(listed):
     """A wave cancelled after its matrix expanded may have applied the cell. Mutations: treat
     every `cancelled` wave as not run -> APP gets a `Not run` row; match the literal row under
-    any level -> another-level gets a row; drop the conclusion check -> unconcluded-row gets a
-    row; match the literal row of any attempt -> another-attempt gets a row."""
+    any level -> another-level gets a row; accept any completed row -> failed-row gets a row;
+    accept any row -> unconcluded-row and failed-row get one; match the literal row of any
+    attempt -> another-attempt gets a row."""
     rows, unresolved = _from_listing(
         {"L0-W1": BY_WAVE["L0-W1"]}, {"L0-W1": "cancelled"}, listed, "900"
     )

@@ -695,7 +695,7 @@ stack.
 ### `this apply would bind GitHub Environment(s) that do not exist`
 
 An apply run, merge deploy or unlock run stopped in an environment pre-flight,
-before the stage applied:
+before any cell bound it:
 
 - In an apply run, `lock` verifies the environments of the first populated
   env-level, across every lane.
@@ -3445,30 +3445,36 @@ back to `queued`, titled with the outcome; the plan summary is unchanged
   `timed_out` or a rejected environment approval. Comment `shipmate apply`.
 
 A successful apply of the cell completes the check `success` and restores its
-plan title; a check whose record holds no title, or that has no summary, keeps its
-current title after the success. An apply run that ends before a stage's `entry` job
-started, or whose `entry` recorded a refusal, leaves that stage's checks with the
-status and title they had. An `entry` that loses its runner at any step is the
-exception: the stage's `complete` writes `Not run` as the fallback for each cell
-with no other evidence (an earlier `success` or a hold takes precedence), on a first attempt of a pre-merge apply run whose pull request has not merged, or in a merge deploy. A pre-merge apply run that is a re-run, or whose pull request reads
-merged, writes only `success` and held entries, so a check this or an earlier
-attempt released stays `in_progress`; a merge deploy still writes `Not run`. For
-a check left `in_progress` this way, follow
+plan title; a check whose record holds no title, or that has no summary, keeps
+its current title after the success. An apply run that ends before a stage's
+`entry` job started, or whose `entry` recorded a refusal, leaves that stage's
+checks with the status and title they had. An `entry` that loses its runner at
+any step is the exception: the stage's `complete` writes `Not run` as the
+fallback for each cell with no other evidence (an earlier `success` or a hold
+takes precedence), on a first attempt of a pre-merge apply run whose pull
+request has not merged, or in a merge deploy. A pre-merge apply run that is a
+re-run, or whose pull request reads merged, writes only `success` and held
+entries, so a check this or an earlier attempt released stays `in_progress`; a
+merge deploy still writes `Not run`. For a check left `in_progress` this way,
+follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
 Whether a later `auto` run holds a `Not run` cell is decided by CONTRACT.md
 §`apply_mode: auto`, Attempted cells. A check that stays `in_progress` and is
 titled `State not saved` is a deliberate hold, not a dead run: follow
 [`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
-first. Any other check that stays `in_progress` after its run ended was left by a
-run that died, or by a stage's `complete` job that failed, whatever the stage,
-such as one whose jobs listing never showed the cell's job (`the retries were
-exhausted and these apply checks are left pending`). Follow
+first. Any other check that stays `in_progress` after its run ended was left by
+a run that died, or by a stage's `complete` job that failed, whatever the stage,
+such as one whose jobs listing never showed the cell's job
+(`the retries were exhausted and these apply checks are left pending`). Follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
-for those checks. The
-next apply reads that run: a bare or targeted `shipmate apply` applies the cell
-when the run never applied it, and an `auto` run holds it as attempted when that check is the cell's newest and the run would otherwise apply it, and under a newer autoplan re-plan check applies it like a bare apply (CONTRACT.md §`apply_mode: auto`, Attempted cells; §`⚪ held, an earlier apply run did not apply these cells`). Otherwise the
-apply refuses with one of the sentences in §An apply refused an apply check
-another run holds in progress; follow the remedy that sentence names.
+for those checks. The next apply reads that run: a bare or targeted
+`shipmate apply` applies the cell when the run never applied it, and an `auto`
+run holds it as attempted when that check is the cell's newest and the run would
+otherwise apply it, and under a newer autoplan re-plan check applies it like a
+bare apply (CONTRACT.md §`apply_mode: auto`, Attempted cells;
+§`⚪ held, an earlier apply run did not apply these cells`). Otherwise the apply
+refuses with one of the sentences in §An apply refused an apply check another
+run holds in progress; follow the remedy that sentence names.
 
 ### An apply check never completes after a successful apply
 

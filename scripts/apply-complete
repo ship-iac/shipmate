@@ -98,10 +98,12 @@ def _row(check, ids, job=None):
 
 
 def unexpanded(jobs, level, attempt):
-    """Whether `jobs` holds a concluded literal unexpanded cell matrix row of the stage path
-    `level` in run attempt `attempt`, `cancelled` or `skipped` alike."""
+    """Whether `jobs` holds a literal unexpanded cell matrix row of the stage path `level` in
+    run attempt `attempt`, completed `cancelled` or `skipped`."""
     return any(
-        j.get("conclusion") and j.get("run_attempt") == attempt
+        j.get("status") == "completed"
+        and j.get("conclusion") in ("skipped", "cancelled")
+        and j.get("run_attempt") == attempt
         for j in ag.unexpanded_rows(jobs, level)
     )
 

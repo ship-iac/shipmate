@@ -37,9 +37,9 @@ jobs:
     # private repository, listing environments 403s without actions:read (measured; undocumented).
     permissions: { actions: read, checks: read }
     environment: { name: shipmate-engine, deployment: false }
-    # `refused` until the release starts, so `complete` skips a stage never released. Empty after a
-    # lost runner (`failure`: `complete` writes; `Not run` only on a first unmerged or deploy try)
-    # or a cancel before `mark` (`cancelled`: skips); earlier outputs survive a cancel or timeout.
+    # `refused` until the release starts (`complete` skips). Empty after a lost runner (`failure`:
+    # `complete` writes; `Not run` only on a pre-merge first attempt of an unmerged pull request,
+    # or in a merge deploy) or a cancel before `mark` (skips); outputs survive a cancel or timeout.
     outputs:
       phase: ${{ steps.releasing.outputs.phase || steps.mark.outputs.phase }}
       by_wave: ${{ steps.snap.outputs.by_wave }}
