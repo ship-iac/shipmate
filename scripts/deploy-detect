@@ -136,10 +136,15 @@ def refuse_stranded_checks(tree, unmanaged, open_names, pending):
     read from it, so it fails closed."""
     unreadable = sorted(n for n in open_names if not ad.ag.parse_check_name(n))
     if unreadable:
+        stacks = sorted({s for s in map(_stack_first, unreadable) if s})
+        named = (
+            f" Read as `apply / <stack> / <env>`, they name {', '.join(stacks)}." if stacks else ""
+        )
         raise SystemExit(
-            f"::error::deploy aborted: {', '.join(unreadable)}: each is an apply check whose "
-            "name does not parse as `apply / <env> / <stack>`, so no cell can be read from it "
-            f"and its reviewed change was not applied.{_also(pending)} Open a new pull request "
+            f"::error::deploy aborted: {', '.join(unreadable)}: in each, the segment after "
+            "`apply / ` is not an environment name, so no cell can be read from it as "
+            f"`apply / <env> / <stack>` and its reviewed change was not applied.{named}"
+            f"{_also(pending)} Open a new pull request "
             f"that changes each of their stacks that still exists and every other listed stack "
             f"{_PLANS_AFRESH} {_NOT_AGAIN}"
         )
@@ -164,6 +169,13 @@ def refuse_stranded_checks(tree, unmanaged, open_names, pending):
 
 
 #: The new pull request's effect, shared by the unreadable, stranded and behind refusals.
+def _stack_first(name):
+    """The stack of `name` read as `apply / <stack> / <env>`, or None when its last segment is
+    no env name or nothing precedes it."""
+    stack, sep, env = name.removeprefix(ad.ag.APPLY_PREFIX).rpartition(" / ")
+    return stack if sep and stack and ad.ag.is_env_name(env) else None
+
+
 _PLANS_AFRESH = (
     "(any edit that `terramate list --changed` marks, such as a comment line). It plans the "
     "current default branch for all of them, this merged change included, and its cells are "
