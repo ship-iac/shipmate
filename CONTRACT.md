@@ -149,8 +149,7 @@ refuses the run before any cell applies.
    that refuses the plan summary.
 2. Flipped to `in_progress` when its stage is released, linked to the apply run,
    its start time set to the release, so GitHub's duration counts from the
-   release. In an apply run, `apply-run.yml`'s `lock` releases lane 0's
-   first stage (First level, below).
+   release. Each stage's own `entry` job releases it (First level, below).
 3. Written once the cell's outcome is read. The summary is never rewritten; the
    error goes in the title. A check returned to `queued` keeps its last start
    time. A cell's `save` job writes its `success`, at its step
@@ -166,7 +165,7 @@ refuses the run before any cell applies.
 | applied, state saved | `completed` / `success`, linked to the cell's apply job, titled with the plan's counts. A check whose record holds no title, or that has no summary, keeps its current title, so one retitled `Failed: ...` keeps that title after a later success |
 | failed | `queued`, titled `Failed: <first error line>`, linked to the failed job: the cell's apply job, or its `save` job when the apply never ran |
 | cancelled | `queued`, titled `Cancelled` |
-| not run: the cell's job never started, after its stage was released or, for lane 0's first stage, after a `lock` that ended before the flip without recording a refusal (`unflip`, below) | `queued`, titled `Not run` |
+| not run: the cell's job never started after its stage was released | `queued`, titled `Not run` |
 | any other conclusion (`timed_out`, `action_required`, `neutral`, `stale`, an unknown value) | `queued`, titled `Not applied (<conclusion>)` |
 | held: in some attempt of the run, the apply may have run and its state is not known saved | `in_progress`, titled `State not saved`, linked to the run page. The apply result comment names the cell under `state not saved:`, links its `save` job's log and names [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and its state was not saved` |
 | unresolved: the run cannot read the cell's outcome | none: the check is left as it was and the run fails; the next apply of the cell reads a check left `in_progress` as **Dead runs** and **Failed completion** describe |
@@ -256,34 +255,13 @@ A merge deploy whose own `complete` fails this way leaves the checks
 
 **First level.** In an apply run, `apply-run.yml`'s `lock` runs the
 environment pre-flight (§Env model) over every cell of the run's first
-populated env-level, in every lane (§Fan-out), then snapshots lane 0's first
-level's checks and releases lane 0's first stage, so that stage's `entry` job
-skips, and lane 0's first-level stages write on `lock`'s check ids. Every other
-lane's first stage, every later level, and every level of a merge deploy
-pre-flights and snapshots its own, so a check record that lane's snapshot
-refuses stops that lane after lane 0 has started. When
-`waves` does not succeed after `lock` ran (a run cancelled between them, a
-`lock` that failed after its snapshot, or a stage of any lane that failed or was
-cancelled), `apply-run.yml`'s `unflip` job writes lane 0's first stage's checks
-from its cells' jobs as `complete` would, unless that stage's own `complete`
-succeeded or was skipped. A cell of it with no job is written `queued`, titled
-`Not run`, only when `waves` was skipped or `unflip`'s run attempt lists that
-stage's cell matrix, lane 0's stage matrix, or the lane matrix ended unexpanded;
-otherwise it reads as a lagging
-listing, is retried for about 2 minutes, and is then left as it was while
-`unflip` fails. A refusal `lock` records before the flip (a
-changed review decision, a cell lock another pull request holds, a missing or
-unprotected environment, a failed check listing) skips `unflip`. A `lock` that
-ends before the flip without recording one (a failed key check or token mint, a
-cancel) still runs `unflip`, which retitles lane 0's first stage's `queued` checks `Not run`.
-After a lost `lock` runner, `unflip` lists the head's checks again and fails
-when the listing holds fewer rows than its total count. Accepted limits:
-
-- A lost `unflip` runner, or an `unflip` write that fails after its retries,
-  leaves the flipped checks `in_progress`; the next apply reads the run as
-  ended (In-progress checks, below).
-- After a lost `lock` runner, a listing whose count is complete but omits a
-  check leaves that check `in_progress`.
+populated env-level, in every lane (§Fan-out), and snapshots lane 0's first
+level's checks, so a check record that snapshot refuses stops the run before
+any lane starts. `lock` flips no check. Every lane's first stage, every later
+level, and every level of a merge deploy pre-flights, snapshots and releases
+its own, so a check record a lane's snapshot refuses stops that lane after
+another lane has started. A run that ends before a stage's `entry` job
+released it leaves that stage's checks with the status and title they had.
 
 **In-progress checks.** A merge deploy reads every App apply check of a pending
 cell that is `in_progress` under another run, and a pre-merge apply those of
@@ -505,8 +483,7 @@ off the pull request's checks list.
   - in `apply-run.yml`'s `lock`, over every cell of an apply run's first
     populated env-level, in every lane;
   - in `stage.yml`'s `entry` at a lane's first stage of an env-level, over the
-    lane's whole level: in a merge deploy at every level, in an apply run at
-    every level except lane 0's first;
+    lane's whole level, at every level of a merge deploy and an apply run;
   - in `entry` at each later stage of such a level, over that stage's own cells
     again.
 
@@ -539,7 +516,7 @@ off the pull request's checks list.
     App key or App permission. The pre-flight job binds `shipmate-engine`, verifies
     the App key arrived and mints an App token whose only use is to prove the
     key authenticates, so a missing, revoked or wrong key fails the pre-flight
-    job (`lock` for the first level, `entry` for the others) before its stage.
+    job (`lock` for an apply run's first level, and each stage's `entry`) before its stage.
   - Deliberately out of scope, so what it promises stays readable: the
     plan-side environments, which engine `plan.yml` and `drift.yml` bind but
     this pre-flight does not enumerate; an environment whose branch policy names
@@ -564,7 +541,7 @@ off the pull request's checks list.
   It appears only inside the engine's reusable workflows — `plan.yml`'s
   `claim`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
   `issues` job, `release.yml`'s `release` job, and the apply path (`apply.yml`'s
-  `queue` and `outcome` (`guard` holds none), `apply-run.yml`'s `review`, `waiters`, `lock`, `unflip` and `summary`, `stage.yml`'s `entry`
+  `queue` and `outcome` (`guard` holds none), `apply-run.yml`'s `review`, `waiters`, `lock` and `summary`, `stage.yml`'s `entry`
   and `complete`, `cell.yml`'s `save`,
   `deploy.yml`'s `summary` and `replan`). No consumer file names it: the consumer's `shipmate.yml`
   and each drift workflow file pass the key by name and bind no environment of
@@ -2094,7 +2071,7 @@ this dispatch did not meet the apply job's conditions and no rule names why;
 comment 'shipmate apply' on the pull request`` when no check names one. `outcome`
 runs after `run` (§Outcome reply). `run` calls `apply-run.yml`, which holds
 every job that claims, reviews, detects, locks, applies or summarizes: `review`,
-which claims the comment, and `detect`, which run side by side, `waiters`, which runs after `review` and which no job needs, `lock`, `waves`, which runs one job per stage (§Fan-out), `unflip` and
+which claims the comment, and `detect`, which run side by side, `waiters`, which runs after `review` and which no job needs, `lock`, `waves`, which runs one job per stage (§Fan-out), and
 `summary`. `apply-run.yml` runs in the
 top-level concurrency group `shipmate-apply-<pr_number>` with
 `cancel-in-progress: false` and `queue: max`, so one apply run (`apply` or
@@ -2578,14 +2555,11 @@ check/status/comment/issue that crosses a workflow-run boundary:
 
 - **Apply checks** (`apply / <env> / <stack>`) — created pending by
   `actions/summary`, completed by `actions/cell-complete` in each cell's `save`
-  job in `cell.yml`, by `actions/apply-complete` in `stage.yml`'s
-  `complete` job, and by `apply-run.yml`'s `unflip` for
-  lane 0's first stage when its own `complete` did not succeed and was not skipped (all
-  bound to `shipmate-engine`) — creator and completers each mint an App installation token, so completion works across the create/complete
+  job in `cell.yml`, and by `actions/apply-complete` in `stage.yml`'s
+  `complete` job (both bound to `shipmate-engine`) — creator and completers each mint an App installation token, so completion works across the create/complete
   workflow-run boundary (check runs are only updatable by the app that
   created them; using the same App on both sides keeps that identity
-  consistent). Each stage's `entry` job, and `apply-run.yml`'s `lock` for lane 0's
-  first stage, flip them `in_progress` first. A completion sends
+  consistent). Each stage's `entry` job flips them `in_progress` first. A completion sends
   `output` only with the check's own summary, read back first, so the plan a
   changed cell's check was created with stays on it (§Apply check lifecycle).
 - **The aggregate gate** (`shipmate / gate`) — read and written only by
@@ -2796,7 +2770,7 @@ not this deleter's lock, and done; still on the same commit refuses.
 | Event | Job | Effect |
 | --- | --- | --- |
 | `shipmate apply`, bare or targeted | `apply-run.yml` `detect` | Refuses the whole run first when a cell it would apply is behind the base (§`apply_mode: auto`, Behind the base, bare and targeted). Reads the locks of the pending cells' environments; a bare apply reads none in an environment held for review or excluded as targeted. A pending cell another pull request, or an unknown holder, locks stays pending and out of the waves, exactly like a waiting cell: the cells that run after it wait, and on a bare apply the environments `needs` orders after its environment are skipped (§Env apply order). The apply result comment names it on a locked line (§Apply result comment) |
-| the same run | `apply-run.yml` `lock`, after `review` and `detect` and before the first stage | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply, then runs the first populated env-level's pre-flight and lane 0's first stage's release (§Apply check lifecycle, First level). A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
+| the same run | `apply-run.yml` `lock`, after `review` and `detect` and before the first stage | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply, then runs the first populated env-level's pre-flight and snapshot, flipping no check (§Apply check lifecycle, First level). A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
 | merge | consumer `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the merge deploy refuses the cell, and the next pull request's `--evict` releases it |
 | merge deploy | `deploy.yml` `detect` | Reads the locks of the pending cells' environments. A pending cell another pull request, or an unknown holder, locks refuses the whole run before any stage, and no cell applies (below) |
 | merge deploy | `deploy.yml` stage cell | Refuses the cell when a pull request other than the merged one, or an unknown holder, holds its lock (below) |
@@ -6028,8 +6002,8 @@ stages, `warm` saves the provider cache entry of each distinct lock and the
 OpenTofu cache entry (§Terramate safeguards); the
 run waits for it, but no job, the gate, the cells or the lock release read it), the
 apply path as `.github/workflows/apply.yml` (guard on a refused dispatch; otherwise queue beside
-`apply-run.yml`, one run per pull request at a time: review, which claims the comment, beside detect, waiters after review → cell lock acquisition and the first level's pre-flight and lane 0's first stage's release →
-stages via `waves.yml` → unflip when the stages did not succeed → result comment + gate refresh;
+`apply-run.yml`, one run per pull request at a time: review, which claims the comment, beside detect, waiters after review → cell lock acquisition and the first level's pre-flight →
+stages via `waves.yml` → result comment + gate refresh;
 then the outcome reply when no result comment posted; a targeted apply is one
 env-level, a bare one every pending environment in `needs` order, an `auto` one
 every pending `auto` environment in `needs` order), and the unlock path

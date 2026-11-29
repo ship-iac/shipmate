@@ -3434,13 +3434,13 @@ back to `queued`, titled with the outcome; the plan summary is unchanged
   `timed_out` or a rejected environment approval. Comment `shipmate apply`.
 
 A successful apply of the cell completes the check `success` and restores its
-plan title; a check whose record holds no title, or that has no summary, keeps `Failed: ...`
-after the success. A check that stays `in_progress` after its run ended was left by a
-run that died, or by a completion whose jobs listing never showed the cell's
-job (`the retries were exhausted and these apply checks are left pending`). An
-apply run whose `waves` job fails before listing any job leaves lane 0's first
-stage this way: `lock` flipped those checks, and `unflip` fails with that
-annotation because it lists no job of their cells. Follow
+plan title; a check whose record holds no title, or that has no summary, keeps its
+current title after the success. An apply run that ends before a stage's `entry` job
+released it leaves that stage's checks with the status and title they had. A
+check that stays `in_progress` after its run ended was left by a run that died,
+or by a stage's `complete` job that failed, whatever the stage, such as one whose
+jobs listing never showed the cell's job (`the retries were exhausted and these
+apply checks are left pending`). Follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
 for those checks. The
 next apply reads that run: a bare or targeted `shipmate apply` applies the cell
@@ -3599,8 +3599,8 @@ The annotation starts `deploy refused:` and names, per cause, the cells with
 an apply check `in_progress` under a run other than this deploy, the newest or an
 older one under a newer re-plan check. It ends
 naming every other pending cell of the merge, which the refused deploy does not
-apply either. A stage's `entry` job flips a cell's check to `in_progress` with a link to its run (in an
-apply run, `lock` flips lane 0's first stage instead), and that run's completion writes it again. A gate-bypassing merge while
+apply either. A stage's `entry` job flips a cell's check to `in_progress` with a link to its run, and that
+run's completion writes it again. A gate-bypassing merge while
 that run is live, or a run that ended before its completion wrote the check,
 leaves the check `in_progress` on the merged head. The deploy reads the linked
 run before it applies the cell: a live run may still apply it, and an ended one
