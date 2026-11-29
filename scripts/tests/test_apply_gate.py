@@ -399,6 +399,9 @@ _NO_RUNNER = object()
         ("queued", "cancelled", None, False),
         ("queued", "failure", None, False),
         ("waiting", "skipped", 0, False),
+        ("waiting", "timed_out", 0, False),
+        ("completed", "timed_out", 0, False),
+        ("waiting", "timed_out", 7, None),
         ("queued", "cancelled", 123, None),
         ("waiting", "cancelled", 123, None),
         ("queued", "cancelled", _NO_RUNNER, None),
@@ -426,8 +429,9 @@ def test_a_steps_free_row_with_no_earlier_row_reads_not_applied_only_once_it_end
     the key-present test -> the missing-runner rows read False; accept a positive runner -> the
     runner-7 and runner-123 rows read False; also read it for a runnerless `in_progress` -> the
     in_progress rows with runner 0 and null read False; read a steps-free row as not applied
-    whatever its conclusion -> the unconcluded rows read False; drop `failure` from the ended
-    conclusions."""
+    whatever its conclusion -> the unconcluded rows read False; read only `cancelled`,
+    `skipped` and `failure` as ended -> the timed_out rows with no runner read None; read
+    `success` as ended in `_applied` -> completed-success with runner 0 reads False."""
     row = {**_PENDING_CANCEL, "status": status, "conclusion": conclusion, "runner_id": runner}
     if runner is _NO_RUNNER:
         del row["runner_id"]
@@ -444,7 +448,9 @@ def test_a_steps_free_row_with_no_earlier_row_reads_not_applied_only_once_it_end
         ("waiting", "skipped", 0, "skipped"),
         ("queued", "success", None, None),
         ("waiting", "success", 0, None),
-        ("queued", "neutral", None, None),
+        ("queued", "neutral", None, "neutral"),
+        ("waiting", "timed_out", 0, "timed_out"),
+        ("waiting", "timed_out", 7, None),
         ("queued", "cancelled", 7, None),
         ("queued", "failure", 7, None),
         ("queued", "cancelled", _NO_RUNNER, None),
@@ -457,7 +463,8 @@ def test_concluded_reads_a_runnerless_queued_or_waiting_job_only_when_it_ended_u
 ):
     """Mutations: accept `success` in the queued or waiting exception -> queued-success and
     waiting-success read success; drop the key-present test -> queued-cancelled with no runner key
-    reads cancelled; accept a positive runner -> the runner-7 rows read their conclusion."""
+    reads cancelled; accept a positive runner -> the runner-7 rows read their conclusion; read only
+    `cancelled`, `failure` and `skipped` -> queued-neutral and waiting-timed_out read None."""
     job = {"status": status, "conclusion": conclusion, "runner_id": runner, "steps": []}
     if runner is _NO_RUNNER:
         del job["runner_id"]

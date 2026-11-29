@@ -445,6 +445,9 @@ def _holding_run(repo, run_id):
 
 
 def _has_runner(job):
+    # A missing runner_id reads as no runner here on purpose: holder_state then reads the run
+    # ended and refuses through ag.unsaved, while ag._no_runner reads a missing key as unproven.
+    # Both directions fail closed.
     return job.get("runner_id") not in (0, None)
 
 

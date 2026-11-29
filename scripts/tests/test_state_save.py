@@ -433,8 +433,8 @@ def test_attempt_one_with_an_empty_output_reads_the_apply_row(
     """An empty output after `Apply the cell` started refuses; an `apply` job that failed with
     no steps and no runner, as one whose `<env>-apply` deployment was rejected, never started and
     skips; one a runner took may have applied and refuses. Mutations: read a missing output as
-    `not-applied`; read `steps: []` as never started (`apply-gate._applied`); drop `failure`
-    from the conclusions `_applied` reads as ended; drop the runner test."""
+    `not-applied`; read `steps: []` as never started (`apply-gate._applied`); read `failure`
+    as not ended in `_applied`; drop the runner test."""
     jobs = [{**_apply(1, steps, conclusion=conclusion), "runner_id": runner}, _save(1, None)]
     job = _Job(monkeypatch, tmp_path, state="", jobs=jobs)
     assert job() == expected

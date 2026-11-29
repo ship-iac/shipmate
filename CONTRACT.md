@@ -170,7 +170,7 @@ be after another lane or an earlier stage applied (First level, below).
 | --- | --- |
 | applied, state saved | `completed` / `success`, linked to the cell's apply job, titled with the plan's counts. A check whose record holds no title, or that has no summary, keeps its current title, so one retitled `Failed: ...` keeps that title after a later success |
 | failed | `queued`, titled `Failed: <first error line>`, linked to the failed job: the cell's apply job, or its `save` job when the apply never ran |
-| cancelled | `queued`, titled `Cancelled` |
+| cancelled, except an `apply` job a runner took that reported no step (held, below) | `queued`, titled `Cancelled` |
 | not run: the job listing shows no start of the cell's job, after its stage's release began, or after its `entry` lost its runner (First level, below, says when that write lands) | `queued`, titled `Not run` |
 | any other conclusion (`timed_out`, `action_required`, `neutral`, `stale`, an unknown value) | `queued`, titled `Not applied (<conclusion>)` |
 | held: in some attempt of the run, the apply may have run and its state is not known saved | `in_progress`, titled `State not saved`, linked to the run page. The apply result comment names the cell under `state not saved:`, links its `save` job's log and names [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and its state was not saved` |
@@ -338,6 +338,12 @@ Accepted limits:
   saves no state for it: its state is in the backend, and its check is returned
   by hand ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an
   in-progress apply check by hand).
+- A cell whose `apply` job a runner took (`runner_id` above 0) but that reported
+  no step before it ended, for example on a run cancel just after the
+  assignment, is held `State not saved` rather than written `Cancelled`: the
+  job may have applied before its steps were reported. Follow
+  [`docs/troubleshooting.md`](docs/troubleshooting.md) §The apply step ran and
+  its state was not saved, as for any other held cell.
 - A plan re-run can create a fresh duplicate apply check after the run's
   detect; it is left pending (its plan was not applied by this run), which
   keeps `shipmate / gate` from greening on a plan the apply never used.

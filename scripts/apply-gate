@@ -199,13 +199,13 @@ def _no_runner(job):
 def concluded(job):
     """The conclusion of the listed job `job` once it ended, else None: listed `completed`, or
     listed `queued` or `waiting`, never assigned to a runner (`_no_runner`: `runner_id` 0 or
-    null), and concluded `cancelled`, `failure` or `skipped`, each an end without a run; s0's
-    `apply` in sample runs 46268829353 and 46253526552 is `cancelled` in that shape. A `success`
-    or any other conclusion in that shape is not read."""
+    null), with any conclusion but `success`, each an end without a run; s0's `apply` in sample
+    runs 46268829353 and 46253526552 is `cancelled` in that shape. A `success` in that shape
+    is not read: no runner ran the job."""
     status, conclusion = job.get("status"), job.get("conclusion")
     if status == "completed" or (
         status in ("queued", "waiting")
-        and conclusion in ("cancelled", "failure", "skipped")
+        and conclusion not in (None, "", "success")
         and _no_runner(job)
     ):
         return conclusion
@@ -214,14 +214,14 @@ def concluded(job):
 
 def _applied(row):
     """Whether the `apply` row `row`, no carried copy, applied: True, False, or None when
-    unknown. A row with no steps is False only when it ended (`concluded`) `cancelled`,
-    `skipped` or `failure` and was never assigned to a runner (`_no_runner`: `runner_id` 0 or
-    null, as on the cell `apply` and the runnerless jobs of sample runs 46268829353 and
-    46253526552). A runner that took the job may have applied before its steps were reported,
-    so a positive or missing `runner_id` is unknown."""
+    unknown. A row with no steps is False only when it ended (`concluded`) with any conclusion
+    but `success` and was never assigned to a runner (`_no_runner`: `runner_id` 0 or null, as
+    on the cell `apply` and the runnerless jobs of sample runs 46268829353 and 46253526552). A
+    runner that took the job may have applied before its steps were reported, so a positive or
+    missing `runner_id` is unknown."""
     steps = row.get("steps")
     if steps == []:
-        ended = concluded(row) in ("cancelled", "skipped", "failure")
+        ended = concluded(row) not in (None, "", "success")
         return False if ended and _no_runner(row) else None
     if not isinstance(steps, list):
         return None
