@@ -636,11 +636,12 @@ def planned(jobs):
     (`_shipmate.listed_jobs(..., counted=True)`) of a run attempt that has ended, every job of that
     attempt, which the caller checks. It planned when exactly one job is named `CALLER_PREFIX +
     "detect"`, `ended` with conclusion (`concluded`) `success`; one that ended with any other
-    conclusion, or an empty one, did not. A draft-skipped or deferred run lists that job
+    conclusion did not. A draft-skipped or deferred run lists that job
     `skipped`, a `closed`-event run and a run cancelled before `detect` list none, a run cancelled
     before a runner took `detect` lists it `cancelled`, and a zero-cell plan lists it `success`.
     Raises `ValueError` when it cannot tell: two such jobs, or one whose `status` is not a str,
-    that is `completed` with a `conclusion` that is not a str, or that has not ended."""
+    that is `completed` with a `conclusion` that is not a str, that has not ended, or that
+    ended with an empty conclusion."""
     detects = [j for j in jobs if j.get("name") == CALLER_PREFIX + "detect"]
     if len(detects) > 1:
         raise ValueError(f"{len(detects)} jobs are named {CALLER_PREFIX}detect")
@@ -649,7 +650,10 @@ def planned(jobs):
     status, _ = status_and_conclusion(detects[0], f"job {CALLER_PREFIX}detect")
     if not ended(detects[0]):
         raise ValueError(f"job {CALLER_PREFIX}detect is {status!r} in a run that has ended")
-    return concluded(detects[0]) == "success"
+    conclusion = concluded(detects[0])
+    if conclusion is None:
+        raise ValueError(f"job {CALLER_PREFIX}detect ended with no conclusion")
+    return conclusion == "success"
 
 
 def deferred(jobs):

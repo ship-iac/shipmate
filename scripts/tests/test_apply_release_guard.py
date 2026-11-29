@@ -167,10 +167,10 @@ def test_a_save_listed_queued_success_with_no_runner_waits(monkeypatch, listing)
     assert slept == [10] * 12
 
 
-def test_an_earlier_cell_ended_with_no_conclusion_refuses_at_once(monkeypatch, listing):
-    """An `apply` job listed `completed` with a null conclusion has ended, so no later listing
-    proves it. Mutation: read a job `ended` with no conclusion as a wait in `guard_verdict` --
-    waits twelve sleeps, red."""
+def test_an_earlier_cell_ended_with_no_conclusion_waits_to_the_deadline(monkeypatch, listing):
+    """An `apply` job listed `completed` with a null conclusion is a lagging listing, as
+    `apply-complete` reads it: it waits and refuses at the deadline. Mutation: refuse an
+    `ended` job with no conclusion at once in `guard_verdict` -- no sleeps, red."""
     set_listings, sleeps, _ = listing
     dns = cell(APPLY, "L0-W0", "dns")
     dns[0] = {**dns[0], "conclusion": None}
@@ -179,7 +179,7 @@ def test_an_earlier_cell_ended_with_no_conclusion_refuses_at_once(monkeypatch, l
         "::error::stage L0-W1 cannot start: cell dev / dns of stage L0-W0 ended with no "
         "conclusion in its apply job"
     )
-    assert sleeps == []
+    assert sleeps == [10] * 12
 
 
 def test_a_present_failed_save_refuses_at_once(monkeypatch, listing):
@@ -330,22 +330,22 @@ def test_a_literal_row_cancelled_before_a_runner_refuses_at_once(monkeypatch, li
     assert sleeps == []
 
 
-def test_a_literal_row_completed_with_no_conclusion_refuses_at_once(monkeypatch, listing):
-    """`completed` alone ends the literal row. Mutation: read `ag.concluded(j) is not None` in
-    `_shape_refusal` -- waits twelve sleeps, then the count reason."""
+def test_a_literal_row_completed_with_no_conclusion_waits_to_the_deadline(monkeypatch, listing):
+    """A literal row listed `completed` with a null conclusion is a lagging listing: it waits
+    and refuses at the deadline with the count reason. Mutation: refuse on any `ended` literal
+    row in `_shape_refusal` -- refused at once, red."""
     set_listings, sleeps, _ = listing
     set_listings([[{**row(LITERAL), "conclusion": None}, own(APPLY, "L0-W1")]])
     assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) == (
-        "::error::stage L0-W1 cannot start: the cell matrix of stage L0-W0 never expanded: it "
-        "ended with no conclusion"
+        "::error::stage L0-W1 cannot start: stage L0-W0 lists 0 of 1 cells applied and saved"
     )
-    assert sleeps == []
+    assert sleeps == [10] * 12
 
 
 def test_an_unconcluded_literal_row_still_waits(monkeypatch, listing):
     """A queued literal row expands later; then the cell rows prove the stage. A concluded one
-    beside the cell rows refuses nothing. Mutation: drop the `ag.ended` filter in
-    `_shape_refusal` -- refused at once."""
+    beside the cell rows refuses nothing. Mutation: refuse on any listed literal row in
+    `_shape_refusal` (`ended = ag.unexpanded_rows(jobs, level)`) -- refused at once."""
     set_listings, sleeps, _ = listing
     queued = row(LITERAL, None, "queued")
     set_listings(

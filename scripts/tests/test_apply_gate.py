@@ -1643,9 +1643,11 @@ def test_a_detect_cancelled_before_a_runner_did_not_plan(status, runner):
     assert ag.planned([{**detect, "runner_id": runner}]) is False
 
 
-def test_a_detect_completed_with_an_empty_conclusion_did_not_plan():
-    """Mutation: raise in `planned` when `concluded` reads None -- ValueError, red."""
-    assert ag.planned([{"name": "plan / detect", "status": "completed", "conclusion": ""}]) is False
+def test_a_detect_completed_with_an_empty_conclusion_cannot_tell():
+    """An ended `detect` with no conclusion fails closed. Mutation: return `False` in
+    `planned` when `concluded` reads None -- no raise, red."""
+    with pytest.raises(ValueError, match="detect ended with no conclusion"):
+        ag.planned([{"name": "plan / detect", "status": "completed", "conclusion": ""}])
 
 
 def test_a_queued_detect_with_a_runner_has_not_ended():
