@@ -1772,9 +1772,9 @@ def test_a_targeted_apply_refuses_a_cell_another_run_holds_unless_it_never_appli
     -- every refusing case applies, red. Mutation: `counted=False` in `_holding_run` -- short
     listing, red. Mutation: `if jobs is None` for `if newest is None` in `_holding_run` --
     empty listing, red. Mutation: drop `not mine or` in `holder_state` -- a listing with no
-    row of the cell's job grammar (`<stage> / <env> / <stack>` with no part, or an older
-    engine's `L0 / <env> / <stack> / <part>` that never applied) applies, red. Mutation:
-    `cell_part` accepts `L[0-9]+` as the stage -- the older engine's listing applies, red."""
+    row of the cell's job grammar (`<stage> / <env> / <stack>` with no part, or
+    `L0 / <env> / <stack> / <part>`, whose stage is not `STAGE`) applies, red. Mutation:
+    `cell_part` accepts `L[0-9]+` as the stage -- the `L0` listing applies, red."""
     out = _apply_env(monkeypatch, tmp_path)
     answers = [*base_answers("acme/iac"), *holder_answers("acme/iac", run, jobs)]
     _stub_apply(

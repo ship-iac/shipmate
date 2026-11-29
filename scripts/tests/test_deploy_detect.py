@@ -1352,13 +1352,13 @@ def test_an_open_stack_first_name_refuses_naming_the_cells_left_unapplied():
             [], [], {"apply / stacks/app / dev", "apply / x"}, [_cell("stacks/app", "dev-eu")]
         )
     assert str(exc_info.value) == (
-        "::error::deploy aborted: apply / stacks/app / dev, apply / x: in each, the segment after "
-        "`apply / ` is not an environment name, so no cell can be read from it as "
-        "`apply / <env> / <stack>` and its reviewed change was not applied. Read as "
-        "`apply / <stack> / <env>`, they name stacks/app. This deploy applies nothing, so these "
+        "::error::deploy aborted: apply / stacks/app / dev, apply / x: each is an apply check "
+        "whose name is not `apply / <env> / <stack>` with a valid environment name and a "
+        "non-empty stack, so no cell can be read from it and its reviewed change was not "
+        "applied. This deploy applies nothing, so these "
         "other cells of this merge are not applied either: stacks/app / dev-eu. Open a new pull "
-        "request that changes each of their stacks that still exists and every other listed stack "
-        + _PLANS_AFRESH
+        "request that changes each stack these checks were planned for and every other listed "
+        "stack " + _PLANS_AFRESH
     )
 
 
@@ -1369,24 +1369,11 @@ def test_an_unreadable_name_refuses_before_a_stranded_one():
     with pytest.raises(SystemExit) as exc_info:
         dd.refuse_stranded_checks([], ["stacks/app"], names, [])
     assert str(exc_info.value) == (
-        "::error::deploy aborted: apply / stacks/app / dev: in each, the segment after "
-        "`apply / ` is not an environment name, so no cell can be read from it as "
-        "`apply / <env> / <stack>` and its reviewed change was not applied. Read as "
-        "`apply / <stack> / <env>`, they name stacks/app. Open a new pull request that "
-        "changes each of their stacks that still exists and every other listed stack "
-        + _PLANS_AFRESH
-    )
-
-
-def test_an_unreadable_name_with_no_stack_first_reading_names_no_stack():
-    """Mutation: drop `if stacks else ""` -- the refusal reads `they name .`, red."""
-    with pytest.raises(SystemExit) as exc_info:
-        dd.refuse_stranded_checks([], [], {"apply / x"}, [])
-    assert str(exc_info.value) == (
-        "::error::deploy aborted: apply / x: in each, the segment after `apply / ` is not an "
-        "environment name, so no cell can be read from it as `apply / <env> / <stack>` and its "
-        "reviewed change was not applied. Open a new pull request that changes each of their "
-        "stacks that still exists and every other listed stack " + _PLANS_AFRESH
+        "::error::deploy aborted: apply / stacks/app / dev: each is an apply check whose name is "
+        "not `apply / <env> / <stack>` with a valid environment name and a non-empty stack, so "
+        "no cell can be read from it and its reviewed change was not applied. Open a new pull "
+        "request that changes each stack these checks were planned for and every other listed "
+        "stack " + _PLANS_AFRESH
     )
 
 
