@@ -5,8 +5,6 @@
 `apply-complete` reads that listing on stdin and prints one row per decided cell;
 `apply-complete plan <rows>` turns every attempt's rows into the `patch-checks` write plan;
 `apply-complete stranded <reasons>` refuses with the reasons no attempt resolved;
-`apply-complete unflip <first key>` reads that listing on stdin and prints the rows of lane 0's
-first stage, `<first key>`, for `apply-run.yml`'s `unflip` (`unflip`);
 `apply-complete own <by_wave> <stack> <env> <job id>` prints the `success` writes of one cell
 whose `apply` job `<job id>` succeeded and whose state is saved, for that cell's own `save` job
 (`own`).
@@ -48,8 +46,9 @@ A wave that did not run (a failed or skipped release, a failed earlier wave, a c
 started) lists one row under its literal `${{ matrix.environment }} / ${{ matrix.stack }}` name,
 since GitHub expands a matrix only for a job it starts, so its cells match nothing and are not
 run. That holds for every `skipped` wave; a `cancelled` wave may have started, so its missing
-cell is not run only when this attempt lists that literal row, `cancelled`, under this job's
-level and lists no cell of the same wave. Any other missing cell is a lost or lagging listing: it
+cell is not run only when this attempt lists that literal row concluded, `cancelled` or
+`skipped` (a cancel after the release skips the cell job), under this job's level and lists no
+cell of the same wave. Any other missing cell is a lost or lagging listing: it
 is retried. `plan` takes, per cell, a `success` row from any attempt; else a held row from any
 attempt; else the last row any attempt printed for it, so a resolved outcome an earlier attempt
 saw is written unless a later attempt listed the cell unresolved, which writes nothing. A cell
@@ -57,22 +56,10 @@ no attempt resolved gets no write, so a stale listing never turns a completed `s
 `queued`. Accepted limit: when every cell of a cancelled wave is missing while that literal row is
 listed, the cells are written `Not run` even if one started before the cancel; the check returns
 to `queued` either way, and only the title differs.
-
-`unflip` runs as `<caller> / run / unflip` and reads the first stage `<caller> / run / waves /
-lane 0 of <n> / <first key>`, `<n>` being `SHIPMATE_LANE_COUNT`, the run's lane count. It prints
-no row when that stage's `complete` job of this attempt concluded `success` or `skipped`;
-otherwise it classifies that stage as `skipped` only on evidence that it never ran:
-`SHIPMATE_WAVES_RESULT`, the caller's `waves` job result, is `skipped`, or this attempt lists,
-concluded, the stage's literal cell matrix row, lane 0's literal stage matrix row or the
-literal lane matrix row (`apply-gate.unexpanded_rows`). No job listed under `waves` is no
-evidence: the listing may lag. Otherwise it classifies the stage as started, so a missing cell
-is retried and, still missing, stranded: a listing that lags this job never writes `Not run`
-over a held cell.
 """
 
 import json
 import os
-import re
 import sys
 import unicodedata
 
@@ -111,10 +98,12 @@ def _row(check, ids, job=None):
 
 
 def unexpanded(jobs, level, attempt):
-    """Whether `jobs` holds a `cancelled` literal unexpanded cell matrix row of the stage path
-    `level` in run attempt `attempt`."""
+    """Whether `jobs` holds a literal unexpanded cell matrix row of the stage path `level` in
+    run attempt `attempt`, completed `cancelled` or `skipped`."""
     return any(
-        j.get("conclusion") == "cancelled" and j.get("run_attempt") == attempt
+        j.get("status") == "completed"
+        and j.get("conclusion") in ("skipped", "cancelled")
+        and j.get("run_attempt") == attempt
         for j in ag.unexpanded_rows(jobs, level)
     )
 
@@ -179,48 +168,6 @@ def classify(by_wave, results, jobs, level, attempt):
 def _own(jobs, job_id):
     """The listed job `job_id` of `jobs`, or {} when it is not listed."""
     return next((j for j in jobs if str(j.get("id")) == str(job_id)), {})
-
-
-def unflip(by_wave, jobs, job_id, key, lanes, waves_result=""):
-    """`(rows, unresolved)` of lane 0's first stage `key` for `unflip`, the listed job `job_id`
-    (module docstring), in a run of `lanes` lanes; `waves_result` is the caller's `waves` job
-    result. Exits `UNRESOLVED_EXIT` when `jobs` does not list that job; refuses one whose name
-    does not end in the segment `unflip`, a key that is not `apply-gate.STAGE`, or a `lanes`
-    that makes no `apply-gate.LANE` segment."""
-    own = _own(jobs, job_id)
-    if not own:
-        print(RETRY_PREFIX + "the run jobs listing does not list this unflip job", file=sys.stderr)
-        sys.exit(UNRESOLVED_EXIT)
-    name = own.get("name", "")
-    lane = f"{name.removesuffix('unflip')}waves / lane 0 of {lanes}"
-    if (
-        name.split(" / ")[-1] != "unflip"
-        or not re.fullmatch(ag.STAGE, key)
-        or not re.fullmatch(ag.LANE, lane.rpartition(" / ")[2])
-    ):
-        raise SystemExit(
-            "::error::unflip needs its own job named '... / unflip', a stage key and a lane count"
-        )
-    stage = f"{lane} / {key}"
-    attempt = own.get("run_attempt")
-    if any(
-        j.get("name") == f"{stage} / complete"
-        and j.get("run_attempt") == attempt
-        and j.get("conclusion") in ("success", "skipped")
-        for j in jobs
-    ):
-        return [], []
-    # Only positive evidence skips the stage: a lagging listing must not write `Not run` over
-    # a cell whose state may not be saved.
-    literal = [
-        *ag.unexpanded_rows(jobs, stage),
-        *ag.unexpanded_rows(jobs, lane, ag.UNEXPANDED_STAGE),
-        *ag.unexpanded_rows(jobs, lane.rpartition(" / ")[0], ag.UNEXPANDED_LANE),
-    ]
-    never = waves_result == "skipped" or any(
-        j.get("conclusion") and j.get("run_attempt") == attempt for j in literal
-    )
-    return classify(by_wave, {key: "skipped" if never else "started"}, jobs, stage, attempt)
 
 
 def error_line(job_id, repo):
@@ -380,20 +327,11 @@ def _print_rows(rows, unresolved):
         sys.exit(UNRESOLVED_EXIT)
 
 
-def _unflip_mode(key):
-    jobs = ag.parse_jsonl(sys.stdin)
-    by_wave = json.loads(os.environ["SHIPMATE_BY_WAVE_JSON"])
-    waves_result = os.environ.get("SHIPMATE_WAVES_RESULT", "")
-    lanes = os.environ.get("SHIPMATE_LANE_COUNT", "")
-    _print_rows(*unflip(by_wave, jobs, os.environ["SHIPMATE_JOB_ID"], key, lanes, waves_result))
-
-
 MODES = {
     "list": (0, list_jobs),
     "plan": (1, plan),
     "stranded": (1, stranded),
     "own": (4, own),
-    "unflip": (1, _unflip_mode),
 }
 
 
@@ -403,7 +341,7 @@ def main(argv=()):
         if len(argv) - 1 != count:
             raise SystemExit(
                 "::error::usage: apply-complete [list | plan <rows> | stranded <reasons> | "
-                "own <by_wave> <stack> <env> <job id> | unflip <first key>]"
+                "own <by_wave> <stack> <env> <job id>]"
             )
         mode(*argv[1:])
         return

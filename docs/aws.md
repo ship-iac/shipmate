@@ -263,7 +263,7 @@ prefix.
 Every engine workflow a consumer calls takes a `runs_on:` input whose default
 is `ubuntu-26.04-arm`. GitHub publishes no `ubuntu-latest`-style alias for
 arm64, so the default is a pinned label. The input sets the runner of every
-engine job but eighteen:
+engine job but seventeen:
 
 - `plan.yml`: `detect`, `plan` and `summary`.
 - `drift.yml`: `detect`, `drift` and `issues`.
@@ -275,9 +275,9 @@ engine job but eighteen:
 - `comment-ops.yml`: `ops`.
 - `release.yml`: `release`.
 
-The input does not reach eighteen jobs, which run on `ubuntu-slim` and run neither
+The input does not reach seventeen jobs, which run on `ubuntu-slim` and run neither
 `tofu` nor `terramate`: `claim`, `facts`, `defer`, `defer-auto`, `gate-hold` and `outcome` in `plan.yml`; `guard`,
-`queue` and `outcome` in `apply.yml`; `review`, `waiters`, `unflip` and `summary` in `apply-run.yml`; `summary` in `deploy.yml`; `entry` and
+`queue` and `outcome` in `apply.yml`; `review`, `waiters` and `summary` in `apply-run.yml`; `summary` in `deploy.yml`; `entry` and
 `complete` in `stage.yml`; and
 `guard` and `result` in `unlock.yml`.
 

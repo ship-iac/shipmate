@@ -290,9 +290,7 @@ as above, and step 5 runs in every consumer repository.
 - The App mints a fresh installation token per job and authors every
   `apply / <env> / <stack>` check (create pending, completed by the `save` job
   of the cell that applied it, or by the stage's `complete` job when the
-  stage's `entry` job or one of its cells failed or was cancelled, or in
-  `apply-run.yml`'s `unflip` job when lane 0's first stage's own `complete` did
-  not succeed and was not skipped), the
+  stage's `entry` job or one of its cells failed or was cancelled), the
   `shipmate / apply run` check that shows an apply run is running, the
   aggregate `shipmate / gate` commit status, the plan comment (a new one per
   plan), the `shipmate doctor` report, the apply result comments, the outcome

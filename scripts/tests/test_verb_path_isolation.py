@@ -86,7 +86,6 @@ APPLY_JOBS = {
         "detect",
         "lock",
         "waves",
-        "unflip",
         "summary",
     },
 }

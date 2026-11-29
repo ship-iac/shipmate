@@ -533,7 +533,7 @@ for the bare one, so a cell planned before the change and applied
 after it reads its variables and its envelope from a different environment.
 Re-plan after such a change. A mis-binding is a separate failure, refused by the
 pre-flight of §`this apply would bind GitHub Environment(s) that do not exist`
-before any wave starts.
+before the stage that binds it applies.
 
 ### `plan-cell needs the expected-head input`, or `The plan would describe a tree nobody reviewed`
 
@@ -694,9 +694,19 @@ stack.
 
 ### `this apply would bind GitHub Environment(s) that do not exist`
 
-The apply run stopped in its pre-flight, before the stage applied: `lock` for
-an apply run's first populated env-level, a stage's `entry` for a later level,
-another lane's first stage, or a merge deploy. The error names
+An apply run, merge deploy or unlock run stopped in an environment pre-flight,
+before any cell bound it:
+
+- In an apply run, `lock` verifies the environments of the first populated
+  env-level, across every lane.
+- In an apply run and a merge deploy, the `entry` of each lane's first stage of
+  an env-level, lane 0's first level included, verifies that whole lane-level.
+- The `entry` of each later stage of the same env-level verifies its own stage
+  key.
+- A `shipmate unlock` run's `detect` runs the same pre-flight over the cells it
+  unlocks and refuses with the same text.
+
+The error names
 every environment the applies would have bound that the repository does not have.
 
 Why the pre-flight refuses instead of warning: GitHub creates a missing environment
@@ -3384,9 +3394,9 @@ Nothing was dispatched. As for a plan, push the branch to this repository
 
 ### Every engine job fails before its first step
 
-All twenty-one jobs that bind `shipmate-engine` fail before any step runs: `plan.yml`
+All twenty jobs that bind `shipmate-engine` fail before any step runs: `plan.yml`
 `claim`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome`, `comment-ops.yml` `ops`, `apply.yml` `queue` and `outcome`,
-`apply-run.yml` `review`, `waiters`, `lock`, `unflip` and `summary`, `stage.yml` `entry`
+`apply-run.yml` `review`, `waiters`, `lock` and `summary`, `stage.yml` `entry`
 and `complete`, `cell.yml` `save`, `deploy.yml` `summary` and `replan`,
 `drift.yml` `issues` and `release.yml` `release`. No `shipmate / gate` status,
 plan, doctor or apply comment, or comment reply is written, and no cell lock is released.
@@ -3427,26 +3437,44 @@ back to `queued`, titled with the outcome; the plan summary is unchanged
 - `Cancelled`: the cell's job was cancelled, by a cancel of the run or by a
   newer apply run of the pull request (§`cancelled an apply run of this pull
   request waiting at an older head`). Comment `shipmate apply`.
-- `Not run`: the cell's job never started: its stage's `entry` job failed
-  after the release, or the run was cancelled before the cell started. Fix what
+- `Not run`: the job listing shows no start of the cell's job: its stage's
+  `entry` job failed after release began, or lost its runner at any step so no
+  `phase` reached `complete`, or the run was cancelled before the cell started. Fix what
   stopped the stage, then comment `shipmate apply`.
 - `Not applied (<conclusion>)`: the job ended with another conclusion, such as
   `timed_out` or a rejected environment approval. Comment `shipmate apply`.
 
 A successful apply of the cell completes the check `success` and restores its
-plan title; a check whose record holds no title, or that has no summary, keeps `Failed: ...`
-after the success. A check that stays `in_progress` after its run ended was left by a
-run that died, or by a completion whose jobs listing never showed the cell's
-job (`the retries were exhausted and these apply checks are left pending`). An
-apply run whose `waves` job fails before listing any job leaves lane 0's first
-stage this way: `lock` flipped those checks, and `unflip` fails with that
-annotation because it lists no job of their cells. Follow
+plan title; a check whose record holds no title, or that has no summary, keeps
+its current title after the success. An apply run that ends before a stage's
+`entry` job started, or whose `entry` recorded a refusal, leaves that stage's
+checks with the status and title they had. An `entry` that loses its runner at
+any step is the exception: the stage's `complete` writes `Not run` as the
+fallback for each cell with no other evidence (an earlier `success` or a hold
+takes precedence), on a first attempt of a pre-merge apply run whose pull
+request has not merged, or in a merge deploy. A pre-merge apply run that is a
+re-run, or whose pull request reads merged, writes only `success` and held
+entries, so a check this or an earlier attempt released stays `in_progress`; a
+merge deploy still writes `Not run`. For a check left `in_progress` this way,
+follow
+[Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
+Whether a later `auto` run holds a `Not run` cell is decided by CONTRACT.md
+§`apply_mode: auto`, Attempted cells. A check that stays `in_progress` and is
+titled `State not saved` is a deliberate hold, not a dead run: follow
+[`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
+first. Any other check that stays `in_progress` after its run ended was left by
+a run that died, or by a stage's `complete` job that failed, whatever the stage,
+such as one whose jobs listing never showed the cell's job
+(`the retries were exhausted and these apply checks are left pending`). Follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
-for those checks. The
-next apply reads that run: a bare or targeted `shipmate apply` applies the cell
-when the run never applied it, and an `auto` run holds it as attempted when that check is the cell's newest and the run would otherwise apply it, and under a newer autoplan re-plan check applies it like a bare apply (CONTRACT.md §`apply_mode: auto`, Attempted cells; §`⚪ held, an earlier apply run did not apply these cells`). Otherwise the
-apply refuses with one of the sentences in §An apply refused an apply check
-another run holds in progress; follow the remedy that sentence names.
+for those checks. The next apply reads that run: a bare or targeted
+`shipmate apply` applies the cell when the run never applied it, and an `auto`
+run holds it as attempted when that check is the cell's newest and the run would
+otherwise apply it, and under a newer autoplan re-plan check applies it like a
+bare apply (CONTRACT.md §`apply_mode: auto`, Attempted cells;
+§`⚪ held, an earlier apply run did not apply these cells`). Otherwise the apply
+refuses with one of the sentences in §An apply refused an apply check another
+run holds in progress; follow the remedy that sentence names.
 
 ### An apply check never completes after a successful apply
 
@@ -3599,8 +3627,8 @@ The annotation starts `deploy refused:` and names, per cause, the cells with
 an apply check `in_progress` under a run other than this deploy, the newest or an
 older one under a newer re-plan check. It ends
 naming every other pending cell of the merge, which the refused deploy does not
-apply either. A stage's `entry` job flips a cell's check to `in_progress` with a link to its run (in an
-apply run, `lock` flips lane 0's first stage instead), and that run's completion writes it again. A gate-bypassing merge while
+apply either. A stage's `entry` job flips a cell's check to `in_progress` with a link to its run, and that
+run's completion writes it again. A gate-bypassing merge while
 that run is live, or a run that ended before its completion wrote the check,
 leaves the check `in_progress` on the merged head. The deploy reads the linked
 run before it applies the cell: a live run may still apply it, and an ended one

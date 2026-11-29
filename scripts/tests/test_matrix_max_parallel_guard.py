@@ -67,9 +67,9 @@ _STAGES = {
     "levels": "${{ needs.detect.outputs.levels }}",
 }
 
-#: Each caller's whole `waves` `with:`. The pre-merge apply passes its pull request and `lock`'s
-#: snapshot of the first level; the merge deploy passes the merged pull request with
-#: `deploy: true`, so each cell refuses only a lock another pull request holds.
+#: Each caller's whole `waves` `with:`. The pre-merge apply passes its pull request; the merge
+#: deploy passes the merged pull request with `deploy: true`, so each cell refuses only a lock
+#: another pull request holds. Neither passes a snapshot: every lane's first stage takes its own.
 EXPECTED_WAVES_WITH = {
     "apply-run.yml": {
         **_STAGES,
@@ -78,13 +78,11 @@ EXPECTED_WAVES_WITH = {
         "auto": "${{ inputs.auto }}",
         "provenance_run": "${{ needs.detect.outputs.provenance_run }}",
         "base_sha": "${{ needs.detect.outputs.base_sha }}",
-        "by_wave": "${{ needs.lock.outputs.by_wave }}",
     },
     "deploy.yml": {
         **_STAGES,
         **_PASS_THROUGH,
         "pr_number": "${{ needs.detect.outputs.pr_number }}",
-        "by_wave": "",
         "deploy": True,
     },
 }
@@ -100,17 +98,16 @@ _CALL_PASS_THROUGH = {
     "deploy": "${{ inputs.deploy }}",
 }
 
-#: `waves.yml`'s whole `lane` `with:`. Only lane 0 takes the caller's `by_wave`.
+#: `waves.yml`'s whole `lane` `with:`.
 EXPECTED_LANE_WITH = {
     "stages": "${{ toJSON(matrix.stages) }}",
     "keys": "${{ toJSON(matrix.keys) }}",
     "counts": "${{ toJSON(matrix.counts) }}",
     "levels": "${{ inputs.levels }}",
-    "by_wave": "${{ matrix.lane == 0 && inputs.by_wave || '' }}",
     **_CALL_PASS_THROUGH,
 }
 
-#: `lane.yml`'s whole `stage` `with:`. Only level 0's stages take the caller's `by_wave`.
+#: `lane.yml`'s whole `stage` `with:`.
 EXPECTED_STAGE_WITH = {
     "level_waves": "${{ fromJSON(inputs.levels)[matrix.level] }}",
     "key": "${{ matrix.key }}",
@@ -118,7 +115,6 @@ EXPECTED_STAGE_WITH = {
     "first": "${{ matrix.first }}",
     "keys": "${{ inputs.keys }}",
     "counts": "${{ inputs.counts }}",
-    "by_wave": "${{ matrix.level == 0 && inputs.by_wave || '' }}",
     **_CALL_PASS_THROUGH,
 }
 
@@ -128,7 +124,6 @@ _OPTIONAL = {
     "provenance_run": {"required": False, "type": "string", "default": ""},
     "base_sha": {"required": False, "type": "string", "default": ""},
     "deploy": {"required": False, "type": "boolean", "default": False},
-    "by_wave": {"required": False, "type": "string", "default": ""},
 }
 _REQUIRED = {
     "head_sha": {"required": True, "type": "string"},
@@ -200,7 +195,8 @@ def test_every_matrix_job_carries_exactly_this_strategy():
 
 def test_the_stage_workflows_take_no_cap():
     """Mutations: declare a `max_parallel` input on `stage.yml`; make `waves.yml`'s `tools`
-    optional; `stage.yml`'s `n` of type `string`; make `lane.yml`'s `keys` optional."""
+    optional; `stage.yml`'s `n` of type `string`; make `lane.yml`'s `keys` optional; declare an
+    optional `by_wave` input on `stage.yml`."""
     found = {w: workflow_yaml(w)["on"]["workflow_call"]["inputs"] for w in EXPECTED_INPUTS}
     assert found == EXPECTED_INPUTS
 
@@ -213,9 +209,9 @@ def test_the_stage_workflows_publish_no_output():
 
 def test_no_stage_call_passes_a_cap():
     """Mutations: pass `max_parallel` in `deploy.yml`'s `waves` call; drop `deploy: true`
-    from it; pass `deploy` in `apply-run.yml`'s; `by_wave: ''` in `apply-run.yml`'s, so the
-    first stage snapshots again; `matrix.level == 1` in `lane.yml`'s `by_wave`; `matrix.lane == 1`
-    in `waves.yml`'s."""
+    from it; pass `deploy` in `apply-run.yml`'s; pass `by_wave: ${{ needs.lock.outputs.by_wave }}`
+    in `apply-run.yml`'s; pass `by_wave: ''` in `deploy.yml`'s; pass
+    `by_wave: ${{ matrix.level == 0 && inputs.by_wave || '' }}` in `lane.yml`'s."""
     found = {
         workflow: job["with"]
         for workflow in ("apply-run.yml", "deploy.yml")

@@ -182,7 +182,6 @@ ENGINE_BOUND_JOBS = {
     ("apply-run.yml", "review"),
     ("apply-run.yml", "waiters"),
     ("apply-run.yml", "lock"),
-    ("apply-run.yml", "unflip"),
     ("apply-run.yml", "summary"),
     ("apply.yml", "queue"),
     ("apply.yml", "outcome"),

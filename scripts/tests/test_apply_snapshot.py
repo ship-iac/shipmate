@@ -225,7 +225,8 @@ def test_a_failed_listing_fails_the_snapshot_step(
     `listed` case is the control. Mutations: delete the failed listing's `exit 1` -> `failed`
     exits 0; delete its `::error::` line -> `failed` prints nothing on stdout; pass `--counted`
     whatever `COUNTED` holds -> the counted page call is sent; delete its `refusal=` line ->
-    `failed` writes no refusal, which lets `unflip` run over a run that flipped nothing."""
+    `failed` writes no refusal, so `lock`'s `refusal` output and the result comment name no
+    cause."""
     proc, calls = run_with_gate_gh(
         tmp_path,
         step_by("apply-snapshot", id="snap")["run"],
