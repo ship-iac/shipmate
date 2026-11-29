@@ -46,8 +46,9 @@ A wave that did not run (a failed or skipped release, a failed earlier wave, a c
 started) lists one row under its literal `${{ matrix.environment }} / ${{ matrix.stack }}` name,
 since GitHub expands a matrix only for a job it starts, so its cells match nothing and are not
 run. That holds for every `skipped` wave; a `cancelled` wave may have started, so its missing
-cell is not run only when this attempt lists that literal row, `cancelled`, under this job's
-level and lists no cell of the same wave. Any other missing cell is a lost or lagging listing: it
+cell is not run only when this attempt lists that literal row concluded, `cancelled` or
+`skipped` (a cancel after the release skips the cell job), under this job's level and lists no
+cell of the same wave. Any other missing cell is a lost or lagging listing: it
 is retried. `plan` takes, per cell, a `success` row from any attempt; else a held row from any
 attempt; else the last row any attempt printed for it, so a resolved outcome an earlier attempt
 saw is written unless a later attempt listed the cell unresolved, which writes nothing. A cell
@@ -97,10 +98,10 @@ def _row(check, ids, job=None):
 
 
 def unexpanded(jobs, level, attempt):
-    """Whether `jobs` holds a `cancelled` literal unexpanded cell matrix row of the stage path
-    `level` in run attempt `attempt`."""
+    """Whether `jobs` holds a concluded literal unexpanded cell matrix row of the stage path
+    `level` in run attempt `attempt`, `cancelled` or `skipped` alike."""
     return any(
-        j.get("conclusion") == "cancelled" and j.get("run_attempt") == attempt
+        j.get("conclusion") and j.get("run_attempt") == attempt
         for j in ag.unexpanded_rows(jobs, level)
     )
 
