@@ -2362,6 +2362,47 @@ def test_the_held_check_apply_complete_writes_refuses_as_a_state_loss(tmp_path, 
     )
 
 
+@pytest.mark.parametrize(
+    "stage", ["deploy / waves / L0-W0", "deploy / waves / lane 1 of 2 / L0-W0"], ids=["m36", "lane"]
+)
+@pytest.mark.parametrize(
+    ("save", "cause", "unsaved"), [("success", "saved", []), ("failure", "ended", [1])]
+)
+def test_holder_state_and_unsaved_read_rows_with_and_without_a_lane(
+    monkeypatch, stage, save, cause, unsaved
+):
+    """An earlier attempt's rows may predate the lanes; `cell_part` reads either shape.
+    Mutation: `cell_part`'s pattern requires `LANE` before the stage -- the `m36` cases
+    read no row: `ended` and `[]`, red."""
+    monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/iac")
+    applied = [{"name": n, "conclusion": "success"} for n in ("Pre-apply check", "Apply the cell")]
+    listing = [
+        {
+            "id": 6,
+            "run_attempt": 1,
+            "name": f"{stage} / dev-eu / stacks/app / apply",
+            "status": "completed",
+            "conclusion": "success",
+            "started_at": "2026-11-17T19:44:19Z",
+            "steps": applied,
+        },
+        {
+            "id": 7,
+            "run_attempt": 1,
+            "name": f"{stage} / dev-eu / stacks/app / save",
+            "status": "completed",
+            "conclusion": save,
+            "started_at": "2026-11-17T19:44:46Z",
+            "steps": [],
+        },
+    ]
+    check = {"id": 1, "details_url": f"https://github.com/acme/iac/actions/runs/{HOLDER}"}
+    runs = {HOLDER: ("ended", listing)}
+    assert dd.ad.holder_state("acme/iac", _cell("stacks/app"), check, runs) == (cause, HOLDER)
+    assert dd.ad.ag.unsaved(listing, "stacks/app", "dev-eu") == unsaved
+
+
 _GH_500 = SystemExit("::error::gh api repos/acme/iac/actions/runs/77 failed\nHTTP 500: boom")
 
 

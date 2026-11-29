@@ -155,14 +155,18 @@ def matching(name, digest):
 
 
 def _cell(stack, env, own):
-    """`{"apply": [...], "save": [...]}`, the cell's rows in any stage under this job's caller in
-    the run's `filter=all` listing; refuses when the listing fails or does not list this job."""
+    """`{"apply": [...], "save": [...]}`, the cell's rows in any lane and stage under this job's
+    caller in the run's `filter=all` listing; refuses when the listing fails, does not list this
+    job, or lists it outside a lane."""
     repo, run_id = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_RUN_ID"]
     jobs = listed_jobs(repo, run_id, counted=True, job_filter="all")
     prefix = ag.stage_prefix(ag.level_of(jobs or [], os.environ["JOB_ID"]))
     if not prefix:
         refuse("the run's job listing failed or does not list this job", [own])
-    return ag.cell_rows_any_stage(jobs, prefix, stack, env)
+    try:
+        return ag.cell_rows_any_stage(jobs, prefix, stack, env)
+    except ValueError as exc:
+        refuse(str(exc), [own])
 
 
 def _unsaved(cell, stack, env, own):

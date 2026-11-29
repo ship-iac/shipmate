@@ -45,8 +45,8 @@ concurrency:
   queue: max
 jobs:
   review:
-    # No `if:`: reads the decision server-side for every form `apply.yml` admits to the call,
-    # and with `detect` binds `ref` to the open PR's head (CONTRACT.md §Comment-ops).
+    # No `if:`: reads the decision server-side for every admitted run, and with `detect` binds
+    # `ref` to the open PR's head (CONTRACT.md §Comment-ops).
     runs-on: ubuntu-slim
     # Reaches the App key the same way `summary` does.
     environment: { name: shipmate-engine, deployment: false }
@@ -360,6 +360,7 @@ jobs:
         with:
           mode: unflip
           first-key: ${{ fromJSON(needs.detect.outputs.lanes)[0].keys[0] }}
+          lane-count: ${{ fromJSON(needs.detect.outputs.lanes)[0].of }}
           waves-result: ${{ needs.waves.result }}
           by-wave: ${{ needs.lock.outputs.by_wave || steps.resnap.outputs.by_wave }}
           job-id: ${{ job.check_run_id }}

@@ -41,7 +41,7 @@ def _r(id_, ref=_OLD, by_app=True, status="pending", comment="11"):
 def _j(*statuses):
     """Wave cells of the `run` call, named as a jobs listing names them."""
     return [
-        {"name": f"apply / run / waves / L0-W0 / dev / s{i} / apply", "status": s}
+        {"name": f"apply / run / waves / lane 0 of 1 / L0-W0 / dev / s{i} / apply", "status": s}
         for i, s in enumerate(statuses)
     ]
 
@@ -79,8 +79,9 @@ def _marked(comments, marker):
 @pytest.fixture
 def gh(monkeypatch):
     """Run `main` against recorded reads; returns the recorder. Set `runs`, `complete`, `jobs`
-    ({id: (jobs, complete)}), `own_jobs` (this run's listings, one per read, the last repeated)
-    and `heads` (one per read) before calling `go`."""
+    ({id: (jobs, complete)}, or a list of them, one per read, the last repeated), `own_jobs`
+    (this run's listings, one per read, the last repeated) and `heads` (one per read) before
+    calling `go`."""
     for k, v in {
         "GITHUB_SERVER_URL": "https://github.com",
         "GITHUB_REPOSITORY": "o/r",
@@ -113,7 +114,8 @@ def gh(monkeypatch):
 
     def run_jobs(repo, run_id):
         rec.job_reads.append(run_id)
-        return _next(rec.own_jobs) if run_id == 50 else rec.jobs.get(run_id, ([], False))
+        listed = rec.own_jobs if run_id == 50 else rec.jobs.get(run_id, ([], False))
+        return _next(listed if isinstance(listed, list) else [listed])
 
     def pr_head(repo, pr):
         return rec.heads.pop(0), False, "open"
@@ -195,13 +197,42 @@ def test_a_run_at_the_live_head_is_kept_and_named(gh):
 
 
 def test_an_incomplete_runs_listing_cancels_nothing_and_says_the_run_may_wait(gh):
-    """Mutation: drop the `not complete` return -- red (40 cancelled)."""
+    """Only this run's own jobs are read. Mutation: drop the `not complete` return -- red (40
+    cancelled)."""
     gh.runs, gh.complete = [_r(40)], False
     gh.jobs = {40: (_j("waiting"), True)}
     gh.go()
     assert gh.cancels == []
-    assert gh.job_reads == []
+    assert gh.job_reads == [50]
     assert gh.posts == _reply(_INCOMPLETE)
+
+
+def test_an_incomplete_runs_listing_says_nothing_once_its_own_call_holds_the_group(gh):
+    """This run's own `review` is running, so it waits behind no run. Mutation: say the may-wait
+    sentence whatever `own_waits` reads (`waits = True`) -- red (posted)."""
+    gh.runs, gh.complete = [_r(40)], False
+    gh.own_jobs = [([_QUEUE, _rv("in_progress")], True)]
+    gh.go()
+    assert (gh.cancels, gh.posts, gh.job_reads) == ([], [], [50])
+
+
+@pytest.mark.parametrize(
+    "again",
+    [
+        pytest.param(([_rv("completed"), *_j("in_progress")], True), id="approved"),
+        pytest.param((_j("waiting"), False), id="incomplete"),
+    ],
+)
+def test_a_stale_run_that_stopped_waiting_before_its_cancel_is_kept(gh, again):
+    """Run 40 read idle, then its approval arrived (or its jobs could not all be listed again)
+    before the cancel; it is read again right before the cancel and kept. Mutations: cancel
+    without the re-read (`_still_idle` returns True unread) -- red (both cases cancelled); drop the
+    completeness check of the re-read -- red (incomplete cancelled)."""
+    gh.runs = [_r(40)]
+    gh.jobs = {40: [(_j("waiting"), True), again]}
+    gh.go()
+    assert gh.cancels == []
+    assert gh.job_reads == [40, 40, 50]
 
 
 def test_a_run_shipmate_did_not_dispatch_is_never_cancelled_and_is_named_so(gh):
@@ -242,9 +273,10 @@ def test_an_incomplete_jobs_listing_keeps_its_run(gh):
 
 
 def test_a_run_with_no_unfinished_job_is_kept(gh):
-    """Mutation: `idle` returns `all(...)` without `bool(unfinished)` -- red (cancelled)."""
+    """Its call lists only finished jobs and no cell. Mutation: drop `unfinished and` from
+    `idle`'s held check -- red (cancelled)."""
     gh.runs = [_r(40)]
-    gh.jobs = {40: (_j("completed", "completed"), True)}
+    gh.jobs = {40: ([_rv("completed"), _job("summary", "completed")], True)}
     gh.go()
     assert gh.cancels == []
     assert gh.posts == []
@@ -301,8 +333,17 @@ def test_the_holder_is_named_over_an_older_waiting_run_and_cancels_share_one_rep
     gh.runs = [_r(30, ref=_HEAD), _r(40), _r(45, ref=_HEAD), _r(60, ref=_HEAD)]
     gh.jobs = {
         30: ([_rv("pending")], True),
-        40: ([_rv("completed"), _job("waves / L0-W0 / dev / app / apply", "waiting")], True),
-        45: ([_rv("completed"), _job("waves / L0-W0 / dev / app / apply", "in_progress")], True),
+        40: (
+            [_rv("completed"), _job("waves / lane 0 of 1 / L0-W0 / dev / app / apply", "waiting")],
+            True,
+        ),
+        45: (
+            [
+                _rv("completed"),
+                _job("waves / lane 0 of 1 / L0-W0 / dev / app / apply", "in_progress"),
+            ],
+            True,
+        ),
         60: ([_rv("pending")], True),
     }
     gh.go()
@@ -329,12 +370,11 @@ def test_an_auto_run_posts_only_its_cancel_sentences(gh, monkeypatch):
     gh.go()
     assert gh.cancels == [_cancel(40)]
     assert gh.posts == _reply(_CANCELLED.format(40))
-    assert (gh.job_reads, gh.sleeps) == ([40, 45], [])
+    assert (gh.job_reads, gh.sleeps) == ([40, 45, 40], [])
 
 
 def test_an_auto_run_that_cancelled_nothing_posts_nothing(gh, monkeypatch):
-    """`_while_waiting` and `reply`'s `SHIPMATE_AUTO` branch each drop holder 45, so no single
-    mutation reddens this test; the next test pins that branch."""
+    """Mutation: drop `auto or` from `_while_waiting` -- red (holder 45 named)."""
     gh.runs = [_r(45, ref=_HEAD)]
     gh.jobs = {45: ([_rv("in_progress")], True)}
     monkeypatch.setenv("SHIPMATE_AUTO", "true")
@@ -343,11 +383,12 @@ def test_an_auto_run_that_cancelled_nothing_posts_nothing(gh, monkeypatch):
 
 
 def test_an_auto_run_with_an_incomplete_runs_listing_posts_nothing(gh, monkeypatch):
-    """Mutation: drop the `SHIPMATE_AUTO` branch of `reply` -- red (the may-wait reply posted)."""
+    """An `auto` run reads none of its own jobs. Mutation: drop `not auto and` from `queue`'s
+    incomplete-listing branch -- red (own jobs read)."""
     gh.runs, gh.complete = [_r(40)], False
     monkeypatch.setenv("SHIPMATE_AUTO", "true")
     gh.go()
-    assert (gh.cancels, gh.posts) == ([], [])
+    assert (gh.cancels, gh.posts, gh.job_reads) == ([], [], [])
 
 
 def test_a_run_whose_own_call_ended_names_no_untrusted_run(gh):
@@ -426,7 +467,12 @@ def test_a_malformed_jobs_listing_keeps_its_run_and_the_queue_still_replies(gh, 
     import _shipmate
 
     listings = {
-        40: [{"name": "apply / run / waves / L0-W0 / prod / app / apply", "status": "waiting"}],
+        40: [
+            {
+                "name": "apply / run / waves / lane 0 of 1 / L0-W0 / prod / app / apply",
+                "status": "waiting",
+            }
+        ],
         45: [{"name": "apply / run / review", "status": "in_progress"}, {"status": "pending"}],
     }
 
@@ -452,7 +498,12 @@ def test_a_jobs_listing_short_of_its_count_cancels_nothing(gh, monkeypatch):
     import _shipmate
 
     def gh_run(argv):
-        jobs = [{"name": "apply / run / waves / L0-W0 / prod / app / apply", "status": "waiting"}]
+        jobs = [
+            {
+                "name": "apply / run / waves / lane 0 of 1 / L0-W0 / prod / app / apply",
+                "status": "waiting",
+            }
+        ]
         return json.dumps({"total_count": 2, "jobs": jobs})
 
     monkeypatch.setattr(aq, "run_jobs", lambda repo, rid: _shipmate.run_jobs(repo, rid, gh_run))
@@ -473,7 +524,7 @@ def test_a_run_whose_summary_waits_after_its_cells_applied_is_kept(gh):
     gh.runs, gh.jobs = _stale(
         [
             _rv("completed"),
-            _job("waves / L0-W0 / dev / app / apply", "completed"),
+            _job("waves / lane 0 of 1 / L0-W0 / dev / app / apply", "completed"),
             _job("summary", "pending"),
         ]
     )
@@ -488,9 +539,9 @@ def test_a_wave_pending_on_its_cell_group_after_an_earlier_wave_applied_is_kept(
     gh.runs, gh.jobs = _stale(
         [
             _rv("completed"),
-            _job("waves / L0-W0 / dev / dns / apply", "completed"),
-            _job("waves / L1-W0 / dev / app / apply", "pending"),
-            _save("waves / L1-W0 / dev / app", "pending"),
+            _job("waves / lane 0 of 1 / L0-W0 / dev / dns / apply", "completed"),
+            _job("waves / lane 0 of 1 / L1-W0 / dev / app / apply", "pending"),
+            _save("waves / lane 0 of 1 / L1-W0 / dev / app", "pending"),
         ]
     )
     gh.go()
@@ -512,7 +563,7 @@ def test_a_run_whose_cell_waits_on_an_approval_is_cancelled(gh):
         [
             _rv("completed"),
             _job("detect", "completed"),
-            _job("waves / L0-W0 / prod / app / apply", "waiting"),
+            _job("waves / lane 0 of 1 / L0-W0 / prod / app / apply", "waiting"),
         ]
     )
     gh.go()
@@ -526,8 +577,8 @@ def test_a_cell_waiting_on_an_approval_with_its_save_row_is_cancelled(gh):
     gh.runs, gh.jobs = _stale(
         [
             _rv("completed"),
-            _job("waves / L0-W0 / prod / app / apply", "waiting"),
-            _save("waves / L0-W0 / prod / app", "pending"),
+            _job("waves / lane 0 of 1 / L0-W0 / prod / app / apply", "waiting"),
+            _save("waves / lane 0 of 1 / L0-W0 / prod / app", "pending"),
         ]
     )
     gh.go()
@@ -540,8 +591,8 @@ def test_a_save_listing_a_step_keeps_the_run(gh):
     gh.runs, gh.jobs = _stale(
         [
             _rv("completed"),
-            _job("waves / L0-W0 / prod / app / apply", "waiting"),
-            _save("waves / L0-W0 / prod / app", "pending", ["Set up job"]),
+            _job("waves / lane 0 of 1 / L0-W0 / prod / app / apply", "waiting"),
+            _save("waves / lane 0 of 1 / L0-W0 / prod / app", "pending", ["Set up job"]),
         ]
     )
     gh.go()
@@ -551,10 +602,14 @@ def test_a_save_listing_a_step_keeps_the_run(gh):
 def test_a_save_listed_without_steps_keeps_the_run(gh):
     """A listing that omits `steps` does not show the `save` unstarted. Mutation: read a
     missing `steps` as none (`not job.get("steps")`) -- red (cancelled)."""
-    save = _save("waves / L0-W0 / prod / app", "pending")
+    save = _save("waves / lane 0 of 1 / L0-W0 / prod / app", "pending")
     del save["steps"]
     gh.runs, gh.jobs = _stale(
-        [_rv("completed"), _job("waves / L0-W0 / prod / app / apply", "waiting"), save]
+        [
+            _rv("completed"),
+            _job("waves / lane 0 of 1 / L0-W0 / prod / app / apply", "waiting"),
+            save,
+        ]
     )
     gh.go()
     assert gh.cancels == []
@@ -566,8 +621,8 @@ def test_a_save_queued_after_its_apply_completed_keeps_the_run(gh):
     gh.runs, gh.jobs = _stale(
         [
             _rv("completed"),
-            _job("waves / L0-W0 / prod / app / apply", "completed"),
-            _save("waves / L0-W0 / prod / app", "queued"),
+            _job("waves / lane 0 of 1 / L0-W0 / prod / app / apply", "completed"),
+            _save("waves / lane 0 of 1 / L0-W0 / prod / app", "queued"),
         ]
     )
     gh.go()
@@ -580,8 +635,8 @@ def test_a_save_in_progress_keeps_the_run(gh):
     gh.runs, gh.jobs = _stale(
         [
             _rv("completed"),
-            _job("waves / L0-W0 / prod / app / apply", "completed"),
-            _save("waves / L0-W0 / prod / app", "in_progress", ["Set up job"]),
+            _job("waves / lane 0 of 1 / L0-W0 / prod / app / apply", "completed"),
+            _save("waves / lane 0 of 1 / L0-W0 / prod / app", "in_progress", ["Set up job"]),
         ]
     )
     gh.go()
@@ -596,7 +651,7 @@ def test_a_cell_under_a_caller_name_holding_a_separator_keeps_the_run(gh):
         [
             {"name": "outer / apply / run / review", "status": "completed"},
             {
-                "name": "outer / apply / run / waves / L0-W0 / prod / app / apply",
+                "name": "outer / apply / run / waves / lane 0 of 1 / L0-W0 / prod / app / apply",
                 "status": "waiting",
             },
         ]
@@ -611,8 +666,8 @@ def test_a_waiting_release_job_is_not_a_cell_and_keeps_the_run(gh):
     gh.runs, gh.jobs = _stale(
         [
             _rv("completed"),
-            _job("waves / L0-W0 / prod / app / apply", "waiting"),
-            _job("waves / L0-W1 / entry", "waiting"),
+            _job("waves / lane 0 of 1 / L0-W0 / prod / app / apply", "waiting"),
+            _job("waves / lane 0 of 1 / L0-W1 / entry", "waiting"),
         ]
     )
     gh.go()
@@ -625,8 +680,8 @@ def test_a_run_with_one_cell_waiting_and_one_pending_is_kept(gh):
     gh.runs, gh.jobs = _stale(
         [
             _rv("completed"),
-            _job("waves / L0-W0 / prod / a / apply", "waiting"),
-            _job("waves / L0-W0 / prod / b / apply", "pending"),
+            _job("waves / lane 0 of 1 / L0-W0 / prod / a / apply", "waiting"),
+            _job("waves / lane 0 of 1 / L0-W0 / prod / b / apply", "pending"),
         ]
     )
     gh.go()
@@ -645,13 +700,13 @@ def test_a_run_left_only_in_outcome_is_not_named(gh):
 
 def test_a_pending_cell_of_env_run_and_stack_review_is_not_the_group_wait(gh):
     """Env `run` and root stack `review` give a cell named
-    `apply / run / waves / L1-W0 / run / review / apply`. Mutation: match the review job by
-    `"run / review" in job["name"]` -- red (cancelled)."""
+    `apply / run / waves / lane 0 of 1 / L1-W0 / run / review / apply`. Mutation: match the review
+    job by `"run / review" in job["name"]` -- red (cancelled)."""
     gh.runs, gh.jobs = _stale(
         [
             _rv("completed"),
-            _job("waves / L0-W0 / dev / dns / apply", "completed"),
-            _job("waves / L1-W0 / run / review / apply", "pending"),
+            _job("waves / lane 0 of 1 / L0-W0 / dev / dns / apply", "completed"),
+            _job("waves / lane 0 of 1 / L1-W0 / run / review / apply", "pending"),
         ]
     )
     gh.go()
@@ -664,7 +719,7 @@ def test_a_waiting_job_that_is_not_a_cell_keeps_the_run(gh):
     gh.runs, gh.jobs = _stale(
         [
             _rv("completed"),
-            _job("waves / L0-W0 / dev / app / apply", "completed"),
+            _job("waves / lane 0 of 1 / L0-W0 / dev / app / apply", "completed"),
             _job("summary", "waiting"),
         ]
     )
@@ -709,7 +764,10 @@ def _behind(own_jobs):
         {
             40: (_j("waiting"), True),
             45: (
-                [_rv("completed"), _job("waves / L0-W0 / dev / app / apply", "in_progress")],
+                [
+                    _rv("completed"),
+                    _job("waves / lane 0 of 1 / L0-W0 / dev / app / apply", "in_progress"),
+                ],
                 True,
             ),
         },
@@ -724,7 +782,7 @@ def test_a_run_whose_own_call_waits_names_the_holder(gh):
     gh.go()
     assert gh.cancels == [_cancel(40)]
     assert gh.posts == _held(_WAITS.format(45), _CANCELLED.format(40))
-    assert (gh.job_reads, gh.sleeps) == ([40, 45, 50], [])
+    assert (gh.job_reads, gh.sleeps) == ([40, 45, 40, 50], [])
 
 
 def test_a_run_already_holding_the_group_names_no_run(gh):
@@ -754,7 +812,7 @@ def test_a_review_listed_on_the_second_own_listing_names_the_holder(gh):
     gh.go()
     assert gh.cancels == [_cancel(40)]
     assert gh.posts == _held(_WAITS.format(45), _CANCELLED.format(40))
-    assert (gh.job_reads, gh.sleeps) == ([40, 45, 50, 50], [3])
+    assert (gh.job_reads, gh.sleeps) == ([40, 45, 40, 50, 50], [3])
 
 
 def test_an_incomplete_then_complete_own_listing_names_the_holder(gh, capsys):
@@ -765,7 +823,7 @@ def test_an_incomplete_then_complete_own_listing_names_the_holder(gh, capsys):
     )
     gh.go()
     assert gh.posts == _held(_WAITS.format(45), _CANCELLED.format(40))
-    assert (gh.job_reads, gh.sleeps) == ([40, 45, 50, 50], [3])
+    assert (gh.job_reads, gh.sleeps) == ([40, 45, 40, 50, 50], [3])
     assert _warnings(capsys) == []
 
 
@@ -793,7 +851,7 @@ def test_an_undecided_own_listing_names_the_holder_and_warns(gh, capsys, own_job
     gh.go()
     assert gh.cancels == [_cancel(40)]
     assert gh.posts == _held(_WAITS.format(45), _CANCELLED.format(40))
-    assert (gh.job_reads, gh.sleeps) == ([40, 45, 50, 50, 50, 50], [3, 3, 3])
+    assert (gh.job_reads, gh.sleeps) == ([40, 45, 40, 50, 50, 50, 50], [3, 3, 3])
     assert _warnings(capsys) == [_UNDECIDED]
 
 
@@ -1102,7 +1160,7 @@ def test_a_call_whose_unflip_runs_after_every_level_ended_holds_the_group():
         _rv("completed"),
         _job("detect", "completed"),
         _job("lock", "completed"),
-        _job("waves / L0-W0 / dev / app / apply", "completed"),
+        _job("waves / lane 0 of 1 / L0-W0 / dev / app / apply", "completed"),
         _job("unflip", "in_progress"),
     ]
     assert (aq.idle(jobs), aq.holds(jobs)) == (False, True)
@@ -1117,7 +1175,7 @@ def test_a_call_whose_waiters_runs_after_every_job_ended_holds_the_group():
         _rv("completed"),
         _job("detect", "completed"),
         _job("lock", "completed"),
-        _job("waves / L0-W0 / dev / app / apply", "completed"),
+        _job("waves / lane 0 of 1 / L0-W0 / dev / app / apply", "completed"),
         _job("summary", "completed"),
     ]
     running = [*ended, _job("waiters", "in_progress")]
@@ -1129,16 +1187,57 @@ def test_a_call_whose_waiters_runs_after_every_job_ended_holds_the_group():
 @pytest.mark.parametrize(
     ("name", "part"),
     [
-        ("apply / run / waves / L0-W2 / dev / app / apply", "apply"),
-        ("apply / run / waves / L10-W3 / dev / app / save", "save"),
-        ("apply / run / L0-W2 / dev / app / apply", None),
-        ("outer / apply / run / waves / L0-W2 / dev / app / apply", None),
-        ("apply / run / other / L0-W0 / dev / app / apply", None),
-        ("apply / run / waves / L0 / dev / app / apply", None),
+        ("apply / run / waves / lane 0 of 1 / L0-W0 / dev / app / apply", "apply"),
+        ("apply / run / waves / lane 1 of 2 / L0-W3 / dev / app / save", "save"),
+        ("apply / run / waves / L0-W0 / dev / app / apply", None),
+        ("a / b / run / waves / lane 0 of 1 / L0-W0 / dev / app / apply", None),
+        ("apply / run / waves / lane 0 of 1 / L0-W0 / dev / app / x / apply", None),
+        ("apply / run / waves / lanes 0 of 1 / L0-W0 / dev / app / apply", None),
+        ("apply / run / other / lane 0 of 1 / L0-W0 / dev / app / apply", None),
+        ("apply / run / waves / lane 0 of 1 / L0 / dev / app / apply", None),
+    ],
+    ids=[
+        "lane-0",
+        "lane-1",
+        "seven",
+        "nine-caller",
+        "nine-stack",
+        "not-a-lane",
+        "other-third-segment",
+        "old-stage-shape",
     ],
 )
-def test_a_cell_job_is_exactly_seven_segments_under_the_waves_call(name, part):
-    """`<caller> / run / waves / <stage> / <env> / <stack> / <part>`: six or eight segments, a
-    lookalike with another third segment and the old `L<n>` shape are no cell. Mutations:
-    accept six segments; skip the `waves` segment check."""
-    assert aq._cell_part({"name": name}) == part
+def test_cell_part_reads_exactly_eight_segments(name, part):
+    """`<caller> / run / waves / <lane> / <stage> / <env> / <stack> / <part>`. Mutations:
+    `len(segments) != 7` -- lane-0 and lane-1 read None, red; drop the `LANE` check in
+    `_lane` -- not-a-lane reads `apply`, red; drop the `segments[1:3]` check in `_lane` --
+    other-third-segment reads `apply`, red."""
+    assert aq._cell_part({"name": name, "status": "waiting"}) == part
+
+
+def _lane_jobs(k, n, *statuses):
+    return [
+        {
+            "name": f"apply / run / waves / lane {k} of {n} / L0-W0 / dev / s{k}{i} / apply",
+            "status": s,
+        }
+        for i, s in enumerate(statuses)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("jobs", "idle"),
+    [
+        ([*_lane_jobs(0, 2, "waiting"), *_lane_jobs(1, 2, "completed")], False),
+        (_lane_jobs(0, 2, "waiting"), False),
+        ([*_lane_jobs(0, 2, "waiting"), *_lane_jobs(1, 2, "waiting")], True),
+        ([*_lane_jobs(0, 2, "waiting"), *_lane_jobs(1, 3, "waiting")], False),
+    ],
+    ids=["beside-a-finished-lane", "lane-1-unlisted", "both-lanes-wait", "two-counts"],
+)
+def test_idle_needs_every_lane_listed_and_waiting(jobs, idle):
+    """A finished lane cannot be told from one between stages, and an unlisted lane may start
+    its next `apply` at any time. Mutations: drop the per-lane rule (return True after the
+    lane-set check) -- beside-a-finished-lane red; drop the lane-set check -- lane-1-unlisted
+    and two-counts red."""
+    assert aq.idle([_rv("completed"), *jobs]) is idle

@@ -155,6 +155,7 @@ UNFLIP_JOB = {
             "with": {
                 "mode": "unflip",
                 "first-key": FIRST_KEY,
+                "lane-count": "${{ fromJSON(needs.detect.outputs.lanes)[0].of }}",
                 "waves-result": "${{ needs.waves.result }}",
                 "by-wave": "${{ needs.lock.outputs.by_wave || steps.resnap.outputs.by_wave }}",
                 "job-id": "${{ job.check_run_id }}",
@@ -174,7 +175,7 @@ def test_unflip_classifies_the_first_stage_when_waves_did_not_succeed():
     Mutations: add `name: stages`; drop `&& needs.lock.outputs.refusal == ''`;
     `!= 'success'` to `== 'skipped'`; drop `mode: unflip`; `first-key` `lanes)[0].keys[1]`; drop
     `needs.lock.outputs.by_wave ||` from `by-wave`; drop `counted: "true"` from `resnap`; drop
-    `waves-result`."""
+    `waves-result`; `lane-count` `lanes)[1].of`."""
     assert workflow_jobs("apply-run.yml")["unflip"] == UNFLIP_JOB
 
 

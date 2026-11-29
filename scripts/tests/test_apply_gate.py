@@ -84,6 +84,12 @@ def test_a_one_segment_stack_parses_env_first():
             "save",
         ),
         ("deploy / waves / L0-W3 / dev-eu / stacks/app / apply", "stacks/app", "dev-eu", "apply"),
+        (
+            "apply / run / waves / lane 1 of 2 / L0-W3 / dev-eu / stacks/app / save",
+            "stacks/app",
+            "dev-eu",
+            "save",
+        ),
         ("apply / run / detect", "detect", "run", None),
         ("L0-W0 / dev-eu / stacks/app / apply", "stacks/app", "eu", None),
         ("dev-eu / stacks/app / apply", "stacks/app", "dev-eu", None),
@@ -147,6 +153,11 @@ def test_level_of_reads_a_cell_row_and_a_row_directly_under_the_level():
             "L3-W1 / run / waves / L0-W2",
             "L3-W1 / run / waves",
         ),
+        (
+            "apply / run / waves / lane 1 of 2 / L0-W2 / dev-eu / app / apply",
+            "apply / run / waves / lane 1 of 2 / L0-W2",
+            "apply / run / waves / lane 1 of 2",
+        ),
         ("apply / run / L0 / dev-eu / stacks/app / apply", "", ""),
         ("apply / run / L1 / complete", "", ""),
     ],
@@ -169,25 +180,67 @@ def test_cell_rows_are_the_rows_of_one_level_by_part():
 
 
 _MOVED = [
-    {"id": 1, "run_attempt": 1, "name": "apply / run / waves / L0-W1 / eu / app / apply"},
-    {"id": 2, "run_attempt": 1, "name": "apply / run / waves / L0-W1 / eu / app / save"},
-    {"id": 3, "run_attempt": 2, "name": "apply / run / waves / L0-W2 / eu / app / apply"},
-    {"id": 4, "run_attempt": 2, "name": "apply / run / waves / L0-W2 / dev-eu / app / save"},
-    {"id": 5, "run_attempt": 2, "name": "other / run / waves / L0-W2 / eu / app / save"},
+    {
+        "id": 1,
+        "run_attempt": 1,
+        "name": "apply / run / waves / lane 1 of 2 / L0-W1 / eu / app / apply",
+    },
+    {
+        "id": 2,
+        "run_attempt": 1,
+        "name": "apply / run / waves / lane 1 of 2 / L0-W1 / eu / app / save",
+    },
+    {
+        "id": 3,
+        "run_attempt": 2,
+        "name": "apply / run / waves / lane 0 of 1 / L0-W2 / eu / app / apply",
+    },
+    {
+        "id": 4,
+        "run_attempt": 2,
+        "name": "apply / run / waves / lane 0 of 1 / L0-W2 / dev-eu / app / save",
+    },
+    {
+        "id": 5,
+        "run_attempt": 2,
+        "name": "other / run / waves / lane 0 of 1 / L0-W2 / eu / app / save",
+    },
     {"id": 6, "run_attempt": 1, "name": "apply / run / L0 / eu / app / save"},
+    {
+        "id": 7,
+        "run_attempt": 1,
+        "name": "apply / run / waves / lanes 0 of 1 / L0-W1 / eu / app / save",
+    },
+    {
+        "id": 8,
+        "run_attempt": 1,
+        "name": "apply / run / waves / lane x of 1 / L0-W1 / eu / app / save",
+    },
+    {"id": 9, "run_attempt": 1, "name": "apply / run / waves / lane 0 / L0-W1 / eu / app / save"},
 ]
 
 
-def test_cell_rows_any_stage_finds_a_cell_that_moved_stage_between_attempts():
-    """Attempt 1 ran the cell in `L0-W1`, attempt 2 in `L0-W2`; env `dev-eu`'s row, another
-    caller's row and an old `L<n>` row are not the cell's. Mutations: match only the stage of
-    attempt 2 -- the `L0-W1` rows drop; drop the ` / ` boundary before the env -- the
-    `dev-eu` row counts."""
-    assert ag.cell_rows_any_stage(_MOVED, "apply / run / waves", "app", "eu") == {
+def test_cell_rows_any_stage_finds_a_cell_that_moved_lane_and_stage_between_attempts():
+    """Attempt 1 ran the cell in lane 1 of 2, `L0-W1`; attempt 2, this job's, in lane 0 of 1,
+    `L0-W2`. Env `dev-eu`'s row, another caller's row, an old `L<n>` row and the lane segments
+    `lanes 0 of 1`, `lane x of 1` and `lane 0` are not the cell's. Mutations: keep the lane in
+    the prefix -- attempt 1's rows drop; match the lane segment as `[^/]+` -- rows 7, 8 and 9
+    count; drop the ` / ` boundary before the env -- the `dev-eu` row counts."""
+    assert ag.cell_rows_any_stage(_MOVED, "apply / run / waves / lane 0 of 1", "app", "eu") == {
         "apply": [_MOVED[0], _MOVED[2]],
         "save": [_MOVED[1]],
     }
-    assert ag.cell_rows_any_stage(_MOVED, "", "app", "eu") == {"apply": [], "save": []}
+
+
+@pytest.mark.parametrize(
+    "prefix", ["", "apply / run / waves", "lane 0 of 1", "apply / run / waves / lane 0"]
+)
+def test_cell_rows_any_stage_refuses_a_prefix_that_ends_in_no_lane(prefix):
+    """No rows would read as no earlier attempt, and the apply would go ahead. Mutation: return
+    empty rows instead of raising -- red."""
+    with pytest.raises(ValueError) as exc:
+        ag.cell_rows_any_stage(_MOVED, prefix, "app", "eu")
+    assert str(exc.value) == f"the stage path {prefix!r} does not end in a lane"
 
 
 def test_held_names_are_the_newest_in_progress_runs_titled_held():

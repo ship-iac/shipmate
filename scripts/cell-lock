@@ -979,9 +979,9 @@ def _verify_deploy(repo, pr, env, stack, where, run):
 
 def _verify_earlier_attempts(repo, env, stack, where, run):
     """On a re-run of the deploy, refuse when `ag.unsaved` names an earlier attempt of this cell
-    in any stage under this job's caller (`JOB_ID`, its check run id) in the run's `filter=all`
-    listing: a re-run restores the state that attempt's apply may have replaced. A listing that
-    fails, is short of its count, or does not list this job refuses too."""
+    in any lane and stage under this job's caller (`JOB_ID`, its check run id) in the run's
+    `filter=all` listing: a re-run restores the state that attempt's apply may have replaced. A
+    listing that fails, is short of its count, or does not list this job in a lane refuses too."""
     attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
     if attempt == "1":
         return
