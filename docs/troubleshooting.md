@@ -694,8 +694,8 @@ stack.
 
 ### `this apply would bind GitHub Environment(s) that do not exist`
 
-The apply run or merge deploy stopped in an environment pre-flight, before the
-stage applied:
+An apply run, merge deploy or unlock run stopped in an environment pre-flight,
+before the stage applied:
 
 - In an apply run, `lock` verifies the environments of the first populated
   env-level, across every lane.
@@ -3450,10 +3450,10 @@ current title after the success. An apply run that ends before a stage's `entry`
 started, or whose `entry` recorded a refusal, leaves that stage's checks with the
 status and title they had. An `entry` that loses its runner at any step is the
 exception: the stage's `complete` writes `Not run` as the fallback for each cell
-with no other evidence (an earlier `success` or a hold takes precedence), on a
-first attempt of a pull request not yet merged or in a merge deploy. A pre-merge
-re-run, or a run whose pull request has merged, writes only `success` and held
-entries, so a check an earlier attempt released stays `in_progress`: follow
+with no other evidence (an earlier `success` or a hold takes precedence), on a first attempt of a pre-merge apply run whose pull request has not merged, or in a merge deploy. A pre-merge apply run that is a re-run, or whose pull request reads
+merged, writes only `success` and held entries, so a check this or an earlier
+attempt released stays `in_progress`; a merge deploy still writes `Not run`. For
+a check left `in_progress` this way, follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
 Whether a later `auto` run holds a `Not run` cell is decided by CONTRACT.md
 §`apply_mode: auto`, Attempted cells. A check that stays `in_progress` and is

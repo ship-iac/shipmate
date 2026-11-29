@@ -22,7 +22,8 @@ second>}` through `patch-checks`, which also writes nothing on a pre-merge re-ru
 pre-merge run whose pull request, `SHIPMATE_PR_NUMBER`, reads merged (one read, one notice; a
 merge deploy reads none). Never `output`: that would replace the check's plan text. A failed
 write or read fails the job, which skips the stage; its `complete` returns every check of it to
-`queued`, titled `Not run`.
+`queued`, titled `Not run`, on a first attempt of a pre-merge run whose pull request has not
+merged, or in a merge deploy (`patch-checks`).
 """
 
 import json

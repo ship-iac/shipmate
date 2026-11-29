@@ -162,15 +162,16 @@ be after another lane or an earlier stage applied (First level, below).
    `save` job's `Save the cell's state` step succeeded. The stage's `complete`
    job runs only when the stage's `entry` job or one of its cells failed or was
    cancelled, or the run was cancelled, and then writes every check of the
-   stage. A stage refused before its release (§Fan-out) writes nothing, nor
-   does one whose `entry` job was cancelled before it started.
+   stage. A stage refused before its release (§Fan-out) writes nothing, unless
+   its `entry` lost its runner (First level, below), nor does one whose `entry`
+   job was cancelled before it started.
 
 | Cell outcome | Write |
 | --- | --- |
 | applied, state saved | `completed` / `success`, linked to the cell's apply job, titled with the plan's counts. A check whose record holds no title, or that has no summary, keeps its current title, so one retitled `Failed: ...` keeps that title after a later success |
 | failed | `queued`, titled `Failed: <first error line>`, linked to the failed job: the cell's apply job, or its `save` job when the apply never ran |
 | cancelled | `queued`, titled `Cancelled` |
-| not run: the cell's job never started after its stage was released | `queued`, titled `Not run` |
+| not run: the job listing shows no start of the cell's job, after its stage's release began or after its `entry` lost its runner | `queued`, titled `Not run` |
 | any other conclusion (`timed_out`, `action_required`, `neutral`, `stale`, an unknown value) | `queued`, titled `Not applied (<conclusion>)` |
 | held: in some attempt of the run, the apply may have run and its state is not known saved | `in_progress`, titled `State not saved`, linked to the run page. The apply result comment names the cell under `state not saved:`, links its `save` job's log and names [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and its state was not saved` |
 | unresolved: the run cannot read the cell's outcome | none: the check is left as it was and the run fails; the next apply of the cell reads a check left `in_progress` as **Dead runs** and **Failed completion** describe |
@@ -266,7 +267,8 @@ lane starts. `lock` flips no check. In an apply run and a merge deploy alike,
 the `entry` of a lane's first stage of each env-level, lane 0's first level
 included, pre-flights and snapshots that whole lane-level, the `entry` of each
 later stage of the same env-level pre-flights and snapshots its own stage key,
-and every stage releases itself. An `entry` never reads another lane's checks, so a check record its
+and every stage releases itself; a pre-merge re-run, or a pre-merge run whose
+pull request reads merged, flips nothing. An `entry` never reads another lane's checks, so a check record its
 snapshot refuses, such as a missing check of lane 1 or later, stops that lane
 only, possibly after another lane has started applying. A run that ends before
 a stage's `entry` job started, or a refusal that `entry` records, leaves that
@@ -274,10 +276,10 @@ stage's checks with the status and title they had. The exception: an `entry`
 that loses its runner at any step ends `failure` with no `phase`, so the
 stage's `complete` snapshots the stage again and writes `queued`, titled
 `Not run`, as the fallback for each cell with no other evidence: an earlier
-`success` or a hold takes precedence, and the write lands only on a first
-attempt of a pull request not yet merged, or in a merge deploy. A pre-merge
-re-run, or a run whose pull request has merged, writes only `success` and held
-entries, so a check an earlier attempt released stays `in_progress`
+`success` or a hold takes precedence, and the write lands only on a first attempt of a pre-merge apply run whose pull request has not merged, or in a merge deploy. A
+pre-merge apply run that is a re-run, or whose pull request reads merged, writes
+only `success` and held entries, so a check this or an earlier attempt released
+stays `in_progress`; a merge deploy still writes `Not run`
 ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an in-progress
 apply check by hand). Whether a later `auto` run holds a `Not run` cell is
 decided by §`apply_mode: auto`, Attempted cells.
@@ -504,7 +506,8 @@ off the pull request's checks list.
   - in `stage.yml`'s `entry` at a lane's first stage of an env-level, over the
     lane's whole level, at every level of a merge deploy and an apply run;
   - in `entry` at each later stage of such a level, over that stage's own cells
-    again.
+    again;
+  - in `unlock.yml`'s `detect`, over the cells a `shipmate unlock` run unlocks.
 
   It reads the `env_binding` of
   every cell it covers, lists the repository's environments once,
