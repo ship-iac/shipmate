@@ -188,10 +188,13 @@ def is_carried(row, jobs):
 
 def concluded(job):
     """The conclusion of the listed job `job` once it ended, else None: listed `completed`, or
-    in a status before a runner takes the job (`queued`, `waiting`, `pending`, `requested`)
-    with a conclusion, as GitHub leaves a job cancelled before a runner picked it up. A
-    conclusion under any other status, `in_progress` included, is not read."""
-    if job.get("status") in ("completed", "queued", "waiting", "pending", "requested"):
+    listed `queued` or `waiting` with `runner_id` 0 or null, the shapes GitHub left on a job
+    cancelled before a runner picked it up (sample runs 46268829353 and 46253526552). A
+    conclusion in any other shape is not read."""
+    status = job.get("status")
+    if status == "completed" or (
+        status in ("queued", "waiting") and job.get("runner_id") in (0, None)
+    ):
         return job.get("conclusion")
     return None
 

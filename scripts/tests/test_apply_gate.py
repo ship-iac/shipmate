@@ -387,8 +387,10 @@ def test_steps_free_apply_rows_read_by_whether_an_earlier_row_explains_them():
         ("waiting", "cancelled", 0, False),
         ("queued", "cancelled", 0, False),
         ("queued", "cancelled", None, False),
-        ("pending", "cancelled", None, False),
-        ("requested", "cancelled", None, False),
+        ("queued", "cancelled", 123, None),
+        ("waiting", "cancelled", 123, None),
+        ("pending", "cancelled", None, None),
+        ("requested", "cancelled", None, None),
         ("in_progress", "cancelled", 1000029338, None),
         ("in_progress", "cancelled", 0, None),
         ("in_progress", "cancelled", None, None),
@@ -403,11 +405,12 @@ def test_a_steps_free_row_with_no_earlier_row_reads_not_applied_only_once_it_end
     """`failure` is a job that never started: the probe's group-conflict job failed with no
     steps and no runner, as an `<env>-apply` deployment rejected at the job's start does (that
     shape is unprobed). `waiting` and `queued` `cancelled` with runner 0 are s0's `apply` in
-    sample runs 46253526552 and 46268829353, cancelled before a runner picked it up. Mutations:
-    read the conclusion only under `completed` or `waiting` -> queued-cancelled reads None; also
-    read it for a runnerless `in_progress` (`runner_id` 0 or absent) -> those in_progress rows
-    read False; read a steps-free row as not applied whatever its conclusion -> the unconcluded
-    rows read False; drop `failure` from the ended conclusions."""
+    sample runs 46253526552 and 46268829353, cancelled before a runner picked it up; `pending`
+    and `requested` are unprobed. Mutations: read the conclusion only under `completed` or
+    `waiting` -> queued-cancelled reads None; drop the runner test -> the runner-123 rows read
+    False; also read it for a runnerless `in_progress` -> those in_progress rows read False; read
+    a steps-free row as not applied whatever its conclusion -> the unconcluded rows read False;
+    drop `failure` from the ended conclusions."""
     row = {**_PENDING_CANCEL, "status": status, "conclusion": conclusion}
     if runner is not None:
         row["runner_id"] = runner

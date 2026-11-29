@@ -373,6 +373,22 @@ def test_a_cell_cancelled_while_pending_is_cancelled():
     assert (rows, unresolved) == ([row(APP, [2, 3], pending)], [])
 
 
+def test_a_conclusion_under_a_running_status_is_retried_not_held():
+    """An `apply` row listed `in_progress` `cancelled` with no steps and runner 0 is no shape
+    `apply-gate.concluded` reads, so the listing lags. Mutation: read `lagging` from the raw
+    conclusion -> APP is held."""
+    running = {
+        **job("apply / run / waves / L0-W0 / dev-eu / stacks/app / apply", "cancelled", steps=[]),
+        "status": "in_progress",
+        "runner_id": 0,
+    }
+    rows, unresolved = _classify([running], {"L0-W1": BY_WAVE["L0-W1"]})
+    assert (rows, unresolved) == (
+        [{**row(APP, [2, 3]), "unresolved": True}],
+        ["dev-eu / stacks/app"],
+    )
+
+
 @pytest.mark.parametrize(
     ("capture", "s0_ids", "l0_apply_id", "own_id"),
     [

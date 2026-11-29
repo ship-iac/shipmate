@@ -121,7 +121,7 @@ def _decide(check, ids, own, jobs, not_run):
         and applies[0].get("conclusion") == "cancelled"
         and applies[0].get("steps") == []
     )
-    lagging = any(j.get("conclusion") is None for j in applies + saves)
+    lagging = any(ag.concluded(j) is None for j in applies + saves)
     if lagging or (bool(applies) != bool(saves) and not pending_cancel):
         return {**_row(check, ids), "unresolved": True}
     if ag.unsaved(jobs, *ag.parse_check_name(check)):
