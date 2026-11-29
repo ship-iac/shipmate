@@ -1,3 +1,4 @@
+import itertools
 import json
 import subprocess
 
@@ -735,8 +736,19 @@ def test_upstream_excludes_the_root_on_a_cycle():
     assert got == {("b", "e")}
 
 
-def _lane_ids(lanes):
-    return [[(c["stack"], c["environment"]) for c in lane] for lane in lanes]
+def _bound(stack, env):
+    return {"stack": stack, "environment": env, "env_binding": f"{env}-apply"}
+
+
+def _lane_ids(order, deps, cells, tags, level):
+    """Each lane's (stack, env) cells in run order, as `stage_outputs`' `lanes` and `levels`
+    resolve them."""
+    out = w.stage_outputs(order, deps, cells, tags, level)
+    maps = [json.loads(text) for text in json.loads(out["levels"])]
+    return [
+        [(c["stack"], c["environment"]) for s in lane["stages"] for c in maps[s["level"]][s["key"]]]
+        for lane in json.loads(out["lanes"])
+    ]
 
 
 def test_lanes_join_cells_through_an_unchanged_middle_stack():
@@ -748,49 +760,45 @@ def test_lanes_join_cells_through_an_unchanged_middle_stack():
     before `a`: red."""
     tags = _tags(a="dev", b="dev", c="dev", d="dev")
     deps = {"a": set(), "b": {"a"}, "c": {"b"}, "d": set()}
-    cells = [_cell("c", "dev"), _cell("d", "dev"), _cell("a", "dev")]
+    cells = [_bound("c", "dev"), _bound("d", "dev"), _bound("a", "dev")]
     level = w.cell_levels({}, tags)
-    out = w.lanes(cells, deps, tags, level, w.env_levels({}, {"dev"}))
-    assert _lane_ids(out) == [[("d", "dev")], [("a", "dev"), ("c", "dev")]]
+    assert _lane_ids({}, deps, cells, tags, level) == [[("d", "dev")], [("a", "dev"), ("c", "dev")]]
 
 
 def test_lanes_partition_the_cells():
     """Pin: every cell in exactly one lane. Mutation: `_components` returns
-    `list(out.values())[:-1]` -- `c`'s lane drops: red."""
+    `list(out.values())[:-1]` -- `c`'s lane drops and `check_handoff` refuses: red."""
     tags = _tags(a="dev", b="dev prod", c="dev")
     deps = {"a": set(), "m": set(), "b": {"m"}, "n": {"m"}, "c": {"n"}}
-    cells = [_cell("c", "dev"), _cell("b", "prod"), _cell("a", "dev"), _cell("b", "dev")]
-    level = w.cell_levels({}, tags)
-    out = w.lanes(cells, deps, tags, level, w.env_levels({}, {"dev", "prod"}))
+    cells = [_bound("c", "dev"), _bound("b", "prod"), _bound("a", "dev"), _bound("b", "dev")]
+    out = _lane_ids({}, deps, cells, tags, w.cell_levels({}, tags))
     assert len(out) == 3
     flat = [c for lane in out for c in lane]
-    assert sorted(_lane_ids([flat])[0]) == sorted(_lane_ids([cells])[0])
+    assert sorted(flat) == sorted((c["stack"], c["environment"]) for c in cells)
     assert len(flat) == len(cells)
 
 
 def test_lanes_two_populated_env_levels_are_one_lane():
     """Pin: two independent chains on two env-levels run as one lane, in run order. Mutation:
-    delete the more-than-one-env-level branch -- two lanes: red."""
+    delete the more-than-one-env-level branch of `_lane_groups` -- two lanes: red."""
     tags = _tags(a="dev", b="dev", c="prod", d="prod")
     deps = {"a": set(), "b": {"a"}, "c": set(), "d": {"c"}}
     order = {"prod": ["dev"]}
-    cells = [_cell("d", "prod"), _cell("b", "dev"), _cell("c", "prod"), _cell("a", "dev")]
-    level = w.cell_levels(order, tags)
-    out = w.lanes(cells, deps, tags, level, w.env_levels(order, {"dev", "prod"}))
-    assert _lane_ids(out) == [[("a", "dev"), ("b", "dev"), ("c", "prod"), ("d", "prod")]]
+    cells = [_bound("d", "prod"), _bound("b", "dev"), _bound("c", "prod"), _bound("a", "dev")]
+    assert _lane_ids(order, deps, cells, tags, w.cell_levels(order, tags)) == [
+        [("a", "dev"), ("b", "dev"), ("c", "prod"), ("d", "prod")]
+    ]
 
 
 def test_lanes_merge_equal_key_lists_and_split_different_ones():
     """Pin: independent components on the same stages share a lane; a different key list is
     its own. Mutation: key `merged` by `min(g)` instead of the key tuple -- `a` and `c`
     split into two lanes: red; `g` for `sorted(g)` in `_lane_groups`' return -- the merged lane
-    leaves run order: red."""
+    leaves run order and `check_handoff` refuses: red."""
     tags = _tags(a="dev", b="dev", c="dev", d="dev", e="dev")
     deps = {"a": set(), "b": {"a"}, "c": set(), "d": {"c"}, "e": set()}
-    cells = [_cell(s, "dev") for s in "edcba"]
-    level = w.cell_levels({}, tags)
-    out = w.lanes(cells, deps, tags, level, w.env_levels({}, {"dev"}))
-    assert _lane_ids(out) == [
+    cells = [_bound(s, "dev") for s in "edcba"]
+    assert _lane_ids({}, deps, cells, tags, w.cell_levels({}, tags)) == [
         [("e", "dev")],
         [("c", "dev"), ("a", "dev"), ("d", "dev"), ("b", "dev")],
     ]
@@ -800,39 +808,41 @@ def test_lanes_read_the_level_map_for_reach():
     """Pin: `level` narrows `upstream`'s reach, so `R/e` does not reach `A/e` through
     `B/z`, an instance `needs` orders after the root. Mutation: pass `{}` as `level` to
     `upstream` in `_components` -- one lane: red."""
+    order = {"z": ["x"]}
     tags = _tags(R="e", B="x z", A="x e")
     deps = {"A": set(), "B": {"A"}, "R": {"B"}}
-    level = w.cell_levels({"z": ["x"]}, tags)
+    level = w.cell_levels(order, tags)
     assert level == {"e": 0, "x": 0, "z": 1}
-    cells = [_cell("R", "e"), _cell("A", "e")]
-    out = w.lanes(cells, deps, tags, level, w.env_levels({"z": ["x"]}, {"e"}))
-    assert _lane_ids(out) == [[("A", "e")], [("R", "e")]]
+    cells = [_bound("R", "e"), _bound("A", "e")]
+    assert _lane_ids(order, deps, cells, tags, level) == [[("A", "e")], [("R", "e")]]
 
 
-def _fanned(n):
-    """`n` cells `c<k>`, each after an untagged backbone stack `b<k>`: one lane each."""
-    deps = {f"b{k}": ({f"b{k - 1}"} if k else set()) for k in range(n)}
-    deps |= {f"c{k}": {f"b{k}"} for k in range(n)}
-    tags = {f"c{k}": ["env/dev"] for k in range(n)}
-    return [_cell(f"c{k}", "dev") for k in range(n)], deps, tags
+def _paired(n):
+    """`n` lanes of two `dev` cells each, `p<i>-<j>` on wave `i` and `q<i>-<j>` after it on wave
+    `j`, waves set by an untagged backbone `b<k>` on wave `k`: each lane's key list is its own
+    pair, so none merge, over at most 24 stages."""
+    deps = {f"b{k}": ({f"b{k - 1}"} if k else set()) for k in range(24)}
+    cells = []
+    for i, j in list(itertools.combinations(range(24), 2))[:n]:
+        lo, hi = f"p{i}-{j}", f"q{i}-{j}"
+        deps[lo] = {f"b{i - 1}"} if i else set()
+        deps[hi] = {lo, f"b{j - 1}"}
+        cells += [_bound(lo, "dev"), _bound(hi, "dev")]
+    return cells, deps, {c["stack"]: ["env/dev"] for c in cells}
 
 
 def test_lanes_allow_256_and_refuse_257():
     """Mutations: `> 257` in the lane-count refusal -- 257 passes: red; `>= 256` -- 256
     refuses: red."""
-    cells, deps, tags = _fanned(256)
-    assert len(w.lanes(cells, deps, tags, {}, {"dev": 0})) == 256
-    cells, deps, tags = _fanned(257)
+    cells, deps, tags = _paired(256)
+    assert len(_lane_ids({}, deps, cells, tags, {})) == 256
+    cells, deps, tags = _paired(257)
     with pytest.raises(SystemExit) as exc:
-        w.lanes(cells, deps, tags, {}, {"dev": 0})
+        w.stage_outputs({}, deps, cells, tags, {})
     assert str(exc.value) == (
         "::error::the apply spans 257 lanes (> 256), one per set of cells that order against "
         "each other; split the change."
     )
-
-
-def _bound(stack, env):
-    return {"stack": stack, "environment": env, "env_binding": f"{env}-apply"}
 
 
 def _two_lanes():
@@ -1008,6 +1018,11 @@ def _wrong_first(p, rows, cells):
     return rows, cells
 
 
+def _first_as_one(p, rows, cells):
+    p["lanes"][0]["stages"][0]["first"] = 1
+    return rows, cells
+
+
 def _stages_reversed(p, rows, cells):
     """Lane 0 runs `L0-W1` before `L0-W0`, renumbered and with `first` by position, so every
     stage resolves by its own key."""
@@ -1038,6 +1053,7 @@ def _stages_reversed(p, rows, cells):
         (_extra_stage, "lane 0 holds 3 stages, not 2"),
         (_empty_over_cells, "empty reads True for 3 cells"),
         (_wrong_first, "lane 0 stage 1 does not resolve to its cells"),
+        (_first_as_one, "lane 0 stage 0 does not resolve to its cells"),
         (_stages_reversed, "lane 0 stage 0 does not resolve to its cells"),
     ],
 )
@@ -1050,9 +1066,9 @@ def test_check_handoff_refuses_a_corrupted_handoff(corrupt, reason):
     bindings refusal (`_no_bindings`, `_lane_0s_binding_missing`); the numbering refusal
     (`_lanes_swapped`); catch only `IndexError` and `KeyError` in `_resolved` (`_level_as_text`
     raises `TypeError`); drop the stage-count refusal (`_extra_stage`, an `IndexError`); drop the
-    `empty` refusal (`_empty_over_cells`); drop the `first`
-    comparison (`_wrong_first`); look the row up by the stage's own key, `(lane, key)`, instead of
-    by position (`_stages_reversed`)."""
+    `empty` refusal (`_empty_over_cells`); drop the `first` comparison (`_wrong_first`); compare
+    `first` with `!=` (`_first_as_one`, as `1 == True`); look the row up by the stage's own key,
+    `(lane, key)`, instead of by position (`_stages_reversed`)."""
     parsed, rows, cells = _handoff()
     _check(parsed, rows, cells)
     rows, cells = corrupt(parsed, rows, cells)
