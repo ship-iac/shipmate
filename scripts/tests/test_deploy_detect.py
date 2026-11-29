@@ -1357,8 +1357,8 @@ def test_an_open_stack_first_name_refuses_naming_the_cells_left_unapplied():
         "non-empty stack, so no cell can be read from it and its reviewed change was not "
         "applied. This deploy applies nothing, so these "
         "other cells of this merge are not applied either: stacks/app / dev-eu. Open a new pull "
-        "request that changes each stack these checks were planned for and every other listed "
-        "stack " + _PLANS_AFRESH
+        "request that changes each stack these checks were planned for that still exists and "
+        "every other listed stack " + _PLANS_AFRESH
     )
 
 
@@ -1372,8 +1372,8 @@ def test_an_unreadable_name_refuses_before_a_stranded_one():
         "::error::deploy aborted: apply / stacks/app / dev: each is an apply check whose name is "
         "not `apply / <env> / <stack>` with a valid environment name and a non-empty stack, so "
         "no cell can be read from it and its reviewed change was not applied. Open a new pull "
-        "request that changes each stack these checks were planned for and every other listed "
-        "stack " + _PLANS_AFRESH
+        "request that changes each stack these checks were planned for that still exists and "
+        "every other listed stack " + _PLANS_AFRESH
     )
 
 

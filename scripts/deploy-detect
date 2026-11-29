@@ -141,7 +141,8 @@ def refuse_stranded_checks(tree, unmanaged, open_names, pending):
             "is not `apply / <env> / <stack>` with a valid environment name and a non-empty "
             "stack, so no cell can be read from it and its reviewed change was not applied."
             f"{_also(pending)} Open a new pull request that changes each stack these checks were "
-            f"planned for and every other listed stack {_PLANS_AFRESH} {_NOT_AGAIN}"
+            "planned for that still exists and every other listed stack "
+            f"{_PLANS_AFRESH} {_NOT_AGAIN}"
         )
     cells = {(c["stack"], c["environment"]) for c in tree}
     scanned = {s for s, _ in cells} | set(unmanaged)
