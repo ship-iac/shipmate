@@ -1008,6 +1008,11 @@ def _extra_stage(p, rows, cells):
     return rows, cells
 
 
+def _lane_as_false(p, rows, cells):
+    p["lanes"][0]["lane"] = False
+    return rows, cells
+
+
 def _empty_over_cells(p, rows, cells):
     p["empty"] = True
     return rows, cells
@@ -1050,6 +1055,7 @@ def _stages_reversed(p, rows, cells):
         (_no_bindings, "the bindings are not those of the first env-level"),
         (_lane_0s_binding_missing, "the bindings are not those of the first env-level"),
         (_lanes_swapped, "lane 0 is numbered 1 of 2"),
+        (_lane_as_false, "lane 0 is numbered False of 2"),
         (_extra_stage, "lane 0 holds 3 stages, not 2"),
         (_empty_over_cells, "empty reads True for 3 cells"),
         (_wrong_first, "lane 0 stage 1 does not resolve to its cells"),
@@ -1059,13 +1065,14 @@ def _stages_reversed(p, rows, cells):
 )
 def test_check_handoff_refuses_a_corrupted_handoff(corrupt, reason):
     """Each case breaks one property alone. Mutations, one per check in `check_handoff` and
-    `_resolved`, each turns its cases red: drop `and stage["n"] == n` (`_wrong_n`); the `keys[n]`
-    test (`_wrong_key`); the `counts[n]` test (`_wrong_count`); `and got == row`
+    `_resolved`, each turns its cases red: drop `and _is(stage["n"], n)` (`_wrong_n`); the
+    `keys[n]` test (`_wrong_key`); the `counts[n]` test (`_wrong_count`); `and got == row`
     (`_lane_1_reads_lane_0s_map`); `got and` (`_empty_stage`); the no-stage refusal
     (`_empty_lane`); the scheduled-once refusal (`_dropped_lane`, `_scheduled_twice`); the
     bindings refusal (`_no_bindings`, `_lane_0s_binding_missing`); the numbering refusal
-    (`_lanes_swapped`); catch only `IndexError` and `KeyError` in `_resolved` (`_level_as_text`
-    raises `TypeError`); drop the stage-count refusal (`_extra_stage`, an `IndexError`); drop the
+    (`_lanes_swapped`); drop `_is`'s int type test (`_lane_as_false`, as `0 == False`); catch
+    only `IndexError` and `KeyError` in `_resolved` (`_level_as_text` raises `TypeError`);
+    drop the stage-count refusal (`_extra_stage`, an `IndexError`); drop the
     `empty` refusal (`_empty_over_cells`); drop the `first` comparison (`_wrong_first`); compare
     `first` with `!=` (`_first_as_one`, as `1 == True`); look the row up by the stage's own key,
     `(lane, key)`, instead of by position (`_stages_reversed`)."""

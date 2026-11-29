@@ -568,7 +568,7 @@ LANE_1_STAGE_LITERAL = "apply / run / waves / lane 1 of 2 / ${{ matrix.key }}"
 def test_unflip_writes_not_run_on_evidence_the_stage_never_ran(jobs, waves):
     """A skipped `waves` job, or a concluded literal cell or lane matrix row of this attempt, and
     stage L0-W1's check is not written. Mutations: ignore `waves_result` -> waves-skipped
-    unresolved; drop the literal-row evidence -> both literal cases unresolved; drop the lane
+    unresolved; drop the literal-row evidence -> all three literal cases unresolved; drop the lane
     matrix row from `unflip`'s evidence list -> lane-matrix-literal-row unresolved."""
     assert _unflip(jobs, waves=waves) == (
         [{"id": 2, **NOT_RUN}, {"id": 3, **NOT_RUN}, {"id": 1, **NOT_RUN}],

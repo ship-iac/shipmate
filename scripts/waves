@@ -273,7 +273,7 @@ def check_handoff(out, rows, cells, first):
     lanes_ = json.loads(out["lanes"])
     scheduled = []
     for pos, lane in enumerate(lanes_):
-        if (lane["lane"], lane["of"]) != (pos, len(lanes_)):
+        if not (_is(lane["lane"], pos) and _is(lane["of"], len(lanes_))):
             _refuse_handoff(f"lane {pos} is numbered {lane['lane']} of {lane['of']}")
         scheduled += _lane_cells(pos, lane, want.get(pos, []), maps)
     if sorted(map(_ident, scheduled)) != sorted(map(_ident, cells)):
@@ -308,13 +308,18 @@ def _resolved(lane, n, stage, maps, row):
         ok = (
             got
             and got == row
-            and stage["n"] == n
+            and _is(stage["n"], n)
             and lane["keys"][n] == stage["key"]
-            and lane["counts"][n] == len(got)
+            and _is(lane["counts"][n], len(got))
         )
     except (IndexError, KeyError, TypeError):
         return None
     return got if ok else None
+
+
+def _is(got, want):
+    """Whether `got` is the int `want`: `==` alone passes `False` for 0 and `True` for 1."""
+    return type(got) is int and got == want
 
 
 def _ident(cell):
