@@ -694,10 +694,16 @@ stack.
 
 ### `this apply would bind GitHub Environment(s) that do not exist`
 
-The apply run stopped in its pre-flight, before the stage applied: `lock` for
-an apply run's first populated env-level, or a stage's `entry`, which every
-lane's first stage of a level, lane 0's included, and every later stage run
-again, in an apply run and a merge deploy alike. The error names
+The apply run or merge deploy stopped in an environment pre-flight, before the
+stage applied:
+
+- In an apply run, `lock` verifies the environments of the first populated
+  env-level, across every lane.
+- In an apply run and a merge deploy, the `entry` of each lane's first stage of
+  an env-level, lane 0's first level included, verifies that whole lane-level.
+- Each later stage's `entry` verifies its own stage key.
+
+The error names
 every environment the applies would have bound that the repository does not have.
 
 Why the pre-flight refuses instead of warning: GitHub creates a missing environment
@@ -3429,7 +3435,8 @@ back to `queued`, titled with the outcome; the plan summary is unchanged
   newer apply run of the pull request (§`cancelled an apply run of this pull
   request waiting at an older head`). Comment `shipmate apply`.
 - `Not run`: the cell's job never started: its stage's `entry` job failed
-  after the release, or the run was cancelled before the cell started. Fix what
+  after the release, or lost its runner at any step so no `phase` reached
+  `complete`, or the run was cancelled before the cell started. Fix what
   stopped the stage, then comment `shipmate apply`.
 - `Not applied (<conclusion>)`: the job ended with another conclusion, such as
   `timed_out` or a rejected environment approval. Comment `shipmate apply`.
@@ -3438,9 +3445,10 @@ A successful apply of the cell completes the check `success` and restores its
 plan title; a check whose record holds no title, or that has no summary, keeps its
 current title after the success. An apply run that ends before a stage's `entry` job
 started, or whose `entry` recorded a refusal, leaves that stage's checks with the
-status and title they had. An `entry` that loses its runner during its pre-flight
-is the exception: the stage's `complete` writes its checks `Not run`, and a later
-`auto` run holds those cells as attempted. A check that stays `in_progress` and is
+status and title they had. An `entry` that loses its runner at any step is the
+exception: the stage's `complete` writes its checks `Not run`; whether a later
+`auto` run then holds those cells is decided by CONTRACT.md §`apply_mode: auto`,
+Attempted cells. A check that stays `in_progress` and is
 titled `State not saved` is a deliberate hold, not a dead run: follow
 [`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
 first. Any other check that stays `in_progress` after its run ended was left by a

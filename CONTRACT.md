@@ -140,8 +140,11 @@ or a plan that found the cell behind the base, published after the run's detect
 is never written by that run, and a completed same-head duplicate is never
 relinked or retitled. A cell with no check recording the wave row's plan
 refuses before its stage applies: in lane 0's first env-level of an apply run,
-at `lock`, before any cell applies; elsewhere at its stage's `entry`, which
-can be after another lane or an earlier stage applied (First level, below).
+at `lock`, before any cell applies; elsewhere at an `entry`. The `entry` of a
+lane's first stage of an env-level snapshots that whole lane-level, so a missing
+check of a later wave refuses at that first stage, and each later stage's
+`entry` snapshots its own stage key again. Either can be after another lane or
+an earlier level applied (First level, below).
 
 1. Created `queued` by the plan run, titled with the plan's counts, its summary
    the plan. A behind cell (§Plan comment, Behind cells) gets a `queued` check
@@ -259,16 +262,19 @@ A merge deploy whose own `complete` fails this way leaves the checks
 environment pre-flight (§Env model) over every cell of the run's first
 populated env-level, in every lane (§Fan-out), but snapshots only lane 0's
 first level, so a check record that snapshot refuses stops the run before any
-lane starts. `lock` flips no check. Every lane's first stage, lane 0's
-included, every later level, and every level of a merge deploy pre-flights,
-snapshots and releases its own, so a check record a lane's own snapshot
-refuses, such as a missing check of lane 1 or later, stops that lane, possibly
-after another lane has started applying. A run that ends before a stage's
-`entry` job started, or a refusal that `entry` records, leaves that stage's
-checks with the status and title they had. The exception: an `entry` that
-loses its runner during its pre-flight ends `failure` with no `phase`, so the
+lane starts. `lock` flips no check. In an apply run and a merge deploy alike,
+the `entry` of a lane's first stage of each env-level, lane 0's first level
+included, pre-flights and snapshots that whole lane-level, each later stage's
+`entry` pre-flights and snapshots its own stage key, and every stage releases
+itself. An `entry` never reads another lane's checks, so a check record its
+snapshot refuses, such as a missing check of lane 1 or later, stops that lane
+only, possibly after another lane has started applying. A run that ends before
+a stage's `entry` job started, or a refusal that `entry` records, leaves that
+stage's checks with the status and title they had. The exception: an `entry`
+that loses its runner at any step ends `failure` with no `phase`, so the
 stage's `complete` snapshots the stage again and writes its checks `queued`,
-titled `Not run`, and a later `auto` run holds those cells as attempted.
+titled `Not run`; whether a later `auto` run then holds those cells is decided
+by §`apply_mode: auto`, Attempted cells.
 
 **In-progress checks.** A merge deploy reads every App apply check of a pending
 cell that is `in_progress` under another run, and a pre-merge apply those of
@@ -2777,7 +2783,7 @@ not this deleter's lock, and done; still on the same commit refuses.
 | Event | Job | Effect |
 | --- | --- | --- |
 | `shipmate apply`, bare or targeted | `apply-run.yml` `detect` | Refuses the whole run first when a cell it would apply is behind the base (§`apply_mode: auto`, Behind the base, bare and targeted). Reads the locks of the pending cells' environments; a bare apply reads none in an environment held for review or excluded as targeted. A pending cell another pull request, or an unknown holder, locks stays pending and out of the waves, exactly like a waiting cell: the cells that run after it wait, and on a bare apply the environments `needs` orders after its environment are skipped (§Env apply order). The apply result comment names it on a locked line (§Apply result comment) |
-| the same run | `apply-run.yml` `lock`, after `review` and `detect` and before the first stage | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply, then runs the pre-flight of the first populated env-level in every lane and snapshots lane 0's first level, flipping no check (§Apply check lifecycle, First level); a lane's own `entry` snapshots its other levels and lanes and can refuse that lane after another lane started applying. A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
+| the same run | `apply-run.yml` `lock`, after `review` and `detect` and before the first stage | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply, then runs the pre-flight of the first populated env-level in every lane and snapshots lane 0's first level, flipping no check (§Apply check lifecycle, First level); each `entry` snapshots only its own lane-level (a lane's first stage of an env-level) or its own stage key (a later stage), never another lane, and can refuse its lane after another lane started applying. A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
 | merge | consumer `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the merge deploy refuses the cell, and the next pull request's `--evict` releases it |
 | merge deploy | `deploy.yml` `detect` | Reads the locks of the pending cells' environments. A pending cell another pull request, or an unknown holder, locks refuses the whole run before any stage, and no cell applies (below) |
 | merge deploy | `deploy.yml` stage cell | Refuses the cell when a pull request other than the merged one, or an unknown holder, holds its lock (below) |
