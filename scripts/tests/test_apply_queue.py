@@ -235,6 +235,16 @@ def test_a_stale_run_that_stopped_waiting_before_its_cancel_is_kept(gh, again):
     assert gh.job_reads == [40, 40, 50]
 
 
+def test_a_kept_run_is_named_from_its_first_listing_when_its_re_read_is_partial(gh):
+    """Run 40 read idle, then its re-read came back incomplete and empty: it is kept, and the waits
+    sentence reads the first listing, so it names 40. Mutation: `_still_idle` writes the re-read
+    back into `jobs` -- 40 reads finished and is not named, red."""
+    gh.runs = [_r(40)]
+    gh.jobs = {40: [(_j("waiting"), True), ([], False)]}
+    gh.go()
+    assert (gh.cancels, gh.posts) == ([], _held(_WAITS.format(40)))
+
+
 def test_a_run_shipmate_did_not_dispatch_is_never_cancelled_and_is_named_so(gh):
     """An untrusted run at an older head whose jobs only wait: only this run's own jobs read, no
     cancel.

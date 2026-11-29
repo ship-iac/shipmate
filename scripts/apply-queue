@@ -244,12 +244,13 @@ def _while_waiting(repo, own, auto, *named):
     return named
 
 
-def _still_idle(repo, run_id, jobs):
-    """Whether run `run_id` still reads idle in a complete jobs listing read now; the listing
-    replaces its entry in `jobs`. A run can leave the group wait or its approval between the
-    first read and the cancel, and a cancel then would stop it mid-run."""
-    jobs[run_id] = run_jobs(repo, run_id)
-    return jobs[run_id][1] and idle(jobs[run_id][0])
+def _still_idle(repo, run_id):
+    """Whether run `run_id` still reads idle in a complete jobs listing read now. A run can leave
+    the group wait or its approval between the first read and the cancel, and a cancel then would
+    stop it mid-run. The re-read decides only the cancel: the waits sentence reads the first,
+    complete listing, which a partial re-read could empty."""
+    listed, complete = run_jobs(repo, run_id)
+    return complete and idle(listed)
 
 
 def queue(repo, pr, own, slug, self_by_app, auto=False):
@@ -278,9 +279,7 @@ def queue(repo, pr, own, slug, self_by_app, auto=False):
     if own_ref != head or _head(repo, pr) != head:
         stale = []
     cancelled = [
-        r
-        for r in stale
-        if self_by_app and _still_idle(repo, r["id"], jobs) and cancel(repo, r["id"])
+        r for r in stale if self_by_app and _still_idle(repo, r["id"]) and cancel(repo, r["id"])
     ]
     kept = [r for r in app_runs if r not in cancelled]
     holding = [r for r in kept if holds(jobs[r["id"]][0])]
