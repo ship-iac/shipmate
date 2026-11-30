@@ -3,6 +3,7 @@ whole against hand-written text."""
 
 import json
 
+import _shipmate
 import pytest
 from _loader import ENGINE, load_script
 
@@ -460,8 +461,6 @@ def test_contract_states_each_reply_sentence_as_the_script_renders_it(monkeypatc
     Mutations: reword the cancelled sentence in `sentences` -- red; drop the CONTRACT bullet
     for the untrusted run -- red; reword `waits_sentence` -- red; drop ` -->` from
     `waits_marker` -- red."""
-    from _loader import ENGINE
-
     monkeypatch.setattr(aq, "_link", lambda run_id: "<url>")
     monkeypatch.setattr(aq, "_comment_link", lambda repo, pr, comment_id: "<url>")
     run = {"id": 1, "ref": "0123456" + "a" * 33, "comment": "2"}
@@ -502,10 +501,6 @@ def test_a_malformed_jobs_listing_keeps_its_run_and_the_queue_still_replies(gh, 
     not named, since nothing shows it in the queue.
 
     Mutation: `run_jobs` returns the partial list on an incomplete listing -- red (KeyError)."""
-    import json
-
-    import _shipmate
-
     listings = {
         40: [
             {
@@ -533,9 +528,6 @@ def test_a_jobs_listing_short_of_its_count_cancels_nothing(gh, monkeypatch):
     replied.
 
     Mutation: `run_jobs` lists without `counted` -- 40 is cancelled, red."""
-    import json
-
-    import _shipmate
 
     def gh_run(argv):
         jobs = [

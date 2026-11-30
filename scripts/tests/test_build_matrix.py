@@ -7,6 +7,7 @@ import sys
 import pytest
 from _detect_fixtures import answering_run_graph, run_graph_capture, spy_env_config
 from _loader import (
+    action_steps,
     action_yaml,
     bash_only,
     bash_symlink,
@@ -1500,8 +1501,6 @@ def test_build_matrix_action_declares_its_inputs():
 
     Hand-written, name -> default; descriptions are prose and not pinned. Mutation: restore
     `no-pull-request` as a second input. Mutation: drop the `base-ref` input."""
-    from _loader import action_yaml
-
     doc = action_yaml("build-matrix")
     assert {name: spec.get("default") for name, spec in doc["inputs"].items()} == {
         "base-sha": "",
@@ -1519,8 +1518,6 @@ def test_build_matrix_action_hands_the_script_the_names_it_reads():
     """The whole `env:` block against a hand-written constant: the script reads
     SHIPMATE_HEAD_REPO, SHIPMATE_HEAD_SHA and SHIPMATE_SWEEP by name, so a renamed
     key here leaves every plan run unstated -- refused, but only in production."""
-    from _loader import action_steps
-
     (step,) = [s for s in action_steps("build-matrix") if s.get("id") == "build"]
     assert step["env"] == {
         "SHIPMATE_BASE_SHA": "${{ inputs.base-sha }}",

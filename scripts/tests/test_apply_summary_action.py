@@ -28,7 +28,6 @@ from _loader import (
     ENGINE,
     action_yaml,
     bash_only,
-    load_script,
     run_step,
     run_with_gate_gh,
     step_by,
@@ -36,7 +35,6 @@ from _loader import (
 )
 
 SCRIPT = ENGINE / "scripts" / "apply-comment"
-_APPLY_COMMENT = load_script("apply-comment")
 
 # Ambient in every GHA step, so excluded from the "fed by render step" assertion below.
 _AMBIENT_GHA_VARS = frozenset({"GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"})

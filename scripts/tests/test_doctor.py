@@ -1,8 +1,10 @@
 import ast
+import base64
 import json
 import os
 import re
 import sys
+import time
 
 import pytest
 from _detect_fixtures import forbid_shared_runner
@@ -1295,8 +1297,6 @@ def _wf_listing(*names):
 
 
 def _wf_file(text):
-    import base64
-
     return {"encoding": "base64", "content": base64.b64encode(text.encode()).decode()}
 
 
@@ -3581,8 +3581,6 @@ def test_every_offending_workflow_is_named(monkeypatch):
 
 
 def _wf_bytes(data):
-    import base64
-
     return {"encoding": "base64", "content": base64.b64encode(data).decode()}
 
 
@@ -3868,8 +3866,6 @@ def test_an_alias_graph_costs_bounded_time_wherever_it_sits(monkeypatch, request
     (`job-uses`, `step-uses`), `_routing_finding` (`job-if`), `_shim_job_name_finding`
     (`job-name`), `_unsafe_checkout_warnings` (`unsafe-checkout`). Run them under
     `timeout 120`."""
-    import time
-
     unused = request.node.callspec.id == "unused-key"
     text = place(_ALIAS_GRAPH + _SHIPMATE_WF)
     assert ("*a8" in text) != unused, "the row must place the graph at its path"

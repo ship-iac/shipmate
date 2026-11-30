@@ -43,6 +43,7 @@ select = [
     "SIM", # flake8-simplify — SIM115 is the one that matters: an unclosed open()
     "RET", # flake8-return — RET503 catches a fall-through beside an explicit return
     "ISC", # implicit-str-concat — ISC004: a multi-line string in a collection is parenthesized
+    "PLC0415", # import-outside-top-level — catches a test re-importing a module-level name
 ]
 
 [tool.ruff.lint.mccabe]
@@ -58,3 +59,5 @@ max-complexity = 8
 # Tests: assert is the point (S101); they invoke trusted dev tools by name
 # (shellcheck) via subprocess (S603/S607).
 "scripts/tests/*" = ["S101", "S603", "S607"]
+# The helpers import PyYAML lazily, after their runner refusal can name it missing.
+"!scripts/tests/*" = ["PLC0415"]

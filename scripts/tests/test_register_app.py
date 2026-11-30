@@ -1,10 +1,12 @@
 import email.message
 import http.client
 import http.server
+import io
 import stat
 import subprocess
 import sys
 import threading
+import urllib.error
 
 import pytest
 from _loader import load_script
@@ -303,8 +305,6 @@ def test_convert_posts_the_quoted_code_to_the_conversions_endpoint(monkeypatch):
 
 def test_convert_failure_scrubs_the_code_out_of_the_url_and_answer(monkeypatch):
     """Mutation: drop `scrub` -> the code appears in the refusal."""
-    import io
-    import urllib.error
 
     def fake_urlopen(req, timeout):
         raise urllib.error.HTTPError(
@@ -359,8 +359,6 @@ def test_convert_refuses_a_read_or_decode_failure_after_the_post(monkeypatch, ra
 
 def test_convert_refuses_when_reading_the_error_body_fails(monkeypatch):
     """Mutation: drop `ValueError` from the guarded body read -> the closed-file error escapes."""
-    import io
-    import urllib.error
 
     class _Closed(io.BytesIO):
         def read(self, size=-1):

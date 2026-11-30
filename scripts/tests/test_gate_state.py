@@ -2,7 +2,7 @@ import json
 import os
 
 import pytest
-from _loader import github_outputs, load_script
+from _loader import github_outputs, load_script, step_by
 
 gate_state = load_script("gate-state")
 
@@ -707,8 +707,6 @@ def test_a_docs_only_plan_greens_through_the_gate_steps_own_env(tmp_path, monkey
     step's two files (no apply check, no body), reaches `success`. The App id is what the open
     check count reads; without it every docs-only plan would stay pending. Mutation: drop
     `SHIPMATE_APP_ID` from the step -- pending, red."""
-    from _loader import step_by
-
     env = step_by("summary", id="gate")["env"]
     monkeypatch.chdir(tmp_path)
     (tmp_path / "apply-check-runs.jsonl").write_text("", encoding="utf-8")

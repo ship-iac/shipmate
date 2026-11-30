@@ -10,6 +10,7 @@ import json
 import pathlib
 import subprocess
 import sys
+import time
 
 import pytest
 from _loader import ENGINE, load_script, record_calls
@@ -4602,8 +4603,6 @@ def test_an_alias_graph_as_the_tags_query_is_read_in_bounded_time(tmp_path):
 
     Mutation: drop the `dr._scalar(tags) is None` refusal in `_drift_query` -- `str(tags)`
     walks every leaf and the bound fails; run it under `timeout 120`."""
-    import time
-
     graph = "x-graph:\n  a0: &a0 [x, x, x, x, x, x, x, x, x]\n" + "".join(
         f"  a{i}: &a{i} [{', '.join([f'*a{i - 1}'] * 9)}]\n" for i in range(1, 9)
     )
