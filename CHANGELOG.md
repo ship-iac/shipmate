@@ -10,6 +10,8 @@ section below names the SHA the release tags.
 
 ## [0.60.0] — 2026-11-30
 
+Tags `89c51b7`.
+
 Re-pin with `python <engine>/scripts/repin <consumer> v0.60.0` in a pull request that changes no stack. The published `shipmate.yml` fence changes only in the `deploy` job's display-only comment, so the script exits 2 on a file that still holds the old comment: update that comment by hand, or pass `--write-fence` only when the file holds no other local edit, such as a `runs_on` label, because it replaces every differing line. Update any ruleset, alert or dashboard that names an apply or deploy job check: the entry under Changed — BREAKING removes or renames them.
 
 ### Changed — BREAKING
