@@ -436,25 +436,24 @@ def test_a_chunk_another_holder_took_cleans_every_attempted_create_and_keeps_ree
     ticks, monkeypatch
 ):
     """Chunks of two: EDGE created and APP re-entered, then AUTH created and DNS re-entered,
-    refused because DNS is now #12's. One cleanup call carries EDGE's and AUTH's creates; AUTH's
-    never applied, so it reads absent and EDGE's alone is resent. The re-entries stay: the pull
-    request is open. Mutations: clean the re-entries too (the cleanup body changes, an unexpected
-    call); extend `sent` only after `_send` returns, cleaning confirmed chunks only (the
-    two-create cleanup call is never sent)."""
+    refused because DNS is now #12's. AUTH's create read absent, so the cleanup deletes EDGE's
+    alone. The re-entries stay: the pull request is open. Mutations: clean the re-entries too
+    (the cleanup body changes, an unexpected call); keep a create read absent in the cleanup
+    (`seen is None or` dropped from `_send_all`: AUTH's delete is an unexpected call)."""
     monkeypatch.setattr(cl, "CHUNK", 2)
     gh = acquire_gh(EDGE, APP, AUTH, DNS, held=[(APP, OLD, PR), (DNS, OTHER, PR)])
     gh.on(batch(create(EDGE_REF), reenter(APP_REF, OLD)), APPLIED)
     gh.on(batch(create(AUTH_REF), reenter(DNS_REF, OTHER)), FAIL)
     after = refs((EDGE_REF, NEW), (APP_REF, NEW), (DNS_REF, HELD))
-    gh.on(listing("shipmate/locks/dev/"), after, after)
+    gh.on(listing("shipmate/locks/dev/"), after)
     gh.on(commit_read(HELD), commit(HELD, message(12, "dev", "stacks/dns")))
-    gh.on(dels((EDGE_REF, NEW), (AUTH_REF, NEW)), FAIL).on(dels((EDGE_REF, NEW)), APPLIED)
+    gh.on(dels((EDGE_REF, NEW)), APPLIED)
     gh.on(PR_STATE_READ, _pr_state("OPEN", "2026-10-24T09:00:00Z"))
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [DNS, APP, EDGE, AUTH], PR, ACQ, run=gh)
     assert type(exc.value) is _shipmate.Refused
     assert exc.value.code == DNS_REFUSAL
-    assert (ticks, gh.drained()) == ([2], True)
+    assert (ticks, gh.drained()) == ([], True)
 
 
 def test_a_chunk_whose_read_back_fails_is_still_cleaned_and_refuses_with_both_errors():
@@ -494,15 +493,17 @@ def test_a_reentry_gone_or_on_our_other_commit_fails_plainly(answer):
 
 
 def test_a_chunk_read_back_part_applied_twice_raises_naming_both_parts(sleeps):
-    """The second read, after the first delay, still shows the mix. Mutations: drop the
+    """The second read, after the first delay, still shows the mix; the refusal leads with gh's
+    write error, and the cleanup deletes AUTH alone (DNS read absent). Mutations: drop the
     part-applied check in `_placed` -- the chunk reads done; raise on the first read (drop the
-    `reread`) -- the second listing is never read."""
+    `reread`) -- the second listing is never read; drop `why` from the refusal."""
     gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF), create(DNS_REF)), FAIL)
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)), refs((AUTH_REF, NEW)))
-    gh.on(dels((AUTH_REF, NEW), (DNS_REF, NEW)), APPLIED)
+    gh.on(dels((AUTH_REF, NEW)), APPLIED)
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
     assert exc.value.code == (
+        f"::error::could not lock 2 cell(s) of pull request #7: {WHY_FAIL}\n"
         f"::error::one updateRefs call applied in part: {AUTH_REF} read at the new commit and "
         f"{DNS_REF} at their source"
     )
@@ -579,10 +580,11 @@ def test_acquire_cli_writes_no_refused_by_rule_for_a_collision_whose_cleanup_fai
 def test_acquire_cli_refuses_with_ghs_text_once_the_chunk_stays_at_its_source(
     monkeypatch, tmp_path, one_send
 ):
-    """The cleanup's delete reads absent and is dropped. Mutation: skip `_abandon` -- the
-    delete is never sent."""
+    """The create read absent, so the cleanup sends no delete. Mutation: keep a create read
+    absent in the cleanup (`seen is None or` dropped from `_send_all`) -- its delete is an
+    unexpected call."""
     gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY)
-    gh.on(listing("shipmate/locks/dev/"), "[]", "[]").on(dels((AUTH_REF, NEW)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), "[]")
     with pytest.raises(SystemExit):
         _shipmate.run_annotated(
             lambda: _main(monkeypatch, tmp_path, "acquire", gh, _cells(AUTH)), refusal_output=True
@@ -602,8 +604,8 @@ def test_cleanup_runs_past_the_write_deadline_that_stopped_acquisition(
     monkeypatch.setattr(cl, "WRITE_DEADLINE", 2)
     gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
     gh.on(batch(create(DNS_REF)), FAIL)
-    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)), refs((AUTH_REF, NEW)))
-    gh.on(dels((AUTH_REF, NEW)), APPLIED).on(dels((DNS_REF, NEW)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)))
+    gh.on(dels((AUTH_REF, NEW)), APPLIED)
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
     assert exc.value.code == f"::error::could not lock 2 cell(s) of pull request #7: {WHY_FAIL}"
@@ -678,8 +680,8 @@ def test_cleanup_has_a_throttle_wait_of_its_own_after_the_budget_is_spent(ticks,
     spare wait from `_rollback` (`None`) -- AUTH is named as left."""
     gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
     gh.on(batch(create(DNS_REF)), *[THROTTLED] * 4)
-    gh.on(listing("shipmate/locks/dev/"), *[refs((AUTH_REF, NEW))] * 6)
-    gh.on(dels((AUTH_REF, NEW)), THROTTLED, APPLIED).on(dels((DNS_REF, NEW)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), *[refs((AUTH_REF, NEW))] * 5)
+    gh.on(dels((AUTH_REF, NEW)), THROTTLED, APPLIED)
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
     assert exc.value.code == (
@@ -729,6 +731,39 @@ def test_one_cleanup_wait_is_shared_by_the_create_and_reentry_deletes(ticks, mon
         "not released"
     )
     assert (ticks, gh.drained()) == ([60], True)
+
+
+def test_a_chunk_whose_first_send_never_started_is_not_cleaned(ticks, chunk_of_one, monkeypatch):
+    """EDGE's throttled call waits out the 60 s write deadline and reads back applied, so APP's
+    call never starts and its create gets no cleanup delete. Mutation: count a never-started
+    chunk as sent (ignore `unsent` in `_send_all`) -- APP's delete is an unexpected call."""
+    monkeypatch.setattr(cl, "WRITE_DEADLINE", 60)
+    gh = acquire_gh(EDGE, APP).on(batch(create(EDGE_REF)), THROTTLED)
+    gh.on(listing("shipmate/locks/dev/"), refs((EDGE_REF, NEW)))
+    gh.on(dels((EDGE_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [EDGE, APP], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        "::error::could not lock 2 cell(s) of pull request #7: not sent: the write deadline passed"
+    )
+    assert (ticks, gh.drained()) == ([60], True)
+
+
+def test_an_unreadable_state_whose_create_cleanup_fails_names_the_remedy(one_send):
+    """Mutation: drop `left` from `fence_open`'s unreadable-state cleanup."""
+    gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
+    gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), APPLIED).on(PR_STATE_READ, FAIL)
+    gh.on(dels((DNS_REF, NEW)), FAIL).on(listing("shipmate/locks/dev/"), refs((DNS_REF, NEW)))
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        "::error::the state of pull request #7 could not be read (::error::command failed (1): gh "
+        f"api); the cell locks it re-entered are kept\n::error::could not release 1 cell lock(s): "
+        f"{WHY_FAIL}\n::error::{DNS_REF} of `dev` / `stacks/dns` at {NEW} was not released\n"
+        "::error::pull request #7 holds each cell lock left: its next apply re-enters it, and its "
+        "merge or close releases it"
+    )
+    assert gh.drained()
 
 
 def test_a_malformed_response_refuses_before_any_ref_write():
@@ -834,7 +869,7 @@ def test_the_fence_refuses_and_deletes_every_installed_lock(state, closed):
         cl.fence_open(REPO, PR, installed, [], run=gh, deadline=FAR)
     assert exc.value.code == (
         "::error::pull request #7 was closed while this run acquired its cell locks (state "
-        f"{state}, last closed {closed}+00:00); the locks it took are released"
+        f"{state}, last closed {closed}+00:00); {AUTH_REF}, {DNS_REF} released"
     )
     assert gh.drained()
 
@@ -887,8 +922,8 @@ def test_an_unreadable_state_after_success_keeps_reentered_locks_and_releases_cr
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
     assert exc.value.code == (
-        f"::error::the state of pull request #7 could not be read ({why}); the cell locks this "
-        "run created are released and those it re-entered are kept"
+        f"::error::the state of pull request #7 could not be read ({why}); the cell locks it "
+        f"re-entered are kept; {DNS_REF} released"
     )
     assert gh.drained()
 
