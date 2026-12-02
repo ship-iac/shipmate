@@ -2804,10 +2804,10 @@ after the one they read. Each write call applies all of its refs or none. After
 a failed call the refs are read again and decided by what they hold. For a
 delete, an absent ref counts as deleted and is reported so, a ref on another
 commit is not this deleter's lock, and one still on the same commit is sent
-again. A release, an eviction, and the sends of an acquisition start no write
-more than 300 s after their first. An acquisition's cleanup and close check start
-no send or wait more than 120 s after that; a close check or read-back already
-under way may finish later. A call refused by GitHub's secondary rate limit waits 60 s,
+again. A release, an eviction, and an acquisition start no lock write send or
+budgeted throttle wait more than 300 s after their first send; an acquisition's
+cleanup and close check start none more than 120 s after that. The close
+check's reads, and a read-back already under way, are not bounded by them. A call refused by GitHub's secondary rate limit waits 60 s,
 from the process's budget of three such waits, before its refs are read again;
 when the budget is spent or the wait would end after that limit, it skips the
 wait and refuses unless its refs show it applied. A delete still on its commit
@@ -2849,8 +2849,9 @@ unapplied at 300 s fails with `` could not lock <n> cell(s) of pull request
 #<pr>: updateRefs failed after <k> send(s): <gh text> ``.
 
 A refusal or failure after the first call cleans up every call that started,
-the failing one included, within the 120 s above. It deletes each ref this run created
-that still holds this run's commit. A create can land after the cleanup, and after
+the failing one included, within the 120 s above. It deletes each ref this run
+created that still holds this run's commit, the creates of a call that may still
+land in calls of their own after the rest. A create can land after the cleanup, and after
 the merge or close release listed the refs; a merge release also keeps a
 pending cell's lock. Such a lock is this pull request's: its next apply
 re-enters it, or another pull request's `shipmate unlock <env> --evict` releases

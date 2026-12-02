@@ -436,18 +436,19 @@ def test_a_chunk_another_holder_took_cleans_every_attempted_create_and_keeps_ree
     ticks, monkeypatch
 ):
     """Chunks of two: EDGE created and APP re-entered, then AUTH created and DNS re-entered,
-    refused because DNS is now #12's. AUTH's create read absent, so the cleanup deletes EDGE's
-    alone. The re-entries stay: the pull request is open. Mutations: clean the re-entries too
-    (the cleanup body changes, an unexpected call); keep a create read absent in the cleanup
-    (`seen is None or` dropped from `_send_all`: AUTH's delete is an unexpected call)."""
+    refused because DNS is now #12's. EDGE's create is deleted first; AUTH's, which the failed
+    call may still land, gets its own delete after it, which reads absent. The re-entries stay:
+    the pull request is open. Mutations: clean the re-entries too (the cleanup body changes, an
+    unexpected call); send the unsure creates with the confirmed ones (one call over EDGE and
+    AUTH, an unexpected call)."""
     monkeypatch.setattr(cl, "CHUNK", 2)
     gh = acquire_gh(EDGE, APP, AUTH, DNS, held=[(APP, OLD, PR), (DNS, OTHER, PR)])
     gh.on(batch(create(EDGE_REF), reenter(APP_REF, OLD)), APPLIED)
     gh.on(batch(create(AUTH_REF), reenter(DNS_REF, OTHER)), FAIL)
     after = refs((EDGE_REF, NEW), (APP_REF, NEW), (DNS_REF, HELD))
-    gh.on(listing("shipmate/locks/dev/"), after)
+    gh.on(listing("shipmate/locks/dev/"), after, refs((APP_REF, NEW), (DNS_REF, HELD)))
     gh.on(commit_read(HELD), commit(HELD, message(12, "dev", "stacks/dns")))
-    gh.on(dels((EDGE_REF, NEW)), APPLIED)
+    gh.on(dels((EDGE_REF, NEW)), APPLIED).on(dels((AUTH_REF, NEW)), FAIL)
     gh.on(PR_STATE_READ, _pr_state("OPEN", "2026-10-24T09:00:00Z"))
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [DNS, APP, EDGE, AUTH], PR, ACQ, run=gh)
@@ -494,12 +495,12 @@ def test_a_reentry_gone_or_on_our_other_commit_fails_plainly(answer):
 
 def test_a_chunk_read_back_part_applied_twice_raises_naming_both_parts(sleeps):
     """The second read, after the first delay, still shows the mix; the refusal leads with gh's
-    write error, and the cleanup deletes AUTH alone (DNS read absent). Mutations: drop the
+    write error, and the cleanup deletes both creates, neither confirmed. Mutations: drop the
     part-applied check in `_placed` -- the chunk reads done; raise on the first read (drop the
     `reread`) -- the second listing is never read; drop `why` from the refusal."""
     gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF), create(DNS_REF)), FAIL)
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)), refs((AUTH_REF, NEW)))
-    gh.on(dels((AUTH_REF, NEW)), APPLIED)
+    gh.on(dels((AUTH_REF, NEW), (DNS_REF, NEW)), APPLIED)
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
     assert exc.value.code == (
@@ -580,11 +581,11 @@ def test_acquire_cli_writes_no_refused_by_rule_for_a_collision_whose_cleanup_fai
 def test_acquire_cli_refuses_with_ghs_text_once_the_chunk_stays_at_its_source(
     monkeypatch, tmp_path, one_send
 ):
-    """The create read absent, so the cleanup sends no delete. Mutation: keep a create read
-    absent in the cleanup (`seen is None or` dropped from `_send_all`) -- its delete is an
-    unexpected call."""
+    """The create read absent, but a 502 may still land it, so the cleanup sends its
+    conditional delete, which reads absent too. Mutation: treat every failure as a throttle in
+    `_send_all` -- the delete is never sent."""
     gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY)
-    gh.on(listing("shipmate/locks/dev/"), "[]")
+    gh.on(listing("shipmate/locks/dev/"), "[]", "[]").on(dels((AUTH_REF, NEW)), FAIL)
     with pytest.raises(SystemExit):
         _shipmate.run_annotated(
             lambda: _main(monkeypatch, tmp_path, "acquire", gh, _cells(AUTH)), refusal_output=True
@@ -604,8 +605,8 @@ def test_cleanup_runs_past_the_write_deadline_that_stopped_acquisition(
     monkeypatch.setattr(cl, "WRITE_DEADLINE", 2)
     gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
     gh.on(batch(create(DNS_REF)), FAIL)
-    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)))
-    gh.on(dels((AUTH_REF, NEW)), APPLIED)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)), "[]")
+    gh.on(dels((AUTH_REF, NEW)), APPLIED).on(dels((DNS_REF, NEW)), FAIL)
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
     assert exc.value.code == f"::error::could not lock 2 cell(s) of pull request #7: {WHY_FAIL}"
@@ -676,8 +677,10 @@ def test_a_throttled_write_whose_read_back_after_the_wait_shows_it_applied_is_do
 
 def test_cleanup_has_a_throttle_wait_of_its_own_after_the_budget_is_spent(ticks, chunk_of_one):
     """AUTH applies; DNS is throttled until the process's three waits are spent; the cleanup's
-    delete of AUTH is throttled once more, waits on its own, and succeeds. Mutation: pass no
-    spare wait from `_rollback` (`None`) -- AUTH is named as left."""
+    delete of AUTH is throttled once more, waits on its own, and succeeds. DNS's last failure
+    was a throttle, which applied nothing, so it gets no delete. Mutations: pass no spare wait
+    from `_rollback` (`None`) -- AUTH is named as left; ignore the throttle in `_send_all` --
+    DNS's delete is an unexpected call."""
     gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
     gh.on(batch(create(DNS_REF)), *[THROTTLED] * 4)
     gh.on(listing("shipmate/locks/dev/"), *[refs((AUTH_REF, NEW))] * 5)
@@ -763,6 +766,27 @@ def test_an_unreadable_state_whose_create_cleanup_fails_names_the_remedy(one_sen
         "::error::pull request #7 holds each cell lock left: its next apply re-enters it, and its "
         "merge or close releases it"
     )
+    assert gh.drained()
+
+
+def test_a_502_chunk_read_back_absent_still_gets_its_delete_after_the_confirmed_ones(
+    one_send, chunk_of_one
+):
+    """AUTH applies; DNS's call answers 502 and reads back absent, yet lands later. AUTH's
+    delete goes first, then DNS's in a call of its own. Mutations: treat every failure as a
+    throttle in `_send_all` -- DNS's delete is never sent; send the unsure deletes first."""
+    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
+    gh.on(batch(create(DNS_REF)), BAD_GATEWAY).on(
+        listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW))
+    )
+    gh.on(dels((AUTH_REF, NEW)), APPLIED).on(dels((DNS_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == f"::error::could not lock 2 cell(s) of pull request #7: {WHY_502}"
+    assert [key for key in gh.log if key[:7] == GRAPHQL_INPUT][2:] == [
+        dels((AUTH_REF, NEW)),
+        dels((DNS_REF, NEW)),
+    ]
     assert gh.drained()
 
 

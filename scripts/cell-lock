@@ -304,13 +304,11 @@ def _batch(repo, updates, run):
 class _Unsent(SystemExit):
     """`_send`'s failure: `why` without the `::error::` prefix, `left` the updates whose refs
     still sat at their source when it stopped, or every update sent when the read-back failed,
-    `applied` those a read-back already showed applied; `unsent` when no call was started;
-    `seen` the read-back after the last call, None when it failed or none was taken."""
+    `applied` those a read-back already showed applied; `unsent` when no call was started."""
 
-    def __init__(self, why, left, applied=(), *, unsent=False, seen=None):
+    def __init__(self, why, left, applied=(), *, unsent=False):
         super().__init__(f"::error::{why}")
-        self.why, self.left, self.applied = why, left, list(applied)
-        self.unsent, self.seen = unsent, seen
+        self.why, self.left, self.applied, self.unsent = why, left, list(applied), unsent
 
 
 def _seen(repo, chunk, run, why):
@@ -339,13 +337,24 @@ def _send(repo, chunk, run, classify, deadline, spare=None):
     after `deadline` (a `_clock` reading), or a send, the first included, would start at or
     after it. Any error but a throttle is resent until `deadline`, a lost permission included:
     that costs about 7 minutes and ends with the same gh text, the price of not refusing on a
-    throttle whose text `is_rate_limited` does not know."""
+    throttle whose text `is_rate_limited` does not know. Whatever it raises carries
+    `throttled`: whether its last failed call was refused by the secondary rate limit."""
+    last = [False]
+    try:
+        return _send_calls(repo, chunk, run, classify, deadline, spare, last)
+    except SystemExit as exc:
+        exc.throttled = last[0]
+        raise
+
+
+def _send_calls(repo, chunk, run, classify, deadline, spare, last):
+    """`_send`'s loop; `last[0]` holds whether the last failed call was throttled."""
     delays = iter(SEND_DELAYS)
-    sends, why, applied, seen = 0, None, [], None
+    sends, why, applied = 0, None, []
     while True:
         if _clock() >= deadline:
             why = why or "not sent: the write deadline passed"
-            raise _Unsent(why, chunk, applied, unsent=not sends, seen=seen)
+            raise _Unsent(why, chunk, applied, unsent=not sends)
         sends += 1
         try:
             _batch(repo, chunk, run)
@@ -353,50 +362,40 @@ def _send(repo, chunk, run, classify, deadline, spare=None):
         except SystemExit as exc:
             error = exc
         why = f"updateRefs failed after {sends} send(s): {_why(error)}"
-        throttled = is_rate_limited(error)
+        throttled = last[0] = is_rate_limited(error)
         waited = (
             throttled and _clock() + RATE_LIMIT_WAIT <= deadline and rate_limit_wait(error, spare)
         )
-        verdict, chunk, seen = _classified(
-            repo, chunk, run, classify, why, applied, delays, deadline
-        )
+        verdict, chunk = _classified(repo, chunk, run, classify, why, applied, delays, deadline)
         if verdict == "done":
             return applied
         if throttled and not waited:
-            raise _Unsent(why, chunk, applied, seen=seen)
+            raise _Unsent(why, chunk, applied)
         if throttled:
             continue
         wait = next(delays, SEND_DELAYS[-1])
         if _clock() + wait > deadline:
-            raise _Unsent(why, chunk, applied, seen=seen)
+            raise _Unsent(why, chunk, applied)
         note_retry(error)
         sleep(wait)
 
 
 def _classified(repo, chunk, run, classify, why, applied, delays, deadline):
     """`_send`'s read-back of `chunk` and its verdict, `applied` extended. A `reread` verdict
-    reads back once more after the next delay, unless that would end after `deadline`. An
-    exception `classify` raises carries the read it judged as `seen`."""
-    seen = None
+    reads back once more after the next delay, unless that would end after `deadline`."""
     try:
-        seen = _seen(repo, chunk, run, why)
-        verdict, resend, got = classify(chunk, seen, why, False)
+        verdict, resend, got = classify(chunk, _seen(repo, chunk, run, why), why, False)
         applied += got
         if verdict == "reread":
             wait = next(delays, SEND_DELAYS[-1])
             if _clock() + wait > deadline:
                 raise _Unsent(why, chunk)
             sleep(wait)
-            seen = None
-            seen = _seen(repo, chunk, run, why)
-            verdict, resend, got = classify(chunk, seen, why, True)
+            verdict, resend, got = classify(chunk, _seen(repo, chunk, run, why), why, True)
             applied += got
     except _Unsent as exc:
-        raise _Unsent(exc.why, exc.left, applied, seen=seen) from None
-    except SystemExit as exc:
-        exc.seen = seen
-        raise
-    return verdict, resend, seen
+        raise _Unsent(exc.why, exc.left, applied) from None
+    return verdict, resend
 
 
 def _at_source(chunk, seen, _why_failed, _last):
@@ -452,14 +451,18 @@ def _unreleased(refused):
     return "\n".join(lines)
 
 
-def _rollback(repo, locks, reason, run, deadline, left="", spare=None):
-    """`reason`, after deleting each of `locks` (`_delete` until `deadline`), joined with the
-    refusal naming each lock left, then `left`. The deletes have `spare`, a one-item list of
-    secondary-limit waits of their own (one when not given): the write they clean up may have
-    spent the process's budget. When the repository id read fails, its failure joins `reason`
-    and no delete is sent."""
+def _rollback(repo, locks, reason, run, deadline, left="", spare=None, unsure=()):
+    """`reason`, after deleting each of `locks`, then each of `unsure` in calls of their own
+    (`_delete` until `deadline`), joined with the refusal naming each lock left, then `left`.
+    An `unsure` lock's create may not have applied, and an absent ref in a call with confirmed
+    ones would refuse them all. The deletes have `spare`, a one-item list of secondary-limit
+    waits of their own (one when not given): the write they clean up may have spent the
+    process's budget. When the repository id read fails, its failure joins `reason` and no
+    further delete is sent."""
+    spare, refused = [1] if spare is None else spare, []
     try:
-        _, refused = _delete(repo, locks, run, deadline, [1] if spare is None else spare)
+        for group in (locks, unsure):
+            refused += _delete(repo, list(group), run, deadline, spare)[1]
     except SystemExit as exc:
         return f"{reason}\n{exc.code}"
     return f"{reason}\n{_unreleased(refused)}{left}" if refused else str(reason)
@@ -599,12 +602,18 @@ def acquire(repo, cells, pr: int, acquisition: str, *, run=_run) -> list[Lock]:
     todo = {ref_name(_env(c["environment"]), c["stack"]): c for c in cells}
     if not todo:
         return []
-    sent, mine, deadline, refused = [], {}, _clock(), None
+    sent, unsure, mine, deadline, refused = [], [], {}, _clock(), None
     try:
         mine, updates = _prepare(repo, pr, acquisition, todo, run)
         deadline = _clock() + WRITE_DEADLINE
         _send_all(
-            repo, updates, run, functools.partial(_placed, repo, pr, mine, run), deadline, sent
+            repo,
+            updates,
+            run,
+            functools.partial(_placed, repo, pr, mine, run),
+            deadline,
+            sent,
+            unsure,
         )
     except _Unsent as exc:
         reason = f"::error::could not lock {len(todo)} cell(s) of pull request #{pr}: {exc.why}"
@@ -619,7 +628,7 @@ def acquire(repo, cells, pr: int, acquisition: str, *, run=_run) -> list[Lock]:
         fence_open(repo, pr, locks, created, run=run, deadline=deadline + CLEANUP_DEADLINE)
         return locks
     if sent:
-        reason = _abandon(repo, pr, sent, mine, reason, run, deadline + CLEANUP_DEADLINE)
+        reason = _abandon(repo, pr, sent, unsure, mine, reason, run, deadline + CLEANUP_DEADLINE)
     # `refusal` carries only the first error, so a refusal whose cleanup failed keeps `failed`.
     raise (Refused if reason == refused else SystemExit)(reason)
 
@@ -631,31 +640,38 @@ def _left(pr):
     )
 
 
-def _send_all(repo, updates, run, classify, deadline, sent):
+def _send_all(repo, updates, run, classify, deadline, sent, unsure):
     """Send `updates` in `CHUNK`-sized calls (`_send`), one after another, adding to `sent`
-    what a cleanup must cover: every update of each call that started, less the creates its
-    last read-back showed absent, which did not apply."""
+    what a cleanup must cover: every update of each call that started. The creates of the call
+    that failed also go to `unsure`, its refs' names, unless its last failure was a secondary
+    rate limit refusal, which applied nothing: then they are left out. A read-back is not
+    trusted to rule a create out, because a call answered 502 can still land after it."""
     for i in range(0, len(updates), CHUNK):
         chunk = updates[i : i + CHUNK]
         try:
             _send(repo, chunk, run, classify, deadline)
         except SystemExit as exc:
             if not getattr(exc, "unsent", False):
-                seen = getattr(exc, "seen", None)
-                sent += [u for u in chunk if u["force"] or seen is None or u["name"] in seen]
+                throttled = getattr(exc, "throttled", False)
+                sent += [u for u in chunk if u["force"] or not throttled]
+                unsure += [u["name"] for u in chunk if not (u["force"] or throttled)]
             raise
         sent += chunk
 
 
-def _abandon(repo, pr, sent, mine, reason, run, deadline):
-    """`reason`, joined with what cleaning `sent` adds: each create deleted on the new commit
-    (one that did not apply reads absent and is dropped), each lock left named with its remedy,
+def _abandon(repo, pr, sent, unsure, mine, reason, run, deadline):
+    """`reason`, joined with what cleaning `sent` adds: each create deleted on the new commit,
+    those named in `unsure` in calls after the rest (one that did not apply reads absent and is
+    dropped), each lock left named with its remedy,
     then each re-entry through `_fence_reentered`. A re-entry is never restored to its earlier
     commit: a release that read that commit may still be sending its conditional delete."""
     left = _left(pr)
     created = [mine[u["name"]] for u in sent if not u["force"]]
+    sure = [lock for lock in created if lock.ref not in unsure]
     spare = [1]
-    cleaned = _rollback(repo, created, reason, run, deadline, left, spare)
+    cleaned = _rollback(
+        repo, sure, reason, run, deadline, left, spare, [mine[ref] for ref in unsure]
+    )
     reentered = [(mine[u["name"]], u["beforeOid"]) for u in sent if u["force"]]
     if not reentered:
         return cleaned

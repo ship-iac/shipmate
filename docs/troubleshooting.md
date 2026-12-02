@@ -3609,13 +3609,13 @@ wait.
 
 - The writes that wait: completing an apply check, creating one in the plan
   `summary`, and every gate write (`post`, `hold`, `publishing`, `end`,
-  `refresh`, `deploy`), and every cell lock write while the process's budget
-  lasts, which reads its refs back after the wait. The process has three waits
-  shared by all its writes, and an acquisition's cleanup may spend one more. With no wait left, a lock write refuses with gh's text
-  unless its refs show it applied. Other API calls do not wait.
-- Each script process waits at most three times across all its writes. The next
-  rate-limited write fails like any failed write, and the gate stays pending or
-  held. Re-run the job. The exception is the `summary`'s `refresh` after its
+  `refresh`, `deploy`), and every cell lock write, which reads its refs back
+  after the wait. Other API calls do not wait.
+- The process shares three waits across all its writes; an acquisition's
+  cleanup may spend one more. With no wait left, the next rate-limited write
+  fails like any failed write: a gate write leaves the gate pending or held, and
+  a lock write refuses with gh's text unless its refs show it applied. Re-run the
+  job. The exception is the `summary`'s `refresh` after its
   final `pending` write, which warns instead (`could not refresh the gate of
   <sha>`, below).
 - Before retrying, the plan `summary`'s apply-check creation and final gate
