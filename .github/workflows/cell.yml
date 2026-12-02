@@ -106,6 +106,8 @@ jobs:
           encryption-key: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
           pre-apply-outcome: ${{ steps.pre-apply.outcome }}
           pre-apply-refusal: ${{ steps.pre-apply.outputs.refusal }}
+          deploy: ${{ inputs.deploy }}
+          auto: ${{ inputs.auto }}
 
   # No pull-request code. The only writer of the cell's state entry, it runs however `apply` ended,
   # since a cancelled or failed apply may have changed the state. Same runner as `apply`: a cache

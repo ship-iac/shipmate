@@ -1,0 +1,579 @@
+"""Tests for `scripts/plan-download`: the apply cell's reviewed-plan download, retried and
+classified. The gh double replaces `subprocess.run` in the script's module and drives one fake
+clock with `_shipmate._sleep`; its stderr is bytes, as the real call returns it."""
+
+import os
+import pathlib
+import subprocess
+
+import _shipmate
+import pytest
+from _loader import ENGINE, bash_only, load_script, run_with_gh_recorder
+
+pd = load_script("plan-download")
+
+ART = "plan.dev-eu.stacks-app"
+STACK = "stacks/app"
+PLAN = {"stacks/app/stack.otplan": "plan", "fingerprint.txt": "fp", "planned-head.txt": "head"}
+E503 = (
+    b"error downloading plan.dev-eu.stacks-app: HTTP 503: 503 Egress is over the account limit.\n"
+)
+E503_TEXT = (
+    "error downloading plan.dev-eu.stacks-app: HTTP 503: 503 Egress is over the account limit."
+)
+REPLAN = (
+    "Re-plan (comment shipmate plan or push), or after the merge open a new pull request "
+    "touching the stack."
+)
+EMPTY_RUN_ID = (
+    "the plan-run-id input reached this action empty. Each cell's plan run comes from its own "
+    "apply check, and the detects refuse a cell whose check records none, so an empty value here "
+    "is the matrix wiring dropping it rather than a missing plan, most likely an engine reference "
+    "pinned at a different revision than the rest. Re-pin every engine reference to one commit."
+)
+
+
+def kept(n, gh, remedy="comment the same `shipmate apply` command"):
+    return (
+        f"the reviewed plan artifact '{ART}' of plan run 123 could not be downloaded after {n} "
+        f"attempt(s): {gh}. The reviewed plan is kept: {remedy}."
+    )
+
+
+def absent(gh):
+    return (
+        f"the reviewed plan artifact '{ART}' of plan run 123 is missing or expired ({gh}). {REPLAN}"
+    )
+
+
+def ok(files=None, cost=1.0):
+    return ("ok", PLAN if files is None else files, cost)
+
+
+def fail(stderr, rc=1, cost=1.0, partial=None):
+    return ("fail", rc, stderr, cost, partial or {})
+
+
+class Cell:
+    """One apply cell's download step: environment, working directory, fake clock and gh."""
+
+    def __init__(self, monkeypatch, tmp_path, capsys):
+        self.capsys = capsys
+        self.now = 0.0
+        self.overshoot = 0.0
+        self.calls, self.slept, self.jitters, self.outcomes = [], [], [], []
+        self.work = tmp_path / "work"
+        self.runner = tmp_path / "runner"
+        self.output = tmp_path / "github_output"
+        self.work.mkdir()
+        self.runner.mkdir()
+        monkeypatch.chdir(self.work)
+        env = {
+            "RUN_ID": "123",
+            "ART": ART,
+            "ENV": "dev-eu",
+            "STACK": STACK,
+            "DEPLOY": "false",
+            "AUTO": "false",
+            "GITHUB_SERVER_URL": "https://ghe.example.com",
+            "GITHUB_REPOSITORY": "acme/demo",
+            "RUNNER_TEMP": str(self.runner),
+            "GITHUB_OUTPUT": str(self.output),
+            "GH_TOKEN": "token",
+            "HTTPS_PROXY": "http://proxy.example:3128",
+            "GH_REPO": "other/repo",
+            "GH_HOST": "other.example.com",
+            "GH_ENTERPRISE_TOKEN": "other-token",
+            "GH_DEBUG": "api",
+            "DEBUG": "1",
+            "GH_FORCE_TTY": "1",
+        }
+        for key in [k for k in os.environ if k.startswith("GH_")]:
+            monkeypatch.delenv(key)
+        for key, value in env.items():
+            monkeypatch.setenv(key, value)
+        monkeypatch.setattr(pd.subprocess, "run", self.run)
+        monkeypatch.setattr(_shipmate, "_sleep", self.sleep)
+        monkeypatch.setattr(pd.random, "uniform", self.uniform)
+        monkeypatch.setattr(pd.time, "monotonic", self.monotonic)
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.now += seconds + self.overshoot
+
+    def uniform(self, a, b):
+        self.jitters.append((a, b))
+        return a + 0.2 * (b - a)
+
+    def run(self, *popenargs, input=None, capture_output=False, timeout=None, check=False, **kw):
+        args = popenargs[0]
+        self.calls.append(
+            {"args": list(args), "capture_output": capture_output, "timeout": timeout, **kw}
+        )
+        if len(self.calls) > 30:
+            raise AssertionError("more than 30 gh calls: the retry loop does not stop")
+        outcome = self.outcomes.pop(0) if self.outcomes else fail(E503)
+        dest = pathlib.Path(args[-1])
+        if outcome[0] == "ok":
+            _, files, cost = outcome
+            rc, stderr, partial = 0, b"", {}
+        else:
+            _, rc, stderr, cost, partial = outcome
+            files = partial
+        # gh leaves its temp file and partial extraction behind when it is killed.
+        pathlib.Path(kw["env"]["TMPDIR"], "gh-tmp").write_text("tmp", encoding="utf-8")
+        if cost >= timeout:
+            self.now += timeout
+            self.extract(dest, partial)
+            raise subprocess.TimeoutExpired(args, timeout)
+        self.now += cost
+        return self.extract(dest, files) or subprocess.CompletedProcess(args, rc, b"", stderr)
+
+    def extract(self, dest, files):
+        for rel, content in files.items():
+            path = dest / rel
+            if path.exists():
+                # gh extracts with O_EXCL.
+                return subprocess.CompletedProcess(
+                    [], 1, b"", f"open {path}: file exists\n".encode()
+                )
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(content, encoding="utf-8")
+        return None
+
+    def go(self):
+        try:
+            _shipmate.run_annotated(pd.main)
+            code = 0
+        except SystemExit as e:
+            code = e.code
+        out = self.capsys.readouterr()
+        self.out, self.err = out.out, out.err
+        return code
+
+    def files(self):
+        return {
+            p.relative_to(self.work).as_posix(): p.read_text(encoding="utf-8")
+            for p in self.work.rglob("*")
+            if p.is_file()
+        }
+
+    def notices(self):
+        return [ln for ln in self.err.splitlines() if ln.startswith("::notice::")]
+
+    def assert_refused(self, text, annotation=None):
+        errors = [ln for ln in self.err.splitlines() if ln.startswith("::error::")]
+        assert errors == [annotation or f"::error::apply aborted for dev-eu/{STACK}: {text}"]
+        assert self.output.read_text(encoding="utf-8") == f"refusal={text}\n"
+
+
+@pytest.fixture
+def cell(monkeypatch, tmp_path, capsys):
+    return Cell(monkeypatch, tmp_path, capsys)
+
+
+def test_two_503s_then_success_moves_the_plan_in(cell):
+    """Mutations: `classify` returns `other` for `HTTP 5\\d\\d`; drop the `.decode` of gh's
+    stderr (the double returns bytes, as the real call does) -- each red."""
+    cell.outcomes = [fail(E503), fail(E503), ok()]
+    assert cell.go() == 0
+    assert cell.files() == PLAN
+    assert cell.notices() == [
+        f"::notice::attempt 1 to download '{ART}' failed, retrying in 10 s: {E503_TEXT}",
+        f"::notice::attempt 2 to download '{ART}' failed, retrying in 21 s: {E503_TEXT}",
+    ]
+    assert cell.slept == [10.5, 21.0]
+    assert cell.jitters == [(0.5, 1.5), (0.5, 1.5)]
+    assert not cell.output.exists()
+    assert list(cell.runner.iterdir()) == []
+
+
+def test_a_partial_attempt_does_not_reach_the_next_one(cell):
+    """Mutation: reuse one staging directory across attempts -- red (gh's O_EXCL `file exists`)."""
+    cell.outcomes = [fail(E503, partial={"stacks/app/stack.otplan": "part"}), ok()]
+    assert cell.go() == 0
+    assert cell.files() == PLAN
+    assert "file exists" not in cell.err
+
+
+def test_503_until_the_deadline_keeps_the_plan(cell):
+    """Each attempt costs 1 s; delays 10.5, 21, then 42 s. The twelfth failure's delay would end
+    at 463.5 s, under `MIN_ATTEMPT` before `DEADLINE`. Mutation: drop the deadline check -- red
+    (the double raises past 30 calls)."""
+    assert cell.go() == 1
+    assert len(cell.calls) == 12
+    cell.assert_refused(kept(12, E503_TEXT))
+    assert cell.files() == {}
+
+
+def test_a_retry_ending_with_under_min_attempt_left_is_skipped(cell):
+    """Attempts of 60 s: the fifth failure's 42 s delay would end at 457.5 s, 22.5 s before the
+    deadline. Mutation: drop the `MIN_ATTEMPT` term -- red (a sixth attempt runs)."""
+    cell.outcomes = [fail(E503, cost=60.0) for _ in range(6)]
+    assert cell.go() == 1
+    assert len(cell.calls) == 5
+    assert cell.slept == [10.5, 21.0, 42.0, 42.0]
+    cell.assert_refused(kept(5, E503_TEXT))
+
+
+def test_an_attempt_gets_the_time_left_as_its_timeout(cell):
+    """Costs 299.5 + 99 s and delays 10.5 + 21 s start the second attempt at 310 s and the third
+    at 430 s. Mutation: pass `ATTEMPT_TIMEOUT` unconditionally -- red."""
+    cell.outcomes = [fail(E503, cost=299.5), fail(E503, cost=99.0), ok()]
+    assert cell.go() == 0
+    assert [c["timeout"] for c in cell.calls] == [300, 170, 50]
+
+
+def test_a_timed_out_attempt_is_retried(cell):
+    """The double raises `subprocess.TimeoutExpired` once the attempt's cost reaches its timeout,
+    as the real call does. Mutation: delete `or _TIMED_OUT.fullmatch(text)` from `classify` --
+    red."""
+    cell.outcomes = [fail(E503, cost=300.0), ok()]
+    assert cell.go() == 0
+    assert len(cell.calls) == 2
+    assert cell.notices() == [
+        f"::notice::attempt 1 to download '{ART}' failed, retrying in 10 s: timed out after 300 s"
+    ]
+    assert cell.files() == PLAN
+
+
+def test_a_timed_out_attempt_leaves_nothing_under_runner_temp(cell):
+    """The double writes gh's temp file and a partial extraction, then times out; the next
+    attempt is absent. Mutations: drop the `shutil.rmtree(work)`; give gh a `TMPDIR` made
+    beside the attempt directory -- each red."""
+    cell.outcomes = [
+        fail(E503, cost=300.0, partial={"stacks/app/stack.otplan": "part"}),
+        fail(b"no valid artifacts found to download\n"),
+    ]
+    assert cell.go() == 1
+    assert len(cell.calls) == 2
+    assert list(cell.runner.iterdir()) == []
+
+
+def test_a_sleep_past_the_deadline_launches_no_further_attempt(cell):
+    """The sleep overshoots its 10.5 s delay by 500 s. Mutation: drop the time-left check before
+    each launch -- red (a second attempt runs)."""
+    cell.overshoot = 500.0
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(kept(1, E503_TEXT))
+
+
+def test_gh_argv_and_environment_are_whole(cell):
+    """Mutations: drop the host from `--repo`; pass `os.environ` as the child environment; keep
+    every GH_* but GH_REPO; drop `TMPDIR` -- each red."""
+    cell.outcomes = [ok()]
+    assert cell.go() == 0
+    [call] = cell.calls
+    work = pathlib.Path(call["args"][-1]).parent
+    assert work.parent == cell.runner
+    dropped = {"GH_REPO", "GH_HOST", "GH_ENTERPRISE_TOKEN", "GH_DEBUG", "DEBUG", "GH_FORCE_TTY"}
+    expected_env = {k: v for k, v in os.environ.items() if k not in dropped}
+    assert call == {
+        "args": [
+            "gh",
+            "run",
+            "download",
+            "123",
+            "--repo",
+            "ghe.example.com/acme/demo",
+            "-n",
+            ART,
+            "-D",
+            str(work / "plan"),
+        ],
+        "capture_output": True,
+        "timeout": 300,
+        "env": {**expected_env, "TMPDIR": str(work / "tmp")},
+    }
+    assert "GH_HOST" not in call["env"]
+    assert "GH_ENTERPRISE_TOKEN" not in call["env"]
+
+
+def test_no_valid_artifacts_is_absent_after_one_attempt(cell):
+    """Mutation: treat absent as transient -- red."""
+    cell.outcomes = [fail(b"no valid artifacts found to download\n")]
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(absent("no valid artifacts found to download"))
+
+
+def test_no_artifact_matches_is_absent_after_one_attempt(cell):
+    """Mutation: delete this phrase from `ABSENT` -- red."""
+    cell.outcomes = [fail(b"no artifact matches any of the names or patterns provided\n")]
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(absent("no artifact matches any of the names or patterns provided"))
+
+
+def test_an_absent_phrase_under_a_503_line_is_retried(cell):
+    """Mutation: match the absent phrases per line -- red."""
+    cell.outcomes = [
+        fail(E503 + b"no artifact matches any of the names or patterns provided\n"),
+        ok(),
+    ]
+    assert cell.go() == 0
+    assert len(cell.calls) == 2
+    assert cell.files() == PLAN
+
+
+def test_a_listing_404_keeps_the_plan(cell):
+    """Mutation: classify the listing 404 absent -- red."""
+    cell.outcomes = [
+        fail(
+            b"error fetching artifacts: HTTP 404: Not Found "
+            b"(https://api.github.com/repos/acme/demo/actions/runs/123/artifacts?per_page=100)\n"
+        )
+    ]
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(
+        kept(
+            1,
+            "error fetching artifacts: HTTP 404: Not Found "
+            "(https://api.github.com/repos/acme/demo/actions/runs/123/artifacts",
+        )
+    )
+
+
+def test_an_unrecognised_403_keeps_the_plan_and_names_the_deploy_remedy(cell, monkeypatch):
+    """Mutation: classify an unrecognised error as transient -- red."""
+    monkeypatch.setenv("DEPLOY", "true")
+    cell.outcomes = [
+        fail(b"error downloading x: HTTP 403: Resource not accessible by integration\n")
+    ]
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(
+        kept(
+            1,
+            "error downloading x: HTTP 403: Resource not accessible by integration",
+            "re-run the deploy",
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        b"HTTP 403: You have exceeded a secondary rate limit. Please wait a few minutes.\n",
+        b"error downloading x: HTTP 429: Too Many Requests\n",
+    ],
+)
+def test_a_throttled_attempt_waits_out_the_rate_limit(cell, stderr):
+    """Mutation: use the transient delay for a throttled attempt -- red."""
+    cell.outcomes = [fail(stderr), ok()]
+    assert cell.go() == 0
+    assert cell.slept == [66.0]
+    assert cell.jitters == [(1.0, 1.5)]
+
+
+def test_a_nonzero_exit_with_empty_stderr_keeps_the_plan(cell):
+    """Mutation: treat a nonzero exit with empty stderr as success -- red."""
+    cell.outcomes = [fail(b"")]
+    assert cell.go() == 1
+    cell.assert_refused(kept(1, "gh exited 1 with no message"))
+
+
+def test_a_zero_exit_missing_a_plan_file_refuses_and_leaves_the_checkout(cell):
+    """Mutations: skip the three-file check; use the kept-plan form -- each red."""
+    (cell.work / "fingerprint.txt").write_text("old", encoding="utf-8")
+    cell.outcomes = [ok({k: v for k, v in PLAN.items() if k != "fingerprint.txt"})]
+    assert cell.go() == 1
+    cell.assert_refused(
+        f"the reviewed plan artifact '{ART}' of plan run 123 does not hold the files a plan "
+        "uploads. Re-plan (comment shipmate plan or push), or after the merge open a new pull "
+        "request touching the stack."
+    )
+    assert cell.files() == {"fingerprint.txt": "old"}
+
+
+def test_an_artifact_file_the_checkout_already_has_refuses(cell):
+    """Mutations: allow overwrite (drop the existing-destination check); drop the remedy -- each
+    red."""
+    (cell.work / "planned-head.txt").write_text("mine", encoding="utf-8")
+    cell.outcomes = [ok()]
+    assert cell.go() == 1
+    cell.assert_refused(
+        f"the reviewed plan artifact '{ART}' holds planned-head.txt, which this checkout "
+        "already has. Remove planned-head.txt from the branch, then re-plan (comment shipmate "
+        "plan or push), or after the merge open a new pull request that removes it and touches "
+        "the stack."
+    )
+    assert cell.files() == {"planned-head.txt": "mine"}
+
+
+def test_a_symlink_on_an_artifact_path_refuses(cell, monkeypatch):
+    """`stacks` reads as a symlink through an `os.path.islink` double: Windows withholds the
+    privilege to make one Python sees. Mutations: drop the symlink check on the destination's
+    parents; name the destination rather than its symlinked parent -- each red."""
+    real = os.path.islink
+    (cell.work / "stacks").mkdir()
+    monkeypatch.setattr(
+        pd.os.path, "islink", lambda path: os.fspath(path) == "stacks" or real(path)
+    )
+    cell.outcomes = [ok()]
+    assert cell.go() == 1
+    cell.assert_refused(
+        f"the reviewed plan artifact '{ART}' holds stacks, which this checkout already has. "
+        "Remove stacks from the branch, then re-plan (comment shipmate plan or push), or after "
+        "the merge open a new pull request that removes it and touches the stack."
+    )
+    assert cell.files() == {}
+
+
+def test_a_root_stack_moves_its_plan_in(cell, monkeypatch):
+    """The matrix names a repository-root stack `.`; gh extracts `stack.otplan`. Mutation: drop
+    the `posixpath.normpath` -- red (the three-file check refuses)."""
+    monkeypatch.setenv("STACK", ".")
+    files = {"stack.otplan": "plan", "fingerprint.txt": "fp", "planned-head.txt": "head"}
+    cell.outcomes = [ok(files)]
+    assert cell.go() == 0, cell.err
+    assert cell.files() == files
+
+
+def test_a_4xx_saying_something_went_wrong_keeps_the_plan(cell):
+    """Mutation: drop the HTTP status branch from `classify` -- red (`TRANSIENT` retries it)."""
+    cell.outcomes = [fail(b"HTTP 403: Something went wrong\n")]
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(kept(1, "HTTP 403: Something went wrong"))
+
+
+def test_a_primary_rate_limit_403_is_throttled(cell):
+    """Mutation: match only `secondary rate limit` on a 403 -- red."""
+    cell.outcomes = [fail(b"HTTP 403: API rate limit exceeded for installation ID 1.\n"), ok()]
+    assert cell.go() == 0
+    assert cell.slept == [66.0]
+
+
+def test_an_archive_410_is_absent(cell):
+    """Mutation: drop the 410 branch from `_classify_status` -- red (kept-plan form)."""
+    cell.outcomes = [fail(b"error downloading x: HTTP 410: Gone\n")]
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(absent("error downloading x: HTTP 410: Gone"))
+
+
+def test_a_blob_404_keeps_the_plan(cell):
+    """Mutation: classify every 4xx on the archive download absent (`400 <= code < 500 and
+    "error downloading" in text`) -- red."""
+    cell.outcomes = [fail(b"error downloading x: HTTP 404: Not Found\n")]
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(kept(1, "error downloading x: HTTP 404: Not Found"))
+
+
+def test_an_upper_case_scheme_loses_its_query(cell):
+    """Mutation: drop `re.IGNORECASE` from `_QUERY` -- red."""
+    cell.outcomes = [
+        fail(b"error downloading x: HTTP 403: denied (HTTPS://blob.example/a?sig=S)\n")
+    ]
+    assert cell.go() == 1
+    cell.assert_refused(kept(1, "error downloading x: HTTP 403: denied (HTTPS://blob.example/a"))
+
+
+def test_remedy_by_path():
+    """Mutation: swap the deploy and auto branches -- red."""
+    assert pd.remedy(True, False) == "re-run the deploy"
+    assert pd.remedy(False, True) == "comment `shipmate apply`"
+    assert pd.remedy(False, False) == "comment the same `shipmate apply` command"
+    assert pd.remedy(True, True) == "re-run the deploy"
+
+
+def test_signed_url_queries_never_print(cell):
+    """A 503 with a signed blob URL, Go's quoted `Get "<url>": EOF` (still retried), then a
+    multi-line 403 whose query holds a literal `)`. Mutations: `strip_urls` returns its input;
+    stop the query match at `)` -- each red."""
+    cell.outcomes = [
+        fail(E503.rstrip(b"\n") + b" (https://blob.example/results/a?sv=1&sig=SECRET)\n"),
+        fail(b'Get "https://blob.example/results/a?sv=1&sig=SECRET": EOF\n'),
+        fail(
+            b"error downloading x: HTTP 403: denied\nsee (https://blob.example/a?sv=1&q=a)b&sig=SECRET)\n"
+        ),
+    ]
+    assert cell.go() == 1
+    assert len(cell.calls) == 3
+    output = cell.output.read_text(encoding="utf-8")
+    assert "SECRET" not in cell.out
+    assert "SECRET" not in cell.err
+    assert "SECRET" not in output
+    cell.assert_refused(
+        kept(3, "error downloading x: HTTP 403: denied; see (https://blob.example/a")
+    )
+
+
+def test_multi_line_gh_text_writes_one_refusal_line(cell):
+    """Mutation: write gh's raw text into the refusal -- red."""
+    cell.outcomes = [fail(b"error downloading x: HTTP 403: denied\nsecond line\n")]
+    assert cell.go() == 1
+    assert cell.output.read_text(encoding="utf-8").count("\n") == 1
+    cell.assert_refused(kept(1, "error downloading x: HTTP 403: denied; second line"))
+
+
+def test_gh_text_is_capped(cell):
+    """Mutation: drop the `GH_TEXT_CAP` cut -- red."""
+    cell.outcomes = [fail(b"HTTP 403: " + b"x" * 600 + b"\n")]
+    assert cell.go() == 1
+    cell.assert_refused(kept(1, ("HTTP 403: " + "x" * 600)[:500]))
+
+
+def test_an_empty_run_id_refuses_with_todays_text(cell, monkeypatch):
+    """Mutation: delete the empty check -- red."""
+    monkeypatch.setenv("RUN_ID", "")
+    assert cell.go() == 1
+    assert cell.calls == []
+    cell.assert_refused(EMPTY_RUN_ID)
+
+
+@pytest.mark.parametrize("run_id", ["12a", "١٢"])
+def test_a_non_numeric_run_id_refuses_with_todays_text(cell, monkeypatch, run_id):
+    """The annotation carries the `apply aborted for` prefix as every other refusal does.
+    Mutations: delete the numeric check; use `str.isdigit` (passes Arabic-Indic digits); drop the
+    annotation's prefix -- each red."""
+    monkeypatch.setenv("RUN_ID", run_id)
+    assert cell.go() == 1
+    assert cell.calls == []
+    cell.assert_refused(f"plan-run-id must be numeric (got: {run_id})")
+
+
+@bash_only
+def test_the_entry_point_exits_1_and_writes_one_refusal(tmp_path):
+    """The script run as `python3 scripts/plan-download` with a `gh` stub exiting 1 with an
+    HTTP 403. Mutation: `return 1` from `main` instead of raising -- red."""
+    runner = tmp_path / "runner"
+    runner.mkdir()
+    output = tmp_path / "github_output"
+    env = {
+        **os.environ,
+        "RUN_ID": "123",
+        "ART": ART,
+        "ENV": "dev-eu",
+        "STACK": STACK,
+        "DEPLOY": "false",
+        "AUTO": "true",
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_REPOSITORY": "acme/demo",
+        "RUNNER_TEMP": str(runner),
+        "GITHUB_OUTPUT": str(output),
+    }
+    script = (ENGINE / "scripts" / "plan-download").as_posix()
+    proc, calls = run_with_gh_recorder(
+        tmp_path,
+        f'python3 "{script}"\n',
+        env,
+        write_rc=1,
+        write_stderr="HTTP 403: Resource not accessible by integration",
+    )
+    assert proc.returncode == 1, proc.stderr
+    assert [c[:8] for c in calls] == [
+        ["run", "download", "123", "--repo", "github.com/acme/demo", "-n", ART, "-D"]
+    ]
+    assert output.read_text(encoding="utf-8") == (
+        "refusal="
+        + kept(1, "HTTP 403: Resource not accessible by integration", "comment `shipmate apply`")
+        + "\n"
+    )
