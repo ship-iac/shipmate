@@ -76,6 +76,7 @@ class Cell:
             "DEPLOY": "false",
             "AUTO": "false",
             "GITHUB_SERVER_URL": "https://ghe.example.com",
+            "GITHUB_API_URL": "https://ghe.example.com/api/v3",
             "GITHUB_REPOSITORY": "acme/demo",
             "RUNNER_TEMP": str(self.runner),
             "GITHUB_OUTPUT": str(self.output),
@@ -87,6 +88,7 @@ class Cell:
             "GH_DEBUG": "api",
             "DEBUG": "1",
             "GH_FORCE_TTY": "1",
+            "GH_SENTINEL": "x",
         }
         for key in [k for k in os.environ if k.startswith("GH_")]:
             monkeypatch.delenv(key)
@@ -220,36 +222,32 @@ def test_a_retry_ending_with_under_min_attempt_left_is_skipped(cell):
 
 
 def test_an_attempt_gets_the_time_left_as_its_timeout(cell):
-    """Costs 299.5 + 99 s and delays 10.5 + 21 s start the second attempt at 310 s and the third
-    at 430 s. Mutation: pass `ATTEMPT_TIMEOUT` unconditionally -- red."""
+    """The first attempt gets the whole budget; costs 299.5 + 99 s and delays 10.5 + 21 s start
+    the second attempt at 310 s and the third at 430 s. Mutation: cap each attempt at 300 s
+    (`min(300, left)`) -- red."""
     cell.outcomes = [fail(E503, cost=299.5), fail(E503, cost=99.0), ok()]
     assert cell.go() == 0
-    assert [c["timeout"] for c in cell.calls] == [300, 170, 50]
+    assert [c["timeout"] for c in cell.calls] == [480, 170, 50]
 
 
-def test_a_timed_out_attempt_is_retried(cell):
+def test_a_timed_out_attempt_keeps_the_plan(cell):
     """The double raises `subprocess.TimeoutExpired` once the attempt's cost reaches its timeout,
-    as the real call does. Mutation: delete `or _TIMED_OUT.fullmatch(text)` from `classify` --
-    red."""
-    cell.outcomes = [fail(E503, cost=300.0), ok()]
-    assert cell.go() == 0
-    assert len(cell.calls) == 2
-    assert cell.notices() == [
-        f"::notice::attempt 1 to download '{ART}' failed, retrying in 10 s: timed out after 300 s"
-    ]
-    assert cell.files() == PLAN
+    as the real call does; the timeout spends the budget, so no attempt follows. Mutation: return
+    None from `attempt` on a timeout -- red."""
+    cell.outcomes = [fail(E503, cost=480.0), ok()]
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(kept(1, "timed out after 480 s"))
+    assert cell.files() == {}
 
 
 def test_a_timed_out_attempt_leaves_nothing_under_runner_temp(cell):
     """The double writes gh's temp file and a partial extraction, then times out; the next
     attempt is absent. Mutations: drop the `shutil.rmtree(work)`; give gh a `TMPDIR` made
     beside the attempt directory -- each red."""
-    cell.outcomes = [
-        fail(E503, cost=300.0, partial={"stacks/app/stack.otplan": "part"}),
-        fail(b"no valid artifacts found to download\n"),
-    ]
+    cell.outcomes = [fail(E503, cost=480.0, partial={"stacks/app/stack.otplan": "part"})]
     assert cell.go() == 1
-    assert len(cell.calls) == 2
+    assert len(cell.calls) == 1
     assert list(cell.runner.iterdir()) == []
 
 
@@ -262,16 +260,30 @@ def test_a_sleep_past_the_deadline_launches_no_further_attempt(cell):
     cell.assert_refused(kept(1, E503_TEXT))
 
 
-def test_gh_argv_and_environment_are_whole(cell):
-    """Mutations: drop the host from `--repo`; pass `os.environ` as the child environment; keep
-    every GH_* but GH_REPO; drop `TMPDIR` -- each red."""
+@pytest.mark.parametrize(
+    ("server", "host", "gh_env"),
+    [
+        ("https://github.com", "github.com", {"GH_TOKEN": "token"}),
+        ("https://acme.ghe.com", "acme.ghe.com", {"GH_TOKEN": "token"}),
+        (
+            "https://ghe.example.com",
+            "ghe.example.com",
+            {"GH_TOKEN": "token", "GH_ENTERPRISE_TOKEN": "token", "GH_HOST": "ghe.example.com"},
+        ),
+    ],
+)
+def test_gh_argv_and_environment_are_whole(cell, monkeypatch, server, host, gh_env):
+    """Only `GH_TOKEN` of the seeded GH_* variables reaches gh, plus the enterprise pair on a
+    host other than github.com and *.ghe.com. Mutations: drop the host from `--repo`; pass
+    `os.environ` as the child environment; keep every GH_* but GH_REPO; drop `TMPDIR`; set the
+    enterprise pair on every host; never set it -- each red."""
+    monkeypatch.setenv("GITHUB_SERVER_URL", server)
     cell.outcomes = [ok()]
     assert cell.go() == 0
     [call] = cell.calls
     work = pathlib.Path(call["args"][-1]).parent
     assert work.parent == cell.runner
-    dropped = {"GH_REPO", "GH_HOST", "GH_ENTERPRISE_TOKEN", "GH_DEBUG", "DEBUG", "GH_FORCE_TTY"}
-    expected_env = {k: v for k, v in os.environ.items() if k not in dropped}
+    rest = {k: v for k, v in os.environ.items() if not k.startswith("GH_") and k != "DEBUG"}
     assert call == {
         "args": [
             "gh",
@@ -279,18 +291,17 @@ def test_gh_argv_and_environment_are_whole(cell):
             "download",
             "123",
             "--repo",
-            "ghe.example.com/acme/demo",
+            f"{host}/acme/demo",
             "-n",
             ART,
             "-D",
             str(work / "plan"),
         ],
         "capture_output": True,
-        "timeout": 300,
-        "env": {**expected_env, "TMPDIR": str(work / "tmp")},
+        "timeout": 480,
+        "env": {**rest, **gh_env, "TMPDIR": str(work / "tmp")},
     }
-    assert "GH_HOST" not in call["env"]
-    assert "GH_ENTERPRISE_TOKEN" not in call["env"]
+    assert {k: v for k, v in call["env"].items() if k.startswith("GH_")} == gh_env
 
 
 def test_no_valid_artifacts_is_absent_after_one_attempt(cell):
@@ -310,7 +321,7 @@ def test_no_artifact_matches_is_absent_after_one_attempt(cell):
 
 
 def test_an_absent_phrase_under_a_503_line_is_retried(cell):
-    """Mutation: match the absent phrases per line -- red."""
+    """Mutation: check the absent lines before the HTTP status -- red."""
     cell.outcomes = [
         fail(E503 + b"no artifact matches any of the names or patterns provided\n"),
         ok(),
@@ -318,6 +329,14 @@ def test_an_absent_phrase_under_a_503_line_is_retried(cell):
     assert cell.go() == 0
     assert len(cell.calls) == 2
     assert cell.files() == PLAN
+
+
+def test_an_absent_phrase_under_a_warning_line_is_absent(cell):
+    """Mutation: require the whole text to be one of `ABSENT` (`text.strip() in ABSENT`) -- red."""
+    cell.outcomes = [fail(b"! warning: a gh line\nno valid artifacts found to download\n")]
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(absent("! warning: a gh line; no valid artifacts found to download"))
 
 
 def test_a_listing_404_keeps_the_plan(cell):
@@ -425,6 +444,21 @@ def test_a_symlink_on_an_artifact_path_refuses(cell, monkeypatch):
     assert cell.files() == {}
 
 
+def test_a_file_on_an_artifact_parent_path_refuses_before_any_move(cell):
+    """`stacks` is a file; `fingerprint.txt` and `planned-head.txt` are checked first. Mutation:
+    drop the not-a-directory test from `_occupied` -- red (two files move, then the move under
+    `stacks` fails)."""
+    (cell.work / "stacks").write_text("file", encoding="utf-8")
+    cell.outcomes = [ok()]
+    assert cell.go() == 1
+    cell.assert_refused(
+        f"the reviewed plan artifact '{ART}' holds stacks, which this checkout already has. "
+        "Remove stacks from the branch, then re-plan (comment shipmate plan or push), or after "
+        "the merge open a new pull request that removes it and touches the stack."
+    )
+    assert cell.files() == {"stacks": "file"}
+
+
 def test_a_root_stack_moves_its_plan_in(cell, monkeypatch):
     """The matrix names a repository-root stack `.`; gh extracts `stack.otplan`. Mutation: drop
     the `posixpath.normpath` -- red (the three-file check refuses)."""
@@ -443,6 +477,22 @@ def test_a_4xx_saying_something_went_wrong_keeps_the_plan(cell):
     cell.assert_refused(kept(1, "HTTP 403: Something went wrong"))
 
 
+def test_a_403_denying_a_rate_limit_keeps_the_plan(cell):
+    """Mutation: match `rate limit` anywhere in a 403 -- red (throttled)."""
+    cell.outcomes = [fail(b"HTTP 403: Access denied; no rate limit was exceeded\n")]
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(kept(1, "HTTP 403: Access denied; no rate limit was exceeded"))
+
+
+def test_the_first_http_status_decides(cell):
+    """Mutation: classify on the last `HTTP <status>` of the text -- red (transient, retried)."""
+    cell.outcomes = [fail(b"HTTP 403: upstream returned HTTP 503\n")]
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(kept(1, "HTTP 403: upstream returned HTTP 503"))
+
+
 def test_a_primary_rate_limit_403_is_throttled(cell):
     """Mutation: match only `secondary rate limit` on a 403 -- red."""
     cell.outcomes = [fail(b"HTTP 403: API rate limit exceeded for installation ID 1.\n"), ok()]
@@ -450,12 +500,30 @@ def test_a_primary_rate_limit_403_is_throttled(cell):
     assert cell.slept == [66.0]
 
 
-def test_an_archive_410_is_absent(cell):
-    """Mutation: drop the 410 branch from `_classify_status` -- red (kept-plan form)."""
-    cell.outcomes = [fail(b"error downloading x: HTTP 410: Gone\n")]
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://api.github.com/repos/acme/demo/actions/artifacts/1/zip",
+        "https://ghe.example.com/api/v3/repos/acme/demo/actions/artifacts/1/zip",
+    ],
+)
+def test_an_artifact_api_410_is_absent(cell, url):
+    """`GITHUB_API_URL` is `https://ghe.example.com/api/v3`. Mutations: drop the 410 branch
+    from `_classify_status`; drop api.github.com from the API hosts; drop the
+    `GITHUB_API_URL` host -- each red (kept-plan form)."""
+    cell.outcomes = [fail(f"error downloading x: HTTP 410: Gone ({url})\n".encode())]
     assert cell.go() == 1
     assert len(cell.calls) == 1
-    cell.assert_refused(absent("error downloading x: HTTP 410: Gone"))
+    cell.assert_refused(absent(f"error downloading x: HTTP 410: Gone ({url})"))
+
+
+def test_a_storage_410_keeps_the_plan(cell):
+    """Mutation: read every 410 absent (drop the API host check) -- red."""
+    url = "https://results.blob.core.windows.net/actions-results/a"
+    cell.outcomes = [fail(f"error downloading x: HTTP 410: Gone ({url}?sig=S)\n".encode())]
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(kept(1, f"error downloading x: HTTP 410: Gone ({url}"))
 
 
 def test_a_blob_404_keeps_the_plan(cell):
