@@ -6,18 +6,19 @@ Environment: `RUN_ID` (the plan run), `ART` (the artifact name), `ENV`, `STACK`,
 `AUTO` (`"true"` is true; `DEPLOY` wins), `GH_TOKEN`, `GITHUB_SERVER_URL`, `GITHUB_API_URL`,
 `GITHUB_REPOSITORY`, `RUNNER_TEMP`, `GITHUB_OUTPUT`.
 
-A failed attempt's gh text, its URL queries removed (`strip_urls`), is `classify`'d: an absent
-artifact refuses at once with the re-plan remedy; a throttled or transient failure is retried with
-jittered delays until `DEADLINE` seconds after the first attempt started; anything else refuses at
-once and keeps the reviewed plan. Each attempt's timeout is the time left to `DEADLINE`, so a
-timed out attempt is not retried. On a GitHub Enterprise Server host gh also gets `GH_TOKEN` as
-`GH_ENTERPRISE_TOKEN` and the host as `GH_HOST`. Each attempt extracts into, and gives gh its
-`TMPDIR` in, a new directory under `RUNNER_TEMP`, removed when the attempt ends, because gh
-extracts with `O_EXCL` and a retry into a partial extraction fails `file exists`. A successful
-extraction must hold exactly `{STACK}/stack.otplan`, `fingerprint.txt` and `planned-head.txt`,
-regular files, which move into the working directory; one that would replace a path the checkout
-already has, or pass through a symlink or a non-directory, refuses; so does one holding other
-files. Both refusals name a re-plan.
+A failed attempt's gh text is `classify`'d, and printed with its URL queries removed
+(`strip_urls`): an absent artifact refuses at once with the re-plan remedy; a throttled or
+transient failure is retried with jittered delays until `DEADLINE` seconds after the first attempt
+started; anything else refuses at once and keeps the reviewed plan. Each attempt's timeout, taken
+as gh starts, is the time left to `DEADLINE` less `RETRY_RESERVE` while over twice `RETRY_RESERVE`
+is left, else all of it, so a stalled first attempt leaves room for one retry. On a GitHub
+Enterprise Server host gh also gets `GH_TOKEN` as `GH_ENTERPRISE_TOKEN` and the host as `GH_HOST`.
+Each attempt extracts into, and gives gh its `TMPDIR` in, a new directory under `RUNNER_TEMP`,
+removed when the attempt ends, because gh extracts with `O_EXCL` and a retry into a partial
+extraction fails `file exists`. A successful extraction must hold exactly `{STACK}/stack.otplan`,
+`fingerprint.txt` and `planned-head.txt`, regular files, which move into the working directory; one
+that would replace a path the checkout already has, or pass through a symlink or a non-directory,
+refuses; so does one holding other files. Both refusals name a re-plan.
 
 Success exits 0. A refusal prints one `::error::apply aborted for {ENV}/{STACK}: <text>`, writes
 the step output `refusal=<text>` on one line, and exits 1.
@@ -42,6 +43,8 @@ DELAY_CAP = 60
 #: 310 s, with margin. A longer outage is the operator's re-run.
 DEADLINE = 480
 MIN_ATTEMPT = 30
+#: Seconds an early attempt leaves unspent for a retry after it times out.
+RETRY_RESERVE = 120
 GH_TEXT_CAP = 500
 #: gh's one-line texts for a run with no unexpired artifact and for an absent name.
 ABSENT = (
@@ -61,10 +64,15 @@ EMPTY_RUN_ID = (
 #: A `)` is legal in a query, so the match ends only at whitespace or `"`: gh's closing `)`
 #: goes with it, and Go's `Get "<url>": EOF` keeps its `": EOF`.
 _QUERY = re.compile(r'(https?://[^\s?"]*)\?[^\s"]*', re.IGNORECASE)
-_STATUS = re.compile(r"HTTP (\d{3})")
-_HOST = re.compile(r"https?://([^/\s\"?)]+)", re.IGNORECASE)
+_STATUS = re.compile(r"\bHTTP (\d{3})\b")
+_TIMED_OUT = re.compile(r"timed out after \d+ s")
+#: go-gh ends its `HTTP <code>: <message>` line with `(<request url>)`.
+_REQUEST_URL = re.compile(r"\((https?://\S+)\)$", re.IGNORECASE)
+_ARCHIVE = re.compile(r"(/api/v3)?/repos/[^/]+/[^/]+/actions/artifacts/\d+/zip")
 #: GitHub's own rate-limit texts; any other 403 is not a limit a wait outlasts.
-THROTTLED = ("API rate limit exceeded", "secondary rate limit")
+_THROTTLED = re.compile(
+    r"API rate limit (already )?exceeded|exceeded a secondary rate limit", re.IGNORECASE
+)
 
 
 def strip_urls(text):
@@ -73,40 +81,47 @@ def strip_urls(text):
 
 
 def classify(text):
-    """`absent`, `throttled`, `transient` or `other` for `text`, a failed attempt's gh text after
-    `strip_urls`. Absent when no line carries an HTTP status and one line is one of `ABSENT`: a
-    server message under an HTTP status line is not gh's own verdict."""
+    """`absent`, `throttled`, `transient` or `other` for `text`, a failed attempt's raw gh text.
+    The line of the first `HTTP <status>` decides when there is one. Absent otherwise when one line
+    is one of `ABSENT`: a server message under an HTTP status line is not gh's own verdict."""
     status = _STATUS.search(text)
     if status:
-        return _classify_status(int(status[1]), text, status.start())
+        start = status.start()
+        line = text[:start].rpartition("\n")[2] + text[start:].partition("\n")[0]
+        return _classify_status(int(status[1]), line.strip())
     if any(line in ABSENT for line in _lines(text)):
         return "absent"
-    if any(t in text for t in THROTTLED):
+    if _THROTTLED.search(text):
         return "throttled"
-    return "transient" if TRANSIENT.search(text) else "other"
+    return "transient" if TRANSIENT.search(text) or _TIMED_OUT.fullmatch(text) else "other"
 
 
-def _classify_status(code, text, start):
-    # gh's first status decides: a 4xx body can carry a transient-looking "Something went wrong".
-    if code == 429 or (code == 403 and any(t in text for t in THROTTLED)):
+def _classify_status(code, line):
+    # A 4xx message can carry a transient-looking "Something went wrong".
+    if code == 429 or (code == 403 and _THROTTLED.search(line)):
         return "throttled"
-    line = text[:start].rpartition("\n")[2] + text[start:].partition("\n")[0]
-    if code == 410 and _api_host(line):
+    if code == 410 and _archive_request(line):
         return "absent"
     return "transient" if code >= 500 else "other"
 
 
-def _api_host(line):
-    """Whether `line` names a URL on the GitHub API host: a 410 from storage is not an expiry."""
+def _archive_request(line):
+    """Whether the request URL ending `line` is the artifact API's archive endpoint on the API
+    host: a 410 from storage, or from another API path, is not an expiry."""
+    url = _REQUEST_URL.search(line)
+    if not url:
+        return False
+    request = urlsplit(url[1])
     api = {"api.github.com", urlsplit(os.environ.get("GITHUB_API_URL", "")).hostname}
-    return any(h.lower() in api for h in _HOST.findall(line))
+    return request.hostname in api and bool(_ARCHIVE.fullmatch(request.path))
 
 
-def attempt(run_id, art, work, timeout):
-    """One `gh run download` of `art` into `work`/plan with `work`/tmp as its `TMPDIR`: None on
-    exit 0, else gh's decoded stderr, `gh exited <code> with no message` when that is empty, or
-    `timed out after <n> s`."""
-    host = urlsplit(os.environ["GITHUB_SERVER_URL"]).netloc
+def attempt(run_id, art, work, deadline):
+    """One `gh run download` of `art` into `work`/plan with `work`/tmp as its `TMPDIR`, ending by
+    the `time.monotonic` instant `deadline`: None on exit 0, else gh's decoded stderr, `gh exited
+    <code> with no message` when that is empty, or `timed out after <n> s`."""
+    server = urlsplit(os.environ["GITHUB_SERVER_URL"])
+    host = server.netloc
     repo = f"{host}/{os.environ['GITHUB_REPOSITORY']}"
     argv = ["gh", "run", "download", run_id, "--repo", repo]
     argv += ["-n", art, "-D", os.path.join(work, "plan")]
@@ -117,8 +132,10 @@ def attempt(run_id, art, work, timeout):
     env.pop("DEBUG", None)
     env["TMPDIR"] = os.path.join(work, "tmp")
     # gh reads an enterprise host's token from GH_ENTERPRISE_TOKEN, not GH_TOKEN.
-    if host != "github.com" and not host.endswith(".ghe.com"):
+    if server.hostname != "github.com" and not server.hostname.endswith(".ghe.com"):
         env |= {"GH_ENTERPRISE_TOKEN": os.environ["GH_TOKEN"], "GH_HOST": host}
+    left = deadline - time.monotonic()
+    timeout = left - RETRY_RESERVE if left > 2 * RETRY_RESERVE else left
     try:
         # noqa rationale: fixed argv, no shell; gh is a runner prerequisite.
         done = subprocess.run(argv, capture_output=True, timeout=timeout, env=env)  # noqa: S603, S607
@@ -162,13 +179,12 @@ def download(run_id, art, stack):
         n += 1
         work = tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"])
         try:
-            failure = attempt(run_id, art, work, left)
+            failure = attempt(run_id, art, work, start + DEADLINE)
             if failure is None:
                 return install(os.path.join(work, "plan"), stack, art, run_id)
         finally:
             shutil.rmtree(work)
-        text = strip_urls(failure)
-        kind = classify(text)
+        text, kind = strip_urls(failure), classify(failure)
         if kind in ("absent", "other"):
             return _refusal(kind, text, n, art, run_id)
         delay = _delay(kind, delays)

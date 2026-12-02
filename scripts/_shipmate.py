@@ -192,7 +192,7 @@ def run_stdout(args):
 #: Captured raw from gh: `connection refused`. Quoted by a consumer: `Something went wrong`,
 #: `TLS handshake timeout`, `unexpected end of JSON input`. The rest: 5xx and Go transport errors.
 TRANSIENT = re.compile(
-    r"HTTP 5\d\d|Something went wrong|connection refused|connection reset|i/o timeout"
+    r"HTTP 5\d\d\b|Something went wrong|connection refused|connection reset|i/o timeout"
     r"|TLS handshake timeout|unexpected EOF|unexpected end of JSON input"
     # Go's net/http transport errors as gh prints them: `Get "<url>": EOF` and the rest.
     r"|: EOF$|Client\.Timeout exceeded|context deadline exceeded|GOAWAY",

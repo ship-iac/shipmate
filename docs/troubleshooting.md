@@ -1354,13 +1354,16 @@ step: `the reviewed plan artifact '<artifact>' of plan run <run> could not be
 downloaded after <n> attempt(s): <gh text>. The reviewed plan is kept: <remedy>.`
 Nothing was applied. `<gh text>` is `gh run download`'s error with the query of
 each URL removed, since a storage URL is signed there. gh's first `HTTP <status>`
-decides: the cell retries `HTTP 429`, an `HTTP 403` naming `API rate limit
-exceeded` or `secondary rate limit`, and any HTTP 5xx, and refuses at once on any
+decides, read from its own line: the cell retries `HTTP 429`, an `HTTP 403` whose
+line says `API rate limit exceeded`, `API rate limit already exceeded` or
+`exceeded a secondary rate limit`, and any HTTP 5xx, and refuses at once on any
 other 4xx, whatever its body says. An error with no HTTP status is retried when it
-is a network timeout, a refused or dropped connection or one of those two rate-limit
-texts. Retries last up to 8 minutes from the first attempt, and each attempt may run
-until then: a download still running at 8 minutes ends `timed out after <n> s`
-with no retry. Any other error refuses at once. The reviewed plan stays in its plan run, so
+matches the engine's transient patterns (for example `Something went wrong`, a
+network timeout, or a refused or dropped connection) or names one of those rate
+limits. Retries last up to 8 minutes from the first attempt. An attempt with more
+than 4 minutes left stops 2 minutes early, so a stalled download ends `timed out
+after <n> s` and is retried once; a later one may run to the deadline. Any other
+error refuses at once. The reviewed plan stays in its plan run, so
 `<remedy>` names the path that started the apply:
 
 | Path | `<remedy>` |
@@ -1414,8 +1417,10 @@ open a new pull request touching the stack.` Nothing was applied. gh reported
 that plan run `<run>` holds no unexpired artifact of that name
 (`no artifact matches any of the names or patterns provided` or `no valid
 artifacts found to download` as a line of a text with no `HTTP <status>`), or the
-GitHub artifact API answered `HTTP 410` (the text names a URL on `api.github.com`
-or on the host of `GITHUB_API_URL`): the artifact expired under the repository's
+artifact API's archive download answered `HTTP 410` (the request URL that ends
+gh's status line is `/repos/<owner>/<repo>/actions/artifacts/<id>/zip`, under
+`/api/v3` on GitHub Enterprise Server, on `api.github.com` or the host of
+`GITHUB_API_URL`): the artifact expired under the repository's
 artifact retention, or was deleted. No repeat of the apply can find it. Re-plan
 (comment `shipmate plan` or push on an open pull request), or after the merge
 open a new pull request touching the stack.
