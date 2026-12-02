@@ -1048,7 +1048,7 @@ locked cell at all. `--evict` cannot delete it. Run the command the error names 
 The apply run's `lock` job failed writing the cell lock refs, and no cell
 applied. The rest of the line is gh's error for the last call: `HTTP 502` or
 `Something went wrong` for a GitHub fault, or a secondary rate limit. A later
-error names a read of the lock refs that failed after it. The job resent the
+error names a read that failed after it. The job resent the
 write for up to 300 s ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), deleted
 the locks it created, and kept the ones it re-entered.
 
@@ -1063,9 +1063,12 @@ the locks it created, and kept the ones it re-entered.
 ### The deploy's `summary` failed releasing cell locks
 
 The merge deploy's `summary` job fails at `Release the merged pull request's cell
-locks`, with `could not release <n> cell lock(s): updateRefs failed after <k>
-send(s): <gh text>` followed by `<ref> of <cell> at <sha> was not released` for
-each lock left, or with a failed App token mint. The release resent its deletes
+locks`, with `could not release <n> cell lock(s): <reason>` followed by
+`<ref> of <cell> at <sha> was not released` for each lock left, that line ending
+`: <reason>` when its reason differs from the first, or with a failed App token
+mint. A reason is `updateRefs failed after <k> send(s): <gh text>`, or
+`not sent: the write deadline passed` for a call the deadline kept from
+starting, which is the first line's reason when the first call never started. The release resent its deletes
 for up to 300 s first.
 
 The merged pull request still holds those locks, and other pull requests' applies

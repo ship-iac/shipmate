@@ -2807,11 +2807,16 @@ the refs are read again and decided by what they hold. For a delete, a ref
 absent or on another commit is not this deleter's lock, and done; one still on
 the same commit is sent again. A resend waits 60 s after GitHub's secondary
 rate limit, from the process's budget of three such waits, and otherwise 2, 5,
-10, 20, then 30 s; no write starts more than 300 s after the first. A delete
-still on its commit then refuses, naming each lock left:
-`` could not release <n> cell lock(s): updateRefs failed after <k> send(s): <gh
-text> ``, then `` <ref> of <cell> at <sha> was not released `` per lock. A read
-after a failed call that fails itself adds its own error after gh's.
+10, 20, then 30 s; no write starts more than 300 s after the first. A throttled
+call with the wait budget spent refuses at once. A delete still on its commit
+then refuses, naming each lock left:
+`` could not release <n> cell lock(s): <reason> ``, then
+`` <ref> of <cell> at <sha> was not released `` per lock, followed by
+`` : <reason> `` when that lock's reason differs from the first. A reason is
+`` updateRefs failed after <k> send(s): <gh text> ``, or `` not sent: the write
+deadline passed `` for a call the deadline kept from starting, which is the
+headline's reason when the first call never started. A read after a failed
+call that fails itself adds its own error after gh's.
 
 **Lifecycle.**
 
