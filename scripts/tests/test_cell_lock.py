@@ -597,6 +597,54 @@ def test_cleanup_runs_past_the_write_deadline_that_stopped_acquisition(
     assert (ticks, gh.drained()) == ([2], True)
 
 
+AUTH_REFUSAL_12 = (
+    "::error::`dev` / `stacks/auth` is locked by #12; wait for #12 to merge or close, then "
+    "re-plan. If #12 has already merged or closed, comment `shipmate unlock dev --evict` once "
+    "#12's apply, auto and deploy runs have ended"
+)
+
+
+def test_an_unreadable_state_after_a_failed_cleanup_claims_no_create_released(
+    one_send, chunk_of_one
+):
+    """EDGE created, then AUTH's re-entry refused as #12's; EDGE's delete stays at its source
+    and the state read fails. Mutation: always add the created-released clause in
+    `_fence_reentered`."""
+    gh = acquire_gh(EDGE, AUTH, held=[(AUTH, OLD, PR)]).on(batch(create(EDGE_REF)), APPLIED)
+    gh.on(batch(reenter(AUTH_REF, OLD)), FAIL)
+    after = refs((EDGE_REF, NEW), (AUTH_REF, HELD))
+    gh.on(listing("shipmate/locks/dev/"), after, after)
+    gh.on(commit_read(HELD), commit(HELD, message(12, "dev", "stacks/auth")))
+    gh.on(dels((EDGE_REF, NEW)), FAIL).on(PR_STATE_READ, FAIL)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [EDGE, AUTH], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        f"{AUTH_REFUSAL_12}\n::error::could not release 1 cell lock(s): {WHY_FAIL}\n"
+        f"::error::{EDGE_REF} of `dev` / `stacks/edge` at {NEW} was not released\n"
+        "::error::pull request #7 holds each cell lock left: its next apply re-enters it, and its "
+        "merge or close releases it\n"
+        "::error::the state of pull request #7 could not be read (::error::command failed (1): gh "
+        "api); the cell locks it re-entered are kept"
+    )
+    assert gh.drained()
+
+
+def test_a_failed_holder_read_of_a_moved_ref_refuses_with_the_writes_error_first():
+    """Mutation: let `_moved`'s read failure raise out of `_placed` -- the refusal loses the
+    updateRefs error."""
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, HELD)), refs((AUTH_REF, HELD)))
+    gh.on(commit_read(HELD), FAIL).on(dels((AUTH_REF, NEW)), FAIL)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
+    assert type(exc.value) is SystemExit
+    assert exc.value.code == (
+        f"::error::could not lock 1 cell(s) of pull request #7: {WHY_FAIL}\n"
+        "::error::could not read the holder of a moved cell lock: command failed (1): gh api"
+    )
+    assert gh.drained()
+
+
 def test_a_malformed_response_refuses_before_any_ref_write():
     """Mutation: catch only `SystemExit` in `acquire` -- the KeyError escapes."""
     gh = acquire_gh(AUTH)
