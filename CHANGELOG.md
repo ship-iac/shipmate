@@ -8,6 +8,12 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## Unreleased
+
+### Fixed
+
+- **An apply cell retries its reviewed-plan download, and says the plan is missing or expired only when gh reports the artifact absent.** `Download reviewed plan artifact (fail-safe if missing)` retries a throttled or transient `gh run download` failure for up to 8 minutes from the first attempt. gh's `no artifact matches any of the names or patterns provided` or `no valid artifacts found to download` refuses at once with `the reviewed plan artifact '<artifact>' of plan run <run> is missing or expired (<gh text>).` and the re-plan remedy. Any other failure refuses with `... could not be downloaded after <n> attempt(s): <gh text>. The reviewed plan is kept: <remedy>.`, whose remedy names the path that started the apply: `re-run the deploy` in a merge deploy, ``comment `shipmate apply` `` in an `auto` apply, else ``comment the same `shipmate apply` command``. A download step that ends with no refusal shows `the reviewed plan could not be downloaded; see the job log. The reviewed plan is kept: <remedy>` as the cell's blocked reason. The printed gh text carries each URL without its query, where a storage URL is signed. An artifact that does not hold exactly the three plan files, or whose files would replace a path of the checkout, refuses before any file moves (`docs/troubleshooting.md` §`reviewed plan artifact ... could not be downloaded`).
+
 ## [0.60.0] — 2026-11-30
 
 Tags `89c51b7`.

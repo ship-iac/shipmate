@@ -1347,6 +1347,63 @@ each drift file's `drift` job. A secret on `shipmate-engine` or on one half of a
 split environment alone reaches the wrong cells
 ([`getting-started.md`](getting-started.md) lists each placement).
 
+### `reviewed plan artifact ... could not be downloaded`
+
+An apply cell refused at `Download reviewed plan artifact (fail-safe if missing)`, before any apply
+step: `the reviewed plan artifact '<artifact>' of plan run <run> could not be
+downloaded after <n> attempt(s): <gh text>. The reviewed plan is kept: <remedy>.`
+Nothing was applied. `<gh text>` is `gh run download`'s error with the query of
+each URL removed, since a storage URL is signed there. The cell retries a
+throttled (`secondary rate limit`, `HTTP 429`) or transient failure (an HTTP
+5xx, a timeout, a refused or dropped connection) for up to 8 minutes from its first attempt, and
+refuses at once on any other error. The reviewed plan stays in its plan run, so
+`<remedy>` names the path that started the apply:
+
+| Path | `<remedy>` |
+| --- | --- |
+| merge deploy | `re-run the deploy` |
+| `auto` apply | ``comment `shipmate apply` `` |
+| comment apply | ``comment the same `shipmate apply` command`` |
+
+Act on `<gh text>`:
+
+- **An HTTP 5xx, a timeout or a rate limit that outlasted the retries.** GitHub's
+  artifact storage was unavailable. Wait, then follow `<remedy>`.
+- **`HTTP 404` from the artifact listing.** GitHub answers 404 for a run the
+  token cannot read, so it does not prove the plan run is gone. Check that plan
+  run `<run>` exists in this repository, then follow `<remedy>`.
+- **`the artifact does not hold the files a plan uploads`.** The artifact
+  downloaded, but does not hold exactly `<stack>/stack.otplan`,
+  `fingerprint.txt` and `planned-head.txt` as regular files. A repeat
+  downloads the same artifact: re-plan (comment `shipmate plan` or push on an
+  open pull request), or after the merge open a new pull request touching the
+  stack.
+- **`gh exited <code> with no message`, or any other text.** Read the text;
+  follow `<remedy>` once its cause is fixed.
+
+When the step ends without a refusal, for example when the runner kills it, the
+apply result comment reads `the reviewed plan could not be downloaded; see the
+job log. The reviewed plan is kept: <remedy>` and the job log holds the cause.
+
+A cell also refuses here, before moving any file, with `the reviewed plan
+artifact '<artifact>' holds <path>, which this checkout already has` when a
+plan file would replace a path of the checkout or pass through a symlink in it.
+The plan artifact comes from a job that ran pull-request code, so it never
+overwrites checkout files. Nothing was applied.
+
+### `reviewed plan artifact ... is missing or expired`
+
+An apply cell refused at `Download reviewed plan artifact (fail-safe if missing)`, before any apply
+step: `the reviewed plan artifact '<artifact>' of plan run <run> is missing or
+expired (<gh text>). Re-plan (comment shipmate plan or push), or after the merge
+open a new pull request touching the stack.` Nothing was applied. gh reported
+that plan run `<run>` holds no unexpired artifact of that name
+(`no artifact matches any of the names or patterns provided` or `no valid
+artifacts found to download`): the artifact expired under the repository's
+artifact retention, or was deleted. No repeat of the apply can find it. Re-plan
+(comment `shipmate plan` or push on an open pull request), or after the merge
+open a new pull request touching the stack.
+
 ### `plan artifact ... failed authentication`
 
 An apply cell refused its reviewed plan at `Decrypt reviewed plan artifact`,
