@@ -341,8 +341,11 @@ def _cell(stack, env="dev-eu"):
 
 def _lock_answer(locks):
     """`_run_main`'s answer to a lock-ref or lock-commit path under its `locks` keyword, None
-    for any other path."""
-    shas = {f"{i:040x}": key for i, key in enumerate(locks, 1)} if isinstance(locks, dict) else {}
+    for any other path. The cells one holder locks share one commit, as one acquisition's do."""
+    shas, commits = {}, {}
+    for (stack, env), holder in locks.items() if isinstance(locks, dict) else ():
+        sha = shas.setdefault((stack, env) if holder is None else holder, f"{len(shas) + 1:040x}")
+        commits.setdefault(sha, (holder, []))[1].append((stack, env))
 
     def answer(path):
         if not path.startswith(
@@ -352,16 +355,17 @@ def _lock_answer(locks):
         if isinstance(locks, BaseException):
             raise locks
         if path.startswith("repos/acme/iac/git/commits/"):
-            stack, env = shas[path.rsplit("/", 1)[1]]
-            holder = locks[(stack, env)]
-            record = {"pr": holder, "env": env, "stack": stack, "acquisition": "1.1"}
+            holder, cells = commits[path.rsplit("/", 1)[1]]
+            listed = [{"env": e, "stack": s} for s, e in sorted(cells, key=lambda c: (c[1], c[0]))]
+            record = {"pr": holder, "acquisition": "1.1", "cells": listed}
             message = json.dumps(record) if holder is not None else "not a lock record"
             return json.dumps({"committer": {"date": "2026-10-24T00:00:00Z"}, "message": message})
         env = path.removeprefix("repos/acme/iac/git/matching-refs/shipmate/locks/").rstrip("/")
         return json.dumps(
             [
                 {"ref": dd.ad.cl.ref_name(e, s), "object": {"type": "commit", "sha": sha}}
-                for sha, (s, e) in shas.items()
+                for sha, (_, cells) in commits.items()
+                for s, e in cells
                 if e == env
             ]
         )
@@ -1593,6 +1597,22 @@ def test_main_refuses_a_pending_cell_another_pull_request_locks(tmp_path, monkey
         "push": LOCKED_PUSH,
         "refused_locked": "true",
     }
+
+
+def test_main_names_each_cell_of_one_lock_commit_another_pull_request_holds(tmp_path, monkeypatch):
+    """Both refs target one commit listing both cells; each reads as its own cell through
+    `apply-detect.locked_cells`. Mutation: match only the record's first cell
+    (`names[0] != ref`) -- the stacks/dns ref reads as an unknown holder."""
+    with pytest.raises(SystemExit) as exc:
+        _locked_run(
+            tmp_path, monkeypatch, {("stacks/app", "dev-eu"): 7, ("stacks/dns", "dev-eu"): 7}
+        )
+    assert str(exc.value) == (
+        "::error::deploy refused: 2 pending cell(s) are locked by another pull request: "
+        "stacks/app / dev-eu (locked by #7), stacks/dns / dev-eu (locked by #7). None of this "
+        "deploy's 2 pending cell(s) were applied: stacks/app / dev-eu, stacks/dns / dev-eu. "
+        + LOCK_REMEDY
+    )
 
 
 def test_main_deploys_a_cell_the_merged_pull_request_itself_locks(tmp_path, monkeypatch):

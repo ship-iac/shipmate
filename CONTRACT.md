@@ -2824,11 +2824,13 @@ took after that `detect` (below).
 of the UTF-8 stack path: one path segment, so nested stacks never meet git's
 directory/file conflict. The ref targets a parentless commit whose tree is one
 file, `lock`, and whose message is one line of JSON,
-`{"pr": <number>, "env": "<env>", "stack": "<stack>", "acquisition": "<run id>.<run attempt>"}`.
-The commit carries no committer of its own, so its committer date is the
-server's time of the acquisition. The ref name is the lock's identity. A
-message that is not exactly that record, or whose `env` and `stack` name
-another ref, is a lock of unknown holder, which renders as `an unknown holder`;
+`{"pr": <number>, "acquisition": "<run id>.<run attempt>", "cells": [{"env": "<env>", "stack": "<stack>"}, ...]}`,
+listing every cell of the acquisition sorted by environment, then stack; the
+refs of one acquisition share its commit. The commit carries no committer of
+its own, so its committer date is the server's time of the acquisition. The ref
+name is the lock's identity. A message that is not exactly that record, that
+lists a cell twice, or whose `cells` do not include the ref's cell, is a lock of
+unknown holder, which renders as `an unknown holder`;
 closing or merging never releases it, and only `shipmate unlock <env> --evict`
 does. A lock ref that targets anything but a commit refuses every read of its
 environment's locks (a `release`, every environment's) with
@@ -2836,14 +2838,30 @@ environment's locks (a `release`, every environment's) with
 access must delete it: git push origin :<ref> ``, because no conditional delete
 can remove it. No workflow run fires on a lock ref's creation or deletion.
 Every read lists its refs in one unpaginated `matching-refs` call, observed
-complete at 120 refs; a repository holding more locks than one listing returns
+complete at 350 refs; a repository holding more locks than one listing returns
 is unprobed.
 
-Every delete is GraphQL `updateRefs` conditional on the commit the deleter read,
-so two releasers cannot delete a lock taken after the one they read. That
-mutation answers a moved ref, a missing ref and a server fault with one untyped
-error, so after an error the ref is read again: absent or on another commit is
-not this deleter's lock, and done; still on the same commit refuses.
+Every create, re-entry and delete is conditional on the commit the writer read
+(a create on the ref being absent), so two releasers cannot delete a lock taken
+after the one they read. Each write call applies all of its refs or none. After
+a failed call the refs are read again and decided by what they hold. For a
+delete, an absent ref counts as deleted and is reported so, a ref on another
+commit is not this deleter's lock, and one still on the same commit is sent
+again. A release, an eviction, and an acquisition start no lock write send or
+budgeted throttle wait more than 300 s after their first send; an acquisition's
+cleanup and close check start none more than 120 s after that. The close
+check's reads, and a read-back already under way, are not bounded by them. A call refused by GitHub's secondary rate limit waits 60 s,
+from the process's budget of three such waits, before its refs are read again;
+when the budget is spent or the wait would end after that limit, it skips the
+wait and refuses unless its refs show it applied. A delete still on its commit
+then refuses, naming each lock left:
+`` could not release <n> cell lock(s): <reason> ``, then
+`` <ref> of <cell> at <sha> was not released `` per lock, followed by
+`` : <reason> `` when that lock's reason differs from the first. A reason is
+`` updateRefs failed after <k> send(s): <gh text> ``, or `` not sent: the write
+deadline passed `` for a call the deadline kept from starting, which is the
+headline's reason when the first call never started. A read after a failed
+call that fails itself adds its own error after gh's.
 
 **Lifecycle.**
 
@@ -2859,12 +2877,37 @@ not this deleter's lock, and done; still on the same commit refuses.
 | `shipmate unlock <env> --evict` | comment-ops `ops` | Deletes the other pull requests' locks on this pull request's cells in `<env>` whose apply check is pending on its head and is no behind record, a cell this pull request cannot apply; refuses, deleting none and naming every such holder in the run log (the reply may summarise past 4,000 characters), when a holder is stacked on this pull request at any depth, its walk is cut short or it cannot be read, or while a run that may still apply a holder's cells is live or the runs cannot all be read (§Comment-ops) |
 | plan | `plan.yml` `summary` | Ends each changed cell's plan comment line that another pull request locks with `🔒 locked by #<n>` (`🔒 locked by an unknown holder` for an unknown holder). When #<n> is stacked on this pull request, the marker goes on `, stacked on this pull request`, one line under the verdict per stacked holder names its chain and says to retarget it to <default branch> and merge it first, and a pending gate reads `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first`; a holder whose walk is cut short gets a `could not tell` line instead and leaves the gate alone (§Plan comment) |
 
-**Acquisition.** For each cell, `lock` creates the ref. When the create fails,
-the ref is read rather than the status parsed: this run's commit is acquired,
-this pull request's earlier commit is re-entered, and another pull request's
-commit, an unknown holder's or an absent ref refuses. A refusal deletes the
-locks this run created and puts those it re-entered through the close check
-below, deleting them unless it passes. After every ref is installed, `lock`
+**Acquisition.** `lock` reads the locks of the cells' environments first and
+refuses, writing nothing, when another pull request or an unknown holder locks
+any cell, naming each such cell (texts below). It then writes one commit
+listing every cell and moves each ref to it, in ref-name order, over one or more
+calls: an absent ref is created, and a ref this pull request holds is
+re-entered, conditional on the commit read. After a failed call, all of its refs
+on the new commit is done, all of them where they were is sent again (until the
+300 s above), a mix is read once more before it refuses when the next delay ends
+before that limit, and a ref anywhere else refuses: naming its holder when
+another pull request or an unknown holder has it (the holder, not gh's text), else with `` could not lock
+`<env>` / `<stack>`: <ref> moved while this run acquired it ``. A call still
+unapplied at 300 s fails with `` could not lock <n> cell(s) of pull request
+#<pr>: updateRefs failed after <k> send(s): <gh text> ``.
+
+A refusal or failure after the first call cleans up every call that started,
+the failing one included, within the 120 s above. It deletes each ref this run
+created that still holds this run's commit, the creates of a call that may still
+land in calls of their own after the rest. A create can land after the cleanup, and after
+the merge or close release listed the refs; a merge release also keeps a
+pending cell's lock. Such a lock is this pull request's: its next apply
+re-enters it, or another pull request's `shipmate unlock <env> --evict` releases
+it under the usual rules. A re-entered ref stays where the call left
+it, on this run's commit or its earlier one, and goes through the close check
+below: on a confirmed close the ref is read again and deleted when it holds this
+run's commit, and one still on its earlier commit is named and left to the pull
+request's own release, which keeps a merged pull request's lock on a pending
+cell; open, or a state that cannot be read, keeps it. Restoring the earlier commit
+would re-arm a release still deleting it. Each created lock the cleanup cannot
+delete is named, followed by `` pull request #<pr> holds each cell lock left:
+its next apply re-enters it, and its merge or close releases it ``. After every
+ref is installed, `lock`
 reads the pull request's state and newest close event and refuses, deleting every lock it installed, unless the pull request is open and
 that close (if any) is older than every installed lock's commit. A commit
 created before a close and installed after a reopen therefore refuses. A state
