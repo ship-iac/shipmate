@@ -78,8 +78,14 @@ class Gh:
         return {k: v for k, v in self.calls.items() if v} == {}
 
 
+def record(pr, cells, acquisition=ACQ):
+    """A lock commit message listing `cells`, `(env, stack)` pairs, in the order given."""
+    listed = [{"env": env, "stack": stack} for env, stack in cells]
+    return json.dumps({"pr": pr, "acquisition": acquisition, "cells": listed})
+
+
 def message(pr, env, stack, acquisition=ACQ):
-    return json.dumps({"pr": pr, "env": env, "stack": stack, "acquisition": acquisition})
+    return record(pr, [(env, stack)], acquisition)
 
 
 def listing(path):
@@ -192,23 +198,85 @@ def test_ref_name_is_one_segment_per_part_after_refs():
 # --- reading a lock ------------------------------------------------------------------------------
 
 
+_AUTH_CELL = {"env": "dev", "stack": "stacks/auth"}
+_DNS_CELL = {"env": "dev", "stack": "stacks/dns"}
+
+
+def _raw(**fields):
+    """A record of `fields` over PR, ACQ and the auth and dns cells, written as given."""
+    return json.dumps({"pr": PR, "acquisition": ACQ, "cells": [_AUTH_CELL, _DNS_CELL], **fields})
+
+
 @pytest.mark.parametrize(
     "msg",
     [
-        pytest.param(message(PR, "dev", "stacks/auth")[:-1] + ', "x": 1}', id="extra-key"),
-        pytest.param(message(str(PR), "dev", "stacks/auth"), id="string-pr"),
-        pytest.param(message(True, "dev", "stacks/auth"), id="bool-pr"),
+        pytest.param(_raw(x=1), id="extra-key"),
+        pytest.param(json.dumps({"pr": PR, "cells": [_AUTH_CELL]}), id="missing-acquisition"),
+        pytest.param(_raw(pr=str(PR)), id="string-pr"),
+        pytest.param(_raw(pr=True), id="bool-pr"),
+        pytest.param(_raw(acquisition=900), id="int-acquisition"),
+        pytest.param(_raw(cells=1), id="cells-not-list"),
+        pytest.param(_raw(cells=[_AUTH_CELL, 1]), id="cell-not-object"),
+        pytest.param(_raw(cells=[_AUTH_CELL, {**_DNS_CELL, "x": "y"}]), id="cell-extra-key"),
+        pytest.param(_raw(cells=[_AUTH_CELL, {**_DNS_CELL, "env": 1}]), id="int-env"),
+        pytest.param(_raw(cells=[_AUTH_CELL, {**_DNS_CELL, "stack": 1}]), id="int-stack"),
+        pytest.param(_raw(cells=[_AUTH_CELL, _DNS_CELL, _DNS_CELL]), id="cell-twice"),
+        pytest.param(
+            _raw(cells=[_AUTH_CELL, {"stack": "stacks/auth", "env": "dev"}]), id="ref-twice"
+        ),
         pytest.param("not json", id="invalid-json"),
-        pytest.param(message(PR, "dev", "stacks/dns"), id="other-ref"),
+        pytest.param(_raw(cells=[_DNS_CELL]), id="other-ref"),
+        pytest.param(
+            json.dumps({"pr": PR, "env": "dev", "stack": "stacks/auth", "acquisition": ACQ}),
+            id="one-cell-format",
+        ),
     ],
 )
 def test_a_message_that_is_not_a_record_of_its_own_ref_reads_as_unknown_holder(msg):
-    """Mutations: drop the key-set check (extra-key); drop the `int` check (string-pr) or the
-    `bool` exclusion (bool-pr); let `json.loads` raise (invalid-json); drop the
-    `ref_name(env, stack) == ref` check (other-ref)."""
+    """Mutations: relax `r.keys() == _KEYS` to `>=` (extra-key) or `<=` (missing-acquisition,
+    KeyError); drop the `int` check (string-pr) or the `bool` exclusion (bool-pr); drop the
+    `acquisition` `str` check (int-acquisition); drop the `cells` `list` check (cells-not-list,
+    TypeError), the cell `dict` check (cell-not-object, AttributeError), the cell key-set check
+    (cell-extra-key) or the cell value `str` check (int-env; int-stack, AttributeError); drop the
+    duplicate check (cell-twice, ref-twice); let `json.loads` raise (invalid-json); drop
+    `ref not in names` (other-ref, ValueError); accept the old top-level `env`/`stack` keys
+    (one-cell-format)."""
     gh = Gh().on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, msg))
     assert cl.read_locks(REPO, ["dev"], run=gh) == {AUTH_REF: unknown(AUTH_REF, OLD)}
+    assert gh.drained()
+
+
+def test_each_ref_of_a_three_cell_record_reads_its_own_cell():
+    """Mutation: take the record's first cell for every ref (`r["cells"][0]`)."""
+    prod = cl.ref_name("prod", "stacks/app")
+    gh = Gh().on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW), (DNS_REF, NEW)))
+    gh.on(listing("shipmate/locks/prod/"), refs((prod, NEW)))
+    cells = [("dev", "stacks/auth"), ("dev", "stacks/dns"), ("prod", "stacks/app")]
+    gh.on(commit_read(NEW), commit(NEW, record(PR, cells)), commit(NEW, record(PR, cells)))
+    assert cl.read_locks(REPO, ["dev", "prod"], run=gh) == {
+        AUTH_REF: lock(AUTH_REF, NEW),
+        DNS_REF: lock(DNS_REF, NEW, stack="stacks/dns"),
+        prod: lock(prod, NEW, env="prod", stack="stacks/app"),
+    }
+    assert gh.drained()
+
+
+def test_a_scan_reads_a_commit_its_refs_share_once():
+    """Three refs on one commit: one commit read. Mutation: drop the `commits` cache in `_lock`
+    (the double answers one read; the second is an unexpected call)."""
+    later = cl.ref_name("dev", "stacks/later")
+    gh = Gh().on(
+        listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW), (DNS_REF, NEW), (later, NEW))
+    )
+    cells = [("dev", "stacks/auth"), ("dev", "stacks/dns"), ("dev", "stacks/later")]
+    gh.on(commit_read(NEW), commit(NEW, record(PR, cells)))
+    assert cl.read_locks(REPO, ["dev"], run=gh) == {
+        AUTH_REF: lock(AUTH_REF, NEW),
+        DNS_REF: lock(DNS_REF, NEW, stack="stacks/dns"),
+        later: lock(later, NEW, stack="stacks/later"),
+    }
+    assert gh.log.count(commit_read(NEW)) == 1
     assert gh.drained()
 
 

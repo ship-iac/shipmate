@@ -6,11 +6,13 @@ requests leads from its base branch to that pull request's head branch, at any d
 (`_chain`).
 
 A cell `<stack>` in `<env>` is locked by the ref `refs/shipmate/locks/<env>/<cell_key(stack)>`,
-which targets a parentless commit whose message is one line of JSON,
-`{"pr": <int>, "env": <str>, "stack": <str>, "acquisition": "<run id>.<run attempt>"}`. Its
-committer date, stamped by the server, is the acquisition time. The ref name is the lock's
-identity: a message that is not exactly that record, or whose `env` and `stack` name another
-ref, reads as a lock of unknown holder, which only `evict` releases.
+which targets a parentless commit whose message is one line of JSON, `{"pr": <int>,
+"acquisition": "<run id>.<run attempt>", "cells": [{"env": <str>, "stack": <str>}, ...]}`,
+listing every cell of the acquisition sorted by `(env, stack)`; the refs of one acquisition
+share its commit. Its committer date, stamped by the server, is the acquisition time. The ref
+name is the lock's identity: a message that is not exactly that record, that lists a cell
+twice, or whose cells do not include the ref's, reads as a lock of unknown holder, which only
+`evict` releases.
 
 Every delete and replace is GraphQL `updateRefs` conditional on the sha read (`beforeOid`), so
 two releasers cannot delete a lock taken after the one they read. `updateRefs` answers a stale
@@ -112,7 +114,8 @@ az = _load("authorize")
 
 LOCKS = "refs/shipmate/locks/"
 ZERO = "0" * 40
-_KEYS = {"pr", "env", "stack", "acquisition"}
+_KEYS = {"pr", "acquisition", "cells"}
+_CELL_KEYS = {"env", "stack"}
 UPDATE_REFS = (
     "mutation($repo: ID!, $name: GitRefname!, $before: GitObjectID!, $after: GitObjectID!, "
     "$force: Boolean!) { updateRefs(input: {repositoryId: $repo, refUpdates: [{name: $name, "
@@ -149,22 +152,39 @@ class Lock:
     acquisition: str | None
 
 
+def _message(pr, acquisition, cells):
+    """The lock commit message of one acquisition over `cells`, `(env, stack)` pairs."""
+    listed = [{"env": env, "stack": stack} for env, stack in sorted(set(cells))]
+    return json.dumps({"pr": pr, "acquisition": acquisition, "cells": listed})
+
+
 def _record(ref, text):
-    """`(pr, env, stack, acquisition)` from a lock commit message, all None unless it is the
-    exact record of `ref`."""
+    """`(pr, env, stack, acquisition)` of `ref`'s cell from a lock commit message, all None
+    unless it is an exact record that lists that cell and no cell twice."""
+    unknown = None, None, None, None
     try:
         r = json.loads(text)
     except ValueError:
-        return None, None, None, None
+        return unknown
     if not (
         isinstance(r, dict)
         and r.keys() == _KEYS
         and type(r["pr"]) is int
-        and all(isinstance(r[k], str) for k in ("env", "stack", "acquisition"))
-        and ref_name(r["env"], r["stack"]) == ref
+        and isinstance(r["acquisition"], str)
+        and isinstance(r["cells"], list)
+        and all(
+            isinstance(c, dict)
+            and c.keys() == _CELL_KEYS
+            and all(isinstance(v, str) for v in c.values())
+            for c in r["cells"]
+        )
     ):
-        return None, None, None, None
-    return r["pr"], r["env"], r["stack"], r["acquisition"]
+        return unknown
+    names = [ref_name(c["env"], c["stack"]) for c in r["cells"]]
+    if ref not in names or len(set(names)) != len(names):
+        return unknown
+    cell = r["cells"][names.index(ref)]
+    return r["pr"], cell["env"], cell["stack"], r["acquisition"]
 
 
 def _env(env):
@@ -192,15 +212,23 @@ def _ref_sha(repo, ref, run):
     return _refs(repo, ref.removeprefix("refs/"), run).get(ref)
 
 
-def _lock(repo, ref, sha, run):
+def _lock(repo, ref, sha, run, commits=None):
+    """The lock `ref` at `sha`; `commits`, when given, caches commit reads by sha."""
     if not is_head_sha(sha):
         raise SystemExit(f"::error::{ref} targets {sha!r}, not a commit sha")
-    commit = gh_json(f"repos/{repo}/git/commits/{sha}", run)
+    commits = {} if commits is None else commits
+    if sha not in commits:
+        commits[sha] = gh_json(f"repos/{repo}/git/commits/{sha}", run)
+    commit = commits[sha]
     return Lock(ref, sha, commit["committer"]["date"], *_record(ref, commit["message"].strip()))
 
 
 def _scan(repo, prefix, run):
-    return {ref: _lock(repo, ref, sha, run) for ref, sha in _refs(repo, prefix, run).items()}
+    """Every lock under `prefix`, reading each commit once: one acquisition's refs share it."""
+    commits = {}
+    return {
+        ref: _lock(repo, ref, sha, run, commits) for ref, sha in _refs(repo, prefix, run).items()
+    }
 
 
 def read_locks(repo: str, envs: Iterable[str], *, run=_run) -> dict[str, Lock]:
@@ -285,7 +313,7 @@ def _install(repo, cell, pr, acquisition, tree, run):
     when it replaced our own pull request's earlier lock. Refuses any other holder."""
     env, stack = cell["environment"], cell["stack"]
     ref, where = ref_name(env, stack), f"`{env}` / `{stack}`"
-    msg = json.dumps({"pr": pr, "env": env, "stack": stack, "acquisition": acquisition})
+    msg = _message(pr, acquisition, [(env, stack)])
     new = json.loads(
         run(
             ["gh", "api", "-X", "POST", f"repos/{repo}/git/commits", "-f", f"message={msg}"]
