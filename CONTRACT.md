@@ -59,7 +59,8 @@ the full fan-out into a single required status, named verbatim:
 - `shipmate / gate`
 
 An apply run also shows as the App's `shipmate / apply run` check while it
-runs (§Apply run check).
+runs (§Apply run check), and a dispatched plan run as `shipmate / plan run`
+(§Plan run check).
 
 Branch protection rules should require `shipmate / gate`, not the
 individual per-unit checks, so that the set of required checks does not
@@ -384,6 +385,60 @@ link to the run that left it, titled `Apply ended`. On a head the pull request
 has moved past, no later apply run starts, and the check stays `in_progress`
 off the pull request's checks list.
 
+### Plan run check
+
+A `shipmate plan` run, or a plan run shipmate dispatches itself (§Plan comment),
+of a pull request whose head branch is in this repository shows on the pull
+request head as one more App check run, named verbatim:
+
+- `shipmate / plan run`
+
+An autoplan shows none: its own job checks are already on the head. The plan
+run's `plan / progress` job creates the check `in_progress`, titled
+`Plan running` and linked to the run, while the run plans. It ends one of
+three ways, titled `Plan ended` unless a row below says otherwise, with a link
+to the run:
+
+- `plan / summary` succeeded: its last step completes the check after the plan
+  comment and the gate are written, with the summary `The plan run ended. Its
+  result is on the pull request.` The first matching row decides:
+
+  | The run | Conclusion |
+  | --- | --- |
+  | found the pull request moved past its head, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded`, with the summary `The plan run stopped publishing: the pull request moved on, or a newer plan run of it started.` |
+  | held the gate (the plan comment says why), or its plan job was cancelled | `failure` |
+  | wrote its final gate | `success` |
+  | anything else | `neutral` |
+
+- `plan / summary` failed (a failed apply check or final gate write included) or
+  was cancelled while the run went on:
+  `plan / gate-hold` holds the gate and its last step completes the check
+  `failure`, with the summary `The plan run ended before it finished publishing its
+  result. Comment shipmate plan to plan again.`
+- Otherwise (the run was cancelled before either, a runner was lost, or a
+  completion failed), the check stays `in_progress` until the next dispatched
+  plan run of the same head starts. That run completes it when it reads the
+  linked run as ended: `cancelled` or `failure` as that run concluded, else
+  `neutral`, never `success`, titled `Plan ended`, with a link to the run that
+  ended it. On a head the pull request has moved past, no later plan run
+  starts, and the check stays `in_progress` off the pull request's checks list.
+
+A full re-run of a plan run completes its earlier attempt's open check
+`neutral` before it creates its own. A re-run of failed jobs creates none: its
+`plan / summary` or `plan / gate-hold` completes the run's check if it is still
+open. A `plan / progress` that starts after its attempt's `plan / summary` ended
+creates no check and says so in a notice. One whose `plan / summary` ends while
+it creates the check completes it at once, unless that summary's finish already
+completed it: `failure` with `plan / gate-hold`'s summary when `plan / summary`
+failed or was cancelled, else `neutral` with the summary `The plan run ended
+before this check was created. Its result is on the pull request.`
+
+It is not a commit status, never writes or holds `shipmate / gate`, and is not
+a required check. It is display only: nothing reads it to decide, no job waits
+for `plan / progress`, and a failed write fails no job, so `plan / progress`
+can show `failure` in a run that succeeded. That job check stays on the commit
+the run was dispatched on and is not mirrored onto the head (§Plan comment).
+
 ## Env model
 
 - Every logical environment (for example `staging`, `production`) is carried by
@@ -571,7 +626,7 @@ off the pull request's checks list.
   itself, that exists purely to scope the App private key to the
   default-branch ref (see `docs/github-app.md` §Key-exposure boundary).
   It appears only inside the engine's reusable workflows — `plan.yml`'s
-  `claim`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
+  `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
   `issues` job, `release.yml`'s `release` job, and the apply path (`apply.yml`'s
   `queue` and `outcome` (`guard` holds none), `apply-run.yml`'s `review`, `waiters`, `lock` and `summary`, `stage.yml`'s `entry`
   and `complete`, `cell.yml`'s `save`,
@@ -2753,9 +2808,10 @@ cell names nor `plan / facts` / `plan / detect` fall inside the
 the one other reader, and it skips them for the same reason: outside that
 namespace it takes only the `github-actions` rows, because a mirrored copy
 shares a name with the autoplan check it was copied from and carries none of
-its annotations. The harvest also skips the App's `shipmate / apply run`
-check (§Apply run check), so an apply in progress, or a check a dead run left
-`in_progress`, never reads as an unfinished run.
+its annotations. The harvest also skips the App's `shipmate / apply run` and
+`shipmate / plan run` checks (§Apply run check, §Plan run check), so an apply or
+plan in progress, or a check a dead run left `in_progress`, never reads as an
+unfinished run.
 
 One apply, merge deploy or `shipmate unlock` of a stack in an environment runs
 at a time, from the start of its apply through its state save, whether a
@@ -3199,7 +3255,7 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
 - **Actor.** The run's `github.actor` and `github.triggering_actor` must each
   equal `<slug>[bot]`, compared whole, where `<slug>` is the shipmate App's
   slug, read here from the `app.slug` of the App-authored check runs on the
-  head other than `shipmate / apply run` (the gate read takes it from its token
+  head other than `shipmate / apply run` and `shipmate / plan run` (the gate read takes it from its token
   mint, §Comment-ops, "The aggregate gate"); a head with no such check refuses. A
   `GITHUB_TOKEN` dispatch runs as `github-actions[bot]`, which
   `apply.yml`'s `run` condition passes and this check refuses. A human's "Re-run all jobs" of an
@@ -3524,11 +3580,11 @@ The drift sweep is not in that file. Each drift workflow file holds one job,
 `drift`, with no `if:`, calling engine `drift.yml` from the file's own
 `schedule` and `workflow_dispatch` triggers (`docs/drift.md`).
 
-Engine `plan.yml` is nine jobs: `claim`, `facts`, `defer`, `defer-auto`, `detect`, `plan`,
-`summary`, `gate-hold`, `outcome`. `facts` is `actions/pr-facts`, the single producer of every
+Engine `plan.yml` is ten jobs: `claim`, `facts`, `progress`, `defer`, `defer-auto`, `detect`,
+`plan`, `summary`, `gate-hold`, `outcome`. `facts` is `actions/pr-facts`, the single producer of every
 pull-request fact the others decide on. `detect` and `plan` are untrusted: they
-check out the pull request's own head and hold no App credential. `claim`, `defer`, `defer-auto`,
-`summary`, `gate-hold` and `outcome` are the trusted jobs — bound to `shipmate-engine` with
+check out the pull request's own head and hold no App credential. `claim`, `progress`, `defer`,
+`defer-auto`, `summary`, `gate-hold` and `outcome` are the trusted jobs — bound to `shipmate-engine` with
 `deployment: false`, like every engine job binding it, and none
 checks anything out. Every App-authored
 surface listed above (apply checks, the apply run check, the gate, the plan, doctor and apply result
@@ -3595,19 +3651,19 @@ attaches to the dispatch ref rather than to the pull request — which is why th
 `summary` job mirrors this run's completed `plan / ` checks onto the head
 commit on an `on-demand` run.
 
-**Requirement: no job in engine `plan.yml` other than `claim`, `defer`, `defer-auto`, `summary`, `gate-hold` and
+**Requirement: no job in engine `plan.yml` other than `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and
 `outcome` may reference a `shipmate-engine` secret.** Under either trigger every job in that file runs at
 a ref the environment's policy admits — the base ref, or the ref the plan was
 dispatched on — and the `plan` job's `environment:` is chosen by
 branch-authored `env/*` tags, so the file naming no such secret outside
-`claim`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` is what keeps the key out of branch reach.
+`claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` is what keeps the key out of branch reach.
 `scripts/tests/test_cells_hold_no_app_key.py` is the guard;
 `docs/github-app.md` §Key-exposure boundary has the reasoning. The consumer's
 `plan` job names `SHIPMATE_APP_PRIVATE_KEY` in its own `secrets:` block, and
 that copy of the file is the base branch's or the default branch's — never the
 pull request's own.
 
-The nine jobs:
+The ten jobs:
 
 - **`claim`** (engine, a `workflow_dispatch` carrying a `comment_id` only,
   bound to `shipmate-engine`, `permissions: {}`) — claims the command comment
@@ -3639,7 +3695,7 @@ The nine jobs:
   planned and published this head while the ready click waited, this run plans
   nothing and posts no plan comment: `plan / defer` succeeds with the notice "plan run
   <id> planned and published <sha> (auto environment changed: <state>); this
-  ready-for-review run plans nothing", and `detect`, `plan`, `summary`,
+  ready-for-review run plans nothing", and `progress`, `detect`, `plan`, `summary`,
   `gate-hold` and `outcome` are skipped. `<state>` is what that run's
   `summary` published: `yes` or `no` when exactly one of its two steps
   succeeded, `unread` for any other shape.
@@ -3688,9 +3744,10 @@ The nine jobs:
   minted inside that environment, publishes the results. This is
   what creates the pending `apply / <env> / <stack>` checks, the plan
   comment, and the `shipmate / gate` status, and — on an `on-demand` run — the
-  mirror of this run's completed `plan / ` checks onto the pull request's
-  head and the plan comment when no cell was planned (`⚪ nothing planned`, or a
-  `⏪ nothing planned` verdict when a cell is behind the base). It
+  mirror of this run's completed `plan / ` checks, `plan / progress`
+  excepted, onto the pull request's head and the plan
+  comment when no cell was planned (`⚪ nothing planned`, or a `⏪ nothing planned`
+  verdict when a cell is behind the base). It
   outputs what its comment write did (`upsert`) and whether the run was
   superseded (`superseded`), which `outcome` reads. Two steps after it, shown
   on the run page, publish whether the plan changed an `auto` environment by which
@@ -3765,6 +3822,12 @@ The nine jobs:
   it holds the App key only for a head `summary` would admit, except after a
   failed `facts` on an owned claim, when no head is known; it checks nothing
   out. It runs on `ubuntu-slim` whatever `runs_on` the caller passes.
+- **`progress`** (engine, a `workflow_dispatch` of a head in this repository,
+  bound to `shipmate-engine`, `permissions: {}`, `continue-on-error: true`) —
+  starts the display-only `shipmate / plan run` check on the head; `summary`'s or
+  `gate-hold`'s last step ends it (§Plan run check). Nothing waits for it. It
+  checks nothing out and runs on `ubuntu-slim` whatever `runs_on` the caller
+  passes.
 - **`apply.yml` / `apply-run.yml` / `waves.yml` / `lane.yml` / `stage.yml` /
   `cell.yml` / `deploy.yml`** (engine, reached through the `apply` and `deploy` jobs —
   `workflow_dispatch` via comment-ops, or `push` to the default branch) — the
@@ -3949,13 +4012,13 @@ and `docs/github-app.md` §Key-exposure boundary for a branch-authored workflow.
   `comment-ops.yml` and `release.yml` take a `runs_on` input, default `ubuntu-26.04-arm`;
   `apply.yml` passes it to `apply-run.yml`, and `apply-run.yml` and `deploy.yml`
   pass it through `waves.yml` and `lane.yml` to `stage.yml`, where it is required. It sets the runner of
-  every engine job but seventeen, which run on
-  `ubuntu-slim` whatever `runs_on` the caller passes: `plan.yml`'s `claim`, `facts`, `defer`,
-  `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters` and `summary`, `deploy.yml`'s `summary`,
+  every engine job but eighteen, which run on
+  `ubuntu-slim` whatever `runs_on` the caller passes: `plan.yml`'s `claim`, `facts`, `progress`,
+  `defer`, `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters` and `summary`, `deploy.yml`'s `summary`,
   `stage.yml`'s `entry` and `complete`, and `unlock.yml`'s
   `guard` and `result`. `docs/aws.md` §Runner choice lists the jobs per workflow. A
   `runs_on` label the account lacks leaves the jobs that take `runs_on` waiting
-  for a runner. An account that cannot use `ubuntu-slim` leaves the seventeen
+  for a runner. An account that cannot use `ubuntu-slim` leaves the eighteen
   `ubuntu-slim` jobs waiting for a runner.
 - PyYAML is the scripts' one third-party dependency; they parse the config
   and workflow files with it. Before the first step that parses YAML, the

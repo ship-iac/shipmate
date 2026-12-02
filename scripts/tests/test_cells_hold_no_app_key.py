@@ -13,6 +13,8 @@ satisfies it, and the way a cell would actually regain the key -- a direct
 `secrets.SHIPMATE_APP_PRIVATE_KEY` reference in an `env:` value -- contains neither substring.
 """
 
+import re
+
 import pytest
 from _loader import (
     ENGINE_ENVIRONMENT,
@@ -46,7 +48,15 @@ PLAN_WF = WORKFLOWS / "plan.yml"
 #: the key, and none checks anything out.
 UNTRUSTED_PLAN_JOBS = ("facts", "detect", "plan")
 #: Every job in plan.yml that references the App key, hand-written.
-PLAN_KEY_HOLDERS = ("claim", "defer", "defer-auto", "summary", "gate-hold", "outcome")
+PLAN_KEY_HOLDERS = (
+    "claim",
+    "progress",
+    "defer",
+    "defer-auto",
+    "summary",
+    "gate-hold",
+    "outcome",
+)
 #: Every job with steps in apply.yml that references the App key, hand-written. `run` passes it
 #: to `apply-run.yml` and runs no step of its own.
 APPLY_KEY_HOLDERS = ("queue", "outcome")
@@ -148,6 +158,24 @@ def test_apply_workflow_key_holders_are_exactly_these_and_check_out_nothing():
     assert {n: checkouts(jobs[n]["steps"]) for n in holders} == dict.fromkeys(holders, [])
 
 
+@pytest.mark.parametrize("job_id", ("detect", "plan"))
+def test_plan_workflow_repository_content_jobs_read_no_token_or_run_check(job_id):
+    """`detect` and the cells run repository content, so neither reads a token nor any
+    `progress` output: a token reaches a job through an output, and `progress` mints one.
+    Mutations: forward `needs.progress.outputs.x` to `detect`; add `env: { T:
+    ${{ github.token }} }`, `${{ secrets.GITHUB_TOKEN }}` or `${{ github['token'] }}` to
+    `plan`."""
+    job = workflow_jobs(PLAN_WF)[job_id]
+    hits = [
+        s
+        for s in strings(job)
+        if re.search(
+            r"needs\.progress|\.token\b|GITHUB_TOKEN|\[\s*['\"]token['\"]\s*\]", s, re.IGNORECASE
+        )
+    ]
+    assert not hits, f"plan.yml job `{job_id}` reads a token or the run check: {hits}"
+
+
 @pytest.mark.parametrize("job_id", UNTRUSTED_PLAN_JOBS)
 def test_plan_workflow_untrusted_jobs_bind_no_engine_environment(job_id):
     """`shipmate-engine` alone, not every credentialed environment: the `plan` job binds a shared
@@ -195,6 +223,7 @@ ENGINE_BOUND_JOBS = {
     ("plan.yml", "summary"),
     ("plan.yml", "gate-hold"),
     ("plan.yml", "outcome"),
+    ("plan.yml", "progress"),
     ("release.yml", "release"),
 }
 

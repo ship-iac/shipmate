@@ -51,6 +51,7 @@ EXPECTED_STEPS = [
     local_action("summary"),
     "true",
     "true",
+    local_action("apply-run-check"),
 ]
 #: The two steps after the summary action whose conclusions `gate-status published` reads,
 #: hand-written.
@@ -112,6 +113,7 @@ EXPECTED_DETECT_OUTPUTS = {
 EXPECTED_JOB_IDS = [
     "claim",
     "facts",
+    "progress",
     "defer",
     "defer-auto",
     "detect",
@@ -172,7 +174,7 @@ def test_the_auto_environment_steps_follow_the_summary_action_exactly():
     `AUTO_STEP_YES` and `AUTO_STEP_NO`. Mutations: rename a step in `plan.yml` only; swap the
     two `if:` values."""
     job, _ = _summary_job()
-    assert job["steps"][-2:] == EXPECTED_AUTO_STEPS
+    assert job["steps"][-3:-1] == EXPECTED_AUTO_STEPS
     assert (gs.AUTO_STEP_YES, gs.AUTO_STEP_NO) == (
         "An auto environment changed",
         "No auto environment changed",
@@ -189,7 +191,7 @@ def test_one_pair_of_words_says_whether_an_auto_environment_changed():
     cell = {"environment": "dev-eu", "changed": True}
     written = (sc.auto_change([cell], '["dev-eu"]'), sc.auto_change([cell], "[]"))
     job, doc = _summary_job()
-    compared = tuple(s["if"].split("'")[1] for s in job["steps"][-2:])
+    compared = tuple(s["if"].split("'")[1] for s in job["steps"][-3:-1])
 
     def state(name):
         jobs = [{"name": "plan / summary", "steps": [{"name": name, "conclusion": "success"}]}]
@@ -346,6 +348,23 @@ EXPECTED_ACTION_OUTPUTS = {
         ),
         "value": "${{ steps.build.outputs.auto_change }}",
     },
+    "run-conclusion": {
+        "description": (
+            "The `shipmate / plan run` check's conclusion, decided last whatever failed before "
+            "it, first match wins: `neutral` when superseded (`superseded` true or `upsert` "
+            "`moved`); `failure` when the comment mode holds (`held` or `hold`); `success` when "
+            "the final gate step succeeded; `neutral` otherwise, never `success`. `plan.yml` reads "
+            "it only in a `summary` job that is succeeding; a failed publication step fails that "
+            "job, and `gate-hold` ends the check `failure`."
+        ),
+        "value": "${{ steps.runcheck.outputs.conclusion }}",
+    },
+    "run-superseded": {
+        "description": (
+            "`true` when `run-conclusion` is `neutral` for a superseded run, else `false`."
+        ),
+        "value": "${{ steps.runcheck.outputs.superseded }}",
+    },
 }
 
 
@@ -355,11 +374,12 @@ def test_the_summary_action_exposes_the_comment_write_and_the_supersede():
 
 
 def test_the_summary_job_passes_the_action_outputs_on():
-    """The plan `outcome` job reads both. Mutations: drop `superseded`; drop the step's `id`;
-    move the summary action below the two auto environment steps."""
+    """The plan `outcome` job reads both; the plan run check's finisher reads the action's outputs
+    in this job. Mutations: drop `superseded`; add `run-conclusion`; drop the step's `id`; move
+    the summary action below the two auto environment steps."""
     job, _ = _summary_job()
     assert job["outputs"] == {
         "upsert": "${{ steps.summary.outputs.upsert }}",
         "superseded": "${{ steps.summary.outputs.superseded }}",
     }
-    assert [s.get("id") for s in job["steps"]] == [None, None, "summary", None, None]
+    assert [s.get("id") for s in job["steps"]] == [None, None, "summary", None, None, None]

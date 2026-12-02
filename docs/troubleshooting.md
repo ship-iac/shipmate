@@ -2715,7 +2715,7 @@ comment `shipmate apply`.
 The `auto` run's `detect` refused before any wave, and nothing applied. An
 `auto` run must run as the shipmate App's bot login, `<slug>[bot]` compared
 whole, where `<slug>` comes from the App-authored check runs on the head other
-than `shipmate / apply run`. Only a plan run's `summary` or `defer-auto` job
+than `shipmate / apply run` and `shipmate / plan run`. Only a plan run's `summary` or `defer-auto` job
 dispatches `verb: auto`, with an App token; a run whose actor is anything else,
 a workflow's `GITHUB_TOKEN` (`github-actions[bot]`) included, was dispatched by
 something else. A "Re-run all jobs" of an `auto` run runs with the re-runner as
@@ -3476,6 +3476,21 @@ replaces a waiting run.
 Whatever the re-run ends with, pushing a commit after the newer plan run has
 finished clears the red checks: a new head carries only fresh checks.
 
+### `shipmate / plan run` stays in progress
+
+The plan run it links to ended without completing it. The check is display only,
+and nothing waits for it. The remedy depends on whether the pull request still
+has that head:
+
+- A push moved the pull request to a new head, and its autoplan cancelled the
+  `shipmate plan` run. The check stays on the old head, which the pull request
+  no longer merges or lists checks for, and a new `shipmate plan` plans the new
+  head and never reaches it. Nothing to do.
+- The head is unchanged: the run was cancelled by hand, a runner was lost, or
+  the completion write failed. Comment `shipmate plan` on the pull request.
+  When that run starts, it completes the stale check: `cancelled` or `failure`
+  as the linked run concluded, else `neutral`, titled `Plan ended`.
+
 ### Fork pull request refused
 
 `detect` fails with `fork pull requests are not supported`, or with
@@ -3500,8 +3515,8 @@ Nothing was dispatched. As for a plan, push the branch to this repository
 
 ### Every engine job fails before its first step
 
-All twenty jobs that bind `shipmate-engine` fail before any step runs: `plan.yml`
-`claim`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome`, `comment-ops.yml` `ops`, `apply.yml` `queue` and `outcome`,
+All twenty-one jobs that bind `shipmate-engine` fail before any step runs: `plan.yml`
+`claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome`, `comment-ops.yml` `ops`, `apply.yml` `queue` and `outcome`,
 `apply-run.yml` `review`, `waiters`, `lock` and `summary`, `stage.yml` `entry`
 and `complete`, `cell.yml` `save`, `deploy.yml` `summary` and `replan`,
 `drift.yml` `issues` and `release.yml` `release`. No `shipmate / gate` status,

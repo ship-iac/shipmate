@@ -162,6 +162,18 @@ outputs:
       or when the run was superseded before it built the comment. The `plan.yml` steps
       `An auto environment changed` and `No auto environment changed` publish it as their conclusions.
     value: ${{ steps.build.outputs.auto_change }}
+  run-conclusion:
+    description: >-
+      The `shipmate / plan run` check's conclusion, decided last whatever failed before it, first
+      match wins: `neutral` when superseded (`superseded` true or `upsert` `moved`); `failure`
+      when the comment mode holds (`held` or `hold`); `success` when the final gate step
+      succeeded; `neutral` otherwise, never `success`. `plan.yml` reads it only in a `summary` job
+      that is succeeding; a failed publication step fails that job, and `gate-hold` ends the check
+      `failure`.
+    value: ${{ steps.runcheck.outputs.conclusion }}
+  run-superseded:
+    description: "`true` when `run-conclusion` is `neutral` for a superseded run, else `false`."
+    value: ${{ steps.runcheck.outputs.superseded }}
 runs:
   using: composite
   steps:
@@ -543,6 +555,7 @@ runs:
         python3 "$GITHUB_ACTION_PATH/../../scripts/create-checks" "$SHIPMATE_HEAD_SHA" < bodies.jsonl
 
     - name: Create/refresh gate
+      id: final
       if: ${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' }}
       shell: bash
       env:
@@ -770,3 +783,28 @@ runs:
         private-key: ${{ inputs.private-key }}
         # Holds `pull-requests: write` for the replies and exists when the dispatch mint failed.
         reply-token: ${{ steps.token.outputs.token }}
+
+    - name: Decide the plan run check's conclusion
+      if: ${{ always() }}
+      id: runcheck
+      shell: bash
+      env:
+        SUPERSEDED: ${{ steps.hold.outputs.superseded }}
+        UPSERT: ${{ steps.upsert.outputs.result }}
+        MODE: ${{ steps.gate.outputs.comment_mode }}
+        GATE: ${{ steps.final.outcome }}
+      run: |
+        set -euo pipefail
+        # Never `success` by default: a run whose final gate step did not succeed published nothing.
+        run_superseded=false
+        if [ "$SUPERSEDED" = true ] || [ "$UPSERT" = moved ]; then
+          conclusion=neutral
+          run_superseded=true
+        elif [ "$MODE" = held ] || [ "$MODE" = hold ]; then
+          conclusion=failure
+        elif [ "$GATE" = success ]; then
+          conclusion=success
+        else
+          conclusion=neutral
+        fi
+        printf 'conclusion=%s\nsuperseded=%s\n' "$conclusion" "$run_superseded" >> "$GITHUB_OUTPUT"

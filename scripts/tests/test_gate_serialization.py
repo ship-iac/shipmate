@@ -65,6 +65,7 @@ _GATE_REFRESH_WITH = {
     "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
 }
 #: The whole job, hand-written. No step reads a `summary` output: a lost runner leaves them empty.
+#: The last step ends a dispatched plan's `shipmate / plan run` check `failure`.
 EXPECTED_GATE_HOLD = {
     "needs": ["facts", "summary"],
     "if": (
@@ -84,6 +85,24 @@ EXPECTED_GATE_HOLD = {
             "if": "${{ needs.summary.result == 'failure' }}",
             "uses": "$/actions/gate-refresh",
             "with": {**_GATE_REFRESH_WITH, "end-description": END_DESCRIPTION},
+        },
+        {
+            "name": "End the plan run check",
+            "if": (
+                "${{ always() && github.event_name == 'workflow_dispatch' && "
+                "needs.facts.result == 'success' && needs.facts.outputs.head-repo != '' && "
+                "needs.facts.outputs.head-repo == github.repository }}"
+            ),
+            "uses": "$/actions/apply-run-check",
+            "continue-on-error": True,
+            "timeout-minutes": 1,
+            "with": {
+                **_GATE_REFRESH_WITH,
+                "mode": "finish",
+                "kind": "plan",
+                "conclusion": "failure",
+                "unpublished": "true",
+            },
         },
     ],
 }

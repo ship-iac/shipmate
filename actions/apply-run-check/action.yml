@@ -1,5 +1,5 @@
 name: shipmate apply-run-check
-description: Show a running apply run as the `shipmate / apply run` check on the pull request head (scripts/apply-run-check). `start` creates the check in progress and completes the open checks of apply runs that ended without completing theirs; `finish` completes this run's check. Mints a shipmate App installation token with checks write and actions read. Display only, so every caller degrades a failure.
+description: Show a running apply or plan run as the `shipmate / apply run` or `shipmate / plan run` check on the pull request head (scripts/apply-run-check). `start` creates the check in progress and completes the open checks of runs of its kind that ended without completing theirs, a plan run's earlier attempts included, and a plan `start` creates none once its run's summary job ended; `finish` completes this run's open checks. Mints a shipmate App installation token with checks write and actions read. Display only, so every caller degrades a failure.
 inputs:
   mode:
     description: "`start` or `finish`."
@@ -7,6 +7,18 @@ inputs:
   head-sha:
     description: The pull request head SHA the check is on.
     required: true
+  kind:
+    description: "`apply` (`shipmate / apply run`) or `plan` (`shipmate / plan run`)."
+    default: apply
+  conclusion:
+    description: "`finish` only: `success`, `failure`, `cancelled` or `neutral`."
+    default: neutral
+  superseded:
+    description: "`finish` only: `true` titles a plan check `Plan superseded`."
+    default: "false"
+  unpublished:
+    description: "`finish` only: `true` says the plan run ended before it published its plan comment."
+    default: "false"
   app-id:
     description: shipmate App id (a repo/org variable, not a secret).
     required: true
@@ -30,11 +42,18 @@ runs:
         permission-checks: write
         # The sweep reads each linked run; a private repository refuses that without it.
         permission-actions: read
-    - name: Create or complete the apply run check
+    - name: Create or complete the run check
       shell: bash
       env:
         GH_TOKEN: ${{ steps.token.outputs.token }}
         SHIPMATE_APP_ID: ${{ inputs.app-id }}
         MODE: ${{ inputs.mode }}
         HEAD_SHA: ${{ inputs.head-sha }}
-      run: python3 "$GITHUB_ACTION_PATH/../../scripts/apply-run-check" "$MODE" "$HEAD_SHA"
+        KIND: ${{ inputs.kind }}
+        CONCLUSION: ${{ inputs.conclusion }}
+        SUPERSEDED: ${{ inputs.superseded }}
+        UNPUBLISHED: ${{ inputs.unpublished }}
+      run: >-
+        python3 "$GITHUB_ACTION_PATH/../../scripts/apply-run-check" "$MODE" "$HEAD_SHA"
+        --kind "$KIND" --conclusion "$CONCLUSION" --superseded "$SUPERSEDED"
+        --unpublished "$UNPUBLISHED"

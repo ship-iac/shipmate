@@ -79,6 +79,17 @@ def test_only_this_suites_completed_checks_are_mirrored():
     assert got == ["plan / facts", "plan / dev-eu / dns"]
 
 
+def test_the_progress_job_is_not_mirrored():
+    """`progress` may fail under `continue-on-error`, and a mirrored copy would show a red plan
+    check on the head. Exact name only. Mutations: mirror it -- red; match a prefix --
+    `plan / progress-report` is dropped."""
+    lines = _lines(
+        _check("plan / progress", conclusion="failure"),
+        _check("plan / progress-report"),
+    )
+    assert [b["name"] for b in mc.bodies(lines, SUITE, HEAD)] == ["plan / progress-report"]
+
+
 def test_only_the_engine_cell_checks_are_mirrored():
     """A dispatched plan's suite holds the callee's cell checks AND the skipped router jobs of
     the consumer's one workflow file. Only the first belong on the pull-request head: a grey
@@ -212,6 +223,7 @@ EXPECTED_STEP_NAMES = [
     "Dispatch a plan of the live head",
     "Decide whether to dispatch an auto apply",
     "Dispatch an auto apply",
+    "Decide the plan run check's conclusion",
 ]
 
 

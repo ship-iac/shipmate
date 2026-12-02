@@ -291,7 +291,8 @@ as above, and step 5 runs in every consumer repository.
   `apply / <env> / <stack>` check (create pending, completed by the `save` job
   of the cell that applied it, or by the stage's `complete` job when the
   stage's `entry` job or one of its cells failed or was cancelled), the
-  `shipmate / apply run` check that shows an apply run is running, the
+  `shipmate / apply run` and `shipmate / plan run` checks that show an apply
+  or a dispatched plan run is running, the
   aggregate `shipmate / gate` commit status, the plan comment (a new one per
   plan), the `shipmate doctor` report, the apply result comments, the outcome
   reply of a plan or apply run that ends without its result, the queue reply
@@ -367,7 +368,7 @@ actual work here:
   bare `<env>` for a `split: false` entry). Detect refuses the name
   `shipmate-engine`, so no plan cell binds the engine's own environment. What makes
   the rest inert is that the whole job graph is engine-owned: `secrets.SHIPMATE_APP_PRIVATE_KEY`
-  is named only in the `claim`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs of engine `plan.yml`,
+  is named only in the `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs of engine `plan.yml`,
   none of which checks anything out, and a branch author cannot edit that file. The consumer's `shipmate.yml`
   names the secret in the `secrets:` block of each job that passes it, and
   `pull_request_target` runs the base copy of that file rather than the pull
@@ -378,7 +379,7 @@ actual work here:
   never by anything the pull request writes.
 
   **The constraint that follows: no job in engine `plan.yml` other than
-  `claim`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` may reference a `shipmate-engine` secret.** Adding one hands it to a
+  `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` may reference a `shipmate-engine` secret.** Adding one hands it to a
   plan cell whose environment the branch chooses.
   `scripts/tests/test_cells_hold_no_app_key.py` is the guard.
 - **A `push` to a non-default branch cannot reach the key.** Measured, not
