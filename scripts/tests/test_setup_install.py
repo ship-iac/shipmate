@@ -320,7 +320,7 @@ def test_a_terramate_200_verifies_extracts_checks_the_binary_and_adds_the_direct
 ):
     """Mutations: drop `--retry-all-errors`, `-L` or `--speed-time`, or add `--fail` (curl
     argv); drop the `terramate --version` line (terramate argv); move the sha256 comparison
-    after `tar` (order); drop `|x64` from the step's `case` (the `x64` id).
+    after `tar` (order); drop the step's `x64)` arm (the `x64` id).
     """
     t = _TOOLS["terramate"]
     r, runner_temp, logs = _install_terramate(tmp_path, "200", 0, machine=machine)
@@ -362,9 +362,9 @@ def test_a_tofu_200_verifies_extracts_checks_the_binary_and_adds_the_directory_t
 @bash_only
 @_EACH_TOOL
 def test_an_aarch64_runner_installs_the_arm64_asset(tmp_path, tool):
-    """Mutations: map `aarch64|arm64` to the x86 arch in either step's `case` (digest mismatch);
-    drop `aarch64|` from either `case` (no sha256 for the unmapped asset, curl never runs).
-    Dropping `|arm64` cannot fail: the `*)` arm yields `arm64` from `uname -m` as well.
+    """Mutations: map `aarch64)` to the x86 arch in either step's `case` (digest mismatch);
+    drop the `aarch64)` arm from either `case` (no sha256 for the unmapped asset, curl never
+    runs).
     """
     t = _TOOLS[tool]
     r, runner_temp, logs = t["install"](tmp_path, "200", 0, digest="b" * 64, machine="aarch64")
