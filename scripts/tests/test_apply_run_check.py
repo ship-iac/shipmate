@@ -58,7 +58,8 @@ _SWEEP = {
 _SLEEP = ("sleep", 10)
 _USAGE = (
     "::error::usage: apply-run-check start|finish <sha> [--kind apply|plan] "
-    "[--conclusion success|failure|cancelled|neutral] [--superseded true|false]"
+    "[--conclusion success|failure|cancelled|neutral] [--superseded true|false] "
+    "[--unpublished true|false]"
 )
 _PLAN_LIST = (
     [
@@ -119,17 +120,30 @@ _OWN_SWEEP = {
 }
 
 
-def _plan_finish(conclusion, title="Plan ended"):
+def _plan_finish(
+    conclusion, title="Plan ended", ending="ended. Its result is on the pull request."
+):
     return {
         "status": "completed",
         "conclusion": conclusion,
         "details_url": _URL,
         "output": {
             "title": title,
-            "summary": "[The plan run](https://github.com/acme/demo/actions/runs/99) ended. "
-            "Its result is on the pull request.",
+            "summary": f"[The plan run](https://github.com/acme/demo/actions/runs/99) {ending}",
         },
     }
+
+
+#: A plan start's completion of the check it created after `plan / summary` ended.
+_LATE = {
+    "status": "completed",
+    "conclusion": "neutral",
+    "output": {
+        "title": "Plan ended",
+        "summary": "[The plan run](https://github.com/acme/demo/actions/runs/99) ended before "
+        "this check was created. Its result is on the pull request.",
+    },
+}
 
 
 def _patch(cid, body):
@@ -179,9 +193,10 @@ def _write(state, args):
 
 def _read_answer(state, args):
     if "/attempts/" in args[2]:
-        if state.jobs is None:
+        jobs = state.job_reads.pop(0) if state.job_reads else state.jobs
+        if jobs is None:
             raise _failed(args)
-        return json.dumps({"jobs": state.jobs, "total_count": len(state.jobs)})
+        return json.dumps({"jobs": jobs, "total_count": len(jobs)})
     status = state.runs[args[2].rsplit("/", 1)[1]]
     if status is None:
         raise _failed(args)
@@ -197,7 +212,8 @@ def gh(monkeypatch, tmp_path):
     a run id to the status its read answers, or to `(status, conclusion)`, None for a 404;
     `fail` holds the check ids whose PATCH fails; a `post` other than None is the code the
     POST's `SystemExit` carries; `created` is the POST's reply; `output` is the
-    `GITHUB_OUTPUT` file; `jobs` answers the run attempt's jobs read, None for a 404; a
+    `GITHUB_OUTPUT` file; `job_reads` answers the run attempt's jobs reads in turn, then `jobs`
+    each read, None for a 404; a
     listing given as None fails with a 404."""
     monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
@@ -215,6 +231,7 @@ def gh(monkeypatch, tmp_path):
         created={"id": 500},
         output=output,
         jobs=[{"name": "plan / summary", "status": "in_progress"}],
+        job_reads=[],
     )
 
     def run(args, secrets=(), stdin=None, *, env=None):
@@ -290,7 +307,7 @@ def test_plan_start_sweeps_then_creates_the_plan_check(gh, capsys):
     order; list by the apply name for both kinds -- the listing argv."""
     gh.listings = [[]]
     arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST]
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS]
     assert capsys.readouterr() == ("", "")
 
 
@@ -336,7 +353,19 @@ def test_a_plan_start_before_summary_ends_creates_the_check(gh, jobs):
     gh.jobs = jobs
     gh.listings = [[]]
     arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST]
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS]
+
+
+def test_a_summary_that_ends_while_the_check_is_created_completes_it(gh):
+    """The summary's finish may have listed before the check existed. Mutation: drop the
+    recheck -- no PATCH of the created check 500."""
+    gh.job_reads = [
+        [{"name": "plan / summary", "status": "in_progress"}],
+        [{"name": "plan / summary", "status": "completed"}],
+    ]
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS, _patch(500, _LATE)]
 
 
 def test_a_failed_jobs_read_warns_and_creates_the_check(gh, capsys):
@@ -344,9 +373,11 @@ def test_a_failed_jobs_read_warns_and_creates_the_check(gh, capsys):
     gh.jobs = None
     gh.listings = [[]]
     arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST]
-    assert capsys.readouterr().err.endswith(
-        "::warning::could not read the jobs of run 99 attempt 2; the check is created\n"
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS]
+    err = capsys.readouterr().err
+    assert "::warning::could not read the jobs of run 99 attempt 2; the check is created\n" in err
+    assert err.endswith(
+        "::warning::could not read the jobs of run 99 attempt 2; the check stays open\n"
     )
 
 
@@ -356,7 +387,7 @@ def test_a_failed_jobs_read_warns_and_creates_the_check(gh, capsys):
         (["start", _SHA], [_POST, _LIST, _read(7), _patch(11, _SWEEP)]),
         (
             ["start", _SHA, "--kind", "plan"],
-            [_JOBS, _PLAN_LIST, _read(8), _patch(12, _plan_sweep("neutral")), _PLAN_POST],
+            [_JOBS, _PLAN_LIST, _read(8), _patch(12, _plan_sweep("neutral")), _PLAN_POST, _JOBS],
         ),
     ],
 )
@@ -375,7 +406,7 @@ def test_a_failed_plan_sweep_listing_warns_and_creates_the_check(gh, capsys):
     """Mutation: let the listing failure exit -- SystemExit and no POST."""
     gh.listings = [None]
     arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST]
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS]
     err = capsys.readouterr().err
     assert err.splitlines()[-1].startswith(
         "::warning::could not sweep the open shipmate / plan run checks: "
@@ -406,6 +437,7 @@ def test_a_plan_sweep_takes_the_linked_runs_conclusion_never_success(gh):
         _patch(13, _plan_sweep("neutral")),
         _patch(14, _plan_sweep("neutral")),
         _PLAN_POST,
+        _JOBS,
     ]
 
 
@@ -423,6 +455,7 @@ def test_a_plan_rerun_completes_its_own_earlier_checks_before_creating_one(gh):
         _patch(400, _OWN_SWEEP),
         _patch(401, _OWN_SWEEP),
         _PLAN_POST,
+        _JOBS,
     ]
 
 
@@ -462,14 +495,28 @@ def test_plan_finish_lists_again_after_the_delay_when_it_finds_none(gh):
         (["--conclusion", "success"], _plan_finish("success")),
         (
             ["--conclusion", "neutral", "--superseded", "true"],
-            _plan_finish("neutral", "Plan superseded"),
+            _plan_finish(
+                "neutral",
+                "Plan superseded",
+                "was superseded by a newer plan of this pull request.",
+            ),
         ),
         (["--superseded", "false"], _plan_finish("neutral")),
+        (
+            ["--conclusion", "failure", "--unpublished", "true"],
+            _plan_finish(
+                "failure",
+                ending="ended before it published its plan comment. "
+                "Comment shipmate plan to plan again.",
+            ),
+        ),
+        (["--conclusion", "failure", "--unpublished", "false"], _plan_finish("failure")),
     ],
 )
 def test_plan_finish_body_is_whole(gh, args, body):
-    """Mutations: a fixed `neutral` -- the first three; drop the superseded title -- the fourth;
-    `--superseded` set by any value -- the fifth."""
+    """Mutations: a fixed `neutral` -- the first three; drop the superseded title or text -- the
+    fourth; `--superseded` set by any value -- the fifth; drop the unpublished text -- the
+    sixth; `--unpublished` set by any value -- the seventh."""
     gh.listings = [[_check(77, "in_progress", _URL, name=_PLAN)]]
     arc.main(["finish", _SHA, "--kind", "plan", *args])
     assert gh.calls == [_PLAN_LIST, _patch(77, body)]
@@ -537,6 +584,7 @@ def test_finish_that_finds_its_check_does_not_list_again(gh):
         (["finish", _SHA, "--conclusion", "skipped"], "42", _USAGE),
         (["finish", _SHA, "--kind", "deploy"], "42", _USAGE),
         (["finish", _SHA, "--check-id", "7"], "42", _USAGE),
+        (["finish", _SHA, "--unpublished", "yes"], "42", _USAGE),
         (["finish", _SHA, "--colour", "red"], "42", _USAGE),
         (["finish", _SHA, "--superseded", "yes"], "42", _USAGE),
         (["finish", _SHA, "--superseded", ""], "42", _USAGE),

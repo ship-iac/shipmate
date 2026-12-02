@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Create and complete the run check of an apply or a plan run: `apply-run-check start <sha>
-[--kind K]` and `apply-run-check finish <sha> [--kind K] [--conclusion C] [--superseded true]`.
+[--kind K]` and `apply-run-check finish <sha> [--kind K] [--conclusion C] [--superseded true]
+[--unpublished true]`.
 
 `--kind` is `apply` (the default), the `shipmate / apply run` check, or `plan`, the
 `shipmate / plan run` check. A kind lists, sweeps and completes only checks of its own name.
@@ -11,15 +12,19 @@ every open check of that name linked to another run of this repository whose rea
 first and sweeps after; its sweep completes `neutral`. A plan start first reads this run
 attempt's jobs: when its `plan / summary` job has already completed (a start picked up late,
 or a re-run of the start alone), it sweeps, prints a notice and creates no check; a failed read
-warns and goes on. It then sweeps before it creates, so every open plan check linked to this
-run is an earlier attempt's, which it completes `neutral` saying this run ended it; a plan
+warns and goes on. It sweeps before it creates, so every open plan check linked to this run is
+an earlier attempt's, which it completes `neutral` saying this run ended it; a plan
 sweep of another run takes that run's conclusion, `cancelled` or `failure`, and `neutral`
 otherwise, never `success`, because a run that succeeded can still have held its plan. A
-failed plan sweep listing warns and the check is still created.
+failed plan sweep listing warns and the check is still created. After the create, a plan start
+reads the jobs again: a `plan / summary` completed by then may have finished before the check
+existed, so the start completes the check it created `neutral`, titled `Plan ended`.
 
 `finish` completes the open checks of its kind linked to this run's page, an earlier attempt's
 included, with `--conclusion` (`neutral` by default; `success`, `failure` or `cancelled`),
-titled `Plan superseded` under `--superseded true`. When its first listing finds none it lists
+titled `Plan superseded` and saying a newer plan superseded the run under `--superseded true`,
+and saying the run ended before it published its plan comment under `--unpublished true`;
+otherwise it says the result is on the pull request. When its first listing finds none it lists
 once more after `RELIST_DELAY` seconds, because check-run reads lag writes. The `finish`
 options are accepted and ignored under `start`.
 
@@ -68,7 +73,8 @@ RELIST_DELAY = 10
 _sleep = time.sleep
 _USAGE = (
     "::error::usage: apply-run-check start|finish <sha> [--kind apply|plan] "
-    "[--conclusion success|failure|cancelled|neutral] [--superseded true|false]"
+    "[--conclusion success|failure|cancelled|neutral] [--superseded true|false] "
+    "[--unpublished true|false]"
 )
 #: Per kind: the check name, the run's noun, and the end of the `start` summary.
 KINDS = {
@@ -127,12 +133,12 @@ def _attempt():
     return run_id, attempt
 
 
-def _summary_done(repo, run_id, attempt):
-    """Whether this run attempt's `plan / summary` job has completed. A failed read warns and
-    reads as not completed."""
+def _summary_done(repo, run_id, attempt, then):
+    """Whether this run attempt's `plan / summary` job has completed. A failed read warns,
+    naming `then`, and reads as not completed."""
     jobs = listed_jobs(repo, run_id, run, attempt=attempt)
     if jobs is None:
-        warn(f"could not read the jobs of run {run_id} attempt {attempt}; the check is created")
+        warn(f"could not read the jobs of run {run_id} attempt {attempt}; {then}")
         return False
     return any(
         j["name"] == ag.CALLER_PREFIX + "summary" and j["status"] == "completed" for j in jobs
@@ -190,7 +196,7 @@ def start(repo, sha, kind):
         },
     }
     if kind == "plan":
-        done = _summary_done(repo, *_attempt())
+        done = _summary_done(repo, *_attempt(), "the check is created")
         # Before the POST, so every open check linked to this run is an earlier attempt's.
         try:
             _sweep(repo, sha, kind)
@@ -202,18 +208,46 @@ def start(repo, sha, kind):
             return
     args = ["gh", "api", "-X", "POST", f"repos/{repo}/check-runs", "--input", "-"]
     try:
-        run(args, stdin=json.dumps(body))
+        created = run(args, stdin=json.dumps(body))
     except SystemExit as exc:
         raise SystemExit(f"::error::{exit_text(exc)}") from None
     if kind == "apply":
         _sweep(repo, sha, kind)
+    elif _summary_done(repo, *_attempt(), "the check stays open"):
+        # The summary's finish may have listed before this check existed and found none.
+        late = {
+            "status": "completed",
+            "conclusion": "neutral",
+            "output": {
+                "title": "Plan ended",
+                "summary": f"[The plan run]({url}) ended before this check was created. "
+                "Its result is on the pull request.",
+            },
+        }
+        try:
+            check = {"id": json.loads(created)["id"]}
+        except READ_ERRORS as exc:
+            warn(f"could not read the created check's id ({exc!r}); the check stays open")
+            return
+        _complete(repo, check, late)
+
+
+def _ending(noun, superseded, unpublished):
+    if superseded:
+        return f"was superseded by a newer {noun} of this pull request."
+    if unpublished:
+        return (
+            f"ended before it published its {noun} comment. "
+            f"Comment shipmate {noun} to {noun} again."
+        )
+    return "ended. Its result is on the pull request."
 
 
 def _mine(repo, sha, kind, url):
     return [c for c in _open(repo, sha, kind) if c.get("details_url") == url]
 
 
-def finish(repo, sha, kind, conclusion, superseded):
+def finish(repo, sha, kind, conclusion, superseded, unpublished):
     if not is_head_sha(sha):
         return
     _, noun, _ = KINDS[kind]
@@ -228,7 +262,7 @@ def finish(repo, sha, kind, conclusion, superseded):
         "details_url": url,
         "output": {
             "title": f"{noun.capitalize()} {'superseded' if superseded else 'ended'}",
-            "summary": f"[The {noun} run]({url}) ended. Its result is on the pull request.",
+            "summary": f"[The {noun} run]({url}) {_ending(noun, superseded, unpublished)}",
         },
     }
     for check in mine:
@@ -238,6 +272,7 @@ def finish(repo, sha, kind, conclusion, superseded):
 def _options(argv):
     """`argv`'s `--name value` pairs, refused unless each name is known and each value valid."""
     opts = {"--kind": "apply", "--conclusion": "neutral", "--superseded": "false"}
+    opts["--unpublished"] = "false"
     if len(argv) % 2:
         raise SystemExit(_USAGE)
     for flag, value in zip(argv[::2], argv[1::2], strict=True):
@@ -248,6 +283,7 @@ def _options(argv):
         opts["--kind"] in KINDS
         and opts["--conclusion"] in CONCLUSIONS
         and opts["--superseded"] in ("true", "false")
+        and opts["--unpublished"] in ("true", "false")
     )
     if not valid:
         raise SystemExit(_USAGE)
@@ -263,8 +299,8 @@ def main(argv):
     if mode == "start":
         start(repo, sha, opts["--kind"])
     else:
-        superseded = opts["--superseded"] == "true"
-        finish(repo, sha, opts["--kind"], opts["--conclusion"], superseded)
+        flags = (opts["--superseded"] == "true", opts["--unpublished"] == "true")
+        finish(repo, sha, opts["--kind"], opts["--conclusion"], *flags)
 
 
 if __name__ == "__main__":

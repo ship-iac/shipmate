@@ -101,6 +101,7 @@ EXPECTED_GATE_HOLD = {
                 "mode": "finish",
                 "kind": "plan",
                 "conclusion": "failure",
+                "unpublished": "true",
             },
         },
     ],

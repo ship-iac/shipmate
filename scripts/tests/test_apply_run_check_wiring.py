@@ -43,6 +43,12 @@ INPUTS = {
         "description": "`finish` only: `true` titles a plan check `Plan superseded`.",
         "default": "false",
     },
+    "unpublished": {
+        "description": (
+            "`finish` only: `true` says the plan run ended before it published its plan comment."
+        ),
+        "default": "false",
+    },
     "app-id": {
         "description": "shipmate App id (a repo/org variable, not a secret).",
         "required": True,
@@ -81,10 +87,12 @@ STEPS = [
             "KIND": "${{ inputs.kind }}",
             "CONCLUSION": "${{ inputs.conclusion }}",
             "SUPERSEDED": "${{ inputs.superseded }}",
+            "UNPUBLISHED": "${{ inputs.unpublished }}",
         },
         "run": (
             'python3 "$GITHUB_ACTION_PATH/../../scripts/apply-run-check" "$MODE" "$HEAD_SHA" '
-            '--kind "$KIND" --conclusion "$CONCLUSION" --superseded "$SUPERSEDED"'
+            '--kind "$KIND" --conclusion "$CONCLUSION" --superseded "$SUPERSEDED" '
+            '--unpublished "$UNPUBLISHED"'
         ),
     },
 ]

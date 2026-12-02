@@ -396,15 +396,16 @@ request head as one more App check run, named verbatim:
 An autoplan shows none: its own job checks are already on the head. The plan
 run's `plan / progress` job creates the check `in_progress`, titled
 `Plan running` and linked to the run, while the run plans. It ends one of
-three ways, titled `Plan ended` with a link to the run and the summary
-`The plan run ended. Its result is on the pull request.`:
+three ways, titled `Plan ended` unless a row below says otherwise, with a link
+to the run:
 
 - `plan / summary` succeeded: its last step completes the check after the plan
-  comment and the gate are written. The first matching row decides:
+  comment and the gate are written, with the summary `The plan run ended. Its
+  result is on the pull request.` The first matching row decides:
 
   | The run | Conclusion |
   | --- | --- |
-  | found the pull request moved past its head, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded` |
+  | found the pull request moved past its head, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded`, with the summary `The plan run was superseded by a newer plan of this pull request.` |
   | held the gate (the plan comment says why), or its plan job was cancelled | `failure` |
   | failed to write the apply checks or the final gate | `failure` |
   | wrote its final gate | `success` |
@@ -412,7 +413,8 @@ three ways, titled `Plan ended` with a link to the run and the summary
 
 - `plan / summary` failed or was cancelled while the run went on:
   `plan / gate-hold` holds the gate and its last step completes the check
-  `failure`.
+  `failure`, with the summary `The plan run ended before it published its plan
+  comment. Comment shipmate plan to plan again.`
 - Otherwise (the run was cancelled before either, a runner was lost, or a
   completion failed), the check stays `in_progress` until the next dispatched
   plan run of the same head starts. That run completes it when it reads the
@@ -425,7 +427,9 @@ A full re-run of a plan run completes its earlier attempt's open check
 `neutral` before it creates its own. A re-run of failed jobs creates none: its
 `plan / summary` or `plan / gate-hold` completes the run's check if it is still
 open. A `plan / progress` that starts after its attempt's `plan / summary` ended
-creates no check and says so in a notice.
+creates no check and says so in a notice. One whose `plan / summary` ends while
+it creates the check completes it at once, `neutral`, with the summary `The plan
+run ended before this check was created. Its result is on the pull request.`
 
 It is not a commit status, never writes or holds `shipmate / gate`, and is not
 a required check. It is display only: nothing reads it to decide, no job waits

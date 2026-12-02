@@ -89,6 +89,7 @@ GATE_HOLD_FINISH = {
         "kind": "plan",
         "head-sha": "${{ needs.facts.outputs.head-sha }}",
         "conclusion": "failure",
+        "unpublished": "true",
         **KEY,
     },
 }
