@@ -3133,9 +3133,9 @@ is queued as `Behind <base>: update the branch`, and the gate is `pending`,
 cell behind, the verdict is `⏪ nothing planned: <n> cell(s) behind <base>`; when
 the merge of the base conflicts, it is `⏪ nothing planned: the branch conflicts
 with <base> (update the branch from <base>)`, with no line per cell. Only a plan
-with changed cells merges the base. A plan with no changed cell never does; its
-verdict is `⚪ nothing planned` when it writes a plan comment, and a quiet autoplan
-with no visible comment writes none. The
+with changed cells merges the base. A plan with no changed cell never does, so it
+has no behind cell and its verdict is `⚪ nothing planned`; whether an autoplan
+writes that comment follows [A pull request planned zero cells](#a-pull-request-planned-zero-cells). The
 base changed the stack, files it depends on such as a module it sources, a
 `watch` file, or removed a whole stack nested in it, after the branch left it, or the merge of
 the base into the branch conflicts, so the cell was not planned and no apply of
@@ -3162,7 +3162,9 @@ raised a warning on that run outside the repository-settings probes and the
 engine release check, the pull request changes a stack with no `env/*` tag
 that is not local, it removes one `env/*` tag from a stack that keeps another
 (the lost pairs line), or a `shipmate plan` command started the run, any
-of which still posts one, headlined `⚪ nothing planned` — and the gate goes
+of which still posts one, headlined `⚪ nothing planned` when no cell is behind
+the base (otherwise a `⏪ nothing planned` verdict, see [A cell is behind the
+base](#a-cell-is-behind-the-base)) — and the gate goes
 green over no work, unless an earlier plan's apply check is still open on the
 head (§The gate is pending over an earlier plan's apply checks, above).
 The skipped plan job's one check shows its name expression literally,

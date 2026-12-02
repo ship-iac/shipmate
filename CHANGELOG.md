@@ -12,7 +12,7 @@ section below names the SHA the release tags.
 
 ### Changed
 
-- **A plan comment states a branch conflict once.** When a plan has changed cells and the merge of the base conflicts, the verdict reads `⏪ nothing planned: the branch conflicts with <base> (update the branch from <base>)` and the comment lists no line per behind cell and no count line. Each cell's queued apply check still names the conflict. A plan with no changed cell never merges the base; its verdict is `⚪ nothing planned` when it writes a plan comment, and a quiet autoplan with no visible comment writes none.
+- **A plan comment states a branch conflict once.** When a plan has changed cells and the merge of the base conflicts, the verdict reads `⏪ nothing planned: the branch conflicts with <base> (update the branch from <base>)` and the comment lists no line per behind cell and no count line. Each cell's queued apply check still names the conflict. A plan with no changed cell never merges the base, so it has no behind cell and its verdict is `⚪ nothing planned`; whether an autoplan writes that comment is unchanged.
 
 ### Fixed
 
