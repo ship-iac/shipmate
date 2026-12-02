@@ -1043,11 +1043,30 @@ environment, `shipmate unlock <env> --evict` there, every pull request's
 environment's locks), and a plan with a cell in that environment marks no
 locked cell at all. `--evict` cannot delete it. Run the command the error names from a clone, with write access.
 
+### `could not lock <n> cell(s) of pull request #<pr>: updateRefs failed after <k> send(s): ...`
+
+The apply run's `lock` job failed writing the cell lock refs, and no cell
+applied. The rest of the line is gh's error for the last call: `HTTP 502` or
+`Something went wrong` for a GitHub fault, or a secondary rate limit. A later
+error names a read of the lock refs that failed after it. The job resent the
+write for up to 300 s ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), deleted
+the locks it created, and kept the ones it re-entered.
+
+- Comment `shipmate apply` again. A secondary rate limit clears in minutes.
+- When the job also fails with `pull request #<pr> holds each cell lock left`,
+  the locks it names stay held by this pull request: its next apply re-enters
+  them, and its merge or close releases them.
+- ``could not lock `<env>` / `<stack>`: <ref> moved while this run acquired it``
+  means the lock was released or retaken by another run of this pull request
+  while this one wrote it. Comment `shipmate apply` again.
+
 ### The deploy's `summary` failed releasing cell locks
 
 The merge deploy's `summary` job fails at `Release the merged pull request's cell
-locks`, with `could not release the cell lock <ref> of <cell>; it is still held
-at <sha>` or a failed App token mint.
+locks`, with `could not release <n> cell lock(s): updateRefs failed after <k>
+send(s): <gh text>` followed by `<ref> of <cell> at <sha> was not released` for
+each lock left, or with a failed App token mint. The release resent its deletes
+for up to 300 s first.
 
 The merged pull request still holds those locks, and other pull requests' applies
 leave the cells pending. Re-run the deploy's failed jobs. Each run releases every
@@ -3586,7 +3605,8 @@ wait.
 
 - The writes that wait: completing an apply check, creating one in the plan
   `summary`, and every gate write (`post`, `hold`, `publishing`, `end`,
-  `refresh`, `deploy`). Other API calls do not wait.
+  `refresh`, `deploy`), and every cell lock write, which reads its refs back
+  before it waits. Other API calls do not wait.
 - Each script process waits at most three times across all its writes. The next
   rate-limited write fails like any failed write, and the gate stays pending or
   held. Re-run the job. The exception is the `summary`'s `refresh` after its
