@@ -413,16 +413,19 @@ three ways, titled `Plan ended` with a link to the run and the summary
 - `plan / summary` failed or was cancelled while the run went on:
   `plan / gate-hold` holds the gate and its last step completes the check
   `failure`.
-- Otherwise (the run was cancelled before either, a runner was lost, a
-  completion failed, or the completion read the head before the check was
-  listed), the check stays `in_progress` until the next dispatched plan run of
-  the same head starts. That run completes it when it reads the linked run as
-  ended: `cancelled` or `failure` as that run concluded, else `neutral`, never
-  `success`, titled `Plan ended`, with a link to the run that ended it. A full
-  re-run of a plan run completes its earlier attempt's check `neutral` before
-  it creates its own; a re-run of failed jobs keeps the check its first attempt
-  completed. On a head the pull request has moved past, no later plan run
+- Otherwise (the run was cancelled before either, a runner was lost, or a
+  completion failed), the check stays `in_progress` until the next dispatched
+  plan run of the same head starts. That run completes it when it reads the
+  linked run as ended: `cancelled` or `failure` as that run concluded, else
+  `neutral`, never `success`, titled `Plan ended`, with a link to the run that
+  ended it. On a head the pull request has moved past, no later plan run
   starts, and the check stays `in_progress` off the pull request's checks list.
+
+A full re-run of a plan run completes its earlier attempt's open check
+`neutral` before it creates its own. A re-run of failed jobs creates none: its
+`plan / summary` or `plan / gate-hold` completes the run's check if it is still
+open. A `plan / progress` that starts after its attempt's `plan / summary` ended
+creates no check and says so in a notice.
 
 It is not a commit status, never writes or holds `shipmate / gate`, and is not
 a required check. It is display only: nothing reads it to decide, no job waits

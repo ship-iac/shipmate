@@ -1,5 +1,5 @@
 name: shipmate apply-run-check
-description: Show a running apply or plan run as the `shipmate / apply run` or `shipmate / plan run` check on the pull request head (scripts/apply-run-check). `start` creates the check in progress and completes the open checks of runs of its kind that ended without completing theirs, a plan run's earlier attempts included; `finish` completes this run's check, a plan run's only for this attempt. Mints a shipmate App installation token with checks write and actions read. Display only, so every caller degrades a failure.
+description: Show a running apply or plan run as the `shipmate / apply run` or `shipmate / plan run` check on the pull request head (scripts/apply-run-check). `start` creates the check in progress and completes the open checks of runs of its kind that ended without completing theirs, a plan run's earlier attempts included, and a plan `start` creates none once its run's summary job ended; `finish` completes this run's open checks. Mints a shipmate App installation token with checks write and actions read. Display only, so every caller degrades a failure.
 inputs:
   mode:
     description: "`start` or `finish`."

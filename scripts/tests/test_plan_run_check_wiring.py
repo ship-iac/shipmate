@@ -268,6 +268,16 @@ def test_the_decision_step_is_last_and_always_runs():
     }
 
 
+def test_the_decision_reads_publication_steps_that_exist():
+    """`CHECKS` and `GATE` read `steps.checks.outcome` and `steps.final.outcome`; an id that no
+    step carries reads empty, and a failed publication would read `neutral`. Mutations: drop
+    `id: checks`; drop `id: final` -- each red."""
+    assert {i: step_by("summary", id=i)["name"] for i in ("checks", "final")} == {
+        "checks": "Create apply checks (pending / no-changes)",
+        "final": "Create/refresh gate",
+    }
+
+
 @bash_only
 @pytest.mark.parametrize(("given", "expected"), TABLE)
 def test_the_run_conclusion_takes_the_first_matching_rule(tmp_path, given, expected):

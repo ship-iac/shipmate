@@ -8,31 +8,33 @@
 `start` creates the check on `<sha>` `in_progress`, linked to this run's page, and completes
 every open check of that name linked to another run of this repository whose read says
 `completed`: a run cancelled before its `finish` leaves its check open. An apply start creates
-first and sweeps after; its sweep completes `neutral`. A plan start sweeps first, so every open
-plan check linked to this run is an earlier attempt's, which it completes `neutral` saying
-this run ended it; a plan sweep of another run takes that run's conclusion, `cancelled` or
-`failure`, and `neutral` otherwise, never `success`, because a run that succeeded can still
-have held its plan. A plan check carries `external_id` `<run id>.<run attempt>`.
+first and sweeps after; its sweep completes `neutral`. A plan start first reads this run
+attempt's jobs: when its `plan / summary` job has already completed (a start picked up late,
+or a re-run of the start alone), it sweeps, prints a notice and creates no check; a failed read
+warns and goes on. It then sweeps before it creates, so every open plan check linked to this
+run is an earlier attempt's, which it completes `neutral` saying this run ended it; a plan
+sweep of another run takes that run's conclusion, `cancelled` or `failure`, and `neutral`
+otherwise, never `success`, because a run that succeeded can still have held its plan. A
+failed plan sweep listing warns and the check is still created.
 
-`finish` completes with `--conclusion` (`neutral` by default; `success`, `failure` or
-`cancelled`), titled `Plan superseded` under `--superseded true`. An apply finish completes the
-open checks linked to this run's page; when its first listing finds none it lists once more
-after `RELIST_DELAY` seconds, because check-run reads lag writes. A plan finish lists once and
-completes the open plan checks whose `external_id` is this attempt's; a check not yet listed is
-left to the next start's sweep. The `finish` options are accepted and ignored under `start`.
+`finish` completes the open checks of its kind linked to this run's page, an earlier attempt's
+included, with `--conclusion` (`neutral` by default; `success`, `failure` or `cancelled`),
+titled `Plan superseded` under `--superseded true`. When its first listing finds none it lists
+once more after `RELIST_DELAY` seconds, because check-run reads lag writes. The `finish`
+options are accepted and ignored under `start`.
 
-Reads `GH_TOKEN` (an App token with `checks: write`), `GITHUB_REPOSITORY`, `GITHUB_SERVER_URL`,
-`GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` (plan kind) and `SHIPMATE_APP_ID`; only checks the App
-created are listed. A malformed argument, under the plan kind a `GITHUB_RUN_ID` or
-`GITHUB_RUN_ATTEMPT` that is not decimal, and under `start` a `<sha>` that is not a head SHA or
-an empty `SHIPMATE_APP_ID`, refuses before any call. Under `finish` a `<sha>` that is not a head
-SHA exits 0 silently: `finish` also runs after a refusal that never checked it, and no check
-can exist on it.
+Reads `GH_TOKEN` (an App token with `checks: write` and `actions: read`), `GITHUB_REPOSITORY`,
+`GITHUB_SERVER_URL`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` (plan start) and `SHIPMATE_APP_ID`;
+only checks the App created are listed. A malformed argument, and under `start` a `<sha>` that
+is not a head SHA, an empty `SHIPMATE_APP_ID` or, for a plan, a `GITHUB_RUN_ID` or
+`GITHUB_RUN_ATTEMPT` that is not decimal, refuses before any call. Under `finish` a `<sha>`
+that is not a head SHA exits 0 silently: `finish` also runs after a refusal that never checked
+it, and no check can exist on it.
 
-A failed listing or create exits 1. A failed run read or completion of one check prints one
-`::warning::` naming the check and the error's first line, and the next check follows. Each
-write is sent once, never retried: a failed write may have landed, and a duplicate open check is
-what `start`'s sweep ends. The check is display only: nothing reads it to decide.
+An apply's failed listing, and a failed create, exit 1. A failed run read or completion of one
+check prints one `::warning::` naming the check and the error's first line, and the next check
+follows. Each write is sent once, never retried: a failed write may have landed, and a duplicate
+open check is what `start`'s sweep ends. The check is display only: nothing reads it to decide.
 """
 
 import json
@@ -51,6 +53,7 @@ from _shipmate import (
     gh_json,
     is_head_sha,
     is_run_id,
+    listed_jobs,
     run,
     run_annotated,
     validate_head_sha,
@@ -60,7 +63,6 @@ from _shipmate import (
 ag = _load("apply-gate")
 
 JQ = ".check_runs[] | {id, name, status, details_url, app: {id: .app.id}}"
-PLAN_JQ = ".check_runs[] | {id, name, status, details_url, external_id, app: {id: .app.id}}"
 #: A check-run read lagged its write by about 1 s when probed.
 RELIST_DELAY = 10
 _sleep = time.sleep
@@ -80,8 +82,7 @@ SWEPT = {"cancelled": "cancelled", "failure": "failure"}
 
 def _open(repo, sha, kind):
     """The App's checks of `kind` on `sha` that are not completed."""
-    jq = PLAN_JQ if kind == "plan" else JQ
-    lines = check_runs(repo, sha, jq, name=KINDS[kind][0]).splitlines()
+    lines = check_runs(repo, sha, JQ, name=KINDS[kind][0]).splitlines()
     checks = ag.app_runs(lines, os.environ.get("SHIPMATE_APP_ID", ""))
     return [c for c in checks if c["status"] != "completed"]
 
@@ -116,14 +117,26 @@ def _ended(repo, check):
 
 
 def _attempt():
-    """This run attempt's `<run id>.<run attempt>`, a plan check's `external_id`."""
+    """This run's id and attempt, each decimal, else a refusal."""
     run_id, attempt = os.environ.get("GITHUB_RUN_ID", ""), os.environ.get("GITHUB_RUN_ATTEMPT", "")
     if not (is_run_id(run_id) and is_run_id(attempt)):
         raise SystemExit(
             "::error::GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be decimal "
             f"(got: {run_id!r}, {attempt!r})"
         )
-    return f"{run_id}.{attempt}"
+    return run_id, attempt
+
+
+def _summary_done(repo, run_id, attempt):
+    """Whether this run attempt's `plan / summary` job has completed. A failed read warns and
+    reads as not completed."""
+    jobs = listed_jobs(repo, run_id, run, attempt=attempt)
+    if jobs is None:
+        warn(f"could not read the jobs of run {run_id} attempt {attempt}; the check is created")
+        return False
+    return any(
+        j["name"] == ag.CALLER_PREFIX + "summary" and j["status"] == "completed" for j in jobs
+    )
 
 
 def _swept(repo, sha, kind):
@@ -177,9 +190,16 @@ def start(repo, sha, kind):
         },
     }
     if kind == "plan":
-        body["external_id"] = _attempt()
+        done = _summary_done(repo, *_attempt())
         # Before the POST, so every open check linked to this run is an earlier attempt's.
-        _sweep(repo, sha, kind)
+        try:
+            _sweep(repo, sha, kind)
+        except SystemExit as exc:
+            first = (exit_text(exc).splitlines() or [""])[0]
+            warn(f"could not sweep the open {name} checks: {first}")
+        if done:
+            print(f"::notice::this run's summary job already ended, so no {name} check is created")
+            return
     args = ["gh", "api", "-X", "POST", f"repos/{repo}/check-runs", "--input", "-"]
     try:
         run(args, stdin=json.dumps(body))
@@ -190,9 +210,6 @@ def start(repo, sha, kind):
 
 
 def _mine(repo, sha, kind, url):
-    if kind == "plan":
-        key = _attempt()
-        return [c for c in _open(repo, sha, kind) if c.get("external_id") == key]
     return [c for c in _open(repo, sha, kind) if c.get("details_url") == url]
 
 
@@ -202,7 +219,7 @@ def finish(repo, sha, kind, conclusion, superseded):
     _, noun, _ = KINDS[kind]
     url = current_run_url()
     mine = _mine(repo, sha, kind, url)
-    if not mine and kind == "apply":
+    if not mine:
         _sleep(RELIST_DELAY)
         mine = _mine(repo, sha, kind, url)
     body = {

@@ -70,12 +70,12 @@ _PLAN_LIST = (
             "?filter=all&per_page=100&check_name=shipmate%20%2F%20plan%20run"
         ),
         "--jq",
-        ".check_runs[] | {id, name, status, details_url, external_id, app: {id: .app.id}}",
+        ".check_runs[] | {id, name, status, details_url, app: {id: .app.id}}",
     ],
     None,
 )
-#: This run attempt's `external_id`: run 99, attempt 2.
-_KEY = "99.2"
+#: A plan start's read of this run attempt's jobs: run 99, attempt 2.
+_JOBS = (["gh", "api", "repos/acme/demo/actions/runs/99/attempts/2/jobs?per_page=100&page=1"], None)
 _PLAN_POST = (
     ["gh", "api", "-X", "POST", "repos/acme/demo/check-runs", "--input", "-"],
     {
@@ -83,7 +83,6 @@ _PLAN_POST = (
         "head_sha": _SHA,
         "status": "in_progress",
         "details_url": _URL,
-        "external_id": _KEY,
         "output": {
             "title": "Plan running",
             "summary": "[The plan run](https://github.com/acme/demo/actions/runs/99) is running. "
@@ -141,21 +140,53 @@ def _read(run_id):
     return (["gh", "api", f"repos/acme/demo/actions/runs/{run_id}"], None)
 
 
-def _check(cid, status, url, app=42, name="shipmate / apply run", external_id=None):
-    check = {
+def _check(cid, status, url, app=42, name="shipmate / apply run"):
+    return {
         "id": cid,
         "name": name,
         "status": status,
         "details_url": url,
         "app": {"id": app},
     }
-    if external_id is not None:
-        check["external_id"] = external_id
-    return check
 
 
 def _run_url(run_id):
     return f"https://github.com/acme/demo/actions/runs/{run_id}"
+
+
+_NOT_FOUND = "gh: Not Found (HTTP 404)"
+
+
+def _failed(args):
+    return SystemExit(f"command failed (1): {' '.join(args)}\n{_NOT_FOUND}")
+
+
+def _listing(state, args):
+    name = unquote(args[3].rsplit("check_name=", 1)[1])
+    listing = state.listings.pop(0)
+    if listing is None:
+        raise _failed(args)
+    return "".join(json.dumps(c) + "\n" for c in listing if c["name"] == name)
+
+
+def _write(state, args):
+    if args[3] == "POST" and state.post is not None:
+        raise SystemExit(state.post)
+    if args[3] == "PATCH" and args[4].rsplit("/", 1)[1] in state.fail:
+        raise _failed(args)
+    return json.dumps(state.created) if args[3] == "POST" else "{}"
+
+
+def _read_answer(state, args):
+    if "/attempts/" in args[2]:
+        if state.jobs is None:
+            raise _failed(args)
+        return json.dumps({"jobs": state.jobs, "total_count": len(state.jobs)})
+    status = state.runs[args[2].rsplit("/", 1)[1]]
+    if status is None:
+        raise _failed(args)
+    status, conclusion = status if isinstance(status, tuple) else (status, None)
+    return json.dumps({"status": status, "conclusion": conclusion})
 
 
 @pytest.fixture
@@ -166,7 +197,8 @@ def gh(monkeypatch, tmp_path):
     a run id to the status its read answers, or to `(status, conclusion)`, None for a 404;
     `fail` holds the check ids whose PATCH fails; a `post` other than None is the code the
     POST's `SystemExit` carries; `created` is the POST's reply; `output` is the
-    `GITHUB_OUTPUT` file."""
+    `GITHUB_OUTPUT` file; `jobs` answers the run attempt's jobs read, None for a 404; a
+    listing given as None fails with a 404."""
     monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
     monkeypatch.setenv("GITHUB_RUN_ID", "99")
@@ -175,27 +207,23 @@ def gh(monkeypatch, tmp_path):
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     state = SimpleNamespace(
-        calls=[], listings=[], runs={}, fail=set(), post=None, created={"id": 500}, output=output
+        calls=[],
+        listings=[],
+        runs={},
+        fail=set(),
+        post=None,
+        created={"id": 500},
+        output=output,
+        jobs=[{"name": "plan / summary", "status": "in_progress"}],
     )
-    not_found = "gh: Not Found (HTTP 404)"
 
     def run(args, secrets=(), stdin=None, *, env=None):
         state.calls.append((args, None if stdin is None else json.loads(stdin)))
         if args[2] == "--paginate":
-            name = unquote(args[3].rsplit("check_name=", 1)[1])
-            listing = [c for c in state.listings.pop(0) if c["name"] == name]
-            return "".join(json.dumps(c) + "\n" for c in listing)
+            return _listing(state, args)
         if args[2] == "-X":
-            if args[3] == "POST" and state.post is not None:
-                raise SystemExit(state.post)
-            if args[3] == "PATCH" and args[4].rsplit("/", 1)[1] in state.fail:
-                raise SystemExit(f"command failed (1): {' '.join(args)}\n{not_found}")
-            return json.dumps(state.created) if args[3] == "POST" else "{}"
-        status = state.runs[args[2].rsplit("/", 1)[1]]
-        if status is None:
-            raise SystemExit(f"command failed (1): {' '.join(args)}\n{not_found}")
-        status, conclusion = status if isinstance(status, tuple) else (status, None)
-        return json.dumps({"status": status, "conclusion": conclusion})
+            return _write(state, args)
+        return _read_answer(state, args)
 
     monkeypatch.setattr(_shipmate, "run", run)
     monkeypatch.setattr(arc, "run", run)
@@ -257,14 +285,69 @@ def test_an_apply_sweep_stays_neutral_whatever_the_linked_run_concluded(gh):
     assert gh.calls == [_POST, _LIST, _read(7), _patch(11, _SWEEP)]
 
 
-def test_plan_start_sweeps_then_creates_the_plan_check(gh):
-    """Mutations: apply's texts or name for plan -- the POST body; drop `external_id` -- the POST
-    body; POST before the sweep -- the order; list by the apply name for both kinds -- the
-    listing argv."""
+def test_plan_start_sweeps_then_creates_the_plan_check(gh, capsys):
+    """Mutations: apply's texts or name for plan -- the POST body; POST before the sweep -- the
+    order; list by the apply name for both kinds -- the listing argv."""
     gh.listings = [[]]
     arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_PLAN_LIST, _PLAN_POST]
-    assert not gh.output.exists()
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST]
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize(
+    "jobs",
+    [
+        [{"name": "plan / summary", "status": "completed"}],
+        [
+            {"name": "plan / progress", "status": "in_progress"},
+            {"name": "plan / summary", "status": "completed"},
+        ],
+    ],
+)
+def test_a_late_plan_start_sweeps_and_creates_no_check(gh, capsys, jobs):
+    """A start picked up after this attempt's summary ended, or a re-run of the start alone,
+    would leave a check no finish ends. Mutations: drop the late read -- the POST is sent; read
+    any job named `summary` -- none (pinned by the next test); return before the sweep -- no
+    listing."""
+    gh.jobs = jobs
+    gh.listings = [[_check(12, "in_progress", _run_url(8), name=_PLAN)]]
+    gh.runs = {"8": "completed"}
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST, _read(8), _patch(12, _plan_sweep("neutral"))]
+    notice = (
+        "::notice::this run's summary job already ended, so no shipmate / plan run check is "
+        "created\n"
+    )
+    assert capsys.readouterr() == (notice, "")
+
+
+@pytest.mark.parametrize(
+    "jobs",
+    [
+        [{"name": "plan / summary", "status": "in_progress"}],
+        [{"name": "plan / summary", "status": "queued"}],
+        [{"name": "summary", "status": "completed"}],
+        [],
+    ],
+)
+def test_a_plan_start_before_summary_ends_creates_the_check(gh, jobs):
+    """Mutations: any status counts as ended -- the first two cases; match the name without the
+    caller prefix -- the third."""
+    gh.jobs = jobs
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST]
+
+
+def test_a_failed_jobs_read_warns_and_creates_the_check(gh, capsys):
+    """Mutation: exit on the failed read -- SystemExit and no POST."""
+    gh.jobs = None
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST]
+    assert capsys.readouterr().err.endswith(
+        "::warning::could not read the jobs of run 99 attempt 2; the check is created\n"
+    )
 
 
 @pytest.mark.parametrize(
@@ -273,7 +356,7 @@ def test_plan_start_sweeps_then_creates_the_plan_check(gh):
         (["start", _SHA], [_POST, _LIST, _read(7), _patch(11, _SWEEP)]),
         (
             ["start", _SHA, "--kind", "plan"],
-            [_PLAN_LIST, _read(8), _patch(12, _plan_sweep("neutral")), _PLAN_POST],
+            [_JOBS, _PLAN_LIST, _read(8), _patch(12, _plan_sweep("neutral")), _PLAN_POST],
         ),
     ],
 )
@@ -288,12 +371,15 @@ def test_a_sweep_completes_only_checks_of_its_own_kind(gh, argv, calls):
     assert gh.calls == calls
 
 
-def test_a_failed_plan_listing_creates_no_check(gh):
-    """Mutation: POST before the sweep -- the POST is sent."""
-    gh.listings = []
-    with pytest.raises(IndexError):
-        arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_PLAN_LIST]
+def test_a_failed_plan_sweep_listing_warns_and_creates_the_check(gh, capsys):
+    """Mutation: let the listing failure exit -- SystemExit and no POST."""
+    gh.listings = [None]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST]
+    err = capsys.readouterr().err
+    assert err.splitlines()[-1].startswith(
+        "::warning::could not sweep the open shipmate / plan run checks: "
+    )
 
 
 def test_a_plan_sweep_takes_the_linked_runs_conclusion_never_success(gh):
@@ -309,6 +395,7 @@ def test_a_plan_sweep_takes_the_linked_runs_conclusion_never_success(gh):
     }
     arc.main(["start", _SHA, "--kind", "plan"])
     assert gh.calls == [
+        _JOBS,
         _PLAN_LIST,
         _read(7),
         _read(8),
@@ -327,38 +414,44 @@ def test_a_plan_rerun_completes_its_own_earlier_checks_before_creating_one(gh):
     own. Mutations: exclude this run's checks as apply does -- no PATCH; the later-run summary on
     its own earlier check -- the PATCH bodies."""
     gh.listings = [
-        [
-            _check(400, "in_progress", _URL, name=_PLAN, external_id="99.1"),
-            _check(401, "queued", _URL, name=_PLAN),
-        ]
+        [_check(400, "in_progress", _URL, name=_PLAN), _check(401, "queued", _URL, name=_PLAN)]
     ]
     arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_PLAN_LIST, _patch(400, _OWN_SWEEP), _patch(401, _OWN_SWEEP), _PLAN_POST]
+    assert gh.calls == [
+        _JOBS,
+        _PLAN_LIST,
+        _patch(400, _OWN_SWEEP),
+        _patch(401, _OWN_SWEEP),
+        _PLAN_POST,
+    ]
 
 
-def test_plan_finish_completes_only_this_attempts_open_checks(gh):
-    """One listing, then a PATCH of each open App plan check whose `external_id` is this
-    attempt's. Mutations: match `details_url` -- the earlier attempt's check 2 is PATCHed;
-    drop the `status` filter -- completed check 3 is PATCHed; list by the apply name -- the
-    listing argv."""
+def test_plan_finish_completes_this_runs_open_checks(gh):
+    """A failed-jobs re-run keeps the first attempt's check, so the finish matches the run, not
+    the attempt. Mutations: match `startswith` -- run 999's check 4 is PATCHed; drop the
+    `status` filter -- completed check 3 is PATCHed; list by the apply name -- the listing
+    argv."""
     gh.listings = [
         [
-            _check(1, "in_progress", _URL, name=_PLAN, external_id=_KEY),
-            _check(2, "in_progress", _URL, name=_PLAN, external_id="99.1"),
-            _check(3, "completed", _URL, name=_PLAN, external_id=_KEY),
-            _check(4, "in_progress", _run_url(7), name=_PLAN, external_id="7.2"),
+            _check(1, "in_progress", _URL, name=_PLAN),
+            _check(2, "queued", _URL, name=_PLAN),
+            _check(3, "completed", _URL, name=_PLAN),
+            _check(4, "in_progress", _run_url(999), name=_PLAN),
         ]
     ]
     arc.main(["finish", _SHA, "--kind", "plan"])
-    assert gh.calls == [_PLAN_LIST, _patch(1, _plan_finish("neutral"))]
+    assert gh.calls == [
+        _PLAN_LIST,
+        _patch(1, _plan_finish("neutral")),
+        _patch(2, _plan_finish("neutral")),
+    ]
 
 
-def test_plan_finish_that_finds_no_check_writes_nothing(gh):
-    """A finish that runs before its start's check is listed leaves that check to the next
-    start's sweep. Mutation: re-list for the plan kind too -- a sleep and a second listing."""
-    gh.listings = [[], [_check(1, "in_progress", _URL, name=_PLAN, external_id=_KEY)]]
+def test_plan_finish_lists_again_after_the_delay_when_it_finds_none(gh):
+    """Mutation: no re-list for the plan kind -- no sleep, second listing or PATCH."""
+    gh.listings = [[], [_check(1, "in_progress", _URL, name=_PLAN)]]
     arc.main(["finish", _SHA, "--kind", "plan"])
-    assert gh.calls == [_PLAN_LIST]
+    assert gh.calls == [_PLAN_LIST, _SLEEP, _PLAN_LIST, _patch(1, _plan_finish("neutral"))]
 
 
 @pytest.mark.parametrize(
@@ -377,7 +470,7 @@ def test_plan_finish_that_finds_no_check_writes_nothing(gh):
 def test_plan_finish_body_is_whole(gh, args, body):
     """Mutations: a fixed `neutral` -- the first three; drop the superseded title -- the fourth;
     `--superseded` set by any value -- the fifth."""
-    gh.listings = [[_check(77, "in_progress", _URL, name=_PLAN, external_id=_KEY)]]
+    gh.listings = [[_check(77, "in_progress", _URL, name=_PLAN)]]
     arc.main(["finish", _SHA, "--kind", "plan", *args])
     assert gh.calls == [_PLAN_LIST, _patch(77, body)]
 
@@ -473,14 +566,12 @@ def test_a_malformed_call_refuses_before_any_call(gh, monkeypatch, argv, app_id,
     assert gh.calls == []
 
 
-@pytest.mark.parametrize("mode", ["start", "finish"])
 @pytest.mark.parametrize("attempt", ["", "2x"])
-def test_a_plan_call_refuses_an_unreadable_attempt_before_any_call(gh, monkeypatch, mode, attempt):
-    """A plan check's `external_id` needs this attempt. Mutation: read the attempt after the sweep
-    listing (`start`) or the finish listing -- the listing is sent."""
+def test_a_plan_start_refuses_an_unreadable_attempt_before_any_call(gh, monkeypatch, attempt):
+    """The late read names this attempt. Mutation: drop the check -- the jobs read is sent."""
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", attempt)
     with pytest.raises(SystemExit) as exc:
-        arc.main([mode, _SHA, "--kind", "plan"])
+        arc.main(["start", _SHA, "--kind", "plan"])
     assert exc.value.code == (
         f"::error::GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be decimal (got: '99', {attempt!r})"
     )

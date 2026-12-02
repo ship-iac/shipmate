@@ -3478,17 +3478,18 @@ finished clears the red checks: a new head carries only fresh checks.
 
 ### `shipmate / plan run` stays in progress
 
-The plan run it links to ended without completing it: the run was cancelled
-before `plan / summary` or `plan / gate-hold` ended the check (a push's autoplan
-cancels a `shipmate plan` run of the same pull request), a runner was lost, the
-completion write failed, or the completion read the head before GitHub listed the
-check. The check is display only, and nothing waits for it.
+The plan run it links to ended without completing it. The check is display only,
+and nothing waits for it. The remedy depends on whether the pull request still
+has that head:
 
-1. Comment `shipmate plan` on the pull request. When that run starts, it
-   completes the stale check of the same head: `cancelled` or `failure` as the
-   linked run concluded, else `neutral`, titled `Plan ended`.
-2. A check on a head the pull request has moved past is no longer in the pull
-   request's checks list; no action is needed.
+- A push moved the pull request to a new head, and its autoplan cancelled the
+  `shipmate plan` run. The check stays on the old head, which the pull request
+  no longer merges or lists checks for, and a new `shipmate plan` plans the new
+  head and never reaches it. Nothing to do.
+- The head is unchanged: the run was cancelled by hand, a runner was lost, or
+  the completion write failed. Comment `shipmate plan` on the pull request.
+  When that run starts, it completes the stale check: `cancelled` or `failure`
+  as the linked run concluded, else `neutral`, titled `Plan ended`.
 
 ### Fork pull request refused
 
