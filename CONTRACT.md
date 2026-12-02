@@ -2798,19 +2798,18 @@ Every read lists its refs in one unpaginated `matching-refs` call, observed
 complete at 350 refs; a repository holding more locks than one listing returns
 is unprobed.
 
-Every create, re-entry and delete is GraphQL `updateRefs`, conditional on the
-commit the writer read (a create on the ref being absent), so two releasers
-cannot delete a lock taken after the one they read. One call carries up to 50
-refs and applies all of them or none. That mutation answers a moved ref, a
-missing ref and a server fault with one untyped error, so after a failed call
-the refs are read again and decided by what they hold. For a delete, a ref
-absent or on another commit is not this deleter's lock, and done; one still on
-the same commit is sent again. A call refused by GitHub's secondary rate limit
-waits 60 s, from the process's budget of three such waits, before its refs are
-read again; with the budget spent its refs are read at once, and it refuses
-unless they show it applied. Any other failure is read first, then waits 2, 5,
-10, 20, then 30 s before the resend. No write starts more than 300 s after the
-first. A delete still on its commit
+Every create, re-entry and delete is conditional on the commit the writer read
+(a create on the ref being absent), so two releasers cannot delete a lock taken
+after the one they read. Each write call applies all of its refs or none. After
+a failed call the refs are read again and decided by what they hold. For a
+delete, an absent ref counts as deleted and is reported so, a ref on another
+commit is not this deleter's lock, and one still on the same commit is sent
+again. A release, an eviction, and the sends of an acquisition start no write
+more than 300 s after their first; an acquisition's cleanup and close check run
+up to 120 s more. A call refused by GitHub's secondary rate limit waits 60 s,
+from the process's budget of three such waits, before its refs are read again;
+when the budget is spent or the wait would end after that limit, it skips the
+wait and refuses unless its refs show it applied. A delete still on its commit
 then refuses, naming each lock left:
 `` could not release <n> cell lock(s): <reason> ``, then
 `` <ref> of <cell> at <sha> was not released `` per lock, followed by
@@ -2837,22 +2836,23 @@ call that fails itself adds its own error after gh's.
 **Acquisition.** `lock` reads the locks of the cells' environments first and
 refuses, writing nothing, when another pull request or an unknown holder locks
 any cell, naming each such cell (texts below). It then writes one commit
-listing every cell and moves each ref to it, in ref-name order, up to 50 refs
-per call: an absent ref is created, and a ref this pull request holds is
+listing every cell and moves each ref to it, in ref-name order, over one or more
+calls: an absent ref is created, and a ref this pull request holds is
 re-entered, conditional on the commit read. After a failed call, all of its refs
-on the new commit is done, all of them where they were is sent again (the waits
-and 300 s above), and a ref anywhere else refuses: naming its holder when
+on the new commit is done, all of them where they were is sent again (until the
+300 s above), a mix is read once more before it refuses, and a ref anywhere else refuses: naming its holder when
 another pull request or an unknown holder has it (the holder, not gh's text), else with `` could not lock
 `<env>` / `<stack>`: <ref> moved while this run acquired it ``. A call still
 unapplied at 300 s fails with `` could not lock <n> cell(s) of pull request
 #<pr>: updateRefs failed after <k> send(s): <gh text> ``.
 
 A refusal or failure after the first call cleans up every call sent, the
-failing one included, for up to 120 s more, with one secondary-rate-limit wait
-of its own beside the process's budget. It deletes each ref this run created
-that still holds this run's commit. A create that lands after the cleanup leaves
-a lock of this pull request, which its merge or close releases and its next
-apply re-enters. A re-entered ref stays where the call left
+failing one included, for up to 120 s more. It deletes each ref this run created
+that still holds this run's commit. A create can land after the cleanup, and after
+the merge or close release listed the refs; a merge release also keeps a
+pending cell's lock. Such a lock is this pull request's: its next apply
+re-enters it, or another pull request's `shipmate unlock <env> --evict` releases
+it under the usual rules. A re-entered ref stays where the call left
 it, on this run's commit or its earlier one, and goes through the close check
 below: on a confirmed close the ref is read again and deleted when it holds this
 run's commit, and one still on its earlier commit is named and left to the pull

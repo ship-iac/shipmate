@@ -1049,8 +1049,9 @@ The apply run's `lock` job failed writing the cell lock refs, and no cell
 applied. The rest of the line is gh's error for the last call: `HTTP 502` or
 `Something went wrong` for a GitHub fault, or a secondary rate limit. A later
 error names a read that failed after it. The job resent the
-write for up to 300 s ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), deleted
-the locks it created, and kept the ones it re-entered.
+write for up to 300 s ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks) and
+deleted the locks it created. It kept the ones it re-entered unless the pull
+request was confirmed closed, when it deleted those on this run's commit.
 
 - Comment `shipmate apply` again. A secondary rate limit clears in minutes.
 - When the job also fails with `pull request #<pr> holds each cell lock left`,
@@ -3608,8 +3609,10 @@ wait.
 
 - The writes that wait: completing an apply check, creating one in the plan
   `summary`, and every gate write (`post`, `hold`, `publishing`, `end`,
-  `refresh`, `deploy`), and every cell lock write, which reads its refs back
-  after the wait. Other API calls do not wait.
+  `refresh`, `deploy`), and every cell lock write while the process's budget
+  lasts, which reads its refs back after the wait. An acquisition's cleanup has
+  one wait of its own. With no wait left, a lock write refuses with gh's text
+  unless its refs show it applied. Other API calls do not wait.
 - Each script process waits at most three times across all its writes. The next
   rate-limited write fails like any failed write, and the gate stays pending or
   held. Re-run the job. The exception is the `summary`'s `refresh` after its
