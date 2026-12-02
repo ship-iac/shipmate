@@ -23,8 +23,9 @@ The comment and the check embed capped prefixes of the same file, so the digest 
 least what a reviewer saw and often more.
 Each behind cell (`SHIPMATE_BEHIND`, build-matrix's `behind` output read by
 `gate-state.behind_cells`) gets a queued check titled `Behind <base>: update the branch` whose
-summary names the base commits that changed its stack, or the `since..tip` range for a module
-or `watch` cause, or the conflict, and whose record is `{plan_run, pr, cells,
+summary names the base commits that changed its stack, or the conflict, or, for any other row
+with no base commit under the stack's own files (a module it sources, a `watch` file, the
+removal of a nested stack), the `since..tip` range, and whose record is `{plan_run, pr, cells,
 action, [draft: true,] behind: true}`: no digest, since no plan exists, and no title, which no
 apply restores.
 The base branch stays out of the record, whose size it would make unbounded.

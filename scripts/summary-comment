@@ -483,7 +483,8 @@ def is_conflict(behind):
 def _behind_lines(behind, cells):
     """`(line, what)` per cell of the behind report `behind` (`behind_line`), then the line
     counting them; none for no report or no cell, or for a conflict (`is_conflict`) with no
-    planned cell in `cells`, which the verdict states once."""
+    planned cell in `cells`, which the verdict states once. A conflict with planned cells is a
+    defence only: build-matrix holds every changed cell on a conflict, so it never plans one."""
     rows = behind["cells"] if behind else []
     if not rows or (is_conflict(behind) and not cells):
         return []

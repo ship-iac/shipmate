@@ -3133,8 +3133,9 @@ is queued as `Behind <base>: update the branch`, and the gate is `pending`,
 cell behind, the verdict is `⏪ nothing planned: <n> cell(s) behind <base>`; when
 the merge of the base conflicts, it is `⏪ nothing planned: the branch conflicts
 with <base> (update the branch from <base>)`, with no line per cell. Only a plan
-with changed cells merges the base: one with no changed cell posts `⚪ nothing
-planned`. The
+with changed cells merges the base. A plan with no changed cell never does; its
+verdict is `⚪ nothing planned` when it writes a plan comment, and a quiet autoplan
+with no visible comment writes none. The
 base changed the stack, files it depends on such as a module it sources, a
 `watch` file, or removed a whole stack nested in it, after the branch left it, or the merge of
 the base into the branch conflicts, so the cell was not planned and no apply of

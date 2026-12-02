@@ -4458,7 +4458,8 @@ and `lost` outputs, which the same rule reads.
 - **Verdict line.** `⏪ nothing planned: the branch conflicts with <base> (update
   the branch from <base>)` when `detect` found changed cells and the merge of the
   base conflicts, so it planned none (a run with no changed cell never merges the
-  base and posts `⚪ nothing planned`), `⏪ nothing planned: <n> cell(s) behind
+  base; its verdict is `⚪ nothing planned` when it writes a plan comment, and a
+  quiet autoplan with no visible comment writes none), `⏪ nothing planned: <n> cell(s) behind
   <base>` when the run planned no cell and found behind cells (Behind cells,
   below), `⚪ nothing planned` when it planned no cell and found none (an autoplan posts it only
   under the exceptions above, a `shipmate plan` command always), `🟢 no changes`
