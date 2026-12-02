@@ -3,7 +3,7 @@ on:
   workflow_call:
     inputs:
       # `detect`, the plan cells and `summary` take it; `claim`, `facts`, `progress`, `defer`,
-      # `defer-auto`, `gate-hold`, `outcome` and `progress-end` run on ubuntu-slim.
+      # `defer-auto`, `gate-hold` and `outcome` run on ubuntu-slim.
       runs_on: { required: false, default: ubuntu-26.04-arm, type: string }
     secrets:
       # All `required: false`, for apply.yml's reason: `summary` binds `shipmate-engine` and the
@@ -76,11 +76,8 @@ jobs:
     environment: { name: shipmate-engine, deployment: false }
     permissions: {}
     continue-on-error: true
-    outputs:
-      check-id: ${{ steps.check.outputs.check-id }}
     steps:
-      - id: check
-        uses: $/actions/apply-run-check
+      - uses: $/actions/apply-run-check
         timeout-minutes: 1
         with:
           mode: start
@@ -224,9 +221,9 @@ jobs:
           expected-head: ${{ needs.facts.outputs.head-sha }}
           encryption-key: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
 
-  # Holds the App key, as `claim`, `progress`, `defer`, `defer-auto`, `gate-hold`, `outcome` and
-  # `progress-end` do. None checks anything out, so `pull_request_target` runs no consumer content
-  # here. Its own `if:` decides trust, reading only `facts`, the one producer of pull-request facts.
+  # Holds the App key, as `claim`, `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` do.
+  # None checks anything out, so `pull_request_target` runs no consumer content here. Its own `if:`
+  # decides trust, reading only `facts`, the one producer of pull-request facts.
   summary:
     needs: [facts, defer, detect, plan]
     # The fork clause yields to no trigger; it alone guards App-key exposure over fork-authored
@@ -315,6 +312,21 @@ jobs:
       - name: No auto environment changed
         if: ${{ steps.summary.outputs.auto-change == 'no' }}
         run: "true"
+      # The plan run check's finisher while this job succeeds; `gate-hold` finishes it when this
+      # job failed or was cancelled. Display only, so it never fails the job.
+      - name: End the plan run check
+        if: ${{ github.event_name == 'workflow_dispatch' && needs.facts.result == 'success' && needs.facts.outputs.head-repo != '' && needs.facts.outputs.head-repo == github.repository }}
+        uses: $/actions/apply-run-check
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          mode: finish
+          kind: plan
+          head-sha: ${{ needs.facts.outputs.head-sha }}
+          conclusion: ${{ steps.summary.outputs.run-conclusion }}
+          superseded: ${{ steps.summary.outputs.run-superseded }}
+          app-id: ${{ vars.SHIPMATE_APP_ID }}
+          private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
   # Holds the gate when `summary` was cancelled, or ends this run's publish hold when it failed,
   # outside the group, since either write only closes the gate. A `summary` its fork `if:`
@@ -344,6 +356,19 @@ jobs:
           end-description: >-
             re-plan this pull request (comment shipmate plan or push): its plan summary failed
             before it published
+      # `summary`'s finisher did not run: its job failed or was cancelled, and the gate is held.
+      - name: End the plan run check
+        if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.facts.result == 'success' && needs.facts.outputs.head-repo != '' && needs.facts.outputs.head-repo == github.repository }}
+        uses: $/actions/apply-run-check
+        continue-on-error: true
+        timeout-minutes: 1
+        with:
+          mode: finish
+          kind: plan
+          head-sha: ${{ needs.facts.outputs.head-sha }}
+          conclusion: failure
+          app-id: ${{ vars.SHIPMATE_APP_ID }}
+          private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
   # `!cancelled()`, not `always()`: a push's autoplan cancels a dispatched plan and answers it.
   # Holds the App key but checks nothing out. A failed `facts` leaves no number, so an owned run
@@ -364,27 +389,3 @@ jobs:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # The one writer that completes `progress`'s check, after every job that publishes; a cancelled
-  # run completes it too. Only a run cancelled before `progress` set its output leaves it open,
-  # for the next dispatched plan's `start` to end.
-  progress-end:
-    needs: [facts, progress, summary, gate-hold, outcome]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.facts.result == 'success' && needs.facts.outputs.head-repo != '' && needs.facts.outputs.head-repo == github.repository && needs.progress.outputs.check-id != '' }}
-    runs-on: ubuntu-slim
-    environment: { name: shipmate-engine, deployment: false }
-    permissions: {}
-    continue-on-error: true
-    steps:
-      - uses: $/actions/apply-run-check
-        timeout-minutes: 1
-        with:
-          mode: finish
-          kind: plan
-          head-sha: ${{ needs.facts.outputs.head-sha }}
-          check-id: ${{ needs.progress.outputs.check-id }}
-          # Status functions are `if:`-only, so a `with:` value reads results. Under this `if:`,
-          # `summary` skips only in a cancelled run. Never `success` unless `summary` decided it.
-          conclusion: ${{ needs.summary.result == 'success' && needs.summary.outputs.run-conclusion || (needs.summary.result == 'cancelled' || needs.summary.result == 'skipped') && 'cancelled' || 'failure' }}
-          superseded: ${{ needs.summary.result == 'success' && needs.summary.outputs.run-superseded == 'true' }}
-          app-id: ${{ vars.SHIPMATE_APP_ID }}
-          private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}

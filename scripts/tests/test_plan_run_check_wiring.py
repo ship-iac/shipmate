@@ -1,12 +1,13 @@
 """The `shipmate / plan run` check's wiring in `plan.yml` and `actions/summary`.
 
-`progress` starts the check on a dispatched plan of a same-repository head, beside `detect`, and
-`progress-end` completes it last, from the conclusion `summary`'s final step decided. Nothing on
-the publication path waits for either. Threat model: accidental regression -- a clause of the
-eligibility predicate dropped, a job moved onto the critical path, a grant widened, a conclusion
-that defaults to `success`. Jobs and expressions are compared whole against hand-written
-constants; the two `if:`s and the conclusion expressions are also evaluated over fixtures by
-`evaluate`, a strict translator for the operators they use.
+`progress` starts the check on a dispatched plan of a same-repository head, beside `detect`.
+`summary`'s last step completes it with the conclusion the summary action's final step
+decided; when `summary` failed or was cancelled, `gate-hold`'s last step completes it
+`failure`. No job waits for `progress`, and no job runs after the plan jobs to finish it.
+Threat model: accidental regression -- a clause of the eligibility checks dropped, a job moved
+onto the critical path, a grant widened, a conclusion that defaults to `success`. Jobs, steps
+and expressions are compared whole against hand-written constants; the `if:`s are also
+evaluated over fixtures by `evaluate`, a strict translator for the operators they use.
 """
 
 import os
@@ -30,23 +31,13 @@ PREDICATE = (
     "needs.facts.outputs.head-repo == github.repository"
 )
 PROGRESS_IF = "${{ " + PREDICATE + " }}"
-PROGRESS_END_IF = (
-    "${{ always() && "
-    + PREDICATE.removeprefix("!cancelled() && ")
-    + " && needs.progress.outputs.check-id != '' }}"
-)
-CONCLUSION = (
-    "${{ needs.summary.result == 'success' && needs.summary.outputs.run-conclusion || "
-    "(needs.summary.result == 'cancelled' || needs.summary.result == 'skipped') && 'cancelled' "
-    "|| 'failure' }}"
-)
-SUPERSEDED = (
-    "${{ needs.summary.result == 'success' && needs.summary.outputs.run-superseded == 'true' }}"
-)
+#: The finishers' shared checks: the predicate without `progress`'s `!cancelled()`.
+SHARED = PREDICATE.removeprefix("!cancelled() && ")
 KEY = {
     "app-id": "${{ vars.SHIPMATE_APP_ID }}",
     "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
 }
+FINISH = "End the plan run check"
 
 PROGRESS = {
     "needs": ["facts"],
@@ -55,10 +46,8 @@ PROGRESS = {
     "environment": ENGINE_ENVIRONMENT,
     "permissions": {},
     "continue-on-error": True,
-    "outputs": {"check-id": "${{ steps.check.outputs.check-id }}"},
     "steps": [
         {
-            "id": "check",
             "uses": "$/actions/apply-run-check",
             "timeout-minutes": 1,
             "with": {
@@ -71,28 +60,37 @@ PROGRESS = {
     ],
 }
 
-PROGRESS_END = {
-    "needs": ["facts", "progress", "summary", "gate-hold", "outcome"],
-    "if": PROGRESS_END_IF,
-    "runs-on": "ubuntu-slim",
-    "environment": ENGINE_ENVIRONMENT,
-    "permissions": {},
+#: `summary`'s last step: runs only while the job succeeds (no status function).
+SUMMARY_FINISH = {
+    "name": FINISH,
+    "if": "${{ " + SHARED + " }}",
+    "uses": "$/actions/apply-run-check",
     "continue-on-error": True,
-    "steps": [
-        {
-            "uses": "$/actions/apply-run-check",
-            "timeout-minutes": 1,
-            "with": {
-                "mode": "finish",
-                "kind": "plan",
-                "head-sha": "${{ needs.facts.outputs.head-sha }}",
-                "check-id": "${{ needs.progress.outputs.check-id }}",
-                "conclusion": CONCLUSION,
-                "superseded": SUPERSEDED,
-                **KEY,
-            },
-        }
-    ],
+    "timeout-minutes": 1,
+    "with": {
+        "mode": "finish",
+        "kind": "plan",
+        "head-sha": "${{ needs.facts.outputs.head-sha }}",
+        "conclusion": "${{ steps.summary.outputs.run-conclusion }}",
+        "superseded": "${{ steps.summary.outputs.run-superseded }}",
+        **KEY,
+    },
+}
+
+#: `gate-hold`'s last step: the job runs only after `summary` failed or was cancelled.
+GATE_HOLD_FINISH = {
+    "name": FINISH,
+    "if": "${{ always() && " + SHARED + " }}",
+    "uses": "$/actions/apply-run-check",
+    "continue-on-error": True,
+    "timeout-minutes": 1,
+    "with": {
+        "mode": "finish",
+        "kind": "plan",
+        "head-sha": "${{ needs.facts.outputs.head-sha }}",
+        "conclusion": "failure",
+        **KEY,
+    },
 }
 
 _TOKEN = re.compile(
@@ -151,14 +149,37 @@ REPLAN_ANCESTORS = {"claim": "skipped", "facts": "success"}
 
 def test_the_progress_job_is_whole():
     """Mutations: drop the head-repo clause; `continue-on-error: false`; `permissions: {checks:
-    write}`; `mode: finish`; drop the `check-id` output -- each red."""
+    write}`; `mode: finish`; restore the `check-id` output -- each red."""
     assert workflow_jobs("plan.yml")["progress"] == PROGRESS
 
 
-def test_the_progress_end_job_is_whole():
-    """Mutations: drop the `check-id` mapping; finish on an autoplan (drop the `event_name`
-    clause); drop `gate-hold` from `needs`; `conclusion: success` -- each red."""
-    assert workflow_jobs("plan.yml")["progress-end"] == PROGRESS_END
+def test_no_job_finishes_the_check_after_the_plan_jobs():
+    """A finalizer job keeps every dispatched run live one job longer. Mutation: restore a
+    `progress-end` job -- red."""
+    assert list(workflow_jobs("plan.yml")) == [
+        "claim",
+        "facts",
+        "progress",
+        "defer",
+        "defer-auto",
+        "detect",
+        "plan",
+        "summary",
+        "gate-hold",
+        "outcome",
+    ]
+
+
+def test_summary_finishes_the_check_last():
+    """Mutations: `always() && ` in the `if:`; drop `continue-on-error`; `conclusion: success`;
+    move the step before the auto environment steps -- each red."""
+    assert workflow_jobs("plan.yml")["summary"]["steps"][-1] == SUMMARY_FINISH
+
+
+def test_gate_hold_finishes_the_check_last_with_failure():
+    """Mutations: drop `always()`; drop the `event_name` clause; `conclusion: neutral` -- each
+    red."""
+    assert workflow_jobs("plan.yml")["gate-hold"]["steps"][-1] == GATE_HOLD_FINISH
 
 
 @pytest.mark.parametrize(
@@ -180,58 +201,29 @@ def test_a_commentless_dispatch_starts_the_check_and_nothing_else_does(ctx, ance
 
 
 @pytest.mark.parametrize(
-    ("check_id", "cancelled", "expected"),
-    [("500", False, True), ("", False, False), ("500", True, True)],
-)
-def test_the_finalizer_runs_only_for_a_started_check(check_id, cancelled, expected):
-    """`gate-hold` and `outcome` skip on a published plan, so the finalizer needs a status
-    function, and a cancelled run (a push's autoplan cancels a dispatched plan) still completes
-    its check. Mutations: drop the `check-id` clause -- the second case; drop `always()` -- the
-    first; add `!cancelled()` -- the third."""
-    ctx = {**REPLAN, "needs.progress.outputs.check-id": check_id, "cancelled": cancelled}
-    ancestors = {
-        **REPLAN_ANCESTORS,
-        "progress": "success",
-        "summary": "success",
-        "gate-hold": "skipped",
-        "outcome": "skipped",
-    }
-    assert evaluate(workflow_jobs("plan.yml")["progress-end"]["if"], ctx, ancestors) is expected
-
-
-@pytest.mark.parametrize(
-    ("result", "conclusion", "superseded", "expected"),
+    ("job", "ctx", "steps", "expected"),
     [
-        ("success", "success", "false", ("success", False)),
-        ("success", "neutral", "true", ("neutral", True)),
-        ("success", "failure", "false", ("failure", False)),
-        ("success", "", "", ("failure", False)),
-        ("cancelled", "", "", ("cancelled", False)),
-        ("failure", "success", "true", ("failure", False)),
-        ("skipped", "", "", ("cancelled", False)),
+        ("summary", REPLAN, "success", True),
+        ("summary", REPLAN, "failure", False),
+        ("summary", {**REPLAN, "github.event_name": "pull_request_target"}, "success", False),
+        ("summary", {**REPLAN, "needs.facts.outputs.head-repo": "fork/demo"}, "success", False),
+        ("gate-hold", REPLAN, "failure", True),
+        ("gate-hold", {**REPLAN, "github.event_name": "pull_request_target"}, "success", False),
+        ("gate-hold", {**REPLAN, "needs.facts.result": "failure"}, "success", False),
     ],
 )
-def test_the_finalizer_conclusion_follows_summary(result, conclusion, superseded, expected):
-    """Never `success` unless `summary` succeeded and decided it, and `superseded` is always
-    `true` or `false`, which `apply-run-check` requires. Under the finalizer's `if:` (a
-    dispatch, `facts` succeeded, a same-repository head) `summary`'s own `if:` is
-    `!cancelled()` and clauses that hold, so it skips only in a cancelled run: `skipped` reads
-    `cancelled`. Mutations, by row: drop the `cancelled` result -- the fifth; drop the `skipped`
-    result -- the seventh; `|| 'success'` as the default -- the fourth and sixth; read
-    `run-superseded` without the summary result -- the sixth."""
-    ctx = {
-        "needs.summary.result": result,
-        "needs.summary.outputs.run-conclusion": conclusion,
-        "needs.summary.outputs.run-superseded": superseded,
-    }
-    step = workflow_jobs("plan.yml")["progress-end"]["steps"][0]["with"]
-    got = tuple(evaluate(step[k], ctx, {}) for k in ("conclusion", "superseded"))
-    assert got == expected
+def test_each_finisher_runs_only_on_a_dispatched_plan(job, ctx, steps, expected):
+    """`steps` is the earlier steps' status, which a step's implicit `success()` reads.
+    `summary`'s finisher skips after a failed step, `gate-hold`'s runs after one (a failed hold
+    write). Mutations: `always() && ` on `summary`'s -- the second case; drop `always()` on
+    `gate-hold`'s -- the fifth; drop either `event_name` clause -- the third or sixth."""
+    step = workflow_jobs("plan.yml")[job]["steps"][-1]
+    assert evaluate(step["if"], ctx, {"earlier steps": steps}) is expected
 
 
 def test_nothing_on_the_critical_or_publication_path_waits_for_the_check():
-    """Mutations: add `progress` to `detect.needs`; add it to `summary.needs`; add
-    `progress-end` to `outcome.needs` -- each red."""
+    """Mutations: add `progress` to `detect.needs`; add it to `summary.needs` or
+    `outcome.needs` -- each red."""
     jobs = workflow_jobs("plan.yml")
     assert {j: jobs[j]["needs"] for j in ("detect", "plan", "summary", "gate-hold", "outcome")} == {
         "detect": ["facts", "defer"],

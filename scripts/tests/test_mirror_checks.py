@@ -79,13 +79,12 @@ def test_only_this_suites_completed_checks_are_mirrored():
     assert got == ["plan / facts", "plan / dev-eu / dns"]
 
 
-def test_the_run_check_jobs_are_not_mirrored():
+def test_the_progress_job_is_not_mirrored():
     """`progress` may fail under `continue-on-error`, and a mirrored copy would show a red plan
-    check on the head. Exact names only. Mutation: mirror them -- red; drop the exclusion's
-    exact match for a prefix -- `plan / progress-report` is dropped."""
+    check on the head. Exact name only. Mutations: mirror it -- red; match a prefix --
+    `plan / progress-report` is dropped."""
     lines = _lines(
         _check("plan / progress", conclusion="failure"),
-        _check("plan / progress-end"),
         _check("plan / progress-report"),
     )
     assert [b["name"] for b in mc.bodies(lines, SUITE, HEAD)] == ["plan / progress-report"]

@@ -39,10 +39,6 @@ INPUTS = {
         "description": "`finish` only: `success`, `failure`, `cancelled` or `neutral`.",
         "default": "neutral",
     },
-    "check-id": {
-        "description": "`finish` only: the id `start` output, or empty to list this run's.",
-        "default": "",
-    },
     "superseded": {
         "description": "`finish` only: `true` titles a plan check `Plan superseded`.",
         "default": "false",
@@ -76,7 +72,6 @@ STEPS = [
     },
     {
         "name": "Create or complete the run check",
-        "id": "check",
         "shell": "bash",
         "env": {
             "GH_TOKEN": "${{ steps.token.outputs.token }}",
@@ -85,13 +80,11 @@ STEPS = [
             "HEAD_SHA": "${{ inputs.head-sha }}",
             "KIND": "${{ inputs.kind }}",
             "CONCLUSION": "${{ inputs.conclusion }}",
-            "CHECK_ID": "${{ inputs.check-id }}",
             "SUPERSEDED": "${{ inputs.superseded }}",
         },
         "run": (
             'python3 "$GITHUB_ACTION_PATH/../../scripts/apply-run-check" "$MODE" "$HEAD_SHA" '
-            '--kind "$KIND" --conclusion "$CONCLUSION" --check-id "$CHECK_ID" '
-            '--superseded "$SUPERSEDED"'
+            '--kind "$KIND" --conclusion "$CONCLUSION" --superseded "$SUPERSEDED"'
         ),
     },
 ]
@@ -143,14 +136,10 @@ def test_the_action_inputs_are_whole():
     assert action_yaml("apply-run-check")["inputs"] == INPUTS
 
 
-def test_the_action_outputs_the_created_check_id():
-    """Mutation: the output reads `steps.token.outputs.check-id` -- red."""
-    assert action_yaml("apply-run-check")["outputs"] == {
-        "check-id": {
-            "description": "`start` only: the id of the check it created.",
-            "value": "${{ steps.check.outputs.check-id }}",
-        }
-    }
+def test_the_action_has_no_outputs():
+    """No check id is handed between jobs: a plan finish matches its attempt's `external_id`.
+    Mutation: restore the `check-id` output -- red."""
+    assert "outputs" not in action_yaml("apply-run-check")
 
 
 def test_the_action_steps_are_whole():

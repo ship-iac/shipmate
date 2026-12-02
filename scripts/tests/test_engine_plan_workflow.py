@@ -58,7 +58,6 @@ def test_every_job_declares_its_own_permissions():
         "summary": {"contents": "read"},
         "gate-hold": {},
         "outcome": {},
-        "progress-end": {},
     }
 
 
@@ -221,7 +220,6 @@ def test_the_workflow_reads_the_event_payload_nowhere():
         "summary": [],
         "gate-hold": [],
         "outcome": ["github.event.inputs.comment_id", "github.event.inputs.pr_number"],
-        "progress-end": [],
     }, f"plan.yml reads the event payload: {found}"
 
 

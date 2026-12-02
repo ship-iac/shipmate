@@ -58,7 +58,7 @@ _SWEEP = {
 _SLEEP = ("sleep", 10)
 _USAGE = (
     "::error::usage: apply-run-check start|finish <sha> [--kind apply|plan] "
-    "[--conclusion success|failure|cancelled|neutral] [--check-id <id>] [--superseded true|false]"
+    "[--conclusion success|failure|cancelled|neutral] [--superseded true|false]"
 )
 _PLAN_LIST = (
     [
@@ -70,10 +70,12 @@ _PLAN_LIST = (
             "?filter=all&per_page=100&check_name=shipmate%20%2F%20plan%20run"
         ),
         "--jq",
-        ".check_runs[] | {id, name, status, details_url, app: {id: .app.id}}",
+        ".check_runs[] | {id, name, status, details_url, external_id, app: {id: .app.id}}",
     ],
     None,
 )
+#: This run attempt's `external_id`: run 99, attempt 2.
+_KEY = "99.2"
 _PLAN_POST = (
     ["gh", "api", "-X", "POST", "repos/acme/demo/check-runs", "--input", "-"],
     {
@@ -81,6 +83,7 @@ _PLAN_POST = (
         "head_sha": _SHA,
         "status": "in_progress",
         "details_url": _URL,
+        "external_id": _KEY,
         "output": {
             "title": "Plan running",
             "summary": "[The plan run](https://github.com/acme/demo/actions/runs/99) is running. "
@@ -138,14 +141,17 @@ def _read(run_id):
     return (["gh", "api", f"repos/acme/demo/actions/runs/{run_id}"], None)
 
 
-def _check(cid, status, url, app=42, name="shipmate / apply run"):
-    return {
+def _check(cid, status, url, app=42, name="shipmate / apply run", external_id=None):
+    check = {
         "id": cid,
         "name": name,
         "status": status,
         "details_url": url,
         "app": {"id": app},
     }
+    if external_id is not None:
+        check["external_id"] = external_id
+    return check
 
 
 def _run_url(run_id):
@@ -164,6 +170,7 @@ def gh(monkeypatch, tmp_path):
     monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
     monkeypatch.setenv("GITHUB_RUN_ID", "99")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
     monkeypatch.setenv("SHIPMATE_APP_ID", "42")
     output = tmp_path / "output"
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
@@ -240,7 +247,6 @@ def test_start_creates_then_completes_checks_of_ended_runs(gh):
     gh.runs = {"7": "completed", "8": "in_progress", "5": "completed", "99": "in_progress"}
     arc.main(["start", _SHA])
     assert gh.calls == [_POST, _LIST, _read(7), _read(8), _patch(11, _SWEEP)]
-    assert gh.output.read_text(encoding="utf-8") == "check-id=500\n"
 
 
 def test_an_apply_sweep_stays_neutral_whatever_the_linked_run_concluded(gh):
@@ -251,13 +257,14 @@ def test_an_apply_sweep_stays_neutral_whatever_the_linked_run_concluded(gh):
     assert gh.calls == [_POST, _LIST, _read(7), _patch(11, _SWEEP)]
 
 
-def test_plan_start_creates_the_plan_check_and_outputs_its_id(gh):
-    """Mutations: apply's texts or name for plan -- the POST body; list by the apply name for both
-    kinds -- the listing argv; drop the `check-id` output -- the output file."""
+def test_plan_start_sweeps_then_creates_the_plan_check(gh):
+    """Mutations: apply's texts or name for plan -- the POST body; drop `external_id` -- the POST
+    body; POST before the sweep -- the order; list by the apply name for both kinds -- the
+    listing argv."""
     gh.listings = [[]]
     arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_PLAN_POST, _PLAN_LIST]
-    assert gh.output.read_text(encoding="utf-8") == "check-id=500\n"
+    assert gh.calls == [_PLAN_LIST, _PLAN_POST]
+    assert not gh.output.exists()
 
 
 @pytest.mark.parametrize(
@@ -266,7 +273,7 @@ def test_plan_start_creates_the_plan_check_and_outputs_its_id(gh):
         (["start", _SHA], [_POST, _LIST, _read(7), _patch(11, _SWEEP)]),
         (
             ["start", _SHA, "--kind", "plan"],
-            [_PLAN_POST, _PLAN_LIST, _read(8), _patch(12, _plan_sweep("neutral"))],
+            [_PLAN_LIST, _read(8), _patch(12, _plan_sweep("neutral")), _PLAN_POST],
         ),
     ],
 )
@@ -281,18 +288,19 @@ def test_a_sweep_completes_only_checks_of_its_own_kind(gh, argv, calls):
     assert gh.calls == calls
 
 
-def test_plan_start_writes_the_id_before_a_failed_listing(gh):
-    """Mutation: write the output after the sweep -- no output."""
+def test_a_failed_plan_listing_creates_no_check(gh):
+    """Mutation: POST before the sweep -- the POST is sent."""
     gh.listings = []
     with pytest.raises(IndexError):
         arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.output.read_text(encoding="utf-8") == "check-id=500\n"
+    assert gh.calls == [_PLAN_LIST]
 
 
 def test_a_plan_sweep_takes_the_linked_runs_conclusion_never_success(gh):
     """Mutations: a fixed `neutral` -- checks 11 and 12; pass `success` through -- check 13."""
-    plan = "shipmate / plan run"
-    gh.listings = [[_check(i, "in_progress", _run_url(i - 4), name=plan) for i in (11, 12, 13, 14)]]
+    gh.listings = [
+        [_check(i, "in_progress", _run_url(i - 4), name=_PLAN) for i in (11, 12, 13, 14)]
+    ]
     gh.runs = {
         "7": ("completed", "cancelled"),
         "8": ("completed", "failure"),
@@ -301,7 +309,6 @@ def test_a_plan_sweep_takes_the_linked_runs_conclusion_never_success(gh):
     }
     arc.main(["start", _SHA, "--kind", "plan"])
     assert gh.calls == [
-        _PLAN_POST,
         _PLAN_LIST,
         _read(7),
         _read(8),
@@ -311,37 +318,47 @@ def test_a_plan_sweep_takes_the_linked_runs_conclusion_never_success(gh):
         _patch(12, _plan_sweep("failure")),
         _patch(13, _plan_sweep("neutral")),
         _patch(14, _plan_sweep("neutral")),
+        _PLAN_POST,
     ]
 
 
-def test_a_plan_rerun_completes_its_own_earlier_check(gh):
-    """Check 500 is the one this start created; 400 is an earlier attempt's. Mutations: exclude
-    this run's checks as apply does -- no PATCH 400; skip the created-id comparison -- PATCH 500;
-    the later-run summary on its own earlier check -- the PATCH body."""
-    plan = "shipmate / plan run"
+def test_a_plan_rerun_completes_its_own_earlier_checks_before_creating_one(gh):
+    """Checks 400 and 401 are earlier attempts' of this run, open before this start creates its
+    own. Mutations: exclude this run's checks as apply does -- no PATCH; the later-run summary on
+    its own earlier check -- the PATCH bodies."""
     gh.listings = [
-        [_check(400, "in_progress", _URL, name=plan), _check(500, "queued", _URL, name=plan)]
+        [
+            _check(400, "in_progress", _URL, name=_PLAN, external_id="99.1"),
+            _check(401, "queued", _URL, name=_PLAN),
+        ]
     ]
     arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_PLAN_POST, _PLAN_LIST, _patch(400, _OWN_SWEEP)]
+    assert gh.calls == [_PLAN_LIST, _patch(400, _OWN_SWEEP), _patch(401, _OWN_SWEEP), _PLAN_POST]
 
 
-def test_a_plan_start_without_a_created_id_leaves_its_own_run_alone(gh):
-    """Mutation: sweep this run's checks without the created id -- PATCH 400 and 500."""
-    gh.created = {}
-    plan = "shipmate / plan run"
+def test_plan_finish_completes_only_this_attempts_open_checks(gh):
+    """One listing, then a PATCH of each open App plan check whose `external_id` is this
+    attempt's. Mutations: match `details_url` -- the earlier attempt's check 2 is PATCHed;
+    drop the `status` filter -- completed check 3 is PATCHed; list by the apply name -- the
+    listing argv."""
     gh.listings = [
-        [_check(400, "in_progress", _URL, name=plan), _check(500, "queued", _URL, name=plan)]
+        [
+            _check(1, "in_progress", _URL, name=_PLAN, external_id=_KEY),
+            _check(2, "in_progress", _URL, name=_PLAN, external_id="99.1"),
+            _check(3, "completed", _URL, name=_PLAN, external_id=_KEY),
+            _check(4, "in_progress", _run_url(7), name=_PLAN, external_id="7.2"),
+        ]
     ]
-    arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_PLAN_POST, _PLAN_LIST]
-    assert not gh.output.exists()
+    arc.main(["finish", _SHA, "--kind", "plan"])
+    assert gh.calls == [_PLAN_LIST, _patch(1, _plan_finish("neutral"))]
 
 
-def test_finish_with_a_check_id_patches_that_check_only(gh):
-    """Mutation: ignore `--check-id` -- a listing, a sleep and a second listing."""
-    arc.main(["finish", _SHA, "--kind", "plan", "--check-id", "77"])
-    assert gh.calls == [_patch(77, _plan_finish("neutral"))]
+def test_plan_finish_that_finds_no_check_writes_nothing(gh):
+    """A finish that runs before its start's check is listed leaves that check to the next
+    start's sweep. Mutation: re-list for the plan kind too -- a sleep and a second listing."""
+    gh.listings = [[], [_check(1, "in_progress", _URL, name=_PLAN, external_id=_KEY)]]
+    arc.main(["finish", _SHA, "--kind", "plan"])
+    assert gh.calls == [_PLAN_LIST]
 
 
 @pytest.mark.parametrize(
@@ -360,16 +377,9 @@ def test_finish_with_a_check_id_patches_that_check_only(gh):
 def test_plan_finish_body_is_whole(gh, args, body):
     """Mutations: a fixed `neutral` -- the first three; drop the superseded title -- the fourth;
     `--superseded` set by any value -- the fifth."""
-    arc.main(["finish", _SHA, "--kind", "plan", "--check-id", "77", *args])
-    assert gh.calls == [_patch(77, body)]
-
-
-def test_plan_finish_without_an_id_lists_the_plan_check(gh):
-    """Mutation: list by the apply name for both kinds -- the listing argv."""
-    plan = "shipmate / plan run"
-    gh.listings = [[_check(1, "in_progress", _URL, name=plan)]]
-    arc.main(["finish", _SHA, "--kind", "plan", "--check-id", ""])
-    assert gh.calls == [_PLAN_LIST, _patch(1, _plan_finish("neutral"))]
+    gh.listings = [[_check(77, "in_progress", _URL, name=_PLAN, external_id=_KEY)]]
+    arc.main(["finish", _SHA, "--kind", "plan", *args])
+    assert gh.calls == [_PLAN_LIST, _patch(77, body)]
 
 
 def test_an_unreadable_run_warns_and_the_sweep_goes_on(gh, capsys):
@@ -433,8 +443,7 @@ def test_finish_that_finds_its_check_does_not_list_again(gh):
         (["stop", _SHA], "42", _USAGE),
         (["finish", _SHA, "--conclusion", "skipped"], "42", _USAGE),
         (["finish", _SHA, "--kind", "deploy"], "42", _USAGE),
-        (["finish", _SHA, "--check-id", "7/x"], "42", _USAGE),
-        (["finish", _SHA, "--check-id"], "42", _USAGE),
+        (["finish", _SHA, "--check-id", "7"], "42", _USAGE),
         (["finish", _SHA, "--colour", "red"], "42", _USAGE),
         (["finish", _SHA, "--superseded", "yes"], "42", _USAGE),
         (["finish", _SHA, "--superseded", ""], "42", _USAGE),
@@ -455,12 +464,26 @@ def test_finish_that_finds_its_check_does_not_list_again(gh):
 )
 def test_a_malformed_call_refuses_before_any_call(gh, monkeypatch, argv, app_id, refusal):
     """Mutations: validate the SHA after the POST -> the POST is sent; read the App id only at the
-    listing -> the POST is sent; drop the conclusion, kind or check-id check -> its case does not
-    refuse with the usage line; accept any `--superseded` -- its two cases."""
+    listing -> the POST is sent; drop the conclusion or kind check -> its case does not refuse with
+    the usage line; accept any `--superseded` -- its two cases."""
     monkeypatch.setenv("SHIPMATE_APP_ID", app_id)
     with pytest.raises(SystemExit) as exc:
         arc.main(argv)
     assert exc.value.code == refusal
+    assert gh.calls == []
+
+
+@pytest.mark.parametrize("mode", ["start", "finish"])
+@pytest.mark.parametrize("attempt", ["", "2x"])
+def test_a_plan_call_refuses_an_unreadable_attempt_before_any_call(gh, monkeypatch, mode, attempt):
+    """A plan check's `external_id` needs this attempt. Mutation: read the attempt after the sweep
+    listing (`start`) or the finish listing -- the listing is sent."""
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", attempt)
+    with pytest.raises(SystemExit) as exc:
+        arc.main([mode, _SHA, "--kind", "plan"])
+    assert exc.value.code == (
+        f"::error::GITHUB_RUN_ID and GITHUB_RUN_ATTEMPT must be decimal (got: '99', {attempt!r})"
+    )
     assert gh.calls == []
 
 

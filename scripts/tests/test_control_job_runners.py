@@ -59,7 +59,6 @@ EXPECTED = {
     ("plan.yml", "summary"): INPUT,
     ("plan.yml", "gate-hold"): SLIM,
     ("plan.yml", "outcome"): SLIM,
-    ("plan.yml", "progress-end"): SLIM,
     ("release.yml", "release"): INPUT,
     ("unlock.yml", "guard"): SLIM,
     ("unlock.yml", "detect"): INPUT,

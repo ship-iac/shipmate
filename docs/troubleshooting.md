@@ -3479,9 +3479,10 @@ finished clears the red checks: a new head carries only fresh checks.
 ### `shipmate / plan run` stays in progress
 
 The plan run it links to ended without completing it: the run was cancelled
-before it recorded the check (a push's autoplan cancels a `shipmate plan` run
-of the same pull request), its runner was lost, or the completion write failed.
-The check is display only, and nothing waits for it.
+before `plan / summary` or `plan / gate-hold` ended the check (a push's autoplan
+cancels a `shipmate plan` run of the same pull request), a runner was lost, the
+completion write failed, or the completion read the head before GitHub listed the
+check. The check is display only, and nothing waits for it.
 
 1. Comment `shipmate plan` on the pull request. When that run starts, it
    completes the stale check of the same head: `cancelled` or `failure` as the
@@ -3513,8 +3514,8 @@ Nothing was dispatched. As for a plan, push the branch to this repository
 
 ### Every engine job fails before its first step
 
-All twenty-two jobs that bind `shipmate-engine` fail before any step runs: `plan.yml`
-`claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold`, `outcome` and `progress-end`, `comment-ops.yml` `ops`, `apply.yml` `queue` and `outcome`,
+All twenty-one jobs that bind `shipmate-engine` fail before any step runs: `plan.yml`
+`claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome`, `comment-ops.yml` `ops`, `apply.yml` `queue` and `outcome`,
 `apply-run.yml` `review`, `waiters`, `lock` and `summary`, `stage.yml` `entry`
 and `complete`, `cell.yml` `save`, `deploy.yml` `summary` and `replan`,
 `drift.yml` `issues` and `release.yml` `release`. No `shipmate / gate` status,
