@@ -164,9 +164,13 @@ def test_plan_workflow_repository_content_jobs_read_no_token_or_run_check(job_id
     """`detect` and the cells run repository content, so neither reads a token output nor the
     `progress` job's check id: a token reaches a job through an output, and `progress` mints
     one. Mutations: forward `needs.progress.outputs.check-id` to `detect`; add `env: { T:
-    ${{ github.token }} }` to `plan`."""
+    ${{ github.token }} }` or `${{ secrets.GITHUB_TOKEN }}` to `plan`."""
     job = workflow_jobs(PLAN_WF)[job_id]
-    hits = [s for s in strings(job) if re.search(r"needs\.progress|\.token\b", s, re.IGNORECASE)]
+    hits = [
+        s
+        for s in strings(job)
+        if re.search(r"needs\.progress|\.token\b|GITHUB_TOKEN", s, re.IGNORECASE)
+    ]
     assert not hits, f"plan.yml job `{job_id}` reads a token or the run check: {hits}"
 
 

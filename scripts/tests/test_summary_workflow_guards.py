@@ -354,7 +354,9 @@ EXPECTED_ACTION_OUTPUTS = {
             "it, first match wins: `neutral` when superseded (`superseded` true or `upsert` "
             "`moved`); `failure` when the comment mode holds (`held` or `hold`), or when "
             "`Create apply checks` or `Create/refresh gate` failed; `success` when the final "
-            "gate step succeeded; `neutral` otherwise, never `success`."
+            "gate step succeeded; `neutral` otherwise, never `success`. `plan.yml`'s "
+            "`progress-end` reads it only when the `summary` job succeeded, so a failed `summary` "
+            "job concludes `failure` whatever this output says."
         ),
         "value": "${{ steps.runcheck.outputs.conclusion }}",
     },

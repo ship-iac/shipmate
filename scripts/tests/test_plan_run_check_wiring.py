@@ -30,7 +30,11 @@ PREDICATE = (
     "needs.facts.outputs.head-repo == github.repository"
 )
 PROGRESS_IF = "${{ " + PREDICATE + " }}"
-PROGRESS_END_IF = "${{ always() && " + PREDICATE + " && needs.progress.outputs.check-id != '' }}"
+PROGRESS_END_IF = (
+    "${{ always() && "
+    + PREDICATE.removeprefix("!cancelled() && ")
+    + " && needs.progress.outputs.check-id != '' }}"
+)
 CONCLUSION = (
     "${{ needs.summary.result == 'success' && needs.summary.outputs.run-conclusion || "
     "needs.summary.result == 'cancelled' && 'cancelled' || 'failure' }}"
@@ -175,14 +179,15 @@ def test_a_commentless_dispatch_starts_the_check_and_nothing_else_does(ctx, ance
 
 
 @pytest.mark.parametrize(
-    ("check_id", "expected"),
-    [("500", True), ("", False)],
+    ("check_id", "cancelled", "expected"),
+    [("500", False, True), ("", False, False), ("500", True, True)],
 )
-def test_the_finalizer_runs_only_for_a_started_check(check_id, expected):
+def test_the_finalizer_runs_only_for_a_started_check(check_id, cancelled, expected):
     """`gate-hold` and `outcome` skip on a published plan, so the finalizer needs a status
-    function. Mutations: drop the `check-id` clause -- the second case; drop `!cancelled()` and
-    `always()` -- the first."""
-    ctx = {**REPLAN, "needs.progress.outputs.check-id": check_id}
+    function, and a cancelled run (a push's autoplan cancels a dispatched plan) still completes
+    its check. Mutations: drop the `check-id` clause -- the second case; drop `always()` -- the
+    first; add `!cancelled()` -- the third."""
+    ctx = {**REPLAN, "needs.progress.outputs.check-id": check_id, "cancelled": cancelled}
     ancestors = {
         **REPLAN_ANCESTORS,
         "progress": "success",
