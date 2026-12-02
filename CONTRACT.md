@@ -59,7 +59,8 @@ the full fan-out into a single required status, named verbatim:
 - `shipmate / gate`
 
 An apply run also shows as the App's `shipmate / apply run` check while it
-runs (§Apply run check).
+runs (§Apply run check), and a dispatched plan run as `shipmate / plan run`
+(§Plan run check).
 
 Branch protection rules should require `shipmate / gate`, not the
 individual per-unit checks, so that the set of required checks does not
@@ -383,6 +384,47 @@ same head when that run starts and reads the linked run as ended. It keeps its
 link to the run that left it, titled `Apply ended`. On a head the pull request
 has moved past, no later apply run starts, and the check stays `in_progress`
 off the pull request's checks list.
+
+### Plan run check
+
+A `shipmate plan` run, or a plan run shipmate dispatches itself (§Plan comment),
+of a pull request whose head branch is in this repository shows on the pull
+request head as one more App check run, named verbatim:
+
+- `shipmate / plan run`
+
+An autoplan shows none: its own job checks are already on the head. The plan
+run's `plan / progress` job creates the check `in_progress`, titled
+`Plan running` and linked to the run, while the run plans. Its
+`plan / progress-end` job completes it, titled `Plan ended` with a link to the run and the summary
+`The plan run ended. Its result is on the pull request.`, after the plan
+comment, the gate and any outcome reply are written. When `plan / summary`
+failed, the check ends `failure`; when it was cancelled, or the run was cancelled
+before it, `cancelled`. Otherwise the first matching row decides:
+
+| The run | Conclusion |
+| --- | --- |
+| found the pull request moved past its head, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded` |
+| held the gate (the plan comment says why), or its plan job was cancelled | `failure` |
+| failed to write the apply checks or the final gate | `failure` |
+| wrote its final gate | `success` |
+| anything else | `neutral` |
+
+It is not a commit status, never writes or holds `shipmate / gate`, and is not
+a required check. It is display only: nothing reads it to decide, nothing on the
+plan, comment or gate path waits for it, and a failed write fails no job, so
+`plan / progress` or `plan / progress-end` can show `failure` in a run that
+succeeded. Those two job checks stay on the commit the run was dispatched on and
+are not mirrored onto the head (§Plan comment).
+
+A run cancelled before `plan / progress` recorded the check, a lost runner or a
+failed completion leaves it `in_progress`. The next dispatched plan run of the
+same head completes it when that run starts and reads the linked run as ended:
+`cancelled` or `failure` as that run concluded, else `neutral`, never
+`success`, titled `Plan ended`, with a link to the run that ended it. A full
+re-run of a plan run completes its earlier attempt's check `neutral`. On a
+head the pull request has moved past, no later plan run starts, and the check
+stays `in_progress` off the pull request's checks list.
 
 ## Env model
 
@@ -2753,9 +2795,10 @@ cell names nor `plan / facts` / `plan / detect` fall inside the
 the one other reader, and it skips them for the same reason: outside that
 namespace it takes only the `github-actions` rows, because a mirrored copy
 shares a name with the autoplan check it was copied from and carries none of
-its annotations. The harvest also skips the App's `shipmate / apply run`
-check (§Apply run check), so an apply in progress, or a check a dead run left
-`in_progress`, never reads as an unfinished run.
+its annotations. The harvest also skips the App's `shipmate / apply run` and
+`shipmate / plan run` checks (§Apply run check, §Plan run check), so an apply or
+plan in progress, or a check a dead run left `in_progress`, never reads as an
+unfinished run.
 
 One apply, merge deploy or `shipmate unlock` of a stack in an environment runs
 at a time, from the start of its apply through its state save, whether a
@@ -3156,7 +3199,7 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
 - **Actor.** The run's `github.actor` and `github.triggering_actor` must each
   equal `<slug>[bot]`, compared whole, where `<slug>` is the shipmate App's
   slug, read here from the `app.slug` of the App-authored check runs on the
-  head other than `shipmate / apply run` (the gate read takes it from its token
+  head other than `shipmate / apply run` and `shipmate / plan run` (the gate read takes it from its token
   mint, §Comment-ops, "The aggregate gate"); a head with no such check refuses. A
   `GITHUB_TOKEN` dispatch runs as `github-actions[bot]`, which
   `apply.yml`'s `run` condition passes and this check refuses. A human's "Re-run all jobs" of an
@@ -3596,8 +3639,8 @@ The eleven jobs:
   planned and published this head while the ready click waited, this run plans
   nothing and posts no plan comment: `plan / defer` succeeds with the notice "plan run
   <id> planned and published <sha> (auto environment changed: <state>); this
-  ready-for-review run plans nothing", and `detect`, `plan`, `summary`,
-  `gate-hold` and `outcome` are skipped. `<state>` is what that run's
+  ready-for-review run plans nothing", and `progress`, `detect`, `plan`, `summary`,
+  `gate-hold`, `outcome` and `progress-end` are skipped. `<state>` is what that run's
   `summary` published: `yes` or `no` when exactly one of its two steps
   succeeded, `unread` for any other shape.
   That run's plan comment, apply checks and gate stand, and `defer-auto` decides
@@ -3645,9 +3688,10 @@ The eleven jobs:
   minted inside that environment, publishes the results. This is
   what creates the pending `apply / <env> / <stack>` checks, the plan
   comment, and the `shipmate / gate` status, and — on an `on-demand` run — the
-  mirror of this run's completed `plan / ` checks onto the pull request's
-  head and the plan comment when no cell was planned (`⚪ nothing planned`, or a
-  `⏪ nothing planned` verdict when a cell is behind the base). It
+  mirror of this run's completed `plan / ` checks, `plan / progress` and
+  `plan / progress-end` excepted, onto the pull request's head and the plan
+  comment when no cell was planned (`⚪ nothing planned`, or a `⏪ nothing planned`
+  verdict when a cell is behind the base). It
   outputs what its comment write did (`upsert`) and whether the run was
   superseded (`superseded`), which `outcome` reads. Two steps after it, shown
   on the run page, publish whether the plan changed an `auto` environment by which
@@ -3725,7 +3769,7 @@ The eleven jobs:
 - **`progress` and `progress-end`** (engine, a `workflow_dispatch` of a head in
   this repository, bound to `shipmate-engine`, `permissions: {}`,
   `continue-on-error: true`) — start and complete the display-only
-  `shipmate / plan run` check on the head. Nothing waits for either. They check
+  `shipmate / plan run` check on the head (§Plan run check). Nothing waits for either. They check
   nothing out and run on `ubuntu-slim` whatever `runs_on` the caller passes.
 - **`apply.yml` / `apply-run.yml` / `waves.yml` / `lane.yml` / `stage.yml` /
   `cell.yml` / `deploy.yml`** (engine, reached through the `apply` and `deploy` jobs —

@@ -10,6 +10,11 @@ section below names the SHA the release tags.
 
 ## Unreleased
 
+### Added
+
+- **A dispatched plan run shows on the pull request head as the App check `shipmate / plan run`.** A `shipmate plan` run, or a plan run shipmate dispatches itself, of a branch in this repository creates it `in_progress`, titled `Plan running`, while it plans, and completes it after the plan comment, the gate and any reply: `neutral` titled `Plan superseded` when the run was superseded, `failure` when it held the gate or failed to publish, `success` when it wrote its final gate, `cancelled` when its summary was cancelled or the run was cancelled before it, else `neutral`. The check is display only and not a required check. A check a cancelled run left `in_progress` is completed by the next dispatched plan run of the same head (`CONTRACT.md` §Plan run check, `docs/troubleshooting.md` §`shipmate / plan run` stays in progress). Check names on the head: `shipmate / plan run` is new beside `plan / <env> / <stack>`, `apply / <env> / <stack>`, `shipmate / apply run` and the `shipmate / gate` status. Engine `plan.yml` gains the jobs `progress` and `progress-end`, whose `plan / progress` and `plan / progress-end` checks stay on the dispatch ref and are not mirrored onto the head; an autoplan lists both `skipped`.
+- Measured: TODO
+
 ### Changed
 
 - **A plan comment states a branch conflict once.** When a plan has changed cells and the merge of the base conflicts, the verdict reads `⏪ nothing planned: the branch conflicts with <base> (update the branch from <base>)` and the comment lists no line per behind cell and no count line. Each cell's queued apply check still names the conflict. A plan with no changed cell never merges the base, so it has no behind cell and its verdict is `⚪ nothing planned`; whether an autoplan writes that comment is unchanged.

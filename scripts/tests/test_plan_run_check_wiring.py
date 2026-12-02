@@ -216,9 +216,9 @@ def test_the_finalizer_conclusion_follows_summary(result, conclusion, superseded
     `true` or `false`, which `apply-run-check` requires. Under the finalizer's `if:` (a
     dispatch, `facts` succeeded, a same-repository head) `summary`'s own `if:` is
     `!cancelled()` and clauses that hold, so it skips only in a cancelled run: `skipped` reads
-    `cancelled`. Mutations: drop the `cancelled` result -- the fifth; drop the `skipped` result
-    -- the last; `|| 'success'` as the default -- the fourth and sixth; read `run-superseded`
-    without the summary result -- the sixth."""
+    `cancelled`. Mutations, by row: drop the `cancelled` result -- the fifth; drop the `skipped`
+    result -- the seventh; `|| 'success'` as the default -- the fourth and sixth; read
+    `run-superseded` without the summary result -- the sixth."""
     ctx = {
         "needs.summary.result": result,
         "needs.summary.outputs.run-conclusion": conclusion,

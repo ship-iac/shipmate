@@ -2692,7 +2692,7 @@ comment `shipmate apply`.
 The `auto` run's `detect` refused before any wave, and nothing applied. An
 `auto` run must run as the shipmate App's bot login, `<slug>[bot]` compared
 whole, where `<slug>` comes from the App-authored check runs on the head other
-than `shipmate / apply run`. Only a plan run's `summary` or `defer-auto` job
+than `shipmate / apply run` and `shipmate / plan run`. Only a plan run's `summary` or `defer-auto` job
 dispatches `verb: auto`, with an App token; a run whose actor is anything else,
 a workflow's `GITHUB_TOKEN` (`github-actions[bot]`) included, was dispatched by
 something else. A "Re-run all jobs" of an `auto` run runs with the re-runner as
@@ -3452,6 +3452,19 @@ autoplan; any other plan run waits for the re-run instead, and a later arrival
 replaces a waiting run.
 Whatever the re-run ends with, pushing a commit after the newer plan run has
 finished clears the red checks: a new head carries only fresh checks.
+
+### `shipmate / plan run` stays in progress
+
+The plan run it links to ended without completing it: the run was cancelled
+before it recorded the check (a push's autoplan cancels a `shipmate plan` run
+of the same pull request), its runner was lost, or the completion write failed.
+The check is display only, and nothing waits for it.
+
+1. Comment `shipmate plan` on the pull request. When that run starts, it
+   completes the stale check of the same head: `cancelled` or `failure` as the
+   linked run concluded, else `neutral`, titled `Plan ended`.
+2. A check on a head the pull request has moved past is no longer in the pull
+   request's checks list; no action is needed.
 
 ### Fork pull request refused
 
