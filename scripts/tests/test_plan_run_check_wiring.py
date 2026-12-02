@@ -237,20 +237,20 @@ def test_nothing_on_the_critical_or_publication_path_waits_for_the_check():
 
 DECIDE = "Decide the plan run check's conclusion"
 
-#: `(superseded, upsert, comment mode, apply checks outcome, gate outcome) -> (conclusion,
-#: superseded)`, one row per precedence rule and two overlaps.
+#: `(superseded, upsert, comment mode, gate outcome) -> (conclusion, superseded)`, one row per
+#: precedence rule and one overlap. A failed publication step fails the job, and `gate-hold`
+#: ends the check.
 TABLE = [
-    (("true", "", "", "skipped", "skipped"), ("neutral", "true")),
-    (("", "moved", "post", "skipped", "skipped"), ("neutral", "true")),
-    (("", "created", "held", "success", "success"), ("failure", "false")),
-    (("", "", "hold", "success", "success"), ("failure", "false")),
-    (("", "created", "post", "failure", "skipped"), ("failure", "false")),
-    (("", "created", "post", "success", "failure"), ("failure", "false")),
-    (("", "created", "post", "success", "success"), ("success", "false")),
-    (("", "skipped", "nothing-changed", "success", "success"), ("success", "false")),
-    (("", "", "", "", ""), ("neutral", "false")),
-    (("", "failed", "post", "skipped", "skipped"), ("neutral", "false")),
-    (("true", "", "held", "", ""), ("neutral", "true")),
+    (("true", "", "", "skipped"), ("neutral", "true")),
+    (("", "moved", "post", "skipped"), ("neutral", "true")),
+    (("", "created", "held", "success"), ("failure", "false")),
+    (("", "", "hold", "success"), ("failure", "false")),
+    (("", "created", "post", "success"), ("success", "false")),
+    (("", "skipped", "nothing-changed", "success"), ("success", "false")),
+    (("", "", "", ""), ("neutral", "false")),
+    (("", "failed", "post", "skipped"), ("neutral", "false")),
+    (("", "created", "post", "failure"), ("neutral", "false")),
+    (("true", "", "held", ""), ("neutral", "true")),
 ]
 
 
@@ -264,29 +264,23 @@ def test_the_decision_step_is_last_and_always_runs():
         "SUPERSEDED": "${{ steps.hold.outputs.superseded }}",
         "UPSERT": "${{ steps.upsert.outputs.result }}",
         "MODE": "${{ steps.gate.outputs.comment_mode }}",
-        "CHECKS": "${{ steps.checks.outcome }}",
         "GATE": "${{ steps.final.outcome }}",
     }
 
 
 def test_the_decision_reads_publication_steps_that_exist():
-    """`CHECKS` and `GATE` read `steps.checks.outcome` and `steps.final.outcome`; an id that no
-    step carries reads empty, and a failed publication would read `neutral`. Mutations: drop
-    `id: checks`; drop `id: final` -- each red."""
-    assert {i: step_by("summary", id=i)["name"] for i in ("checks", "final")} == {
-        "checks": "Create apply checks (pending / no-changes)",
-        "final": "Create/refresh gate",
-    }
+    """`GATE` reads `steps.final.outcome`; an id that no step carries reads empty, and a
+    published plan would read `neutral`. Mutation: drop `id: final` -- red."""
+    assert step_by("summary", id="final")["name"] == "Create/refresh gate"
 
 
 @bash_only
 @pytest.mark.parametrize(("given", "expected"), TABLE)
 def test_the_run_conclusion_takes_the_first_matching_rule(tmp_path, given, expected):
-    """Superseded, then held, then a failed publication step, then published; anything else is
-    `neutral`, never `success`. Mutations: `success` as the default -- the ninth and tenth
-    rows; test held before superseded -- the eleventh; drop the `moved` clause -- the second;
-    drop `hold` -- the fourth."""
-    names = ("SUPERSEDED", "UPSERT", "MODE", "CHECKS", "GATE")
+    """Superseded, then held, then published; anything else is `neutral`, never `success`.
+    Mutations: `success` as the default -- the seventh to ninth rows; test held before
+    superseded -- the tenth; drop the `moved` clause -- the second; drop `hold` -- the fourth."""
+    names = ("SUPERSEDED", "UPSERT", "MODE", "GATE")
     out = tmp_path / "github_output"
     env = {**os.environ, **dict(zip(names, given, strict=True)), "GITHUB_OUTPUT": str(out)}
     proc = run_step(tmp_path, step_by("summary", name=DECIDE)["run"], env)

@@ -378,6 +378,35 @@ def test_a_summary_that_ends_while_the_check_is_created_completes_it(gh, status,
     assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS, *tail]
 
 
+#: The late end of a check whose summary job ended `failure` or `cancelled`: `gate-hold`'s ending.
+_LATE_FAILURE = {
+    "status": "completed",
+    "conclusion": "failure",
+    "output": {
+        "title": "Plan ended",
+        "summary": "[The plan run](https://github.com/acme/demo/actions/runs/99) ended before it "
+        "finished publishing its result. Comment shipmate plan to plan again.",
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "body"),
+    [("failure", _LATE_FAILURE), ("cancelled", _LATE_FAILURE), ("success", _LATE)],
+)
+def test_a_late_end_takes_the_summary_jobs_conclusion(gh, conclusion, body):
+    """Mutations: a fixed `neutral` -- the first two cases; map only `failure` -- the second;
+    `failure` for any conclusion -- the third."""
+    gh.job_reads = [
+        [{"name": "plan / summary", "status": "in_progress"}],
+        [{"name": "plan / summary", "status": "completed", "conclusion": conclusion}],
+    ]
+    gh.runs = {"500": "in_progress"}
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS, _CHECK_READ, _patch(500, body)]
+
+
 @pytest.mark.parametrize(
     ("conclusion", "tail"),
     [("success", [_CHECK_READ, _patch(500, _LATE)]), ("skipped", []), ("failure", [])],
@@ -516,11 +545,13 @@ def test_plan_finish_completes_this_runs_open_checks(gh):
     ]
 
 
-def test_plan_finish_lists_again_after_the_delay_when_it_finds_none(gh):
-    """Mutation: no re-list for the plan kind -- no sleep, second listing or PATCH."""
+def test_plan_finish_lists_once(gh):
+    """A plan finish runs inside `summary`, which holds the gate group; its start's recheck ends
+    a check created after this listing. Mutation: re-list for the plan kind too -- a sleep and a
+    second listing."""
     gh.listings = [[], [_check(1, "in_progress", _URL, name=_PLAN)]]
     arc.main(["finish", _SHA, "--kind", "plan"])
-    assert gh.calls == [_PLAN_LIST, _SLEEP, _PLAN_LIST, _patch(1, _plan_finish("neutral"))]
+    assert gh.calls == [_PLAN_LIST]
 
 
 @pytest.mark.parametrize(

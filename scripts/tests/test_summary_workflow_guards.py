@@ -352,11 +352,10 @@ EXPECTED_ACTION_OUTPUTS = {
         "description": (
             "The `shipmate / plan run` check's conclusion, decided last whatever failed before "
             "it, first match wins: `neutral` when superseded (`superseded` true or `upsert` "
-            "`moved`); `failure` when the comment mode holds (`held` or `hold`), or when "
-            "`Create apply checks` or `Create/refresh gate` failed; `success` when the final "
-            "gate step succeeded; `neutral` otherwise, never `success`. `plan.yml` reads it only "
-            "in a `summary` job that is succeeding; when that job fails, `gate-hold` ends the "
-            "check `failure` whatever this output says."
+            "`moved`); `failure` when the comment mode holds (`held` or `hold`); `success` when "
+            "the final gate step succeeded; `neutral` otherwise, never `success`. `plan.yml` reads "
+            "it only in a `summary` job that is succeeding; a failed publication step fails that "
+            "job, and `gate-hold` ends the check `failure`."
         ),
         "value": "${{ steps.runcheck.outputs.conclusion }}",
     },
@@ -375,14 +374,12 @@ def test_the_summary_action_exposes_the_comment_write_and_the_supersede():
 
 
 def test_the_summary_job_passes_the_action_outputs_on():
-    """The plan `outcome` job reads the first two, the summary job's last step the last two.
-    Mutations: drop `superseded`; map `run-conclusion` from `upsert`; drop the step's `id`; move
+    """The plan `outcome` job reads both; the plan run check's finisher reads the action's outputs
+    in this job. Mutations: drop `superseded`; add `run-conclusion`; drop the step's `id`; move
     the summary action below the two auto environment steps."""
     job, _ = _summary_job()
     assert job["outputs"] == {
         "upsert": "${{ steps.summary.outputs.upsert }}",
         "superseded": "${{ steps.summary.outputs.superseded }}",
-        "run-conclusion": "${{ steps.summary.outputs.run-conclusion }}",
-        "run-superseded": "${{ steps.summary.outputs.run-superseded }}",
     }
     assert [s.get("id") for s in job["steps"]] == [None, None, "summary", None, None, None]

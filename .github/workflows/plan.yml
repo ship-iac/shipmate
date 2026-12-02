@@ -247,8 +247,6 @@ jobs:
     outputs:
       upsert: ${{ steps.summary.outputs.upsert }}
       superseded: ${{ steps.summary.outputs.superseded }}
-      run-conclusion: ${{ steps.summary.outputs.run-conclusion }}
-      run-superseded: ${{ steps.summary.outputs.run-superseded }}
     steps:
       # A job step, not a composite one, so `timeout-minutes` can end the run that
       # actions/toolkit#2575 holds open for 180 s after a retried blob download.

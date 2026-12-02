@@ -17,17 +17,20 @@ open plan check linked to this run is an earlier attempt's, which it completes `
 this run ended it; a plan sweep of another run takes that run's conclusion, `cancelled` or
 `failure`, and `neutral` otherwise, never `success`, because a run that succeeded can still have
 held its plan. A failed plan sweep listing warns and the check is still created. After the
-create, a plan start reads the jobs again: a `plan / summary` completed by then may have
-finished before the check existed, so the start completes the check it created `neutral`, titled
-`Plan ended`, unless a read of it says it is already completed.
+create, a plan start reads the jobs again: a `plan / summary` that ended by then may have
+finished before the check existed, so the start completes the check it created, titled `Plan
+ended`, unless a read of it says it is already completed: `failure`, saying the run ended before
+it finished publishing its result, when that job ended `failure` or `cancelled`, else
+`neutral`.
 
 `finish` completes the open checks of its kind linked to this run's page, an earlier attempt's
 included, with `--conclusion` (`neutral` by default; `success`, `failure` or `cancelled`),
-titled `Plan superseded` and saying the run stopped publishing under `--superseded true`, and saying
-the run ended before it finished publishing its result under `--unpublished true`;
-otherwise it says the result is on the pull request. When its first listing finds none it lists
-once more after `RELIST_DELAY` seconds, because check-run reads lag writes. The `finish`
-options are accepted and ignored under `start`.
+titled `Plan superseded` and saying the run stopped publishing under `--superseded true`, and
+saying the run ended before it finished publishing its result under `--unpublished true`;
+otherwise it says the result is on the pull request. When an apply finish's first listing finds
+none it lists once more after `RELIST_DELAY` seconds, because check-run reads lag writes; a plan
+finish lists once, and a check created after that listing is ended by its start's recheck. The
+`finish` options are accepted and ignored under `start`.
 
 Reads `GH_TOKEN` (an App token with `checks: write` and `actions: read`), `GITHUB_REPOSITORY`,
 `GITHUB_SERVER_URL`, `GITHUB_RUN_ID`, `GITHUB_RUN_ATTEMPT` (plan start) and `SHIPMATE_APP_ID`;
@@ -139,28 +142,32 @@ def _attempt():
 FINISH_STEP = "End the plan run check"
 
 
-def _finished(job):
+def _summary_end(job):
+    """The plan check's late conclusion from the listed `plan / summary` job `job`: `failure` when
+    it completed `failure` or `cancelled` (`gate-hold` holds its gate), `neutral` when it
+    completed otherwise or its `FINISH_STEP` succeeded, else None. A skipped finisher leaves the
+    check to `gate-hold`."""
+    if job["status"] == "completed":
+        return "failure" if job.get("conclusion") in ("failure", "cancelled") else "neutral"
     steps = job.get("steps")
-    return job["status"] == "completed" or (
-        isinstance(steps, list)
-        and any(
-            isinstance(s, dict)
-            and s.get("name") == FINISH_STEP
-            and (s.get("status"), s.get("conclusion")) == ("completed", "success")
-            for s in steps
-        )
+    finished = isinstance(steps, list) and any(
+        isinstance(s, dict)
+        and s.get("name") == FINISH_STEP
+        and (s.get("status"), s.get("conclusion")) == ("completed", "success")
+        for s in steps
     )
+    return "neutral" if finished else None
 
 
-def _summary_done(repo, run_id, attempt, then):
-    """Whether this run attempt's `plan / summary` job has completed, or its `FINISH_STEP`
-    succeeded: a skipped finisher leaves the check to `gate-hold`. A failed read
-    warns, naming `then`, and reads as not completed."""
+def _summary_ended(repo, run_id, attempt, then):
+    """`_summary_end` of this run attempt's `plan / summary` job, or None when it has not ended
+    or none is listed. A failed read warns, naming `then`, and reads as not ended."""
     jobs = listed_jobs(repo, run_id, run, attempt=attempt)
     if jobs is None:
         warn(f"could not read the jobs of run {run_id} attempt {attempt}; {then}")
-        return False
-    return any(j["name"] == ag.CALLER_PREFIX + "summary" and _finished(j) for j in jobs)
+        return None
+    ends = [_summary_end(j) for j in jobs if j["name"] == ag.CALLER_PREFIX + "summary"]
+    return next((e for e in ends if e is not None), None)
 
 
 def _swept(repo, sha, kind):
@@ -197,17 +204,18 @@ def _sweep(repo, sha, kind):
         _complete(repo, check, body)
 
 
-def _end_late(repo, created, url):
-    """Complete the check whose create reply is `created`, unless it reads completed: the
-    summary's finish may have listed before the check existed and found none."""
+def _end_late(repo, created, url, conclusion):
+    """Complete the check whose create reply is `created` with `conclusion`, unless it reads
+    completed: the summary's finish may have run before the check existed and found none."""
+    ending = (
+        _ending("plan", False, True)
+        if conclusion == "failure"
+        else "ended before this check was created. Its result is on the pull request."
+    )
     late = {
         "status": "completed",
-        "conclusion": "neutral",
-        "output": {
-            "title": "Plan ended",
-            "summary": f"[The plan run]({url}) ended before this check was created. "
-            "Its result is on the pull request.",
-        },
+        "conclusion": conclusion,
+        "output": {"title": "Plan ended", "summary": f"[The plan run]({url}) {ending}"},
     }
     try:
         check = {"id": json.loads(created)["id"]}
@@ -241,7 +249,7 @@ def start(repo, sha, kind):
         },
     }
     if kind == "plan":
-        done = _summary_done(repo, *_attempt(), "the check is created")
+        done = _summary_ended(repo, *_attempt(), "the check is created") is not None
         # Before the POST, so every open check linked to this run is an earlier attempt's.
         try:
             _sweep(repo, sha, kind)
@@ -258,8 +266,8 @@ def start(repo, sha, kind):
         raise SystemExit(f"::error::{exit_text(exc)}") from None
     if kind == "apply":
         _sweep(repo, sha, kind)
-    elif _summary_done(repo, *_attempt(), "the check stays open"):
-        _end_late(repo, created, url)
+    elif late := _summary_ended(repo, *_attempt(), "the check stays open"):
+        _end_late(repo, created, url, late)
 
 
 def _ending(noun, superseded, unpublished):
@@ -285,7 +293,9 @@ def finish(repo, sha, kind, conclusion, superseded, unpublished):
     _, noun, _ = KINDS[kind]
     url = current_run_url()
     mine = _mine(repo, sha, kind, url)
-    if not mine:
+    # A plan finish runs inside `summary`, which holds the gate group; `start`'s recheck ends a
+    # check created after this listing.
+    if not mine and kind == "apply":
         _sleep(RELIST_DELAY)
         mine = _mine(repo, sha, kind, url)
     body = {

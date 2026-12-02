@@ -166,10 +166,10 @@ outputs:
     description: >-
       The `shipmate / plan run` check's conclusion, decided last whatever failed before it, first
       match wins: `neutral` when superseded (`superseded` true or `upsert` `moved`); `failure`
-      when the comment mode holds (`held` or `hold`), or when `Create apply checks` or
-      `Create/refresh gate` failed; `success` when the final gate step succeeded; `neutral`
-      otherwise, never `success`. `plan.yml` reads it only in a `summary` job that is succeeding;
-      when that job fails, `gate-hold` ends the check `failure` whatever this output says.
+      when the comment mode holds (`held` or `hold`); `success` when the final gate step
+      succeeded; `neutral` otherwise, never `success`. `plan.yml` reads it only in a `summary` job
+      that is succeeding; a failed publication step fails that job, and `gate-hold` ends the check
+      `failure`.
     value: ${{ steps.runcheck.outputs.conclusion }}
   run-superseded:
     description: "`true` when `run-conclusion` is `neutral` for a superseded run, else `false`."
@@ -536,7 +536,6 @@ runs:
         fi
 
     - name: Create apply checks (pending / no-changes)
-      id: checks
       if: ${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' }}
       shell: bash
       env:
@@ -793,7 +792,6 @@ runs:
         SUPERSEDED: ${{ steps.hold.outputs.superseded }}
         UPSERT: ${{ steps.upsert.outputs.result }}
         MODE: ${{ steps.gate.outputs.comment_mode }}
-        CHECKS: ${{ steps.checks.outcome }}
         GATE: ${{ steps.final.outcome }}
       run: |
         set -euo pipefail
@@ -803,8 +801,6 @@ runs:
           conclusion=neutral
           run_superseded=true
         elif [ "$MODE" = held ] || [ "$MODE" = hold ]; then
-          conclusion=failure
-        elif [ "$CHECKS" = failure ] || [ "$GATE" = failure ]; then
           conclusion=failure
         elif [ "$GATE" = success ]; then
           conclusion=success

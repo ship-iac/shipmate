@@ -407,11 +407,11 @@ to the run:
   | --- | --- |
   | found the pull request moved past its head, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded`, with the summary `The plan run stopped publishing: the pull request moved on, or a newer plan run of it started.` |
   | held the gate (the plan comment says why), or its plan job was cancelled | `failure` |
-  | failed to write the apply checks or the final gate | `failure` |
   | wrote its final gate | `success` |
   | anything else | `neutral` |
 
-- `plan / summary` failed or was cancelled while the run went on:
+- `plan / summary` failed (a failed apply check or final gate write included) or
+  was cancelled while the run went on:
   `plan / gate-hold` holds the gate and its last step completes the check
   `failure`, with the summary `The plan run ended before it finished publishing its
   result. Comment shipmate plan to plan again.`
@@ -428,9 +428,10 @@ A full re-run of a plan run completes its earlier attempt's open check
 `plan / summary` or `plan / gate-hold` completes the run's check if it is still
 open. A `plan / progress` that starts after its attempt's `plan / summary` ended
 creates no check and says so in a notice. One whose `plan / summary` ends while
-it creates the check completes it at once, `neutral`, unless that summary's
-finish already completed it, with the summary `The plan
-run ended before this check was created. Its result is on the pull request.`
+it creates the check completes it at once, unless that summary's finish already
+completed it: `failure` with `plan / gate-hold`'s summary when `plan / summary`
+failed or was cancelled, else `neutral` with the summary `The plan run ended
+before this check was created. Its result is on the pull request.`
 
 It is not a commit status, never writes or holds `shipmate / gate`, and is not
 a required check. It is display only: nothing reads it to decide, no job waits
