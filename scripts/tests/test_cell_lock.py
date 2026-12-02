@@ -790,6 +790,61 @@ def test_a_502_chunk_read_back_absent_still_gets_its_delete_after_the_confirmed_
     assert gh.drained()
 
 
+def test_a_502_then_a_throttle_without_a_wait_still_cleans_the_create(ticks, monkeypatch):
+    """Budget spent. Send 1 answers 502 and reads back absent; send 2 is throttled with no wait
+    left. The 502 may still land, so the create gets its conditional delete. Mutation: judge by
+    the last failed call alone (`only[0] = throttled`) -- the delete is never sent."""
+    monkeypatch.setattr(_shipmate, "_rate_limit_waits", _shipmate.RATE_LIMIT_WAITS)
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY, THROTTLED)
+    gh.on(listing("shipmate/locks/dev/"), "[]", "[]").on(dels((AUTH_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        "::error::could not lock 1 cell(s) of pull request #7: updateRefs failed after 2 "
+        f"send(s): {WHY_THROTTLED}"
+    )
+    assert (ticks, gh.drained()) == ([2], True)
+
+
+def test_a_502_then_a_throttle_refused_by_another_holder_still_cleans_the_create(
+    ticks, monkeypatch
+):
+    """As above, but send 2's read-back finds #12 holding AUTH. Mutation: judge by the last
+    failed call alone (`only[0] = throttled`) -- the conditional delete is never sent."""
+    monkeypatch.setattr(_shipmate, "_rate_limit_waits", _shipmate.RATE_LIMIT_WAITS)
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY, THROTTLED)
+    held = refs((AUTH_REF, HELD))
+    gh.on(listing("shipmate/locks/dev/"), "[]", held, held)
+    gh.on(commit_read(HELD), commit(HELD, message(12, "dev", "stacks/auth")))
+    gh.on(dels((AUTH_REF, NEW)), FAIL)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
+    assert type(exc.value) is _shipmate.Refused
+    assert exc.value.code == AUTH_REFUSAL_12
+    assert (ticks, gh.drained()) == ([2], True)
+
+
+def test_an_unreadable_state_names_a_create_whose_delete_read_absent_as_maybe_held(one_send):
+    """AUTH re-entered and DNS created in one call left at its source; DNS's conditional delete
+    fails and reads absent, which confirms no release. Mutation: count a delete read absent as
+    confirmed (`read + deleted` into `confirmed`) -- the refusal claims created locks
+    released."""
+    gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
+    gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)), refs((AUTH_REF, OLD)))
+    gh.on(dels((DNS_REF, NEW)), FAIL).on(PR_STATE_READ, FAIL)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        f"::error::could not lock 2 cell(s) of pull request #7: {WHY_FAIL}\n::error::the state "
+        "of pull request #7 could not be read (::error::command failed (1): gh api); the cell "
+        f"locks it re-entered are kept, and {DNS_REF} may still be held\n::error::pull request "
+        "#7 holds each cell lock left: its next apply re-enters it, and its merge or close "
+        "releases it"
+    )
+    assert gh.drained()
+
+
 def test_a_malformed_response_refuses_before_any_ref_write():
     """Mutation: catch only `SystemExit` in `acquire` -- the KeyError escapes."""
     gh = acquire_gh(AUTH)
@@ -990,8 +1045,9 @@ def test_a_refusal_with_an_unreadable_state_keeps_the_reentered_lock():
     assert type(exc.value) is SystemExit
     assert exc.value.code == (
         f"{DNS_REFUSAL}\n::error::the state of pull request #7 could not be read (::error::"
-        "command failed (1): gh api); the cell locks this run created are released and those "
-        "it re-entered are kept"
+        f"command failed (1): gh api); the cell locks it re-entered are kept, and {DNS_REF} may "
+        "still be held\n::error::pull request #7 holds each cell lock left: its next apply "
+        "re-enters it, and its merge or close releases it"
     )
     assert gh.drained()
 
