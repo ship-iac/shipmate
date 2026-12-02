@@ -319,8 +319,8 @@ def test_a_terramate_200_verifies_extracts_checks_the_binary_and_adds_the_direct
     tmp_path, machine
 ):
     """Mutations: drop `--retry-all-errors`, `-L` or `--speed-time`, or add `--fail` (curl
-    argv); drop the `terramate --version` line (terramate argv); move the sha256 comparison
-    after `tar` (order); drop the step's `x64)` arm (the `x64` id).
+    argv); replace the `terramate --version` assignment with `got="$v"` (terramate argv); move
+    the `release_archive` call after `tar` (order); drop the step's `x64)` arm (the `x64` id).
     """
     t = _TOOLS["terramate"]
     r, runner_temp, logs = _install_terramate(tmp_path, "200", 0, machine=machine)

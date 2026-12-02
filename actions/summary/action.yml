@@ -213,7 +213,8 @@ runs:
         }
         ended="re-plan this pull request (comment shipmate plan or push): its plan run ended before writing a final gate"
         # A head the pull request has left is not the one it merges, so this run writes nothing on
-        # it. Degrades: if the read fails, warn and continue the publish on this run's head.
+        # it. Degrades: if the read fails, warn and continue the publish on this run's head, which
+        # the publish hold and the gate still cover.
         if live=$(python3 "$gate_status" moved "$SHIPMATE_HEAD_SHA" "$SHIPMATE_PR_NUMBER" 2>moved.err); then
           cat moved.err >&2
           if [ -n "$live" ]; then

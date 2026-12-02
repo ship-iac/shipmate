@@ -10,7 +10,8 @@ refuses to green. When the plan job was cancelled after that hold, `Create/refre
 final gate and turns the publish hold `failure` (`gate-status end`).
 
 First it reads the pull request (`gate-status moved`): on a head the pull request has left it
-writes nothing and sets `superseded` and `moved`; a failed read warns and publishes as before.
+writes nothing and sets `superseded` and `moved`; a failed read warns and continues the publish on
+this run's head.
 Before the hold it refuses, writing nothing, when a newer plan run of the head holds the gate
 anywhere in its status history or published an apply check, so an older run (a first attempt or a
 re-run) never replaces a newer run's gate or checks. That refusal ends the step green with a notice
