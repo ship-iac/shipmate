@@ -1861,8 +1861,9 @@ what a push-triggered plan authors: the plan comment, the per-cell plan
 checks, the plan artifacts an apply consumes, and `shipmate / gate` (§Plan
 comment; a dispatched run's cell checks reach the pull request head as
 App-authored mirrors, described with the App identities below). It differs in
-two ways: a run that plans no cell still posts the `⚪ nothing planned`
-comment, and a run that ends without writing its plan comment, and was neither
+two ways: a run that plans no cell still posts its plan comment, whose verdict is
+`⚪ nothing planned` when no cell is behind the base and a `⏪ nothing planned`
+verdict otherwise (§Plan comment, Verdict line), and a run that ends without writing its plan comment, and was neither
 cancelled nor superseded, posts the outcome reply (§Outcome reply).
 It takes no arguments — there is one plan of record per head commit, and a
 run holding a single environment's artifacts would leave every other
@@ -3645,7 +3646,8 @@ The nine jobs:
   what creates the pending `apply / <env> / <stack>` checks, the plan
   comment, and the `shipmate / gate` status, and — on an `on-demand` run — the
   mirror of this run's completed `plan / ` checks onto the pull request's
-  head and the `⚪ nothing planned` comment when no cell was planned. It
+  head and the plan comment when no cell was planned (`⚪ nothing planned`, or a
+  `⏪ nothing planned` verdict when a cell is behind the base). It
   outputs what its comment write did (`upsert`) and whether the run was
   superseded (`superseded`), which `outcome` reads. Two steps after it, shown
   on the run page, publish whether the plan changed an `auto` environment by which
@@ -4458,9 +4460,9 @@ and `lost` outputs, which the same rule reads.
 - **Verdict line.** `⏪ nothing planned: the branch conflicts with <base> (update
   the branch from <base>)` when `detect` found changed cells and the merge of the
   base conflicts, so it planned none (a run with no changed cell never merges the
-  base and posts `⚪ nothing planned`), `⏪ nothing planned: <n> cell(s) behind
+  base, so it has no behind cell), `⏪ nothing planned: <n> cell(s) behind
   <base>` when the run planned no cell and found behind cells (Behind cells,
-  below), `⚪ nothing planned` when it planned no cell and found none (an autoplan posts it only
+  below), `⚪ nothing planned` when it planned no cell and found no behind cell (an autoplan posts it only
   under the exceptions above, a `shipmate plan` command always), `🟢 no changes`
   when no cell changes, else `🟡 N of M cells change`, then
   `at [<sha7>](<commit url>) in [run #<n>](<run url>)`. `<sha7>` is the first

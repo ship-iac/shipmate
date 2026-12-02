@@ -1354,11 +1354,16 @@ step: `the reviewed plan artifact '<artifact>' of plan run <run> could not be
 downloaded after <n> attempt(s): <gh text>. The reviewed plan is kept: <remedy>.`
 Nothing was applied. `<gh text>` is `gh run download`'s error with the query of
 each URL removed, since a storage URL is signed there. gh's first `HTTP <status>`
-decides: the cell retries `HTTP 429`, an `HTTP 403` naming a rate limit and any
-HTTP 5xx, and refuses at once on any other 4xx, whatever its body says. An error
-with no HTTP status is retried when it is a timeout, a refused or dropped
-connection or a `secondary rate limit`. Retries last up to 8 minutes from the
-first attempt; any other error refuses at once. The reviewed plan stays in its plan run, so
+decides, read from its own line: the cell retries `HTTP 429`, an `HTTP 403` whose
+line says `API rate limit exceeded`, `API rate limit already exceeded` or
+`exceeded a secondary rate limit`, and any HTTP 5xx, and refuses at once on any
+other 4xx, whatever its body says. An error with no HTTP status is retried when it
+matches the engine's transient patterns (for example `Something went wrong`, a
+network timeout, or a refused or dropped connection) or names one of those rate
+limits. Retries last up to 8 minutes from the first attempt. An attempt with more
+than 4 minutes left stops 2 minutes early, so a stalled download ends `timed out
+after <n> s` and is retried once; a later one may run to the deadline. Any other
+error refuses at once. The reviewed plan stays in its plan run, so
 `<remedy>` names the path that started the apply:
 
 | Path | `<remedy>` |
@@ -1377,7 +1382,8 @@ Act on `<gh text>`:
 - **`gh exited <code> with no message`, or any other text.** Read the text;
   follow `<remedy>` once its cause is fixed.
 
-When the step fails without a refusal, for example when gh crashes, the cell's
+When the step fails without a refusal, for example on an unexpected error in the
+download script such as a file move failing, the cell's
 blocked reason reads `the reviewed plan could not be downloaded; see the job log.
 The reviewed plan is kept: <remedy>` wherever that cell's result is published, and
 the job log holds the cause. A merge deploy posts no apply result comment, and a
@@ -1399,7 +1405,7 @@ refusal names a re-plan:
   already has. Remove <path> from the branch, then re-plan (comment shipmate plan
   or push), or after the merge open a new pull request that removes it and touches
   the stack.` A plan file would replace a path of the checkout, or pass through a
-  symlink in it, which `<path>` then names. The plan artifact comes from a job that ran pull-request code,
+  symlink or a non-directory in it, which `<path>` then names. The plan artifact comes from a job that ran pull-request code,
   so it never overwrites checkout files.
 
 ### `reviewed plan artifact ... is missing or expired`
@@ -1410,8 +1416,11 @@ expired (<gh text>). Re-plan (comment shipmate plan or push), or after the merge
 open a new pull request touching the stack.` Nothing was applied. gh reported
 that plan run `<run>` holds no unexpired artifact of that name
 (`no artifact matches any of the names or patterns provided` or `no valid
-artifacts found to download`), or its archive download answered
-`error downloading <artifact>: HTTP 410`: the artifact expired under the repository's
+artifacts found to download` as a line of a text with no `HTTP <status>`), or the
+artifact API's archive download answered `HTTP 410` (the request URL that ends
+gh's status line is `/repos/<owner>/<repo>/actions/artifacts/<id>/zip`, under
+`/api/v3` on GitHub Enterprise Server, on `api.github.com` or the host of
+`GITHUB_API_URL`): the artifact expired under the repository's
 artifact retention, or was deleted. No repeat of the apply can find it. Re-plan
 (comment `shipmate plan` or push on an open pull request), or after the merge
 open a new pull request touching the stack.
@@ -3129,8 +3138,9 @@ is queued as `Behind <base>: update the branch`, and the gate is `pending`,
 cell behind, the verdict is `⏪ nothing planned: <n> cell(s) behind <base>`; when
 the merge of the base conflicts, it is `⏪ nothing planned: the branch conflicts
 with <base> (update the branch from <base>)`, with no line per cell. Only a plan
-with changed cells merges the base: one with no changed cell posts `⚪ nothing
-planned`. The
+with changed cells merges the base. A plan with no changed cell never does, so it
+has no behind cell and its verdict is `⚪ nothing planned`; whether an autoplan
+writes that comment follows [A pull request planned zero cells](#a-pull-request-planned-zero-cells). The
 base changed the stack, files it depends on such as a module it sources, a
 `watch` file, or removed a whole stack nested in it, after the branch left it, or the merge of
 the base into the branch conflicts, so the cell was not planned and no apply of
@@ -3157,9 +3167,12 @@ raised a warning on that run outside the repository-settings probes and the
 engine release check, the pull request changes a stack with no `env/*` tag
 that is not local, it removes one `env/*` tag from a stack that keeps another
 (the lost pairs line), or a `shipmate plan` command started the run, any
-of which still posts one, headlined `⚪ nothing planned` — and the gate goes
-green over no work, unless an earlier plan's apply check is still open on the
-head (§The gate is pending over an earlier plan's apply checks, above).
+of which still posts one, headlined `⚪ nothing planned` when no cell is behind
+the base (otherwise a `⏪ nothing planned` verdict, see [A cell is behind the
+base](#a-cell-is-behind-the-base)). With no cell behind, the gate goes green over
+no work, unless an earlier plan's apply check is still open on the head (§The gate
+is pending over an earlier plan's apply checks, above); a behind cell keeps it
+`pending`.
 The skipped plan job's one check shows its name expression literally,
 `plan / ${{ matrix.environment }} / ${{ matrix.stack }}`, skipped; GitHub
 renders a skipped matrix job that way.
