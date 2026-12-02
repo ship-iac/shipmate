@@ -15,9 +15,10 @@ twice, or whose cells do not include the ref's, reads as a lock of unknown holde
 `evict` releases.
 
 Every delete and replace is GraphQL `updateRefs` conditional on the sha read (`beforeOid`), so
-two releasers cannot delete a lock taken after the one they read. `updateRefs` answers a stale
-sha, a missing ref and a server fault with the same untyped error, so each error re-reads the
-ref and decides from what is there.
+two releasers cannot delete a lock taken after the one they read. One call carries up to `CHUNK`
+refs and applies all or none. `updateRefs` answers a stale sha, a missing ref and a server fault
+with the same untyped error, so each failed call re-reads its refs and decides from what is
+there (`_send`).
 
 Subcommands, each reading the environment, printing `::notice::` lines and refusing with
 `::error::` (also written to the step output `refusal`, with `refused_by_rule=true` for an
@@ -74,11 +75,13 @@ import hashlib
 import json
 import os
 import sys
+import time
 import urllib.parse
 from collections.abc import Iterable
 
 from _shipmate import (
     ENV_NAME_RULE,
+    RATE_LIMIT_WAIT,
     READ_ERRORS,
     REASON_CAP,
     SHIPMATE_WORKFLOW,
@@ -96,14 +99,18 @@ from _shipmate import (
     holder_dispatch_runs,
     is_env_name,
     is_head_sha,
+    is_rate_limited,
     is_run_id,
     listed_jobs,
     live_push_runs,
     lock_wait_remedy,
     lock_who,
+    note_retry,
     one_line,
+    rate_limit_wait,
     retried,
     run_annotated,
+    sleep,
     stacked_through,
     status_text,
     write_outputs,
@@ -117,10 +124,20 @@ ZERO = "0" * 40
 _KEYS = {"pr", "acquisition", "cells"}
 _CELL_KEYS = {"env", "stack"}
 UPDATE_REFS = (
-    "mutation($repo: ID!, $name: GitRefname!, $before: GitObjectID!, $after: GitObjectID!, "
-    "$force: Boolean!) { updateRefs(input: {repositoryId: $repo, refUpdates: [{name: $name, "
-    "beforeOid: $before, afterOid: $after, force: $force}]}) { clientMutationId } }"
+    "mutation($repo: ID!, $updates: [RefUpdate!]!) { updateRefs(input: {repositoryId: $repo, "
+    "refUpdates: $updates}) { clientMutationId } }"
 )
+GRAPHQL_INPUT = ["gh", "api", "graphql", "-H", "Content-Type: application/json", "--input", "-"]
+#: gh's stdout for an applied `updateRefs`, probed; anything else on a zero exit is a failure.
+_APPLIED = {"data": {"updateRefs": {"clientMutationId": None}}}
+#: Refs per `updateRefs` call: 50 took about 4-5 s, inside the gateway's 10 s cut-off (probed).
+CHUNK = 50
+#: Seconds from the start of a write for resends, and the extra seconds cleanup gets after it.
+WRITE_DEADLINE = 300
+CLEANUP_DEADLINE = 120
+#: The waits before each resend of a refused call, then the last one again until the deadline.
+SEND_DELAYS = (2, 5, 10, 20, 30)
+_clock = time.monotonic
 PR_STATE = (
     "query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) "
     "{ pullRequest(number: $pr) { state headRefOid timelineItems(itemTypes: [CLOSED_EVENT], "
@@ -195,10 +212,16 @@ def _env(env):
 
 def _refs(repo, prefix, run):
     """`{ref: sha}` of every ref starting `refs/<prefix>`. matching-refs answers an absent ref
-    with `[]`, so absence is data, not a status to parse. Refuses a ref that targets anything
-    but a commit: `updateRefs` cannot delete it, so no release or eviction can clear it."""
+    with `[]`, so absence is data, not a status to parse; an answer that is not a list refuses.
+    Refuses a ref that targets anything but a commit: `updateRefs` cannot delete it, so no
+    release or eviction can clear it."""
+    listed = gh_json(f"repos/{repo}/git/matching-refs/{prefix}", run)
+    if not isinstance(listed, list):
+        raise SystemExit(
+            f"::error::matching-refs answered {one_line(json.dumps(listed))}, not a list"
+        )
     out = {}
-    for e in gh_json(f"repos/{repo}/git/matching-refs/{prefix}", run):
+    for e in listed:
         if e["object"]["type"] != "commit":
             raise SystemExit(
                 f"::error::the cell lock ref {e['ref']} targets a {e['object']['type']}, not a "
@@ -257,55 +280,131 @@ def _repo_id(repo, run):
     return retried(lambda: run(["gh", "api", f"repos/{repo}", "--jq", ".node_id"])).strip()
 
 
-def _update(repo, ref, before, after, force, run):
-    """Whether `updateRefs` moved `ref` from `before` to `after`. `gh api graphql` exits
-    nonzero on a GraphQL error, so `run` raises for every refusal."""
-    node = _repo_id(repo, run)
+def _batch(repo, updates, run):
+    """Send one `updateRefs` call applying `updates`, `{name, beforeOid, afterOid, force}` each,
+    all or none. The body goes on stdin: `CHUNK` refs exceed what one argv value should carry.
+    Raises on a nonzero exit and on a zero exit whose stdout is not the success body."""
+    variables = {"repo": _repo_id(repo, run), "updates": updates}
+    out = run(GRAPHQL_INPUT, stdin=json.dumps({"query": UPDATE_REFS, "variables": variables}))
     try:
-        run(
-            ["gh", "api", "graphql", "-f", f"query={UPDATE_REFS}", "-f", f"repo={node}"]
-            + ["-f", f"name={ref}", "-f", f"before={before}", "-f", f"after={after}"]
-            + ["-F", f"force={'true' if force else 'false'}"]
-        )
-    except SystemExit:
-        return False
-    return True
+        applied = json.loads(out) == _APPLIED
+    except ValueError:
+        applied = False
+    if not applied:
+        raise SystemExit(f"::error::updateRefs answered {one_line(out)!r}, not its success body")
+
+
+class _Unsent(SystemExit):
+    """`_send`'s failure: `why` without the `::error::` prefix, `left` the updates whose refs
+    still sat at their source when it stopped, or every update sent when the read-back failed."""
+
+    def __init__(self, why, left):
+        super().__init__(f"::error::{why}")
+        self.why, self.left = why, left
+
+
+def _seen(repo, chunk, run, why):
+    """`{ref: sha}` under each environment prefix of `chunk` (an absent ref is missing). A read
+    that fails or is malformed raises `_Unsent` over the whole chunk, `why` first."""
+    prefixes = {u["name"].removeprefix("refs/").rpartition("/")[0] + "/" for u in chunk}
+    seen = {}
+    try:
+        for prefix in sorted(prefixes):
+            seen.update(_refs(repo, prefix, run))
+    except READ_ERRORS as exc:
+        why = f"{why}\n::error::could not read the cell lock refs back: {_why(exc)}"
+        raise _Unsent(why, chunk) from None
+    return seen
+
+
+def _send(repo, chunk, run, classify, deadline):
+    """Send `chunk` through `_batch` until a call succeeds; returns the updates that call
+    applied. After each failed call, a secondary-limit one included, the refs are read back
+    (`_seen`) and `classify(chunk, seen)` answers `("done", _)`, which returns [], or
+    `("retry", updates)`, the updates to resend with their original `beforeOid`; it may raise.
+    A resend waits `rate_limit_wait` after a secondary-limit failure, else the next of
+    `SEND_DELAYS`. Raises `_Unsent` when the budget is spent or the wait would end after
+    `deadline` (a `_clock` reading): the chunk's first send is never held, so later chunks
+    still run."""
+    delays = iter(SEND_DELAYS)
+    sends = 0
+    while True:
+        sends += 1
+        try:
+            _batch(repo, chunk, run)
+            return chunk
+        except SystemExit as exc:
+            error = exc
+        why = f"updateRefs failed after {sends} send(s): {_why(error)}"
+        verdict, chunk = classify(chunk, _seen(repo, chunk, run, why))
+        if verdict == "done":
+            return []
+        throttled = is_rate_limited(error)
+        wait = RATE_LIMIT_WAIT if throttled else next(delays, SEND_DELAYS[-1])
+        if _clock() + wait > deadline or (throttled and not rate_limit_wait(error)):
+            raise _Unsent(why, chunk)
+        if not throttled:
+            note_retry(error)
+            sleep(wait)
+
+
+def _at_source(chunk, seen):
+    """`_delete`'s classification: resend only refs still at their `beforeOid`. A moved ref is
+    not ours; an absent one may be another releaser's delete, so neither is reported gone."""
+    left = [u for u in chunk if seen.get(u["name"]) == u["beforeOid"]]
+    return ("retry" if left else "done"), left
 
 
 def _cell(lock):
     return f"`{lock.env}` / `{lock.stack}`" if lock.pr is not None else lock.ref
 
 
-def delete(repo: str, lock: Lock, *, run=_run) -> bool:
-    """Delete `lock` if its ref still targets `lock.sha`. True when deleted, False when the
-    ref is absent or moved on (not ours); refuses when it still targets `lock.sha`."""
-    if _update(repo, lock.ref, lock.sha, ZERO, False, run):
-        return True
-    if _ref_sha(repo, lock.ref, run) == lock.sha:
-        raise SystemExit(
-            f"::error::could not release the cell lock {lock.ref} of {_cell(lock)}; it is "
-            f"still held at {lock.sha}"
+def _delete(repo, locks, run, deadline):
+    """Delete each of `locks` whose ref still targets its sha, `CHUNK` per call (`_send`),
+    chunks one after another. Returns (locks a successful call deleted, [(lock, why)] for each
+    left at its sha at `deadline` or behind a failed read-back); a refused chunk does not stop
+    the rest. The repository id is read once before any send; its failure raises."""
+    if not locks:
+        return [], []
+    _repo_id(repo, run)
+    by_ref = {lock.ref: lock for lock in locks}
+    updates = [
+        {"name": lock.ref, "beforeOid": lock.sha, "afterOid": ZERO, "force": False}
+        for lock in locks
+    ]
+    gone, refused = [], []
+    for i in range(0, len(updates), CHUNK):
+        try:
+            sent = _send(repo, updates[i : i + CHUNK], run, _at_source, deadline)
+        except _Unsent as exc:
+            refused += [(by_ref[u["name"]], exc.why) for u in exc.left]
+        else:
+            gone += [by_ref[u["name"]] for u in sent]
+    return gone, refused
+
+
+def _unreleased(refused):
+    """The refusal over `refused`, `[(lock, why)]`: a headline with the first reason, then one
+    error per lock, its reason added when it differs from the first."""
+    first = refused[0][1]
+    lines = [f"::error::could not release {len(refused)} cell lock(s): {first}"]
+    for lock, why in refused:
+        lines.append(
+            f"::error::{lock.ref} of {_cell(lock)} at {lock.sha} was not released"
+            + ("" if why == first else f": {why}")
         )
-    return False
+    return "\n".join(lines)
 
 
 def _rollback(repo, locks, reason, run):
-    """`reason`, after deleting each of `locks`, joined with any delete's own refusal. The
-    repository id is read once before the deletes; when that read fails, its failure joins
-    `reason` and no delete is sent."""
-    reasons = [reason]
+    """`reason`, after deleting each of `locks` (`_delete`, `CLEANUP_DEADLINE` from now),
+    joined with the refusal naming each lock left. When the repository id read fails, its
+    failure joins `reason` and no delete is sent."""
     try:
-        if locks:
-            _repo_id(repo, run)
+        _, refused = _delete(repo, locks, run, _clock() + CLEANUP_DEADLINE)
     except SystemExit as exc:
-        reasons.append(exc.code)
-        locks = []
-    for lock in locks:
-        try:
-            delete(repo, lock, run=run)
-        except SystemExit as exc:
-            reasons.append(exc.code)
-    return "\n".join(map(str, reasons))
+        return f"{reason}\n{exc.code}"
+    return f"{reason}\n{_unreleased(refused)}" if refused else str(reason)
 
 
 def _install(repo, cell, pr, acquisition, tree, run):
@@ -355,7 +454,13 @@ def _install(repo, cell, pr, acquisition, tree, run):
     if held.pr != pr:
         who = lock_who(held.pr)
         raise Refused(f"::error::{where} is locked by {who}; {lock_wait_remedy(who, env)}")
-    if _update(repo, ref, sha, mine.sha, True, run) or _ref_sha(repo, ref, run) == mine.sha:
+    _repo_id(repo, run)
+    try:
+        _batch(repo, [{"name": ref, "beforeOid": sha, "afterOid": mine.sha, "force": True}], run)
+        return mine, False
+    except SystemExit:
+        pass
+    if _ref_sha(repo, ref, run) == mine.sha:
         return mine, False
     raise SystemExit(f"::error::could not re-enter the lock on {where}: replacing {ref} failed")
 
@@ -471,23 +576,7 @@ def release(repo, pr: int, *, pending=None, closed_at=None, run=_run):
             return ag.check_name(lock.stack, lock.env) in pending
         return state == "OPEN" and _when(lock.committed_at) > _when(closed_at)
 
-    return _delete_each(repo, [lock for lock in mine if not keep(lock)], run)
-
-
-def _delete_each(repo, locks, run):
-    """Delete each of `locks`. Returns (deleted locks, [(lock, refusal)]): a refusal does not
-    stop the rest. The repository id is read once before the deletes; when that read fails, it
-    raises and no delete is sent."""
-    if locks:
-        _repo_id(repo, run)
-    gone, refused = [], []
-    for lock in locks:
-        try:
-            if delete(repo, lock, run=run):
-                gone.append(lock)
-        except SystemExit as exc:
-            refused.append((lock, exc.code))
-    return gone, refused
+    return _delete(repo, [lock for lock in mine if not keep(lock)], run, _clock() + WRITE_DEADLINE)
 
 
 class Blocked(SystemExit):
@@ -535,7 +624,7 @@ def evict(repo, env: str, pr: int, stacks: set[str], head_ref, default_branch, *
         raise (Blocked if blocked else SystemExit)(_refusal(blocked + unread))
     if held:
         _refuse_live_runs(repo, env, set(held), run)
-    return _delete_each(repo, locks, run)
+    return _delete(repo, locks, run, _clock() + WRITE_DEADLINE)
 
 
 def blocking(stacked, unknown):
@@ -715,7 +804,7 @@ def _release_cmd(repo, pr, run):
         raise SystemExit(f"::error::SHIPMATE_MERGED must be true or false (got: {merged!r})")
     print(f"::notice::released {len(gone)} cell lock(s) of pull request #{pr}")
     if refused:
-        raise SystemExit("\n".join(code for _, code in refused))
+        raise SystemExit(_unreleased(refused))
 
 
 def _evict_cmd(repo, pr, run):
@@ -746,7 +835,7 @@ def _evict_cmd(repo, pr, run):
     write_outputs(evicted=cells(gone), refused=cells(lock for lock, _ in refused))
     print(f"::notice::evicted {len(gone)} cell lock(s) in {env}")
     if refused:
-        raise SystemExit("\n".join(code for _, code in refused))
+        raise SystemExit(_unreleased(refused))
 
 
 def _marks_cmd(repo, pr, run):

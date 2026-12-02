@@ -169,15 +169,16 @@ class Refused(SystemExit):
     apart from a failed setup, tool or API call. Its code is the `::error::` string."""
 
 
-def _run(args):
-    """stdout of `args` through `run`, its failure re-raised as an ::error:: annotation.
+def _run(args, stdin=None):
+    """stdout of `args` through `run`, `stdin` passed on, its failure re-raised as an ::error::
+    annotation.
     `run` stays unprefixed for the hand-run scripts that share it.
 
     Homed here because every CI script already imports this module, so reaching it takes no
     `_load` chain.
     """
     try:
-        return run(args)
+        return run(args, stdin=stdin)
     except SystemExit as e:
         raise SystemExit(f"::error::{e}") from None
 
@@ -261,7 +262,7 @@ def no_retries():
 #: The wait before a rate-limited retry: gh's stderr carries no `Retry-After` header, and GitHub
 #: sent `Retry-After: 60` on a probed secondary-limit 403.
 RATE_LIMIT_WAIT = 60
-#: The waits one process may spend across all its `create_retried` and `write_retried` writes.
+#: The waits one process may spend across all its `rate_limit_wait` callers.
 RATE_LIMIT_WAITS = 3
 _rate_limit_waits = 0
 #: `apply-gate`'s deferred verdict per `(repo, run id, run attempt)` of an ended autoplan run.
@@ -278,27 +279,35 @@ def is_rate_limited(exc):
     return "secondary rate limit" in "\n".join(exc.code.splitlines()[1:])
 
 
+def rate_limit_wait(exc):
+    """Whether `exc`, a failed write's `SystemExit`, was caused by GitHub's secondary rate limit
+    (`is_rate_limited`) with a wait left in the process's budget of `RATE_LIMIT_WAITS`. When it
+    was, one wait is spent: noted as one `::notice::` on stderr, then slept (`RATE_LIMIT_WAIT`)."""
+    global _rate_limit_waits
+    if _rate_limit_waits >= RATE_LIMIT_WAITS or not is_rate_limited(exc):
+        return False
+    _rate_limit_waits += 1
+    write = str(exc.code).removeprefix("::error::").splitlines()[0]
+    note = f"waiting {RATE_LIMIT_WAIT} s for GitHub's secondary rate limit, then retrying: "
+    sys.stderr.write(f"::notice::{command_data(note + write)}\n")
+    sys.stderr.flush()
+    _sleep(RATE_LIMIT_WAIT)
+    return True
+
+
 def create_retried(fn, *, before_retry=None):
-    """`fn()`, a POST that creates, called again `RATE_LIMIT_WAIT` seconds after each failure that
-    GitHub's secondary rate limit caused (`is_rate_limited`), each wait noted as one `::notice::`
-    on stderr. A refused write created nothing, so the retry cannot duplicate; a transient
+    """`fn()`, a POST that creates, called again after each wait `rate_limit_wait` spends on its
+    failure. A refused write created nothing, so the retry cannot duplicate; a transient
     failure is never retried, because that write may have landed. `before_retry`, when given,
     runs after each wait and may raise to stop. The waits draw on one budget of
     `RATE_LIMIT_WAITS` per process, not per write; a failure once it is spent, and any other
     `SystemExit`, re-raises unchanged."""
-    global _rate_limit_waits
     while True:
         try:
             return fn()
         except SystemExit as e:
-            if _rate_limit_waits >= RATE_LIMIT_WAITS or not is_rate_limited(e):
+            if not rate_limit_wait(e):
                 raise
-            _rate_limit_waits += 1
-            write = str(e.code).removeprefix("::error::").splitlines()[0]
-            note = f"waiting {RATE_LIMIT_WAIT} s for GitHub's secondary rate limit, then retrying: "
-            sys.stderr.write(f"::notice::{command_data(note + write)}\n")
-            sys.stderr.flush()
-        _sleep(RATE_LIMIT_WAIT)
         if before_retry:
             before_retry()
 

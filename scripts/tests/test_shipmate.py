@@ -179,6 +179,21 @@ def test_run_annotates_the_shared_runners_failure(monkeypatch, capsys):
     assert capsys.readouterr().err == ""
 
 
+def test_run_sends_stdin_to_the_child(monkeypatch):
+    """Mutation: call `run(args)` in `_run`, dropping `stdin` -- the child gets no input."""
+    seen = []
+
+    def fake_subprocess_run(args, capture_output=False, input=None, env=None):
+        seen.append(input)
+        return subprocess.CompletedProcess(args, 0, b"out", b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
+    assert (_run(["gh", "api", "graphql", "--input", "-"], stdin='{"a": 1}'), seen) == (
+        "out",
+        [b'{"a": 1}'],
+    )
+
+
 def test_run_hands_env_to_the_child(monkeypatch):
     """Mutation: drop the `env=` pass-through from `run`'s `subprocess.run` call -- the child
     gets no `env` and `seen` reads `[None]`."""
