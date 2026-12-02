@@ -1,5 +1,5 @@
 name: shipmate apply-run-check
-description: Show a running apply run as the `shipmate / apply run` check on the pull request head (scripts/apply-run-check). `start` creates the check in progress and completes the open checks of apply runs that ended without completing theirs; `finish` completes this run's check. Mints a shipmate App installation token with checks write and actions read. Display only, so every caller degrades a failure.
+description: Show a running apply or plan run as the `shipmate / apply run` or `shipmate / plan run` check on the pull request head (scripts/apply-run-check). `start` creates the check in progress, outputs its id, and completes the open checks of runs of its kind that ended without completing theirs; `finish` completes this run's check, or the one `check-id` names. Mints a shipmate App installation token with checks write and actions read. Display only, so every caller degrades a failure.
 inputs:
   mode:
     description: "`start` or `finish`."
@@ -7,12 +7,28 @@ inputs:
   head-sha:
     description: The pull request head SHA the check is on.
     required: true
+  kind:
+    description: "`apply` (`shipmate / apply run`) or `plan` (`shipmate / plan run`)."
+    default: apply
+  conclusion:
+    description: "`finish` only: `success`, `failure`, `cancelled` or `neutral`."
+    default: neutral
+  check-id:
+    description: "`finish` only: the id `start` output, or empty to list this run's."
+    default: ""
+  superseded:
+    description: "`finish` only: `true` titles a plan check `Plan superseded`."
+    default: "false"
   app-id:
     description: shipmate App id (a repo/org variable, not a secret).
     required: true
   private-key:
     description: shipmate App private key (from the shipmate-engine environment secret).
     required: true
+outputs:
+  check-id:
+    description: "`start` only: the id of the check it created."
+    value: ${{ steps.check.outputs.check-id }}
 runs:
   using: composite
   steps:
@@ -30,11 +46,18 @@ runs:
         permission-checks: write
         # The sweep reads each linked run; a private repository refuses that without it.
         permission-actions: read
-    - name: Create or complete the apply run check
+    - name: Create or complete the run check
+      id: check
       shell: bash
       env:
         GH_TOKEN: ${{ steps.token.outputs.token }}
         SHIPMATE_APP_ID: ${{ inputs.app-id }}
         MODE: ${{ inputs.mode }}
         HEAD_SHA: ${{ inputs.head-sha }}
-      run: python3 "$GITHUB_ACTION_PATH/../../scripts/apply-run-check" "$MODE" "$HEAD_SHA"
+        KIND: ${{ inputs.kind }}
+        CONCLUSION: ${{ inputs.conclusion }}
+        CHECK_ID: ${{ inputs.check-id }}
+        SUPERSEDED: ${{ inputs.superseded }}
+      run: >-
+        python3 "$GITHUB_ACTION_PATH/../../scripts/apply-run-check" "$MODE" "$HEAD_SHA"
+        --kind "$KIND" --conclusion "$CONCLUSION" --check-id "$CHECK_ID" --superseded "$SUPERSEDED"

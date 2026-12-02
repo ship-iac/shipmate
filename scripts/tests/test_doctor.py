@@ -2333,6 +2333,13 @@ def test_harvest_pending_ignores_the_apps_running_apply_run_check():
     )
 
 
+def test_harvest_pending_ignores_the_apps_running_plan_run_check():
+    """Mutation: skip only `shipmate / apply run` -- True."""
+    lines = ['{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED]
+    check = _run_check(True, "in_progress", name="shipmate / plan run")
+    assert doctor.harvest_pending([*lines, check], app_id=_APP_ID) is False
+
+
 def test_harvest_pending_counts_a_queued_github_actions_run_named_as_the_run_check():
     """Mutation: skip `shipmate / apply run` whoever authored it -- False."""
     lines = ['{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED]

@@ -39,6 +39,10 @@ ENGINE_ENV = "shipmate-engine"
 GATE_CONTEXT = "shipmate / gate"
 #: The App check that shows an apply run is running. `scripts/apply-run-check` is its one writer.
 RUN_CHECK = "shipmate / apply run"
+#: The App check that shows a dispatched plan run is running; the same writer.
+PLAN_RUN_CHECK = "shipmate / plan run"
+#: Both run checks: display only, each stays in progress for a whole run.
+RUN_CHECKS = (RUN_CHECK, PLAN_RUN_CHECK)
 # Named `APP_KEY_NAME`, not `..._SECRET`: ruff's S105 hardcoded-password rule fires on a
 # "SECRET" token in the binding name, and this is a secret's *name*.
 APP_KEY_NAME = "SHIPMATE_APP_PRIVATE_KEY"

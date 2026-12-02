@@ -31,6 +31,22 @@ INPUTS = {
         "description": "The pull request head SHA the check is on.",
         "required": True,
     },
+    "kind": {
+        "description": "`apply` (`shipmate / apply run`) or `plan` (`shipmate / plan run`).",
+        "default": "apply",
+    },
+    "conclusion": {
+        "description": "`finish` only: `success`, `failure`, `cancelled` or `neutral`.",
+        "default": "neutral",
+    },
+    "check-id": {
+        "description": "`finish` only: the id `start` output, or empty to list this run's.",
+        "default": "",
+    },
+    "superseded": {
+        "description": "`finish` only: `true` titles a plan check `Plan superseded`.",
+        "default": "false",
+    },
     "app-id": {
         "description": "shipmate App id (a repo/org variable, not a secret).",
         "required": True,
@@ -59,15 +75,24 @@ STEPS = [
         },
     },
     {
-        "name": "Create or complete the apply run check",
+        "name": "Create or complete the run check",
+        "id": "check",
         "shell": "bash",
         "env": {
             "GH_TOKEN": "${{ steps.token.outputs.token }}",
             "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
             "MODE": "${{ inputs.mode }}",
             "HEAD_SHA": "${{ inputs.head-sha }}",
+            "KIND": "${{ inputs.kind }}",
+            "CONCLUSION": "${{ inputs.conclusion }}",
+            "CHECK_ID": "${{ inputs.check-id }}",
+            "SUPERSEDED": "${{ inputs.superseded }}",
         },
-        "run": 'python3 "$GITHUB_ACTION_PATH/../../scripts/apply-run-check" "$MODE" "$HEAD_SHA"',
+        "run": (
+            'python3 "$GITHUB_ACTION_PATH/../../scripts/apply-run-check" "$MODE" "$HEAD_SHA" '
+            '--kind "$KIND" --conclusion "$CONCLUSION" --check-id "$CHECK_ID" '
+            '--superseded "$SUPERSEDED"'
+        ),
     },
 ]
 
@@ -113,8 +138,19 @@ def _site(workflow, job):
 
 
 def test_the_action_inputs_are_whole():
-    """Mutation: drop `required: true` from `head-sha` -- red."""
+    """Mutations: drop `required: true` from `head-sha`; `kind` default `plan`; `conclusion`
+    default `success` -- each red."""
     assert action_yaml("apply-run-check")["inputs"] == INPUTS
+
+
+def test_the_action_outputs_the_created_check_id():
+    """Mutation: the output reads `steps.token.outputs.check-id` -- red."""
+    assert action_yaml("apply-run-check")["outputs"] == {
+        "check-id": {
+            "description": "`start` only: the id of the check it created.",
+            "value": "${{ steps.check.outputs.check-id }}",
+        }
+    }
 
 
 def test_the_action_steps_are_whole():
