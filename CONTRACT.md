@@ -4455,11 +4455,12 @@ writes `warned=false` and `warnings=0`. The build step records
 whether the unmanaged line and the lost pairs line rendered, as its `unmanaged`
 and `lost` outputs, which the same rule reads.
 
-- **Verdict line.** `⏪ nothing planned: the branch conflicts with <base>. Update
-  the branch from <base>.` when the run planned no cell because the merge of the
-  base conflicts, `⏪ nothing planned: <n> cell(s) behind <base>` when the run
-  planned no cell and found behind cells (Behind cells, below), `⚪ nothing
-  planned` when it planned no cell and found none (an autoplan posts it only
+- **Verdict line.** `⏪ nothing planned: the branch conflicts with <base> (update
+  the branch from <base>)` when `detect` found changed cells and the merge of the
+  base conflicts, so it planned none (a run with no changed cell never merges the
+  base and posts `⚪ nothing planned`), `⏪ nothing planned: <n> cell(s) behind
+  <base>` when the run planned no cell and found behind cells (Behind cells,
+  below), `⚪ nothing planned` when it planned no cell and found none (an autoplan posts it only
   under the exceptions above, a `shipmate plan` command always), `🟢 no changes`
   when no cell changes, else `🟡 N of M cells change`, then
   `at [<sha7>](<commit url>) in [run #<n>](<run url>)`. `<sha7>` is the first
@@ -4467,8 +4468,8 @@ and `lost` outputs, which the same rule reads.
   `<server>/<owner>/<repo>/commit/<sha>`; `<n>` is the run number and
   `<run url>` the run's page. When that commit is not a 40-character lowercase
   hex SHA the line ends `at an unknown commit in [run #<n>](<run url>)`. The
-  line reads the cells only: every failed plan job holds the gate, and a held
-  gate posts the held body instead. With no cell, the skipped `plan` matrix
+  line reads the cells and the behind report: every failed plan job holds the
+  gate, and a held gate posts the held body instead. With no cell, the skipped `plan` matrix
   job's check shows its name expression literally
   (`plan / ${{ matrix.environment }} / ${{ matrix.stack }}`, skipped), a
   platform behaviour no `if:` or `name:` change removes.
@@ -4488,7 +4489,8 @@ and `lost` outputs, which the same rule reads.
   stack with no base commit under its own files (a module it sources, a `watch`
   file, removal of a whole stack nested in it); then
   ``⏪ <n> cell(s) are not planned until the branch is updated from <base>.``.
-  A conflict renders neither: the verdict line states it once.
+  A conflict renders neither: a conflict plans no cell, since `detect` holds
+  every changed cell behind, and the verdict line states it once.
   Subjects are cut to 72 characters. Each line yields to
   the cell lines under the comment cap, with a warning. Each behind cell gets a
   queued apply check (§Apply check lifecycle), and the gate stays `pending`, ``<n>

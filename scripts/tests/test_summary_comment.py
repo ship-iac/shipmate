@@ -3692,15 +3692,28 @@ _CONFLICT_REPORT: dict = {
     ],
 }
 _CONFLICT_VERDICT = (
-    "⏪ nothing planned: the branch conflicts with main. Update the branch from main. "
+    "⏪ nothing planned: the branch conflicts with main (update the branch from main) "
 )
+_ONE_CONFLICT: dict = {**_CONFLICT_REPORT, "cells": _CONFLICT_REPORT["cells"][:1]}
 
 
-def test_a_conflict_is_stated_once_in_the_verdict():
+@pytest.mark.parametrize("behind", [_ONE_CONFLICT, _CONFLICT_REPORT], ids=["one", "three"])
+def test_a_conflict_is_stated_once_in_the_verdict(behind):
     """Mutations: keep the `<n> cell(s) behind` verdict for a conflict -- red; let
-    `_behind_lines` render the conflict rows -- red."""
-    assert sc.build_comment([], {}, RUN_URL, SHA, behind=_CONFLICT_REPORT)[0] == (
+    `_behind_lines` render the conflict rows -- red; the old `. Update the branch from main.`
+    wording -- red."""
+    assert sc.build_comment([], {}, RUN_URL, SHA, behind=behind)[0] == (
         HEAD + _CONFLICT_VERDICT + AT
+    )
+
+
+def test_a_conflict_verdict_escapes_the_base():
+    """Mutation: drop `_md_name` from the conflict verdict's base -- a live link and mention,
+    red."""
+    behind = {**_ONE_CONFLICT, "base": "[x](https://e)@team"}
+    assert sc.verdict([], SHA, RUN_URL, behind) == (
+        "⏪ nothing planned: the branch conflicts with &#91;x&#93;(https://e)@<!-- -->team (update "
+        "the branch from &#91;x&#93;(https://e)@<!-- -->team) " + AT
     )
 
 
@@ -3746,9 +3759,10 @@ def test_a_conflict_with_planned_cells_keeps_its_rows():
     ]
 
 
-def test_main_states_a_conflict_once(tmp_path, monkeypatch):
+@pytest.mark.parametrize("behind", [_ONE_CONFLICT, _CONFLICT_REPORT], ids=["one", "three"])
+def test_main_states_a_conflict_once(tmp_path, monkeypatch, behind):
     """Mutations: render the per-cell rows again -- red; append the command section -- red."""
-    monkeypatch.setenv("SHIPMATE_BEHIND", json.dumps(_CONFLICT_REPORT))
+    monkeypatch.setenv("SHIPMATE_BEHIND", json.dumps(behind))
     monkeypatch.setenv("SHIPMATE_COMMAND_HINTS", "true")
     _run_main(tmp_path, monkeypatch, [])
     assert (tmp_path / "comment.md").read_text(encoding="utf-8") == (

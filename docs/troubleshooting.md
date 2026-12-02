@@ -3128,7 +3128,9 @@ is queued as `Behind <base>: update the branch`, and the gate is `pending`,
 `<n> cell(s) behind <base>; update the branch from <base>`. With every changed
 cell behind, the verdict is `⏪ nothing planned: <n> cell(s) behind <base>`; when
 the merge of the base conflicts, it is `⏪ nothing planned: the branch conflicts
-with <base>. Update the branch from <base>.`, with no line per cell. The
+with <base> (update the branch from <base>)`, with no line per cell. Only a plan
+with changed cells merges the base: one with no changed cell posts `⚪ nothing
+planned`. The
 base changed the stack, files it depends on such as a module it sources, a
 `watch` file, or removed a whole stack nested in it, after the branch left it, or the merge of
 the base into the branch conflicts, so the cell was not planned and no apply of

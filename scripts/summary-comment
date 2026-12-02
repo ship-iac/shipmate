@@ -673,17 +673,17 @@ def render_section(line, plan_text, limit):
 
 
 def verdict(cells, head_sha, run_url, behind=None):
-    """The line under the header: `⏪ nothing planned: the branch conflicts with <base>. Update
-    the branch from <base>.` for zero cells and a conflict (`is_conflict`), `⏪ nothing planned:
+    """The line under the header: `⏪ nothing planned: the branch conflicts with <base> (update
+    the branch from <base>)` for zero cells and a conflict (`is_conflict`), `⏪ nothing planned:
     N cell(s) behind <base>` for zero cells and a behind cell in the behind report `behind`,
     `⚪ nothing planned` for zero cells,
     `🟢 no changes` when no cell changes, else `🟡 N of M cells change`, then `provenance`. It
-    reads the cells only: every failed plan job holds the gate, and a held gate posts
-    `held_comment` instead."""
+    reads the cells and the behind report: every failed plan job holds the gate, and a held gate
+    posts `held_comment` instead."""
     if not cells and is_conflict(behind):
         base = _md_name(behind["base"])
         return (
-            f"⏪ nothing planned: the branch conflicts with {base}. Update the branch from {base}. "
+            f"⏪ nothing planned: the branch conflicts with {base} (update the branch from {base}) "
             f"{provenance(head_sha, run_url)}"
         )
     if not cells and behind and behind["cells"]:
