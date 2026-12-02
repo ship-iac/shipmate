@@ -204,7 +204,8 @@ def test_a_partial_attempt_does_not_reach_the_next_one(cell):
 def test_503_until_the_deadline_keeps_the_plan(cell):
     """Each attempt costs 1 s; delays 10.5, 21, then 42 s. The twelfth failure's delay would end
     at 463.5 s, under `MIN_ATTEMPT` before `DEADLINE`. Mutation: delete the refusal of a delay
-    that would end past `DEADLINE - MIN_ATTEMPT` -- red (a thirteenth attempt runs)."""
+    that would end past `DEADLINE - MIN_ATTEMPT` -- red (a twelfth sleep runs, then the time-left
+    check before the launch refuses)."""
     assert cell.go() == 1
     assert len(cell.calls) == 12
     assert cell.slept == [10.5, 21.0] + [42.0] * 9
@@ -215,7 +216,7 @@ def test_503_until_the_deadline_keeps_the_plan(cell):
 def test_a_retry_ending_with_under_min_attempt_left_is_skipped(cell):
     """Attempts of 60 s: the fifth failure's 42 s delay would end at 457.5 s, 22.5 s before the
     deadline. Mutation: compare the delay's end with `DEADLINE` instead of `DEADLINE - MIN_ATTEMPT`
-    -- red (a sixth attempt runs)."""
+    -- red (a fifth sleep runs, then the time-left check before the launch refuses)."""
     cell.outcomes = [fail(E503, cost=60.0) for _ in range(6)]
     assert cell.go() == 1
     assert len(cell.calls) == 5
@@ -245,6 +246,37 @@ def test_the_time_left_is_taken_as_gh_starts(cell, monkeypatch):
     cell.outcomes = [ok()]
     assert cell.go() == 0
     assert [c["timeout"] for c in cell.calls] == [310]
+
+
+def test_setup_past_the_deadline_launches_no_further_attempt(cell, monkeypatch):
+    """The second attempt's directory takes 460 s to make, leaving 8.5 s. Mutation: delete the
+    time-left check before the launch -- red (gh starts with 8.5 s)."""
+    real = pd.tempfile.mkdtemp
+
+    def mkdtemp(**kw):
+        if cell.calls:
+            cell.now += 460.0
+        return real(**kw)
+
+    monkeypatch.setattr(pd.tempfile, "mkdtemp", mkdtemp)
+    assert cell.go() == 1
+    assert len(cell.calls) == 1
+    cell.assert_refused(kept(1, E503_TEXT))
+    assert list(cell.runner.iterdir()) == []
+
+
+def test_setup_past_the_deadline_before_any_attempt_refuses(cell, monkeypatch):
+    """Mutation: delete the time-left check before the launch -- red (gh starts)."""
+    real = pd.tempfile.mkdtemp
+
+    def mkdtemp(**kw):
+        cell.now += 460.0
+        return real(**kw)
+
+    monkeypatch.setattr(pd.tempfile, "mkdtemp", mkdtemp)
+    assert cell.go() == 1
+    assert cell.calls == []
+    cell.assert_refused(kept(0, "the download deadline passed"))
 
 
 def test_a_stalled_first_attempt_is_retried(cell):
@@ -297,7 +329,16 @@ def test_a_sleep_past_the_deadline_launches_no_further_attempt(cell):
     [
         ("https://github.com", "github.com", {"GH_TOKEN": "token"}),
         ("https://acme.ghe.com", "acme.ghe.com", {"GH_TOKEN": "token"}),
-        ("https://ACME.GHE.COM", "ACME.GHE.COM", {"GH_TOKEN": "token"}),
+        ("https://ACME.GHE.COM", "acme.ghe.com", {"GH_TOKEN": "token"}),
+        (
+            "https://GHE.Example.com:8443",
+            "ghe.example.com:8443",
+            {
+                "GH_TOKEN": "token",
+                "GH_ENTERPRISE_TOKEN": "token",
+                "GH_HOST": "ghe.example.com:8443",
+            },
+        ),
         (
             "https://ghe.example.com",
             "ghe.example.com",
@@ -307,10 +348,11 @@ def test_a_sleep_past_the_deadline_launches_no_further_attempt(cell):
 )
 def test_gh_argv_and_environment_are_whole(cell, monkeypatch, server, host, gh_env):
     """Only `GH_TOKEN` of the seeded GH_* variables reaches gh, plus the enterprise pair on a
-    host other than github.com and *.ghe.com, compared case-insensitively. Mutations: decide on
-    the authority rather than the lowercased hostname; drop the host from `--repo`; pass
-    `os.environ` as the child environment; keep every GH_* but GH_REPO; drop `TMPDIR`; set the
-    enterprise pair on every host; never set it -- each red."""
+    host other than github.com and *.ghe.com, compared case-insensitively; `--repo` and `GH_HOST`
+    carry the lowercased hostname and any port. Mutations: use the URL's authority (`netloc`) as
+    the host; drop the port; drop the host from `--repo`; pass `os.environ` as the child
+    environment; keep every GH_* but GH_REPO; drop `TMPDIR`; set the enterprise pair on every
+    host; never set it -- each red."""
     monkeypatch.setenv("GITHUB_SERVER_URL", server)
     cell.outcomes = [ok()]
     assert cell.go() == 0
@@ -545,6 +587,15 @@ def test_a_status_token_is_three_digits(cell):
     cell.assert_refused(kept(1, "HTTP 5040: odd"))
 
 
+@pytest.mark.parametrize("server", ["", "https://", "https://ghe.example.com:port"])
+def test_a_server_url_with_no_host_refuses(cell, monkeypatch, server):
+    """Mutation: delete the no-host refusal from `main` -- red (a traceback, or gh starts)."""
+    monkeypatch.setenv("GITHUB_SERVER_URL", server)
+    assert cell.go() == 1
+    assert cell.calls == []
+    cell.assert_refused(f"GITHUB_SERVER_URL must name a host (got: {server})")
+
+
 def test_the_first_http_status_decides(cell):
     """Mutation: classify on the last `HTTP <status>` of the text -- red (transient, retried)."""
     cell.outcomes = [fail(b"HTTP 403: upstream returned HTTP 503\n")]
@@ -584,7 +635,10 @@ def test_an_artifact_archive_410_is_absent(cell, url):
     [
         ("error downloading x: HTTP 410: Gone", "https://results.blob.core.windows.net/a?sig=S"),
         (
-            "error downloading x: HTTP 410: Gone, see https://api.github.com/x",
+            (
+                "error downloading x: HTTP 410: Gone, see "
+                "https://api.github.com/repos/acme/demo/actions/artifacts/1/zip"
+            ),
             "https://results.blob.core.windows.net/a?sig=S",
         ),
         (
@@ -595,7 +649,8 @@ def test_an_artifact_archive_410_is_absent(cell, url):
 )
 def test_a_410_from_other_than_the_archive_endpoint_keeps_the_plan(cell, message, url):
     """Each URL carries a query, so the printed text loses it and gh's closing `)`. Mutations:
-    read every 410 absent; take any API-host URL on the line; drop the archive path check -- each
+    read every 410 absent; take the first URL on the line rather than the one ending it; drop the
+    archive path check -- each
     red."""
     cell.outcomes = [fail(f"{message} ({url})\n".encode())]
     assert cell.go() == 1

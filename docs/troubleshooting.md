@@ -1382,8 +1382,8 @@ Act on `<gh text>`:
 - **`gh exited <code> with no message`, or any other text.** Read the text;
   follow `<remedy>` once its cause is fixed.
 
-When the step fails without a refusal, for example when it was killed before it
-started gh, the cell's
+When the step fails without a refusal, for example on an unexpected error in the
+download script such as a file move failing, the cell's
 blocked reason reads `the reviewed plan could not be downloaded; see the job log.
 The reviewed plan is kept: <remedy>` wherever that cell's result is published, and
 the job log holds the cause. A merge deploy posts no apply result comment, and a
@@ -3169,9 +3169,10 @@ that is not local, it removes one `env/*` tag from a stack that keeps another
 (the lost pairs line), or a `shipmate plan` command started the run, any
 of which still posts one, headlined `⚪ nothing planned` when no cell is behind
 the base (otherwise a `⏪ nothing planned` verdict, see [A cell is behind the
-base](#a-cell-is-behind-the-base)) — and the gate goes
-green over no work, unless an earlier plan's apply check is still open on the
-head (§The gate is pending over an earlier plan's apply checks, above).
+base](#a-cell-is-behind-the-base)). With no cell behind, the gate goes green over
+no work, unless an earlier plan's apply check is still open on the head (§The gate
+is pending over an earlier plan's apply checks, above); a behind cell keeps it
+`pending`.
 The skipped plan job's one check shows its name expression literally,
 `plan / ${{ matrix.environment }} / ${{ matrix.stack }}`, skipped; GitHub
 renders a skipped matrix job that way.

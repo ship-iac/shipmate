@@ -116,14 +116,23 @@ def _archive_request(line):
     return request.hostname in api and bool(_ARCHIVE.fullmatch(request.path))
 
 
-def attempt(run_id, art, work, deadline):
-    """One `gh run download` of `art` into `work`/plan with `work`/tmp as its `TMPDIR`, ending by
-    the `time.monotonic` instant `deadline`: None on exit 0, else gh's decoded stderr, `gh exited
-    <code> with no message` when that is empty, or `timed out after <n> s`."""
-    server = urlsplit(os.environ["GITHUB_SERVER_URL"])
-    host = server.netloc
-    repo = f"{host}/{os.environ['GITHUB_REPOSITORY']}"
-    argv = ["gh", "run", "download", run_id, "--repo", repo]
+def server_host(url):
+    """`url`'s lowercased hostname, with `:<port>` when it names one, or None when it has no
+    hostname or an invalid port."""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return None
+    if not parts.hostname:
+        return None
+    return parts.hostname + (f":{port}" if port else "")
+
+
+def command(run_id, art, work, host):
+    """The argv and environment of a `gh run download` of `art` into `work`/plan with `work`/tmp
+    as its `TMPDIR`, against `host` (`server_host`)."""
+    argv = ["gh", "run", "download", run_id, "--repo", f"{host}/{os.environ['GITHUB_REPOSITORY']}"]
     argv += ["-n", art, "-D", os.path.join(work, "plan")]
     os.mkdir(os.path.join(work, "tmp"))
     # `env-inject` runs just before this step; any other GH_* or DEBUG it exports could redirect
@@ -132,9 +141,15 @@ def attempt(run_id, art, work, deadline):
     env.pop("DEBUG", None)
     env["TMPDIR"] = os.path.join(work, "tmp")
     # gh reads an enterprise host's token from GH_ENTERPRISE_TOKEN, not GH_TOKEN.
-    if server.hostname != "github.com" and not server.hostname.endswith(".ghe.com"):
+    name = host.partition(":")[0]
+    if name != "github.com" and not name.endswith(".ghe.com"):
         env |= {"GH_ENTERPRISE_TOKEN": os.environ["GH_TOKEN"], "GH_HOST": host}
-    left = deadline - time.monotonic()
+    return argv, env
+
+
+def attempt(argv, env, left):
+    """Run `argv` with `env`, `left` seconds before the deadline: None on exit 0, else gh's decoded
+    stderr, `gh exited <code> with no message` when that is empty, or `timed out after <n> s`."""
     timeout = left - RETRY_RESERVE if left > 2 * RETRY_RESERVE else left
     try:
         # noqa rationale: fixed argv, no shell; gh is a runner prerequisite.
@@ -167,19 +182,20 @@ def _delay(kind, delays):
     return next(delays, DELAY_CAP) * random.uniform(0.5, 1.5)  # noqa: S311
 
 
-def download(run_id, art, stack):
+def download(run_id, art, stack, host):
     """None once the plan is in the working directory, else the refusal text. Each attempt's
     directory is removed as it ends."""
     start, n, delays, text = time.monotonic(), 0, iter(DELAYS), None
     while True:
-        left = DEADLINE - (time.monotonic() - start)
-        # A sleep can overshoot its delay.
-        if n and left <= MIN_ATTEMPT:
-            return _refusal("other", text, n, art, run_id)
-        n += 1
         work = tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"])
         try:
-            failure = attempt(run_id, art, work, start + DEADLINE)
+            argv, env = command(run_id, art, work, host)
+            left = start + DEADLINE - time.monotonic()
+            # A sleep or the setup can overshoot: gh never starts without time to run.
+            if left <= MIN_ATTEMPT:
+                return _refusal("other", text or "the download deadline passed", n, art, run_id)
+            n += 1
+            failure = attempt(argv, env, left)
             if failure is None:
                 return install(os.path.join(work, "plan"), stack, art, run_id)
         finally:
@@ -276,7 +292,11 @@ def main():
         refuse(EMPTY_RUN_ID)
     if not re.fullmatch(r"[0-9]+", run_id):
         refuse(f"plan-run-id must be numeric (got: {' '.join(run_id.splitlines())})")
-    refusal = download(run_id, os.environ["ART"], os.environ["STACK"])
+    host = server_host(os.environ["GITHUB_SERVER_URL"])
+    if not host:
+        server = " ".join(os.environ["GITHUB_SERVER_URL"].splitlines())
+        refuse(f"GITHUB_SERVER_URL must name a host (got: {server})")
+    refusal = download(run_id, os.environ["ART"], os.environ["STACK"], host)
     if refusal:
         refuse(refusal)
 
