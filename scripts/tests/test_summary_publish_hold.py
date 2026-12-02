@@ -700,6 +700,7 @@ LATER_STEP_IFS = {
     "Dispatch a plan of the live head": "${{ steps.livehead.outputs.live != '' }}",
     "Decide whether to dispatch an auto apply": NOT_MOVED,
     "Dispatch an auto apply": "${{ steps.autodecide.outputs.envs != '' }}",
+    "Decide the plan run check's conclusion": "${{ always() }}",
 }
 
 

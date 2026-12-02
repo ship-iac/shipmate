@@ -105,6 +105,18 @@ def _plan_sweep(conclusion):
     }
 
 
+#: A full re-run's sweep of its earlier attempt's check: this run ended it, not a later one.
+_OWN_SWEEP = {
+    "status": "completed",
+    "conclusion": "neutral",
+    "output": {
+        "title": "Plan ended",
+        "summary": "[This plan run](https://github.com/acme/demo/actions/runs/99) ran again and "
+        "ended its earlier attempt's check.",
+    },
+}
+
+
 def _plan_finish(conclusion, title="Plan ended"):
     return {
         "status": "completed",
@@ -304,13 +316,14 @@ def test_a_plan_sweep_takes_the_linked_runs_conclusion_never_success(gh):
 
 def test_a_plan_rerun_completes_its_own_earlier_check(gh):
     """Check 500 is the one this start created; 400 is an earlier attempt's. Mutations: exclude
-    this run's checks as apply does -- no PATCH 400; skip the created-id comparison -- PATCH 500."""
+    this run's checks as apply does -- no PATCH 400; skip the created-id comparison -- PATCH 500;
+    the later-run summary on its own earlier check -- the PATCH body."""
     plan = "shipmate / plan run"
     gh.listings = [
         [_check(400, "in_progress", _URL, name=plan), _check(500, "queued", _URL, name=plan)]
     ]
     arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_PLAN_POST, _PLAN_LIST, _patch(400, _plan_sweep("neutral"))]
+    assert gh.calls == [_PLAN_POST, _PLAN_LIST, _patch(400, _OWN_SWEEP)]
 
 
 def test_a_plan_start_without_a_created_id_leaves_its_own_run_alone(gh):
@@ -423,6 +436,8 @@ def test_finish_that_finds_its_check_does_not_list_again(gh):
         (["finish", _SHA, "--check-id", "7/x"], "42", _USAGE),
         (["finish", _SHA, "--check-id"], "42", _USAGE),
         (["finish", _SHA, "--colour", "red"], "42", _USAGE),
+        (["finish", _SHA, "--superseded", "yes"], "42", _USAGE),
+        (["finish", _SHA, "--superseded", ""], "42", _USAGE),
         (
             ["start", _SHA[:39]],
             "42",
@@ -438,10 +453,10 @@ def test_finish_that_finds_its_check_does_not_list_again(gh):
         ),
     ],
 )
-def test_start_refuses_before_any_call(gh, monkeypatch, argv, app_id, refusal):
+def test_a_malformed_call_refuses_before_any_call(gh, monkeypatch, argv, app_id, refusal):
     """Mutations: validate the SHA after the POST -> the POST is sent; read the App id only at the
     listing -> the POST is sent; drop the conclusion, kind or check-id check -> its case does not
-    refuse with the usage line."""
+    refuse with the usage line; accept any `--superseded` -- its two cases."""
     monkeypatch.setenv("SHIPMATE_APP_ID", app_id)
     with pytest.raises(SystemExit) as exc:
         arc.main(argv)

@@ -12,7 +12,8 @@ this repository whose read says `completed`: a run cancelled before its `finish`
 check open. An apply sweep completes `neutral`; a plan sweep takes the linked run's conclusion,
 `cancelled` or `failure`, and `neutral` otherwise, never `success`, because a run that
 succeeded can still have held its plan. A plan `start` also completes, `neutral`, the open
-plan checks linked to this run other than the one it created: a full re-run's earlier attempt.
+plan checks linked to this run other than the one it created: a full re-run's earlier attempt,
+saying this run ended it.
 
 `finish` with `--check-id` completes that check only, with no listing. Without one it completes
 the open checks linked to this run's page; when its first listing finds none it lists once more
@@ -122,19 +123,20 @@ def _created_id(out):
 
 
 def _swept(repo, sha, kind, created):
-    """`(check, conclusion)` for each open check of `kind` on `sha` that `start` completes.
-    Every run is read before any completion is sent."""
+    """`(check, conclusion, own)` for each open check of `kind` on `sha` that `start` completes,
+    `own` when it is this run's earlier attempt's. Every run is read before any completion is
+    sent."""
     url, out = current_run_url(), []
     for check in _open(repo, sha, KINDS[kind][0]):
         # Without the created id this run's own checks are left alone: one of them is the new one.
         if kind == "plan" and created is not None and check.get("details_url") == url:
             if str(check["id"]) != created:
-                out.append((check, "neutral"))
+                out.append((check, "neutral", True))
             continue
         read = _ended(repo, check)
         if read is not None:
             linked = SWEPT.get(read.get("conclusion"), "neutral") if kind == "plan" else "neutral"
-            out.append((check, linked))
+            out.append((check, linked, False))
     return out
 
 
@@ -162,19 +164,21 @@ def start(repo, sha, kind):
     if created is not None:
         write_outputs(**{"check-id": created})
 
-    def sweep(conclusion):
+    def sweep(conclusion, own):
+        summary = (
+            f"[This {noun} run]({url}) ran again and ended its earlier attempt's check."
+            if own
+            else f"The linked {noun} run ended without ending this check. "
+            f"[A later {noun} run]({url}) ended it."
+        )
         return {
             "status": "completed",
             "conclusion": conclusion,
-            "output": {
-                "title": f"{noun.capitalize()} ended",
-                "summary": f"The linked {noun} run ended without ending this check. "
-                f"[A later {noun} run]({url}) ended it.",
-            },
+            "output": {"title": f"{noun.capitalize()} ended", "summary": summary},
         }
 
-    for check, conclusion in _swept(repo, sha, kind, created):
-        _complete(repo, check, sweep(conclusion))
+    for check, conclusion, own in _swept(repo, sha, kind, created):
+        _complete(repo, check, sweep(conclusion, own))
 
 
 def _mine(repo, sha, name, url):
@@ -219,6 +223,7 @@ def _options(argv):
         opts["--kind"] in KINDS
         and opts["--conclusion"] in CONCLUSIONS
         and (opts["--check-id"] == "" or is_run_id(opts["--check-id"]))
+        and opts["--superseded"] in ("true", "false")
     )
     if not valid:
         raise SystemExit(_USAGE)

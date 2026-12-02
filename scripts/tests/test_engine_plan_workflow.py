@@ -45,10 +45,12 @@ def test_the_workflow_call_secrets_are_exactly_these():
 
 
 def test_every_job_declares_its_own_permissions():
+    """Mutation: `permissions: { checks: write }` on `progress` -- red."""
     jobs = workflow_jobs(WF)
     assert {j: v.get("permissions") for j, v in jobs.items()} == {
         "claim": {},
         "facts": {"pull-requests": "read"},
+        "progress": {},
         "defer": {},
         "defer-auto": {},
         "detect": {"contents": "read"},
@@ -56,6 +58,7 @@ def test_every_job_declares_its_own_permissions():
         "summary": {"contents": "read"},
         "gate-hold": {},
         "outcome": {},
+        "progress-end": {},
     }
 
 
@@ -210,6 +213,7 @@ def test_the_workflow_reads_the_event_payload_nowhere():
     assert found == {
         "claim": ["github.event.inputs.comment_id", "github.event.inputs.pr_number"],
         "facts": ["github.event.inputs.comment_id"],
+        "progress": [],
         "defer": ["github.event.action"],
         "defer-auto": ["github.event.action"],
         "detect": [],
@@ -217,6 +221,7 @@ def test_the_workflow_reads_the_event_payload_nowhere():
         "summary": [],
         "gate-hold": [],
         "outcome": ["github.event.inputs.comment_id", "github.event.inputs.pr_number"],
+        "progress-end": [],
     }, f"plan.yml reads the event payload: {found}"
 
 

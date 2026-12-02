@@ -43,12 +43,15 @@ _SUMMARY = (
     "the run was dispatched on. Follow the link for the plan output."
 )
 _DECIMAL = re.compile(r"[0-9]+")
+#: `plan.yml`'s display-only jobs of the `shipmate / plan run` check: `progress` can fail under
+#: `continue-on-error`, and a copy would show a red plan check on the head.
+_RUN_CHECK_JOBS = frozenset({ag.CALLER_PREFIX + "progress", ag.CALLER_PREFIX + "progress-end"})
 
 
 def bodies(lines, suite_id, head_sha):
-    """One POST body per completed `plan / ` check-run of `suite_id`, aimed at
-    `head_sha`. Both conditions: a completed check named outside that namespace is
-    one of the consumer file's skipped router jobs, not a cell.
+    """One POST body per completed `plan / ` check-run of `suite_id` other than the run
+    check's jobs, aimed at `head_sha`. Both conditions: a completed check named outside that
+    namespace is one of the consumer file's skipped router jobs, not a cell.
 
     An empty or non-decimal `suite_id` is refused rather than treated as "match
     everything": a run whose suite could not be identified would otherwise
@@ -69,7 +72,8 @@ def bodies(lines, suite_id, head_sha):
         # A job with a false `if:` still completes as a `skipped` check-run in this same
         # suite, named by the caller job alone; the prefix is what tells those apart from
         # the engine's own cell checks.
-        if not run.get("name", "").startswith(ag.CALLER_PREFIX):
+        name = run.get("name", "")
+        if not name.startswith(ag.CALLER_PREFIX) or name in _RUN_CHECK_JOBS:
             continue
         conclusion = run.get("conclusion")
         body = {

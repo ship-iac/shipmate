@@ -571,7 +571,7 @@ off the pull request's checks list.
   itself, that exists purely to scope the App private key to the
   default-branch ref (see `docs/github-app.md` §Key-exposure boundary).
   It appears only inside the engine's reusable workflows — `plan.yml`'s
-  `claim`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
+  `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold`, `outcome` and `progress-end` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
   `issues` job, `release.yml`'s `release` job, and the apply path (`apply.yml`'s
   `queue` and `outcome` (`guard` holds none), `apply-run.yml`'s `review`, `waiters`, `lock` and `summary`, `stage.yml`'s `entry`
   and `complete`, `cell.yml`'s `save`,
@@ -3481,11 +3481,11 @@ The drift sweep is not in that file. Each drift workflow file holds one job,
 `drift`, with no `if:`, calling engine `drift.yml` from the file's own
 `schedule` and `workflow_dispatch` triggers (`docs/drift.md`).
 
-Engine `plan.yml` is nine jobs: `claim`, `facts`, `defer`, `defer-auto`, `detect`, `plan`,
-`summary`, `gate-hold`, `outcome`. `facts` is `actions/pr-facts`, the single producer of every
+Engine `plan.yml` is eleven jobs: `claim`, `facts`, `progress`, `defer`, `defer-auto`, `detect`,
+`plan`, `summary`, `gate-hold`, `outcome`, `progress-end`. `facts` is `actions/pr-facts`, the single producer of every
 pull-request fact the others decide on. `detect` and `plan` are untrusted: they
-check out the pull request's own head and hold no App credential. `claim`, `defer`, `defer-auto`,
-`summary`, `gate-hold` and `outcome` are the trusted jobs — bound to `shipmate-engine` with
+check out the pull request's own head and hold no App credential. `claim`, `progress`, `defer`,
+`defer-auto`, `summary`, `gate-hold`, `outcome` and `progress-end` are the trusted jobs — bound to `shipmate-engine` with
 `deployment: false`, like every engine job binding it, and none
 checks anything out. Every App-authored
 surface listed above (apply checks, the apply run check, the gate, the plan, doctor and apply result
@@ -3552,19 +3552,19 @@ attaches to the dispatch ref rather than to the pull request — which is why th
 `summary` job mirrors this run's completed `plan / ` checks onto the head
 commit on an `on-demand` run.
 
-**Requirement: no job in engine `plan.yml` other than `claim`, `defer`, `defer-auto`, `summary`, `gate-hold` and
-`outcome` may reference a `shipmate-engine` secret.** Under either trigger every job in that file runs at
+**Requirement: no job in engine `plan.yml` other than `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold`,
+`outcome` and `progress-end` may reference a `shipmate-engine` secret.** Under either trigger every job in that file runs at
 a ref the environment's policy admits — the base ref, or the ref the plan was
 dispatched on — and the `plan` job's `environment:` is chosen by
 branch-authored `env/*` tags, so the file naming no such secret outside
-`claim`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` is what keeps the key out of branch reach.
+`claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold`, `outcome` and `progress-end` is what keeps the key out of branch reach.
 `scripts/tests/test_cells_hold_no_app_key.py` is the guard;
 `docs/github-app.md` §Key-exposure boundary has the reasoning. The consumer's
 `plan` job names `SHIPMATE_APP_PRIVATE_KEY` in its own `secrets:` block, and
 that copy of the file is the base branch's or the default branch's — never the
 pull request's own.
 
-The nine jobs:
+The eleven jobs:
 
 - **`claim`** (engine, a `workflow_dispatch` carrying a `comment_id` only,
   bound to `shipmate-engine`, `permissions: {}`) — claims the command comment
@@ -3722,6 +3722,11 @@ The nine jobs:
   it holds the App key only for a head `summary` would admit, except after a
   failed `facts` on an owned claim, when no head is known; it checks nothing
   out. It runs on `ubuntu-slim` whatever `runs_on` the caller passes.
+- **`progress` and `progress-end`** (engine, a `workflow_dispatch` of a head in
+  this repository, bound to `shipmate-engine`, `permissions: {}`,
+  `continue-on-error: true`) — start and complete the display-only
+  `shipmate / plan run` check on the head. Nothing waits for either. They check
+  nothing out and run on `ubuntu-slim` whatever `runs_on` the caller passes.
 - **`apply.yml` / `apply-run.yml` / `waves.yml` / `lane.yml` / `stage.yml` /
   `cell.yml` / `deploy.yml`** (engine, reached through the `apply` and `deploy` jobs —
   `workflow_dispatch` via comment-ops, or `push` to the default branch) — the
@@ -3906,13 +3911,13 @@ and `docs/github-app.md` §Key-exposure boundary for a branch-authored workflow.
   `comment-ops.yml` and `release.yml` take a `runs_on` input, default `ubuntu-26.04-arm`;
   `apply.yml` passes it to `apply-run.yml`, and `apply-run.yml` and `deploy.yml`
   pass it through `waves.yml` and `lane.yml` to `stage.yml`, where it is required. It sets the runner of
-  every engine job but seventeen, which run on
-  `ubuntu-slim` whatever `runs_on` the caller passes: `plan.yml`'s `claim`, `facts`, `defer`,
-  `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters` and `summary`, `deploy.yml`'s `summary`,
+  every engine job but nineteen, which run on
+  `ubuntu-slim` whatever `runs_on` the caller passes: `plan.yml`'s `claim`, `facts`, `progress`,
+  `defer`, `defer-auto`, `gate-hold`, `outcome` and `progress-end`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters` and `summary`, `deploy.yml`'s `summary`,
   `stage.yml`'s `entry` and `complete`, and `unlock.yml`'s
   `guard` and `result`. `docs/aws.md` §Runner choice lists the jobs per workflow. A
   `runs_on` label the account lacks leaves the jobs that take `runs_on` waiting
-  for a runner. An account that cannot use `ubuntu-slim` leaves the seventeen
+  for a runner. An account that cannot use `ubuntu-slim` leaves the nineteen
   `ubuntu-slim` jobs waiting for a runner.
 - PyYAML is the scripts' one third-party dependency; they parse the config
   and workflow files with it. Before the first step that parses YAML, the

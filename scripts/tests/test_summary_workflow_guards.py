@@ -112,6 +112,7 @@ EXPECTED_DETECT_OUTPUTS = {
 EXPECTED_JOB_IDS = [
     "claim",
     "facts",
+    "progress",
     "defer",
     "defer-auto",
     "detect",
@@ -119,6 +120,7 @@ EXPECTED_JOB_IDS = [
     "summary",
     "gate-hold",
     "outcome",
+    "progress-end",
 ]
 
 
@@ -346,6 +348,22 @@ EXPECTED_ACTION_OUTPUTS = {
         ),
         "value": "${{ steps.build.outputs.auto_change }}",
     },
+    "run-conclusion": {
+        "description": (
+            "The `shipmate / plan run` check's conclusion, decided last whatever failed before "
+            "it, first match wins: `neutral` when superseded (`superseded` true or `upsert` "
+            "`moved`); `failure` when the comment mode holds (`held` or `hold`), or when "
+            "`Create apply checks` or `Create/refresh gate` failed; `success` when the final "
+            "gate step succeeded; `neutral` otherwise, never `success`."
+        ),
+        "value": "${{ steps.runcheck.outputs.conclusion }}",
+    },
+    "run-superseded": {
+        "description": (
+            "`true` when `run-conclusion` is `neutral` for a superseded run, else `false`."
+        ),
+        "value": "${{ steps.runcheck.outputs.superseded }}",
+    },
 }
 
 
@@ -355,11 +373,14 @@ def test_the_summary_action_exposes_the_comment_write_and_the_supersede():
 
 
 def test_the_summary_job_passes_the_action_outputs_on():
-    """The plan `outcome` job reads both. Mutations: drop `superseded`; drop the step's `id`;
-    move the summary action below the two auto environment steps."""
+    """The plan `outcome` job reads the first two, `progress-end` the last two. Mutations: drop
+    `superseded`; map `run-conclusion` from `upsert`; drop the step's `id`; move the summary
+    action below the two auto environment steps."""
     job, _ = _summary_job()
     assert job["outputs"] == {
         "upsert": "${{ steps.summary.outputs.upsert }}",
         "superseded": "${{ steps.summary.outputs.superseded }}",
+        "run-conclusion": "${{ steps.summary.outputs.run-conclusion }}",
+        "run-superseded": "${{ steps.summary.outputs.run-superseded }}",
     }
     assert [s.get("id") for s in job["steps"]] == [None, None, "summary", None, None]

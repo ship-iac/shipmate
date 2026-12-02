@@ -162,6 +162,17 @@ outputs:
       or when the run was superseded before it built the comment. The `plan.yml` steps
       `An auto environment changed` and `No auto environment changed` publish it as their conclusions.
     value: ${{ steps.build.outputs.auto_change }}
+  run-conclusion:
+    description: >-
+      The `shipmate / plan run` check's conclusion, decided last whatever failed before it, first
+      match wins: `neutral` when superseded (`superseded` true or `upsert` `moved`); `failure`
+      when the comment mode holds (`held` or `hold`), or when `Create apply checks` or
+      `Create/refresh gate` failed; `success` when the final gate step succeeded; `neutral`
+      otherwise, never `success`.
+    value: ${{ steps.runcheck.outputs.conclusion }}
+  run-superseded:
+    description: "`true` when `run-conclusion` is `neutral` for a superseded run, else `false`."
+    value: ${{ steps.runcheck.outputs.superseded }}
 runs:
   using: composite
   steps:
@@ -524,6 +535,7 @@ runs:
         fi
 
     - name: Create apply checks (pending / no-changes)
+      id: checks
       if: ${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' }}
       shell: bash
       env:
@@ -543,6 +555,7 @@ runs:
         python3 "$GITHUB_ACTION_PATH/../../scripts/create-checks" "$SHIPMATE_HEAD_SHA" < bodies.jsonl
 
     - name: Create/refresh gate
+      id: final
       if: ${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' }}
       shell: bash
       env:
@@ -770,3 +783,31 @@ runs:
         private-key: ${{ inputs.private-key }}
         # Holds `pull-requests: write` for the replies and exists when the dispatch mint failed.
         reply-token: ${{ steps.token.outputs.token }}
+
+    - name: Decide the plan run check's conclusion
+      if: ${{ always() }}
+      id: runcheck
+      shell: bash
+      env:
+        SUPERSEDED: ${{ steps.hold.outputs.superseded }}
+        UPSERT: ${{ steps.upsert.outputs.result }}
+        MODE: ${{ steps.gate.outputs.comment_mode }}
+        CHECKS: ${{ steps.checks.outcome }}
+        GATE: ${{ steps.final.outcome }}
+      run: |
+        set -euo pipefail
+        # Never `success` by default: a run whose final gate step did not succeed published nothing.
+        superseded=false
+        if [ "$SUPERSEDED" = true ] || [ "$UPSERT" = moved ]; then
+          conclusion=neutral
+          superseded=true
+        elif [ "$MODE" = held ] || [ "$MODE" = hold ]; then
+          conclusion=failure
+        elif [ "$CHECKS" = failure ] || [ "$GATE" = failure ]; then
+          conclusion=failure
+        elif [ "$GATE" = success ]; then
+          conclusion=success
+        else
+          conclusion=neutral
+        fi
+        printf 'conclusion=%s\nsuperseded=%s\n' "$conclusion" "$superseded" >> "$GITHUB_OUTPUT"
