@@ -1372,12 +1372,6 @@ Act on `<gh text>`:
 - **`HTTP 404` from the artifact listing.** GitHub answers 404 for a run the
   token cannot read, so it does not prove the plan run is gone. Check that plan
   run `<run>` exists in this repository, then follow `<remedy>`.
-- **`the artifact does not hold the files a plan uploads`.** The artifact
-  downloaded, but does not hold exactly `<stack>/stack.otplan`,
-  `fingerprint.txt` and `planned-head.txt` as regular files. A repeat
-  downloads the same artifact: re-plan (comment `shipmate plan` or push on an
-  open pull request), or after the merge open a new pull request touching the
-  stack.
 - **`gh exited <code> with no message`, or any other text.** Read the text;
   follow `<remedy>` once its cause is fixed.
 
@@ -1385,11 +1379,23 @@ When the step ends without a refusal, for example when the runner kills it, the
 apply result comment reads `the reviewed plan could not be downloaded; see the
 job log. The reviewed plan is kept: <remedy>` and the job log holds the cause.
 
-A cell also refuses here, before moving any file, with `the reviewed plan
-artifact '<artifact>' holds <path>, which this checkout already has` when a
-plan file would replace a path of the checkout or pass through a symlink in it.
-The plan artifact comes from a job that ran pull-request code, so it never
-overwrites checkout files. Nothing was applied.
+### `reviewed plan artifact ... does not hold the files a plan uploads`, or `... which this checkout already has`
+
+An apply cell downloaded its reviewed plan artifact and refused at `Download
+reviewed plan artifact (fail-safe if missing)`, before moving any file into the
+checkout. Nothing was applied. A repeat downloads the same artifact, so each
+refusal names a re-plan:
+
+- `the reviewed plan artifact '<artifact>' of plan run <run> does not hold the
+  files a plan uploads. Re-plan (comment shipmate plan or push), or after the
+  merge open a new pull request touching the stack.` The artifact does not hold
+  exactly `<stack>/stack.otplan`, `fingerprint.txt` and `planned-head.txt` as
+  regular files.
+- `the reviewed plan artifact '<artifact>' holds <path>, which this checkout
+  already has. Remove <path> from the branch, then re-plan (comment shipmate plan
+  or push).` A plan file would replace a path of the checkout or pass through a
+  symlink in it. The plan artifact comes from a job that ran pull-request code,
+  so it never overwrites checkout files.
 
 ### `reviewed plan artifact ... is missing or expired`
 
@@ -1429,12 +1435,8 @@ merge open a new pull request touching the stack.
 The apply cell could not open its reviewed plan artifact; the error at
 the end of the message says why. Nothing was applied.
 
-- **The artifact downloaded without `stack.otplan`.** No earlier step reports
-  it. Re-plan (comment `shipmate plan` or push on an open pull request), or
-  after the merge open a new pull request touching the stack. A re-run downloads the
-  same artifact.
-- **The runner's disk failed.** The refusal comes before any apply step, so a
-  re-run of the job is safe; a self-hosted runner needs its disk fixed.
+The runner's disk failed: the refusal comes before any apply step, so a re-run
+of the job is safe; a self-hosted runner needs its disk fixed.
 
 ### `plan artifact ... could not be decrypted: openssl or the disk failed on the runner`
 

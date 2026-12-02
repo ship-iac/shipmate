@@ -12,7 +12,8 @@ once and keeps the reviewed plan. Each attempt extracts into a new directory und
 because gh extracts with `O_EXCL` and a retry into a partial extraction fails `file exists`. A
 successful extraction must hold exactly `{STACK}/stack.otplan`, `fingerprint.txt` and
 `planned-head.txt`, regular files, which move into the working directory; one that would replace
-a path the checkout already has, or pass through a symlink, refuses.
+a path the checkout already has, or pass through a symlink, refuses; so does one holding other
+files. Both refusals name a re-plan.
 
 Success exits 0. A refusal prints one `::error::apply aborted for {ENV}/{STACK}: <text>`, writes
 the step output `refusal=<text>` on one line, and exits 1.
@@ -52,7 +53,6 @@ EMPTY_RUN_ID = (
     "is the matrix wiring dropping it rather than a missing plan, most likely an engine reference "
     "pinned at a different revision than the rest. Re-pin every engine reference to one commit."
 )
-NOT_A_PLAN = "the artifact does not hold the files a plan uploads"
 #: `env-inject` runs just before this step and may export these, which would redirect or
 #: reformat gh's call.
 _GH_ENV_DROPPED = {"GH_DEBUG", "DEBUG", "GH_FORCE_TTY", "GH_REPO"}
@@ -161,18 +161,21 @@ def _occupied(rel):
     return os.path.lexists(rel) or any(os.path.islink(p) for p in parents)
 
 
-def install(stage, stack, art):
+def install(stage, stack, art, run_id):
     """Move the plan's three files from `stage` into the working directory, every destination
-    checked before any moves: None, or (kind, text) for the refusal."""
+    checked before any moves: None, or the refusal text, whose remedy is a re-plan."""
     plan = sorted({f"{stack}/stack.otplan", "fingerprint.txt", "planned-head.txt"})
     if _staged(stage) != dict.fromkeys(plan, True):
-        return "other", NOT_A_PLAN
+        return (
+            f"the reviewed plan artifact '{art}' of plan run {run_id} does not hold the files a "
+            f"plan uploads. {REPLAN}"
+        )
     # The artifact comes from a job that ran pull-request code: it must not replace checkout files.
     for rel in plan:
         if _occupied(rel):
             return (
-                "collision",
-                f"the reviewed plan artifact '{art}' holds {rel}, which this checkout already has",
+                f"the reviewed plan artifact '{art}' holds {rel}, which this checkout already has. "
+                f"Remove {rel} from the branch, then re-plan (comment shipmate plan or push)."
             )
     for rel in plan:
         os.makedirs(os.path.dirname(rel) or ".", exist_ok=True)
@@ -185,18 +188,13 @@ def download(run_id, art, stack):
     stage, n, kind, text = fetch(run_id, art)
     if stage is not None:
         try:
-            failure = install(stage, stack, art)
+            return install(stage, stack, art, run_id)
         finally:
             shutil.rmtree(stage)
-        if failure is None:
-            return None
-        kind, text = failure
     source = f"the reviewed plan artifact '{art}' of plan run {run_id}"
     gh = "; ".join(_lines(text))[:GH_TEXT_CAP]
     if kind == "absent":
         return f"{source} is missing or expired ({gh}). {REPLAN}"
-    if kind == "collision":
-        return text
     kept = remedy(os.environ.get("DEPLOY") == "true", os.environ.get("AUTO") == "true")
     return (
         f"{source} could not be downloaded after {n} attempt(s): {gh}. "

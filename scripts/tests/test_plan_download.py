@@ -334,22 +334,28 @@ def test_a_nonzero_exit_with_empty_stderr_keeps_the_plan(cell):
 
 
 def test_a_zero_exit_missing_a_plan_file_refuses_and_leaves_the_checkout(cell):
-    """Mutation: skip the three-file check -- red."""
+    """Mutations: skip the three-file check; use the kept-plan form -- each red."""
     (cell.work / "fingerprint.txt").write_text("old", encoding="utf-8")
     cell.outcomes = [ok({k: v for k, v in PLAN.items() if k != "fingerprint.txt"})]
     assert cell.go() == 1
-    cell.assert_refused(kept(1, "the artifact does not hold the files a plan uploads"))
+    cell.assert_refused(
+        f"the reviewed plan artifact '{ART}' of plan run 123 does not hold the files a plan "
+        "uploads. Re-plan (comment shipmate plan or push), or after the merge open a new pull "
+        "request touching the stack."
+    )
     assert cell.files() == {"fingerprint.txt": "old"}
 
 
 def test_an_artifact_file_the_checkout_already_has_refuses(cell):
-    """Mutation: allow overwrite (drop the existing-destination check) -- red."""
+    """Mutations: allow overwrite (drop the existing-destination check); drop the remedy -- each
+    red."""
     (cell.work / "planned-head.txt").write_text("mine", encoding="utf-8")
     cell.outcomes = [ok()]
     assert cell.go() == 1
     cell.assert_refused(
         f"the reviewed plan artifact '{ART}' holds planned-head.txt, which this checkout "
-        "already has"
+        "already has. Remove planned-head.txt from the branch, then re-plan (comment shipmate "
+        "plan or push)."
     )
     assert cell.files() == {"planned-head.txt": "mine"}
 
@@ -367,7 +373,8 @@ def test_a_symlink_on_an_artifact_path_refuses(cell, monkeypatch):
     assert cell.go() == 1
     cell.assert_refused(
         f"the reviewed plan artifact '{ART}' holds stacks/app/stack.otplan, which this checkout "
-        "already has"
+        "already has. Remove stacks/app/stack.otplan from the branch, then re-plan (comment "
+        "shipmate plan or push)."
     )
     assert cell.files() == {}
 
