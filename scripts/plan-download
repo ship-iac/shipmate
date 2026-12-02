@@ -3,13 +3,15 @@
 attempt can outlast, and refuse with the remedy the failure's cause needs.
 
 Environment: `RUN_ID` (the plan run), `ART` (the artifact name), `ENV`, `STACK`, `DEPLOY` and
-`AUTO` (`"true"` is true; `DEPLOY` wins), `GITHUB_REPOSITORY`, `RUNNER_TEMP`, `GITHUB_OUTPUT`.
+`AUTO` (`"true"` is true; `DEPLOY` wins), `GITHUB_SERVER_URL`, `GITHUB_REPOSITORY`, `RUNNER_TEMP`,
+`GITHUB_OUTPUT`.
 
 A failed attempt's gh text, its URL queries removed (`strip_urls`), is `classify`'d: an absent
 artifact refuses at once with the re-plan remedy; a throttled or transient failure is retried with
 jittered delays until `DEADLINE` seconds after the first attempt started; anything else refuses at
-once and keeps the reviewed plan. Each attempt extracts into a new directory under `RUNNER_TEMP`,
-because gh extracts with `O_EXCL` and a retry into a partial extraction fails `file exists`. A
+once and keeps the reviewed plan. Each attempt extracts into, and gives gh its `TMPDIR` in, a new
+directory under `RUNNER_TEMP`, removed when the attempt ends, because gh extracts with `O_EXCL`
+and a retry into a partial extraction fails `file exists`. A
 successful extraction must hold exactly `{STACK}/stack.otplan`, `fingerprint.txt` and
 `planned-head.txt`, regular files, which move into the working directory; one that would replace
 a path the checkout already has, or pass through a symlink, refuses; so does one holding other
@@ -20,6 +22,7 @@ the step output `refusal=<text>` on one line, and exits 1.
 """
 
 import os
+import posixpath
 import random
 import re
 import shutil
@@ -27,10 +30,12 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlsplit
 
 from _shipmate import RATE_LIMIT_WAIT, TRANSIENT, command_data, run_annotated, sleep, write_outputs
 
-ATTEMPT_TIMEOUT = 120
+#: A large plan on slow egress must fit one attempt.
+ATTEMPT_TIMEOUT = 300
 DELAYS = (15, 30, 60)
 DELAY_CAP = 60
 #: Seconds from the first attempt's start; covers the one observed blob-egress recovery, about
@@ -53,13 +58,12 @@ EMPTY_RUN_ID = (
     "is the matrix wiring dropping it rather than a missing plan, most likely an engine reference "
     "pinned at a different revision than the rest. Re-pin every engine reference to one commit."
 )
-#: `env-inject` runs just before this step and may export these, which would redirect or
-#: reformat gh's call.
-_GH_ENV_DROPPED = {"GH_DEBUG", "DEBUG", "GH_FORCE_TTY", "GH_REPO"}
 #: A `)` is legal in a query, so the match ends only at whitespace or `"`: gh's closing `)`
 #: goes with it, and Go's `Get "<url>": EOF` keeps its `": EOF`.
-_QUERY = re.compile(r'(https?://[^\s?"]*)\?[^\s"]*')
+_QUERY = re.compile(r'(https?://[^\s?"]*)\?[^\s"]*', re.IGNORECASE)
 _TIMED_OUT = re.compile(r"timed out after \d+ s")
+_STATUS = re.compile(r"HTTP (\d{3})")
+_ARCHIVE_410 = re.compile(r"error downloading \S+: HTTP 410")
 
 
 def strip_urls(text):
@@ -73,19 +77,38 @@ def classify(text):
     HTTP status line is not gh's own verdict."""
     if text.strip() in ABSENT:
         return "absent"
-    if "secondary rate limit" in text or "HTTP 429" in text:
+    status = _STATUS.search(text)
+    if status:
+        return _classify_status(int(status[1]), text, status.end())
+    if "secondary rate limit" in text:
         return "throttled"
     if TRANSIENT.search(text) or _TIMED_OUT.fullmatch(text):
         return "transient"
     return "other"
 
 
-def attempt(run_id, art, dest, timeout):
-    """One `gh run download` of `art` into `dest`: None on exit 0, else gh's decoded stderr,
-    `gh exited <code> with no message` when that is empty, or `timed out after <n> s`."""
-    argv = ["gh", "run", "download", run_id, "--repo", os.environ["GITHUB_REPOSITORY"]]
-    argv += ["-n", art, "-D", dest]
-    env = {k: v for k, v in os.environ.items() if k not in _GH_ENV_DROPPED}
+def _classify_status(code, text, end):
+    # gh's outer status decides: a 4xx body can carry a transient-looking "Something went wrong".
+    if code == 429 or (code == 403 and "rate limit" in text.lower()):
+        return "throttled"
+    if code == 410 and _ARCHIVE_410.search(text[:end]):
+        return "absent"
+    return "transient" if code >= 500 else "other"
+
+
+def attempt(run_id, art, work, timeout):
+    """One `gh run download` of `art` into `work`/plan with `work`/tmp as its `TMPDIR`: None on
+    exit 0, else gh's decoded stderr, `gh exited <code> with no message` when that is empty, or
+    `timed out after <n> s`."""
+    repo = f"{urlsplit(os.environ['GITHUB_SERVER_URL']).netloc}/{os.environ['GITHUB_REPOSITORY']}"
+    argv = ["gh", "run", "download", run_id, "--repo", repo]
+    argv += ["-n", art, "-D", os.path.join(work, "plan")]
+    os.mkdir(os.path.join(work, "tmp"))
+    # `env-inject` runs just before this step; any other GH_* or DEBUG it exports could redirect
+    # or reformat gh's call.
+    env = {k: v for k, v in os.environ.items() if k == "GH_TOKEN" or not k.startswith("GH_")}
+    env.pop("DEBUG", None)
+    env["TMPDIR"] = os.path.join(work, "tmp")
     try:
         # noqa rationale: fixed argv, no shell; gh is a runner prerequisite.
         done = subprocess.run(argv, capture_output=True, timeout=timeout, env=env)  # noqa: S603, S607
@@ -117,25 +140,30 @@ def _delay(kind, delays):
     return next(delays, DELAY_CAP) * random.uniform(0.5, 1.5)  # noqa: S311
 
 
-def fetch(run_id, art):
-    """(staging directory, attempts, None, None) once an attempt succeeds, else (None, attempts,
-    kind, gh text)."""
-    start, n, delays = time.monotonic(), 0, iter(DELAYS)
+def download(run_id, art, stack):
+    """None once the plan is in the working directory, else the refusal text. Each attempt's
+    directory is removed as it ends."""
+    start, n, delays, text = time.monotonic(), 0, iter(DELAYS), None
     while True:
-        n += 1
-        stage = tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"])
         left = DEADLINE - (time.monotonic() - start)
-        failure = attempt(run_id, art, stage, min(ATTEMPT_TIMEOUT, left))
-        if failure is None:
-            return stage, n, None, None
-        shutil.rmtree(stage)
+        # A sleep can overshoot its delay.
+        if n and left <= MIN_ATTEMPT:
+            return _refusal("other", text, n, art, run_id)
+        n += 1
+        work = tempfile.mkdtemp(dir=os.environ["RUNNER_TEMP"])
+        try:
+            failure = attempt(run_id, art, work, min(ATTEMPT_TIMEOUT, left))
+            if failure is None:
+                return install(os.path.join(work, "plan"), stack, art, run_id)
+        finally:
+            shutil.rmtree(work)
         text = strip_urls(failure)
         kind = classify(text)
         if kind in ("absent", "other"):
-            return None, n, kind, text
+            return _refusal(kind, text, n, art, run_id)
         delay = _delay(kind, delays)
         if time.monotonic() - start + delay > DEADLINE - MIN_ATTEMPT:
-            return None, n, "other", text
+            return _refusal("other", text, n, art, run_id)
         first = _lines(text)[0][:GH_TEXT_CAP]
         note = f"attempt {n} to download '{art}' failed, retrying in {delay:.0f} s: {first}"
         sys.stderr.write(f"::notice::{command_data(note)}\n")
@@ -156,15 +184,22 @@ def _staged(stage):
 
 
 def _occupied(rel):
+    """The first of `rel`'s parent directories that is a symlink, else `rel` when it exists,
+    else None."""
     parts = rel.split("/")
-    parents = (os.path.join(*parts[:i]) for i in range(1, len(parts)))
-    return os.path.lexists(rel) or any(os.path.islink(p) for p in parents)
+    for i in range(1, len(parts)):
+        if os.path.islink(os.path.join(*parts[:i])):
+            return "/".join(parts[:i])
+    return rel if os.path.lexists(rel) else None
 
 
 def install(stage, stack, art, run_id):
     """Move the plan's three files from `stage` into the working directory, every destination
     checked before any moves: None, or the refusal text, whose remedy is a re-plan."""
-    plan = sorted({f"{stack}/stack.otplan", "fingerprint.txt", "planned-head.txt"})
+    # A repository-root stack is `.`, whose plan gh extracts as `stack.otplan`.
+    plan = sorted(
+        {posixpath.normpath(f"{stack}/stack.otplan"), "fingerprint.txt", "planned-head.txt"}
+    )
     if _staged(stage) != dict.fromkeys(plan, True):
         return (
             f"the reviewed plan artifact '{art}' of plan run {run_id} does not hold the files a "
@@ -172,10 +207,13 @@ def install(stage, stack, art, run_id):
         )
     # The artifact comes from a job that ran pull-request code: it must not replace checkout files.
     for rel in plan:
-        if _occupied(rel):
+        path = _occupied(rel)
+        if path:
             return (
-                f"the reviewed plan artifact '{art}' holds {rel}, which this checkout already has. "
-                f"Remove {rel} from the branch, then re-plan (comment shipmate plan or push)."
+                f"the reviewed plan artifact '{art}' holds {path}, which this checkout already "
+                f"has. Remove {path} from the branch, then re-plan (comment shipmate plan or "
+                "push), or after the merge open a new pull request that removes it and touches "
+                "the stack."
             )
     for rel in plan:
         os.makedirs(os.path.dirname(rel) or ".", exist_ok=True)
@@ -183,14 +221,7 @@ def install(stage, stack, art, run_id):
     return None
 
 
-def download(run_id, art, stack):
-    """None once the plan is in the working directory, else the refusal text."""
-    stage, n, kind, text = fetch(run_id, art)
-    if stage is not None:
-        try:
-            return install(stage, stack, art, run_id)
-        finally:
-            shutil.rmtree(stage)
+def _refusal(kind, text, n, art, run_id):
     source = f"the reviewed plan artifact '{art}' of plan run {run_id}"
     gh = "; ".join(_lines(text))[:GH_TEXT_CAP]
     if kind == "absent":
@@ -202,24 +233,25 @@ def download(run_id, art, stack):
     )
 
 
-def refuse(annotation, refusal):
-    """Print `annotation` as one `::error::`, write `refusal` as the step output, exit 1."""
-    sys.stderr.write(f"::error::{command_data(annotation)}\n")
+def refuse(refusal):
+    """Print `refusal` as one `::error::apply aborted for {ENV}/{STACK}: `, write it as the step
+    output, exit 1."""
+    cell = f"{os.environ['ENV']}/{os.environ['STACK']}"
+    sys.stderr.write(f"::error::{command_data(f'apply aborted for {cell}: {refusal}')}\n")
     sys.stderr.flush()
     write_outputs(refusal=refusal)
     raise SystemExit(1)
 
 
 def main():
-    env, stack, art, run_id = (os.environ[k] for k in ("ENV", "STACK", "ART", "RUN_ID"))
+    run_id = os.environ["RUN_ID"]
     if not run_id:
-        refuse(f"apply aborted for {env}/{stack}: {EMPTY_RUN_ID}", EMPTY_RUN_ID)
+        refuse(EMPTY_RUN_ID)
     if not re.fullmatch(r"[0-9]+", run_id):
-        bad = f"plan-run-id must be numeric (got: {' '.join(run_id.splitlines())})"
-        refuse(bad, bad)
-    refusal = download(run_id, art, stack)
+        refuse(f"plan-run-id must be numeric (got: {' '.join(run_id.splitlines())})")
+    refusal = download(run_id, os.environ["ART"], os.environ["STACK"])
     if refusal:
-        refuse(f"apply aborted for {env}/{stack}: {refusal}", refusal)
+        refuse(refusal)
 
 
 if __name__ == "__main__":

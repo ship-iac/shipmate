@@ -31,9 +31,11 @@ def test_the_download_step_is_whole():
 
 
 def test_the_compose_step_reads_the_downloads_refusal_and_the_path():
-    """Mutation: point `DOWNLOAD_REFUSAL` at `steps.pre-apply.outputs.refusal`."""
+    """Mutations: point `DOWNLOAD_REFUSAL` at `steps.pre-apply.outputs.refusal`; swap the
+    `DOWNLOAD_OUTCOME` and `PLANNED_HEAD_OUTCOME` expressions."""
     env = step_by("apply-cell", name="Compose cell summary")["env"]
-    assert {k: env[k] for k in ("DOWNLOAD_REFUSAL", "DEPLOY", "AUTO")} == {
+    assert {k: env[k] for k in ("DOWNLOAD_OUTCOME", "DOWNLOAD_REFUSAL", "DEPLOY", "AUTO")} == {
+        "DOWNLOAD_OUTCOME": "${{ steps.download.outcome }}",
         "DOWNLOAD_REFUSAL": "${{ steps.download.outputs.refusal }}",
         "DEPLOY": "${{ inputs.deploy }}",
         "AUTO": "${{ inputs.auto }}",
