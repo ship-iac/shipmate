@@ -3610,8 +3610,8 @@ wait.
 - The writes that wait: completing an apply check, creating one in the plan
   `summary`, and every gate write (`post`, `hold`, `publishing`, `end`,
   `refresh`, `deploy`), and every cell lock write while the process's budget
-  lasts, which reads its refs back after the wait. An acquisition's cleanup has
-  one wait of its own. With no wait left, a lock write refuses with gh's text
+  lasts, which reads its refs back after the wait. The process has three waits
+  shared by all its writes, and an acquisition's cleanup may spend one more. With no wait left, a lock write refuses with gh's text
   unless its refs show it applied. Other API calls do not wait.
 - Each script process waits at most three times across all its writes. The next
   rate-limited write fails like any failed write, and the gate stays pending or
