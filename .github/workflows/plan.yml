@@ -382,9 +382,9 @@ jobs:
           kind: plan
           head-sha: ${{ needs.facts.outputs.head-sha }}
           check-id: ${{ needs.progress.outputs.check-id }}
-          # Status functions are `if:`-only, so a `with:` value reads results; never `success`
-          # unless `summary` succeeded and decided it.
-          conclusion: ${{ needs.summary.result == 'success' && needs.summary.outputs.run-conclusion || needs.summary.result == 'cancelled' && 'cancelled' || 'failure' }}
+          # Status functions are `if:`-only, so a `with:` value reads results. Under this `if:`,
+          # `summary` skips only in a cancelled run. Never `success` unless `summary` decided it.
+          conclusion: ${{ needs.summary.result == 'success' && needs.summary.outputs.run-conclusion || (needs.summary.result == 'cancelled' || needs.summary.result == 'skipped') && 'cancelled' || 'failure' }}
           superseded: ${{ needs.summary.result == 'success' && needs.summary.outputs.run-superseded == 'true' }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}

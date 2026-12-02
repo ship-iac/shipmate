@@ -37,7 +37,8 @@ PROGRESS_END_IF = (
 )
 CONCLUSION = (
     "${{ needs.summary.result == 'success' && needs.summary.outputs.run-conclusion || "
-    "needs.summary.result == 'cancelled' && 'cancelled' || 'failure' }}"
+    "(needs.summary.result == 'cancelled' || needs.summary.result == 'skipped') && 'cancelled' "
+    "|| 'failure' }}"
 )
 SUPERSEDED = (
     "${{ needs.summary.result == 'success' && needs.summary.outputs.run-superseded == 'true' }}"
@@ -207,14 +208,17 @@ def test_the_finalizer_runs_only_for_a_started_check(check_id, cancelled, expect
         ("success", "", "", ("failure", False)),
         ("cancelled", "", "", ("cancelled", False)),
         ("failure", "success", "true", ("failure", False)),
-        ("skipped", "", "", ("failure", False)),
+        ("skipped", "", "", ("cancelled", False)),
     ],
 )
 def test_the_finalizer_conclusion_follows_summary(result, conclusion, superseded, expected):
     """Never `success` unless `summary` succeeded and decided it, and `superseded` is always
-    `true` or `false`, which `apply-run-check` requires. Mutations: drop the `cancelled`
-    leg -- the fifth; `|| 'success'` as the default -- the fourth and last two; read
-    `run-superseded` without the summary result -- the sixth."""
+    `true` or `false`, which `apply-run-check` requires. Under the finalizer's `if:` (a
+    dispatch, `facts` succeeded, a same-repository head) `summary`'s own `if:` is
+    `!cancelled()` and clauses that hold, so it skips only in a cancelled run: `skipped` reads
+    `cancelled`. Mutations: drop the `cancelled` result -- the fifth; drop the `skipped` result
+    -- the last; `|| 'success'` as the default -- the fourth and sixth; read `run-superseded`
+    without the summary result -- the sixth."""
     ctx = {
         "needs.summary.result": result,
         "needs.summary.outputs.run-conclusion": conclusion,
