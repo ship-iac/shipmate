@@ -10,8 +10,8 @@
 every open check of that name linked to another run of this repository whose read says
 `completed`: a run cancelled before its `finish` leaves its check open. An apply start creates
 first and sweeps after; its sweep completes `neutral`. A plan start first reads this run
-attempt's jobs: when its `plan / summary` job, or that job's `FINISH_STEP`, has already
-completed (a start picked up late, or a re-run of the start alone), it sweeps, prints a notice
+attempt's jobs: when its `plan / summary` job has completed, or that job's `FINISH_STEP`
+succeeded (a start picked up late, or a re-run of the start alone), it sweeps, prints a notice
 and creates no check; a failed read warns and goes on. It sweeps before it creates, so every
 open plan check linked to this run is an earlier attempt's, which it completes `neutral` saying
 this run ended it; a plan sweep of another run takes that run's conclusion, `cancelled` or
@@ -23,7 +23,7 @@ finished before the check existed, so the start completes the check it created `
 
 `finish` completes the open checks of its kind linked to this run's page, an earlier attempt's
 included, with `--conclusion` (`neutral` by default; `success`, `failure` or `cancelled`),
-titled `Plan superseded` and saying the run wrote nothing under `--superseded true`, and saying
+titled `Plan superseded` and saying the run stopped publishing under `--superseded true`, and saying
 the run ended before it finished publishing its result under `--unpublished true`;
 otherwise it says the result is on the pull request. When its first listing finds none it lists
 once more after `RELIST_DELAY` seconds, because check-run reads lag writes. The `finish`
@@ -144,15 +144,18 @@ def _finished(job):
     return job["status"] == "completed" or (
         isinstance(steps, list)
         and any(
-            isinstance(s, dict) and s.get("name") == FINISH_STEP and s.get("status") == "completed"
+            isinstance(s, dict)
+            and s.get("name") == FINISH_STEP
+            and (s.get("status"), s.get("conclusion")) == ("completed", "success")
             for s in steps
         )
     )
 
 
 def _summary_done(repo, run_id, attempt, then):
-    """Whether this run attempt's `plan / summary` job has completed, or its `FINISH_STEP` has.
-    A failed read warns, naming `then`, and reads as not completed."""
+    """Whether this run attempt's `plan / summary` job has completed, or its `FINISH_STEP`
+    succeeded: a skipped finisher leaves the check to `gate-hold`. A failed read
+    warns, naming `then`, and reads as not completed."""
     jobs = listed_jobs(repo, run_id, run, attempt=attempt)
     if jobs is None:
         warn(f"could not read the jobs of run {run_id} attempt {attempt}; {then}")
@@ -261,7 +264,9 @@ def start(repo, sha, kind):
 
 def _ending(noun, superseded, unpublished):
     if superseded:
-        return f"wrote nothing: the pull request moved on, or a newer {noun} run of it started."
+        return (
+            f"stopped publishing: the pull request moved on, or a newer {noun} run of it started."
+        )
     if unpublished:
         return (
             "ended before it finished publishing its result. "

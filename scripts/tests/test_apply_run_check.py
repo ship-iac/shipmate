@@ -378,25 +378,24 @@ def test_a_summary_that_ends_while_the_check_is_created_completes_it(gh, status,
     assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS, *tail]
 
 
-def test_a_finished_summary_step_counts_while_its_job_runs_post_steps(gh):
-    """The summary job reads `in_progress` through its post-steps after its finisher step ended.
-    Mutation: read the job status only -- no read or PATCH of check 500."""
+@pytest.mark.parametrize(
+    ("conclusion", "tail"),
+    [("success", [_CHECK_READ, _patch(500, _LATE)]), ("skipped", []), ("failure", [])],
+)
+def test_a_succeeded_finisher_step_counts_while_its_job_runs_post_steps(gh, conclusion, tail):
+    """The summary job reads `in_progress` through its post-steps after its finisher step ended;
+    a skipped or failed finisher leaves the check to `gate-hold`. Mutations: read the job status
+    only -- the first case; count any completed finisher -- the last two."""
     summary = {"name": "plan / summary", "status": "in_progress"}
+    step = {"name": "End the plan run check", "status": "completed", "conclusion": conclusion}
     gh.job_reads = [
         [{**summary, "steps": [{"name": "End the plan run check", "status": "queued"}]}],
-        [{**summary, "steps": [{"name": "End the plan run check", "status": "completed"}]}],
+        [{**summary, "steps": [step]}],
     ]
     gh.runs = {"500": "in_progress"}
     gh.listings = [[]]
     arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [
-        _JOBS,
-        _PLAN_LIST,
-        _PLAN_POST,
-        _JOBS,
-        _CHECK_READ,
-        _patch(500, _LATE),
-    ]
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS, *tail]
 
 
 def test_the_finisher_step_name_is_the_plan_workflows():
@@ -535,7 +534,7 @@ def test_plan_finish_lists_again_after_the_delay_when_it_finds_none(gh):
             _plan_finish(
                 "neutral",
                 "Plan superseded",
-                "wrote nothing: the pull request moved on, or a newer plan run of it started.",
+                "stopped publishing: the pull request moved on, or a newer plan run of it started.",
             ),
         ),
         (["--superseded", "false"], _plan_finish("neutral")),

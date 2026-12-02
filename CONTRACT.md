@@ -405,7 +405,7 @@ to the run:
 
   | The run | Conclusion |
   | --- | --- |
-  | found the pull request moved past its head, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded`, with the summary `The plan run wrote nothing: the pull request moved on, or a newer plan run of it started.` |
+  | found the pull request moved past its head, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded`, with the summary `The plan run stopped publishing: the pull request moved on, or a newer plan run of it started.` |
   | held the gate (the plan comment says why), or its plan job was cancelled | `failure` |
   | failed to write the apply checks or the final gate | `failure` |
   | wrote its final gate | `success` |
