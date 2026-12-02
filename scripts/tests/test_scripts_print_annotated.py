@@ -51,6 +51,7 @@ SCRIPTS_EXPECTED = [
     "plan-cell-summary",
     "plan-classify",
     "plan-crypt",
+    "plan-download",
     "pr-facts",
     "provider-cache-key",
     "register-app",
