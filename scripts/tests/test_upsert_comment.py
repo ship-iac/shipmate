@@ -961,8 +961,9 @@ def test_summary_draft_and_hold_report_a_moved_head(tmp_path, mode, held, stdout
     ],
 )
 def test_summary_draft_and_hold_degrade_on_a_failed_head_read(tmp_path, mode, stdout):
-    """These paths write no comment, so their read is the hold step's kind: a failed one warns and
-    goes on as before. Mutation: fail the step on a failed read (`exit 1` after the warning)."""
+    """These paths write no comment, so their read is the hold step's kind: a failed one warns,
+    keeps the existing comment and continues. Mutation: fail the step on a failed read (`exit 1`
+    after the warning)."""
     proc, calls = _run_summary(tmp_path, mode, head_rc=1)
     warning = (
         "::warning::could not read the head of pull request #7 (command failed (1): gh api "

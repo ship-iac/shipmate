@@ -319,8 +319,8 @@ def test_a_terramate_200_verifies_extracts_checks_the_binary_and_adds_the_direct
     tmp_path, machine
 ):
     """Mutations: drop `--retry-all-errors`, `-L` or `--speed-time`, or add `--fail` (curl
-    argv); drop the `terramate --version` line (terramate argv); move the sha256 comparison
-    after `tar` (order); drop `|x64` from the step's `case` (the `x64` id).
+    argv); replace the `terramate --version` assignment with `got="$v"` (terramate argv); move
+    the `release_archive` call after `tar` (order); drop the step's `x64)` arm (the `x64` id).
     """
     t = _TOOLS["terramate"]
     r, runner_temp, logs = _install_terramate(tmp_path, "200", 0, machine=machine)
@@ -340,9 +340,10 @@ def test_a_terramate_200_verifies_extracts_checks_the_binary_and_adds_the_direct
 def test_a_tofu_200_verifies_extracts_checks_the_binary_and_adds_the_directory_to_path(
     tmp_path, machine
 ):
-    """Mutations: drop `--retry-max-time 120` (curl argv); move the sha256 comparison after the
-    extract (order); drop the `chmod` (order); append to `$GITHUB_PATH` before `tofu version`
-    (the path the binary saw); drop `|x64` from the step's `case` (the `x64` id).
+    """Mutations: drop `--retry-max-time 120` (curl argv); move the `release_archive` call after
+    the `python3 -m zipfile` extract (order); drop the `chmod` (order); append to
+    `$GITHUB_PATH` before `tofu version` (the path the binary saw); drop `|x64` from the step's
+    `case` (the `x64` id).
     """
     t = _TOOLS["tofu"]
     r, runner_temp, logs = _install_tofu(tmp_path, "200", 0, machine=machine)
@@ -362,9 +363,9 @@ def test_a_tofu_200_verifies_extracts_checks_the_binary_and_adds_the_directory_t
 @bash_only
 @_EACH_TOOL
 def test_an_aarch64_runner_installs_the_arm64_asset(tmp_path, tool):
-    """Mutations: map `aarch64|arm64` to the x86 arch in either step's `case` (digest mismatch);
-    drop `aarch64|` from either `case` (no sha256 for the unmapped asset, curl never runs).
-    Dropping `|arm64` cannot fail: the `*)` arm yields `arm64` from `uname -m` as well.
+    """Mutations: map `aarch64)` to the x86 arch in either step's `case` (digest mismatch);
+    drop the `aarch64)` arm from either `case` (no sha256 for the unmapped asset, curl never
+    runs).
     """
     t = _TOOLS[tool]
     r, runner_temp, logs = t["install"](tmp_path, "200", 0, digest="b" * 64, machine="aarch64")
