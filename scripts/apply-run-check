@@ -11,15 +11,15 @@ every open check of that name linked to another run of this repository whose rea
 `completed`: a run cancelled before its `finish` leaves its check open. An apply start creates
 first and sweeps after; its sweep completes `neutral`. A plan start first reads this run
 attempt's jobs: when its `plan / summary` job, or that job's `FINISH_STEP`, has already
-completed (a start picked up late, or a re-run of the start alone), it sweeps, prints a notice and creates no check; a failed read
-warns and goes on. It sweeps before it creates, so every open plan check linked to this run is
-an earlier attempt's, which it completes `neutral` saying this run ended it; a plan
-sweep of another run takes that run's conclusion, `cancelled` or `failure`, and `neutral`
-otherwise, never `success`, because a run that succeeded can still have held its plan. A
-failed plan sweep listing warns and the check is still created. After the create, a plan start
-reads the jobs again: a `plan / summary` completed by then may have finished before the check
-existed, so the start completes the check it created `neutral`, titled `Plan ended`, unless a read
-of it says it is already completed.
+completed (a start picked up late, or a re-run of the start alone), it sweeps, prints a notice
+and creates no check; a failed read warns and goes on. It sweeps before it creates, so every
+open plan check linked to this run is an earlier attempt's, which it completes `neutral` saying
+this run ended it; a plan sweep of another run takes that run's conclusion, `cancelled` or
+`failure`, and `neutral` otherwise, never `success`, because a run that succeeded can still have
+held its plan. A failed plan sweep listing warns and the check is still created. After the
+create, a plan start reads the jobs again: a `plan / summary` completed by then may have
+finished before the check existed, so the start completes the check it created `neutral`, titled
+`Plan ended`, unless a read of it says it is already completed.
 
 `finish` completes the open checks of its kind linked to this run's page, an earlier attempt's
 included, with `--conclusion` (`neutral` by default; `success`, `failure` or `cancelled`),
