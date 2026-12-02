@@ -303,11 +303,12 @@ def _batch(repo, updates, run):
 
 class _Unsent(SystemExit):
     """`_send`'s failure: `why` without the `::error::` prefix, `left` the updates whose refs
-    still sat at their source when it stopped, or every update sent when the read-back failed."""
+    still sat at their source when it stopped, or every update sent when the read-back failed,
+    `applied` those a read-back already showed applied."""
 
-    def __init__(self, why, left):
+    def __init__(self, why, left, applied=()):
         super().__init__(f"::error::{why}")
-        self.why, self.left = why, left
+        self.why, self.left, self.applied = why, left, list(applied)
 
 
 def _seen(repo, chunk, run, why):
@@ -325,26 +326,27 @@ def _seen(repo, chunk, run, why):
 
 
 def _send(repo, chunk, run, classify, deadline, spare=None):
-    """Send `chunk` through `_batch` until a call succeeds; returns the updates that call
-    applied. After each failed call the refs are read back (`_seen`) and
-    `classify(chunk, seen, why)` answers `("done", _)`, which returns [], or
-    `("retry", updates)`, the updates to resend with their original `beforeOid`; it may raise.
+    """Send `chunk` through `_batch` until a call succeeds; returns the updates applied: the
+    successful call's and those a read-back showed applied. After each failed call the refs are
+    read back (`_seen`) and `classify(chunk, seen, why, last)` answers `(verdict, resend,
+    applied)`: `done`, `retry` (resend those updates with their original `beforeOid`), or
+    `reread`, which reads back once more after the next delay with `last` true; it may raise.
     A secondary-limit failure first waits (`rate_limit_wait`, `spare` passed on) and is read
-    back after the wait; any other is read back, then waits the next of `SEND_DELAYS`. Raises
-    `_Unsent` when a needed wait is not left in the budget or would end after `deadline` (a
-    `_clock` reading), or a send, the first included, would start at or after it. Any error but
-    a throttle is resent until `deadline`, a lost permission included: that costs about 7
-    minutes and ends with the same gh text, the price of not refusing on a throttle whose text
-    `is_rate_limited` does not know."""
+    back after the wait; any other is read back, then waits the next of `SEND_DELAYS` (2, 5, 10,
+    20, then 30 s). Raises `_Unsent` when a needed wait is not left in the budget or would end
+    after `deadline` (a `_clock` reading), or a send, the first included, would start at or
+    after it. Any error but a throttle is resent until `deadline`, a lost permission included:
+    that costs about 7 minutes and ends with the same gh text, the price of not refusing on a
+    throttle whose text `is_rate_limited` does not know."""
     delays = iter(SEND_DELAYS)
-    sends, why = 0, None
+    sends, why, applied = 0, None, []
     while True:
         if _clock() >= deadline:
-            raise _Unsent(why or "not sent: the write deadline passed", chunk)
+            raise _Unsent(why or "not sent: the write deadline passed", chunk, applied)
         sends += 1
         try:
             _batch(repo, chunk, run)
-            return chunk
+            return applied + chunk
         except SystemExit as exc:
             error = exc
         why = f"updateRefs failed after {sends} send(s): {_why(error)}"
@@ -352,25 +354,46 @@ def _send(repo, chunk, run, classify, deadline, spare=None):
         waited = (
             throttled and _clock() + RATE_LIMIT_WAIT <= deadline and rate_limit_wait(error, spare)
         )
-        verdict, chunk = classify(chunk, _seen(repo, chunk, run, why), why)
+        verdict, chunk = _classified(repo, chunk, run, classify, why, applied, delays, deadline)
         if verdict == "done":
-            return []
+            return applied
         if throttled and not waited:
-            raise _Unsent(why, chunk)
+            raise _Unsent(why, chunk, applied)
         if throttled:
             continue
         wait = next(delays, SEND_DELAYS[-1])
         if _clock() + wait > deadline:
-            raise _Unsent(why, chunk)
+            raise _Unsent(why, chunk, applied)
         note_retry(error)
         sleep(wait)
 
 
-def _at_source(chunk, seen, _why_failed):
-    """`_delete`'s classification: resend only refs still at their `beforeOid`. A moved ref is
-    not ours; an absent one may be another releaser's delete, so neither is reported gone."""
+def _classified(repo, chunk, run, classify, why, applied, delays, deadline):
+    """`_send`'s read-back of `chunk` and its verdict, `applied` extended. A `reread` verdict
+    reads back once more after the next delay, unless that would end after `deadline`."""
+    try:
+        verdict, resend, got = classify(chunk, _seen(repo, chunk, run, why), why, False)
+        applied += got
+        if verdict == "reread":
+            wait = next(delays, SEND_DELAYS[-1])
+            if _clock() + wait > deadline:
+                raise _Unsent(why, chunk)
+            sleep(wait)
+            verdict, resend, got = classify(chunk, _seen(repo, chunk, run, why), why, True)
+            applied += got
+    except _Unsent as exc:
+        raise _Unsent(exc.why, exc.left, applied) from None
+    return verdict, resend
+
+
+def _at_source(chunk, seen, _why_failed, _last):
+    """`_delete`'s classification: resend only refs still at their `beforeOid`. A ref absent
+    after our failed call counts as deleted: it may be another releaser's delete, but the lock
+    is gone either way, and not reporting it would hide an eviction from its holder. A moved
+    ref is not ours and is not reported."""
     left = [u for u in chunk if seen.get(u["name"]) == u["beforeOid"]]
-    return ("retry" if left else "done"), left
+    gone = [u for u in chunk if u["name"] not in seen]
+    return ("retry" if left else "done"), left, gone
 
 
 def _cell(lock):
@@ -379,9 +402,10 @@ def _cell(lock):
 
 def _delete(repo, locks, run, deadline, spare=None):
     """Delete each of `locks` whose ref still targets its sha, `CHUNK` per call (`_send`),
-    chunks one after another. Returns (locks a successful call deleted, [(lock, why)] for each
-    left at its sha at `deadline` or behind a failed read-back); a refused chunk does not stop
-    the rest. The repository id is read once before any send; its failure raises."""
+    chunks one after another. Returns (locks deleted: by a successful call, or read absent after
+    a failed one, [(lock, why)] for each left at its sha at `deadline` or behind a failed
+    read-back); a refused chunk does not stop the rest. The repository id is read once before
+    any send; its failure raises."""
     if not locks:
         return [], []
     _repo_id(repo, run)
@@ -395,6 +419,7 @@ def _delete(repo, locks, run, deadline, spare=None):
         try:
             sent = _send(repo, updates[i : i + CHUNK], run, _at_source, deadline, spare)
         except _Unsent as exc:
+            gone += [by_ref[u["name"]] for u in exc.applied]
             refused += [(by_ref[u["name"]], exc.why) for u in exc.left]
         else:
             gone += [by_ref[u["name"]] for u in sent]
@@ -414,13 +439,14 @@ def _unreleased(refused):
     return "\n".join(lines)
 
 
-def _rollback(repo, locks, reason, run, deadline, left=""):
+def _rollback(repo, locks, reason, run, deadline, left="", spare=None):
     """`reason`, after deleting each of `locks` (`_delete` until `deadline`), joined with the
-    refusal naming each lock left, then `left`. The deletes have one secondary-limit wait of
-    their own: the write they clean up may have spent the process's budget. When the repository
-    id read fails, its failure joins `reason` and no delete is sent."""
+    refusal naming each lock left, then `left`. The deletes have `spare`, a one-item list of
+    secondary-limit waits of their own (one when not given): the write they clean up may have
+    spent the process's budget. When the repository id read fails, its failure joins `reason`
+    and no delete is sent."""
     try:
-        _, refused = _delete(repo, locks, run, deadline, [1])
+        _, refused = _delete(repo, locks, run, deadline, [1] if spare is None else spare)
     except SystemExit as exc:
         return f"{reason}\n{exc.code}"
     return f"{reason}\n{_unreleased(refused)}{left}" if refused else str(reason)
@@ -458,11 +484,12 @@ def _holder_commit(repo, pr, acquisition, todo, run):
     }
 
 
-def _placed(repo, pr, mine, run, chunk, seen, why):
+def _placed(repo, pr, mine, run, chunk, seen, why, last):
     """`acquire`'s classification for `_send`: every ref at its new commit is done, every ref at
     its source (a create's is absent) is resent. A ref anywhere else refuses (`_moved`); a
-    failed read of its holder raises `_Unsent`, `why` first. A chunk part applied, which an
-    all-or-nothing call cannot leave, raises naming both parts."""
+    failed read of its holder raises `_Unsent`, `why` first. A chunk read part applied, which
+    an all-or-nothing call cannot leave but a lagging read can show, is read again (`reread`);
+    still part applied on the `last` read, it raises naming both parts."""
     at = {u["name"]: seen.get(u["name"]) for u in chunk}
     target = [u["name"] for u in chunk if at[u["name"]] == u["afterOid"]]
     source = [u["name"] for u in chunk if at[u["name"]] == _source(u)]
@@ -474,12 +501,14 @@ def _placed(repo, pr, mine, run, chunk, seen, why):
             why = f"{why}\n::error::could not read the holder of a moved cell lock: {_why(exc)}"
             raise _Unsent(why, chunk) from None
         raise refusal
+    if target and source and not last:
+        return "reread", chunk, []
     if target and source:
         raise SystemExit(
             f"::error::one updateRefs call applied in part: {' '.join(target)} read at the new "
             f"commit and {' '.join(source)} at their source"
         )
-    return ("done", []) if target else ("retry", chunk)
+    return ("done", [], chunk) if target else ("retry", chunk, [])
 
 
 def _source(update):
@@ -578,21 +607,23 @@ def _abandon(repo, pr, sent, mine, reason, run, deadline):
         "and its merge or close releases it"
     )
     created = [mine[u["name"]] for u in sent if not u["force"]]
-    cleaned = _rollback(repo, created, reason, run, deadline, left)
+    spare = [1]
+    cleaned = _rollback(repo, created, reason, run, deadline, left, spare)
     reentered = [(mine[u["name"]], u["beforeOid"]) for u in sent if u["force"]]
     if not reentered:
         return cleaned
     released = bool(created) and cleaned == reason
-    return _fence_reentered(repo, pr, reentered, cleaned, run, deadline, released)
+    return _fence_reentered(repo, pr, reentered, cleaned, run, (deadline, spare), released)
 
 
-def _fence_reentered(repo, pr, reentered, reason, run, deadline, released):
+def _fence_reentered(repo, pr, reentered, reason, run, budget, released):
     """`reason`, joined with the fence over `reentered`, (lock on the new commit, its earlier
     sha) pairs whose call may or may not have applied. On a confirmed close each ref is read
     afresh and deleted when it holds this run's commit; one still on its earlier commit is named
     and left to the pull request's own release, which applies the merge's pending-check rule.
     Open, unreadable, or unread, each is kept: deleting on a guess frees a cell `pr` may still
-    hold. `released`: the cleanup before it created and left no lock."""
+    hold. The message names what the read-back and the deletes found. `budget` is the cleanup's
+    `(deadline, spare)`; `released`: the cleanup before it created and left no lock."""
     try:
         closed = _closed(repo, pr, [lock for lock, _ in reentered], run)
     except SystemExit as exc:
@@ -609,15 +640,23 @@ def _fence_reentered(repo, pr, reentered, reason, run, deadline, released):
         seen = _seen(repo, [{"name": lock.ref} for lock, _ in reentered], run, kept)
     except _Unsent as exc:
         return f"{reason}\n{exc.why}"
-    gone = [lock for lock, _ in reentered if seen.get(lock.ref) == lock.sha]
+    on_new = [lock for lock, _ in reentered if seen.get(lock.ref) == lock.sha]
     earlier = [lock.ref for lock, sha in reentered if seen.get(lock.ref) == sha]
-    took = f"{closed}; the locks it took are released"
+    try:
+        gone, refused = _delete(repo, on_new, run, *budget)
+    except SystemExit as exc:
+        gone, refused, failed = [], [], f"\n{exc.code}"
+    else:
+        failed = f"\n{_unreleased(refused)}" if refused else ""
+    took = closed
+    if gone:
+        took += f"; {', '.join(lock.ref for lock in gone)} released"
     if earlier:
-        took = (
-            f"{closed}; its locks on this run's commit are released, and {', '.join(earlier)} "
-            "still hold(s) the pull request's earlier lock, left to its release"
+        took += (
+            f"; {', '.join(earlier)} still hold(s) the pull request's earlier lock, left to its "
+            "release"
         )
-    return _rollback(repo, gone, f"{reason}\n{took}", run, deadline)
+    return f"{reason}\n{took}{failed}"
 
 
 def _when(stamp):
