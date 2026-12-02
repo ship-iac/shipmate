@@ -14,18 +14,18 @@ name is the lock's identity: a message that is not exactly that record, that lis
 twice, or whose cells do not include the ref's, reads as a lock of unknown holder, which only
 `evict` releases.
 
-Every delete and replace is GraphQL `updateRefs` conditional on the sha read (`beforeOid`), so
-two releasers cannot delete a lock taken after the one they read. One call carries up to `CHUNK`
-refs and applies all or none. `updateRefs` answers a stale sha, a missing ref and a server fault
-with the same untyped error, so each failed call re-reads its refs and decides from what is
-there (`_send`).
+Every create, delete and replace is GraphQL `updateRefs` conditional on the sha read
+(`beforeOid`, zeros for a create), so two releasers cannot delete a lock taken after the one
+they read. One call carries up to `CHUNK` refs and applies all or none. `updateRefs` answers a
+stale sha, a missing ref and a server fault with the same untyped error, so each failed call
+re-reads its refs and decides from what is there (`_send`).
 
 Subcommands, each reading the environment, printing `::notice::` lines and refusing with
 `::error::` (also written to the step output `refusal`, with `refused_by_rule=true` for an
 `acquire` refused by another holder's lock):
 
-- `acquire`: locks every cell of `SHIPMATE_CELLS` for pull request `SHIPMATE_PR_NUMBER`, then
-  fences the acquisition against a close.
+- `acquire`: locks every cell of `SHIPMATE_CELLS` for pull request `SHIPMATE_PR_NUMBER` on one
+  holder commit, then fences the acquisition against a close.
 - `release`: `SHIPMATE_MERGED` `true` deletes the pull request's locks except those whose apply
   check is pending on `SHIPMATE_HEAD_SHA`, and every one of them with `SHIPMATE_RELEASE_PENDING`
   `true` (a deploy refused before applying any cell); `false` deletes them all while the pull
@@ -114,6 +114,7 @@ from _shipmate import (
     stacked_through,
     status_text,
     write_outputs,
+    write_retried,
 )
 
 ag = _load("apply-gate")
@@ -397,113 +398,195 @@ def _unreleased(refused):
     return "\n".join(lines)
 
 
-def _rollback(repo, locks, reason, run):
-    """`reason`, after deleting each of `locks` (`_delete`, `CLEANUP_DEADLINE` from now),
-    joined with the refusal naming each lock left. When the repository id read fails, its
-    failure joins `reason` and no delete is sent."""
+def _rollback(repo, locks, reason, run, deadline, left=""):
+    """`reason`, after deleting each of `locks` (`_delete` until `deadline`), joined with the
+    refusal naming each lock left, then `left`. When the repository id read fails, its failure
+    joins `reason` and no delete is sent."""
     try:
-        _, refused = _delete(repo, locks, run, _clock() + CLEANUP_DEADLINE)
+        _, refused = _delete(repo, locks, run, deadline)
     except SystemExit as exc:
         return f"{reason}\n{exc.code}"
-    return f"{reason}\n{_unreleased(refused)}" if refused else str(reason)
+    return f"{reason}\n{_unreleased(refused)}{left}" if refused else str(reason)
 
 
-def _install(repo, cell, pr, acquisition, tree, run):
-    """`(lock, created)` for `cell`: its lock now on this run's new commit, `created` False
-    when it replaced our own pull request's earlier lock. Refuses any other holder."""
-    env, stack = cell["environment"], cell["stack"]
-    ref, where = ref_name(env, stack), f"`{env}` / `{stack}`"
-    msg = _message(pr, acquisition, [(env, stack)])
-    new = json.loads(
-        run(
-            ["gh", "api", "-X", "POST", f"repos/{repo}/git/commits", "-f", f"message={msg}"]
-            + ["-f", f"tree={tree}"]
-        )
-    )
-    mine = Lock(ref, new["sha"], new["committer"]["date"], pr, env, stack, acquisition)
-    try:
-        run(
-            [
-                "gh",
-                "api",
-                "-X",
-                "POST",
-                f"repos/{repo}/git/refs",
-                "-f",
-                f"ref={ref}",
-                "-f",
-                f"sha={mine.sha}",
-            ]
-        )
-        return mine, True
-    except SystemExit:
-        pass
-    # A failed create is classified by what the ref holds, never by its status.
-    sha = _ref_sha(repo, ref, run)
-    if sha == mine.sha:
-        return mine, True
-    if sha is None:
-        raise SystemExit(
-            f"::error::could not lock {where}: creating {ref} failed and the ref is absent"
-        )
-    held = _lock(repo, ref, sha, run)
-    if held.pr is None:
-        raise Refused(
+def _taken(holder, env, stack):
+    """The refusal of the cell `stack` in `env` that pull request `holder` locks, None for an
+    unknown holder."""
+    where, ref = f"`{env}` / `{stack}`", ref_name(env, stack)
+    if holder is None:
+        return (
             f"::error::{where} is locked by {lock_who(None)} ({ref}); comment "
             f"`shipmate unlock {env} --evict` to release it"
         )
-    if held.pr != pr:
-        who = lock_who(held.pr)
-        raise Refused(f"::error::{where} is locked by {who}; {lock_wait_remedy(who, env)}")
+    who = lock_who(holder)
+    return f"::error::{where} is locked by {who}; {lock_wait_remedy(who, env)}"
+
+
+def _holder_commit(repo, pr, acquisition, todo, run):
+    """`{ref: Lock}` for each cell of `todo` on one new holder commit listing them all. Both
+    writes may repeat: the tree is content-addressed and an unreferenced commit is harmless."""
+    tree_args = ["gh", "api", "-X", "POST", f"repos/{repo}/git/trees", "-f", "tree[][path]=lock"]
+    tree_args += ["-f", "tree[][mode]=100644", "-f", "tree[][type]=blob"]
+    tree_args += ["-f", f"tree[][content]={acquisition}"]
+    tree = json.loads(write_retried(lambda: run(tree_args)))["sha"]
+    cells = [(c["environment"], c["stack"]) for c in todo.values()]
+    body = json.dumps({"message": _message(pr, acquisition, cells), "tree": tree})
+    commit_args = ["gh", "api", "-X", "POST", f"repos/{repo}/git/commits"]
+    commit_args += ["-H", "Content-Type: application/json", "--input", "-"]
+    new = json.loads(write_retried(lambda: run(commit_args, stdin=body)))
+    sha, date = new["sha"], new["committer"]["date"]
+    return {
+        ref: Lock(ref, sha, date, pr, c["environment"], c["stack"], acquisition)
+        for ref, c in todo.items()
+    }
+
+
+def _placed(repo, pr, mine, run, chunk, seen):
+    """`acquire`'s classification for `_send`: every ref at its new commit is done, every ref at
+    its source (a create's is absent) is resent. A ref anywhere else refuses (`_moved`). A
+    chunk part applied, which an all-or-nothing call cannot leave, raises naming both parts."""
+    at = {u["name"]: seen.get(u["name"]) for u in chunk}
+    target = [u["name"] for u in chunk if at[u["name"]] == u["afterOid"]]
+    source = [u["name"] for u in chunk if at[u["name"]] == _source(u)]
+    moved = [mine[u["name"]] for u in chunk if u["name"] not in target + source]
+    if moved:
+        raise _moved(repo, pr, moved, seen, run)
+    if target and source:
+        raise SystemExit(
+            f"::error::one updateRefs call applied in part: {' '.join(target)} read at the new "
+            f"commit and {' '.join(source)} at their source"
+        )
+    return ("done", []) if target else ("retry", chunk)
+
+
+def _source(update):
+    return None if update["beforeOid"] == ZERO else update["beforeOid"]
+
+
+def _moved(repo, pr, locks, seen, run):
+    """The refusal over `locks`, refs read neither at their new commit nor at their source:
+    `Refused` naming each other holder, a plain failure when any is absent or on another commit
+    of `pr`."""
+    lines, rule = [], True
+    for lock in locks:
+        sha = seen.get(lock.ref)
+        holder = pr if sha is None else _lock(repo, lock.ref, sha, run).pr
+        if holder == pr:
+            rule = False
+            lines.append(
+                f"::error::could not lock {_cell(lock)}: {lock.ref} moved while this run "
+                "acquired it"
+            )
+        else:
+            lines.append(_taken(holder, lock.env, lock.stack))
+    return (Refused if rule else SystemExit)("\n".join(lines))
+
+
+def _prepare(repo, pr, acquisition, todo, run):
+    """`(mine, updates)` for `todo`: `_holder_commit`'s locks and one update per ref in ref-name
+    order, a create for an absent ref and a re-entry for one `pr` holds. Refuses (`Refused`)
+    before any write when another pull request or an unknown holder locks a cell."""
+    held = read_locks(repo, {c["environment"] for c in todo.values()}, run=run)
+    taken = foreign(held, todo.values(), pr)
+    if taken:
+        raise Refused("\n".join(_taken(t["holder"], t["environment"], t["stack"]) for t in taken))
     _repo_id(repo, run)
-    try:
-        _batch(repo, [{"name": ref, "beforeOid": sha, "afterOid": mine.sha, "force": True}], run)
-        return mine, False
-    except SystemExit:
-        pass
-    if _ref_sha(repo, ref, run) == mine.sha:
-        return mine, False
-    raise SystemExit(f"::error::could not re-enter the lock on {where}: replacing {ref} failed")
+    mine = _holder_commit(repo, pr, acquisition, todo, run)
+    updates = [
+        {
+            "name": ref,
+            "beforeOid": held[ref].sha if ref in held else ZERO,
+            "afterOid": mine[ref].sha,
+            "force": ref in held,
+        }
+        for ref in sorted(todo)
+    ]
+    return mine, updates
 
 
 def acquire(repo, cells, pr: int, acquisition: str, *, run=_run) -> list[Lock]:
-    """Lock every cell for `pr`, re-entering locks `pr` already holds, then pass every lock
-    installed through `fence_open`. Returns every lock installed. A refusal first deletes the
-    locks this call created, then fences those it replaced: a lock re-entered after a close
-    would otherwise outlive the close's release. The refusal stays `Refused` only when the
-    lock refusal it caught was one and neither cleanup added an error."""
+    """Lock every cell for `pr` on one new holder commit, re-entering locks `pr` already holds
+    (`force`, conditional on the sha read), then pass every lock installed through
+    `fence_open`. Returns every lock installed, in ref-name order.
+
+    Refuses (`Refused`) before any write when another pull request or an unknown holder locks
+    a cell. Otherwise the refs go in `CHUNK`-sized `updateRefs` calls in ref-name order
+    (`_send` until `WRITE_DEADLINE` from the first send). A refusal or failure then cleans up
+    every chunk sent, the failing one included, until `CLEANUP_DEADLINE` past that deadline:
+    each create is deleted on the new commit (`_abandon`), and each re-entry stays for the fence,
+    which deletes it only on a confirmed close. The refusal stays `Refused` only when the
+    refusal it caught was one and the cleanup added no error."""
     todo = {ref_name(_env(c["environment"]), c["stack"]): c for c in cells}
     if not todo:
         return []
-    installed, created, refused = [], [], None
+    sent, mine, deadline, refused = [], {}, _clock(), None
     try:
-        tree = json.loads(
-            run(
-                ["gh", "api", "-X", "POST", f"repos/{repo}/git/trees", "-f", "tree[][path]=lock"]
-                + ["-f", "tree[][mode]=100644", "-f", "tree[][type]=blob"]
-                + ["-f", f"tree[][content]={acquisition}"]
-            )
-        )["sha"]
-        for cell in todo.values():
-            lock, new = _install(repo, cell, pr, acquisition, tree, run)
-            installed.append(lock)
-            if new:
-                created.append(lock)
+        mine, updates = _prepare(repo, pr, acquisition, todo, run)
+        deadline = _clock() + WRITE_DEADLINE
+        classify = functools.partial(_placed, repo, pr, mine, run)
+        for i in range(0, len(updates), CHUNK):
+            sent += updates[i : i + CHUNK]
+            _send(repo, updates[i : i + CHUNK], run, classify, deadline)
+    except _Unsent as exc:
+        reason = f"::error::could not lock {len(todo)} cell(s) of pull request #{pr}: {exc.why}"
     except SystemExit as exc:
         reason = exc.code
         refused = reason if isinstance(exc, Refused) else None
     except (LookupError, TypeError, ValueError) as exc:
         reason = f"::error::could not lock the cells: an API response was malformed ({exc!r})"
     else:
-        fence_open(repo, pr, installed, created, run=run)
-        return installed
-    reason = _rollback(repo, created, reason, run)
-    try:
-        fence_open(repo, pr, [lock for lock in installed if lock not in created], [], run=run)
-    except SystemExit as fenced:
-        reason = f"{reason}\n{fenced.code}"
+        locks = [mine[ref] for ref in sorted(todo)]
+        created = [mine[u["name"]] for u in updates if not u["force"]]
+        fence_open(repo, pr, locks, created, run=run, deadline=deadline + CLEANUP_DEADLINE)
+        return locks
+    if sent:
+        reason = _abandon(repo, pr, sent, mine, reason, run, deadline + CLEANUP_DEADLINE)
     # `refusal` carries only the first error, so a refusal whose cleanup failed keeps `failed`.
     raise (Refused if reason == refused else SystemExit)(reason)
+
+
+def _abandon(repo, pr, sent, mine, reason, run, deadline):
+    """`reason`, joined with what cleaning `sent` adds: each create deleted on the new commit
+    (one that did not apply reads absent and is dropped), each lock left named with its remedy,
+    then each re-entry through `_fence_reentered`. A re-entry is never restored to its earlier
+    commit: a release that read that commit may still be sending its conditional delete."""
+    left = (
+        f"\n::error::pull request #{pr} holds each cell lock left: its next apply re-enters it, "
+        "and its merge or close releases it"
+    )
+    created = [mine[u["name"]] for u in sent if not u["force"]]
+    reason = _rollback(repo, created, reason, run, deadline, left)
+    reentered = [(mine[u["name"]], u["beforeOid"]) for u in sent if u["force"]]
+    return _fence_reentered(repo, pr, reentered, reason, run, deadline) if reentered else reason
+
+
+def _fence_reentered(repo, pr, reentered, reason, run, deadline):
+    """`reason`, joined with the fence over `reentered`, (lock on the new commit, its earlier
+    sha) pairs whose call may or may not have applied. On a confirmed close each ref is read
+    afresh and deleted on whichever of the two shas it holds; open, unreadable, or unread, each
+    is kept: deleting on a guess frees a cell `pr` may still hold."""
+    try:
+        closed = _closed(repo, pr, [lock for lock, _ in reentered], run)
+    except SystemExit as exc:
+        return (
+            f"{reason}\n{exc.code}; the cell locks this run created are released and those it "
+            "re-entered are kept"
+        )
+    if closed is None:
+        return reason
+    kept = f"{closed}; the locks it re-entered are kept"
+    try:
+        seen = _seen(repo, [{"name": lock.ref} for lock, _ in reentered], run, kept)
+    except _Unsent as exc:
+        return f"{reason}\n{exc.why}"
+    gone = [
+        dataclasses.replace(lock, sha=seen[lock.ref])
+        for lock, earlier in reentered
+        if seen.get(lock.ref) in (lock.sha, earlier)
+    ]
+    return _rollback(
+        repo, gone, f"{reason}\n{closed}; the locks it took are released", run, deadline
+    )
 
 
 def _when(stamp):
@@ -532,29 +615,38 @@ def _pr_state(repo, pr, run):
     raise SystemExit(f"::error::the state of pull request #{pr} could not be read ({why})")
 
 
-def fence_open(repo, pr: int, acquired: list[Lock], created: list[Lock], *, run=_run) -> None:
+def _closed(repo, pr, locks, run):
+    """None when `pr` is open and was last closed before each of `locks` was committed, else the
+    error naming its state. Raises when the state cannot be read (`_pr_state`)."""
+    state, closes, _ = _pr_state(repo, pr, run)
+    if state == "OPEN" and all(c < _when(lock.committed_at) for c in closes for lock in locks):
+        return None
+    last = closes[-1].isoformat() if closes else "never"
+    return (
+        f"::error::pull request #{pr} was closed while this run acquired its cell locks (state "
+        f"{state}, last closed {last})"
+    )
+
+
+def fence_open(repo, pr: int, acquired: list[Lock], created: list[Lock], *, run=_run, deadline):
     """Refuse unless `pr` is open and was last closed before each lock in `acquired` was
     committed: a commit made before a close and installed after a reopen fails this. A
     confirmed close deletes every lock in `acquired`. An unreadable state deletes only
-    `created`: deleting a re-entered lock on a guess frees a cell `pr` may still hold."""
+    `created`: deleting a re-entered lock on a guess frees a cell `pr` may still hold. Deletes
+    run until `deadline` (a `_clock` reading)."""
     if not acquired:
         return
     try:
-        state, closes, _ = _pr_state(repo, pr, run)
+        closed = _closed(repo, pr, acquired, run)
     except SystemExit as exc:
         reason = (
             f"{exc.code}; the cell locks this run created are released and those it re-entered "
             "are kept"
         )
-        raise SystemExit(_rollback(repo, created, reason, run)) from None
-    if state == "OPEN" and all(c < _when(lock.committed_at) for c in closes for lock in acquired):
-        return
-    reason = (
-        f"::error::pull request #{pr} was closed while this run acquired its cell locks (state "
-        f"{state}, last closed {closes[-1].isoformat() if closes else 'never'}); the locks it "
-        "took are released"
-    )
-    raise SystemExit(_rollback(repo, acquired, reason, run))
+        raise SystemExit(_rollback(repo, created, reason, run, deadline)) from None
+    if closed:
+        reason = f"{closed}; the locks it took are released"
+        raise SystemExit(_rollback(repo, acquired, reason, run, deadline))
 
 
 def release(repo, pr: int, *, pending=None, closed_at=None, run=_run):
