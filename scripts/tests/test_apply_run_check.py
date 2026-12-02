@@ -356,16 +356,53 @@ def test_a_plan_start_before_summary_ends_creates_the_check(gh, jobs):
     assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS]
 
 
-def test_a_summary_that_ends_while_the_check_is_created_completes_it(gh):
-    """The summary's finish may have listed before the check existed. Mutation: drop the
-    recheck -- no PATCH of the created check 500."""
+#: A plan start's read of the check it created, check 500.
+_CHECK_READ = (["gh", "api", "repos/acme/demo/check-runs/500"], None)
+
+
+@pytest.mark.parametrize(
+    ("status", "tail"),
+    [("in_progress", [_CHECK_READ, _patch(500, _LATE)]), ("completed", [_CHECK_READ])],
+)
+def test_a_summary_that_ends_while_the_check_is_created_completes_it(gh, status, tail):
+    """The summary's finish may have listed before the check existed; one that found it has
+    completed it, and that ending stands. Mutations: drop the recheck -- no read or PATCH; drop
+    the status read -- the second case PATCHes check 500."""
     gh.job_reads = [
         [{"name": "plan / summary", "status": "in_progress"}],
         [{"name": "plan / summary", "status": "completed"}],
     ]
+    gh.runs = {"500": status}
     gh.listings = [[]]
     arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS, _patch(500, _LATE)]
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS, *tail]
+
+
+def test_a_finished_summary_step_counts_while_its_job_runs_post_steps(gh):
+    """The summary job reads `in_progress` through its post-steps after its finisher step ended.
+    Mutation: read the job status only -- no read or PATCH of check 500."""
+    summary = {"name": "plan / summary", "status": "in_progress"}
+    gh.job_reads = [
+        [{**summary, "steps": [{"name": "End the plan run check", "status": "queued"}]}],
+        [{**summary, "steps": [{"name": "End the plan run check", "status": "completed"}]}],
+    ]
+    gh.runs = {"500": "in_progress"}
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [
+        _JOBS,
+        _PLAN_LIST,
+        _PLAN_POST,
+        _JOBS,
+        _CHECK_READ,
+        _patch(500, _LATE),
+    ]
+
+
+def test_the_finisher_step_name_is_the_plan_workflows():
+    """`test_plan_run_check_wiring` pins the step's name in `plan.yml`. Mutation: rename
+    `FINISH_STEP` -- red."""
+    assert arc.FINISH_STEP == "End the plan run check"
 
 
 def test_a_failed_jobs_read_warns_and_creates_the_check(gh, capsys):
@@ -498,7 +535,7 @@ def test_plan_finish_lists_again_after_the_delay_when_it_finds_none(gh):
             _plan_finish(
                 "neutral",
                 "Plan superseded",
-                "was superseded by a newer plan of this pull request.",
+                "wrote nothing: the pull request moved on, or a newer plan run of it started.",
             ),
         ),
         (["--superseded", "false"], _plan_finish("neutral")),
@@ -506,7 +543,7 @@ def test_plan_finish_lists_again_after_the_delay_when_it_finds_none(gh):
             ["--conclusion", "failure", "--unpublished", "true"],
             _plan_finish(
                 "failure",
-                ending="ended before it published its plan comment. "
+                ending="ended before it finished publishing its result. "
                 "Comment shipmate plan to plan again.",
             ),
         ),

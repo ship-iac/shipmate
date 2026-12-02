@@ -405,7 +405,7 @@ to the run:
 
   | The run | Conclusion |
   | --- | --- |
-  | found the pull request moved past its head, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded`, with the summary `The plan run was superseded by a newer plan of this pull request.` |
+  | found the pull request moved past its head, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded`, with the summary `The plan run wrote nothing: the pull request moved on, or a newer plan run of it started.` |
   | held the gate (the plan comment says why), or its plan job was cancelled | `failure` |
   | failed to write the apply checks or the final gate | `failure` |
   | wrote its final gate | `success` |
@@ -413,8 +413,8 @@ to the run:
 
 - `plan / summary` failed or was cancelled while the run went on:
   `plan / gate-hold` holds the gate and its last step completes the check
-  `failure`, with the summary `The plan run ended before it published its plan
-  comment. Comment shipmate plan to plan again.`
+  `failure`, with the summary `The plan run ended before it finished publishing its
+  result. Comment shipmate plan to plan again.`
 - Otherwise (the run was cancelled before either, a runner was lost, or a
   completion failed), the check stays `in_progress` until the next dispatched
   plan run of the same head starts. That run completes it when it reads the
@@ -428,7 +428,8 @@ A full re-run of a plan run completes its earlier attempt's open check
 `plan / summary` or `plan / gate-hold` completes the run's check if it is still
 open. A `plan / progress` that starts after its attempt's `plan / summary` ended
 creates no check and says so in a notice. One whose `plan / summary` ends while
-it creates the check completes it at once, `neutral`, with the summary `The plan
+it creates the check completes it at once, `neutral`, unless that summary's
+finish already completed it, with the summary `The plan
 run ended before this check was created. Its result is on the pull request.`
 
 It is not a commit status, never writes or holds `shipmate / gate`, and is not

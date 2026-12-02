@@ -10,20 +10,21 @@
 every open check of that name linked to another run of this repository whose read says
 `completed`: a run cancelled before its `finish` leaves its check open. An apply start creates
 first and sweeps after; its sweep completes `neutral`. A plan start first reads this run
-attempt's jobs: when its `plan / summary` job has already completed (a start picked up late,
-or a re-run of the start alone), it sweeps, prints a notice and creates no check; a failed read
+attempt's jobs: when its `plan / summary` job, or that job's `FINISH_STEP`, has already
+completed (a start picked up late, or a re-run of the start alone), it sweeps, prints a notice and creates no check; a failed read
 warns and goes on. It sweeps before it creates, so every open plan check linked to this run is
 an earlier attempt's, which it completes `neutral` saying this run ended it; a plan
 sweep of another run takes that run's conclusion, `cancelled` or `failure`, and `neutral`
 otherwise, never `success`, because a run that succeeded can still have held its plan. A
 failed plan sweep listing warns and the check is still created. After the create, a plan start
 reads the jobs again: a `plan / summary` completed by then may have finished before the check
-existed, so the start completes the check it created `neutral`, titled `Plan ended`.
+existed, so the start completes the check it created `neutral`, titled `Plan ended`, unless a read
+of it says it is already completed.
 
 `finish` completes the open checks of its kind linked to this run's page, an earlier attempt's
 included, with `--conclusion` (`neutral` by default; `success`, `failure` or `cancelled`),
-titled `Plan superseded` and saying a newer plan superseded the run under `--superseded true`,
-and saying the run ended before it published its plan comment under `--unpublished true`;
+titled `Plan superseded` and saying the run wrote nothing under `--superseded true`, and saying
+the run ended before it finished publishing its result under `--unpublished true`;
 otherwise it says the result is on the pull request. When its first listing finds none it lists
 once more after `RELIST_DELAY` seconds, because check-run reads lag writes. The `finish`
 options are accepted and ignored under `start`.
@@ -133,16 +134,30 @@ def _attempt():
     return run_id, attempt
 
 
+#: `plan.yml`'s `summary` step that finishes the plan run check. The job reads `in_progress`
+#: through its post-steps after that step ends.
+FINISH_STEP = "End the plan run check"
+
+
+def _finished(job):
+    steps = job.get("steps")
+    return job["status"] == "completed" or (
+        isinstance(steps, list)
+        and any(
+            isinstance(s, dict) and s.get("name") == FINISH_STEP and s.get("status") == "completed"
+            for s in steps
+        )
+    )
+
+
 def _summary_done(repo, run_id, attempt, then):
-    """Whether this run attempt's `plan / summary` job has completed. A failed read warns,
-    naming `then`, and reads as not completed."""
+    """Whether this run attempt's `plan / summary` job has completed, or its `FINISH_STEP` has.
+    A failed read warns, naming `then`, and reads as not completed."""
     jobs = listed_jobs(repo, run_id, run, attempt=attempt)
     if jobs is None:
         warn(f"could not read the jobs of run {run_id} attempt {attempt}; {then}")
         return False
-    return any(
-        j["name"] == ag.CALLER_PREFIX + "summary" and j["status"] == "completed" for j in jobs
-    )
+    return any(j["name"] == ag.CALLER_PREFIX + "summary" and _finished(j) for j in jobs)
 
 
 def _swept(repo, sha, kind):
@@ -177,6 +192,33 @@ def _sweep(repo, sha, kind):
             "output": {"title": f"{noun.capitalize()} ended", "summary": summary},
         }
         _complete(repo, check, body)
+
+
+def _end_late(repo, created, url):
+    """Complete the check whose create reply is `created`, unless it reads completed: the
+    summary's finish may have listed before the check existed and found none."""
+    late = {
+        "status": "completed",
+        "conclusion": "neutral",
+        "output": {
+            "title": "Plan ended",
+            "summary": f"[The plan run]({url}) ended before this check was created. "
+            "Its result is on the pull request.",
+        },
+    }
+    try:
+        check = {"id": json.loads(created)["id"]}
+    except READ_ERRORS as exc:
+        warn(f"could not read the created check's id ({exc!r}); the check stays open")
+        return
+    # The summary's finish may have completed it after all; that ending stands.
+    try:
+        ended = gh_json(f"repos/{repo}/check-runs/{check['id']}")["status"] == "completed"
+    except READ_ERRORS as exc:
+        _warn(check, exc)
+        return
+    if not ended:
+        _complete(repo, check, late)
 
 
 def start(repo, sha, kind):
@@ -214,30 +256,15 @@ def start(repo, sha, kind):
     if kind == "apply":
         _sweep(repo, sha, kind)
     elif _summary_done(repo, *_attempt(), "the check stays open"):
-        # The summary's finish may have listed before this check existed and found none.
-        late = {
-            "status": "completed",
-            "conclusion": "neutral",
-            "output": {
-                "title": "Plan ended",
-                "summary": f"[The plan run]({url}) ended before this check was created. "
-                "Its result is on the pull request.",
-            },
-        }
-        try:
-            check = {"id": json.loads(created)["id"]}
-        except READ_ERRORS as exc:
-            warn(f"could not read the created check's id ({exc!r}); the check stays open")
-            return
-        _complete(repo, check, late)
+        _end_late(repo, created, url)
 
 
 def _ending(noun, superseded, unpublished):
     if superseded:
-        return f"was superseded by a newer {noun} of this pull request."
+        return f"wrote nothing: the pull request moved on, or a newer {noun} run of it started."
     if unpublished:
         return (
-            f"ended before it published its {noun} comment. "
+            "ended before it finished publishing its result. "
             f"Comment shipmate {noun} to {noun} again."
         )
     return "ended. Its result is on the pull request."
