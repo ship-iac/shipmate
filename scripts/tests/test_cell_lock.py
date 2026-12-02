@@ -41,33 +41,64 @@ DNS = {"stack": "stacks/dns", "environment": "dev"}
 DNS_REF = cl.ref_name("dev", "stacks/dns")
 
 UPDATE_REFS = (
-    "query=mutation($repo: ID!, $name: GitRefname!, $before: GitObjectID!, "
-    "$after: GitObjectID!, $force: Boolean!) { updateRefs(input: {repositoryId: $repo, "
-    "refUpdates: [{name: $name, beforeOid: $before, afterOid: $after, force: $force}]}) "
-    "{ clientMutationId } }"
+    "mutation($repo: ID!, $updates: [RefUpdate!]!) { updateRefs(input: {repositoryId: $repo, "
+    "refUpdates: $updates}) { clientMutationId } }"
 )
+GRAPHQL_INPUT = ["gh", "api", "graphql", "-H", "Content-Type: application/json", "--input", "-"]
+#: gh's stdout for an applied `updateRefs`, captured raw.
+APPLIED = '{"data":{"updateRefs":{"clientMutationId":null}}}'
 PR_STATE = (
     "query=query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, "
     "name: $name) { pullRequest(number: $pr) { state headRefOid timelineItems(itemTypes: "
     "[CLOSED_EVENT], last: 1) { nodes { ... on ClosedEvent { createdAt } } } } } }"
 )
 FAIL = SystemExit("::error::command failed (1): gh api")
+WHY_FAIL = "updateRefs failed after 1 send(s): command failed (1): gh api"
+
+
+@pytest.fixture
+def one_send(monkeypatch):
+    """A clock fixed at 0, the write deadline at 1 s and cleanup's 0.5 s past it: each chunk is
+    sent once, and one whose refs read back at their source is refused before its first wait
+    (2 s)."""
+    monkeypatch.setattr(cl, "_clock", lambda: 0)
+    monkeypatch.setattr(cl, "WRITE_DEADLINE", 1)
+    monkeypatch.setattr(cl, "CLEANUP_DEADLINE", 0.5)
+
+
+@pytest.fixture
+def chunk_of_one(monkeypatch):
+    monkeypatch.setattr(cl, "CHUNK", 1)
+
+
+@pytest.fixture
+def ticks(monkeypatch):
+    """A clock at 0 that each patched `_shipmate._sleep` advances; returns the sleeps."""
+    slept = []
+    monkeypatch.setattr(cl, "_clock", lambda: sum(slept))
+    monkeypatch.setattr(_shipmate, "_sleep", slept.append)
+    return slept
 
 
 class Gh:
-    """`run` double: `calls[argv tuple]` is the queue of responses, a str or an exception."""
+    """`run` double: `calls[key]` is the queue of responses, a str or an exception. The key is
+    the argv tuple, ending `stdin=<body>` (the decoded body, keys sorted) for a call that sends
+    one, so a body is matched whole. `log` records each key, `stdins` each raw body or None."""
 
     def __init__(self):
         self.calls = {}
         self.log = []
+        self.stdins = []
 
     def on(self, argv, *responses):
         self.calls.setdefault(tuple(argv), []).extend(responses)
         return self
 
-    def __call__(self, argv):
-        self.log.append(list(argv))
-        queue = self.calls.get(tuple(argv))
+    def __call__(self, argv, stdin=None):
+        key = list(argv) if stdin is None else [*argv, _stdin(json.loads(stdin))]
+        self.log.append(key)
+        self.stdins.append(stdin)
+        queue = self.calls.get(tuple(key))
         assert queue, f"unexpected call: {argv}"
         answer = queue.pop(0)
         if isinstance(answer, BaseException):
@@ -78,8 +109,14 @@ class Gh:
         return {k: v for k, v in self.calls.items() if v} == {}
 
 
+def record(pr, cells, acquisition=ACQ):
+    """A lock commit message listing `cells`, `(env, stack)` pairs, in the order given."""
+    listed = [{"env": env, "stack": stack} for env, stack in cells]
+    return json.dumps({"pr": pr, "acquisition": acquisition, "cells": listed})
+
+
 def message(pr, env, stack, acquisition=ACQ):
-    return json.dumps({"pr": pr, "env": env, "stack": stack, "acquisition": acquisition})
+    return record(pr, [(env, stack)], acquisition)
 
 
 def listing(path):
@@ -102,24 +139,20 @@ def ref_read(ref):
     return listing(ref.removeprefix("refs/"))
 
 
-def update(ref, before, after, force):
-    return [
-        "gh",
-        "api",
-        "graphql",
-        "-f",
-        UPDATE_REFS,
-        "-f",
-        f"repo={REPO_ID}",
-        "-f",
-        f"name={ref}",
-        "-f",
-        f"before={before}",
-        "-f",
-        f"after={after}",
-        "-F",
-        f"force={'true' if force else 'false'}",
-    ]
+def _stdin(body):
+    return "stdin=" + json.dumps(body, sort_keys=True)
+
+
+def batch(*updates):
+    """The key of one `updateRefs` call over `updates`, `(ref, before, after, force)` each."""
+    listed = [{"name": r, "beforeOid": b, "afterOid": a, "force": f} for r, b, a, f in updates]
+    body = {"query": UPDATE_REFS, "variables": {"repo": REPO_ID, "updates": listed}}
+    return [*GRAPHQL_INPUT, _stdin(body)]
+
+
+def dels(*pairs):
+    """The key of one `updateRefs` call deleting each `(ref, sha)` of `pairs`."""
+    return batch(*[(ref, sha, ZERO, False) for ref, sha in pairs])
 
 
 REPO_ID_READ = ["gh", "api", f"repos/{REPO}", "--jq", ".node_id"]
@@ -140,18 +173,39 @@ TREE_WRITE = [
 ]
 
 
-def commit_write(cell, pr=PR):
-    msg = message(pr, cell["environment"], cell["stack"])
-    return ["gh", "api", "-X", "POST", f"repos/{REPO}/git/commits", "-f", f"message={msg}"] + [
-        "-f",
-        f"tree={TREE}",
-    ]
+COMMIT_POST = [
+    "gh",
+    "api",
+    "-X",
+    "POST",
+    f"repos/{REPO}/git/commits",
+    "-H",
+    "Content-Type: application/json",
+    "--input",
+    "-",
+]
 
 
-def ref_write(ref, sha):
-    return ["gh", "api", "-X", "POST", f"repos/{REPO}/git/refs", "-f", f"ref={ref}", "-f"] + [
-        f"sha={sha}"
-    ]
+def cell(stack, env="dev"):
+    return {"stack": stack, "environment": env}
+
+
+def ref_of(c):
+    return cl.ref_name(c["environment"], c["stack"])
+
+
+def commit_write(*cells):
+    """The key of the holder commit write over `cells`, its message listing them sorted."""
+    pairs = sorted((c["environment"], c["stack"]) for c in cells)
+    return [*COMMIT_POST, _stdin({"message": record(PR, pairs), "tree": TREE})]
+
+
+def create(ref):
+    return (ref, ZERO, NEW, False)
+
+
+def reenter(ref, old):
+    return (ref, old, NEW, True)
 
 
 def lock(ref, sha, pr=PR, env="dev", stack="stacks/auth", date=EARLY):
@@ -162,11 +216,22 @@ def unknown(ref, sha, date=EARLY):
     return cl.Lock(ref, sha, date, None, None, None, None)
 
 
-def gh_acquire_start(cell, sha=NEW):
-    """A double that has written the tree and `cell`'s commit `sha`."""
-    gh = Gh().on(TREE_WRITE, json.dumps({"sha": TREE}))
-    msg = message(PR, cell["environment"], cell["stack"])
-    return gh.on(commit_write(cell), commit(sha, msg, LATE))
+def acquire_gh(*cells, held=()):
+    """A double that reads `held`, `(cell, sha, pr)` triples (`pr` None: an unknown holder;
+    each sha distinct), as the locks of each environment of `cells`. Unless another holder is
+    held, it then reads the repository id and writes the tree and NEW, the commit over `cells`."""
+    gh = Gh()
+    for env in sorted({c["environment"] for c in cells}):
+        here = [(c, sha, pr) for c, sha, pr in held if c["environment"] == env]
+        gh.on(listing(f"shipmate/locks/{env}/"), refs(*[(ref_of(c), sha) for c, sha, _ in here]))
+        for c, sha, pr in here:
+            msg = "garbage" if pr is None else message(pr, env, c["stack"], "800.1")
+            gh.on(commit_read(sha), commit(sha, msg))
+    if all(pr == PR for _, _, pr in held):
+        gh.on(REPO_ID_READ, REPO_ID).on(TREE_WRITE, json.dumps({"sha": TREE}))
+        pairs = sorted((c["environment"], c["stack"]) for c in cells)
+        gh.on(commit_write(*cells), commit(NEW, record(PR, pairs), LATE))
+    return gh
 
 
 # --- names -------------------------------------------------------------------------------------
@@ -192,23 +257,85 @@ def test_ref_name_is_one_segment_per_part_after_refs():
 # --- reading a lock ------------------------------------------------------------------------------
 
 
+_AUTH_CELL = {"env": "dev", "stack": "stacks/auth"}
+_DNS_CELL = {"env": "dev", "stack": "stacks/dns"}
+
+
+def _raw(**fields):
+    """A record of `fields` over PR, ACQ and the auth and dns cells, written as given."""
+    return json.dumps({"pr": PR, "acquisition": ACQ, "cells": [_AUTH_CELL, _DNS_CELL], **fields})
+
+
 @pytest.mark.parametrize(
     "msg",
     [
-        pytest.param(message(PR, "dev", "stacks/auth")[:-1] + ', "x": 1}', id="extra-key"),
-        pytest.param(message(str(PR), "dev", "stacks/auth"), id="string-pr"),
-        pytest.param(message(True, "dev", "stacks/auth"), id="bool-pr"),
+        pytest.param(_raw(x=1), id="extra-key"),
+        pytest.param(json.dumps({"pr": PR, "cells": [_AUTH_CELL]}), id="missing-acquisition"),
+        pytest.param(_raw(pr=str(PR)), id="string-pr"),
+        pytest.param(_raw(pr=True), id="bool-pr"),
+        pytest.param(_raw(acquisition=900), id="int-acquisition"),
+        pytest.param(_raw(cells=1), id="cells-not-list"),
+        pytest.param(_raw(cells=[_AUTH_CELL, 1]), id="cell-not-object"),
+        pytest.param(_raw(cells=[_AUTH_CELL, {**_DNS_CELL, "x": "y"}]), id="cell-extra-key"),
+        pytest.param(_raw(cells=[_AUTH_CELL, {**_DNS_CELL, "env": 1}]), id="int-env"),
+        pytest.param(_raw(cells=[_AUTH_CELL, {**_DNS_CELL, "stack": 1}]), id="int-stack"),
+        pytest.param(_raw(cells=[_AUTH_CELL, _DNS_CELL, _DNS_CELL]), id="cell-twice"),
+        pytest.param(
+            _raw(cells=[_AUTH_CELL, {"stack": "stacks/auth", "env": "dev"}]), id="ref-twice"
+        ),
         pytest.param("not json", id="invalid-json"),
-        pytest.param(message(PR, "dev", "stacks/dns"), id="other-ref"),
+        pytest.param(_raw(cells=[_DNS_CELL]), id="other-ref"),
+        pytest.param(
+            json.dumps({"pr": PR, "env": "dev", "stack": "stacks/auth", "acquisition": ACQ}),
+            id="one-cell-format",
+        ),
     ],
 )
 def test_a_message_that_is_not_a_record_of_its_own_ref_reads_as_unknown_holder(msg):
-    """Mutations: drop the key-set check (extra-key); drop the `int` check (string-pr) or the
-    `bool` exclusion (bool-pr); let `json.loads` raise (invalid-json); drop the
-    `ref_name(env, stack) == ref` check (other-ref)."""
+    """Mutations: relax `r.keys() == _KEYS` to `>=` (extra-key) or `<=` (missing-acquisition,
+    KeyError); drop the `int` check (string-pr) or the `bool` exclusion (bool-pr); drop the
+    `acquisition` `str` check (int-acquisition); drop the `cells` `list` check (cells-not-list,
+    TypeError), the cell `dict` check (cell-not-object, AttributeError), the cell key-set check
+    (cell-extra-key) or the cell value `str` check (int-env; int-stack, AttributeError); drop the
+    duplicate check (cell-twice, ref-twice); let `json.loads` raise (invalid-json); drop
+    `ref not in names` (other-ref, ValueError); accept the old top-level `env`/`stack` keys
+    (one-cell-format)."""
     gh = Gh().on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, msg))
     assert cl.read_locks(REPO, ["dev"], run=gh) == {AUTH_REF: unknown(AUTH_REF, OLD)}
+    assert gh.drained()
+
+
+def test_each_ref_of_a_three_cell_record_reads_its_own_cell():
+    """Mutation: take the record's first cell for every ref (`r["cells"][0]`)."""
+    prod = cl.ref_name("prod", "stacks/app")
+    gh = Gh().on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW), (DNS_REF, NEW)))
+    gh.on(listing("shipmate/locks/prod/"), refs((prod, NEW)))
+    cells = [("dev", "stacks/auth"), ("dev", "stacks/dns"), ("prod", "stacks/app")]
+    gh.on(commit_read(NEW), commit(NEW, record(PR, cells)), commit(NEW, record(PR, cells)))
+    assert cl.read_locks(REPO, ["dev", "prod"], run=gh) == {
+        AUTH_REF: lock(AUTH_REF, NEW),
+        DNS_REF: lock(DNS_REF, NEW, stack="stacks/dns"),
+        prod: lock(prod, NEW, env="prod", stack="stacks/app"),
+    }
+    assert gh.drained()
+
+
+def test_a_scan_reads_a_commit_its_refs_share_once():
+    """Three refs on one commit: one commit read. Mutation: drop the `commits` cache in `_lock`
+    (the double answers one read; the second is an unexpected call)."""
+    later = cl.ref_name("dev", "stacks/later")
+    gh = Gh().on(
+        listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW), (DNS_REF, NEW), (later, NEW))
+    )
+    cells = [("dev", "stacks/auth"), ("dev", "stacks/dns"), ("dev", "stacks/later")]
+    gh.on(commit_read(NEW), commit(NEW, record(PR, cells)))
+    assert cl.read_locks(REPO, ["dev"], run=gh) == {
+        AUTH_REF: lock(AUTH_REF, NEW),
+        DNS_REF: lock(DNS_REF, NEW, stack="stacks/dns"),
+        later: lock(later, NEW, stack="stacks/later"),
+    }
+    assert gh.log.count(commit_read(NEW)) == 1
     assert gh.drained()
 
 
@@ -236,168 +363,498 @@ def test_a_ref_that_targets_no_commit_refuses_naming_the_manual_remedy():
 # --- acquire -------------------------------------------------------------------------------------
 
 
-def test_a_created_ref_is_acquired():
-    """Mutation: return no lock for a 201."""
-    gh = gh_acquire_start(AUTH).on(ref_write(AUTH_REF, NEW), "{}").on(PR_STATE_READ, OPEN)
-    assert cl.acquire(REPO, [AUTH], PR, ACQ, run=gh) == [lock(AUTH_REF, NEW, date=LATE)]
-    assert gh.drained()
+EDGE = cell("stacks/edge")
+EDGE_REF = ref_of(EDGE)
+APP = cell("stacks/app")
+APP_REF = ref_of(APP)
+#: In ref-name order: EDGE_REF, APP_REF, AUTH_REF, DNS_REF.
+HELD = "d" * 40
+WHY_502 = (
+    "updateRefs failed after 1 send(s): command failed (1): gh api x | gh: Bad Gateway (HTTP 502)"
+)
+UNREAD = "::error::could not read the cell lock refs back: command failed (1): gh api"
 
 
-def test_a_failed_create_that_reads_back_our_commit_is_acquired():
-    """Mutation: refuse whenever the create fails."""
-    gh = gh_acquire_start(AUTH).on(ref_write(AUTH_REF, NEW), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, NEW))).on(PR_STATE_READ, OPEN)
-    assert cl.acquire(REPO, [AUTH], PR, ACQ, run=gh) == [lock(AUTH_REF, NEW, date=LATE)]
-    assert gh.drained()
+def locked(*cells):
+    return [lock(ref_of(c), NEW, stack=c["stack"], env=c["environment"], date=LATE) for c in cells]
 
 
-def test_our_pull_request_at_another_sha_is_replaced_with_force():
-    """Mutations: send `force` false; send our new commit as `beforeOid`."""
-    gh = gh_acquire_start(AUTH).on(ref_write(AUTH_REF, NEW), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    gh.on(commit_read(OLD), commit(OLD, message(PR, "dev", "stacks/auth", "800.1")))
-    gh.on(REPO_ID_READ, REPO_ID + "\n").on(update(AUTH_REF, OLD, NEW, True), "{}")
+def test_twelve_free_cells_take_one_commit_and_one_call():
+    """One tree, one commit whose body lists all twelve sorted, one call of twelve creates.
+    Mutation: write one commit per cell in `_prepare` -- twelve one-cell commit writes, each an
+    unexpected call."""
+    cells = [cell(f"stacks/s{n:02}") for n in range(12)]
+    order = sorted(cells, key=ref_of)
+    gh = acquire_gh(*cells).on(batch(*[create(ref_of(c)) for c in order]), APPLIED)
     gh.on(PR_STATE_READ, OPEN)
-    assert cl.acquire(REPO, [AUTH], PR, ACQ, run=gh) == [lock(AUTH_REF, NEW, date=LATE)]
+    assert cl.acquire(REPO, cells, PR, ACQ, run=gh) == locked(*order)
     assert gh.drained()
 
 
-def test_another_pull_request_refuses_naming_it_and_rolls_back_this_calls_creates():
-    """The refusal is pinned whole. Mutations: skip the rollback (DNS_REF's conditional delete
-    is never sent); drop the merged-or-closed sentence from `lock_wait_remedy`."""
-    gh = gh_acquire_start(DNS).on(ref_write(DNS_REF, NEW), "{}")
-    msg = message(PR, "dev", "stacks/auth")
-    gh.on(commit_write(AUTH), commit(OTHER, msg, LATE)).on(ref_write(AUTH_REF, OTHER), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
-    gh.on(REPO_ID_READ, REPO_ID).on(update(DNS_REF, NEW, ZERO, False), "{}")
+def test_a_cell_this_pull_request_holds_is_reentered_with_force():
+    """Mutations: send `force` false; send zeros as its `beforeOid`."""
+    gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
+    gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), APPLIED).on(PR_STATE_READ, OPEN)
+    assert cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh) == locked(AUTH, DNS)
+    assert gh.drained()
+
+
+def test_cells_another_holder_locks_refuse_by_rule_before_any_write():
+    """Each such cell named, the unknown holder by its ref. Mutations: drop `_prepare`'s
+    refusal (the tree write is an unexpected call); raise a plain `SystemExit`."""
+    gh = acquire_gh(DNS, AUTH, EDGE, held=[(DNS, OTHER, 12), (AUTH, OLD, None)])
     with pytest.raises(SystemExit) as exc:
-        cl.acquire(REPO, [DNS, AUTH], PR, ACQ, run=gh)
+        cl.acquire(REPO, [DNS, AUTH, EDGE], PR, ACQ, run=gh)
+    assert type(exc.value) is _shipmate.Refused
     assert exc.value.code == (
-        "::error::`dev` / `stacks/auth` is locked by #12; wait for #12 to merge or close, then "
-        "re-plan. If #12 has already merged or closed, comment `shipmate unlock dev --evict` once "
-        "#12's apply, auto and deploy runs have ended"
+        f"{DNS_REFUSAL}\n::error::`dev` / `stacks/auth` is locked by an unknown holder "
+        f"({AUTH_REF}); comment `shipmate unlock dev --evict` to release it"
     )
     assert gh.drained()
 
 
-def test_another_pull_requests_lock_is_refused_by_rule_through_the_rollback():
-    """Mutations: `acquire` re-raises a plain `SystemExit`; `_install` raises a plain
-    `SystemExit` for another pull request's lock."""
-    gh = gh_acquire_start(DNS).on(ref_write(DNS_REF, NEW), "{}")
-    msg = message(PR, "dev", "stacks/auth")
-    gh.on(commit_write(AUTH), commit(OTHER, msg, LATE)).on(ref_write(AUTH_REF, OTHER), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
-    gh.on(REPO_ID_READ, REPO_ID).on(update(DNS_REF, NEW, ZERO, False), "{}")
+def test_a_throttle_on_the_second_chunk_is_read_back_then_waited_out_once(ticks, chunk_of_one):
+    """Mutation: wait `SEND_DELAYS` after a secondary-limit failure -- the sleep is 2."""
+    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
+    gh.on(batch(create(DNS_REF)), THROTTLED, APPLIED)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW))).on(PR_STATE_READ, OPEN)
+    assert cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh) == locked(AUTH, DNS)
+    assert (ticks, gh.drained()) == ([60], True)
+
+
+def test_a_failed_chunk_whose_refs_read_back_on_the_new_commit_is_done(sleeps, chunk_of_one):
+    """Mutation: classify refs at their target as `retry` -- the resend is an unexpected call."""
+    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
+    gh.on(batch(create(DNS_REF)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW), (DNS_REF, NEW)))
+    gh.on(PR_STATE_READ, OPEN)
+    assert cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh) == locked(AUTH, DNS)
+    assert (sleeps, gh.drained()) == ([], True)
+
+
+def test_a_chunk_another_holder_took_cleans_every_attempted_create_and_keeps_reentries(
+    ticks, monkeypatch
+):
+    """Chunks of two: EDGE created and APP re-entered, then AUTH created and DNS re-entered,
+    refused because DNS is now #12's. EDGE's create is deleted first; AUTH's, which the failed
+    call may still land, gets its own delete after it, which reads absent. The re-entries stay:
+    the pull request is open. Mutations: clean the re-entries too (the cleanup body changes, an
+    unexpected call); send the unsure creates with the confirmed ones (one call over EDGE and
+    AUTH, an unexpected call)."""
+    monkeypatch.setattr(cl, "CHUNK", 2)
+    gh = acquire_gh(EDGE, APP, AUTH, DNS, held=[(APP, OLD, PR), (DNS, OTHER, PR)])
+    gh.on(batch(create(EDGE_REF), reenter(APP_REF, OLD)), APPLIED)
+    gh.on(batch(create(AUTH_REF), reenter(DNS_REF, OTHER)), FAIL)
+    after = refs((EDGE_REF, NEW), (APP_REF, NEW), (DNS_REF, HELD))
+    gh.on(listing("shipmate/locks/dev/"), after, refs((APP_REF, NEW), (DNS_REF, HELD)))
+    gh.on(commit_read(HELD), commit(HELD, message(12, "dev", "stacks/dns")))
+    gh.on(dels((EDGE_REF, NEW)), APPLIED).on(dels((AUTH_REF, NEW)), FAIL)
+    gh.on(PR_STATE_READ, _pr_state("OPEN", "2026-10-24T09:00:00Z"))
     with pytest.raises(SystemExit) as exc:
-        cl.acquire(REPO, [DNS, AUTH], PR, ACQ, run=gh)
+        cl.acquire(REPO, [DNS, APP, EDGE, AUTH], PR, ACQ, run=gh)
     assert type(exc.value) is _shipmate.Refused
-    assert gh.drained()
+    assert exc.value.code == DNS_REFUSAL
+    assert (ticks, gh.drained()) == ([], True)
 
 
-def test_a_lock_refusal_whose_rollback_fails_is_a_plain_failure():
-    """Only the first error becomes the `refusal` output, so a refusal over locks left behind
-    must not read as refused by rule. Mutation: re-raise `Refused` whatever the rollback
-    appended."""
-    gh = gh_acquire_start(DNS).on(ref_write(DNS_REF, NEW), "{}")
-    msg = message(PR, "dev", "stacks/auth")
-    gh.on(commit_write(AUTH), commit(OTHER, msg, LATE)).on(ref_write(AUTH_REF, OTHER), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
-    gh.on(REPO_ID_READ, REPO_ID).on(update(DNS_REF, NEW, ZERO, False), FAIL)
-    gh.on(ref_read(DNS_REF), refs((DNS_REF, NEW)))
+def test_a_chunk_whose_read_back_fails_is_still_cleaned_and_refuses_with_both_errors():
+    """Mutation: extend `sent` only after `_send` returns -- AUTH's delete is never sent."""
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), FAIL).on(dels((AUTH_REF, NEW)), APPLIED)
     with pytest.raises(SystemExit) as exc:
-        cl.acquire(REPO, [DNS, AUTH], PR, ACQ, run=gh)
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
     assert type(exc.value) is SystemExit
     assert exc.value.code == (
-        "::error::`dev` / `stacks/auth` is locked by #12; wait for #12 to merge or close, then "
-        "re-plan. If #12 has already merged or closed, comment `shipmate unlock dev --evict` once "
-        "#12's apply, auto and deploy runs have ended\n"
-        f"::error::could not release the cell lock {DNS_REF} of `dev` / `stacks/dns`; it is still "
-        f"held at {NEW}"
+        f"::error::could not lock 1 cell(s) of pull request #7: {WHY_502}\n{UNREAD}"
     )
     assert gh.drained()
 
 
-def test_a_malformed_response_refuses_and_rolls_back_this_calls_creates():
-    """Mutation: catch only `SystemExit` around the install loop (the KeyError escapes and
-    DNS_REF's conditional delete is never sent)."""
-    gh = gh_acquire_start(DNS).on(ref_write(DNS_REF, NEW), "{}")
-    gh.on(commit_write(AUTH), "{}")
-    gh.on(REPO_ID_READ, REPO_ID).on(update(DNS_REF, NEW, ZERO, False), "{}")
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param("[]", id="absent"),
+        pytest.param(refs((AUTH_REF, HELD)), id="our-other-commit"),
+    ],
+)
+def test_a_reentry_gone_or_on_our_other_commit_fails_plainly(answer):
+    """Mutation: refuse by rule when the holder read is this pull request (`rule` stays True)."""
+    gh = acquire_gh(AUTH, held=[(AUTH, OLD, PR)]).on(batch(reenter(AUTH_REF, OLD)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), answer).on(PR_STATE_READ, OPEN)
+    if answer != "[]":
+        gh.on(commit_read(HELD), commit(HELD, message(PR, "dev", "stacks/auth", "901.1")))
     with pytest.raises(SystemExit) as exc:
-        cl.acquire(REPO, [DNS, AUTH], PR, ACQ, run=gh)
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
+    assert type(exc.value) is SystemExit
+    assert exc.value.code == (
+        f"::error::could not lock `dev` / `stacks/auth`: {AUTH_REF} moved while this run "
+        "acquired it"
+    )
+    assert gh.drained()
+
+
+def test_a_chunk_read_back_part_applied_twice_raises_naming_both_parts(sleeps):
+    """The second read, after the first delay, still shows the mix; the refusal leads with gh's
+    write error, and the cleanup deletes both creates, neither confirmed. Mutations: drop the
+    part-applied check in `_placed` -- the chunk reads done; raise on the first read (drop the
+    `reread`) -- the second listing is never read; drop `why` from the refusal."""
+    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF), create(DNS_REF)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)), refs((AUTH_REF, NEW)))
+    gh.on(dels((AUTH_REF, NEW), (DNS_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        f"::error::could not lock 2 cell(s) of pull request #7: {WHY_FAIL}\n"
+        f"::error::one updateRefs call applied in part: {AUTH_REF} read at the new commit and "
+        f"{DNS_REF} at their source"
+    )
+    assert (sleeps, gh.drained()) == ([2], True)
+
+
+def test_a_part_applied_read_followed_by_an_all_applied_read_is_done(sleeps):
+    """Mutation: raise on the first part-applied read (drop the `reread`)."""
+    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF), create(DNS_REF)), FAIL)
+    gh.on(
+        listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)), refs((AUTH_REF, NEW), (DNS_REF, NEW))
+    )
+    gh.on(PR_STATE_READ, OPEN)
+    assert cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh) == locked(AUTH, DNS)
+    assert (sleeps, gh.drained()) == ([2], True)
+
+
+def test_120_cells_lock_in_three_calls_in_ref_name_order():
+    """Given in reverse. Mutation: build the updates in input order (`for ref in todo`) -- the
+    calls' bodies change, each an unexpected call."""
+    cells = [cell(f"stacks/s{n:03}") for n in reversed(range(120))]
+    names = sorted(map(ref_of, cells))
+    calls = [batch(*map(create, names[i : i + 50])) for i in (0, 50, 100)]
+    gh = acquire_gh(*cells)
+    for key in calls:
+        gh.on(key, APPLIED)
+    gh.on(PR_STATE_READ, OPEN)
+    assert [lock.ref for lock in cl.acquire(REPO, cells, PR, ACQ, run=gh)] == names
+    assert [key for key in gh.log if key[:7] == GRAPHQL_INPUT] == calls
+    assert gh.drained()
+
+
+def _collision_left_behind():
+    """Chunks of one: AUTH created, then DNS refused as #12's; AUTH's delete stays at its
+    source past the cleanup deadline."""
+    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
+    gh.on(batch(create(DNS_REF)), FAIL)
+    after = refs((AUTH_REF, NEW), (DNS_REF, HELD))
+    gh.on(listing("shipmate/locks/dev/"), after, after, after)
+    gh.on(commit_read(HELD), commit(HELD, message(12, "dev", "stacks/dns")))
+    return gh.on(dels((AUTH_REF, NEW)), FAIL).on(dels((DNS_REF, NEW)), FAIL)
+
+
+def test_a_failed_cleanup_names_each_lock_left_its_holder_and_remedy(one_send, chunk_of_one):
+    """A plain failure. Mutation: drop the remedy (`left`) from `_abandon`."""
+    gh = _collision_left_behind()
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert type(exc.value) is SystemExit
+    assert exc.value.code == (
+        f"{DNS_REFUSAL}\n::error::could not release 1 cell lock(s): {WHY_FAIL}\n"
+        f"::error::{AUTH_REF} of `dev` / `stacks/auth` at {NEW} was not released\n"
+        "::error::pull request #7 holds each cell lock left: its next apply re-enters it, and its "
+        "merge or close releases it"
+    )
+    assert gh.drained()
+
+
+def test_acquire_cli_writes_no_refused_by_rule_for_a_collision_whose_cleanup_failed(
+    monkeypatch, tmp_path, one_send, chunk_of_one
+):
+    """Mutation: re-raise `Refused` whatever the cleanup appended -- `refused_by_rule` is
+    written."""
+    gh = _collision_left_behind()
+    with pytest.raises(SystemExit):
+        _shipmate.run_annotated(
+            lambda: _main(monkeypatch, tmp_path, "acquire", gh, _cells(AUTH, DNS)),
+            refusal_output=True,
+        )
+    assert github_outputs(tmp_path / "out") == {"refusal": DNS_REFUSAL.removeprefix("::error::")}
+    assert gh.drained()
+
+
+def test_acquire_cli_refuses_with_ghs_text_once_the_chunk_stays_at_its_source(
+    monkeypatch, tmp_path, one_send
+):
+    """The create read absent, but a 502 may still land it, so the cleanup sends its
+    conditional delete, which reads absent too. Mutation: treat every failure as a throttle in
+    `_send_all` -- the delete is never sent."""
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), "[]", "[]").on(dels((AUTH_REF, NEW)), FAIL)
+    with pytest.raises(SystemExit):
+        _shipmate.run_annotated(
+            lambda: _main(monkeypatch, tmp_path, "acquire", gh, _cells(AUTH)), refusal_output=True
+        )
+    assert github_outputs(tmp_path / "out") == {
+        "refusal": f"could not lock 1 cell(s) of pull request #7: {WHY_502}"
+    }
+    assert gh.drained()
+
+
+def test_cleanup_runs_past_the_write_deadline_that_stopped_acquisition(
+    ticks, chunk_of_one, monkeypatch
+):
+    """AUTH applies, then DNS stays at its source until the write deadline (2 s) stops it; the
+    cleanup starts at that deadline and still deletes AUTH. Mutation: give `_abandon` the write
+    deadline itself -- no cleanup call is sent and AUTH is named as left."""
+    monkeypatch.setattr(cl, "WRITE_DEADLINE", 2)
+    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
+    gh.on(batch(create(DNS_REF)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)), "[]")
+    gh.on(dels((AUTH_REF, NEW)), APPLIED).on(dels((DNS_REF, NEW)), FAIL)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == f"::error::could not lock 2 cell(s) of pull request #7: {WHY_FAIL}"
+    assert (ticks, gh.drained()) == ([2], True)
+
+
+AUTH_REFUSAL_12 = (
+    "::error::`dev` / `stacks/auth` is locked by #12; wait for #12 to merge or close, then "
+    "re-plan. If #12 has already merged or closed, comment `shipmate unlock dev --evict` once "
+    "#12's apply, auto and deploy runs have ended"
+)
+
+
+def test_an_unreadable_state_after_a_failed_cleanup_claims_no_create_released(
+    one_send, chunk_of_one
+):
+    """EDGE created, then AUTH's re-entry refused as #12's; EDGE's delete stays at its source
+    and the state read fails. Mutation: always add the created-released clause in
+    `_fence_reentered`."""
+    gh = acquire_gh(EDGE, AUTH, held=[(AUTH, OLD, PR)]).on(batch(create(EDGE_REF)), APPLIED)
+    gh.on(batch(reenter(AUTH_REF, OLD)), FAIL)
+    after = refs((EDGE_REF, NEW), (AUTH_REF, HELD))
+    gh.on(listing("shipmate/locks/dev/"), after, after)
+    gh.on(commit_read(HELD), commit(HELD, message(12, "dev", "stacks/auth")))
+    gh.on(dels((EDGE_REF, NEW)), FAIL).on(PR_STATE_READ, FAIL)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [EDGE, AUTH], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        f"{AUTH_REFUSAL_12}\n::error::could not release 1 cell lock(s): {WHY_FAIL}\n"
+        f"::error::{EDGE_REF} of `dev` / `stacks/edge` at {NEW} was not released\n"
+        "::error::pull request #7 holds each cell lock left: its next apply re-enters it, and its "
+        "merge or close releases it\n"
+        "::error::the state of pull request #7 could not be read (::error::command failed (1): gh "
+        "api); the cell locks it re-entered are kept"
+    )
+    assert gh.drained()
+
+
+def test_a_failed_holder_read_of_a_moved_ref_refuses_with_the_writes_error_first():
+    """Mutation: let `_moved`'s read failure raise out of `_placed` -- the refusal loses the
+    updateRefs error."""
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, HELD)), refs((AUTH_REF, HELD)))
+    gh.on(commit_read(HELD), FAIL).on(dels((AUTH_REF, NEW)), FAIL)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
+    assert type(exc.value) is SystemExit
+    assert exc.value.code == (
+        f"::error::could not lock 1 cell(s) of pull request #7: {WHY_FAIL}\n"
+        "::error::could not read the holder of a moved cell lock: command failed (1): gh api"
+    )
+    assert gh.drained()
+
+
+WHY_THROTTLED = (
+    "command failed (1): gh api x | gh: You have exceeded a secondary rate limit. (HTTP 403)"
+)
+
+
+def test_a_throttled_write_whose_read_back_after_the_wait_shows_it_applied_is_done(ticks):
+    """Mutation: read back before the wait (classify ahead of `rate_limit_wait`) -- the chunk
+    reads done and nothing waits."""
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), THROTTLED)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW))).on(PR_STATE_READ, OPEN)
+    assert cl.acquire(REPO, [AUTH], PR, ACQ, run=gh) == locked(AUTH)
+    assert (ticks, gh.drained()) == ([60], True)
+
+
+def test_cleanup_has_a_throttle_wait_of_its_own_after_the_budget_is_spent(ticks, chunk_of_one):
+    """AUTH applies; DNS is throttled until the process's three waits are spent; the cleanup's
+    delete of AUTH is throttled once more, waits on its own, and succeeds. DNS's last failure
+    was a throttle, which applied nothing, so it gets no delete. Mutations: pass no spare wait
+    from `_rollback` (`None`) -- AUTH is named as left; ignore the throttle in `_send_all` --
+    DNS's delete is an unexpected call."""
+    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
+    gh.on(batch(create(DNS_REF)), *[THROTTLED] * 4)
+    gh.on(listing("shipmate/locks/dev/"), *[refs((AUTH_REF, NEW))] * 5)
+    gh.on(dels((AUTH_REF, NEW)), THROTTLED, APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        "::error::could not lock 2 cell(s) of pull request #7: updateRefs failed after 4 "
+        f"send(s): {WHY_THROTTLED}"
+    )
+    assert (ticks, gh.drained()) == ([60, 60, 60, 60], True)
+
+
+def test_a_refusal_that_created_nothing_claims_no_create_released_on_an_unreadable_state():
+    """Mutation: `released = cleaned == reason` (true with nothing created) -- the refusal
+    claims created locks were released."""
+    gh = acquire_gh(AUTH, held=[(AUTH, OLD, PR)]).on(batch(reenter(AUTH_REF, OLD)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, HELD)))
+    gh.on(commit_read(HELD), commit(HELD, message(12, "dev", "stacks/auth")))
+    gh.on(PR_STATE_READ, FAIL)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
+    assert type(exc.value) is SystemExit
+    assert exc.value.code == (
+        f"{AUTH_REFUSAL_12}\n::error::the state of pull request #7 could not be read (::error::"
+        "command failed (1): gh api); the cell locks it re-entered are kept"
+    )
+    assert gh.drained()
+
+
+def test_one_cleanup_wait_is_shared_by_the_create_and_reentry_deletes(ticks, monkeypatch):
+    """Budget spent. One call creates DNS and re-enters AUTH behind a 502 whose read-back fails;
+    the pull request is closed. DNS's delete is throttled and spends the cleanup's one wait;
+    AUTH's fence delete is throttled with none left and stays, so the fence names it unreleased
+    and not released. Mutations: give the fence its own spare (`[1]` in `_abandon`'s fence
+    call) -- AUTH's delete waits and succeeds; name the fence's refs released before the deletes
+    (`on_new` for `gone`) -- the message claims AUTH released."""
+    monkeypatch.setattr(_shipmate, "_rate_limit_waits", _shipmate.RATE_LIMIT_WAITS)
+    gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
+    gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), BAD_GATEWAY)
+    after = refs((AUTH_REF, NEW), (DNS_REF, NEW))
+    gh.on(listing("shipmate/locks/dev/"), FAIL, after, after, after)
+    gh.on(dels((DNS_REF, NEW)), THROTTLED, APPLIED).on(PR_STATE_READ, CLOSED_11)
+    gh.on(dels((AUTH_REF, NEW)), THROTTLED)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        f"::error::could not lock 2 cell(s) of pull request #7: {WHY_502}\n{UNREAD}\n"
+        f"{CLOSED_TEXT}\n::error::could not release 1 cell lock(s): updateRefs failed after 1 "
+        f"send(s): {WHY_THROTTLED}\n::error::{AUTH_REF} of `dev` / `stacks/auth` at {NEW} was "
+        "not released"
+    )
+    assert (ticks, gh.drained()) == ([60], True)
+
+
+def test_a_chunk_whose_first_send_never_started_is_not_cleaned(ticks, chunk_of_one, monkeypatch):
+    """EDGE's throttled call waits out the 60 s write deadline and reads back applied, so APP's
+    call never starts and its create gets no cleanup delete. Mutation: count a never-started
+    chunk as sent (ignore `unsent` in `_send_all`) -- APP's delete is an unexpected call."""
+    monkeypatch.setattr(cl, "WRITE_DEADLINE", 60)
+    gh = acquire_gh(EDGE, APP).on(batch(create(EDGE_REF)), THROTTLED)
+    gh.on(listing("shipmate/locks/dev/"), refs((EDGE_REF, NEW)))
+    gh.on(dels((EDGE_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [EDGE, APP], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        "::error::could not lock 2 cell(s) of pull request #7: not sent: the write deadline passed"
+    )
+    assert (ticks, gh.drained()) == ([60], True)
+
+
+def test_an_unreadable_state_whose_create_cleanup_fails_names_the_remedy(one_send):
+    """Mutation: drop `left` from `fence_open`'s unreadable-state cleanup."""
+    gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
+    gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), APPLIED).on(PR_STATE_READ, FAIL)
+    gh.on(dels((DNS_REF, NEW)), FAIL).on(listing("shipmate/locks/dev/"), refs((DNS_REF, NEW)))
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        "::error::the state of pull request #7 could not be read (::error::command failed (1): gh "
+        f"api); the cell locks it re-entered are kept\n::error::could not release 1 cell lock(s): "
+        f"{WHY_FAIL}\n::error::{DNS_REF} of `dev` / `stacks/dns` at {NEW} was not released\n"
+        "::error::pull request #7 holds each cell lock left: its next apply re-enters it, and its "
+        "merge or close releases it"
+    )
+    assert gh.drained()
+
+
+def test_a_502_chunk_read_back_absent_still_gets_its_delete_after_the_confirmed_ones(
+    one_send, chunk_of_one
+):
+    """AUTH applies; DNS's call answers 502 and reads back absent, yet lands later. AUTH's
+    delete goes first, then DNS's in a call of its own. Mutations: treat every failure as a
+    throttle in `_send_all` -- DNS's delete is never sent; send the unsure deletes first."""
+    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
+    gh.on(batch(create(DNS_REF)), BAD_GATEWAY).on(
+        listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW))
+    )
+    gh.on(dels((AUTH_REF, NEW)), APPLIED).on(dels((DNS_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == f"::error::could not lock 2 cell(s) of pull request #7: {WHY_502}"
+    assert [key for key in gh.log if key[:7] == GRAPHQL_INPUT][2:] == [
+        dels((AUTH_REF, NEW)),
+        dels((DNS_REF, NEW)),
+    ]
+    assert gh.drained()
+
+
+def test_a_502_then_a_throttle_without_a_wait_still_cleans_the_create(ticks, monkeypatch):
+    """Budget spent. Send 1 answers 502 and reads back absent; send 2 is throttled with no wait
+    left. The 502 may still land, so the create gets its conditional delete. Mutation: judge by
+    the last failed call alone (`only[0] = throttled`) -- the delete is never sent."""
+    monkeypatch.setattr(_shipmate, "_rate_limit_waits", _shipmate.RATE_LIMIT_WAITS)
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY, THROTTLED)
+    gh.on(listing("shipmate/locks/dev/"), "[]", "[]").on(dels((AUTH_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        "::error::could not lock 1 cell(s) of pull request #7: updateRefs failed after 2 "
+        f"send(s): {WHY_THROTTLED}"
+    )
+    assert (ticks, gh.drained()) == ([2], True)
+
+
+def test_a_502_then_a_throttle_refused_by_another_holder_still_cleans_the_create(
+    ticks, monkeypatch
+):
+    """As above, but send 2's read-back finds #12 holding AUTH. Mutation: judge by the last
+    failed call alone (`only[0] = throttled`) -- the conditional delete is never sent."""
+    monkeypatch.setattr(_shipmate, "_rate_limit_waits", _shipmate.RATE_LIMIT_WAITS)
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY, THROTTLED)
+    held = refs((AUTH_REF, HELD))
+    gh.on(listing("shipmate/locks/dev/"), "[]", held, held)
+    gh.on(commit_read(HELD), commit(HELD, message(12, "dev", "stacks/auth")))
+    gh.on(dels((AUTH_REF, NEW)), FAIL)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
+    assert type(exc.value) is _shipmate.Refused
+    assert exc.value.code == AUTH_REFUSAL_12
+    assert (ticks, gh.drained()) == ([2], True)
+
+
+def test_an_unreadable_state_names_a_create_whose_delete_read_absent_as_maybe_held(one_send):
+    """AUTH re-entered and DNS created in one call left at its source; DNS's conditional delete
+    fails and reads absent, which confirms no release. Mutation: count a delete read absent as
+    confirmed (`read + deleted` into `confirmed`) -- the refusal claims created locks
+    released."""
+    gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
+    gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)), refs((AUTH_REF, OLD)))
+    gh.on(dels((DNS_REF, NEW)), FAIL).on(PR_STATE_READ, FAIL)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        f"::error::could not lock 2 cell(s) of pull request #7: {WHY_FAIL}\n::error::the state "
+        "of pull request #7 could not be read (::error::command failed (1): gh api); the cell "
+        f"locks it re-entered are kept, and {DNS_REF} may still be held\n::error::pull request "
+        "#7 holds each cell lock left: its next apply re-enters it, and its merge or close "
+        "releases it"
+    )
+    assert gh.drained()
+
+
+def test_a_malformed_response_refuses_before_any_ref_write():
+    """Mutation: catch only `SystemExit` in `acquire` -- the KeyError escapes."""
+    gh = acquire_gh(AUTH)
+    gh.calls[tuple(commit_write(AUTH))] = ["{}"]
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
     assert type(exc.value) is SystemExit
     assert exc.value.code == (
         "::error::could not lock the cells: an API response was malformed (KeyError('sha'))"
     )
-    assert gh.drained()
-
-
-def test_an_unknown_holder_refuses_naming_the_ref():
-    """Refused by rule. Mutations: drop the unknown-holder branch (it refuses as `#None`);
-    `_install` raises a plain `SystemExit` for an unknown holder."""
-    gh = gh_acquire_start(AUTH).on(ref_write(AUTH_REF, NEW), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    gh.on(commit_read(OLD), commit(OLD, "garbage"))
-    with pytest.raises(SystemExit) as exc:
-        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
-    assert type(exc.value) is _shipmate.Refused
-    assert exc.value.code == (
-        f"::error::`dev` / `stacks/auth` is locked by an unknown holder ({AUTH_REF}); comment "
-        "`shipmate unlock dev --evict` to release it"
-    )
-    assert gh.drained()
-
-
-def test_a_failed_create_with_the_ref_absent_refuses():
-    """A plain failure, no rule refusal. Mutations: treat an absent ref as acquired; raise
-    `Refused` for the absent ref."""
-    gh = gh_acquire_start(AUTH).on(ref_write(AUTH_REF, NEW), FAIL)
-    gh.on(ref_read(AUTH_REF), "[]")
-    with pytest.raises(SystemExit) as exc:
-        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
-    assert type(exc.value) is SystemExit
-    assert exc.value.code == (
-        f"::error::could not lock `dev` / `stacks/auth`: creating {AUTH_REF} failed and the ref "
-        "is absent"
-    )
-    assert gh.drained()
-
-
-def _replace_failing(read_back):
-    gh = gh_acquire_start(AUTH).on(ref_write(AUTH_REF, NEW), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    gh.on(commit_read(OLD), commit(OLD, message(PR, "dev", "stacks/auth", "800.1")))
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, NEW, True), FAIL)
-    return gh.on(ref_read(AUTH_REF), read_back)
-
-
-@pytest.mark.parametrize(
-    "read_back",
-    [
-        pytest.param("[]", id="absent"),
-        pytest.param(refs((AUTH_REF, OLD)), id="old-sha"),
-        pytest.param(refs((AUTH_REF, OTHER)), id="foreign-sha"),
-    ],
-)
-def test_a_failed_replace_refuses_unless_our_commit_reads_back(read_back):
-    """Mutation: treat a replace error whose re-read is absent as done (absent goes green)."""
-    gh = _replace_failing(read_back)
-    with pytest.raises(SystemExit) as exc:
-        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
-    assert exc.value.code == (
-        f"::error::could not re-enter the lock on `dev` / `stacks/auth`: replacing {AUTH_REF} "
-        "failed"
-    )
-    assert gh.drained()
-
-
-def test_a_failed_replace_that_reads_back_our_commit_is_acquired():
-    """Mutation: refuse on every replace error."""
-    gh = _replace_failing(refs((AUTH_REF, NEW))).on(PR_STATE_READ, OPEN)
-    assert cl.acquire(REPO, [AUTH], PR, ACQ, run=gh) == [lock(AUTH_REF, NEW, date=LATE)]
     assert gh.drained()
 
 
@@ -451,20 +908,12 @@ def test_repo_id_reads_again_after_a_failure(sleeps):
 TWO_LOCKS = [lock(AUTH_REF, OLD), lock(DNS_REF, OTHER, stack="stacks/dns")]
 
 
-def test_delete_each_reads_the_repository_id_once_for_every_lock(sleeps):
-    """A persistent 502 costs one retried read, not one per lock. Mutation: drop the pre-loop
-    `_repo_id` call -- the second lock's delete reads again and the double refuses it."""
+def test_rollback_reads_the_repository_id_once_for_every_lock(sleeps, chunk_of_one):
+    """The read's failure joins `reason` and no delete is sent. Mutation: drop `_delete`'s
+    pre-loop `_repo_id` read -- the first send reads it inside `_send`, whose read-back is an
+    unexpected call."""
     gh = Gh().on(REPO_ID_READ, BAD_GATEWAY, BAD_GATEWAY, BAD_GATEWAY)
-    with pytest.raises(SystemExit) as exc:
-        cl._delete_each(REPO, TWO_LOCKS, gh)
-    assert (exc.value.code, sleeps, gh.drained()) == (BAD_GATEWAY.code, [2, 5], True)
-
-
-def test_rollback_reads_the_repository_id_once_for_every_lock(sleeps):
-    """The read's failure joins `reason` and no delete is sent. Mutation: drop the pre-loop
-    `_repo_id` read -- the second lock's delete reads again and the double refuses it."""
-    gh = Gh().on(REPO_ID_READ, BAD_GATEWAY, BAD_GATEWAY, BAD_GATEWAY)
-    assert (cl._rollback(REPO, TWO_LOCKS, "::error::why", gh), sleeps, gh.drained()) == (
+    assert (cl._rollback(REPO, TWO_LOCKS, "::error::why", gh, FAR), sleeps, gh.drained()) == (
         f"::error::why\n{BAD_GATEWAY.code}",
         [2, 5],
         True,
@@ -494,12 +943,12 @@ def test_the_fence_refuses_and_deletes_every_installed_lock(state, closed):
     commit (closed-same-second passes); raise without the rollback (no delete is sent)."""
     installed = [lock(AUTH_REF, NEW), lock(DNS_REF, OTHER, stack="stacks/dns")]
     gh = Gh().on(PR_STATE_READ, _pr_state(state, closed + "Z")).on(REPO_ID_READ, REPO_ID)
-    gh.on(update(AUTH_REF, NEW, ZERO, False), "{}").on(update(DNS_REF, OTHER, ZERO, False), "{}")
+    gh.on(dels((AUTH_REF, NEW), (DNS_REF, OTHER)), APPLIED)
     with pytest.raises(SystemExit) as exc:
-        cl.fence_open(REPO, PR, installed, [], run=gh)
+        cl.fence_open(REPO, PR, installed, [], run=gh, deadline=FAR)
     assert exc.value.code == (
         "::error::pull request #7 was closed while this run acquired its cell locks (state "
-        f"{state}, last closed {closed}+00:00); the locks it took are released"
+        f"{state}, last closed {closed}+00:00); {AUTH_REF}, {DNS_REF} released"
     )
     assert gh.drained()
 
@@ -514,45 +963,20 @@ def test_the_fence_refuses_and_deletes_every_installed_lock(state, closed):
 def test_the_fence_passes_an_open_pull_request_with_no_later_close(state):
     """Mutation: compare the close `>` the commit (closed-earlier refuses)."""
     gh = Gh().on(PR_STATE_READ, state)
-    cl.fence_open(REPO, PR, [lock(AUTH_REF, NEW)], [], run=gh)
+    cl.fence_open(REPO, PR, [lock(AUTH_REF, NEW)], [], run=gh, deadline=FAR)
     assert gh.drained()
 
 
-HELD = "d" * 40
 DNS_REFUSAL = (
     "::error::`dev` / `stacks/dns` is locked by #12; wait for #12 to merge or close, then "
     "re-plan. If #12 has already merged or closed, comment `shipmate unlock dev --evict` once "
     "#12's apply, auto and deploy runs have ended"
 )
-
-
-def _reenter_then_refuse(state):
-    """AUTH re-entered (OLD replaced by NEW at LATE), then DNS refused as #12's lock."""
-    gh = gh_acquire_start(AUTH).on(ref_write(AUTH_REF, NEW), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    gh.on(commit_read(OLD), commit(OLD, message(PR, "dev", "stacks/auth", "800.1")))
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, NEW, True), "{}")
-    gh.on(commit_write(DNS), commit(OTHER, message(PR, "dev", "stacks/dns"), LATE))
-    gh.on(ref_write(DNS_REF, OTHER), FAIL).on(ref_read(DNS_REF), refs((DNS_REF, HELD)))
-    gh.on(commit_read(HELD), commit(HELD, message(12, "dev", "stacks/dns")))
-    return gh.on(PR_STATE_READ, state)
-
-
-def test_a_refusal_fences_a_lock_reentered_after_a_close():
-    """A plain failure: the fence's error joins the refusal. Mutations: drop the `fence_open`
-    call from `acquire`'s refusal path (AUTH_REF's conditional delete is never sent and the
-    refusal names no fence); re-raise `Refused` when only `fence_open` appended an error."""
-    gh = _reenter_then_refuse(_pr_state("CLOSED", "2026-10-24T11:00:00Z"))
-    gh.on(update(AUTH_REF, NEW, ZERO, False), "{}")
-    with pytest.raises(SystemExit) as exc:
-        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
-    assert type(exc.value) is SystemExit
-    assert exc.value.code == (
-        f"{DNS_REFUSAL}\n::error::pull request #7 was closed while this run acquired its cell "
-        "locks (state CLOSED, last closed 2026-10-24T11:00:00+00:00); the locks it took are "
-        "released"
-    )
-    assert gh.drained()
+CLOSED_11 = _pr_state("CLOSED", "2026-10-24T11:00:00Z")
+CLOSED_TEXT = (
+    "::error::pull request #7 was closed while this run acquired its cell locks (state CLOSED, "
+    "last closed 2026-10-24T11:00:00+00:00)"
+)
 
 
 @pytest.mark.parametrize(
@@ -563,53 +987,118 @@ def test_a_refusal_fences_a_lock_reentered_after_a_close():
         pytest.param(_pr_state(None), "state None", id="no-state"),
     ],
 )
-def test_an_unreadable_state_keeps_reentered_locks_and_releases_created_ones(answer, why):
-    """AUTH re-entered, DNS created, then the state read fails: only DNS is rolled back.
+def test_an_unreadable_state_after_success_keeps_reentered_locks_and_releases_created_ones(
+    answer, why
+):
+    """AUTH re-entered and DNS created, then the state read fails: only DNS is deleted.
 
-    Mutations: treat an unreadable state as closed in `fence_open` (AUTH_REF's delete is an
+    Mutations: treat an unreadable state as closed in `fence_open` (the two-lock delete is an
     unexpected call); read any `state` but `OPEN` as closed in `_pr_state` (no-state deletes
     AUTH_REF); skip the rollback of `created` (DNS_REF's delete is never sent)."""
-    gh = gh_acquire_start(AUTH).on(ref_write(AUTH_REF, NEW), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    gh.on(commit_read(OLD), commit(OLD, message(PR, "dev", "stacks/auth", "800.1")))
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, NEW, True), "{}")
-    gh.on(commit_write(DNS), commit(OTHER, message(PR, "dev", "stacks/dns"), LATE))
-    gh.on(ref_write(DNS_REF, OTHER), "{}").on(PR_STATE_READ, answer)
-    gh.on(update(DNS_REF, OTHER, ZERO, False), "{}")
+    gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
+    gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), APPLIED).on(PR_STATE_READ, answer)
+    gh.on(dels((DNS_REF, NEW)), APPLIED)
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
     assert exc.value.code == (
-        f"::error::the state of pull request #7 could not be read ({why}); the cell locks this "
-        "run created are released and those it re-entered are kept"
+        f"::error::the state of pull request #7 could not be read ({why}); the cell locks it "
+        f"re-entered are kept; {DNS_REF} released"
     )
     assert gh.drained()
 
 
-def test_a_refusal_with_an_unreadable_state_keeps_the_reentered_lock():
-    """AUTH re-entered, DNS refused as #12's lock, then the state read fails.
+def _reenter_then_refuse(state):
+    """One call re-entering AUTH (OLD) and creating DNS, refused: DNS reads as #12's, AUTH at
+    its source. DNS's cleanup delete reads #12's lock and is dropped."""
+    gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
+    gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), FAIL)
+    after = refs((AUTH_REF, OLD), (DNS_REF, HELD))
+    gh.on(listing("shipmate/locks/dev/"), after, after)
+    gh.on(commit_read(HELD), commit(HELD, message(12, "dev", "stacks/dns")))
+    return gh.on(dels((DNS_REF, NEW)), FAIL).on(PR_STATE_READ, state)
 
-    Mutations: treat an unreadable state as closed in `fence_open` (AUTH_REF's delete is an
-    unexpected call); re-raise `Refused` when only `fence_open` appended an error."""
+
+KEPT_AUTH = (
+    f"{CLOSED_TEXT}; {AUTH_REF} still hold(s) the pull request's earlier lock, left to its release"
+)
+
+
+def test_a_refusal_leaves_a_reentry_on_its_earlier_commit_on_a_confirmed_close():
+    """AUTH never moved, so the fence deletes nothing and names it for the pull request's
+    release. Mutations: delete a re-entry on its earlier commit too (`in (lock.sha, earlier)`;
+    AUTH_REF's delete is an unexpected call); drop the fence from `_abandon` (the refusal names no
+    close); re-raise `Refused` when only the fence appended an error."""
+    gh = _reenter_then_refuse(CLOSED_11).on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert type(exc.value) is SystemExit
+    assert exc.value.code == f"{DNS_REFUSAL}\n{KEPT_AUTH}"
+    assert gh.drained()
+
+
+def test_a_refusal_with_an_unreadable_state_keeps_the_reentered_lock():
+    """Mutations: treat an unreadable state as closed in `_fence_reentered` (the fresh read is
+    an unexpected call); re-raise `Refused` when only the fence appended an error."""
     gh = _reenter_then_refuse(FAIL)
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
     assert type(exc.value) is SystemExit
     assert exc.value.code == (
         f"{DNS_REFUSAL}\n::error::the state of pull request #7 could not be read (::error::"
-        "command failed (1): gh api); the cell locks this run created are released and those "
-        "it re-entered are kept"
+        f"command failed (1): gh api); the cell locks it re-entered are kept, and {DNS_REF} may "
+        "still be held\n::error::pull request #7 holds each cell lock left: its next apply "
+        "re-enters it, and its merge or close releases it"
     )
     assert gh.drained()
 
 
 def test_a_refusal_keeps_a_reentered_lock_of_an_open_pull_request():
-    """Refused by rule: the fence passed. Mutation: roll back every installed lock on a
-    refusal (AUTH_REF's delete is an unexpected call)."""
+    """Refused by rule: the fence passed. Mutation: drop `_fence_reentered`'s open check (the
+    fresh read is an unexpected call)."""
     gh = _reenter_then_refuse(_pr_state("OPEN", "2026-10-24T09:00:00Z"))
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
     assert type(exc.value) is _shipmate.Refused
     assert exc.value.code == DNS_REFUSAL
+    assert gh.drained()
+
+
+@pytest.mark.parametrize(
+    ("at", "deleted", "fenced"),
+    [
+        pytest.param(NEW, True, f"{CLOSED_TEXT}; {AUTH_REF} released", id="applied"),
+        pytest.param(OLD, False, KEPT_AUTH, id="not-applied"),
+    ],
+)
+def test_a_chunk_of_unknown_outcome_is_cleaned_and_fenced_on_this_runs_commit_only(
+    at, deleted, fenced
+):
+    """The call's read-back fails, so AUTH may sit on either commit; only this run's commit is
+    deleted. Mutations: extend `sent` only after `_send` returns (no cleanup or fence is sent);
+    delete a re-entry on its earlier commit too (not-applied's delete is an unexpected call)."""
+    gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
+    gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), FAIL, refs((AUTH_REF, at), (DNS_REF, NEW)))
+    gh.on(dels((DNS_REF, NEW)), APPLIED).on(PR_STATE_READ, CLOSED_11)
+    if deleted:
+        gh.on(dels((AUTH_REF, at)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        f"::error::could not lock 2 cell(s) of pull request #7: {WHY_502}\n{UNREAD}\n{fenced}"
+    )
+    assert gh.drained()
+
+
+def test_a_confirmed_close_whose_fresh_read_fails_keeps_the_reentries():
+    """Mutation: let the read's failure raise out of `_fence_reentered` (the refusal loses the
+    lock refusal)."""
+    gh = _reenter_then_refuse(CLOSED_11).on(listing("shipmate/locks/dev/"), FAIL)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        f"{DNS_REFUSAL}\n{CLOSED_TEXT}; the locks it re-entered are kept\n{UNREAD}"
+    )
     assert gh.drained()
 
 
@@ -646,7 +1135,7 @@ def test_evict_removes_another_holder_and_an_unknown_one_in_stacks_only():
     gh.on(commit_read(NEW), commit(NEW, message(PR, "dev", "stacks/own")))
     gh.on(commit_read(TREE), commit(TREE, message(12, "dev", "stacks/out")))
     quiet(gh.on(pull_read(12), pull("main")), 12).on(REPO_ID_READ, REPO_ID)
-    gh.on(update(AUTH_REF, OLD, ZERO, False), "{}").on(update(DNS_REF, OTHER, ZERO, False), "{}")
+    gh.on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), APPLIED)
     stacks = {"stacks/auth", "stacks/dns", "stacks/own"}
     assert cl.evict(REPO, "dev", PR, stacks, "feat-a", "main", run=gh) == (
         [lock(AUTH_REF, OLD, pr=12), unknown(DNS_REF, OTHER)],
@@ -661,31 +1150,59 @@ def _two_foreign_locks_first_refused():
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(commit_read(OTHER), commit(OTHER, message(12, "dev", "stacks/dns")))
     quiet(gh.on(pull_read(12), pull("main")), 12)
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    gh.on(update(DNS_REF, OTHER, ZERO, False), "{}")
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
+    gh.on(dels((DNS_REF, OTHER)), APPLIED)
     return gh
 
 
 _AUTH_REFUSAL = (
-    f"::error::could not release the cell lock {AUTH_REF} of `dev` / `stacks/auth`; it is "
-    f"still held at {OLD}"
+    f"::error::could not release 1 cell lock(s): {WHY_FAIL}\n"
+    f"::error::{AUTH_REF} of `dev` / `stacks/auth` at {OLD} was not released"
 )
 
 
-def test_evict_continues_past_a_refused_delete():
+def test_evict_continues_past_a_refused_delete(one_send, chunk_of_one):
     """A lock deleted after a refusal is still reported, so its holder is still told.
 
     Mutation: re-raise the refusal in `evict` (the second lock is never deleted)."""
     gh = _two_foreign_locks_first_refused()
     assert cl.evict(REPO, "dev", PR, {"stacks/auth", "stacks/dns"}, "feat-a", "main", run=gh) == (
         [lock(DNS_REF, OTHER, pr=12, stack="stacks/dns")],
-        [(lock(AUTH_REF, OLD, pr=12), _AUTH_REFUSAL)],
+        [(lock(AUTH_REF, OLD, pr=12), WHY_FAIL)],
     )
     assert gh.drained()
 
 
-def test_evict_cli_writes_both_sets_then_refuses(monkeypatch, tmp_path):
+def test_evict_cli_reports_locks_a_failed_call_deleted_as_evicted(monkeypatch, tmp_path, sleeps):
+    """Both deletes land behind a 502; the read-back finds them absent. Mutation: report no
+    absent ref gone (`gone = []` in `_at_source`) -- `evicted` is empty."""
+    gh = Gh().on(
+        CHECK_RUNS_READ,
+        jsonl(
+            _check("apply / dev / stacks/auth", "queued", None),
+            _check("apply / dev / stacks/dns", "queued", None, run_id=2),
+        ),
+    )
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)), "[]")
+    gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
+    gh.on(commit_read(OTHER), commit(OTHER, message(12, "dev", "stacks/dns")))
+    quiet(gh.on(pull_read(12), pull("main")), 12)
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), BAD_GATEWAY)
+    outputs = _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
+    assert outputs == {
+        "evicted": json.dumps(
+            [
+                {"stack": "stacks/auth", "environment": "dev", "holder": 12},
+                {"stack": "stacks/dns", "environment": "dev", "holder": 12},
+            ]
+        ),
+        "refused": "[]",
+    }
+    assert gh.drained()
+
+
+def test_evict_cli_writes_both_sets_then_refuses(monkeypatch, tmp_path, one_send, chunk_of_one):
     """Mutations: write `evicted` only after the refusal check (no output survives); drop the
     final refusal (the step reads green)."""
     gh = Gh().on(
@@ -743,8 +1260,7 @@ def test_release_merged_keeps_only_our_pending_locks():
         (cl.ref_name("dev", "stacks/x"), ZERO[:-1] + "1", "garbage", EARLY),
     )
     gh.on(REPO_ID_READ, REPO_ID)
-    gh.on(update(AUTH_REF, OLD, ZERO, False), "{}")
-    gh.on(update(dropped_ref, OTHER, ZERO, False), "{}")
+    gh.on(dels((AUTH_REF, OLD), (dropped_ref, OTHER)), APPLIED)
     gone, refused = cl.release(REPO, PR, pending={"apply / prod / stacks/app"}, run=gh)
     assert ([g.ref for g in gone], refused) == ([AUTH_REF, dropped_ref], [])
     assert gh.drained()
@@ -753,9 +1269,10 @@ def test_release_merged_keeps_only_our_pending_locks():
 LATER_REF = cl.ref_name("dev", "stacks/later")
 
 
-def _unmerged(state):
+def _unmerged(state, *deleted):
     """Three of our locks, committed before, at and after the 11:00 close, an unknown holder,
-    then `state` answering the state read."""
+    then `state` answering the state read and one call deleting each `(ref, sha)` of
+    `deleted`."""
     gh = _all_locks(
         (AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY),
         (DNS_REF, NEW, message(PR, "dev", "stacks/dns"), "2026-10-24T11:00:00Z"),
@@ -763,15 +1280,13 @@ def _unmerged(state):
         (cl.ref_name("dev", "stacks/x"), TREE, "garbage", EARLY),
     )
     gh.on(PR_STATE_READ, state).on(REPO_ID_READ, REPO_ID)
-    return gh.on(update(AUTH_REF, OLD, ZERO, False), "{}").on(
-        update(DNS_REF, NEW, ZERO, False), "{}"
-    )
+    return gh.on(dels(*deleted), APPLIED)
 
 
 def test_release_unmerged_of_a_reopened_pull_request_deletes_only_locks_by_the_close():
     """Mutations: drop the date comparison (the later lock is deleted); compare `<` (the
     same-second lock is kept); release an unknown holder."""
-    gh = _unmerged(_pr_state("OPEN", "2026-10-24T11:00:00Z"))
+    gh = _unmerged(_pr_state("OPEN", "2026-10-24T11:00:00Z"), (AUTH_REF, OLD), (DNS_REF, NEW))
     gone, refused = cl.release(REPO, PR, closed_at="2026-10-24T11:00:00Z", run=gh)
     assert ([g.ref for g in gone], refused) == ([AUTH_REF, DNS_REF], [])
     assert gh.drained()
@@ -780,8 +1295,8 @@ def test_release_unmerged_of_a_reopened_pull_request_deletes_only_locks_by_the_c
 def test_release_unmerged_of_a_closed_pull_request_deletes_every_lock():
     """A lock the server dated after the close still goes: git's clock and the API's can
     disagree. Mutation: apply the date fence whatever the state (the later lock is kept)."""
-    gh = _unmerged(_pr_state("CLOSED", "2026-10-24T11:00:00Z"))
-    gh.on(update(LATER_REF, OTHER, ZERO, False), "{}")
+    closed = _pr_state("CLOSED", "2026-10-24T11:00:00Z")
+    gh = _unmerged(closed, (AUTH_REF, OLD), (DNS_REF, NEW), (LATER_REF, OTHER))
     gone, refused = cl.release(REPO, PR, closed_at="2026-10-24T11:00:00Z", run=gh)
     assert ([g.ref for g in gone], refused) == ([AUTH_REF, DNS_REF, LATER_REF], [])
     assert gh.drained()
@@ -807,7 +1322,7 @@ def test_release_unmerged_of_a_since_merged_pull_request_keeps_its_pending_locks
             _check("apply / dev / stacks/dns", "completed", "success", run_id=2),
         ),
     )
-    gh.on(update(DNS_REF, NEW, ZERO, False), "{}").on(update(LATER_REF, OTHER, ZERO, False), "{}")
+    gh.on(dels((DNS_REF, NEW), (LATER_REF, OTHER)), APPLIED)
     gone, refused = cl.release(REPO, PR, closed_at="2026-10-24T11:00:00Z", run=gh)
     assert ([g.ref for g in gone], refused) == ([DNS_REF, LATER_REF], [])
     assert gh.drained()
@@ -826,20 +1341,39 @@ def test_release_unmerged_with_an_unreadable_state_refuses_before_any_delete():
     assert gh.drained()
 
 
-def test_release_continues_past_a_refused_delete():
-    """Mutation: let the refusal escape `release` (the second lock is never deleted)."""
+def test_release_continues_past_a_refused_chunk(one_send, chunk_of_one):
+    """Mutation: stop `_delete` after a refused chunk (the second lock is never deleted)."""
     gh = _all_locks(
         (AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY),
         (DNS_REF, OTHER, message(PR, "dev", "stacks/dns"), EARLY),
     )
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    gh.on(update(DNS_REF, OTHER, ZERO, False), "{}")
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
+    gh.on(dels((DNS_REF, OTHER)), APPLIED)
     assert cl.release(REPO, PR, pending=set(), run=gh) == (
         [lock(DNS_REF, OTHER, stack="stacks/dns")],
-        [(lock(AUTH_REF, OLD), _AUTH_REFUSAL)],
+        [(lock(AUTH_REF, OLD), WHY_FAIL)],
     )
     assert gh.drained()
+
+
+def test_release_drops_a_moved_lock_and_resends_the_rest_with_their_shas(ticks):
+    """One call over both fails; AUTH moved to HELD (not ours), DNS still at OTHER: the resend
+    carries DNS alone at its original `beforeOid`. Mutation: keep the moved ref in the resend
+    (`_at_source` keeps every update) -- that call is unexpected."""
+    gh = _all_locks(
+        (AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY),
+        (DNS_REF, OTHER, message(PR, "dev", "stacks/dns"), EARLY),
+    )
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), WENT_WRONG)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, HELD), (DNS_REF, OTHER)))
+    gh.on(dels((DNS_REF, OTHER)), APPLIED)
+    got = cl.release(REPO, PR, pending=set(), run=gh)
+    assert (got, ticks, gh.drained()) == (
+        ([lock(DNS_REF, OTHER, stack="stacks/dns")], []),
+        [2],
+        True,
+    )
 
 
 def test_release_takes_exactly_one_mode():
@@ -850,41 +1384,218 @@ def test_release_takes_exactly_one_mode():
         cl.release(REPO, PR, run=Gh())
 
 
-# --- delete --------------------------------------------------------------------------------------
+# --- batched deletes ----------------------------------------------------------------------------
+
+#: gh's stderr for a refused `updateRefs`, captured raw (a create over an existing ref).
+WENT_WRONG = SystemExit(
+    "::error::command failed (1): gh api graphql -H Content-Type: application/json --input -\n"
+    "gh: Something went wrong while executing your query on 2026-12-02T20:28:01Z. Please "
+    "include `400C:1A103B:CD01C0:13494E0:6B107F51` when reporting this issue."
+)
+THROTTLED = SystemExit(
+    "::error::command failed (1): gh api x\ngh: You have exceeded a secondary rate limit. "
+    "(HTTP 403)"
+)
+FAR = float("inf")
 
 
-def test_a_failed_delete_that_reads_back_the_same_sha_refuses():
-    """Mutation: return False on every delete error."""
-    gh = Gh().on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    with pytest.raises(SystemExit) as exc:
-        cl.delete(REPO, lock(AUTH_REF, OLD), run=gh)
-    assert exc.value.code == (
-        f"::error::could not release the cell lock {AUTH_REF} of `dev` / `stacks/auth`; it is "
-        f"still held at {OLD}"
-    )
+def _locks(n):
+    return [
+        lock(cl.ref_name("dev", f"stacks/s{i:03}"), NEW, stack=f"stacks/s{i:03}") for i in range(n)
+    ]
+
+
+def test_120_locks_delete_in_calls_of_50_50_and_20():
+    """Mutation: `CHUNK = 1000` (one call over all 120) -- an unexpected call."""
+    locks = _locks(120)
+    pairs = [(lk.ref, lk.sha) for lk in locks]
+    gh = Gh().on(REPO_ID_READ, REPO_ID)
+    calls = [dels(*pairs[:50]), dels(*pairs[50:100]), dels(*pairs[100:])]
+    for call in calls:
+        gh.on(call, APPLIED)
+    assert cl._delete(REPO, locks, gh, FAR) == (locks, [])
+    assert (gh.log, gh.drained()) == ([REPO_ID_READ, *calls], True)
+
+
+def test_one_call_sends_its_body_on_stdin_as_json():
+    """The argv and the decoded body, whole. Mutation: drop `-H Content-Type: application/json`
+    from the argv -- an unexpected call."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], gh, FAR) == ([lock(AUTH_REF, OLD)], [])
+    sent = {
+        "query": "mutation($repo: ID!, $updates: [RefUpdate!]!) { updateRefs(input: "
+        "{repositoryId: $repo, refUpdates: $updates}) { clientMutationId } }",
+        "variables": {
+            "repo": REPO_ID,
+            "updates": [{"name": AUTH_REF, "beforeOid": OLD, "afterOid": ZERO, "force": False}],
+        },
+    }
+    assert gh.log[1][:-1] == [
+        "gh",
+        "api",
+        "graphql",
+        "-H",
+        "Content-Type: application/json",
+        "--input",
+        "-",
+    ]
+    assert (gh.stdins[0], json.loads(gh.stdins[1])) == (None, sent)
+
+
+def test_a_failed_call_whose_refs_read_back_absent_reports_them_gone(sleeps):
+    """A 502 that landed the deletes, or another releaser's: the locks are gone either way, so
+    they are reported. Mutations: resend when absent (`_at_source` keeps absent refs) -- an
+    unexpected call; report no absent ref gone (`gone = []`)."""
+    third = lock(EDGE_REF, NEW, stack="stacks/edge")
+    gh = Gh().on(REPO_ID_READ, REPO_ID)
+    gh.on(dels((AUTH_REF, OLD), (DNS_REF, OTHER), (EDGE_REF, NEW)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), "[]")
+    assert cl._delete(REPO, [*TWO_LOCKS, third], gh, FAR) == ([*TWO_LOCKS, third], [])
+    assert (sleeps, gh.drained()) == ([], True)
+
+
+def test_a_zero_exit_without_the_success_body_is_read_back(sleeps):
+    """Mutation: treat any zero exit as applied -- the read-back is never sent."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), '{"data": {}}')
+    gh.on(listing("shipmate/locks/dev/"), "[]")
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], gh, FAR) == ([lock(AUTH_REF, OLD)], [])
     assert gh.drained()
+
+
+def test_the_first_chunk_refused_at_the_deadline_leaves_the_next_to_run(ticks, chunk_of_one):
+    """Chunk 1 still at its source when the next wait would pass the deadline: refused; chunk
+    2 still sent. Mutation: stop `_delete` after a refused chunk -- DNS is never deleted."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
+    gh.on(dels((DNS_REF, OTHER)), APPLIED)
+    why = (
+        "updateRefs failed after 1 send(s): command failed (1): gh api x | gh: Bad Gateway "
+        "(HTTP 502)"
+    )
+    assert cl._delete(REPO, TWO_LOCKS, gh, 1) == ([TWO_LOCKS[1]], [(TWO_LOCKS[0], why)])
+    assert (ticks, gh.drained()) == ([], True)
+
+
+def test_no_send_starts_at_or_after_the_deadline(ticks, chunk_of_one):
+    """Chunk 1's first wait ends at the deadline: its resend and chunk 2's first send are not
+    started. Mutation: drop the per-send deadline check -- chunk 1's resend is an unexpected
+    call."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
+    why = (
+        "updateRefs failed after 1 send(s): command failed (1): gh api x | gh: Bad Gateway "
+        "(HTTP 502)"
+    )
+    assert cl._delete(REPO, TWO_LOCKS, gh, 2) == (
+        [],
+        [(TWO_LOCKS[0], why), (TWO_LOCKS[1], "not sent: the write deadline passed")],
+    )
+    assert (ticks, gh.drained()) == ([2], True)
+
+
+def test_refs_at_their_source_are_resent_on_the_send_delays_until_success(ticks):
+    """Five refusals, then success. Mutation: a cap of three sends (`if sends == 3` raises
+    `_Unsent`) -- AUTH is refused."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), *[WENT_WRONG] * 5, APPLIED)
+    gh.on(listing("shipmate/locks/dev/"), *[refs((AUTH_REF, OLD))] * 5)
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], gh, 300) == ([lock(AUTH_REF, OLD)], [])
+    assert (ticks, gh.drained()) == ([2, 5, 10, 20, 30], True)
 
 
 @pytest.mark.parametrize(
-    "read_back",
-    [pytest.param("[]", id="absent"), pytest.param(refs((AUTH_REF, OTHER)), id="other-sha")],
+    ("answer", "read"),
+    [
+        pytest.param("{}", "matching-refs answered {}, not a list", id="not-a-list"),
+        pytest.param(FAIL, "command failed (1): gh api", id="read-fails"),
+    ],
 )
-def test_a_failed_delete_of_a_lock_that_moved_on_is_not_ours(read_back):
-    """Mutation: refuse on every delete error."""
-    gh = Gh().on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), FAIL)
-    gh.on(ref_read(AUTH_REF), read_back)
-    deleted = cl.delete(REPO, lock(AUTH_REF, OLD), run=gh)
-    assert deleted is False
+def test_a_failed_read_back_refuses_the_chunk_with_the_writes_error_first(answer, read):
+    """Mutations: iterate a non-list answer (`{}` reads every ref absent: nothing refused);
+    keep only the read's error."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), WENT_WRONG)
+    gh.on(listing("shipmate/locks/dev/"), answer)
+    write = (
+        "updateRefs failed after 1 send(s): command failed (1): gh api graphql -H Content-Type: "
+        "application/json --input - | gh: Something went wrong while executing your query on "
+        "2026-12-02T20:28:01Z. Please include `400C:1A103B:CD01C0:13494E0:6B107F51` when "
+        "reporting this issue."
+    )
+    why = f"{write}\n::error::could not read the cell lock refs back: {read}"
+    assert cl._delete(REPO, TWO_LOCKS, gh, FAR) == ([], [(lk, why) for lk in TWO_LOCKS])
     assert gh.drained()
 
 
-def test_a_delete_that_succeeds_returns_true():
-    """Mutation: return False when `updateRefs` succeeds."""
-    gh = Gh().on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), "{}")
-    deleted = cl.delete(REPO, lock(AUTH_REF, OLD), run=gh)
-    assert deleted is True
+def test_a_secondary_limit_is_read_back_then_waited_out_once(ticks, capsys):
+    """Mutations: resend without the read-back -- the listing is never read; wait on
+    `SEND_DELAYS` instead of `rate_limit_wait` -- the sleep is 2."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), THROTTLED, APPLIED)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], gh, 300) == ([lock(AUTH_REF, OLD)], [])
+    assert (ticks, gh.drained()) == ([60], True)
+    assert capsys.readouterr().err == (
+        "::notice::waiting 60 s for GitHub's secondary rate limit, then retrying: command "
+        "failed (1): gh api x\n"
+    )
+
+
+def test_a_secondary_limit_with_the_process_budget_spent_refuses_with_ghs_text(ticks, monkeypatch):
+    """The budget is the one `create_retried` draws on. Mutation: count waits in `_send` alone
+    (its own counter) -- it waits and resends, an unexpected call."""
+    monkeypatch.setattr(_shipmate, "_rate_limit_waits", _shipmate.RATE_LIMIT_WAITS)
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), THROTTLED)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
+    why = (
+        "updateRefs failed after 1 send(s): command failed (1): gh api x | gh: You have exceeded "
+        "a secondary rate limit. (HTTP 403)"
+    )
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], gh, 300) == ([], [(lock(AUTH_REF, OLD), why)])
+    assert (ticks, gh.drained()) == ([], True)
+
+
+def test_a_throttled_write_waits_then_reads_back_then_resends(ticks, monkeypatch):
+    """One list holds the calls and the wait in order. Mutation: read back before the wait
+    (classify ahead of `rate_limit_wait`) -- the listing precedes the sleep."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), THROTTLED, APPLIED)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
+
+    def sleep(delay):
+        ticks.append(delay)
+        gh.log.append(["sleep", delay])
+
+    monkeypatch.setattr(_shipmate, "_sleep", sleep)
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], gh, 300) == ([lock(AUTH_REF, OLD)], [])
+    assert gh.log == [
+        REPO_ID_READ,
+        dels((AUTH_REF, OLD)),
+        ["sleep", 60],
+        listing("shipmate/locks/dev/"),
+        dels((AUTH_REF, OLD)),
+    ]
     assert gh.drained()
+
+
+def test_a_read_back_listing_a_null_sha_refuses_with_the_writes_error_first(sleeps):
+    """Mutation: drop `_refs`' entry check -- the null sha reads as moved and the lock as
+    released by another."""
+    entry = {"ref": AUTH_REF, "object": {"sha": None, "type": "commit"}}
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), json.dumps([entry]))
+    why = (
+        f"{WHY_FAIL}\n::error::could not read the cell lock refs back: matching-refs listed "
+        f"{json.dumps(entry)}, not a ref name and a commit sha"
+    )
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], gh, FAR) == ([], [(lock(AUTH_REF, OLD), why)])
+    assert gh.drained()
+
+
+def test_delete_reads_the_repository_id_once_for_every_lock(sleeps, chunk_of_one):
+    """A persistent 502 costs one retried read, not one per chunk. Mutation: drop the pre-loop
+    `_repo_id` call -- the first send reads it inside `_send`, whose read-back is an unexpected
+    call."""
+    gh = Gh().on(REPO_ID_READ, BAD_GATEWAY, BAD_GATEWAY, BAD_GATEWAY)
+    with pytest.raises(SystemExit) as exc:
+        cl._delete(REPO, TWO_LOCKS, gh, FAR)
+    assert (exc.value.code, sleeps, gh.drained()) == (BAD_GATEWAY.code, [2, 5], True)
 
 
 # --- CLI -----------------------------------------------------------------------------------------
@@ -1505,27 +2216,21 @@ def _cells(*cells):
 
 def test_acquire_locks_every_wave_cell_then_fences(monkeypatch, tmp_path):
     """Mutation: skip `fence_open` (the state read is never sent)."""
-    gh = gh_acquire_start(AUTH).on(ref_write(AUTH_REF, NEW), "{}")
-    gh.on(PR_STATE_READ, _pr_state("OPEN"))
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), APPLIED).on(PR_STATE_READ, OPEN)
     _main(monkeypatch, tmp_path, "acquire", gh, _cells(AUTH))
     assert gh.drained()
 
 
 def test_acquire_locks_every_cell_of_the_run(monkeypatch, tmp_path):
-    """Mutation: lock only `_run_cells()[:1]` (the other cells stay unlocked)."""
+    """Mutation: lock only `_run_cells()[:1]` (the commit and the call change)."""
     cells = [
         AUTH,
-        {"stack": "stacks/app", "environment": "stage"},
-        {"stack": "stacks/dns", "environment": "prod"},
-        {"stack": "stacks/edge", "environment": "qa"},
+        cell("stacks/app", "stage"),
+        cell("stacks/dns", "prod"),
+        cell("stacks/edge", "qa"),
     ]
-    gh = Gh().on(TREE_WRITE, json.dumps({"sha": TREE}))
-    for n, cell in enumerate(cells):
-        sha = str(n + 1) * 40
-        msg = message(PR, cell["environment"], cell["stack"])
-        gh.on(commit_write(cell), commit(sha, msg, LATE))
-        gh.on(ref_write(cl.ref_name(cell["environment"], cell["stack"]), sha), "{}")
-    gh.on(PR_STATE_READ, _pr_state("OPEN"))
+    gh = acquire_gh(*cells).on(batch(*sorted(create(ref_of(c)) for c in cells)), APPLIED)
+    gh.on(PR_STATE_READ, OPEN)
     _main(monkeypatch, tmp_path, "acquire", gh, _cells(*cells))
     assert gh.drained()
 
@@ -1616,7 +2321,7 @@ def test_release_cli_releases_by_mode(monkeypatch, tmp_path, env, released):
     else:
         gh.on(PR_STATE_READ, _pr_state("OPEN", "2026-10-24T11:00:00Z"))
     sha = OLD if released == AUTH_REF else NEW
-    gh.on(REPO_ID_READ, REPO_ID).on(update(released, sha, ZERO, False), "{}")
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((released, sha)), APPLIED)
     _main(monkeypatch, tmp_path, "release", gh, env)
     assert gh.drained()
 
@@ -1631,8 +2336,7 @@ def test_release_cli_release_pending_deletes_every_lock_without_reading_checks(
         (AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY),
         (DNS_REF, NEW, message(PR, "dev", "stacks/dns"), EARLY),
     )
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), "{}")
-    gh.on(update(DNS_REF, NEW, ZERO, False), "{}")
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD), (DNS_REF, NEW)), APPLIED)
     env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": "true"}
     _main(monkeypatch, tmp_path, "release", gh, env)
     assert gh.drained()
@@ -1649,7 +2353,7 @@ def test_release_cli_release_pending_with_no_lock_left_exits_clean(monkeypatch, 
 
 
 def test_release_cli_names_each_refused_delete_after_releasing_the_rest(
-    monkeypatch, tmp_path, capsys
+    monkeypatch, tmp_path, capsys, one_send, chunk_of_one
 ):
     """Mutation: drop the final refusal in `_release_cmd` (the step reads green)."""
     gh = _all_locks(
@@ -1657,15 +2361,39 @@ def test_release_cli_names_each_refused_delete_after_releasing_the_rest(
         (DNS_REF, OTHER, message(PR, "dev", "stacks/dns"), EARLY),
     )
     gh.on(PR_STATE_READ, _pr_state("CLOSED", LATE))
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), FAIL)
-    gh.on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    gh.on(update(DNS_REF, OTHER, ZERO, False), "{}")
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
+    gh.on(dels((DNS_REF, OTHER)), APPLIED)
     env = {"SHIPMATE_MERGED": "false", "SHIPMATE_CLOSED_AT": LATE}
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "release", gh, env)
     assert exc.value.code == _AUTH_REFUSAL
     assert "::notice::released 1 cell lock(s) of pull request #7" in capsys.readouterr().out
     assert gh.drained()
+
+
+def test_release_cli_resends_until_the_write_deadline_then_names_ghs_text(
+    monkeypatch, tmp_path, ticks
+):
+    """Both locks stay at their source: 13 sends over 277 s, then the next wait would pass
+    `WRITE_DEADLINE`. Mutations: drop the deadline check -- a 14th send, an unexpected call;
+    drop gh's text from the reason -- the headline loses `HTTP 502`."""
+    gh = _all_locks(
+        (AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY),
+        (DNS_REF, OTHER, message(PR, "dev", "stacks/dns"), EARLY),
+    )
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), *[BAD_GATEWAY] * 13)
+    gh.on(listing("shipmate/locks/dev/"), *[refs((AUTH_REF, OLD), (DNS_REF, OTHER))] * 13)
+    env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": "true"}
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, "release", gh, env)
+    assert exc.value.code == (
+        "::error::could not release 2 cell lock(s): updateRefs failed after 13 send(s): command "
+        "failed (1): gh api x | gh: Bad Gateway (HTTP 502)\n"
+        f"::error::{AUTH_REF} of `dev` / `stacks/auth` at {OLD} was not released\n"
+        f"::error::{DNS_REF} of `dev` / `stacks/dns` at {OTHER} was not released"
+    )
+    assert (ticks, gh.drained()) == ([2, 5, 10, 20, 30, 30, 30, 30, 30, 30, 30, 30], True)
 
 
 @pytest.mark.parametrize(
@@ -1729,7 +2457,7 @@ def test_evict_cli_evicts_only_cells_with_an_app_check(monkeypatch, tmp_path):
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(commit_read(OTHER), commit(OTHER, message(12, "dev", "stacks/dns")))
     quiet(gh.on(pull_read(12), pull("main")), 12)
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), "{}")
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     out = _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
     assert out == {
         "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
@@ -1764,7 +2492,7 @@ _THREE_PENDING = (
 
 def test_evict_cli_refuses_stacked_holders_in_one_error_and_deletes_nothing(monkeypatch, tmp_path):
     """The double queues no delete or runs listing, so either is an unexpected call. Mutations:
-    skip the stacked check; run it after `_delete_each`; run `_refuse_live_runs` before it (each:
+    skip the stacked check; run it after `_delete`; run `_refuse_live_runs` before it (each:
     unexpected call); raise one `::error::` per holder; write `evicted=[]` beside `blocked` --
     each red."""
     gh = _evict_three(*_THREE_PENDING)
@@ -1902,7 +2630,7 @@ def test_evict_cli_targets_only_pending_cells_failed_included(monkeypatch, tmp_p
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(commit_read(NEW), commit(NEW, message(9, "dev", "stacks/app")))
     quiet(gh.on(pull_read(12), pull("main")), 12)
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), "{}")
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
         "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
         "refused": "[]",
@@ -1987,7 +2715,7 @@ def test_evict_on_the_default_branch_reads_no_holder(monkeypatch, tmp_path):
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     quiet(gh, 12).on(REPO_ID_READ, REPO_ID)
-    gh.on(update(AUTH_REF, OLD, ZERO, False), "{}")
+    gh.on(dels((AUTH_REF, OLD)), APPLIED)
     env = {**EVICT_ENV, "SHIPMATE_HEAD_REF": "main"}
     assert _main(monkeypatch, tmp_path, "evict", gh, env) == {
         "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
@@ -2003,7 +2731,7 @@ def test_evict_releases_an_unknown_holder_and_a_closed_one_based_on_this_branch(
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(commit_read(OTHER), commit(OTHER, "garbage"))
     quiet(gh.on(pull_read(12), pull("feat-a", "closed")), 12).on(REPO_ID_READ, REPO_ID)
-    gh.on(update(AUTH_REF, OLD, ZERO, False), "{}").on(update(DNS_REF, OTHER, ZERO, False), "{}")
+    gh.on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), APPLIED)
     stacks = {"stacks/auth", "stacks/dns"}
     assert cl.evict(REPO, "dev", PR, stacks, "feat-a", "main", run=gh) == (
         [lock(AUTH_REF, OLD, pr=12), unknown(DNS_REF, OTHER)],
@@ -2018,7 +2746,7 @@ def test_evict_retries_a_transient_holder_read(sleeps):
     gh = Gh().on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     quiet(gh.on(pull_read(12), BAD_GATEWAY, pull("main")), 12).on(REPO_ID_READ, REPO_ID)
-    gh.on(update(AUTH_REF, OLD, ZERO, False), "{}")
+    gh.on(dels((AUTH_REF, OLD)), APPLIED)
     assert cl.evict(REPO, "dev", PR, {"stacks/auth"}, "feat-a", "main", run=gh) == (
         [lock(AUTH_REF, OLD, pr=12)],
         [],
@@ -2181,7 +2909,7 @@ def test_evict_proceeds_past_a_deploy_run_only_warming(monkeypatch, tmp_path, ca
     (Deploy)."""
     jobs = deploy_jobs(caller, **WARMING)
     gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), jobs)
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), "{}")
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
         "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
         "refused": "[]",
@@ -2223,7 +2951,7 @@ def test_evict_proceeds_past_a_deploy_job_cancelled_before_a_runner(monkeypatch,
         if j["name"] == f"deploy / {job}":
             j.update(status="queued", conclusion="cancelled", runner_id=0)
     gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps(jobs))
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), "{}")
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
         "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
         "refused": "[]",
@@ -2241,7 +2969,7 @@ def test_evict_proceeds_past_a_deploy_run_whose_jobs_completed_with_no_conclusio
         if j["status"] == "completed":
             j["conclusion"] = None
     gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps(jobs))
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), "{}")
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
         "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
         "refused": "[]",
@@ -2294,7 +3022,7 @@ def test_evict_reads_locks_then_dispatch_runs_then_the_holder_then_its_push_runs
     for status in STATUSES:
         gh.on(dispatch_listing(status), NO_RUNS)
     gh.on(pull_read(12), pull("main", "closed", LATE, MERGE)).on(push_listing(MERGE), NO_RUNS)
-    gh.on(REPO_ID_READ, REPO_ID).on(update(AUTH_REF, OLD, ZERO, False), "{}")
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
     assert gh.log == [
         CHECK_RUNS_READ,
@@ -2305,7 +3033,7 @@ def test_evict_reads_locks_then_dispatch_runs_then_the_holder_then_its_push_runs
         pull_read(12),
         push_listing(MERGE),
         REPO_ID_READ,
-        update(AUTH_REF, OLD, ZERO, False),
+        dels((AUTH_REF, OLD)),
     ]
     assert gh.drained()
 
@@ -2362,7 +3090,7 @@ def test_evict_of_an_unknown_holder_only_lists_no_runs():
     an unexpected call."""
     gh = Gh().on(listing("shipmate/locks/dev/"), refs((DNS_REF, OTHER)))
     gh.on(commit_read(OTHER), commit(OTHER, "garbage")).on(REPO_ID_READ, REPO_ID)
-    gh.on(update(DNS_REF, OTHER, ZERO, False), "{}")
+    gh.on(dels((DNS_REF, OTHER)), APPLIED)
     got = cl.evict(REPO, "dev", PR, {"stacks/dns"}, "feat-a", "main", run=gh)
     assert got == ([unknown(DNS_REF, OTHER)], [])
     assert gh.drained()
@@ -2373,7 +3101,7 @@ def test_evict_lists_shipmate_yml_whatever_workflow_the_comment_ran_in(monkeypat
     Mutation: list the file `GITHUB_WORKFLOW_REF` names in `holder_dispatch_runs` -- the
     `comment.yml` listing is an unexpected call."""
     gh = quiet(_evict_auth(), 12).on(REPO_ID_READ, REPO_ID)
-    gh.on(update(AUTH_REF, OLD, ZERO, False), "{}")
+    gh.on(dels((AUTH_REF, OLD)), APPLIED)
     env = {**EVICT_ENV, "GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/comment.yml@main"}
     assert _main(monkeypatch, tmp_path, "evict", gh, env) == {
         "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
@@ -3371,6 +4099,17 @@ def test_verify_deploy_refuses_a_lock_it_cannot_read(monkeypatch, tmp_path):
     )
 
 
+def test_verify_deploy_refuses_a_lock_ref_listed_with_a_null_sha(monkeypatch, tmp_path):
+    """Mutation: drop `_refs`' entry check -- `_lock` refuses the sha with other words."""
+    entry = {"ref": AUTH_REF, "object": {"sha": None, "type": "commit"}}
+    gh = Gh().on(ref_read(AUTH_REF), json.dumps([entry]))
+    assert _verify_refusal(monkeypatch, tmp_path, gh, DEPLOY) == (
+        "::error::apply aborted for `dev` / `stacks/auth`: could not confirm which pull request "
+        f"holds its cell lock (matching-refs listed {json.dumps(entry)}, not a ref name and a "
+        "commit sha); re-run the failed deploy jobs"
+    )
+
+
 def test_verify_deploy_names_a_failed_read_on_one_line(monkeypatch, tmp_path, sleeps):
     """A gh failure whose stderr runs to more lines stays one line in the refusal, a blank line
     dropped, which a 502 reaches after its retries unchanged. Mutations: return `why` unjoined
@@ -3591,7 +4330,7 @@ def test_evict_cli_releases_no_lock_on_a_behind_cell(monkeypatch, tmp_path):
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(commit_read(NEW), commit(NEW, message(12, "dev", "stacks/app")))
     quiet(gh.on(pull_read(12), pull("main")), 12)
-    gh.on(REPO_ID_READ, REPO_ID).on(update(APP_REF, NEW, ZERO, False), "{}")
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((APP_REF, NEW)), APPLIED)
     assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
         "evicted": json.dumps([{"stack": "stacks/app", "environment": "dev", "holder": 12}]),
         "refused": "[]",
