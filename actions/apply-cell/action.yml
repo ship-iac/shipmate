@@ -35,6 +35,14 @@ inputs:
     description: The pre-apply check's refusal, which becomes the cell's blocked reason. Empty falls back to a reason that names no cause.
     required: false
     default: ""
+  deploy:
+    description: "`true` when a merge deploy runs this apply; a download refusal that keeps the reviewed plan then names re-running the deploy. Wins over `auto`."
+    required: false
+    default: "false"
+  auto:
+    description: "`true` when an `auto` apply runs this apply; a download refusal that keeps the reviewed plan then names commenting `shipmate apply`."
+    required: false
+    default: "false"
 outputs:
   state:
     description: "`<value> attempt=<run attempt>` from scripts/state-handoff, which the cell's `save` job reads; empty when the handoff failed before writing it."
@@ -87,20 +95,9 @@ runs:
         ART: plan.${{ inputs.env }}.${{ steps.ids.outputs.slug }}
         ENV: ${{ inputs.env }}
         STACK: ${{ inputs.stack }}
-      run: |
-        set -euo pipefail
-        if [ -z "$RUN_ID" ]; then
-          echo "::error::apply aborted for $ENV/$STACK: the plan-run-id input reached this action empty. Each cell's plan run comes from its own apply check, and the detects refuse a cell whose check records none, so an empty value here is the matrix wiring dropping it rather than a missing plan, most likely an engine reference pinned at a different revision than the rest. Re-pin every engine reference to one commit."
-          exit 1
-        fi
-        [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::plan-run-id must be numeric (got: $RUN_ID)"; exit 1; }
-        echo "::group::download reviewed plan: $ART"
-        if ! gh run download "$RUN_ID" -n "$ART" -D . ; then
-          echo "::endgroup::"
-          echo "::error::reviewed plan artifact '$ART' missing/expired; cannot apply $ENV/$STACK without re-planning (fail-safe). Re-plan (comment shipmate plan or push), or after the merge open a new pull request touching the stack."
-          exit 1
-        fi
-        echo "::endgroup::"
+        DEPLOY: ${{ inputs.deploy }}
+        AUTO: ${{ inputs.auto }}
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/plan-download"
 
     - name: Verify the plan was produced from this commit
       id: planned-head
@@ -282,6 +279,9 @@ runs:
         PRE_APPLY_OUTCOME: ${{ steps.pre-apply.outcome }}
         PRE_APPLY_REFUSAL: ${{ inputs.pre-apply-refusal }}
         DOWNLOAD_OUTCOME: ${{ steps.download.outcome }}
+        DOWNLOAD_REFUSAL: ${{ steps.download.outputs.refusal }}
+        DEPLOY: ${{ inputs.deploy }}
+        AUTO: ${{ inputs.auto }}
         PLANNED_HEAD_OUTCOME: ${{ steps.planned-head.outcome }}
         DECRYPT_OUTCOME: ${{ steps.decrypt.outcome }}
         FINGERPRINT_OUTCOME: ${{ steps.fingerprint.outcome }}

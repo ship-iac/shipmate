@@ -36,6 +36,9 @@ def _run_compose(
     pre_apply="skipped",
     pre_apply_refusal="",
     download="skipped",
+    download_refusal="",
+    deploy="false",
+    auto="false",
     planned_head="skipped",
     decrypt="skipped",
     fingerprint="skipped",
@@ -56,6 +59,9 @@ def _run_compose(
     monkeypatch.setenv("PRE_APPLY_OUTCOME", pre_apply)
     monkeypatch.setenv("PRE_APPLY_REFUSAL", pre_apply_refusal)
     monkeypatch.setenv("DOWNLOAD_OUTCOME", download)
+    monkeypatch.setenv("DOWNLOAD_REFUSAL", download_refusal)
+    monkeypatch.setenv("DEPLOY", deploy)
+    monkeypatch.setenv("AUTO", auto)
     monkeypatch.setenv("PLANNED_HEAD_OUTCOME", planned_head)
     monkeypatch.setenv("DECRYPT_OUTCOME", decrypt)
     monkeypatch.setenv("FINGERPRINT_OUTCOME", fingerprint)
@@ -112,8 +118,8 @@ _ALL_SUCCESS = {
         ),
         pytest.param(
             "download",
-            "reviewed plan artifact missing or expired; re-plan (comment shipmate plan or "
-            "push), or after the merge open a new pull request touching the stack",
+            "the reviewed plan could not be downloaded; see the job log. The reviewed plan is "
+            "kept: comment the same `shipmate apply` command",
             id="download",
         ),
         pytest.param(
@@ -306,6 +312,73 @@ def test_a_pre_apply_refusal_does_not_name_another_failsafe(monkeypatch, tmp_pat
         download="failure",
     )
     assert cell["reason"] == (
-        "reviewed plan artifact missing or expired; re-plan (comment shipmate plan or push), or "
-        "after the merge open a new pull request touching the stack"
+        "the reviewed plan could not be downloaded; see the job log. The reviewed plan is kept: "
+        "comment the same `shipmate apply` command"
+    )
+
+
+def test_a_failed_download_names_its_own_refusal(monkeypatch, tmp_path):
+    """The refusal arrives without the cell prefix, so it is the reason unchanged.
+    Mutation: ignore `DOWNLOAD_REFUSAL` (keep the fallback)."""
+    refusal = (
+        "the reviewed plan artifact 'plan.dev-eu.stacks-app' of plan run 123 could not be "
+        "downloaded after 4 attempt(s): error downloading plan.dev-eu.stacks-app: HTTP 503. The "
+        "reviewed plan is kept: re-run the deploy."
+    )
+    cell = _run_compose(
+        monkeypatch, tmp_path, pre_apply="success", download="failure", download_refusal=refusal
+    )
+    assert (cell["result"], cell["reason"]) == ("blocked", refusal)
+
+
+@pytest.mark.parametrize(
+    ("deploy", "auto", "reason"),
+    [
+        (
+            "false",
+            "false",
+            (
+                "the reviewed plan could not be downloaded; see the job log. The reviewed plan is "
+                "kept: comment the same `shipmate apply` command"
+            ),
+        ),
+        (
+            "false",
+            "true",
+            (
+                "the reviewed plan could not be downloaded; see the job log. The reviewed plan is "
+                "kept: comment `shipmate apply`"
+            ),
+        ),
+        (
+            "true",
+            "false",
+            (
+                "the reviewed plan could not be downloaded; see the job log. The reviewed plan is "
+                "kept: re-run the deploy"
+            ),
+        ),
+    ],
+    ids=["comment", "auto", "deploy"],
+)
+def test_a_download_failing_without_a_refusal_keeps_the_plan(
+    monkeypatch, tmp_path, deploy, auto, reason
+):
+    """A killed or crashed download writes no refusal; the plan may still exist, so the reason
+    must not say missing or re-plan. Mutations: restore the missing-or-expired text; ignore
+    `DEPLOY`."""
+    cell = _run_compose(
+        monkeypatch, tmp_path, pre_apply="success", download="failure", deploy=deploy, auto=auto
+    )
+    assert (cell["result"], cell["reason"]) == ("blocked", reason)
+
+
+def test_a_download_refusal_does_not_replace_an_earlier_failsafes_reason(monkeypatch, tmp_path):
+    """Mutation: read `DOWNLOAD_REFUSAL` whichever entry won."""
+    cell = _run_compose(
+        monkeypatch, tmp_path, pre_apply="failure", download_refusal="the plan is gone"
+    )
+    assert (cell["result"], cell["reason"]) == (
+        "blocked",
+        "could not confirm the pull request still allows this apply (see the job log)",
     )

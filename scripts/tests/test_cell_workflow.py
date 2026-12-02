@@ -177,6 +177,17 @@ def test_a_refused_key_skips_the_apply_step():
     assert eval(py, {"__builtins__": {}}) is False  # noqa: S307
 
 
+def test_the_cell_passes_its_path_to_apply_cell():
+    """The download refusal names the remedy of the path that started the apply.
+    Mutation: pass `${{ inputs.auto }}` as `deploy`."""
+    steps = {s.get("name"): s for s in workflow_jobs("cell.yml")["apply"]["steps"]}
+    given = steps["Apply the cell"]["with"]
+    assert {k: given[k] for k in ("deploy", "auto")} == {
+        "deploy": "${{ inputs.deploy }}",
+        "auto": "${{ inputs.auto }}",
+    }
+
+
 def test_the_apply_job_outputs_its_cells_state_and_its_job_id():
     """Mutations: read `state` from `steps.handoff.outputs.state` (no such step in the job);
     `job_id` from `github.run_id`."""
