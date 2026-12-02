@@ -1353,10 +1353,12 @@ An apply cell refused at `Download reviewed plan artifact (fail-safe if missing)
 step: `the reviewed plan artifact '<artifact>' of plan run <run> could not be
 downloaded after <n> attempt(s): <gh text>. The reviewed plan is kept: <remedy>.`
 Nothing was applied. `<gh text>` is `gh run download`'s error with the query of
-each URL removed, since a storage URL is signed there. The cell retries a
-throttled (`secondary rate limit`, `HTTP 429`) or transient failure (an HTTP
-5xx, a timeout, a refused or dropped connection) for up to 8 minutes from its first attempt, and
-refuses at once on any other error. The reviewed plan stays in its plan run, so
+each URL removed, since a storage URL is signed there. gh's first `HTTP <status>`
+decides: the cell retries `HTTP 429`, an `HTTP 403` naming a rate limit and any
+HTTP 5xx, and refuses at once on any other 4xx, whatever its body says. An error
+with no HTTP status is retried when it is a timeout, a refused or dropped
+connection or a `secondary rate limit`. Retries last up to 8 minutes from the
+first attempt; any other error refuses at once. The reviewed plan stays in its plan run, so
 `<remedy>` names the path that started the apply:
 
 | Path | `<remedy>` |
@@ -1375,9 +1377,11 @@ Act on `<gh text>`:
 - **`gh exited <code> with no message`, or any other text.** Read the text;
   follow `<remedy>` once its cause is fixed.
 
-When the step ends without a refusal, for example when the runner kills it, the
-apply result comment reads `the reviewed plan could not be downloaded; see the
-job log. The reviewed plan is kept: <remedy>` and the job log holds the cause.
+When the step fails without a refusal, for example when gh crashes, the cell's
+blocked reason reads `the reviewed plan could not be downloaded; see the job log.
+The reviewed plan is kept: <remedy>` wherever that cell's result is published, and
+the job log holds the cause. A merge deploy posts no apply result comment, and a
+cancelled step shows the generic earlier-step reason instead.
 
 ### `reviewed plan artifact ... does not hold the files a plan uploads`, or `... which this checkout already has`
 
@@ -1393,8 +1397,9 @@ refusal names a re-plan:
   regular files.
 - `the reviewed plan artifact '<artifact>' holds <path>, which this checkout
   already has. Remove <path> from the branch, then re-plan (comment shipmate plan
-  or push).` A plan file would replace a path of the checkout or pass through a
-  symlink in it. The plan artifact comes from a job that ran pull-request code,
+  or push), or after the merge open a new pull request that removes it and touches
+  the stack.` A plan file would replace a path of the checkout, or pass through a
+  symlink in it, which `<path>` then names. The plan artifact comes from a job that ran pull-request code,
   so it never overwrites checkout files.
 
 ### `reviewed plan artifact ... is missing or expired`
@@ -1405,7 +1410,8 @@ expired (<gh text>). Re-plan (comment shipmate plan or push), or after the merge
 open a new pull request touching the stack.` Nothing was applied. gh reported
 that plan run `<run>` holds no unexpired artifact of that name
 (`no artifact matches any of the names or patterns provided` or `no valid
-artifacts found to download`): the artifact expired under the repository's
+artifacts found to download`), or its archive download answered
+`error downloading <artifact>: HTTP 410`: the artifact expired under the repository's
 artifact retention, or was deleted. No repeat of the apply can find it. Re-plan
 (comment `shipmate plan` or push on an open pull request), or after the merge
 open a new pull request touching the stack.

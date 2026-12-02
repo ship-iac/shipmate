@@ -5724,8 +5724,8 @@ produced, which is any branch; `docs/hardening.md` #7–9 says to treat it so.
   tell them apart. An openssl or disk failure on the runner refuses and tells
   you to re-run the job or fix the runner. An artifact that cannot be read
   names a re-run for a disk failure, which is safe because the refusal comes
-  before any apply step. An encrypt failure, in a plan cell or a state save, names no
-  re-run. The apply check stays pending in each case.
+  before any apply step. An encrypt failure, in a plan cell or a state save,
+  names no re-run. The apply check stays pending in each case.
 - **Scope: the machine plan file and cached local state.** `fingerprint.txt` and
   `planned-head.txt` are a hash and a commit sha, and stay plain. The rendered
   plan `plan.txt` — in the `cell-summary` artifact, the PR plan comment, the
