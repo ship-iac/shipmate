@@ -340,9 +340,10 @@ def test_a_terramate_200_verifies_extracts_checks_the_binary_and_adds_the_direct
 def test_a_tofu_200_verifies_extracts_checks_the_binary_and_adds_the_directory_to_path(
     tmp_path, machine
 ):
-    """Mutations: drop `--retry-max-time 120` (curl argv); move the sha256 comparison after the
-    extract (order); drop the `chmod` (order); append to `$GITHUB_PATH` before `tofu version`
-    (the path the binary saw); drop `|x64` from the step's `case` (the `x64` id).
+    """Mutations: drop `--retry-max-time 120` (curl argv); move the `release_archive` call after
+    the `python3 -m zipfile` extract (order); drop the `chmod` (order); append to
+    `$GITHUB_PATH` before `tofu version` (the path the binary saw); drop `|x64` from the step's
+    `case` (the `x64` id).
     """
     t = _TOOLS["tofu"]
     r, runner_temp, logs = _install_tofu(tmp_path, "200", 0, machine=machine)
