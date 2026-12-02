@@ -3683,6 +3683,93 @@ def test_main_renders_no_row_for_an_unreadable_behind_value(tmp_path, monkeypatc
     )
 
 
+_CONFLICT_REPORT: dict = {
+    **_BEHIND_REPORT,
+    "commits": {},
+    "cells": [
+        {"stack": s, "environment": e, "cause": "conflict", "shas": [], "more": 0}
+        for s, e in (("stacks/app", "dev-eu"), ("stacks/net", "prod"), ("stacks/workers", "qa"))
+    ],
+}
+_CONFLICT_VERDICT = (
+    "⏪ nothing planned: the branch conflicts with main (update the branch from main) "
+)
+_ONE_CONFLICT: dict = {**_CONFLICT_REPORT, "cells": _CONFLICT_REPORT["cells"][:1]}
+
+
+@pytest.mark.parametrize("behind", [_ONE_CONFLICT, _CONFLICT_REPORT], ids=["one", "three"])
+def test_a_conflict_is_stated_once_in_the_verdict(behind):
+    """Mutations: keep the `<n> cell(s) behind` verdict for a conflict -- red; let
+    `_behind_lines` render the conflict rows -- red; the old `. Update the branch from main.`
+    wording -- red."""
+    assert sc.build_comment([], {}, RUN_URL, SHA, behind=behind)[0] == (
+        HEAD + _CONFLICT_VERDICT + AT
+    )
+
+
+def test_a_conflict_verdict_escapes_the_base():
+    """Mutation: drop `_md_name` from the conflict verdict's base -- a live link and mention,
+    red."""
+    behind = {**_ONE_CONFLICT, "base": "[x](https://e)@team"}
+    assert sc.verdict([], SHA, RUN_URL, behind) == (
+        "⏪ nothing planned: the branch conflicts with &#91;x&#93;(https://e)@<!-- -->team (update "
+        "the branch from &#91;x&#93;(https://e)@<!-- -->team) " + AT
+    )
+
+
+def test_a_changed_only_report_keeps_its_rows_and_count():
+    """Mutation: make `is_conflict` true for any report with cells -- red."""
+    behind = {**_BEHIND_REPORT, "cells": _BEHIND_REPORT["cells"][:2]}
+    assert sc.build_comment([], {}, RUN_URL, SHA, behind=behind)[0] == (
+        HEAD
+        + f"⏪ nothing planned: 2 cell(s) behind main {AT}\n\n"
+        + "\n\n".join(
+            [
+                _ROW_COMMITS,
+                _ROW_MODULE,
+                "⏪ 2 cell(s) are not planned until the branch is updated from main.",
+            ]
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    ("behind", "want"),
+    [
+        (None, False),
+        ({**_BEHIND_REPORT, "cells": []}, False),
+        (_CONFLICT_REPORT, True),
+        ({**_BEHIND_REPORT, "cells": _BEHIND_REPORT["cells"][:2]}, False),
+        ({**_BEHIND_REPORT, "cells": _BEHIND_REPORT["cells"][1:]}, False),
+    ],
+    ids=["none", "empty", "all-conflict", "all-changed", "mixed"],
+)
+def test_is_conflict_needs_every_row_to_conflict(behind, want):
+    """Mutation: test `any` row instead of `all` -- `mixed` red."""
+    assert sc.is_conflict(behind) is want
+
+
+def test_a_conflict_with_planned_cells_keeps_its_rows():
+    """Mutation: suppress the rows on `is_conflict` alone -- red."""
+    one = {**_CONFLICT_REPORT, "cells": _CONFLICT_REPORT["cells"][:1]}
+    body = sc.build_comment([(_cell(changed=False), None)], {}, RUN_URL, SHA, behind=one)[0]
+    assert body.split("\n\n")[2:4] == [
+        _ROW_CONFLICT,
+        "⏪ 1 cell(s) are not planned until the branch is updated from main.",
+    ]
+
+
+@pytest.mark.parametrize("behind", [_ONE_CONFLICT, _CONFLICT_REPORT], ids=["one", "three"])
+def test_main_states_a_conflict_once(tmp_path, monkeypatch, behind):
+    """Mutations: render the per-cell rows again -- red; append the command section -- red."""
+    monkeypatch.setenv("SHIPMATE_BEHIND", json.dumps(behind))
+    monkeypatch.setenv("SHIPMATE_COMMAND_HINTS", "true")
+    _run_main(tmp_path, monkeypatch, [])
+    assert (tmp_path / "comment.md").read_text(encoding="utf-8") == (
+        HEAD + _CONFLICT_VERDICT + MAIN_AT
+    )
+
+
 def test_main_renders_the_behind_rows(tmp_path, monkeypatch):
     """Mutation: drop `behind=` from `main`'s `build_comment` call -- no row, red."""
     monkeypatch.setenv("SHIPMATE_BEHIND", json.dumps(_BEHIND_REPORT))

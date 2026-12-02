@@ -473,11 +473,19 @@ def stacked_hold(cells, locks, stacked, default_branch):
     )
 
 
-def _behind_lines(behind):
-    """`(line, what)` per cell of the behind report `behind` (`behind_line`), then the line
-    counting them; none for no report or no cell."""
+def is_conflict(behind):
+    """Whether the behind report `behind` has cells and every one is behind on a conflict of the
+    branch with the base."""
     rows = behind["cells"] if behind else []
-    if not rows:
+    return bool(rows) and all(r["cause"] == "conflict" for r in rows)
+
+
+def _behind_lines(behind, cells):
+    """`(line, what)` per cell of the behind report `behind` (`behind_line`), then the line
+    counting them; none for no report or no cell, or for a conflict (`is_conflict`) with no
+    planned cell in `cells`, which the verdict states once."""
+    rows = behind["cells"] if behind else []
+    if not rows or (is_conflict(behind) and not cells):
         return []
     base = _md_name(behind["base"])
     footer = f"⏪ {len(rows)} cell(s) are not planned until the branch is updated from {base}."
@@ -665,11 +673,19 @@ def render_section(line, plan_text, limit):
 
 
 def verdict(cells, head_sha, run_url, behind=None):
-    """The line under the header: `⏪ nothing planned: N cell(s) behind <base>` for zero cells
-    and a behind cell in the behind report `behind`, `⚪ nothing planned` for zero cells,
+    """The line under the header: `⏪ nothing planned: the branch conflicts with <base> (update
+    the branch from <base>)` for zero cells and a conflict (`is_conflict`), `⏪ nothing planned:
+    N cell(s) behind <base>` for zero cells and a behind cell in the behind report `behind`,
+    `⚪ nothing planned` for zero cells,
     `🟢 no changes` when no cell changes, else `🟡 N of M cells change`, then `provenance`. It
-    reads the cells only: every failed plan job holds the gate, and a held gate posts
-    `held_comment` instead."""
+    reads the cells and the behind report: every failed plan job holds the gate, and a held gate
+    posts `held_comment` instead."""
+    if not cells and is_conflict(behind):
+        base = _md_name(behind["base"])
+        return (
+            f"⏪ nothing planned: the branch conflicts with {base} (update the branch from {base}) "
+            f"{provenance(head_sha, run_url)}"
+        )
     if not cells and behind and behind["cells"]:
         n, base = len(behind["cells"]), _md_name(behind["base"])
         return f"⏪ nothing planned: {n} cell(s) behind {base} {provenance(head_sha, run_url)}"
@@ -879,13 +895,14 @@ def build_comment(
     autos=(),
 ):
     """Assemble the comment under SIZE_BUDGET: marker, header, verdict, the `superseded_lines`
-    `superseded` as one block, the `auto_line` `auto`, the `stacked_lines` as one block, one
-    `behind_line` per cell of the behind report `behind` and a line counting them,
+    `superseded` as one block, the `auto_line` `auto`, the `stacked_lines` as one block,
+    `_behind_lines` of the behind report `behind`,
     `doctor_line` of `warnings`, the unmanaged paths line of `unmanaged` and the lost pairs line of
     `lost` when each count is not zero, then per environment in `by_env` order of `order` its
     `env_heading` (`N cells, M change`) and its cells, changed first (a fold-out for a changed cell
     with plan text, else its bare line, which names no environment). No footer: the verdict links
-    the run, and neither plan verdict asks anything. With `hints`, a body with a changed cell ends
+    the run, and the one remedy a verdict names, a conflict's branch update, is in the verdict.
+    With `hints`, a body with a changed cell ends
     with `commands` when the whole body stays within SIZE_BUDGET, after every cell is sized, so it
     never shrinks one; otherwise, and without `hints`, it ends with `_auto_section` of the
     changed environments in `autos` (`auto_follows`), when there is one. That section's room is
@@ -918,7 +935,7 @@ def build_comment(
             "\n".join(stacked_lines(meta, locks, stacked, default_branch, unknown, blocked)),
             "stacked lock holders",
         ),
-        *_behind_lines(behind),
+        *_behind_lines(behind, meta),
         (doctor_line(warnings, run_url), "shipmate doctor warnings"),
         (names_line(unmanaged, "paths", UNMANAGED_LEAD), "unmanaged stacks"),
         (names_line(lost, "pairs", LOST_LEAD), "lost stack / environment pairs"),

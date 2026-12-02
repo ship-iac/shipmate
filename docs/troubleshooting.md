@@ -3123,10 +3123,14 @@ The plan comment reads ``⏪ <stack> / <env> is behind <base>: ... changed it
 since this branch left it; a plan of this branch would revert that change.
 Update the branch from <base>.`` (or ``... merging <base> into this branch marks
 this stack as changed (base commits `<since7>..<tip7>`). Update the branch from
-<base>.``, or ``... the branch conflicts with <base>.``), the cell's apply check
+<base>.``), the cell's apply check
 is queued as `Behind <base>: update the branch`, and the gate is `pending`,
 `<n> cell(s) behind <base>; update the branch from <base>`. With every changed
-cell behind, the verdict is `⏪ nothing planned: <n> cell(s) behind <base>`. The
+cell behind, the verdict is `⏪ nothing planned: <n> cell(s) behind <base>`; when
+the merge of the base conflicts, it is `⏪ nothing planned: the branch conflicts
+with <base> (update the branch from <base>)`, with no line per cell. Only a plan
+with changed cells merges the base: one with no changed cell posts `⚪ nothing
+planned`. The
 base changed the stack, files it depends on such as a module it sources, a
 `watch` file, or removed a whole stack nested in it, after the branch left it, or the merge of
 the base into the branch conflicts, so the cell was not planned and no apply of
