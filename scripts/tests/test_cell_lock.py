@@ -58,10 +58,11 @@ WHY_FAIL = "updateRefs failed after 1 send(s): command failed (1): gh api"
 
 @pytest.fixture
 def one_send(monkeypatch):
-    """Both write deadlines at 0: a chunk whose refs read back at their source is refused
-    before its first wait."""
-    monkeypatch.setattr(cl, "WRITE_DEADLINE", 0)
-    monkeypatch.setattr(cl, "CLEANUP_DEADLINE", 0)
+    """A clock fixed at 0 and both write deadlines at 1 s: each chunk is sent once, and one
+    whose refs read back at their source is refused before its first wait (2 s)."""
+    monkeypatch.setattr(cl, "_clock", lambda: 0)
+    monkeypatch.setattr(cl, "WRITE_DEADLINE", 1)
+    monkeypatch.setattr(cl, "CLEANUP_DEADLINE", 1)
 
 
 @pytest.fixture
@@ -1041,6 +1042,23 @@ def test_the_first_chunk_refused_at_the_deadline_leaves_the_next_to_run(ticks, c
     )
     assert cl._delete(REPO, TWO_LOCKS, gh, 1) == ([TWO_LOCKS[1]], [(TWO_LOCKS[0], why)])
     assert (ticks, gh.drained()) == ([], True)
+
+
+def test_no_send_starts_at_or_after_the_deadline(ticks, chunk_of_one):
+    """Chunk 1's first wait ends at the deadline: its resend and chunk 2's first send are not
+    started. Mutation: drop the per-send deadline check -- chunk 1's resend is an unexpected
+    call."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
+    why = (
+        "updateRefs failed after 1 send(s): command failed (1): gh api x | gh: Bad Gateway "
+        "(HTTP 502)"
+    )
+    assert cl._delete(REPO, TWO_LOCKS, gh, 2) == (
+        [],
+        [(TWO_LOCKS[0], why), (TWO_LOCKS[1], "not sent: the write deadline passed")],
+    )
+    assert (ticks, gh.drained()) == ([2], True)
 
 
 def test_refs_at_their_source_are_resent_on_the_send_delays_until_success(ticks):

@@ -323,12 +323,13 @@ def _send(repo, chunk, run, classify, deadline):
     (`_seen`) and `classify(chunk, seen)` answers `("done", _)`, which returns [], or
     `("retry", updates)`, the updates to resend with their original `beforeOid`; it may raise.
     A resend waits `rate_limit_wait` after a secondary-limit failure, else the next of
-    `SEND_DELAYS`. Raises `_Unsent` when the budget is spent or the wait would end after
-    `deadline` (a `_clock` reading): the chunk's first send is never held, so later chunks
-    still run."""
+    `SEND_DELAYS`. Raises `_Unsent` when the budget is spent, the wait would end after
+    `deadline` (a `_clock` reading), or a send, the first included, would start at or after it."""
     delays = iter(SEND_DELAYS)
-    sends = 0
+    sends, why = 0, None
     while True:
+        if _clock() >= deadline:
+            raise _Unsent(why or "not sent: the write deadline passed", chunk)
         sends += 1
         try:
             _batch(repo, chunk, run)
