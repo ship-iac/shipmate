@@ -213,6 +213,19 @@ def test_an_attempt_with_50_s_left_gets_a_50_s_timeout(cell):
     assert [c["timeout"] for c in cell.calls] == [120, 120, 120, 50]
 
 
+def test_a_timed_out_attempt_is_retried(cell):
+    """The double raises `subprocess.TimeoutExpired` once the attempt's cost reaches its timeout,
+    as the real call does. Mutation: delete `or _TIMED_OUT.fullmatch(text)` from `classify` --
+    red."""
+    cell.outcomes = [fail(E503, cost=120.0), ok()]
+    assert cell.go() == 0
+    assert len(cell.calls) == 2
+    assert cell.notices() == [
+        f"::notice::attempt 1 to download '{ART}' failed, retrying in 10 s: timed out after 120 s"
+    ]
+    assert cell.files() == PLAN
+
+
 def test_gh_argv_and_environment_are_whole(cell):
     """Mutations: drop `--repo`; pass `os.environ` as the child environment -- each red."""
     cell.outcomes = [ok()]

@@ -136,9 +136,8 @@ def fetch(run_id, art):
         delay = _delay(kind, delays)
         if time.monotonic() - start + delay > DEADLINE - MIN_ATTEMPT:
             return None, n, "other", text
-        note = (
-            f"attempt {n} to download '{art}' failed, retrying in {delay:.0f} s: {_lines(text)[0]}"
-        )
+        first = _lines(text)[0][:GH_TEXT_CAP]
+        note = f"attempt {n} to download '{art}' failed, retrying in {delay:.0f} s: {first}"
         sys.stderr.write(f"::notice::{command_data(note)}\n")
         sys.stderr.flush()
         sleep(delay)
