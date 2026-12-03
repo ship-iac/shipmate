@@ -2865,6 +2865,7 @@ budgeted throttle wait more than 300 s after their first send; an acquisition's
 cleanup and close check start none more than 120 s after that. The close
 check's reads, and a read-back already under way, are not bounded by them. A call refused by GitHub's secondary rate limit waits 60 s,
 from the process's budget of three such waits, before its refs are read again;
+an acquisition's cleanup may spend one more wait beside that budget;
 when the budget is spent or the wait would end after that limit, it skips the
 wait and refuses unless its refs show it applied. A delete still on its commit
 then refuses, naming each lock left:
@@ -3587,7 +3588,7 @@ check out the pull request's own head and hold no App credential. `claim`, `prog
 `defer-auto`, `summary`, `gate-hold` and `outcome` are the trusted jobs — bound to `shipmate-engine` with
 `deployment: false`, like every engine job binding it, and none
 checks anything out. Every App-authored
-surface listed above (apply checks, the apply run check, the gate, the plan, doctor and apply result
+surface listed above (apply checks, the plan and apply run checks, the gate, the plan, doctor and apply result
 comments, the outcome reply, drift issues) is created by a job bound to that fixed GitHub Environment
 (`docs/github-app.md` §Key-exposure boundary), each running at a ref that
 satisfies its default-branch-only policy for a different reason.
