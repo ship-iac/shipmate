@@ -2865,7 +2865,7 @@ budgeted throttle wait more than 300 s after their first send; an acquisition's
 cleanup and close check start none more than 120 s after that. The close
 check's reads, and a read-back already under way, are not bounded by them. A call refused by GitHub's secondary rate limit waits 60 s,
 from the process's budget of three such waits, before its refs are read again;
-an acquisition's cleanup may spend one more wait beside that budget;
+an acquisition's cleanup, and its close check's deletes, may each spend one more wait beside that budget;
 when the budget is spent or the wait would end after that limit, it skips the
 wait and refuses unless its refs show it applied. A delete still on its commit
 then refuses, naming each lock left:

@@ -1169,8 +1169,8 @@ deployment is created and the environment is never entered. And that job has no
 checkout, so even admitted it would run nothing the fork wrote. The other six
 jobs holding the key check nothing out either. `claim` runs only on a
 `workflow_dispatch` carrying a comment id, which a fork's pull request event never
-is. `progress` runs only on a `workflow_dispatch` and carries the same
-head-repository clause in its own `if:`. `defer` carries the same head-repository clause in its own `if:`. `defer-auto` carries it too, and
+is. `progress` runs only on a `workflow_dispatch`; `progress` and `defer` each
+carry the same head-repository clause in their own `if:`. `defer-auto` carries it too, and
 runs only on the first attempt of a ready-for-review run that deferred. `gate-hold` runs only when
 `summary` was cancelled or failed and the run was not cancelled; a refused `summary` is skipped, not cancelled or failed.
 `outcome` carries `summary`'s head-repository clause in its own `if:`, except
