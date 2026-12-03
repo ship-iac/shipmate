@@ -412,7 +412,8 @@ actual work here:
   ref like the autoplan, and checks out nothing either: it reads only the event
   payload (`docs/hardening.md` §Contributors without push access).
 - **The plan-run jobs that hold the key run no consumer repository content.**
-  `claim`, which runs only on a commented `shipmate plan` dispatch, `defer`,
+  `claim`, which runs only on a commented `shipmate plan` dispatch, `progress`,
+  which runs only on a `workflow_dispatch` and carries `summary`'s fork clause, `defer`,
   which carries `summary`'s fork clause in its own `if:`, `defer-auto`, which
   carries it too and runs only on a ready-for-review run's first attempt after
   `defer` named an earlier plan run, the `summary` job, `gate-hold`, which runs only when `summary` ended
