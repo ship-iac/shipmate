@@ -424,14 +424,14 @@ to the run:
   starts, and the check stays `in_progress` off the pull request's checks list.
 
 A full re-run of a plan run completes its earlier attempt's open check
-`neutral` before it creates its own. A re-run of failed jobs runs
-`plan / progress` again when the earlier attempt's `plan / progress` did not
-succeed, and that job creates a check as above; its `plan / summary` or
-`plan / gate-hold`, when it runs again, completes the run's check if it is still
-open. A check that no job of the re-run completes stays `in_progress` until the
-next dispatched plan run of the same head, as above. A `plan / progress` that starts after its attempt's `plan / summary` ended
-creates no check and says so in a notice. One whose `plan / summary` ends while
-it creates the check completes it at once, unless that summary's finish already
+`neutral` before it creates its own. A re-run of failed jobs follows the same
+rules: a `plan / progress` it runs creates a check unless its attempt's
+`plan / summary` already ended, and a `plan / summary` or `plan / gate-hold` it
+runs completes the run's check if it is still open. A check no job of the run
+completes stays `in_progress` until the next dispatched plan run of the same
+head, as above. A `plan / progress` that starts after its attempt's
+`plan / summary` ended creates no check and says so in a notice. One whose
+`plan / summary` ends while it creates the check completes it at once, unless that summary's finish already
 completed it: `failure` with `plan / gate-hold`'s summary when `plan / summary`
 failed or was cancelled, else `neutral` with the summary `The plan run ended
 before this check was created. Its result is on the pull request.`
