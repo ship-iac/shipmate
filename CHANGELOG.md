@@ -8,11 +8,13 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
-## Unreleased
+## [0.61.0] — 2026-12-03
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.61.0` in a pull request that changes no stack; the published `shipmate.yml` fence is unchanged. Merge the re-pin only after the lock drain under Changed — BREAKING, checked again right before the merge. Correction to 0.59.0: a `SHIPMATE_APP_PRIVATE_KEY` on an environment makes the `apply` job refuse in each cell whose apply job binds that environment, in a pull request's apply and a merge deploy alike; a repository- or organization-scoped key reaches every apply cell, so every `apply` job refuses.
 
 ### Changed — BREAKING
 
-- **A cell lock commit records its whole acquisition.** Its message is `{"pr": <number>, "acquisition": "<run id>.<run attempt>", "cells": [{"env": "<env>", "stack": "<stack>"}, ...]}`, listing every cell the apply run locked, and every ref of that acquisition targets it. A lock written by an earlier release reads as an unknown holder, which only `shipmate unlock <env> --evict` releases, and only on a pending cell that is not behind. Upgrade when `git ls-remote origin 'refs/shipmate/locks/*'` lists nothing (no open pull request holds a lock and no merged pull request has a pending deploy cell), or delete each listed ref by hand (`git push origin :<ref>`) after its holder's runs end.
+- **A cell lock commit records its whole acquisition.** Its message is `{"pr": <number>, "acquisition": "<run id>.<run attempt>", "cells": [{"env": "<env>", "stack": "<stack>"}, ...]}`, listing every cell the apply run locked, and every ref of that acquisition targets it. A lock written by an earlier release reads as an unknown holder, which only `shipmate unlock <env> --evict` releases, and only on a pending cell that is not behind. Upgrade when `git ls-remote origin 'refs/shipmate/locks/*'` lists nothing (no open pull request holds a lock and no merged pull request has a pending deploy cell). Merge or close the pull requests holding the listed locks and let each deploy apply all its cells. A lock that stays listed (its deploy refuses, or a close released nothing): once its cell is applied or abandoned, delete the ref by hand (`git push origin :<ref>`) before the re-pin.
 
 ### Added
 
