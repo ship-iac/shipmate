@@ -424,7 +424,8 @@ to the run:
   starts, and the check stays `in_progress` off the pull request's checks list.
 
 A full re-run of a plan run completes its earlier attempt's open check
-`neutral` before it creates its own. A re-run of failed jobs creates none: its
+`neutral` before it creates its own. A re-run of failed jobs creates one only when the earlier attempt's
+`plan / facts` failed, which skipped `plan / progress`; otherwise its
 `plan / summary` or `plan / gate-hold` completes the run's check if it is still
 open. A `plan / progress` that starts after its attempt's `plan / summary` ended
 creates no check and says so in a notice. One whose `plan / summary` ends while
@@ -3649,8 +3650,8 @@ was dispatched on (the default branch), and nothing on the run identifies the
 pull request it was dispatched for. So the checkout's `ref:` is what makes it a
 plan of the pull request there too, and every check-run its own jobs create
 attaches to the dispatch ref rather than to the pull request — which is why the
-`summary` job mirrors this run's completed `plan / ` checks onto the head
-commit on an `on-demand` run.
+`summary` job mirrors this run's completed `plan / ` checks, except
+`plan / progress`, onto the head commit on an `on-demand` run.
 
 **Requirement: no job in engine `plan.yml` other than `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and
 `outcome` may reference a `shipmate-engine` secret.** Under either trigger every job in that file runs at
