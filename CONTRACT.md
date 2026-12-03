@@ -424,11 +424,14 @@ to the run:
   starts, and the check stays `in_progress` off the pull request's checks list.
 
 A full re-run of a plan run completes its earlier attempt's open check
-`neutral` before it creates its own. A re-run of failed jobs creates none: its
-`plan / summary` or `plan / gate-hold` completes the run's check if it is still
-open. A `plan / progress` that starts after its attempt's `plan / summary` ended
-creates no check and says so in a notice. One whose `plan / summary` ends while
-it creates the check completes it at once, unless that summary's finish already
+`neutral` before it creates its own. A re-run of failed jobs follows the same
+rules: a `plan / progress` it runs creates a check unless its attempt's
+`plan / summary` already ended, and a `plan / summary` or `plan / gate-hold` it
+runs completes the run's check if it is still open. A check no job of the run
+completes stays `in_progress` until the next dispatched plan run of the same
+head, as above. A `plan / progress` that starts after its attempt's
+`plan / summary` ended creates no check and says so in a notice. One whose
+`plan / summary` ends while it creates the check completes it at once, unless that summary's finish already
 completed it: `failure` with `plan / gate-hold`'s summary when `plan / summary`
 failed or was cancelled, else `neutral` with the summary `The plan run ended
 before this check was created. Its result is on the pull request.`
@@ -3649,8 +3652,8 @@ was dispatched on (the default branch), and nothing on the run identifies the
 pull request it was dispatched for. So the checkout's `ref:` is what makes it a
 plan of the pull request there too, and every check-run its own jobs create
 attaches to the dispatch ref rather than to the pull request — which is why the
-`summary` job mirrors this run's completed `plan / ` checks onto the head
-commit on an `on-demand` run.
+`summary` job mirrors this run's completed `plan / ` checks, except
+`plan / progress`, onto the head commit on an `on-demand` run.
 
 **Requirement: no job in engine `plan.yml` other than `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and
 `outcome` may reference a `shipmate-engine` secret.** Under either trigger every job in that file runs at
