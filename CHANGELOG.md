@@ -10,6 +10,8 @@ section below names the SHA the release tags.
 
 ## [0.61.0] — 2026-12-03
 
+Tags `aebfda5`.
+
 Re-pin with `python <engine>/scripts/repin <consumer> v0.61.0` in a pull request that changes no stack; the published `shipmate.yml` fence is unchanged. Merge the re-pin only after the lock drain under Changed — BREAKING, checked again right before the merge. Correction to 0.59.0: a `SHIPMATE_APP_PRIVATE_KEY` on an environment makes the `apply` job refuse in each cell whose apply job binds that environment, in a pull request's apply and a merge deploy alike; a repository- or organization-scoped key reaches every apply cell, so every `apply` job refuses.
 
 ### Changed — BREAKING
