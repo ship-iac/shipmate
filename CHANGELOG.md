@@ -10,6 +10,8 @@ section below names the SHA the release tags.
 
 ## [0.61.1] — 2026-12-06
 
+Tags `cb54e35`.
+
 Re-pin with `python <engine>/scripts/repin <consumer> v0.61.1` in a pull request that changes no stack; the published `shipmate.yml` fence is unchanged. Correction to 0.61.0: a re-run of failed jobs can also create the plan run check when it runs `plan / progress` again.
 
 ### Changed
