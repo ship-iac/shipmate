@@ -54,6 +54,10 @@ PR_STATE = (
 )
 FAIL = SystemExit("::error::command failed (1): gh api")
 WHY_FAIL = "updateRefs failed after 1 send(s): command failed (1): gh api"
+REMEDY = (
+    "pull request #7 holds each cell lock left: its next apply re-enters it while the pull "
+    "request is open; CONTRACT.md §Cell locks states when its merge or close releases it"
+)
 
 
 @pytest.fixture
@@ -557,8 +561,7 @@ def test_a_failed_cleanup_names_each_lock_left_its_holder_and_remedy(one_send, c
     assert exc.value.code == (
         f"{DNS_REFUSAL}\n::error::could not release 1 cell lock(s): {WHY_FAIL}\n"
         f"::error::{AUTH_REF} of `dev` / `stacks/auth` at {NEW} was not released\n"
-        "::error::pull request #7 holds each cell lock left: its next apply re-enters it, and its "
-        "merge or close releases it"
+        f"::error::{REMEDY}"
     )
     assert gh.drained()
 
@@ -566,15 +569,19 @@ def test_a_failed_cleanup_names_each_lock_left_its_holder_and_remedy(one_send, c
 def test_acquire_cli_writes_no_refused_by_rule_for_a_collision_whose_cleanup_failed(
     monkeypatch, tmp_path, one_send, chunk_of_one
 ):
-    """Mutation: re-raise `Refused` whatever the cleanup appended -- `refused_by_rule` is
-    written."""
+    """The `refusal` output carries the cause, the lock left and its remedy. Mutations: re-raise
+    `Refused` whatever the cleanup appended -- `refused_by_rule` is written; ignore `refusal` in
+    `run_annotated` -- the first error alone is written; drop the remedy from `_left_refusal`."""
     gh = _collision_left_behind()
     with pytest.raises(SystemExit):
         _shipmate.run_annotated(
             lambda: _main(monkeypatch, tmp_path, "acquire", gh, _cells(AUTH, DNS)),
             refusal_output=True,
         )
-    assert github_outputs(tmp_path / "out") == {"refusal": DNS_REFUSAL.removeprefix("::error::")}
+    assert github_outputs(tmp_path / "out") == {
+        "refusal": f"{DNS_REFUSAL.removeprefix('::error::')}; 1 cell lock(s) left: {AUTH_REF} of "
+        f"`dev` / `stacks/auth`; {REMEDY}"
+    }
     assert gh.drained()
 
 
@@ -582,8 +589,9 @@ def test_acquire_cli_refuses_with_ghs_text_once_the_chunk_stays_at_its_source(
     monkeypatch, tmp_path, one_send
 ):
     """The create read absent, but a 502 may still land it, so the cleanup sends its
-    conditional delete, which reads absent too. Mutation: treat every failure as a throttle in
-    `_send_all` -- the delete is never sent."""
+    conditional delete, which reads absent too, so no lock is left and `refusal` is the first
+    error. Mutations: treat every failure as a throttle in `_send_all` -- the delete is never
+    sent; set the lock-left refusal on an empty list -- `0 cell lock(s) left` is written."""
     gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY)
     gh.on(listing("shipmate/locks/dev/"), "[]", "[]").on(dels((AUTH_REF, NEW)), FAIL)
     with pytest.raises(SystemExit):
@@ -637,8 +645,7 @@ def test_an_unreadable_state_after_a_failed_cleanup_claims_no_create_released(
     assert exc.value.code == (
         f"{AUTH_REFUSAL_12}\n::error::could not release 1 cell lock(s): {WHY_FAIL}\n"
         f"::error::{EDGE_REF} of `dev` / `stacks/edge` at {NEW} was not released\n"
-        "::error::pull request #7 holds each cell lock left: its next apply re-enters it, and its "
-        "merge or close releases it\n"
+        f"::error::{REMEDY}\n"
         "::error::the state of pull request #7 could not be read (::error::command failed (1): gh "
         "api); the cell locks it re-entered are kept"
     )
@@ -717,7 +724,8 @@ def test_one_cleanup_wait_is_shared_by_the_create_and_reentry_deletes(ticks, mon
     AUTH's fence delete is throttled with none left and stays, so the fence names it unreleased
     and not released. Mutations: give the fence its own spare (`[1]` in `_abandon`'s fence
     call) -- AUTH's delete waits and succeeds; name the fence's refs released before the deletes
-    (`on_new` for `gone`) -- the message claims AUTH released."""
+    (`on_new` for `gone`) -- the message claims AUTH released; drop the out-list from
+    `_fence_reentered`'s delete -- no `refusal` attribute."""
     monkeypatch.setattr(_shipmate, "_rate_limit_waits", _shipmate.RATE_LIMIT_WAITS)
     gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
     gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), BAD_GATEWAY)
@@ -732,6 +740,10 @@ def test_one_cleanup_wait_is_shared_by_the_create_and_reentry_deletes(ticks, mon
         f"{CLOSED_TEXT}\n::error::could not release 1 cell lock(s): updateRefs failed after 1 "
         f"send(s): {WHY_THROTTLED}\n::error::{AUTH_REF} of `dev` / `stacks/auth` at {NEW} was "
         "not released"
+    )
+    assert exc.value.refusal == (
+        f"could not lock 2 cell(s) of pull request #7: {WHY_502}; 1 cell lock(s) left: {AUTH_REF} "
+        f"of `dev` / `stacks/auth`; {REMEDY}"
     )
     assert (ticks, gh.drained()) == ([60], True)
 
@@ -753,7 +765,8 @@ def test_a_chunk_whose_first_send_never_started_is_not_cleaned(ticks, chunk_of_o
 
 
 def test_an_unreadable_state_whose_create_cleanup_fails_names_the_remedy(one_send):
-    """Mutation: drop `left` from `fence_open`'s unreadable-state cleanup."""
+    """Mutations: drop `left` from `fence_open`'s unreadable-state cleanup; set the lock-left
+    refusal only after `_abandon` -- no `refusal` attribute."""
     gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
     gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), APPLIED).on(PR_STATE_READ, FAIL)
     gh.on(dels((DNS_REF, NEW)), FAIL).on(listing("shipmate/locks/dev/"), refs((DNS_REF, NEW)))
@@ -763,8 +776,12 @@ def test_an_unreadable_state_whose_create_cleanup_fails_names_the_remedy(one_sen
         "::error::the state of pull request #7 could not be read (::error::command failed (1): gh "
         f"api); the cell locks it re-entered are kept\n::error::could not release 1 cell lock(s): "
         f"{WHY_FAIL}\n::error::{DNS_REF} of `dev` / `stacks/dns` at {NEW} was not released\n"
-        "::error::pull request #7 holds each cell lock left: its next apply re-enters it, and its "
-        "merge or close releases it"
+        f"::error::{REMEDY}"
+    )
+    assert exc.value.refusal == (
+        "the state of pull request #7 could not be read (::error::command failed (1): gh api); the "
+        f"cell locks it re-entered are kept; 1 cell lock(s) left: {DNS_REF} of `dev` / "
+        f"`stacks/dns`; {REMEDY}"
     )
     assert gh.drained()
 
@@ -838,9 +855,7 @@ def test_an_unreadable_state_names_a_create_whose_delete_read_absent_as_maybe_he
     assert exc.value.code == (
         f"::error::could not lock 2 cell(s) of pull request #7: {WHY_FAIL}\n::error::the state "
         "of pull request #7 could not be read (::error::command failed (1): gh api); the cell "
-        f"locks it re-entered are kept, and {DNS_REF} may still be held\n::error::pull request "
-        "#7 holds each cell lock left: its next apply re-enters it, and its merge or close "
-        "releases it"
+        f"locks it re-entered are kept, and {DNS_REF} may still be held\n::error::{REMEDY}"
     )
     assert gh.drained()
 
@@ -909,14 +924,18 @@ TWO_LOCKS = [lock(AUTH_REF, OLD), lock(DNS_REF, OTHER, stack="stacks/dns")]
 
 
 def test_rollback_reads_the_repository_id_once_for_every_lock(sleeps, chunk_of_one):
-    """The read's failure joins `reason` and no delete is sent. Mutation: drop `_delete`'s
-    pre-loop `_repo_id` read -- the first send reads it inside `_send`, whose read-back is an
-    unexpected call."""
+    """The read's failure joins `reason`, no delete is sent, and every lock and unsure create
+    goes to the out-list as may still be held. Mutations: drop `_delete`'s pre-loop `_repo_id`
+    read -- the first send reads it inside `_send`, whose read-back is an unexpected call; leave
+    the unsent locks out of the out-list."""
     gh = Gh().on(REPO_ID_READ, BAD_GATEWAY, BAD_GATEWAY, BAD_GATEWAY)
-    assert (cl._rollback(REPO, TWO_LOCKS, "::error::why", gh, FAR), sleeps, gh.drained()) == (
+    edge, unfreed = lock(EDGE_REF, NEW, stack="stacks/edge"), []
+    cleaned = cl._rollback(REPO, TWO_LOCKS, "::error::why", gh, FAR, unsure=[edge], unfreed=unfreed)
+    assert (cleaned, sleeps, gh.drained(), unfreed) == (
         f"::error::why\n{BAD_GATEWAY.code}",
         [2, 5],
         True,
+        [(TWO_LOCKS[0], True), (TWO_LOCKS[1], True), (edge, True)],
     )
 
 
@@ -965,6 +984,76 @@ def test_the_fence_passes_an_open_pull_request_with_no_later_close(state):
     gh = Gh().on(PR_STATE_READ, state)
     cl.fence_open(REPO, PR, [lock(AUTH_REF, NEW)], [], run=gh, deadline=FAR)
     assert gh.drained()
+
+
+def test_a_confirmed_close_whose_delete_fails_names_the_lock_left_in_the_refusal(one_send):
+    """Mutation: drop the out-list from `fence_open`'s confirmed-close delete -- no `refusal`
+    attribute."""
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), APPLIED).on(PR_STATE_READ, CLOSED_11)
+    gh.on(dels((AUTH_REF, NEW)), FAIL).on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)))
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
+    assert exc.value.refusal == (
+        f"{CLOSED_TEXT.removeprefix('::error::')}; 1 cell lock(s) left: {AUTH_REF} of `dev` / "
+        f"`stacks/auth`; {REMEDY}"
+    )
+    assert gh.drained()
+
+
+def test_a_lock_left_refusal_past_the_cap_names_whole_locks_then_counts_the_rest():
+    """The cause is the first error, its lines joined. Mutation: join everything and cut at
+    `REASON_CAP` -- the last name is cut and the tail and remedy are lost."""
+    stacks = [f"stacks/s{n:02}" for n in range(40)]
+    locks = [lock(cl.ref_name("dev", s), NEW, stack=s) for s in stacks]
+    names = [f"{cl.ref_name('dev', s)} of `dev` / `{s}`" for s in stacks]
+    got = cl._left_refusal("::error::why\n  more\n::error::second", PR, [(x, False) for x in locks])
+    assert got == (
+        f"why more; 40 cell lock(s) left: {', '.join(names[:32])} and 8 more; the run log names "
+        f"every one; {REMEDY}"
+    )
+
+
+def test_a_lock_left_refusal_cuts_a_long_cause_and_writes_one_line_at_the_cap(
+    monkeypatch, tmp_path
+):
+    """A 4000-character cause, a first label of 3110 characters holding a lone CR, and a second
+    lock: the cause is cut to fit the first label, the CR reads as a space, and the line is
+    exactly `REASON_CAP` long. Mutations: budget only the list (leave the cause uncut) -- the
+    cap cuts the tail and remedy; write the override without the strip-and-join in
+    `run_annotated` -- the CR splits the line."""
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    stack = "stacks/" + "a" * 1500 + "\r" + "b" * 1500
+    big = lock(cl.ref_name("dev", stack), NEW, stack=stack)
+
+    def fail():
+        unfreed = [(big, False), (lock(AUTH_REF, NEW), False)]
+        raise cl._with_left(SystemExit("::error::" + "c" * 4000), PR, unfreed)
+
+    with pytest.raises(SystemExit):
+        _shipmate.run_annotated(fail, refusal_output=True)
+    shown = stack.replace("\r", " ")
+    line = (
+        f"{'c' * 653}...; 2 cell lock(s) left: {big.ref} of `dev` / `{shown}` and 1 more; the "
+        f"run log names every one; {REMEDY}"
+    )
+    assert (out.read_bytes().decode(), len(line)) == (f"refusal={line}\n", 4000)
+
+
+def test_run_annotated_writes_a_refusal_override_beside_refused_by_rule(monkeypatch, tmp_path):
+    """Mutations: ignore the `refusal` attribute in `run_annotated` -- the first error is
+    written; drop the marks -- no `refused_by_rule`."""
+    out = tmp_path / "out"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+
+    def refuse():
+        exc = _shipmate.Refused("::error::first\n::error::second")
+        exc.refusal = "over\n ride"
+        raise exc
+
+    with pytest.raises(SystemExit):
+        _shipmate.run_annotated(refuse, refusal_output=True)
+    assert github_outputs(out) == {"refusal": "over ride", "refused_by_rule": "true"}
 
 
 DNS_REFUSAL = (
@@ -1038,7 +1127,8 @@ def test_a_refusal_leaves_a_reentry_on_its_earlier_commit_on_a_confirmed_close()
 
 def test_a_refusal_with_an_unreadable_state_keeps_the_reentered_lock():
     """Mutations: treat an unreadable state as closed in `_fence_reentered` (the fresh read is
-    an unexpected call); re-raise `Refused` when only the fence appended an error."""
+    an unexpected call); re-raise `Refused` when only the fence appended an error; leave the
+    unconfirmed creates out of the out-list -- no `refusal` attribute."""
     gh = _reenter_then_refuse(FAIL)
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
@@ -1046,8 +1136,11 @@ def test_a_refusal_with_an_unreadable_state_keeps_the_reentered_lock():
     assert exc.value.code == (
         f"{DNS_REFUSAL}\n::error::the state of pull request #7 could not be read (::error::"
         f"command failed (1): gh api); the cell locks it re-entered are kept, and {DNS_REF} may "
-        "still be held\n::error::pull request #7 holds each cell lock left: its next apply "
-        "re-enters it, and its merge or close releases it"
+        f"still be held\n::error::{REMEDY}"
+    )
+    assert exc.value.refusal == (
+        f"{DNS_REFUSAL.removeprefix('::error::')}; 1 cell lock(s) left: {DNS_REF} of `dev` / "
+        f"`stacks/dns` (may still be held); {REMEDY}"
     )
     assert gh.drained()
 

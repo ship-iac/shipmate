@@ -4,6 +4,7 @@ import pathlib
 import re
 
 import pytest
+import test_cell_lock as tcl
 from _detect_fixtures import attempted_cell, locked_cell, overlap_cell, waiting_cell
 from _loader import ENGINE as _ENGINE
 from _loader import load_script, workflow_yaml
@@ -2767,6 +2768,48 @@ def test_main_renders_the_lock_refusal_in_a_fence_over_the_cells_it_kept_from_ap
     assert _main_body(tmp_path) == (
         f"### shipmate apply dev-eu\n\n🔴 {word}, 1 not attempted {_MAIN_AT}\n\n"
         f"```\n{_LOCK_REFUSAL}\n```\n\n"
+        "#### dev-eu: 1 cell, 1 not attempted\n\n"
+        f'🟡 stacks/app: not attempted <a href="{_MAIN_RUN}">logs</a>\n\n'
+        "not attempted: the apply checks stay pending; retry with `shipmate apply dev-eu`."
+        + _LOST_POINTER
+        + "\n\n"
+        + HINT
+    )
+
+
+def test_main_renders_a_lock_refusal_that_names_the_lock_left(monkeypatch, tmp_path):
+    """The `refusal` output a collision writes when its cleanup leaves a lock, fed through
+    `SHIPMATE_LOCK_REFUSAL`: the comment carries the cause, the lock left and its remedy in the
+    fence under the failed verdict. Mutation: ignore `refusal` in `run_annotated` -- the fence
+    holds the collision alone."""
+    for name, value in [("_clock", lambda: 0), ("WRITE_DEADLINE", 1), ("CLEANUP_DEADLINE", 0.5)]:
+        monkeypatch.setattr(tcl.cl, name, value)
+    monkeypatch.setattr(tcl.cl, "CHUNK", 1)
+    gh = tcl._collision_left_behind()
+    with pytest.raises(SystemExit):
+        tcl._shipmate.run_annotated(
+            lambda: tcl._main(monkeypatch, tmp_path, "acquire", gh, tcl._cells(tcl.AUTH, tcl.DNS)),
+            refusal_output=True,
+        )
+    refusal = tcl.github_outputs(tmp_path / "out")["refusal"]
+    for name in ("GITHUB_OUTPUT", "SHIPMATE_PR_NUMBER", "GITHUB_RUN_ATTEMPT"):
+        monkeypatch.delenv(name)
+    cells = tmp_path / "cells"
+    cells.mkdir()
+    expected = json.dumps([{"stack": "stacks/app", "environment": "dev-eu"}])
+    _main_env(monkeypatch, tmp_path, cells, expected, str(tmp_path / "absent.jsonl"))
+    monkeypatch.setenv("SHIPMATE_RESULTS", "success,success,success,failure,skipped")
+    monkeypatch.setenv("SHIPMATE_LOCK_REFUSAL", refusal)
+    monkeypatch.delenv("SHIPMATE_REFUSED_BY_RULE", raising=False)
+    assert _main_body(tmp_path) == (
+        f"### shipmate apply dev-eu\n\n🔴 failed, 1 not attempted {_MAIN_AT}\n\n```\n"
+        "`dev` / `stacks/dns` is locked by #12; wait for #12 to merge or close, then re-plan. If "
+        "#12 has already merged or closed, comment `shipmate unlock dev --evict` once #12's apply, "
+        "auto and deploy runs have ended; 1 cell lock(s) left: refs/shipmate/locks/dev/"
+        "61d1da342935a43412763af6dfb6fb2b6545eba65f2fd3be1ca875a8a96c355d of `dev` / "
+        "`stacks/auth`; pull request #7 holds each cell lock left: its next apply re-enters it "
+        "while the pull request is open; CONTRACT.md §Cell locks states when its merge or close "
+        "releases it\n```\n\n"
         "#### dev-eu: 1 cell, 1 not attempted\n\n"
         f'🟡 stacks/app: not attempted <a href="{_MAIN_RUN}">logs</a>\n\n'
         "not attempted: the apply checks stay pending; retry with `shipmate apply dev-eu`."
