@@ -4759,7 +4759,8 @@ def test_behind_cells_of_distinct_commits_refuse_past_191():
     """191 cells each naming three commits of its own with 120-character subjects fit under the
     cap (102,322 bytes); 192 refuse.
 
-    Mutation: build the fixture with 121-character subjects -- 191 cells refuse, red."""
+    Mutation: build the fixture with 121-character subjects -- 191 cells refuse, red.
+    Mutation: set `BEHIND_CAP` to 110 KiB -- 192 cells fit, red."""
     assert json.loads(bm.behind_output(_distinct_report(191))) == _distinct_report(191)
     with pytest.raises(SystemExit):
         bm.behind_output(_distinct_report(192))
@@ -4781,8 +4782,8 @@ def test_a_long_subject_is_cut_before_its_last_word_in_the_first_120_characters(
     Mutation: cut at 120 with no word boundary -- the first keeps `(#1`, red.
     Mutation: drop the trailing-whitespace strip -- the first keeps two spaces, red.
     Mutation: find the last `' '` instead of any whitespace -- the second is `…` alone, red.
-    Mutation: return the raw 120-character slice when no whitespace is found -- the fourth is
-    120 `x`, red."""
+    Mutation: return the raw 120-character slice of every subject over the cap -- the first
+    keeps `(#1` and the fourth is 120 `x`, red."""
     words = (
         "feat(plan): render the behind report for every changed cell of a plan and name each "
         "base commit by its own subject"
