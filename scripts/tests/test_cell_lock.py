@@ -588,6 +588,36 @@ def test_acquire_cli_writes_no_refused_by_rule_for_a_collision_whose_cleanup_fai
     assert gh.drained()
 
 
+def test_a_collided_calls_create_whose_delete_is_refused_on_this_runs_commit_is_named(
+    monkeypatch, tmp_path, one_send
+):
+    """One call creates AUTH and DNS; DNS reads as #12's, so the call collided. AUTH's cleanup
+    delete is refused with AUTH on this run's commit: it landed, so it is named held and the
+    verdict is not `refused`. Mutation: drop a collided call's refused creates (wave 2's
+    `refused = [... if lock in sure]` under `collided`) -- `refused_by_rule` is written and no
+    lock is named; flag every refused unsure create may still be held -- the entry gains
+    `(may still be held)`."""
+    pair = sorted((AUTH_REF, DNS_REF))
+    gh = acquire_gh(AUTH, DNS).on(batch(*[create(r) for r in pair]), FAIL)
+    gh.on(
+        listing("shipmate/locks/dev/"),
+        refs((DNS_REF, HELD)),
+        refs(*sorted([(AUTH_REF, NEW), (DNS_REF, HELD)])),
+    )
+    gh.on(commit_read(HELD), commit(HELD, message(12, "dev", "stacks/dns")))
+    gh.on(dels(*[(r, NEW) for r in pair]), FAIL)
+    with pytest.raises(SystemExit):
+        _shipmate.run_annotated(
+            lambda: _main(monkeypatch, tmp_path, "acquire", gh, _cells(AUTH, DNS)),
+            refusal_output=True,
+        )
+    assert github_outputs(tmp_path / "out") == {
+        "refusal": f"{DNS_REFUSAL.removeprefix('::error::')}; 1 cell lock(s) left: {AUTH_REF} of "
+        f"`dev` / `stacks/auth`; {REMEDY}"
+    }
+    assert gh.drained()
+
+
 def test_acquire_cli_refuses_with_ghs_text_once_the_chunk_stays_at_its_source(
     monkeypatch, tmp_path, one_send
 ):
@@ -1063,6 +1093,19 @@ def test_a_lock_left_refusal_keeps_a_last_whole_entry_that_fits_only_without_the
     big = lock(cl.ref_name("dev", stack), NEW, stack=stack)
     got = cl._left_refusal("::error::" + "c" * 4000, PR, [(big, False)])
     assert got == f"ccccccc...; 1 cell lock(s) left: {big.ref} of `dev` / `{stack}`; {REMEDY}"
+
+
+def test_a_lock_left_refusal_lists_every_lock_when_all_fit_without_the_tail():
+    """The cause is cut to fit AUTH beside the tail; the two short locks after it fit only with no
+    tail reserved, so all three are listed. Mutation: remove the all-fit pre-check -- `and 2
+    more` replaces the short locks."""
+    short = [lock(r, NEW, stack="s") for r in ("r1", "r2")]
+    unfreed = [(lock(AUTH_REF, NEW), False)] + [(x, False) for x in short]
+    got = cl._left_refusal("::error::" + "c" * 4000, PR, unfreed)
+    assert got == (
+        f"{'c' * 3650}...; 3 cell lock(s) left: {AUTH_REF} of `dev` / `stacks/auth`, r1 of `dev` / "
+        f"`s`, r2 of `dev` / `s`; {REMEDY}"
+    )
 
 
 def test_a_lock_left_refusal_takes_a_reason_without_the_error_prefix_whole():

@@ -467,6 +467,13 @@ def _unsent(locks, maybe=()):
     )
 
 
+def _maybe_held(lock, why, sure, collided):
+    """Whether `lock`, whose delete `why` refused, may still be held: an `unsure` create, except
+    one of a collided call read on this run's commit, which is held."""
+    unread = "could not read the cell lock refs back" in why or why.startswith("not sent")
+    return lock not in sure and not (collided and not unread)
+
+
 def _rollback(
     repo,
     locks,
@@ -486,13 +493,14 @@ def _rollback(
     applied, and an absent ref in a call with confirmed ones would refuse them all. An `unsure`
     create that no successful delete call confirmed released (`confirmed`, passed to `_delete`) may
     still be held: its failed call can land after the read. With `collided` that call ended on
-    another holder's ref, so none of its creates landed and none is named; a create of `locks` read
-    absent is released. The deletes have `spare`, a one-item list of secondary-limit waits of their
-    own (one when not given): the write they clean up may have spent the process's budget. When the
-    repository id read fails, its failure joins `reason` with one error per lock no delete was sent
-    for, then `left`. `unfreed`, when given, gets `(lock, may still be held)` for each lock named:
-    each of `locks` refused or unsent as held, each `unsure` one refused, unsent or read absent as
-    may still be held."""
+    another holder's ref, so none of its creates read absent is named, and one whose delete is
+    refused stays named (`_maybe_held`); a create of `locks` read absent is released. The deletes
+    have `spare`, a one-item list of secondary-limit waits of their own (one when not given): the
+    write they clean up may have spent the process's budget. When the repository id read fails, its
+    failure joins `reason` with one error per lock no delete was sent for, then `left`. `unfreed`,
+    when given, gets `(lock, may still be held)` for each lock named: each of `locks` refused or
+    unsent as held, each `unsure` one refused (`_maybe_held`), unsent or read absent as may still be
+    held."""
     spare, refused, gone = [1] if spare is None else spare, [], []
     unfreed = [] if unfreed is None else unfreed
     confirmed = [] if confirmed is None else confirmed
@@ -509,10 +517,9 @@ def _rollback(
         unfreed += [(lock, False) for lock, _ in refused]
         unfreed += [(lock, lock in maybe) for lock in unsent]
         return f"{reason}\n{exc.code}{_unsent(unsent, maybe)}{left if unsent else ''}"
-    if collided:
-        refused = [(lock, why) for lock, why in refused if lock in sure]
     maybe = [lock for lock in gone if lock not in sure + confirmed and not collided]
-    unfreed += [(lock, lock not in sure) for lock, _ in refused] + [(lock, True) for lock in maybe]
+    unfreed += [(lock, _maybe_held(lock, why, sure, collided)) for lock, why in refused]
+    unfreed += [(lock, True) for lock in maybe]
     if not (refused or maybe):
         return str(reason)
     cleaned = f"{reason}\n{_unreleased(refused)}" if refused else str(reason)
@@ -735,7 +742,8 @@ def _left_refusal(reason, pr, unfreed):
     Past it, the remedy is reserved, and the tail `and <k> more; the run log names every one`
     too unless the entry is the last; the first lock is its ref alone (keeping `(may still be
     held)`) when its whole entry does not fit; the cause is cut with `...` when it leaves no
-    room for that first lock, and whole locks fill the rest.
+    room for that first lock; every lock is listed when all fit with no tail, else whole locks
+    fill the rest.
     `run_annotated` joins a label's line breaks."""
     first = split_errors(reason)[0] if reason.startswith("::error::") else reason.splitlines()
     cause = refusal_text(first)
@@ -758,7 +766,7 @@ def _left_refusal(reason, pr, unfreed):
         names[0] = unfreed[0][0].ref + (" (may still be held)" if unfreed[0][1] else "")
     if len(cause) + len(names[0]) > room:
         cause = f"{cause[: max(room - len(names[0]) - 3, 0)]}..."
-    kept = 0
+    kept = len(names) if len(", ".join(names)) <= full - len(cause) else 0
     while kept < len(names):
         room = (full if kept + 1 == len(names) else short) - len(cause)
         if len(", ".join(names[: kept + 1])) > room:
