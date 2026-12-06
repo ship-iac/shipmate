@@ -232,9 +232,9 @@ def behind_line(row, report):
     commits it lists, `; `-separated, and how many more; or, with none under its own files, the
     `since..tip` range in which merging the base marks the stack as changed: a module it sources,
     a `watch` file, the removal of a whole stack nested in it) and that a plan of the branch would
-    leave out those base changes; or a conflict of the branch with the base. Then the remedy,
-    updating the branch from the base. Author text (names, the base branch, commit subjects) is
-    `_md_name`d."""
+    leave out changes from the base that affect it; or a conflict of the branch with the base.
+    Then the remedy, updating the branch from the base. Author text (names, the base branch,
+    commit subjects) is `_md_name`d."""
     base = _md_name(report["base"])
     where = f"{_md_name(row['stack'])} / {_md_name(row['environment'])}"
     if row["cause"] == "conflict":
@@ -250,7 +250,7 @@ def behind_line(row, report):
                 f"merging {base} into this branch marks this stack as changed "
                 f"(base commits `{span}`)."
             )
-        what += f" A plan of this branch would leave out the {base} changes that affect it."
+        what += f" A plan of this branch would leave out changes from {base} that affect it."
     return f"⏪ {where} is behind {base}: {what} Update the branch from {base}."
 
 
@@ -504,8 +504,8 @@ def _behind_lines(behind, cells):
         for s in r["shas"]:
             by_sha.setdefault(s, []).append(where(r))
     count = (
-        f"⏪ {len(rows)} cell(s) are not planned: a plan of this branch would leave out the "
-        f"{base} changes that affect them. Update the branch from {base}."
+        f"⏪ {len(rows)} cell(s) are not planned: a plan of this branch would leave out changes "
+        f"from {base} that affect them. Update the branch from {base}."
     )
     lines = [count] + [
         f"⏪ `{s}` {_md_name(behind['commits'][s])} changed {joined_names(named)} since this "
@@ -927,7 +927,7 @@ def build_comment(
 ):
     """Assemble the comment under SIZE_BUDGET: marker, header, verdict, the `superseded_lines`
     `superseded` as one block, the `auto_line` `auto`, the `stacked_lines` as one block,
-    `_behind_lines` of the behind report `behind` (each yields on its own),
+    `_behind_lines` of the behind report `behind`,
     `doctor_line` of `warnings`, the unmanaged paths line of `unmanaged` and the lost pairs line of
     `lost` when each count is not zero, then per environment in `by_env` order of `order` its
     `env_heading` (`N cells, M change`) and its cells, changed first (a fold-out for a changed cell
@@ -949,8 +949,11 @@ def build_comment(
     first changed cells with plan text, then what is left goes, in comment order, to every changed
     cell on its bare line or a truncated fold-out, until less than MIN_PLAN_CHARS is left. Each of
     the six blocks yields, with a warning, when the headings and bare lines leave it no room under
-    HARD_CAP; so does each behind line. `behind`'s environments also go to `commands`. Returns
-    `(body, unmanaged_named, lost_named)`, each flag saying whether that line is in `body`."""
+    HARD_CAP; so does a behind line. Once a grouped (`behind cells`) line yields, the grouped lines
+    after it go too, under its one warning, so none shows without the count line's remedy; a
+    conflict row's `behind_line` yields on its own. `behind`'s environments also go to
+    `commands`. Returns `(body, unmanaged_named, lost_named)`, each flag saying whether that line
+    is in `body`."""
     meta = [c for c, _ in cells]
     rows = behind["cells"] if behind else []
     head = f"{MARKER}\n{header('plan')}\n\n{verdict(meta, head_sha, run_url, behind)}"
@@ -971,6 +974,8 @@ def build_comment(
         (names_line(unmanaged, "paths", UNMANAGED_LEAD), "unmanaged stacks"),
         (names_line(lost, "pairs", LOST_LEAD), "lost stack / environment pairs"),
     ):
+        if what == "behind cells" and named.get(what) is False:
+            continue
         # The smallest body with the line; past HARD_CAP it goes, so the refusal below keeps
         # its one cause. In `head`, the line is counted in `used` before any fold-out is sized.
         if line and len("\n\n".join(p for p in (head, line, _join(bares)) if p)) > HARD_CAP:

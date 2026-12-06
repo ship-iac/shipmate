@@ -4501,20 +4501,24 @@ def test_behind_report_marks_the_stacks_the_base_changed_since_the_branch(git_re
 def test_behind_report_lists_each_commit_once_and_counts_the_rest(git_repo, monkeypatch):
     """Five base commits touch `stacks/a`, the newest also `stacks/b`; `stacks/a` plans in two
     environments. Each cell names its three newest commits under its own path and counts the
-    rest, and `commits` maps exactly the listed shas, once each, an 80-character subject whole.
+    rest, and `commits` maps exactly the listed shas, once each. The newest subject's first 120
+    characters end inside `(#1209)`, so it is cut before the reference.
 
     Mutation: swap `since` and `tip` in the log range -- no commit, red.
     Mutation: drop the path limit -- `stacks/b` lists `stacks/a`'s commits, red.
     Mutation: map every commit of the range into `commits`, independently of the cells -- the
     two older commits are keys, red.
-    Mutation: map only the last cell's shas into `commits` -- two listed shas are missing, red."""
+    Mutation: map only the last cell's shas into `commits` -- two listed shas are missing, red.
+    Mutation: map `subject[:SUBJECT_CAP]` in place of `_subject(subject)` -- the subject ends
+    ` (#120`, red."""
     _commit({"stacks/a/main.tf": "a\n", "stacks/b/main.tf": "b\n"}, "common")
     since = _git("rev-parse", "HEAD").strip()
     _git("checkout", "-q", "-b", "pr")
     _commit({"stacks/a/head.tf": "h\n", "stacks/b/head.tf": "h\n"}, "head")
     _git("checkout", "-q", "main")
     shas = [_commit({"stacks/a/main.tf": f"a{i}\n"}, f"a {i}") for i in range(4)]
-    shas.append(_commit({"stacks/a/main.tf": "a4\n", "stacks/b/main.tf": "b4\n"}, "x" * 80))
+    long = " ".join(["word"] * 23) + " (#1209)"
+    shas.append(_commit({"stacks/a/main.tf": "a4\n", "stacks/b/main.tf": "b4\n"}, long))
     tip = shas[-1]
     _git("checkout", "-q", "pr")
     _merge_stub(monkeypatch, _terramate_changed())
@@ -4526,7 +4530,7 @@ def test_behind_report_lists_each_commit_once_and_counts_the_rest(git_repo, monk
         "base": "main",
         "tip": tip,
         "since": since,
-        "commits": {newest[0]: "x" * 80, newest[1]: "a 3", newest[2]: "a 2"},
+        "commits": {newest[0]: " ".join(["word"] * 23) + "…", newest[1]: "a 3", newest[2]: "a 2"},
         "cells": [
             {"stack": "stacks/a", "environment": "dev", **a_row},
             {"stack": "stacks/a", "environment": "prod", **a_row},

@@ -3608,12 +3608,12 @@ _BEHIND_REPORT: dict = {
 _ROW_COMMITS = (
     "⏪ stacks/workers / dev-eu is behind main: `abc1234` edit workers (#41); `def5678` tune "
     "@<!-- -->team and 4 more commit(s) changed it since this branch left main. A plan of this "
-    "branch would leave out the main changes that affect it. Update the branch from main."
+    "branch would leave out changes from main that affect it. Update the branch from main."
 )
 _ROW_MODULE = (
     "⏪ stacks/net / prod is behind main: merging main into this branch marks this stack as "
-    "changed (base commits `ddddddd..ccccccc`). A plan of this branch would leave out the main "
-    "changes that affect it. Update the branch from main."
+    "changed (base commits `ddddddd..ccccccc`). A plan of this branch would leave out changes from "
+    "main that affect it. Update the branch from main."
 )
 _ROW_CONFLICT = (
     "⏪ stacks/app / dev-eu is behind main: the branch conflicts with main. Update the branch "
@@ -3630,8 +3630,8 @@ _BEHIND_FOOTER = "⏪ 3 cell(s) are not planned until the branch is updated from
 def test_each_behind_cell_gets_its_row(i, row):
     """Mutations: render a subject raw -- the mention fires, `commits` red; restore the old
     `left it; a plan of this branch would revert that change.` claim -- `commits` red; drop
-    the leave-out sentence -- `commits` and `module` red; add it to the conflict form --
-    `conflict` red."""
+    the leave-out sentence -- `commits` and `module` red; restore its `the main changes`
+    wording -- `commits` and `module` red; add it to the conflict form -- `conflict` red."""
     assert sc.behind_line(_BEHIND_REPORT["cells"][i], _BEHIND_REPORT) == row
 
 
@@ -3720,7 +3720,7 @@ def test_a_conflict_verdict_escapes_the_base():
 
 #: The grouped behind lines of `_BEHIND_REPORT`'s two changed cells, hand-written.
 _GROUPED = (
-    "⏪ 2 cell(s) are not planned: a plan of this branch would leave out the main changes that "
+    "⏪ 2 cell(s) are not planned: a plan of this branch would leave out changes from main that "
     "affect them. Update the branch from main.\n\n"
     "⏪ `abc1234` edit workers (#41) changed stacks/workers / dev-eu since this branch left "
     "main.\n\n"
@@ -3738,7 +3738,8 @@ def test_a_changed_only_report_groups_its_lines_by_base_commit():
 
     Mutations: make `is_conflict` true for any report with cells -- red; render a
     `behind_line` per row (no grouping) -- red; put the no-commit cell on a commit line --
-    red; restore `a plan of this branch would revert that change` on the range line -- red."""
+    red; append `; a plan of this branch would revert that change` to the grouped Merging line
+    -- red; restore the count line's `the main changes` wording -- red."""
     behind = {**_BEHIND_REPORT, "cells": _BEHIND_REPORT["cells"][:2]}
     assert sc.build_comment([], {}, RUN_URL, SHA, behind=behind)[0] == (
         HEAD + f"⏪ nothing planned: 2 cell(s) behind main {AT}\n\n" + _GROUPED
@@ -3762,14 +3763,19 @@ def _grouped(cells, commits=None, base="main"):
     return [line for line, _ in sc._behind_lines(behind, [])]
 
 
+def _count_line(n):
+    """The count line of `n` changed behind cells against `main`."""
+    return (
+        f"⏪ {n} cell(s) are not planned: a plan of this branch would leave out changes from main "
+        "that affect them. Update the branch from main."
+    )
+
+
 def test_cells_behind_one_commit_name_it_once():
     """Mutation: render a `behind_line` per row (no grouping) -- red."""
     cells = [_changed("stacks/a", ["abc1234"]), _changed("stacks/b", ["abc1234"])]
     assert _grouped(cells, {"abc1234": "edit"}) == [
-        (
-            "⏪ 2 cell(s) are not planned: a plan of this branch would leave out the main changes "
-            "that affect them. Update the branch from main."
-        ),
+        _count_line(2),
         (
             "⏪ `abc1234` edit changed stacks/a / dev-eu and stacks/b / dev-eu since this branch "
             "left main."
@@ -3780,9 +3786,11 @@ def test_cells_behind_one_commit_name_it_once():
 def test_overlapping_commits_name_each_cell_they_changed():
     """Commit lines follow first appearance over rows, then each row's `shas`.
 
-    Mutations: group by cell instead of commit -- red; reverse the commit lines -- red."""
+    Mutations: group by cell instead of commit -- red; reverse the commit lines -- red; drop
+    the count line -- red."""
     cells = [_changed("stacks/a", ["c111111", "c222222"]), _changed("stacks/b", ["c222222"])]
-    assert _grouped(cells, {"c111111": "one", "c222222": "two"})[1:] == [
+    assert _grouped(cells, {"c111111": "one", "c222222": "two"}) == [
+        _count_line(2),
         "⏪ `c111111` one changed stacks/a / dev-eu since this branch left main.",
         (
             "⏪ `c222222` two changed stacks/a / dev-eu and stacks/b / dev-eu since this branch "
@@ -3793,13 +3801,14 @@ def test_overlapping_commits_name_each_cell_they_changed():
 
 def test_further_commits_name_each_cell_with_its_own_count():
     """Mutations: sum `more` across cells into one count -- red; name a cell with `more` 0
-    -- red; drop the line -- red."""
+    -- red; drop the line -- red; count the cells with `more` in the count line -- red."""
     cells = [
         _changed("stacks/a", ["abc1234"], 4),
         _changed("stacks/b", ["abc1234"]),
         _changed("stacks/c", ["abc1234"], 2),
     ]
-    assert _grouped(cells, {"abc1234": "edit"})[1:] == [
+    assert _grouped(cells, {"abc1234": "edit"}) == [
+        _count_line(3),
         (
             "⏪ `abc1234` edit changed stacks/a / dev-eu, stacks/b / dev-eu and stacks/c / dev-eu "
             "since this branch left main."
@@ -3812,14 +3821,16 @@ def test_grouped_lines_keep_report_order():
     """Unsorted stacks and shas keep report order; no-commit rows share one range line.
 
     Mutations: sort the commit lines by sha -- red; sort a line's cells -- red; one range line
-    per no-commit cell -- red."""
+    per no-commit cell -- red; count only the cells with a listed commit in the count line --
+    red."""
     cells = [
         _changed("stacks/z", ["fff0000", "aaa0000"]),
         _changed("stacks/m", []),
         _changed("stacks/a", ["aaa0000"]),
         _changed("stacks/k", []),
     ]
-    assert _grouped(cells, {"fff0000": "f", "aaa0000": "a"})[1:] == [
+    assert _grouped(cells, {"fff0000": "f", "aaa0000": "a"}) == [
+        _count_line(4),
         "⏪ `fff0000` f changed stacks/z / dev-eu since this branch left main.",
         (
             "⏪ `aaa0000` a changed stacks/z / dev-eu and stacks/a / dev-eu since this branch left "
@@ -3843,8 +3854,8 @@ def test_grouped_lines_escape_author_text():
     ]
     assert _grouped(cells, {"abc1234": "[x](https://e)@team"}, base="b@se") == [
         (
-            "⏪ 2 cell(s) are not planned: a plan of this branch would leave out the b@<!-- -->se "
-            "changes that affect them. Update the branch from b@<!-- -->se."
+            "⏪ 2 cell(s) are not planned: a plan of this branch would leave out changes from "
+            "b@<!-- -->se that affect them. Update the branch from b@<!-- -->se."
         ),
         (
             "⏪ `abc1234` &#91;x&#93;(https://e)@<!-- -->team changed s@<!-- -->a / e&#91;1&#93; "
@@ -3873,29 +3884,60 @@ def test_a_mixed_report_with_a_planned_cell_renders_a_row_per_cell():
     )
 
 
-def test_the_count_line_stays_when_a_commit_line_yields(capsys):
-    """The count line and the commit line each fit alone, not together: the count line stays.
+#: The grouped lines of one cell behind `abc1234` with four further commits, hand-written.
+_YIELD_COUNT = (
+    "⏪ 1 cell(s) are not planned: a plan of this branch would leave out changes from main that "
+    "affect them. Update the branch from main."
+)
+_YIELD_COMMIT = "⏪ `abc1234` edit changed stacks/a / dev-eu since this branch left main."
+_YIELD_FURTHER = "⏪ Further base commits changed stacks/a / dev-eu (4)."
+_YIELD_WARNING = (
+    "::warning::the plan comment's cell lines leave no room under the 65,536-char comment "
+    "cap for the behind cells line; it was left out\n"
+)
 
-    Mutations: render the count line after the commit lines -- the count line yields, red;
-    admit the commit line past HARD_CAP -- the refusal raises, red."""
+
+def _near_cap(room):
+    """130 unchanged cells whose comment, with no behind report, leaves exactly `room` characters
+    under HARD_CAP, and that comment."""
     cells = [(_cell(stack=f"stacks/{'s' * 400}{i:03}", changed=False), None) for i in range(130)]
-    behind = {**_BEHIND_REPORT, "cells": [_changed("stacks/a", ["abc1234"])]}
-    pad = sc.HARD_CAP + 1 - len(sc.build_comment(cells, {}, RUN_URL, SHA, behind=behind)[0])
+    pad = sc.HARD_CAP - room - len(sc.build_comment(cells, {}, RUN_URL, SHA)[0])
     cells[0][0]["stack"] += "p" * pad
+    without = sc.build_comment(cells, {}, RUN_URL, SHA)[0]
+    assert len(without) == sc.HARD_CAP - room
+    return cells, without
+
+
+@pytest.mark.parametrize(
+    ("room", "kept"),
+    [
+        pytest.param(2 + len(_YIELD_COMMIT), [], id="count"),
+        pytest.param(4 + len(_YIELD_COUNT) + len(_YIELD_FURTHER), [_YIELD_COUNT], id="commit"),
+    ],
+)
+def test_a_grouped_line_that_yields_takes_the_later_ones_with_it(capsys, room, kept):
+    """`count`: the count line does not fit, the shorter commit and further lines would; no
+    behind line renders. `commit`: the count line fits, then the commit line does not and the
+    shorter further line would; only the count line renders. One warning each.
+
+    Mutations: drop the skip of the grouped lines after one that yields -- `count` renders the
+    commit and further lines, `commit` the further line, and each warns once per yielded line,
+    both red; render the count line after the commit lines -- `commit` keeps the commit line
+    and drops the count line, red."""
+    cells, without = _near_cap(room)
     capsys.readouterr()
-    body = sc.build_comment(cells, {}, RUN_URL, SHA, behind=behind)[0]
-    assert body.split("\n\n")[1:3] == [
-        f"🟢 no changes {AT}",
-        (
-            "⏪ 1 cell(s) are not planned: a plan of this branch would leave out the main changes "
-            "that affect them. Update the branch from main."
-        ),
-    ]
-    assert body.split("\n\n")[3].startswith("#### dev-eu: 130 cells")
-    assert capsys.readouterr().out == (
-        "::warning::the plan comment's cell lines leave no room under the 65,536-char comment "
-        "cap for the behind cells line; it was left out\n"
+    behind = {
+        **_BEHIND_REPORT,
+        "commits": {"abc1234": "edit"},
+        "cells": [_changed("stacks/a", ["abc1234"], 4)],
+    }
+    verdict, rest = without.removeprefix(HEAD).split("\n\n", 1)
+    assert sc.build_comment(cells, {}, RUN_URL, SHA, behind=behind) == (
+        HEAD + "\n\n".join([verdict, *kept, rest]),
+        False,
+        False,
     )
+    assert capsys.readouterr().out == _YIELD_WARNING
 
 
 @pytest.mark.parametrize(
@@ -4089,7 +4131,7 @@ _BEHIND_DEV = {**_BEHIND_REPORT, "cells": _BEHIND_REPORT["cells"][:1]}
             [_cell()],
             {"SHIPMATE_BEHIND": json.dumps(_BEHIND_DEV)},
             _AUTO_HELP,
-            "⏪ 1 cell(s) are not planned: a plan of this branch would leave out the main changes "
+            "⏪ 1 cell(s) are not planned: a plan of this branch would leave out changes from main "
             "that affect them. Update the branch from main.",
             id="behind",
         ),

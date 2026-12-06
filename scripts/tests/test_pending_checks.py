@@ -937,14 +937,14 @@ _BEHIND = {
 }
 _WORKERS_SUMMARY = (
     "⏪ stacks/workers / dev-eu is behind main: `abc1234` edit workers (#41) changed it since "
-    "this branch left main. A plan of this branch would leave out the main changes that affect "
+    "this branch left main. A plan of this branch would leave out changes from main that affect "
     "it. Update the branch from main.\n\nThis cell is not planned until the branch is updated "
     "from main."
 )
 _NET_SUMMARY = (
     "⏪ modules/net / prod is behind main: merging main into this branch marks this stack as "
-    "changed (base commits `ddddddd..ccccccc`). A plan of this branch would leave out the main "
-    "changes that affect it. Update the branch from main.\n\nThis cell is not planned until the "
+    "changed (base commits `ddddddd..ccccccc`). A plan of this branch would leave out changes from "
+    "main that affect it. Update the branch from main.\n\nThis cell is not planned until the "
     "branch is updated from main."
 )
 
@@ -966,7 +966,7 @@ def test_a_behind_cell_gets_a_queued_check_with_a_record_and_no_digest(tmp_path,
 
     Mutations: count only the cell summaries in `cells` -- 1, red; add `"title"` to the behind
     record -- red; render the summary without `behind_line` -- red; drop the trailing sentence
-    -- red."""
+    -- red; restore `behind_line`'s `the main changes` wording -- red."""
     bodies = _emit_behind(tmp_path, monkeypatch)
     assert [json.loads(b["external_id"])["cells"] for b in bodies] == [3, 3, 3]
     workers = bodies[1]
