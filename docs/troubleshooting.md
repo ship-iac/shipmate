@@ -2856,6 +2856,10 @@ error:
 - a gate refresh: `autoplan run <n>: the run predates the shipmate entry point;
   ...`, the gate left as it was (§`could not refresh the gate of <sha>`).
 
+On a `shipmate plan` run, `scripts/rerun-autoplan` also prints the notice
+`no autoplan re-run: a read failed: ...` naming the same cause. It is display
+only and needs no action beyond the plan already commented.
+
 Comment `shipmate plan` or push, so a run created after the re-pin plans the
 head. Do not re-run the old run: a re-run executes the engine commit it was
 created with, whose readers cannot read runs created after the re-pin.

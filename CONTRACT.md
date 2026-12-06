@@ -1625,8 +1625,9 @@ the comment ran in) may still apply a holder's cells: a live `apply` or `auto`
 run titled for the holder, whoever dispatched it; a live `workflow_dispatch` run
 whose title does not parse, since it may be the holder's; or, when the holder
 has merged, a live `push` run of its merge commit (its deploy) that may still
-apply. Its jobs are named after their first ` / `, whatever the consumer names
-its calling job; the run is live until its `summary` job, which runs after every
+apply. Only its `shipmate / deploy / ` jobs are read; a run whose jobs are named
+otherwise, one created before the entry point included, stays live. The run is
+live until its `summary` job, which runs after every
 env-level, has ended, while any job but a `warm` leg (`warm` or
 `warm / <stack>`, which applies nothing) has not ended, and while a job is
 listed with a `run_attempt` other than the run's (a re-run not yet fully
@@ -1769,8 +1770,8 @@ re-run that run, not both. A re-run of an apply run applies no cell either way
 
 Every dispatching verb dispatches the same file,
 `.github/workflows/shipmate.yml`, and the `verb` input in the dispatch body
-selects the job: `plan` → the `plan` job, `apply` → the `apply` job, `unlock` → the `unlock`
-job. A fourth verb, `auto` → the `auto` job, is sent only by a plan run (its `summary`
+selects `entry.yml`'s job: `plan` → its `plan` job, `apply` → its `apply` job, `unlock` → its `unlock`
+job. A fourth verb, `auto` → its `auto` job, is sent only by a plan run (its `summary`
 or `defer-auto` job) through `actions/auto-dispatch` after an autoplan
 (§`apply_mode: auto`); no comment sends it, and
 `actions/dispatch` refuses it. That file carries four triggers; `workflow_dispatch` is the one a
@@ -2810,7 +2811,7 @@ plan carries an App-authored *copy* of it: GitHub attaches a dispatched run's
 job checks to the commit of the ref it was dispatched on, never to the pull
 request head, so `actions/summary` mirrors that run's own completed checks
 whose names begin `shipmate / plan / ` — the cells plus `shipmate / plan / facts` and
-`shipmate / plan / detect`, and none of the consumer file's skipped sibling jobs — onto
+`shipmate / plan / detect`, and none of `entry.yml`'s skipped routes, listed as `shipmate / <job>` — onto
 the head as App-authored check-runs holding a fixed line and a link back to the
 original, whose step summary keeps the plan text. They exist so the pull request
 shows the cells, a failed one above all — and because the plan comment

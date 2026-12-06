@@ -95,7 +95,7 @@ labeler or commenter workflow usually takes — don't add one to a repository th
 holds the App key. `shipmate doctor` warns for every workflow file declaring the
 trigger except `shipmate.yml`, matched by exact name. Every trigger the engine
 uses lives in that one file, except each drift file's own `schedule` and
-`workflow_dispatch`, so what separates `shipmate.yml`'s jobs is not which file
+`workflow_dispatch`, so what separates the engine's routes is not which file
 holds which trigger but each `entry.yml` job's `if:` — a `pull_request_target`
 event selects the `plan` job, or on `closed` the `release` job, and no other;
 `test_entry_workflow.py` pins each expression whole. The `shipmate` job's
@@ -1201,11 +1201,12 @@ repository (the same-repository apply requirement, `CONTRACT.md`
 **`workflow_dispatch` keeps every fact out of a dispatcher's hands.** A commented
 `shipmate plan` `workflow_dispatch`es the same `shipmate.yml` the autoplan runs
 in, and a dispatch reaches strictly less than a pull-request event does: the body
-carries the verb that selects the `plan` job and the pull request's number,
+carries the verb that selects `entry.yml`'s `plan` job and the pull request's number,
 GitHub refuses a dispatch naming an input the file does not declare (HTTP 422, no
-run), and the `plan` job forwards none of the file's inputs to the engine — it
-passes secrets and one input, `runs_on`, a label written in the file rather
-than a dispatch value. Everything the guards
+run), and the consumer's `shipmate` job forwards none of the file's inputs to the
+engine — it passes secrets and one input, `runs_on`, a label written in the file
+rather than a dispatch value, and `entry.yml`'s `plan` job passes `plan.yml` only
+that `runs_on`. Everything the guards
 decide on — the head SHA, the head repository, the draft flag — is then derived
 from that number by `actions/pr-facts`, which asks the API for the pull request.
 That derivation is deliberate: the fork refusal keys on the head repository, so
