@@ -65,7 +65,7 @@ refuses by default when the head repository could not be read at all (see
 "Contributors without push access").
 
 **The question is never the trigger but the shape.** `pull_request_target` is
-how the engine reaches the App key. The consumer's `plan` job runs on
+how the engine reaches the App key. `entry.yml`'s `plan` job runs on
 `pull_request_target`, which evaluates at the base ref — a ref
 `shipmate-engine`'s default-branch-only policy trusts. (The other trigger that
 reaches it, the `workflow_dispatch` a commented `shipmate plan` sends, evaluates
@@ -129,7 +129,7 @@ the file pins the engine commit doctor runs from. See
 | 16 | `shipmate-engine` Environment exists, deployment branch policy restricted to the default branch | Environment | Repository-secret App key readable by any branch |
 | 17 | Deployment branch policy restricted to the default branch on every `<env>-apply` | Environment | Branch-authored workflow claiming apply-environment secrets directly |
 | 18 | An identity named by each environment you want cloud access from, with separate `aws.plan` and `aws.apply` roles in `.github/shipmate-config.yml` (§7–9) | Environment table | Opting in per environment. An identity is a role named once and picked up by every environment that names it, so one edit to `identities.<name>` retargets every environment carrying `identity: <name>`; `shipmate doctor`'s roles lines show what the branch's table resolves for each environment, and in them a referenced role shows the value comment-ops resolves, where a `shipmate-engine` Environment variable of the same name wins; a cell never reads that variable. What each cell may do is bounded by the named role's own trust policy (§7–9). The table is default-branch content, so naming a role is an ordinary pull request under row 4 rather than a settings change — and row 4's code-owner half is a no-op unless a `CODEOWNERS` entry covers `/.github/shipmate-config.yml` (`branch-protection.md`) |
-| 19 | `id-token: write` on every job of `shipmate.yml` but `comment-ops` and `release`, and on each drift file's `drift` job | Consumer workflow YAML | Nothing — it is required: GitHub caps a called workflow's permissions at each `uses:` boundary, so without it every plan, drift, apply and unlock run fails at workflow-resolution time, cloud or not |
+| 19 | `id-token: write` on `shipmate.yml`'s `shipmate` job and on each drift file's `drift` job | Consumer workflow YAML | Nothing — it is required: GitHub caps a called workflow's permissions at each `uses:` boundary, so without it every plan, drift, apply and unlock run fails at workflow-resolution time, cloud or not |
 | 20 | Require actions to be pinned to a full-length commit SHA | Settings → Actions | A tag or branch ref moving under a workflow that was pinned only by convention |
 | 21 | Row 4's `pull_request` rule targets every branch a pull request may use as a base (for example `~ALL`) | Branch ruleset | An unreviewed apply: a pull request into a branch no review rule covers has no review decision, which the apply path reads as no review required |
 | 22 | On a public repository, a repository Actions event policy for `.github/workflows/shipmate.yml` alone, enforcement active, allowing exactly the `on:` events of the published `shipmate.yml` ("What pull-request code holds") | Settings → Actions → Policies | Nothing — it is required: from 2026-12-02 GitHub blocks `pull_request_target` in a public repository without one, so no autoplan or `release` run starts. A private or internal repository needs none. `scripts/onboard` checks only that a policy for `shipmate.yml` allows shipmate's events: it reports `ok` for one that also names other workflows or allows more events |
@@ -1166,7 +1166,7 @@ repository the standing residual is arbitrary code execution offered to anyone
 who can open a pull request *from a branch in the repository*.
 
 **The App key is inside a workflow a fork pull request can start.** The
-reason is the trigger: the consumer's `plan` job runs on `pull_request_target`,
+reason is the trigger: `entry.yml`'s `plan` job runs on `pull_request_target`,
 which fires for a fork. Two things keep it out of reach, and they are both structural
 rather than conventions. The trusted `summary` job declines unless the head
 repository `facts` reported equals `github.repository`, and an absent or empty
@@ -1396,7 +1396,7 @@ The engine's own fork handling does not change: a fork's pull request starts `fa
   outside what it can see at all.
   What plan-time code reads leaves over the runner's network, and a
   GitHub-hosted runner allows all outbound traffic. Restricting egress is the
-  consumer's control, not the engine's: point the calling job's `runs_on:` at a
+  consumer's control, not the engine's: point the `shipmate` job's `runs_on:` at a
   self-hosted runner behind an egress allowlist, or at GitHub-hosted runners
   attached to a private network you filter.
 - **Pull-request code in a cell that runs without approval.** A split

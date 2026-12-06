@@ -100,24 +100,28 @@ combining fourteen live probes.
   report on. Its engine release check warnings stay out of the plan comment's
   doctor count and its post-or-skip rule.
 - **Whether `shipmate.yml` is wired as published.** One read of the file, at
-  the commit under examination, feeds nine checks, so an unreadable file
-  leaves all nine unverified together. A call counts only when it names the
+  the commit under examination, feeds six checks, so an unreadable file
+  leaves all six unverified together. A call counts only when it names the
   engine repository doctor runs from, in any letter case: a fork, a renamed
   engine or a wrapper workflow does not count. When that repository could not
-  be determined, the job-name, routing, `auto` `with:`, `unlock` grant, concurrency and drift-call checks are a note
+  be determined, the shape, drift-call and fence checks are a note
   saying so, and the dispatch, trigger-types and `run-name` checks still run:
-  - Whether its plan-calling job is named `plan`. GitHub names a called
-    workflow's check runs `<caller job> / <callee job>`, so that name is what
-    makes the plan cell checks `plan / <env> / <stack>`. Under another name
-    the plan still runs and the gate is unaffected; what is lost is every `plan`
-    link in the plan comment, which falls back to the workflow-run page instead
-    of the cell's own check. A job with no `name:` is judged by its job id,
-    which is what GitHub displays then.
+  - Whether it is one job, `shipmate`, calling the engine's `entry.yml`.
+    GitHub names a called workflow's check runs `<caller job> / <callee job>`,
+    so that job id is what makes the plan cell checks
+    `shipmate / plan / <env> / <stack>` and lets the plan comment's `plan`
+    links and the engine's own reads of a run's jobs find them. A file with no
+    `shipmate` job calling `entry.yml` is reported, and so is each other job
+    but a drift call: a second engine call runs the work twice, and any other
+    job runs on every shipmate event. A file calling no engine workflow at all
+    is one finding: no pull request is planned and no comment is answered.
+    Take the published file with
+    `python <engine>/scripts/repin <consumer> <tag> --write-fence`.
   - Whether it can serve a dispatched verb at all. That needs the
     `workflow_dispatch` trigger every commented verb dispatches; all five inputs
     those bodies name (`verb`, `environment`, `ref`, `pr_number` and
     `comment_id`); a `verb`
-    offering the whole option list the file routes, since a missing option is
+    offering the whole option list `entry.yml` routes, since a missing option is
     refused at the dispatch form and at the API while an extra one offers a verb
     no job selects; and no input but `verb` declared `required: true`, because a
     body that leaves one empty is refused whole — so a required input of your
@@ -127,30 +131,6 @@ combining fourteen live probes.
     links it when it can be posted. When the trigger or an input is missing,
     the reply names the remedy in place of the log pointer; for an input that
     is `scripts/repin --write-fence` (`CONTRACT.md` §Comment-ops).
-  - Whether each of its jobs is selected by the `if:` its event needs. The file
-    gates seven jobs, each calling one engine reusable workflow other than
-    `drift.yml`, and the probe compares each job's whole `if:` against the
-    expression that file's published fence carries. Each finding names the job
-    by its fence id, because `apply` and `auto` both call `apply.yml`: a job
-    under another id is reported missing, and a further job calling one of those
-    workflows is reported as running the work twice or never. A file with no
-    call of the engine's plan workflow is reported here, as having no `plan` job
-    calling `plan.yml`: its dispatch is accepted and the run plans nothing. A
-    wrong expression and a missing `if:` are both quoted with the expression to
-    write. Nothing else observes any of this: a verb whose job never runs
-    completes green with nothing done, and a job whose `if:` is too wide runs on
-    an event it was never meant to see. The fence in
-    [`getting-started.md`](getting-started.md) has every expression.
-  - Whether its `auto` job passes `apply.yml` the fence's `with:`: `auto: true`,
-    `ref: ${{ inputs.ref }}` and `pr_number: ${{ inputs.pr_number }}`, compared
-    whole, plus a `runs_on` of any value. The finding names each key missing,
-    different or extra. Without `auto: true`, `apply.yml`'s `guard` refuses every
-    `verb: auto` dispatch, so no `apply_mode: auto` environment applies.
-  - Whether its `unlock` job grants `pull-requests: write` (or `write-all`).
-    `unlock.yml`'s `guard` requests it for the 🚀 reaction and its `result`
-    job for the unlock result reply, and a called
-    workflow's jobs are capped by the calling job's permissions, so without it
-    every unlock run dies at startup with no job and no log.
   - Whether its `pull_request_target` types are exactly the fence's `opened`,
     `synchronize`, `reopened`, `ready_for_review` and `closed`. A missing type
     starts no run for its event, and nothing else shows it: without `closed`,
@@ -165,16 +145,21 @@ combining fourteen live probes.
     such a title is live, and a commented dispatch whose response was lost is
     retried, which may start the command twice. Re-pin the file with
     `python <engine>/scripts/repin <consumer> <tag> --write-fence`.
-  - Whether its `plan` job's `concurrency` is the fence's, each value compared
-    with whitespace collapsed outside quoted literals. Without it a re-run of a
-    plan run cancels the plan run in flight instead of waiting, and a
-    `shipmate plan` over a failed autoplan ends cancelled when it re-runs that
-    autoplan. Re-pin the file with
-    `python <engine>/scripts/repin <consumer> <tag> --write-fence`.
   - Whether it calls the engine's `drift.yml`. A drift job in `shipmate.yml`
     runs on that file's triggers. Move the drift job to a workflow file of its
     own, and drop the `schedule` trigger and the `drift` verb option from
     `shipmate.yml` ([`drift.md`](drift.md)).
+  - Whether the whole file equals the fence
+    [`getting-started.md`](getting-started.md) publishes at the engine commit
+    doctor runs from, rendered for the repository's default branch. The two are
+    compared parsed, so comments, quoting and key order do not count, and the
+    `shipmate` job's `uses:` and a non-empty `runs_on` are left out, so a
+    custom runner label is not reported. The finding quotes up to six changed
+    lines. The comparison runs only while every engine ref in the file is that
+    commit; a file pinned elsewhere, such as on a re-pin pull request or at
+    `@main`, gets a note naming its pin instead, as does a fence that cannot
+    be read. A shape or drift-call finding skips it. `--write-fence` replaces
+    every local edit, a custom runner included.
 - **Whether `.github/shipmate-config.yml` at the commit under examination is valid.**
   Read through the API at that commit, never from the default branch and never
   substituted by it, so a malformed or misplaced setting is reported on the pull
@@ -539,9 +524,9 @@ before the stage that binds it applies.
 ### `plan-cell needs the expected-head input`, or `The plan would describe a tree nobody reviewed`
 
 A plan cell fails before `terramate` runs, so the cell
-produces no plan and its `plan / <env> / <stack>` check does not go green.
+produces no plan and its `shipmate / plan / <env> / <stack>` check does not go green.
 The failing plan job leaves `shipmate / gate` held red with
-`plan / <env> / <stack> has no plan summary; fix its plan or re-plan`, or
+`shipmate / plan / <env> / <stack> has no plan summary; fix its plan or re-plan`, or
 `plan incomplete (plan job: failure); fix the failing plan checks before merging`
 when no cell without a summary is known or its name does not fit — a hold, not an absence (§`shipmate / gate` never goes green, "The
 gate is deliberately held") — so nothing merges until the plan cells pass.
@@ -1372,8 +1357,8 @@ backend's cached state, so nothing proceeds without it
 
 Set `SHIPMATE_ENCRYPTION_KEY` as a repository or organization secret, or as the
 same value on both `<env>-plan` and `<env>-apply`, and map it by name in the
-`secrets:` block of `shipmate.yml`'s `plan`, `deploy`, `apply` and `auto` jobs and of
-each drift file's `drift` job. A secret on `shipmate-engine` or on one half of a
+`secrets:` block of `shipmate.yml`'s `shipmate` job and of each drift file's
+`drift` job. A secret on `shipmate-engine` or on one half of a
 split environment alone reaches the wrong cells
 ([`getting-started.md`](getting-started.md) lists each placement).
 
@@ -2563,7 +2548,7 @@ bare or targeted `shipmate apply` also applies it. Look in this order:
    `CONTRACT.md` §`apply_mode: auto`); an empty listing replies ``auto apply not started: no autoplan run of
    <head> is listed yet; comment `shipmate apply` ``. `defer-auto` is skipped
    when this run's plan published that no `auto` environment changed (its
-   `plan / summary` step `No auto environment changed` succeeded). A read that fails
+   `shipmate / plan / summary` step `No auto environment changed` succeeded). A read that fails
    in its decision, or a failed `python-yaml` step, replies ``auto apply not
    started: what decides it for this ready-for-review run could not be read;
    comment `shipmate apply` `` when the plan published `An auto environment changed`, and
@@ -2774,7 +2759,7 @@ apply`.
 ### `auto apply refused: shipmate plan run <m> of this pull request planned after plan run <n>`
 
 A `shipmate plan` of this pull request dispatched after the autoplan finished
-with its `plan / detect` job succeeded, whatever the run's conclusion: it planned
+with its `shipmate / plan / detect` job succeeded, whatever the run's conclusion: it planned
 the head again, even if it published no apply check. Review its plan, then
 comment `shipmate apply`.
 
@@ -2790,7 +2775,7 @@ comment `shipmate apply`.
 - a newer run's `status`, or a completed one's `conclusion`, is not a string;
 - a newer completed run's `run_attempt` is not an int, or its jobs carry
   another attempt;
-- its jobs list two `plan / detect` jobs, or one that has not ended (listed
+- its jobs list two `shipmate / plan / detect` jobs, or one that has not ended (listed
   `completed`, or cancelled before a runner took it) or one with no non-empty
   string `conclusion`;
 - the autoplan's `created_at` is not a whole-second UTC time.
@@ -2850,9 +2835,30 @@ for <where>:`.
 
 ### `auto apply refused: the <read> read returned a malformed answer (<error>)`
 
-`<read>` is `autoplan listing`: it came back in a shape `detect` cannot read.
-Nothing applied. Comment `shipmate apply`; when it recurs, the run's log has the
+`<read>` is `autoplan listing`: it came back in a shape `detect` cannot read,
+or names a run created before the re-pin (§``the run predates the shipmate entry
+point; comment `shipmate plan` to re-plan``). Nothing applied. Comment `shipmate apply`; when it recurs, the run's log has the
 API response.
+
+### ``the run predates the shipmate entry point; comment `shipmate plan` to re-plan``
+
+A run of `shipmate.yml` created before the repository re-pinned to the one-job
+file names its jobs without the `shipmate / ` segment. An engine reader of that
+run's jobs cannot tell whether it planned or deferred, so it refuses rather
+than read the missing job as "did not plan". The text appears inside another
+error:
+
+- an `auto` apply's `detect`: `auto apply refused: the autoplan listing read
+  returned a malformed answer (...)`, nothing applied;
+- the plan run's auto apply decision: `the autoplan runs of <sha> could not be
+  read (autoplan run <n> predates the shipmate entry point; ...)`, no auto apply
+  dispatched;
+- a gate refresh: `autoplan run <n>: the run predates the shipmate entry point;
+  ...`, the gate left as it was (§`could not refresh the gate of <sha>`).
+
+Comment `shipmate plan` or push, so a run created after the re-pin plans the
+head. Do not re-run the old run: a re-run executes the engine commit it was
+created with, whose readers cannot read runs created after the re-pin.
 
 ### `auto apply refused: pull request #<n> head is <sha>, but this run applies <sha>`
 
@@ -3049,11 +3055,11 @@ An `auto` cell also refuses when:
   run <n>, which this auto apply applies`: a `shipmate plan` of this pull request
   created at or after the plan run, with a greater id, has not completed while
   the wave waits: dispatched since `detect`, missing from `detect`'s listing,
-  cancelled before its `detect` and re-run, or re-run after its `plan / detect`
+  cancelled before its `detect` and re-run, or re-run after its `shipmate / plan / detect`
   failed or was skipped. Wait for it to finish, review its plan, then comment
   `shipmate apply`.
 - `shipmate plan run <m> of this pull request planned after plan run <n>, which
-  this auto apply applies`: such a plan ran and ended, its `plan / detect` job
+  this auto apply applies`: such a plan ran and ended, its `shipmate / plan / detect` job
   succeeded, while the wave waited. Review its plan, then comment `shipmate
   apply`.
 - `could not confirm no newer shipmate plan run of pull request #<pr> (the
@@ -3136,7 +3142,7 @@ GitHub reported the pull request mergeable. If the runner's git is older than
 ### A public repository's pull request gets no plan, comment or gate status
 
 A push to a pull request in a public repository starts a `shipmate.yml` run that
-ends `startup_failure` with zero jobs. It creates no new `plan / ` check, no plan
+ends `startup_failure` with zero jobs. It creates no new `shipmate / plan / ` check, no plan
 comment update and no `shipmate / gate` status; the results of an earlier run on
 the same head may remain. From 2026-12-02 GitHub blocks `pull_request_target` in
 a public repository unless a repository Actions event policy allows it. A
@@ -3206,7 +3212,7 @@ checks; push a commit to re-plan` is the same hold when the listing failed.
 
 ### A pull request planned zero cells
 
-No per-cell `plan / <env> / <stack>` checks appear, no plan comment is
+No per-cell `shipmate / plan / <env> / <stack>` checks appear, no plan comment is
 posted — unless a plan comment is visible, `doctor`
 raised a warning on that run outside the repository-settings probes and the
 engine release check, the pull request changes a stack with no `env/*` tag
@@ -3219,7 +3225,7 @@ no work, unless an earlier plan's apply check is still open on the head (§The g
 is pending over an earlier plan's apply checks, above); a behind cell keeps it
 `pending`.
 The skipped plan job's one check shows its name expression literally,
-`plan / ${{ matrix.environment }} / ${{ matrix.stack }}`, skipped; GitHub
+`shipmate / plan / ${{ matrix.environment }} / ${{ matrix.stack }}`, skipped; GitHub
 renders a skipped matrix job that way.
 
 Change detection is `terramate list --changed` from the merge base of the base
@@ -3291,19 +3297,18 @@ its answer on the pull request. When none is this command's, comment it again.
 
 ### A dispatched verb produced a run in which every job was skipped
 
-The comment was accepted, the dispatch succeeded and the run page shows seven
-skipped jobs and nothing else — which is what a healthy run also shows for the
-six jobs the event did not select.
+The comment was accepted, the dispatch succeeded and the run page shows the
+`shipmate` job's seven `entry.yml` jobs skipped and nothing else — which is
+what a healthy run also shows for the six jobs the event did not select.
 
-The job that serves that verb is not selected by its `if:` in
-`.github/workflows/shipmate.yml`, or the file declares a `verb` option its jobs
-do not cover. `shipmate doctor`'s `shipmate.yml` probe reports that job on every plan
-run — with the expression to write, unless the job is missing or another job
-calls the same workflow. The run is in the Actions tab. The comment shows 👀
+The dispatched `verb` is one no `entry.yml` job selects: the
+`.github/workflows/shipmate.yml` `verb` option list offers a verb `entry.yml`
+does not route. `shipmate doctor`'s `shipmate.yml` probe reports an option list
+other than the fence's on every plan run. The run is in the Actions tab. The comment shows 👀
 and no 🚀, since no job of the run claimed it. For `shipmate plan` and
 `shipmate apply` no reply follows, since the job that would answer never ran;
 for `shipmate unlock` the started-run reply links the run when it carries a
-link. Reconcile the job against the
+link. Reconcile the file against the
 fence in [`getting-started.md`](getting-started.md) §The workflow file.
 
 ### Eyes reaction and no plan comment or reply
@@ -3422,14 +3427,14 @@ or `shipmate · auto` (`CONTRACT.md` §Check names) to see the others.
 ### A ready-for-review run planned nothing
 
 The plan run started by marking the pull request ready for review shows
-`plan / facts` and `plan / defer` green, `plan / defer-auto` run unless that
-plan changed no `auto` environment, and every other plan job skipped. The `plan / defer`
+`shipmate / plan / facts` and `shipmate / plan / defer` green, `shipmate / plan / defer-auto` run unless that
+plan changed no `auto` environment, and every other plan job skipped. The `shipmate / plan / defer`
 notice reads "plan run <id> planned and published <sha> (auto environment changed:
 <state>); this ready-for-review run plans nothing": the push run of that head
 was planning when the pull request was marked ready, and its plan comment,
 apply checks and `shipmate / gate` stand. `<state>` is `yes`, `no` or
 `unread` (`CONTRACT.md` §Post-plan topology, `defer`); unless it is `no`,
-`plan / defer-auto` decides the `auto` apply of that plan (§An
+`shipmate / plan / defer-auto` decides the `auto` apply of that plan (§An
 `apply_mode: auto` environment did not apply after its autoplan). To plan the
 head again, comment `shipmate plan`. A re-run of the ready-for-review run defers
 again, and the earlier plan stays; a push plans the new head.
@@ -3441,14 +3446,14 @@ the `plan-<pr>` queue by the ready-for-review run. The comment then shows only
 ### A cancelled autoplan left red checks on the pull request
 
 A newer plan run of the same pull request (a first-attempt push, open or reopen
-run) cancelled the autoplan, and the autoplan's checks (`plan / detect`,
-`plan / summary`, the `plan / <env> / <stack>` matrix check) stay red or
-cancelled on its head. `plan / gate-hold` shows skipped: it runs only when
+run) cancelled the autoplan, and the autoplan's checks (`shipmate / plan / detect`,
+`shipmate / plan / summary`, the `shipmate / plan / <env> / <stack>` matrix check) stay red or
+cancelled on its head. `shipmate / plan / gate-hold` shows skipped: it runs only when
 `summary` was cancelled or failed and the run was not cancelled.
 
 While that head is still the pull request's, a `shipmate plan` comment plans it
 again. Its plan comment names an autoplan run under the verdict only when the
-newest `plan / ` check of a name across the head's autoplan runs is that run's
+newest `shipmate / plan / ` check of a name across the head's autoplan runs is that run's
 and reads red: `⚪ <n> check(s) from autoplan run [#<run>](<url>) still read red
 on this head; this run's plan supersedes them, and they stay until a push plans
 a new head or a re-run of that run replaces them.` A run on the same head that
@@ -3560,7 +3565,7 @@ runs, so nothing reports it.
 
 The `runs_on` label is one the account or the self-hosted runner pool lacks.
 The default, `ubuntu-26.04-arm`, is a GitHub-hosted arm64 label. Set the
-`&runner` anchor on `shipmate.yml`'s `plan` job, or the drift file's
+`runs_on:` on `shipmate.yml`'s `shipmate` job, or the drift file's
 `runs_on:`, to a label the account has, such as `ubuntu-latest` for x64.
 Cancel the queued run and start a new one once the change is on the default
 branch: a re-run reads the workflow file of the original run's commit, so it
@@ -3887,7 +3892,7 @@ instead.
 A pull request merged, the `deploy` job for that merge was cancelled before it
 started, and its stacks are still pending.
 
-There is no server-side queue behind the merge deploy: the consumer's `deploy` job
+There is no server-side queue behind the merge deploy: `entry.yml`'s `deploy` job
 declares a `concurrency` group (`group: deploy-main`), and GitHub drops the older
 *pending* job whenever a second merge lands while the first is still queued. The
 stacks stay pending and visible, which is the recoverable state: re-run that

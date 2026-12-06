@@ -302,7 +302,7 @@ as above, and step 5 runs in every consumer repository.
   request"). With the same `pull_requests: write` token it minimizes its earlier
   plan comments as outdated (GraphQL `minimizeComment`) after posting a new
   one. Nothing minimizes a `github-actions[bot]` reply. The plan matrix
-  job's own `plan / <env> / <stack>` auto check-run stays on the
+  job's own `shipmate / plan / <env> / <stack>` auto check-run stays on the
   `github-actions` identity — it's the job's own check-run, not
   something a separate API call creates, so there's nothing for the App to
   author there. On an on-demand plan the App does author a copy of it: a
@@ -370,13 +370,13 @@ actual work here:
   the rest inert is that the whole job graph is engine-owned: `secrets.SHIPMATE_APP_PRIVATE_KEY`
   is named only in the `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs of engine `plan.yml`,
   none of which checks anything out, and a branch author cannot edit that file. The consumer's `shipmate.yml`
-  names the secret in the `secrets:` block of each job that passes it, and
+  names the secret in the `shipmate` job's `secrets:` block, and
   `pull_request_target` runs the base copy of that file rather than the pull
   request's own. A dispatched `shipmate plan` is the same shape one ref along:
   every job evaluates at the ref the dispatch named (the default branch) and
-  runs that copy of the file. That one file holds every trigger, so which job
-  runs is decided by the `if:` expressions in the base or default-branch copy —
-  never by anything the pull request writes.
+  runs that copy of the file. That one file holds every trigger, so which engine
+  job runs is decided by `entry.yml`'s `if:` expressions at the engine commit the
+  base or default-branch copy pins — never by anything the pull request writes.
 
   **The constraint that follows: no job in engine `plan.yml` other than
   `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` may reference a `shipmate-engine` secret.** Adding one hands it to a

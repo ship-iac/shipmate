@@ -964,10 +964,9 @@ are lowercase, so the cell lowercases the suffix: `TF_VAR_ENDPOINT` →
 **`SHIPMATE_VARS` costs no workflow edit.** It is a GitHub variable, so it
 arrives like any other one — nothing to declare, nothing to map. Only
 `SHIPMATE_SECRETS` touches `shipmate.yml`, because only secrets cross the
-declaration boundary; the five cell-running jobs of `shipmate.yml` and each
-drift file's `drift` job already carry its line, and the comment on the `plan`
-job's line says why deleting it breaks the channel — the others carry the same
-line without a comment.
+declaration boundary; the `shipmate` job of `shipmate.yml` and each drift
+file's `drift` job already carry its line, and the comment on the `shipmate`
+job's line says why deleting it breaks the channel.
 
 **One is a variable and one is a secret, and swapping them fails.** Setting
 `SHIPMATE_SECRETS` as a variable is refused by name, because as a variable its

@@ -11,14 +11,14 @@ comment-ops, tag-based stack selection) and are not free-form prose.
 Every plan and apply unit of work reports as its own GitHub check, using
 these names verbatim:
 
-- plan job check-run: `plan / <env> / <stack>`
+- plan job check-run: `shipmate / plan / <env> / <stack>`
 - apply check-run: `apply / <env> / <stack>`
 
 `<env>` and `<stack>` are placeholders substituted with the actual
 environment name and the Terramate stack path (as emitted by
 `terramate list` / `experimental run-graph --label stack.dir`, e.g.
 `stacks/network`) for that unit of work (for example,
-`plan / staging / stacks/network` and
+`shipmate / plan / staging / stacks/network` and
 `apply / staging / stacks/network`). Both name a cell `<env> / <stack>`, the
 order every cell job name uses. The check name uses the stack path, never a
 display name.
@@ -26,19 +26,22 @@ display name.
 The engine creates no plan check: it is the plan matrix job's own
 auto-generated check-run, whose name is the job's `name:` (`<env> / <stack>`),
 and GitHub names a called workflow's check runs `<caller job> / <callee job>`.
-The consumer's plan-calling job is named `plan`, so the check is
-`plan / <env> / <stack>`; the same rule makes the engine plan workflow's
-summary job report as `plan / summary`.
+The consumer's one job is `shipmate`, calling engine `entry.yml`, whose `plan`
+job calls `plan.yml`, so the check is `shipmate / plan / <env> / <stack>`; the
+same rule makes the engine plan workflow's summary job report as
+`shipmate / plan / summary`.
 
-That job name is a contract element a consumer must match. `shipmate doctor`
-reports a plan-calling job carrying another name; until it is fixed, every
-`plan` link in the plan comment falls back to the workflow-run URL.
+That job id is a contract element a consumer must match, with no `name:`.
+`shipmate doctor` reports a file without a `shipmate` job calling `entry.yml`;
+under any other name every `plan` link in the plan comment falls back to the
+workflow-run URL.
 
-The consumer's `shipmate.yml` gates seven jobs on the event (§Post-plan
-topology), so every run also carries one one-segment check-run per job that did
-not run, named by that job's display name — `release`, `comment`, `deploy`,
-`apply`, `auto`, `unlock` on a plan run — with conclusion `skipped`. They are display
-artefacts of the file's shape, and nothing depends on them: `shipmate / gate` is
+`entry.yml` gates each of its jobs on the event (§Post-plan topology), so every
+run also carries one two-segment check-run per `entry.yml` job that did not
+run, `shipmate / <job>` — `shipmate / release`, `shipmate / comment`,
+`shipmate / deploy`, `shipmate / apply`, `shipmate / auto`,
+`shipmate / unlock` on a plan run — with conclusion `skipped`. They are display
+artefacts of the routing, and nothing depends on them: `shipmate / gate` is
 the required check.
 
 A changed cell's apply check carries its plan: the title is the plan's counts
@@ -49,9 +52,6 @@ until the repository's Actions log retention expires it; when no whole line
 fits, the summary is that link alone. No later write changes the summary; a
 completion restores the title (§Apply check lifecycle). A no-change cell's check is created completed and `neutral`, titled
 `no changes`, with no plan text.
-
-The calling job's display name in `shipmate.yml` is display only on the apply
-and deploy paths.
 
 In addition to the per-unit checks, one aggregate commit status rolls up
 the full fan-out into a single required status, named verbatim:
@@ -67,14 +67,14 @@ individual per-unit checks, so that the set of required checks does not
 need to be edited every time a stack or environment is added or removed.
 
 `shipmate / gate` is the only required check — it is matched by exact string
-in a repository ruleset. The plan checks' names come from the plan-calling
-job's name rather than being written anywhere: the engine plan workflow's own
-jobs report as `plan / facts`, `plan / detect` and `plan / summary`. A job's
-check run is always created by the GitHub Actions app, so its name cannot say
-which tool produced it; the checks list says it by rendering the workflow name
-`shipmate` before every job's check run (`shipmate / plan / detect`), while the
-name the engine matches on starts at `plan / `. These are not required checks,
-and nothing in the engine reconstructs the non-cell ones.
+in a repository ruleset. The plan checks' names come from the consumer job id
+and `entry.yml`'s job id rather than being written anywhere: the engine plan
+workflow's own jobs report as `shipmate / plan / facts`,
+`shipmate / plan / detect` and `shipmate / plan / summary`. A job's check run
+is always created by the GitHub Actions app, so its name cannot say which tool
+produced it; its leading `shipmate` segment does, and every name the engine
+matches on starts `shipmate / <entry.yml job> / `. These are not required
+checks, and nothing in the engine reconstructs the non-cell ones.
 
 Everything in the check/status namespace is ASCII and slash-delimited, which
 is GitHub's own convention for status contexts (`ci/circleci`), and — for
@@ -402,12 +402,12 @@ request head as one more App check run, named verbatim:
 - `shipmate / plan run`
 
 An autoplan shows none: its own job checks are already on the head. The plan
-run's `plan / progress` job creates the check `in_progress`, titled
+run's `shipmate / plan / progress` job creates the check `in_progress`, titled
 `Plan running` and linked to the run, while the run plans. It ends one of
 three ways, titled `Plan ended` unless a row below says otherwise, with a link
 to the run:
 
-- `plan / summary` succeeded: its last step completes the check after the plan
+- `shipmate / plan / summary` succeeded: its last step completes the check after the plan
   comment and the gate are written, with the summary `The plan run ended. Its
   result is on the pull request.` The first matching row decides:
 
@@ -418,9 +418,9 @@ to the run:
   | wrote its final gate | `success` |
   | anything else | `neutral` |
 
-- `plan / summary` failed (a failed apply check or final gate write included) or
+- `shipmate / plan / summary` failed (a failed apply check or final gate write included) or
   was cancelled while the run went on:
-  `plan / gate-hold` holds the gate and its last step completes the check
+  `shipmate / plan / gate-hold` holds the gate and its last step completes the check
   `failure`, with the summary `The plan run ended before it finished publishing its
   result. Comment shipmate plan to plan again.`
 - Otherwise (the run was cancelled before either, a runner was lost, or a
@@ -433,20 +433,20 @@ to the run:
 
 A full re-run of a plan run completes its earlier attempt's open check
 `neutral` before it creates its own. A re-run of failed jobs follows the same
-rules: a `plan / progress` it runs creates a check unless its attempt's
-`plan / summary` already ended, and a `plan / summary` or `plan / gate-hold` it
+rules: a `shipmate / plan / progress` it runs creates a check unless its attempt's
+`shipmate / plan / summary` already ended, and a `shipmate / plan / summary` or `shipmate / plan / gate-hold` it
 runs completes the run's check if it is still open. A check no job of the run
 completes stays `in_progress` until the next dispatched plan run of the same
-head, as above. A `plan / progress` that starts after its attempt's
-`plan / summary` ended creates no check and says so in a notice. One whose
-`plan / summary` ends while it creates the check completes it at once, unless that summary's finish already
-completed it: `failure` with `plan / gate-hold`'s summary when `plan / summary`
+head, as above. A `shipmate / plan / progress` that starts after its attempt's
+`shipmate / plan / summary` ended creates no check and says so in a notice. One whose
+`shipmate / plan / summary` ends while it creates the check completes it at once, unless that summary's finish already
+completed it: `failure` with `shipmate / plan / gate-hold`'s summary when `shipmate / plan / summary`
 failed or was cancelled, else `neutral` with the summary `The plan run ended
 before this check was created. Its result is on the pull request.`
 
 It is not a commit status, never writes or holds `shipmate / gate`, and is not
 a required check. It is display only: nothing reads it to decide, no job waits
-for `plan / progress`, and a failed write fails no job, so `plan / progress`
+for `shipmate / plan / progress`, and a failed write fails no job, so `shipmate / plan / progress`
 can show `failure` in a run that succeeded. That job check stays on the commit
 the run was dispatched on and is not mirrored onto the head (§Plan comment).
 
@@ -1354,11 +1354,12 @@ OpenTofu's provider consumes them. They are `AWS_*`, so they are excluded from
 the apply-match fingerprint by construction — it hashes only non-empty
 `TF_VAR_*` plus `TF_WORKSPACE` (see Apply-match fingerprint, below).
 
-**Every calling job whose callee runs a cell must grant `id-token: write`, cloud
+**Every job whose callee runs a cell must grant `id-token: write`, cloud
 or not.** GitHub caps a called workflow's permissions at each `uses:` boundary,
-so the `plan`, `drift`, `deploy`, `apply`, `auto` and `unlock` jobs of the
-consumer's `shipmate.yml` grant it; its `comment-ops` and `release` jobs do
-not, because no job in engine `comment-ops.yml` or `release.yml` requests it. This applies to a consumer that
+so the consumer's `shipmate` job and each drift file's `drift` job grant it, and
+so do `entry.yml`'s `plan`, `deploy`, `apply`, `auto` and `unlock` jobs;
+its `comment` and `release` jobs do not, because no job in engine
+`comment-ops.yml` or `release.yml` requests it. This applies to a consumer that
 uses no cloud credentials whatsoever: without the grant the run fails at
 workflow-resolution time, the same failure mode `stage.yml` already
 documents for its `checks: read` requirement. The grant belongs on the calling
@@ -1368,8 +1369,9 @@ omits `id-token` takes nothing away from a job that declares it.
 
 **No calling job of an apply caps the cache mode.** A cell's `save` job
 declares `cache-mode: write`, and a caller's `cache-mode: read` caps every job
-it calls. So the consumer's `shipmate.yml` declares no `cache-mode: read` on
-its `apply`, `auto` and `deploy` jobs, nor at its workflow level.
+it calls. So neither the consumer's `shipmate.yml`, on its `shipmate` job or at
+its workflow level, nor `entry.yml`'s `apply`, `auto` and `deploy` jobs
+declare `cache-mode: read`.
 
 ## Tag grammar
 
@@ -2163,8 +2165,8 @@ request.
 every check `guard`'s steps make, so a dispatch one of them refuses skips both and
 binds no environment; `run` also does not start in a cancelled run. `queue` and
 `apply-run.yml`'s `review` repeat those checks as their first steps, so a
-dispatch the condition passes and a step refuses fails `apply / run / review` and
-`apply / queue` with its `apply refused:` text before any step reads the App
+dispatch the condition passes and a step refuses fails `shipmate / apply / run / review` and
+`shipmate / apply / queue` (`shipmate / auto / ...` in an `auto` run) with its `apply refused:` text before any step reads the App
 key; `queue`'s `continue-on-error` keeps its failure off the run's result. `guard` runs only
 after `run` was skipped, and fails naming the refusal, or with ``apply refused:
 this dispatch did not meet the apply job's conditions and no rule names why;
@@ -2275,10 +2277,11 @@ latest attempt, and the head again. A trusted run whose title names another head
 is stale, and `queue` cancels it only when this run's own listed `ref` is the
 live head (a run whose own title is not listed at the live head cancels nothing;
 stale runs stay until a run at the live head cancels them or they reach `review`,
-which refuses the moved head), its jobs listing is complete, both head reads agree, and its `run` call (jobs listed `<caller> / run / ...`; a
+which refuses the moved head), its jobs listing is complete, both head reads agree, and its `run` call (jobs listed `<caller> / run / ...`, `<caller>` being
+`shipmate / apply` or `shipmate / auto`; a
 cell's jobs are exactly `<caller> / run / waves / lane <k> of <n> / L<i>-W<w> / <env> / <stack> / apply` and
-`... / save`, eight segments, so a caller job name containing ` / ` never matches
-and such a run is kept) either:
+`... / save`, nine segments, so a run whose jobs are named under any other
+caller, one created before the entry point included, is kept) either:
 
 - (a) waits for `shipmate-apply-<pr_number>`: its job named exactly
   `<caller> / run / review` is `pending`, so no job of this attempt inside the
@@ -2309,7 +2312,7 @@ reply, only when its own run's `actor` and `triggering_actor` are both
 `<slug>[bot]`, so a human re-run of an App-dispatched run writes nothing. The
 queue reports and tidies but never gates: no job needs `queue`, which holds
 `continue-on-error: true` and `timeout-minutes: 3`, so its failure or a lost
-runner fails only `apply / queue`. It can end after `run` joined the group; its
+runner fails only `shipmate / apply / queue`. It can end after `run` joined the group; its
 cancels do not depend on ending first.
 
 An `apply` run posts one ⚪ reply joining these sentences in this order, links
@@ -2799,22 +2802,22 @@ check/status/comment/issue that crosses a workflow-run boundary:
   those artifacts and calls `actions/drift-issues`, which, under an App token,
   opens/updates/closes the drift Issues.
 
-The plan matrix job's own `plan / <env> / <stack>` auto check-run is the one
+The plan matrix job's own `shipmate / plan / <env> / <stack>` auto check-run is the one
 exception: it's the job's own check-run (GitHub creates it for the job
 itself), not something a separate API call authors, so it necessarily stays
 on the `github-actions` identity regardless of App permissions. An on-demand
 plan carries an App-authored *copy* of it: GitHub attaches a dispatched run's
 job checks to the commit of the ref it was dispatched on, never to the pull
 request head, so `actions/summary` mirrors that run's own completed checks
-whose names begin `plan / ` — the cells plus `plan / facts` and
-`plan / detect`, and none of the consumer file's skipped sibling jobs — onto
+whose names begin `shipmate / plan / ` — the cells plus `shipmate / plan / facts` and
+`shipmate / plan / detect`, and none of the consumer file's skipped sibling jobs — onto
 the head as App-authored check-runs holding a fixed line and a link back to the
 original, whose step summary keeps the plan text. They exist so the pull request
 shows the cells, a failed one above all — and because the plan comment
 resolves each
 cell line's plan link across the checks on the head, which is why the mirror runs
 before the comment is built. No gate or apply queue reads them: neither the
-cell names nor `plan / facts` / `plan / detect` fall inside the
+cell names nor `shipmate / plan / facts` / `shipmate / plan / detect` fall inside the
 `apply / ` namespace those select on. `shipmate doctor`'s annotation harvest is
 the one other reader, and it skips them for the same reason: outside that
 namespace it takes only the `github-actions` rows, because a mirrored copy
@@ -3207,9 +3210,9 @@ hold:
 A failed condition logs `no auto apply dispatched: <reason>` and dispatches
 nothing. Past that change, a provenance mismatch posts no reply only when the
 head's autoplans resolve, as the authorizer, to a newer run that took over the
-decision: its `plan / defer` job is listed `queued`, `waiting`, `pending`,
+decision: its `shipmate / plan / defer` job is listed `queued`, `waiting`, `pending`,
 `requested` or `in_progress` and has not ended, or ended `success`. A newer run whose
-`plan / defer` job ended `skipped`, `cancelled` or `failure`, or is not
+`shipmate / plan / defer` job ended `skipped`, `cancelled` or `failure`, or is not
 listed, has not taken over: a reopened or other non-ready run skips `defer` and
 states its own auto line in its plan comment. Accepted limits, both without a
 reply: a newer ready-for-review run cancelled after its `defer` job succeeded,
@@ -3246,13 +3249,13 @@ below. Only a failed `verify-app-key` or `python-yaml` step ends `defer-auto`
 or replies and ends `defer-auto` `success`.
 
 The dispatch token is an App token minted for it alone, with `actions: write`.
-The consumer's `auto` job, selected by `verb: auto`, calls `apply.yml` with
+`entry.yml`'s `auto` job, selected by `verb: auto`, calls `apply.yml` with
 `auto: true`; `detect` takes nothing else from the dispatch. `apply.yml`
 refuses a `verb: auto` dispatch whose calling job does not pass
 `auto: true`, which would otherwise run it as a bare apply, `auto: true` on
 any other run, and a run without `auto: true` that is not a dispatch whose verb is
-exactly `apply`, unreadable dispatch inputs included; `shipmate doctor` compares the `auto` job's `with:` against the
-published one. A failed mint or
+exactly `apply`, unreadable dispatch inputs included;
+`scripts/tests/test_entry_workflow.py` pins the `auto` job's `with:` whole. A failed mint or
 dispatch warns on the plan run and posts one reply, ``🔴 failed: auto apply not
 started: the dispatch failed; comment `shipmate apply` ``, or, when gh's answer
 shows a `shipmate.yml` older than the engine, ``🔴 failed: auto apply not
@@ -3385,7 +3388,7 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   - a judged run's `status`, or a completed one's `conclusion`, is not a string;
   - a completed run's `run_attempt` is not an int, or its jobs carry another
     attempt;
-  - its jobs list two `plan / detect` jobs, or one that has not ended (listed
+  - its jobs list two `shipmate / plan / detect` jobs, or one that has not ended (listed
     `completed`, or cancelled before a runner took it) or one with no non-empty
     string `conclusion`;
   - the plan run's `created_at` is not a whole-second UTC time (GitHub answers a
@@ -3526,7 +3529,7 @@ run's: a plan run `detect` listed as ended can be re-run while the wave waits,
 keeping its `created_at`, and one missing from `detect`'s lagging listing shows
 here. It sees the `shipmate plan` runs of the pull request created at or after the
 plan run, with a greater id: such a run refuses the cell while it is live, and
-once completed when its `plan / detect` job succeeded, as at `detect`. A
+once completed when its `shipmate / plan / detect` job succeeded, as at `detect`. A
 counted live plan refuses with ``apply aborted for `<env>` / `<stack>`:
 shipmate plan run <m> of this pull request is <status> and newer than plan run
 <n>, which this auto apply applies; wait for it to finish, review its plan, then
@@ -3584,34 +3587,35 @@ code span after `@<!-- -->`, so it mentions nobody. `detect` writes the login
 only when it ends with a cell to apply, so a refusal anywhere in `detect`, the
 autoplan actor check included, leaves it out.
 
-**Permissions.** The consumer's `auto` and `apply` jobs grant
+**Permissions.** `entry.yml`'s `auto` and `apply` jobs grant
 `pull-requests: read`: `detect` and the wave pre-apply check read the pull
 request, and a called workflow cannot exceed its caller's permissions.
 
 ## Post-plan topology
 
 The consumer's workflow is one file, `.github/workflows/shipmate.yml`: four
-triggers, and seven jobs each gated on the event with an `if:` and each calling
-one engine reusable workflow, SHA-pinned. Top-level `permissions: {}`; every job
-declares its own. The plan job passes `SHIPMATE_APP_PRIVATE_KEY`,
-`SHIPMATE_ENCRYPTION_KEY` and `SHIPMATE_SECRETS` by name (never
-`secrets: inherit`) and one input, `runs_on`.
+triggers, and one job, `shipmate`, with no `if:`, calling engine `entry.yml`,
+SHA-pinned. Top-level `permissions: {}`; the job declares its own. It passes
+`SHIPMATE_APP_PRIVATE_KEY`, `SHIPMATE_ENCRYPTION_KEY` and `SHIPMATE_SECRETS`
+by name (never `secrets: inherit`) and one input, `runs_on`.
 Everything a `uses:` line reaches is engine-owned,
-SHA-pinned YAML.
+SHA-pinned YAML. `entry.yml` routes the event: each of its jobs is gated with
+an `if:` and calls one engine reusable workflow at `entry.yml`'s own commit,
+passing each callee only the secrets it declares.
 
-| event or verb | job | engine callee |
+| event or verb | `entry.yml` job | engine callee |
 |---|---|---|
 | `pull_request_target` other than `closed`, or `workflow_dispatch` with `verb: plan` | `plan` | `plan.yml` |
 | `pull_request_target` `closed` | `release` | `release.yml` |
-| `issue_comment` | `comment-ops` | `comment-ops.yml` |
+| `issue_comment` | `comment` | `comment-ops.yml` |
 | `push` | `deploy` | `deploy.yml` |
 | `workflow_dispatch` with `verb: apply` | `apply` | `apply.yml` |
 | `workflow_dispatch` with `verb: auto` | `auto` | `apply.yml` |
 | `workflow_dispatch` with `verb: unlock` | `unlock` | `unlock.yml` |
 
 Each of those `if:` expressions is a contract literal, not a style choice:
-`shipmate doctor`'s `shipmate.yml` probe holds all seven, keyed by job id, and compares
-each one whole, because a wrong expression sends a verb nowhere and produces a dispatched run
+`scripts/tests/test_entry_workflow.py` pins each one whole, keyed by job id,
+because a wrong expression sends a verb nowhere and produces a dispatched run
 that completes with every job skipped — green, and no work done.
 
 The `plan` job's `concurrency` is a contract literal too: group `plan-<pr>`,
@@ -3619,7 +3623,7 @@ with `cancel-in-progress` true only for the first attempt of a
 `pull_request_target` run other than `ready_for_review`. So only a first-attempt
 push, open or reopen run cancels the plan run in flight. Every re-run of a plan
 run, a ready run and a dispatched `shipmate plan` wait in `plan-<pr>`, and a
-later arrival replaces a waiting run. The probe compares the mapping whole.
+later arrival replaces a waiting run. The same test pins the mapping whole.
 
 The drift sweep is not in that file. Each drift workflow file holds one job,
 `drift`, with no `if:`, calling engine `drift.yml` from the file's own
@@ -3637,16 +3641,18 @@ comments, the outcome reply, drift issues) is created by a job bound to that fix
 (`docs/github-app.md` §Key-exposure boundary), each running at a ref that
 satisfies its default-branch-only policy for a different reason.
 
-**The calling job's name is a contract literal.** Each job displays its verb:
-`plan` carries `name: plan`, `comment-ops` `name: comment`, `deploy`
-`name: deploy`, and a drift file's `drift` job `name: sweep`; `release`, `apply`,
-`auto` and `unlock` carry no `name:` and display as their job id.
-GitHub names a called workflow's check runs `<caller job> / <callee job>`, so
-only a plan job named `plan` produces `plan / <env> / <stack>` plan
-cells and the `plan / summary`, `plan / facts` and `plan / detect`
-names beside them. `scripts/summary-comment` resolves each cell line's `plan` link
-by that exact name. A job named anything else plans correctly and every such
-link falls back to the workflow-run page; `shipmate doctor` reports it.
+**The consumer job's id is a contract literal.** The job is `shipmate` with no
+`name:`, and `entry.yml`'s jobs carry no `name:` and display as their job id;
+a drift file's `drift` job carries `name: sweep`. GitHub names a called
+workflow's check runs `<caller job> / <callee job>`, so only a consumer job
+displayed as `shipmate` produces `shipmate / plan / <env> / <stack>` plan cells
+and the `shipmate / plan / summary`, `shipmate / plan / facts` and
+`shipmate / plan / detect` names beside them. `scripts/summary-comment` resolves
+each cell line's `plan` link by that exact name, and the engine's readers of a
+run's jobs select by it. A job displayed as anything else plans correctly and
+every such link falls back to the workflow-run page; `shipmate doctor` reports a
+file with no `shipmate` job calling `entry.yml`, and, while the file pins the
+engine commit doctor runs from, any difference from the published fence.
 
 **Adopting this topology takes one ungatable pull request.** A
 `pull_request_target` run uses the workflow file on the default branch. On the
@@ -3663,18 +3669,20 @@ checked by neither system: the outgoing tool's checks are being removed
 in it, and shipmate's cannot run on it yet. Review it as the one change nothing
 plans.
 
-**Each job's `permissions:` block must be a superset of every per-job block in
-the workflow it calls** — for the `plan` job, `contents: read`,
-`pull-requests: read` and `id-token: write` between engine `plan.yml`'s
-jobs. A called workflow's permissions are capped at each `uses:` boundary, so a
-caller that grants less kills the run at startup: no job, no log, no annotation,
-and no `shipmate / gate`. Fail-closed, since the pull request cannot merge
-without the gate, but nothing on the run page says why. The file's top-level
-`permissions: {}` grants nothing to fall back on, which is the point: a job
-that loses its block gets nothing rather than everything the file granted.
-`scripts/tests/test_docs_yaml_parses.py` compares each published calling job's
-block against the union its callee requests. Copy the reference file whole
-rather than trimming a `permissions:` block.
+**Each calling job's `permissions:` block must be a superset of every per-job
+block in the workflow it calls** — for the `shipmate` job, the union of what
+every engine job requests on any event; for `entry.yml`'s `plan` job,
+`contents: read`, `pull-requests: read` and `id-token: write` between engine
+`plan.yml`'s jobs. A called workflow's permissions are capped at each `uses:`
+boundary, so a caller that grants less kills the run at startup: no job, no
+log, no annotation, and no `shipmate / gate`. Fail-closed, since the pull
+request cannot merge without the gate, but nothing on the run page says why.
+The file's top-level `permissions: {}` grants nothing to fall back on, which is
+the point: a job that loses its block gets nothing rather than everything the
+file granted. `scripts/tests/test_docs_yaml_parses.py` compares the published
+`shipmate` job's block against the union its callee requests, and
+`scripts/tests/test_entry_workflow.py` pins each `entry.yml` job's grant. Copy
+the reference file whole rather than trimming its `permissions:` block.
 
 Under `pull_request_target` a plan run's `head_sha` and `head_branch` are the
 pull request's head commit and branch, not the base branch's — which is why
@@ -3683,18 +3691,19 @@ in the engine placing it there. What *is* base-branch under this trigger is the
 checkout: `GITHUB_SHA` and `GITHUB_REF` name the base, which is why the engine's
 `detect` and `plan` jobs pass `ref: ${{ needs.facts.outputs.head-sha }}`
 explicitly. The two are routinely confused; they are opposite sides of the same
-trigger. The file's other six jobs are skipped under that trigger (on `closed`,
-`release` runs and `plan` is skipped), each
-completing as a `skipped` check-run on the same head; nothing functional depends
-on them, and `scripts/mirror-checks` does not copy them.
+trigger. `entry.yml`'s other six jobs are skipped under that trigger (on
+`closed`, `release` runs and `plan` is skipped), each
+completing as a `skipped` `shipmate / <job>` check-run on the same head;
+nothing functional depends on them, and `scripts/mirror-checks` does not copy
+them.
 
 A dispatched plan has neither side: its `head_sha` is a commit on the ref it
 was dispatched on (the default branch), and nothing on the run identifies the
 pull request it was dispatched for. So the checkout's `ref:` is what makes it a
 plan of the pull request there too, and every check-run its own jobs create
 attaches to the dispatch ref rather than to the pull request — which is why the
-`summary` job mirrors this run's completed `plan / ` checks, except
-`plan / progress`, onto the head commit on an `on-demand` run.
+`summary` job mirrors this run's completed `shipmate / plan / ` checks, except
+`shipmate / plan / progress`, onto the head commit on an `on-demand` run.
 
 **Requirement: no job in engine `plan.yml` other than `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and
 `outcome` may reference a `shipmate-engine` secret.** Under either trigger every job in that file runs at
@@ -3704,7 +3713,7 @@ branch-authored `env/*` tags, so the file naming no such secret outside
 `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` is what keeps the key out of branch reach.
 `scripts/tests/test_cells_hold_no_app_key.py` is the guard;
 `docs/github-app.md` §Key-exposure boundary has the reasoning. The consumer's
-`plan` job names `SHIPMATE_APP_PRIVATE_KEY` in its own `secrets:` block, and
+`shipmate` job names `SHIPMATE_APP_PRIVATE_KEY` in its own `secrets:` block, and
 that copy of the file is the base branch's or the default branch's — never the
 pull request's own.
 
@@ -3738,7 +3747,7 @@ The ten jobs:
   pull request that is not a draft and not from a fork, bound to
   `shipmate-engine`, `permissions: {}`) — when the pull request's push run
   planned and published this head while the ready click waited, this run plans
-  nothing and posts no plan comment: `plan / defer` succeeds with the notice "plan run
+  nothing and posts no plan comment: `shipmate / plan / defer` succeeds with the notice "plan run
   <id> planned and published <sha> (auto environment changed: <state>); this
   ready-for-review run plans nothing", and `progress`, `detect`, `plan`, `summary`,
   `gate-hold` and `outcome` are skipped. `<state>` is what that run's
@@ -3789,7 +3798,7 @@ The ten jobs:
   minted inside that environment, publishes the results. This is
   what creates the pending `apply / <env> / <stack>` checks, the plan
   comment, and the `shipmate / gate` status, and — on an `on-demand` run — the
-  mirror of this run's completed `plan / ` checks, `plan / progress`
+  mirror of this run's completed `shipmate / plan / ` checks, `shipmate / plan / progress`
   excepted, onto the pull request's head and the plan
   comment when no cell was planned (`⚪ nothing planned`, or a `⏪ nothing planned`
   verdict when a cell is behind the base). It
@@ -3817,7 +3826,7 @@ The ten jobs:
   - each of its jobs ended `success`, `skipped` or `failure`, so a cancelled or
     timed-out autoplan is not re-run;
   - a plan cell this run also planned failed in it, and every failed job is such
-    a cell or `plan / summary`;
+    a cell or `shipmate / plan / summary`;
   - none of its failed cells uploaded its plan or cell summary;
   - it ran the same engine `plan.yml` commit as this run.
 
@@ -3829,7 +3838,7 @@ The ten jobs:
   failed token mint or request warns `could not re-run the failed jobs of
   autoplan run <id>; its failed plan checks stay red until a push plans a new
   head`. None of these fails the run. The re-run plans its failed cells again,
-  so each such cell carries two green `plan / <env> / <stack>` checks: this
+  so each such cell carries two green `shipmate / plan / <env> / <stack>` checks: this
   run's mirror and the autoplan's. The re-run attempt's `summary` finds this
   newer run's gate, writes nothing, and ends green at its hold step; when that
   read fails, it holds the gate ("re-plan this pull request (comment shipmate
@@ -3874,21 +3883,21 @@ The ten jobs:
   checks nothing out and runs on `ubuntu-slim` whatever `runs_on` the caller
   passes.
 - **`apply.yml` / `apply-run.yml` / `waves.yml` / `lane.yml` / `stage.yml` /
-  `cell.yml` / `deploy.yml`** (engine, reached through the `apply` and `deploy` jobs —
+  `cell.yml` / `deploy.yml`** (engine, reached through `entry.yml`'s `apply`, `auto` and `deploy` jobs —
   `workflow_dispatch` via comment-ops, or `push` to the default branch) — the
   jobs that mint an App token (claiming the command comment, reading the review decision, telling the
   apply runs waiting behind this one, acquiring cell locks, proving before any stage that the App key authenticates, flipping a stage's checks to `in_progress` or returning them, completing apply checks, refreshing the gate, posting the apply result
   comment or the outcome reply, releasing a merged pull request's cell locks,
   re-planning the open pull requests a merge may put behind) are likewise bound
   to `shipmate-engine`.
-- **`release.yml`**'s `release` job (engine, reached through the consumer's
+- **`release.yml`**'s `release` job (engine, reached through `entry.yml`'s
   `release` job on `pull_request_target` `closed`) — binds `shipmate-engine` to
   release the closed pull request's cell locks (§Cell locks). It checks nothing
   out and reads only the event payload: the pull request's number, head SHA,
   `merged` and `closed_at`. Like `summary`, it evaluates at the base branch
   ref.
-- **`comment-ops.yml`**'s `ops` job (engine, reached through the consumer's
-  `comment-ops` job on `issue_comment`) — binds `shipmate-engine` for comment
+- **`comment-ops.yml`**'s `ops` job (engine, reached through `entry.yml`'s
+  `comment` job on `issue_comment`) — binds `shipmate-engine` for comment
   authorization and for the `workflow_dispatch` that kicks off an apply.
   `issue_comment` evaluates at the default branch's tip, never a PR head, so it
   satisfies the policy the same way `push` does.
@@ -3900,14 +3909,16 @@ The ten jobs:
 Nothing matches on the workflow's `name:`. Doctor reads the consumer's
 workflow files for five probes — whether each file parses as YAML, stale engine
 pins, `pull_request_target` triggers, whether any file calls engine `drift.yml`,
-and `shipmate.yml`'s wiring, whose checks of the plan-calling job name, dispatch wiring, event routing, the `auto` job's `with:`, the `unlock` job's grant, `pull_request_target` types, `run-name` and the `plan` job's `concurrency` observe whether the plan comment's
-per-cell links will resolve, whether a commented verb reaches anything at all,
-whether the job it reaches is the one that verb names, whether the autoplan's
-dispatch runs the auto form, whether an unlock run can start, whether every pull
-request event the fence routes starts a run, whether shipmate can identify a
-pull request's apply runs by their titles, and whether a plan re-run waits for
-the plan run in flight, and whose ninth
-check reports a drift job in it — and they report rather than fail.
+and `shipmate.yml`'s wiring, whose checks of the one `shipmate` job calling
+`entry.yml`, dispatch wiring, `pull_request_target` types and `run-name`
+observe whether any event reaches the engine and the plan comment's per-cell
+links will resolve, whether a commented verb reaches anything at all, whether
+every pull request event the fence routes starts a run, and whether shipmate can
+identify a pull request's apply runs by their titles; whose fifth check reports
+a drift job in it; and whose sixth compares the whole file, its `uses:` and a
+non-empty `runs_on` aside, with the fence this engine commit publishes, only
+while every engine ref in the file is that commit (otherwise a NOTICE says it
+was not compared) — and they report rather than fail.
 
 The file path is still load-bearing, and nothing diagnoses a rename as the
 cause: `actions/build-matrix` refuses a checkout that has no
@@ -4003,8 +4014,9 @@ and `docs/github-app.md` §Key-exposure boundary for a branch-authored workflow.
   `docs/hardening.md`.
 - The engine holds no pins of itself. Every engine step calls its action as `$/actions/<name>`,
   which GitHub resolves in this repository at the commit the consumer's `uses:` resolved to, so
-  the consumer's one pin names the whole tree that runs. The consumer surface is the seven
-  reusable workflows; the composite actions are engine-internal.
+  the consumer's one pin names the whole tree that runs. The consumer surface is two
+  reusable workflows, `entry.yml` and `drift.yml`; the workflows `entry.yml` calls and the
+  composite actions are engine-internal.
 - Every engine reference moves in one change: a repository that bumps some refs and leaves
   others behind runs two engine versions against one contract.
   `docs/releasing.md` § Re-pin a consumer moves a consumer's pins together. The SHA
@@ -4210,8 +4222,8 @@ and `docs/github-app.md` §Key-exposure boundary for a branch-authored workflow.
   since `needs` orders every cell of a later level after every cell of an
   earlier one. Lanes that hold the same stage keys merge into one. Lane 0
   holds the run's first stage. Each lane runs as the job
-  `<caller> / waves / lane <k> of <n>` (`apply / run / waves / ...` in an apply
-  run, `deploy / waves / ...` in a merge deploy), `<n>` the lane count, and
+  `<caller> / waves / lane <k> of <n>` (`shipmate / apply / run / waves / ...` or
+  `shipmate / auto / run / waves / ...` in an apply run, `shipmate / deploy / waves / ...` in a merge deploy), `<n>` the lane count, and
   the lanes run side by side. A lane's stages run one at a time, ordered by
   `<i>`, then `<w>`, each as the job `... / lane <k> of <n> / L<i>-W<w>`, its
   cells `... / L<i>-W<w> / <env> / <stack> / apply` and `... / save` in
@@ -4360,7 +4372,7 @@ the publish hold (below). In order, blank lines between the parts:
   it, so a stack path it names shows as written and nothing in it renders;
 - when `detect` succeeded, one line per planned cell that left no cell summary,
   sorted by environment then stack: `🔴 <stack> (<env>): no plan summary read`,
-  linking the cell's `plan / <env> / <stack>` check, or the run when the
+  linking the cell's `shipmate / plan / <env> / <stack>` check, or the run when the
   head has none. At most ten, then `and N more cells have no plan summary`. The
   cells are `detect`'s planned `cells` the run read no summary for: a cell whose
   plan matrix job did not succeed and a cell whose summary download failed read
@@ -4624,7 +4636,7 @@ and `lost` outputs, which the same rule reads.
   line reads the cells and the behind report: every failed plan job holds the
   gate, and a held gate posts the held body instead. With no cell, the skipped `plan` matrix
   job's check shows its name expression literally
-  (`plan / ${{ matrix.environment }} / ${{ matrix.stack }}`, skipped), a
+  (`shipmate / plan / ${{ matrix.environment }} / ${{ matrix.stack }}`, skipped), a
   platform behaviour no `if:` or `name:` change removes.
 - **Behind cells.** `detect` merges the base branch's tip into the head
   (`git merge-tree`) and lists the stacks the merge changes, directly or through
@@ -4670,11 +4682,11 @@ and `lost` outputs, which the same rule reads.
   replaces them.` The same run may start that re-run (§Post-plan topology,
   `summary`). A check
   counts when its job belongs to one of the head's `pull_request_target` runs
-  of `.github/workflows/shipmate.yml`, its name starts with `plan / `, it is the
+  of `.github/workflows/shipmate.yml`, its name starts with `shipmate / plan / `, it is the
   newest check of that name among those runs' checks, and it completed with a
   conclusion other than `success`, `neutral` or `skipped`; an App-mirrored check
   of the same name does not hide it. The runs are listed only when the head
-  carries such a red `plan / ` job check. A consumer job named `plan / …` in any other workflow
+  carries such a red `shipmate / plan / ` job check. A consumer job named `shipmate / plan / …` in any other workflow
   run never counts. When the autoplan runs cannot be listed, the lines are left
   out with a warning; when the cell lines leave them no room under the
   65,536-character cap, they are left out with a warning.
@@ -4728,7 +4740,7 @@ and `lost` outputs, which the same rule reads.
   counts rather than by a severity colour. `<state>` is `no changes`, or for a
   changed cell `+a ~c -d`, then `, N import` and `, N forget` when either count
   is above zero, or `+? ~? -?` when the counts could not be derived. `<url>` is
-  the cell's `plan / <env> / <stack>` plan-job check run, built forward from
+  the cell's `shipmate / plan / <env> / <stack>` plan-job check run, built forward from
   the cell's `(stack-path, environment)` pair using the check-name grammar
   above; when the check run cannot be resolved, it is the workflow-run URL. The
   link is raw HTML because a Markdown link renders literally inside
@@ -4845,11 +4857,11 @@ in this order, and stops at the first run that blocks:
    `shipmate · plan pr=<n> ` that does not parse (a hand dispatch naming a
    `ref`) counts; any other title that does not parse is ignored;
 3. the jobs of each autoplan run `completed` with conclusion `success`: one
-   whose `plan / detect` job succeeded planned, and blocks. A succeeded
+   whose `shipmate / plan / detect` job succeeded planned, and blocks. A succeeded
    autoplan that planned counts, zero cells included: a second plan would write
    newer plan records, and an auto apply waiting on that autoplan would then
    refuse. Every other completed run blocks nothing: a draft or deferred run
-   (its `plan / detect` skipped), a `closed`-event run, a cancelled or failed one.
+   (its `shipmate / plan / detect` skipped), a `closed`-event run, a cancelled or failed one.
 4. When nothing blocks, the push that moved the head can still be seconds from
    listing its autoplan, so the autoplan runs are listed again every 5 s for
    15 s. Each listing is judged whole as in 1 and 3: a re-run keeps its run id
@@ -4880,7 +4892,7 @@ dispatched at another ref runs outside that group and can make a replan skip;
 `shipmate plan` recovers. The dispatch finds its run by title, as a comment's
 does (§Comment-ops). On this path a failed head read, a failed or malformed listing,
 an autoplan run without a string status (or, once `completed`, conclusion), an
-unreadable jobs listing or `plan / detect` job, and a failed token mint or
+unreadable jobs listing or `shipmate / plan / detect` job, and a failed token mint or
 dispatch each warn with the remedy `comment shipmate plan` and dispatch
 nothing, and a dispatch that may have started a plan warns to check the
 Actions tab before commenting it; neither fails anything: this run's head is
@@ -5641,7 +5653,7 @@ the gate holds and names the newer run, but no apply reads the gate. An `auto` a
 is not exposed to a newer autoplan: it reads the head's newest autoplan from the
 Actions runs listing, not from the records (§`apply_mode: auto`). Nor to a newer
 `shipmate plan` run of the pull request that published no apply check: `detect`
-and each wave cell refuse while such a run is live and once its `plan / detect`
+and each wave cell refuse while such a run is live and once its `shipmate / plan / detect`
 job succeeded (§`apply_mode: auto`, Newer plan; §Wave re-check). Not seen: a
 plan dispatched after a cell's check, one missing from a listing read seconds
 after its dispatch, and a re-run of a plan run created before the plan run, at
@@ -5851,8 +5863,7 @@ merge-deploy path, and via the engine `apply.yml` and the `apply-run.yml` it
 calls for the targeted, bare and `auto` forms. The same cipher and secret encrypt a local backend's cached state
 (§State backend). Consumers set `SHIPMATE_ENCRYPTION_KEY` as a repository or
 organization secret and forward it by name in the `secrets:` block of their
-`shipmate.yml`'s `plan`, `deploy`, `apply` and `auto` jobs and of each drift file's
-`drift` job. Never `secrets: inherit`: it hands the engine the caller's whole
+`shipmate.yml`'s `shipmate` job and of each drift file's `drift` job. Never `secrets: inherit`: it hands the engine the caller's whole
 secret set, and across an organization boundary it delivers nothing at all.
 
 Not a variable, and not a secret on one half of a split environment alone: a

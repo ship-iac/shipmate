@@ -85,7 +85,7 @@ its CI configuration.
 
 Opening, reopening, updating or marking ready a pull request that is not a
 draft, or a `shipmate plan` comment, plans the changed stacks, one cell per
-stack × environment, and each cell is its own `plan / <env> / <stack>`
+stack × environment, and each cell is its own `shipmate / plan / <env> / <stack>`
 check. The shape is the same across repo layouts and across repositories.
 What differs per layout is which identity variables a cell's job environment
 carries (`TF_VAR_env` and `TF_VAR_region`, `TF_WORKSPACE`, or nothing) and
@@ -166,7 +166,7 @@ cells assume the identity's `aws.plan` role, or its `aws.apply` in a shared
 environment, while running branch-authored code —
 bounded by that role's trust policy and nothing in the engine. See
 [`CONTRACT.md`](../CONTRACT.md) §State backend and §AWS OIDC for the semantics,
-including why every calling job but `comment-ops` and `release` grants
+including why every `entry.yml` job but `comment` and `release` grants
 `id-token: write`, and
 [`hardening.md`](hardening.md) §7–9 for the exposure.
 

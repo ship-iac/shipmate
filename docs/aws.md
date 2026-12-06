@@ -290,11 +290,10 @@ the sweep's drifted cells and with the repository's open drift Issues, that of
 pull request holds locked, and that of `replan` with the open pull requests.
 
 The `shipmate.yml` fence in [`getting-started.md`](getting-started.md) §The
-workflow file sets the label once, as `runs_on: &runner ubuntu-26.04-arm` on
-the `plan` job, and the other six jobs repeat it with `runs_on: *runner`. A
-YAML anchor cannot cross files, so the drift fence writes the label on its
-`drift` job. To choose x64, set the anchor and each drift file's `runs_on:` to
-`ubuntu-latest`; for a self-hosted runner, set them to its label. A label the
+workflow file sets the label once, as `runs_on: ubuntu-26.04-arm` on the
+`shipmate` job, and `entry.yml` passes it to every engine workflow it calls.
+The drift fence writes the label on its `drift` job. To choose x64, set the
+`shipmate` job's and each drift file's `runs_on:` to `ubuntu-latest`; for a self-hosted runner, set them to its label. A label the
 account or runner pool lacks leaves every job that takes it queued, waiting
 for a runner that never arrives.
 
