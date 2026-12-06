@@ -407,7 +407,7 @@ def _merge_stacks(base_ref, candidates, stacks):
 #: The most bytes the serialized `behind` output may take: the summary job hands it to three
 #: step `env:` values, each capped at 128 KiB by Linux.
 BEHIND_CAP = 100 * 1024
-SUBJECT_CAP = 72
+SUBJECT_CAP = 120
 
 
 def _stack_commits(since, tip, stack, stacks):
@@ -425,6 +425,17 @@ def _stack_commits(since, tip, stack, stacks):
     return [tuple(line.split("\0", 1)) for line in out.split("\n") if "\0" in line]
 
 
+def _subject(subject):
+    """`subject` when at most `SUBJECT_CAP` characters long; otherwise its first `SUBJECT_CAP`
+    characters cut before their last whitespace, trailing whitespace stripped, and `…` appended,
+    so a partial word or `(#123` reference never shows. No whitespace leaves `…` alone."""
+    if len(subject) <= SUBJECT_CAP:
+        return subject
+    head = subject[:SUBJECT_CAP]
+    cut = max((i for i, c in enumerate(head) if c.isspace()), default=0)
+    return head[:cut].rstrip() + "…"
+
+
 def behind_report(base_ref, cells, stacks):
     """The `behind` output for the changed `cells` of a plan against the tip of branch
     `base_ref` (`apply-gate.branch_tip`): `{base, tip, since, commits, cells}`. A cell is behind,
@@ -433,7 +444,7 @@ def behind_report(base_ref, cells, stacks):
     refuses. Each behind cell lists `shas`, up to `BEHIND_SHAS` commits of `since..tip` under
     its stack's own files (not a nested stack's) (`_stack_commits`, over `stacks`, every stack
     path), newest first, and `more`, the count of the rest; `commits` maps exactly the listed
-    shas to their subjects cut to `SUBJECT_CAP` characters. `shas` is empty for a conflict and
+    shas to their subjects (`_subject`). `shas` is empty for a conflict and
     when no base commit touched the stack's own files: a module it sources, a `watch` file or
     the removal of a whole stack nested in it changed it. With no behind cell `tip` and `since`
     are empty; no `cells` reads no tip."""
@@ -456,7 +467,7 @@ def behind_report(base_ref, cells, stacks):
     for c in held:
         listed = found.get(c["stack"], [])
         shown = listed[:BEHIND_SHAS]
-        commits.update((sha, subject[:SUBJECT_CAP]) for sha, subject in shown)
+        commits.update((sha, _subject(subject)) for sha, subject in shown)
         rows.append(
             {
                 "stack": c["stack"],

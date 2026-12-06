@@ -229,12 +229,12 @@ def _md_name(s):
 def behind_line(row, report):
     """The `⏪` line of the behind cell `row` of the behind report `report`
     (`gate-state.behind_cells`): what changed its stack since the branch left the base (the
-    commits it lists, `; `-separated, and how many more, and that a plan of the branch would
-    revert them; or, with none under its own files, the `since..tip` range in which merging the
-    base marks the stack as changed (a module it sources, a `watch` file, the removal of a whole
-    stack nested in it), with no revert claim; or a conflict of the branch with the base) and
-    the remedy, updating the branch from the base.
-    Author text (names, the base branch, commit subjects) is `_md_name`d."""
+    commits it lists, `; `-separated, and how many more; or, with none under its own files, the
+    `since..tip` range in which merging the base marks the stack as changed: a module it sources,
+    a `watch` file, the removal of a whole stack nested in it) and that a plan of the branch would
+    leave out changes from the base that affect it; or a conflict of the branch with the base.
+    Then the remedy, updating the branch from the base. Author text (names, the base branch,
+    commit subjects) is `_md_name`d."""
     base = _md_name(report["base"])
     where = f"{_md_name(row['stack'])} / {_md_name(row['environment'])}"
     if row["cause"] == "conflict":
@@ -243,16 +243,14 @@ def behind_line(row, report):
         if row["shas"]:
             named = "; ".join(f"`{s}` {_md_name(report['commits'][s])}" for s in row["shas"])
             more = f" and {row['more']} more commit(s)" if row["more"] else ""
-            what = (
-                f"{named}{more} changed it since this branch left it; a plan of this branch "
-                "would revert that change."
-            )
+            what = f"{named}{more} changed it since this branch left {base}."
         else:
             span = f"{report['since'][:7]}..{report['tip'][:7]}"
             what = (
                 f"merging {base} into this branch marks this stack as changed "
                 f"(base commits `{span}`)."
             )
+        what += f" A plan of this branch would leave out changes from {base} that affect it."
     return f"⏪ {where} is behind {base}: {what} Update the branch from {base}."
 
 
@@ -481,16 +479,48 @@ def is_conflict(behind):
 
 
 def _behind_lines(behind, cells):
-    """`(line, what)` per cell of the behind report `behind` (`behind_line`), then the line
-    counting them; none for no report or no cell, or for a conflict (`is_conflict`) with no
-    planned cell in `cells`, which the verdict states once. A conflict with planned cells is a
-    defence only: build-matrix holds every changed cell on a conflict, so it never plans one."""
+    """`(line, what)` per line of the behind report `behind`; none for no report or no cell,
+    or for a conflict (`is_conflict`) with no planned cell in `cells`, which the verdict states
+    once. A report of `changed` rows names each base commit once: the line counting the cells
+    with the remedy, first, so it stays when a later line yields under HARD_CAP; a line per
+    commit, in first appearance over rows then each row's `shas`, naming the cells it changed;
+    a line naming each cell with more commits and its own count; a line naming the cells with no
+    listed commit and the `since..tip` range. A report with a conflict row renders a
+    `behind_line` per row, then the line counting them: a defence only, since build-matrix holds
+    every changed cell on a conflict and never mixes causes."""
     rows = behind["cells"] if behind else []
     if not rows or (is_conflict(behind) and not cells):
         return []
     base = _md_name(behind["base"])
-    footer = f"⏪ {len(rows)} cell(s) are not planned until the branch is updated from {base}."
-    return [(behind_line(r, behind), "behind cell") for r in rows] + [(footer, "behind cells")]
+    if any(r["cause"] == "conflict" for r in rows):
+        footer = f"⏪ {len(rows)} cell(s) are not planned until the branch is updated from {base}."
+        return [(behind_line(r, behind), "behind cell") for r in rows] + [(footer, "behind cells")]
+
+    def where(r):
+        return f"{_md_name(r['stack'])} / {_md_name(r['environment'])}"
+
+    by_sha = {}
+    for r in rows:
+        for s in r["shas"]:
+            by_sha.setdefault(s, []).append(where(r))
+    count = (
+        f"⏪ {len(rows)} cell(s) are not planned: a plan of this branch would leave out changes "
+        f"from {base} that affect them. Update the branch from {base}."
+    )
+    lines = [count] + [
+        f"⏪ `{s}` {_md_name(behind['commits'][s])} changed {joined_names(named)} since this "
+        f"branch left {base}."
+        for s, named in by_sha.items()
+    ]
+    if more := [f"{where(r)} ({r['more']})" for r in rows if r["more"]]:
+        lines.append(f"⏪ Further base commits changed {joined_names(more)}.")
+    if bare := [where(r) for r in rows if not r["shas"]]:
+        span = f"{behind['since'][:7]}..{behind['tip'][:7]}"
+        lines.append(
+            f"⏪ Merging {base} into this branch marks {joined_names(bare)} as changed "
+            f"(base commits `{span}`)."
+        )
+    return [(line, "behind cells") for line in lines]
 
 
 def _evict_line(env, holders):
@@ -919,8 +949,11 @@ def build_comment(
     first changed cells with plan text, then what is left goes, in comment order, to every changed
     cell on its bare line or a truncated fold-out, until less than MIN_PLAN_CHARS is left. Each of
     the six blocks yields, with a warning, when the headings and bare lines leave it no room under
-    HARD_CAP; so does each behind line. `behind`'s environments also go to `commands`. Returns
-    `(body, unmanaged_named, lost_named)`, each flag saying whether that line is in `body`."""
+    HARD_CAP; so does a behind line. Once a grouped (`behind cells`) line yields, the grouped lines
+    after it go too, under its one warning, so none shows without the count line's remedy; a
+    conflict row's `behind_line` yields on its own. `behind`'s environments also go to
+    `commands`. Returns `(body, unmanaged_named, lost_named)`, each flag saying whether that line
+    is in `body`."""
     meta = [c for c, _ in cells]
     rows = behind["cells"] if behind else []
     head = f"{MARKER}\n{header('plan')}\n\n{verdict(meta, head_sha, run_url, behind)}"
@@ -941,6 +974,8 @@ def build_comment(
         (names_line(unmanaged, "paths", UNMANAGED_LEAD), "unmanaged stacks"),
         (names_line(lost, "pairs", LOST_LEAD), "lost stack / environment pairs"),
     ):
+        if what == "behind cells" and named.get(what) is False:
+            continue
         # The smallest body with the line; past HARD_CAP it goes, so the refusal below keeps
         # its one cause. In `head`, the line is counted in `used` before any fold-out is sized.
         if line and len("\n\n".join(p for p in (head, line, _join(bares)) if p)) > HARD_CAP:
