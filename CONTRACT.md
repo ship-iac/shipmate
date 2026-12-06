@@ -149,9 +149,17 @@ be after another lane or an earlier stage applied (First level, below).
 
 1. Created `queued` by the plan run, titled with the plan's counts, its summary
    the plan. A behind cell (§Plan comment, Behind cells) gets a `queued` check
-   titled `Behind <base>: update the branch`, its summary naming the base
-   commits that changed the stack, or ``the branch conflicts with <base>.`` on a
-   conflict. Each check's `external_id` holds the plan's
+   titled `Behind <base>: update the branch`, its summary
+   ``⏪ <stack> / <env> is behind <base>: `<sha>` <subject>; ... and <m> more
+   commit(s) changed it since this branch left <base>. A plan of this branch
+   would leave out the <base> changes that affect it. Update the branch from
+   <base>.`` (` and <m> more commit(s)` only when the stack has more base
+   commits than it lists), with ``merging <base> into this branch marks this
+   stack as changed (base commits `<since7>..<tip7>`).`` in place of the
+   commits for a stack with no base commit under its own files, or with
+   ``the branch conflicts with <base>.`` and no leave-out sentence on a
+   conflict; then ``This cell is not planned until the branch is updated from
+   <base>.`` Each check's `external_id` holds the plan's
    record; GitHub keeps 255 characters of an `external_id`, so a record over
    that refuses the plan summary.
 2. Flipped to `in_progress` when its stage is released, linked to the apply run,
@@ -4592,19 +4600,22 @@ and `lost` outputs, which the same rule reads.
   behind cell is not planned: it leaves the matrix, `count`, `cells` and
   `env_order`, and `detect`'s `behind` output names it, its cause and up to
   three base commits under its stack's own files (not a nested stack's). Under
-  the stacked holder lines, one line per behind cell reads
-  ``⏪ <stack> / <env> is behind <base>: `<sha>` <subject>; ... and <n> more
-  commit(s) changed it since this branch left it; a plan of this branch would
-  revert that change. Update the branch from <base>.``, with ``merging <base>
-  into this branch marks this stack as changed (base commits
-  `<since7>..<tip7>`).`` in place of the commits and the revert clause for a
-  stack with no base commit under its own files (a module it sources, a `watch`
-  file, removal of a whole stack nested in it); then
-  ``⏪ <n> cell(s) are not planned until the branch is updated from <base>.``.
-  A conflict renders neither: a conflict plans no cell, since `detect` holds
-  every changed cell behind, and the verdict line states it once.
-  Subjects are cut to 72 characters. Each line yields to
-  the cell lines under the comment cap, with a warning. Each behind cell gets a
+  the stacked holder lines, in order: ``⏪ <n> cell(s) are not planned: a plan
+  of this branch would leave out the <base> changes that affect them. Update the
+  branch from <base>.``; one line per listed base commit, in order of first
+  appearance, ``⏪ `<sha>` <subject> changed <cells> since this branch left
+  <base>.``, naming each cell that lists it; when a cell has more base commits
+  than it lists, ``⏪ Further base commits changed <cell> (<m>), <cell> (<m>)
+  and <cell> (<m>).``, each cell with its own count; and for the cells with no
+  base commit under their own files (a module they source, a `watch` file,
+  removal of a whole stack nested in them), ``⏪ Merging <base> into this branch
+  marks <cells> as changed (base commits `<since7>..<tip7>`).``. `<cell>` is
+  `<stack> / <env>`, and `<cells>` reads `A`, `A and B` or `A, B and C`.
+  A conflict renders none of them: a conflict plans no cell, since `detect`
+  holds every changed cell behind, and the verdict line states it once.
+  Subjects longer than 120 characters are cut at a word boundary and end `…`.
+  Each line yields on its own to the cell lines under the comment cap, with a
+  warning; the lines take room in order, first line first. Each behind cell gets a
   queued apply check (§Apply check lifecycle), and the gate stays `pending`, ``<n>
   cell(s) behind <base>; update the branch from <base>``. An apply of the head
   refuses or holds the cell (§`apply_mode: auto`), and the commands section offers

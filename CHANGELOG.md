@@ -8,6 +8,15 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## Unreleased
+
+Correction to 0.61.0: a re-run of failed jobs can also create the plan run check when it runs `plan / progress` again.
+
+### Fixed
+
+- **The plan comment names each base commit behind the base once.** A report of changed behind cells reads ``⏪ <n> cell(s) are not planned: a plan of this branch would leave out the <base> changes that affect them. Update the branch from <base>.``, then one line per base commit, ``⏪ `<sha>` <subject> changed <cells> since this branch left <base>.``, then ``⏪ Further base commits changed <cell> (<m>), ... and <cell> (<m>).`` when a cell has more base commits than it lists, and ``⏪ Merging <base> into this branch marks <cells> as changed (base commits `<since7>..<tip7>`).`` for cells with no base commit under their own files. The queued apply check of a behind cell no longer says a plan of the branch would revert the change: ``... changed it since this branch left <base>. A plan of this branch would leave out the <base> changes that affect it. Update the branch from <base>.`` (`CONTRACT.md` §Plan comment, §Apply check lifecycle, `docs/troubleshooting.md`).
+- **A behind cell's commit subject is cut at a word boundary, not mid-word.** A subject over 120 characters keeps its first 120 characters up to the last whitespace and ends `…`; one of at most 120 characters shows whole. (`CONTRACT.md` §Plan comment).
+
 ## [0.61.0] — 2026-12-03
 
 Tags `aebfda5`.

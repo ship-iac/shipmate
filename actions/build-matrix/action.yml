@@ -101,10 +101,11 @@ outputs:
   behind:
     description: >-
       Outside a sweep, JSON {"base": <base branch>, "tip": <its tip>, "since": <merge base of the
-      tip and the head>, "commits": {<short sha>: <subject cut to 72 characters>}, "cells":
-      [{"stack", "environment", "cause", "shas", "more"}]}: each changed cell whose stack the merge
-      of the base tip into the head changes, directly or through a module it sources (cause
-      `changed`), or every changed cell when that merge conflicts (cause `conflict`). These cells
+      tip and the head>, "commits": {<short sha>: <subject, cut at a word boundary to end `…`
+      when over 120 characters>}, "cells": [{"stack", "environment", "cause", "shas", "more"}]}:
+      each changed cell whose stack the merge of the base tip into the head changes, directly or
+      through a module it sources (cause `changed`), or every changed cell when that merge
+      conflicts (cause `conflict`). These cells
       are left out of `matrix`, `count`, `cells` and `env_order`. These cells are not planned
       until the branch is updated from the base. `shas` lists up to three base commits under the
       stack's own files (not a nested stack's), newest first, `more` counts the rest, and

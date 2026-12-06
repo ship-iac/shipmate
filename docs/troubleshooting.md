@@ -3151,11 +3151,14 @@ observed a run under the block with the policy in place.
 
 ### A cell is behind the base
 
-The plan comment reads ``⏪ <stack> / <env> is behind <base>: ... changed it
-since this branch left it; a plan of this branch would revert that change.
-Update the branch from <base>.`` (or ``... merging <base> into this branch marks
-this stack as changed (base commits `<since7>..<tip7>`). Update the branch from
-<base>.``), the cell's apply check
+The plan comment reads ``⏪ <n> cell(s) are not planned: a plan of this branch
+would leave out the <base> changes that affect them. Update the branch from
+<base>.``, then one line per base commit, ``⏪ `<sha>` <subject> changed <cells>
+since this branch left <base>.``, a ``⏪ Further base commits changed <cell>
+(<m>) ...`` line when a cell has more base commits than it lists, and
+``⏪ Merging <base> into this branch marks <cells> as changed (base commits
+`<since7>..<tip7>`).`` for cells with no base commit under their own files; the
+cell's apply check
 is queued as `Behind <base>: update the branch`, and the gate is `pending`,
 `<n> cell(s) behind <base>; update the branch from <base>`. With every changed
 cell behind, the verdict is `⏪ nothing planned: <n> cell(s) behind <base>`; when
