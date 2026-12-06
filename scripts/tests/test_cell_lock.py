@@ -1794,7 +1794,7 @@ def test_evict_stacks_reads_only_its_envs_names_in_the_check_grammar():
         "apply / dev / stacks/a / dev / x",
         "apply / dev-eu / stacks/b",
         "apply / stacks/c / dev",
-        "plan / dev / stacks/d",
+        "shipmate / plan / dev / stacks/d",
     }
     assert cl.evict_stacks(names, "dev") == {"stacks/a", "stacks/a / dev / x"}
 
@@ -3413,7 +3413,7 @@ def jobs_listing(run_id):
     ]
 
 
-def deploy_jobs(caller="deploy", attempt=1, **statuses):
+def deploy_jobs(caller="shipmate / deploy", attempt=1, **statuses):
     """A deploy run's jobs listing on `attempt`, `{job name after "<caller> / ": status}`."""
     jobs = [
         {
@@ -3461,13 +3461,10 @@ def test_evict_refuses_a_merged_holders_live_deploy_run(monkeypatch, tmp_path):
     assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
 
 
-@pytest.mark.parametrize("caller", ["deploy", "Deploy"])
-def test_evict_proceeds_past_a_deploy_run_only_warming(monkeypatch, tmp_path, caller):
+def test_evict_proceeds_past_a_deploy_run_only_warming(monkeypatch, tmp_path):
     """`warm` applies nothing, so a deploy run whose other jobs have all completed does not hold
-    the eviction, whatever the consumer names its calling job. Mutations: count a `warm` leg
-    as live (drop `if not _warm(...)`) -- refused; match `deploy / summary` whole -- refused
-    (Deploy)."""
-    jobs = deploy_jobs(caller, **WARMING)
+    the eviction. Mutation: count a `warm` leg as live (drop `if not _warm(...)`) -- refused."""
+    jobs = deploy_jobs(**WARMING)
     gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), jobs)
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
@@ -3508,7 +3505,7 @@ def test_evict_proceeds_past_a_deploy_job_cancelled_before_a_runner(monkeypatch,
     clause by `j["status"] == "completed"` -- the summary row is refused."""
     jobs = json.loads(deploy_jobs(**WARMING))
     for j in jobs["jobs"]:
-        if j["name"] == f"deploy / {job}":
+        if j["name"] == f"shipmate / deploy / {job}":
             j.update(status="queued", conclusion="cancelled", runner_id=0)
     gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps(jobs))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
@@ -3529,6 +3526,37 @@ def test_evict_proceeds_past_a_deploy_run_whose_jobs_completed_with_no_conclusio
         if j["status"] == "completed":
             j["conclusion"] = None
     gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps(jobs))
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
+    assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
+        "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
+        "refused": "[]",
+    }
+    assert gh.drained()
+
+
+@pytest.mark.parametrize(
+    "caller", ["deploy", "shipmate / Deploy", "other / deploy"], ids=["pre-entry", "case", "other"]
+)
+def test_evict_refuses_a_deploy_run_of_another_job_shape(monkeypatch, tmp_path, caller):
+    """A deploy run created before the entry point names its jobs `deploy / ...`: no row is the
+    entry job's `deploy` call, so no ended `summary` is read and the run stays live while
+    `live_push_runs` lists it, which drops completed runs (pinned by
+    `test_evict_refuses_a_merged_holders_live_deploy_run`). Mutation: revert `_deploying` to
+    `partition(" / ")[2]` -- pre-entry proceeds, red."""
+    jobs = deploy_jobs(caller, **WARMING)
+    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), jobs)
+    assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
+
+
+def test_evict_proceeds_past_a_completed_deploy_run_without_reading_its_jobs(monkeypatch, tmp_path):
+    """A completed run, of whatever job shape, is not listed live, so its jobs are not read.
+    Mutation: keep a run listed `completed` in `live_push_runs` -- its jobs read is an
+    unexpected call, red."""
+    gh = _evict_auth()
+    for status in STATUSES:
+        gh.on(dispatch_listing(status), NO_RUNS)
+    gh.on(pull_read(12), pull("main", "closed", LATE, MERGE))
+    gh.on(push_listing(MERGE), json.dumps({"workflow_runs": [{"id": 41, "status": "completed"}]}))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
         "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
@@ -4774,7 +4802,7 @@ def test_verify_auto_refuses_a_newer_plan_that_planned_since_detect(
         ),
         pytest.param(
             dispatched_plan(NEWER, str(PR), status="completed", conclusion="cancelled"),
-            plan_jobs(NEWER, names=["plan / claim"]),
+            plan_jobs(NEWER, names=["shipmate / plan / claim"]),
             id="cancelled-before-detect",
         ),
         pytest.param(dispatched_plan(4200, str(PR)), None, id="older"),

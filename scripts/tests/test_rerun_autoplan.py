@@ -69,14 +69,14 @@ def job(name, conclusion, attempt=1):
 
 #: The jobs of an autoplan whose one cell failed on a precondition, its summary failing after it.
 JOBS = [
-    job("plan / claim", "skipped"),
-    job("plan / facts", "success"),
-    job("plan / detect", "success"),
-    job("plan / dev-us / stacks/dns", "failure"),
-    job("plan / dev-us / stacks/app", "success"),
-    job("plan / summary", "failure"),
-    job("plan / outcome", "skipped"),
-    job("plan / gate-hold", "skipped"),
+    job("shipmate / plan / claim", "skipped"),
+    job("shipmate / plan / facts", "success"),
+    job("shipmate / plan / detect", "success"),
+    job("shipmate / plan / dev-us / stacks/dns", "failure"),
+    job("shipmate / plan / dev-us / stacks/app", "success"),
+    job("shipmate / plan / summary", "failure"),
+    job("shipmate / plan / outcome", "skipped"),
+    job("shipmate / plan / gate-hold", "skipped"),
 ]
 ARTIFACTS = ["cell-error.dev-us.stacks-dns", "plan.dev-us.stacks-app"]
 PLAN_YML = "acme/engine/.github/workflows/plan.yml@main"
@@ -194,13 +194,13 @@ def test_the_newest_of_two_autoplan_runs_is_the_one_judged(slept, monkeypatch, c
 
 #: A ready run that deferred to an earlier autoplan of its head, shaped as `deferred` reads it.
 DEFERRED = [
-    job("plan / claim", "skipped"),
-    job("plan / facts", "success"),
-    job("plan / defer", "success"),
-    job("plan / detect", "skipped"),
-    job("plan / summary", "skipped"),
-    job("plan / outcome", "skipped"),
-    job("plan / gate-hold", "skipped"),
+    job("shipmate / plan / claim", "skipped"),
+    job("shipmate / plan / facts", "success"),
+    job("shipmate / plan / defer", "success"),
+    job("shipmate / plan / detect", "skipped"),
+    job("shipmate / plan / summary", "skipped"),
+    job("shipmate / plan / outcome", "skipped"),
+    job("shipmate / plan / gate-hold", "skipped"),
 ]
 
 
@@ -321,38 +321,43 @@ _UP_TO_JOBS = [AUTOPLANS, *DISPATCH, jobs_read(9)]
     ("jobs", "reason"),
     [
         pytest.param(
-            with_job("plan / facts", run_attempt=2),
+            with_job("shipmate / plan / facts", run_attempt=2),
             "autoplan run 9 is listed at attempt 1 and its jobs at [1, 2]",
             id="attempt",
         ),
         pytest.param(
-            with_job("plan / detect", conclusion="failure"),
+            with_job("shipmate / plan / detect", conclusion="failure"),
             "autoplan run 9 did not plan",
             id="detect-failed",
         ),
         pytest.param(
-            with_job("plan / outcome", conclusion="cancelled"),
-            "autoplan run 9: its job plan / outcome ended cancelled",
+            with_job("shipmate / plan / outcome", conclusion="cancelled"),
+            "autoplan run 9: its job shipmate / plan / outcome ended cancelled",
             id="cancelled",
         ),
         pytest.param(
-            with_job("plan / gate-hold", conclusion="timed_out"),
-            "autoplan run 9: its job plan / gate-hold ended timed_out",
+            with_job("shipmate / plan / gate-hold", conclusion="timed_out"),
+            "autoplan run 9: its job shipmate / plan / gate-hold ended timed_out",
             id="timed-out",
         ),
         pytest.param(
-            with_job("plan / gate-hold", conclusion="failure"),
-            "autoplan run 9: its failed job plan / gate-hold is no plan cell this run planned",
+            with_job("shipmate / plan / gate-hold", conclusion="failure"),
+            (
+                "autoplan run 9: its failed job shipmate / plan / gate-hold is no plan cell this "
+                "run planned"
+            ),
             id="gate-hold",
         ),
         pytest.param(
-            with_job("plan / dev-us / stacks/app", conclusion="failure"),
-            "autoplan run 9: its failed job plan / dev-us / stacks/app is no plan cell this run "
-            "planned",
+            with_job("shipmate / plan / dev-us / stacks/app", conclusion="failure"),
+            (
+                "autoplan run 9: its failed job shipmate / plan / dev-us / stacks/app is no plan "
+                "cell this run planned"
+            ),
             id="unplanned-cell",
         ),
         pytest.param(
-            with_job("plan / dev-us / stacks/dns", conclusion="success"),
+            with_job("shipmate / plan / dev-us / stacks/dns", conclusion="success"),
             "autoplan run 9: no plan cell this run planned failed in it",
             id="summary-only",
         ),
@@ -362,11 +367,11 @@ def test_a_job_listing_outside_the_re_run_bound_is_not_re_run(
     slept, monkeypatch, capsys, jobs, reason
 ):
     """Re-run failed jobs re-runs failed, cancelled and timed-out jobs and their dependents; the
-    bound is failed cells this run planned plus `plan / summary`. Mutations, each reddening its
-    case: drop the `run_attempt` comparison -- attempt; skip `planned` -- detect-failed; drop
-    the conclusion rule -- cancelled and timed-out; refuse only `cancelled` -- timed-out; allow
-    any `plan / ` job -- gate-hold; build the allowed set from the job listing --
-    unplanned-cell; require any failed job instead of a failed cell -- summary-only. Each
+    bound is failed cells this run planned plus `shipmate / plan / summary`. Mutations, each
+    reddening its case: drop the `run_attempt` comparison -- attempt; skip `planned` --
+    detect-failed; drop the conclusion rule -- cancelled and timed-out; refuse only `cancelled` --
+    timed-out; allow any `shipmate / plan / ` job -- gate-hold; build the allowed set from the job
+    listing -- unplanned-cell; require any failed job instead of a failed cell -- summary-only. Each
     prints the run id."""
     calls = stub(monkeypatch, jobs=jobs)
     assert (cli("decide"), capsys.readouterr(), calls) == (0, ("", notice(reason)), _UP_TO_JOBS)

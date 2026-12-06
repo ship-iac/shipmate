@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Build the plan comment: a verdict line, then per environment a heading and its cells.
 
-Reads the plan matrix jobs' auto check-runs (named `plan / <env> / <stack>`) as JSON
+Reads the plan matrix jobs' auto check-runs (named `shipmate / plan / <env> / <stack>`) as JSON
 Lines on stdin (as emitted by `gh api --paginate ... --jq '.check_runs[]'`) and
 cell summaries plus rendered plan text from the $CELLS directory (cell-summary.*
 artifacts). Writes comment.md, plus pending, count, unmanaged, lost, missing, stacked_hold and
@@ -354,7 +354,8 @@ def footer_hint(circle):
 
 
 def check_url(cell, checks, run_url):
-    """Link target for a cell: the latest `plan / <env> / <stack-path>` plan-job check run.
+    """Link target for a cell: the latest `shipmate / plan / <env> / <stack-path>` plan-job check
+    run.
 
     Name is built FORWARD from the cell's (stack, environment) — the CONTRACT check-name
     grammar; never parsed back. Falls back to the workflow-run URL when the name is absent
@@ -1364,7 +1365,7 @@ def main():
         raise SystemExit(f"::error::SHIPMATE_COMMENT_MODE must be empty or held (got: {mode!r})")
     # prefix="" gathers every check-run on the head SHA: plan checks, detect/summary, and earlier
     # runs' apply checks, since this run publishes its own after the comment. Plan check names
-    # carry the calling job's `plan / ` prefix, so check_url's lookup is exact.
+    # carry the `shipmate / plan / ` prefix, so check_url's lookup is exact.
     rows = ag.parse_jsonl(sys.stdin)
     checks = ag.latest_by_name(rows, prefix="")
     # This job runs inside the plan run, so this run holds the logs and the

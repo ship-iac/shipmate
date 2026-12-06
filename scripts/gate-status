@@ -72,7 +72,7 @@ head, so it plans the live head.
 A `<pr>` that is not a pull-request number exits 1 with `::error::` before any API call. A
 malformed `<sha>`, a failed head read, a failed or malformed listing, an autoplan run without a
 str `status` (and a str `conclusion` once `completed`) or an int `run_attempt`, an incomplete
-jobs listing and a `plan / detect` job `planned` cannot judge exit 1 with one unannotated
+jobs listing and a `shipmate / plan / detect` job `planned` cannot judge exit 1 with one unannotated
 stderr line, after any retry notices and warnings: an unreadable answer dispatches nothing.
 
 `published` prints `<run> <state>`, the earlier autoplan run of `<sha>` that planned and
@@ -553,7 +553,8 @@ def _published_gate(sha):
 
 
 def _summary_completed(run_id, jobs):
-    """The `completed_at` of run `run_id`'s one `plan / summary` job, `completed` `success`."""
+    """The `completed_at` of run `run_id`'s one `shipmate / plan / summary` job, `completed`
+    `success`."""
     summaries = [j for j in jobs if j.get("name") == ag.CALLER_PREFIX + "summary"]
     shape = [(j.get("status"), j.get("conclusion")) for j in summaries]
     if shape != [("completed", "success")]:
@@ -613,14 +614,14 @@ def _names(lines, sha, run_id):
     return len(lines) > 3 and re.search(tail, lines[3]) is not None
 
 
-#: The `plan / summary` job steps of `plan.yml` whose conclusions publish whether the plan
-#: changed an auto environment.
+#: The `shipmate / plan / summary` job steps of `plan.yml` whose conclusions publish whether the
+#: plan changed an auto environment.
 AUTO_STEP_YES = "An auto environment changed"
 AUTO_STEP_NO = "No auto environment changed"
 
 
 def _auto_state(jobs):
-    """`yes` when the one `plan / summary` job of `jobs` lists `AUTO_STEP_YES` once with
+    """`yes` when the one `shipmate / plan / summary` job of `jobs` lists `AUTO_STEP_YES` once with
     conclusion `success` and `AUTO_STEP_NO` at most once and not `success`, `no` the other way
     round, else `unread`. Only `no` skips the deferred auto apply decision, so every other
     shape (neither step, both `success`, `steps` missing, a name listed twice) reads `unread`."""
@@ -648,21 +649,22 @@ def _published(sha, pr):
     2. `G` is not this run (`GITHUB_RUN_ID`): a re-run of a run that planned plans again.
     3. `G` is one of `sha`'s autoplan runs, listed `completed` with conclusion `success`.
     4. `G`'s jobs, every one at the listed run attempt, are `planned` (`apply-gate.planned`)
-       and hold one `plan / summary` job `completed` `success`. A draft-skipped run is not
-       planned, though its draft gate is `pending` too.
+       and hold one `shipmate / plan / summary` job `completed` `success`. A draft-skipped run is
+       not planned, though its draft gate is `pending` too.
     5. The newest comment on `pr` by `<SHIPMATE_APP_SLUG>[bot]` whose first line is the plan
        comment's marker has a fourth line, the verdict, ending with `G`'s provenance of `sha`.
        The gate and the listing are commit-scoped and cannot tell two pull requests on one head
        apart; a later App plan comment (a dispatched plan) names another run.
-    6. `G`'s `plan / summary` completed strictly after this run's `created_at`: this run was
-       created while `G` had not published, the ready click racing the push run. Timestamps
+    6. `G`'s `shipmate / plan / summary` completed strictly after this run's `created_at`: this
+       run was created while `G` had not published, the ready click racing the push run. Timestamps
        have whole seconds, so an equal pair cannot prove that order.
 
     `summary` writes `G`'s final gate, never a hold, last, after the comment and the apply
     checks, so rules 1-4 hold for a zero-cell plan and fail for a superseded summary, which writes
-    no final gate. It reads in rule order and stops at the first rule that fails. Any other `plan /
-    summary` shape under a planned, successful run, a summary without a `completed_at`, and
-    every failed or malformed read exit 1 with one unannotated stderr line, as `replan` does."""
+    no final gate. It reads in rule order and stops at the first rule that fails. Any other
+    `shipmate / plan / summary` shape under a planned, successful run, a summary without a
+    `completed_at`, and every failed or malformed read exit 1 with one unannotated stderr line,
+    as `replan` does."""
     gate = _published_gate(sha)
     if gate is None or gate[0] not in ("pending", "success") or is_hold(gate):
         return

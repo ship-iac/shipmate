@@ -1129,13 +1129,19 @@ def _deploy_line(repo, holder, run_id, attempt, run):
     return f"#{holder}'s deploy run is live: {url}" if _deploying(jobs, attempt) else None
 
 
+#: `entry.yml`'s job that calls `deploy.yml`.
+DEPLOY_JOB = "deploy"
+
+
 def _deploying(jobs, attempt):
     """Whether a deploy run on `attempt` listing `jobs` may still apply: until its `summary`,
     which runs after every env-level, has ended (`apply-gate.ended`); while any job but a
     `warm` leg has not; and while a job is listed from another attempt (a re-run whose jobs are
     not all listed yet). `warm` applies nothing, and a job blocked on `needs` may not be listed
-    yet. Names are matched after the first ` / `, so the consumer's job name does not matter."""
-    called = [(j["name"].partition(" / ")[2], j) for j in jobs]
+    yet. Only the entry job's `deploy` call is read: a run that names no job so, such as one
+    created before the entry point, has no ended `summary` and stays live."""
+    prefix = f"{ag.ENTRY_JOB} / {DEPLOY_JOB} / "
+    called = [(j["name"].removeprefix(prefix), j) for j in jobs if j["name"].startswith(prefix)]
     return (
         not any(name == "summary" and ag.ended(j) for name, j in called)
         or any(j.get("run_attempt") != attempt for j in jobs)

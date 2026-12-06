@@ -50,19 +50,22 @@ def _st(status):
 def _j(*statuses):
     """Wave cells of the `run` call, named as a jobs listing names them."""
     return [
-        {"name": f"apply / run / waves / lane 0 of 1 / L0-W0 / dev / s{i} / apply", **_st(s)}
+        {
+            "name": f"shipmate / apply / run / waves / lane 0 of 1 / L0-W0 / dev / s{i} / apply",
+            **_st(s),
+        }
         for i, s in enumerate(statuses)
     ]
 
 
 def _rv(status):
     """The call's `review` job: `pending` while the call waits for the group (run 43538585572
-    listed exactly `apply / run / review` `pending`)."""
-    return {"name": "apply / run / review", **_st(status)}
+    listed `apply / run / review` `pending` before the entry job prefixed `shipmate / `)."""
+    return {"name": "shipmate / apply / run / review", **_st(status)}
 
 
 def _job(name, status):
-    return {"name": f"apply / run / {name}", **_st(status)}
+    return {"name": f"shipmate / apply / run / {name}", **_st(status)}
 
 
 def _save(cell, status, steps=()):
@@ -71,8 +74,8 @@ def _save(cell, status, steps=()):
     return {**_job(f"{cell} / save", status), "steps": [{"name": n} for n in steps]}
 
 
-_GUARD = {"name": "apply / guard", "status": "in_progress"}
-_QUEUE = {"name": "apply / queue", "status": "in_progress"}
+_GUARD = {"name": "shipmate / apply / guard", "status": "in_progress"}
+_QUEUE = {"name": "shipmate / apply / queue", "status": "in_progress"}
 
 
 def _marked(comments, marker):
@@ -486,8 +489,8 @@ def test_a_job_outside_the_run_call_neither_holds_the_group_nor_keeps_a_stale_ru
     """A newer run still in its `guard` holds nothing, so it is not named; a stale run whose
     `queue` is listed `in_progress` beside its waiting call is cancelled.
 
-    Mutations: `in_call` returns every job -- red (60 named as the holder); `_IN_CALL` as
-    `" / guard"` -- red (40 kept)."""
+    Mutations: `in_call` returns every job -- red (60 named as the holder); `in_call` keeps
+    every job `_segments` parses, `queue` included -- red (40 kept)."""
     gh.runs = [_r(40), _r(60, ref=_HEAD)]
     gh.jobs = {40: ([_QUEUE, *_j("waiting")], True), 60: ([_GUARD], True)}
     gh.go()
@@ -504,11 +507,14 @@ def test_a_malformed_jobs_listing_keeps_its_run_and_the_queue_still_replies(gh, 
     listings = {
         40: [
             {
-                "name": "apply / run / waves / lane 0 of 1 / L0-W0 / prod / app / apply",
+                "name": "shipmate / apply / run / waves / lane 0 of 1 / L0-W0 / prod / app / apply",
                 "status": "waiting",
             }
         ],
-        45: [{"name": "apply / run / review", "status": "in_progress"}, {"status": "pending"}],
+        45: [
+            {"name": "shipmate / apply / run / review", "status": "in_progress"},
+            {"status": "pending"},
+        ],
     }
 
     def gh_run(argv):
@@ -532,7 +538,7 @@ def test_a_jobs_listing_short_of_its_count_cancels_nothing(gh, monkeypatch):
     def gh_run(argv):
         jobs = [
             {
-                "name": "apply / run / waves / lane 0 of 1 / L0-W0 / prod / app / apply",
+                "name": "shipmate / apply / run / waves / lane 0 of 1 / L0-W0 / prod / app / apply",
                 "status": "waiting",
             }
         ]
@@ -677,8 +683,8 @@ def test_a_save_in_progress_keeps_the_run(gh):
 
 
 def test_a_cell_under_a_caller_name_holding_a_separator_keeps_the_run(gh):
-    """Caller `outer / apply` gives eight segments. Mutation: `_cell_part` drops its segment
-    checks and reads `ag.cell_part(name, segments[-2], segments[-3])` -- red (cancelled)."""
+    """First job `outer` gives the entry shape's nine segments under another job. Mutation:
+    drop the `ENTRY_JOB` check in `_segments` -- red (cancelled)."""
     gh.runs, gh.jobs = _stale(
         [
             {"name": "outer / apply / run / review", **_st("completed")},
@@ -723,7 +729,7 @@ def test_a_run_with_one_cell_waiting_and_one_pending_is_kept(gh):
 def test_a_run_left_only_in_outcome_is_not_named(gh):
     """Every job of its call finished; its `outcome` runs outside the group. Mutation: drop the
     unfinished-job check from the fallback -- red (40 named)."""
-    outcome = {"name": "apply / outcome", "status": "in_progress"}
+    outcome = {"name": "shipmate / apply / outcome", "status": "in_progress"}
     gh.runs = [_r(40, ref=_HEAD)]
     gh.jobs = {40: ([_rv("completed"), _job("summary", "completed"), outcome], True)}
     gh.go()
@@ -732,8 +738,8 @@ def test_a_run_left_only_in_outcome_is_not_named(gh):
 
 def test_a_pending_cell_of_env_run_and_stack_review_is_not_the_group_wait(gh):
     """Env `run` and root stack `review` give a cell named
-    `apply / run / waves / lane 0 of 1 / L1-W0 / run / review / apply`. Mutation: match the review
-    job by `"run / review" in job["name"]` -- red (cancelled)."""
+    `shipmate / apply / run / waves / lane 0 of 1 / L1-W0 / run / review / apply`. Mutation: match
+    the review job by `"run / review" in job["name"]` -- red (cancelled)."""
     gh.runs, gh.jobs = _stale(
         [
             _rv("completed"),
@@ -1219,38 +1225,48 @@ def test_a_call_whose_waiters_runs_after_every_job_ended_holds_the_group():
 @pytest.mark.parametrize(
     ("name", "part"),
     [
-        ("apply / run / waves / lane 0 of 1 / L0-W0 / dev / app / apply", "apply"),
-        ("apply / run / waves / lane 1 of 2 / L0-W3 / dev / app / save", "save"),
-        ("apply / run / waves / L0-W0 / dev / app / apply", None),
-        ("a / b / run / waves / lane 0 of 1 / L0-W0 / dev / app / apply", None),
-        ("apply / run / waves / lane 0 of 1 / L0-W0 / dev / app / x / apply", None),
-        ("apply / run / waves / lanes 0 of 1 / L0-W0 / dev / app / apply", None),
-        ("apply / run / other / lane 0 of 1 / L0-W0 / dev / app / apply", None),
-        ("apply / run / waves / lane 0 of 1 / L0 / dev / app / apply", None),
+        ("shipmate / apply / run / waves / lane 0 of 1 / L0-W0 / dev / app / apply", "apply"),
+        ("shipmate / apply / run / waves / lane 1 of 2 / L0-W3 / dev / app / save", "save"),
+        ("shipmate / apply / run / waves / L0-W0 / dev / app / apply", None),
+        ("a / apply / run / waves / lane 0 of 1 / L0-W0 / dev / app / apply", None),
+        ("shipmate / apply / run / waves / lane 0 of 1 / L0-W0 / dev / app / x / apply", None),
+        ("shipmate / apply / run / waves / lanes 0 of 1 / L0-W0 / dev / app / apply", None),
+        ("shipmate / apply / run / other / lane 0 of 1 / L0-W0 / dev / app / apply", None),
+        ("shipmate / apply / run / waves / lane 0 of 1 / L0 / dev / app / apply", None),
+        ("shipmate / auto / run / waves / lane 0 of 1 / L0-W0 / dev / app / apply", "apply"),
+        ("apply / run / waves / lane 0 of 1 / L0-W0 / dev / app / apply", None),
+        ("shipmate / other / run / waves / lane 0 of 1 / L0-W0 / dev / app / apply", None),
     ],
     ids=[
         "lane-0",
         "lane-1",
-        "seven",
-        "nine-caller",
-        "nine-stack",
+        "eight",
+        "other-entry-job",
+        "ten-stack",
         "not-a-lane",
-        "other-third-segment",
+        "other-fourth-segment",
         "old-stage-shape",
+        "auto",
+        "pre-entry",
+        "other-call",
     ],
 )
-def test_cell_part_reads_exactly_eight_segments(name, part):
-    """`<caller> / run / waves / <lane> / <stage> / <env> / <stack> / <part>`. Mutations:
-    `len(segments) != 7` -- lane-0 and lane-1 read None, red; drop the `LANE` check in
-    `_lane` -- not-a-lane reads `apply`, red; drop the `segments[1:3]` check in `_lane` --
-    other-third-segment reads `apply`, red."""
+def test_cell_part_reads_exactly_nine_segments(name, part):
+    """`shipmate / <apply|auto> / run / waves / <lane> / <stage> / <env> / <stack> / <part>`.
+    Mutations: `len(segments) != 6` (below the call) -- lane-0, lane-1 and auto read None, red;
+    `CALLER_DEPTH = 1` -- the same; drop the `LANE` check in `_lane` -- not-a-lane reads
+    `apply`, red; drop the `["run", "waves"]` check in `_lane` -- other-fourth-segment reads
+    `apply`, red; drop `"auto"` from `APPLY_JOBS` -- auto reads None, red; drop the call check
+    in `_segments` -- other-call reads `apply`, red."""
     assert aq._cell_part({"name": name, "status": "waiting"}) == part
 
 
 def _lane_jobs(k, n, *statuses):
     return [
         {
-            "name": f"apply / run / waves / lane {k} of {n} / L0-W0 / dev / s{k}{i} / apply",
+            "name": (
+                f"shipmate / apply / run / waves / lane {k} of {n} / L0-W0 / dev / s{k}{i} / apply"
+            ),
             **_st(s),
         }
         for i, s in enumerate(statuses)
@@ -1283,12 +1299,58 @@ def _capture(name):
 
 @pytest.mark.parametrize(
     "capture",
-    ["jobs-cancel-waiting-46253526552.txt", "jobs-cancel-queued-46268829353.txt"],
+    ["jobs-cancel-waiting-46253526552-router.json", "jobs-cancel-queued-46268829353-router.json"],
     ids=["waiting", "queued"],
 )
 def test_a_run_whose_cell_was_cancelled_before_a_runner_holds_nothing(capture):
     """Sample runs 46253526552 and 46268829353 ended with s0's `apply` listed `waiting` or
-    `queued` `cancelled` with runner 0, so the run neither holds the group nor waits.
-    Mutation: `_unfinished` reads `j["status"] != "completed"` -- both hold, red."""
+    `queued` `cancelled` with runner 0, so the run neither holds the group nor waits. Each
+    fixture is synthetic: the raw `.txt` capture's jobs with the `shipmate / ` segment added to
+    every job name. Mutation: `_unfinished` reads `j["status"] != "completed"` -- both hold,
+    red."""
     jobs = _capture(capture)
     assert (aq.idle(jobs), aq.holds(jobs)) == (False, False)
+
+
+@pytest.mark.parametrize("call", ["apply", "auto"])
+def test_an_apply_or_auto_run_whose_cell_waits_on_an_approval_is_cancelled(gh, call):
+    """The entry job names both calls alike. Mutations: `CALLER_DEPTH = 1` -- both kept, red;
+    drop `"auto"` from `APPLY_JOBS` -- auto kept, red."""
+    call = f"shipmate / {call} / run / "
+    gh.runs, gh.jobs = _stale(
+        [
+            {"name": f"{call}review", **_st("completed")},
+            {"name": f"{call}waves / lane 0 of 1 / L0-W0 / prod / app / apply", **_st("waiting")},
+            {"name": f"{call}waves / lane 0 of 1 / L0-W0 / prod / app / save", **_st("pending")},
+        ]
+    )
+    gh.jobs[40][0][-1]["steps"] = []
+    gh.go()
+    assert gh.cancels == [_cancel(40)]
+
+
+@pytest.mark.parametrize("call", ["apply", "auto"])
+def test_an_apply_or_auto_run_whose_call_waits_for_the_group_is_cancelled(gh, call):
+    """Mutation: `CALLER_DEPTH = 1` -- both kept, red."""
+    gh.runs, gh.jobs = _stale([{"name": f"shipmate / {call} / run / review", **_st("pending")}])
+    gh.go()
+    assert gh.cancels == [_cancel(40)]
+
+
+@pytest.mark.parametrize("caller", ["apply", "shipmate / other"], ids=["pre-entry", "other-call"])
+def test_a_run_of_another_job_shape_is_kept(gh, caller):
+    """A run created before the entry point names its call `apply / run`; a call other than
+    `apply` or `auto` is no apply call. Its `review` `pending` would read idle in the entry
+    shape. Mutation: drop the call check in `_segments` -- other-call cancelled, red. The
+    pre-entry row's segments sit one position short, so no single check keeps it."""
+    gh.runs, gh.jobs = _stale(
+        [
+            {"name": f"{caller} / run / review", **_st("pending")},
+            {
+                "name": f"{caller} / run / waves / lane 0 of 1 / L0-W0 / prod / app / apply",
+                **_st("waiting"),
+            },
+        ]
+    )
+    gh.go()
+    assert gh.cancels == []

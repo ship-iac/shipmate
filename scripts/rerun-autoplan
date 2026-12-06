@@ -26,7 +26,7 @@ it, and nothing on stdout:
 6. every job's conclusion is `success`, `skipped` or `failure`: GitHub's re-run of failed jobs
    also re-runs `cancelled` and `timed_out` ones, outside the bound of row 7;
 7. at least one plan cell job of a cell this run planned failed, and every failed job is such a
-   cell job or `plan / summary`;
+   cell job or `shipmate / plan / summary`;
 8. the run's artifacts are listed whole and hold neither `plan.<env>.<slug>` nor
    `cell-summary.<env>.<slug>` of a failed cell (`<slug>` is the stack with `/` as `-`): a
    second upload of either fails;

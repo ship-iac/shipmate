@@ -46,10 +46,15 @@ from _shipmate import (
 
 #: The prefix keeps the gate's pending-apply queue off the plan checks on the same head.
 APPLY_PREFIX = "apply / "
-#: The consumer names its plan-calling job `plan`, and GitHub names a called workflow's
-#: check runs `<caller job> / <callee job>`. `shipmate doctor` reports a job carrying another
-#: name, and `CONTRACT.md` §Check names states it.
-CALLER_PREFIX = "plan / "
+#: The consumer's one job, which calls `entry.yml`. GitHub names a called workflow's jobs and
+#: check runs `<caller job> / <callee job>` at every level, so `entry.yml`'s `plan` job names
+#: `plan.yml`'s jobs `shipmate / plan / <job>`.
+ENTRY_JOB = "shipmate"
+CALLER_PREFIX = f"{ENTRY_JOB} / plan / "
+#: The job-name segments above an engine top-level workflow's own jobs in a `shipmate.yml` run.
+CALLER_DEPTH = 2
+#: A plan job's name prefix in a run created before the entry point.
+PRE_ENTRY_PREFIX = "plan / "
 #: A stage's job name segment, `L<env level>-W<wave>`, under which its cell and stage jobs run.
 STAGE = r"L[0-9]+-W[0-9]+"
 #: A lane's job name segment, `lane <k> of <n>`, under which its stages run; `<n>` counts the lanes.
@@ -97,7 +102,7 @@ def cell_job_name(stack, env):
 
 
 def plan_check_name(stack, env):
-    """The plan cell's check name, `plan / <env> / <stack>`."""
+    """The plan cell's check name, `shipmate / plan / <env> / <stack>`."""
     return CALLER_PREFIX + cell_job_name(stack, env)
 
 
@@ -114,8 +119,8 @@ def cell_part(job_name, stack, env):
 
 
 def level_of(jobs, job_id):
-    """The stage of the listed job `job_id`, its name up to the `STAGE` segment (`apply / run /
-    waves / lane 0 of 2 / L0-W2`): for a cell job, `<stage> / <env> / <stack> / <part>`, or a
+    """The stage of the listed job `job_id`, its name up to the `STAGE` segment (`shipmate / apply /
+    run / waves / lane 0 of 2 / L0-W2`): for a cell job, `<stage> / <env> / <stack> / <part>`, or a
     job directly under the stage. The segment sits at a fixed position from the end, so a caller
     named like a stage cannot shift it. "" when `jobs` does not list it or its name has neither
     shape."""
@@ -130,8 +135,9 @@ def level_of(jobs, job_id):
 
 def stage_prefix(level):
     """The name before the stage segment of `level`, a `level_of` result, which ends in the
-    stage's lane (`apply / run / waves / lane 0 of 2 / L0-W2` -> `apply / run / waves / lane 0 of
-    2`); "" when its last segment is not `STAGE` or nothing precedes it."""
+    stage's lane (`shipmate / apply / run / waves / lane 0 of 2 / L0-W2` ->
+    `shipmate / apply / run / waves / lane 0 of 2`); "" when its last segment is not `STAGE` or
+    nothing precedes it."""
     prefix, _, stage = level.rpartition(" / ")
     return prefix if re.fullmatch(STAGE, stage) else ""
 
@@ -631,6 +637,20 @@ def _deferred_run(repo, listed, run, *, live=False):
     return deferred_runs[key]
 
 
+def predates_entry(jobs):
+    """Whether `jobs` list a job whose name starts `PRE_ENTRY_PREFIX`, which only a run created
+    before the entry point does: every job since starts `ENTRY_JOB`. A live earlier run may list
+    only `plan / claim` or `plan / facts` yet, so any such job counts."""
+    return any(str(j.get("name")).startswith(PRE_ENTRY_PREFIX) for j in jobs)
+
+
+def _refuse_pre_entry(jobs):
+    if predates_entry(jobs):
+        raise ValueError(
+            "the run predates the shipmate entry point; comment `shipmate plan` to re-plan"
+        )
+
+
 def planned(jobs):
     """Whether a plan run planned, from `jobs`: a complete, counted jobs listing
     (`_shipmate.listed_jobs(..., counted=True)`) of a run attempt that has ended, every job of that
@@ -639,9 +659,11 @@ def planned(jobs):
     conclusion did not. A draft-skipped or deferred run lists that job
     `skipped`, a `closed`-event run and a run cancelled before `detect` list none, a run cancelled
     before a runner took `detect` lists it `cancelled`, and a zero-cell plan lists it `success`.
-    Raises `ValueError` when it cannot tell: two such jobs, or one whose `status` is not a str,
-    that is `completed` with a `conclusion` that is not a str, that has not ended, or that
-    ended with an empty conclusion."""
+    Raises `ValueError` when it cannot tell: a run that `predates_entry`, where no such job is no
+    proof, two such jobs, or one whose `status` is not a str, that is `completed` with a
+    `conclusion` that is not a str, that has not ended, or that ended with an empty
+    conclusion."""
+    _refuse_pre_entry(jobs)
     detects = [j for j in jobs if j.get("name") == CALLER_PREFIX + "detect"]
     if len(detects) > 1:
         raise ValueError(f"{len(detects)} jobs are named {CALLER_PREFIX}detect")
@@ -660,7 +682,8 @@ def deferred(jobs):
     """Whether a plan run deferred to an earlier plan of its head, from `jobs`, a listing as
     `planned` takes: exactly one `CALLER_PREFIX + "defer"` job `completed` `success` and exactly
     one `CALLER_PREFIX + "detect"` job `completed` `skipped`. A draft-skipped run lists `defer`
-    skipped. Raises `ValueError` on two jobs of either name."""
+    skipped. Raises `ValueError` on a run that `predates_entry` and on two jobs of either name."""
+    _refuse_pre_entry(jobs)
     found = {}
     for name in ("defer", "detect"):
         matches = [j for j in jobs if j.get("name") == CALLER_PREFIX + name]

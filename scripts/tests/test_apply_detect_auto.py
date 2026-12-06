@@ -1045,7 +1045,7 @@ def test_a_running_ready_run_whose_defer_has_not_ended_refuses_as_newer(tmp_path
     live = {**_READY, "status": "in_progress", "conclusion": None}
     body = json.loads(deferred_in_progress_jobs())
     for job in body["jobs"]:
-        if job["name"] == "plan / defer":
+        if job["name"] == "shipmate / plan / defer":
             job |= {"status": "in_progress", "conclusion": None}
     jobs = {123999: json.dumps(body)}
     assert _refusal(tmp_path, monkeypatch, listing=(_PUSHED, live), jobs=jobs) == (
@@ -1188,8 +1188,8 @@ def test_the_auto_form_refuses_a_live_plan_run_without_waiting(tmp_path, monkeyp
 def test_a_completed_newer_shipmate_plan_run_that_planned_refuses(
     tmp_path, monkeypatch, conclusion
 ):
-    """A failed newer plan whose `plan / detect` succeeded counts: it may have published no
-    record, yet it planned the head again. Mutations: count no completed run; count only
+    """A failed newer plan whose `shipmate / plan / detect` succeeded counts: it may have published
+    no record, yet it planned the head again. Mutations: count no completed run; count only
     completed `success` runs (failure-after-detect applies)."""
     plan = dispatched_plan(NEWER, PR_NUMBER, status="completed", conclusion=conclusion)
     assert _refusal(tmp_path, monkeypatch, plans=[plan], jobs={NEWER: plan_jobs(NEWER)}) == (
@@ -1207,7 +1207,7 @@ def _completed(conclusion="cancelled"):
     [
         pytest.param(
             _completed(),
-            {NEWER: plan_jobs(NEWER, names=["plan / claim", "release"])},
+            {NEWER: plan_jobs(NEWER, names=["shipmate / plan / claim", "shipmate / release"])},
             id="cancelled-before-detect",
         ),
         pytest.param(_completed(), {NEWER: plan_jobs(NEWER, names=[])}, id="cancelled-queued"),
@@ -1254,7 +1254,7 @@ def test_a_shipmate_plan_run_that_does_not_count_applies(tmp_path, monkeypatch, 
         pytest.param(
             {
                 "plans": _completed(),
-                "jobs": {NEWER: plan_jobs(NEWER, names=["plan / claim"], total=2)},
+                "jobs": {NEWER: plan_jobs(NEWER, names=["shipmate / plan / claim"], total=2)},
             },
             id="jobs-count-short",
         ),
@@ -1277,7 +1277,11 @@ def test_a_shipmate_plan_run_that_does_not_count_applies(tmp_path, monkeypatch, 
         pytest.param(
             {
                 "plans": _completed(),
-                "jobs": {NEWER: plan_jobs(NEWER, names=["plan / detect", "plan / detect"])},
+                "jobs": {
+                    NEWER: plan_jobs(
+                        NEWER, names=["shipmate / plan / detect", "shipmate / plan / detect"]
+                    )
+                },
             },
             id="two-detect-jobs",
         ),

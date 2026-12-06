@@ -194,7 +194,12 @@ def test_one_pair_of_words_says_whether_an_auto_environment_changed():
     compared = tuple(s["if"].split("'")[1] for s in job["steps"][-3:-1])
 
     def state(name):
-        jobs = [{"name": "plan / summary", "steps": [{"name": name, "conclusion": "success"}]}]
+        jobs = [
+            {
+                "name": "shipmate / plan / summary",
+                "steps": [{"name": name, "conclusion": "success"}],
+            }
+        ]
         return gs._auto_state(jobs)
 
     printed = (state(gs.AUTO_STEP_YES), state(gs.AUTO_STEP_NO))

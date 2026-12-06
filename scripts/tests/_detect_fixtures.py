@@ -465,8 +465,8 @@ def deferred_jobs():
 
 def deferred_in_progress_jobs():
     """`fixtures/jobs-deferred-in-progress.json`: constructed, not captured. It is
-    `jobs-deferred.json` with one `plan / defer-auto` job added after `plan / defer`,
-    `in_progress` with no conclusion, at the same run attempt: the listing of a deferred
+    `jobs-deferred.json` with one `shipmate / plan / defer-auto` job added after `shipmate / plan /
+    defer`, `in_progress` with no conclusion, at the same run attempt: the listing of a deferred
     ready-for-review run still dispatching. Build its run object with `status: in_progress`."""
     return (
         pathlib.Path(__file__).parent / "fixtures" / "jobs-deferred-in-progress.json"
@@ -475,8 +475,8 @@ def deferred_in_progress_jobs():
 
 def deferred_auto_failed_jobs():
     """`fixtures/jobs-deferred-auto-failed.json`: constructed, not captured. It is
-    `jobs-deferred.json` with one `plan / defer-auto` job added after `plan / defer`,
-    `completed`/`failure`, at the same run attempt. Its job-level `continue-on-error` leaves
+    `jobs-deferred.json` with one `shipmate / plan / defer-auto` job added after `shipmate / plan /
+    defer`, `completed`/`failure`, at the same run attempt. Its job-level `continue-on-error` leaves
     the run `completed`/`success`, so build the run object that way."""
     return (
         pathlib.Path(__file__).parent / "fixtures" / "jobs-deferred-auto-failed.json"
@@ -487,15 +487,15 @@ def plan_jobs(run_id, detect="success", attempt=1, names=None, total=None):
     """The jobs listing body of dispatched plan run `run_id`, shaped like `gh api
     'repos/ship-iac/repo-example-stacks/actions/runs/43638853580/jobs?filter=latest&per_page=100'`
     (2026-11-16) answers it, cut to the keys the engine reads: every job `completed` at run
-    attempt `attempt`, `plan / detect` concluding `detect`, or absent when `detect` is None.
-    `names` replaces the job names, `total` the advertised `total_count`."""
+    attempt `attempt`, `shipmate / plan / detect` concluding `detect`, or absent when `detect` is
+    None. `names` replaces the job names, `total` the advertised `total_count`."""
     rows = [
-        ("plan / claim", "success"),
-        ("release", "skipped"),
-        ("plan / facts", "success"),
-        ("plan / detect", detect),
-        ("plan / dev-eu / stacks/app", "success"),
-        ("plan / summary", "success"),
+        ("shipmate / plan / claim", "success"),
+        ("shipmate / release", "skipped"),
+        ("shipmate / plan / facts", "success"),
+        ("shipmate / plan / detect", detect),
+        ("shipmate / plan / dev-eu / stacks/app", "success"),
+        ("shipmate / plan / summary", "success"),
     ]
     rows = [(n, c) for n, c in rows if c is not None]
     if names is not None:

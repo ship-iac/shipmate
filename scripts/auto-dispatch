@@ -240,10 +240,16 @@ def _ready_run(repo, listed):
     (`apply-gate.ended`), or ended `success`. A reopened or other non-ready run skips
     `defer` and states its own auto line in its plan comment, so a `defer` job that ended
     `skipped`, `cancelled` or `failure`, or none listed, leaves this run to reply. Raises
-    `ValueError` when its jobs cannot be listed."""
+    `ValueError` when its jobs cannot be listed or predate the entry point
+    (`apply-gate.predates_entry`), where no `defer` job is no proof."""
     jobs = listed_jobs(repo, listed["id"], _run, counted=True)
     if jobs is None:
         raise ValueError(f"the jobs of autoplan run {listed['id']} could not be listed")
+    if ag.predates_entry(jobs):
+        raise ValueError(
+            f"autoplan run {listed['id']} predates the shipmate entry point; comment "
+            "`shipmate plan` to re-plan"
+        )
     return any(
         j["name"] == ag.CALLER_PREFIX + "defer"
         and (
