@@ -618,6 +618,27 @@ def test_a_collided_calls_create_whose_delete_is_refused_on_this_runs_commit_is_
     assert gh.drained()
 
 
+def test_an_unsure_create_read_on_this_runs_commit_after_its_refused_delete_is_held(
+    monkeypatch, tmp_path, one_send
+):
+    """The create's call failed and its ref read absent, so it was unsure; the cleanup delete is
+    refused with the ref now on this run's commit: it landed, so it is named held, with no
+    `(may still be held)`. Mutation: flag every refused unsure create outside a collision may
+    still be held (`not (collided and not unread)`) -- the entry gains `(may still be held)`."""
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), "[]", refs((AUTH_REF, NEW)))
+    gh.on(dels((AUTH_REF, NEW)), FAIL)
+    with pytest.raises(SystemExit):
+        _shipmate.run_annotated(
+            lambda: _main(monkeypatch, tmp_path, "acquire", gh, _cells(AUTH)), refusal_output=True
+        )
+    assert github_outputs(tmp_path / "out") == {
+        "refusal": f"could not lock 1 cell(s) of pull request #7: {WHY_502}; 1 cell lock(s) left: "
+        f"{AUTH_REF} of `dev` / `stacks/auth`; {REMEDY}"
+    }
+    assert gh.drained()
+
+
 def test_acquire_cli_refuses_with_ghs_text_once_the_chunk_stays_at_its_source(
     monkeypatch, tmp_path, one_send
 ):
