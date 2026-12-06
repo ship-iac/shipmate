@@ -478,6 +478,7 @@ def _rollback(
             refused += _delete(repo, groups[0], run, deadline, spare, confirmed)[1]
             groups.pop(0)
     except SystemExit as exc:
+        unfreed += [(lock, False) for lock, _ in refused]
         unfreed += [(lock, True) for group in groups for lock in group]
         return f"{reason}\n{exc.code}"
     unfreed += [(lock, False) for lock, _ in refused]
@@ -708,7 +709,8 @@ def _left_refusal(reason, pr, unfreed):
     kept = 0
     while kept < len(names) and len(", ".join(names[: kept + 1])) <= room:
         kept += 1
-    listed = " ".join(filter(None, [", ".join(names[:kept]), more(len(names) - kept)]))
+    tail = more(len(names) - kept) if kept < len(names) else ""
+    listed = " ".join(filter(None, [", ".join(names[:kept]), tail]))
     return f"{cause}{head}{listed}{remedy}"
 
 

@@ -939,6 +939,32 @@ def test_rollback_reads_the_repository_id_once_for_every_lock(sleeps, chunk_of_o
     )
 
 
+def test_a_lock_left_refusal_whose_one_lock_fits_after_the_cut_has_no_tail():
+    """A 4000-character cause and one lock: the cause is cut to fit it, and no `and 0 more`
+    tail follows. Mutation: append the tail whatever the count -- `and 0 more` appears."""
+    got = cl._left_refusal("::error::" + "c" * 4000, PR, [(lock(AUTH_REF, NEW), False)])
+    assert got == (
+        f"{'c' * 3650}...; 1 cell lock(s) left: {AUTH_REF} of `dev` / `stacks/auth`; {REMEDY}"
+    )
+
+
+def test_rollback_keeps_the_first_groups_refused_locks_when_the_second_raises(monkeypatch):
+    """Mutation: drop the refused locks from `_rollback`'s `except` -- the first group's
+    lock is missing from the out-list."""
+    first, edge, unfreed = TWO_LOCKS[0], lock(EDGE_REF, NEW, stack="stacks/edge"), []
+    answers = [([], [(first, "why")]), SystemExit("::error::boom")]
+
+    def delete(repo, locks, run, deadline, spare=None, confirmed=None):
+        answer = answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(cl, "_delete", delete)
+    cleaned = cl._rollback(REPO, [first], "::error::why", Gh(), FAR, unsure=[edge], unfreed=unfreed)
+    assert (cleaned, unfreed) == ("::error::why\n::error::boom", [(first, False), (edge, True)])
+
+
 def test_pr_state_retries_a_transient_failure(sleeps):
     """Mutation: call `run([...])` without `retried` -- the read refuses."""
     gh = Gh().on(PR_STATE_READ, BAD_GATEWAY, OPEN)
