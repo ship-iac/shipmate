@@ -97,7 +97,7 @@ def _lane(job):
     """`(k, n)` when `job` runs in lane `k` of `n` of the call, its name starting
     `shipmate / apply / run / waves / lane <k> of <n> / `; else None."""
     segments = _segments(job)
-    if len(segments) < 3 or segments[:2] != ["run", "waves"]:
+    if len(segments) < 4 or segments[:2] != ["run", "waves"]:
         return None
     if not re.fullmatch(ag.LANE, segments[2]):
         return None

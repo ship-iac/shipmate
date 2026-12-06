@@ -359,7 +359,8 @@ def check_url(cell, checks, run_url):
 
     Name is built FORWARD from the cell's (stack, environment) — the CONTRACT check-name
     grammar; never parsed back. Falls back to the workflow-run URL when the name is absent
-    (a consumer file whose plan-calling job is not named `plan`).
+    (a check named outside the entry job, such as one from a run created before the entry
+    point).
     """
     run = checks.get(ag.plan_check_name(cell["stack"], cell["environment"]))
     return run["html_url"] if run and run.get("html_url") else run_url

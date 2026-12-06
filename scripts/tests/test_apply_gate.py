@@ -1894,13 +1894,13 @@ def test_newer_plan_names_a_counted_run_over_an_incomplete_listing():
     assert ag.newer_plan([], True) is None
 
 
-_FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 _PREDATES = "the run predates the shipmate entry point; comment `shipmate plan` to re-plan"
 
 
 def _raw_jobs(kind):
-    """The jobs of raw capture `fixtures/jobs-<kind>.json`, named before the entry point."""
-    return json.loads((_FIXTURES / f"jobs-{kind}.json").read_text(encoding="utf-8"))["jobs"]
+    """The jobs of `fixtures/jobs-<kind>.json`: a raw capture named before the entry point, or
+    a `-router` copy of one."""
+    return json.loads((_JOBS_DIR / f"jobs-{kind}.json").read_text(encoding="utf-8"))["jobs"]
 
 
 def _claim_and_facts():
@@ -1932,7 +1932,7 @@ def _probe_router_names():
     reusable workflows, listed `<name> TAB <status> TAB <conclusion> TAB <seconds>` under a
     `## <workflow>@<sha>` header, skipped rows and a re-run attempt included."""
     names, entry = [], False
-    for line in (_FIXTURES / "jobs-router-probe.txt").read_text(encoding="utf-8").splitlines():
+    for line in (_JOBS_DIR / "jobs-router-probe.txt").read_text(encoding="utf-8").splitlines():
         if line.startswith("## "):
             entry = line.startswith("## probe-entry@")
         elif entry and "\t" in line:

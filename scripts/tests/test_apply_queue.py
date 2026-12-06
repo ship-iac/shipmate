@@ -1354,3 +1354,11 @@ def test_a_run_of_another_job_shape_is_kept(gh, caller):
     )
     gh.go()
     assert gh.cancels == []
+
+
+def test_a_bare_lane_job_is_no_lane():
+    """`_lane` reads a job under a lane, not one named the lane itself. Mutation: `_lane` bound
+    `len(segments) < 3` -- the bare row reads `(0, 1)`, red."""
+    lane = "shipmate / apply / run / waves / lane 0 of 1"
+    assert aq._lane({"name": lane}) is None
+    assert aq._lane({"name": f"{lane} / L0-W0 / entry"}) == (0, 1)

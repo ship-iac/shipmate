@@ -98,15 +98,16 @@ def test_only_the_engine_cell_checks_are_mirrored():
     `apply` or `deploy` there says an apply was skipped for this commit, which is not
     what happened and not what the reviewer is being asked to read.
 
-    Mutation: drop the prefix filter from `bodies`, and the four skipped router rows below are
+    Mutation: drop the prefix filter from `bodies`, and the five skipped router rows below are
     mirrored too.
     """
     lines = _lines(
         _check("shipmate / plan / dev-eu / stacks/network"),
-        _check("comment", conclusion="skipped"),
-        _check("deploy", conclusion="skipped"),
-        _check("apply", conclusion="skipped"),
-        _check("unlock", conclusion="skipped"),
+        _check("shipmate / comment", conclusion="skipped"),
+        _check("shipmate / deploy", conclusion="skipped"),
+        _check("shipmate / apply", conclusion="skipped"),
+        _check("shipmate / unlock", conclusion="skipped"),
+        _check("shipmate / release", conclusion="skipped"),
     )
     got = [b["name"] for b in mc.bodies(lines, SUITE, HEAD)]
     assert got == ["shipmate / plan / dev-eu / stacks/network"], (
