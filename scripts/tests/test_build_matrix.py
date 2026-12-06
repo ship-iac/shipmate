@@ -4501,7 +4501,7 @@ def test_behind_report_marks_the_stacks_the_base_changed_since_the_branch(git_re
 def test_behind_report_lists_each_commit_once_and_counts_the_rest(git_repo, monkeypatch):
     """Five base commits touch `stacks/a`, the newest also `stacks/b`; `stacks/a` plans in two
     environments. Each cell names its three newest commits under its own path and counts the
-    rest, and `commits` maps exactly the listed shas, once each, subject cut to 72 characters.
+    rest, and `commits` maps exactly the listed shas, once each, an 80-character subject whole.
 
     Mutation: swap `since` and `tip` in the log range -- no commit, red.
     Mutation: drop the path limit -- `stacks/b` lists `stacks/a`'s commits, red.
@@ -4526,7 +4526,7 @@ def test_behind_report_lists_each_commit_once_and_counts_the_rest(git_repo, monk
         "base": "main",
         "tip": tip,
         "since": since,
-        "commits": {newest[0]: "x" * 72, newest[1]: "a 3", newest[2]: "a 2"},
+        "commits": {newest[0]: "x" * 80, newest[1]: "a 3", newest[2]: "a 2"},
         "cells": [
             {"stack": "stacks/a", "environment": "dev", **a_row},
             {"stack": "stacks/a", "environment": "prod", **a_row},
@@ -4709,14 +4709,14 @@ def test_a_plan_with_no_base_branch_refuses_before_any_read(monkeypatch, tmp_pat
 
 def _sized_report(cells=256, path=100, env=30):
     """A behind report of `cells` cells with `path`-character stack paths and `env`-character
-    environments, each naming the same three base commits with 72-character subjects."""
+    environments, each naming the same three base commits with 120-character subjects."""
     shas = ["abcdef1", "abcdef2", "abcdef3"]
     row = {"cause": "changed", "shas": shas, "more": 9}
     return {
         "base": "main",
         "tip": "t" * 40,
         "since": "s" * 40,
-        "commits": dict.fromkeys(shas, "x" * 72),
+        "commits": dict.fromkeys(shas, "x" * 120),
         "cells": [
             {"stack": f"{i:03d}".ljust(path, "s"), "environment": "e" * env, **row}
             for i in range(cells)
@@ -4725,12 +4725,80 @@ def _sized_report(cells=256, path=100, env=30):
 
 
 def test_the_largest_plan_of_behind_cells_fits_under_the_cap():
-    """256 behind cells with 100-character paths serialize under 100 KiB (58,248 bytes).
+    """256 behind cells with 100-character paths serialize under 100 KiB (58,392 bytes).
 
     Mutation: set `BEHIND_CAP` to 50 KiB -- the report refuses, red."""
     text = bm.behind_output(_sized_report())
     assert json.loads(text) == _sized_report()
     assert len(text.encode()) <= 100 * 1024 == bm.BEHIND_CAP
+
+
+def _distinct_report(cells, subject=120):
+    """A behind report of `cells` cells with 30-character stack paths and 10-character
+    environments, each naming three commits of its own with `subject`-character subjects."""
+    rows = [
+        {
+            "stack": f"{i:03d}".ljust(30, "s"),
+            "environment": "e" * 10,
+            "cause": "changed",
+            "shas": [f"{i:03d}{j:04d}" for j in range(3)],
+            "more": 9,
+        }
+        for i in range(cells)
+    ]
+    return {
+        "base": "main",
+        "tip": "t" * 40,
+        "since": "s" * 40,
+        "commits": {sha: "x" * subject for r in rows for sha in r["shas"]},
+        "cells": rows,
+    }
+
+
+def test_behind_cells_of_distinct_commits_refuse_past_191():
+    """191 cells each naming three commits of its own with 120-character subjects fit under the
+    cap (102,322 bytes); 192 refuse.
+
+    Mutation: build the fixture with 121-character subjects -- 191 cells refuse, red."""
+    assert json.loads(bm.behind_output(_distinct_report(191))) == _distinct_report(191)
+    with pytest.raises(SystemExit):
+        bm.behind_output(_distinct_report(192))
+
+
+def test_a_subject_of_at_most_120_characters_is_kept_whole():
+    """Mutation: set `SUBJECT_CAP` back to 72 -- the squash subject is cut, red.
+    Mutation: compare with `<` for `<=` -- the 120-character subject is cut, red."""
+    squash = "fix(plan): cut a long commit subject at a word boundary in a comment (#1209)"
+    exact = "x" * 115 + " abcd"
+    assert [bm._subject(squash), bm._subject(exact)] == [squash, exact]
+
+
+def test_a_long_subject_is_cut_before_its_last_word_in_the_first_120_characters():
+    """The raw 120-character cut of the first subject lands inside `(#1209)`. The second has its
+    only whitespace, a tab, at index 119. The third is 121 characters; the fourth has no
+    whitespace in its first 120.
+
+    Mutation: cut at 120 with no word boundary -- the first keeps `(#1`, red.
+    Mutation: drop the trailing-whitespace strip -- the first keeps two spaces, red.
+    Mutation: find the last `' '` instead of any whitespace -- the second is `…` alone, red.
+    Mutation: return the raw 120-character slice when no whitespace is found -- the fourth is
+    120 `x`, red."""
+    words = (
+        "feat(plan): render the behind report for every changed cell of a plan and name each "
+        "base commit by its own subject"
+    )
+    subjects = [
+        words + "   (#1209) today",
+        "y" * 119 + "\t" + "z" * 10,
+        "x" * 115 + " abcde",
+        "x" * 130,
+    ]
+    assert [bm._subject(s) for s in subjects] == [
+        words + "…",
+        "y" * 119 + "…",
+        "x" * 115 + "…",
+        "…",
+    ]
 
 
 def test_a_behind_value_over_the_cap_refuses_and_writes_none(monkeypatch, tmp_path):
