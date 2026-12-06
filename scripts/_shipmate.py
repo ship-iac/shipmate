@@ -268,7 +268,8 @@ def no_retries():
 RATE_LIMIT_WAIT = 60
 #: The waits one process may spend across all its `rate_limit_wait` callers.
 RATE_LIMIT_WAITS = 3
-_rate_limit_waits = 0
+#: The waits `rate_limit_wait` spent from that budget in this process.
+rate_limit_spent = {"waits": 0}
 #: `apply-gate`'s deferred verdict per `(repo, run id, run attempt)` of an ended autoplan run.
 #: It lives here, the one module every loaded script shares, so each process reads once.
 deferred_runs = {}
@@ -288,13 +289,12 @@ def rate_limit_wait(exc, spare=None):
     (`is_rate_limited`) with a wait left in the process's budget of `RATE_LIMIT_WAITS`. When it
     was, one wait is spent: noted as one `::notice::` on stderr, then slept (`RATE_LIMIT_WAIT`).
     `spare`, a one-item list, counts the caller's own waits beside the budget, spent first."""
-    global _rate_limit_waits
     if not is_rate_limited(exc):
         return False
     if spare and spare[0] > 0:
         spare[0] -= 1
-    elif _rate_limit_waits < RATE_LIMIT_WAITS:
-        _rate_limit_waits += 1
+    elif rate_limit_spent["waits"] < RATE_LIMIT_WAITS:
+        rate_limit_spent["waits"] += 1
     else:
         return False
     write = str(exc.code).removeprefix("::error::").splitlines()[0]

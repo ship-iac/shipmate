@@ -766,7 +766,7 @@ def test_one_cleanup_wait_is_shared_by_the_create_and_reentry_deletes(ticks, mon
     (`on_new` for `gone`) -- the message claims AUTH released; drop the out-list from
     `_fence_reentered`'s delete -- no `refusal` attribute; drop `left` from that delete -- the
     log ends without the remedy."""
-    monkeypatch.setattr(_shipmate, "_rate_limit_waits", _shipmate.RATE_LIMIT_WAITS)
+    monkeypatch.setitem(_shipmate.rate_limit_spent, "waits", _shipmate.RATE_LIMIT_WAITS)
     gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
     gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), BAD_GATEWAY)
     after = refs((AUTH_REF, NEW), (DNS_REF, NEW))
@@ -893,7 +893,7 @@ def test_a_502_then_a_throttle_without_a_wait_still_cleans_the_create(ticks, mon
     """Budget spent. Send 1 answers 502 and reads back absent; send 2 is throttled with no wait
     left. The 502 may still land, so the create gets its conditional delete. Mutation: judge by
     the last failed call alone (`only[0] = throttled`) -- the delete is never sent."""
-    monkeypatch.setattr(_shipmate, "_rate_limit_waits", _shipmate.RATE_LIMIT_WAITS)
+    monkeypatch.setitem(_shipmate.rate_limit_spent, "waits", _shipmate.RATE_LIMIT_WAITS)
     gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY, THROTTLED)
     gh.on(listing("shipmate/locks/dev/"), "[]", "[]").on(dels((AUTH_REF, NEW)), APPLIED)
     with pytest.raises(SystemExit) as exc:
@@ -910,7 +910,7 @@ def test_a_502_then_a_throttle_refused_by_another_holder_still_cleans_the_create
 ):
     """As above, but send 2's read-back finds #12 holding AUTH. Mutation: judge by the last
     failed call alone (`only[0] = throttled`) -- the conditional delete is never sent."""
-    monkeypatch.setattr(_shipmate, "_rate_limit_waits", _shipmate.RATE_LIMIT_WAITS)
+    monkeypatch.setitem(_shipmate.rate_limit_spent, "waits", _shipmate.RATE_LIMIT_WAITS)
     gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY, THROTTLED)
     held = refs((AUTH_REF, HELD))
     gh.on(listing("shipmate/locks/dev/"), "[]", held, held)
@@ -2080,7 +2080,7 @@ def test_a_secondary_limit_is_read_back_then_waited_out_once(ticks, capsys):
 def test_a_secondary_limit_with_the_process_budget_spent_refuses_with_ghs_text(ticks, monkeypatch):
     """The budget is the one `create_retried` draws on. Mutation: count waits in `_send` alone
     (its own counter) -- it waits and resends, an unexpected call."""
-    monkeypatch.setattr(_shipmate, "_rate_limit_waits", _shipmate.RATE_LIMIT_WAITS)
+    monkeypatch.setitem(_shipmate.rate_limit_spent, "waits", _shipmate.RATE_LIMIT_WAITS)
     gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), THROTTLED)
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     why = (
