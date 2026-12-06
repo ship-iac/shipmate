@@ -618,9 +618,9 @@ def acquire(repo, cells, pr: int, acquisition: str, *, run=_run) -> list[Lock]:
     every chunk whose first call started (`_send_all`), the failing one included, until
     `CLEANUP_DEADLINE` past that deadline: each create is deleted on the new commit
     (`_abandon`), and each re-entry stays for the fence, which deletes it only on a confirmed
-    close. The refusal stays `Refused` only when the refusal it caught was one and the cleanup
-    added no error. When a cleanup or fence leaves a lock, the refusal carries the `refusal`
-    output `_left_refusal` writes."""
+    close, and on a merge only when its apply check is not pending. The refusal stays `Refused`
+    only when the refusal it caught was one and the cleanup added no error. When a cleanup or
+    fence leaves a lock, the refusal carries the `refusal` output `_left_refusal` writes."""
     todo = {ref_name(_env(c["environment"]), c["stack"]): c for c in cells}
     if not todo:
         return []
@@ -759,16 +759,17 @@ def _abandon(repo, pr, sent, unsure, mine, reason, run, deadline, unfreed):
 def _fence_reentered(repo, pr, reentered, reason, run, budget, unconfirmed, unfreed):
     """`reason`, joined with the fence over `reentered`, (lock on the new commit, its earlier
     sha) pairs whose call may or may not have applied. On a confirmed close each ref is read
-    afresh and deleted when it holds this run's commit; one still on its earlier commit is named
-    and left to the pull request's own release, which applies the merge's pending-check rule.
-    Open, unreadable, or unread, each is kept: deleting on a guess frees a cell `pr` may still
-    hold. The message names what the read-back and the deletes found. `budget` is the cleanup's
-    `(deadline, spare)`. `unconfirmed`: None when the cleanup before it had no create or named
-    a lock left, else the creates no successful delete call confirmed released (a ref read
-    absent after a failed call may be a create that lands later). `unfreed` gets each lock left:
-    each unconfirmed create named may still be held, and each fence delete refused."""
+    afresh and deleted when it holds this run's commit, unless `_merge_kept` keeps it; one still
+    on its earlier commit is named and left to the pull request's own release, which applies the
+    merge's pending-check rule. Open, unreadable, or unread, each is kept: deleting on a guess
+    frees a cell `pr` may still hold. The message names what the read-back and the deletes found.
+    `budget` is the cleanup's `(deadline, spare)`. `unconfirmed`: None when the cleanup before it
+    had no create or named a lock left, else the creates no successful delete call confirmed
+    released (a ref read absent after a failed call may be a create that lands later). `unfreed`
+    gets each lock left: each unconfirmed create named may still be held, and each fence delete
+    refused."""
     try:
-        closed = _closed(repo, pr, [lock for lock, _ in reentered], run)
+        closed, state, merged_at = _closed(repo, pr, [lock for lock, _ in reentered], run)
     except SystemExit as exc:
         kept = "the cell locks it re-entered are kept"
         if unconfirmed == []:
@@ -793,7 +794,9 @@ def _fence_reentered(repo, pr, reentered, reason, run, budget, unconfirmed, unfr
             f"; {', '.join(earlier)} still hold(s) the pull request's earlier lock, left to its "
             "release"
         )
-    return f"{reason}\n{_deleted(repo, on_new, head, run, *budget, unfreed=unfreed)}"
+    kept, note = _merge_kept(repo, state, merged_at, on_new, run)
+    doomed = [lock for lock in on_new if lock not in kept]
+    return f"{reason}\n{_deleted(repo, doomed, head + note, run, *budget, unfreed=unfreed)}"
 
 
 def _when(stamp):
@@ -823,16 +826,39 @@ def _pr_state(repo, pr, run):
 
 
 def _closed(repo, pr, locks, run):
-    """None when `pr` is open and was last closed before each of `locks` was committed, else the
-    error naming its state. Raises when the state cannot be read (`_pr_state`)."""
-    state, closes, _ = _pr_state(repo, pr, run)
+    """`(error, state, head)`: error None when `pr` is open and was last closed before each of
+    `locks` was committed, else naming its state; `state` and `head` as `_pr_state` read them.
+    Raises when the state cannot be read (`_pr_state`)."""
+    state, closes, head = _pr_state(repo, pr, run)
     if state == "OPEN" and all(c < _when(lock.committed_at) for c in closes for lock in locks):
-        return None
+        return None, state, head
     last = closes[-1].isoformat() if closes else "never"
-    return (
+    error = (
         f"::error::pull request #{pr} was closed while this run acquired its cell locks (state "
         f"{state}, last closed {last})"
     )
+    return error, state, head
+
+
+def _merge_kept(repo, state, head, reentered, run):
+    """`(locks of reentered to keep, note)` after a confirmed close in `state` at `head`. Merged,
+    each re-entry whose apply check is pending on `head` is kept, as the merge release keeps it;
+    a read that fails, is incomplete or malformed, or an empty `SHIPMATE_APP_ID` keeps them all.
+    No re-entry or not merged: nothing is read or kept."""
+    if state != "MERGED" or not reentered:
+        return [], ""
+    try:
+        lines = check_runs(repo, head, run=run, counted=True).splitlines()
+        pending = pending_names(lines, os.environ.get("SHIPMATE_APP_ID", ""))
+    except (SystemExit, LookupError, TypeError, ValueError, AttributeError):
+        return list(reentered), (
+            "; the merged head's apply checks could not be read; the locks it re-entered are kept"
+        )
+    kept = [lock for lock in reentered if ag.check_name(lock.stack, lock.env) in pending]
+    if not kept:
+        return [], ""
+    refs = ", ".join(lock.ref for lock in kept)
+    return kept, f"; {refs} kept: their apply check is pending on the merged head"
 
 
 def fence_open(
@@ -840,20 +866,24 @@ def fence_open(
 ):
     """Refuse unless `pr` is open and was last closed before each lock in `acquired` was
     committed: a commit made before a close and installed after a reopen fails this. A
-    confirmed close deletes every lock in `acquired`. An unreadable state deletes only
-    `created`: deleting a re-entered lock on a guess frees a cell `pr` may still hold. Deletes
-    run until `deadline` (a `_clock` reading); the refusal names the refs they released and,
-    separately, each lock left, which `unfreed`, when given, also gets (`_deleted`)."""
+    confirmed close deletes every lock in `acquired` but, once merged, each re-entry
+    `_merge_kept` keeps. An unreadable state deletes only `created`: deleting a re-entered lock on
+    a guess frees a cell `pr` may still hold. Deletes run until `deadline` (a `_clock` reading);
+    the refusal names the refs they released and, separately, each lock left, which `unfreed`,
+    when given, also gets (`_deleted`)."""
     if not acquired:
         return
     try:
-        closed = _closed(repo, pr, acquired, run)
+        closed, state, head = _closed(repo, pr, acquired, run)
     except SystemExit as exc:
         head = f"{exc.code}; the cell locks it re-entered are kept"
         cleaned = _deleted(repo, created, head, run, deadline, left=_left(pr), unfreed=unfreed)
         raise SystemExit(cleaned) from None
     if closed:
-        raise SystemExit(_deleted(repo, acquired, closed, run, deadline, unfreed=unfreed))
+        reentered = [lock for lock in acquired if lock not in created]
+        kept, note = _merge_kept(repo, state, head, reentered, run)
+        doomed = [lock for lock in acquired if lock not in kept]
+        raise SystemExit(_deleted(repo, doomed, closed + note, run, deadline, unfreed=unfreed))
 
 
 def release(repo, pr: int, *, pending=None, closed_at=None, run=_run):

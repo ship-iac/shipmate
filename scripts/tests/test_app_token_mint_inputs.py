@@ -237,7 +237,7 @@ _MINT_INPUTS = {
     ("actions/drift-issues/action.yml", "token"): _composite(issues="write"),
     ("actions/gate-refresh/action.yml", "token"): _composite(checks="read", statuses="write"),
     ("actions/lock-acquire/action.yml", "token"): _composite(
-        contents="write", pull_requests="read"
+        contents="write", checks="read", pull_requests="read"
     ),
     ("actions/lock-release/action.yml", "token"): _composite(
         contents="write", checks="read", pull_requests="read"
@@ -261,8 +261,9 @@ _MINT_INPUTS = {
 
 def test_every_mint_requests_exactly_its_permissions_for_this_repository():
     """Mutations: delete `permission-actions: write` from `actions/dispatch`; change
-    `lock-acquire`'s `pull-requests` to `write`; put `owner: ${{ github.repository_owner }}` back
-    on `base-push-plan`; add `owner:` alone to `gate-refresh`; add `enterprise: x` to `claim`'s
-    mint; add `.github/workflows/x.yaml` holding a raw mint with no `permission-*`."""
+    `lock-acquire`'s `pull-requests` to `write`; drop `lock-acquire`'s `permission-checks`;
+    put `owner: ${{ github.repository_owner }}` back on `base-push-plan`; add `owner:` alone to
+    `gate-refresh`; add `enterprise: x` to `claim`'s mint; add `.github/workflows/x.yaml` holding a
+    raw mint with no `permission-*`."""
     found = {(label, step.get("id")): dict(step.get("with") or {}) for label, step in _mint_steps()}
     assert found == _MINT_INPUTS

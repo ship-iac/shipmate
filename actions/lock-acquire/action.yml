@@ -35,6 +35,7 @@ runs:
         client-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
         permission-contents: write
+        permission-checks: read
         permission-pull-requests: read
     - name: Acquire the cell locks
       id: a
@@ -43,4 +44,5 @@ runs:
         GH_TOKEN: ${{ steps.token.outputs.token }}
         SHIPMATE_CELLS: ${{ inputs.cells }}
         SHIPMATE_PR_NUMBER: ${{ inputs.pr-number }}
+        SHIPMATE_APP_ID: ${{ inputs.app-id }}
       run: exec python3 "$GITHUB_ACTION_PATH/../../scripts/cell-lock" acquire

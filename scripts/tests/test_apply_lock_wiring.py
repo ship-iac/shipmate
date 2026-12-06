@@ -164,3 +164,15 @@ def test_the_lock_acquire_action_declares_exactly_these_outputs():
     """Mutations: delete the `refused_by_rule` output; read it from `steps.l` for `steps.a`;
     read `refusal` from `steps.l`."""
     assert action_yaml("lock-acquire")["outputs"] == _LOCK_ACQUIRE_OUTPUTS
+
+
+def test_the_lock_acquire_step_passes_exactly_this_env():
+    """`SHIPMATE_APP_ID` filters the merged head's pending checks in the close check.
+    Mutation: drop `SHIPMATE_APP_ID` from the step's `env`."""
+    (step,) = [s for s in action_yaml("lock-acquire")["runs"]["steps"] if s.get("id") == "a"]
+    assert step["env"] == {
+        "GH_TOKEN": "${{ steps.token.outputs.token }}",
+        "SHIPMATE_CELLS": "${{ inputs.cells }}",
+        "SHIPMATE_PR_NUMBER": "${{ inputs.pr-number }}",
+        "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
+    }

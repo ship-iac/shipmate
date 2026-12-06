@@ -985,7 +985,8 @@ def test_pr_state_retries_a_transient_failure(sleeps):
 )
 def test_the_fence_refuses_and_deletes_every_installed_lock(state, closed):
     """Mutations: check `state` only (reopened-after-commit passes); compare the close `<=` the
-    commit (closed-same-second passes); raise without the rollback (no delete is sent)."""
+    commit (closed-same-second passes); raise without the rollback (no delete is sent); apply the
+    merge's pending-check filter whatever the state (the check read is an unexpected call)."""
     installed = [lock(AUTH_REF, NEW), lock(DNS_REF, OTHER, stack="stacks/dns")]
     gh = Gh().on(PR_STATE_READ, _pr_state(state, closed + "Z")).on(REPO_ID_READ, REPO_ID)
     gh.on(dels((AUTH_REF, NEW), (DNS_REF, OTHER)), APPLIED)
@@ -1194,7 +1195,9 @@ def test_a_chunk_of_unknown_outcome_is_cleaned_and_fenced_on_this_runs_commit_on
 ):
     """The call's read-back fails, so AUTH may sit on either commit; only this run's commit is
     deleted. Mutations: extend `sent` only after `_send` returns (no cleanup or fence is sent);
-    delete a re-entry on its earlier commit too (not-applied's delete is an unexpected call)."""
+    delete a re-entry on its earlier commit too (not-applied's delete is an unexpected call);
+    apply the merge's pending-check filter whatever the state (applied's check read is
+    unexpected)."""
     gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
     gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), BAD_GATEWAY)
     gh.on(listing("shipmate/locks/dev/"), FAIL, refs((AUTH_REF, at), (DNS_REF, NEW)))
@@ -1218,6 +1221,186 @@ def test_a_confirmed_close_whose_fresh_read_fails_keeps_the_reentries():
     assert exc.value.code == (
         f"{DNS_REFUSAL}\n{CLOSED_TEXT}; the locks it re-entered are kept\n{UNREAD}"
     )
+    assert gh.drained()
+
+
+MERGED_11 = _pr_state("MERGED", "2026-10-24T11:00:00Z")
+MERGED_TEXT = CLOSED_TEXT.replace("state CLOSED", "state MERGED")
+MERGED_CHECKS = [
+    "gh",
+    "api",
+    f"repos/{REPO}/commits/{MERGED_HEAD}/check-runs?filter=all&per_page=100&page=1",
+]
+PENDING_KEPT = "kept: their apply check is pending on the merged head"
+CHECKS_UNREAD = "the merged head's apply checks could not be read; the locks it re-entered are kept"
+
+
+def _checks(*runs, total=None):
+    """One page of the merged head's check-run listing holding `runs`."""
+    return json.dumps({"total_count": len(runs) if total is None else total, "check_runs": runs})
+
+
+def _apply(stack, status, conclusion, run_id=1, app=99):
+    name = f"apply / dev / {stack}"
+    run = {"name": name, "status": status, "conclusion": conclusion, "id": run_id}
+    return {**run, "app": {"id": app}}
+
+
+@pytest.fixture
+def merged_env(monkeypatch):
+    """The App id set and `SHIPMATE_HEAD_SHA` naming HEAD, a commit other than the merged one."""
+    monkeypatch.setenv("SHIPMATE_APP_ID", "99")
+    monkeypatch.setenv("SHIPMATE_HEAD_SHA", HEAD)
+
+
+EDGE_NEW = lock(EDGE_REF, NEW, stack="stacks/edge")
+AUTH_NEW = lock(AUTH_REF, NEW)
+DNS_NEW = lock(DNS_REF, NEW, stack="stacks/dns")
+
+
+def test_a_merged_close_keeps_a_pending_reentry_and_deletes_the_rest(merged_env):
+    """AUTH and DNS re-entered, EDGE created; AUTH and EDGE pending on the merged head, DNS done.
+    A newer queued DNS check and a newer done AUTH check from another App are ignored, and
+    `SHIPMATE_HEAD_SHA`'s checks are never served. Mutations, each red: delete every acquired
+    lock on any close; keep a pending create too (EDGE's delete is missing); read the checks of
+    `SHIPMATE_HEAD_SHA` (an unexpected call); drop the App filter (AUTH is deleted, DNS kept)."""
+    gh = Gh().on(PR_STATE_READ, MERGED_11)
+    gh.on(
+        MERGED_CHECKS,
+        _checks(
+            _apply("stacks/auth", "queued", None),
+            _apply("stacks/auth", "completed", "success", run_id=5, app=15368),
+            _apply("stacks/dns", "completed", "success"),
+            _apply("stacks/dns", "queued", None, run_id=5, app=15368),
+            _apply("stacks/edge", "queued", None),
+        ),
+    )
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((EDGE_REF, NEW), (DNS_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.fence_open(REPO, PR, [EDGE_NEW, AUTH_NEW, DNS_NEW], [EDGE_NEW], run=gh, deadline=FAR)
+    assert exc.value.code == (
+        f"{MERGED_TEXT}; {AUTH_REF} {PENDING_KEPT}; {EDGE_REF}, {DNS_REF} released"
+    )
+    assert gh.drained()
+
+
+def test_a_merged_close_whose_reentries_are_all_pending_deletes_nothing(merged_env):
+    """Mutation: invert the filter (keep the done re-entries) -- AUTH's delete is an unexpected
+    call."""
+    gh = Gh().on(PR_STATE_READ, MERGED_11)
+    gh.on(MERGED_CHECKS, _checks(_apply("stacks/auth", "in_progress", None)))
+    with pytest.raises(SystemExit) as exc:
+        cl.fence_open(REPO, PR, [AUTH_NEW], [], run=gh, deadline=FAR)
+    assert exc.value.code == f"{MERGED_TEXT}; {AUTH_REF} {PENDING_KEPT}"
+    assert gh.drained()
+
+
+def test_a_merged_close_with_creates_only_reads_no_check(monkeypatch):
+    """No App id is needed. Mutation: read the checks whatever the re-entries (an unexpected
+    call)."""
+    monkeypatch.delenv("SHIPMATE_APP_ID", raising=False)
+    gh = Gh().on(PR_STATE_READ, MERGED_11).on(REPO_ID_READ, REPO_ID)
+    gh.on(dels((EDGE_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.fence_open(REPO, PR, [EDGE_NEW], [EDGE_NEW], run=gh, deadline=FAR)
+    assert exc.value.code == f"{MERGED_TEXT}; {EDGE_REF} released"
+    assert gh.drained()
+
+
+def test_a_merged_close_with_nothing_pending_deletes_every_lock(merged_env):
+    """Mutation: keep every re-entry on a merge -- no delete is sent."""
+    gh = Gh().on(PR_STATE_READ, MERGED_11)
+    gh.on(
+        MERGED_CHECKS,
+        _checks(
+            _apply("stacks/auth", "completed", "success"),
+            _apply("stacks/dns", "completed", "neutral"),
+        ),
+    )
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, NEW), (DNS_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.fence_open(REPO, PR, [AUTH_NEW, DNS_NEW], [], run=gh, deadline=FAR)
+    assert exc.value.code == f"{MERGED_TEXT}; {AUTH_REF}, {DNS_REF} released"
+    assert gh.drained()
+
+
+_UNREADABLE_CHECKS = [
+    pytest.param("99", FAIL, id="read-fails"),
+    pytest.param("99", _checks(_apply("stacks/auth", "queued", None), total=2), id="short"),
+    pytest.param(
+        "99", _checks({"name": "apply / dev / stacks/auth", "id": 1, "app": {"id": 99}}), id="row"
+    ),
+    pytest.param("", _checks(_apply("stacks/auth", "queued", None)), id="no-app-id"),
+]
+
+
+@pytest.mark.parametrize(("app_id", "listing"), _UNREADABLE_CHECKS)
+def test_a_merged_close_with_unreadable_checks_keeps_every_reentry(monkeypatch, app_id, listing):
+    """AUTH re-entered and EDGE created: EDGE is still deleted. Mutation: read an unreadable
+    listing as no pending check -- AUTH's delete is an unexpected call."""
+    monkeypatch.setenv("SHIPMATE_APP_ID", app_id)
+    gh = Gh().on(PR_STATE_READ, MERGED_11).on(MERGED_CHECKS, listing)
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((EDGE_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.fence_open(REPO, PR, [EDGE_NEW, AUTH_NEW], [EDGE_NEW], run=gh, deadline=FAR)
+    assert exc.value.code == f"{MERGED_TEXT}; {CHECKS_UNREAD}; {EDGE_REF} released"
+    assert gh.drained()
+
+
+def test_a_merged_close_whose_done_reentry_delete_fails_names_it_left(one_send, merged_env):
+    """Mutation: drop the out-list from `fence_open`'s merged delete -- no `refusal` attribute."""
+    gh = acquire_gh(AUTH, held=[(AUTH, OLD, PR)]).on(batch(reenter(AUTH_REF, OLD)), APPLIED)
+    gh.on(PR_STATE_READ, MERGED_11)
+    gh.on(MERGED_CHECKS, _checks(_apply("stacks/auth", "completed", "success")))
+    gh.on(dels((AUTH_REF, NEW)), FAIL).on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)))
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
+    assert exc.value.refusal == (
+        f"{MERGED_TEXT.removeprefix('::error::')}; 1 cell lock(s) left: {AUTH_REF} of `dev` / "
+        f"`stacks/auth`; {REMEDY}"
+    )
+    assert gh.drained()
+
+
+def _fence_merged(gh):
+    """`_fence_reentered` over AUTH and DNS re-entered from OLD, both read back on NEW."""
+    gh.on(PR_STATE_READ, MERGED_11)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW), (DNS_REF, NEW)))
+    reentered = [(AUTH_NEW, OLD), (DNS_NEW, OLD)]
+    return cl._fence_reentered(REPO, PR, reentered, "::error::why", gh, (FAR, [1]), None, [])
+
+
+def test_a_merged_fence_deletes_only_the_reentries_whose_check_is_done(merged_env):
+    """Mutation: skip the merge filter in `_fence_reentered` -- AUTH is deleted too."""
+    gh = Gh().on(
+        MERGED_CHECKS,
+        _checks(
+            _apply("stacks/auth", "queued", None),
+            _apply("stacks/dns", "completed", "success"),
+        ),
+    )
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((DNS_REF, NEW)), APPLIED)
+    assert _fence_merged(gh) == (
+        f"::error::why\n{MERGED_TEXT}; {AUTH_REF} {PENDING_KEPT}; {DNS_REF} released"
+    )
+    assert gh.drained()
+
+
+def test_a_merged_fence_with_nothing_pending_deletes_every_reentry(merged_env):
+    """Mutation: keep every re-entry on a merge -- no delete is sent."""
+    gh = Gh().on(MERGED_CHECKS, _checks())
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, NEW), (DNS_REF, NEW)), APPLIED)
+    assert _fence_merged(gh) == f"::error::why\n{MERGED_TEXT}; {AUTH_REF}, {DNS_REF} released"
+    assert gh.drained()
+
+
+@pytest.mark.parametrize(("app_id", "listing"), _UNREADABLE_CHECKS)
+def test_a_merged_fence_with_unreadable_checks_keeps_every_reentry(monkeypatch, app_id, listing):
+    """Mutation: read an unreadable listing as no pending check -- the delete is an unexpected
+    call."""
+    monkeypatch.setenv("SHIPMATE_APP_ID", app_id)
+    gh = Gh().on(MERGED_CHECKS, listing)
+    assert _fence_merged(gh) == f"::error::why\n{MERGED_TEXT}; {CHECKS_UNREAD}"
     assert gh.drained()
 
 
