@@ -3152,8 +3152,8 @@ observed a run under the block with the policy in place.
 ### A cell is behind the base
 
 The plan comment reads ``⏪ <n> cell(s) are not planned: a plan of this branch
-would leave out the <base> changes that affect them. Update the branch from
-<base>.``, then one line per base commit, ``⏪ `<sha>` <subject> changed <cells>
+would leave out changes from <base> that affect them. Update the branch from
+<base>.``, then one line per listed base commit, ``⏪ `<sha>` <subject> changed <cells>
 since this branch left <base>.``, a ``⏪ Further base commits changed <cell>
 (<m>) ...`` line when a cell has more base commits than it lists, and
 ``⏪ Merging <base> into this branch marks <cells> as changed (base commits
@@ -3174,6 +3174,14 @@ the head reaches it. Update the branch from the base and push: the push plans
 the cell on the merged tree. A plan whose behind
 report could not be read holds the gate with `the behind cells were not
 reported, so this run's evidence is unknown; re-plan before merging`; re-plan.
+
+When a behind line does not fit beside the cell lines under the comment cap, it
+and the rest of the behind lines are left out, with one warning. A behind report
+over 100 KiB refuses `detect` with ``<n> cell(s) are behind <base>, and the
+report naming them is <size> bytes, over the <limit>-byte limit the summary job
+reads. Update the branch from <base> and push.``. With subjects up to 120
+characters, about 191 behind cells each listing three distinct base commits with
+ASCII subjects fit under that limit; cells sharing base commits fit far more.
 
 ### The gate is pending over an earlier plan's apply checks
 

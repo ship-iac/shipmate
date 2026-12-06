@@ -152,7 +152,7 @@ be after another lane or an earlier stage applied (First level, below).
    titled `Behind <base>: update the branch`, its summary
    ``⏪ <stack> / <env> is behind <base>: `<sha>` <subject>; ... and <m> more
    commit(s) changed it since this branch left <base>. A plan of this branch
-   would leave out the <base> changes that affect it. Update the branch from
+   would leave out changes from <base> that affect it. Update the branch from
    <base>.`` (` and <m> more commit(s)` only when the stack has more base
    commits than it lists), with ``merging <base> into this branch marks this
    stack as changed (base commits `<since7>..<tip7>`).`` in place of the
@@ -4601,7 +4601,7 @@ and `lost` outputs, which the same rule reads.
   `env_order`, and `detect`'s `behind` output names it, its cause and up to
   three base commits under its stack's own files (not a nested stack's). Under
   the stacked holder lines, in order: ``⏪ <n> cell(s) are not planned: a plan
-  of this branch would leave out the <base> changes that affect them. Update the
+  of this branch would leave out changes from <base> that affect them. Update the
   branch from <base>.``; one line per listed base commit, in order of first
   appearance, ``⏪ `<sha>` <subject> changed <cells> since this branch left
   <base>.``, naming each cell that lists it; when a cell has more base commits
@@ -4613,9 +4613,11 @@ and `lost` outputs, which the same rule reads.
   `<stack> / <env>`, and `<cells>` reads `A`, `A and B` or `A, B and C`.
   A conflict renders none of them: a conflict plans no cell, since `detect`
   holds every changed cell behind, and the verdict line states it once.
-  Subjects longer than 120 characters are cut at a word boundary and end `…`.
-  Each line yields on its own to the cell lines under the comment cap, with a
-  warning; the lines take room in order, first line first. Each behind cell gets a
+  Subjects longer than 120 characters are cut at a word boundary and end `…`; a
+  subject with no whitespace in its first 120 characters shows as `…` alone.
+  The lines take room under the comment cap in order, after the stacked holder
+  lines: once a behind line does not fit beside the cell lines, it and the rest
+  of the behind lines are left out, with one warning. Each behind cell gets a
   queued apply check (§Apply check lifecycle), and the gate stays `pending`, ``<n>
   cell(s) behind <base>; update the branch from <base>``. An apply of the head
   refuses or holds the cell (§`apply_mode: auto`), and the commands section offers
