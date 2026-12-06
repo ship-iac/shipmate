@@ -2930,9 +2930,13 @@ run's commit, unless the merge rule below keeps it, and one still on its earlier
 commit is named and left to the pull request's own release, which keeps a merged
 pull request's lock on a pending cell; open, or a state that cannot be read,
 keeps it. Restoring the earlier commit would re-arm a release still deleting it.
-Each lock a cleanup or close-check delete does not release is named, and each
-create that may still land (its ref read absent after a delete call that failed)
-is named `may still be held`, followed by
+A re-entered lock, or a create whose call applied, whose cleanup or close-check
+delete is refused or not sent is named. A create of the failed call that no
+delete call confirmed released is named `may still be held`, unless that call
+ended on another holder's ref: a call applies every ref or none, and a create
+needs an absent ref, so none of its creates landed. A create whose call applied
+and whose ref then reads absent is released, and a ref read as another holder's
+is not named. The names are followed once by
 `` pull request #<pr> holds each cell lock left: its next apply re-enters it
 while the pull request is open; CONTRACT.md §Cell locks states when its merge or
 close releases it ``. The `lock` job's `refusal`, which the apply result
@@ -2940,9 +2944,10 @@ comment shows, then reads `` <first error>; <n> cell lock(s) left: <ref> of
 `<env>` / `<stack>`, ...; pull request #<pr> holds each cell lock left: ... ``,
 each such lock followed by `` (may still be held) `` where the log says so.
 Past 4,000 characters it lists whole locks, then `` and <k> more; the run log
-names every one ``, lists the first lock as its ref alone when its whole entry
-does not fit, and cuts the first error with `...` when it leaves no room for
-that lock. After every ref is installed, `lock`
+names every one `` (no tail is reserved for the last lock), lists the first lock
+as its ref alone, keeping `` (may still be held) ``, when its whole entry does
+not fit, and cuts the first error with `...` when it leaves no room for that
+lock. After every ref is installed, `lock`
 reads the pull request's state and newest close event and refuses unless the pull request is open and
 that close (if any) is older than every installed lock's commit. A commit
 created before a close and installed after a reopen therefore refuses. On that
@@ -2952,8 +2957,8 @@ the pull request merged at is the pull request's earlier hold, which the merge
 release keeps, so `lock` deletes the locks it created first, then reads those
 checks, keeps each such lock and adds `` ; <ref>, ... kept: their
 apply check is pending on the merged head ``. When those checks cannot be read
-(a failed or incomplete listing, or a row missing a typed `id`, `name`,
-`status` or `app.id`) it keeps every re-entered lock and adds `` ; the merged head's apply checks
+(a failed or incomplete listing, or a row of the App without an integer `id`)
+it keeps every re-entered lock and adds `` ; the merged head's apply checks
 could not be read; the locks it re-entered are kept ``. An acquisition that
 re-entered no lock reads no check. Limit: a merge deploy whose `detect`
 refused over another pull request's lock releases pending cells' locks too
@@ -5087,8 +5092,9 @@ names an error. A job that failed without an `::error::` renders no fence.
   a bare or targeted apply's `shipmate plan` run still live after its wait or
   replanned during it (§Comment-ops, "One apply run per pull request"),
   or a cell another pull request or an unknown holder locks, refused by the
-  `lock` job with no lock left; the pull request's earlier holds, the locks it
-  re-entered, stay held. Any other refusal, a lock refusal that names a lock
+  `lock` job with no lock named left (the collided call's creates never
+  landed); the pull request's earlier holds, the locks it re-entered, stay
+  held. Any other refusal, a lock refusal that names a lock
   left (`<n> cell lock(s) left:`), and a failed setup, tool or
   API call read `failed`, as does any other failed job. `cancelled` when no
   job failed and a job ended `cancelled`, whether the run was cancelled or
