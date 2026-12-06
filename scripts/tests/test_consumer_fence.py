@@ -49,7 +49,8 @@ def test_the_fence_is_one_entry_job():
     """A called workflow is capped at the caller's grant, so the one job grants the union of what
     `entry.yml`'s jobs request.
 
-    Mutations: rename the job `shipmate`; drop `checks: read`; drop `SHIPMATE_SECRETS`."""
+    Mutations: rename the job `shipmate`; drop `checks: read`; drop `SHIPMATE_SECRETS`; point
+    `uses` at `entry2.yml`; add `pages: read` to `entry.yml`'s `comment` job."""
     jobs = _jobs("shipmate")
     assert list(jobs) == ["shipmate"]
     job = dict(jobs["shipmate"])
@@ -63,7 +64,8 @@ def test_the_fence_is_one_entry_job():
 
 
 def test_job_name_constants_bind_to_the_fence_and_entry_yml():
-    """Mutation: rename `entry.yml`'s `deploy` job."""
+    """Mutations: rename the fence's `shipmate` job; rename `entry.yml`'s `plan`, `deploy` or
+    `auto` job."""
     (fence_id,) = _jobs("shipmate")
     entry = workflow_yaml("entry.yml")["jobs"]
     (plan_id,) = (k for k, j in entry.items() if j["uses"] == "./.github/workflows/plan.yml")

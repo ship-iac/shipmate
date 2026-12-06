@@ -103,7 +103,8 @@ event selects the `plan` job, or on `closed` the `release` job, and no other;
 included: it is the union of what any engine job requests, wider than the plan
 path needs, and each `entry.yml` job narrows its own grant to what its callee
 requests (`test_entry_workflow.py` pins each). doctor's `shipmate.yml` probe
-compares the whole file against the fence `getting-started.md` publishes. See
+compares the whole file against the fence `getting-started.md` publishes, while
+the file pins the engine commit doctor runs from. See
 "Contributors without push access" for the trade-off that follows.
 
 ## Checklist

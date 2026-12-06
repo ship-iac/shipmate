@@ -112,26 +112,29 @@ def test_every_job_running_an_engine_action_is_counted():
 
 
 #: The steps that run an engine action calling `scripts/doctor`, and so must hand it the
-#: engine's own slug, each with its whole `env:`. The summary also runs
-#: `scripts/rerun-autoplan`, which compares the engine sha. Hand-written, never derived from the
+#: engine's own slug and commit, each with its whole `env:`. Hand-written, never derived from the
 #: workflows.
-ENGINE_REPO_ENV = {"SHIPMATE_ENGINE_REPO": "${{ job.workflow_repository }}"}
-SUMMARY_ENV = ENGINE_REPO_ENV | {"SHIPMATE_ENGINE_SHA": "${{ job.workflow_sha }}"}
+ENGINE_ENV = {
+    "SHIPMATE_ENGINE_REPO": "${{ job.workflow_repository }}",
+    "SHIPMATE_ENGINE_SHA": "${{ job.workflow_sha }}",
+}
 DOCTOR_STEPS = {
-    "comment-ops.yml:ops:" + local_action("comment-ops"): ENGINE_REPO_ENV,
-    "plan.yml:summary:" + local_action("summary"): SUMMARY_ENV,
+    "comment-ops.yml:ops:" + local_action("comment-ops"): ENGINE_ENV,
+    "plan.yml:summary:" + local_action("summary"): ENGINE_ENV,
 }
 DOCTOR_ACTIONS = {local_action("comment-ops"), local_action("summary")}
 
 
 def test_the_doctor_steps_pass_the_engine_repository():
-    """`scripts/doctor`'s pin probe reads `SHIPMATE_ENGINE_REPO`; a composite action cannot read
+    """`scripts/doctor`'s pin probe reads `SHIPMATE_ENGINE_REPO`, and its `shipmate.yml` probe
+    `SHIPMATE_ENGINE_SHA`; a composite action cannot read
     the `job` context, and the `job` context is unavailable in a job-level `env:` -- GitHub
     rejects such a workflow file at load, measured on this branch. The calling step carries it
     instead, and the composite's `run` steps inherit it. Both sets are compared whole, so a step
     that gains a doctor action without the env entry, or keeps the entry after losing the action,
     reddens. Mutations: delete the `env:` block from plan.yml's summary step; `github.workflow_sha`
-    for `job.workflow_sha` there."""
+    for `job.workflow_sha` there; delete `SHIPMATE_ENGINE_SHA` from comment-ops.yml's `ops`
+    step."""
     runs_doctor, carries_env = set(), {}
     for name, doc in _docs():
         if name == MANIFEST_LOAD:
