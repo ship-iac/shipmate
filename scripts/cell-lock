@@ -467,11 +467,12 @@ def _unsent(locks, maybe=()):
     )
 
 
-def _maybe_held(lock, why, sure, collided):
-    """Whether `lock`, whose delete `why` refused, may still be held: an `unsure` create, except
-    one of a collided call read on this run's commit, which is held."""
+def _maybe_held(lock, why, sure):
+    """Whether `lock`, whose delete `why` refused, may still be held: an `unsure` create whose
+    ref was not read on this run's commit (read-back failed, or no delete sent). One read there
+    landed, so it is held, whether or not its call collided."""
     unread = "could not read the cell lock refs back" in why or why.startswith("not sent")
-    return lock not in sure and not (collided and not unread)
+    return lock not in sure and unread
 
 
 def _rollback(
@@ -518,7 +519,7 @@ def _rollback(
         unfreed += [(lock, lock in maybe) for lock in unsent]
         return f"{reason}\n{exc.code}{_unsent(unsent, maybe)}{left if unsent else ''}"
     maybe = [lock for lock in gone if lock not in sure + confirmed and not collided]
-    unfreed += [(lock, _maybe_held(lock, why, sure, collided)) for lock, why in refused]
+    unfreed += [(lock, _maybe_held(lock, why, sure)) for lock, why in refused]
     unfreed += [(lock, True) for lock in maybe]
     if not (refused or maybe):
         return str(reason)
