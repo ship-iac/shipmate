@@ -2926,16 +2926,45 @@ re-enters it, or another pull request's `shipmate unlock <env> --evict` releases
 it under the usual rules. A re-entered ref stays where the call left
 it, on this run's commit or its earlier one, and goes through the close check
 below: on a confirmed close the ref is read again and deleted when it holds this
-run's commit, and one still on its earlier commit is named and left to the pull
-request's own release, which keeps a merged pull request's lock on a pending
-cell; open, or a state that cannot be read, keeps it. Restoring the earlier commit
-would re-arm a release still deleting it. Each created lock the cleanup cannot
-delete is named, followed by `` pull request #<pr> holds each cell lock left:
-its next apply re-enters it, and its merge or close releases it ``. After every
-ref is installed, `lock`
-reads the pull request's state and newest close event and refuses, deleting every lock it installed, unless the pull request is open and
+run's commit, unless the merge rule below keeps it, and one still on its earlier
+commit is named and left to the pull request's own release, which keeps a merged
+pull request's lock on a pending cell; open, or a state that cannot be read,
+keeps it. Restoring the earlier commit would re-arm a release still deleting it.
+A re-entered lock, or a create whose call applied, whose cleanup or close-check
+delete is refused or not sent is named. A create of the failed call that no
+delete call confirmed released is named `may still be held`, unless that call
+ended on another holder's ref: a call applies every ref or none, and a create
+needs an absent ref, so none of its creates landed. A create whose call applied
+and whose ref then reads absent is released, and a ref read as another holder's
+is not named. The names are followed once by
+`` pull request #<pr> holds each cell lock left: its next apply re-enters it
+while the pull request is open; CONTRACT.md §Cell locks states when its merge or
+close releases it ``. The `lock` job's `refusal`, which the apply result
+comment shows, then reads `` <first error>; <n> cell lock(s) left: <ref> of
+`<env>` / `<stack>`, ...; pull request #<pr> holds each cell lock left: ... ``,
+each such lock followed by `` (may still be held) `` where the log says so.
+Past 4,000 characters it lists whole locks, then `` and <k> more; the run log
+names every one `` (no tail is reserved for the last lock), lists the first lock
+as its ref alone, keeping `` (may still be held) ``, when its whole entry does
+not fit, and cuts the first error with `...` when it leaves no room for that
+lock. After every ref is installed, `lock`
+reads the pull request's state and newest close event and refuses unless the pull request is open and
 that close (if any) is older than every installed lock's commit. A commit
-created before a close and installed after a reopen therefore refuses. A state
+created before a close and installed after a reopen therefore refuses. On that
+confirmed close it deletes every lock it installed, except on a merge: each
+re-entered lock whose `apply / <env> / <stack>` check is pending on the head
+the pull request merged at is the pull request's earlier hold, which the merge
+release keeps, so `lock` deletes the locks it created first, then reads those
+checks, keeps each such lock and adds `` ; <ref>, ... kept: their
+apply check is pending on the merged head ``. When those checks cannot be read
+(a failed or incomplete listing, or a row of the App without an integer `id`)
+it keeps every re-entered lock and adds `` ; the merged head's apply checks
+could not be read; the locks it re-entered are kept ``. An acquisition that
+re-entered no lock reads no check. Limit: a merge deploy whose `detect`
+refused over another pull request's lock releases pending cells' locks too
+(Lifecycle, above); when its `summary` read the locks before this run moved
+the ref, the kept lock stays until another pull request's `shipmate unlock
+<env> --evict` releases it. A state
 read that fails or answers malformed refuses too, but deletes only the locks
 this run created: a re-entered lock is the pull request's earlier hold, and
 deleting it on an unconfirmed close would free a cell it may still hold.
@@ -3101,7 +3130,10 @@ the same way with its own App token, retrying a transient failure, and that
 token also requests `actions: read` to list the live runs of the consumer's
 workflow (a subset of the App's `actions: write`, so no re-approval). Every lock write mints an App token with `contents: write`
 in a job bound to `shipmate-engine`: `apply-run.yml`'s `lock`, `release.yml`'s
-`release`, `deploy.yml`'s `summary` and `comment-ops.yml`'s `ops`. An
+`release`, `deploy.yml`'s `summary` and `comment-ops.yml`'s `ops`.
+`apply-run.yml`'s `lock` also requests `checks: read`, to read the merged
+head's apply checks in its close check (a subset of the App's `checks: write`,
+so no re-approval). An
 installation that has not accepted `contents: write` fails each of those
 mints, so every `shipmate apply` refuses at `lock` (`docs/github-app.md`
 §Re-approve after permission changes).
@@ -5034,7 +5066,8 @@ cells behind the base (§`apply_mode: auto`, Behind the base, bare and
 targeted): it names each as `<stack> / <env>` comma-separated and the base
 branch, from the report that refusal wrote, with or without a refusal text. The error fence shows when `detect` or the `lock` job failed with an
 `::error::` (whatever its cause, a failed tool or API call included): its first error on one
-line, in a plain code fence, cut at 4,000 characters and fenced longer than any
+line, followed, when a failed lock acquisition left a cell lock, by each lock left and the
+remedy (§Cell locks, Acquisition), in a plain code fence, cut at 4,000 characters and fenced longer than any
 backtick run in it. A failed `detect` skips `lock`, so at most one of them
 names an error. A job that failed without an `::error::` renders no fence.
 
@@ -5059,9 +5092,10 @@ names an error. A job that failed without an `::error::` renders no fence.
   a bare or targeted apply's `shipmate plan` run still live after its wait or
   replanned during it (§Comment-ops, "One apply run per pull request"),
   or a cell another pull request or an unknown holder locks, refused by the
-  `lock` job with every lock that job created released again; locks it
-  re-entered stay held. Any other refusal, a lock refusal that left a lock it
-  created behind, and a failed setup, tool or
+  `lock` job with no lock named left (the collided call's creates never
+  landed); the pull request's earlier holds, the locks it re-entered, stay
+  held. Any other refusal, a lock refusal that names a lock
+  left (`<n> cell lock(s) left:`), and a failed setup, tool or
   API call read `failed`, as does any other failed job. `cancelled` when no
   job failed and a job ended `cancelled`, whether the run was cancelled or
   only the job was (§Comment-ops names the causes). A run cancelled after

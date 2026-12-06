@@ -363,17 +363,30 @@ def print_annotated(code):
     `%25` in a stack path verbatim. A caller printing one cause whose lines can start
     `::error::`, such as gh's stderr, passes it on one line (`one_line`).
     """
+    errors = split_errors(code)
+    for lines in errors:
+        message = "\n".join(lines).rstrip("\n")
+        sys.stderr.write(f"::error::{command_data(message)}\n")
+    sys.stderr.flush()
+    return errors
+
+
+def split_errors(code):
+    """`code`, a message starting `::error::`, as its errors, each a list of its lines, prefix
+    removed: a new error starts at each line starting `::error::` (`splitlines`)."""
     errors = []
     for line in code.splitlines():
         if line.startswith("::error::"):
             errors.append([line.removeprefix("::error::")])
         else:
             errors[-1].append(line)
-    for lines in errors:
-        message = "\n".join(lines).rstrip("\n")
-        sys.stderr.write(f"::error::{command_data(message)}\n")
-    sys.stderr.flush()
     return errors
+
+
+def refusal_text(lines):
+    """`lines` as the `refusal` output's one line: each stripped, the non-empty ones joined by a
+    space."""
+    return " ".join(filter(None, map(str.strip, lines)))
 
 
 def run_annotated(main, *args, refusal_output=False, usage=None):
@@ -385,9 +398,11 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
 
     With `refusal_output`, a refusal also writes the step output `refusal`: the first error on
     one line, each of its lines stripped and joined by a space, unescaped and cut at `REASON_CAP`
-    characters, so a failed command keeps the stderr cause under its first line. A `Refused`
-    also writes `refused_by_rule=true` in the same call. Both are written after the annotations,
-    so a failing write cannot cost them. This is the one writer of those outputs.
+    characters, so a failed command keeps the stderr cause under its first line. An exit whose
+    `refusal` attribute is a non-empty string writes that instead, joined the same way, so a CR
+    or LF in it cannot split `GITHUB_OUTPUT`. A `Refused` also writes `refused_by_rule=true` in
+    the same call. Both are written after the annotations, so a failing write cannot cost them.
+    This is the one writer of those outputs.
     """
     try:
         if usage is not None and sys.argv[1:]:
@@ -400,7 +415,9 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
         errors = print_annotated(code)
         if refusal_output:
             # A `GITHUB_OUTPUT` line written before the step fails still reaches the job outputs.
-            reason = " ".join(filter(None, map(str.strip, errors[0])))[:REASON_CAP]
+            override = getattr(exc, "refusal", None)
+            lines = override.splitlines() if isinstance(override, str) and override else errors[0]
+            reason = refusal_text(lines)[:REASON_CAP]
             marks = {"refused_by_rule": True} if isinstance(exc, Refused) else {}
             write_outputs(refusal=reason, **marks)
         raise SystemExit(1) from None

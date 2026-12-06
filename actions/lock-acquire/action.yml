@@ -2,8 +2,10 @@ name: shipmate lock-acquire
 description: >-
   Lock every cell of apply-detect's `cells` for the pull request through scripts/cell-lock,
   re-entering locks it already holds, then refuse unless the pull request stayed open while the
-  locks were taken. A refusal releases the locks this run created. Mints its own App token with
-  contents:write and pull-requests:read.
+  locks were taken. A refusal releases the locks this run created; a confirmed close also
+  releases the locks it re-entered, except, on a merge, each whose apply check is pending on the
+  merged head or all of them when those checks cannot be read. Mints its own App token with
+  contents:write, checks:read and pull-requests:read.
 inputs:
   cells:
     description: JSON list of `{stack, environment}`, apply-detect's `cells` output.
@@ -18,7 +20,7 @@ inputs:
     description: shipmate App private key (from the shipmate-engine environment secret).
     required: true
 outputs:
-  refusal: { description: "The first error of the `::error::` message that failed the step (whatever its cause, a failed API call included), without the prefix, its lines joined into one; empty when the step raised none. Set although the step fails. Branch-controlled text (it can name a stack path), so a reader passes it through `env:`.", value: "${{ steps.a.outputs.refusal }}" }
+  refusal: { description: "The first error of the `::error::` message that failed the step (whatever its cause, a failed API call included), without the prefix, its lines joined into one, followed, when the acquisition left a cell lock, by each lock left and the remedy, within 4,000 characters; empty when the step raised none. Set although the step fails. Branch-controlled text (it can name a stack path), so a reader passes it through `env:`.", value: "${{ steps.a.outputs.refusal }}" }
   refused_by_rule: { description: "`true` when the step failed because another pull request or an unknown holder locks a cell; empty otherwise, a failed API call or a refusal whose rollback failed included. Set although the step fails.", value: "${{ steps.a.outputs.refused_by_rule }}" }
 runs:
   using: composite
@@ -35,6 +37,7 @@ runs:
         client-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
         permission-contents: write
+        permission-checks: read
         permission-pull-requests: read
     - name: Acquire the cell locks
       id: a
@@ -43,4 +46,5 @@ runs:
         GH_TOKEN: ${{ steps.token.outputs.token }}
         SHIPMATE_CELLS: ${{ inputs.cells }}
         SHIPMATE_PR_NUMBER: ${{ inputs.pr-number }}
+        SHIPMATE_APP_ID: ${{ inputs.app-id }}
       run: exec python3 "$GITHUB_ACTION_PATH/../../scripts/cell-lock" acquire

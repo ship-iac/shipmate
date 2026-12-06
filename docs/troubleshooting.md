@@ -444,7 +444,8 @@ place. Re-run with `--key <path to the App's PEM private key>`.
 When a `shipmate apply` fails at `detect` or `lock` with an `::error::`
 (whatever its cause, a failed tool or API call included), its comment shows the message's
 first error on one line, in a fence under the `🔴 refused` or `🔴 failed` verdict: search
-this page for its text.
+this page for its text. A `lock` failure that left a cell lock adds each lock left and the
+remedy after it.
 The post-merge deploy posts no apply comment, so a deploy's `detect` error is
 only in that run's `detect` annotation.
 
@@ -1049,14 +1050,20 @@ The apply run's `lock` job failed writing the cell lock refs, and no cell
 applied. The rest of the line is gh's error for the last call: `HTTP 502` or
 `Something went wrong` for a GitHub fault, or a secondary rate limit. A later
 error names a read that failed after it. The job resent the
-write for up to 300 s ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks) and
-deleted the locks it created. It kept the ones it re-entered unless the pull
-request was confirmed closed, when it deleted those on this run's commit.
+write for up to 300 s ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), then
+attempted to delete the locks it created. It kept the ones it re-entered unless
+the pull request was confirmed closed, when it attempted to delete those on this
+run's commit. On a merge it keeps each one whose apply check is pending on the
+merged head, and every one when those checks cannot be read. The reply reports
+any lock it could not release (next item).
 
 - Comment `shipmate apply` again. A secondary rate limit clears in minutes.
 - When the job also fails with `pull request #<pr> holds each cell lock left`,
-  the locks it names stay held by this pull request: its next apply re-enters
-  them, and its merge or close releases them.
+  the locks it names stay held by this pull request, and the apply comment's
+  fence lists them after `<n> cell lock(s) left:`. A lock marked
+  `may still be held` is uncertain: its create may still land. Its next apply
+  re-enters them while the pull request is open; [`../CONTRACT.md`](../CONTRACT.md)
+  §Cell locks states when its merge or close releases them.
 - ``could not lock `<env>` / `<stack>`: <ref> moved while this run acquired it``
   means the lock was released or retaken by another run of this pull request
   while this one wrote it. Comment `shipmate apply` again.
