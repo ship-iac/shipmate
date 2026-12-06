@@ -4614,22 +4614,16 @@ _SHIPMATE_YML_CALLS_DRIFT_TEXT = (
 
 def test_a_drift_job_in_shipmate_yml_is_warned(monkeypatch):
     """A drift job in `shipmate.yml` runs on that file's triggers. One WARNING names the
-    move, beside the fence comparison's; the published file draws none.
+    move, and the fence comparison, whose remedy would contradict it, is skipped; the published
+    file draws none.
 
-    Mutation: drop the drift-call check from `_shipmate_yml_warnings` -- the first assertion
-    reddens."""
+    Mutations: drop the drift-call check from `_shipmate_yml_warnings` -- the first assertion
+    reddens; run the fence comparison beside a drift-call finding -- a second finding."""
     drift = _SHIPMATE_DRIFT_WF.split("jobs:\n", 1)[1].replace(_ENGINE_REPO, _PUBLISHED_ENGINE)
     old = _PUBLISHED_WF + drift
     assert old.count("/drift.yml@") == 1
     assert _shipmate_yml(monkeypatch, old, engine_repo=_PUBLISHED_ENGINE) == [
-        (doctor.WARNING, _SHIPMATE_YML_CALLS_DRIFT_TEXT),
-        (
-            doctor.WARNING,
-            _fence_text(
-                "+ drift:; + name: sweep; "
-                "+ uses: ship-iac/shipmate/.github/workflows/drift.yml@<!-- -->&lt;pin&gt;"
-            ),
-        ),
+        (doctor.WARNING, _SHIPMATE_YML_CALLS_DRIFT_TEXT)
     ]
     assert _shipmate_yml(monkeypatch, _PUBLISHED_WF, engine_repo=_PUBLISHED_ENGINE) == []
 

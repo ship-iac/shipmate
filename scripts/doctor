@@ -1768,8 +1768,9 @@ def _shipmate_yml_warnings(ctx):
     """The shape, dispatch-wiring, trigger-types, run-name, drift-call and published-fence
     findings over the consumer's `shipmate.yml` alone, in that order, from one read at the
     commit under examination (`_contents_ref`): a pull request that fixes the file must not
-    still be reported for the old state. A shape finding skips the fence comparison: the
-    remedy is the same, and the diff of a file of another shape says nothing more.
+    still be reported for the old state. A shape or drift-call finding skips the fence
+    comparison: the diff of a file of another shape says nothing more, and its remedy would
+    contradict the drift move.
 
     `shipmate.yml` is the file `actions/dispatch` targets for every verb and the one whose
     jobs name every engine check, so it is read by path, not found in a listing: another
@@ -1800,11 +1801,12 @@ def _shipmate_yml_warnings(ctx):
     if not engine:
         return [*wiring, SHIPMATE_YML_NO_ENGINE]
     shape = _shape_findings(doc, name, engine)
+    drift = [SHIPMATE_YML_CALLS_DRIFT] if _engine_calls(doc, engine, "drift.yml") else []
     return [
         *shape,
         *wiring,
-        *([SHIPMATE_YML_CALLS_DRIFT] if _engine_calls(doc, engine, "drift.yml") else []),
-        *([] if shape else _fence_findings(text, doc, name, ctx)),
+        *drift,
+        *([] if shape or drift else _fence_findings(text, doc, name, ctx)),
     ]
 
 
