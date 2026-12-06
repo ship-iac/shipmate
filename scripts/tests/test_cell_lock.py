@@ -441,12 +441,12 @@ def test_a_chunk_another_holder_took_cleans_every_attempted_create_and_keeps_ree
 ):
     """Chunks of two: EDGE created and APP re-entered, then AUTH created and DNS re-entered,
     refused because DNS is now #12's. EDGE's create is deleted first; AUTH's, which the failed
-    call may still land, gets its own delete after it, which fails and reads absent, so AUTH may
-    still be held: named with the remedy, and the verdict is no longer `Refused`. The re-entries
-    stay: the pull request is open. Mutations: clean the re-entries too (the cleanup body
-    changes, an unexpected call); send the unsure creates with the confirmed ones (one call over
-    EDGE and AUTH, an unexpected call); leave the unconfirmed creates out of `_rollback`
-    (`maybe = []`) -- `Refused` with no `refusal` attribute."""
+    call might land, gets its own delete after it, which fails and reads absent. That call ended
+    on #12's ref and applies all refs or none, so AUTH never landed: nothing is named and the
+    collision stays `Refused`. The re-entries stay: the pull request is open. Mutations: clean
+    the re-entries too (the cleanup body changes, an unexpected call); send the unsure creates
+    with the confirmed ones (one call over EDGE and AUTH, an unexpected call); pass
+    `collided=False` from `acquire` -- AUTH is named and the verdict is `failed`."""
     monkeypatch.setattr(cl, "CHUNK", 2)
     gh = acquire_gh(EDGE, APP, AUTH, DNS, held=[(APP, OLD, PR), (DNS, OTHER, PR)])
     gh.on(batch(create(EDGE_REF), reenter(APP_REF, OLD)), APPLIED)
@@ -458,15 +458,9 @@ def test_a_chunk_another_holder_took_cleans_every_attempted_create_and_keeps_ree
     gh.on(PR_STATE_READ, _pr_state("OPEN", "2026-10-24T09:00:00Z"))
     with pytest.raises(SystemExit) as exc:
         cl.acquire(REPO, [DNS, APP, EDGE, AUTH], PR, ACQ, run=gh)
-    assert type(exc.value) is SystemExit
-    assert exc.value.code == (
-        f"{DNS_REFUSAL}\n::error::{AUTH_REF} may still be held: no delete call confirmed its "
-        f"release\n::error::{REMEDY}"
-    )
-    assert exc.value.refusal == (
-        f"{DNS_REFUSAL.removeprefix('::error::')}; 1 cell lock(s) left: {AUTH_REF} of `dev` / "
-        f"`stacks/auth` (may still be held); {REMEDY}"
-    )
+    assert type(exc.value) is _shipmate.Refused
+    assert exc.value.code == DNS_REFUSAL
+    assert not hasattr(exc.value, "refusal")
     assert (ticks, gh.drained()) == ([], True)
 
 
@@ -806,8 +800,10 @@ def test_a_502_chunk_read_back_absent_still_gets_its_delete_after_the_confirmed_
     one_send, chunk_of_one
 ):
     """AUTH applies; DNS's call answers 502 and reads back absent, yet lands later. AUTH's
-    delete goes first, then DNS's in a call of its own. Mutations: treat every failure as a
-    throttle in `_send_all` -- DNS's delete is never sent; send the unsure deletes first."""
+    delete goes first, then DNS's in a call of its own; the repository id is read once, by the
+    acquisition. Mutations: treat every failure as a throttle in `_send_all` -- DNS's delete is
+    never sent; send the unsure deletes first; drop `_repo_id`'s `functools.cache` -- a second
+    read."""
     gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
     gh.on(batch(create(DNS_REF)), BAD_GATEWAY).on(
         listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW))
@@ -820,6 +816,46 @@ def test_a_502_chunk_read_back_absent_still_gets_its_delete_after_the_confirmed_
         dels((AUTH_REF, NEW)),
         dels((DNS_REF, NEW)),
     ]
+    assert (gh.log.count(REPO_ID_READ), gh.drained()) == (1, True)
+
+
+def test_an_unsure_create_whose_delete_the_deadline_kept_from_being_sent_may_still_be_held(
+    one_send, monkeypatch
+):
+    """The cleanup deadline has passed before the delete: the 502's create may still land.
+    Mutation: flag a refused delete held whatever its group (`False` for `lock not in sure`) --
+    the refusal drops `(may still be held)`."""
+    monkeypatch.setattr(cl, "CLEANUP_DEADLINE", -1)
+    gh = (
+        acquire_gh(AUTH)
+        .on(batch(create(AUTH_REF)), BAD_GATEWAY)
+        .on(listing("shipmate/locks/dev/"), "[]")
+    )
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
+    assert exc.value.code == (
+        f"::error::could not lock 1 cell(s) of pull request #7: {WHY_502}\n::error::could not "
+        f"release 1 cell lock(s): not sent: the write deadline passed\n::error::{AUTH_REF} of "
+        f"`dev` / `stacks/auth` at {NEW} was not released\n::error::{REMEDY}"
+    )
+    assert exc.value.refusal == (
+        f"could not lock 1 cell(s) of pull request #7: {WHY_502}; 1 cell lock(s) left: {AUTH_REF} "
+        f"of `dev` / `stacks/auth` (may still be held); {REMEDY}"
+    )
+    assert gh.drained()
+
+
+def test_an_applied_create_read_absent_after_a_failed_delete_is_not_named(one_send, chunk_of_one):
+    """AUTH's call applied, so its ref read absent after the failed delete is released; DNS's
+    delete succeeds. Mutation: name every create read absent (drop `sure` from `maybe`'s
+    exclusion) -- AUTH is named."""
+    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED).on(batch(create(DNS_REF)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)), "[]")
+    gh.on(dels((AUTH_REF, NEW)), FAIL).on(dels((DNS_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=gh)
+    assert exc.value.code == f"::error::could not lock 2 cell(s) of pull request #7: {WHY_FAIL}"
+    assert not hasattr(exc.value, "refusal")
     assert gh.drained()
 
 
@@ -998,24 +1034,35 @@ def test_deleted_names_each_installed_lock_unsent_on_a_failed_repository_id_read
 
 
 def test_a_lock_left_refusal_whose_one_lock_fits_after_the_cut_has_no_tail():
-    """A 4000-character cause and one lock: the cause is cut to fit it, and no `and 0 more`
-    tail follows. Mutation: append the tail whatever the count -- `and 0 more` appears."""
+    """A 4000-character cause and one lock: the cause is cut to fit it with no room reserved for
+    a tail, and no `and 0 more` tail follows. Mutations: append the tail whatever the count --
+    `and 0 more` appears; reserve the tail for the last entry too -- 3650 characters are kept."""
     got = cl._left_refusal("::error::" + "c" * 4000, PR, [(lock(AUTH_REF, NEW), False)])
     assert got == (
-        f"{'c' * 3650}...; 1 cell lock(s) left: {AUTH_REF} of `dev` / `stacks/auth`; {REMEDY}"
+        f"{'c' * 3690}...; 1 cell lock(s) left: {AUTH_REF} of `dev` / `stacks/auth`; {REMEDY}"
     )
 
 
 def test_a_lock_left_refusal_lists_the_ref_alone_when_its_whole_entry_does_not_fit():
-    """A first label past the cap: that lock is its ref alone, and the second lock still fits.
-    Mutation: keep the whole first entry -- the cause is cut to `...` and both locks are
-    counted."""
+    """A first label past the cap: that lock is its ref alone, still marked may still be held,
+    and the second lock still fits. Mutations: keep the whole first entry -- the cause is cut to
+    `...` and both locks are counted; drop the mark from the ref-alone entry."""
     stack = "stacks/" + "a" * 4000
     big = lock(cl.ref_name("dev", stack), NEW, stack=stack)
     got = cl._left_refusal("::error::why", PR, [(big, True), (lock(AUTH_REF, NEW), False)])
     assert got == (
-        f"why; 2 cell lock(s) left: {big.ref}, {AUTH_REF} of `dev` / `stacks/auth`; {REMEDY}"
+        f"why; 2 cell lock(s) left: {big.ref} (may still be held), {AUTH_REF} of `dev` / "
+        f"`stacks/auth`; {REMEDY}"
     )
+
+
+def test_a_lock_left_refusal_keeps_a_last_whole_entry_that_fits_only_without_the_tail():
+    """One lock whose entry fits beside a 7-character cut cause only with no tail reserved: the
+    entry stays whole. Mutation: reserve the tail for the last entry too -- the ref alone."""
+    stack = "stacks/" + "a" * 3687
+    big = lock(cl.ref_name("dev", stack), NEW, stack=stack)
+    got = cl._left_refusal("::error::" + "c" * 4000, PR, [(big, False)])
+    assert got == f"ccccccc...; 1 cell lock(s) left: {big.ref} of `dev` / `{stack}`; {REMEDY}"
 
 
 def test_a_lock_left_refusal_takes_a_reason_without_the_error_prefix_whole():
@@ -1341,10 +1388,12 @@ DNS_NEW = lock(DNS_REF, NEW, stack="stacks/dns")
 
 def test_a_merged_close_keeps_a_pending_reentry_and_deletes_the_rest(merged_env):
     """AUTH and DNS re-entered, EDGE created; AUTH and EDGE pending on the merged head, DNS done.
-    A newer queued DNS check and a newer done AUTH check from another App are ignored, and
-    `SHIPMATE_HEAD_SHA`'s checks are never served. Mutations, each red: delete every acquired
-    lock on any close; keep a pending create too (EDGE's delete is missing); read the checks of
-    `SHIPMATE_HEAD_SHA` (an unexpected call); drop the App filter (AUTH is deleted, DNS kept)."""
+    A newer queued DNS check and a newer done AUTH check from another App are ignored, as is
+    another App's row with no id, and `SHIPMATE_HEAD_SHA`'s checks are never served. Mutations,
+    each red: delete every acquired lock on any close; keep a pending create too (EDGE's delete
+    is missing); read the checks of `SHIPMATE_HEAD_SHA` (an unexpected call); drop the App
+    filter (AUTH is deleted, DNS kept); check the id of every row, not only the App's (every
+    re-entry is kept, DNS's delete is missing)."""
     gh = Gh().on(PR_STATE_READ, MERGED_11)
     gh.on(
         MERGED_CHECKS,
@@ -1354,6 +1403,7 @@ def test_a_merged_close_keeps_a_pending_reentry_and_deletes_the_rest(merged_env)
             _apply("stacks/dns", "completed", "success"),
             _apply("stacks/dns", "queued", None, run_id=5, app=15368),
             _apply("stacks/edge", "queued", None),
+            {"name": "apply / dev / stacks/dns", "status": "queued", "app": {"id": 15368}},
         ),
     )
     gh.on(REPO_ID_READ, REPO_ID).on(dels((EDGE_REF, NEW)), APPLIED).on(
@@ -1403,6 +1453,32 @@ def test_a_merged_close_deletes_the_creates_before_a_check_read_that_spends_the_
         f"was not released\n::error::{REMEDY}"
     )
     assert gh.drained()
+
+
+def test_a_closed_close_deletes_its_creates_and_reentries_in_one_call():
+    """Mutation: split the delete on every close (creates, then re-entries) -- the one call over
+    EDGE and AUTH is never sent."""
+    gh = Gh().on(PR_STATE_READ, CLOSED_11).on(REPO_ID_READ, REPO_ID)
+    gh.on(dels((EDGE_REF, NEW), (AUTH_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.fence_open(REPO, PR, [EDGE_NEW, AUTH_NEW], [EDGE_NEW], run=gh, deadline=FAR)
+    assert exc.value.code == f"{CLOSED_TEXT}; {EDGE_REF}, {AUTH_REF} released"
+    assert gh.drained()
+
+
+def test_a_fence_after_a_rollback_that_named_the_remedy_does_not_repeat_it(one_send):
+    """The rollback's log already ends with the remedy; the fence's refused delete adds none.
+    Mutation: always pass `left` to the fence's delete -- the remedy appears twice."""
+    gh = Gh().on(PR_STATE_READ, CLOSED_11).on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)))
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, NEW)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)))
+    reason, unfreed = f"::error::why\n::error::{REMEDY}", []
+    got = cl._fence_reentered(REPO, PR, [(AUTH_NEW, OLD)], reason, gh, (0.5, [1]), False, unfreed)
+    log = (
+        f"{reason}\n{CLOSED_TEXT}\n::error::could not release 1 cell lock(s): {WHY_FAIL}\n"
+        f"::error::{AUTH_REF} of `dev` / `stacks/auth` at {NEW} was not released"
+    )
+    assert (got, unfreed, gh.drained()) == (log, [(AUTH_NEW, False)], True)
 
 
 def test_a_merged_close_with_creates_only_reads_no_check(monkeypatch):

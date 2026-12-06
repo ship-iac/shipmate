@@ -468,20 +468,31 @@ def _unsent(locks, maybe=()):
 
 
 def _rollback(
-    repo, locks, reason, run, deadline, left="", spare=None, unsure=(), confirmed=None, unfreed=None
+    repo,
+    locks,
+    reason,
+    run,
+    deadline,
+    left="",
+    spare=None,
+    unsure=(),
+    confirmed=None,
+    unfreed=None,
+    collided=False,
 ):
-    """`reason`, after deleting each of `locks` (creates whose call applied), then each of
-    `unsure` in calls of their own (`_delete` until `deadline`), joined with the refusal naming
-    each lock left and each create that may still be held, then `left`. An `unsure` lock's
-    create may not have applied, and an absent ref in a call with confirmed ones would refuse
-    them all. A create read absent after a failed delete call, which no successful call
-    confirmed (`confirmed`, passed to `_delete`), may still be held: a failed call can land
-    after the read. The deletes have `spare`, a one-item list of secondary-limit waits of
-    their own (one when not given): the write they clean up may have spent the process's
-    budget. When the repository id read fails, its failure joins `reason` with one error per
-    lock no delete was sent for, then `left`. `unfreed`, when given, gets `(lock, may still be
-    held)` for each lock left: each delete refused and each unsent lock of `locks` as held, each
-    unsent `unsure` lock and each unconfirmed create as may still be held."""
+    """`reason`, after deleting each of `locks` (creates whose call applied), then each of `unsure`
+    in calls of their own (`_delete` until `deadline`), joined with the refusal naming each lock
+    left and each create that may still be held, then `left`. An `unsure` lock's create may not have
+    applied, and an absent ref in a call with confirmed ones would refuse them all. An `unsure`
+    create that no successful delete call confirmed released (`confirmed`, passed to `_delete`) may
+    still be held: its failed call can land after the read. With `collided` that call ended on
+    another holder's ref, so none of its creates landed and none is named; a create of `locks` read
+    absent is released. The deletes have `spare`, a one-item list of secondary-limit waits of their
+    own (one when not given): the write they clean up may have spent the process's budget. When the
+    repository id read fails, its failure joins `reason` with one error per lock no delete was sent
+    for, then `left`. `unfreed`, when given, gets `(lock, may still be held)` for each lock named:
+    each of `locks` refused or unsent as held, each `unsure` one refused, unsent or read absent as
+    may still be held."""
     spare, refused, gone = [1] if spare is None else spare, [], []
     unfreed = [] if unfreed is None else unfreed
     confirmed = [] if confirmed is None else confirmed
@@ -498,8 +509,10 @@ def _rollback(
         unfreed += [(lock, False) for lock, _ in refused]
         unfreed += [(lock, lock in maybe) for lock in unsent]
         return f"{reason}\n{exc.code}{_unsent(unsent, maybe)}{left if unsent else ''}"
-    maybe = [lock for lock in gone if lock not in confirmed]
-    unfreed += [(lock, False) for lock, _ in refused] + [(lock, True) for lock in maybe]
+    if collided:
+        refused = [(lock, why) for lock, why in refused if lock in sure]
+    maybe = [lock for lock in gone if lock not in sure + confirmed and not collided]
+    unfreed += [(lock, lock not in sure) for lock, _ in refused] + [(lock, True) for lock in maybe]
     if not (refused or maybe):
         return str(reason)
     cleaned = f"{reason}\n{_unreleased(refused)}" if refused else str(reason)
@@ -692,8 +705,9 @@ def acquire(repo, cells, pr: int, acquisition: str, *, run=_run) -> list[Lock]:
             raise _with_left(exc, pr, unfreed) from None
         return locks
     if sent:
+        cleanup = deadline + CLEANUP_DEADLINE
         reason = _abandon(
-            repo, pr, sent, unsure, mine, reason, run, deadline + CLEANUP_DEADLINE, unfreed
+            repo, pr, sent, unsure, mine, reason, run, cleanup, unfreed, refused is not None
         )
     # A cleanup error keeps the verdict `failed`: `Refused` would claim a clean collision.
     raise _with_left((Refused if reason == refused else SystemExit)(reason), pr, unfreed)
@@ -718,9 +732,10 @@ def _left_refusal(reason, pr, unfreed):
     """The `refusal` output of an acquisition that failed with `reason` and left `unfreed`,
     `(lock, may still be held)` pairs: the first error on one line, each lock left, then the
     remedy, within `REASON_CAP`. A `reason` without the `::error::` prefix is the cause whole.
-    Past it, the remedy and the tail `and <k> more; the run log names every one` are reserved
-    first; the first lock is its ref alone when its whole entry does not fit; the cause is cut
-    with `...` when it leaves no room for that first lock, and whole locks fill the rest.
+    Past it, the remedy is reserved, and the tail `and <k> more; the run log names every one`
+    too unless the entry is the last; the first lock is its ref alone (keeping `(may still be
+    held)`) when its whole entry does not fit; the cause is cut with `...` when it leaves no
+    room for that first lock, and whole locks fill the rest.
     `run_annotated` joins a label's line breaks."""
     first = split_errors(reason)[0] if reason.startswith("::error::") else reason.splitlines()
     cause = refusal_text(first)
@@ -736,14 +751,18 @@ def _left_refusal(reason, pr, unfreed):
     def more(k):
         return f"and {k} more; the run log names every one"
 
-    room = REASON_CAP - len(head) - len(remedy) - len(more(len(names))) - 1
+    full = REASON_CAP - len(head) - len(remedy)
+    short = full - len(more(len(names))) - 1
+    room = full if len(names) == 1 else short
     if len(names[0]) + 3 > room:
-        names[0] = unfreed[0][0].ref
+        names[0] = unfreed[0][0].ref + (" (may still be held)" if unfreed[0][1] else "")
     if len(cause) + len(names[0]) > room:
         cause = f"{cause[: max(room - len(names[0]) - 3, 0)]}..."
-    room -= len(cause)
     kept = 0
-    while kept < len(names) and len(", ".join(names[: kept + 1])) <= room:
+    while kept < len(names):
+        room = (full if kept + 1 == len(names) else short) - len(cause)
+        if len(", ".join(names[: kept + 1])) > room:
+            break
         kept += 1
     tail = more(len(names) - kept) if kept < len(names) else ""
     listed = " ".join(filter(None, [", ".join(names[:kept]), tail]))
@@ -769,19 +788,21 @@ def _send_all(repo, updates, run, classify, deadline, sent, unsure):
         sent += chunk
 
 
-def _abandon(repo, pr, sent, unsure, mine, reason, run, deadline, unfreed):
+def _abandon(repo, pr, sent, unsure, mine, reason, run, deadline, unfreed, collided=False):
     """`reason`, joined with what cleaning `sent` adds: each create deleted on the new commit,
-    those named in `unsure` in calls after the rest (one that did not apply reads absent and is
-    dropped), each lock left and each create that may still be held named with its remedy
-    (`_rollback`), then each re-entry through `_fence_reentered`. A re-entry is never restored
-    to its earlier commit: a release that read that commit may still be sending its conditional
-    delete. Each lock left goes to `unfreed` (`_rollback`, `_fence_reentered`)."""
+    those named in `unsure` in calls after the rest, each lock left and each create that may
+    still be held named with its remedy (`_rollback`; `collided`: the failed call ended on
+    another holder's ref), then each re-entry through `_fence_reentered`. A re-entry is never
+    restored to its earlier commit: a release that read that commit may still be sending its
+    conditional delete. Each lock named goes to `unfreed`."""
     left = _left(pr)
     created = [mine[u["name"]] for u in sent if not u["force"]]
     sure = [lock for lock in created if lock.ref not in unsure]
     spare, confirmed = [1], []
     unsent = [mine[ref] for ref in unsure]
-    cleaned = _rollback(repo, sure, reason, run, deadline, left, spare, unsent, confirmed, unfreed)
+    cleaned = _rollback(
+        repo, sure, reason, run, deadline, left, spare, unsent, confirmed, unfreed, collided
+    )
     reentered = [(mine[u["name"]], u["beforeOid"]) for u in sent if u["force"]]
     if not reentered:
         return cleaned
@@ -824,7 +845,8 @@ def _fence_reentered(repo, pr, reentered, reason, run, budget, released, unfreed
         )
     kept, note = _merge_kept(repo, state, merged_at, on_new, run)
     doomed = [lock for lock in on_new if lock not in kept]
-    cleaned = _deleted(repo, doomed, head + note, run, *budget, left=_left(pr), unfreed=unfreed)
+    left = "" if _left(pr) in reason else _left(pr)
+    cleaned = _deleted(repo, doomed, head + note, run, *budget, left=left, unfreed=unfreed)
     return f"{reason}\n{cleaned}"
 
 
@@ -869,19 +891,6 @@ def _closed(repo, pr, locks, run):
     return error, state, head
 
 
-def _check_row(row):
-    """Whether `row` has, typed, each field the App filter and the newest-per-name order read:
-    `from_app` drops a row without an App and `latest_by_name` reads a missing id as 0."""
-    app = row.get("app") if isinstance(row, dict) else None
-    return (
-        isinstance(app, dict)
-        and type(app.get("id")) is int
-        and type(row.get("id")) is int
-        and isinstance(row.get("name"), str)
-        and isinstance(row.get("status"), str)
-    )
-
-
 def _merge_kept(repo, state, head, reentered, run):
     """`(locks of reentered to keep, note)` after a confirmed close in `state` at `head`. Merged,
     each re-entry whose apply check is pending on `head` is kept, as the merge release keeps it;
@@ -891,9 +900,11 @@ def _merge_kept(repo, state, head, reentered, run):
         return [], ""
     try:
         lines = check_runs(repo, head, run=run, counted=True).splitlines()
-        if not all(map(_check_row, ag.parse_jsonl(lines))):
-            raise ValueError("a check row lacks a field or has a wrong type")
-        pending = pending_names(lines, os.environ.get("SHIPMATE_APP_ID", ""))
+        app_id = os.environ.get("SHIPMATE_APP_ID", "")
+        # `latest_by_name` reads a missing id as 0, so a queued row could lose to an older one.
+        if any(type(r.get("id")) is not int for r in ag.from_app(ag.parse_jsonl(lines), app_id)):
+            raise ValueError("an App check row has no integer id")
+        pending = pending_names(lines, app_id)
     except (SystemExit, LookupError, TypeError, ValueError, AttributeError):
         return list(reentered), (
             "; the merged head's apply checks could not be read; the locks it re-entered are kept"
@@ -908,14 +919,14 @@ def _merge_kept(repo, state, head, reentered, run):
 def fence_open(
     repo, pr: int, acquired: list[Lock], created: list[Lock], *, run=_run, deadline, unfreed=None
 ):
-    """Refuse unless `pr` is open and was last closed before each lock in `acquired` was
-    committed: a commit made before a close and installed after a reopen fails this. A
-    confirmed close deletes every lock in `acquired` but, once merged, each re-entry
-    `_merge_kept` keeps. An unreadable state deletes only `created`: deleting a re-entered lock on
-    a guess frees a cell `pr` may still hold. On a close the creates are deleted before
-    `_merge_kept` reads the checks. Deletes run until `deadline` (a `_clock` reading); the
-    refusal names the refs they released and, separately, each lock left with the remedy
-    (`_left`), which `unfreed`, when given, also gets (`_deleted`)."""
+    """Refuse unless `pr` is open and was last closed before each lock in `acquired` was committed:
+    a commit made before a close and installed after a reopen fails this. A confirmed close deletes
+    every lock in `acquired` but, once merged, each re-entry `_merge_kept` keeps. An unreadable
+    state deletes only `created`: deleting a re-entered lock on a guess frees a cell `pr` may still
+    hold. On a merge with a re-entry the creates are deleted before `_merge_kept` reads the checks.
+    Deletes run until `deadline` (a `_clock` reading); the refusal names the refs they released and,
+    separately, each lock left with the remedy (`_left`), which `unfreed`, when given, also gets
+    (`_deleted`)."""
     if not acquired:
         return
     try:
@@ -926,6 +937,10 @@ def fence_open(
         raise SystemExit(cleaned) from None
     if closed:
         reentered = [lock for lock in acquired if lock not in created]
+        if state != "MERGED" or not reentered:
+            raise SystemExit(
+                _deleted(repo, acquired, closed, run, deadline, left=_left(pr), unfreed=unfreed)
+            )
 
         def merge_rule():
             kept, note = _merge_kept(repo, state, head, reentered, run)
