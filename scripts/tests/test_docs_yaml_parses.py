@@ -132,14 +132,8 @@ def test_the_wrapper_snippets_are_still_being_found():
         for _, target, _ in _engine_workflow_calls(load_workflow_text(body))
     )
     assert found == [
-        ("docs/getting-started.md", "apply.yml"),
-        ("docs/getting-started.md", "apply.yml"),
-        ("docs/getting-started.md", "comment-ops.yml"),
-        ("docs/getting-started.md", "deploy.yml"),
         ("docs/getting-started.md", "drift.yml"),
-        ("docs/getting-started.md", "plan.yml"),
-        ("docs/getting-started.md", "release.yml"),
-        ("docs/getting-started.md", "unlock.yml"),
+        ("docs/getting-started.md", "entry.yml"),
     ], f"documented engine reusable-workflow calls changed: {found}"
 
 
@@ -224,8 +218,8 @@ def test_the_secrets_registry_holds_each_callees_exact_declaration_set(target):
     retires one leaves every shim the registry blesses dead, with the registry and the shims in
     perfect agreement.
 
-    Mutation: add a key to `_loader._APP_KEY` and "fix" the documented `drift.yml` and
-    `comment-ops.yml` shims to match. That agreement is exactly what this refuses as evidence.
+    Mutation: add a key to `_loader._APP_KEY` and "fix" every documented shim to match. That
+    agreement is exactly what this refuses as evidence.
     """
     declared = sorted(_workflow_call_secrets(target))
     expected = sorted(ENGINE_CALL_SECRETS[target] or {})
@@ -278,8 +272,8 @@ def test_documented_wrapper_grants_every_permission_the_callee_requests(page, li
     A superset, not an exact match: an over-grant is a hardening question, not a broken pipeline,
     and the failure this guards is a scope the callee gained and the published shim never did.
 
-    Mutations: drop `id-token: write` from the plan shim, `actions: read` from the drift shim,
-    `issues: write` from the comment-ops shim, `pull-requests: read` from the `auto` job.
+    Mutations: drop `id-token: write` from the `shipmate` job, `actions: read` from the drift
+    shim, `issues: write` from the `shipmate` job.
     """
     for job_name, target, job in _engine_workflow_calls(load_workflow_text(body)):
         where = f"{page.relative_to(ENGINE).as_posix()}:{line} job `{job_name}`"

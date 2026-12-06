@@ -96,9 +96,14 @@ holds the App key. `shipmate doctor` warns for every workflow file declaring the
 trigger except `shipmate.yml`, matched by exact name. Every trigger the engine
 uses lives in that one file, except each drift file's own `schedule` and
 `workflow_dispatch`, so what separates `shipmate.yml`'s jobs is not which file
-holds which trigger but each job's `if:` — a `pull_request_target`
-event selects the `plan` job, or on `closed` the `release` job, and no other. doctor's
-`shipmate.yml` probe compares all seven of those expressions, whole, against the fence `getting-started.md` publishes. See
+holds which trigger but each `entry.yml` job's `if:` — a `pull_request_target`
+event selects the `plan` job, or on `closed` the `release` job, and no other;
+`test_entry_workflow.py` pins each expression whole. The `shipmate` job's
+`permissions:` block is the ceiling of every event, `pull_request_target`
+included: it is the union of what any engine job requests, wider than the plan
+path needs, and each `entry.yml` job narrows its own grant to what its callee
+requests (`test_entry_workflow.py` pins each). doctor's `shipmate.yml` probe
+compares the whole file against the fence `getting-started.md` publishes. See
 "Contributors without push access" for the trade-off that follows.
 
 ## Checklist
