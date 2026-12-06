@@ -3921,9 +3921,10 @@ def test_a_grouped_line_that_yields_takes_the_later_ones_with_it(capsys, room, k
     shorter further line would; only the count line renders. One warning each.
 
     Mutations: drop the skip of the grouped lines after one that yields -- `count` renders the
-    commit and further lines, `commit` the further line, and each warns once per yielded line,
-    both red; render the count line after the commit lines -- `commit` keeps the commit line
-    and drops the count line, red."""
+    commit line, which takes the room, so the further line yields too, with two warnings;
+    `commit` renders the further line after the count line, with one warning; both red. Render
+    the count line after the commit lines -- `commit` keeps the commit line and drops the count
+    line, red."""
     cells, without = _near_cap(room)
     capsys.readouterr()
     behind = {

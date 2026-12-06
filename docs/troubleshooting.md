@@ -3175,13 +3175,17 @@ the cell on the merged tree. A plan whose behind
 report could not be read holds the gate with `the behind cells were not
 reported, so this run's evidence is unknown; re-plan before merging`; re-plan.
 
-When a behind line does not fit beside the cell lines under the comment cap, it
-and the rest of the behind lines are left out, with one warning. A behind report
+When every behind cell is behind on a base change and a behind line does not fit
+beside the cell lines under the comment cap, it and the rest of the behind lines
+are left out, with one warning. A report with a conflict leaves each line that
+does not fit out on its own, with a warning each. A behind report
 over 100 KiB refuses `detect` with ``<n> cell(s) are behind <base>, and the
 report naming them is <size> bytes, over the <limit>-byte limit the summary job
-reads. Update the branch from <base> and push.``. With subjects up to 120
-characters, about 191 behind cells each listing three distinct base commits with
-ASCII subjects fit under that limit; cells sharing base commits fit far more.
+reads. Update the branch from <base> and push.``. About 191 behind cells fit
+under that limit when each lists three distinct base commits with 120-character
+ASCII subjects and has a 30-character stack path and a 10-character environment
+name. Longer names or subjects fit fewer cells; cells sharing base commits fit
+far more.
 
 ### The gate is pending over an earlier plan's apply checks
 

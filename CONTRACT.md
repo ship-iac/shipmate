@@ -4614,10 +4614,13 @@ and `lost` outputs, which the same rule reads.
   A conflict renders none of them: a conflict plans no cell, since `detect`
   holds every changed cell behind, and the verdict line states it once.
   Subjects longer than 120 characters are cut at a word boundary and end `…`; a
-  subject with no whitespace in its first 120 characters shows as `…` alone.
-  The lines take room under the comment cap in order, after the stacked holder
-  lines: once a behind line does not fit beside the cell lines, it and the rest
-  of the behind lines are left out, with one warning. Each behind cell gets a
+  subject longer than 120 characters with no whitespace in its first 120 shows as
+  `…` alone. The behind lines take, in order, the room under the comment cap left
+  after the lines above them (superseded autoplan, auto apply and stacked holder
+  lines) and the cell lines. When every behind cell is behind on a base change,
+  once a behind line does not fit, it and the rest of the behind lines are left
+  out, with one warning. A report with a conflict leaves each line that does not
+  fit out on its own, with a warning each. Each behind cell gets a
   queued apply check (§Apply check lifecycle), and the gate stays `pending`, ``<n>
   cell(s) behind <base>; update the branch from <base>``. An apply of the head
   refuses or holds the cell (§`apply_mode: auto`), and the commands section offers
