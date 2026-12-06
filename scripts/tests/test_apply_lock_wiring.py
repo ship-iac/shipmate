@@ -143,8 +143,10 @@ _LOCK_ACQUIRE_OUTPUTS = {
     "refusal": {
         "description": (
             "The first error of the `::error::` message that failed the step (whatever its "
-            "cause, a failed API call included), without the prefix, its lines joined into one; "
-            "empty when the step raised none. Set although the step fails. Branch-controlled text "
+            "cause, a failed API call included), without the prefix, its lines joined into one, "
+            "followed, when the acquisition left a cell lock, by each lock left and the remedy, "
+            "within 4,000 characters; empty when the step raised none. Set although the step "
+            "fails. Branch-controlled text "
             "(it can name a stack path), so a reader passes it through `env:`."
         ),
         "value": "${{ steps.a.outputs.refusal }}",
