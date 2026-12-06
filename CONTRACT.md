@@ -2930,12 +2930,14 @@ run's commit, unless the merge rule below keeps it, and one still on its earlier
 commit is named and left to the pull request's own release, which keeps a merged
 pull request's lock on a pending cell; open, or a state that cannot be read,
 keeps it. Restoring the earlier commit would re-arm a release still deleting it.
-A re-entered lock, or a create, whose cleanup or close-check delete is refused
-or not sent is named. A create of the failed call that reads absent after a
-failed delete is named `may still be held`, since that call can still land,
-unless the call ended on another holder's ref: a call applies every ref or none,
+A lock the cleanup or close check set out to delete whose delete is refused or
+not sent is named. A create of the failed call that no delete call confirmed
+released is marked `may still be held`, unless its ref reads this run's commit,
+because that call can still land. When that call ended on another holder's ref,
+such a create that reads absent is not named: a call applies every ref or none,
 and a create needs an absent ref. A create whose call applied and whose ref then
-reads absent is released, and a ref read as another holder's is not named. The names are followed once by
+reads absent is released, and a ref read as another holder's is not named. The
+names are followed by
 `` pull request #<pr> holds each cell lock left: its next apply re-enters it
 while the pull request is open; CONTRACT.md §Cell locks states when its merge or
 close releases it ``. The `lock` job's `refusal`, which the apply result
