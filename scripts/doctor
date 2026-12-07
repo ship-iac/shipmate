@@ -1262,7 +1262,8 @@ def _pin_agreement(ctx, ref, pins):
     """One WARNING when the SHA pins of `pins` ({(file, sha)}, drift files included) hold more
     than one commit: `shipmate.yml` and a drift file at different engine commits run two
     engines' rules against one repository. Without that, one NOTICE when a workflow file could
-    not be read or parsed, since its pins are unknown."""
+    not be parsed, since its pins are unknown; an unreadable one is `_scan_workflow_docs`'
+    notice already."""
     if len({sha for _, sha in pins}) > 1:
         listed = ", ".join(f"`{f}` at `{sha[:7]}`" for f, sha in sorted(pins))
         return [
@@ -1274,9 +1275,15 @@ def _pin_agreement(ctx, ref, pins):
                 ),
             )
         ]
-    unknown = [name for name, _, doc, _ in _workflow_files(ctx, ref) or () if doc is None]
+    files = _workflow_files(ctx, ref) or ()
+    unknown = [name for name, text, doc, _ in files if text is not None and doc is None]
     if unknown:
-        return [(NOTICE, f"engine pin agreement not verified: `{unknown[0]}` unreadable.")]
+        return [
+            (
+                NOTICE,
+                f"engine pin agreement not verified: `{unknown[0]}` unreadable or unparseable.",
+            )
+        ]
     return []
 
 
@@ -1768,8 +1775,8 @@ def _shipmate_yml_warnings(ctx):
     """The shape, dispatch-wiring, trigger-types, run-name, drift-call and published-fence
     findings over the consumer's `shipmate.yml` alone, in that order, from one read at the
     commit under examination (`_contents_ref`): a pull request that fixes the file must not
-    still be reported for the old state. A shape or drift-call finding skips the fence
-    comparison: the diff of a file of another shape says nothing more, and its remedy would
+    still be reported for the old state. A shape, wiring or drift-call finding skips the
+    fence comparison: its diff would report the same difference again, and its remedy would
     contradict the drift move.
 
     `shipmate.yml` is the file `actions/dispatch` targets for every verb and the one whose
@@ -1806,7 +1813,7 @@ def _shipmate_yml_warnings(ctx):
         *shape,
         *wiring,
         *drift,
-        *([] if shape or drift else _fence_findings(text, doc, name, ctx)),
+        *([] if shape or wiring or drift else _fence_findings(text, doc, name, ctx)),
     ]
 
 

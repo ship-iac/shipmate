@@ -1584,10 +1584,9 @@ def test_workflow_file_read_failure_keeps_the_pins_found_so_far(monkeypatch):
 
     monkeypatch.setattr(doctor, "_gh_json", gh)
     out = doctor._pin_warnings(_ctx())
-    assert len(out) == 3
+    assert len(out) == 2
     assert out[0][0] == doctor.WARNING and "acme/engine@v2" in out[0][1]
     assert out[1] == doctor.PIN_UNREADABLE
-    assert out[2] == (doctor.NOTICE, "engine pin agreement not verified: `b.yml` unreadable.")
 
 
 def test_pin_probe_ignores_a_head_sha_that_is_not_a_sha(monkeypatch):
@@ -3601,7 +3600,10 @@ def test_an_unparseable_shipmate_yml_is_one_notice_from_the_parse_probe(monkeypa
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
     assert doctor.warnings_and_count(_ctx())[0] == [
         (doctor.NOTICE, _UNPARSEABLE_TEXT),
-        (doctor.NOTICE, "engine pin agreement not verified: `shipmate.yml` unreadable."),
+        (
+            doctor.NOTICE,
+            "engine pin agreement not verified: `shipmate.yml` unreadable or unparseable.",
+        ),
     ]
 
 
@@ -3619,7 +3621,10 @@ def test_an_unparseable_file_does_not_stop_the_scan_of_the_others(monkeypatch):
     ctx = _ctx()
     [(pin_level, pin), agreement] = doctor._pin_warnings(ctx)
     assert pin_level == doctor.WARNING and pin.startswith("`b.yml` pins `acme/engine@v2`")
-    assert agreement == (doctor.NOTICE, "engine pin agreement not verified: `a.yml` unreadable.")
+    assert agreement == (
+        doctor.NOTICE,
+        "engine pin agreement not verified: `a.yml` unreadable or unparseable.",
+    )
     [(fork_level, fork)] = doctor._fork_trigger_warnings(ctx)
     assert fork_level == doctor.WARNING and fork.startswith("`b.yml` triggers on")
 
@@ -3651,7 +3656,7 @@ def test_a_file_nested_too_deeply_is_one_notice_and_the_others_are_still_checked
     assert pin_level == doctor.WARNING and pin.startswith("`b.yml` pins `acme/engine@v2`")
     assert agreement == (
         doctor.NOTICE,
-        "engine pin agreement not verified: `deep.yml` unreadable.",
+        "engine pin agreement not verified: `deep.yml` unreadable or unparseable.",
     )
 
 
@@ -4881,19 +4886,26 @@ def test_drift_files_pinning_another_engine_commit_disagree(monkeypatch):
     ]
 
 
-@pytest.mark.parametrize(
-    "drift", [{"encoding": "none", "content": ""}, "on: [ unbalanced\n"], ids=["read", "parse"]
-)
-def test_a_drift_file_that_cannot_be_read_leaves_the_agreement_unverified(monkeypatch, drift):
+def test_a_drift_file_that_does_not_parse_leaves_the_agreement_unverified(monkeypatch):
     """Mutation: return [] when no two pins disagree -- red."""
-    responses = _pin_responses(**{"shipmate.yml": _SHIPMATE_WF, "drift.yml": drift})
+    responses = _pin_responses(**{"shipmate.yml": _SHIPMATE_WF, "drift.yml": "on: [ unbalanced\n"})
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    found = doctor._pin_warnings(_ctx())
-    assert found[-1] == (
-        doctor.NOTICE,
-        "engine pin agreement not verified: `drift.yml` unreadable.",
+    assert doctor._pin_warnings(_ctx()) == [
+        (
+            doctor.NOTICE,
+            "engine pin agreement not verified: `drift.yml` unreadable or unparseable.",
+        )
+    ]
+
+
+def test_an_unreadable_drift_file_is_one_notice(monkeypatch):
+    """The scan's unreadable notice already says the pins were not all read. Mutation: count an
+    unreadable file among `_pin_agreement`'s unknown -- a second notice, red."""
+    responses = _pin_responses(
+        **{"shipmate.yml": _SHIPMATE_WF, "drift.yml": {"encoding": "none", "content": ""}}
     )
-    assert found[:-1] in ([], [doctor.PIN_UNREADABLE])
+    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    assert doctor._pin_warnings(_ctx()) == [doctor.PIN_UNREADABLE]
 
 
 def test_the_probe_registry_is_exactly_this(monkeypatch):
@@ -7282,6 +7294,12 @@ def test_the_shipmate_yml_probe_runs_the_trigger_types_finder(monkeypatch):
         (doctor.WARNING, _NO_CLOSED_TEXT),
         (doctor.NOTICE, _SHIPMATE_YML_NO_ENGINE_TEXT),
     ]
+
+
+def test_a_wiring_finding_skips_the_fence_comparison(monkeypatch):
+    """The fence's diff would report the missing `closed` again. Mutation: run the fence
+    comparison beside a wiring finding -- a second finding, red."""
+    assert _shipmate_yml(monkeypatch, _WF_NO_CLOSED) == [(doctor.WARNING, _NO_CLOSED_TEXT)]
 
 
 # The run-name finding, hand-written and whole.
