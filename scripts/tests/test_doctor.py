@@ -3602,7 +3602,10 @@ def test_an_unparseable_shipmate_yml_is_one_notice_from_the_parse_probe(monkeypa
         (doctor.NOTICE, _UNPARSEABLE_TEXT),
         (
             doctor.NOTICE,
-            "engine pin agreement not verified: `shipmate.yml` could not be read as a workflow mapping.",
+            (
+                "engine pin agreement not verified: `shipmate.yml` could not be read as a workflow "
+                "mapping."
+            ),
         ),
     ]
 
@@ -4921,7 +4924,10 @@ def test_a_drift_file_that_does_not_parse_leaves_the_agreement_unverified(monkey
     assert doctor._pin_warnings(_ctx()) == [
         (
             doctor.NOTICE,
-            "engine pin agreement not verified: `drift.yml` could not be read as a workflow mapping.",
+            (
+                "engine pin agreement not verified: `drift.yml` could not be read as a workflow "
+                "mapping."
+            ),
         )
     ]
 
