@@ -1623,16 +1623,19 @@ apply. A deploy run may still apply until its `summary` job, which runs after
 every env-level, has ended, while any job but a `warm` leg (`warm` or
 `warm / <stack>`, which applies nothing) has not ended, and while a job is
 listed with a `run_attempt` other than the run's (a re-run not yet fully
-listed). Only its `shipmate / deploy / ` jobs are read; a run whose jobs are
-named otherwise, one created before the entry point included, stays live. A job
+listed). Only its `shipmate / deploy / ` jobs decide the `summary` and
+unended-job clauses; a run whose jobs are named otherwise, one created before
+the entry point included, stays live. The attempt clause reads every listed job
+of the run: any job from another attempt keeps it live. A job
 has ended once it is listed `completed`; a job listed `queued` or `waiting` that
 ended without a runner, with any conclusion but `success`, has ended too. A job
 waiting on `needs` may not be listed yet, so the `summary` clause keeps such a
 run live. A listed run whose status is not `completed` counts as live;
 `workflow_dispatch` runs are read with one listing per live status
 (`requested`, `pending`, `queued`, `waiting`, `in_progress`); a deploy run that
-lists no job yet refuses as not started. A listing that fails, answers malformed
-or runs past ten pages, or a read that fails or answers malformed, refuses too. The refusal collects every line found under ``no cell
+lists no job yet refuses as not started. A listing that fails or answers malformed,
+a runs listing past ten pages, a jobs listing past its 78-page bound, or a read
+that fails or answers malformed refuses too. The refusal collects every line found under ``no cell
 lock in <env> was released: a holder's run may still apply, or the check could
 not tell. Wait for each run below to end, then comment again.``, one per cause:
 ``#<h> has a live `<verb>` run: <url>``, `a live run whose title is not a
@@ -2217,8 +2220,8 @@ lists the live `workflow_dispatch` runs (`requested`, `pending`, `queued`,
 names) is an `apply` or `auto` of this pull request. A listed run is trusted
 when its `actor` is the App's `<slug>[bot]`; any other run's title is
 unauthenticated, and an untrusted run is never cancelled. `queue` reads the pull
-request's live head, then the jobs of each trusted run's latest attempt, then
-the head again. A trusted run whose title names another head than the live head
+request's live head, then the jobs of each trusted run's latest attempt, and,
+when this run's own `ref` is the live head, reads the head again. A trusted run whose title names another head than the live head
 is stale, and `queue` cancels it only when this run's own `ref` is the live head (stale runs
 otherwise stay until a run at the live head cancels them or they reach
 `review`, which refuses the moved head) and the stale run either:
@@ -2530,8 +2533,8 @@ The reply is display only and gates nothing. A record is written by a job that
 runs the pull request's HCL, so it can be forged. The reply names a cell only as
 `detect`'s queue entry at the record's index, never by a name in the record, and
 a record counts only when it is read as `shipmate-unlock-<n>.json`, its `index`
-is `<n>`, its outcome is one of the three, and at most 4,096 bytes of it are
-read and decoded. Its `stack` and `environment` must also equal that queue
+is `<n>`, its outcome is one of the three, and it is at most 4,096 bytes; a
+larger one is ignored without being decoded. Its `stack` and `environment` must also equal that queue
 entry's: this catches a record that reached the wrong cell, not a forged one,
 which can copy them. Any other entry is ignored. A lock id outside the charset
 `scripts/lock-info` accepts is dropped, and stack names are escaped.
