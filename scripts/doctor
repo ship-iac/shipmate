@@ -2484,9 +2484,9 @@ def harvest_pending(lines, app_id=""):
     workflow jobs carry the annotations the harvest reads. App-authored checks never count,
     whatever their name: an apply check stays queued until its cell applies.
 
-    Keyed on the WHOLE relevant set, not the subset `latest_check_ids` selects:
-    that ranking pushes a queued run below a completed one of the same name,
-    which would hide exactly the case this flag exists to report."""
+    Reads every `github-actions` row, not only the newest per name that `latest_check_ids`
+    selects: that ranking pushes a queued run below a completed one of the same name, which
+    would hide exactly the case this flag exists to report."""
     for line in lines:
         run = _parse_check_run(line, app_id)
         if run is None or run.get("app_slug") != "github-actions":

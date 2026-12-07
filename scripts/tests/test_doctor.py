@@ -2235,7 +2235,7 @@ _QUEUED_APP_APPLY = (
     [
         _QUEUED_APP_APPLY,
         (
-            '{"id": 6, "name": "apply / dev / app", "app_slug": "shipmate", "app": {"id": 999}, '
+            '{"id": 6, "name": "db / dev-eu", "app_slug": "shipmate", "app": {"id": 999}, '
             '"status": "queued"}'
         ),
         (
@@ -2247,13 +2247,13 @@ _QUEUED_APP_APPLY = (
             '"app": {"id": 999}, "status": "in_progress"}'
         ),
     ],
-    ids=["apply-check", "old-name", "apply-run", "plan-run"],
+    ids=["apply-check", "other-name", "apply-run", "plan-run"],
 )
 def test_harvest_pending_ignores_every_unfinished_app_row(app_row):
     """Only workflow jobs carry annotations. An App apply check stays queued until its cell
-    applies, the run checks stay in progress for a whole run, and a check left by an earlier
-    engine (`apply / dev / app`) never completes. Mutation: skip App rows only under
-    `shipmate / apply / ` or in `RUN_CHECKS` -- `old-name` True."""
+    applies, the run checks stay in progress for a whole run, and an App row of any other name
+    counts no more. Mutation: skip App rows only under `shipmate / apply / ` or in
+    `RUN_CHECKS` -- `other-name` True."""
     lines = ['{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED]
     assert doctor.harvest_pending([*lines, app_row], app_id=_APP_ID) is False
 
