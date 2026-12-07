@@ -54,7 +54,8 @@ def test_the_fence_is_one_entry_job():
     jobs = _jobs("shipmate")
     assert list(jobs) == ["shipmate"]
     job = dict(jobs["shipmate"])
-    assert job.pop("uses").split("@", 1)[0] == ENTRY_PATH
+    uses = job.pop("uses")
+    assert uses.split("@", 1)[0] == ENTRY_PATH
     assert job == {
         "permissions": CONSUMER_GRANT,
         "secrets": ENGINE_SECRETS,
