@@ -2454,10 +2454,7 @@ def latest_check_ids(lines, app_id=""):
 
     Carries `entry.yml`'s skipped route jobs too, named `shipmate / <route>` — they are
     `github-actions`-authored, so six rows per report (release, comment, deploy, apply,
-    auto, unlock) cost an annotation fetch that returns nothing.
-
-    Keyed by author and name: an App apply check of env `run`, stack `review` is named like
-    the router's `shipmate / apply / run / review` job and must not displace it."""
+    auto, unlock) cost an annotation fetch that returns nothing."""
     newest = {}
     for line in lines:
         run = _parse_check_run(line, app_id)

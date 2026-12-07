@@ -23,9 +23,8 @@ environment name and the Terramate stack path (as emitted by
 order every cell job name uses. The check name uses the stack path, never a
 display name.
 
-The engine's apply job checks `shipmate / apply / guard`, `shipmate / apply / queue`,
-`shipmate / apply / outcome` and every `shipmate / apply / run / ...` job, cell jobs included,
-share the prefix with the apply checks and differ by author: the shipmate App authors the apply checks, GitHub Actions
+Every engine job check under `shipmate / apply / ` shares the prefix with the apply checks
+and differs from them by author: the shipmate App authors the apply checks, GitHub Actions
 the jobs. A ruleset, alert or dashboard that selects apply checks by name prefix alone also
 matches those jobs.
 
