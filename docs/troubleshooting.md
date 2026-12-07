@@ -3709,7 +3709,7 @@ it names the cause:
   `<listing> lists a row twice; reading it again`). Re-run the job.
 - `<listing> lists a row with no id`: a row cannot be told apart from another.
   Re-run the job.
-- `<listing> runs past 50 pages`: more than 5,000 App check runs on the head.
+- `<listing> runs past 50 pages`: 5,000 or more App check runs on the head.
   Re-running refuses again on the same head: push a commit, so a new head is
   planned with its own checks.
 
