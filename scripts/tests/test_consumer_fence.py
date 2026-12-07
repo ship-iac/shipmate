@@ -64,16 +64,23 @@ def test_the_fence_is_one_entry_job():
 
 
 def test_job_name_constants_bind_to_the_fence_and_entry_yml():
-    """Mutations: rename the fence's `shipmate` job; rename `entry.yml`'s `plan`, `deploy` or
-    `auto` job."""
+    """Each reader constant equals the `entry.yml` jobs that call its workflow, whole.
+
+    Mutations: rename the fence's `shipmate` job; rename `entry.yml`'s `plan`, `deploy` or
+    `auto` job; set `DEPLOY_JOB = "release"`; drop `"auto"` from `APPLY_JOBS`."""
     (fence_id,) = _jobs("shipmate")
     entry = workflow_yaml("entry.yml")["jobs"]
-    (plan_id,) = (k for k, j in entry.items() if j["uses"] == "./.github/workflows/plan.yml")
+
+    def calling(workflow):
+        return {k for k, j in entry.items() if j["uses"] == f"./.github/workflows/{workflow}"}
+
+    (plan_id,) = calling("plan.yml")
+    (deploy_id,) = calling("deploy.yml")
     ag = load_script("apply-gate")
     assert fence_id == ag.ENTRY_JOB
     assert f"{fence_id} / {plan_id} / " == ag.CALLER_PREFIX
-    assert load_script("cell-lock").DEPLOY_JOB in entry
-    assert set(load_script("apply-queue").APPLY_JOBS) <= set(entry)
+    assert deploy_id == load_script("cell-lock").DEPLOY_JOB
+    assert set(load_script("apply-queue").APPLY_JOBS) == calling("apply.yml")
 
 
 def test_drift_runs_on_the_default_runner():
