@@ -44,9 +44,9 @@ from _shipmate import (
     run_annotated,
 )
 
-#: The prefix keeps the gate's pending-apply queue off the plan checks on the same head. Router
-#: job checks `shipmate / apply / ...` (`guard`, `queue`, `run / ...`, `outcome`) share it; the App
-#: scoping (`app_runs`, `from_app`) separates them.
+#: The prefix keeps the gate's pending-apply queue off the plan checks on the same head. The apply
+#: job checks (`guard`, `queue`, `outcome`, every `run / ...` job, cell jobs included) share it;
+#: readers keep them apart by author (App id or app slug).
 APPLY_PREFIX = "shipmate / apply / "
 #: The consumer's one job, which calls `entry.yml`. GitHub names a called workflow's jobs and
 #: check runs `<caller job> / <callee job>` at every level, so `entry.yml`'s `plan` job names
