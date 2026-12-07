@@ -3692,6 +3692,27 @@ cause.
   found a hold, before its write or while it waited to retry. No apply clears
   it: re-plan (comment `shipmate plan` or push).
 
+A refresh lists the head's check runs that the shipmate App created
+(`app_id=<SHIPMATE_APP_ID>`), counted, and refuses rather than judge a listing
+that may hide an open apply check. It then writes nothing and prints
+`the check-run listing on <sha> is incomplete`: a warning here, and an error
+that fails the step on an apply or deploy run's gate refresh. The line before
+it names the cause:
+
+- `<listing> advertised [<counts>] entries and returned <n>`: the listing was
+  still short of its `total_count` after up to two more reads. Each re-read of a
+  count that changed between pages is noted first as `<listing> advertised ...;
+  reading it again`.
+- `<listing> runs past 50 pages`: more than 5,000 App check runs on the head.
+- `<listing> lists a row twice or a row with no id`: a page repeated a check run,
+  which can hide another in its place.
+- `SHIPMATE_APP_ID must be the shipmate App's decimal id (got: <value>)`: the
+  variable is unset or malformed; nothing was listed. Set it
+  ([`github-app.md`](github-app.md)).
+
+Re-run the job: a listing that moved settles once the checks stop changing. The
+gate keeps the state it had until a refresh succeeds.
+
 ### A deploy refused a cell planned behind the base
 
 The annotation reads:
