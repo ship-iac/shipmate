@@ -1414,8 +1414,9 @@ _JOBS_CAUSE = "autoplan run 9: job shipmate / plan / detect has status 'complete
             _row(9, "completed", "success"),
             {9: _captured_jobs("zero-cell")},
             "autoplan run 9: the run's jobs are not named under the `shipmate` entry job: it "
-            "predates the entry point or its caller is not the published one; comment "
-            "`shipmate plan` to re-plan",
+            "predates the entry point or its caller is not the published one; re-plan with "
+            "`shipmate plan`; if the new run is refused too, `shipmate.yml` is not the published "
+            "file: take it with `scripts/repin <consumer> <tag> --write-fence`",
             [*_DISPATCH_READS, _jobs_read(9)],
             id="pre-entry",
         ),

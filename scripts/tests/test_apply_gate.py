@@ -1896,7 +1896,9 @@ def test_newer_plan_names_a_counted_run_over_an_incomplete_listing():
 
 _OUTSIDE = (
     "the run's jobs are not named under the `shipmate` entry job: it predates the entry point or "
-    "its caller is not the published one; comment `shipmate plan` to re-plan"
+    "its caller is not the published one; re-plan with `shipmate plan`; if the new run is "
+    "refused too, `shipmate.yml` is not the published file: take it with "
+    "`scripts/repin <consumer> <tag> --write-fence`"
 )
 
 

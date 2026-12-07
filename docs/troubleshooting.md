@@ -2840,7 +2840,7 @@ or names a run whose jobs are not under the entry job (§``the run's jobs are no
 named under the `shipmate` entry job: ...``). Nothing applied. Comment `shipmate apply`; when it recurs, the run's log has the
 API response.
 
-### ``the run's jobs are not named under the `shipmate` entry job: it predates the entry point or its caller is not the published one; comment `shipmate plan` to re-plan``
+### ``the run's jobs are not named under the `shipmate` entry job: it predates the entry point or its caller is not the published one; re-plan with `shipmate plan`; if the new run is refused too, `shipmate.yml` is not the published file: take it with `scripts/repin <consumer> <tag> --write-fence```
 
 A run of `shipmate.yml` lists a job whose name does not start `shipmate / `:
 the run was created before the repository re-pinned to the one-job file, or
@@ -2861,10 +2861,10 @@ On a `shipmate plan` run, `scripts/rerun-autoplan` also prints the notice
 `no autoplan re-run: a read failed: ...` naming the same cause. It is display
 only and needs no action beyond the plan already commented.
 
-When the caller job differs from the published file, take the published
-file first (`scripts/repin`, `shipmate doctor` names the difference). Then
-comment `shipmate plan` or push, so a run created after the re-pin plans the
-head. Do not re-run the old run: a re-run executes the engine commit it was
+Comment `shipmate plan` or push, so a run created after the re-pin plans the
+head. If that run is refused too, the caller job is not the published one:
+take the published file with `scripts/repin <consumer> <tag> --write-fence`
+(`shipmate doctor` names the difference), then re-plan. Do not re-run the old run: a re-run executes the engine commit it was
 created with, whose readers cannot read runs created after the re-pin.
 
 ### `auto apply refused: pull request #<n> head is <sha>, but this run applies <sha>`
