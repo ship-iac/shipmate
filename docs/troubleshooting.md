@@ -98,7 +98,13 @@ combining fourteen live probes.
   from `job.workflow_repository` by the engine job that runs it, rather than
   from any hardcoded slug — another org's shared action is not shipmate's to
   report on. Its engine release check warnings stay out of the plan comment's
-  doctor count and its post-or-skip rule.
+  doctor count and its post-or-skip rule. When the engine SHA pins of the
+  consumer's workflow files, drift files included, hold more than one commit,
+  two engines' rules run against one repository, and doctor warns
+  `` The engine pins disagree: `<file>` at `<sha>`, .... Pin every workflow file to one engine commit (docs/releasing.md, Re-pin a consumer). ``.
+  This warning counts toward the plan comment's doctor count. Otherwise, when a
+  workflow file does not parse as a workflow mapping, its pins are unknown and
+  doctor notes `` engine pin agreement not verified: `<file>` could not be read as a workflow mapping. ``
 - **Whether `shipmate.yml` is wired as published.** One read of the file, at
   the commit under examination, feeds six checks, so an unreadable file
   leaves all six unverified together. A call counts only when it names the
@@ -2649,7 +2655,7 @@ requests this push may put behind` step logs why a pull request got no plan:
 | `could not select the open pull requests to re-plan, so none was re-planned after this push` | The open pull requests could not be listed; the line above it names the failure. |
 | `pull request #<n> was not re-planned: <failure>` | Its head's check runs could not be read. |
 | `the plan dispatch for pull request #<n> failed; comment shipmate plan on it to check it against the base` | The dispatch failed with no run started. |
-| `not re-planned: the re-plan budget of 10 minutes is spent; comment shipmate plan on #<n>, ...` | 10 minutes passed since the dispatch step started (after the token mint), selection included, so no further dispatch began; the named pull requests were not reached. The budget shortens the run's hold on the consumer's deploy concurrency group (`deploy-main` in getting-started). It bounds when a dispatch may begin, not the hold: the job's 15-minute timeout caps its runtime once it starts, and time queued for a runner is not counted. |
+| `not re-planned: the re-plan budget of 10 minutes is spent; comment shipmate plan on #<n>, ...` | 10 minutes passed since the dispatch step started (after the token mint), selection included, so no further dispatch began; the named pull requests were not reached. The budget shortens the run's hold on `entry.yml`'s `deploy-main` concurrency group. It bounds when a dispatch may begin, not the hold: the job's 15-minute timeout caps its runtime once it starts, and time queued for a runner is not counted. |
 | `the plan dispatch for pull request #<n> answered with an error, so a plan may have started; check the Actions tab` | The dispatch failed with a server or network error. Look for a run titled `shipmate · plan pr=<n>` before commenting. |
 
 A draft, a pull request with no App apply check, and one whose checks name no

@@ -493,7 +493,7 @@ Which trigger reaches which `entry.yml` job, and which engine workflow it calls:
 | `verb: auto` | `auto` | `apply.yml` |
 | `verb: unlock` | `unlock` | `unlock.yml` |
 
-The `shipmate` job passes a `runs_on:` input, `ubuntu-26.04-arm` by default,
+The `shipmate` job passes a `runs_on:` input, `ubuntu-26.04-arm` in the fence,
 which sets the runner of every engine job except eighteen that run neither
 `terramate` nor `tofu` and stay on `ubuntu-slim`. The drift fence sets its own.
 Set both to a label your account offers, such as `ubuntu-latest` for

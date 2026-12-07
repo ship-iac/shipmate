@@ -65,7 +65,7 @@ stderr when the head moved. It reads, stopping at the first run that blocks:
 5. After the wait, the pull request is read again: a head that moved again, a closed pull
    request or a draft dispatches nothing. Then the live plan runs are read once more.
 
-Step 2 relies on the consumer's `plan-<pr>` concurrency group, which runs one plan run of the
+Step 2 relies on `entry.yml`'s `plan-<pr>` concurrency group, which runs one plan run of the
 pull request at a time: while this run holds it, a listed live plan run has not yet read its
 head, so it plans the live head.
 

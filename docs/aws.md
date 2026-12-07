@@ -260,9 +260,10 @@ prefix.
 
 ## Runner choice
 
-Every engine workflow a consumer calls takes a `runs_on:` input whose default
-is `ubuntu-26.04-arm`. GitHub publishes no `ubuntu-latest`-style alias for
-arm64, so the default is a pinned label. The input sets the runner of every
+A consumer calls two engine workflows, each with a `runs_on:` input:
+`entry.yml` requires it, and `drift.yml` defaults it to `ubuntu-26.04-arm`,
+the label both published fences pass. GitHub publishes no
+`ubuntu-latest`-style alias for arm64, so that label is pinned. The input sets the runner of every
 engine job but eighteen:
 
 - `plan.yml`: `detect`, `plan` and `summary`.
