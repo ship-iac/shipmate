@@ -3597,9 +3597,9 @@ SHA-pinned. Top-level `permissions: {}`; the job declares its own. It passes
 `SHIPMATE_APP_PRIVATE_KEY`, `SHIPMATE_ENCRYPTION_KEY` and `SHIPMATE_SECRETS`
 by name (never `secrets: inherit`) and one input, `runs_on`.
 Everything a `uses:` line reaches is engine-owned,
-SHA-pinned YAML. `entry.yml` routes the event: each of its jobs is gated with
-an `if:` and calls one engine reusable workflow at `entry.yml`'s own commit,
-passing each callee only the secrets it declares.
+SHA-pinned YAML. `entry.yml` routes the event: each of its jobs runs on the
+events in its row and calls one engine reusable workflow at `entry.yml`'s own
+commit, passing each callee only the secrets it declares.
 
 | event or verb | `entry.yml` job | engine callee |
 |---|---|---|
@@ -3611,33 +3611,9 @@ passing each callee only the secrets it declares.
 | `workflow_dispatch` with `verb: auto` | `auto` | `apply.yml` |
 | `workflow_dispatch` with `verb: unlock` | `unlock` | `unlock.yml` |
 
-Each of those `if:` expressions is a contract literal, not a style choice:
-`scripts/tests/test_entry_workflow.py` pins each one whole, keyed by job id,
-because a wrong expression sends a verb nowhere and produces a dispatched run
-that completes with every job skipped — green, and no work done.
-
-The `plan` job's `concurrency` is a contract literal too: group `plan-<pr>`,
-with `cancel-in-progress` true only for the first attempt of a
-`pull_request_target` run other than `ready_for_review`. So only a first-attempt
-push, open or reopen run cancels the plan run in flight. Every re-run of a plan
-run, a ready run and a dispatched `shipmate plan` wait in `plan-<pr>`, and a
-later arrival replaces a waiting run. The same test pins the mapping whole.
-
 The drift sweep is not in that file. Each drift workflow file holds one job,
 `drift`, with no `if:`, calling engine `drift.yml` from the file's own
 `schedule` and `workflow_dispatch` triggers (`docs/drift.md`).
-
-Engine `plan.yml` is ten jobs: `claim`, `facts`, `progress`, `defer`, `defer-auto`, `detect`,
-`plan`, `summary`, `gate-hold`, `outcome`. `facts` is `actions/pr-facts`, the single producer of every
-pull-request fact the others decide on. `detect` and `plan` are untrusted: they
-check out the pull request's own head and hold no App credential. `claim`, `progress`, `defer`,
-`defer-auto`, `summary`, `gate-hold` and `outcome` are the trusted jobs — bound to `shipmate-engine` with
-`deployment: false`, like every engine job binding it, and none
-checks anything out. Every App-authored
-surface listed above (apply checks, the plan and apply run checks, the gate, the plan, doctor and apply result
-comments, the outcome reply, drift issues) is created by a job bound to that fixed GitHub Environment
-(`docs/github-app.md` §Key-exposure boundary), each running at a ref that
-satisfies its default-branch-only policy for a different reason.
 
 **The consumer job's id is a contract literal.** The job is `shipmate` with no
 `name:`, and `entry.yml`'s jobs carry no `name:` and display as their job id;
@@ -3669,81 +3645,102 @@ plans.
 
 **Each calling job's `permissions:` block must be a superset of every per-job
 block in the workflow it calls** — for the `shipmate` job, the union of what
-every engine job requests on any event; for `entry.yml`'s `plan` job,
-`contents: read`, `pull-requests: read` and `id-token: write` between engine
-`plan.yml`'s jobs. A called workflow's permissions are capped at each `uses:`
+every engine job requests on any event. A called workflow's permissions are capped at each `uses:`
 boundary, so a caller that grants less kills the run at startup: no job, no
 log, no annotation, and no `shipmate / gate`. Fail-closed, since the pull
 request cannot merge without the gate, but nothing on the run page says why.
 The file's top-level `permissions: {}` grants nothing to fall back on, which is
 the point: a job that loses its block gets nothing rather than everything the
-file granted. `scripts/tests/test_docs_yaml_parses.py` compares the published
-`shipmate` job's block against the union its callee requests, and
-`scripts/tests/test_entry_workflow.py` pins each `entry.yml` job's grant. Copy
+file granted. Copy
 the reference file whole rather than trimming its `permissions:` block.
 
-Under `pull_request_target` a plan run's `head_sha` and `head_branch` are the
-pull request's head commit and branch, not the base branch's — which is why
-each `plan` matrix job's own check-run lands on the pull request, with nothing
-in the engine placing it there. What *is* base-branch under this trigger is the
-checkout: `GITHUB_SHA` and `GITHUB_REF` name the base, which is why the engine's
-`detect` and `plan` jobs pass `ref: ${{ needs.facts.outputs.head-sha }}`
-explicitly. The two are routinely confused; they are opposite sides of the same
-trigger. `entry.yml`'s other six jobs are skipped under that trigger (on
-`closed`, `release` runs and `plan` is skipped), each
-completing as a `skipped` `shipmate / <job>` check-run on the same head;
-nothing functional depends on them, and `scripts/mirror-checks` does not copy
-them.
+Nothing matches on the workflow's `name:`. Doctor reads the consumer's
+workflow files, including `shipmate.yml`'s wiring and its difference from the
+published fence, and reports rather than fails (`docs/troubleshooting.md`
+lists the probes).
 
-A dispatched plan has neither side: its `head_sha` is a commit on the ref it
-was dispatched on (the default branch), and nothing on the run identifies the
-pull request it was dispatched for. So the checkout's `ref:` is what makes it a
-plan of the pull request there too, and every check-run its own jobs create
-attaches to the dispatch ref rather than to the pull request — which is why the
-`summary` job mirrors this run's completed `shipmate / plan / ` checks, except
-`shipmate / plan / progress`, onto the head commit on an `on-demand` run.
+The file path is still load-bearing, and nothing diagnoses a rename as the
+cause: `actions/build-matrix` refuses a checkout that has no
+`.github/workflows/shipmate.yml`; `actions/dispatch` sends every commented verb
+to that literal filename, naming the verb in the dispatch body, so a renamed
+file is dispatched nowhere, and the pull request is at most told that the
+dispatch failed (§Comment-ops), with the API's refusal left in the
+comment-handling run; and doctor keys on the exact name for its `pull_request_target`
+exemption and for its `shipmate.yml` probe, which reads that one path.
+Rename the file and planning is refused from that commit on, the `shipmate.yml`
+probe reports it could not read `.github/workflows/shipmate.yml`, and the
+renamed file starts drawing doctor's own `pull_request_target` warning. Each
+symptom surfaces on its own — the refusal names the path it looked for — but
+none of them names the rename.
 
-**Requirement: no job in engine `plan.yml` other than `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and
-`outcome` may reference a `shipmate-engine` secret.** Under either trigger every job in that file runs at
-a ref the environment's policy admits — the base ref, or the ref the plan was
-dispatched on — and the `plan` job's `environment:` is chosen by
-branch-authored `env/*` tags, so the file naming no such secret outside
-`claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` is what keeps the key out of branch reach.
-`scripts/tests/test_cells_hold_no_app_key.py` is the guard;
-`docs/github-app.md` §Key-exposure boundary has the reasoning. The consumer's
-`shipmate` job names `SHIPMATE_APP_PRIVATE_KEY` in its own `secrets:` block, and
-that copy of the file is the base branch's or the default branch's — never the
-pull request's own.
+No apply path matches on it to find work already planned: a dispatched, bare or
+post-merge apply reads each cell's plan run from that cell's own apply check, so
+a rename strands nothing that was planned before it. It does stop the dispatch
+itself, for apply exactly as for plan.
 
-The ten jobs:
+**What each event does to the gate and the plan comment.**
 
-- **`claim`** (engine, a `workflow_dispatch` carrying a `comment_id` only,
-  bound to `shipmate-engine`, `permissions: {}`) — claims the command comment
+- A push, open or reopen (`pull_request_target` `synchronize`, `opened`,
+  `reopened`) of a pull request that is not a draft plans the head: `summary`
+  writes the `shipmate / gate` status, and the apply checks and plan comment
+  §Plan comment calls for. Only a first-attempt push, open or reopen run cancels the plan run in
+  flight. Every re-run of a plan run, a ready run and a dispatched
+  `shipmate plan` wait in `plan-<pr>`, and a later arrival replaces a waiting
+  run.
+- A draft's autoplan plans nothing (below).
+- A `ready_for_review` run plans the head unless `defer` (below) ends it.
+- A dispatched `shipmate plan`, an `on-demand` run, plans the head, a draft's
+  included. Every
+  check-run its own jobs create attaches to the dispatch ref rather than to the
+  pull request, so `summary` mirrors this run's completed `shipmate / plan / `
+  checks, except `shipmate / plan / progress`, onto the head commit.
+- A pull request whose head is in another repository is not planned, and no
+  input permits one: `actions/build-matrix` fails `detect` outright unless the
+  run states a head repository equal to the running repository, and no
+  `shipmate / gate` is ever written for a fork head, so the refusal is loud
+  rather than an empty matrix (`docs/hardening.md` §Contributors without push
+  access).
+- A re-run of a plan run waits in `plan-<pr>` (first bullet). A re-run of a
+  deferred ready-for-review run defers again (`defer`, below). A `shipmate plan`
+  can itself re-run the failed jobs of the autoplan it supersedes (`summary`,
+  below).
+
+A failed `detect` or `plan` still produces a red gate with an explanation:
+`summary` does not require either to have succeeded. A failed `facts` on an
+autoplan writes no gate: `summary` and `gate-hold` are skipped, and a head that
+carries no `shipmate / gate` cannot merge until a re-plan writes one.
+
+**Drafts.** The draft flag is the pull request's when `facts`
+ran: on a payload that says draft, `actions/pr-facts` reads the pull request
+once more and takes its `draft`, so a pull request marked ready in the seconds
+after a push plans that push's head, and the ready-for-review run that follows
+plans nothing (`defer`). A
+failed read, or a `draft` that is not a boolean, keeps the draft with a
+warning naming the cause; the read can only turn a skip into a plan. A draft's
+autoplan skips `detect` and `plan` and still reaches `summary`, which writes
+`shipmate / gate` pending with the
+description "the pull request was a draft when this run started, so nothing
+was planned; comment `shipmate plan`, or mark it ready". Nothing greens that
+status: `gate-refresh` greens only over completed apply checks, and a draft run
+creates none. The draft status is written only on a head that carries no
+`shipmate / gate` status yet: an existing one is kept, and a failed read of it
+writes nothing. The plan comment is left as it is.
+
+**The plan run's jobs.** Engine `plan.yml`'s jobs show as
+`shipmate / plan / <job>` checks:
+
+- **`claim`** (a commented `shipmate plan` only) — claims the command comment
   for this run with the App's 🚀 (§Comment-ops, "Reactions and the comment
-  claim"). It reads the dispatch's `comment_id` and `pr_number` from the event
-  payload, checks nothing out, and runs on `ubuntu-slim` whatever `runs_on` the
-  caller passes. `facts`, and through it every later job, runs only when the
-  claim owned the comment or was skipped.
-- **`facts`** (engine, either trigger) — `actions/pr-facts` alone. It authors
-  nothing and mints no App token; it holds `pull-requests: read` for two
-  reads: a dispatched run's payload carries no pull request, and the number it
-  was dispatched with is the only thing it can look one up by; and a
-  pull-request event whose payload says draft reads the pull request's draft
-  flag once more (the draft clause below). Besides `claim`; `outcome`, which
-  falls back to the dispatch's `pr_number` when `facts` failed; and `defer` and
-  `defer-auto`, whose `if:`s read the event action, nothing else in the file reads the event
-  payload, and nothing anywhere reads a head SHA or a head repository from a
-  dispatch input: the number is all a dispatcher states, and a number cannot lie
-  about its own head repository. Its outputs are `head-sha`, `head-repo`,
-  `head-ref` (the head branch), `base-sha`, `base-ref` (the base branch, which
-  `detect` reads the tip of), `pr-number`, `is-draft` and `on-demand`. A missing
-  head SHA, base SHA, base branch or number refuses. `head-ref` alone is
-  optional: it only decides whether a lock holder is stacked on this pull
-  request (§Plan comment), so a pull request naming no head branch emits it
-  empty and nothing refuses.
-- **`defer`** (engine, a `pull_request_target` `ready_for_review` run of a
-  pull request that is not a draft and not from a fork, bound to
-  `shipmate-engine`, `permissions: {}`) — when the pull request's push run
+  claim"). The run plans only when the claim owned the comment or was skipped.
+- **`facts`** — resolves the pull request's facts from the event payload,
+  reading the pull request through the API only for a dispatched run or a
+  payload that says draft. A missing head SHA, base SHA, base branch or number
+  refuses.
+- **`progress`** (a `workflow_dispatch` of a head in this repository) —
+  starts the display-only `shipmate / plan run` check on the head; `summary`'s or
+  `gate-hold`'s last step ends it (§Plan run check). Nothing waits for it.
+- **`defer`** (a `ready_for_review` run of a pull request that is not a draft
+  and not from a fork) — when the pull request's push run
   planned and published this head while the ready click waited, this run plans
   nothing and posts no plan comment: `shipmate / plan / defer` succeeds with the notice "plan run
   <id> planned and published <sha> (auto environment changed: <state>); this
@@ -3755,65 +3752,36 @@ The ten jobs:
   its `auto` apply unless `<state>` is `no`. A re-run of this run defers
   again, so the earlier plan stays; a push plans the new head. When it cannot
   tell, a missing App key or a failed read included, it warns and the run
-  plans. It checks nothing out and runs on `ubuntu-slim` whatever `runs_on` the
-  caller passes.
-- **`defer-auto`** (engine, the first attempt of a `ready_for_review` run whose
-  `defer` named an earlier plan run and did not read `no`, bound to `shipmate-engine`,
-  `permissions: {}`, `continue-on-error: true`) — decides through
-  `actions/auto-dispatch` whether that plan's `apply_mode: auto` environments get
-  an `auto` apply, and dispatches it (§`apply_mode: auto`, "Deferred
-  dispatch"). Only a failed `verify-app-key` or `python-yaml` step ends this
-  job `failure`, and the run still ends `success`; a failed decision or dispatch
-  warns or replies and ends it `success`. It checks nothing out and runs on `ubuntu-slim`
-  whatever `runs_on` the caller passes.
-- **`detect` and `plan`** (engine, either trigger) — they upload plan artifacts
-  and cell summaries; they author nothing and mint no App token. `detect` binds
-  no environment; `plan` binds only the plan environment for the cell it is
-  planning, never one holding an App credential. `pull_request_target` checks
-  out the base by default, so both jobs name the pull request's head commit on
-  their checkout's `ref:`, read from `actions/pr-facts`, which resolves it under
-  either plan trigger; without it they would plan the base branch and report a
-  clean plan for a pull request they never read. `actions/build-matrix` refuses
-  that: on every trigger it compares the head SHA the run states against the
-  commit it is running on. On a pull-request event it also refuses a checkout
-  with no `.github/workflows/shipmate.yml` — the one path this contract lets
-  the consumer's workflow live at. `actions/build-matrix` fails `detect`
-  outright unless the run states a head repository equal to the running
-  repository: fork pull requests are not planned, and no input permits one
-  (`docs/hardening.md` §Contributors without push access states what a fork's
-  plan cell would receive, and the layers that keep it out). No
-  `shipmate / gate` is ever written for a fork head, so the refusal is loud
-  rather than an empty matrix. The `head-repo` value the guard keys on is
-  produced by `facts` in this same file rather than stated by the consumer, so
-  there is no wiring a consumer can get wrong, and no event name is involved:
-  the drift path already triggers on both `schedule` and `workflow_dispatch`,
-  so a dispatched plan would be indistinguishable from a manual drift run. The
-  drift path is unaffected because engine `drift.yml` states that it is a sweep
-  with no pull request (`sweep: "true"`), which is the only opt-out
-  and appears in no other engine workflow.
-- **`summary`** (engine, bound to `shipmate-engine`) — it downloads this same
-  run's cell summaries and calls `actions/summary`, which, under an App token
-  minted inside that environment, publishes the results. This is
-  what creates the pending `apply / <env> / <stack>` checks, the plan
-  comment, and the `shipmate / gate` status, and — on an `on-demand` run — the
-  mirror of this run's completed `shipmate / plan / ` checks, `shipmate / plan / progress`
-  excepted, onto the pull request's head and the plan
-  comment when no cell was planned (`⚪ nothing planned`, or a `⏪ nothing planned`
-  verdict when a cell is behind the base). It
-  outputs what its comment write did (`upsert`) and whether the run was
-  superseded (`superseded`), which `outcome` reads. Two steps after it, shown
+  plans.
+- **`defer-auto`** (the first attempt of a `ready_for_review` run whose
+  `defer` named an earlier plan run and did not read `no`) — decides whether
+  that plan's `apply_mode: auto` environments get an `auto` apply, and
+  dispatches it (§`apply_mode: auto`, "Deferred dispatch"). Only a failed
+  `verify-app-key` or `python-yaml` step ends this job `failure`, and the run
+  still ends `success`; a failed decision or dispatch warns or replies and ends
+  it `success`.
+- **`detect`** — finds the cells to plan. Besides the fork refusal above, on a
+  pull-request event it refuses a checkout with no
+  `.github/workflows/shipmate.yml`.
+- **`plan`**, one `shipmate / plan / <env> / <stack>` check per cell — plans
+  the pull request's head commit.
+- **`summary`** — writes the `shipmate / gate` status, and the pending
+  `apply / <env> / <stack>` checks and plan comment §Plan comment calls for, and on an `on-demand` run the
+  mirrored checks and the plan comment when no cell was planned
+  (`⚪ nothing planned`, or a `⏪ nothing planned` verdict when a cell is behind
+  the base). Its fork clause skips it for a fork's head: the head repository
+  `facts` resolved must equal the running repository, an empty value refuses,
+  and no trigger, `on-demand` included, rescues a fork's run. It is also skipped
+  after `defer` named an earlier run. Two steps after it, shown
   on the run page, publish whether the plan changed an `auto` environment by which
   one succeeds: `An auto environment changed` when a changed cell is in an
   `apply_mode: auto` environment of the default branch's table, `No auto environment
   changed` when none is. Both skip when `detect` gave no readable list of that
-  table's `auto` environments, or the run was superseded before it built its comment. `defer` reads them. A run that
-  sees its pull request moved past its head before the publish hold writes none
-  of these on it; one that sees the move at the plan comment step leaves any
-  publish hold it already wrote (whose text says to re-plan) and any mirrored
-  checks, and writes no comment, apply check or final gate. Either run
-  dispatches `shipmate plan` for the live head when the pull request is open and
-  not a draft and no run of that head planned it or is about to (§Plan
-  comment).
+  table's `auto` environments, or the run was superseded before it built its comment. `defer` reads them.
+  A run that sees its pull request moved past its head writes no comment, apply
+  check or final gate on it, leaving any publish hold it already wrote, and
+  re-plans the live head when the pull request is open and not a draft and no
+  run of that head planned it or is about to (§Plan comment).
   After it writes the gate, a `shipmate plan` run whose plan job succeeded
   re-runs the failed jobs of the head's newest autoplan run when all of these
   hold:
@@ -3845,148 +3813,19 @@ The ten jobs:
   lists the live plan runs and before it requests the re-run, or one that
   listing missed, waits in `plan-<pr>`, is replaced by the re-run, and ends
   cancelled with no reply (§Outcome reply). Comment `shipmate plan` again.
-  `pull_request_target` evaluates at the base branch ref and a dispatched run at
-  the ref it was dispatched on, either of which satisfies the environment's
-  policy. It reads every fact about this pull request it decides on from
-  `needs.facts.outputs`, and the rest from the two other jobs' results; nothing
-  is recovered from artifacts or from a second lookup of this pull request. Its
-  plan comment's lock marks also read the cell lock refs and, once per distinct
-  holder, that holder's pull request (`pulls/<holder>`) and the pull request
-  listings that walk its base branches to `head-ref` (§Comment-ops); these
-  reads only decide what a reviewer sees, and degrade (§Cell locks).
-- **`gate-hold`** (engine, bound to `shipmate-engine`, `permissions: {}`) —
-  runs only when `summary` ended `cancelled` or `failure` and the run was not
-  cancelled (§Comment-ops, "The aggregate gate"). It calls
-  `actions/gate-refresh`. When `summary` was cancelled, for example at a full
+- **`gate-hold`** — runs only when `summary` ended `cancelled` or `failure`
+  and the run was not cancelled (§Comment-ops, "The aggregate gate"). When `summary` was cancelled, for example at a full
   gate-writer queue for the head, it writes a hold reading "re-plan this pull
   request (comment shipmate plan or push): its plan summary was cancelled before
   it published". When `summary` failed, it turns this run's publish hold
   `failure`, reading "re-plan this pull request (comment shipmate plan or push):
   its plan summary failed before it published", and writes nothing when the
-  newest gate is anything else. A `summary` refused by its fork `if:`, or
-  skipped after `defer` named an earlier run, is `skipped`, not `cancelled` or
-  `failure`, so `gate-hold` holds the App key only for a head `summary`
-  admitted. It runs on
-  `ubuntu-slim` whatever `runs_on` the caller passes, as `facts` does.
-- **`outcome`** (engine, bound to `shipmate-engine`, `permissions: {}`) —
-  posts the outcome reply when a `shipmate plan` run ends without writing its
-  plan comment (§Outcome reply). Its `if:` carries `summary`'s fork clause, so
-  it holds the App key only for a head `summary` would admit, except after a
-  failed `facts` on an owned claim, when no head is known; it checks nothing
-  out. It runs on `ubuntu-slim` whatever `runs_on` the caller passes.
-- **`progress`** (engine, a `workflow_dispatch` of a head in this repository,
-  bound to `shipmate-engine`, `permissions: {}`, `continue-on-error: true`) —
-  starts the display-only `shipmate / plan run` check on the head; `summary`'s or
-  `gate-hold`'s last step ends it (§Plan run check). Nothing waits for it. It
-  checks nothing out and runs on `ubuntu-slim` whatever `runs_on` the caller
-  passes.
-- **`apply.yml` / `apply-run.yml` / `waves.yml` / `lane.yml` / `stage.yml` /
-  `cell.yml` / `deploy.yml`** (engine, reached through `entry.yml`'s `apply`, `auto` and `deploy` jobs —
-  `workflow_dispatch` via comment-ops, or `push` to the default branch) — the
-  jobs that mint an App token (claiming the command comment, reading the review decision, telling the
-  apply runs waiting behind this one, acquiring cell locks, proving before any stage that the App key authenticates, flipping a stage's checks to `in_progress` or returning them, completing apply checks, refreshing the gate, posting the apply result
-  comment or the outcome reply, releasing a merged pull request's cell locks,
-  re-planning the open pull requests a merge may put behind) are likewise bound
-  to `shipmate-engine`.
-- **`release.yml`**'s `release` job (engine, reached through `entry.yml`'s
-  `release` job on `pull_request_target` `closed`) — binds `shipmate-engine` to
-  release the closed pull request's cell locks (§Cell locks). It checks nothing
-  out and reads only the event payload: the pull request's number, head SHA,
-  `merged` and `closed_at`. Like `summary`, it evaluates at the base branch
-  ref.
-- **`comment-ops.yml`**'s `ops` job (engine, reached through `entry.yml`'s
-  `comment` job on `issue_comment`) — binds `shipmate-engine` for comment
-  authorization and for the `workflow_dispatch` that kicks off an apply.
-  `issue_comment` evaluates at the default branch's tip, never a PR head, so it
-  satisfies the policy the same way `push` does.
-- **`drift.yml`**'s `issues` job (engine, reached through a drift workflow
-  file's `drift` job on its `schedule` or a `workflow_dispatch`) — binds
-  `shipmate-engine` to author the drift Issues, and a scheduled or manually
-  dispatched run evaluates at the default branch.
+  newest gate is anything else.
+- **`outcome`** — posts the outcome reply when a `shipmate plan` run ends
+  without writing its plan comment (§Outcome reply).
 
-Nothing matches on the workflow's `name:`. Doctor reads the consumer's
-workflow files for five probes — whether each file parses as YAML, stale engine
-pins, `pull_request_target` triggers, whether any file calls engine `drift.yml`,
-and `shipmate.yml`'s wiring, whose checks of the one `shipmate` job calling
-`entry.yml`, dispatch wiring, `pull_request_target` types and `run-name`
-observe whether any event reaches the engine and the plan comment's per-cell
-links will resolve, whether a commented verb reaches anything at all, whether
-every pull request event the fence routes starts a run, and whether shipmate can
-identify a pull request's apply runs by their titles; whose fifth check reports
-a drift job in it; and whose sixth compares the whole file, its `uses:` and a
-non-empty `runs_on` aside, with the fence this engine commit publishes, only
-while every engine ref in the file is that commit (otherwise a NOTICE says it
-was not compared) — and they report rather than fail.
-
-The file path is still load-bearing, and nothing diagnoses a rename as the
-cause: `actions/build-matrix` refuses a checkout that has no
-`.github/workflows/shipmate.yml`; `actions/dispatch` sends every commented verb
-to that literal filename, naming the verb in the dispatch body, so a renamed
-file is dispatched nowhere, and the pull request is at most told that the
-dispatch failed (§Comment-ops), with the API's refusal left in the
-comment-handling run; and doctor keys on the exact name for its `pull_request_target`
-exemption and for its `shipmate.yml` probe, which reads that one path.
-Rename the file and planning is refused from that commit on, the `shipmate.yml`
-probe reports it could not read `.github/workflows/shipmate.yml`, and the
-renamed file starts drawing doctor's own `pull_request_target` warning. Each
-symptom surfaces on its own — the refusal names the path it looked for — but
-none of them names the rename.
-
-No apply path matches on it to find work already planned: a dispatched, bare or
-post-merge apply reads each cell's plan run from that cell's own apply check, so
-a rename strands nothing that was planned before it. It does stop the dispatch
-itself, for apply exactly as for plan.
-
-The trust decision lives on the `summary` job's `if:`, in engine-owned,
-SHA-pinned YAML, and so do the facts it reads:
-
-```
-!cancelled() &&
-needs.facts.outputs.head-repo != '' &&
-needs.facts.outputs.head-repo == github.repository
-```
-
-The fork clause yields to nothing: no trigger, `on-demand` included, rescues a
-fork's run. An empty `head-repo` — the shape a failed `facts` job produces — is
-a refusal rather than a pass, which is why `facts` is its own job and not
-`detect`'s first step: `detect` can fail on a fmt check or stale codegen, and
-`summary` must still be told which head to gate.
-
-The job has no draft clause, because skipping a draft is autoplan's economy
-rather than a trust decision. The draft flag is the pull request's when `facts`
-ran: on a payload that says draft, `actions/pr-facts` reads the pull request
-once more and takes its `draft`, so a pull request marked ready in the seconds
-after a push plans that push's head, and the ready-for-review run that follows
-plans nothing (`defer`); every other fact stays the payload's. A
-failed read, or a `draft` that is not a boolean, keeps the draft with a
-warning naming the cause; the read can only turn a skip into a plan. A draft's
-autoplan skips `detect` and `plan` and still reaches `summary`, which writes
-`shipmate / gate` pending with the
-description "the pull request was a draft when this run started, so nothing
-was planned; comment `shipmate plan`, or mark it ready". Nothing greens that
-status: `gate-refresh` greens only over completed apply checks, and a draft run
-creates none. The draft status is written only on a head that carries no
-`shipmate / gate` status yet: an existing one is kept, and a failed read of it
-writes nothing. The plan comment is left as it is.
-
-**A consumer states none of these facts and can weaken none of them.**
-Producing them and comparing them are the same file, so a consumer has no site
-at which to write a constant `head-repo: ${{ github.repository }}`, a literal
-`is-draft: false` or a literal `on-demand: true`, each of which would state the
-safe answer for every run, forks and drafts included. The consumer's file passes
-secrets and permissions; the engine decides everything else.
-
-`summary` deliberately does not require `detect` or `plan` to have succeeded: a
-failed detect or plan must still produce a red gate with an explanation, because
-no gate at all is a pull request nobody can diagnose. `detect` and `plan` keep
-the draft skip as their own condition — not a draft, *or* named on demand —
-which is a cost control (it stops a draft burning runners), not a security
-property, and is why a requested plan runs on a draft at all. They also skip
-a run `defer` named an earlier run for, the same economy.
-
-Why `summary` is bound to `shipmate-engine` rather than trusting the trigger
-alone: `docs/hardening.md` §Contributors without push access for a fork's run,
-and `docs/github-app.md` §Key-exposure boundary for a branch-authored workflow.
+`docs/github-app.md` §Key-exposure boundary states which engine jobs hold the
+App key and why a pull request's own code cannot reach it.
 
 ## Consumption
 

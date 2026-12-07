@@ -120,7 +120,8 @@ misattributed to a stale check-suite when a commit carries two plan runs
 merge forever.
 
 [`CONTRACT.md`](../CONTRACT.md) §Post-plan topology describes the jobs of the
-plan workflow, the triggers that select it, and the trust decision;
+plan workflow and the triggers that select it; [`github-app.md`](github-app.md)
+§Key-exposure boundary holds the trust decision;
 §Check names holds the check names; §Plan comment holds when a
 comment is written, and what it says when the gate is held.
 
