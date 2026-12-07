@@ -103,6 +103,27 @@ GUARD_TAIL = {
 #: How many of `apply.yml`'s `guard` steps are checks `queue` and `review` repeat; the no-rule
 #: step follows.
 CHECK_STEP_COUNT = 3
+#: `apply.yml`'s `guard` check steps, each whole, hand-written: `queue` and `apply-run.yml`'s
+#: `review` repeat them first. A key added to any copy, such as `continue-on-error`, differs.
+CHECK_STEPS = [
+    {
+        "name": "Reject dispatches that did not come from a bot actor",
+        "if": GUARD_IF,
+        "run": _refuse(GUARD_STEPS["apply.yml"][0][1]),
+    },
+    {
+        "name": "Reject an apply without a comment id",
+        "if": NO_COMMENT_IF,
+        "run": _refuse(GUARD_STEPS["apply.yml"][1][1]),
+    },
+    CANONICAL_PR_NUMBER_STEP,
+]
+NO_RULE_STEP = {"name": "Refuse a dispatch that no check explains", "run": _refuse(NO_RULE_LINE)}
+UNLOCK_ACTOR_STEP = {
+    "name": "Reject dispatches that did not come from a bot actor",
+    "if": GUARD_IF,
+    "run": _refuse(GUARD_STEPS["unlock.yml"][0][1]),
+}
 #: `inputs.pr_number` in canonical form, as an expression: it survives a number round trip
 #: unchanged (no leading zero, sign, exponent or space), is not the boolean `true` that
 #: `fromJSON` would also round-trip, lies in 1 to 10 digits, and holds no `.`: a fraction such
@@ -275,16 +296,39 @@ def test_the_comment_id_check_refuses_every_non_auto_call_without_one():
     assert not _evaluate(cond, {**auto, "inputs.auto": True})
 
 
-def test_queue_and_review_run_guards_check_steps_before_anything_else():
-    """`queue`'s and `apply-run.yml` `review`'s first three steps equal `guard`'s check steps,
-    parsed, so a dispatch the fence wrongly accepts still fails before any step reads the App
-    key. `review`'s are a copy: YAML anchors do not cross files.
+def test_every_copy_of_the_refusal_steps_is_these_whole_steps():
+    """`guard`'s steps, and the first three of `queue` and `apply-run.yml` `review`, each equal
+    `CHECK_STEPS` whole, so a dispatch the fence wrongly accepts still fails before any step
+    reads the App key, and no copy can degrade a refusal. `review`'s are a copy: YAML anchors do
+    not cross files. `unlock.yml`'s `guard` starts with its own actor step.
 
-    Mutations: drop the canonical-number alias from `queue` -- red; delete the comment-id step
-    from `review` -- red; move `review`'s three steps after `claim` -- red."""
-    want = workflow_jobs("apply.yml")[GUARD_JOB]["steps"][:CHECK_STEP_COUNT]
-    assert workflow_jobs("apply.yml")["queue"]["steps"][:CHECK_STEP_COUNT] == want
-    assert workflow_jobs("apply-run.yml")["review"]["steps"][:CHECK_STEP_COUNT] == want
+    Mutations: `continue-on-error: true` on the `reject-actor` anchor, on `review`'s copy alone,
+    on the no-rule step, on unlock's actor step -- each red; drop the canonical-number alias from
+    `queue` -- red; delete the comment-id step from `review` -- red; move `review`'s three
+    steps after `claim` -- red."""
+    apply = workflow_jobs("apply.yml")
+    assert apply[GUARD_JOB]["steps"] == [*CHECK_STEPS, NO_RULE_STEP]
+    assert apply["queue"]["steps"][:CHECK_STEP_COUNT] == CHECK_STEPS
+    assert workflow_jobs("apply-run.yml")["review"]["steps"][:CHECK_STEP_COUNT] == CHECK_STEPS
+    assert workflow_jobs("unlock.yml")[GUARD_JOB]["steps"][0] == UNLOCK_ACTOR_STEP
+
+
+#: The jobs that run the refusal steps and whose failure must fail the run, per file. `apply.yml`'s
+#: `queue` runs them too but is `continue-on-error` by design: a lost runner or a setup error
+#: there fails that job, not the run, and `run`'s `if:` and `review` still refuse.
+REFUSAL_JOBS = {"apply.yml": ["guard"], "apply-run.yml": ["review"], "unlock.yml": ["guard"]}
+
+
+def test_no_refusal_job_continues_on_error():
+    """A job-level `continue-on-error` lets a refusal job fail while the run reads success.
+
+    Mutations: `continue-on-error: true` on unlock's `guard` job -- red; on `apply.yml`'s
+    `guard` -- red; on `apply-run.yml`'s `review` -- red; drop it from `queue` -- red."""
+    for name, job_ids in REFUSAL_JOBS.items():
+        jobs = workflow_jobs(name)
+        for job_id in job_ids:
+            assert "continue-on-error" not in jobs[job_id], f"{name}: {job_id}"
+    assert workflow_jobs("apply.yml")["queue"]["continue-on-error"] is True
 
 
 def test_guard_runs_only_when_run_is_skipped():

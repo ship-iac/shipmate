@@ -747,11 +747,29 @@ _MAX_PAGES = 10
 JOB_PAGES = 78
 
 
-def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES):
+def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):
     """Every item of `field` across the pages of listing `path`, or None when a page fails, is
     malformed, or the listing runs past `max_pages` pages; the cause prints as one warning.
     With `counted`, also None unless every page advertises an int `total_count` equal to the
-    items returned: a listing that hides an item it counts is incomplete."""
+    items returned, and every item carries a distinct int `id`: a listing that hides an item it
+    counts, or repeats one in its place, is incomplete. A counted listing
+    whose pages advertise different counts changed while it was read: it is read again from
+    page 1, up to `rereads` more times, each noted on stderr, before it reads None; so is one
+    that repeats a row."""
+    for left in range(rereads, -1, -1):
+        items, cause, moved = _read_pages(path, field, run, counted, max_pages)
+        if items is not None:
+            return items
+        if not (moved and left):
+            sys.stderr.write(f"::warning::{cause}\n")
+            return None
+        sys.stderr.write(f"::notice::{cause}; reading it again\n")
+    return None
+
+
+def _read_pages(path, field, run, counted, max_pages):
+    """One read of `_pages`: `(items, None, False)`, or `(None, cause, moved)` with the
+    warning text and whether the pages advertised different counts."""
     items, totals = [], []
     for page in range(1, max_pages + 1):
         sep = "&" if "?" in path else "?"
@@ -759,24 +777,27 @@ def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES):
             body = gh_json(f"{path}{sep}per_page={_PAGE}&page={page}", run)
         except (SystemExit, ValueError) as exc:
             cause = exc.code if isinstance(exc, SystemExit) else repr(exc)
-            sys.stderr.write(f"::warning::{command_data(one_line(cause))}\n")
-            return None
+            return None, command_data(one_line(cause)), False
         got = body.get(field) if isinstance(body, dict) else None
         if not isinstance(got, list) or not all(isinstance(i, dict) for i in got):
-            sys.stderr.write(f"::warning::page {page} of {command_data(path)} is malformed\n")
-            return None
+            return None, f"page {page} of {command_data(path)} is malformed", False
         items += got
         totals.append(body.get("total_count"))
         if len(got) < _PAGE:
             if counted and not all(type(t) is int and t == len(items) for t in totals):
-                sys.stderr.write(
-                    f"::warning::{command_data(path)} advertised {command_data(repr(totals))} "
-                    f"entries and returned {len(items)}\n"
+                cause = (
+                    f"{command_data(path)} advertised {command_data(repr(totals))} entries and "
+                    f"returned {len(items)}"
                 )
-                return None
-            return items
-    sys.stderr.write(f"::warning::{command_data(path)} runs past {max_pages} pages\n")
-    return None
+                return None, cause, len(set(map(repr, totals))) > 1
+            ids = [i.get("id") for i in items]
+            if counted and not all(type(i) is int for i in ids):
+                return None, f"{command_data(path)} lists a row with no id", False
+            if counted and len(set(ids)) != len(ids):
+                # A row repeated across pages is the listing shifting under a write: read again.
+                return None, f"{command_data(path)} lists a row twice", True
+            return items, None, False
+    return None, f"{command_data(path)} runs past {max_pages} pages", False
 
 
 def _listed_run(r, *text_fields):
@@ -1089,7 +1110,18 @@ def pr_head(repo, pr, run=run):
     return sha, draft, state
 
 
-def check_runs(repo, sha, jq=".check_runs[]", run=None, name=None, *, counted=False):
+def check_runs(
+    repo,
+    sha,
+    jq=".check_runs[]",
+    run=None,
+    name=None,
+    *,
+    counted=False,
+    app_id=None,
+    max_pages=_MAX_PAGES,
+    rereads=0,
+):
     """Every check-run on `sha`, or only those named `name`, as `gh api --jq` output: one `jq`
     projection per line.
 
@@ -1099,19 +1131,27 @@ def check_runs(repo, sha, jq=".check_runs[]", run=None, name=None, *, counted=Fa
     across every page, so a head with more than 100 checks drops none. `run` defaults to
     `_run`. A transient failure is retried (`retried`).
 
+    `app_id`, a decimal App id, lists only the check runs that App created (the endpoint's
+    `app_id` parameter).
+
     `counted` lists through `_pages` instead, one JSON object per check run, and raises an
     `::error::` when the listing fails or holds fewer rows than its `total_count`, or runs
-    past `_MAX_PAGES` pages (1,000 checks); `_pages`' warning above it names the cause. It
+    past `max_pages` pages (100 checks each), after up to `rereads` more reads of a listing
+    whose count changed while it was read; `_pages`' warning above it names the cause. It
     serves only the `.check_runs[]` projection and refuses any other `jq` before a call."""
     validate_head_sha(sha, "head SHA")
     path = f"repos/{repo}/commits/{sha}/check-runs?filter=all"
-    query = "" if name is None else f"&check_name={urllib.parse.quote(name, safe='')}"
+    query = "" if app_id is None else f"&app_id={app_id}"
+    if name is not None:
+        query += f"&check_name={urllib.parse.quote(name, safe='')}"
     if counted:
         if jq != ".check_runs[]":
             raise SystemExit(
                 f"::error::a counted check-run listing serves only .check_runs[] (got {jq!r})"
             )
-        rows = _pages(path + query, "check_runs", run, counted=True)
+        rows = _pages(
+            path + query, "check_runs", run, counted=True, max_pages=max_pages, rereads=rereads
+        )
         if rows is None:
             raise SystemExit(f"::error::the check-run listing on {sha} is incomplete")
         return "".join(json.dumps(r) + "\n" for r in rows)

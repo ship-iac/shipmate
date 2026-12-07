@@ -72,12 +72,10 @@ def _status_argv(state, description):
     ]
 
 
+#: `refresh`'s counted check-run listing: one page, read whole.
 CHECKS_ARGV = [
     "api",
-    "--paginate",
-    f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&per_page=100",
-    "--jq",
-    ".check_runs[] | {name, status, conclusion, started_at, id, app: {id: .app.id}}",
+    f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page=1",
 ]
 STATUSES_ARGV = [
     "api",
@@ -234,8 +232,168 @@ def test_refresh_fails_when_the_check_listing_fails(tmp_path):
     """Mutation: swallow the check-runs listing's failure and exit 0 -> the run reads green over
     a gate nobody refreshed."""
     proc, calls = _run(tmp_path, "refresh", SHA, checks=DONE, checks_rc=1)
-    assert proc.returncode == 1
-    assert calls == [CHECKS_ARGV]
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        1,
+        "",
+        (
+            f"::warning::command failed (1): gh {' '.join(CHECKS_ARGV)}\n"
+            f"::error::the check-run listing on {SHA} is incomplete\n"
+        ),
+        [CHECKS_ARGV],
+    )
+
+
+@bash_only
+def test_refresh_refuses_a_short_check_listing_and_writes_nothing(tmp_path):
+    """Every listed check is done, but the page counts one more: the missing one may be an open
+    apply check, so the refresh exits 1 before any gate read or write.
+
+    Mutation: list through the uncounted `check_runs` projection -> the gate is greened."""
+    proc, calls = _run(tmp_path, "refresh", SHA, checks=DONE, checks_total=3)
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        1,
+        "",
+        (
+            f"::warning::repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID} "
+            "advertised [3] entries and returned 2\n"
+            f"::error::the check-run listing on {SHA} is incomplete\n"
+        ),
+        [CHECKS_ARGV],
+    )
+
+
+_COUNTED = f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID}&per_page=100"
+
+
+def _app_rows(first, count):
+    """`count` done App apply checks, ids from `first`, each named for its id."""
+    return [
+        {
+            "name": f"apply / dev / s{i}",
+            "status": "completed",
+            "conclusion": "success",
+            "id": i,
+            "app": {"id": int(APP_ID)},
+        }
+        for i in range(first, first + count)
+    ]
+
+
+def _paged_refresh(monkeypatch, reads):
+    """`gs.refresh` over check-run listings: `reads` is one list per read of `(rows, total)`
+    pages, served in order; statuses read empty and the POST succeeds. Returns the listing
+    calls and the other calls."""
+    pages = [page for read in reads for page in read]
+    listed, other = [], []
+
+    def listing(args):
+        listed.append(args[2])
+        rows, total = pages.pop(0)
+        return json.dumps({"total_count": total, "check_runs": rows})
+
+    def rest(args):
+        other.append(args)
+        return GATE_USER if args == _USER else ""
+
+    monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
+    monkeypatch.setattr(gs, "run", listing)
+    monkeypatch.setattr(gs, "_run", rest)
+    return listed, other
+
+
+def _page_paths(*pages):
+    return [f"{_COUNTED}&page={p}" for p in pages]
+
+
+def test_refresh_reads_again_a_listing_whose_count_grew_between_pages(in_process, monkeypatch):
+    """A check created between page 1 and page 2 moves the count; the second read is whole and
+    greens. Mutation: `rereads=0` in `refresh` -- the first read refuses."""
+    full, extra = _app_rows(1, 100), _app_rows(101, 1)
+    listed, other = _paged_refresh(
+        monkeypatch, [[(full, 100), (extra, 101)], [(full, 101), (extra, 101)]]
+    )
+    gs.refresh(SHA)
+    assert (listed, other) == (_page_paths(1, 2, 1, 2), [_USER, _READ, ["gh", *GREEN]])
+
+
+def test_refresh_refuses_a_listing_still_moving_after_two_more_reads(in_process, monkeypatch):
+    """Three reads whose counts move each time: exit 1, no gate read or write. Mutation:
+    `REFRESH_REREADS = 3` -- a fourth read (the fake runs out of pages, so it raises)."""
+    full, extra = _app_rows(1, 100), _app_rows(101, 1)
+    moving = [(full, 100), (extra, 101)]
+    listed, other = _paged_refresh(monkeypatch, [moving, moving, moving])
+    with pytest.raises(SystemExit) as exc:
+        gs.refresh(SHA)
+    assert (exc.value.code, listed, other) == (
+        f"::error::the check-run listing on {SHA} is incomplete",
+        _page_paths(1, 2, 1, 2, 1, 2),
+        [],
+    )
+
+
+@pytest.mark.parametrize("tail", ["repeat", "no-id"])
+def test_refresh_refuses_a_listing_that_repeats_a_row_or_omits_an_id(in_process, monkeypatch, tail):
+    """Page 2 repeats page 1's done check 1 where a queued check belongs, so the count matches
+    while the open check is missing, on every read; a row with no id cannot be told apart from
+    one, and is not read again. Exit 1, no gate read or write. Mutation: drop the id checks from
+    `_shipmate._read_pages` -- both green the gate."""
+    full = _app_rows(1, 100)
+    second = (
+        full[0]
+        if tail == "repeat"
+        else {k: v for k, v in _app_rows(101, 1)[0].items() if k != "id"}
+    )
+    reads = 3 if tail == "repeat" else 1
+    listed, other = _paged_refresh(monkeypatch, [[(full, 101), ([second], 101)]] * reads)
+    with pytest.raises(SystemExit) as exc:
+        gs.refresh(SHA)
+    assert (exc.value.code, listed, other) == (
+        f"::error::the check-run listing on {SHA} is incomplete",
+        _page_paths(*[1, 2] * reads),
+        [],
+    )
+
+
+def test_refresh_reads_again_a_listing_that_repeated_a_row(in_process, monkeypatch):
+    """A row repeated across pages is the listing shifting under a write; the re-read is whole
+    and greens. Mutation: return `moved=False` for a repeated id in `_shipmate._read_pages` --
+    the first read refuses."""
+    full, last = _app_rows(1, 100), _app_rows(101, 1)
+    listed, other = _paged_refresh(
+        monkeypatch, [[(full, 101), ([full[0]], 101)], [(full, 101), (last, 101)]]
+    )
+    gs.refresh(SHA)
+    assert (listed, other) == (_page_paths(1, 2, 1, 2), [_USER, _READ, ["gh", *GREEN]])
+
+
+def test_refresh_reads_past_ten_pages_of_app_checks(in_process, monkeypatch):
+    """1,050 App check runs, all done, over 11 pages, read whole. Mutation: drop
+    `max_pages=REFRESH_PAGES` from `refresh` -- the default 10 pages refuse."""
+    rows = _app_rows(1, 1050)
+    read = [(rows[i : i + 100], 1050) for i in range(0, 1050, 100)]
+    listed, other = _paged_refresh(monkeypatch, [read])
+    gs.refresh(SHA)
+    assert (listed, other) == (_page_paths(*range(1, 12)), [_USER, _READ, ["gh", *GREEN]])
+
+
+@pytest.mark.parametrize("app_id", ["", "42a", "0"])
+def test_refresh_refuses_an_app_id_that_is_no_decimal_id_before_any_call(
+    in_process, monkeypatch, app_id
+):
+    """An empty `app_id` query would list every check run. Mutation: drop the check -- the
+    listing is read."""
+    listed, other = _paged_refresh(monkeypatch, [])
+    monkeypatch.setenv("SHIPMATE_APP_ID", app_id)
+    with pytest.raises(SystemExit) as exc:
+        gs.refresh(SHA)
+    assert (exc.value.code, listed, other) == (
+        (
+            f"::error::SHIPMATE_APP_ID must be the shipmate App's decimal id (got: {app_id!r}); "
+            "see docs/github-app.md"
+        ),
+        [],
+        [],
+    )
 
 
 @bash_only
@@ -636,7 +794,7 @@ def test_refresh_stops_when_a_hold_lands_while_its_write_retries(in_process, mon
     """Read pending, the green POST 502s, the re-read finds a hold. Mutation: drop `refresh`'s
     `before_retry` -> the second POST greens over the hold."""
     monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
-    monkeypatch.setattr(gs, "check_runs", lambda *_: DONE)
+    monkeypatch.setattr(gs, "check_runs", lambda *_, **__: DONE)
     calls = []
 
     def run(args):
@@ -1333,7 +1491,7 @@ def _two_detects():
     body = json.loads(_captured_jobs(_ZERO_CELL))
     detects = [j for j in body["jobs"] if j["name"] == "shipmate / plan / detect"]
     assert len(detects) == 1
-    body["jobs"] += detects
+    body["jobs"] += [{**detects[0], "id": detects[0]["id"] + 1}]
     body["total_count"] = len(body["jobs"])
     return json.dumps(body)
 
@@ -2258,7 +2416,7 @@ def test_a_bot_user_answer_without_an_integer_id_refuses(
     and exit 0 or `HELD`; test `isinstance(uid, int)` -> `bool` reads the statuses; drop the
     `ValueError` arm -> `html` and `empty` raise `JSONDecodeError`, not the refusal."""
     monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
-    monkeypatch.setattr(gs, "check_runs", lambda *_: DONE)
+    monkeypatch.setattr(gs, "check_runs", lambda *_, **__: DONE)
     calls = []
 
     def run(args):
@@ -2381,7 +2539,7 @@ def test_refresh_stops_when_a_hold_lands_while_it_waits_out_a_rate_limit(
     hold. Mutation: drop `before_retry=` from `post`'s `write_retried` -> the second POST greens
     over the hold."""
     monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
-    monkeypatch.setattr(gs, "check_runs", lambda *_: DONE)
+    monkeypatch.setattr(gs, "check_runs", lambda *_, **__: DONE)
     calls = []
 
     def run(args):

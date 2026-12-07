@@ -579,12 +579,16 @@ def jsonl(*rows):
 #: App bot user lookup and the write ``scripts/gate-status`` makes; any other call prints to
 #: stderr and exits 1. It records each call's argv as ``run_with_gh_recorder``'s stub does. The
 #: statuses listing answers ``$FAKE_PAGE1$FAKE_PAGE2`` when paginated and ``$FAKE_PAGE1`` alone
-#: when not, as GitHub would. The check-runs listing also prints ``$FAKE_CHECKS_STDERR`` (empty
-#: when unset) to stderr. The lookup answers ``$FAKE_USER`` and ``$FAKE_USER_STDERR``.
+#: when not, as GitHub would. The check-runs listing, projected or counted (one page,
+#: ``$FAKE_CHECKS_PAGE``, with or without ``app_id=$SHIPMATE_APP_ID``), also prints
+#: ``$FAKE_CHECKS_STDERR`` (empty when unset) to stderr.
+#: The lookup answers ``$FAKE_USER`` and ``$FAKE_USER_STDERR``.
 _GATE_GH = """\
 printf '%s\n' "$@" -- >> "$CALLS"
 head="repos/acme/demo/commits/$FAKE_SHA"
 checks="$head/check-runs?filter=all&per_page=100 --jq $FAKE_CHECKS_JQ"
+counted="$head/check-runs?filter=all&per_page=100&page=1"
+app_counted="$head/check-runs?filter=all&app_id=${SHIPMATE_APP_ID:-}&per_page=100&page=1"
 statuses="$head/statuses?per_page=100 --jq $FAKE_STATUSES_JQ"
 if [ "$*" = "api users/shipmate-test%5Bbot%5D" ]; then
   printf '%s' "$FAKE_USER"
@@ -592,6 +596,10 @@ if [ "$*" = "api users/shipmate-test%5Bbot%5D" ]; then
   exit "$FAKE_USER_RC"
 elif [ "$*" = "api --paginate $checks" ]; then
   printf '%s' "$FAKE_CHECKS"
+  printf '%s' "${FAKE_CHECKS_STDERR:-}" >&2
+  exit "${FAKE_CHECKS_RC:-0}"
+elif [ "$*" = "api $counted" ] || [ "$*" = "api $app_counted" ]; then
+  printf '%s' "$FAKE_CHECKS_PAGE"
   printf '%s' "${FAKE_CHECKS_STDERR:-}" >&2
   exit "${FAKE_CHECKS_RC:-0}"
 elif [ "$*" = "api --paginate $statuses" ]; then
@@ -638,6 +646,7 @@ def run_with_gate_gh(
     checks="",
     checks_rc=0,
     checks_jq=GATE_CHECKS_JQ,
+    checks_total=None,
     page1="",
     page2="",
     statuses_rc=0,
@@ -650,13 +659,18 @@ def run_with_gate_gh(
     PATH; return (process, the argv after ``gh`` of each call, in order).
 
     ``sha`` is the head the stub answers for; ``checks`` the check-runs listing for the
-    ``checks_jq`` projection (exit ``checks_rc``); ``page1``/``page2`` the statuses listing's two
-    pages, JSON Lines each (paginated exit ``statuses_rc``); ``user`` and ``user_stderr`` the
-    bot user lookup's answer (exit ``user_rc``). ``text`` goes to ``run_step``.
+    ``checks_jq`` projection (exit ``checks_rc``), and the same rows as the counted listing's one
+    page, whose ``total_count`` is ``checks_total``, by default the row count; ``page1`` and
+    ``page2`` the statuses listing's two pages, JSON Lines each (paginated exit
+    ``statuses_rc``); ``user`` and ``user_stderr`` the bot user lookup's answer (exit
+    ``user_rc``). ``text`` goes to ``run_step``.
     """
+    rows = [json.loads(line) for line in checks.splitlines() if line.strip()]
+    total = len(rows) if checks_total is None else checks_total
     fake = {
         "FAKE_SHA": sha,
         "FAKE_CHECKS_JQ": checks_jq,
+        "FAKE_CHECKS_PAGE": json.dumps({"total_count": total, "check_runs": rows}),
         "FAKE_STATUSES_JQ": GATE_STATUSES_JQ,
         "FAKE_CHECKS": checks,
         "FAKE_CHECKS_RC": str(checks_rc),

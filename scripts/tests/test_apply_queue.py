@@ -528,7 +528,8 @@ def test_a_malformed_jobs_listing_keeps_its_run_and_the_queue_still_replies(gh, 
 
     def gh_run(argv):
         run_id = int(argv[2].split("/")[5])
-        return json.dumps({"total_count": len(listings[run_id]), "jobs": listings[run_id]})
+        rows = [{"id": i, **j} for i, j in enumerate(listings[run_id], 1)]
+        return json.dumps({"total_count": len(rows), "jobs": rows})
 
     monkeypatch.setattr(aq, "run_jobs", lambda repo, rid: _shipmate.run_jobs(repo, rid, gh_run))
     gh.runs = [_r(40), _r(45)]

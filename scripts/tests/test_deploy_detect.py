@@ -399,7 +399,8 @@ def _holder(status, jobs=None, total=None, attempt=1, again=None):
     answers = {RUN_PATH: [first, second]}
     if jobs is not None:
         count = len(jobs) if total is None else total
-        answers[JOBS_PATH] = json.dumps({"total_count": count, "jobs": jobs})
+        rows = [{"id": i, **j} for i, j in enumerate(jobs, 1)]
+        answers[JOBS_PATH] = json.dumps({"total_count": count, "jobs": rows})
     return answers
 
 
@@ -2537,7 +2538,8 @@ _OWN_DETECT = _job(name="deploy / detect", steps=[], status="in_progress", attem
 
 def _own(jobs):
     """`_run_main`'s `runs` answering this run's own jobs listing with `jobs`."""
-    return {OWN_JOBS_PATH: json.dumps({"total_count": len(jobs), "jobs": jobs})}
+    rows = [{"id": i, **j} for i, j in enumerate(jobs, 1)]
+    return {OWN_JOBS_PATH: json.dumps({"total_count": len(jobs), "jobs": rows})}
 
 
 def test_a_deploy_rerun_passes_its_own_in_progress_checks(tmp_path, monkeypatch):

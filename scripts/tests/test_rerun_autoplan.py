@@ -98,7 +98,8 @@ def artifact_pages(names):
     """Whole artifact pages: `names` itself when it holds pages, else one page of those names."""
     if names and isinstance(names[0], dict):
         return names
-    return [{"total_count": len(names), "artifacts": [{"name": n} for n in names]}]
+    rows = [{"id": i, "name": n} for i, n in enumerate(names, 1)]
+    return [{"total_count": len(names), "artifacts": rows}]
 
 
 def dispatch_page(dispatched, i):
@@ -140,7 +141,8 @@ def stub(
         answers[json.dumps(read)] = json.dumps(dispatch_page(dispatched, i))
     for rid in (9, 12):
         listed = jobs.get(rid, JOBS)
-        page = {"total_count": len(listed), "jobs": listed}
+        rows = [{"id": i, **j} for i, j in enumerate(listed, 1)]
+        page = {"total_count": len(listed), "jobs": rows}
         answers[json.dumps(jobs_read(rid))] = json.dumps(page)
         for n, page in enumerate(pages, 1):
             answers[json.dumps(artifacts_read(rid, n))] = json.dumps(page)
@@ -410,10 +412,10 @@ def test_other_uploads_do_not_block(slept, monkeypatch, capsys, artifacts):
 def test_an_upload_listed_on_the_second_page_blocks(slept, monkeypatch, capsys):
     """Mutation: read the first page alone (`gh_json(...?per_page=100&page=1)["artifacts"]`) --
     the run id prints."""
-    filler = [{"name": f"plan.dev-us.filler-{i}"} for i in range(100)]
+    filler = [{"id": i, "name": f"plan.dev-us.filler-{i}"} for i in range(100)]
     pages = [
         {"total_count": 101, "artifacts": filler},
-        {"total_count": 101, "artifacts": [{"name": "plan.dev-us.stacks-dns"}]},
+        {"total_count": 101, "artifacts": [{"id": 100, "name": "plan.dev-us.stacks-dns"}]},
     ]
     calls = stub(monkeypatch, artifacts=pages)
     assert (cli("decide"), capsys.readouterr(), calls) == (

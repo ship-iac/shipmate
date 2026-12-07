@@ -551,8 +551,9 @@ def holder_answers(repo, run, jobs=None):
     path = f"repos/{repo}/actions/runs/{HOLDER}"
     answers = [(path, json.dumps({"id": int(HOLDER), **run}))]
     if jobs is not None:
+        rows = jobs if isinstance(jobs, str) else [{"id": i, **j} for i, j in enumerate(jobs, 1)]
         listing = (
-            jobs if isinstance(jobs, str) else json.dumps({"total_count": len(jobs), "jobs": jobs})
+            rows if isinstance(rows, str) else json.dumps({"total_count": len(jobs), "jobs": rows})
         )
         answers.append((f"{path}/jobs?filter=all&per_page=100&page=1", listing))
     return answers

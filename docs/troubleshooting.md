@@ -155,8 +155,9 @@ combining fourteen live probes.
     `python <engine>/scripts/repin <consumer> <tag> --write-fence`.
   - Whether it calls the engine's `drift.yml`. A drift job in `shipmate.yml`
     runs on that file's triggers, and its jobs are listed outside the
-    `shipmate` entry job, so every gate refresh and `auto` apply refuses until
-    it moves. Move the drift job to a workflow file of its own, and drop the
+    `shipmate` entry job, so every `auto` apply and every reader of a plan
+    run's jobs refuses until it moves (§``the run's jobs are not named under
+    the `shipmate` entry job: ...``). Move the drift job to a workflow file of its own, and drop the
     `schedule` trigger and the `drift` verb option from `shipmate.yml`
     ([`drift.md`](drift.md)).
   - Whether the whole file equals the fence
@@ -2838,15 +2839,24 @@ the run was created before the repository re-pinned to the one-job file, or
 the file's caller job is not the published `shipmate` job (renamed, given a
 `name:`, or beside another job). An engine reader of that run's jobs cannot
 tell whether it planned or deferred, so it refuses rather than read the
-missing job as "did not plan". The text appears inside another error:
+missing job as "did not plan". The text appears inside another message:
 
 - an `auto` apply's `detect`: `auto apply refused: the autoplan listing read
   returned a malformed answer (...)`, nothing applied;
-- the plan run's auto apply decision: `the autoplan runs of <sha> could not be
-  read (the jobs of autoplan run <n> are not named under ...)`, no auto apply
-  dispatched;
-- a gate refresh: `autoplan run <n>: the run's jobs are not named under ...`,
-  the gate left as it was (§`could not refresh the gate of <sha>`).
+- an `auto` apply's cell, before it applies: `apply aborted for <where>: could
+  not confirm plan run <n> is the newest autoplan of <sha> (...)`, that cell
+  not applied;
+- the plan run's auto apply decision, and a ready-for-review run's `defer-auto`
+  job: the warning `the autoplan runs of <sha> could not be read (...)`, where
+  `...` may also read `the jobs of autoplan run <n> are not named under ...`;
+  no auto apply dispatched, and the pull request gets an `auto apply not
+  started` reply;
+- a ready-for-review run's `defer` job: the warning `could not read whether an
+  earlier plan run published <sha>: autoplan run <n>: the run's jobs are not
+  named under ...; this run plans`, and that run plans the head itself;
+- the plan summary's check of a moved head: the warning `could not decide
+  whether pull request #<n> needs a plan (autoplan run <n>: the run's jobs are
+  not named under ...); comment shipmate plan to plan it`, no plan dispatched.
 
 On a `shipmate plan` run, `scripts/rerun-autoplan` also prints the notice
 `no autoplan re-run: a read failed: ...` naming the same cause. It is display
@@ -3681,6 +3691,34 @@ cause.
 - `it is held until a new plan run rewrites it`: the refresh
   found a hold, before its write or while it waited to retry. No apply clears
   it: re-plan (comment `shipmate plan` or push).
+
+A refresh lists the head's check runs that the shipmate App created
+(`app_id=<SHIPMATE_APP_ID>`), counted, and refuses rather than judge a listing
+that may hide an open apply check. It then writes nothing and prints
+`the check-run listing on <sha> is incomplete`: a warning here, and an error
+that fails the step on an apply or deploy run's gate refresh. The line before
+it names the cause:
+
+- `<listing> advertised [<counts>] entries and returned <n>`: the listing was
+  still short of its `total_count` after up to two more reads. Each re-read of a
+  count that changed between pages is noted first as `<listing> advertised ...;
+  reading it again`. Re-run the job: a listing that moved settles once the
+  checks stop changing.
+- `<listing> lists a row twice`: a page repeated a check run, which can hide
+  another in its place, on every one of three reads (each re-read noted as
+  `<listing> lists a row twice; reading it again`). Re-run the job.
+- `<listing> lists a row with no id`: a row cannot be told apart from another.
+  Re-run the job.
+- `<listing> runs past 50 pages`: 5,000 or more App check runs on the head.
+  Re-running refuses again on the same head: push a commit, so a new head is
+  planned with its own checks.
+
+The gate keeps the state it had until a refresh succeeds.
+
+A refresh with a `SHIPMATE_APP_ID` that is not a decimal id prints only
+`SHIPMATE_APP_ID must be the shipmate App's decimal id (got: <value>); see
+docs/github-app.md` and lists nothing. Set the variable to the App's id
+([`github-app.md`](github-app.md)), then re-run the job.
 
 ### A deploy refused a cell planned behind the base
 

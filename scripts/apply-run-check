@@ -23,9 +23,10 @@ ended`, unless a read of it says it is already completed: `failure`, saying the 
 it finished publishing its result, when that job ended `failure` or `cancelled`, else
 `neutral`, saying its run page has the result. A runnerless `queued` or `waiting` summary listed
 with a conclusion has ended (`apply-gate.ended`). When that read lists the summary `in_progress`
-with every step before its `FINISH_STEP` `completed` and that step not, the start reads the jobs
-once more after `STEP_LAG` seconds, because the jobs API lists a finished step late; a failed
-re-read warns.
+with its `FINISH_STEP` not yet listed or not `completed`, whatever its earlier steps read, the
+start reads the jobs once more after `STEP_LAG` seconds, because the jobs API lists a finished
+step late; a failed re-read warns. One delayed re-read is best effort: when the jobs API lists
+the finish later, the check can stay open until a later dispatched plan of the head sweeps it.
 
 `finish` completes the open checks of its kind linked to this run's page, an earlier attempt's
 included, with `--conclusion` (`neutral` by default; `success`, `failure` or `cancelled`),
@@ -174,17 +175,12 @@ def _summary_end(job):
 
 
 def _lagging(job):
-    """Whether `job` is listed `in_progress` with every step before its `FINISH_STEP` row
-    `completed` and that row not, so the finisher may have ended within `STEP_LAG`."""
-    steps = job.get("steps")
-    rows = steps if isinstance(steps, list) else []
-    names = [s.get("name") if isinstance(s, dict) else None for s in rows]
-    at = names.index(FINISH_STEP) if FINISH_STEP in names else None
-    return (
-        job["status"] == "in_progress"
-        and at is not None
-        and rows[at].get("status") != "completed"
-        and all(isinstance(s, dict) and s.get("status") == "completed" for s in rows[:at])
+    """Whether `job` is listed `in_progress` with no `FINISH_STEP` row yet or one that is not
+    `completed`, so the finisher may have ended within `STEP_LAG`. Earlier rows do not decide
+    it: they can read stale too."""
+    rows = _finisher(job)
+    return job["status"] == "in_progress" and (
+        not rows or any(s.get("status") != "completed" for s in rows)
     )
 
 

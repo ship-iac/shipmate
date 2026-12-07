@@ -252,14 +252,16 @@ def test_a_failed_listing_fails_the_snapshot_step(
 
 @bash_only
 def test_counted_true_lists_through_the_counted_pages(tmp_path):
-    """The stub answers no page call, so the counted listing fails the step. Mutation: drop the
-    `flag=(--counted)` branch -> the `--paginate` listing is sent and the step passes."""
+    """The stub's one page counts a row it does not return, so the counted listing fails the
+    step. Mutation: drop the `flag=(--counted)` branch -> the `--paginate` listing is sent and
+    the step passes."""
     proc, calls = run_with_gate_gh(
         tmp_path,
         step_by("apply-snapshot", id="snap")["run"],
         _snap_env(tmp_path, "true"),
         sha=_HEAD,
         checks_jq=".check_runs[]",
+        checks_total=1,
     )
     assert (proc.returncode, proc.stdout) == (1, _LISTING_FAILED), proc.stderr
     assert calls == [

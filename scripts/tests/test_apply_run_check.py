@@ -231,7 +231,7 @@ def gh(monkeypatch, tmp_path):
         post=None,
         created={"id": 500},
         output=output,
-        jobs=[{"name": "shipmate / plan / summary", "status": "in_progress"}],
+        jobs=[{"name": "shipmate / plan / summary", "status": "queued"}],
         job_reads=[],
     )
 
@@ -342,7 +342,6 @@ def test_a_late_plan_start_sweeps_and_creates_no_check(gh, capsys, jobs):
 @pytest.mark.parametrize(
     "jobs",
     [
-        [{"name": "shipmate / plan / summary", "status": "in_progress"}],
         [{"name": "shipmate / plan / summary", "status": "queued"}],
         [{"name": "summary", "status": "completed"}],
         [],
@@ -357,8 +356,8 @@ def test_a_late_plan_start_sweeps_and_creates_no_check(gh, capsys, jobs):
 )
 def test_a_plan_start_before_summary_ends_creates_the_check(gh, jobs):
     """No shape here re-reads after the create. Mutations: any status counts as ended -- the
-    first two cases; match the name without the caller prefix -- the third; re-read on any
-    `in_progress` summary -- the first and last."""
+    first and last cases; match the name without the caller prefix -- the second; re-read on any
+    `in_progress` summary -- the last."""
     gh.jobs = jobs
     gh.listings = [[]]
     arc.main(["start", _SHA, "--kind", "plan"])
@@ -461,8 +460,10 @@ def _summary_with_finisher(status, conclusion=None):
     return [{"name": "shipmate / plan / summary", "status": "in_progress", "steps": [step]}]
 
 
-def test_a_summary_in_an_earlier_step_takes_no_re_read(gh):
-    """Mutation: drop the earlier-steps clause from `_lagging` -- a sleep and a third read."""
+def test_a_summary_in_an_earlier_step_is_read_once_more(gh):
+    """An earlier step can read stale too, so its state does not decide the re-read: one sleep
+    and one more read, never a loop. Mutation: require every earlier step `completed` in
+    `_lagging` -- no sleep or third read."""
     early = {"name": "Run summary", "status": "in_progress"}
     finisher = {"name": "End the plan run check", "status": "pending"}
     gh.jobs = [
@@ -470,7 +471,22 @@ def test_a_summary_in_an_earlier_step_takes_no_re_read(gh):
     ]
     gh.listings = [[]]
     arc.main(["start", _SHA, "--kind", "plan"])
-    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS]
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS, ("sleep", 2), _JOBS]
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [None, [], [{"name": "Run summary", "status": "in_progress"}]],
+    ids=["unlisted", "none", "earlier"],
+)
+def test_a_summary_listing_no_finisher_row_yet_is_read_once_more(gh, steps):
+    """The jobs API can list a running job before its later steps. Mutation: require a
+    `FINISH_STEP` row in `_lagging` -- no sleep or third read."""
+    summary = {"name": "shipmate / plan / summary", "status": "in_progress"}
+    gh.jobs = [summary if steps is None else {**summary, "steps": steps}]
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS, ("sleep", 2), _JOBS]
 
 
 def test_a_finisher_listed_pending_is_read_once_more(gh):

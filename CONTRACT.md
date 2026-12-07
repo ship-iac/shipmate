@@ -34,8 +34,7 @@ same rule makes the engine plan workflow's summary job report as
 That job id is a contract element a consumer must match, with no `name:`.
 `shipmate doctor` reports a file without a `shipmate` job calling `entry.yml`.
 Under any other name the readers that decide whether a run planned or deferred
-refuse as cannot-tell (§Post-plan topology), so no gate refresh or auto apply
-proceeds.
+refuse as cannot-tell (§Post-plan topology), so no auto apply proceeds.
 
 `entry.yml` gates each of its jobs on the event (§Post-plan topology), so every
 run also carries one two-segment check-run per `entry.yml` job that did not
@@ -1620,14 +1619,16 @@ the comment ran in) may still apply a holder's cells: a live `apply` or `auto`
 run titled for the holder, whoever dispatched it; a live `workflow_dispatch` run
 whose title does not parse, since it may be the holder's; or, when the holder
 has merged, a live `push` run of its merge commit (its deploy) that may still
-apply. A deploy run may still apply until its `summary` job, which runs after
-every env-level, has ended, while any job but a `warm` leg (`warm` or
-`warm / <stack>`, which applies nothing) has not ended, and while a job is
-listed with a `run_attempt` other than the run's (a re-run not yet fully
-listed). Only its `shipmate / deploy / ` jobs decide the `summary` and
-unended-job clauses; a run whose jobs are named otherwise, one created before
-the entry point included, stays live. The attempt clause reads every listed job
-of the run: any job from another attempt keeps it live. A job
+apply. A deploy run may still apply until its `shipmate / deploy / summary` job,
+which runs after every env-level, has ended, while any job of the run but a
+`warm` leg of its `deploy` call (`shipmate / deploy / warm` or
+`shipmate / deploy / warm / <stack>`, which applies nothing) has not ended, and
+while a job is listed with a `run_attempt` other than the run's (a re-run not
+yet fully listed). The unended-job and attempt clauses read every listed job of
+the run, so a job outside the `deploy` call, such as a second caller of
+`deploy.yml`, keeps it live until it ends; a run with no
+`shipmate / deploy / summary` job, one created before the entry point
+included, stays live. A job
 has ended once it is listed `completed`; a job listed `queued` or `waiting` that
 ended without a runner, with any conclusion but `success`, has ended too. A job
 waiting on `needs` may not be listed yet, so the `summary` clause keeps such a
@@ -1635,7 +1636,8 @@ run live. A listed run whose status is not `completed` counts as live;
 `workflow_dispatch` runs are read with one listing per live status
 (`requested`, `pending`, `queued`, `waiting`, `in_progress`); a deploy run that
 lists no job yet refuses as not started. A listing that fails or answers malformed,
-a runs listing past ten pages, a jobs listing past its 78-page bound, or a read
+a runs listing past ten pages, a jobs listing past its 78-page bound or short of its
+`total_count`, or a read
 that fails or answers malformed refuses too. The refusal collects every line found under ``no cell
 lock in <env> was released: a holder's run may still apply, or the check could
 not tell. Wait for each run below to end, then comment again.``, one per cause:
@@ -2614,7 +2616,14 @@ boundary:
     waiting cells show only in the run itself. The head's gate keeps its last
     write until its next writer: a plan `summary` writes the gate from its plan;
     an apply `summary` refreshes it, which greens it once every apply check is
-    done and otherwise leaves it as it is, and fails the run over a hold; a
+    done and otherwise leaves it as it is, and fails the run over a hold. It also
+    fails the run, writing nothing, when it cannot read the head's App check runs
+    whole: the listing is still short of its `total_count` or still repeats a row
+    after two more reads, lists a row with no id, or runs past 50 pages, or
+    `SHIPMATE_APP_ID` is not a decimal id. Re-run the apply run, or comment
+    `shipmate apply` again; past 50 pages a re-run refuses again on the same head,
+    so push a commit to plan a new head (`docs/troubleshooting.md` §`could not
+    refresh the gate of <sha>`); a
     deploy `summary` writes its deploy verdict. Its waiting cells keep their
     apply checks pending, so no refresh greens the gate until they apply. An
     apply `summary` cancelled after its result comment posted refreshes no gate:
@@ -3513,9 +3522,11 @@ and the `shipmate / plan / summary`, `shipmate / plan / facts` and
 each cell line's `plan` link by that exact name, and the engine's readers of a
 run's jobs select by it. A job displayed as anything else names every engine job
 outside `shipmate / `: the readers that decide whether that run planned or
-deferred refuse as cannot-tell (`apply-gate.outside_entry`), so a gate refresh
-and an auto apply refuse; a dispatched plan's check mirror and the `shipmate / plan run` check's
-recheck of the summary job match no job, and every `plan` link falls back to
+deferred refuse as cannot-tell (`apply-gate.outside_entry`): an `auto` apply's
+`detect` and cells refuse, the plan run's auto apply decision and a
+ready-for-review run's `defer-auto` dispatch no auto apply, its `defer` plans
+the head itself, and the summary's check of a moved head dispatches no plan;
+a dispatched plan's check mirror and the `shipmate / plan run` check's recheck of the summary job match no job, and every `plan` link falls back to
 the workflow-run page. `shipmate doctor` reports a
 file with no `shipmate` job calling `entry.yml`, and, while the file pins the
 engine commit doctor runs from, any difference from the published fence.
