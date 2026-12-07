@@ -3032,7 +3032,7 @@ reason. On every form it refuses when:
   re-run is allowed. "Re-run all jobs" reaches this check only when no earlier
   attempt reacted and the claim can pass: the claim failed on its key, its token
   mint or a transient write before its reaction landed, or the run was cancelled
-  before `review` claimed. The re-run's claim then answers 201, and the cell
+  before `review` claimed. The re-run's claim then owns the comment, and the cell
   refuses on the attempt number. A claim refused on its actor fails again at
   `review` on every re-run, so no cell starts. Otherwise a commented apply's claim
   finds its comment taken and the run applies nothing, and an `auto` run refuses at
@@ -3346,8 +3346,8 @@ page with no jobs started, with GitHub's error for the workflow file.
 
 The pull request carries ``🔴 failed: could not claim this command for its run,
 so the command was not started. Comment it again.``. The dispatched run's claim
-(the `claim` job, or `review` in an apply run) could not add the App's 🚀 to the command comment: GitHub answered other
-than 201 or 200, or the request failed. On a "Re-run all jobs" of a plan run, the
+(the `claim` job, or `review` in an apply run) could not add the App's 🚀 to the command comment: GitHub's answer was
+neither a new reaction nor an existing one, or the request failed. On a "Re-run all jobs" of a plan run, the
 claim also fails when it cannot list an earlier attempt's jobs. The run planned or applied nothing; the job log names
 the answer. Comment the command again. Re-running a `shipmate plan` run
 instead can also start it, so do one or the other, not both; a re-run of an

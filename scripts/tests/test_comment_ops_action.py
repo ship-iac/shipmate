@@ -617,7 +617,7 @@ def test_fullmint_requests_the_manifests_exact_permission_set():
 #: from the list itself. Both markers are asserted present, since a vanished `end` would
 #: widen the slice to the rest of the file and restore that fail-open behaviour.
 _PROSE_PERMISSION_LISTS = {
-    "CONTRACT.md": ("carries this permission set:", "The App authors every"),
+    "CONTRACT.md": ("carries this permission set:", "`contents: write` is for"),
     "docs/github-app.md": ("- Permissions:", "\n- No webhook events"),
 }
 
