@@ -228,8 +228,9 @@ def test_the_fence_negates_each_guard_check_step_in_order():
 
 
 def _evaluate(expr, ctx):
-    """`expr` over `ctx`, a map of dotted context paths; a missing one reads `''`, as GitHub
-    reads a missing property. Knows only literals, `!`, `&&`, `||`, `==` and `!=`. Python's `not`
+    """`expr` over `ctx`, a map of every dotted context path it names; a name missing from `ctx`
+    raises. Knows only string literals, `true`, `false`, `null`, `!`, `&&`, `||`, `==`, `!=` and
+    parentheses, and compares with Python's `==`, not GitHub's loose coercion. Python's `not`
     binds looser than `==`, where GitHub's `!` binds tighter, so a `!` operand followed by `==` or
     `!=` raises rather than evaluate differently."""
     tokens = re.findall(r"\s*('[^']*'|==|!=|&&|\|\||!|\(|\)|[A-Za-z_][\w.]*)", _body(expr))
@@ -241,7 +242,12 @@ def _evaluate(expr, ctx):
                 end += 1
             assert tokens[end + 1 : end + 2] not in (["=="], ["!="]), expr
     ops = {"&&": " and ", "||": " or ", "!": " not ", "==": "==", "!=": "!=", "(": "(", ")": ")"}
-    out = [t if t[0] == "'" else ops.get(t) or repr(ctx.get(t, "")) for t in tokens]
+    names = {"true": "True", "false": "False", "null": "None"}
+    for tok in tokens:
+        assert tok[0] == "'" or tok in ops or tok in names or tok in ctx, (
+            f"{tok} not in ctx: {expr}"
+        )
+    out = [t if t[0] == "'" else ops.get(t) or names.get(t) or repr(ctx[t]) for t in tokens]
     return eval("".join(out), {"__builtins__": {}})  # noqa: S307 -- only literals and operators
 
 
@@ -253,13 +259,20 @@ def test_the_comment_id_check_refuses_every_non_auto_call_without_one():
     Mutation: restore the dispatch-only condition (`github.event_name == 'workflow_dispatch' &&
     github.event.inputs.verb == 'apply' && github.event.inputs.comment_id == ''`) -- red."""
     cond = workflow_jobs("apply.yml")[GUARD_JOB]["steps"][1]["if"]
-    assert _evaluate(cond, {"github.event_name": "workflow_call", "inputs.auto": False})
-    dispatch = {"github.event_name": "workflow_dispatch", "github.event.inputs.verb": "apply"}
-    assert _evaluate(cond, {**dispatch, "inputs.auto": False})
+    # A call that is not a dispatch has no dispatch inputs, and GitHub reads each as `''`.
+    call = {
+        "github.event_name": "workflow_call",
+        "github.event.inputs.verb": "",
+        "github.event.inputs.comment_id": "",
+    }
+    assert _evaluate(cond, {**call, "inputs.auto": False})
+    apply = {**call, "github.event_name": "workflow_dispatch", "github.event.inputs.verb": "apply"}
+    assert _evaluate(cond, {**apply, "inputs.auto": False})
     assert not _evaluate(
-        cond, {**dispatch, "inputs.auto": False, "github.event.inputs.comment_id": "7"}
+        cond, {**apply, "inputs.auto": False, "github.event.inputs.comment_id": "7"}
     )
-    assert not _evaluate(cond, {"github.event_name": "workflow_dispatch", "inputs.auto": True})
+    auto = {**call, "github.event_name": "workflow_dispatch", "github.event.inputs.verb": "auto"}
+    assert not _evaluate(cond, {**auto, "inputs.auto": True})
 
 
 def test_queue_and_review_run_guards_check_steps_before_anything_else():

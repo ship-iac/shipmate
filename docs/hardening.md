@@ -998,9 +998,9 @@ included, because it compares the policy names against the default branch alone.
 
 ## What the engine receives from your repository
 
-The documented file's jobs pass three secrets by name:
-`SHIPMATE_APP_PRIVATE_KEY`, `SHIPMATE_ENCRYPTION_KEY` wherever the callee
-writes or reads an encrypted plan artifact or encrypted local state (the `plan`,
+The documented file's `shipmate` job passes three secrets by name to `entry.yml`,
+whose jobs pass on `SHIPMATE_APP_PRIVATE_KEY`, `SHIPMATE_ENCRYPTION_KEY` wherever the callee
+writes or reads an encrypted plan artifact or encrypted local state (its `plan`,
 `deploy`, `apply` and `auto` jobs, and each drift file's `drift` job; `unlock` passes
 neither engine secret), and `SHIPMATE_SECRETS` on every job whose callee runs a
 cell. Nothing
@@ -1186,7 +1186,7 @@ the comparison live in engine-owned, SHA-pinned YAML (`CONTRACT.md` §Post-plan
 topology), so a consumer supplies neither and can neither fail it closed nor
 loosen it.
 
-**The `release` job holds the key on a fork's close too.** The consumer's
+**The `release` job holds the key on a fork's close too.** `entry.yml`'s
 `release` job runs on `pull_request_target` `closed` with no fork clause, and
 engine `release.yml` binds `shipmate-engine` and mints a `contents: write`
 token. Three things bound it: the job checks nothing out, so it runs only engine
