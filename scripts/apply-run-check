@@ -23,7 +23,7 @@ ended`, unless a read of it says it is already completed: `failure`, saying the 
 it finished publishing its result, when that job ended `failure` or `cancelled`, else
 `neutral`, saying its run page has the result. A runnerless `queued` or `waiting` summary listed
 with a conclusion has ended (`apply-gate.ended`). When that read lists the summary `in_progress`
-with every step before its `FINISH_STEP` `completed` and that step not, the start reads the jobs
+with its `FINISH_STEP` not `completed`, whatever its earlier steps read, the start reads the jobs
 once more after `STEP_LAG` seconds, because the jobs API lists a finished step late; a failed
 re-read warns.
 
@@ -174,17 +174,11 @@ def _summary_end(job):
 
 
 def _lagging(job):
-    """Whether `job` is listed `in_progress` with every step before its `FINISH_STEP` row
-    `completed` and that row not, so the finisher may have ended within `STEP_LAG`."""
-    steps = job.get("steps")
-    rows = steps if isinstance(steps, list) else []
-    names = [s.get("name") if isinstance(s, dict) else None for s in rows]
-    at = names.index(FINISH_STEP) if FINISH_STEP in names else None
-    return (
-        job["status"] == "in_progress"
-        and at is not None
-        and rows[at].get("status") != "completed"
-        and all(isinstance(s, dict) and s.get("status") == "completed" for s in rows[:at])
+    """Whether `job` is listed `in_progress` with a `FINISH_STEP` row that is not `completed`,
+    so the finisher may have ended within `STEP_LAG`. Earlier rows do not decide it: they can
+    read stale too."""
+    return job["status"] == "in_progress" and any(
+        s.get("status") != "completed" for s in _finisher(job)
     )
 
 
