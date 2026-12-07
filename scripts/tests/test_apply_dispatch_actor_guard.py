@@ -187,7 +187,7 @@ def test_dispatched_workflows_reject_dispatches_missing_a_bot_actor():
     first, so nothing runs in that job before it. That is why it is not a step of `detect`,
     where `actions/checkout` of the dispatcher-supplied ref sits.
 
-    Mutations (each run, red): `!= ''` for `== ''` in apply.yml's second step; drop
+    Mutations (each run, red): `== ''` for `!= ''` in apply.yml's second step; drop
     `!inputs.auto && ` from it; delete it; swap its `exit 1` for `exit 0`; delete the no-rule
     step."""
     for name, expected in GUARD_STEPS.items():
@@ -229,9 +229,17 @@ def test_the_fence_negates_each_guard_check_step_in_order():
 
 def _evaluate(expr, ctx):
     """`expr` over `ctx`, a map of dotted context paths; a missing one reads `''`, as GitHub
-    reads a missing property. Knows only literals, `!`, `&&`, `||`, `==` and `!=`."""
+    reads a missing property. Knows only literals, `!`, `&&`, `||`, `==` and `!=`. Python's `not`
+    binds looser than `==`, where GitHub's `!` binds tighter, so a `!` operand followed by `==` or
+    `!=` raises rather than evaluate differently."""
     tokens = re.findall(r"\s*('[^']*'|==|!=|&&|\|\||!|\(|\)|[A-Za-z_][\w.]*)", _body(expr))
     assert "".join(tokens).replace(" ", "") == _body(expr).replace(" ", ""), expr
+    for i, tok in enumerate(tokens):
+        if tok == "!":
+            end, depth = i + 1, 0
+            while (depth := depth + {"(": 1, ")": -1}.get(tokens[end], 0)) > 0:
+                end += 1
+            assert tokens[end + 1 : end + 2] not in (["=="], ["!="]), expr
     ops = {"&&": " and ", "||": " or ", "!": " not ", "==": "==", "!=": "!=", "(": "(", ")": ")"}
     out = [t if t[0] == "'" else ops.get(t) or repr(ctx.get(t, "")) for t in tokens]
     return eval("".join(out), {"__builtins__": {}})  # noqa: S307 -- only literals and operators
