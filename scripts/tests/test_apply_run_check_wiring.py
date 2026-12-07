@@ -49,6 +49,10 @@ INPUTS = {
         ),
         "default": "false",
     },
+    "unposted": {
+        "description": "`finish` only: `true` says the plan run could not write its plan comment.",
+        "default": "false",
+    },
     "app-id": {
         "description": "shipmate App id (a repo/org variable, not a secret).",
         "required": True,
@@ -88,11 +92,12 @@ STEPS = [
             "CONCLUSION": "${{ inputs.conclusion }}",
             "SUPERSEDED": "${{ inputs.superseded }}",
             "UNPUBLISHED": "${{ inputs.unpublished }}",
+            "UNPOSTED": "${{ inputs.unposted }}",
         },
         "run": (
             'python3 "$GITHUB_ACTION_PATH/../../scripts/apply-run-check" "$MODE" "$HEAD_SHA" '
             '--kind "$KIND" --conclusion "$CONCLUSION" --superseded "$SUPERSEDED" '
-            '--unpublished "$UNPUBLISHED"'
+            '--unpublished "$UNPUBLISHED" --unposted "$UNPOSTED"'
         ),
     },
 ]
@@ -152,7 +157,8 @@ def test_the_action_has_no_outputs():
 
 def test_the_action_steps_are_whole():
     """Mutations: drop `permission-checks: write`; drop `permission-actions: read`; add
-    `permission-pull-requests: write`; drop `SHIPMATE_APP_ID` from the env -- each red."""
+    `permission-pull-requests: write`; drop `SHIPMATE_APP_ID` from the env; drop
+    `--unposted "$UNPOSTED"` -- each red."""
     assert action_yaml("apply-run-check")["runs"]["steps"] == STEPS
 
 

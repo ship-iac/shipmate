@@ -1,4 +1,5 @@
 import json
+import pathlib
 from types import SimpleNamespace
 from urllib.parse import unquote
 
@@ -59,7 +60,7 @@ _SLEEP = ("sleep", 10)
 _USAGE = (
     "::error::usage: apply-run-check start|finish <sha> [--kind apply|plan] "
     "[--conclusion success|failure|cancelled|neutral] [--superseded true|false] "
-    "[--unpublished true|false]"
+    "[--unpublished true|false] [--unposted true|false]"
 )
 _PLAN_LIST = (
     [
@@ -141,7 +142,7 @@ _LATE = {
     "output": {
         "title": "Plan ended",
         "summary": "[The plan run](https://github.com/acme/demo/actions/runs/99) ended before "
-        "this check was created. Its result is on the pull request.",
+        "this check was created; its run page has the result.",
     },
 }
 
@@ -345,11 +346,19 @@ def test_a_late_plan_start_sweeps_and_creates_no_check(gh, capsys, jobs):
         [{"name": "shipmate / plan / summary", "status": "queued"}],
         [{"name": "summary", "status": "completed"}],
         [],
+        [
+            {
+                "name": "shipmate / plan / summary",
+                "status": "in_progress",
+                "steps": [{"name": "End the plan run check", "status": "completed"}],
+            }
+        ],
     ],
 )
 def test_a_plan_start_before_summary_ends_creates_the_check(gh, jobs):
-    """Mutations: any status counts as ended -- the first two cases; match the name without the
-    caller prefix -- the third."""
+    """No shape here re-reads after the create. Mutations: any status counts as ended -- the
+    first two cases; match the name without the caller prefix -- the third; re-read on any
+    `in_progress` summary -- the first and last."""
     gh.jobs = jobs
     gh.listings = [[]]
     arc.main(["start", _SHA, "--kind", "plan"])
@@ -425,6 +434,122 @@ def test_a_succeeded_finisher_step_counts_while_its_job_runs_post_steps(gh, conc
     gh.listings = [[]]
     arc.main(["start", _SHA, "--kind", "plan"])
     assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS, *tail]
+
+
+@pytest.mark.parametrize("status", ["queued", "waiting"])
+def test_a_runnerless_cancelled_summary_has_ended(gh, capsys, status):
+    """A summary cancelled before a runner took it lists `queued` or `waiting` with conclusion
+    `cancelled` and `runner_id` null (`apply-gate.ended`). Mutation: restore
+    `job["status"] == "completed"` in `_summary_end` -- the POST is sent."""
+    gh.jobs = [
+        {
+            "name": "shipmate / plan / summary",
+            "status": status,
+            "conclusion": "cancelled",
+            "runner_id": None,
+            "steps": [],
+        }
+    ]
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST]
+    assert capsys.readouterr().out.startswith("::notice::this run's summary job already ended")
+
+
+def _summary_with_finisher(status, conclusion=None):
+    step = {"name": "End the plan run check", "status": status, "conclusion": conclusion}
+    return [{"name": "shipmate / plan / summary", "status": "in_progress", "steps": [step]}]
+
+
+def test_a_summary_in_an_earlier_step_takes_no_re_read(gh):
+    """Mutation: drop the earlier-steps clause from `_lagging` -- a sleep and a third read."""
+    early = {"name": "Run summary", "status": "in_progress"}
+    finisher = {"name": "End the plan run check", "status": "pending"}
+    gh.jobs = [
+        {"name": "shipmate / plan / summary", "status": "in_progress", "steps": [early, finisher]}
+    ]
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS]
+
+
+def test_a_finisher_listed_pending_is_read_once_more(gh):
+    """The jobs API lists a finished step `completed` about 1 s after it ends. Mutation: drop
+    the re-read -- no sleep, third read or PATCH."""
+    gh.job_reads = [
+        _summary_with_finisher("pending"),
+        _summary_with_finisher("pending"),
+        _summary_with_finisher("completed", "success"),
+    ]
+    gh.runs = {"500": "in_progress"}
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [
+        _JOBS,
+        _PLAN_LIST,
+        _PLAN_POST,
+        _JOBS,
+        ("sleep", 2),
+        _JOBS,
+        _CHECK_READ,
+        _patch(500, _LATE),
+    ]
+
+
+def test_a_finisher_still_pending_after_the_re_read_leaves_the_check(gh):
+    """One re-read, never a loop. Mutation: re-read while the finisher is listed pending (a
+    `while` for the `if`) -- a fourth read."""
+    gh.job_reads = [_summary_with_finisher("pending")] * 3
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS, ("sleep", 2), _JOBS]
+
+
+def test_a_failed_re_read_warns_and_leaves_the_check(gh, capsys):
+    """Mutation: exit on the failed re-read -- SystemExit."""
+    gh.job_reads = [_summary_with_finisher("pending"), _summary_with_finisher("pending"), None]
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS, ("sleep", 2), _JOBS]
+    assert capsys.readouterr().err.endswith(
+        "::warning::could not read the jobs of run 99 attempt 2; the check stays open\n"
+    )
+
+
+#: Raw: `gh api` of `repos/ship-iac/repo-example-stacks/actions/runs/47722290560/attempts/2/`
+#: `jobs?per_page=100` (gh 2.93.0) saved to a file (not a TTY) on 2026-12-07, after a re-run
+#: of that run's failed jobs. Its `facts`, `defer` and `detect` were carried: attempt-1
+#: `started_at` and runner, `completed`.
+_RERUN = json.loads(
+    (
+        pathlib.Path(__file__).parent
+        / "fixtures"
+        / "jobs-router-rerun-failed-attempt2-47722290560.json"
+    ).read_text(encoding="utf-8")
+)["jobs"]
+_SUMMARY = next(j for j in _RERUN if j["name"] == "shipmate / plan / summary")
+#: Derived from `_RERUN`: its summary carried as a re-run of `progress` alone carries it, with
+#: attempt 1's times. Carried rows list `completed` at the new attempt
+#: (probe runs 47656542583, 47656553192 and 47656563514, 2026-12-06).
+_CARRIED = [
+    {**j, "started_at": "2026-12-07T00:26:17Z", "completed_at": "2026-12-07T00:26:40Z"}
+    if j is _SUMMARY
+    else j
+    for j in _RERUN
+]
+
+
+@pytest.mark.parametrize("jobs", [_RERUN, _CARRIED], ids=["raw", "derived-carried"])
+def test_a_re_run_of_progress_alone_creates_no_check(gh, capsys, jobs):
+    """A failed-jobs re-run lists the jobs it carried `completed` at the new attempt, so a
+    re-run `progress` reads the carried summary ended. Mutation: drop the rows that started
+    before attempt 2 (`started_at` before `2026-12-07T00:38:16Z`) in `_summary_ended` -- the
+    derived case POSTs."""
+    gh.jobs = jobs
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST]
+    assert capsys.readouterr().out.startswith("::notice::this run's summary job already ended")
 
 
 def test_the_finisher_step_name_is_the_plan_workflows():
@@ -578,12 +703,38 @@ def test_plan_finish_lists_once(gh):
             ),
         ),
         (["--conclusion", "failure", "--unpublished", "false"], _plan_finish("failure")),
+        (
+            ["--conclusion", "failure", "--unposted", "true"],
+            _plan_finish(
+                "failure",
+                ending="ended. Its plan comment could not be written; `shipmate / gate` on the "
+                "head commit carries its result.",
+            ),
+        ),
+        (["--conclusion", "failure", "--unposted", "false"], _plan_finish("failure")),
+        (
+            ["--conclusion", "failure", "--unpublished", "true", "--unposted", "true"],
+            _plan_finish(
+                "failure",
+                ending="ended before it finished publishing its result. "
+                "Comment shipmate plan to plan again.",
+            ),
+        ),
+        (
+            ["--superseded", "true", "--unposted", "true"],
+            _plan_finish(
+                "neutral",
+                "Plan superseded",
+                "stopped publishing: the pull request moved on, or a newer plan run of it started.",
+            ),
+        ),
     ],
 )
 def test_plan_finish_body_is_whole(gh, args, body):
     """Mutations: a fixed `neutral` -- the first three; drop the superseded title or text -- the
     fourth; `--superseded` set by any value -- the fifth; drop the unpublished text -- the
-    sixth; `--unpublished` set by any value -- the seventh."""
+    sixth; `--unpublished` set by any value -- the seventh; drop the unposted text -- the
+    eighth; `--unposted` set by any value -- the ninth; test unposted first -- the last two."""
     gh.listings = [[_check(77, "in_progress", _URL, name=_PLAN)]]
     arc.main(["finish", _SHA, "--kind", "plan", *args])
     assert gh.calls == [_PLAN_LIST, _patch(77, body)]
@@ -652,6 +803,7 @@ def test_finish_that_finds_its_check_does_not_list_again(gh):
         (["finish", _SHA, "--kind", "deploy"], "42", _USAGE),
         (["finish", _SHA, "--check-id", "7"], "42", _USAGE),
         (["finish", _SHA, "--unpublished", "yes"], "42", _USAGE),
+        (["finish", _SHA, "--unposted", "yes"], "42", _USAGE),
         (["finish", _SHA, "--colour", "red"], "42", _USAGE),
         (["finish", _SHA, "--superseded", "yes"], "42", _USAGE),
         (["finish", _SHA, "--superseded", ""], "42", _USAGE),

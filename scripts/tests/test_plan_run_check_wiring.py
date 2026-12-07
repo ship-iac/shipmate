@@ -10,6 +10,7 @@ and expressions are compared whole against hand-written constants; the `if:`s ar
 evaluated over fixtures by `evaluate`, a strict translator for the operators they use.
 """
 
+import json
 import os
 import re
 
@@ -60,6 +61,10 @@ PROGRESS = {
     ],
 }
 
+#: `upsert-comment` prints `created` or `updated` only after a write; every other `upsert`
+#: (`hold` mode's empty one included) means no plan comment was written.
+UNPOSTED = '${{ !contains(fromJSON(\'["created", "updated"]\'), steps.summary.outputs.upsert) }}'
+
 #: `summary`'s last step: runs only while the job succeeds (no status function).
 SUMMARY_FINISH = {
     "name": FINISH,
@@ -73,6 +78,7 @@ SUMMARY_FINISH = {
         "head-sha": "${{ needs.facts.outputs.head-sha }}",
         "conclusion": "${{ steps.summary.outputs.run-conclusion }}",
         "superseded": "${{ steps.summary.outputs.run-superseded }}",
+        "unposted": UNPOSTED,
         **KEY,
     },
 }
@@ -173,8 +179,33 @@ def test_no_job_finishes_the_check_after_the_plan_jobs():
 
 def test_summary_finishes_the_check_last():
     """Mutations: `always() && ` in the `if:`; drop `continue-on-error`; `conclusion: success`;
-    move the step before the auto environment steps -- each red."""
+    move the step before the auto environment steps; drop `unposted` -- each red."""
     assert workflow_jobs("plan.yml")["summary"]["steps"][-1] == SUMMARY_FINISH
+
+
+@pytest.mark.parametrize(
+    ("upsert", "unposted"),
+    [
+        ("created", False),
+        ("updated", False),
+        ("failed", True),
+        ("list-failed", True),
+        ("head-failed", True),
+        ("moved", True),
+        ("skipped", True),
+        ("", True),
+    ],
+)
+def test_summary_finish_says_unposted_unless_the_comment_was_written(upsert, unposted):
+    """GitHub's `contains` over an array compares each element whole, ignoring case. Mutations:
+    the failure-list form `contains(fromJSON('["failed", "list-failed", "head-failed"]'), ...)`
+    -- every row red, the empty one included; drop `updated` from the list -- the second."""
+    expr = workflow_jobs("plan.yml")["summary"]["steps"][-1]["with"]["unposted"]
+    m = re.fullmatch(
+        r"\$\{\{ !contains\(fromJSON\('(.*)'\), steps\.summary\.outputs\.upsert\) \}\}", expr
+    )
+    assert m, expr
+    assert all(w.lower() != upsert.lower() for w in json.loads(m[1])) is unposted
 
 
 def test_gate_hold_finishes_the_check_last_with_failure():
