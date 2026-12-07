@@ -1790,6 +1790,22 @@ def test_mirrored_app_check_does_not_displace_the_annotation_bearing_one():
     ]
 
 
+def test_an_app_apply_check_does_not_displace_a_job_of_the_same_name():
+    """The App apply check of env `run`, stack `review` shares its name with the router's
+    review job; the job keeps its annotations. Mutation: key `latest_check_ids` by name
+    alone -- the newer App row wins."""
+    name = "shipmate / apply / run / review"
+    job = (
+        f'{{"id": 1, "name": "{name}", "started_at": "2026-07-26T10:00:00Z", '
+        '"app_slug": "github-actions", "app": {"id": 15368}}'
+    )
+    check = (
+        f'{{"id": 2, "name": "{name}", "started_at": "2026-07-26T11:00:00Z", '
+        '"app_slug": "shipmate", "app": {"id": 999}}'
+    )
+    assert doctor.latest_check_ids([job, check], app_id="999") == [(2, name), (1, name)]
+
+
 def test_a_completed_check_outranks_a_later_skipped_one_of_the_same_name():
     """A deferred run's skipped `plan / detect` starts after the earlier run's, which
     holds the annotations, so the completed row must win whatever its `started_at`.

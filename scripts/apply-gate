@@ -196,12 +196,12 @@ def _no_runner(job):
     """Whether the listed job `job` was never assigned to a runner: its `runner_id` key is
     present and int 0 (not `False`) or null. Sample runs 46268829353 and 46253526552 list 0
     on the cell `apply` jobs cancelled before a runner took them (s0's `queued` and `waiting`,
-    l0's `completed`) and null on the jobs no runner ran (`apply / guard` and `apply / outcome`
-    `completed` `cancelled`, a stage `entry` `completed` `skipped`). A positive or missing
-    `runner_id` is no such proof. A rejected `<env>-apply` deployment and a concurrency-group
-    conflict were not captured. For an `apply` job that ended with no steps, a positive
-    `runner_id` leaves the apply outcome unknown; whether and when the cell is held follows
-    CONTRACT.md's apply check lifecycle table."""
+    l0's `completed`) and null on the jobs no runner ran (`shipmate / apply / guard` and
+    `shipmate / apply / outcome` `completed` `cancelled`, a stage `entry` `completed` `skipped`).
+    A positive or missing `runner_id` is no such proof. A rejected `<env>-apply` deployment and
+    a concurrency-group conflict were not captured. For an `apply` job that ended with no steps,
+    a positive `runner_id` leaves the apply outcome unknown; whether and when the cell is held
+    follows CONTRACT.md's apply check lifecycle table."""
     runner = job.get("runner_id", 1)
     return runner is None or (type(runner) is int and runner == 0)
 

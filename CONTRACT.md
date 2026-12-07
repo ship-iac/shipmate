@@ -5177,9 +5177,8 @@ would exceed GitHub's cap.
 
 The data feeding the comment ships in the per-cell artifact
 `apply-summary.<env>.<slug>` (see Apply summary artifacts, above); per-cell
-log links resolve against the run's job-name listing using the
-`shipmate / apply / <env> / <stack>` check-name grammar (see Check names, above), and
-degrade to the workflow-run URL on no match.
+log links resolve against the run's job-name listing by the cell job name
+`<stage> / <env> / <stack> / <apply|save>`, whose stage segment is `L<i>-W<w>`, and degrade to the workflow-run URL on no match.
 
 ## Outcome reply
 
