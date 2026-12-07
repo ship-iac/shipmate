@@ -5,7 +5,7 @@ In `apply.yml`, the fence expression decides whether a dispatch reaches the `shi
 environment: it is each `guard` check step's condition negated, then the canonical `pr_number`
 test, and it is `queue.if` whole and `run.if` after `!cancelled()`, so a dispatch any check
 refuses skips both and binds no key. The bash steps stay authoritative: `queue` runs `guard`'s
-six check steps by YAML alias, and `apply-run.yml`'s `review` runs a copy of them, before any
+three check steps by YAML alias, and `apply-run.yml`'s `review` runs a copy of them, before any
 step reads the App key. `guard` runs only when `run` was skipped, and names the rule that
 refused, or refuses as no rule does.
 
@@ -32,6 +32,8 @@ from _loader import workflow_jobs
 
 GUARD_JOB = "guard"
 GUARD_IF = "${{ !endsWith(github.actor, '[bot]') }}"
+#: The comment-id check's condition: a non-auto apply needs a comment id on any event.
+NO_COMMENT_IF = "${{ !inputs.auto && github.event.inputs.comment_id == '' }}"
 
 
 def _refuse(line):
@@ -53,12 +55,11 @@ CANONICAL_PR_NUMBER_STEP = {
     "run": CANONICAL_PR_NUMBER_RUN,
 }
 #: The guard job's check steps per workflow, as `(if, ::error:: line)`. The bot-actor
-#: rejection runs first in both. `apply.yml` also refuses an `auto` dispatch reaching a caller job
-#: that does not pass `auto: true`, which would run the App's dispatch as a bare apply,
-#: `auto: true` on any other run, and a run without it that is not a dispatch with verb
-#: `apply`, which fails closed when the dispatch inputs read empty. A called workflow's `github`
-#: context is its caller's, so `github.event.inputs.verb` is the dispatch's own verb. Its last
-#: check, in `GUARD_TAIL`, refuses a `pr_number` that is not canonical before it keys a group.
+#: rejection runs first in both. `apply.yml` then refuses a run without `auto` that carries no
+#: comment id on any event: a call that is not a dispatch reads it `''`. A called workflow's
+#: `github` context is its caller's, so `github.event.inputs.comment_id` is the dispatch's own.
+#: Its last check, in `GUARD_TAIL`, refuses a `pr_number` that is not canonical before it keys
+#: a group.
 GUARD_STEPS = {
     "apply.yml": [
         (
@@ -69,46 +70,10 @@ GUARD_STEPS = {
             ),
         ),
         (
+            NO_COMMENT_IF,
             (
-                "${{ github.event_name == 'workflow_dispatch' "
-                "&& github.event.inputs.verb == 'auto' && !inputs.auto }}"
-            ),
-            (
-                "::error::apply refused: this run was dispatched with verb 'auto', but the "
-                "calling job does not pass 'auto: true'; give the shipmate.yml 'auto' job the "
-                "published 'with:' block (shipmate doctor names the difference)"
-            ),
-        ),
-        (
-            (
-                "${{ inputs.auto && (github.event_name != 'workflow_dispatch' "
-                "|| github.event.inputs.verb != 'auto') }}"
-            ),
-            (
-                "::error::apply refused: the calling job passes 'auto: true', but this run is "
-                "not a dispatch with verb 'auto'; only the shipmate.yml 'auto' job passes it"
-            ),
-        ),
-        (
-            (
-                "${{ !inputs.auto && (github.event_name != 'workflow_dispatch' "
-                "|| github.event.inputs.verb != 'apply') }}"
-            ),
-            (
-                "::error::apply refused: this run is not a dispatch with verb 'apply' and the "
-                "calling job does not pass 'auto: true'; comment 'shipmate apply' on the pull "
-                "request, and give the shipmate.yml 'apply' job the published 'if:' (shipmate "
-                "doctor names the difference)"
-            ),
-        ),
-        (
-            (
-                "${{ github.event_name == 'workflow_dispatch' && "
-                "github.event.inputs.verb == 'apply' && github.event.inputs.comment_id == '' }}"
-            ),
-            (
-                "::error::apply refused: this apply dispatch carries no comment_id, so no comment "
-                "can be claimed for it; comment 'shipmate apply' on the pull request instead"
+                "::error::apply refused: this apply carries no comment_id, so no comment can be "
+                "claimed for it; comment 'shipmate apply' on the pull request instead"
             ),
         ),
     ],
@@ -137,7 +102,7 @@ GUARD_TAIL = {
 }
 #: How many of `apply.yml`'s `guard` steps are checks `queue` and `review` repeat; the no-rule
 #: step follows.
-CHECK_STEP_COUNT = 6
+CHECK_STEP_COUNT = 3
 #: `inputs.pr_number` in canonical form, as an expression: it survives a number round trip
 #: unchanged (no leading zero, sign, exponent or space), is not the boolean `true` that
 #: `fromJSON` would also round-trip, lies in 1 to 10 digits, and holds no `.`: a fraction such
@@ -151,14 +116,7 @@ CANONICAL_PR_NUMBER_CLAUSE = (
 #: canonical number clause. An expression error skips the job like a false one.
 FENCE_IF = (
     "${{ !(!endsWith(github.actor, '[bot]')) "
-    "&& !(github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'auto' "
-    "&& !inputs.auto) "
-    "&& !(inputs.auto && (github.event_name != 'workflow_dispatch' "
-    "|| github.event.inputs.verb != 'auto')) "
-    "&& !(!inputs.auto && (github.event_name != 'workflow_dispatch' "
-    "|| github.event.inputs.verb != 'apply')) "
-    "&& !(github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'apply' "
-    "&& github.event.inputs.comment_id == '') "
+    "&& !(!inputs.auto && github.event.inputs.comment_id == '') "
     "&& format('{0}', fromJSON(inputs.pr_number)) == inputs.pr_number "
     "&& inputs.pr_number != 'true' "
     "&& fromJSON(inputs.pr_number) >= 1 && fromJSON(inputs.pr_number) < 1e10 "
@@ -168,14 +126,7 @@ FENCE_IF = (
 #: queueing an apply.
 RUN_IF = (
     "${{ !cancelled() && !(!endsWith(github.actor, '[bot]')) "
-    "&& !(github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'auto' "
-    "&& !inputs.auto) "
-    "&& !(inputs.auto && (github.event_name != 'workflow_dispatch' "
-    "|| github.event.inputs.verb != 'auto')) "
-    "&& !(!inputs.auto && (github.event_name != 'workflow_dispatch' "
-    "|| github.event.inputs.verb != 'apply')) "
-    "&& !(github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'apply' "
-    "&& github.event.inputs.comment_id == '') "
+    "&& !(!inputs.auto && github.event.inputs.comment_id == '') "
     "&& format('{0}', fromJSON(inputs.pr_number)) == inputs.pr_number "
     "&& inputs.pr_number != 'true' "
     "&& fromJSON(inputs.pr_number) >= 1 && fromJSON(inputs.pr_number) < 1e10 "
@@ -236,13 +187,9 @@ def test_dispatched_workflows_reject_dispatches_missing_a_bot_actor():
     first, so nothing runs in that job before it. That is why it is not a step of `detect`,
     where `actions/checkout` of the dispatcher-supplied ref sits.
 
-    Mutations (each run, red): drop `&& !inputs.auto` from apply.yml's second step; replace
-    `||` with `&&` in its third; delete the third step; swap `exit 1` for `exit 0` in the
-    second; `==` for `!=` in the fourth; drop `!inputs.auto` from the fourth (every auto run
-    refuses there); `&&` for its `||` (a non-dispatch call passes); delete the fourth step;
-    `== ''` for `!= ''` in the fifth (an apply dispatch with no comment would bypass the claim);
-    delete the fifth step; `!= 'apply'` for `!= 'plan'` in the fourth; delete the no-rule step;
-    swap its `exit 1` for `exit 0`."""
+    Mutations (each run, red): `!= ''` for `== ''` in apply.yml's second step; drop
+    `!inputs.auto && ` from it; delete it; swap its `exit 1` for `exit 0`; delete the no-rule
+    step."""
     for name, expected in GUARD_STEPS.items():
         steps = workflow_jobs(name)[GUARD_JOB]["steps"]
         got = [(step.get("if"), step.get("run")) for step in steps]
@@ -256,8 +203,9 @@ def _body(expression):
 
 
 def test_the_fence_ifs_are_these_whole_expressions():
-    """Mutations: delete the actor clause from `queue.if` -- red; delete the `< 1e10` clause
-    from `run.if` -- red; drop `!cancelled() && ` from `run.if` -- red."""
+    """Mutations: delete the actor clause from `run.if` -- red; swap the actor and comment-id
+    clauses of `queue.if` -- red; delete the `< 1e10` clause from `run.if` -- red; drop
+    `!cancelled() && ` from `run.if` -- red."""
     jobs = workflow_jobs("apply.yml")
     assert jobs["queue"]["if"] == FENCE_IF
     assert jobs["run"]["if"] == RUN_IF
@@ -269,8 +217,7 @@ def test_the_fence_negates_each_guard_check_step_in_order():
     one it accepts. The canonical-number step has no `if:`; its clause is the hand-written
     constant.
 
-    Mutation: `!= 'apply'` for `!= 'plan'` in `guard`'s fourth step, both `if:`s untouched --
-    red."""
+    Mutation: `== ''` for `!= ''` in `guard`'s second step, both `if:`s untouched -- red."""
     jobs = workflow_jobs("apply.yml")
     checks = jobs[GUARD_JOB]["steps"][:CHECK_STEP_COUNT]
     assert "if" not in checks[-1]
@@ -280,14 +227,40 @@ def test_the_fence_negates_each_guard_check_step_in_order():
     assert jobs["run"]["if"] == "${{ !cancelled() && " + body + " }}"
 
 
+def _evaluate(expr, ctx):
+    """`expr` over `ctx`, a map of dotted context paths; a missing one reads `''`, as GitHub
+    reads a missing property. Knows only literals, `!`, `&&`, `||`, `==` and `!=`."""
+    tokens = re.findall(r"\s*('[^']*'|==|!=|&&|\|\||!|\(|\)|[A-Za-z_][\w.]*)", _body(expr))
+    assert "".join(tokens).replace(" ", "") == _body(expr).replace(" ", ""), expr
+    ops = {"&&": " and ", "||": " or ", "!": " not ", "==": "==", "!=": "!=", "(": "(", ")": ")"}
+    out = [t if t[0] == "'" else ops.get(t) or repr(ctx.get(t, "")) for t in tokens]
+    return eval("".join(out), {"__builtins__": {}})  # noqa: S307 -- only literals and operators
+
+
+def test_the_comment_id_check_refuses_every_non_auto_call_without_one():
+    """The parsed step's condition, evaluated: a call that is not a dispatch reads
+    `comment_id` empty and refuses, as does an apply dispatch without one; an auto run and an
+    apply dispatch with one pass.
+
+    Mutation: restore the dispatch-only condition (`github.event_name == 'workflow_dispatch' &&
+    github.event.inputs.verb == 'apply' && github.event.inputs.comment_id == ''`) -- red."""
+    cond = workflow_jobs("apply.yml")[GUARD_JOB]["steps"][1]["if"]
+    assert _evaluate(cond, {"github.event_name": "workflow_call", "inputs.auto": False})
+    dispatch = {"github.event_name": "workflow_dispatch", "github.event.inputs.verb": "apply"}
+    assert _evaluate(cond, {**dispatch, "inputs.auto": False})
+    assert not _evaluate(
+        cond, {**dispatch, "inputs.auto": False, "github.event.inputs.comment_id": "7"}
+    )
+    assert not _evaluate(cond, {"github.event_name": "workflow_dispatch", "inputs.auto": True})
+
+
 def test_queue_and_review_run_guards_check_steps_before_anything_else():
-    """`queue`'s and `apply-run.yml` `review`'s first six steps equal `guard`'s check steps,
+    """`queue`'s and `apply-run.yml` `review`'s first three steps equal `guard`'s check steps,
     parsed, so a dispatch the fence wrongly accepts still fails before any step reads the App
     key. `review`'s are a copy: YAML anchors do not cross files.
 
-    Mutations: drop the canonical-number alias from `queue` -- red; `== 'auto'` for
-    `== 'plan'` in `review`'s second step -- red; move `review`'s six steps after `claim` --
-    red."""
+    Mutations: drop the canonical-number alias from `queue` -- red; delete the comment-id step
+    from `review` -- red; move `review`'s three steps after `claim` -- red."""
     want = workflow_jobs("apply.yml")[GUARD_JOB]["steps"][:CHECK_STEP_COUNT]
     assert workflow_jobs("apply.yml")["queue"]["steps"][:CHECK_STEP_COUNT] == want
     assert workflow_jobs("apply-run.yml")["review"]["steps"][:CHECK_STEP_COUNT] == want

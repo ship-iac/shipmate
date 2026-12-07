@@ -8,7 +8,7 @@ on:
       ref: { required: true, type: string }
       pr_number: { required: true, type: string }
       runs_on: { required: false, default: ubuntu-26.04-arm, type: string }
-      # The consumer's `auto` job passes a literal `true`: the auto form of apply-detect.
+      # `entry.yml`'s `auto` job passes a literal `true`: the auto form of apply-detect.
       auto: { required: false, type: boolean, default: false }
     # A callee's `environment:` resolves in the CALLER's repository, and the environment's value
     # wins over whatever the caller passed, empty included -- `outcome` binds `shipmate-engine`.
@@ -37,37 +37,14 @@ jobs:
         run: |
           echo "::error::apply refused: the dispatching actor is not a [bot]; comment 'shipmate apply' on the pull request instead of running a direct workflow_dispatch"
           exit 1
-      # A called workflow's `github` context is its caller's, so these read the dispatch itself.
-      # A fence `auto` job without `auto: true` would otherwise run the App's dispatch as a bare
-      # apply, skipping the actor, provenance, autoplan actor and mergeability checks.
-      - &reject-auto-without-form
-        name: Reject an auto dispatch that does not run the auto form
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'auto' && !inputs.auto }}
-        run: |
-          echo "::error::apply refused: this run was dispatched with verb 'auto', but the calling job does not pass 'auto: true'; give the shipmate.yml 'auto' job the published 'with:' block (shipmate doctor names the difference)"
-          exit 1
-      - &reject-form-outside-auto
-        name: Reject the auto form outside an auto dispatch
-        if: ${{ inputs.auto && (github.event_name != 'workflow_dispatch' || github.event.inputs.verb != 'auto') }}
-        run: |
-          echo "::error::apply refused: the calling job passes 'auto: true', but this run is not a dispatch with verb 'auto'; only the shipmate.yml 'auto' job passes it"
-          exit 1
-      # Fails closed: an unreadable `inputs` reads '' and refuses every bare and targeted apply,
-      # as does any call that is not a dispatch.
-      - &reject-non-apply
-        name: Reject a bare or targeted apply outside an apply dispatch
-        if: ${{ !inputs.auto && (github.event_name != 'workflow_dispatch' || github.event.inputs.verb != 'apply') }}
-        run: |
-          echo "::error::apply refused: this run is not a dispatch with verb 'apply' and the calling job does not pass 'auto: true'; comment 'shipmate apply' on the pull request, and give the shipmate.yml 'apply' job the published 'if:' (shipmate doctor names the difference)"
-          exit 1
-
-      # An apply dispatch claims its comment in `apply-run.yml`'s `review`; one without a comment
-      # id would bypass the claim.
+      # A called workflow's `github` context is its caller's, so this reads the dispatch itself; a
+      # call that is not a dispatch reads `''` and refuses. A non-auto apply claims its comment in
+      # `apply-run.yml`'s `review`; one without a comment id would bypass the claim.
       - &reject-no-comment
-        name: Reject an apply dispatch without a comment id
-        if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'apply' && github.event.inputs.comment_id == '' }}
+        name: Reject an apply without a comment id
+        if: ${{ !inputs.auto && github.event.inputs.comment_id == '' }}
         run: |
-          echo "::error::apply refused: this apply dispatch carries no comment_id, so no comment can be claimed for it; comment 'shipmate apply' on the pull request instead"
+          echo "::error::apply refused: this apply carries no comment_id, so no comment can be claimed for it; comment 'shipmate apply' on the pull request instead"
           exit 1
 
       # The number keys `apply-run.yml`'s concurrency group, so two spellings of one pull request
@@ -92,7 +69,7 @@ jobs:
     # `!cancelled()` keeps a cancelled run from queueing an apply. Then `guard`'s check conditions
     # negated and the canonical-number test; an expression error skips the call too.
     # test_apply_dispatch_actor_guard.py keeps the two in step.
-    if: ${{ !cancelled() && !(!endsWith(github.actor, '[bot]')) && !(github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'auto' && !inputs.auto) && !(inputs.auto && (github.event_name != 'workflow_dispatch' || github.event.inputs.verb != 'auto')) && !(!inputs.auto && (github.event_name != 'workflow_dispatch' || github.event.inputs.verb != 'apply')) && !(github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'apply' && github.event.inputs.comment_id == '') && format('{0}', fromJSON(inputs.pr_number)) == inputs.pr_number && inputs.pr_number != 'true' && fromJSON(inputs.pr_number) >= 1 && fromJSON(inputs.pr_number) < 1e10 && !contains(inputs.pr_number, '.') }}
+    if: ${{ !cancelled() && !(!endsWith(github.actor, '[bot]')) && !(!inputs.auto && github.event.inputs.comment_id == '') && format('{0}', fromJSON(inputs.pr_number)) == inputs.pr_number && inputs.pr_number != 'true' && fromJSON(inputs.pr_number) >= 1 && fromJSON(inputs.pr_number) < 1e10 && !contains(inputs.pr_number, '.') }}
     uses: ./.github/workflows/apply-run.yml
     # The union of what `apply-run.yml`'s jobs request; a callee job asking for more fails the run.
     permissions: { contents: read, checks: read, actions: read, pull-requests: read, id-token: write }
@@ -113,7 +90,7 @@ jobs:
   # this one waits behind (scripts/apply-queue). Display only: nothing needs it, and it may end
   # after `run` joined the group. Same `if:` as `run` without `!cancelled()`.
   queue:
-    if: ${{ !(!endsWith(github.actor, '[bot]')) && !(github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'auto' && !inputs.auto) && !(inputs.auto && (github.event_name != 'workflow_dispatch' || github.event.inputs.verb != 'auto')) && !(!inputs.auto && (github.event_name != 'workflow_dispatch' || github.event.inputs.verb != 'apply')) && !(github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'apply' && github.event.inputs.comment_id == '') && format('{0}', fromJSON(inputs.pr_number)) == inputs.pr_number && inputs.pr_number != 'true' && fromJSON(inputs.pr_number) >= 1 && fromJSON(inputs.pr_number) < 1e10 && !contains(inputs.pr_number, '.') }}
+    if: ${{ !(!endsWith(github.actor, '[bot]')) && !(!inputs.auto && github.event.inputs.comment_id == '') && format('{0}', fromJSON(inputs.pr_number)) == inputs.pr_number && inputs.pr_number != 'true' && fromJSON(inputs.pr_number) >= 1 && fromJSON(inputs.pr_number) < 1e10 && !contains(inputs.pr_number, '.') }}
     runs-on: ubuntu-slim
     environment: { name: shipmate-engine, deployment: false }
     # Its writes use the App token; a job-token `actions: write` would fail every caller that
@@ -125,9 +102,6 @@ jobs:
     steps:
       # `guard`'s checks, before any step reads the App key.
       - *reject-actor
-      - *reject-auto-without-form
-      - *reject-form-outside-auto
-      - *reject-non-apply
       - *reject-no-comment
       - *reject-pr-number
       - uses: $/actions/apply-queue

@@ -21,6 +21,7 @@ Re-pin with `python <engine>/scripts/repin <consumer> <tag> --write-fence` in a 
 ### Changed
 
 - **`shipmate doctor` compares `shipmate.yml` whole with the published fence.** While every engine ref in the file is the engine commit doctor runs from, a difference from the fence that commit publishes, rendered for the default branch and compared parsed, warns and quotes up to six changed lines; the `shipmate` job's `uses:` and a non-empty `runs_on` are left out. A file pinned at another commit, such as on a re-pin pull request or at `@main`, gets a NOTICE instead. Doctor warns when the file is not one `shipmate` job calling `entry.yml`, and when the engine pins of the repository's workflow files name more than one commit. The per-job routing, `auto` `with:`, `unlock` grant, plan job name and plan `concurrency` checks are removed: `entry.yml` holds what they checked (`docs/troubleshooting.md`).
+- **`apply.yml` no longer cross-checks `auto` against the dispatched verb; `entry.yml` routes both.** The three refusals naming `auto: true` or a verb other than `apply` are removed. A run without `auto` that carries no `comment_id` refuses on any event: ``apply refused: this apply carries no comment_id, so no comment can be claimed for it; comment 'shipmate apply' on the pull request instead``.
 
 ### Fixed
 

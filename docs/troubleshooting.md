@@ -2688,24 +2688,6 @@ step, so a bot actor sent it: another workflow's `GITHUB_TOKEN` or another
 App. Find that workflow or App and stop it dispatching `shipmate.yml`; comment
 `shipmate apply` on the pull request to apply.
 
-### `apply refused: this run was dispatched with verb 'auto', but the calling job does not pass 'auto: true'`
-
-`apply.yml` skipped `run`, and its `guard` job refused the autoplan's dispatch because the
-`auto` job in `shipmate.yml` does not pass `auto: true`. Without it the run
-would be a bare apply with none of the `auto` checks. Nothing applied. Give the
-`auto` job the published `with:` block (`auto: true`, `ref`, `pr_number`,
-`runs_on`); `shipmate doctor` names each wrong key.
-
-The reverse, ``apply refused: the calling job passes 'auto: true', but this run
-is not a dispatch with verb 'auto'``, means a job other than the published
-`auto` job passes `auto: true`. Remove it from that job.
-
-``apply refused: this run is not a dispatch with verb 'apply' and the calling
-job does not pass 'auto: true'`` means a run that is not a dispatch, or a
-dispatch whose verb is not `apply` or whose inputs could not be read, reached a
-job calling `apply.yml` without `auto: true`. Nothing applied. Give the `apply` job the published `if:` and
-comment `shipmate apply`.
-
 ### `auto apply refused: the run's actor is ...`, `the run's triggering actor is ...`, or `no check run on the head is authored by the shipmate App`
 
 The `auto` run's `detect` refused before any wave, and nothing applied. An
