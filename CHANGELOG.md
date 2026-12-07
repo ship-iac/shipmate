@@ -8,6 +8,20 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [Unreleased]
+
+Re-pin with `python <engine>/scripts/repin <consumer> <tag> --write-fence` in a pull request that changes no stack, merged while no `shipmate.yml` run is queued, waiting or in progress. The published `shipmate.yml` fence is replaced: `--write-fence` overwrites every local edit, so set a custom `runs_on` label again in the same commit. Do not re-run any run created before the re-pin: a re-run executes the engine commit it was created with, whose readers cannot read the runs created after it. Then re-plan every open pull request (comment `shipmate plan` or push). Update any ruleset, alert or dashboard that names an engine job check: the entry under Changed — BREAKING renames every one.
+
+### Changed — BREAKING
+
+- **The consumer's `shipmate.yml` is one job, `shipmate`, calling engine `entry.yml`.** `entry.yml` routes each event to the engine workflow for it through its jobs `plan`, `release`, `comment`, `deploy`, `apply`, `auto` and `unlock`, each with its own `if:`, `concurrency`, permissions and only the secrets its callee declares. The `shipmate` job grants the union of what every engine job requests, passes the three engine secrets and `runs_on`, and carries no `name:` (`docs/getting-started.md` §The workflow file, `CONTRACT.md` §Post-plan topology).
+- **Every engine job and plan check name gains the `shipmate / ` segment.** Plan cells read `shipmate / plan / <env> / <stack>`, the plan jobs `shipmate / plan / detect`, `shipmate / plan / summary` and the rest, and the other paths `shipmate / deploy / ...`, `shipmate / apply / run / ...`, `shipmate / auto / run / ...` and `shipmate / comment / ops`. A route the event does not select shows as a skipped `shipmate / <route>` check. The App checks `apply / <env> / <stack>`, `shipmate / apply run` and `shipmate / plan run` and the `shipmate / gate` status keep their names (`CONTRACT.md` §Check names).
+- **A run created before the re-pin, or by a caller other than the published one, refuses where the engine reads its jobs to decide.** An `auto` apply's `detect`, the plan run's auto apply decision and a gate refresh refuse with `` the run's jobs are not named under the `shipmate` entry job: it predates the entry point or its caller is not the published one; push a commit to re-plan; if a run created after the re-pin is refused too, `shipmate.yml` is not the published file: take it with `scripts/repin <consumer> <tag> --write-fence` and push `` rather than read a missing job as "did not plan" (`docs/troubleshooting.md`).
+
+### Changed
+
+- **`shipmate doctor` compares `shipmate.yml` whole with the published fence.** While every engine ref in the file is the engine commit doctor runs from, a difference from the fence that commit publishes, rendered for the default branch and compared parsed, warns and quotes up to six changed lines; the `shipmate` job's `uses:` and a non-empty `runs_on` are left out. A file pinned at another commit, such as on a re-pin pull request or at `@main`, gets a NOTICE instead. Doctor warns when the file is not one `shipmate` job calling `entry.yml`, and when the engine pins of the repository's workflow files name more than one commit. The per-job routing, `auto` `with:`, `unlock` grant, plan job name and plan `concurrency` checks are removed: `entry.yml` holds what they checked (`docs/troubleshooting.md`).
+
 ## [0.61.1] — 2026-12-06
 
 Tags `cb54e35`.

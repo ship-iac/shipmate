@@ -37,7 +37,7 @@ def test_the_cell_names_are_these_whole_values():
     assert ag.check_name("stacks/app", "dev-eu") == "apply / dev-eu / stacks/app"
     assert ag.parse_check_name("apply / dev-eu / stacks/app") == ("stacks/app", "dev-eu")
     assert ag.parse_check_name("apply / dev / stacks/a / x") == ("stacks/a / x", "dev")
-    assert ag.plan_check_name("stacks/app", "dev-eu") == "plan / dev-eu / stacks/app"
+    assert ag.plan_check_name("stacks/app", "dev-eu") == "shipmate / plan / dev-eu / stacks/app"
     assert (ag.PRE_APPLY_STEP, ag.APPLY_STEP, ag.STATE_STEP, ag.HELD_TITLE) == (
         "Pre-apply check",
         "Apply the cell",
@@ -50,7 +50,7 @@ def test_the_cell_names_are_these_whole_values():
     "name",
     [
         "apply / stacks/app / dev-eu",
-        "plan / dev-eu / stacks/app",
+        "shipmate / plan / dev-eu / stacks/app",
         "apply / dev-eu",
         "apply / dev-eu / ",
         "apply / Dev / stacks/app",
@@ -160,12 +160,23 @@ def test_level_of_reads_a_cell_row_and_a_row_directly_under_the_level():
         ),
         ("apply / run / L0 / dev-eu / stacks/app / apply", "", ""),
         ("apply / run / L1 / complete", "", ""),
+        (
+            "shipmate / apply / run / waves / lane 0 of 1 / L0-W2 / dev-eu / app / apply",
+            "shipmate / apply / run / waves / lane 0 of 1 / L0-W2",
+            "shipmate / apply / run / waves / lane 0 of 1",
+        ),
+        (
+            "shipmate / deploy / waves / lane 0 of 1 / L1-W0 / entry",
+            "shipmate / deploy / waves / lane 0 of 1 / L1-W0",
+            "shipmate / deploy / waves / lane 0 of 1",
+        ),
     ],
 )
 def test_level_of_and_stage_prefix_read_the_stage_from_the_jobs_suffix(name, level, prefix):
-    """A cell, an `entry` of either caller, a caller named like a stage, and the old `L<n>`
-    shape, which reads no stage. Mutations: `level_of` scans for the first stage-shaped
-    segment -- the `L3-W1` caller reads as the stage; `stage_prefix` returns `level` whole."""
+    """A cell, an `entry` of either caller, a caller named like a stage, the old `L<n>` shape,
+    which reads no stage, and the entry job's `apply` and `deploy` calls. Mutations: `level_of`
+    scans for the first stage-shaped segment -- the `L3-W1` caller reads as the stage;
+    `stage_prefix` returns `level` whole."""
     jobs = [{"id": 1, "name": name}]
     assert (ag.level_of(jobs, 1), ag.stage_prefix(ag.level_of(jobs, 1))) == (level, prefix)
 
@@ -837,17 +848,17 @@ def test_parse_jsonl_truncates_long_offending_line():
 
 def test_latest_by_name_empty_prefix_gathers_all_latest_per_name():
     """summary-comment calls latest_by_name(prefix="") to gather every check-run on the head
-    SHA, because the plan-link anchor is check_url's exact `plan / <env> / <stack>` lookup
-    rather than a prefix filter. Latest-id-per-name still applies, and the coexisting apply check
-    keeps its distinct `apply / ` name."""
+    SHA, because the plan-link anchor is check_url's exact `shipmate / plan / <env> / <stack>`
+    lookup rather than a prefix filter. Latest-id-per-name still applies, and the coexisting apply
+    check keeps its distinct `apply / ` name."""
     runs = [
-        {"name": "plan / dev-eu / stacks/app", "id": 1, "html_url": "u1"},
-        {"name": "plan / dev-eu / stacks/app", "id": 3, "html_url": "u3"},
+        {"name": "shipmate / plan / dev-eu / stacks/app", "id": 1, "html_url": "u1"},
+        {"name": "shipmate / plan / dev-eu / stacks/app", "id": 3, "html_url": "u3"},
         {"name": "apply / dev-eu / stacks/app", "id": 2, "html_url": "u2"},
     ]
     latest = ag.latest_by_name(runs, prefix="")
-    assert set(latest) == {"plan / dev-eu / stacks/app", "apply / dev-eu / stacks/app"}
-    assert latest["plan / dev-eu / stacks/app"]["html_url"] == "u3"
+    assert set(latest) == {"shipmate / plan / dev-eu / stacks/app", "apply / dev-eu / stacks/app"}
+    assert latest["shipmate / plan / dev-eu / stacks/app"]["html_url"] == "u3"
 
 
 def test_latest_by_name_default_prefix_unchanged():
@@ -1229,7 +1240,7 @@ _A, _B, _C = "apply / dev / a", "apply / dev / b", "apply / dev / c"
             [
                 _counted(_A, 1, "7", 2),
                 _counted(_B, 2, "7", 2),
-                _counted("plan / dev / c", 3, "7", 2),
+                _counted("shipmate / plan / dev / c", 3, "7", 2),
             ],
             {},
             id="mirror",
@@ -1565,8 +1576,10 @@ _JOBS_DIR = pathlib.Path(__file__).parent / "fixtures"
 
 def _jobs_body(kind, **over):
     """`fixtures/jobs-<kind>.json`, each job with `over` set on it. `deferred` is hand-built
-    from the `draft-skipped` capture: `plan / defer` `success`, `plan / summary` `skipped`; no
-    run had a `defer` job then. Replace it with a raw capture once the live check records one."""
+    from the `draft-skipped` capture: `shipmate / plan / defer` `success`, `shipmate / plan /
+    summary` `skipped`; no run had a `defer` job then. Replace it with a raw capture once the live
+    check records one. `zero-cell-router` is synthetic, no router capture of this shape: the
+    raw zero-cell capture with the `shipmate / ` segment added to every job name."""
     body = json.loads((_JOBS_DIR / f"jobs-{kind}.json").read_text(encoding="utf-8"))
     body["jobs"] = [job | over for job in body["jobs"]]
     return json.dumps(body)
@@ -1624,8 +1637,8 @@ def test_newest_autoplan_returns_a_cancelled_ready_run_without_reading_its_jobs(
 
 @pytest.mark.parametrize("status", ["queued", "in_progress"])
 def test_newest_autoplan_returns_a_live_ready_run_without_reading_its_jobs(status):
-    """Mutation: skip any run whose jobs show `plan / defer` success, whatever its listed state
-    (R's deferred jobs skip it, E returns)."""
+    """Mutation: skip any run whose jobs show `shipmate / plan / defer` success, whatever its listed
+    state (R's deferred jobs skip it, E returns)."""
     ready = _ended(9, conclusion=None, status=status)
     newest, argv = _walk([_EARLIER, ready], {9: _jobs_body("deferred")})
     assert (newest, argv) == (ready, [autoplans_read("o/r", _HEAD)])
@@ -1639,7 +1652,7 @@ def test_a_detect_cancelled_before_a_runner_did_not_plan(status, runner):
     sample runs 46268829353 and 46253526552 list for a job cancelled before a runner took it,
     has ended. Mutation: raise unless `status == "completed"` in `planned` -- ValueError,
     red."""
-    detect = {"name": "plan / detect", "status": status, "conclusion": "cancelled"}
+    detect = {"name": "shipmate / plan / detect", "status": status, "conclusion": "cancelled"}
     assert ag.planned([{**detect, "runner_id": runner}]) is False
 
 
@@ -1647,22 +1660,22 @@ def test_a_detect_completed_with_an_empty_conclusion_cannot_tell():
     """An ended `detect` with no conclusion fails closed. Mutation: return `False` in
     `planned` when `concluded` reads None -- no raise, red."""
     with pytest.raises(ValueError, match="detect ended with no conclusion"):
-        ag.planned([{"name": "plan / detect", "status": "completed", "conclusion": ""}])
+        ag.planned([{"name": "shipmate / plan / detect", "status": "completed", "conclusion": ""}])
 
 
 def test_a_queued_detect_with_a_runner_has_not_ended():
     """A `detect` listed `queued` with a conclusion and runner 5 is no ended shape, so the
     caller cannot tell. Mutation: test the raw `conclusion` for a str in place of `ended` in
     `planned`'s raise -- False, red."""
-    detect = {"name": "plan / detect", "status": "queued", "conclusion": "cancelled"}
+    detect = {"name": "shipmate / plan / detect", "status": "queued", "conclusion": "cancelled"}
     with pytest.raises(ValueError, match="is 'queued' in a run that has ended"):
         ag.planned([{**detect, "runner_id": 5}])
 
 
 def test_newest_autoplan_returns_a_ready_run_that_did_not_defer():
-    """A draft-skipped run lists `plan / detect` skipped but no `plan / defer`. Mutation:
-    `deferred` reads only `detect` skipped (R is skipped, E returns)."""
-    newest, argv = _walk([_EARLIER, _READY], {9: _jobs_body("draft-skipped")})
+    """A draft-skipped run lists `shipmate / plan / detect` skipped but no `shipmate / plan /
+    defer`. Mutation: `deferred` reads only `detect` skipped (R is skipped, E returns)."""
+    newest, argv = _walk([_EARLIER, _READY], {9: _jobs_body("router-draft-skipped-47722205710")})
     assert (newest, argv) == (_READY, [autoplans_read("o/r", _HEAD), _jobs_argv(9)])
 
 
@@ -1701,7 +1714,7 @@ def test_newest_autoplan_raises_value_error_on_an_incomplete_jobs_listing():
 def test_newest_autoplan_returns_a_newest_run_that_did_not_defer_after_one_jobs_read():
     """Mutation: return a completed successful run before reading its jobs (the argv lacks the
     read)."""
-    newest, argv = _walk([_ended(3), _EARLIER], {5: _jobs_body("zero-cell")})
+    newest, argv = _walk([_ended(3), _EARLIER], {5: _jobs_body("zero-cell-router")})
     assert (newest, argv) == (_EARLIER, [autoplans_read("o/r", _HEAD), _jobs_argv(5)])
 
 
@@ -1774,10 +1787,10 @@ def _short():
 
 
 def _defer_running():
-    """`deferred_in_progress_jobs` with `plan / defer` itself still `in_progress`."""
+    """`deferred_in_progress_jobs` with `shipmate / plan / defer` itself still `in_progress`."""
     body = json.loads(deferred_in_progress_jobs())
     for job in body["jobs"]:
-        if job["name"] == "plan / defer":
+        if job["name"] == "shipmate / plan / defer":
             job |= {"status": "in_progress", "conclusion": None}
     return json.dumps(body)
 
@@ -1797,7 +1810,7 @@ def _defer_running():
             (1001, 1001),
             id="queued-no-jobs",
         ),
-        pytest.param([_PUSH, _CLICK], _jobs_body("zero-cell"), (1001, 1001), id="planned"),
+        pytest.param([_PUSH, _CLICK], _jobs_body("zero-cell-router"), (1001, 1001), id="planned"),
         pytest.param(
             [{**_PUSH, "conclusion": "failure"}, _CLICK],
             _jobs_body("deferred"),
@@ -1863,7 +1876,7 @@ def test_auto_source_does_not_cache_a_running_runs_jobs():
     assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(1001)] * 2
 
 
-@pytest.mark.parametrize("name", ["plan / defer", "plan / detect"])
+@pytest.mark.parametrize("name", ["shipmate / plan / defer", "shipmate / plan / detect"])
 def test_deferred_raises_value_error_on_two_jobs_of_one_name(name):
     """Mutation: drop the count check (two `defer` jobs read as deferred, two `detect` as
     not)."""
@@ -1879,3 +1892,91 @@ def test_newer_plan_names_a_counted_run_over_an_incomplete_listing():
     assert ag.newer_plan(runs, False) == ("newer-plan", {"id": 4})
     assert ag.newer_plan([], False) == ("plan-listing", None)
     assert ag.newer_plan([], True) is None
+
+
+_OUTSIDE = (
+    "the run's jobs are not named under the `shipmate` entry job: it predates the entry point or "
+    "its caller is not the published one; push a commit to re-plan; if a run created after the "
+    "re-pin is refused too, `shipmate.yml` is not the published file: take it with "
+    "`scripts/repin <consumer> <tag> --write-fence` and push"
+)
+
+
+def _raw_jobs(kind):
+    """The jobs of `fixtures/jobs-<kind>.json`: a raw capture named before the entry point, or
+    a router capture."""
+    return json.loads((_JOBS_DIR / f"jobs-{kind}.json").read_text(encoding="utf-8"))["jobs"]
+
+
+def _claim_and_facts():
+    """The raw zero-cell capture cut to `plan / claim` and `plan / facts`: a live run created
+    before the entry point may list only these yet."""
+    return [j for j in _raw_jobs("zero-cell") if j["name"] in ("plan / claim", "plan / facts")]
+
+
+@pytest.mark.parametrize("reader", [ag.planned, ag.deferred], ids=["planned", "deferred"])
+@pytest.mark.parametrize(
+    "jobs",
+    [_raw_jobs("zero-cell"), _raw_jobs("draft-skipped"), _claim_and_facts()],
+    ids=["zero-cell", "draft-skipped", "claim-and-facts"],
+)
+def test_a_run_that_predates_the_entry_point_cannot_tell(reader, jobs):
+    """Raw captures of runs whose consumer job was `plan`: no `shipmate / plan / detect` there is
+    no proof the run did not plan. Mutations: drop the `_refuse_outside_entry` call from
+    `planned` -- the planned rows return False; drop it from `deferred` -- the deferred rows
+    return False."""
+    with pytest.raises(ValueError) as exc:
+        reader(jobs)
+    assert str(exc.value) == _OUTSIDE
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ["Plan / detect"],
+        ["ship / plan / detect"],
+        ["plan / claim"],
+        ["shipmate / plan / claim", "shipmate / plan / detect", "drift / sweep"],
+    ],
+    ids=["capitalized-caller", "renamed-caller", "claim-only", "mixed"],
+)
+def test_a_listing_with_a_job_outside_the_entry_job_cannot_tell(names):
+    """A plan job named under any caller but `shipmate`, or one stray job beside the entry
+    job's, is no proof the run did not plan. Mutations: test for the `plan / ` prefix the
+    pre-entry runs used -- capitalized-caller and renamed-caller return False; refuse only when
+    no job is named under `shipmate / ` -- mixed returns False."""
+    jobs = [{"name": n, "status": "completed", "conclusion": "success"} for n in names]
+    assert ag.outside_entry(jobs) is True
+    with pytest.raises(ValueError) as exc:
+        ag.planned(jobs)
+    assert str(exc.value) == _OUTSIDE
+
+
+def _probe_router_names():
+    """Job names of the `probe-entry` runs in `fixtures/jobs-router-probe.txt`, copied byte for
+    byte from a probe on ship-iac/repo-example-stacks at 897459e and fcd931d: a consumer job
+    `shipmate` calling a router whose jobs `plan`, `release`, `comment` and `apply` call
+    reusable workflows, listed `<name> TAB <status> TAB <conclusion> TAB <seconds>` under a
+    `## <workflow>@<sha>` header, skipped rows and a re-run attempt included."""
+    names, entry = [], False
+    for line in (_JOBS_DIR / "jobs-router-probe.txt").read_text(encoding="utf-8").splitlines():
+        if line.startswith("## "):
+            entry = line.startswith("## probe-entry@")
+        elif entry and "\t" in line:
+            names.append(line.split("\t")[0])
+    return names
+
+
+def test_no_router_listing_is_outside_the_entry_job():
+    """An empty listing is not either. Mutation: refuse an empty listing -- red."""
+    names = _probe_router_names()
+    assert len(names) == 18
+    assert all(n.startswith("shipmate / ") for n in names)
+    assert ag.outside_entry([{"name": n} for n in names]) is False
+    for kind in (
+        "zero-cell-router",
+        "router-draft-skipped-47722205710",
+        "router-release-47722005990",
+    ):
+        assert ag.outside_entry(_raw_jobs(kind)) is False
+    assert ag.outside_entry([]) is False

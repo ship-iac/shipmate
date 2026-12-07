@@ -23,7 +23,7 @@ outputs:
     value: ${{ steps.published.outputs.run }}
   auto:
     description: >-
-      Whether the earlier run's plan changed an auto environment, as its `plan / summary` steps
+      Whether the earlier run's plan changed an auto environment, as its `shipmate / plan / summary` steps
       published it: `yes`, `no` or `unread`. Empty when `run` is.
     value: ${{ steps.published.outputs.auto }}
 runs:

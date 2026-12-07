@@ -2,12 +2,13 @@
 granted: permissions only ever narrow across a `uses:` boundary, never widen.
 `stage.yml`'s `entry` job requests `checks: read`, so every caller job that `uses:` it, and
 every caller of `lane.yml` and `waves.yml` above it, must grant at least that, and
-`apply.yml`'s `run` must grant everything `apply-run.yml`'s jobs request. Otherwise GitHub fails
-the run at workflow-resolution time, and every `shipmate apply` and post-merge `deploy` breaks
-before a single stage runs.
+`apply.yml`'s `run` must grant everything `apply-run.yml`'s jobs request, and each `entry.yml`
+route everything its callee's jobs request. Otherwise GitHub fails the run at
+workflow-resolution time, and every run that route reaches breaks before a single job runs.
 
-The ceiling is the consumer's published grant on its `apply`, `auto` and `deploy` jobs: a hop that
-requests more start-fails every consumer, and every sample following `@main`, until each re-pins.
+The ceiling of the apply path is the grant `entry.yml` gives its `apply`, `auto` and `deploy` jobs,
+narrower than the consumer's one `shipmate` job grants: a hop that requests more start-fails
+every apply.
 
 Source-derived, not a hardcoded list of caller sites. Per callee, it reads the union of every
 job's `permissions:` inside it and checks it against each caller found by scanning
@@ -18,12 +19,17 @@ caller, is covered instead of silently falling outside a stale list.
 import re
 
 import pytest
-from _loader import ENGINE, WORKFLOWS, doc_fences, load_script, workflow_yaml
-from _shipmate import load_workflow_text
+from _loader import WORKFLOWS, workflow_yaml
 
 #: Each callee with its own `uses:` match: `apply-run.yml` must not match `apply.yml` or a
 #: longer name ending in it.
 CALLEES = {
+    "plan.yml": re.compile(r"/plan\.yml(?:@|$)"),
+    "release.yml": re.compile(r"/release\.yml(?:@|$)"),
+    "comment-ops.yml": re.compile(r"/comment-ops\.yml(?:@|$)"),
+    "deploy.yml": re.compile(r"/deploy\.yml(?:@|$)"),
+    "apply.yml": re.compile(r"/apply\.yml(?:@|$)"),
+    "unlock.yml": re.compile(r"/unlock\.yml(?:@|$)"),
     "apply-run.yml": re.compile(r"/apply-run\.yml(?:@|$)"),
     "waves.yml": re.compile(r"/waves\.yml(?:@|$)"),
     "lane.yml": re.compile(r"/lane\.yml(?:@|$)"),
@@ -71,6 +77,12 @@ def _callers(callee):
 #: The callers each callee must have, hand-written, so a `uses:` match that stops matching
 #: reds here instead of leaving the grant check vacuous.
 EXPECTED_CALLERS = {
+    "plan.yml": {("entry.yml", "plan")},
+    "release.yml": {("entry.yml", "release")},
+    "comment-ops.yml": {("entry.yml", "comment")},
+    "deploy.yml": {("entry.yml", "deploy")},
+    "apply.yml": {("entry.yml", "apply"), ("entry.yml", "auto")},
+    "unlock.yml": {("entry.yml", "unlock")},
     "apply-run.yml": {("apply.yml", "run")},
     "waves.yml": {("apply-run.yml", "waves"), ("deploy.yml", "waves")},
     "lane.yml": {("waves.yml", "lane")},
@@ -91,9 +103,11 @@ def test_each_callee_has_exactly_its_callers(callee):
 @pytest.mark.parametrize("callee", sorted(CALLEES))
 def test_every_caller_grants_at_least_the_callees_permission_union(callee):
     """Mutations: add `issues: write` to `apply-run.yml`'s `detect` -- red for `apply-run.yml`;
-    drop `actions: read` from `stage.yml`'s `cell` -- red for `cell.yml`."""
+    drop `actions: read` from `stage.yml`'s `cell` -- red for `cell.yml`; drop `id-token: write`
+    from `entry.yml`'s `apply` -- red for `apply.yml`."""
     ceiling = _callee_permission_union(callee)
-    assert ceiling, f"{callee} declares no job permissions -- guard is vacuous"
+    # `release.yml`'s one job requests nothing; any other empty union is a broken read.
+    assert ceiling or callee == "release.yml", f"{callee} declares no job permissions"
     for wf_name, job_id, job in _callers(callee):
         granted = job.get("permissions") or {}
         for scope, required_level in ceiling.items():
@@ -107,8 +121,8 @@ def test_every_caller_grants_at_least_the_callees_permission_union(callee):
             )
 
 
-#: The consumer's published grant on every job that calls `apply.yml` or `deploy.yml`,
-#: hand-written.
+#: `entry.yml`'s grant on every job that calls `apply.yml` or `deploy.yml`, hand-written: not the
+#: consumer's wider block, so an apply-path job asking `pull-requests: write` stays red.
 GRANT = {
     "contents": "read",
     "checks": "read",
@@ -119,6 +133,9 @@ GRANT = {
 
 #: Each engine hop from the consumer's call to `cell.yml`, as (workflow, calling job).
 HOPS = [
+    ("entry.yml", "apply"),
+    ("entry.yml", "auto"),
+    ("entry.yml", "deploy"),
     ("apply.yml", "run"),
     ("apply-run.yml", "waves"),
     ("deploy.yml", "waves"),
@@ -128,28 +145,25 @@ HOPS = [
 ]
 
 
-def _published_calls():
-    """(job name, callee, permissions) per job of the published `shipmate.yml` fence that calls
-    `apply.yml` or `deploy.yml`."""
-    page = ENGINE / "docs" / "getting-started.md"
-    for _, _, body in doc_fences([page], load_script("onboard")._FENCE):
-        jobs = (load_workflow_text(body) or {}).get("jobs") or {}
-        for name, job in jobs.items():
-            callee = str(job.get("uses", "")).split("/.github/workflows/")[-1].split("@")[0]
-            if callee in ("apply.yml", "deploy.yml"):
-                yield name, callee, job.get("permissions")
+def _entry_apply_calls():
+    """(job id, callee, permissions) per `entry.yml` job that calls `apply.yml` or
+    `deploy.yml`."""
+    for name, job in workflow_yaml("entry.yml")["jobs"].items():
+        callee = job["uses"].removeprefix("./.github/workflows/")
+        if callee in ("apply.yml", "deploy.yml"):
+            yield name, callee, job.get("permissions")
 
 
-def test_the_published_consumer_grant_is_exactly_this():
-    """Mutation: `checks: write` on the published `auto` job."""
-    assert sorted(_published_calls()) == [
+def test_the_entry_apply_path_grant_is_exactly_this():
+    """Mutation: `checks: write` on `entry.yml`'s `auto` job."""
+    assert sorted(_entry_apply_calls()) == [
         ("apply", "apply.yml", GRANT),
         ("auto", "apply.yml", GRANT),
         ("deploy", "deploy.yml", GRANT),
     ]
 
 
-def test_every_hop_grants_exactly_the_published_grant():
+def test_every_hop_grants_exactly_the_apply_path_grant():
     """Mutations: `checks: write` on `stage.yml`'s `cell`; drop `id-token: write` from
     `waves.yml`'s `lane`, then from `lane.yml`'s `stage`."""
     found = {hop: workflow_yaml(hop[0])["jobs"][hop[1]].get("permissions") for hop in HOPS}
@@ -160,10 +174,10 @@ def test_every_hop_grants_exactly_the_published_grant():
     "workflow",
     ["apply.yml", "apply-run.yml", "deploy.yml", "waves.yml", "lane.yml", "stage.yml", "cell.yml"],
 )
-def test_no_job_on_the_apply_path_requests_more_than_the_published_grant(workflow):
+def test_no_job_on_the_apply_path_requests_more_than_the_apply_path_grant(workflow):
     """Mutations: `checks: write` on `stage.yml`'s `entry`; `issues: read` on `lane.yml`'s
-    `stage`."""
+    `stage`; `pull-requests: write` on `stage.yml`'s `entry`."""
     for scope, level in _callee_permission_union(workflow).items():
         assert _rank(level) <= _rank(GRANT.get(scope, "none")), (
-            f"{workflow} requests {scope}: {level}, above the published consumer grant"
+            f"{workflow} requests {scope}: {level}, above the apply-path grant"
         )

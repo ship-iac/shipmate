@@ -31,6 +31,7 @@ _EXPECTED = {
     "comment-ops.yml": (_ABSENT, {}),
     "deploy.yml": (_ABSENT, {}),
     "drift.yml": (_ABSENT, {}),
+    "entry.yml": (_ABSENT, {}),
     "lane.yml": (_ABSENT, {}),
     "manifest-load.yml": (_ABSENT, {}),
     "plan.yml": ("read", {}),

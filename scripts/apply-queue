@@ -58,14 +58,15 @@ ag = _load("apply-gate")
 rc = _load("reply-comment")
 uc = _load("upsert-comment")
 
-#: In a jobs listing, a job of the `run` call (`<caller> / run / review`); `guard`, `queue` and
-#: `outcome` sit outside the group, so their status says nothing about it.
-_IN_CALL = " / run / "
+#: `entry.yml`'s jobs that call `apply.yml`, a commanded and an `auto` apply.
+APPLY_JOBS = ("apply", "auto")
 
 
 def in_call(jobs):
-    """The jobs of `jobs` that run inside the `run` call, in `shipmate-apply-<pr_number>`."""
-    return [j for j in jobs if _IN_CALL in j["name"]]
+    """The jobs of `jobs` that run inside the `run` call, in `shipmate-apply-<pr_number>`;
+    `guard`, `queue` and `outcome` sit outside the group, so their status says nothing about
+    it."""
+    return [j for j in jobs if len(_segments(j)) > 1 and _segments(j)[0] == "run"]
 
 
 def _unfinished(jobs):
@@ -75,38 +76,45 @@ def _unfinished(jobs):
 
 
 def _segments(job):
-    return job["name"].split(" / ")
+    """The name segments of `job` below `shipmate / <apply|auto>`, the entry job's apply call,
+    or [] for any other name: a run of another shape, one created before the entry point
+    included, is kept."""
+    segments = job["name"].split(" / ")
+    if len(segments) < ag.CALLER_DEPTH or segments[0] != ag.ENTRY_JOB:
+        return []
+    if segments[1] not in APPLY_JOBS:
+        return []
+    return segments[ag.CALLER_DEPTH :]
 
 
 def _is_review(job):
-    """Whether `job` is the call's `review` job, `<caller> / run / review`, matched whole: a cell
-    of env `run` and root stack `review` also ends in ` / run / review`."""
-    segments = _segments(job)
-    return len(segments) == 3 and segments[1:] == ["run", "review"]
+    """Whether `job` is the call's `review` job, `shipmate / apply / run / review`, matched
+    whole: a cell of env `run` and root stack `review` also ends in ` / run / review`."""
+    return _segments(job) == ["run", "review"]
 
 
 def _lane(job):
     """`(k, n)` when `job` runs in lane `k` of `n` of the call, its name starting
-    `<caller> / run / waves / lane <k> of <n> / `; else None."""
+    `shipmate / apply / run / waves / lane <k> of <n> / `; else None."""
     segments = _segments(job)
-    if len(segments) < 5 or segments[1:3] != ["run", "waves"]:
+    if len(segments) < 4 or segments[:2] != ["run", "waves"]:
         return None
-    if not re.fullmatch(ag.LANE, segments[3]):
+    if not re.fullmatch(ag.LANE, segments[2]):
         return None
-    _, k, _, n = segments[3].split()
+    _, k, _, n = segments[2].split()
     return int(k), int(n)
 
 
 def _cell_part(job):
     """`"apply"` or `"save"` when `job` is that job of a cell of the call, exactly
-    `<caller> / run / waves / <lane> / <stage> / <env> / <stack> / <part>`, eight segments; else
-    None. A caller job name containing ` / ` never matches, so such a run is kept."""
+    `shipmate / apply / run / waves / <lane> / <stage> / <env> / <stack> / <part>`, nine segments;
+    else None."""
     segments = _segments(job)
-    if len(segments) != 8 or _lane(job) is None:
+    if len(segments) != 7 or _lane(job) is None:
         return None
     # The env and stack come from the name itself, so this checks only the stage segment and
     # the part, through the grammar's one owner.
-    return ag.cell_part(job["name"], segments[6], segments[5])
+    return ag.cell_part(job["name"], segments[5], segments[4])
 
 
 def _in_group_wait(jobs):

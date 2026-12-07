@@ -37,6 +37,7 @@ EXPECTED_INPUTS = {
     "comment-ops.yml": {"workflow_call": ["runs_on"]},
     "deploy.yml": {"workflow_call": ["runs_on"]},
     "drift.yml": {"workflow_call": ["runs_on", "tags"]},
+    "entry.yml": {"workflow_call": ["runs_on"]},
     "lane.yml": {
         "workflow_call": [
             "auto",

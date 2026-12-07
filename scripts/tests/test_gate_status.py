@@ -955,8 +955,11 @@ def _jobs_read(run_id):
 def _captured_jobs(kind):
     """`fixtures/jobs-<kind>.json`: the bytes of `gh api
     'repos/ship-iac/repo-example-stacks/actions/runs/<id>/jobs?filter=latest&per_page=100'`
-    saved to a file on 2026-11-16, for a draft-skipped autoplan (run 43782205187), a zero-cell
-    one (43782335507) and a `closed`-event run (43772184166)."""
+    saved to a file on 2026-11-16, for a zero-cell autoplan (run 43782335507). `deferred` is
+    hand-built (`_detect_fixtures.deferred_jobs`). `zero-cell-router` is synthetic, no router
+    capture of this shape: the zero-cell capture with the `shipmate / ` segment added to every
+    job name. `test_router_captures.py` records the provenance of each `router-<kind>-<run id>`
+    capture."""
     return (pathlib.Path(__file__).parent / "fixtures" / f"jobs-{kind}.json").read_text(
         encoding="utf-8"
     )
@@ -1182,7 +1185,10 @@ def test_a_malformed_sha_is_refused_unannotated_before_any_call(
     )
 
 
-_DRAFT_SKIPPED, _ZERO_CELL, _CLOSED = "draft-skipped", "zero-cell", "closed"
+#: `_ZERO_CELL` is synthetic, no router capture of this shape; the others are raw.
+_DRAFT_SKIPPED = "router-draft-skipped-47722205710"
+_ZERO_CELL = "zero-cell-router"
+_CLOSED = "router-release-47722005990"
 
 
 def _relisted(first, *later):
@@ -1223,10 +1229,10 @@ def test_replan_prints_a_moved_head_no_run_planned_after_waiting_for_the_push(
     in_process, monkeypatch, capsys, runs, jobs, first
 ):
     """A run that did not plan the live head blocks nothing: a cancelled or failed one, a
-    draft-skipped one (its `plan / detect` listed `skipped`) and a `closed`-event run (no
-    `plan / detect`), each read from jobs listings captured raw. The autoplans are re-listed
-    three times, 5 s apart, then the live plan runs once more. A cancelled or failed run's jobs
-    are not read.
+    draft-skipped one (its `shipmate / plan / detect` listed `skipped`) and a `closed`-event run (no
+    `shipmate / plan / detect`), each read from jobs listings captured raw. The autoplans are
+    re-listed three times, 5 s apart, then the live plan runs once more. A cancelled or failed run's
+    jobs are not read.
 
     Mutations: treat any listed run as blocking -- cancelled and failure print nothing; block a
     `success` run without reading its jobs, as the replan did before -- draft-skipped and closed
@@ -1266,10 +1272,10 @@ def test_replan_an_unfinished_autoplan_blocks_unread(in_process, monkeypatch, ca
 
 
 def test_replan_a_succeeded_autoplan_that_planned_blocks(in_process, monkeypatch, capsys):
-    """A zero-cell autoplan planned: its `plan / detect` succeeded (raw capture). A duplicate plan
-    would write newer plan records under a waiting auto apply. The log names the lowest such
-    id, and jobs reads stop at it. Mutations: require a plan cell job -- the zero-cell run
-    dispatches; drop the jobs read and never block a completed run -- prints the head; change a
+    """A zero-cell autoplan planned: its `shipmate / plan / detect` succeeded (raw capture). A
+    duplicate plan would write newer plan records under a waiting auto apply. The log names the
+    lowest such id, and jobs reads stop at it. Mutations: require a plan cell job -- the zero-cell
+    run dispatches; drop the jobs read and never block a completed run -- prints the head; change a
     word of the text."""
     runs = _row(11, "completed", "success") + _row(9, "completed", "success")
     calls = _live_head(monkeypatch, runs=runs, jobs={9: _ZERO_CELL, 11: _ZERO_CELL})
@@ -1290,8 +1296,8 @@ def test_replan_a_succeeded_autoplan_that_planned_blocks(in_process, monkeypatch
 def test_replan_an_earlier_autoplan_that_planned_blocks_under_a_deferred_ready_run(
     in_process, monkeypatch, capsys
 ):
-    """Push run 9 planned (zero-cell capture); ready run 11 deferred to it (`plan / detect`
-    skipped). The log names run 9. Mutation: `_succeeded` reads only the greatest-id run (11
+    """Push run 9 planned (zero-cell capture); ready run 11 deferred to it (`shipmate / plan /
+    detect` skipped). The log names run 9. Mutation: `_succeeded` reads only the greatest-id run (11
     did not plan, so the replan waits and prints the head)."""
     runs = _row(9, "completed", "success") + _row(11, "completed", "success")
     calls = _live_head(monkeypatch, runs=runs, jobs={9: _ZERO_CELL, 11: _captured_jobs("deferred")})
@@ -1310,26 +1316,29 @@ def test_replan_an_earlier_autoplan_that_planned_blocks_under_a_deferred_ready_r
 
 
 def _with_detect(drop=(), attempt=1, **detect):
-    """The zero-cell capture with its `plan / detect` job's fields replaced by `detect` and the
-    keys in `drop` removed, every job at run attempt `attempt`."""
+    """The zero-cell capture with its `shipmate / plan / detect` job's fields replaced by
+    `detect` and the keys in `drop` removed, every job at run attempt `attempt`."""
     body = json.loads(_captured_jobs(_ZERO_CELL))
+    detects = [j for j in body["jobs"] if j["name"] == "shipmate / plan / detect"]
+    assert len(detects) == 1
     for job in body["jobs"]:
         job["run_attempt"] = attempt
-        if job["name"] == "plan / detect":
-            job.update(detect)
-            for key in drop:
-                del job[key]
+    for key in drop:
+        del detects[0][key]
+    detects[0].update(detect)
     return json.dumps(body)
 
 
 def _two_detects():
     body = json.loads(_captured_jobs(_ZERO_CELL))
-    body["jobs"] += [j for j in body["jobs"] if j["name"] == "plan / detect"]
+    detects = [j for j in body["jobs"] if j["name"] == "shipmate / plan / detect"]
+    assert len(detects) == 1
+    body["jobs"] += detects
     body["total_count"] = len(body["jobs"])
     return json.dumps(body)
 
 
-_JOBS_CAUSE = "autoplan run 9: job plan / detect has status 'completed' and conclusion "
+_JOBS_CAUSE = "autoplan run 9: job shipmate / plan / detect has status 'completed' and conclusion "
 
 
 @pytest.mark.parametrize(
@@ -1394,16 +1403,26 @@ _JOBS_CAUSE = "autoplan run 9: job plan / detect has status 'completed' and conc
         pytest.param(
             _row(9, "completed", "success"),
             {9: _with_detect(status="in_progress", conclusion=None)},
-            "autoplan run 9: job plan / detect is 'in_progress' in a run that has ended",
+            "autoplan run 9: job shipmate / plan / detect is 'in_progress' in a run that has ended",
             [*_DISPATCH_READS, _jobs_read(9)],
             id="detect-unfinished",
         ),
         pytest.param(
             _row(9, "completed", "success"),
             {9: _two_detects()},
-            "autoplan run 9: 2 jobs are named plan / detect",
+            "autoplan run 9: 2 jobs are named shipmate / plan / detect",
             [*_DISPATCH_READS, _jobs_read(9)],
             id="two-detects",
+        ),
+        pytest.param(
+            _row(9, "completed", "success"),
+            {9: _captured_jobs("zero-cell")},
+            "autoplan run 9: the run's jobs are not named under the `shipmate` entry job: it "
+            "predates the entry point or its caller is not the published one; push a commit to "
+            "re-plan; if a run created after the re-pin is refused too, `shipmate.yml` is not the "
+            "published file: take it with `scripts/repin <consumer> <tag> --write-fence` and push",
+            [*_DISPATCH_READS, _jobs_read(9)],
+            id="pre-entry",
         ),
     ],
 )
@@ -1425,13 +1444,13 @@ _PLAN_7 = "shipmate \u00b7 plan pr=7 ref= comment="
 
 def test_replan_a_short_jobs_listing_exits_1_and_prints_no_head(in_process, monkeypatch, capsys):
     """A succeeded autoplan's jobs listing advertises one job more than it returns, the missing
-    one its `plan / detect`: the listing cannot tell whether the run planned, so nothing is
-    dispatched and the caller warns.
+    one its `shipmate / plan / detect`: the listing cannot tell whether the run planned, so nothing
+    is dispatched and the caller warns.
 
     Mutation: list the jobs without `counted` -- the run reads as not planned and the head
     prints, red."""
     body = json.loads(_captured_jobs(_ZERO_CELL))
-    body["jobs"] = [j for j in body["jobs"] if j["name"] != "plan / detect"]
+    body["jobs"] = [j for j in body["jobs"] if j["name"] != "shipmate / plan / detect"]
     total = body["total_count"]
     calls = _live_head(
         monkeypatch, runs=_row(9, "completed", "success"), jobs={9: json.dumps(body)}
@@ -1675,8 +1694,8 @@ def test_replan_jobs_of_another_attempt_are_never_kept(in_process, monkeypatch, 
 
 
 def test_replan_judges_no_job_of_another_attempt(in_process, monkeypatch, capsys):
-    """Run 9 listed at attempt 1 while its jobs answer at attempt 2, with `plan / detect` still
-    running: the attempt check comes first, so the jobs are read again on the next listing (at
+    """Run 9 listed at attempt 1 while its jobs answer at attempt 2, with `shipmate / plan / detect`
+    still running: the attempt check comes first, so the jobs are read again on the next listing (at
     attempt 1, draft-skipped) instead of failing on the unfinished detect. Mutation: call
     `ag.planned` before the attempt check -- exit 1 on the first listing."""
     unfinished = _with_detect(attempt=2, status="in_progress", conclusion=None)
@@ -1797,17 +1816,17 @@ def test_replan_the_re_list_is_bounded(in_process, monkeypatch, capsys):
 @pytest.mark.parametrize(
     ("name", "planned"),
     [
-        ("plan / detect", True),
-        ("x / detect", False),
-        ("plan / detect-extra", False),
-        ("plan / x / detect", False),
-        ("detect", False),
+        ("shipmate / plan / detect", True),
+        ("shipmate / x / detect", False),
+        ("shipmate / plan / detect-extra", False),
+        ("shipmate / plan / x / detect", False),
+        ("shipmate / detect", False),
     ],
 )
-def test_planned_counts_only_the_job_named_plan_detect(name, planned):
-    """A caller job named other than `plan` makes no run count. Mutations: match on a suffix
-    (`endswith("/ detect")`) -- x / detect counts; match on a substring -- detect-extra
-    counts."""
+def test_planned_counts_only_the_job_named_shipmate_plan_detect(name, planned):
+    """A job of the entry job outside its `plan` call makes no run count. Mutations: match on a
+    suffix (`endswith("/ detect")`) -- shipmate / x / detect counts; match on a substring --
+    detect-extra counts."""
     jobs = json.loads(_with_detect(name=name))["jobs"]
     assert gs.ag.planned(jobs) is planned
 
@@ -2415,7 +2434,8 @@ def test_a_rate_limited_refuse_newer_read_is_not_waited_out_as_the_write(in_proc
 
 
 _E = "41"
-#: Before both captures' `plan / summary` completed (00:45:31 draft-skipped, 00:46:58 zero-cell).
+#: Before both captures' `shipmate / plan / summary` completed (00:45:31 draft-skipped, 00:46:58
+#: zero-cell).
 _BEFORE = "2026-11-16T00:45:00Z"
 _PUB_RUNS_READ = autoplans_read("acme/demo", SHA)
 _OWN_READ = ["gh", "api", "repos/acme/demo/actions/runs/999"]
@@ -2454,11 +2474,11 @@ def _own(created):
 
 
 def _with_summary(drop=(), **summary):
-    """The zero-cell capture with its `plan / summary` job's fields replaced by `summary` and the
-    keys in `drop` removed."""
+    """The zero-cell capture with its `shipmate / plan / summary` job's fields replaced by `summary`
+    and the keys in `drop` removed."""
     body = json.loads(_captured_jobs(_ZERO_CELL))
     for job in body["jobs"]:
-        if job["name"] == "plan / summary":
+        if job["name"] == "shipmate / plan / summary":
             job.update(summary)
             for key in drop:
                 del job[key]
@@ -2616,8 +2636,8 @@ _SUMMARY_STEP = _step("Run ship-iac/shipmate/actions/summary@abc", "success")
 def test_published_prints_whether_an_auto_environment_changed(
     in_process, monkeypatch, capsys, steps, state
 ):
-    """The second word is read from the conclusions of the `plan / summary` job's two steps,
-    and anything but one `success` among them reads `unread`, which starts `defer-auto`.
+    """The second word is read from the conclusions of the `shipmate / plan / summary` job's two
+    steps, and anything but one `success` among them reads `unread`, which starts `defer-auto`.
     Mutations: read the yes step's `skipped` as `no` -- (yes-skipped-alone) and
     (both-skipped) red; accept any conclusion for the yes step -- (yes-failed) red; match the
     name with `startswith` -- (old-step) red; take the first of two same-named steps --
@@ -2801,3 +2821,12 @@ def test_published_without_the_slug_exits_1_unannotated_before_any_call(
         ("", ""),
         [],
     )
+
+
+def test_summary_completed_refuses_a_run_that_predates_the_entry_point():
+    """The raw zero-cell capture lists `plan / summary`, no `shipmate / plan / summary`.
+    Mutation: `CALLER_PREFIX = "plan / "` -- its `completed_at` is returned, red."""
+    jobs = json.loads(_captured_jobs("zero-cell"))["jobs"]
+    with pytest.raises(SystemExit) as exc:
+        gs._summary_completed("9", jobs)
+    assert exc.value.code == "autoplan run 9 succeeded with summary jobs []"

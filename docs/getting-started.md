@@ -427,15 +427,16 @@ environments without an approving review" has the `review` setup.
 A repository holds `shipmate.yml` and one drift file per sweep, from the two
 fences below. `scripts/onboard` writes `shipmate.yml`, pinned; you save each
 drift file yourself, under any name in `.github/workflows/`, and pin it.
-`shipmate.yml` is a shim: four triggers and seven jobs, each job calling an
-engine reusable workflow SHA-pinned. A drift file is one job calling engine
+`shipmate.yml` is a shim: four triggers and one job, `shipmate`, calling
+engine `entry.yml` SHA-pinned. `entry.yml` routes each event to the engine
+reusable workflow for it, by its own jobs' `if:`. A drift file is one job calling engine
 `drift.yml` on its cron or a dispatch. The jobs behind those calls — `facts`, `detect`, `plan` and
 `summary` in engine `plan.yml`, and their equivalents on the other paths — live
 in the engine, so none of what they decide is wiring you can get
 wrong.
 
-`shipmate.yml` and every drift file go in at tier 1, and four kinds of job are
-this tier's: `plan`, `release`, `comment-ops` and each drift file's `drift`,
+`shipmate.yml` and every drift file go in at tier 1, and four kinds of engine job are
+this tier's: `entry.yml`'s `plan`, `release` and `comment`, and each drift file's `drift`,
 which need `<env>-plan`, `shipmate-engine` and the App key and nothing else
 (`release` needs no `<env>-plan`). `release` runs when a pull request closes,
 merged or not, and releases the cell locks its applies took. `deploy` runs from the
@@ -460,45 +461,42 @@ A draft pull request's autoplan plans nothing, and `shipmate / gate` goes
 pending with the draft reason. Mark the pull request ready, or comment
 `shipmate plan`, which plans a draft; applies still refuse a draft.
 
-**`name: plan` on the `plan` job is a contract literal, not decoration.**
-GitHub names a called workflow's check runs `<caller job> / <callee job>`, so
-that name is what makes the plan cells `plan / <env> / <stack>` and lets the
-plan comment's `plan` links resolve to them. Rename the `plan` job and its run
-still happens, but every one of those links falls back to the workflow-run page
-instead; `shipmate doctor` reports it. The other jobs display their verb:
-`release`, `comment`, `deploy`, `apply`, `auto`, `unlock`, and each drift file's
-`sweep`. A display `name:` changes only its own check-run names: no link resolves
-through them, and doctor does not check them. Keep the job ids, though:
-`shipmate doctor` checks each job's routing by its id.
+**The job id `shipmate` is a contract literal, not decoration.** GitHub names a
+called workflow's check runs `<caller job> / <callee job>`, so every engine job
+name starts `shipmate / <entry.yml job> / `: the plan cells read
+`shipmate / plan / <env> / <stack>`. The plan comment's `plan` links and the
+engine's own reads of a run's jobs find them by that name. Keep the id, and give
+the job no `name:` other than `shipmate`, which would replace it in every one of
+those names, so every engine read of a run's jobs refuses; `shipmate doctor`
+reports a renamed job and such a `name:` at any pin.
 
 **The filename is load-bearing too.** `actions/build-matrix` refuses to plan a
 repository that has no `.github/workflows/shipmate.yml`; `actions/dispatch`
-dispatches that one filename for every verb, choosing the job by the `verb`
-input it sends; and `shipmate doctor` keys its `shipmate.yml` probe, which checks
-the job name, dispatch wiring, event routing, trigger types, the `run-name`, the
-`plan` job's `concurrency` and a drift job, on it. A
+dispatches that one filename for every verb, `entry.yml` choosing the job by the
+`verb` input it sends; and `shipmate doctor` keys its `shipmate.yml` probe, which
+checks the one-job shape, dispatch wiring, trigger types, the `run-name`, a drift
+job and, while the file pins the engine commit doctor runs from, the whole file
+against this fence, on it. A
 file under another name is reached by nothing. A drift file's name matters to
 nothing: nothing dispatches it, and doctor finds a drift file by its call of
 `drift.yml`.
 
-Which trigger reaches which job, and which engine workflow it calls:
+Which trigger reaches which `entry.yml` job, and which engine workflow it calls:
 
-| Trigger | Job | Engine reusable workflow |
+| Trigger | `entry.yml` job | Engine reusable workflow |
 | --- | --- | --- |
 | `pull_request_target` other than `closed`, or `verb: plan` | `plan` | `plan.yml` |
 | `pull_request_target` `closed` | `release` | `release.yml` |
-| `issue_comment` | `comment-ops` | `comment-ops.yml` |
+| `issue_comment` | `comment` | `comment-ops.yml` |
 | `push` to the default branch | `deploy` | `deploy.yml` |
 | `verb: apply` | `apply` | `apply.yml` |
 | `verb: auto` | `auto` | `apply.yml` |
 | `verb: unlock` | `unlock` | `unlock.yml` |
 
-Every job below passes a `runs_on:` input, which sets the runner of every
-engine job except eighteen that run neither `terramate` nor `tofu` and stay on
-`ubuntu-slim`. The `plan` job sets it once as the `&runner` anchor,
-`ubuntu-26.04-arm` by default, and the other six repeat it with `*runner`.
-The drift fence writes the label itself, because an anchor cannot cross
-files. Set both to a label your account offers, such as `ubuntu-latest` for
+The `shipmate` job passes a `runs_on:` input, `ubuntu-26.04-arm` by default,
+which sets the runner of every engine job except eighteen that run neither
+`terramate` nor `tofu` and stay on `ubuntu-slim`. The drift fence sets its own.
+Set both to a label your account offers, such as `ubuntu-latest` for
 x64; one it does not leaves those jobs waiting for a runner that never
 arrives. [`aws.md`](aws.md) §Runner choice lists the jobs on each runner.
 
@@ -544,109 +542,24 @@ on:
         description: Command comment id (plan, apply and unlock)
         required: false
         default: ''
-# Deny by default: each job grants its own permissions, so a job that loses its block gets none.
+# Deny by default: the job grants its own permissions, so if it loses its block it gets none.
 permissions: {}
 jobs:
-  # Names the plan checks `plan / <env> / <stack>` (`<caller job> / <callee job>`),
-  # the names the plan comment links to.
-  plan:
-    name: plan
-    # `github.event.inputs` reads under pull_request_target too, and the concurrency group
-    # relies on it. apply and unlock use `inputs.*`, the only form that applies declared
-    # defaults, so an omitted `environment` reads as ''.
-    if: (github.event_name == 'pull_request_target' && github.event.action != 'closed') || (github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'plan')
-    concurrency:
-      group: plan-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
-      # A ready run, a dispatched plan and any re-run wait for the run in flight;
-      # a push, open or reopen run cancels it.
-      cancel-in-progress: ${{ github.event_name == 'pull_request_target' && github.event.action != 'ready_for_review' && github.run_attempt == '1' }}
-    uses: ship-iac/shipmate/.github/workflows/plan.yml@<engine-sha>  # see the latest release
-    # Required: the callee is capped by these; fewer kills the run with no log.
-    permissions:
-      contents: read
-      pull-requests: read
-      id-token: write
-    secrets: &engine-secrets
+  # Load-bearing id: every engine check name starts with it (`shipmate / plan / <env> / <stack>`).
+  shipmate:
+    uses: ship-iac/shipmate/.github/workflows/entry.yml@<engine-sha>  # see the latest release
+    # Required: every engine job is capped by these; fewer kills the run with no log.
+    permissions: { contents: read, checks: read, actions: read, issues: write, pull-requests: write, id-token: write }
+    secrets:
       SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
       SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
       # Keep even without a repository secret: it passes the `<env>-plan` / `<env>-apply`
       # environment's envelope through. Delete it and nothing arrives.
       SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
     # Runner for engine jobs but those on ubuntu-slim (docs/aws.md §Runner choice);
-    # `*runner` reuses it, drift files set their own. ubuntu-latest for x64.
+    # ubuntu-latest for x64.
     with:
-      runs_on: &runner ubuntu-26.04-arm
-  # Releases the pull request's cell locks, merged or not.
-  release:
-    if: github.event_name == 'pull_request_target' && github.event.action == 'closed'
-    # Its own group: the plan group cancels the run in flight.
-    concurrency:
-      group: release-${{ github.event.pull_request.number }}
-      cancel-in-progress: false
-    uses: ship-iac/shipmate/.github/workflows/release.yml@<engine-sha>  # see the latest release
-    permissions: {}
-    secrets:
-      SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
-    with:
-      runs_on: *runner
-  comment-ops:
-    name: comment
-    # The engine drops comments on issues; this only selects the event.
-    if: github.event_name == 'issue_comment'
-    uses: ship-iac/shipmate/.github/workflows/comment-ops.yml@<engine-sha>  # see the latest release
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-      actions: read
-    secrets:
-      SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
-    with:
-      runs_on: *runner
-  deploy:
-    # Display only: the job path reads `shipmate / deploy / waves / lane <k> of <n> / L<i>-W<w> / <env> / <stack> / apply`.
-    name: deploy
-    if: github.event_name == 'push'
-    concurrency:
-      group: deploy-main
-      cancel-in-progress: false
-    uses: ship-iac/shipmate/.github/workflows/deploy.yml@<engine-sha>  # see the latest release
-    permissions: { contents: read, checks: read, pull-requests: read, actions: read, id-token: write }
-    secrets: *engine-secrets
-    with:
-      runs_on: *runner
-  apply:
-    if: github.event_name == 'workflow_dispatch' && inputs.verb == 'apply'
-    uses: ship-iac/shipmate/.github/workflows/apply.yml@<engine-sha>  # see the latest release
-    permissions: { contents: read, checks: read, pull-requests: read, actions: read, id-token: write }
-    secrets: *engine-secrets
-    with:
-      environment: ${{ inputs.environment }}
-      ref: ${{ inputs.ref }}
-      pr_number: ${{ inputs.pr_number }}
-      runs_on: *runner
-  # Dispatched by the autoplan when its plan covers an `apply_mode: auto` environment;
-  # no comment selects it.
-  auto:
-    if: github.event_name == 'workflow_dispatch' && inputs.verb == 'auto'
-    uses: ship-iac/shipmate/.github/workflows/apply.yml@<engine-sha>  # see the latest release
-    permissions: { contents: read, checks: read, pull-requests: read, actions: read, id-token: write }
-    secrets: *engine-secrets
-    with:
-      auto: true
-      ref: ${{ inputs.ref }}
-      pr_number: ${{ inputs.pr_number }}
-      runs_on: *runner
-  unlock:
-    if: github.event_name == 'workflow_dispatch' && inputs.verb == 'unlock'
-    uses: ship-iac/shipmate/.github/workflows/unlock.yml@<engine-sha>  # see the latest release
-    permissions: { contents: read, checks: read, pull-requests: write, actions: read, id-token: write }
-    secrets:
-      SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
-    with:
-      environment: ${{ inputs.environment }}
-      ref: ${{ inputs.ref }}
-      runs_on: *runner
+      runs_on: ubuntu-26.04-arm
 ```
 
 On a repository whose default branch is not `main`, change `branches: [main]`
@@ -681,16 +594,18 @@ jobs:
       runs_on: ubuntu-26.04-arm
 ```
 
-**The `permissions:` block on each calling job is not optional.** A called
-workflow's permissions are capped at the `uses:` boundary, so each block above
-has to grant every scope the callee's own jobs request. Grant less and the run
+**The `permissions:` block on the `shipmate` job is not optional.** A called
+workflow's permissions are capped at the `uses:` boundary, so the block has to
+grant every scope any engine job requests, on any event. Grant less and the run
 dies at startup — no job, no log, no annotation and no `shipmate / gate`. That
 is fail-closed, since nothing merges without the gate, but nothing on the run
-page says why. Copy each block whole rather than trimming it.
+page says why. Copy the block whole rather than trimming it. It is the ceiling of
+every event, `pull_request_target` included; each `entry.yml` job narrows its
+own grant to what its callee requests ([`hardening.md`](hardening.md)).
 
-The top-level `permissions: {}` is a floor, not a grant the jobs inherit. A
+The top-level `permissions: {}` is a floor, not a grant the job inherits. A
 job-level block replaces the workflow default rather than intersecting it, so
-what a job declares is what its callee is capped at, and a job that loses its
+what the job declares is what `entry.yml` is capped at, and a job that loses its
 block gets nothing.
 
 **`verb` is the one required input, and every other is optional with an explicit
@@ -708,9 +623,9 @@ knows which values are legitimately empty, and its errors are annotations on the
 run naming the actual value. Keep new inputs optional for the same reason — `required` is the
 default a new input drifts back to, and it reopens this exactly.
 
-`id-token: write` is there for the cells' cloud credentials, on every job whose
-callee runs one — that is every job but `comment-ops` and `release`, whose
-callees ask for no such scope, and it applies to consumers with no cloud credentials at all. The
+`id-token: write` is there for the cells' cloud credentials: `entry.yml` grants
+it to every job whose callee runs one — every job but `comment` and `release`,
+whose callees ask for no such scope — and it applies to consumers with no cloud credentials at all. The
 engine runs `aws-actions/configure-aws-credentials` in the `plan` job, gated on
 a role resolving non-empty. That role is the `aws.plan` of the identity the
 environment names in the table, read from the default branch, and nothing but
@@ -754,7 +669,7 @@ fail ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption):
 From 2026-12-02 GitHub blocks `pull_request_target` in a public repository
 unless a repository Actions event policy allows it. A private or internal
 repository needs no policy. Without one, every autoplan ends `startup_failure`
-with no job and creates no new `plan / ` check, plan comment or `shipmate / gate`
+with no job and creates no new `shipmate / plan / ` check, plan comment or `shipmate / gate`
 status. The `release` run of a closed pull request is blocked the same way, so
 a pull request closed without merging keeps its cell locks; a merged one's are
 still released by the merge deploy's `summary`, which runs on `push`, when
@@ -875,18 +790,19 @@ rules from Settings → Environments → `<name>` (or the API):
 
 ### The apply jobs
 
-This tier adds no file. The `apply`, `auto` and `unlock` jobs are already in
-the `shipmate.yml` published above (§[The workflow file](#the-workflow-file));
-what this tier does is create the environments and secrets they need. The
-`comment-ops` job that dispatches `apply` and `unlock`, the `plan` job whose
-autoplan dispatches `auto`, and the `deploy` job are tier 1's;
-`comment-ops` is described here because this is where its verbs land.
+This tier adds no file. `entry.yml`'s `apply`, `auto` and `unlock` jobs are
+already reached through the `shipmate.yml` published above
+(§[The workflow file](#the-workflow-file)); what this tier does is create the
+environments and secrets they need. The `comment` job that dispatches `apply`
+and `unlock`, the `plan` job whose autoplan dispatches `auto`, and the
+`deploy` job are tier 1's; `comment` is described here because this is where
+its verbs land.
 
-The `comment-ops` job turns a `shipmate <verb>` pull request comment into an
+The `comment` job turns a `shipmate <verb>` pull request comment into an
 authorized `workflow_dispatch` of `shipmate.yml` itself, carrying the parsed verb
-as the `verb` input. The `if:` on that job selects the `issue_comment` event and
+as the `verb` input. Its `if:` in `entry.yml` selects the `issue_comment` event and
 nothing else: `issue_comment` fires on issues too, and the engine's own `ops` job
-carries that filter, so a consumer cannot drop it. The engine `ops` job's
+carries that filter. The engine `ops` job's
 `if:` also skips a comment by a bot or one without `shipmate` in it.
 
 Two reactions on the command comment show its progress. 👀 means shipmate
@@ -904,20 +820,20 @@ YAML — ever"), because it names a single fixed thing rather than a per-repo
 logical environment.
 
 Every one of its appearances is inside an engine reusable workflow, and no
-consumer file names it: your jobs pass the App key by name and bind no
-environment of their own. The `ops` job can declare it because an
+consumer file names it: your job passes the App key by name and binds no
+environment of its own. The `ops` job can declare it because an
 `issue_comment` run evaluates at the default branch's tip, which is what the
 environment's branch policy admits — the same reason engine `drift.yml`'s
 `issues` job can, on a drift file's `schedule` or a `workflow_dispatch` at the
 default branch.
 
-`shipmate apply` lands on the `apply` job, which calls the engine's `apply.yml`
-with the dispatched `environment`: a targeted `shipmate apply <env>` sends one
-and applies that environment alone; a bare `shipmate apply` sends none and
-applies every pending environment in `needs` order. The job reads
-`inputs.environment` rather than `github.event.inputs.environment`, because only
-the `inputs` context applies the declared default, which is what makes an
-omitted key read as the empty string.
+`shipmate apply` lands on `entry.yml`'s `apply` job, which calls the engine's
+`apply.yml` with the dispatched `environment`: a targeted `shipmate apply <env>`
+sends one and applies that environment alone; a bare `shipmate apply` sends none
+and applies every pending environment in `needs` order. A called workflow's
+`inputs` are its own, so the job reads `github.event.inputs.environment || ''`:
+the event's inputs carry no declared default, and an omitted key passes as the
+empty string.
 
 No comment lands on the `auto` job. A plan run's `summary` dispatches
 `verb: auto` after an autoplan that changes a cell of an `apply_mode: auto`
@@ -935,12 +851,11 @@ request").
 `unlock.yml`, which takes `environment`, `ref` and `SHIPMATE_SECRETS` — releasing
 a state lock reads no plan artifact and mints no App token, so it declares neither
 engine secret, and mapping a secret the callee does not declare is a load-time
-rejection with no job and no log. That is why the `unlock` job is the one job of
-the file whose `secrets:` block names no engine credential.
+rejection with no job and no log, so `entry.yml` passes it that one secret.
 
 The `deploy` job applies, on push to the default branch, every reviewed plan
 whose apply check is still pending — so it no-ops when everything was applied
-pre-merge. Its `name: deploy` is display only: the run's job path reads
+pre-merge. The run's job path reads
 `shipmate / deploy / waves / lane <k> of <n> / L<i>-W<w> / <env> / <stack> / apply`.
 
 ### Why the jobs name their secrets
@@ -961,16 +876,10 @@ Two reasons, and the second one is a hard failure:
   surface silently fails to exist — no `shipmate / gate`, no pending
   `apply / <env> / <stack>` checks, no plan comment.
 
-Pass only what each callee declares. `comment-ops.yml` declares
-`SHIPMATE_APP_PRIVATE_KEY` alone — it mints an App token, reads no plan
-artifact, and runs no cell. `plan.yml`, `drift.yml`, `apply.yml` and
-`deploy.yml` declare `SHIPMATE_ENCRYPTION_KEY` too, because each of them writes
-or reads an encrypted plan artifact or encrypted local state. Every callee that runs a cell —
-`plan.yml`, `drift.yml`, `apply.yml`, `deploy.yml` and `unlock.yml` — also declares
-`SHIPMATE_SECRETS`, which is why `unlock.yml` declares neither engine secret and
-still takes a `secrets:` block.
-Naming a secret the callee does not declare is a load-time error that kills the
-run with no job and no log.
+Pass exactly the three secrets `entry.yml` and `drift.yml` declare. Naming a
+secret the callee does not declare is a load-time error that kills the run with
+no job and no log; `entry.yml` passes each engine workflow only the ones it
+declares.
 
 ### Consumers outside the engine's organization
 
@@ -1055,10 +964,9 @@ are lowercase, so the cell lowercases the suffix: `TF_VAR_ENDPOINT` →
 **`SHIPMATE_VARS` costs no workflow edit.** It is a GitHub variable, so it
 arrives like any other one — nothing to declare, nothing to map. Only
 `SHIPMATE_SECRETS` touches `shipmate.yml`, because only secrets cross the
-declaration boundary; the five cell-running jobs of `shipmate.yml` and each
-drift file's `drift` job already carry its line, and the comment on the `plan`
-job's line says why deleting it breaks the channel — the others carry the same
-line without a comment.
+declaration boundary; the `shipmate` job of `shipmate.yml` and each drift
+file's `drift` job already carry its line, and the comment on the `shipmate`
+job's line says why deleting it breaks the channel.
 
 **One is a variable and one is a secret, and swapping them fails.** Setting
 `SHIPMATE_SECRETS` as a variable is refused by name, because as a variable its
@@ -1197,11 +1105,9 @@ on your **default branch** — so an edit takes effect when it merges, and a pul
 request cannot exempt itself. Set it on no entry and every environment keeps
 the ruleset's requirement.
 
-The `comment-ops` and `apply` jobs must pin one engine commit:
-`comment-ops.yml` authorizes an apply that `apply.yml`
-enforces, so at different commits an apply authorized under one engine's rule is
-enforced by another's, or by none. [`releasing.md`](releasing.md) § Re-pin a consumer
-moves every pin together.
+`comment-ops.yml` authorizes an apply that `apply.yml` enforces, and
+`entry.yml` calls both at its own commit, so the one `shipmate.yml` pin keeps
+the two rules together.
 
 What the exemption does and does not cover, including a bare `shipmate apply`
 on an unreviewed pull request, is in [`../CONTRACT.md`](../CONTRACT.md)
@@ -1226,7 +1132,7 @@ environments:
 
 Each autoplan that a push onto a ready pull request or the ready-for-review
 click starts (event action `opened`, `synchronize` or `ready_for_review`), and
-whose plan changes a cell in `dev-eu`, then dispatches the fence's `auto` job.
+whose plan changes a cell in `dev-eu`, then dispatches `verb: auto`, which `entry.yml` routes to its `auto` job.
 That job applies the environment's pending cells when the pusher or the clicker
 has write access; it runs as the shipmate App. A ready-for-review run that defers
 to the push run's plan dispatches it the same way, authorized as the clicker.

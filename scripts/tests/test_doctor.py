@@ -55,6 +55,9 @@ def _ctx(**over):
         # `job.workflow_repository` -- never hardcoded, so the probe stays
         # org-agnostic while only ever reporting on shipmate's own pins.
         "engine_repo": _ENGINE_REPO,
+        # The engine commit doctor runs from: the `shipmate.yml` probe compares a file pinned
+        # here with the fence.
+        "engine_sha": _SHA,
     }
     ctx.update(over)
     return ctx
@@ -231,11 +234,10 @@ def _quiet_new_probes():
     to read and needs the release endpoints to agree with it: the pinned SHA and the SHA the
     release lookup returns are the same `_SHA`, or it reports staleness. That file is on
     `pull_request_target` and named `shipmate.yml`, which keeps the fork-trigger probe quiet:
-    it is the exemption, not the absence of the trigger. Its plan-calling job is named
-    `shipmate`, its dispatch leg -- the trigger, the four inputs, the verb options -- is
-    whole, and its seven jobs carry the seven documented `if:` expressions, keeping the
-    `shipmate.yml` probe quiet. `shipmate-drift.yml` calls the engine's `drift.yml`, keeping
-    the drift-file probe quiet. The plan-env secret probe reads one listing per plan env; an
+    it is the exemption, not the absence of the trigger. It is the published fence pinned at
+    `_SHA`, the engine commit `_ctx()` names, keeping the `shipmate.yml` probe quiet.
+    `shipmate-drift.yml` calls the engine's `drift.yml`, keeping the drift-file probe quiet.
+    The plan-env secret probe reads one listing per plan env; an
     empty one keeps the healthy path quiet."""
     return {
         f"repos/{_REPO}/environments/dev-eu-plan": _env("dev-eu-plan"),
@@ -1315,93 +1317,18 @@ def _doc(text):
 _SHA = "a" * 40
 _OTHER_SHA = "b" * 40
 
-#: The consumer workflow file `_quiet_new_probes()` serves, in the shipped shape, and the
-#: canonical fixture wherever a correct consumer `shipmate.yml` is needed: seven jobs, each
-#: calling one engine reusable workflow with the `if:` that routes its event. Hand-written rather
-#: than read from the page, so a drifting page reddens the fence guard and not every test
-#: here. Defined here rather than beside that fixture because interpolating `_SHA` happens at
-#: import time, while the fixture's own body is evaluated only when a test calls it.
+#: The consumer workflow file `_quiet_new_probes()` serves, and the canonical fixture wherever a
+#: correct consumer `shipmate.yml` is needed: the page's fence as `scripts/onboard` renders it,
+#: pinned at `_SHA`, with `_ENGINE_REPO` for the published slug. Rendered rather than
+#: hand-written: the `shipmate.yml` probe compares a file pinned at the engine commit with that
+#: page, so a hand-written copy would redden every healthy test here on any page edit, and the
+#: fence guards in `test_consumer_fence.py` pin the page itself.
 _SHIPMATE_WF = (
-    "name: shipmate\n"
-    "run-name: >-\n"
-    "  ${{ github.event_name == 'workflow_dispatch'\n"
-    "  && format('shipmate · {0} pr={1} ref={2} comment={3}', inputs.verb, inputs.pr_number, "
-    "inputs.ref, inputs.comment_id)\n"
-    "  || format('shipmate · {0}', github.event_name == 'pull_request_target'\n"
-    "  && github.event.action == 'closed' && 'release'\n"
-    "  || github.event_name == 'pull_request_target' && 'plan'\n"
-    "  || github.event_name == 'issue_comment' && 'comment' || 'deploy') }}\n"
-    "on:\n"
-    "  pull_request_target:\n"
-    "    types: [opened, synchronize, reopened, ready_for_review, closed]\n"
-    "  issue_comment:\n"
-    "    types: [created]\n"
-    "  push:\n"
-    "    branches: [main]\n"
-    "  workflow_dispatch:\n"
-    "    inputs:\n"
-    "      verb:\n"
-    "        description: What to run (plan, apply, unlock or auto)\n"
-    "        type: choice\n"
-    "        options: [plan, apply, unlock, auto]\n"
-    "        required: true\n"
-    "      environment:\n"
-    "        description: Target environment\n"
-    "        required: false\n"
-    "        default: ''\n"
-    "      ref:\n"
-    "        description: PR head SHA\n"
-    "        required: false\n"
-    "        default: ''\n"
-    "      pr_number:\n"
-    "        description: Pull request number\n"
-    "        required: false\n"
-    "        default: ''\n"
-    "      comment_id:\n"
-    "        description: Command comment id\n"
-    "        required: false\n"
-    "        default: ''\n"
-    "permissions: {}\n"
-    "jobs:\n"
-    "  plan:\n"
-    "    name: plan\n"
-    "    if: (github.event_name == 'pull_request_target' && github.event.action != 'closed') "
-    "|| (github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'plan')\n"
-    "    concurrency:\n"
-    "      group: plan-${{ github.event.pull_request.number || github.event.inputs.pr_number }}\n"
-    "      cancel-in-progress: ${{ github.event_name == 'pull_request_target' && "
-    "github.event.action != 'ready_for_review' && github.run_attempt == '1' }}\n"
-    f"    uses: {_ENGINE_REPO}/.github/workflows/plan.yml@{_SHA}\n"
-    "    permissions: { contents: read, pull-requests: read, id-token: write }\n"
-    "    secrets:\n"
-    "      SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}\n"
-    "      SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}\n"
-    "  release:\n"
-    "    if: github.event_name == 'pull_request_target' && github.event.action == 'closed'\n"
-    f"    uses: {_ENGINE_REPO}/.github/workflows/release.yml@{_SHA}\n"
-    "  comment-ops:\n"
-    "    name: comment\n"
-    "    if: github.event_name == 'issue_comment'\n"
-    f"    uses: {_ENGINE_REPO}/.github/workflows/comment-ops.yml@{_SHA}\n"
-    "  deploy:\n"
-    "    name: deploy\n"
-    "    if: github.event_name == 'push'\n"
-    f"    uses: {_ENGINE_REPO}/.github/workflows/deploy.yml@{_SHA}\n"
-    "  apply:\n"
-    "    if: github.event_name == 'workflow_dispatch' && inputs.verb == 'apply'\n"
-    f"    uses: {_ENGINE_REPO}/.github/workflows/apply.yml@{_SHA}\n"
-    "  auto:\n"
-    "    if: github.event_name == 'workflow_dispatch' && inputs.verb == 'auto'\n"
-    f"    uses: {_ENGINE_REPO}/.github/workflows/apply.yml@{_SHA}\n"
-    "    with:\n"
-    "      auto: true\n"
-    "      ref: ${{ inputs.ref }}\n"
-    "      pr_number: ${{ inputs.pr_number }}\n"
-    "  unlock:\n"
-    "    if: github.event_name == 'workflow_dispatch' && inputs.verb == 'unlock'\n"
-    f"    uses: {_ENGINE_REPO}/.github/workflows/unlock.yml@{_SHA}\n"
-    "    permissions: { contents: read, checks: read, pull-requests: write, actions: read, "
-    "id-token: write }\n"
+    load_script("onboard")
+    ._render(
+        (ENGINE / "docs" / "getting-started.md").read_text(encoding="utf-8"), _SHA, "v9.9.9", "main"
+    )
+    .replace(f"{_PUBLISHED_ENGINE}/", f"{_ENGINE_REPO}/")
 )
 #: The drift workflow file `_quiet_new_probes()` serves beside `_SHIPMATE_WF`, in the shipped
 #: shape: pinned at `_SHA` like the rest, so the pin probe stays quiet over it too.
@@ -2980,20 +2907,6 @@ def test_a_long_auto_list_is_cut_between_env_names():
     )
 
 
-def test_the_shim_job_name_row_keeps_the_engine_placeholders():
-    """Mutation: escape `_Rendered` text in `_finding_row` too -- `&lt;stack&gt;` shows."""
-    text = _SHIPMATE_WF.replace("    name: plan\n", "    name: terraform\n", 1)
-    [(level, finding)] = doctor._shim_job_name_finding(_doc(text), "shipmate.yml", _ENGINE_REPO)
-    assert doctor._finding_row(level, finding) == (
-        f"- {doctor._LEVEL_EMOJI[doctor.WARNING]} `shipmate.yml`'s calling job is not named "
-        "`plan`. GitHub names a called workflow's check runs `<caller job> / <callee job>`, "
-        "so this repository's plan cell checks are not `plan / <env> / <stack>`. The plan "
-        "runs and the gate is unaffected; what is lost is every `plan` link in the plan "
-        "comment, which falls back to the workflow-run page instead of the cell's own check. "
-        "Rename the job `plan` (docs/getting-started.md)."
-    )
-
-
 def test_the_config_valid_row_keeps_the_onboard_placeholder():
     """Mutation: drop `CONFIG_VALID`'s `_Rendered` -- `&lt;id&gt;` shows in the code span."""
     assert doctor._finding_row(doctor.NOTICE, doctor.CONFIG_VALID) == (
@@ -3650,96 +3563,11 @@ def test_fork_trigger_probe_is_registered(monkeypatch):
     assert any("pull_request_target" in t for _, t in out)
 
 
-# The finding's whole text, hand-written and never derived from `doctor`: `plan` is
-# spelled out here, so renaming `doctor._SHIM_JOB_NAME` reddens this rather than following it.
-_WRONG_JOB_NAME_TEXT = (
-    "`shipmate.yml`'s calling job is not named `plan`. GitHub names a called workflow's check "
-    "runs `<caller job> / <callee job>`, so this repository's plan cell checks are not "
-    "`plan / <env> / <stack>`. The plan runs and the gate is unaffected; what is lost is "
-    "every `plan` link in the plan comment, which falls back to the workflow-run page instead "
-    "of the cell's own check. Rename the job `plan` (docs/getting-started.md)."
-)
-
-
-def test_a_shim_whose_job_carries_the_contract_name_is_silent():
-    assert doctor._shim_job_name_finding(_doc(_SHIPMATE_WF), "shipmate.yml", _ENGINE_REPO) == []
-
-
-def test_a_shim_whose_job_is_named_something_else_is_reported():
-    """Mutation: `_shim_job_name_finding` returning [] unconditionally. This test passes
-    vacuously if the probe reports nothing for everything, so it is paired with the silent
-    case above."""
-    text = _SHIPMATE_WF.replace("    name: plan\n", "    name: terraform\n", 1)
-    assert doctor._shim_job_name_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _WRONG_JOB_NAME_TEXT)
-    ]
-
-
-def test_a_shim_with_no_job_name_takes_the_job_id_and_is_silent():
-    """GitHub uses the job id as the display name when `name:` is absent, so
-    `jobs: { plan: { uses: ... } }` produces the same check names. Mutation: read the
-    job id as unnamed and this documented-equivalent shape is reported."""
-    text = _SHIPMATE_WF.replace("    name: plan\n", "", 1)
-    assert doctor._shim_job_name_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == []
-
-
-def test_a_job_name_beats_a_job_id_that_is_the_contract_name():
-    """GitHub displays `name:` when there is one, so the id is read only in its absence. The
-    uncovered shape is a consumer who copies the documented file and edits the display name
-    alone: job id `plan`, `name: terraform`, and the checks become
-    `terraform / <env> / <stack>`.
-
-    Mutation: `job_name = <id> if <id> == _SHIM_JOB_NAME else (named[0] if named else <id>)`,
-    which every other shape test in this file passes.
-    """
-    text = _SHIPMATE_WF.replace("    name: plan\n", "    name: terraform\n", 1)
-    assert doctor._shim_job_name_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _WRONG_JOB_NAME_TEXT)
-    ]
-
-
-def test_a_job_id_that_is_not_the_contract_name_is_reported():
-    """The other half of the job-id fallback: with no `name:` the id IS the display name, so
-    an id that is not `plan` produces the wrong check names."""
-    text = _SHIPMATE_WF.replace("  plan:\n", "  shipmate:\n", 1).replace("    name: plan\n", "", 1)
-    assert doctor._shim_job_name_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _WRONG_JOB_NAME_TEXT)
-    ]
-
-
-def test_a_name_deeper_in_the_block_is_not_the_jobs_name():
-    """Only the job's own `name:` is its name. A `name:` under `with:` is an input, and
-    taking it would silence the finding for a job called something else entirely.
-
-    Mutation: `job.get("name") or _mapping(job.get("with")).get("name") or job_id` in
-    `_shim_job_name_finding`."""
-    anchor = "      SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}\n"
-    text = (
-        _SHIPMATE_WF.replace("  plan:\n", "  shipmate:\n", 1)
-        .replace("    name: plan\n", "", 1)
-        .replace(anchor, f"{anchor}    with:\n      name: plan\n", 1)
-    )
-    assert doctor._shim_job_name_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _WRONG_JOB_NAME_TEXT)
-    ]
-
-
-def test_a_workflow_file_that_calls_no_engine_plan_workflow_is_silent():
-    """Nothing to name: the routing finding reports the missing call, and two findings for one
-    hole ask the reader's question twice."""
-    assert (
-        doctor._shim_job_name_finding(
-            _doc("on:\n  pull_request_target:\njobs:\n  x:\n"), "shipmate.yml", _ENGINE_REPO
-        )
-        == []
-    )
-
-
 #: `_SHIPMATE_WF` with a flow sequence that never closes, and the parse NOTICE it earns, whole.
-_UNPARSEABLE_WF = _SHIPMATE_WF.replace("  plan:\n", "  plan:\n    on: [ unbalanced\n", 1)
+_UNPARSEABLE_WF = _SHIPMATE_WF.replace("  shipmate:\n", "  shipmate:\n    on: [ unbalanced\n", 1)
 _UNPARSEABLE_TEXT = (
     "`shipmate.yml` could not be parsed as YAML (expected ',' or ']', but got ':' "
-    "(line 43, column 9)): doctor skipped its checks."
+    "(line 48, column 9)): doctor skipped its checks."
 )
 
 
@@ -3766,10 +3594,20 @@ def test_an_unparseable_shipmate_yml_is_one_notice_from_the_parse_probe(monkeypa
 
     Mutations: have `_scan_workflow_docs` and `_shipmate_yml_warnings` return the parse
     finding of a file that does not parse (four copies); return `[]` from
-    `_workflow_parse_warnings` (none)."""
+    `_workflow_parse_warnings` (none). The pin probe's agreement NOTICE names the file: its
+    pins are unknown."""
     responses = _healthy_responses(**{"shipmate.yml": _UNPARSEABLE_WF})
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    assert doctor.warnings_and_count(_ctx())[0] == [(doctor.NOTICE, _UNPARSEABLE_TEXT)]
+    assert doctor.warnings_and_count(_ctx())[0] == [
+        (doctor.NOTICE, _UNPARSEABLE_TEXT),
+        (
+            doctor.NOTICE,
+            (
+                "engine pin agreement not verified: `shipmate.yml` could not be read as a workflow "
+                "mapping."
+            ),
+        ),
+    ]
 
 
 def test_an_unparseable_file_does_not_stop_the_scan_of_the_others(monkeypatch):
@@ -3784,8 +3622,12 @@ def test_an_unparseable_file_does_not_stop_the_scan_of_the_others(monkeypatch):
     responses = _fork_responses({"a.yml": "on: [ unbalanced\n", "b.yml": b})
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
     ctx = _ctx()
-    [(pin_level, pin)] = doctor._pin_warnings(ctx)
+    [(pin_level, pin), agreement] = doctor._pin_warnings(ctx)
     assert pin_level == doctor.WARNING and pin.startswith("`b.yml` pins `acme/engine@v2`")
+    assert agreement == (
+        doctor.NOTICE,
+        "engine pin agreement not verified: `a.yml` could not be read as a workflow mapping.",
+    )
     [(fork_level, fork)] = doctor._fork_trigger_warnings(ctx)
     assert fork_level == doctor.WARNING and fork.startswith("`b.yml` triggers on")
 
@@ -3813,8 +3655,12 @@ def test_a_file_nested_too_deeply_is_one_notice_and_the_others_are_still_checked
         r"\(line 2, column \d+\)\): doctor skipped its checks\.",
         notice,
     ), notice
-    [(pin_level, pin)] = doctor._pin_warnings(ctx)
+    [(pin_level, pin), agreement] = doctor._pin_warnings(ctx)
     assert pin_level == doctor.WARNING and pin.startswith("`b.yml` pins `acme/engine@v2`")
+    assert agreement == (
+        doctor.NOTICE,
+        "engine pin agreement not verified: `deep.yml` could not be read as a workflow mapping.",
+    )
 
 
 @pytest.mark.parametrize(
@@ -3849,11 +3695,11 @@ _GRAPH_JOB = "  graph:\n    runs-on: ubuntu-latest\n    steps:\n"
         pytest.param(lambda wf: wf + "  graph:\n    uses: *a8\n", id="job-uses"),
         pytest.param(lambda wf: wf + _GRAPH_JOB + "      - uses: *a8\n", id="step-uses"),
         pytest.param(
-            lambda wf: wf.replace("    if: github.event_name == 'push'\n", "    if: *a8\n", 1),
-            id="job-if",
+            lambda wf: wf.replace("  shipmate:\n", "  shipmate:\n    if: *a8\n", 1), id="job-if"
         ),
         pytest.param(
-            lambda wf: wf.replace("    name: plan\n", "    name: *a8\n", 1), id="job-name"
+            lambda wf: wf.replace("  shipmate:\n", "  shipmate:\n    name: *a8\n", 1),
+            id="job-name",
         ),
         pytest.param(
             lambda wf: wf + _GRAPH_JOB + "      - with:\n          allow-unsafe-pr-checkout: *a8\n",
@@ -3863,16 +3709,17 @@ _GRAPH_JOB = "  graph:\n    runs-on: ubuntu-latest\n    steps:\n"
 )
 def test_an_alias_graph_costs_bounded_time_wherever_it_sits(monkeypatch, request, place):
     """A pull request author controls `shipmate.yml`. A graph under an unused key is never
-    read; one at a fixed path a probe reads is never turned into text (`_scalar`). Either
-    way every probe finishes in bounded time without degrading, and the unused key changes
-    no finding.
+    read; one at a fixed path a probe reads is never turned into text (`_scalar`), and the
+    fence comparison compares it with `==`, which stops at the published file's shape. Either
+    way every probe finishes in bounded time without degrading, and the unused key draws only
+    the fence comparison's finding.
 
     Mutations: walk the whole document in `_workflow_doc` (a recursive leaf count before the
     return) -- `unused-key` takes about a minute; `str(value)` in place of `str(_scalar(value))`
     at one site -- its row runs past the bound: `_engine_calls` (`job-uses`), `_pin_findings`
-    (`job-uses`, `step-uses`), `_routing_finding` (`job-if`), `_shim_job_name_finding`
-    (`job-name`), `_unsafe_checkout_warnings` (`unsafe-checkout`). Run them under
-    `timeout 120`."""
+    (`job-uses`, `step-uses`), `_unsafe_checkout_warnings` (`unsafe-checkout`); compare
+    `str()` of the two masked documents in `_fence_findings` -- `job-if` and `job-name` run
+    past it. Run them under `timeout 120`."""
     unused = request.node.callspec.id == "unused-key"
     text = place(_ALIAS_GRAPH + _SHIPMATE_WF)
     assert ("*a8" in text) != unused, "the row must place the graph at its path"
@@ -3883,7 +3730,9 @@ def test_an_alias_graph_costs_bounded_time_wherever_it_sits(monkeypatch, request
     assert time.monotonic() - start < 2
     assert not [t for _, t in out if "could not verify" in t], out
     if unused:
-        assert out == []
+        [(level, text)] = out
+        assert level == doctor.WARNING
+        assert text.startswith("`shipmate.yml` differs from the fence"), text
 
 
 def test_a_runner_without_pyyaml_gets_one_notice_for_every_probe_that_parses(monkeypatch):
@@ -3938,15 +3787,13 @@ def test_a_runner_without_pyyaml_skips_the_count_zero_review_finding(monkeypatch
     ]
 
 
-def test_the_shipmate_yml_probe_is_registered_and_runs_its_three_finders_in_order(monkeypatch):
+def test_the_shipmate_yml_probe_is_registered_and_runs_its_finders_in_order(monkeypatch):
     """An unregistered probe runs nowhere while its finders' unit tests stay green -- assert it
-    executes as part of `warnings_and_count()`, and that one file read feeds all three finders.
+    executes as part of `warnings_and_count()`, and that one file read feeds the finders.
 
-    Mutation: drop any one finder from `_shipmate_yml_warnings` (its finding leaves the list),
-    or reorder them."""
-    text = _WF_NO_TRIGGER.replace("    name: plan\n", "    name: terraform\n", 1).replace(
-        " && inputs.verb == 'apply'\n", "\n", 1
-    )
+    Mutation: drop the shape or the dispatch finder from `_shipmate_yml_warnings` (its finding
+    leaves the list), or reorder them."""
+    text = _WF_NO_TRIGGER + _STRAY_JOB
     responses = {
         f"repos/{_REPO}/rules/branches/{_BRANCH}?per_page=100": _gate_rule(),
         f"repos/{_REPO}/environments?per_page=100": _environments(
@@ -3957,9 +3804,8 @@ def test_the_shipmate_yml_probe_is_registered_and_runs_its_three_finders_in_orde
     }
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
     assert doctor.warnings_and_count(_ctx())[0] == [
-        (doctor.WARNING, _WRONG_JOB_NAME_TEXT),
+        (doctor.WARNING, _STRAY_JOB_TEXT),
         (doctor.WARNING, _NO_TRIGGER_TEXT),
-        (doctor.WARNING, _EDITED_IF_TEXT),
     ]
 
 
@@ -3973,20 +3819,20 @@ _WF_NO_TRIGGER = (
 # whole-file search for the key is satisfied by a file that declares no such input.
 _WF_NO_PR_NUMBER = _SHIPMATE_WF.replace(
     "      pr_number:\n"
-    "        description: Pull request number\n"
+    "        description: Pull request number (plan, apply and auto)\n"
     "        required: false\n"
     "        default: ''\n",
     "",
 ).replace(
-    "      SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}\n",
-    "      SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}\n"
-    "    with:\n"
-    "      pr_number: ${{ github.event.inputs.pr_number }}\n",
+    "    with:\n",
+    "    with:\n      pr_number: ${{ github.event.inputs.pr_number }}\n",
     1,
 )
 _WF_REQUIRED_REF = _SHIPMATE_WF.replace(
-    "      ref:\n        description: PR head SHA\n        required: false\n",
-    "      ref:\n        description: PR head SHA\n        required: true\n",
+    "      ref:\n        description: PR head SHA (apply, unlock and auto)\n"
+    "        required: false\n",
+    "      ref:\n        description: PR head SHA (apply, unlock and auto)\n"
+    "        required: true\n",
     1,
 )
 # A consumer input of its own, above `verb` and required -- which refuses every commented verb
@@ -4063,7 +3909,7 @@ def test_a_dispatch_trigger_without_pr_number_is_reported_on_its_own():
 
 _WF_NO_COMMENT_ID = _SHIPMATE_WF.replace(
     "      comment_id:\n"
-    "        description: Command comment id\n"
+    "        description: Command comment id (plan, apply and unlock)\n"
     "        required: false\n"
     "        default: ''\n",
     "",
@@ -4123,7 +3969,10 @@ def test_the_dispatch_probe_reports_a_required_input_the_consumer_declared():
 def test_only_a_boolean_true_makes_an_input_required(required, expected):
     """Mutation: read `required` by truthiness (`bool(...)` for `is True`) -- the string
     `"false"` is reported required."""
-    ref = "      ref:\n        description: PR head SHA\n        required: false\n"
+    ref = (
+        "      ref:\n        description: PR head SHA (apply, unlock and auto)\n"
+        "        required: false\n"
+    )
     assert ref in _SHIPMATE_WF
     text = _SHIPMATE_WF.replace(ref, ref.replace("false", required), 1)
     assert doctor._dispatch_wiring_finding(_doc(text), "shipmate.yml") == expected
@@ -4166,25 +4015,6 @@ def test_the_dispatch_probe_accepts_any_spelling_of_the_option_list(options):
     assert doctor._dispatch_wiring_finding(_doc(text), "shipmate.yml") == []
 
 
-def test_a_workflow_file_that_calls_no_engine_plan_workflow_is_reported_once(monkeypatch):
-    """The fail-open leg: the published file whose `plan` job calls a local workflow instead
-    of the engine's is dispatchable, so the run starts with nothing in it that plans. The job
-    stays, because it holds the fence's anchors. The routing finding's missing `plan` job is the one
-    report; the job-name finder has no call to name.
-
-    Mutation: restore the dispatch finding's own "does not call the engine's plan workflow"
-    warning, and the list gains a second entry."""
-    engine_plan = "uses: ship-iac/shipmate/.github/workflows/plan.yml@<engine-sha>"
-    fence = _documented_workflow_file()
-    assert fence.count(engine_plan) == 1
-    text = fence.replace(engine_plan, "uses: ./.github/workflows/plan.yml")
-    responses = _fork_responses({"shipmate.yml": text})
-    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    assert doctor._shipmate_yml_warnings(_ctx(engine_repo=_PUBLISHED_ENGINE)) == [
-        (doctor.WARNING, _missing_job_text("plan", "plan.yml"))
-    ]
-
-
 def test_a_dispatchable_workflow_file_is_silent():
     assert doctor._dispatch_wiring_finding(_doc(_SHIPMATE_WF), "shipmate.yml") == []
 
@@ -4209,14 +4039,12 @@ def test_an_input_of_the_consumers_own_is_not_read_as_the_verbs():
     assert doctor._dispatch_wiring_finding(_doc(text), "shipmate.yml") == []
 
 
-def test_the_documented_workflow_file_is_dispatchable_and_correctly_named(monkeypatch):
-    """The oracle for false positives and for the page: the file consumers paste, verbatim,
-    through the probe that reads `shipmate.yml`.
+def test_the_documented_workflow_file_is_dispatchable_and_correctly_shaped(monkeypatch):
+    """The oracle for false positives and for the page: the file `scripts/onboard` writes from
+    it, published slug and all, through the probe that reads `shipmate.yml`.
 
-    Mutations: rename the fence's `plan` job `name:` away from `plan`; delete its
-    `workflow_dispatch:` trigger; edit one routing `if:`.
-    """
-    responses = _fork_responses({"shipmate.yml": _documented_workflow_file()})
+    Mutations: rename the fence's `shipmate` job; drop `auto` from its `verb` options."""
+    responses = _fork_responses({"shipmate.yml": _PUBLISHED_WF})
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
     assert doctor._shipmate_yml_warnings(_ctx(engine_repo=_PUBLISHED_ENGINE)) == []
 
@@ -4250,7 +4078,7 @@ def test_a_workflow_dispatch_line_under_jobs_does_not_satisfy_the_trigger():
     """The trigger is an event `on:` names: a `workflow_dispatch` key under a job declares
     nothing, and the file reported healthy would leave `shipmate plan` reaching nothing."""
     text = _WF_NO_TRIGGER.replace(
-        "  plan:\n", "  plan:\n    env:\n      workflow_dispatch: yes\n", 1
+        "  shipmate:\n", "  shipmate:\n    env:\n      workflow_dispatch: yes\n", 1
     )
     out = doctor._dispatch_wiring_finding(_doc(text), "shipmate.yml")
     assert out == [(doctor.WARNING, _NO_TRIGGER_TEXT)]
@@ -4264,7 +4092,7 @@ def test_a_failing_shipmate_yml_probe_degrades_naming_the_file(monkeypatch):
 
     responses = _fork_responses({"shipmate.yml": _WF_NO_TRIGGER})
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    monkeypatch.setattr(doctor, "_routing_finding", boom)
+    monkeypatch.setattr(doctor, "_shape_findings", boom)
     monkeypatch.setattr(doctor, "PROBES", (doctor._shipmate_yml_warnings,))
     assert doctor.warnings_and_count(_ctx())[0] == [
         (
@@ -4293,450 +4121,33 @@ def test_a_degraded_probe_logs_the_whole_failure_to_stderr(monkeypatch, capsys):
     assert captured.err == "pin probe: command failed (1): gh api x\ngh: HTTP 403\n"
 
 
-# The routing findings, hand-written and whole, never derived from `scripts/doctor` or from
-# `ROUTING_IFS`: the expressions are spelled out here, so an edited constant reddens these
-# rather than being followed by them.
-_EDITED_IF_TEXT = (
-    "`shipmate.yml`'s `apply` job is selected by "
-    "`github.event_name == 'workflow_dispatch'`, not "
-    "`github.event_name == 'workflow_dispatch' && inputs.verb == 'apply'`. A wrong expression "
-    "routes a verb nowhere and its dispatched run completes with every job skipped, which "
-    "reads as success everywhere (docs/getting-started.md)."
-)
-
-
-def _missing_job_text(job_id, callee):
-    return (
-        f"`shipmate.yml` has no `{job_id}` job calling the engine's `{callee}`. The verb or event "
-        "it serves reaches nothing, and its run completes with every job skipped, which reads as "
-        f"success everywhere. Add the published `{job_id}` job (docs/getting-started.md)."
-    )
-
-
-def _wrong_if_text(job_id, found, expected):
-    return (
-        f"`shipmate.yml`'s `{job_id}` job is selected by `{found}`, not `{expected}`. A wrong "
-        "expression routes a verb nowhere and its dispatched run completes with every job "
-        "skipped, which reads as success everywhere (docs/getting-started.md)."
-    )
-
-
-_APPLY_IF = "github.event_name == 'workflow_dispatch' && inputs.verb == 'apply'"
-_AUTO_IF = "github.event_name == 'workflow_dispatch' && inputs.verb == 'auto'"
-
-
-def test_the_routing_table_matches_the_documented_workflow_file():
-    """`scripts/doctor`'s routing constants and the fence `docs/getting-started.md` publishes
-    are two copies of one table — and `scripts/onboard` renders every consumer's file from
-    that fence, so a doctor whose constants drift reports every correctly-onboarded repository
-    as mis-routed, or blesses a fence that routes nothing.
-
-    Derived from the fence, compared whole against the hand-written side in `doctor`: one
-    entry per job id, each with its engine callee and whole `if:`.
-
-    Mutation: change one clause of one `if:` in the fence; change one entry of `ROUTING_IFS`;
-    swap the fence's `apply` and `auto` `if:`s.
-    """
-    jobs = load_workflow_text(_documented_workflow_file())["jobs"]
-    documented = {
-        job_id: (
-            job["uses"].split("/.github/workflows/", 1)[1].split("@", 1)[0],
-            doctor._normalize_if(job.get("if")),
-        )
-        for job_id, job in jobs.items()
-    }
-    expected = {k: (c, doctor._normalize_if(v)) for k, (c, v) in doctor.ROUTING_IFS.items()}
-    assert documented == expected, (
-        f"the documented file routes {documented!r}; doctor expects {expected!r}"
-    )
-
-
-def test_the_routing_probe_is_silent_on_the_documented_file():
-    """The floor under the three reporting cases below, and the oracle for false positives:
-    the file consumers paste, verbatim, through the whole probe.
-
-    Mutation: edit any one of the seven `ROUTING_IFS` expressions."""
-    text = _documented_workflow_file()
-    assert doctor._routing_finding(_doc(text), "shipmate.yml", _PUBLISHED_ENGINE) == []
-
-
-def test_the_routing_probe_reports_a_job_whose_if_was_edited():
-    """One clause dropped from the apply job's `if:` and every dispatched verb, `plan` and
-    `unlock` included, starts an apply as well.
-
-    Mutation: compare the found expression as a prefix of the expected one instead of whole,
-    and this edit passes."""
-    text = _SHIPMATE_WF.replace(" && inputs.verb == 'apply'\n", "\n", 1)
-    assert doctor._routing_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _EDITED_IF_TEXT)
-    ]
-
-
-def test_the_apply_and_auto_jobs_are_each_judged_by_their_own_if():
-    """Both jobs call `apply.yml`, so only the job id tells them apart: swapped `if:`s send a
-    commented `shipmate apply` to the auto form and the autoplan's dispatch to the bare one.
-
-    Mutations: read the first `apply.yml` call for every job id (`calls[0]`) -- `auto` is
-    judged by the `apply` job and only one finding is left; give `auto` the `apply` `if:` in
-    `ROUTING_IFS`."""
-    apply_line = f"    if: {_APPLY_IF}\n"
-    auto_line = f"    if: {_AUTO_IF}\n"
-    assert _SHIPMATE_WF.count(apply_line) == _SHIPMATE_WF.count(auto_line) == 1
-    text = (
-        _SHIPMATE_WF.replace(apply_line, "@@\n")
-        .replace(auto_line, apply_line)
-        .replace("@@\n", auto_line)
-    )
-    assert doctor._routing_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _wrong_if_text("apply", _AUTO_IF, _APPLY_IF)),
-        (doctor.WARNING, _wrong_if_text("auto", _APPLY_IF, _AUTO_IF)),
-    ]
-
-
-def test_the_routing_probe_reports_an_if_that_is_not_one_expression():
-    """A list under `if:` is no expression to compare, so it gets its own wording rather than
-    a rendered `None`.
-
-    Mutation: drop the non-scalar branch -- the finding says the job is selected by `None`."""
-    text = _SHIPMATE_WF.replace(
-        "    if: github.event_name == 'push'\n", "    if: [github.event_name == 'push']\n", 1
-    )
-    assert text != _SHIPMATE_WF
-    assert doctor._routing_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (
-            doctor.WARNING,
-            (
-                "`shipmate.yml`'s `deploy` job has an `if:` that is not a single expression. "
-                "Write `if: github.event_name == 'push'` (docs/getting-started.md)."
-            ),
-        )
-    ]
-
-
-def test_the_routing_finding_row_keeps_the_expected_if_intact():
-    """The remedy names the whole expected `if:` inside a code span, where an entity shows as
-    written, so plan.yml's `||` must reach the report row unescaped.
-
-    Mutation: escape `|` as `&#124;` in `_md_escape` -- the row shows `&#124;&#124;`."""
-    text = _SHIPMATE_WF.replace(
-        "    if: (github.event_name == 'pull_request_target' && github.event.action != 'closed') "
-        "|| (github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'plan')\n",
-        "",
-        1,
-    )
-    [(level, finding)] = doctor._routing_finding(_doc(text), "shipmate.yml", _ENGINE_REPO)
-    assert doctor._finding_row(level, finding) == (
-        f"- {doctor._LEVEL_EMOJI[doctor.WARNING]} `shipmate.yml`'s `plan` job declares no `if:`, "
-        "so it runs on every one of this file's triggers: a `push` starts a plan and an "
-        "`issue_comment` starts an apply. Add `if: "
-        "(github.event_name == 'pull_request_target' && github.event.action != 'closed') || "
-        "(github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'plan')` "
-        "(docs/getting-started.md)."
-    )
-
-
-def test_a_folded_if_equal_to_the_expected_expression_is_silent():
-    """A `>-` block scalar folds its lines into one expression, here wrapped in `${{ }}`;
-    equal once normalised, so the file routes as published.
-
-    Mutation: compare `str(found)` with `expected` without `_normalize_if` -- the `${{ }}`
-    wrapper reads as a different expression."""
-    text = _SHIPMATE_WF.replace(
-        "    if: github.event_name == 'push'\n",
-        "    if: >-\n      ${{ github.event_name ==\n      'push' }}\n",
-        1,
-    )
-    assert text != _SHIPMATE_WF
-    assert doctor._routing_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == []
-
-
-def test_the_routing_probe_reports_a_missing_job():
-    """A verb whose job is not in the file at all: the dispatch is accepted, every job is
-    skipped, and the run is green.
-
-    Mutation: skip a job id the file lacks (`continue` in place of the missing-job finding)."""
-    text = _SHIPMATE_WF[: _SHIPMATE_WF.index("  unlock:\n")]
-    assert doctor._routing_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _missing_job_text("unlock", "unlock.yml"))
-    ]
-
-
-def test_the_routing_probe_reports_a_missing_release_job():
-    """A fence without `release` leaves every closed pull request's cell locks held.
-
-    Mutation: drop `release` from `ROUTING_IFS`."""
-    start = _SHIPMATE_WF.index("  release:\n")
-    text = _SHIPMATE_WF[:start] + _SHIPMATE_WF[_SHIPMATE_WF.index("  comment-ops:\n") :]
-    assert doctor._routing_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _missing_job_text("release", "release.yml"))
-    ]
-
-
-def test_the_routing_probe_reports_a_missing_auto_job():
-    """A fence without `auto` accepts the autoplan's dispatch and skips every job: no
-    `apply_mode: auto` environment ever applies, and the run reads green.
-
-    Mutation: drop `auto` from `ROUTING_IFS`."""
-    start = _SHIPMATE_WF.index("  auto:\n")
-    text = _SHIPMATE_WF[:start] + _SHIPMATE_WF[_SHIPMATE_WF.index("  unlock:\n") :]
-    assert doctor._routing_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _missing_job_text("auto", "apply.yml"))
-    ]
-
-
-def _auto_with_text(keys):
-    return (
-        f"`shipmate.yml`'s `auto` job does not pass `apply.yml` the published `with:`: {keys} "
-        "differ. Without `auto: true` the autoplan's dispatch is refused by `apply.yml`'s "
-        "`guard`, so no `apply_mode: auto` environment applies. Write `auto: true`, "
-        "`ref: ${{ inputs.ref }}`, `pr_number: ${{ inputs.pr_number }}` and "
-        "`runs_on: *runner` (docs/getting-started.md)."
-    )
-
-
-def test_an_auto_job_without_auto_true_is_reported(monkeypatch):
-    """The fence `auto` job without `auto: true` would run the App's dispatch as a bare apply;
-    the probe runs it through `_shipmate_yml_warnings`, so the finder is registered.
-
-    Mutations: drop `_auto_with_finding` from `_shipmate_yml_warnings` -- red; drop `"auto"`
-    from `AUTO_WITH` -- red."""
-    line = "      auto: true\n"
-    assert _SHIPMATE_WF.count(line) == 1
-    responses = _fork_responses({"shipmate.yml": _SHIPMATE_WF.replace(line, "")})
-    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    assert doctor._shipmate_yml_warnings(_ctx(engine_repo=_ENGINE_REPO)) == [
-        (doctor.WARNING, _auto_with_text("`auto`"))
-    ]
-
-
-_UNLOCK_GRANT_TEXT = (
-    "`shipmate.yml`'s `unlock` job does not grant `pull-requests: write`. A called workflow's "
-    "jobs are capped by the calling job's permissions, and `unlock.yml`'s `guard` (the 🚀 "
-    "reaction) and `result` (the unlock reply) request it, so every unlock run dies at startup "
-    "with no job and no log. Copy the published "
-    "`permissions:` block whole (docs/getting-started.md)."
-)
-
-
-@pytest.mark.parametrize(
-    "grant",
-    [
-        "{ contents: read, checks: read, pull-requests: read, actions: read, id-token: write }",
-        "{ contents: read, checks: read, actions: read, id-token: write }",
-        "read-all",
-    ],
-    ids=["read", "absent", "read-all"],
-)
-def test_an_unlock_job_without_the_pull_request_grant_is_reported(monkeypatch, grant):
-    """`unlock.yml`'s `guard` writes the started reaction with `pull-requests: write`; a caller
-    granting less kills every unlock run at startup. Run through `_shipmate_yml_warnings`, so the
-    finder is registered. Mutations: drop `_unlock_grant_finding` from `_shipmate_yml_warnings`;
-    compare with `!= 'read'`; read the `apply` job instead; accept any non-mapping grant
-    (`read-all` passes)."""
-    line = (
-        "    permissions: { contents: read, checks: read, pull-requests: write, actions: read, "
-        "id-token: write }\n"
-    )
-    assert _SHIPMATE_WF.count(line) == 1
-    text = _SHIPMATE_WF.replace(line, f"    permissions: {grant}\n")
-    responses = _fork_responses({"shipmate.yml": text})
-    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    assert doctor._shipmate_yml_warnings(_ctx(engine_repo=_ENGINE_REPO)) == [
-        (doctor.WARNING, _UNLOCK_GRANT_TEXT)
-    ]
-
-
-def test_an_unlock_job_granting_write_all_is_silent(monkeypatch):
-    """`write-all` grants `pull-requests: write`. Mutation: drop `grant == "write-all" or`."""
-    line = (
-        "    permissions: { contents: read, checks: read, pull-requests: write, actions: read, "
-        "id-token: write }\n"
-    )
-    text = _SHIPMATE_WF.replace(line, "    permissions: write-all\n")
-    assert text != _SHIPMATE_WF
-    responses = _fork_responses({"shipmate.yml": text})
-    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    assert doctor._shipmate_yml_warnings(_ctx(engine_repo=_ENGINE_REPO)) == []
-
-
-_UNLOCK_JOB_GRANT = (
-    "    permissions: { contents: read, checks: read, pull-requests: write, actions: read, "
-    "id-token: write }\n"
-)
-
-
-@pytest.mark.parametrize(
-    ("workflow_grant", "findings"),
-    [
-        ("write-all", []),
-        ("{ pull-requests: write }", []),
-        ("{ pull-requests: read }", [(doctor.WARNING, _UNLOCK_GRANT_TEXT)]),
-        ("{}", [(doctor.WARNING, _UNLOCK_GRANT_TEXT)]),
-    ],
-    ids=["write-all", "pull-requests-write", "read", "empty"],
-)
-def test_an_unlock_job_without_permissions_takes_the_workflows(
-    monkeypatch, workflow_grant, findings
-):
-    """A job with no `permissions:` inherits the workflow-level block. Mutations: read only
-    the job's own block (both granting rows warn); read the workflow's block even when the job
-    has one (`test_an_unlock_job_granting_write_all_is_silent` reds)."""
-    assert _SHIPMATE_WF.count(_UNLOCK_JOB_GRANT) == 1
-    assert _SHIPMATE_WF.count("permissions: {}\njobs:\n") == 1
-    text = _SHIPMATE_WF.replace(_UNLOCK_JOB_GRANT, "").replace(
-        "permissions: {}\njobs:\n", f"permissions: {workflow_grant}\njobs:\n"
-    )
-    responses = _fork_responses({"shipmate.yml": text})
-    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    assert doctor._shipmate_yml_warnings(_ctx(engine_repo=_ENGINE_REPO)) == findings
-
-
-def test_an_auto_job_with_a_wrong_or_extra_key_names_each():
-    """Compared whole: a wrong `ref` and an extra `environment` are each named, `runs_on`
-    is the consumer's and any value.
-
-    Mutations: drop the extra-key line from `_auto_with_finding` -- `environment` is not
-    named, red; drop `and k != "runs_on"` -- `runs_on` is named, red."""
-    text = _SHIPMATE_WF.replace(
-        "      ref: ${{ inputs.ref }}\n",
-        "      ref: ${{ github.sha }}\n      environment: dev\n      runs_on: big\n",
-    )
-    assert doctor._auto_with_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _auto_with_text("`ref` and `environment`"))
-    ]
-
-
-def test_an_auto_job_with_other_expression_spacing_is_silent():
-    """Mutation: return `value` unchanged from `_normalize_with` -- `${{inputs.ref}}` is
-    reported."""
-    text = _SHIPMATE_WF.replace(
-        "${{ inputs.ref }}\n      pr_number", "${{inputs.ref}}\n      pr_number"
-    )
-    assert text != _SHIPMATE_WF
-    assert doctor._auto_with_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == []
-
-
-def test_the_auto_with_is_the_published_three_keys():
-    """Mutation: set `auto` to `"true"` in `AUTO_WITH` -- red."""
-    assert doctor.AUTO_WITH == {
-        "auto": True,
-        "ref": "${{ inputs.ref }}",
-        "pr_number": "${{ inputs.pr_number }}",
-    }
-
-
-def test_the_routing_table_is_the_seven_published_expressions():
-    """Mutations: drop `auto`; swap the `apply` and `auto` expressions; drop the `closed`
-    clause from `plan`; drop the `event_name` clause from `release`."""
-    assert doctor.ROUTING_IFS == {
-        "plan": (
-            "plan.yml",
-            (
-                "(github.event_name == 'pull_request_target' && github.event.action != 'closed')"
-                " || (github.event_name == 'workflow_dispatch'"
-                " && github.event.inputs.verb == 'plan')"
-            ),
-        ),
-        "release": (
-            "release.yml",
-            "github.event_name == 'pull_request_target' && github.event.action == 'closed'",
-        ),
-        "comment-ops": ("comment-ops.yml", "github.event_name == 'issue_comment'"),
-        "deploy": ("deploy.yml", "github.event_name == 'push'"),
-        "apply": ("apply.yml", _APPLY_IF),
-        "auto": ("apply.yml", _AUTO_IF),
-        "unlock": (
-            "unlock.yml",
-            "github.event_name == 'workflow_dispatch' && inputs.verb == 'unlock'",
-        ),
-    }
-
-
-def test_the_routing_probe_reports_a_third_job_calling_apply_yml():
-    """A job calling `apply.yml` under an id the table does not route there either runs the
-    work twice or is unreachable, and the per-id reader would never look at it.
-
-    Mutation: drop the `_extra_caller_findings` call from `_routing_finding`."""
-    text = _SHIPMATE_WF + (
-        "  apply-eu:\n"
-        f"    if: {_APPLY_IF}\n"
-        f"    uses: {_ENGINE_REPO}/.github/workflows/apply.yml@{_SHA}\n"
-    )
-    assert doctor._routing_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (
-            doctor.WARNING,
-            (
-                "`shipmate.yml`'s `apply-eu` job calls the engine's `apply.yml`, which the "
-                "published file calls only from `apply` and `auto`: either the work runs twice "
-                "or the job is unreachable. Remove it, or give it its published id "
-                "(docs/getting-started.md)."
-            ),
-        )
-    ]
-
-
-def test_a_renamed_auto_job_is_reported_missing_and_extra():
-    """`apply.yml` still has two callers, so a count would pass; the id is what routes.
-
-    Mutation: report extra callers only when a callee has more callers than `ROUTING_IFS`
-    routes to it -- the `auto2` finding leaves the list."""
-    assert _SHIPMATE_WF.count("  auto:\n") == 1
-    text = _SHIPMATE_WF.replace("  auto:\n", "  auto2:\n")
-    assert doctor._routing_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _missing_job_text("auto", "apply.yml")),
-        (
-            doctor.WARNING,
-            (
-                "`shipmate.yml`'s `auto2` job calls the engine's `apply.yml`, which the "
-                "published file calls only from `apply` and `auto`: either the work runs twice "
-                "or the job is unreachable. Remove it, or give it its published id "
-                "(docs/getting-started.md)."
-            ),
-        ),
-    ]
-
-
-def test_another_repositorys_plan_workflow_is_not_routed():
-    """A third party's `plan.yml` is not a second job calling the engine's.
-
-    Mutation: drop the repository from `_engine_calls`' pattern -- a count-2 finding."""
-    text = _SHIPMATE_WF + "  lint:\n    uses: someorg/tf-tools/.github/workflows/plan.yml@v2\n"
-    assert doctor._routing_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == []
-
-
 def test_the_shipmate_yml_probe_without_the_engine_repo_still_checks_dispatch_wiring(
     monkeypatch,
 ):
-    """With no engine repository the anchored selector matches no call, so the routing finder
-    would report every job missing. Dispatch wiring reads no slug and still reports.
+    """With no engine repository the anchored selector matches no call, so the shape finder
+    would report a file calling no engine workflow. Dispatch wiring reads no slug and still
+    reports.
 
-    Mutations: remove the empty-engine guard -- seven missing-job routing findings; return the
-    notice alone -- the dispatch finding leaves the list."""
+    Mutations: remove the empty-engine guard -- the no-engine-call finding; return the notice
+    alone -- the dispatch finding leaves the list."""
     responses = _fork_responses({"shipmate.yml": _WF_NO_TRIGGER})
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
     assert doctor._shipmate_yml_warnings(_ctx(engine_repo="")) == [
         (doctor.WARNING, _NO_TRIGGER_TEXT),
-        (
-            "notice",
-            (
-                "the workflow file's job name, event routing, concurrency and drift call not "
-                "verified: "
-                "the engine repository could not be determined."
-            ),
-        ),
+        (doctor.NOTICE, _SHIPMATE_YML_NO_ENGINE_TEXT),
     ]
 
 
 _MIXED_CASE_ENGINE = "Acme/Engine"
 
 
-def test_a_mixed_case_engine_slug_is_routed():
+def test_a_mixed_case_engine_slug_is_the_engines():
     """GitHub resolves `owner/repo` in `uses:` case-insensitively.
 
-    Mutation: drop `(?i:` from `_engine_slug` -- seven missing-job findings."""
+    Mutation: drop `(?i:` from `_engine_slug` -- the no-engine-call finding."""
     text = _SHIPMATE_WF.replace(f"{_ENGINE_REPO}/", f"{_MIXED_CASE_ENGINE}/")
     assert _MIXED_CASE_ENGINE in text
-    assert doctor._routing_finding(_doc(text), "shipmate.yml", _ENGINE_REPO) == []
+    assert doctor._shape_findings(_doc(text), "shipmate.yml", _ENGINE_REPO) == []
 
 
 def test_a_mixed_case_engine_slug_satisfies_the_drift_probe(monkeypatch):
@@ -4768,7 +4179,8 @@ def test_a_mixed_case_engine_pin_is_judged(monkeypatch):
 
 def test_the_shipmate_yml_probe_reads_that_file_alone(monkeypatch):
     """An unreadable workflow file listed before `shipmate.yml` cannot hide it: the probe
-    reads the one file by path, never the directory listing or another file.
+    reads the one file by path, never the directory listing or another file. The fence
+    comparison, which reports the same edit, is stubbed out.
 
     Mutation: read it through `_scan_workflow_docs` again, and the result is the unreadable
     notice."""
@@ -4783,6 +4195,7 @@ def test_the_shipmate_yml_probe_reads_that_file_alone(monkeypatch):
         return responses[path]
 
     monkeypatch.setattr(doctor, "_gh_json", gh)
+    monkeypatch.setattr(doctor, "_fence_findings", lambda *_: [])
     assert doctor._shipmate_yml_warnings(_ctx()) == [(doctor.WARNING, _NO_TRIGGER_TEXT)]
     assert reads == [f"{_WF_DIR}/shipmate.yml{_REF}"]
 
@@ -4840,15 +4253,17 @@ def test_the_workflow_directory_degrades_read_as_written():
         (
             "notice",
             (
-                "could not read `.github/workflows/shipmate.yml`: the workflow file's job name, "
-                "dispatch wiring, event routing, concurrency and drift call not verified."
+                "could not read `.github/workflows/shipmate.yml`: the workflow file's shape, "
+                "dispatch wiring, trigger types, run name, drift call and published-fence "
+                "comparison not verified."
             ),
         ),
         (
             "notice",
             (
-                "the workflow file's job name, dispatch wiring, event routing, concurrency and "
-                "drift call not verified: the commit under examination could not be determined."
+                "the workflow file's shape, dispatch wiring, trigger types, run name, drift call "
+                "and published-fence comparison not verified: the commit under examination could "
+                "not be determined."
             ),
         ),
     )
@@ -5197,38 +4612,334 @@ def test_drift_is_not_a_verb_shipmate_yml_offers():
     ]
 
 
-def test_shipmate_yml_without_a_drift_job_draws_no_routing_finding():
-    """Mutation: re-add a `drift` entry calling `drift.yml` to `ROUTING_IFS` -- a missing-job
-    finding."""
-    assert "drift.yml" not in _SHIPMATE_WF
-    assert doctor._routing_finding(_doc(_SHIPMATE_WF), "shipmate.yml", _ENGINE_REPO) == []
-
-
 _SHIPMATE_YML_CALLS_DRIFT_TEXT = (
     "`shipmate.yml` calls the engine's `drift.yml`. A drift job there runs on that file's "
     "triggers: with no `if:`, on every pull request, comment, push and dispatched verb. Move "
     "the drift job to a workflow file of its own, and drop the `schedule` trigger and the "
-    "`drift` verb option from `shipmate.yml` (docs/drift.md)."
+    "`drift` verb option from `shipmate.yml` (docs/drift.md). Until it moves, every gate "
+    "refresh and `auto` apply refuses, since its jobs are listed outside the `shipmate` entry "
+    "job."
 )
 
 
 def test_a_drift_job_in_shipmate_yml_is_warned(monkeypatch):
-    """A drift job in `shipmate.yml` runs on that file's triggers, and `_routing_finding`
-    checks only the `ROUTING_IFS` callees, so nothing else reports it. One WARNING names
-    the move; the published file draws none.
+    """A drift job in `shipmate.yml` runs on that file's triggers. One WARNING names the
+    move, and the fence comparison, whose remedy would contradict it, is skipped; the published
+    file draws none.
 
-    Mutation: drop the drift-call check from `_shipmate_yml_warnings` -- the first assertion
-    reddens."""
-    old = _SHIPMATE_WF + _SHIPMATE_DRIFT_WF.split("jobs:\n", 1)[1]
+    Mutations: drop the drift-call check from `_shipmate_yml_warnings` -- the first assertion
+    reddens; run the fence comparison beside a drift-call finding -- a second finding."""
+    drift = _SHIPMATE_DRIFT_WF.split("jobs:\n", 1)[1].replace(_ENGINE_REPO, _PUBLISHED_ENGINE)
+    old = _PUBLISHED_WF + drift
     assert old.count("/drift.yml@") == 1
-    responses = _fork_responses({"shipmate.yml": old})
-    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    assert doctor._shipmate_yml_warnings(_ctx()) == [
+    assert _shipmate_yml(monkeypatch, old, engine_repo=_PUBLISHED_ENGINE) == [
         (doctor.WARNING, _SHIPMATE_YML_CALLS_DRIFT_TEXT)
     ]
-    responses = _fork_responses({"shipmate.yml": _SHIPMATE_WF})
+    assert _shipmate_yml(monkeypatch, _PUBLISHED_WF, engine_repo=_PUBLISHED_ENGINE) == []
+
+
+_PUBLISHED_WF = load_script("onboard")._render(
+    (ENGINE / "docs" / "getting-started.md").read_text(encoding="utf-8"), _SHA, "v9.9.9", "main"
+)
+_SHIPMATE_YML_NO_ENGINE_TEXT = (
+    "the workflow file's shape, drift call and published-fence comparison not verified: the "
+    "engine repository could not be determined."
+)
+_REPIN_REMEDY = "`scripts/repin <consumer> <tag> --write-fence`"
+_STRAY_JOB = f"  stray:\n    uses: {_ENGINE_REPO}/.github/workflows/apply.yml@{_SHA}\n"
+_STRAY_JOB_TEXT = (
+    "`shipmate.yml`'s `stray` job is not in the published file, which holds one job, "
+    "`shipmate`: a second engine call runs the work twice, and any other job runs on every "
+    f"shipmate event. Remove it, or take the published file with {_REPIN_REMEDY} "
+    "(docs/getting-started.md)."
+)
+_NO_ENTRY_JOB_TEXT = (
+    "`shipmate.yml` has no `shipmate` job calling the engine's `entry.yml`, so no event "
+    f"reaches the engine through it. Take the published file with {_REPIN_REMEDY} "
+    "(docs/getting-started.md)."
+)
+_NO_ENGINE_CALL_TEXT = (
+    "`shipmate.yml` calls no engine workflow, so no pull request is planned and no comment is "
+    f"answered. Take the published file with {_REPIN_REMEDY} (docs/getting-started.md)."
+)
+_GRANT = (
+    "permissions: { contents: read, checks: read, actions: read, issues: write, "
+    "pull-requests: write, id-token: write }"
+)
+
+
+def _fence_text(changed):
+    return (
+        "`shipmate.yml` differs from the fence `docs/getting-started.md` publishes at this "
+        f"engine commit: {changed}. Take the published file with {_REPIN_REMEDY}, which "
+        "overwrites every local edit, a custom runner included."
+    )
+
+
+def _shipmate_yml(monkeypatch, text, **ctx):
+    responses = _fork_responses({"shipmate.yml": text})
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    assert doctor._shipmate_yml_warnings(_ctx()) == []
+    return doctor._shipmate_yml_warnings(_ctx(**ctx))
+
+
+def test_the_published_file_with_another_comment_and_quoting_draws_no_finding(monkeypatch):
+    """Parsed values are compared, not text. Mutation: compare the two texts -- red."""
+    text = _SHIPMATE_WF.replace("    # Required:", "    # Edited:", 1).replace(
+        "name: shipmate\n", 'name: "shipmate"\n', 1
+    )
+    assert text.count("# Edited:") == 1 and text.startswith('name: "shipmate"')
+    assert _shipmate_yml(monkeypatch, _SHIPMATE_WF) == []
+    assert _shipmate_yml(monkeypatch, text) == []
+
+
+def test_a_custom_runner_and_default_branch_draw_no_finding(monkeypatch):
+    """Mutations: skip the mask of `runs_on` -- red; render the fence for `main` -- red."""
+    text = _SHIPMATE_WF.replace("runs_on: ubuntu-26.04-arm", "runs_on: ubuntu-latest", 1).replace(
+        "branches: [main]", "branches: [develop]", 1
+    )
+    assert "ubuntu-latest" in text and "[develop]" in text
+    assert _shipmate_yml(monkeypatch, text, default_branch="develop") == []
+
+
+@pytest.mark.parametrize("runs_on", ['""', "[ubuntu-latest]", "null"])
+def test_a_runs_on_that_is_not_a_label_is_reported(monkeypatch, runs_on):
+    """Only a non-empty string `runs_on` is masked. Mutation: mask any `runs_on` -- red."""
+    text = _SHIPMATE_WF.replace("runs_on: ubuntu-26.04-arm", f"runs_on: {runs_on}", 1)
+    [(level, _)] = _shipmate_yml(monkeypatch, text)
+    assert level == doctor.WARNING
+
+
+def test_one_changed_permission_is_one_warning_with_the_remedy(monkeypatch):
+    """The edit drops `checks: read`. Mutations: return [] on a difference -- red; reword the
+    remedy in `_fence_findings` -- red."""
+    text = _PUBLISHED_WF.replace("contents: read, checks: read,", "contents: read,", 1)
+    assert text != _PUBLISHED_WF
+    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
+        (
+            doctor.WARNING,
+            _fence_text(f"- {_GRANT}; + {_GRANT.replace(' checks: read,', '')}"),
+        )
+    ]
+
+
+def test_a_changed_top_level_key_is_reported(monkeypatch):
+    """The whole document is compared. Mutation: compare only `jobs` -- red."""
+    text = _PUBLISHED_WF.replace("permissions: {}\n", "permissions: { contents: read }\n", 1)
+    assert text != _PUBLISHED_WF
+    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
+        (doctor.WARNING, _fence_text("-permissions: {}; +permissions: { contents: read }"))
+    ]
+
+
+def test_the_diff_in_a_finding_is_escaped_for_the_report_and_the_run(monkeypatch):
+    """The file is pull-request text. Mutation: drop `_md_name` from the shown lines -- red."""
+    text = _PUBLISHED_WF + "env:\n  X: '::error::x | [a](b) @someone <b>'\n"
+    [(level, finding)] = _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE)
+    shown = "+env:; + X: '::error::x | &#91;a&#93;(b) @<!-- -->someone &lt;b&gt;'"
+    assert doctor._finding_row(level, finding) == (
+        f"- {doctor._LEVEL_EMOJI[doctor.WARNING]} {_fence_text(shown)}"
+    )
+    [line] = doctor.render_annotations([(level, finding)])
+    assert line.startswith("::warning title=shipmate doctor::`shipmate.yml` differs")
+
+
+def test_the_comparison_leaves_the_shared_parse_alone(monkeypatch):
+    """The pin and drift probes read the same cached parse. Mutation: mask `uses` and
+    `runs_on` in place -- red."""
+    text = _SHIPMATE_WF.replace("runs_on: ubuntu-26.04-arm", "runs_on: ubuntu-latest", 1)
+    responses = _fork_responses({"shipmate.yml": text})
+    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    ctx = _ctx()
+    assert doctor._shipmate_yml_warnings(ctx) == []
+    job = ctx["workflow_reads"][("shipmate.yml", _REF)][1]["jobs"]["shipmate"]
+    assert job["uses"] == f"{_ENGINE_REPO}/.github/workflows/entry.yml@{_SHA}"
+    assert job["with"] == {"runs_on": "ubuntu-latest"}
+
+
+def test_a_stray_engine_job_is_a_shape_warning_and_skips_the_comparison(monkeypatch):
+    """Mutations: drop the other-job clause of `_shape_findings` -- the fence finding instead;
+    run the comparison after a shape finding -- a second finding."""
+    assert _shipmate_yml(monkeypatch, _SHIPMATE_WF + _STRAY_JOB) == [
+        (doctor.WARNING, _STRAY_JOB_TEXT)
+    ]
+
+
+_NAMED_ENTRY_JOB_TEXT = (
+    "`shipmate.yml`'s `shipmate` job has a `name:`, which renames every engine job under it, "
+    "so every engine reader of its runs' jobs refuses: no gate refresh and no `auto` apply. "
+    f"Take the published file with {_REPIN_REMEDY} (docs/getting-started.md)."
+)
+
+
+def test_a_named_entry_job_is_a_shape_warning_beside_a_wiring_finding(monkeypatch):
+    """The fence comparison, which would also show the `name:`, is skipped beside either
+    finding; `name: shipmate` draws no shape finding. Mutations: drop the `name:` clause of
+    `_shape_findings` -- the fence finding instead, red; warn on any `name:` -- the
+    `name: shipmate` row, red."""
+    named = _SHIPMATE_WF.replace("  shipmate:\n", "  shipmate:\n    name: Shipmate\n", 1)
+    assert named.count("name: Shipmate") == 1
+    assert _shipmate_yml(monkeypatch, named) == [(doctor.WARNING, _NAMED_ENTRY_JOB_TEXT)]
+    own = _SHIPMATE_WF.replace("  shipmate:\n", "  shipmate:\n    name: shipmate\n", 1)
+    assert own.count("    name: shipmate\n") == 1
+    assert doctor._shape_findings(_doc(own), "shipmate.yml", _ENGINE_REPO) == []
+    both = named.replace("ready_for_review, closed]", "ready_for_review]", 1)
+    assert both != named
+    assert _shipmate_yml(monkeypatch, both) == [
+        (doctor.WARNING, _NAMED_ENTRY_JOB_TEXT),
+        (doctor.WARNING, _NO_CLOSED_TEXT),
+    ]
+
+
+def test_a_renamed_entry_job_is_reported(monkeypatch):
+    """Every engine check name starts with the job id. Mutation: drop the missing-job clause
+    of `_shape_findings` -- red."""
+    text = _SHIPMATE_WF.replace("  shipmate:\n", "  entry:\n", 1)
+    assert _shipmate_yml(monkeypatch, text) == [
+        (doctor.WARNING, _NO_ENTRY_JOB_TEXT),
+        (doctor.WARNING, _STRAY_JOB_TEXT.replace("`stray`", "`entry`")),
+    ]
+
+
+@pytest.mark.parametrize(
+    "uses", ["./.github/workflows/entry.yml", f"other/repo/.github/workflows/entry.yml@{_SHA}"]
+)
+def test_a_file_calling_no_engine_workflow_is_one_warning(monkeypatch, uses):
+    """Another repository's `entry.yml` is not the engine's. Mutation: drop the no-engine-call
+    return -- the missing-`shipmate`-job finding instead."""
+    text = _SHIPMATE_WF.replace(f"{_ENGINE_REPO}/.github/workflows/entry.yml@{_SHA}", uses, 1)
+    assert f"{_ENGINE_REPO}/" not in text
+    assert _shipmate_yml(monkeypatch, text) == [(doctor.WARNING, _NO_ENGINE_CALL_TEXT)]
+
+
+def test_a_file_on_the_docs_placeholder_is_not_compared(monkeypatch):
+    """`@<engine-sha>` is no pin. Mutation: drop the empty-`refs` case -- the NOTICE names no
+    ref."""
+    assert _shipmate_yml(
+        monkeypatch, _documented_workflow_file(), engine_repo=_PUBLISHED_ENGINE
+    ) == [
+        (
+            doctor.NOTICE,
+            (
+                "`shipmate.yml` was not compared with the published fence: it pins the engine "
+                "at no commit, not at `aaaaaaa`."
+            ),
+        )
+    ]
+
+
+def test_a_file_pinned_at_another_engine_commit_is_not_compared(monkeypatch):
+    """A re-pin pull request is never diffed across two engine versions. Mutation: compare at
+    any pin -- the fence finding."""
+    text = _SHIPMATE_WF.replace("contents: read, checks: read,", "contents: read,", 1)
+    assert _shipmate_yml(monkeypatch, text, engine_sha=_OTHER_SHA) == [
+        (
+            doctor.NOTICE,
+            (
+                "`shipmate.yml` was not compared with the published fence: it pins the engine at "
+                f"`{_SHA}`, not at `bbbbbbb`."
+            ),
+        )
+    ]
+
+
+def test_a_branch_pin_without_the_engine_commit_is_not_compared(monkeypatch):
+    """Mutation: drop the empty-`engine_sha` return -- the pin NOTICE names `main` instead."""
+    text = _SHIPMATE_WF.replace(f"entry.yml@{_SHA}", "entry.yml@main", 1)
+    assert _shipmate_yml(monkeypatch, text, engine_sha="") == [
+        (
+            doctor.NOTICE,
+            (
+                "`shipmate.yml` was not compared with the published fence: the engine commit "
+                "doctor runs from could not be determined."
+            ),
+        )
+    ]
+
+
+def test_an_unreadable_or_malformed_fence_is_a_skip_notice(monkeypatch, tmp_path):
+    """Mutation: drop `SystemExit` from the caught errors -- the probe raises."""
+    monkeypatch.setattr(doctor, "_ENGINE_TREE", tmp_path)
+    [(level, text)] = _shipmate_yml(monkeypatch, _SHIPMATE_WF)
+    assert level == doctor.NOTICE
+    assert text.startswith(
+        "`shipmate.yml` was not compared with the published fence: the published fence could "
+        "not be read ("
+    )
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "getting-started.md").write_text("no fence\n", encoding="utf-8")
+    assert _shipmate_yml(monkeypatch, _SHIPMATE_WF) == [
+        (
+            doctor.NOTICE,
+            (
+                "`shipmate.yml` was not compared with the published fence: the published fence "
+                "could not be read (0 documented fences are named 'shipmate'; expected exactly "
+                "one. The workflow file is rendered from the docs, so its fen…)."
+            ),
+        )
+    ]
+
+
+def _pin_responses(**files):
+    responses = {
+        f"{_WF_DIR}{_REF}": _wf_listing(*files),
+        f"repos/{_ENGINE_REPO}/releases/latest": {"tag_name": "v9.9.9"},
+        f"repos/{_ENGINE_REPO}/commits/v9.9.9": {"sha": _SHA},
+    }
+    for name, text in files.items():
+        responses[f"{_WF_DIR}/{name}{_REF}"] = _wf_file(text) if isinstance(text, str) else text
+    return responses
+
+
+def test_drift_files_pinning_another_engine_commit_disagree(monkeypatch):
+    """Checked before, and apart from, the latest release, which is unreadable here.
+
+    Mutations: drop the drift files from the pin set -- red; return early when the release
+    cannot be read, before the agreement -- red."""
+    drift_b = _SHIPMATE_DRIFT_WF.replace(_SHA, _OTHER_SHA)
+    responses = _pin_responses(
+        **{"shipmate.yml": _SHIPMATE_WF, "a.yml": _SHIPMATE_DRIFT_WF, "b.yml": drift_b}
+    )
+    del responses[f"repos/{_ENGINE_REPO}/releases/latest"]
+    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    assert doctor._pin_warnings(_ctx()) == [
+        (
+            doctor.WARNING,
+            (
+                "The engine pins disagree: `a.yml` at `aaaaaaa`, `b.yml` at `bbbbbbb`, "
+                "`shipmate.yml` at `aaaaaaa`. Pin every workflow file to one engine commit "
+                "(docs/releasing.md, Re-pin a consumer)."
+            ),
+        ),
+        (
+            doctor.NOTICE,
+            "could not read `acme/engine`'s latest release: engine pin freshness not verified.",
+        ),
+    ]
+
+
+def test_a_drift_file_that_does_not_parse_leaves_the_agreement_unverified(monkeypatch):
+    """Mutation: return [] when no two pins disagree -- red."""
+    responses = _pin_responses(**{"shipmate.yml": _SHIPMATE_WF, "drift.yml": "on: [ unbalanced\n"})
+    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    assert doctor._pin_warnings(_ctx()) == [
+        (
+            doctor.NOTICE,
+            (
+                "engine pin agreement not verified: `drift.yml` could not be read as a workflow "
+                "mapping."
+            ),
+        )
+    ]
+
+
+def test_an_unreadable_drift_file_is_one_notice(monkeypatch):
+    """The scan's unreadable notice already says the pins were not all read. Mutation: count an
+    unreadable file among `_pin_agreement`'s unknown -- a second notice, red."""
+    responses = _pin_responses(
+        **{"shipmate.yml": _SHIPMATE_WF, "drift.yml": {"encoding": "none", "content": ""}}
+    )
+    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    assert doctor._pin_warnings(_ctx()) == [doctor.PIN_UNREADABLE]
 
 
 def test_the_probe_registry_is_exactly_this(monkeypatch):
@@ -7514,7 +7225,8 @@ def test_workflow_scans_in_one_run_share_one_read_of_each_file(monkeypatch):
     doctor_load = doctor.load_workflow_text
     monkeypatch.setattr(doctor, "_gh_json", gh)
     monkeypatch.setattr(doctor, "load_workflow_text", load)
-    ctx = _ctx()
+    # No engine commit: the fence comparison would parse the engine's page, not a read file.
+    ctx = _ctx(engine_sha="")
     for _ in range(2):
         names = doctor._scan_workflow_docs(ctx, _REF, lambda doc, name: [name], None)
         assert names == ["a.yml", "shipmate.yml"]
@@ -7605,22 +7317,23 @@ def test_the_trigger_types_probe_reads_githubs_defaults_for_a_bare_trigger():
 
 
 def test_the_shipmate_yml_probe_runs_the_trigger_types_finder(monkeypatch):
-    """Mutations: drop `_pr_target_types_finding` from either return of
-    `_shipmate_yml_warnings`."""
+    """The fence comparison, which reports the same edit, is stubbed out. Mutation: drop
+    `_pr_target_types_finding` from `_shipmate_yml_warnings`' `wiring`, which both branches
+    return -- red."""
     responses = _fork_responses({"shipmate.yml": _WF_NO_CLOSED})
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    monkeypatch.setattr(doctor, "_fence_findings", lambda *_: [])
     assert doctor._shipmate_yml_warnings(_ctx()) == [(doctor.WARNING, _NO_CLOSED_TEXT)]
     assert doctor._shipmate_yml_warnings(_ctx(engine_repo="")) == [
         (doctor.WARNING, _NO_CLOSED_TEXT),
-        (
-            "notice",
-            (
-                "the workflow file's job name, event routing, concurrency and drift call not "
-                "verified: "
-                "the engine repository could not be determined."
-            ),
-        ),
+        (doctor.NOTICE, _SHIPMATE_YML_NO_ENGINE_TEXT),
     ]
+
+
+def test_a_wiring_finding_skips_the_fence_comparison(monkeypatch):
+    """The fence's diff would report the missing `closed` again. Mutation: run the fence
+    comparison beside a wiring finding -- a second finding, red."""
+    assert _shipmate_yml(monkeypatch, _WF_NO_CLOSED) == [(doctor.WARNING, _NO_CLOSED_TEXT)]
 
 
 # The run-name finding, hand-written and whole.
@@ -7654,8 +7367,8 @@ def _with_run_name(block):
 
 def test_the_published_run_name_draws_no_finding():
     """The fence consumers paste. Mutations: change `comment={3}` to `comment={2}` in
-    `RUN_NAME` -- red; collapse whitespace inside literals too (`_normalize_if`) -- green here,
-    red in the literal test."""
+    `RUN_NAME` -- red; collapse whitespace inside literals too (`" ".join(value.split())`) --
+    green here, red in the literal test."""
     doc = load_workflow_text(_documented_workflow_file())
     assert doctor._run_name_finding(doc, "shipmate.yml") == []
 
@@ -7674,7 +7387,7 @@ def test_a_missing_run_name_is_reported():
 
 def test_a_second_space_inside_the_title_literal_is_reported():
     """Inside `format`'s string a space is part of the title. Mutation: normalise with
-    `_normalize_if` (collapses every whitespace run) -- red."""
+    `" ".join(value.split())` (collapses every whitespace run) -- red."""
     text = _SHIPMATE_WF.replace("pr={1} ref={2}", "pr={1}  ref={2}", 1)
     assert text != _SHIPMATE_WF
     assert doctor._run_name_finding(_doc(text), "shipmate.yml") == [
@@ -7708,128 +7421,16 @@ def test_the_shipmate_yml_probe_reports_the_run_name_with_and_without_the_engine
 ):
     """The run name reads no engine slug, so both branches report it.
 
-    Mutations: drop `_run_name_finding` from the engine branch -- red; from the no-engine
-    branch -- red."""
+    Mutations: drop `_run_name_finding` from `wiring`, which both branches return -- red;
+    return the no-engine notice alone -- red. The fence comparison, which reports the same
+    edit, is stubbed out."""
     responses = _fork_responses({"shipmate.yml": _with_run_name(_OLD_RUN_NAME)})
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    monkeypatch.setattr(doctor, "_fence_findings", lambda *_: [])
     assert doctor._shipmate_yml_warnings(_ctx()) == [(doctor.WARNING, _RUN_NAME_TEXT)]
     assert doctor._shipmate_yml_warnings(_ctx(engine_repo="")) == [
         (doctor.WARNING, _RUN_NAME_TEXT),
-        (
-            "notice",
-            (
-                "the workflow file's job name, event routing, concurrency and drift call not "
-                "verified: "
-                "the engine repository could not be determined."
-            ),
-        ),
-    ]
-
-
-# The plan concurrency finding, hand-written and whole.
-_PLAN_CONCURRENCY_TEXT = (
-    "`shipmate.yml`'s `plan` job `concurrency` is not the published one, so a re-run of a plan "
-    "run cancels the plan run in flight instead of waiting, and a `shipmate plan` over a failed "
-    "autoplan ends cancelled. Re-pin the file with the engine's `scripts/repin` and its "
-    "`--write-fence` flag, after reading the diff it prints (docs/getting-started.md)."
-)
-_PLAN_CONCURRENCY_BLOCK = (
-    "    concurrency:\n"
-    "      group: plan-${{ github.event.pull_request.number || github.event.inputs.pr_number }}\n"
-    "      cancel-in-progress: ${{ github.event_name == 'pull_request_target' && "
-    "github.event.action != 'ready_for_review' && github.run_attempt == '1' }}\n"
-)
-
-
-def _with_plan_concurrency(block):
-    assert _PLAN_CONCURRENCY_BLOCK in _SHIPMATE_WF
-    return _SHIPMATE_WF.replace(_PLAN_CONCURRENCY_BLOCK, block, 1)
-
-
-def test_the_plan_concurrency_matches_the_documented_workflow_file():
-    """The fence's `plan` job `concurrency`, doctor's `PLAN_CONCURRENCY` and this hand-written
-    mapping are one value.
-
-    Mutation: drop the `run_attempt` clause from `PLAN_CONCURRENCY` -- red."""
-    expected = {
-        "group": "plan-${{ github.event.pull_request.number || github.event.inputs.pr_number }}",
-        "cancel-in-progress": "${{ github.event_name == 'pull_request_target'"
-        " && github.event.action != 'ready_for_review' && github.run_attempt == '1' }}",
-    }
-    documented = load_workflow_text(_documented_workflow_file())["jobs"]["plan"]["concurrency"]
-    assert documented == expected
-    assert expected == doctor.PLAN_CONCURRENCY
-
-
-def test_the_published_plan_concurrency_draws_no_finding():
-    """Mutation: drop the `run_attempt` clause from `PLAN_CONCURRENCY` -- red."""
-    doc = _doc(_SHIPMATE_WF)
-    assert doctor._plan_concurrency_finding(doc, "shipmate.yml", _ENGINE_REPO) == []
-
-
-def test_the_pre_release_plan_concurrency_is_reported():
-    """The block without the `run_attempt` clause cancels the run in flight on a re-run.
-
-    Mutations: compare `group` only -- red; return `[]` when `cancel-in-progress` differs --
-    red."""
-    old = _with_plan_concurrency(
-        "    concurrency:\n"
-        "      group: plan-${{ github.event.pull_request.number ||"
-        " github.event.inputs.pr_number }}\n"
-        "      cancel-in-progress: ${{ github.event_name == 'pull_request_target' && "
-        "github.event.action != 'ready_for_review' }}\n"
-    )
-    assert doctor._plan_concurrency_finding(_doc(old), "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _PLAN_CONCURRENCY_TEXT)
-    ]
-
-
-@pytest.mark.parametrize(
-    "block",
-    ["", "    concurrency: plan-${{ github.event.pull_request.number }}\n"],
-    ids=["missing", "scalar"],
-)
-def test_a_missing_or_scalar_plan_concurrency_is_reported(block):
-    """Mutation: return `[]` when `concurrency` is not a mapping -- red."""
-    doc = _doc(_with_plan_concurrency(block))
-    assert doctor._plan_concurrency_finding(doc, "shipmate.yml", _ENGINE_REPO) == [
-        (doctor.WARNING, _PLAN_CONCURRENCY_TEXT)
-    ]
-
-
-def test_a_reflowed_plan_concurrency_draws_no_finding():
-    """The same expression on two lines. Mutation: compare without `_normalize_expr` -- red."""
-    doc = _doc(
-        _with_plan_concurrency(
-            "    concurrency:\n"
-            "      group: plan-${{ github.event.pull_request.number ||"
-            " github.event.inputs.pr_number }}\n"
-            "      cancel-in-progress: |-\n"
-            "        ${{ github.event_name == 'pull_request_target'\n"
-            "        && github.event.action != 'ready_for_review' && github.run_attempt == '1' }}\n"
-        )
-    )
-    assert doctor._plan_concurrency_finding(doc, "shipmate.yml", _ENGINE_REPO) == []
-
-
-def test_the_shipmate_yml_probe_reports_the_plan_concurrency_only_with_the_engine_repo(
-    monkeypatch,
-):
-    """The finding selects the plan job by the engine slug, so the no-engine branch leaves it to
-    its notice.
-
-    Mutation: drop `_plan_concurrency_finding` from the engine branch -- red."""
-    responses = _fork_responses({"shipmate.yml": _with_plan_concurrency("")})
-    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    assert doctor._shipmate_yml_warnings(_ctx()) == [(doctor.WARNING, _PLAN_CONCURRENCY_TEXT)]
-    assert doctor._shipmate_yml_warnings(_ctx(engine_repo="")) == [
-        (
-            "notice",
-            (
-                "the workflow file's job name, event routing, concurrency and drift call not "
-                "verified: the engine repository could not be determined."
-            ),
-        ),
+        (doctor.NOTICE, _SHIPMATE_YML_NO_ENGINE_TEXT),
     ]
 
 

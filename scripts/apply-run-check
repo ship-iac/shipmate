@@ -10,14 +10,14 @@
 every open check of that name linked to another run of this repository whose read says
 `completed`: a run cancelled before its `finish` leaves its check open. An apply start creates
 first and sweeps after; its sweep completes `neutral`. A plan start first reads this run
-attempt's jobs: when its `plan / summary` job has completed, or that job's `FINISH_STEP`
+attempt's jobs: when its `shipmate / plan / summary` job has completed, or that job's `FINISH_STEP`
 succeeded (a start picked up late, or a re-run of the start alone), it sweeps, prints a notice
 and creates no check; a failed read warns and goes on. It sweeps before it creates, so every
 open plan check linked to this run is an earlier attempt's, which it completes `neutral` saying
 this run ended it; a plan sweep of another run takes that run's conclusion, `cancelled` or
 `failure`, and `neutral` otherwise, never `success`, because a run that succeeded can still have
 held its plan. A failed plan sweep listing warns and the check is still created. After the
-create, a plan start reads the jobs again: a `plan / summary` that ended by then may have
+create, a plan start reads the jobs again: a `shipmate / plan / summary` that ended by then may have
 finished before the check existed, so the start completes the check it created, titled `Plan
 ended`, unless a read of it says it is already completed: `failure`, saying the run ended before
 it finished publishing its result, when that job ended `failure` or `cancelled`, else
@@ -143,10 +143,10 @@ FINISH_STEP = "End the plan run check"
 
 
 def _summary_end(job):
-    """The plan check's late conclusion from the listed `plan / summary` job `job`: `failure` when
-    it completed `failure` or `cancelled` (`gate-hold` holds its gate), `neutral` when it
-    completed otherwise or its `FINISH_STEP` succeeded, else None. A skipped finisher leaves the
-    check to `gate-hold`."""
+    """The plan check's late conclusion from the listed `shipmate / plan / summary` job `job`:
+    `failure` when it completed `failure` or `cancelled` (`gate-hold` holds its gate), `neutral`
+    when it completed otherwise or its `FINISH_STEP` succeeded, else None. A skipped finisher leaves
+    the check to `gate-hold`."""
     if job["status"] == "completed":
         return "failure" if job.get("conclusion") in ("failure", "cancelled") else "neutral"
     steps = job.get("steps")
@@ -160,8 +160,8 @@ def _summary_end(job):
 
 
 def _summary_ended(repo, run_id, attempt, then):
-    """`_summary_end` of this run attempt's `plan / summary` job, or None when it has not ended
-    or none is listed. A failed read warns, naming `then`, and reads as not ended."""
+    """`_summary_end` of this run attempt's `shipmate / plan / summary` job, or None when it has not
+    ended or none is listed. A failed read warns, naming `then`, and reads as not ended."""
     jobs = listed_jobs(repo, run_id, run, attempt=attempt)
     if jobs is None:
         warn(f"could not read the jobs of run {run_id} attempt {attempt}; {then}")

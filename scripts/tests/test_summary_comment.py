@@ -156,19 +156,20 @@ def test_md_escape_neutralizes_an_entity_a_name_spells():
 
 
 CHECKS = {
-    "plan / dev-eu / stacks/app": {"html_url": "https://ck/app-eu"},
-    "plan / dev-us / stacks/db": {"html_url": "https://ck/db-us"},
+    "shipmate / plan / dev-eu / stacks/app": {"html_url": "https://ck/app-eu"},
+    "shipmate / plan / dev-us / stacks/db": {"html_url": "https://ck/db-us"},
 }
 RUN_URL = "https://gh/run/1"
 
 
-def test_caller_prefix_is_the_shim_job_name():
-    """The shim's calling job name is a contract literal, restated here rather than imported.
+def test_caller_prefix_is_the_entry_and_plan_job_names():
+    """The consumer's entry job id and `entry.yml`'s plan job id are contract literals, restated
+    here rather than imported.
 
     Reddens on any edit to apply-gate's `CALLER_PREFIX` -- the whole value is compared against
     a hand-written constant.
     """
-    assert sc.ag.CALLER_PREFIX == "plan / "
+    assert sc.ag.CALLER_PREFIX == "shipmate / plan / "
 
 
 def test_check_url_resolves_by_env_and_stack_with_run_url_fallback():
@@ -178,16 +179,18 @@ def test_check_url_resolves_by_env_and_stack_with_run_url_fallback():
 
 
 def test_check_url_ignores_an_unprefixed_check_and_falls_back_to_the_run_url():
-    """A shim job named anything but `plan` degrades every plan link to the run URL.
+    """A plan check named outside the entry job, such as a run's from before the entry point,
+    degrades every plan link to the run URL.
 
     The old two-segment name is not a match, so this reddens on `CALLER_PREFIX = ""`
     for the reason the constant exists, not on a plain absent-name miss.
     """
     cell = _cell(stack="a", environment="dev")
-    assert sc.check_url(cell, {"plan / dev / a": {"html_url": "https://ck/a"}}, RUN_URL) == (
-        "https://ck/a"
-    )
+    assert sc.check_url(
+        cell, {"shipmate / plan / dev / a": {"html_url": "https://ck/a"}}, RUN_URL
+    ) == ("https://ck/a")
     assert sc.check_url(cell, {"dev / a": {"html_url": "https://ck/a"}}, RUN_URL) == RUN_URL
+    assert sc.check_url(cell, {"plan / dev / a": {"html_url": "https://ck/a"}}, RUN_URL) == RUN_URL
 
 
 SHA = "0123456789abcdef0123456789abcdef01234567"
@@ -726,7 +729,7 @@ def test_without_an_env_order_environments_sort_by_name(tmp_path):
         _cell(stack="stacks/db", environment="dev", changed=False),
         "No changes. Your infrastructure matches the configuration.\n",
     )
-    checks = {"plan / prod / stacks/app": {"html_url": "https://ck/app-prod"}}
+    checks = {"shipmate / plan / prod / stacks/app": {"html_url": "https://ck/app-prod"}}
     cells = sc.load_cells(str(tmp_path), RUN_URL)
     cells.reverse()
     body = sc.build_comment(cells, checks, RUN_URL, SHA)[0]
@@ -1864,12 +1867,15 @@ _HOSTILE = "detect failed: stack 'x`y @team </summary>' carries 2 workload tags"
             + HINT,
         ),
         (
-            "plan / dev / stacks/a and 1 more have no plan summary; fix their plans or re-plan",
+            (
+                "shipmate / plan / dev / stacks/a and 1 more have no plan summary; fix their "
+                "plans or re-plan"
+            ),
             [_A_DEV, _B_PROD],
             HEAD
             + f"🔴 the gate is held {AT}\n\n"
-            + "```\nplan / dev / stacks/a and 1 more have no plan summary; fix their plans "
-            + "or re-plan\n```\n\n"
+            + "```\nshipmate / plan / dev / stacks/a and 1 more have no plan summary; fix their "
+            + "plans or re-plan\n```\n\n"
             + '🔴 stacks/a (dev): no plan summary read <a href="https://gh/c/a">plan</a>\n'
             + '🔴 stacks/b (prod): no plan summary read <a href="https://gh/run/1">plan</a>\n\n'
             + HINT,
@@ -1896,7 +1902,7 @@ def test_held_comment_is_the_whole_held_body(reason, missing, body):
     Mutations: `lang="diff"` -- every case; a fixed three-backtick fence -- `three-backticks`;
     drop `FOOTER_HINT` -- every case; drop `provenance` -- every case; label a cell `plan
     failed` -- `plan-job-failed` and `evidence-gap`."""
-    checks = {"plan / dev / stacks/a": {"html_url": "https://gh/c/a"}}
+    checks = {"shipmate / plan / dev / stacks/a": {"html_url": "https://gh/c/a"}}
     assert sc.held_comment(reason, missing, checks, RUN_URL, SHA) == body
 
 
@@ -1920,7 +1926,9 @@ def _held_main(tmp_path, monkeypatch, mode, missing=(_A_DEV,)):
     monkeypatch.setenv("SHIPMATE_HOLD_REASON", "the reason")
     monkeypatch.setenv("SHIPMATE_MISSING", json.dumps(list(missing)))
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
-    listing = '{"name": "plan / dev / stacks/a", "html_url": "https://gh/c/a", "id": 1}\n'
+    listing = (
+        '{"name": "shipmate / plan / dev / stacks/a", "html_url": "https://gh/c/a", "id": 1}\n'
+    )
     monkeypatch.setattr(sc.sys, "stdin", io.StringIO(listing))
     sc.main()
 
@@ -2491,7 +2499,8 @@ def test_a_plan_without_the_note_builds_no_check_frame(tmp_path, monkeypatch):
 #: The Build step's check-runs projection, hand-written.
 _BUILD_JQ = ".check_runs[] | {name, html_url, id, conclusion}"
 _BUILD_LISTING = (
-    '{"name": "plan / dev / a", "html_url": "https://gh/c/1", "id": 1, "conclusion": "failure"}\n'
+    '{"name": "shipmate / plan / dev / a", "html_url": "https://gh/c/1", "id": 1, '
+    '"conclusion": "failure"}\n'
 )
 
 
@@ -3292,7 +3301,7 @@ def test_every_red_conclusion_of_an_autoplan_run_counts_and_no_other():
     """Mutations: count only `failure` and `cancelled` -- `timed_out` is left out (2); drop
     `neutral` or `skipped` from the not-red conclusions -- that check counts (4)."""
     rows = [
-        _job(42, f"plan / dev-eu / s{i}", conclusion, i)
+        _job(42, f"shipmate / plan / dev-eu / s{i}", conclusion, i)
         for i, conclusion in enumerate(
             ["failure", "cancelled", "timed_out", "success", "neutral", "skipped"]
         )
@@ -3303,8 +3312,8 @@ def test_every_red_conclusion_of_an_autoplan_run_counts_and_no_other():
 def test_two_autoplan_runs_render_one_line_each_in_run_order():
     """Mutation: drop the sort -- the run listed first, 42, renders first."""
     rows = [
-        _job(42, "plan / dev-eu / stacks/app", "failure", 5),
-        _job(7, "plan / dev-eu / stacks/db", "cancelled", 2),
+        _job(42, "shipmate / plan / dev-eu / stacks/app", "failure", 5),
+        _job(7, "shipmate / plan / dev-eu / stacks/db", "cancelled", 2),
     ]
     assert _lines(rows, {7, 42}) == [_superseded(1, 7), _superseded(1, 42)]
 
@@ -3314,32 +3323,35 @@ def test_an_app_mirror_of_a_failed_cell_does_not_hide_its_failure():
     the rows with `latest_by_name(prefix="")` before `plan_jobs` selects -- the mirror wins and no
     line."""
     mirror = {
-        "name": "plan / dev-eu / stacks/app",
+        "name": "shipmate / plan / dev-eu / stacks/app",
         "html_url": "https://github.com/o/r/runs/50",
         "id": 50,
         "conclusion": "success",
     }
-    rows = [_job(42, "plan / dev-eu / stacks/app", "failure", 1), mirror]
+    rows = [_job(42, "shipmate / plan / dev-eu / stacks/app", "failure", 1), mirror]
     assert _lines(rows, {42}) == [_superseded(1, 42)]
 
 
 def test_a_rerun_attempt_that_succeeded_a_failed_name_is_not_counted():
     """Mutation: drop the newest-per-name step -- attempt 1's failure counts."""
     rows = [
-        _job(42, "plan / dev-eu / stacks/app", "failure", 1),
-        _job(42, "plan / dev-eu / stacks/app", "success", 2),
+        _job(42, "shipmate / plan / dev-eu / stacks/app", "failure", 1),
+        _job(42, "shipmate / plan / dev-eu / stacks/app", "success", 2),
     ]
     assert _lines(rows, {42}) == []
 
 
 def test_a_running_autoplan_check_is_not_counted():
     """Mutation: drop `None` from the not-red conclusions -- the null conclusion counts."""
-    assert _lines([_job(42, "plan / dev-eu / stacks/app", None, 1)], {42}) == []
+    assert _lines([_job(42, "shipmate / plan / dev-eu / stacks/app", None, 1)], {42}) == []
 
 
 def test_a_consumer_job_named_like_a_plan_cell_outside_the_autoplan_runs_is_not_counted():
     """Mutation: drop the `autoplan_ids` membership -- run 50 renders a line."""
-    rows = [_job(50, "plan / lint", "failure", 1), _job(42, "plan / dev-eu / x", "failure", 2)]
+    rows = [
+        _job(50, "shipmate / plan / lint", "failure", 1),
+        _job(42, "shipmate / plan / dev-eu / x", "failure", 2),
+    ]
     assert _lines(rows, {42}) == [_superseded(1, 42)]
 
 
@@ -3352,7 +3364,7 @@ def test_a_check_whose_url_is_no_actions_job_is_skipped():
     """Mutation: drop the `/job/<id>` tail from the pattern -- the run page row counts."""
     rows = [
         {
-            "name": "plan / dev-eu / stacks/app",
+            "name": "shipmate / plan / dev-eu / stacks/app",
             "html_url": "https://github.com/o/r/actions/runs/42",
             "id": 1,
             "conclusion": "failure",
@@ -3430,7 +3442,7 @@ def _listed(run_id):
     )
 
 
-_FAILED_42 = json.dumps(_job(42, "plan / dev-eu / stacks/app", "failure", 1)) + "\n"
+_FAILED_42 = json.dumps(_job(42, "shipmate / plan / dev-eu / stacks/app", "failure", 1)) + "\n"
 
 
 def _stub_runner(monkeypatch, *results):
@@ -3484,7 +3496,11 @@ def test_a_commanded_plan_names_every_listed_autoplan_s_red_checks_past_a_deferr
         return listing if args == _AUTOPLAN_ARGV else jobs[int(args[2].split("/")[5])]
 
     monkeypatch.setattr(sc, "_run", fake)
-    stdin = _FAILED_42 + json.dumps(_job(41, "plan / dev-eu / stacks/db", "failure", 2)) + "\n"
+    stdin = (
+        _FAILED_42
+        + json.dumps(_job(41, "shipmate / plan / dev-eu / stacks/db", "failure", 2))
+        + "\n"
+    )
     _run_main(tmp_path, monkeypatch, [], stdin=stdin)
     assert (tmp_path / "comment.md").read_text(encoding="utf-8") == (
         HEAD + f"⚪ nothing planned {MAIN_AT}\n\n" + _superseded(1, 41) + "\n" + _superseded(1, 42)
@@ -3530,7 +3546,7 @@ def test_a_head_with_no_red_plan_check_lists_no_autoplan_runs(tmp_path, monkeypa
     """Mutation: drop the red pre-filter -- the runner is called."""
     monkeypatch.setenv("SHIPMATE_ON_DEMAND", "true")
     calls = _stub_runner(monkeypatch)
-    green = json.dumps(_job(42, "plan / dev-eu / stacks/app", "success", 1)) + "\n"
+    green = json.dumps(_job(42, "shipmate / plan / dev-eu / stacks/app", "success", 1)) + "\n"
     _run_main(tmp_path, monkeypatch, [], stdin=green)
     assert calls == []
     assert capsys.readouterr().out == ""

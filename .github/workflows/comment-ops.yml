@@ -26,11 +26,12 @@ jobs:
     steps:
       - id: authz
         uses: $/actions/comment-ops
-        # `scripts/doctor`'s probes need the engine slug. `job` is unavailable in a job-level `env:`
-        # (GitHub rejects the file) and `github.action_repository` is empty for a `$/` action, so
-        # the step passes it; composite `run` steps inherit the caller's env.
+        # `scripts/doctor`'s probes need the engine slug and commit. `job` is unavailable in a
+        # job-level `env:` (GitHub rejects the file) and `github.action_*` is empty for a `$/`
+        # action, so the step passes both; composite `run` steps inherit the caller's env.
         env:
           SHIPMATE_ENGINE_REPO: ${{ job.workflow_repository }}
+          SHIPMATE_ENGINE_SHA: ${{ job.workflow_sha }}
         with:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}

@@ -1,0 +1,101 @@
+name: entry
+on:
+  workflow_call:
+    inputs:
+      runs_on: { type: string, required: true }
+    secrets:
+      SHIPMATE_APP_PRIVATE_KEY: { required: false }
+      SHIPMATE_ENCRYPTION_KEY: { required: false }
+      # Keep even without a repository secret: it passes the `<env>-plan` / `<env>-apply`
+      # environment's envelope through.
+      SHIPMATE_SECRETS: { required: false }
+# Floor, not a default to inherit from: see plan.yml.
+permissions: {}
+# A called workflow's `inputs.*` are its own: the consumer's dispatch inputs read only through
+# `github.event.inputs`, which reads under pull_request_target too and carries no declared
+# default, so an omitted key passes as `|| ''`.
+jobs:
+  plan:
+    if: (github.event_name == 'pull_request_target' && github.event.action != 'closed') || (github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'plan')
+    concurrency:
+      group: plan-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
+      # A ready run, a dispatched plan and any re-run wait for the run in flight;
+      # a push, open or reopen run cancels it.
+      cancel-in-progress: ${{ github.event_name == 'pull_request_target' && github.event.action != 'ready_for_review' && github.run_attempt == '1' }}
+    uses: ./.github/workflows/plan.yml
+    permissions: { contents: read, pull-requests: read, id-token: write }
+    secrets:
+      SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
+      SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
+      SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
+    with:
+      runs_on: ${{ inputs.runs_on }}
+  release:
+    if: github.event_name == 'pull_request_target' && github.event.action == 'closed'
+    # Its own group: the plan group cancels the run in flight.
+    concurrency:
+      group: release-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    uses: ./.github/workflows/release.yml
+    permissions: {}
+    secrets:
+      SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
+    with:
+      runs_on: ${{ inputs.runs_on }}
+  comment:
+    if: github.event_name == 'issue_comment'
+    uses: ./.github/workflows/comment-ops.yml
+    permissions: { contents: read, issues: write, pull-requests: write, actions: read }
+    secrets:
+      SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
+    with:
+      runs_on: ${{ inputs.runs_on }}
+  deploy:
+    if: github.event_name == 'push'
+    concurrency:
+      group: deploy-main
+      cancel-in-progress: false
+    uses: ./.github/workflows/deploy.yml
+    permissions: { contents: read, checks: read, pull-requests: read, actions: read, id-token: write }
+    secrets:
+      SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
+      SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
+      SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
+    with:
+      runs_on: ${{ inputs.runs_on }}
+  apply:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'apply'
+    uses: ./.github/workflows/apply.yml
+    permissions: { contents: read, checks: read, pull-requests: read, actions: read, id-token: write }
+    secrets:
+      SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
+      SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
+      SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
+    with:
+      environment: ${{ github.event.inputs.environment || '' }}
+      ref: ${{ github.event.inputs.ref || '' }}
+      pr_number: ${{ github.event.inputs.pr_number || '' }}
+      runs_on: ${{ inputs.runs_on }}
+  auto:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'auto'
+    uses: ./.github/workflows/apply.yml
+    permissions: { contents: read, checks: read, pull-requests: read, actions: read, id-token: write }
+    secrets:
+      SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
+      SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
+      SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
+    with:
+      auto: true
+      ref: ${{ github.event.inputs.ref || '' }}
+      pr_number: ${{ github.event.inputs.pr_number || '' }}
+      runs_on: ${{ inputs.runs_on }}
+  unlock:
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'unlock'
+    uses: ./.github/workflows/unlock.yml
+    permissions: { contents: read, checks: read, pull-requests: write, actions: read, id-token: write }
+    secrets:
+      SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
+    with:
+      environment: ${{ github.event.inputs.environment || '' }}
+      ref: ${{ github.event.inputs.ref || '' }}
+      runs_on: ${{ inputs.runs_on }}

@@ -68,10 +68,10 @@ def test_bot_authored_comments_are_ignored():
     assert "steps.guard.outputs.skip != 'true'" in _ACTION
 
 
-#: The one SHIPMATE_* name doctor reads that no action supplies: the workflow step that runs the
-#: action sets it from `job.workflow_repository`, a context no composite action can read
+#: The SHIPMATE_* names doctor reads that no action supplies: the workflow step that runs the
+#: action sets them from the `job` context, which no composite action can read
 #: (test_neither_doctor_step_passes_the_engine_repo).
-_NOT_SUPPLIED = {"SHIPMATE_ENGINE_REPO"}
+_NOT_SUPPLIED = {"SHIPMATE_ENGINE_REPO", "SHIPMATE_ENGINE_SHA"}
 
 
 def test_doctor_step_supplies_every_env_var_doctor_reads():
@@ -101,12 +101,14 @@ def test_summary_action_supplies_every_env_var_doctor_requires_in_annotate_mode(
 def test_neither_doctor_step_passes_the_engine_repo():
     """`github.action_repository` is empty for a `$/` action, so passing it fed doctor an empty
     slug and degraded the pin probe to "not verified" on both paths. The calling step supplies
-    the slug from `job.workflow_repository` instead
+    the slug and commit from the `job` context instead
     (test_engine_self_reference.py::test_the_doctor_steps_pass_the_engine_repository); an action
-    re-introducing the variable would shadow it.
-    Mutation: add `SHIPMATE_ENGINE_REPO:` back to either action."""
-    assert "SHIPMATE_ENGINE_REPO" not in _ACTION
-    assert "SHIPMATE_ENGINE_REPO" not in _SUMMARY_ACTION
+    setting either variable would shadow the step's value.
+    Mutations: add `SHIPMATE_ENGINE_REPO:` back to either action; add `SHIPMATE_ENGINE_SHA:` to
+    either action."""
+    for name in _NOT_SUPPLIED:
+        assert name not in _ACTION, name
+        assert name not in _SUMMARY_ACTION, name
 
 
 def test_doctor_runs_in_report_mode_with_the_app_token():

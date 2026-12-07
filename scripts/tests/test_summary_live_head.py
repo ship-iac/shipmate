@@ -1,7 +1,7 @@
 """A plan run whose pull request moved past its head dispatches `shipmate plan` for the live head
 when that head is not a draft and no run of it planned or is about to: no autoplan run that is
-unfinished or succeeded with its `plan / detect` succeeded, and no other live `shipmate plan` run
-of the pull request. The re-lists' sleeps are skipped (`PYTHON3_SHIM_NO_SLEEP`).
+unfinished or succeeded with its `shipmate / plan / detect` succeeded, and no other live `shipmate
+plan` run of the pull request. The re-lists' sleeps are skipped (`PYTHON3_SHIM_NO_SLEEP`).
 
 The steps run for real with `_loader.write_python3_shim`'s `python3` running the real
 `gate-status replan` and `dispatch-body`. Each step's environment is its parsed `env:` mapping
@@ -68,7 +68,9 @@ REPLAN_READS = [
     *DISPATCH_LISTS,
 ]
 JOBS_READ = ["api", "repos/acme/demo/actions/runs/7/jobs?filter=latest&per_page=100&page=1"]
-ZERO_CELL_JOBS = pathlib.Path(__file__).parent / "fixtures" / "jobs-zero-cell.json"
+#: Synthetic, no router capture of this shape: the raw zero-cell capture with the `shipmate / `
+#: segment added to every job name.
+ZERO_CELL_JOBS = pathlib.Path(__file__).parent / "fixtures" / "jobs-zero-cell-router.json"
 DISPATCH_POST = [
     "api",
     "-X",
@@ -295,8 +297,8 @@ def test_a_live_head_without_a_live_autoplan_is_planned_on_demand(tmp_path, runs
 )
 def test_a_live_head_with_a_live_or_planned_autoplan_is_not_planned(tmp_path, run, reads, log):
     """A duplicate plan would write newer plan records under a waiting auto apply. The
-    succeeded run's jobs are the zero-cell capture: its `plan / detect` succeeded. Mutation:
-    never block a completed run -- succeeded dispatches."""
+    succeeded run's jobs are the zero-cell capture: its `shipmate / plan / detect` succeeded.
+    Mutation: never block a completed run -- succeeded dispatches."""
     stdout, stderr, calls, outputs = _run(tmp_path, runs=(run,))
     assert (calls, outputs, stdout) == ([PULL_READ, RUNS_LIST, *reads], {}, "")
     assert stderr.splitlines() == [f"pull request #42 moved to {LIVE}, {log}; nothing dispatched"]

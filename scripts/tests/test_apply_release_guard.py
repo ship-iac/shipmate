@@ -79,7 +79,11 @@ def guard(monkeypatch, keys, counts, n):
     return None
 
 
-@pytest.mark.parametrize("prefix", [APPLY, DEPLOY])
+@pytest.mark.parametrize(
+    "prefix",
+    [APPLY, DEPLOY, "shipmate / apply / run / waves", "shipmate / deploy / waves"],
+    ids=["apply", "deploy", "entry-apply", "entry-deploy"],
+)
 def test_a_healthy_second_stage_passes_under_either_prefix(monkeypatch, listing, prefix):
     """Keys keep gaps (`L0-W0`, `L0-W3`); the guard counts by key, not index. Mutation: do not
     strip the own key (pass the whole `level_of` name to `guard_verdict`) -> refused."""

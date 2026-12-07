@@ -9,6 +9,7 @@ The gate conditions are fed from `gate-state.decide`'s real outputs, so a change
 import base64
 import json
 import os
+import pathlib
 import re
 import sys
 
@@ -1098,12 +1099,18 @@ _NO_AUTO = "no changed cell is in an apply_mode auto environment"
 
 
 def _defer_jobs(run_id, status, conclusion=None, **extra):
-    """The jobs listing of autoplan run `run_id` with a `plan / defer` job `status`
+    """The jobs listing of autoplan run `run_id` with a `shipmate / plan / defer` job `status`
     `conclusion`, plus the keys `extra`, added."""
     listing = json.loads(plan_jobs(run_id))
     listing["jobs"].append(
         listing["jobs"][0]
-        | {"id": 1, "name": "plan / defer", "status": status, "conclusion": conclusion, **extra}
+        | {
+            "id": 1,
+            "name": "shipmate / plan / defer",
+            "status": status,
+            "conclusion": conclusion,
+            **extra,
+        }
     )
     listing["total_count"] += 1
     return json.dumps(listing)
@@ -1423,3 +1430,26 @@ def test_a_failed_autoplan_listing_after_a_change_is_known_replies(tmp_path):
             "could not be read; comment `shipmate apply`"
         ),
     ]
+
+
+def test_a_newer_authorizer_that_predates_the_entry_point_exits_unread(monkeypatch, capsys):
+    """Authorizer 1002, newer than this run 1001, lists the raw draft-skipped capture's jobs,
+    named before the entry point: `_ready_run` cannot tell whether it took over, so `_listed`
+    exits `UNREAD`, the fail-closed side (the composite replies that no auto apply started).
+    Mutation: drop the `outside_entry` check from `_ready_run` -- no `shipmate / plan / defer`
+    reads as not taken over and it exits `REFUSED`, red."""
+    raw = (pathlib.Path(__file__).parent / "fixtures" / "jobs-draft-skipped.json").read_text(
+        encoding="utf-8"
+    )
+    monkeypatch.setattr(ad.ag, "auto_source", lambda *_, **__: ({"id": 1000}, {"id": 1002}))
+    monkeypatch.setattr(ad, "_run", lambda args: raw)
+    with pytest.raises(SystemExit) as exc:
+        ad._authorizer("acme/demo", HEAD_SHA, "1000", "1001")
+    assert exc.value.code == ad.UNREAD
+    assert capsys.readouterr().err == (
+        f"::error::the autoplan runs of {HEAD_SHA} could not be read (the jobs of autoplan run "
+        "1002 are not named under the `shipmate` entry job: it predates the entry point or its "
+        "caller is not the published one; push a commit to re-plan; if a run created after the "
+        "re-pin is refused too, `shipmate.yml` is not the published file: take it with "
+        "`scripts/repin <consumer> <tag> --write-fence` and push)\n"
+    )

@@ -65,6 +65,7 @@ _APP_KEY_ENCRYPTION_KEY_AND_SECRETS = {**_APP_KEY_AND_ENCRYPTION_KEY, **_CONSUME
 #: is the entry taking no consumer envelope. Every other callee runs a cell, and
 #: `SHIPMATE_SECRETS` is how a consumer's own secrets reach it.
 ENGINE_CALL_SECRETS = {
+    "entry.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "plan.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "drift.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "comment-ops.yml": _APP_KEY,

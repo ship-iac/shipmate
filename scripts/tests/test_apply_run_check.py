@@ -134,7 +134,7 @@ def _plan_finish(
     }
 
 
-#: A plan start's completion of the check it created after `plan / summary` ended.
+#: A plan start's completion of the check it created after `shipmate / plan / summary` ended.
 _LATE = {
     "status": "completed",
     "conclusion": "neutral",
@@ -230,7 +230,7 @@ def gh(monkeypatch, tmp_path):
         post=None,
         created={"id": 500},
         output=output,
-        jobs=[{"name": "plan / summary", "status": "in_progress"}],
+        jobs=[{"name": "shipmate / plan / summary", "status": "in_progress"}],
         job_reads=[],
     )
 
@@ -314,10 +314,10 @@ def test_plan_start_sweeps_then_creates_the_plan_check(gh, capsys):
 @pytest.mark.parametrize(
     "jobs",
     [
-        [{"name": "plan / summary", "status": "completed"}],
+        [{"name": "shipmate / plan / summary", "status": "completed"}],
         [
-            {"name": "plan / progress", "status": "in_progress"},
-            {"name": "plan / summary", "status": "completed"},
+            {"name": "shipmate / plan / progress", "status": "in_progress"},
+            {"name": "shipmate / plan / summary", "status": "completed"},
         ],
     ],
 )
@@ -341,8 +341,8 @@ def test_a_late_plan_start_sweeps_and_creates_no_check(gh, capsys, jobs):
 @pytest.mark.parametrize(
     "jobs",
     [
-        [{"name": "plan / summary", "status": "in_progress"}],
-        [{"name": "plan / summary", "status": "queued"}],
+        [{"name": "shipmate / plan / summary", "status": "in_progress"}],
+        [{"name": "shipmate / plan / summary", "status": "queued"}],
         [{"name": "summary", "status": "completed"}],
         [],
     ],
@@ -369,8 +369,8 @@ def test_a_summary_that_ends_while_the_check_is_created_completes_it(gh, status,
     completed it, and that ending stands. Mutations: drop the recheck -- no read or PATCH; drop
     the status read -- the second case PATCHes check 500."""
     gh.job_reads = [
-        [{"name": "plan / summary", "status": "in_progress"}],
-        [{"name": "plan / summary", "status": "completed"}],
+        [{"name": "shipmate / plan / summary", "status": "in_progress"}],
+        [{"name": "shipmate / plan / summary", "status": "completed"}],
     ]
     gh.runs = {"500": status}
     gh.listings = [[]]
@@ -398,8 +398,8 @@ def test_a_late_end_takes_the_summary_jobs_conclusion(gh, conclusion, body):
     """Mutations: a fixed `neutral` -- the first two cases; map only `failure` -- the second;
     `failure` for any conclusion -- the third."""
     gh.job_reads = [
-        [{"name": "plan / summary", "status": "in_progress"}],
-        [{"name": "plan / summary", "status": "completed", "conclusion": conclusion}],
+        [{"name": "shipmate / plan / summary", "status": "in_progress"}],
+        [{"name": "shipmate / plan / summary", "status": "completed", "conclusion": conclusion}],
     ]
     gh.runs = {"500": "in_progress"}
     gh.listings = [[]]
@@ -415,7 +415,7 @@ def test_a_succeeded_finisher_step_counts_while_its_job_runs_post_steps(gh, conc
     """The summary job reads `in_progress` through its post-steps after its finisher step ended;
     a skipped or failed finisher leaves the check to `gate-hold`. Mutations: read the job status
     only -- the first case; count any completed finisher -- the last two."""
-    summary = {"name": "plan / summary", "status": "in_progress"}
+    summary = {"name": "shipmate / plan / summary", "status": "in_progress"}
     step = {"name": "End the plan run check", "status": "completed", "conclusion": conclusion}
     gh.job_reads = [
         [{**summary, "steps": [{"name": "End the plan run check", "status": "queued"}]}],

@@ -13,10 +13,9 @@ else.
 Reads the check-runs of the run's OWN commit as JSON Lines on stdin (as emitted
 by `gh api --paginate ... --jq '.check_runs[]'`) and keeps the COMPLETED ones in
 this run's check suite. `completed` excludes this job's own still-running check,
-and the `plan / ` prefix excludes the consumer file's sibling jobs, which
-complete as `skipped` in the same suite. That prefix is the caller job's contract
-name, which `shipmate doctor` reports on and `CONTRACT.md` §Check names states --
-not a name each consumer chooses freely.
+and the `shipmate / plan / ` prefix excludes the entry workflow's sibling jobs,
+which complete as `skipped` in the same suite. That prefix is the consumer's entry
+job id and `entry.yml`'s `plan` job id, not a name each consumer chooses freely.
 
 Nothing author-controlled is copied. The output is a fixed line plus the link
 back to the original check, whose step summary is where the plan text lives.
@@ -49,9 +48,9 @@ _PROGRESS_JOB = ag.CALLER_PREFIX + "progress"
 
 
 def bodies(lines, suite_id, head_sha):
-    """One POST body per completed `plan / ` check-run of `suite_id` other than
-    `plan / progress`, aimed at `head_sha`. Both conditions: a completed check named outside that
-    namespace is one of the consumer file's skipped router jobs, not a cell.
+    """One POST body per completed `shipmate / plan / ` check-run of `suite_id` other than
+    `shipmate / plan / progress`, aimed at `head_sha`. Both conditions: a completed check named
+    outside that namespace is one of the consumer file's skipped router jobs, not a cell.
 
     An empty or non-decimal `suite_id` is refused rather than treated as "match
     everything": a run whose suite could not be identified would otherwise
@@ -70,7 +69,7 @@ def bodies(lines, suite_id, head_sha):
         if run.get("status") != "completed":
             continue
         # A job with a false `if:` still completes as a `skipped` check-run in this same
-        # suite, named by the caller job alone; the prefix is what tells those apart from
+        # suite, named by its entry-workflow job alone; the prefix is what tells those apart from
         # the engine's own cell checks.
         name = run.get("name", "")
         if not name.startswith(ag.CALLER_PREFIX) or name == _PROGRESS_JOB:

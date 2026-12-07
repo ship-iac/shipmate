@@ -34,15 +34,13 @@ Probes:
 - secrets held by each declared plan environment.
 - the consumer's workflow files parse as YAML; the other workflow probes skip one that does
   not.
-- engine action-pin freshness in the consumer's workflow files.
+- engine pins in the consumer's workflow files: fresh, and all at one engine commit.
 - `pull_request_target` triggers in the consumer's workflow files.
-- the consumer's `shipmate.yml`: the plan-calling job named `plan`, or the plan
-  cell checks are not `plan / <env> / <stack>`; the `workflow_dispatch` trigger
-  every commented verb needs, with its five inputs; the `unlock` job's `pull-requests: write`
-  grant; and one job per engine reusable
-  workflow, each with the `if:` that selects it — a wrong one sends a verb nowhere
-  and its run completes green with every job skipped; and no call of `drift.yml`,
-  which runs from its own workflow file.
+- the consumer's `shipmate.yml`: one job, `shipmate`, calling the engine's `entry.yml`;
+  the `workflow_dispatch` trigger every commented verb needs, with its five inputs; the
+  `pull_request_target` types and the `run-name`; no call of `drift.yml`, which runs from its
+  own workflow file; and, while it pins the engine commit doctor runs from, the whole file
+  against the fence that commit publishes.
 - the environment table at the commit under examination: `.github/shipmate-config.yml`
   parses and passes the checks a file can be judged on by itself, before it merges
   to the default branch execution reads it from.
@@ -1211,7 +1209,8 @@ def _latest_release_sha(slug):
 
 def _pin_warnings(ctx):
     """Engine action pins in the consumer's workflow files at the commit under examination
-    that differ from the engine's latest release. The engine's owner/repo comes from
+    that differ from each other (`_pin_agreement`, read first and whatever the release read
+    gives) or from the engine's latest release. The engine's owner/repo comes from
     `ctx["engine_repo"]`, which the step that runs this action passes in from
     `job.workflow_repository` — shipmate never hardcodes an org. Either precondition
     missing, or an unreadable listing, file or release, degrades to a NOTICE rather than an
@@ -1229,6 +1228,7 @@ def _pin_warnings(ctx):
         lambda doc, name: _pin_findings(doc, name, ctx, pins),
         PIN_UNREADABLE,
     )
+    out += _pin_agreement(ctx, ref, pins)
     if not pins:
         return out
     slug = ctx["engine_repo"]
@@ -1256,6 +1256,38 @@ def _pin_warnings(ctx):
 
 
 _pin_warnings.parses_yaml = True
+
+
+def _pin_agreement(ctx, ref, pins):
+    """One WARNING when the SHA pins of `pins` ({(file, sha)}, drift files included) hold more
+    than one commit: `shipmate.yml` and a drift file at different engine commits run two
+    engines' rules against one repository. Without that, one NOTICE when a workflow file could
+    not be parsed, since its pins are unknown; an unreadable one is `_scan_workflow_docs`'
+    notice already."""
+    if len({sha for _, sha in pins}) > 1:
+        listed = ", ".join(f"`{f}` at `{sha[:7]}`" for f, sha in sorted(pins))
+        return [
+            (
+                WARNING,
+                (
+                    f"The engine pins disagree: {listed}. Pin every workflow file to one engine "
+                    "commit (docs/releasing.md, Re-pin a consumer)."
+                ),
+            )
+        ]
+    files = _workflow_files(ctx, ref) or ()
+    unknown = [name for name, text, doc, _ in files if text is not None and doc is None]
+    if unknown:
+        return [
+            (
+                NOTICE,
+                (
+                    f"engine pin agreement not verified: `{unknown[0]}` could not be read as "
+                    "a workflow mapping."
+                ),
+            )
+        ]
+    return []
 
 
 FORK_TRIGGER_UNREADABLE, FORK_TRIGGER_NO_COMMIT = _unverified("`pull_request_target` triggers")
@@ -1321,13 +1353,13 @@ def _fork_trigger_warnings(ctx):
     misconfiguration on that page an outside contributor can reach without push
     access.
 
-    The consumer's `shipmate.yml` is on this trigger by design and stays exempt. Its
-    comment-ops, deploy, apply, auto and unlock jobs' `if:` expressions are false under
-    `pull_request_target`, so those jobs do not run, and a job that does not run binds no
-    environment and is handed no token. Its `plan` and `release` jobs do run, and bind
-    `shipmate-engine` only in engine jobs that check out no pull request content: `release`
-    has no checkout at all and only deletes lock refs. `_shipmate_yml_warnings` is what
-    watches those seven `if:` expressions.
+    The consumer's `shipmate.yml` is on this trigger by design and stays exempt. Its one job
+    calls `entry.yml`, whose comment, deploy, apply, auto and unlock jobs' `if:` expressions
+    are false under `pull_request_target`, so those jobs do not run, and a job that does not
+    run binds no environment and is handed no token. Its `plan` and `release` jobs do run,
+    and bind `shipmate-engine` only in engine jobs that check out no pull request content:
+    `release` has no checkout at all and only deletes lock refs. `test_entry_workflow.py`
+    pins those `if:` expressions, and `_shipmate_yml_warnings` the one-job shape.
 
     Reads the consumer's workflow files at the commit under examination
     (`_contents_ref`): a pull request that *removes* the trigger must not still
@@ -1370,49 +1402,6 @@ def _fork_trigger_warnings(ctx):
 
 
 _fork_trigger_warnings.parses_yaml = True
-
-
-_SHIM_JOB_NAME = "plan"
-
-
-def _shim_job_name_finding(doc, name, engine):
-    """The calling job's display name, or [] when it is `plan` or the file
-    calls the engine's plan workflow nowhere.
-
-    A job not named `plan` still plans correctly, and its plan comment loses every
-    per-cell deep link. GitHub names a called workflow's check runs `<caller job> / <callee
-    job>`, so the plan cell checks are `plan / <env> / <stack>` only when that job
-    carries that name. `scripts/summary-comment` resolves each cell line's `plan` link by
-    that exact name and falls back to the workflow-run URL on a miss — so the failure is a
-    silently degraded comment, not an error anyone sees.
-
-    An absent `name:` is not a finding — GitHub displays the job id then, so a job written
-    `jobs:` / `  plan:` / `    uses: …` produces the same check names as the documented
-    shape. Only the job's own `name:` is read, so a `name:` under `with:` cannot stand in
-    for one.
-
-    A file calling no `plan.yml` of `engine` draws nothing here: that absence is
-    `_routing_finding`'s missing-job finding."""
-    calls = _engine_calls(doc, engine, "plan.yml")
-    if not calls:
-        return []
-    job_id, job = calls[0]
-    if str(_scalar(job.get("name")) or job_id) == _SHIM_JOB_NAME:
-        return []
-    # `name` is the engine's own file name, never repository data.
-    return [
-        (
-            WARNING,
-            _Rendered(
-                f"`{name}`'s calling job is not named `{_SHIM_JOB_NAME}`. GitHub names a called "
-                "workflow's check runs `<caller job> / <callee job>`, so this repository's plan "
-                f"cell checks are not `{_SHIM_JOB_NAME} / <env> / <stack>`. The plan runs and "
-                "the gate is unaffected; what is lost is every `plan` link in the plan comment, "
-                "which falls back to the workflow-run page instead of the cell's own check. "
-                f"Rename the job `{_SHIM_JOB_NAME}` (docs/getting-started.md)."
-            ),
-        )
-    ]
 
 
 #: Every input `scripts/dispatch-body` can name. An input the file does not declare is
@@ -1538,209 +1527,6 @@ def _dispatch_wiring_finding(doc, name):
     return _dispatch_input_findings(_mapping(trigger.get("inputs")), name)
 
 
-#: The callee and whole `if:` of each job of `shipmate.yml`, keyed by job id: `apply` and
-#: `auto` both call `apply.yml`. The consumer owns these seven expressions and
-#: `docs/getting-started.md` publishes them; a wrong one routes a verb nowhere and its
-#: dispatched run completes with every job skipped, which reads as success everywhere. Compared
-#: whole — normalised only for an enclosing quote pair, the optional `${{ }}` wrapper and
-#: whitespace — because a subset check would bless `github.event_name == 'workflow_dispatch'`
-#: alone, which sends every verb to every job.
-ROUTING_IFS = {
-    "plan": (
-        "plan.yml",
-        (
-            "(github.event_name == 'pull_request_target' && github.event.action != 'closed') || "
-            "(github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'plan')"
-        ),
-    ),
-    "release": (
-        "release.yml",
-        "github.event_name == 'pull_request_target' && github.event.action == 'closed'",
-    ),
-    "comment-ops": ("comment-ops.yml", "github.event_name == 'issue_comment'"),
-    "deploy": ("deploy.yml", "github.event_name == 'push'"),
-    "apply": ("apply.yml", "github.event_name == 'workflow_dispatch' && inputs.verb == 'apply'"),
-    "auto": ("apply.yml", "github.event_name == 'workflow_dispatch' && inputs.verb == 'auto'"),
-    "unlock": (
-        "unlock.yml",
-        "github.event_name == 'workflow_dispatch' && inputs.verb == 'unlock'",
-    ),
-}
-
-
-def _normalize_if(value):
-    """An `if:` expression reduced to its comparable form: an enclosing pair of quotes
-    dropped, then an enclosing `${{ }}` dropped, then every run of whitespace collapsed.
-
-    Both wrappers are optional in GitHub's own syntax and the published files use neither,
-    so a consumer who writes `if: ${{ ... }}` — the shape `docs/getting-started.md` shipped
-    before this file existed — must not be reported for a difference that is not one.
-
-    Only a MATCHING enclosing pair of quotes is dropped: six of the seven expressions end
-    in a `'`, and stripping quote characters off both ends would mangle every one of them
-    on both sides of the comparison, which stays green while the message is wrong."""
-    v = value.strip()
-    if len(v) > 1 and v[0] == v[-1] and v[0] in "\"'":
-        v = v[1:-1].strip()
-    if v.startswith("${{") and v.endswith("}}"):
-        v = v[3:-2]
-    return " ".join(v.split())
-
-
-def _routing_finding(doc, name, engine):
-    """One finding per `ROUTING_IFS` job the file lacks or selects by another `if:`, then one per
-    other job calling one of those engine workflows.
-
-    One file gates seven jobs on the event, and a wrong gate is silent in both directions: a
-    dispatched verb whose job never runs completes green with nothing done, and a job whose
-    `if:` is too wide runs on an event it was never meant to see. Nothing else observes this.
-    `actions/dispatch` sees an accepted dispatch; the run page shows six skipped jobs beside
-    the one that ran, which is what a healthy run also shows. Jobs are identified by id because
-    two of them call `apply.yml`; an extra caller either runs the work twice or is unreachable."""
-    out = []
-    for job_id, (callee, expected) in ROUTING_IFS.items():
-        job = dict(_engine_calls(doc, engine, callee)).get(job_id)
-        if job is None:
-            out.append(
-                (
-                    WARNING,
-                    (
-                        f"`{name}` has no `{job_id}` job calling the engine's `{callee}`. The verb "
-                        "or event it serves reaches nothing, and its run completes with every job "
-                        "skipped, which reads as success everywhere. Add the published "
-                        f"`{job_id}` job (docs/getting-started.md)."
-                    ),
-                )
-            )
-            continue
-        found = job.get("if")
-        if found is None:
-            out.append(
-                (
-                    WARNING,
-                    (
-                        f"`{name}`'s `{job_id}` job declares no `if:`, so it runs on every one of "
-                        "this file's triggers: a `push` starts a plan and an `issue_comment` "
-                        f"starts an apply. Add `if: {expected}` (docs/getting-started.md)."
-                    ),
-                )
-            )
-        elif _scalar(found) is None:
-            out.append(
-                (
-                    WARNING,
-                    (
-                        f"`{name}`'s `{job_id}` job has an `if:` that is not a single expression. "
-                        f"Write `if: {expected}` (docs/getting-started.md)."
-                    ),
-                )
-            )
-        elif _normalize_if(str(_scalar(found))) != _normalize_if(expected):
-            out.append(
-                (
-                    WARNING,
-                    (
-                        f"`{name}`'s `{job_id}` job is selected by "
-                        f"`{_normalize_if(str(_scalar(found)))}`, "
-                        f"not `{_normalize_if(expected)}`. A wrong "
-                        "expression routes a verb nowhere and its dispatched run completes with "
-                        "every job skipped, which reads as success everywhere "
-                        "(docs/getting-started.md)."
-                    ),
-                )
-            )
-    return out + _extra_caller_findings(doc, name, engine)
-
-
-#: The `with:` the published `auto` job passes `apply.yml`, beside `runs_on`, which is the
-#: consumer's runner and any value. Without `auto: true` the App's dispatch would run as a bare
-#: apply; `apply.yml`'s `guard` refuses it, so every `auto` run fails.
-AUTO_WITH = {"auto": True, "ref": "${{ inputs.ref }}", "pr_number": "${{ inputs.pr_number }}"}
-
-
-def _normalize_with(value):
-    """A `with:` value with whitespace collapsed, and inside `${{ }}` trimmed to one space."""
-    if not isinstance(value, str):
-        return value
-    v = " ".join(value.split())
-    m = re.fullmatch(r"\$\{\{\s*(.*?)\s*\}\}", v)
-    return f"${{{{ {m[1]} }}}}" if m else v
-
-
-def _auto_with_finding(doc, name, engine):
-    """One finding when the `auto` job's `with:` is not `AUTO_WITH` plus an optional
-    `runs_on`, compared whole and naming each key that is missing, different or extra. A file
-    without the job draws nothing here: that is `_routing_finding`'s."""
-    job = dict(_engine_calls(doc, engine, "apply.yml")).get("auto")
-    if job is None:
-        return []
-    found = _mapping(job.get("with"))
-    wrong = [k for k, v in AUTO_WITH.items() if _normalize_with(_scalar(found.get(k))) != v]
-    wrong += [str(k) for k in found if k not in AUTO_WITH and k != "runs_on"]
-    if not wrong:
-        return []
-    return [
-        (
-            WARNING,
-            (
-                f"`{name}`'s `auto` job does not pass `apply.yml` the published `with:`: "
-                f"{_and_list(wrong)} differ. Without `auto: true` the autoplan's dispatch is "
-                "refused by `apply.yml`'s `guard`, so no `apply_mode: auto` environment applies. "
-                "Write `auto: true`, `ref: ${{ inputs.ref }}`, "
-                "`pr_number: ${{ inputs.pr_number }}` and `runs_on: *runner` "
-                "(docs/getting-started.md)."
-            ),
-        )
-    ]
-
-
-def _unlock_grant_finding(doc, name, engine):
-    """One finding when the `unlock` job does not grant `unlock.yml` `pull-requests: write`, which
-    its `guard` job requests to mark the command started and its `result` job to post the unlock
-    reply; `write-all` grants it. A job without its own `permissions:` takes the workflow's. A
-    file without the job draws nothing here: that is `_routing_finding`'s."""
-    job = dict(_engine_calls(doc, engine, "unlock.yml")).get("unlock")
-    if job is None:
-        return []
-    grant = job["permissions"] if "permissions" in job else doc.get("permissions")
-    if grant == "write-all" or _mapping(grant).get("pull-requests") == "write":
-        return []
-    return [
-        (
-            WARNING,
-            (
-                f"`{name}`'s `unlock` job does not grant `pull-requests: write`. A called "
-                "workflow's jobs are capped by the calling job's permissions, and `unlock.yml`'s "
-                "`guard` (the 🚀 reaction) and `result` (the unlock reply) request it, so every "
-                "unlock run dies at startup with no job and no log. "
-                "Copy the published `permissions:` block whole (docs/getting-started.md)."
-            ),
-        )
-    ]
-
-
-def _extra_caller_findings(doc, name, engine):
-    """One finding per job calling a `ROUTING_IFS` callee under an id the table does not route
-    to it."""
-    out = []
-    for callee in dict.fromkeys(c for c, _ in ROUTING_IFS.values()):
-        routed = [j for j, (c, _) in ROUTING_IFS.items() if c == callee]
-        out += [
-            (
-                WARNING,
-                (
-                    f"`{name}`'s `{job_id}` job calls the engine's `{callee}`, which the "
-                    f"published file calls only from {_and_list(routed)}: either the work runs "
-                    "twice or the job is unreachable. Remove it, or give it its published id "
-                    "(docs/getting-started.md)."
-                ),
-            )
-            for job_id, _ in _engine_calls(doc, engine, callee)
-            if job_id not in routed
-        ]
-    return out
-
-
 #: The `pull_request_target` types `docs/getting-started.md`'s fence declares, each with what a
 #: file lacking it loses. A missing type is silent: its event starts no run at all.
 PR_TARGET_TYPES = {
@@ -1797,12 +1583,6 @@ RUN_NAME = (
     "|| github.event_name == 'pull_request_target' && 'plan' "
     "|| github.event_name == 'issue_comment' && 'comment' || 'deploy') }}"
 )
-#: The `plan` job `concurrency` `docs/getting-started.md` publishes.
-PLAN_CONCURRENCY = {
-    "group": "plan-${{ github.event.pull_request.number || github.event.inputs.pr_number }}",
-    "cancel-in-progress": "${{ github.event_name == 'pull_request_target'"
-    " && github.event.action != 'ready_for_review' && github.run_attempt == '1' }}",
-}
 #: A single-quoted expression literal. An escaped quote (`''`) splits one literal into two
 #: adjacent ones, which leaves the same text outside them.
 _QUOTED = re.compile(r"('[^']*')")
@@ -1841,44 +1621,15 @@ def _run_name_finding(doc, name):
     ]
 
 
-def _plan_concurrency_finding(doc, name, engine):
-    """One finding when the job calling the engine's `plan.yml` has a `concurrency` that is not
-    `PLAN_CONCURRENCY`, each value compared once `_normalize_expr`ed."""
-
-    def published(found):
-        return (
-            isinstance(found, dict)
-            and found.keys() == PLAN_CONCURRENCY.keys()
-            and all(
-                isinstance(found[k], str) and _normalize_expr(found[k]) == _normalize_expr(v)
-                for k, v in PLAN_CONCURRENCY.items()
-            )
-        )
-
-    if all(published(job.get("concurrency")) for _, job in _engine_calls(doc, engine, "plan.yml")):
-        return []
-    return [
-        (
-            WARNING,
-            (
-                f"`{name}`'s `plan` job `concurrency` is not the published one, so a re-run of a "
-                "plan run cancels the plan run in flight instead of waiting, and a `shipmate plan` "
-                "over a failed autoplan ends cancelled. Re-pin the file with the engine's "
-                "`scripts/repin` and its `--write-fence` flag, after reading the diff it prints "
-                "(docs/getting-started.md)."
-            ),
-        )
-    ]
-
-
 _SHIPMATE_YML = f"{_WORKFLOWS_DIR}/shipmate.yml"
 SHIPMATE_YML_UNREADABLE, SHIPMATE_YML_NO_COMMIT = _unverified(
-    "the workflow file's job name, dispatch wiring, event routing, concurrency and drift call",
+    "the workflow file's shape, dispatch wiring, trigger types, run name, drift call and "
+    "published-fence comparison",
     _SHIPMATE_YML,
 )
-# Dispatch wiring reads no engine slug, so it is not in this subject.
+# Dispatch wiring, trigger types and run name read no engine slug, so they are not in this subject.
 SHIPMATE_YML_NO_ENGINE = _no_engine(
-    "the workflow file's job name, event routing, concurrency and drift call"
+    "the workflow file's shape, drift call and published-fence comparison"
 )
 
 
@@ -1888,28 +1639,175 @@ SHIPMATE_YML_CALLS_DRIFT = (
         "`shipmate.yml` calls the engine's `drift.yml`. A drift job there runs on that file's "
         "triggers: with no `if:`, on every pull request, comment, push and dispatched verb. Move "
         "the drift job to a workflow file of its own, and drop the `schedule` trigger and the "
-        "`drift` verb option from `shipmate.yml` (docs/drift.md)."
+        "`drift` verb option from `shipmate.yml` (docs/drift.md). Until it moves, every gate "
+        "refresh and `auto` apply refuses, since its jobs are listed outside the `shipmate` entry "
+        "job."
     ),
 )
+_ENTRY_JOB = ag.ENTRY_JOB
+_REPIN = _Rendered("`scripts/repin <consumer> <tag> --write-fence`")
+SHIPMATE_YML_NO_ENGINE_CALL = (
+    WARNING,
+    _Rendered(
+        "`shipmate.yml` calls no engine workflow, so no pull request is planned and no comment "
+        f"is answered. Take the published file with {_REPIN} (docs/getting-started.md)."
+    ),
+)
+#: Stands in for a masked value: unlike None, no parsed value equals it.
+_MASK = object()
+#: The engine checkout this script runs from, whose `docs/getting-started.md` holds the fence.
+_ENGINE_TREE = pathlib.Path(__file__).resolve().parents[1]
+_FENCE_DIFF_LINES = 6
+
+
+def _engine_workflow_calls(doc, engine):
+    """The callee of every job or step `uses:` in `doc` naming a reusable workflow of
+    `engine`, at any ref."""
+    call = re.compile(rf"{_engine_slug(engine)}/\.github/workflows/([^@]+)@.+")
+    found = (call.fullmatch(str(_scalar(site.get("uses")))) for site in _call_sites(doc))
+    return [m[1] for m in found if m]
+
+
+def _shape_findings(doc, name, engine):
+    """One WARNING per way `doc` is not one job, `shipmate`, calling the engine's `entry.yml`
+    at any ref: no such job, a `name:` on it other than its id, and each other job, a
+    `drift.yml` caller aside (`SHIPMATE_YML_CALLS_DRIFT` owns that one). A file calling no
+    engine workflow at all is one WARNING instead."""
+    if not _engine_workflow_calls(doc, engine):
+        return [SHIPMATE_YML_NO_ENGINE_CALL]
+    out = []
+    if _ENTRY_JOB not in dict(_engine_calls(doc, engine, "entry.yml")):
+        out.append(
+            (
+                WARNING,
+                _Rendered(
+                    f"`{name}` has no `{_ENTRY_JOB}` job calling the engine's `entry.yml`, so "
+                    "no event reaches the engine through it. Take the published file with "
+                    f"{_REPIN} (docs/getting-started.md)."
+                ),
+            )
+        )
+    entry = _mapping(_mapping(doc.get("jobs")).get(_ENTRY_JOB))
+    if "name" in entry and entry["name"] != _ENTRY_JOB:
+        out.append(
+            (
+                WARNING,
+                _Rendered(
+                    f"`{name}`'s `{_ENTRY_JOB}` job has a `name:`, which renames every engine "
+                    "job under it, so every engine reader of its runs' jobs refuses: no gate "
+                    "refresh and no `auto` apply. Take the published file with "
+                    f"{_REPIN} (docs/getting-started.md)."
+                ),
+            )
+        )
+    drift = dict(_engine_calls(doc, engine, "drift.yml"))
+    out += [
+        (
+            WARNING,
+            _Rendered(
+                f"`{name}`'s `{_md_escape(str(job_id))}` job is not in the published file, "
+                f"which holds one job, `{_ENTRY_JOB}`: a second engine call runs the work twice, "
+                "and any other job runs on every shipmate event. Remove it, or take the published "
+                f"file with {_REPIN} (docs/getting-started.md)."
+            ),
+        )
+        for job_id, _ in _jobs(doc)
+        if job_id != _ENTRY_JOB and job_id not in drift
+    ]
+    return out
+
+
+def _masked(doc):
+    """`doc` with `jobs.shipmate`'s whole `uses` and a non-empty string `with.runs_on`
+    replaced, copying only that path: the parse is shared with the other probes."""
+    job = _mapping(_mapping(doc.get("jobs")).get(_ENTRY_JOB))
+    if not job:
+        return doc
+    job = {**job, "uses": _MASK}
+    runs_on = _mapping(job.get("with")).get("runs_on")
+    if isinstance(runs_on, str) and runs_on:
+        job["with"] = {**job["with"], "runs_on": _MASK}
+    return {**doc, "jobs": {**doc["jobs"], _ENTRY_JOB: job}}
+
+
+def _fence_skipped(name, why):
+    return (NOTICE, f"`{name}` was not compared with the published fence: {why}.")
+
+
+def _fence_findings(text, doc, name, ctx):
+    """One WARNING when `doc` differs from the fence this engine commit publishes, rendered
+    for the repository's default branch, compared parsed and whole: comments, quoting and key
+    order do not count. The `shipmate` job's `uses` (slug case and forks vary;
+    `_shape_findings` checks the target) and a non-empty string `runs_on` are masked.
+
+    Only a file pinning every engine ref at `ctx["engine_sha"]` is compared, so a re-pin pull
+    request is never diffed across two engine versions; anything else, or a fence that cannot
+    be read or rendered, is one NOTICE naming why."""
+    sha = ctx.get("engine_sha", "")
+    if not sha:
+        return [_fence_skipped(name, "the engine commit doctor runs from could not be determined")]
+    refs = sorted(
+        {
+            m["ref"].lower()
+            for site in _call_sites(doc)
+            if (m := _PIN.fullmatch(str(_scalar(site.get("uses")))))
+            and re.fullmatch(_engine_slug(ctx["engine_repo"]), f"{m['owner']}/{m['repo']}")
+        }
+    )
+    if refs != [sha.lower()]:
+        pinned = ", ".join(f"`{r[:40]}`" for r in refs) or "no commit"
+        return [_fence_skipped(name, f"it pins the engine at {pinned}, not at `{sha[:7]}`")]
+    from yaml import YAMLError
+
+    try:
+        onboard = _load("onboard")
+        page = (_ENGINE_TREE / "docs" / "getting-started.md").read_text(encoding="utf-8")
+        fence = onboard._render(page, sha, "", ctx["default_branch"])
+        published = load_workflow_text(fence)
+    except (OSError, SystemExit, YAMLError) as e:
+        why = f"the published fence could not be read ({_one_line(str(e), 120)})"
+        return [_fence_skipped(name, why)]
+    if _masked(doc) == _masked(_mapping(published)):
+        return []
+    changed = [
+        _one_line(line, 120)
+        for line in onboard.shim_diff(fence, text, name).splitlines()
+        if line[:1] in "+-" and not line.startswith(("+++", "---"))
+    ]
+    shown = sc._md_name("; ".join(changed[:_FENCE_DIFF_LINES]))
+    rest = len(changed) - _FENCE_DIFF_LINES
+    more = f" and {rest} more" if rest > 0 else ""
+    return [
+        (
+            WARNING,
+            _Rendered(
+                f"`{name}` differs from the fence `docs/getting-started.md` publishes at this "
+                f"engine commit: {shown}{more}. Take the published file with {_REPIN}, which "
+                "overwrites every local edit, a custom runner included."
+            ),
+        )
+    ]
 
 
 def _shipmate_yml_warnings(ctx):
-    """The job-name, dispatch-wiring, routing, `auto` `with:`, `unlock` grant, trigger-types,
-    run-name, plan-concurrency and drift-call findings over the consumer's `shipmate.yml` alone,
-    in that order, from one read at the commit under examination (`_contents_ref`): a pull
-    request that fixes the file must not still be reported for the old state.
+    """The shape, dispatch-wiring, trigger-types, run-name, drift-call and published-fence
+    findings over the consumer's `shipmate.yml` alone, in that order, from one read at the
+    commit under examination (`_contents_ref`): a pull request that fixes the file must not
+    still be reported for the old state. A shape, wiring or drift-call finding skips the
+    fence comparison: its diff would report the same difference again, and its remedy would
+    contradict the drift move.
 
     `shipmate.yml` is the file `actions/dispatch` targets for every verb and the one whose
-    cells produce the linked checks, so it is read by path, not found in a listing: another
+    jobs name every engine check, so it is read by path, not found in a listing: another
     unreadable workflow file cannot hide it. A missing file is reported as unreadable, a
     NOTICE rather than a WARNING: the contents read cannot tell a 404 from a permission or
     API failure, neither of which is a misconfiguration. A repository without the file
     receives no dispatch. A file that does not parse is `_workflow_parse_warnings`' one
     finding and draws none here.
 
-    Without the engine repository the six engine-anchored findings give way to one notice:
-    their selector would match no call, so each would report a healthy file. Dispatch wiring,
-    the trigger types and the run name read no engine slug and still run."""
+    Without the engine repository the engine-anchored findings give way to one notice: their
+    selector would match no call, so each would report a healthy file. Dispatch wiring, the
+    trigger types and the run name read no engine slug and still run."""
     ref = _contents_ref(ctx)
     if ref is None:
         return [SHIPMATE_YML_NO_COMMIT]
@@ -1920,23 +1818,20 @@ def _shipmate_yml_warnings(ctx):
     if doc is None:
         return []
     engine = ctx["engine_repo"]
-    if not engine:
-        return [
-            *_dispatch_wiring_finding(doc, name),
-            *_pr_target_types_finding(doc, name),
-            *_run_name_finding(doc, name),
-            SHIPMATE_YML_NO_ENGINE,
-        ]
-    return [
-        *_shim_job_name_finding(doc, name, engine),
+    wiring = [
         *_dispatch_wiring_finding(doc, name),
-        *_routing_finding(doc, name, engine),
-        *_auto_with_finding(doc, name, engine),
-        *_unlock_grant_finding(doc, name, engine),
         *_pr_target_types_finding(doc, name),
         *_run_name_finding(doc, name),
-        *_plan_concurrency_finding(doc, name, engine),
-        *([SHIPMATE_YML_CALLS_DRIFT] if _engine_calls(doc, engine, "drift.yml") else []),
+    ]
+    if not engine:
+        return [*wiring, SHIPMATE_YML_NO_ENGINE]
+    shape = _shape_findings(doc, name, engine)
+    drift = [SHIPMATE_YML_CALLS_DRIFT] if _engine_calls(doc, engine, "drift.yml") else []
+    return [
+        *shape,
+        *wiring,
+        *drift,
+        *([] if shape or wiring or drift else _fence_findings(text, doc, name, ctx)),
     ]
 
 
@@ -2504,6 +2399,9 @@ def ctx_from_env():
         # `job.workflow_repository` -- never hardcoded. The pin, `shipmate.yml` and drift-file
         # probes match calls against it; empty degrades each to a not-verified notice.
         "engine_repo": os.environ.get("SHIPMATE_ENGINE_REPO", ""),
+        # The engine commit, from `job.workflow_sha`: the `shipmate.yml` probe compares the file
+        # with the fence only when the file pins this commit.
+        "engine_sha": os.environ.get("SHIPMATE_ENGINE_SHA", ""),
         # A set, not one id: each cell's plan run comes from that cell's own
         # apply check, so one head's cells can come from several plan runs.
         "plan_run_ids": os.environ.get("SHIPMATE_PLAN_RUN_IDS", "").split(),
