@@ -1119,9 +1119,10 @@ def _deploy_runs(repo, holder, run):
 
 def _deploy_line(repo, holder, run_id, attempt, run):
     """The refusal line for `holder`'s live deploy run `run_id` on `attempt`, from its jobs, or
-    None once only `warm` legs remain (`_deploying`)."""
+    None once only `warm` legs remain (`_deploying`). The jobs are listed counted: a listing
+    short of its `total_count` may hide a job still applying, so it refuses as unlisted."""
     url = current_run_url(str(run_id))
-    jobs = listed_jobs(repo, run_id, run)
+    jobs = listed_jobs(repo, run_id, run, counted=True)
     if jobs is None:
         return f"could not list the jobs of #{holder}'s deploy run {url}"
     if not jobs:

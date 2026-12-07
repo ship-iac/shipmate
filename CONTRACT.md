@@ -1636,7 +1636,8 @@ run live. A listed run whose status is not `completed` counts as live;
 `workflow_dispatch` runs are read with one listing per live status
 (`requested`, `pending`, `queued`, `waiting`, `in_progress`); a deploy run that
 lists no job yet refuses as not started. A listing that fails or answers malformed,
-a runs listing past ten pages, a jobs listing past its 78-page bound, or a read
+a runs listing past ten pages, a jobs listing past its 78-page bound or short of its
+`total_count`, or a read
 that fails or answers malformed refuses too. The refusal collects every line found under ``no cell
 lock in <env> was released: a holder's run may still apply, or the check could
 not tell. Wait for each run below to end, then comment again.``, one per cause:

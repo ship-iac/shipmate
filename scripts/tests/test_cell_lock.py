@@ -3416,18 +3416,20 @@ def jobs_listing(run_id):
     ]
 
 
-def deploy_jobs(caller="shipmate / deploy", attempt=1, **statuses):
-    """A deploy run's jobs listing on `attempt`, `{job name after "<caller> / ": status}`."""
+def deploy_jobs(caller="shipmate / deploy", attempt=1, total=None, **statuses):
+    """A deploy run's jobs listing on `attempt`, `{job name after "<caller> / ": status}`,
+    advertising `total` jobs (default: as many as it holds)."""
     jobs = [
         {
+            "id": 500 + i,
             "name": f"{caller} / {name}",
             "status": s,
             "conclusion": "success" if s == "completed" else None,
             "run_attempt": attempt,
         }
-        for name, s in statuses.items()
+        for i, (name, s) in enumerate(statuses.items())
     ]
-    return json.dumps({"jobs": jobs})
+    return json.dumps({"total_count": len(jobs) if total is None else total, "jobs": jobs})
 
 
 #: A deploy run whose env-levels and `summary` have ended while two `warm` legs run.
@@ -3516,8 +3518,9 @@ def test_evict_refuses_a_deploy_run_with_an_unfinished_job_outside_the_deploy_ca
     proceed; exempt any job whose last segment is `warm` -- foreign-warm proceeds."""
     jobs = json.loads(deploy_jobs(**WARMING))
     jobs["jobs"].append(
-        {"name": name, "status": "in_progress", "conclusion": None, "run_attempt": 1}
+        {"id": 1, "name": name, "status": "in_progress", "conclusion": None, "run_attempt": 1}
     )
+    jobs["total_count"] += 1
     gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps(jobs))
     assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
 
@@ -3614,16 +3617,30 @@ def test_evict_refuses_a_deploy_run_with_a_job_of_another_attempt(monkeypatch, t
     gh.on(push_listing(MERGE), json.dumps({"workflow_runs": rows}))
     jobs = json.loads(deploy_jobs(attempt=2, **WARMING))["jobs"]
     jobs[0]["run_attempt"] = 1
-    gh.on(jobs_listing(42), json.dumps({"jobs": jobs}))
+    gh.on(jobs_listing(42), json.dumps({"total_count": len(jobs), "jobs": jobs}))
     assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
 
 
 def test_evict_refuses_a_deploy_run_that_lists_no_job_yet(monkeypatch, tmp_path):
     """Mutation: read an empty jobs listing as idle (drop the `if not jobs` return) -- the
     refusal names the run live instead."""
-    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps({"jobs": []}))
+    gh = _merged_holder_with_one_deploy_run().on(
+        jobs_listing(42), json.dumps({"total_count": 0, "jobs": []})
+    )
     assert _refused(monkeypatch, tmp_path, gh) == (
         f"{_LIVE}\n#12's deploy run {_URL}/42 has not started"
+    )
+
+
+def test_evict_refuses_a_deploy_run_whose_jobs_listing_is_short(monkeypatch, tmp_path):
+    """Every listed job has ended, its `summary` included, but the listing counts one more,
+    which may be a job still applying: the run reads live. Mutation: list the deploy run's jobs
+    without `counted` in `_deploy_line` -- the eviction proceeds."""
+    done = {name: "completed" for name in WARMING}
+    jobs = deploy_jobs(total=len(done) + 1, **done)
+    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), jobs)
+    assert _refused(monkeypatch, tmp_path, gh) == (
+        f"{_LIVE}\ncould not list the jobs of #12's deploy run {_URL}/42"
     )
 
 
