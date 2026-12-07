@@ -50,7 +50,7 @@ READ_ARGV = [
 USER_ARGV = ["api", "users/shipmate-test%5Bbot%5D"]
 CHECKS_ARGV = [
     "api",
-    f"repos/acme/demo/commits/{HEAD_SHA}/check-runs?filter=all&per_page=100&page=1",
+    f"repos/acme/demo/commits/{HEAD_SHA}/check-runs?filter=all&app_id=7&per_page=100&page=1",
 ]
 DONE = json.dumps(
     {

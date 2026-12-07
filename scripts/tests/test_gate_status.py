@@ -73,7 +73,10 @@ def _status_argv(state, description):
 
 
 #: `refresh`'s counted check-run listing: one page, read whole.
-CHECKS_ARGV = ["api", f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&per_page=100&page=1"]
+CHECKS_ARGV = [
+    "api",
+    f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page=1",
+]
 STATUSES_ARGV = [
     "api",
     "--paginate",
@@ -251,11 +254,110 @@ def test_refresh_refuses_a_short_check_listing_and_writes_nothing(tmp_path):
         1,
         "",
         (
-            f"::warning::repos/acme/demo/commits/{SHA}/check-runs?filter=all advertised [3] "
-            "entries and returned 2\n"
+            f"::warning::repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID} "
+            "advertised [3] entries and returned 2\n"
             f"::error::the check-run listing on {SHA} is incomplete\n"
         ),
         [CHECKS_ARGV],
+    )
+
+
+_COUNTED = f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID}&per_page=100"
+
+
+def _app_rows(first, count):
+    """`count` done App apply checks, ids from `first`, each named for its id."""
+    return [
+        {
+            "name": f"apply / dev / s{i}",
+            "status": "completed",
+            "conclusion": "success",
+            "id": i,
+            "app": {"id": int(APP_ID)},
+        }
+        for i in range(first, first + count)
+    ]
+
+
+def _paged_refresh(monkeypatch, reads):
+    """`gs.refresh` over check-run listings: `reads` is one list per read of `(rows, total)`
+    pages, served in order; statuses read empty and the POST succeeds. Returns the listing
+    calls and the other calls."""
+    pages = [page for read in reads for page in read]
+    listed, other = [], []
+
+    def listing(args):
+        listed.append(args[2])
+        rows, total = pages.pop(0)
+        return json.dumps({"total_count": total, "check_runs": rows})
+
+    def rest(args):
+        other.append(args)
+        return GATE_USER if args == _USER else ""
+
+    monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
+    monkeypatch.setattr(gs, "run", listing)
+    monkeypatch.setattr(gs, "_run", rest)
+    return listed, other
+
+
+def _page_paths(*pages):
+    return [f"{_COUNTED}&page={p}" for p in pages]
+
+
+def test_refresh_reads_again_a_listing_whose_count_grew_between_pages(in_process, monkeypatch):
+    """A check created between page 1 and page 2 moves the count; the second read is whole and
+    greens. Mutation: `rereads=0` in `refresh` -- the first read refuses."""
+    full, extra = _app_rows(1, 100), _app_rows(101, 1)
+    listed, other = _paged_refresh(
+        monkeypatch, [[(full, 100), (extra, 101)], [(full, 101), (extra, 101)]]
+    )
+    gs.refresh(SHA)
+    assert (listed, other) == (_page_paths(1, 2, 1, 2), [_USER, _READ, ["gh", *GREEN]])
+
+
+def test_refresh_refuses_a_listing_still_moving_after_two_more_reads(in_process, monkeypatch):
+    """Three reads whose counts move each time: exit 1, no gate read or write. Mutation:
+    `REFRESH_REREADS = 3` -- a fourth read (the fake runs out of pages, so it raises)."""
+    full, extra = _app_rows(1, 100), _app_rows(101, 1)
+    moving = [(full, 100), (extra, 101)]
+    listed, other = _paged_refresh(monkeypatch, [moving, moving, moving])
+    with pytest.raises(SystemExit) as exc:
+        gs.refresh(SHA)
+    assert (exc.value.code, listed, other) == (
+        f"::error::the check-run listing on {SHA} is incomplete",
+        _page_paths(1, 2, 1, 2, 1, 2),
+        [],
+    )
+
+
+def test_refresh_reads_past_ten_pages_of_app_checks(in_process, monkeypatch):
+    """1,050 App check runs, all done, over 11 pages, read whole. Mutation: drop
+    `max_pages=REFRESH_PAGES` from `refresh` -- the default 10 pages refuse."""
+    rows = _app_rows(1, 1050)
+    read = [(rows[i : i + 100], 1050) for i in range(0, 1050, 100)]
+    listed, other = _paged_refresh(monkeypatch, [read])
+    gs.refresh(SHA)
+    assert (listed, other) == (_page_paths(*range(1, 12)), [_USER, _READ, ["gh", *GREEN]])
+
+
+@pytest.mark.parametrize("app_id", ["", "42a", "0"])
+def test_refresh_refuses_an_app_id_that_is_no_decimal_id_before_any_call(
+    in_process, monkeypatch, app_id
+):
+    """An empty `app_id` query would list every check run. Mutation: drop the check -- the
+    listing is read."""
+    listed, other = _paged_refresh(monkeypatch, [])
+    monkeypatch.setenv("SHIPMATE_APP_ID", app_id)
+    with pytest.raises(SystemExit) as exc:
+        gs.refresh(SHA)
+    assert (exc.value.code, listed, other) == (
+        (
+            f"::error::SHIPMATE_APP_ID must be the shipmate App's decimal id (got: {app_id!r}); "
+            "see docs/github-app.md"
+        ),
+        [],
+        [],
     )
 
 
