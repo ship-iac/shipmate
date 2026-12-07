@@ -1281,7 +1281,7 @@ def _pin_agreement(ctx, ref, pins):
         return [
             (
                 NOTICE,
-                f"engine pin agreement not verified: `{unknown[0]}` unreadable or unparseable.",
+                f"engine pin agreement not verified: `{unknown[0]}` does not parse.",
             )
         ]
     return []
@@ -1636,7 +1636,9 @@ SHIPMATE_YML_CALLS_DRIFT = (
         "`shipmate.yml` calls the engine's `drift.yml`. A drift job there runs on that file's "
         "triggers: with no `if:`, on every pull request, comment, push and dispatched verb. Move "
         "the drift job to a workflow file of its own, and drop the `schedule` trigger and the "
-        "`drift` verb option from `shipmate.yml` (docs/drift.md)."
+        "`drift` verb option from `shipmate.yml` (docs/drift.md). Until it moves, every gate "
+        "refresh and `auto` apply refuses, since its jobs are listed outside the `shipmate` entry "
+        "job."
     ),
 )
 _ENTRY_JOB = ag.ENTRY_JOB
@@ -1665,7 +1667,7 @@ def _engine_workflow_calls(doc, engine):
 
 def _shape_findings(doc, name, engine):
     """One WARNING per way `doc` is not one job, `shipmate`, calling the engine's `entry.yml`
-    at any ref: no such job, and each other job, a `drift.yml` caller aside
+    at any ref: no such job, a `name:` on it, and each other job, a `drift.yml` caller aside
     (`SHIPMATE_YML_CALLS_DRIFT` owns that one). A file calling no engine workflow at all is one
     WARNING instead."""
     if not _engine_workflow_calls(doc, engine):
@@ -1678,6 +1680,18 @@ def _shape_findings(doc, name, engine):
                 _Rendered(
                     f"`{name}` has no `{_ENTRY_JOB}` job calling the engine's `entry.yml`, so "
                     "no event reaches the engine through it. Take the published file with "
+                    f"{_REPIN} (docs/getting-started.md)."
+                ),
+            )
+        )
+    if "name" in _mapping(_mapping(doc.get("jobs")).get(_ENTRY_JOB)):
+        out.append(
+            (
+                WARNING,
+                _Rendered(
+                    f"`{name}`'s `{_ENTRY_JOB}` job has a `name:`, which renames every engine "
+                    "job under it, so every engine reader of its runs' jobs refuses: no gate "
+                    "refresh and no `auto` apply. Take the published file with "
                     f"{_REPIN} (docs/getting-started.md)."
                 ),
             )

@@ -3602,7 +3602,7 @@ def test_an_unparseable_shipmate_yml_is_one_notice_from_the_parse_probe(monkeypa
         (doctor.NOTICE, _UNPARSEABLE_TEXT),
         (
             doctor.NOTICE,
-            "engine pin agreement not verified: `shipmate.yml` unreadable or unparseable.",
+            "engine pin agreement not verified: `shipmate.yml` does not parse.",
         ),
     ]
 
@@ -3623,7 +3623,7 @@ def test_an_unparseable_file_does_not_stop_the_scan_of_the_others(monkeypatch):
     assert pin_level == doctor.WARNING and pin.startswith("`b.yml` pins `acme/engine@v2`")
     assert agreement == (
         doctor.NOTICE,
-        "engine pin agreement not verified: `a.yml` unreadable or unparseable.",
+        "engine pin agreement not verified: `a.yml` does not parse.",
     )
     [(fork_level, fork)] = doctor._fork_trigger_warnings(ctx)
     assert fork_level == doctor.WARNING and fork.startswith("`b.yml` triggers on")
@@ -3656,7 +3656,7 @@ def test_a_file_nested_too_deeply_is_one_notice_and_the_others_are_still_checked
     assert pin_level == doctor.WARNING and pin.startswith("`b.yml` pins `acme/engine@v2`")
     assert agreement == (
         doctor.NOTICE,
-        "engine pin agreement not verified: `deep.yml` unreadable or unparseable.",
+        "engine pin agreement not verified: `deep.yml` does not parse.",
     )
 
 
@@ -4613,7 +4613,9 @@ _SHIPMATE_YML_CALLS_DRIFT_TEXT = (
     "`shipmate.yml` calls the engine's `drift.yml`. A drift job there runs on that file's "
     "triggers: with no `if:`, on every pull request, comment, push and dispatched verb. Move "
     "the drift job to a workflow file of its own, and drop the `schedule` trigger and the "
-    "`drift` verb option from `shipmate.yml` (docs/drift.md)."
+    "`drift` verb option from `shipmate.yml` (docs/drift.md). Until it moves, every gate "
+    "refresh and `auto` apply refuses, since its jobs are listed outside the `shipmate` entry "
+    "job."
 )
 
 
@@ -4759,6 +4761,28 @@ def test_a_stray_engine_job_is_a_shape_warning_and_skips_the_comparison(monkeypa
     ]
 
 
+_NAMED_ENTRY_JOB_TEXT = (
+    "`shipmate.yml`'s `shipmate` job has a `name:`, which renames every engine job under it, "
+    "so every engine reader of its runs' jobs refuses: no gate refresh and no `auto` apply. "
+    f"Take the published file with {_REPIN_REMEDY} (docs/getting-started.md)."
+)
+
+
+def test_a_named_entry_job_is_a_shape_warning_beside_a_wiring_finding(monkeypatch):
+    """The fence comparison, which would also show the `name:`, is skipped beside either
+    finding. Mutation: drop the `name:` clause of `_shape_findings` -- the fence finding
+    instead, red."""
+    named = _SHIPMATE_WF.replace("  shipmate:\n", "  shipmate:\n    name: Shipmate\n", 1)
+    assert named.count("name: Shipmate") == 1
+    assert _shipmate_yml(monkeypatch, named) == [(doctor.WARNING, _NAMED_ENTRY_JOB_TEXT)]
+    both = named.replace("ready_for_review, closed]", "ready_for_review]", 1)
+    assert both != named
+    assert _shipmate_yml(monkeypatch, both) == [
+        (doctor.WARNING, _NAMED_ENTRY_JOB_TEXT),
+        (doctor.WARNING, _NO_CLOSED_TEXT),
+    ]
+
+
 def test_a_renamed_entry_job_is_reported(monkeypatch):
     """Every engine check name starts with the job id. Mutation: drop the missing-job clause
     of `_shape_findings` -- red."""
@@ -4893,7 +4917,7 @@ def test_a_drift_file_that_does_not_parse_leaves_the_agreement_unverified(monkey
     assert doctor._pin_warnings(_ctx()) == [
         (
             doctor.NOTICE,
-            "engine pin agreement not verified: `drift.yml` unreadable or unparseable.",
+            "engine pin agreement not verified: `drift.yml` does not parse.",
         )
     ]
 
