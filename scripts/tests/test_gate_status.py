@@ -334,23 +334,36 @@ def test_refresh_refuses_a_listing_still_moving_after_two_more_reads(in_process,
 @pytest.mark.parametrize("tail", ["repeat", "no-id"])
 def test_refresh_refuses_a_listing_that_repeats_a_row_or_omits_an_id(in_process, monkeypatch, tail):
     """Page 2 repeats page 1's done check 1 where a queued check belongs, so the count matches
-    while the open check is missing; a row with no id cannot be told apart from one. Exit 1, no
-    gate read or write. Mutation: drop the id check from `_shipmate._read_pages` -- both green
-    the gate."""
+    while the open check is missing, on every read; a row with no id cannot be told apart from
+    one, and is not read again. Exit 1, no gate read or write. Mutation: drop the id checks from
+    `_shipmate._read_pages` -- both green the gate."""
     full = _app_rows(1, 100)
     second = (
         full[0]
         if tail == "repeat"
         else {k: v for k, v in _app_rows(101, 1)[0].items() if k != "id"}
     )
-    listed, other = _paged_refresh(monkeypatch, [[(full, 101), ([second], 101)]])
+    reads = 3 if tail == "repeat" else 1
+    listed, other = _paged_refresh(monkeypatch, [[(full, 101), ([second], 101)]] * reads)
     with pytest.raises(SystemExit) as exc:
         gs.refresh(SHA)
     assert (exc.value.code, listed, other) == (
         f"::error::the check-run listing on {SHA} is incomplete",
-        _page_paths(1, 2),
+        _page_paths(*[1, 2] * reads),
         [],
     )
+
+
+def test_refresh_reads_again_a_listing_that_repeated_a_row(in_process, monkeypatch):
+    """A row repeated across pages is the listing shifting under a write; the re-read is whole
+    and greens. Mutation: return `moved=False` for a repeated id in `_shipmate._read_pages` --
+    the first read refuses."""
+    full, last = _app_rows(1, 100), _app_rows(101, 1)
+    listed, other = _paged_refresh(
+        monkeypatch, [[(full, 101), ([full[0]], 101)], [(full, 101), (last, 101)]]
+    )
+    gs.refresh(SHA)
+    assert (listed, other) == (_page_paths(1, 2, 1, 2), [_USER, _READ, ["gh", *GREEN]])
 
 
 def test_refresh_reads_past_ten_pages_of_app_checks(in_process, monkeypatch):

@@ -754,7 +754,8 @@ def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):
     items returned, and every item carries a distinct int `id`: a listing that hides an item it
     counts, or repeats one in its place, is incomplete. A counted listing
     whose pages advertise different counts changed while it was read: it is read again from
-    page 1, up to `rereads` more times, each noted on stderr, before it reads None."""
+    page 1, up to `rereads` more times, each noted on stderr, before it reads None; so is one
+    that repeats a row."""
     for left in range(rereads, -1, -1):
         items, cause, moved = _read_pages(path, field, run, counted, max_pages)
         if items is not None:
@@ -790,8 +791,11 @@ def _read_pages(path, field, run, counted, max_pages):
                 )
                 return None, cause, len(set(map(repr, totals))) > 1
             ids = [i.get("id") for i in items]
-            if counted and (not all(type(i) is int for i in ids) or len(set(ids)) != len(ids)):
-                return None, f"{command_data(path)} lists a row twice or a row with no id", False
+            if counted and not all(type(i) is int for i in ids):
+                return None, f"{command_data(path)} lists a row with no id", False
+            if counted and len(set(ids)) != len(ids):
+                # A row repeated across pages is the listing shifting under a write: read again.
+                return None, f"{command_data(path)} lists a row twice", True
             return items, None, False
     return None, f"{command_data(path)} runs past {max_pages} pages", False
 
