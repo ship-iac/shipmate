@@ -113,8 +113,9 @@ combining fourteen live probes.
     links and the engine's own reads of a run's jobs find them. A file with no
     `shipmate` job calling `entry.yml` is reported, and so is a `name:` on it
     other than `shipmate`, which renames every engine job so every engine read
-    of a run's jobs refuses, and each other job but a drift call: a second engine call runs the work twice, and any other
-    job runs on every shipmate event. A file calling no engine workflow at all
+    of a run's jobs refuses, and each other job but a drift call: a second
+    engine call runs the work twice, and any other job runs on every shipmate
+    event. A file calling no engine workflow at all
     is one finding: no pull request is planned and no comment is answered.
     Take the published file with
     `python <engine>/scripts/repin <consumer> <tag> --write-fence`.
@@ -2839,9 +2840,10 @@ for <where>:`.
 ### `auto apply refused: the <read> read returned a malformed answer (<error>)`
 
 `<read>` is `autoplan listing`: it came back in a shape `detect` cannot read,
-or names a run whose jobs are not under the entry job (§``the run's jobs are not
-named under the `shipmate` entry job: ...``). Nothing applied. Comment `shipmate apply`; when it recurs, the run's log has the
-API response.
+or names a run whose jobs are not under the entry job. Nothing applied. For a
+shape `detect` cannot read, comment `shipmate apply`; when it recurs, the run's
+log has the API response. For jobs not under the entry job, push a commit, as
+§``the run's jobs are not named under the `shipmate` entry job: ...`` says.
 
 ### `` the run's jobs are not named under the `shipmate` entry job: it predates the entry point or its caller is not the published one; push a commit to re-plan; if a run created after the re-pin is refused too, `shipmate.yml` is not the published file: take it with `scripts/repin <consumer> <tag> --write-fence` and push ``
 
