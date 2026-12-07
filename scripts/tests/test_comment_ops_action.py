@@ -617,7 +617,7 @@ def test_fullmint_requests_the_manifests_exact_permission_set():
 #: from the list itself. Both markers are asserted present, since a vanished `end` would
 #: widen the slice to the rest of the file and restore that fail-open behaviour.
 _PROSE_PERMISSION_LISTS = {
-    "CONTRACT.md": ("carries this permission set:", "Beyond minting"),
+    "CONTRACT.md": ("carries this permission set:", "`contents: write` is for"),
     "docs/github-app.md": ("- Permissions:", "\n- No webhook events"),
 }
 
@@ -1343,9 +1343,9 @@ _VERB_TABLE = ("| verb | args | authorization |", "\n\n")
 
 
 def test_the_contract_verb_table_carries_exactly_the_verbs():
-    """CONTRACT.md calls `VERBS` "the single source of truth this table is derived from", but the
-    table is hand-maintained -- so it drifted. The rows' first cells must equal the set derived
-    from the registry, and the literal beside it catches a mistake in the registry itself.
+    """CONTRACT.md's verb table is hand-maintained beside `VERBS`, so it can drift. The rows'
+    first cells must equal the set derived from the registry, and the literal beside it catches a
+    mistake in the registry itself.
 
     Mutations: add a `shipmate destroy` row to the table; drop the `shipmate plan` row.
     """

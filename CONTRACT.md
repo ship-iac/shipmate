@@ -1564,20 +1564,12 @@ chain of pull requests leads from its base branch to that pull request's head
 branch, at any depth; an unknown holder never is, and neither is a closed or
 merged one. Nothing is stacked on a pull request whose head branch is the
 default branch: no holder is read for stacking there, so none refuses as
-stacked or unread (the live-run check below still reads each one). The walk starts
-at the holder's base branch and, breadth first,
-for each branch that is neither the head branch nor the default branch, lists
-the pull requests whose head is that branch
-(`pulls?state=all&head=<owner>:<branch>`, every page, each query value
-URL-encoded). It keeps those whose head is that branch in this repository and
-follows an open one, or a closed one with `merged_at` set (its commits are in
-its base), to its base branch; it skips every other one. Each link is tested
-against the head branch as it is found, so the named chain is a shortest one. A
-path ends at the default branch or at a branch already reached, and any path
-that reaches the head branch makes the holder stacked. The walk is cut short,
-and cannot tell, when a read fails or answers malformed or when the holder needs
-more than 20 listing pages; a page an earlier holder already read still counts
-against each holder that reads it.
+stacked or unread (the live-run check below still reads each one). A path of
+the walk ends at the default branch or at a branch already reached, and the
+refusal names a shortest chain. The walk is cut short, and cannot tell, when a
+read fails or answers malformed or when the holder needs more than 20 listing
+pages; a page an earlier holder already read still counts against each holder
+that reads it.
 
 Three limits are accepted:
 
@@ -1627,20 +1619,23 @@ the comment ran in) may still apply a holder's cells: a live `apply` or `auto`
 run titled for the holder, whoever dispatched it; a live `workflow_dispatch` run
 whose title does not parse, since it may be the holder's; or, when the holder
 has merged, a live `push` run of its merge commit (its deploy) that may still
-apply. Only its `shipmate / deploy / ` jobs are read; a run whose jobs are named
-otherwise, one created before the entry point included, stays live. The run is
-live until its `summary` job, which runs after every
-env-level, has ended, while any job but a `warm` leg (`warm` or
+apply. A deploy run may still apply until its `summary` job, which runs after
+every env-level, has ended, while any job but a `warm` leg (`warm` or
 `warm / <stack>`, which applies nothing) has not ended, and while a job is
 listed with a `run_attempt` other than the run's (a re-run not yet fully
-listed). A job has ended once it is listed `completed`; a job listed `queued` or `waiting`
-that ended without a runner, with any conclusion but `success`, has ended too. A job waiting on `needs` may not be listed yet, so the `summary` clause
-keeps such a run live, and a run that lists no job yet refuses as not started. A listing that
-fails, answers malformed, holds a run whose id is not a run id or (a
-`workflow_dispatch` listing) a run without a string `display_title` or `event`,
-or runs past ten pages, a holder read that fails, a merged holder whose merge commit is not
-a commit sha, a live deploy run without an integer `run_attempt`, and a deploy
-run whose jobs listing fails or answers malformed refuse too. The refusal collects every line found under ``no cell
+listed). Only its `shipmate / deploy / ` jobs decide the `summary` and
+unended-job clauses; a run whose jobs are named otherwise, one created before
+the entry point included, stays live. The attempt clause reads every listed job
+of the run: any job from another attempt keeps it live. A job
+has ended once it is listed `completed`; a job listed `queued` or `waiting` that
+ended without a runner, with any conclusion but `success`, has ended too. A job
+waiting on `needs` may not be listed yet, so the `summary` clause keeps such a
+run live. A listed run whose status is not `completed` counts as live;
+`workflow_dispatch` runs are read with one listing per live status
+(`requested`, `pending`, `queued`, `waiting`, `in_progress`); a deploy run that
+lists no job yet refuses as not started. A listing that fails or answers malformed,
+a runs listing past ten pages, a jobs listing past its 78-page bound, or a read
+that fails or answers malformed refuses too. The refusal collects every line found under ``no cell
 lock in <env> was released: a holder's run may still apply, or the check could
 not tell. Wait for each run below to end, then comment again.``, one per cause:
 ``#<h> has a live `<verb>` run: <url>``, `a live run whose title is not a
@@ -1653,11 +1648,7 @@ run <url> has not started`, fenced in the `🔴 failed:` reply above. Past 4,000
 header and the lines that fit and ends `and <n> more line(s); the run log names
 every one`. A run title carries no
 environment, so a holder's live apply run in any environment refuses the
-eviction in every environment. The order is: the locks, the holders' stacked
-reads and walks, one `workflow_dispatch` listing per live status (`requested`,
-`pending`, `queued`, `waiting`, `in_progress`), a fresh read of each
-holder's pull request, then the `push` listing of each merged holder's merge
-commit and the jobs of each live run it lists. A listed run whose status is not `completed` counts as live.
+eviction in every environment.
 
 The check is a point in time, not a hold. A run dispatched in the last few
 seconds may not be listed yet, a run that changes status between the
@@ -1699,24 +1690,26 @@ how far a command got:
 A 👀 that cannot be posted is ignored; an `unlock` 🚀 that cannot be posted
 warns.
 
-A dispatch from a comment carries the comment's id as `comment_id`. The
-`claim` job of `plan.yml`, and the claim step of `apply-run.yml`'s `review` after
-its check steps, runs when
-the run is a `workflow_dispatch` with a non-empty `comment_id`. An autoplan, a
+A dispatch from a comment carries the comment's id as `comment_id`, and a
+commented `plan` or `apply` run claims its comment. An autoplan, a
 comment-less plan (the plan `summary`'s replan, the merge deploy's re-plan of
-open pull requests) and an `auto` run carry none: the claim is skipped and the run
-proceeds. `apply.yml` refuses a run without `auto` that carries no
-`comment_id`, on any event. `claim` and `review` bind `shipmate-engine` and check
-nothing out; the claim mints an App token granting `pull-requests: write` and `actions: read`, and posts the App's
-🚀 on the comment once, never retried. GitHub answers the first creation of a
-reaction 201 and every later one 200, so one run of a comment does the work:
+open pull requests) and an `auto` run carry no comment: the claim is skipped and
+the run proceeds. `apply.yml` refuses a run without `auto` that carries no
+`comment_id`, on any event. The claim posts the App's 🚀 on the comment once,
+never retried, and one run of a comment does the work:
 
-- 201: the run owns the comment and proceeds.
-- 200: another run of the comment owns it. A plan run does nothing and writes
+- The first run to claim it owns the comment and proceeds.
+- A later run of the comment finds it taken. A plan run does nothing and writes
   nothing on the pull request; an apply run applies nothing and posts no result
-  comment or outcome reply, though its ungated jobs run (below). Its job summary
+  comment or outcome reply, though its ungated jobs run: `detect`, which needs
+  no job, and `queue`, beside `run`, run whatever the claim reads, so `queue`
+  can still cancel stale runs and post a queue reply; `waiters` runs after a
+  successful `review`, a taken claim included ("One apply run per pull
+  request"). Its job summary
   says another run owns the comment.
-- Any other answer, or a failed POST: the job fails, the run plans or applies
+- A failed claim (the reaction POST fails, or GitHub's answer is neither a new
+  reaction nor an existing one; on a "Re-run all jobs" of a plan run, also a
+  failure to list an earlier attempt's jobs): the job fails, the run plans or applies
   nothing, and it replies ``🔴 failed: could not claim this command for its run, so the
   command was not started. Comment it again.``. A reply that cannot be posted
   is a warning.
@@ -1726,15 +1719,6 @@ reaction 201 and every later one 200, so one run of a comment does the work:
   dispatches a commented run.
 - A missing App key or a failed token mint fails the job with no reply, since
   there is no token to post one. The comment shows 👀 alone and the run is red.
-
-In a plan run, every job after the claim that does work or replies runs only
-when the claim owned the comment or was skipped, so a failed claim gates the run
-closed. In an apply run, `review` admits the run only then, and admission gates
-`lock`, every env-level, the running apply check, `summary` and `outcome`.
-`detect`, which needs no job, and `queue`, beside `run`, run whatever the claim
-reads, so `queue` can still cancel stale runs and post a queue reply; `waiters`
-runs after a successful `review`, a taken claim included. An `auto` run, which
-skips the claim, owns its run by its empty `comment_id`.
 
 An apply run claims in `review`, after its call joined
 `shipmate-apply-<pr_number>` and waited its turn there (§Comment-ops, "One
@@ -1748,25 +1732,23 @@ lost after the claim, or that is cancelled after the claim reacted and before
 `review` recorded it, gets no reply (§Outcome reply); its comment keeps its
 🚀. Comment `shipmate apply` again.
 
-Re-runs follow from the claim's recorded result and its one POST. For a plan
+Re-runs follow from the claim's recorded result. For a plan
 run, "Re-run failed jobs" keeps a finished claim's result: an owned run stays
 owned and a taken one stays taken. For an apply run, it keeps a successful
 `review` and its claim's result, so any cell job it re-runs refuses as a run
 attempt above 1. It re-runs a failed `review` whole: after a claim that reacted,
-the claim reads taken (200), so the attempt applies nothing, ends without a
+the claim reads taken, so the attempt applies nothing, ends without a
 reply, and the comment shows only its 🚀; comment `shipmate apply` again. "Re-run all
-jobs" posts again and reads 200, and GitHub deletes the earlier attempts'
-artifacts. For a plan run, the claim then reads each earlier
-attempt's jobs: when `facts` ran in one (`success`, `failure` or `timed_out`),
+jobs" claims again, and GitHub deletes the earlier attempts'
+artifacts. For a plan run, when `facts` ran in an earlier attempt (`success`, `failure` or `timed_out`),
 this run owned the comment, so it owns it again and plans again. Any other
 conclusion of `facts`, such as skipped or cancelled, or no `facts` job, means
-the comment is taken, and the re-run does nothing; comment again. A listing
-that fails or is malformed fails the claim as above. For an apply run, "Re-run
+the comment is taken, and the re-run does nothing; comment again. For an apply run, "Re-run
 all jobs" applies nothing and posts no result comment or outcome reply unless
 no earlier attempt reacted: its claim failed
 before reacting (below), or the run was cancelled before `review` claimed.
-Re-running a run whose claim failed posts again; when the failed attempt wrote
-no reaction it reads 201 and the run starts, so comment the command again or
+Re-running a run whose claim failed claims again; when the failed attempt wrote
+no reaction the run starts, so comment the command again or
 re-run that run, not both. A re-run of an apply run applies no cell either way
 (§Apply check lifecycle, "Re-runs").
 
@@ -1790,39 +1772,29 @@ whose footer links the run. The run holds the error; a reply never carries the
 API's answer. A reply that cannot be posted is a warning on the
 comment-handling run, and the step keeps its own status.
 
-`scripts/dispatch-body` sends the dispatch. A transient failure (gh's
-`TRANSIENT` class in `scripts/_shipmate.py`: a 5xx, a refused, reset or timed-out
+A dispatch that fails transiently (a 5xx, a refused, reset or timed-out
 connection, a truncated body) may have started a run, since GitHub can start
-one and still answer 502, so it gets up to two more attempts, 2 and 5 seconds
-later. Before each retry the engine lists `shipmate.yml`'s runs on the
-dispatch's own App token, each read retried on a transient failure. `t0` is
-five seconds before the first attempt. What stops the retry depends on the
-dispatch:
+one and still answer 502, so it gets up to two more attempts. Before each retry
+`scripts/dispatch-body` lists `shipmate.yml`'s runs; what stops the retry
+depends on the dispatch:
 
-- A comment's dispatch and a comment-less `plan` read every page of 100 runs,
-  newest first, back to `t0`, and read again each second until 10 seconds after
-  the failed attempt. Each stops at a `workflow_dispatch` run whose `actor` is
-  the App's `<slug>[bot]` and whose title (§Check names) is this dispatch's:
-  this verb and comment id, with this pull request, or for `unlock` no pull
-  request and this ref. A comment-less plan's title carries no comment id and is
-  shared by every comment-less plan of the pull request, so its run must also be
-  created at or after `t0`; a comment id makes a title unique, so a commented
-  dispatch's run needs no time bound. Otherwise it retries: under the claim
-  (above) a second `plan` run does nothing and a second `apply` run applies
-  nothing; a second comment-less plan plans the head again; and a second
-  `unlock` finds no lock. Without the App's slug no run can be told to be this
-  dispatch's, so the dispatch is refused before it is sent. Every comment-less
-  plan of one pull request has the same title, so the plan `summary`'s replan
-  and the merge deploy's re-plan landing in one window stop each other's
-  retries; either plans the head.
-- An `auto` dispatch reads one page of 100 `workflow_dispatch` runs and stops
-  when any was created at or after `t0`, whatever its title, since nothing
+- A comment's dispatch and a comment-less `plan` stop at a `workflow_dispatch`
+  run whose `actor` is the App's `<slug>[bot]` and whose title (§Check names)
+  is this dispatch's: this verb and comment id, with this pull request, or for
+  `unlock` no pull request and this ref. A comment-less plan's title carries no
+  comment id and is shared by every comment-less plan of the pull request, so
+  its run must also be created at or after five seconds before the first
+  attempt, and the plan `summary`'s replan and the merge deploy's re-plan
+  landing in one window stop each other's retries; either plans the head.
+  Without the App's slug no run can be told to be this dispatch's, so the
+  dispatch is refused before it is sent.
+- An `auto` dispatch stops when any `workflow_dispatch` run was created at or
+  after five seconds before its first attempt, whatever its title, since nothing
   marks such a run as this dispatch's. A concurrent dispatch of another command
   landing in that window stops the retry too; a wrong stop costs a comment, a
   wrong retry a double start.
 
-A listing that fails, is malformed or runs past ten pages leaves the outcome
-undetermined. A failed comment dispatch posts one of three replies:
+A failed comment dispatch posts one of three replies:
 
 - ``🔴 failed: the command was authorized, but dispatching its workflow failed,
   so no run started. The error is in this run's log.`` when it failed before the
@@ -1849,15 +1821,9 @@ undetermined. A failed comment dispatch posts one of three replies:
   a failed listing, the last failure `dispatch-body` prints is the listing's;
   the dispatch's own failures are in the retry notices above it.
 
-Two ceilings remain. A run that landed but is not listed by the engine's last
-read (10 seconds after the failed attempt for a comment's dispatch, the one
-read for an `auto` one) is not seen, so that attempt is retried and the
-command can start twice. A runner clock ahead of GitHub's by more than five
-seconds puts `t0` after a run that landed, with the same result, for the two
-dispatches bounded by `t0`: an `auto` dispatch and a comment-less plan. A
-commented dispatch's title match takes no time bound, but its paging still stops
-at the first page holding a run created before `t0`, so under that skew its run
-is missed too when a page before it holds a run created before `t0`.
+The look for the run is a point in time: a run that landed but is not yet
+listed, or a runner clock ahead of GitHub's by more than five seconds, can hide
+it, so that attempt is retried and the command can start twice.
 
 A double-started `plan` or `apply` of one comment does no harm: the second run
 reads the claim as taken and plans or applies nothing. A double-started `auto` run still
@@ -1916,16 +1882,12 @@ dispatched run has the same shape, but its footer links that run and names it:
 - `[apply run]`: the apply queue's notice;
 - `[unlock run]`: the unlock result reply.
 
-`scripts/reply-comment` holds the one rule for an empty verb: a label that is
-empty or only ` run` reads `comment run`.
-
 The verdict line is `🔴 refused: <reason>` when the engine decided not to run
 the command (grammar, authorization, an unresolvable `.github/shipmate-config.yml`),
 `🔴 failed: <reason>` when it could not (an App token mint, a workflow
 dispatch, an errored read or decision of the commenter's permission), and
 `⚪ <text>` for a notice, the unlock dispatch's started-run reply and a
 dispatch that may have started a run included.
-`scripts/reply-comment` renders and posts all of them.
 
 `shipmate plan` plans the pull request's changed stacks on demand, authoring
 what a push-triggered plan authors: the plan comment, the per-cell plan
@@ -1968,14 +1930,8 @@ when it is non-empty, at most 40 characters and free of backticks; otherwise it
 says "an unexpected token", "the environment name" or "an unknown verb". The reply to a refused line names no environment in its
 header, and names its verb only when the verb is known and the line fits the
 grammar (`### shipmate help` for `shipmate help foo`).
-`scripts/comment-parse`'s `VERBS` registry is the single
-source of truth this table is derived from: it drives the parser, the
-`--help-markdown` rendering that `shipmate help` posts verbatim (marked with
-the HTML comment `<!-- shipmate:help -->`), and the reject-hint text, so the
-three cannot drift from each other. Unlike the `:summary` and `:doctor`
-markers below, `<!-- shipmate:help -->` is not a lookup key — nothing reads
-it back: `shipmate help` posts a fresh comment every time, and the marker
-only labels the output as shipmate's own. The list sits under the header
+`shipmate help` posts the list of verbs as a fresh comment every time, marked
+with the HTML comment `<!-- shipmate:help -->`, which nothing reads back. The list sits under the header
 `### shipmate help`, carries no verdict line (it examines nothing), and ends with
 `[comment run](<run url>)` alone, without the help hint.
 
@@ -2018,11 +1974,9 @@ findings as workflow-command annotations, verbatim:
 - `::warning title=shipmate doctor::<text>` for a misconfiguration,
 - `::notice title=shipmate doctor::<text>` for an informational finding.
 
-The `title=shipmate doctor` string is exactly what `shipmate doctor`'s harvest
-step filters check-run annotations on, so it never re-reports a finding the
-live probes already re-state fresh against current settings — this is
-machine-read, not a formatting choice, and a mismatch between the annotate
-call and the harvest filter is a regression. `shipmate doctor` is entirely
+`shipmate doctor`'s harvest skips annotations titled `shipmate doctor`, so it
+never re-reports a finding the live probes already re-state fresh against
+current settings. `shipmate doctor` is entirely
 read-only: it dispatches nothing and changes no setting, and writes nothing
 but its own report comment, a copy of its report in the job summary
 and the 👀 reaction on the triggering comment (§Comment-ops, "Reactions and
@@ -2146,9 +2100,7 @@ share the same App-minted `workflow_dispatch` mechanism and the same per-env
 with `verb: auto` by the plan run and has no comment time; detect decides what
 comment-ops decides for the other two (§`apply_mode: auto`).
 
-The dispatch is bound to its pull request after it arrives, because a dispatch
-can reach `apply.yml` without passing comment-ops: its `run` job's condition
-passes any `[bot]` actor, and a workflow's own `GITHUB_TOKEN` dispatches as one. The
+The dispatch is bound to its pull request after it arrives. The
 `review` job, and `detect` beside it, each read the pull request `pr_number` names and refuse the run, before
 any wave, unless it is open, not a draft, not from another repository, and its
 head commit equals the dispatched `ref`, compared whole. A merged pull request is
@@ -2163,24 +2115,20 @@ detect refuses a cell it would apply whose apply check records another pull
 request, or none (§Apply-match fingerprint); the remedy is a re-plan on this pull
 request.
 
-**One apply run per pull request.** `apply.yml` holds four jobs: `run`, `queue`,
-`guard` and `outcome`. `run` and `queue` share one condition, the negation of
-every check `guard`'s steps make, so a dispatch one of them refuses skips both and
-binds no environment; `run` also does not start in a cancelled run. `queue` and
-`apply-run.yml`'s `review` repeat those checks as their first steps, so a
+**One apply run per pull request.** One apply run (`apply` or `auto`) of a
+pull request runs at a time: `apply-run.yml`, which `apply.yml`'s `run` job
+calls, runs in the concurrency group `shipmate-apply-<pr_number>` with
+`cancel-in-progress: false` and `queue: max`, and a later run waits until it
+ends.
+
+A dispatch that the shared condition of `apply.yml`'s `run` and `queue` jobs
+refuses skips both and binds no environment, and its `guard` job fails naming the refusal, or with ``apply refused:
+this dispatch did not meet the apply job's conditions and no rule names why;
+comment 'shipmate apply' on the pull request`` when no check names one. A
 dispatch the condition passes and a step refuses fails `shipmate / apply / run / review` and
 `shipmate / apply / queue` (`shipmate / auto / ...` in an `auto` run) with its `apply refused:` text before any step reads the App
-key; `queue`'s `continue-on-error` keeps its failure off the run's result. `guard` runs only
-after `run` was skipped, and fails naming the refusal, or with ``apply refused:
-this dispatch did not meet the apply job's conditions and no rule names why;
-comment 'shipmate apply' on the pull request`` when no check names one. `outcome`
-runs after `run` (§Outcome reply). `run` calls `apply-run.yml`, which holds
-every job that claims, reviews, detects, locks, applies or summarizes: `review`,
-which claims the comment, and `detect`, which run side by side, `waiters`, which runs after `review` and which no job needs, `lock`, `waves`, which runs one job per stage (§Fan-out), and
-`summary`. `apply-run.yml` runs in the
-top-level concurrency group `shipmate-apply-<pr_number>` with
-`cancel-in-progress: false` and `queue: max`, so one apply run (`apply` or
-`auto`) of a pull request runs at a time and a later one waits until it ends.
+key. `outcome` runs after `run` (§Outcome reply).
+
 GitHub starts waiting runs first in, first out by the time each began waiting,
 and does not guarantee that order. The group holds one running run and up to
 100 waiting ones; a run that arrives at a full queue is cancelled. A run waiting
@@ -2231,9 +2179,7 @@ then `, and <k> more`:
   ``apply aborted: shipmate plan run <m> of this pull request planned <cells>
   while this apply waited for it; review its plan, then comment the same
   `shipmate apply` command``;
-- the last listing before the deadline was incomplete (a page failed or was
-  malformed, the listing disagreed with its `total_count`, or it ran past 10
-  pages), whatever runs are known live: ``apply aborted: the live shipmate plan
+- the last listing before the deadline was incomplete, whatever runs are known live: ``apply aborted: the live shipmate plan
   runs of pull request #<n> could not all be listed for 8 minutes, so a plan in
   flight may change what this apply applies; comment the same `shipmate apply`
   command again``;
@@ -2268,55 +2214,39 @@ already have posted a waits reply. The command comment shows 👀 alone. Comment
 the command again.
 
 `apply.yml`'s `queue` job cancels this pull request's stale apply runs and says which run this one
-waits behind. It runs beside `run`, outside the group, binds
-`shipmate-engine` and holds no job-token permission: it writes with an App token
-granting `actions: write` and `pull-requests: write`. It lists the live
-`workflow_dispatch` runs (`requested`, `pending`, `queued`, `waiting`,
-`in_progress`) of `shipmate.yml` whose title (§Check names) is an `apply` or `auto` of this
-pull request. A listed run is trusted when it is a `workflow_dispatch` whose
-`actor` is the App's `<slug>[bot]`; any other run's title is unauthenticated.
-Then `queue` reads the pull request's live head, the jobs of each trusted run's
-latest attempt, and the head again. A trusted run whose title names another head
-is stale, and `queue` cancels it only when this run's own listed `ref` is the
-live head (a run whose own title is not listed at the live head cancels nothing;
-stale runs stay until a run at the live head cancels them or they reach `review`,
-which refuses the moved head), its jobs listing is complete, both head reads agree, and its `run` call (jobs listed `<caller> / run / ...`, `<caller>` being
-`shipmate / apply` or `shipmate / auto`; a
-cell's jobs are exactly `<caller> / run / waves / lane <k> of <n> / L<i>-W<w> / <env> / <stack> / apply` and
-`... / save`, nine segments, so a run whose jobs are named under any other
-caller, one created before the entry point included, is kept) either:
+waits behind. It runs beside `run`, outside the group, under an App token. It
+lists the live `workflow_dispatch` runs (`requested`, `pending`, `queued`,
+`waiting`, `in_progress`, one listing per status) of `shipmate.yml` whose title (§Check
+names) is an `apply` or `auto` of this pull request. A listed run is trusted
+when its `actor` is the App's `<slug>[bot]`; any other run's title is
+unauthenticated, and an untrusted run is never cancelled. `queue` reads the pull
+request's live head, then the jobs of each trusted run's latest attempt, and,
+when this run's own `ref` is the live head, reads the head again. A trusted run whose title names another head than the live head
+is stale, and `queue` cancels it only when this run's own `ref` is the live head (stale runs
+otherwise stay until a run at the live head cancels them or they reach
+`review`, which refuses the moved head) and the stale run either:
 
-- (a) waits for `shipmate-apply-<pr_number>`: its job named exactly
-  `<caller> / run / review` is `pending`, so no job of this attempt inside the
+- (a) waits for `shipmate-apply-<pr_number>`: no job of its attempt inside the
   call has run (a full re-run's earlier attempt may have applied); or
-- (b) waits on environment approval: every unfinished job of the call is a
+- (b) waits on environment approval: every unfinished job of its call is a
   cell's `apply` job listed `waiting`, or that cell's `save` job, which has not
-  started, and the listing shows every lane `lane <k> of <n>` of the call, `<k>`
-  from 0 to `<n>` - 1 and one `<n>` throughout, with such an unfinished job. A
-  finished lane cannot be told from one between its stages, so a run with a
-  finished lane beside a lane waiting on approval is kept. To free the queue,
-  reject the old run's pending deployment, or cancel that run, from its run page.
-
-A job is unfinished until it is listed `completed`; a job listed `queued` or `waiting`
-that ended without a runner, with any conclusion but `success`, has ended too.
+  started, and every lane of the call has such a job. A finished lane cannot be
+  told from one between its stages, so a run with a finished lane beside a lane
+  waiting on approval is kept. To free the queue, reject the old run's pending
+  deployment, or cancel that run, from its run page.
 
 `queue` reads a stale run's jobs again right before its cancel and cancels it
-only when they still show (a) or (b).
-
-Anything else keeps the run, whatever its status. A run past `review` with a job
-`pending` on its own concurrency group is kept: the engine cancels only a run
-whose call has not started or whose only unfinished jobs are cells waiting
-on approval. `guard`, `queue` and `outcome` sit outside the group and are not
-counted. A runs listing with a failed or malformed page or a
-malformed run (an `id` that is not a number, a title or event that is not text),
-an App-dispatched run whose title does not parse, or a failed head read cancels
-nothing; after a failed first head read `queue` reads no run's jobs. An untrusted run is never cancelled. `queue` writes, a cancel or a
-reply, only when its own run's `actor` and `triggering_actor` are both
-`<slug>[bot]`, so a human re-run of an App-dispatched run writes nothing. The
-queue reports and tidies but never gates: no job needs `queue`, which holds
-`continue-on-error: true` and `timeout-minutes: 3`, so its failure or a lost
-runner fails only `shipmate / apply / queue`. It can end after `run` joined the group; its
-cancels do not depend on ending first.
+only when they still show (a) or (b). Anything else keeps the run, whatever its status. A run past `review` with a job
+`pending` on its own concurrency group is kept, and so is a run whose jobs are
+named under a caller other than `shipmate / apply` or `shipmate / auto`, one
+created before the entry point included. An incomplete runs listing, an
+App-dispatched run whose title does not parse, or a failed head read cancels
+nothing, and a stale run is kept when its jobs cannot all be listed or the two
+head reads disagree. `queue` writes, a cancel or a reply, only when its own run's `actor`
+and `triggering_actor` are both `<slug>[bot]`, so a human re-run of an
+App-dispatched run writes nothing. The queue reports and tidies but never
+gates: no job needs `queue`, so its failure or a lost runner fails only
+`shipmate / apply / queue`.
 
 An `apply` run posts one ⚪ reply joining these sentences in this order, links
 built from run ids; an `auto` run posts only the cancel sentences, and nothing
@@ -2328,9 +2258,7 @@ when it cancelled no run:
   older than this one with an unfinished job of its call, else nothing. A run
   left only in `outcome` is not named. It is left out only when this run's own
   call's `review` is listed running or done, because this run already holds the
-  group or its call ended: `queue` reads its own run's jobs, again up to three
-  times 3 seconds apart while that listing is incomplete or shows the `review`
-  neither `pending`, running nor done. When the listings cannot tell, it names
+  group or its call ended. When the listings cannot tell, it names
   the run as above and the `queue` job warns.
 - ``[the apply run](<url>) may wait for [an apply run](<url>) of this pull request that shipmate did not dispatch.``
   It names the untrusted run with the lowest run id, and is left out, as the first
@@ -2348,12 +2276,8 @@ A reply holding the first sentence starts with the line
 The run holding the group tells each waiting run too: a run's `queue` can end
 before the run it then waits behind holds the group, or before GitHub lists its
 own call waiting, and so names no holder, as when two commands arrive together. `apply-run.yml`'s `waiters` job, which runs
-after a successful `review`, runs `actions/apply-waiters` (`scripts/apply-queue
-waiters`). It lists
-the same runs, then reads the jobs of each App-dispatched run other than its
-own whose title carries a comment; a run whose `<caller> / run / review` is
-`pending` waits for this one. Only when one
-waits does it list the pull request's comments, once. Each waiting run not yet
+after a successful `review`, finds each App-dispatched run of the pull request
+with a command comment whose call waits for this run. Each waiting run not yet
 told gets one ⚪ reply:
 
 - ``[the apply run](<url>) for [this comment](<url>) waits for [the apply run](<url>) of this pull request to finish.``
@@ -2367,9 +2291,7 @@ starts with that whole line, so `queue`'s holder reply and the holder's
 `actor` rule, so a holder the App did not dispatch, or that a person re-ran,
 posts nothing; an `auto` holder replies. An `auto` waiting run has no comment and
 a run the App did not dispatch is not trusted; neither is told. The step is
-display only: a failed listing or POST warns and the step exits 0, and it holds
-`continue-on-error: true` and `timeout-minutes: 1`, so neither it nor a hung
-call fails `waiters`.
+display only: neither its failure nor a hung call fails `waiters`.
 
 A cancelled stale run writes, by where it waited:
 
@@ -2463,20 +2385,12 @@ before it authorizes, and each apply form's detect resolves it again before it
 enforces —
 `scripts/gate-config` and every form of `scripts/apply-detect`, all
 three reading `.github/shipmate-config.yml` on the **default branch** through the same
-`env-config` reader. The comment-ops job checks out no consumer content, and
-that reader needs none: it reads the file through the contents API. What keeps
-the three from disagreeing is not a shared spelling but a shared reader: the
-strict top-level key check refuses a misspelled setting outright, and the
-boolean and entry-name checks refuse a value that would match nothing, so there
-is no value a consumer can write that one reader honours and another ignores. A
-pull request cannot grant itself the exemption, because its own edit to the file
-is not read until it merges.
-`scripts/tests/test_engine_comment_ops_workflow.py` pins the whole `with:` block
-of the step that resolves it, so a second source cannot be threaded back in as an
-input without failing there.
+`env-config` reader. The three share that reader, so no value a consumer can write is honoured by
+one reader and ignored by another. A pull request cannot grant itself the
+exemption, because its own edit to the file is not read until it merges.
 
-The decision has two seats, because `authorize` returns one verdict per
-dispatch while a bare apply spans many environments:
+The decision has two seats, because a comment gets one verdict while a bare
+apply spans many environments:
 
 `apply.yml` re-reads `reviewDecision` itself, in `apply-run.yml`'s `review` and
 `detect` jobs, rather than trusting a dispatch input: `detect` decides on its own
@@ -2583,19 +2497,13 @@ may post the started-run reply; §Comment-ops says when it is posted and when it
 links the unlock run. Per-cell detail lands in each job's step summary, and a
 failed cell reds the run.
 
-**The unlock result reply.** Each `unlock` leg uploads a record, even when it
-failed: artifact `shipmate-unlock-<strategy.job-index>` holding
-`shipmate-unlock-<strategy.job-index>.json`, which names the leg's index, stack
-and environment, its outcome and the probed lock id. The download and the
-record reading run only when `detect` succeeded. The outcome is `released`
-only when `force-unlock` succeeded, `none` when a clean probe found no lock, and
-`failed` otherwise (a failed init, probe or `force-unlock`, or a leg that failed
-before `unlock-cell`). The `result` job (`needs: [guard, detect, unlock]`,
-`permissions: { pull-requests: write }`, `ubuntu-slim`, the job token) runs
-unless the run was cancelled or `detect` was skipped. It reads the pull request
-number from the command comment's `html_url`, downloads the records, and posts
-one reply through `scripts/reply-comment`: the header
-`### shipmate unlock <env>`, the verdict line, then a blank line and
+**The unlock result reply.** Each `unlock` leg uploads a record of its
+outcome, even when it failed; the `result` job downloads and reads the records
+only when `detect` succeeded. The outcome is `released` only when `force-unlock` succeeded, `none`
+when a clean probe found no lock, and `failed` otherwise (a failed init, probe
+or `force-unlock`, or a leg that failed before `unlock-cell`). The `result` job
+runs unless the run was cancelled or `detect` was skipped, and posts one reply:
+the header `### shipmate unlock <env>`, the verdict line, then a blank line and
 ``A bare `shipmate unlock` releases OpenTofu state locks only; this pull request's cell locks stay until it merges or closes, and `--evict` releases another pull request's.``,
 and the footer `[unlock run](<url>)` linking the unlock run, followed on a
 failure by the help hint. Unlike a comment-ops reply, it is posted by the
@@ -2625,8 +2533,8 @@ The reply is display only and gates nothing. A record is written by a job that
 runs the pull request's HCL, so it can be forged. The reply names a cell only as
 `detect`'s queue entry at the record's index, never by a name in the record, and
 a record counts only when it is read as `shipmate-unlock-<n>.json`, its `index`
-is `<n>`, its outcome is one of the three, and at most 4,096 bytes of it are
-read and decoded. Its `stack` and `environment` must also equal that queue
+is `<n>`, its outcome is one of the three, and it is at most 4,096 bytes; a
+larger one is ignored without being decoded. Its `stack` and `environment` must also equal that queue
 entry's: this catches a record that reached the wrong cell, not a forged one,
 which can copy them. Any other entry is ignored. A lock id outside the charset
 `scripts/lock-info` accepts is dropped, and stack names are escaped.
@@ -2649,17 +2557,9 @@ that write a lock request it, and comment-ops' doctor probe, which requests the
 whole set to detect an installation missing a permission and reads nothing
 with that token. Every other mint names the permissions it needs, `contents:
 write` never among them.
-Beyond minting the `workflow_dispatch`
-token for comment-ops (a dispatch needs `actions: write`; the `ops` job in
-`comment-ops.yml` grants its `GITHUB_TOKEN` only `actions: read`, and
-`actions/dispatch` mints the App token with `actions: write` in a step that runs
-only once the command is authorized), cancelling a pull request's stale apply
-runs (`actions/apply-queue`, also `actions: write`; §Comment-ops, "One apply run
-per pull request"), listing the apply runs that wait behind an apply run
-(`actions/apply-waiters`, `actions: read` and `pull-requests: write`; same
-section) and reading the apply checks that name the
-reviewed plan run for authorization, the App authors every
-check/status/comment/issue that crosses a workflow-run boundary:
+
+The App authors every check/status/comment/issue that crosses a workflow-run
+boundary:
 
 - **Apply checks** (`apply / <env> / <stack>`) — created pending by
   `actions/summary`, completed by `actions/cell-complete` in each cell's `save`
@@ -2676,18 +2576,11 @@ check/status/comment/issue that crosses a workflow-run boundary:
   in `apply-run.yml`'s `summary` job (the pre-merge refresh), `deploy.yml`'s
   `summary` job (the post-merge verdict) and `plan.yml`'s `gate-hold` job (a
   hold, or the end of a publish hold). `scripts/gate-status` counts only the gate statuses the shipmate App's
-  bot user created: it compares each status's creator user id with the id of
-  `<slug>[bot]`, where `<slug>` is the shipmate App's slug. The gate read takes
-  the slug from the `app-slug` output of the calling step's App token mint
-  (`SHIPMATE_APP_SLUG`); the `auto` actor check reads it from the App-authored
-  check runs instead (§`apply_mode: auto`). The commands that list the gate
-  statuses (`newest`, `refuse-newer`, `end`, a `refresh` once every apply check
-  is done, a `post` before a retry) read `users/<slug>[bot]` once per invocation, retried
-  on a transient failure, before the first listing. `newest`, `refuse-newer`,
-  `end`, `refresh` and `post` refuse with an `::error::` line, before any API call, when
-  `SHIPMATE_APP_SLUG` is empty, and a failed read of the bot user refuses the
-  same way: no status counts without it. `hold`, `publishing` and `deploy` read
-  no status and need no slug. A hold is a `failure` gate or a plan run's publish
+  bot user `<slug>[bot]` created, taking `<slug>` from the calling step's App
+  token mint; `newest`, `refuse-newer`, `refresh`, `post`, `end` and
+  `published` refuse an empty `SHIPMATE_APP_SLUG` before any API call, and read
+  the bot user's id once, before their first statuses listing; a failed read of
+  it refuses too, since no status counts without it. A hold is a `failure` gate or a plan run's publish
   hold: `pending`, with the description "Plan run <id> holds this while it
   publishes; if that run has ended, re-plan (comment shipmate plan or push)"
   naming the run its link points to, compared whole. `publishing` writes this
@@ -2700,9 +2593,7 @@ check/status/comment/issue that crosses a workflow-run boundary:
   concurrency group,
   `shipmate-gate-<head sha>` with `cancel-in-progress: false` and `queue: max`,
   shared across runs and called workflows, so one of them at a time reads and
-  writes a head's gate. An empty head SHA (a failed plan `facts`, or a deploy
-  `detect` that failed before it validated the merged head) keys the group on
-  the run id instead, so that job shares no group. A deploy `detect` writes the
+  writes a head's gate. A deploy `detect` writes the
   head before any refusal past head validation, so a refused deploy's `summary`
   writes `failure` on the merged head. The group holds one running writer and
   up to 100 pending ones. GitHub starts pending writers first in, first out by
@@ -2767,9 +2658,8 @@ check/status/comment/issue that crosses a workflow-run boundary:
   lookup, since a consumer org's App bot login may differ from
   `shipmate[bot]`), posted new by `actions/summary` through
   `scripts/upsert-comment --new`, or, on a quiet no-change run, written over
-  the newest visible one through `--update-only` (§Plan comment). The script
-  reads the marker from the body's first line and matches it only at the start
-  of a comment. Under the same `pull_requests: write` token it then minimizes
+  the newest visible one through `--update-only` (§Plan comment). It then
+  minimizes
   the App's other visible plan comments as outdated (GraphQL `minimizeComment`;
   §Plan comment).
 - **The `shipmate doctor` report** — App-authored (its own marker +
@@ -2783,8 +2673,7 @@ check/status/comment/issue that crosses a workflow-run boundary:
 - **The outcome reply** — posted by `actions/outcome-reply` in the `outcome`
   job of `plan.yml` and `apply.yml`, both bound to `shipmate-engine`
   (§Outcome reply).
-- **The apply run check** — created by `actions/apply-run-check`, which mints
-  an App token with `checks: write` and `actions: read`, in
+- **The apply run check** — created by `actions/apply-run-check` in
   `apply-run.yml`'s `review` job and completed by it in `apply-run.yml`'s
   `summary` or `apply.yml`'s `outcome` job, all bound to `shipmate-engine`
   (§Apply run check).
@@ -2815,10 +2704,8 @@ whose names begin `shipmate / plan / ` — the cells plus `shipmate / plan / fac
 `shipmate / plan / detect`, and none of `entry.yml`'s skipped routes, listed as `shipmate / <job>` — onto
 the head as App-authored check-runs holding a fixed line and a link back to the
 original, whose step summary keeps the plan text. They exist so the pull request
-shows the cells, a failed one above all — and because the plan comment
-resolves each
-cell line's plan link across the checks on the head, which is why the mirror runs
-before the comment is built. No gate or apply queue reads them: neither the
+shows the cells, a failed one above all, and because the plan comment links each
+cell line's plan through them. No gate or apply queue reads them: neither the
 cell names nor `shipmate / plan / facts` / `shipmate / plan / detect` fall inside the
 `apply / ` namespace those select on. `shipmate doctor`'s annotation harvest is
 the one other reader, and it skips them for the same reason: outside that
@@ -4898,8 +4785,8 @@ posts the outcome reply, which links the run, only when `review` admitted it: a
 refusal in a check step, a claim another run owns, a claim refused or failing
 before its reaction POST (its key check, token mint, or actor and id checks), a
 cancel before admission, a pull request `review` read as missing or not open,
-and a refused `auto` run post none. A claim whose reaction POST fails or answers
-anything but 200 or 201 posts its own ``🔴 failed: could not claim this command
+and a refused `auto` run post none. A claim whose reaction POST fails, or whose
+answer is neither a new reaction nor an existing one, posts its own ``🔴 failed: could not claim this command
 for its run`` reply instead (§Outcome reply; §Comment-ops, "Reactions and the
 comment claim").
 
@@ -5307,7 +5194,7 @@ that did not arrive reads empty: every one when the call was cancelled while it
 waited in the queue, and a job's own when that job never ran. A call that
 failed, or was cancelled after its jobs started, still passes the results and
 outputs of the jobs that finished. Empty never selects the refused text. `outcome` runs under `always()` when `review`
-recorded that this run owns the command (its claim read 201, or the run is `auto`), which also means
+recorded that this run owns the command (its claim owned the comment, or the run is `auto`), which also means
 the run passed every check of `apply.yml`, a canonical pull request number
 included, and `summary` did not output `posted` as `true`. So no reply is
 posted for a dispatch that `review`'s check steps or claim refuse (a failed claim
@@ -5368,7 +5255,7 @@ checked before it reacted. A run whose claim was skipped (an autoplan, the
 replan) posts nothing when `facts` failed: nothing checked that number.
 
 Either way, `outcome` runs only when the claim owned the comment or
-was skipped: a run whose claim read 200 does nothing, and a failed claim has
+was skipped: a run whose claim reads taken does nothing, and a failed claim has
 posted its own reply.
 
 A push to a draft pull request, or a manual cancel, cancels a dispatched
