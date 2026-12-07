@@ -2616,7 +2616,14 @@ boundary:
     waiting cells show only in the run itself. The head's gate keeps its last
     write until its next writer: a plan `summary` writes the gate from its plan;
     an apply `summary` refreshes it, which greens it once every apply check is
-    done and otherwise leaves it as it is, and fails the run over a hold; a
+    done and otherwise leaves it as it is, and fails the run over a hold. It also
+    fails the run, writing nothing, when it cannot read the head's App check runs
+    whole: the listing is still short of its `total_count` or still repeats a row
+    after two more reads, lists a row with no id, or runs past 50 pages, or
+    `SHIPMATE_APP_ID` is not a decimal id. Re-run the apply run, or comment
+    `shipmate apply` again; past 50 pages a re-run refuses again on the same head,
+    so push a commit to plan a new head (`docs/troubleshooting.md` §`could not
+    refresh the gate of <sha>`); a
     deploy `summary` writes its deploy verdict. Its waiting cells keep their
     apply checks pending, so no refresh greens the gate until they apply. An
     apply `summary` cancelled after its result comment posted refreshes no gate:

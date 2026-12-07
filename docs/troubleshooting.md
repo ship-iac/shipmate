@@ -3702,16 +3702,23 @@ it names the cause:
 - `<listing> advertised [<counts>] entries and returned <n>`: the listing was
   still short of its `total_count` after up to two more reads. Each re-read of a
   count that changed between pages is noted first as `<listing> advertised ...;
-  reading it again`.
+  reading it again`. Re-run the job: a listing that moved settles once the
+  checks stop changing.
+- `<listing> lists a row twice`: a page repeated a check run, which can hide
+  another in its place, on every one of three reads (each re-read noted as
+  `<listing> lists a row twice; reading it again`). Re-run the job.
+- `<listing> lists a row with no id`: a row cannot be told apart from another.
+  Re-run the job.
 - `<listing> runs past 50 pages`: more than 5,000 App check runs on the head.
-- `<listing> lists a row twice or a row with no id`: a page repeated a check run,
-  which can hide another in its place.
-- `SHIPMATE_APP_ID must be the shipmate App's decimal id (got: <value>)`: the
-  variable is unset or malformed; nothing was listed. Set it
-  ([`github-app.md`](github-app.md)).
+  Re-running refuses again on the same head: push a commit, so a new head is
+  planned with its own checks.
 
-Re-run the job: a listing that moved settles once the checks stop changing. The
-gate keeps the state it had until a refresh succeeds.
+The gate keeps the state it had until a refresh succeeds.
+
+A refresh with a `SHIPMATE_APP_ID` that is not a decimal id prints only
+`SHIPMATE_APP_ID must be the shipmate App's decimal id (got: <value>); see
+docs/github-app.md` and lists nothing. Set the variable to the App's id
+([`github-app.md`](github-app.md)), then re-run the job.
 
 ### A deploy refused a cell planned behind the base
 

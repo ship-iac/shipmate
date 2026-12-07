@@ -25,8 +25,8 @@ it finished publishing its result, when that job ended `failure` or `cancelled`,
 with a conclusion has ended (`apply-gate.ended`). When that read lists the summary `in_progress`
 with its `FINISH_STEP` not yet listed or not `completed`, whatever its earlier steps read, the
 start reads the jobs once more after `STEP_LAG` seconds, because the jobs API lists a finished
-step late; a failed re-read warns. One delayed re-read is best effort: a finish listed later
-still leaves the check to `summary` or `gate-hold`.
+step late; a failed re-read warns. One delayed re-read is best effort: when the jobs API lists
+the finish later, the check can stay open until a later dispatched plan of the head sweeps it.
 
 `finish` completes the open checks of its kind linked to this run's page, an earlier attempt's
 included, with `--conclusion` (`neutral` by default; `success`, `failure` or `cancelled`),
