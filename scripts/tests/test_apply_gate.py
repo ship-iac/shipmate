@@ -30,10 +30,10 @@ _US = "shipmate / apply / dev-us / stacks/app"
 
 
 def test_the_cell_names_are_these_whole_values():
-    """Mutations: `check_name` returns `<stack> / <env>`; `parse_check_name` returns
-    `(env, stack)`, keeps the `shipmate / apply / ` prefix or splits on the last ` / ` (a stack
-    holding ` / ` then misparses); `plan_check_name` drops `CALLER_PREFIX`; a step name or the held
-    title changes."""
+    """Mutations: `APPLY_PREFIX = "apply / "`; `check_name` returns `<stack> / <env>`;
+    `parse_check_name` returns `(env, stack)`, keeps the `shipmate / apply / ` prefix or splits on
+    the last ` / ` (a stack holding ` / ` then misparses); `plan_check_name` drops `CALLER_PREFIX`;
+    a step name or the held title changes."""
     assert ag.check_name("stacks/app", "dev-eu") == "shipmate / apply / dev-eu / stacks/app"
     assert ag.parse_check_name("shipmate / apply / dev-eu / stacks/app") == ("stacks/app", "dev-eu")
     assert ag.parse_check_name("shipmate / apply / dev / stacks/a / x") == ("stacks/a / x", "dev")
@@ -44,11 +44,6 @@ def test_the_cell_names_are_these_whole_values():
         "Save the cell's state",
         "State not saved",
     )
-
-
-def test_the_check_name_carries_the_shipmate_prefix():
-    """Mutation: `APPLY_PREFIX = "apply / "`."""
-    assert ag.check_name("stacks/app", "dev-eu") == "shipmate / apply / dev-eu / stacks/app"
 
 
 def test_a_check_of_the_old_name_is_not_read():

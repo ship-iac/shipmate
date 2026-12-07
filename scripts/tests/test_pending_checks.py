@@ -825,7 +825,8 @@ def test_each_changed_cells_plan_text_is_read_once(tmp_path, monkeypatch):
 
 #: sha256 of each body, serialized with sorted keys, that the engine published before
 #: `pending-checks` read each plan text once: the previous revision's bodies, recomputed with the
-#: check name env first after they reproduced the captured digests under the stack-first name.
+#: check name env first after they reproduced the captured digests under the stack-first name,
+#: then recomputed under the `shipmate / apply / ` name after the old-name bodies reproduced them.
 _BODY_DIGESTS = {
     "crlf": "ba1a93c5617612cd9c2ee7c8fe1f90ee4634f44720118c4b6a04b2896283702b",
     "cr": "5463da9e8a378016679d385726bd7a39089cdcb6391e846933a0f9078f713005",

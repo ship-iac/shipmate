@@ -23,6 +23,12 @@ environment name and the Terramate stack path (as emitted by
 order every cell job name uses. The check name uses the stack path, never a
 display name.
 
+The engine's router job checks `shipmate / apply / guard`, `shipmate / apply / queue`,
+`shipmate / apply / run / ...` and `shipmate / apply / outcome` share the prefix with the
+apply checks and differ by author: the shipmate App authors the apply checks, GitHub Actions
+the jobs. A ruleset, alert or dashboard that selects apply checks by name prefix alone also
+matches those jobs.
+
 The engine creates no plan check: it is the plan matrix job's own
 auto-generated check-run, whose name is the job's `name:` (`<env> / <stack>`),
 and GitHub names a called workflow's check runs `<caller job> / <callee job>`.
@@ -134,7 +140,7 @@ gate"):
 
 ### Apply check lifecycle
 
-An apply run writes an `shipmate / apply / <env> / <stack>` check only while it is not
+An apply run writes a `shipmate / apply / <env> / <stack>` check only while it is not
 `completed`, and only when its record names the wave row's plan, or an older
 plan of the same pull request and no behind record: a check that a newer plan,
 or a plan that found the cell behind the base, published after the run's detect

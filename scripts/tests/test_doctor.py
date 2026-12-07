@@ -2226,15 +2226,14 @@ def test_harvest_pending_ignores_the_queued_app_apply_checks():
 def test_harvest_pending_counts_a_queued_github_actions_apply_job():
     """A `github-actions` apply job is queued only while an apply runs.
 
-    Mutation: skip every run with `shipmate / apply / ` anywhere in its name, whoever authored it --
-    False."""
+    Mutation: skip every run with `shipmate / apply / ` anywhere in its name, whoever authored
+    it -- False."""
     lines = [
         '{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED,
         _QUEUED_APP_APPLY,
         (
-            '{"id": 4, "name": "apply / run / waves / L0-W0 / dev-eu / app / apply", '
-            '"app_slug": "github-actions", '
-            '"status": "queued"}'
+            '{"id": 4, "name": "shipmate / apply / run / waves / lane 1 of 1 / L0-W0 / dev-eu / '
+            'app / apply", "app_slug": "github-actions", "status": "queued"}'
         ),
     ]
     assert doctor.harvest_pending(lines, app_id=_APP_ID) is True
