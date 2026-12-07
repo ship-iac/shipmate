@@ -50,10 +50,7 @@ READ_ARGV = [
 USER_ARGV = ["api", "users/shipmate-test%5Bbot%5D"]
 CHECKS_ARGV = [
     "api",
-    "--paginate",
-    f"repos/acme/demo/commits/{HEAD_SHA}/check-runs?filter=all&per_page=100",
-    "--jq",
-    ".check_runs[] | {name, status, conclusion, started_at, id, app: {id: .app.id}}",
+    f"repos/acme/demo/commits/{HEAD_SHA}/check-runs?filter=all&per_page=100&page=1",
 ]
 DONE = json.dumps(
     {
@@ -290,6 +287,7 @@ def test_a_failed_refresh_warns_and_keeps_the_pending_gate(tmp_path):
     assert (proc.stdout, proc.stderr) == (
         (
             f"::warning::command failed (1): gh {' '.join(CHECKS_ARGV)}\n"
+            f"::warning::the check-run listing on {HEAD_SHA} is incomplete\n"
             f"::warning::could not refresh the gate of {HEAD_SHA}; it stays pending until an "
             "apply refreshes it\n"
         ),
@@ -299,19 +297,19 @@ def test_a_failed_refresh_warns_and_keeps_the_pending_gate(tmp_path):
 
 @bash_only
 def test_a_failed_refresh_logs_each_line_of_gh_stderr(tmp_path):
-    """`run_annotated` escapes a multi-line error into one workflow command; the step swaps its
-    `::error::` for `::warning::` and leaves it escaped, so the runner shows every line inside one
-    warning and no line of gh's stderr starts a command of its own.
+    """The counted listing folds gh's multi-line error onto one escaped warning line, and the step
+    swaps the listing's `::error::` for `::warning::`, so no line of gh's stderr starts a command
+    of its own.
 
-    Mutations: decode `%0A` in the step, indented or not -> `::warning::injected` on its own
-    line; strip the prefix (`sed 's/^::error:://'`) -> the error is no warning. A 403, because a
-    transient error retries with real sleeps that a subprocess cannot patch."""
+    Mutation: strip the prefix (`sed 's/^::error:://'`) -> the error is no warning. A 403,
+    because a transient error retries with real sleeps that a subprocess cannot patch."""
     stderr = "HTTP 403: forbidden\n::warning::injected\nretry 100%0A later"
     proc, _ = _run_gate(tmp_path, "post", "pending", checks_rc=1, checks_stderr=stderr)
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
     escaped = (
         f"::warning::command failed (1): gh {' '.join(CHECKS_ARGV)}"
-        "%0AHTTP 403: forbidden%0A::warning::injected%0Aretry 100%250A later"
+        " | HTTP 403: forbidden | ::warning::injected | retry 100%250A later\n"
+        f"::warning::the check-run listing on {HEAD_SHA} is incomplete"
     )
     step_warning = (
         f"::warning::could not refresh the gate of {HEAD_SHA}; it stays pending until an "

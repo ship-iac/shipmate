@@ -72,13 +72,8 @@ def _status_argv(state, description):
     ]
 
 
-CHECKS_ARGV = [
-    "api",
-    "--paginate",
-    f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&per_page=100",
-    "--jq",
-    ".check_runs[] | {name, status, conclusion, started_at, id, app: {id: .app.id}}",
-]
+#: `refresh`'s counted check-run listing: one page, read whole.
+CHECKS_ARGV = ["api", f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&per_page=100&page=1"]
 STATUSES_ARGV = [
     "api",
     "--paginate",
@@ -234,8 +229,34 @@ def test_refresh_fails_when_the_check_listing_fails(tmp_path):
     """Mutation: swallow the check-runs listing's failure and exit 0 -> the run reads green over
     a gate nobody refreshed."""
     proc, calls = _run(tmp_path, "refresh", SHA, checks=DONE, checks_rc=1)
-    assert proc.returncode == 1
-    assert calls == [CHECKS_ARGV]
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        1,
+        "",
+        (
+            f"::warning::command failed (1): gh {' '.join(CHECKS_ARGV)}\n"
+            f"::error::the check-run listing on {SHA} is incomplete\n"
+        ),
+        [CHECKS_ARGV],
+    )
+
+
+@bash_only
+def test_refresh_refuses_a_short_check_listing_and_writes_nothing(tmp_path):
+    """Every listed check is done, but the page counts one more: the missing one may be an open
+    apply check, so the refresh exits 1 before any gate read or write.
+
+    Mutation: list through the uncounted `check_runs` projection -> the gate is greened."""
+    proc, calls = _run(tmp_path, "refresh", SHA, checks=DONE, checks_total=3)
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        1,
+        "",
+        (
+            f"::warning::repos/acme/demo/commits/{SHA}/check-runs?filter=all advertised [3] "
+            "entries and returned 2\n"
+            f"::error::the check-run listing on {SHA} is incomplete\n"
+        ),
+        [CHECKS_ARGV],
+    )
 
 
 @bash_only
@@ -636,7 +657,7 @@ def test_refresh_stops_when_a_hold_lands_while_its_write_retries(in_process, mon
     """Read pending, the green POST 502s, the re-read finds a hold. Mutation: drop `refresh`'s
     `before_retry` -> the second POST greens over the hold."""
     monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
-    monkeypatch.setattr(gs, "check_runs", lambda *_: DONE)
+    monkeypatch.setattr(gs, "check_runs", lambda *_, **__: DONE)
     calls = []
 
     def run(args):
@@ -2258,7 +2279,7 @@ def test_a_bot_user_answer_without_an_integer_id_refuses(
     and exit 0 or `HELD`; test `isinstance(uid, int)` -> `bool` reads the statuses; drop the
     `ValueError` arm -> `html` and `empty` raise `JSONDecodeError`, not the refusal."""
     monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
-    monkeypatch.setattr(gs, "check_runs", lambda *_: DONE)
+    monkeypatch.setattr(gs, "check_runs", lambda *_, **__: DONE)
     calls = []
 
     def run(args):
@@ -2381,7 +2402,7 @@ def test_refresh_stops_when_a_hold_lands_while_it_waits_out_a_rate_limit(
     hold. Mutation: drop `before_retry=` from `post`'s `write_retried` -> the second POST greens
     over the hold."""
     monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
-    monkeypatch.setattr(gs, "check_runs", lambda *_: DONE)
+    monkeypatch.setattr(gs, "check_runs", lambda *_, **__: DONE)
     calls = []
 
     def run(args):
