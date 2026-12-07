@@ -1314,9 +1314,9 @@ def _capture(name):
 def test_a_run_whose_cell_was_cancelled_before_a_runner_holds_nothing(capture):
     """Sample runs 46253526552 and 46268829353 ended with s0's `apply` listed `waiting` or
     `queued` `cancelled` with runner 0, so the run neither holds the group nor waits. Each
-    fixture is synthetic: the raw `.txt` capture's jobs with the `shipmate / ` segment added to
-    every job name. Mutation: `_unfinished` reads `j["status"] != "completed"` -- both hold,
-    red."""
+    fixture is synthetic, no router capture of this shape: the raw `.txt` capture's jobs with
+    the `shipmate / ` segment added to every job name. Mutation: `_unfinished` reads
+    `j["status"] != "completed"` -- both hold, red."""
     jobs = _capture(capture)
     assert (aq.idle(jobs), aq.holds(jobs)) == (False, False)
 

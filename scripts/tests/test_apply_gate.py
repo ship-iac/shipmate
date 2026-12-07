@@ -1578,8 +1578,8 @@ def _jobs_body(kind, **over):
     """`fixtures/jobs-<kind>.json`, each job with `over` set on it. `deferred` is hand-built
     from the `draft-skipped` capture: `shipmate / plan / defer` `success`, `shipmate / plan /
     summary` `skipped`; no run had a `defer` job then. Replace it with a raw capture once the live
-    check records one. A `<kind>-router` file is synthetic: that raw capture with the `shipmate / `
-    segment added to every job name."""
+    check records one. `zero-cell-router` is synthetic, no router capture of this shape: the
+    raw zero-cell capture with the `shipmate / ` segment added to every job name."""
     body = json.loads((_JOBS_DIR / f"jobs-{kind}.json").read_text(encoding="utf-8"))
     body["jobs"] = [job | over for job in body["jobs"]]
     return json.dumps(body)
@@ -1675,7 +1675,7 @@ def test_a_queued_detect_with_a_runner_has_not_ended():
 def test_newest_autoplan_returns_a_ready_run_that_did_not_defer():
     """A draft-skipped run lists `shipmate / plan / detect` skipped but no `shipmate / plan /
     defer`. Mutation: `deferred` reads only `detect` skipped (R is skipped, E returns)."""
-    newest, argv = _walk([_EARLIER, _READY], {9: _jobs_body("draft-skipped-router")})
+    newest, argv = _walk([_EARLIER, _READY], {9: _jobs_body("router-draft-skipped-47722205710")})
     assert (newest, argv) == (_READY, [autoplans_read("o/r", _HEAD), _jobs_argv(9)])
 
 
@@ -1904,7 +1904,7 @@ _OUTSIDE = (
 
 def _raw_jobs(kind):
     """The jobs of `fixtures/jobs-<kind>.json`: a raw capture named before the entry point, or
-    a `-router` copy of one."""
+    a router capture."""
     return json.loads((_JOBS_DIR / f"jobs-{kind}.json").read_text(encoding="utf-8"))["jobs"]
 
 
@@ -1973,6 +1973,10 @@ def test_no_router_listing_is_outside_the_entry_job():
     assert len(names) == 18
     assert all(n.startswith("shipmate / ") for n in names)
     assert ag.outside_entry([{"name": n} for n in names]) is False
-    for kind in ("zero-cell-router", "draft-skipped-router", "closed-router"):
+    for kind in (
+        "zero-cell-router",
+        "router-draft-skipped-47722205710",
+        "router-release-47722005990",
+    ):
         assert ag.outside_entry(_raw_jobs(kind)) is False
     assert ag.outside_entry([]) is False

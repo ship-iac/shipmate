@@ -956,8 +956,9 @@ def _captured_jobs(kind):
     """`fixtures/jobs-<kind>.json`: the bytes of `gh api
     'repos/ship-iac/repo-example-stacks/actions/runs/<id>/jobs?filter=latest&per_page=100'`
     saved to a file on 2026-11-16, for a draft-skipped autoplan (run 43782205187), a zero-cell
-    one (43782335507) and a `closed`-event run (43772184166). A `<kind>-router` file is
-    synthetic: that capture with the `shipmate / ` segment added to every job name."""
+    one (43782335507) and a `closed`-event run (43772184166). `zero-cell-router` is synthetic,
+    no router capture of this shape: that capture with the `shipmate / ` segment added to every
+    job name. A `router-<kind>-<run id>` file is raw (`test_router_captures.py`)."""
     return (pathlib.Path(__file__).parent / "fixtures" / f"jobs-{kind}.json").read_text(
         encoding="utf-8"
     )
@@ -1183,8 +1184,10 @@ def test_a_malformed_sha_is_refused_unannotated_before_any_call(
     )
 
 
-#: Synthetic: each raw capture with the `shipmate / ` segment added to every job name.
-_DRAFT_SKIPPED, _ZERO_CELL, _CLOSED = "draft-skipped-router", "zero-cell-router", "closed-router"
+#: `_ZERO_CELL` is synthetic, no router capture of this shape; the others are raw.
+_DRAFT_SKIPPED = "router-draft-skipped-47722205710"
+_ZERO_CELL = "zero-cell-router"
+_CLOSED = "router-release-47722005990"
 
 
 def _relisted(first, *later):

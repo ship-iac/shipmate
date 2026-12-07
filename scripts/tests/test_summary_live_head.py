@@ -68,7 +68,8 @@ REPLAN_READS = [
     *DISPATCH_LISTS,
 ]
 JOBS_READ = ["api", "repos/acme/demo/actions/runs/7/jobs?filter=latest&per_page=100&page=1"]
-#: Synthetic: the raw zero-cell capture with the `shipmate / ` segment added to every job name.
+#: Synthetic, no router capture of this shape: the raw zero-cell capture with the `shipmate / `
+#: segment added to every job name.
 ZERO_CELL_JOBS = pathlib.Path(__file__).parent / "fixtures" / "jobs-zero-cell-router.json"
 DISPATCH_POST = [
     "api",
