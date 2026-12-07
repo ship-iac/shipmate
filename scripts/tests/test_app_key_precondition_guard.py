@@ -37,7 +37,7 @@ already decided, its caller `summary` verified the key as its own first step.
 `apply-release` carries the call under its release-mode `if:`: guard mode mints nothing and
 reads the job listing with the job's own token.
 
-`apply-run.yml`'s `review` makes the call ninth, under the `admitted` gate: its six dispatch
+`apply-run.yml`'s `review` makes the call sixth, under the `admitted` gate: its three dispatch
 checks read no key, its claim step verifies the key inside `actions/claim`, and its `admit` step
 reads none. A run whose claim reads `taken` mints nothing more.
 """
@@ -130,7 +130,7 @@ _CONDITIONAL = {
 }
 
 #: Sites whose call is not their first step, by index; the module docstring says why.
-_POSITION = {WORKFLOWS / "apply-run.yml": 8}
+_POSITION = {WORKFLOWS / "apply-run.yml": 5}
 
 
 def _minting_files():

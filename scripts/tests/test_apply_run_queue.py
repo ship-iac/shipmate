@@ -121,7 +121,7 @@ def test_the_run_job_is_this_whole_job():
     assert workflow_jobs("apply.yml")["run"] == RUN_JOB
 
 
-#: The whole `queue` job of `apply.yml`, its steps after `guard`'s six check steps, which
+#: The whole `queue` job of `apply.yml`, its steps after `guard`'s three check steps, which
 #: `test_apply_dispatch_actor_guard.py` pins with the fence. No job-token permission: its writes
 #: use the App token, and only under the trust rule `scripts/apply-queue` applies. Display only:
 #: no job needs it, so a failure or a lost runner fails this job, not the run.
@@ -146,7 +146,7 @@ QUEUE_JOB = {
     ],
 }
 
-#: `apply-run.yml` `review`'s claim and `admit` steps, whole, right after its six check steps.
+#: `apply-run.yml` `review`'s claim and `admit` steps, whole, right after its three check steps.
 #: `admitted` is `true` or unset.
 CLAIM_STEPS = [
     {

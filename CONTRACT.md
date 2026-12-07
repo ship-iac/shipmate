@@ -1705,8 +1705,8 @@ its check steps, runs when
 the run is a `workflow_dispatch` with a non-empty `comment_id`. An autoplan, a
 comment-less plan (the plan `summary`'s replan, the merge deploy's re-plan of
 open pull requests) and an `auto` run carry none: the claim is skipped and the run
-proceeds. `apply.yml` refuses a `verb: apply`
-dispatch without one. `claim` and `review` bind `shipmate-engine` and check
+proceeds. `apply.yml` refuses a run without `auto` that carries no
+`comment_id`, on any event. `claim` and `review` bind `shipmate-engine` and check
 nothing out; the claim mints an App token granting `pull-requests: write` and `actions: read`, and posts the App's
 🚀 on the comment once, never retried. GitHub answers the first creation of a
 reaction 201 and every later one 200, so one run of a comment does the work:
@@ -2452,12 +2452,11 @@ to fall through to.
 Opting in takes two things, and the setting alone is not enough:
 
 1. `review: false` on the environment's entry on the default branch, and
-2. the consumer's `shipmate.yml` pinning its `.github/workflows/apply.yml@`
-   reference (the `apply` job) to the same commit as its `comment-ops.yml`
-   reference, as §Consumption's one-change rule requires. `comment-ops.yml`
-   authorizes an apply under the exemption that `apply.yml` enforces; pinned at
-   different commits, an apply authorized under one engine's rule is enforced by
-   another's, or by none.
+2. the consumer's `shipmate.yml` pinning its one `.github/workflows/entry.yml@`
+   reference, as §Consumption's one-change rule requires. `entry.yml` calls
+   `comment-ops.yml`, which authorizes an apply under the exemption, and
+   `apply.yml`, which enforces it, at its own commit, so the one pin keeps the two
+   rules together.
 
 **One source, three readers.** `actions/comment-ops` resolves the review-exempt set
 before it authorizes, and each apply form's detect resolves it again before it
@@ -2900,11 +2899,11 @@ call that fails itself adds its own error after gh's.
 | --- | --- | --- |
 | `shipmate apply`, bare or targeted | `apply-run.yml` `detect` | Refuses the whole run first when a cell it would apply is behind the base (§`apply_mode: auto`, Behind the base, bare and targeted). Reads the locks of the pending cells' environments; a bare apply reads none in an environment held for review or excluded as targeted. A pending cell another pull request, or an unknown holder, locks stays pending and out of the waves, exactly like a waiting cell: the cells that run after it wait, and on a bare apply the environments `needs` orders after its environment are skipped (§Env apply order). The apply result comment names it on a locked line (§Apply result comment) |
 | the same run | `apply-run.yml` `lock`, after `review` and `detect` and before the first stage | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply, then runs the pre-flight of the first populated env-level in every lane and snapshots lane 0's first level, flipping no check (§Apply check lifecycle, First level); each `entry` snapshots only its own lane-level (a lane's first stage of an env-level) or its own stage key (a later stage of the same env-level), never another lane, and can refuse its lane after another lane started applying. A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
-| merge | consumer `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the merge deploy refuses the cell, and the next pull request's `--evict` releases it |
+| merge | `entry.yml` `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the merge deploy refuses the cell, and the next pull request's `--evict` releases it |
 | merge deploy | `deploy.yml` `detect` | Reads the locks of the pending cells' environments. A pending cell another pull request, or an unknown holder, locks refuses the whole run before any stage, and no cell applies (below) |
 | merge deploy | `deploy.yml` stage cell | Refuses the cell when a pull request other than the merged one, or an unknown holder, holds its lock (below) |
 | merge deploy | `deploy.yml` `summary` | After the stages, even when one failed or was skipped, deletes every lock the merged pull request holds whose cell has no pending apply check. A cell whose apply failed keeps its lock through its pending check. After `detect` refused over another pull request's lock, it deletes every lock the merged pull request holds, pending cells' included |
-| close without merge | consumer `release` job (`release.yml`) | Lists the pull request's locks, then reads its state. Still closed, it deletes every one of them; merged since, it applies the merge rule: every one but those whose `apply / <env> / <stack>` check is still pending on the head it merged at; reopened since, only those whose commit is no newer than the close. A state that cannot be read refuses and deletes none |
+| close without merge | `entry.yml` `release` job (`release.yml`) | Lists the pull request's locks, then reads its state. Still closed, it deletes every one of them; merged since, it applies the merge rule: every one but those whose `apply / <env> / <stack>` check is still pending on the head it merged at; reopened since, only those whose commit is no newer than the close. A state that cannot be read refuses and deletes none |
 | `shipmate unlock <env> --evict` | comment-ops `ops` | Deletes the other pull requests' locks on this pull request's cells in `<env>` whose apply check is pending on its head and is no behind record, a cell this pull request cannot apply; refuses, deleting none and naming every such holder in the run log (the reply may summarise past 4,000 characters), when a holder is stacked on this pull request at any depth, its walk is cut short or it cannot be read, or while a run that may still apply a holder's cells is live or the runs cannot all be read (§Comment-ops) |
 | plan | `plan.yml` `summary` | Ends each changed cell's plan comment line that another pull request locks with `🔒 locked by #<n>` (`🔒 locked by an unknown holder` for an unknown holder). When #<n> is stacked on this pull request, the marker goes on `, stacked on this pull request`, one line under the verdict per stacked holder names its chain and says to retarget it to <default branch> and merge it first, and a pending gate reads `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first`; a holder whose walk is cut short gets a `could not tell` line instead and leaves the gate alone (§Plan comment) |
 
@@ -3253,11 +3252,7 @@ or replies and ends `defer-auto` `success`.
 
 The dispatch token is an App token minted for it alone, with `actions: write`.
 `entry.yml`'s `auto` job, selected by `verb: auto`, calls `apply.yml` with
-`auto: true`; `detect` takes nothing else from the dispatch. `apply.yml`
-refuses a `verb: auto` dispatch whose calling job does not pass
-`auto: true`, which would otherwise run it as a bare apply, `auto: true` on
-any other run, and a run without `auto: true` that is not a dispatch whose verb is
-exactly `apply`, unreadable dispatch inputs included;
+`auto: true`; `detect` takes nothing else from the dispatch.
 `scripts/tests/test_entry_workflow.py` pins the `auto` job's `with:` whole. A failed mint or
 dispatch warns on the plan run and posts one reply, ``🔴 failed: auto apply not
 started: the dispatch failed; comment `shipmate apply` ``, or, when gh's answer
@@ -4829,7 +4824,7 @@ with the glob pattern `cell-summary.*`. It contains verbatim:
   (§Apply-match fingerprint).
 
 `plan-cell` (writer) and `summary` (reader) are pinned by the same SHA in the
-consumer's `shipmate.yml`, on its `plan.yml` reference. The summary fails loud
+consumer's `shipmate.yml`, on its `entry.yml` reference. The summary fails loud
 on a `cell.json` missing schema keys.
 
 The count those summaries are measured against is not an artifact: `detect`
@@ -6227,16 +6222,19 @@ every pending `auto` environment in `needs` order), and the unlock path
 as `.github/workflows/unlock.yml` (guard → single-env detect → one flat unlock
 matrix; it takes `environment`, `ref` and `runs_on` only, and declares `SHIPMATE_SECRETS`
 and no engine secret). A
-consuming repo reaches all three from `shipmate.yml`: the `deploy` job (on
-`push` to the default branch; passes secrets and one input, `runs_on`), the `apply` job (dispatched
-`apply`, with or without an `environment`), the `auto` job (dispatched `auto`
-by a plan run; passes `auto: true`, `ref` and `pr_number`) and the `unlock` job
+consuming repo reaches all three through `shipmate.yml`'s one `shipmate` job,
+whose `entry.yml` routes them: its `deploy` job (on
+`push` to the default branch; passes secrets and one input, `runs_on`), its `apply` job (dispatched
+`apply`, with or without an `environment`), its `auto` job (dispatched `auto`
+by a plan run; passes `auto: true`, `ref` and `pr_number`) and its `unlock` job
 (dispatched `unlock`; a `secrets:` block naming
 `SHIPMATE_SECRETS` alone). All four grant `id-token: write` (§AWS OIDC), the
 `deploy`, `apply` and `auto` jobs grant `pull-requests: read`, and the `unlock`
 job grants `pull-requests: write`, which `unlock.yml`'s `guard` requests for the
-🚀 reaction and its `result` job for the unlock result reply; without it every unlock run fails at startup, and `shipmate doctor`
-reports the missing grant.
+🚀 reaction and its `result` job for the unlock result reply. The `shipmate` job's
+`permissions:` grants the union of these; with fewer, the run fails at startup.
+`shipmate doctor` warns that the file differs from the published one while every
+engine ref in it is the commit doctor runs from, and reports a NOTICE otherwise.
 
 ## OpenTofu note
 

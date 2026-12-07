@@ -898,7 +898,7 @@ killed before it could release.
 
 Comment `shipmate unlock <env>`. The environment is required; there is no bare
 form. It dispatches your repository's own `.github/workflows/shipmate.yml` with
-`verb: unlock`, which that file's `unlock` job selects
+`verb: unlock`, which `entry.yml`'s `unlock` job selects
 ([`getting-started.md`](getting-started.md) publishes the file). A repository
 carrying no such file gets no run at all — the dispatch is refused with a 404,
 the comment-handling run carries an error saying so, and the dispatch failure
@@ -1082,15 +1082,13 @@ permission changes.
 Another pull request's apply still reports ``🔒 locked by #<n>`` after #<n>
 merged or closed.
 
-- **The `release` job failed.** Open the closing run of #<n>'s `shipmate.yml`
+- **The `shipmate / release` job failed.** Open the closing run of #<n>'s `shipmate.yml`
   (`shipmate · release`) and re-run it.
 - **#<n>'s close started no run.** The file's `pull_request_target` types lack
-  `closed`; `shipmate doctor`'s `shipmate.yml` probe reports the types. A merge
+  `closed`; `shipmate doctor` warns that the `pull_request_target` types are not the
+  published ones. A merge
   is still released by the merge deploy's `summary` when the deploy mapped the
   merge to its pull request; a close without merge is not.
-- **The closing run skipped every job.** The file has no `release` job;
-  `shipmate doctor`'s `shipmate.yml` probe reports no `release` job calling
-  `release.yml`.
 - **#<n> merged and the cell's apply check is still pending on its head.** The
   lock stays until the merge deploy applies the cell; a failed deploy keeps it
   (§The deploy's `summary` failed releasing cell locks). Re-run the deploy. A
@@ -2687,24 +2685,6 @@ such a number, and a hand-made dispatch is refused earlier by the bot-actor
 step, so a bot actor sent it: another workflow's `GITHUB_TOKEN` or another
 App. Find that workflow or App and stop it dispatching `shipmate.yml`; comment
 `shipmate apply` on the pull request to apply.
-
-### `apply refused: this run was dispatched with verb 'auto', but the calling job does not pass 'auto: true'`
-
-`apply.yml` skipped `run`, and its `guard` job refused the autoplan's dispatch because the
-`auto` job in `shipmate.yml` does not pass `auto: true`. Without it the run
-would be a bare apply with none of the `auto` checks. Nothing applied. Give the
-`auto` job the published `with:` block (`auto: true`, `ref`, `pr_number`,
-`runs_on`); `shipmate doctor` names each wrong key.
-
-The reverse, ``apply refused: the calling job passes 'auto: true', but this run
-is not a dispatch with verb 'auto'``, means a job other than the published
-`auto` job passes `auto: true`. Remove it from that job.
-
-``apply refused: this run is not a dispatch with verb 'apply' and the calling
-job does not pass 'auto: true'`` means a run that is not a dispatch, or a
-dispatch whose verb is not `apply` or whose inputs could not be read, reached a
-job calling `apply.yml` without `auto: true`. Nothing applied. Give the `apply` job the published `if:` and
-comment `shipmate apply`.
 
 ### `auto apply refused: the run's actor is ...`, `the run's triggering actor is ...`, or `no check run on the head is authored by the shipmate App`
 

@@ -10,7 +10,7 @@ section below names the SHA the release tags.
 
 ## [Unreleased]
 
-Re-pin with `python <engine>/scripts/repin <consumer> <tag> --write-fence` in a pull request that changes no stack, merged while no `shipmate.yml` run is queued, waiting or in progress. The published `shipmate.yml` fence is replaced: `--write-fence` overwrites every local edit, so set a custom `runs_on` label again in the same commit. Do not re-run any run created before the re-pin: a re-run executes the engine commit it was created with, whose readers cannot read the runs created after it. Then re-plan every open pull request (comment `shipmate plan` or push). Update any ruleset, alert or dashboard that names an engine job check: the entry under Changed — BREAKING renames every one.
+Re-pin with `python <engine>/scripts/repin <consumer> <tag> --write-fence` in a pull request that changes no stack, merged while no `shipmate.yml` run is queued, waiting or in progress. The published `shipmate.yml` fence is replaced: `--write-fence` overwrites every local edit, so set a custom `runs_on` label again in the same commit. Do not re-run any run created before the re-pin: a re-run executes the engine commit it was created with, whose readers cannot read the runs created after it. Then push a commit to every open pull request to re-plan it: a commented `shipmate plan` does not replace a pull request's autoplan run, which the auto apply and gate refresh read. Update any ruleset, alert or dashboard that names an engine job check: the entry under Changed — BREAKING renames every one.
 
 ### Changed — BREAKING
 
@@ -21,6 +21,7 @@ Re-pin with `python <engine>/scripts/repin <consumer> <tag> --write-fence` in a 
 ### Changed
 
 - **`shipmate doctor` compares `shipmate.yml` whole with the published fence.** While every engine ref in the file is the engine commit doctor runs from, a difference from the fence that commit publishes, rendered for the default branch and compared parsed, warns and quotes up to six changed lines; the `shipmate` job's `uses:` and a non-empty `runs_on` are left out. A file pinned at another commit, such as on a re-pin pull request or at `@main`, gets a NOTICE instead. Doctor warns when the file is not one `shipmate` job calling `entry.yml`, and when the engine pins of the repository's workflow files name more than one commit. The per-job routing, `auto` `with:`, `unlock` grant, plan job name and plan `concurrency` checks are removed: `entry.yml` holds what they checked (`docs/troubleshooting.md`).
+- **`apply.yml` no longer cross-checks `auto` against the dispatched verb; `entry.yml` routes both.** The three refusals naming `auto: true` or a verb other than `apply` are removed. A run without `auto` that carries no `comment_id` refuses on any event: ``apply refused: this apply carries no comment_id, so no comment can be claimed for it; comment 'shipmate apply' on the pull request instead``.
 
 ### Fixed
 
