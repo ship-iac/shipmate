@@ -1429,7 +1429,12 @@ CHECKS_UNREAD = "the merged head's apply checks could not be read; the locks it 
 
 def _checks(*runs, total=None):
     """One page of the merged head's check-run listing holding `runs`."""
-    return json.dumps({"total_count": len(runs) if total is None else total, "check_runs": runs})
+    # Distinct ids in listed order: a counted listing refuses a repeated id.
+    rows = [
+        {**r, "id": r["id"] * 1000 + i} if type(r.get("id")) is int else r
+        for i, r in enumerate(runs, 1)
+    ]
+    return json.dumps({"total_count": len(runs) if total is None else total, "check_runs": rows})
 
 
 def _apply(stack, status, conclusion, run_id=1, app=99):
@@ -1452,12 +1457,11 @@ DNS_NEW = lock(DNS_REF, NEW, stack="stacks/dns")
 
 def test_a_merged_close_keeps_a_pending_reentry_and_deletes_the_rest(merged_env):
     """AUTH and DNS re-entered, EDGE created; AUTH and EDGE pending on the merged head, DNS done.
-    A newer queued DNS check and a newer done AUTH check from another App are ignored, as is
-    another App's row with no id, and `SHIPMATE_HEAD_SHA`'s checks are never served. Mutations,
-    each red: delete every acquired lock on any close; keep a pending create too (EDGE's delete
-    is missing); read the checks of `SHIPMATE_HEAD_SHA` (an unexpected call); drop the App
-    filter (AUTH is deleted, DNS kept); check the id of every row, not only the App's (every
-    re-entry is kept, DNS's delete is missing)."""
+    A newer queued DNS check and a newer done AUTH check from another App are ignored, and
+    `SHIPMATE_HEAD_SHA`'s checks are never served. A row with no id cannot reach this reader:
+    the counted listing refuses it. Mutations, each red: delete every acquired lock on any close;
+    keep a pending create too (EDGE's delete is missing); read the checks of `SHIPMATE_HEAD_SHA`
+    (an unexpected call); drop the App filter (AUTH is deleted, DNS kept)."""
     gh = Gh().on(PR_STATE_READ, MERGED_11)
     gh.on(
         MERGED_CHECKS,
@@ -1467,7 +1471,6 @@ def test_a_merged_close_keeps_a_pending_reentry_and_deletes_the_rest(merged_env)
             _apply("stacks/dns", "completed", "success"),
             _apply("stacks/dns", "queued", None, run_id=5, app=15368),
             _apply("stacks/edge", "queued", None),
-            {"name": "apply / dev / stacks/dns", "status": "queued", "app": {"id": 15368}},
         ),
     )
     gh.on(REPO_ID_READ, REPO_ID).on(dels((EDGE_REF, NEW)), APPLIED).on(

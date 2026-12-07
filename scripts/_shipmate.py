@@ -751,7 +751,8 @@ def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):
     """Every item of `field` across the pages of listing `path`, or None when a page fails, is
     malformed, or the listing runs past `max_pages` pages; the cause prints as one warning.
     With `counted`, also None unless every page advertises an int `total_count` equal to the
-    items returned: a listing that hides an item it counts is incomplete. A counted listing
+    items returned, and every item carries a distinct int `id`: a listing that hides an item it
+    counts, or repeats one in its place, is incomplete. A counted listing
     whose pages advertise different counts changed while it was read: it is read again from
     page 1, up to `rereads` more times, each noted on stderr, before it reads None."""
     for left in range(rereads, -1, -1):
@@ -788,6 +789,9 @@ def _read_pages(path, field, run, counted, max_pages):
                     f"returned {len(items)}"
                 )
                 return None, cause, len(set(map(repr, totals))) > 1
+            ids = [i.get("id") for i in items]
+            if counted and (not all(type(i) is int for i in ids) or len(set(ids)) != len(ids)):
+                return None, f"{command_data(path)} lists a row twice or a row with no id", False
             return items, None, False
     return None, f"{command_data(path)} runs past {max_pages} pages", False
 

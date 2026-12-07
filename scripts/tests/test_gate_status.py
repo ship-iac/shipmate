@@ -331,6 +331,28 @@ def test_refresh_refuses_a_listing_still_moving_after_two_more_reads(in_process,
     )
 
 
+@pytest.mark.parametrize("tail", ["repeat", "no-id"])
+def test_refresh_refuses_a_listing_that_repeats_a_row_or_omits_an_id(in_process, monkeypatch, tail):
+    """Page 2 repeats page 1's done check 1 where a queued check belongs, so the count matches
+    while the open check is missing; a row with no id cannot be told apart from one. Exit 1, no
+    gate read or write. Mutation: drop the id check from `_shipmate._read_pages` -- both green
+    the gate."""
+    full = _app_rows(1, 100)
+    second = (
+        full[0]
+        if tail == "repeat"
+        else {k: v for k, v in _app_rows(101, 1)[0].items() if k != "id"}
+    )
+    listed, other = _paged_refresh(monkeypatch, [[(full, 101), ([second], 101)]])
+    with pytest.raises(SystemExit) as exc:
+        gs.refresh(SHA)
+    assert (exc.value.code, listed, other) == (
+        f"::error::the check-run listing on {SHA} is incomplete",
+        _page_paths(1, 2),
+        [],
+    )
+
+
 def test_refresh_reads_past_ten_pages_of_app_checks(in_process, monkeypatch):
     """1,050 App check runs, all done, over 11 pages, read whole. Mutation: drop
     `max_pages=REFRESH_PAGES` from `refresh` -- the default 10 pages refuse."""
@@ -1456,7 +1478,7 @@ def _two_detects():
     body = json.loads(_captured_jobs(_ZERO_CELL))
     detects = [j for j in body["jobs"] if j["name"] == "shipmate / plan / detect"]
     assert len(detects) == 1
-    body["jobs"] += detects
+    body["jobs"] += [{**detects[0], "id": detects[0]["id"] + 1}]
     body["total_count"] = len(body["jobs"])
     return json.dumps(body)
 
