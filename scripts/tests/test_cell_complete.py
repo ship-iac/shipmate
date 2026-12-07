@@ -28,13 +28,16 @@ pc = load_script("patch-checks")
 RUN_URL = "https://github.com/acme/demo/actions/runs/999"
 JOB = "140089314582"
 SUCCESS = {"status": "completed", "conclusion": "success", "details_url": f"{RUN_URL}/job/{JOB}"}
-APP = "apply / dev-eu / stacks/app"
+APP = "shipmate / apply / dev-eu / stacks/app"
 ARABIC_INDIC_12 = chr(0x661) + chr(0x662)
 #: Two cells whose names differ only in case, in two waves: GitHub's expression lookups ignore
 #: case, and `toJSON(fromJSON(x))` merges such keys.
 BY_WAVE = {
-    "L0-W0": {"apply / dev-eu / stacks/App": [11, 12], "apply / dev-eu / stacks/dns": [5]},
-    "L0-W1": {"apply / dev-eu / stacks/app": [21]},
+    "L0-W0": {
+        "shipmate / apply / dev-eu / stacks/App": [11, 12],
+        "shipmate / apply / dev-eu / stacks/dns": [5],
+    },
+    "L0-W1": {"shipmate / apply / dev-eu / stacks/app": [21]},
 }
 
 

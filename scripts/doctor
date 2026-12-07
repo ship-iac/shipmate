@@ -61,7 +61,6 @@ import re
 from _shipmate import (
     ANNOTATION_CAP,
     GATE_CONTEXT,
-    RUN_CHECKS,
     _load,
     approval_rules,
     check_runs,
@@ -2442,9 +2441,10 @@ def _check_rank(run):
 
 
 def latest_check_ids(lines, app_id=""):
-    """[(id, name)] -- newest run per check name among shipmate-relevant
-    authors, App-authored rows outside the `apply / ` namespace excluded.
-    Ranks by `started_at`, not check-run `id` (unlike
+    """[(id, name)] -- newest run per author and check name among shipmate-relevant
+    authors, so a name can appear twice: an App apply check can carry an apply job's exact name
+    (env `run`, stack `review`). App-authored rows outside the `shipmate / apply / ` namespace
+    are excluded. Ranks by `started_at`, not check-run `id` (unlike
     apply-gate.latest_by_name): a job's queued run has no `started_at` and no
     annotations to harvest, so ranking it BELOW a completed run is wanted. An
     App apply check carries no annotations, queued or completed, so its rank
@@ -2464,39 +2464,35 @@ def latest_check_ids(lines, app_id=""):
         # An on-demand plan's mirrored cell checks share a name with the autoplan's
         # annotation-bearing ones and are created later, so ranking them together loses the
         # annotations: the mirror carries none. Only the apply checks are wanted from the App.
-        if run.get("app_slug") != "github-actions" and not name.startswith(ag.APPLY_PREFIX):
+        ga = run.get("app_slug") == "github-actions"
+        if not ga and not name.startswith(ag.APPLY_PREFIX):
             continue
-        prev = newest.get(name)
+        prev = newest.get((name, ga))
         if prev is None or _check_rank(run) >= _check_rank(prev):
-            newest[name] = run
+            newest[(name, ga)] = run
     out = []
-    for name in sorted(newest):
+    for key in sorted(newest):
         try:
-            out.append((int(newest[name]["id"]), name))
+            out.append((int(newest[key]["id"]), key[0]))
         except (KeyError, TypeError, ValueError):
             continue
     return out
 
 
 def harvest_pending(lines, app_id=""):
-    """True when any shipmate-relevant check run on this commit has not
-    completed, the App's `apply / ` checks and `RUN_CHECKS` excluded: each stays incomplete
-    by design (queued or in_progress) until its cell's wave or its apply or plan run completes it,
-    and records no warnings.
+    """True when any `github-actions` check run on this commit has not completed: only
+    workflow jobs carry the annotations the harvest reads. App-authored checks never count,
+    whatever their name: an apply check stays queued until its cell applies.
 
-    Keyed on the WHOLE relevant set, not the subset `latest_check_ids` selects:
-    that ranking pushes a queued run below a completed one of the same name,
-    which would hide exactly the case this flag exists to report."""
+    Reads every `github-actions` row, not only the newest per name that `latest_check_ids`
+    selects: that ranking pushes a queued run below a completed one of the same name, which
+    would hide exactly the case this flag exists to report."""
     for line in lines:
         run = _parse_check_run(line, app_id)
-        if run is None or run.get("status") == "completed":
+        if run is None or run.get("app_slug") != "github-actions":
             continue
-        name = run.get("name") or ""
-        if run.get("app_slug") != "github-actions" and (
-            name.startswith(ag.APPLY_PREFIX) or name in RUN_CHECKS
-        ):
-            continue
-        return True
+        if run.get("status") != "completed":
+            return True
     return False
 
 

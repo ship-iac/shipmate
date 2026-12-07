@@ -1438,7 +1438,7 @@ def _checks(*runs, total=None):
 
 
 def _apply(stack, status, conclusion, run_id=1, app=99):
-    name = f"apply / dev / {stack}"
+    name = f"shipmate / apply / dev / {stack}"
     run = {"name": name, "status": status, "conclusion": conclusion, "id": run_id}
     return {**run, "app": {"id": app}}
 
@@ -1581,13 +1581,15 @@ _UNREADABLE_CHECKS = [
     pytest.param("99", FAIL, id="read-fails"),
     pytest.param("99", _checks(_apply("stacks/auth", "queued", None), total=2), id="short"),
     pytest.param(
-        "99", _checks({"name": "apply / dev / stacks/auth", "id": 1, "app": {"id": 99}}), id="row"
+        "99",
+        _checks({"name": "shipmate / apply / dev / stacks/auth", "id": 1, "app": {"id": 99}}),
+        id="row",
     ),
     pytest.param("", _checks(_apply("stacks/auth", "queued", None)), id="no-app-id"),
     pytest.param(
         "99",
         _checks(
-            {"name": "apply / dev / stacks/auth", "status": "queued", "app": {"id": 99}},
+            {"name": "shipmate / apply / dev / stacks/auth", "status": "queued", "app": {"id": 99}},
             _apply("stacks/auth", "completed", "success"),
         ),
         id="queued-row-without-id",
@@ -1743,8 +1745,8 @@ def test_evict_cli_reports_locks_a_failed_call_deleted_as_evicted(monkeypatch, t
     gh = Gh().on(
         CHECK_RUNS_READ,
         jsonl(
-            _check("apply / dev / stacks/auth", "queued", None),
-            _check("apply / dev / stacks/dns", "queued", None, run_id=2),
+            _check("shipmate / apply / dev / stacks/auth", "queued", None),
+            _check("shipmate / apply / dev / stacks/dns", "queued", None, run_id=2),
         ),
     )
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)), "[]")
@@ -1771,8 +1773,8 @@ def test_evict_cli_writes_both_sets_then_refuses(monkeypatch, tmp_path, one_send
     gh = Gh().on(
         CHECK_RUNS_READ,
         jsonl(
-            _check("apply / dev / stacks/auth", "queued", None),
-            _check("apply / dev / stacks/dns", "queued", None, run_id=2),
+            _check("shipmate / apply / dev / stacks/auth", "queued", None),
+            _check("shipmate / apply / dev / stacks/dns", "queued", None, run_id=2),
         ),
     )
     for argv, answers in _two_foreign_locks_first_refused().calls.items():
@@ -1793,10 +1795,10 @@ def test_evict_stacks_reads_only_its_envs_names_in_the_check_grammar():
     `parse_check_name` reads the stack-first order as a fallback (`stacks/c` appears); drop
     the env filter (`stacks/b` appears); index a None parse instead of skipping it (raises)."""
     names = {
-        "apply / dev / stacks/a",
-        "apply / dev / stacks/a / dev / x",
-        "apply / dev-eu / stacks/b",
-        "apply / stacks/c / dev",
+        "shipmate / apply / dev / stacks/a",
+        "shipmate / apply / dev / stacks/a / dev / x",
+        "shipmate / apply / dev-eu / stacks/b",
+        "shipmate / apply / stacks/c / dev",
         "shipmate / plan / dev / stacks/d",
     }
     assert cl.evict_stacks(names, "dev") == {"stacks/a", "stacks/a / dev / x"}
@@ -1824,7 +1826,7 @@ def test_release_merged_keeps_only_our_pending_locks():
     )
     gh.on(REPO_ID_READ, REPO_ID)
     gh.on(dels((AUTH_REF, OLD), (dropped_ref, OTHER)), APPLIED)
-    gone, refused = cl.release(REPO, PR, pending={"apply / prod / stacks/app"}, run=gh)
+    gone, refused = cl.release(REPO, PR, pending={"shipmate / apply / prod / stacks/app"}, run=gh)
     assert ([g.ref for g in gone], refused) == ([AUTH_REF, dropped_ref], [])
     assert gh.drained()
 
@@ -1881,8 +1883,8 @@ def test_release_unmerged_of_a_since_merged_pull_request_keeps_its_pending_locks
     gh.on(
         [a.replace(HEAD, MERGED_HEAD) for a in CHECK_RUNS_READ],
         jsonl(
-            _check("apply / dev / stacks/auth", "queued", None),
-            _check("apply / dev / stacks/dns", "completed", "success", run_id=2),
+            _check("shipmate / apply / dev / stacks/auth", "queued", None),
+            _check("shipmate / apply / dev / stacks/dns", "completed", "success", run_id=2),
         ),
     )
     gh.on(dels((DNS_REF, NEW), (LATER_REF, OTHER)), APPLIED)
@@ -2178,12 +2180,15 @@ def test_pending_names_are_app_apply_checks_not_done():
     """Mutations: drop the `from_app` filter (the foreign check counts); count every name as
     pending."""
     lines = jsonl(
-        _check("apply / dev / stacks/a", "completed", "success"),
-        _check("apply / dev / stacks/b", "queued", None),
-        _check("apply / dev / stacks/c", "completed", "failure"),
-        _check("apply / dev / stacks/d", "queued", None, app=15368),
+        _check("shipmate / apply / dev / stacks/a", "completed", "success"),
+        _check("shipmate / apply / dev / stacks/b", "queued", None),
+        _check("shipmate / apply / dev / stacks/c", "completed", "failure"),
+        _check("shipmate / apply / dev / stacks/d", "queued", None, app=15368),
     ).splitlines()
-    assert cl.pending_names(lines, "99") == {"apply / dev / stacks/b", "apply / dev / stacks/c"}
+    assert cl.pending_names(lines, "99") == {
+        "shipmate / apply / dev / stacks/b",
+        "shipmate / apply / dev / stacks/c",
+    }
 
 
 def test_marks_writes_each_foreign_holder_per_cell(monkeypatch, tmp_path):
@@ -2440,7 +2445,7 @@ def test_the_comment_offers_no_eviction_that_evict_refuses(monkeypatch, tmp_path
     blocked = set()
     for env in envs:
         gh = _per_env_double({env}).on(
-            CHECK_RUNS_READ, jsonl(_check(f"apply / {env} / stacks/app", "queued", None))
+            CHECK_RUNS_READ, jsonl(_check(f"shipmate / apply / {env} / stacks/app", "queued", None))
         )
         try:
             _main(monkeypatch, tmp_path, "evict", gh, {**EVICT_ENV, "SHIPMATE_ENV": env})
@@ -2877,8 +2882,8 @@ def test_release_cli_releases_by_mode(monkeypatch, tmp_path, env, released):
         gh.on(
             CHECK_RUNS_READ,
             jsonl(
-                _check("apply / dev / stacks/auth", "queued", None),
-                _check("apply / dev / stacks/dns", "queued", None, run_id=2, app=15368),
+                _check("shipmate / apply / dev / stacks/auth", "queued", None),
+                _check("shipmate / apply / dev / stacks/dns", "queued", None, run_id=2, app=15368),
             ),
         )
     else:
@@ -3012,8 +3017,8 @@ def test_evict_cli_evicts_only_cells_with_an_app_check(monkeypatch, tmp_path):
     gh = Gh().on(
         CHECK_RUNS_READ,
         jsonl(
-            _check("apply / dev / stacks/auth", "queued", None),
-            _check("apply / dev / stacks/dns", "queued", None, run_id=2, app=15368),
+            _check("shipmate / apply / dev / stacks/auth", "queued", None),
+            _check("shipmate / apply / dev / stacks/dns", "queued", None, run_id=2, app=15368),
         ),
     )
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
@@ -3047,9 +3052,9 @@ def _evict_three(*checks):
 
 
 _THREE_PENDING = (
-    _check("apply / dev / stacks/auth", "queued", None),
-    _check("apply / dev / stacks/dns", "queued", None, run_id=2),
-    _check("apply / dev / stacks/app", "queued", None, run_id=3),
+    _check("shipmate / apply / dev / stacks/auth", "queued", None),
+    _check("shipmate / apply / dev / stacks/dns", "queued", None, run_id=2),
+    _check("shipmate / apply / dev / stacks/app", "queued", None, run_id=3),
 )
 
 
@@ -3185,8 +3190,8 @@ def test_evict_cli_targets_only_pending_cells_failed_included(monkeypatch, tmp_p
     gh = Gh().on(
         CHECK_RUNS_READ,
         jsonl(
-            _check("apply / dev / stacks/auth", "completed", "failure"),
-            _check("apply / dev / stacks/app", "completed", "success", run_id=2),
+            _check("shipmate / apply / dev / stacks/auth", "completed", "failure"),
+            _check("shipmate / apply / dev / stacks/app", "completed", "success", run_id=2),
         ),
     )
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (APP_REF, NEW)))
@@ -3214,7 +3219,10 @@ def test_evict_refusal_past_the_cap_keeps_whole_sentences_and_logs_every_holder(
     gh = Gh().on(
         CHECK_RUNS_READ,
         jsonl(
-            *(_check(f"apply / dev / {s}", "queued", None, run_id=i) for i, s in enumerate(stacks))
+            *(
+                _check(f"shipmate / apply / dev / {s}", "queued", None, run_id=i)
+                for i, s in enumerate(stacks)
+            )
         ),
     )
     gh.on(
@@ -3247,7 +3255,9 @@ def test_evict_refusal_cuts_a_lone_sentence_past_the_cap(monkeypatch, tmp_path, 
     drop the cut and return the tail alone when no sentence fits -- the reply names no holder,
     red."""
     cause = "x" * 5000
-    gh = Gh().on(CHECK_RUNS_READ, jsonl(_check("apply / dev / stacks/auth", "queued", None)))
+    gh = Gh().on(
+        CHECK_RUNS_READ, jsonl(_check("shipmate / apply / dev / stacks/auth", "queued", None))
+    )
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(pull_read(12), SystemExit(f"::error::{cause}"))
@@ -3274,7 +3284,9 @@ def test_evict_on_the_default_branch_reads_no_holder(monkeypatch, tmp_path):
     double queues one read) and the eviction proceeds. Mutation: drop `_read_stacked`'s
     `head_ref == default_branch` return -- #12, based on `main`, reads stacked and the evict
     refuses, red."""
-    gh = Gh().on(CHECK_RUNS_READ, jsonl(_check("apply / dev / stacks/auth", "queued", None)))
+    gh = Gh().on(
+        CHECK_RUNS_READ, jsonl(_check("shipmate / apply / dev / stacks/auth", "queued", None))
+    )
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     quiet(gh, 12).on(REPO_ID_READ, REPO_ID)
@@ -3319,7 +3331,9 @@ def test_evict_retries_a_transient_holder_read(sleeps):
 
 def _evict_auth(holder=12):
     """A double reading auth's pending check and `holder`'s lock on it, not stacked."""
-    gh = Gh().on(CHECK_RUNS_READ, jsonl(_check("apply / dev / stacks/auth", "queued", None)))
+    gh = Gh().on(
+        CHECK_RUNS_READ, jsonl(_check("shipmate / apply / dev / stacks/auth", "queued", None))
+    )
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, message(holder, "dev", "stacks/auth")))
     return gh.on(pull_read(holder), pull("main"))
@@ -3793,7 +3807,7 @@ RECORD_READ = [
     "--paginate",
     (
         f"repos/{REPO}/commits/{HEAD}/check-runs?filter=all&per_page=100"
-        "&check_name=apply%20%2F%20dev%20%2F%20stacks%2Fauth"
+        "&check_name=shipmate%20%2F%20apply%20%2F%20dev%20%2F%20stacks%2Fauth"
     ),
     "--jq",
     ".check_runs[]",
@@ -3843,7 +3857,7 @@ def _record(
     record |= {"behind": True} if behind else {}
     record |= {"draft": True} if draft else {}
     return {
-        **_check("apply / dev / stacks/auth", "queued", None, run_id=run_id),
+        **_check("shipmate / apply / dev / stacks/auth", "queued", None, run_id=run_id),
         "external_id": json.dumps(record),
     }
 
@@ -4006,8 +4020,8 @@ def test_verify_auto_refuses_a_plan_no_push_started(monkeypatch, tmp_path, actio
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, _autoplans(RUN))
     gh.on(RECORD_READ, _records(RUN, action=action))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
-        f"::error::{WHERE} the plan records of apply / dev / stacks/auth ({action!r}) name no "
-        "event action that starts an auto apply (opened, synchronize or ready_for_review); "
+        f"::error::{WHERE} the plan records of shipmate / apply / dev / stacks/auth ({action!r}) "
+        "name no event action that starts an auto apply (opened, synchronize or ready_for_review); "
         f"{COMMENT}"
     )
 
@@ -4210,9 +4224,9 @@ def test_verify_auto_refuses_a_draft_origin_plan_no_listed_ready_run_authorizes(
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, _autoplans(RUN))
     gh.on(RECORD_READ, _records(RUN, draft=True))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
-        f"::error::{WHERE} the plan records of apply / dev / stacks/auth say their plan's push "
-        "landed on a draft, and no ready-for-review run of the head that deferred to plan run "
-        f"{RUN} is listed, so nothing authorizes it; {COMMENT}"
+        f"::error::{WHERE} the plan records of shipmate / apply / dev / stacks/auth say their "
+        "plan's push landed on a draft, and no ready-for-review run of the head that deferred to "
+        f"plan run {RUN} is listed, so nothing authorizes it; {COMMENT}"
     )
 
 
@@ -4261,8 +4275,8 @@ def test_verify_auto_refuses_a_cell_planned_by_another_run(monkeypatch, tmp_path
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, _autoplans(RUN))
     gh.on(RECORD_READ, _records(*records))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
-        f"::error::{WHERE} the plan records of apply / dev / stacks/auth name other plan runs "
-        f"than {RUN}; {RETRY}"
+        f"::error::{WHERE} the plan records of shipmate / apply / dev / stacks/auth name other "
+        f"plan runs than {RUN}; {RETRY}"
     )
 
 
@@ -4960,12 +4974,12 @@ def test_evict_cli_releases_no_lock_on_a_behind_cell(monkeypatch, tmp_path):
     gh = Gh().on(
         CHECK_RUNS_READ,
         jsonl(
-            _check("apply / dev / stacks/auth", "queued", None),
+            _check("shipmate / apply / dev / stacks/auth", "queued", None),
             {
-                **_check("apply / dev / stacks/auth", "queued", None, run_id=4),
+                **_check("shipmate / apply / dev / stacks/auth", "queued", None, run_id=4),
                 "external_id": json.dumps(behind),
             },
-            _check("apply / dev / stacks/app", "queued", None, run_id=3),
+            _check("shipmate / apply / dev / stacks/app", "queued", None, run_id=3),
         ),
     )
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (APP_REF, NEW)))

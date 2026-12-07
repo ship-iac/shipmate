@@ -1749,8 +1749,8 @@ def test_latest_check_ids_keeps_newest_shipmate_run_per_name():
         '{"id": 3, "name": "dns / dev-eu", "started_at": "2026-07-26T10:30:00Z"' + ga,
         # The shipmate App's own check runs (the apply checks) are kept via `app.id`.
         (
-            '{"id": 4, "name": "apply / dev-eu / app", "started_at": "2026-07-26T10:00:00Z", '
-            '"app_slug": "shipmate", "app": {"id": 999}}'
+            '{"id": 4, "name": "shipmate / apply / dev-eu / app", '
+            '"started_at": "2026-07-26T10:00:00Z", "app_slug": "shipmate", "app": {"id": 999}}'
         ),
         # Third-party apps are dropped: they are outside the harvest's scope.
         (
@@ -1760,15 +1760,15 @@ def test_latest_check_ids_keeps_newest_shipmate_run_per_name():
     ]
     assert doctor.latest_check_ids(lines, app_id="999") == [
         (2, "app / dev-eu"),
-        (4, "apply / dev-eu / app"),
         (3, "dns / dev-eu"),
+        (4, "shipmate / apply / dev-eu / app"),
     ]
 
 
 def test_mirrored_app_check_does_not_displace_the_annotation_bearing_one():
     """An on-demand plan's App-authored mirror of `plan / <env> / <stack>` carries no
     annotations, so it must not win the newest-per-name ranking over the
-    autoplan's `github-actions` check -- while the App's own `apply / ` rows
+    autoplan's `github-actions` check -- while the App's own `shipmate / apply / ` rows
     stay harvested."""
     autoplan = (
         '{"id": 1, "name": "plan / dev-eu / app", "started_at": "2026-07-26T10:00:00Z", '
@@ -1781,13 +1781,29 @@ def test_mirrored_app_check_does_not_displace_the_annotation_bearing_one():
         '"app_slug": "shipmate", "app": {"id": 999}}'
     )
     apply_check = (
-        '{"id": 3, "name": "apply / dev-eu / app", "started_at": "2026-07-26T11:30:00Z", '
-        '"app_slug": "shipmate", "app": {"id": 999}}'
+        '{"id": 3, "name": "shipmate / apply / dev-eu / app", '
+        '"started_at": "2026-07-26T11:30:00Z", "app_slug": "shipmate", "app": {"id": 999}}'
     )
     assert doctor.latest_check_ids([autoplan, mirror, apply_check], app_id="999") == [
-        (3, "apply / dev-eu / app"),
         (1, "plan / dev-eu / app"),
+        (3, "shipmate / apply / dev-eu / app"),
     ]
+
+
+def test_an_app_apply_check_does_not_displace_a_job_of_the_same_name():
+    """The App apply check of env `run`, stack `review` shares its name with the router's
+    review job; the job keeps its annotations. Mutation: key `latest_check_ids` by name
+    alone -- the newer App row wins."""
+    name = "shipmate / apply / run / review"
+    job = (
+        f'{{"id": 1, "name": "{name}", "started_at": "2026-07-26T10:00:00Z", '
+        '"app_slug": "github-actions", "app": {"id": 15368}}'
+    )
+    check = (
+        f'{{"id": 2, "name": "{name}", "started_at": "2026-07-26T11:00:00Z", '
+        '"app_slug": "shipmate", "app": {"id": 999}}'
+    )
+    assert doctor.latest_check_ids([job, check], app_id="999") == [(2, name), (1, name)]
 
 
 def test_a_completed_check_outranks_a_later_skipped_one_of_the_same_name():
@@ -1818,21 +1834,28 @@ def test_two_skipped_checks_of_the_same_name_keep_the_newest():
 
 
 def test_the_app_is_matched_on_its_nested_app_id_alone():
-    """An App row carries no `app_slug` here, so only `app.id` can keep the `apply / ` run.
+    """An App row carries no `app_slug` here, so only `app.id` can keep the
+    `shipmate / apply / ` run.
 
     Mutation: match `run.get("app_id")` in `_parse_check_run` -- the apply row is lost."""
     lines = [
         '{"id": 2, "name": "app / dev-eu", "started_at": "t", "app": {"id": 999}}',
-        '{"id": 3, "name": "apply / dev-eu / app", "started_at": "t", "app": {"id": 999}}',
+        (
+            '{"id": 3, "name": "shipmate / apply / dev-eu / app", "started_at": "t", '
+            '"app": {"id": 999}}'
+        ),
     ]
-    assert doctor.latest_check_ids(lines, app_id="999") == [(3, "apply / dev-eu / app")]
+    assert doctor.latest_check_ids(lines, app_id="999") == [(3, "shipmate / apply / dev-eu / app")]
 
 
 def test_a_check_run_whose_app_is_not_an_object_is_skipped_without_raising():
     """Mutation: read `run["app"]["id"]` unguarded in `_parse_check_run` -- TypeError."""
     lines = [
-        '{"id": 3, "name": "apply / dev-eu / app", "started_at": "t", "app": "shipmate"}',
-        '{"id": 4, "name": "apply / dev-eu / db", "started_at": "t"}',
+        (
+            '{"id": 3, "name": "shipmate / apply / dev-eu / app", "started_at": "t", '
+            '"app": "shipmate"}'
+        ),
+        '{"id": 4, "name": "shipmate / apply / dev-eu / db", "started_at": "t"}',
     ]
     assert doctor.latest_check_ids(lines, app_id="999") == []
     assert doctor.harvest_pending(lines, app_id="999") is False
@@ -2202,84 +2225,63 @@ def test_harvest_pending_ignores_third_party_check_runs():
 
 
 _QUEUED_APP_APPLY = (
-    '{"id": 3, "name": "apply / dev-eu / app", "app_slug": "shipmate", "app": {"id": 999}, '
-    '"status": "queued"}'
+    '{"id": 3, "name": "shipmate / apply / dev-eu / app", "app_slug": "shipmate", '
+    '"app": {"id": 999}, "status": "queued"}'
 )
 
 
-def test_harvest_pending_ignores_the_queued_app_apply_checks():
-    """The App creates each changed cell's `apply / ` check queued until it is applied, so
-    counting it reported every pull request with an unapplied cell as unfinished.
-
-    Mutation: drop the `apply / ` skip -- True."""
+@pytest.mark.parametrize(
+    "app_row",
+    [
+        _QUEUED_APP_APPLY,
+        (
+            '{"id": 6, "name": "db / dev-eu", "app_slug": "shipmate", "app": {"id": 999}, '
+            '"status": "queued"}'
+        ),
+        (
+            '{"id": 7, "name": "shipmate / apply run", "app_slug": "shipmate", '
+            '"app": {"id": 999}, "status": "in_progress"}'
+        ),
+        (
+            '{"id": 8, "name": "shipmate / plan run", "app_slug": "shipmate", '
+            '"app": {"id": 999}, "status": "in_progress"}'
+        ),
+    ],
+    ids=["apply-check", "other-name", "apply-run", "plan-run"],
+)
+def test_harvest_pending_ignores_every_unfinished_app_row(app_row):
+    """Only workflow jobs carry annotations. An App apply check stays queued until its cell
+    applies, the run checks stay in progress for a whole run, and an App row of any other name
+    counts no more. Mutation: skip App rows only under `shipmate / apply / ` or in
+    `RUN_CHECKS` -- `other-name` True."""
     lines = ['{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED]
-    assert doctor.harvest_pending([*lines, _QUEUED_APP_APPLY], app_id=_APP_ID) is False
+    assert doctor.harvest_pending([*lines, app_row], app_id=_APP_ID) is False
 
 
 def test_harvest_pending_counts_a_queued_github_actions_apply_job():
     """A `github-actions` apply job is queued only while an apply runs.
 
-    Mutation: skip every run with `apply / ` anywhere in its name, whoever authored it --
-    False."""
+    Mutation: skip every run with `shipmate / apply / ` anywhere in its name, whoever authored
+    it -- False."""
     lines = [
         '{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED,
         _QUEUED_APP_APPLY,
         (
-            '{"id": 4, "name": "apply / run / waves / L0-W0 / dev-eu / app / apply", '
-            '"app_slug": "github-actions", '
-            '"status": "queued"}'
+            '{"id": 4, "name": "shipmate / apply / run / waves / lane 1 of 1 / L0-W0 / dev-eu / '
+            'app / apply", "app_slug": "github-actions", "status": "queued"}'
         ),
     ]
     assert doctor.harvest_pending(lines, app_id=_APP_ID) is True
-
-
-def test_harvest_pending_counts_a_queued_app_run_outside_the_apply_checks():
-    """Mutation: skip every App-authored run -- False."""
-    lines = [
-        '{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED,
-        (
-            '{"id": 6, "name": "db / dev-eu", "app_slug": "shipmate", "app": {"id": 999}, '
-            '"status": "queued"}'
-        ),
-    ]
-    assert doctor.harvest_pending(lines, app_id=_APP_ID) is True
-
-
-def _run_check(app, status, name="shipmate / apply run"):
-    owner = '"app_slug": "shipmate", "app": {"id": 999}' if app else '"app_slug": "github-actions"'
-    return f'{{"id": 7, "name": "{name}", {owner}, "status": "{status}"}}'
-
-
-def test_harvest_pending_ignores_the_apps_running_apply_run_check():
-    """The App holds `shipmate / apply run` in progress for a whole apply run.
-
-    Mutation: no skip for it -- True."""
-    lines = ['{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED]
-    assert (
-        doctor.harvest_pending([*lines, _run_check(True, "in_progress")], app_id=_APP_ID) is False
-    )
-
-
-def test_harvest_pending_ignores_the_apps_running_plan_run_check():
-    """Mutation: skip only `shipmate / apply run` -- True."""
-    lines = ['{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED]
-    check = _run_check(True, "in_progress", name="shipmate / plan run")
-    assert doctor.harvest_pending([*lines, check], app_id=_APP_ID) is False
 
 
 def test_harvest_pending_counts_a_queued_github_actions_run_named_as_the_run_check():
     """Mutation: skip `shipmate / apply run` whoever authored it -- False."""
     lines = ['{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED]
-    assert doctor.harvest_pending([*lines, _run_check(False, "queued")], app_id=_APP_ID) is True
-
-
-def test_harvest_pending_counts_a_queued_app_run_only_prefixed_like_the_run_check():
-    """Mutation: skip every App run starting with `shipmate / ` -- False."""
-    lines = [
-        '{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED,
-        _run_check(True, "queued", name="shipmate / apply runs"),
-    ]
-    assert doctor.harvest_pending(lines, app_id=_APP_ID) is True
+    row = (
+        '{"id": 7, "name": "shipmate / apply run", "app_slug": "github-actions", '
+        '"status": "queued"}'
+    )
+    assert doctor.harvest_pending([*lines, row], app_id=_APP_ID) is True
 
 
 def test_harvest_pending_counts_a_queued_run_ranked_below_a_completed_one():
@@ -2523,7 +2525,8 @@ def test_each_call_carries_its_own_token(monkeypatch, tmp_path):
         {
             _HEAD_ARGV: _HEAD + "\n",
             _LISTING_ARGV: jsonl(
-                _workflow_run(1, "app / dev-eu"), _apply_check(9, "apply / dev-eu / app", "1281")
+                _workflow_run(1, "app / dev-eu"),
+                _apply_check(9, "shipmate / apply / dev-eu / app", "1281"),
             ),
             _ann_argv(1): "[]",
             _ann_argv(9): "[]",
@@ -2560,7 +2563,7 @@ def test_a_check_run_in_the_projected_shape_yields_its_plan_run():
     line = json.dumps(
         {
             "id": 7,
-            "name": "apply / dev-eu / stacks/app",
+            "name": "shipmate / apply / dev-eu / stacks/app",
             "status": "completed",
             "started_at": "2026-08-24T00:00:00Z",
             "external_id": json.dumps({"plan_run": "1281", "pr": "8"}),
@@ -2568,7 +2571,7 @@ def test_a_check_run_in_the_projected_shape_yields_its_plan_run():
         }
     )
     mapping = load_script("apply-gate").plan_records([line], "4326562")
-    assert mapping == {"apply / dev-eu / stacks/app": ("1281", None, "8")}
+    assert mapping == {"shipmate / apply / dev-eu / stacks/app": ("1281", None, "8")}
 
 
 def test_the_plan_records_are_read_from_the_listing_before_any_download(monkeypatch, tmp_path):
@@ -2584,7 +2587,7 @@ def test_the_plan_records_are_read_from_the_listing_before_any_download(monkeypa
         return real(lines, app_id)
 
     monkeypatch.setattr(doctor.ag, "plan_records", recording)
-    listing = jsonl(_apply_check(9, "apply / dev-eu / app", "1281"))
+    listing = jsonl(_apply_check(9, "shipmate / apply / dev-eu / app", "1281"))
     calls = _run_check_ids(
         monkeypatch,
         tmp_path,
@@ -2647,21 +2650,21 @@ def test_unreadable_plan_records_skip_the_downloads(monkeypatch, tmp_path, capsy
 #: check carries a legacy bare-hex record, naming no plan run.
 _PLANNED = [
     (
-        "apply / dev-eu / stacks/app",
+        "shipmate / apply / dev-eu / stacks/app",
         1,
         json.dumps({"plan_run": "1281", "pr": "8"}),
     ),
     (
-        "apply / dev-eu / stacks/app",
+        "shipmate / apply / dev-eu / stacks/app",
         2,
         json.dumps({"plan_run": "1290", "pr": "8"}),
     ),
     (
-        "apply / dev-us / stacks/db",
+        "shipmate / apply / dev-us / stacks/db",
         3,
         json.dumps({"plan_run": "1281", "pr": "8"}),
     ),
-    ("apply / dev-ap / stacks/cache", 4, "b" * 64),
+    ("shipmate / apply / dev-ap / stacks/cache", 4, "b" * 64),
 ]
 #: What each run's `cell-summary.<env>.<slug>` artifact holds. The two copies of the replanned
 #: cell differ only in the plan they describe, exactly as two runs of the same cell do.
@@ -7441,8 +7444,8 @@ def test_a_run_named_only_by_a_behind_record_is_not_downloaded(monkeypatch, tmp_
     Mutation: drop the behind filter -- 1300 is downloaded, red."""
     behind = {"pr": "8", "cells": 2, "behind": True}
     extra = (
-        ("apply / dev-eu / stacks/web", 5, json.dumps({"plan_run": "1300", **behind})),
-        ("apply / dev-eu / stacks/api", 6, json.dumps({"plan_run": "1290", **behind})),
+        ("shipmate / apply / dev-eu / stacks/web", 5, json.dumps({"plan_run": "1300", **behind})),
+        ("shipmate / apply / dev-eu / stacks/api", 6, json.dumps({"plan_run": "1290", **behind})),
     )
     _, run_ids = _download_cells(monkeypatch, tmp_path, extra=extra)
     assert run_ids == "plan_run_ids=1281 1290"

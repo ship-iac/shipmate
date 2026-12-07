@@ -633,10 +633,10 @@ def test_main_refuses_a_cell_whose_check_records_no_plan_text_digest(tmp_path, m
             ],
         )
     assert str(exc_info.value) == (
-        "::error::apply aborted: no plan-text digest recorded for apply / dev-us / stacks/app: "
-        "the reviewed plan text cannot be checked against the plan that would be applied, so "
-        "this apply is refused rather than run unverified. Re-plan these stacks on their pull "
-        "request, then apply again; if that pull request has already merged, a new pull "
+        "::error::apply aborted: no plan-text digest recorded for shipmate / apply / dev-us / "
+        "stacks/app: the reviewed plan text cannot be checked against the plan that would be "
+        "applied, so this apply is refused rather than run unverified. Re-plan these stacks on "
+        "their pull request, then apply again; if that pull request has already merged, a new pull "
         "request touching them plans and applies them afresh."
     )
 
@@ -659,7 +659,7 @@ def test_main_refuses_a_run_that_declares_more_cells_than_it_published(tmp_path,
         )
     assert str(exc_info.value) == partial_message(
         "plan run 42 published 2 apply checks for 3 planned cells, holding back "
-        "apply / dev-eu / stacks/app, apply / dev-eu / stacks/dns",
+        "shipmate / apply / dev-eu / stacks/app, shipmate / apply / dev-eu / stacks/dns",
         rerun=True,
         merged=True,
     )
@@ -677,7 +677,7 @@ def test_main_refuses_a_cell_whose_check_records_no_plan_run(tmp_path, monkeypat
             checks=[
                 _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1),
                 _check(
-                    name="apply / dev-us / stacks/app",
+                    name="shipmate / apply / dev-us / stacks/app",
                     status="queued",
                     conclusion=None,
                     external_id="b" * 64,
@@ -685,8 +685,8 @@ def test_main_refuses_a_cell_whose_check_records_no_plan_run(tmp_path, monkeypat
             ],
         )
     assert str(exc_info.value) == (
-        "::error::apply aborted: no plan run recorded for apply / dev-us / stacks/app: the "
-        "apply check names no plan run to apply from (post-merge, the cell may have no apply "
+        "::error::apply aborted: no plan run recorded for shipmate / apply / dev-us / stacks/app: "
+        "the apply check names no plan run to apply from (post-merge, the cell may have no apply "
         "check at all), so the apply is refused. Re-plan these stacks on their pull request, "
         "then apply again; if that pull request has already merged, a new pull request "
         "touching them plans and applies them afresh."
@@ -712,7 +712,7 @@ def test_main_warns_of_an_unmapped_merge_before_refusing_its_record_less_cell(
             cells=[_cell("stacks/app")],
             checks=[
                 _check(
-                    name="apply / dev-eu / stacks/app",
+                    name="shipmate / apply / dev-eu / stacks/app",
                     status="queued",
                     conclusion=None,
                     external_id="b" * 64,
@@ -725,8 +725,8 @@ def test_main_warns_of_an_unmapped_merge_before_refusing_its_record_less_cell(
         f"::warning::could not map {HEAD} to a merged pull request (commits/{HEAD}/pulls stayed "
         "empty and no recently closed pull request records it as its merge commit); deploying "
         "it as a push to main\n"
-        "::error::apply aborted: no plan run recorded for apply / dev-eu / stacks/app: the "
-        "apply check names no plan run to apply from (post-merge, the cell may have no apply "
+        "::error::apply aborted: no plan run recorded for shipmate / apply / dev-eu / stacks/app: "
+        "the apply check names no plan run to apply from (post-merge, the cell may have no apply "
         "check at all), so the apply is refused. Re-plan these stacks on their pull request, "
         "then apply again; if that pull request has already merged, a new pull request "
         "touching them plans and applies them afresh.\n"
@@ -742,26 +742,27 @@ def test_main_lets_a_record_less_completed_check_through(tmp_path, monkeypatch):
         cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
         checks=[
             _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1),
-            _check(name="apply / dev-us / stacks/app", external_id="b" * 64),
+            _check(name="shipmate / apply / dev-us / stacks/app", external_id="b" * 64),
         ],
     )
     assert [c["environment"] for c in wave_cells(parsed)] == ["dev-eu"]
 
 
 def test_main_refuses_a_cell_whose_only_check_is_named_stack_first(tmp_path, monkeypatch):
-    """A completed `apply / stacks/app / dev` with a valid record is not the cell's check, so the
-    cell stays pending and refuses for want of a record. Mutation: `filter_pending` also treats
-    `apply / <stack> / <env>` as done -- the deploy applies nothing and does not refuse."""
+    """A completed `shipmate / apply / stacks/app / dev` with a valid record is not the cell's
+    check, so the cell stays pending and refuses for want of a record. Mutation: `filter_pending`
+    also treats `shipmate / apply / <stack> / <env>` as done -- the deploy applies nothing and does
+    not refuse."""
     old = {
         **_apply_check("stacks/app", "dev", plan_run="42", cells=1),
-        "name": "apply / stacks/app / dev",
+        "name": "shipmate / apply / stacks/app / dev",
         "status": "completed",
         "conclusion": "success",
     }
     with pytest.raises(SystemExit) as exc_info:
         _run_main(tmp_path, monkeypatch, cells=[_cell("stacks/app", "dev")], checks=[old])
     assert str(exc_info.value) == (
-        "::error::apply aborted: no plan run recorded for apply / dev / stacks/app: the "
+        "::error::apply aborted: no plan run recorded for shipmate / apply / dev / stacks/app: the "
         "apply check names no plan run to apply from (post-merge, the cell may have no apply "
         "check at all), so the apply is refused. Re-plan these stacks on their pull request, "
         "then apply again; if that pull request has already merged, a new pull request "
@@ -772,8 +773,8 @@ def test_main_refuses_a_cell_whose_only_check_is_named_stack_first(tmp_path, mon
 def test_a_transposed_one_segment_cell_reads_the_stack_first_check_as_its_own(
     tmp_path, monkeypatch
 ):
-    """Pins a stated limit so that any change to it is seen: `apply / dns / dev-us`, written
-    stack first for stack `dns` in `dev-us`, is also the env-first name of stack `dev-us` in
+    """Pins a stated limit so that any change to it is seen: `shipmate / apply / dns / dev-us`,
+    written stack first for stack `dns` in `dev-us`, is also the env-first name of stack `dev-us` in
     env `dns`, so that cell reads as applied and the deploy neither applies nor refuses it.
     Records carry no cell identity, so nothing tells the two apart. Mutation: `filter_pending`
     keeps the `dev-us` / `dns` cell pending -- the whole output changes."""
@@ -832,7 +833,7 @@ def test_main_notice_reports_the_no_op_evidence(tmp_path, monkeypatch, capsys):
         cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/dns", "dev-eu")],
         checks=[
             _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1),
-            _check(name="apply / dev-eu / stacks/dns"),
+            _check(name="shipmate / apply / dev-eu / stacks/dns"),
         ],
     )
     assert (
@@ -853,7 +854,7 @@ def test_a_forged_completed_check_does_not_mark_a_cell_applied(tmp_path, monkeyp
         cells=[_cell("stacks/app")],
         checks=[
             _apply_check("stacks/app", cells=1),
-            _check(name="apply / dev-eu / stacks/app", id=2, app={"id": 15368}),
+            _check(name="shipmate / apply / dev-eu / stacks/app", id=2, app={"id": 15368}),
         ],
     )
     assert [c["stack"] for c in wave_cells(parsed)] == ["stacks/app"]
@@ -1197,16 +1198,16 @@ def test_main_refuses_a_pending_apply_check_on_an_unmanaged_stack(tmp_path, monk
                 _apply_check("stacks/app", cells=3),
                 _apply_check("stacks/gone", "dev-eu", cells=3),
                 _apply_check("stacks/gone", "dev-us", cells=3),
-                _check(name="apply / prod / stacks/gone"),
+                _check(name="shipmate / apply / prod / stacks/gone"),
             ],
             stacks={"stacks/app": ["env/dev-eu"], "stacks/gone": []},
             deps={"stacks/app": set(), "stacks/gone": set()},
         )
     assert str(exc_info.value) == (
-        "::error::deploy aborted: apply / dev-eu / stacks/gone, apply / dev-us / stacks/gone: "
-        "the stack of each lost its env/* tag after this pull request was planned, so its "
-        "reviewed change was not applied. This deploy applies nothing, so these other cells of "
-        "this merge are not applied either: stacks/app / dev-eu. " + _REMEDY
+        "::error::deploy aborted: shipmate / apply / dev-eu / stacks/gone, shipmate / apply / "
+        "dev-us / stacks/gone: the stack of each lost its env/* tag after this pull request was "
+        "planned, so its reviewed change was not applied. This deploy applies nothing, so these "
+        "other cells of this merge are not applied either: stacks/app / dev-eu. " + _REMEDY
     )
 
 
@@ -1226,8 +1227,8 @@ def test_the_refusal_names_a_pending_cell_that_has_no_apply_check(tmp_path, monk
             deps={"stacks/app": set(), "stacks/new": set(), "stacks/gone": set()},
         )
     assert str(exc_info.value) == (
-        "::error::deploy aborted: apply / dev-eu / stacks/gone: the stack of each lost its "
-        "env/* tag after this pull request was planned, so its reviewed change was not "
+        "::error::deploy aborted: shipmate / apply / dev-eu / stacks/gone: the stack of each lost "
+        "its env/* tag after this pull request was planned, so its reviewed change was not "
         "applied. This deploy applies nothing, so these other cells of this merge are not "
         "applied either: stacks/app / dev-eu, stacks/new / dev-eu. " + _REMEDY
     )
@@ -1246,16 +1247,16 @@ def test_a_refusal_with_no_other_cell_names_none(tmp_path, monkeypatch):
             deps={"stacks/gone": set()},
         )
     assert str(exc_info.value) == (
-        "::error::deploy aborted: apply / dev-eu / stacks/gone: the stack of each lost its "
-        "env/* tag after this pull request was planned, so its reviewed change was not "
+        "::error::deploy aborted: shipmate / apply / dev-eu / stacks/gone: the stack of each lost "
+        "its env/* tag after this pull request was planned, so its reviewed change was not "
         "applied. " + _REMEDY
     )
 
 
 _PARTIAL_UNTAG_MESSAGE = (
-    "::error::deploy aborted: apply / prod / stacks/app: the stack of each lost its env/* tag "
-    "after this pull request was planned, so its reviewed change was not applied. This deploy "
-    "applies nothing, so these other cells of this merge are not applied either: "
+    "::error::deploy aborted: shipmate / apply / prod / stacks/app: the stack of each lost its "
+    "env/* tag after this pull request was planned, so its reviewed change was not applied. This "
+    "deploy applies nothing, so these other cells of this merge are not applied either: "
     "stacks/app / dev-eu. " + _REMEDY
 )
 
@@ -1276,8 +1277,8 @@ def test_main_refuses_a_pending_apply_check_on_a_stack_moved_to_local(tmp_path, 
             deps={"stacks/gone": set()},
         )
     assert str(exc_info.value) == (
-        "::error::deploy aborted: apply / dev-eu / stacks/gone: the stack of each lost its "
-        "env/* tag after this pull request was planned, so its reviewed change was not "
+        "::error::deploy aborted: shipmate / apply / dev-eu / stacks/gone: the stack of each lost "
+        "its env/* tag after this pull request was planned, so its reviewed change was not "
         "applied. " + _REMEDY
     )
     assert github_outputs(tmp_path / "out.txt") == {
@@ -1322,8 +1323,8 @@ def test_main_skips_an_open_check_on_a_stack_the_scan_does_not_cover(tmp_path, m
 
 
 def test_a_stack_holding_the_separator_is_not_its_first_segment_s_check(tmp_path, monkeypatch):
-    """`apply / prod / stacks/app / x` is the check of a stack `stacks/app / x`, absent from
-    the scan, not a `prod` check of `stacks/app`. Mutation: `parse_check_name` takes the
+    """`shipmate / apply / prod / stacks/app / x` is the check of a stack `stacks/app / x`, absent
+    from the scan, not a `prod` check of `stacks/app`. Mutation: `parse_check_name` takes the
     stack as `rest.split(" / ")[1]` -- the deploy refuses it as `stacks/app`'s stranded check."""
     parsed = _run_main(
         tmp_path,
@@ -1350,18 +1351,21 @@ _PLANS_AFRESH = (
 
 
 def test_an_open_stack_first_name_refuses_naming_the_cells_left_unapplied():
-    """An open `apply / stacks/app / dev`, named stack first, is outside the grammar, so
+    """An open `shipmate / apply / stacks/app / dev`, named stack first, is outside the grammar, so
     no cell can be read from it and the deploy refuses, naming it and the pending cells. Mutation:
     skip a name `parse_check_name` cannot read again -- the call returns None."""
     with pytest.raises(SystemExit) as exc_info:
         dd.refuse_stranded_checks(
-            [], [], {"apply / stacks/app / dev", "apply / x"}, [_cell("stacks/app", "dev-eu")]
+            [],
+            [],
+            {"shipmate / apply / stacks/app / dev", "shipmate / apply / x"},
+            [_cell("stacks/app", "dev-eu")],
         )
     assert str(exc_info.value) == (
-        "::error::deploy aborted: apply / stacks/app / dev, apply / x: each is an apply check "
-        "whose name is not `apply / <env> / <stack>` with a valid environment name and a "
-        "non-empty stack, so no cell can be read from it and its reviewed change was not "
-        "applied. This deploy applies nothing, so these "
+        "::error::deploy aborted: shipmate / apply / stacks/app / dev, shipmate / apply / x: each "
+        "is an apply check whose name is not `shipmate / apply / <env> / <stack>` with a valid "
+        "environment name and a non-empty stack, so no cell can be read from it and its reviewed "
+        "change was not applied. This deploy applies nothing, so these "
         "other cells of this merge are not applied either: stacks/app / dev-eu. Open a new pull "
         "request that changes each stack these checks were planned for that still exists and "
         "every other listed stack " + _PLANS_AFRESH
@@ -1370,16 +1374,16 @@ def test_an_open_stack_first_name_refuses_naming_the_cells_left_unapplied():
 
 def test_an_unreadable_name_refuses_before_a_stranded_one():
     """Mutation: compute the stranded names first -- the stranded refusal fires, naming
-    `apply / dev / stacks/app`."""
-    names = {"apply / dev / stacks/app", "apply / stacks/app / dev"}
+    `shipmate / apply / dev / stacks/app`."""
+    names = {"shipmate / apply / dev / stacks/app", "shipmate / apply / stacks/app / dev"}
     with pytest.raises(SystemExit) as exc_info:
         dd.refuse_stranded_checks([], ["stacks/app"], names, [])
     assert str(exc_info.value) == (
-        "::error::deploy aborted: apply / stacks/app / dev: each is an apply check whose name is "
-        "not `apply / <env> / <stack>` with a valid environment name and a non-empty stack, so "
-        "no cell can be read from it and its reviewed change was not applied. Open a new pull "
-        "request that changes each stack these checks were planned for that still exists and "
-        "every other listed stack " + _PLANS_AFRESH
+        "::error::deploy aborted: shipmate / apply / stacks/app / dev: each is an apply check "
+        "whose name is not `shipmate / apply / <env> / <stack>` with a valid environment name and "
+        "a non-empty stack, so no cell can be read from it and its reviewed change was not "
+        "applied. Open a new pull request that changes each stack these checks were planned for "
+        "that still exists and every other listed stack " + _PLANS_AFRESH
     )
 
 
@@ -1390,7 +1394,10 @@ def test_main_deploys_past_an_unmanaged_stack_with_no_open_apply_check(tmp_path,
         tmp_path,
         monkeypatch,
         cells=[],
-        checks=[_apply_check("stacks/app", cells=1), _check(name="apply / dev-eu / stacks/gone")],
+        checks=[
+            _apply_check("stacks/app", cells=1),
+            _check(name="shipmate / apply / dev-eu / stacks/gone"),
+        ],
         stacks={"stacks/app": ["env/dev-eu"], "stacks/gone": []},
         deps={"stacks/app": set(), "stacks/gone": set()},
     )
@@ -1499,7 +1506,10 @@ def test_a_cycle_refusal_with_no_pending_cell_lists_none(tmp_path, monkeypatch):
             tmp_path,
             monkeypatch,
             cells=_AB_CELLS,
-            checks=[_check(name=f"apply / {c['environment']} / {c['stack']}") for c in _AB_CELLS],
+            checks=[
+                _check(name=f"shipmate / apply / {c['environment']} / {c['stack']}")
+                for c in _AB_CELLS
+            ],
             dot=run_graph_capture("cycle-two"),
         )
     assert str(exc_info.value) == (
@@ -1715,7 +1725,7 @@ def test_a_merge_with_no_pending_cell_reads_no_lock(tmp_path, monkeypatch):
         tmp_path,
         monkeypatch,
         cells=[_cell("stacks/app")],
-        checks=[_check(name="apply / dev-eu / stacks/app")],
+        checks=[_check(name="shipmate / apply / dev-eu / stacks/app")],
         urls=urls,
         locks={("stacks/dns", "dev-eu"): 9},
     )
@@ -1908,8 +1918,8 @@ def test_a_stranded_check_refuses_before_a_behind_one(tmp_path, monkeypatch):
             deps={"stacks/app": set(), "stacks/gone": set()},
         )
     assert str(exc.value) == (
-        "::error::deploy aborted: apply / dev-eu / stacks/gone: the stack of each lost its "
-        "env/* tag after this pull request was planned, so its reviewed change was not "
+        "::error::deploy aborted: shipmate / apply / dev-eu / stacks/gone: the stack of each lost "
+        "its env/* tag after this pull request was planned, so its reviewed change was not "
         "applied. This deploy applies nothing, so these other cells of this merge are not "
         "applied either: stacks/app / dev-eu. " + _REMEDY
     )
@@ -2356,7 +2366,7 @@ def test_the_held_check_apply_complete_writes_refuses_as_a_state_loss(tmp_path, 
         {**_save("failure"), "id": 7},
     ]
     rows, unresolved = ac.classify(
-        {"L0-W0": {"apply / dev-eu / stacks/app": [1]}},
+        {"L0-W0": {"shipmate / apply / dev-eu / stacks/app": [1]}},
         {"L0-W0": "success"},
         listing,
         ac.ag.level_of(listing, "5"),
@@ -2365,7 +2375,7 @@ def test_the_held_check_apply_complete_writes_refuses_as_a_state_loss(tmp_path, 
     assert (rows, unresolved) == (
         [
             {
-                "check": "apply / dev-eu / stacks/app",
+                "check": "shipmate / apply / dev-eu / stacks/app",
                 "ids": [1],
                 "conclusion": None,
                 "job_id": None,
@@ -2702,7 +2712,9 @@ def test_a_stranded_check_refuses_before_an_in_flight_one(tmp_path, monkeypatch)
             deps={"stacks/app": set(), "stacks/gone": set()},
             runs=_holder("in_progress"),
         )
-    assert str(exc.value).startswith("::error::deploy aborted: apply / dev-eu / stacks/gone: ")
+    assert str(exc.value).startswith(
+        "::error::deploy aborted: shipmate / apply / dev-eu / stacks/gone: "
+    )
 
 
 def test_an_in_flight_check_refuses_before_its_missing_digest(tmp_path, monkeypatch):

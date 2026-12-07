@@ -366,7 +366,7 @@ def test_a_plan_no_push_started_refuses(tmp_path, monkeypatch, action):
     calls = []
     checks = [_check("stacks/app", "dev-eu", action=action)]
     assert _refusal(tmp_path, monkeypatch, checks=checks, calls=calls) == (
-        f"::error::auto apply refused: the plan records of apply / dev-eu / stacks/app "
+        f"::error::auto apply refused: the plan records of shipmate / apply / dev-eu / stacks/app "
         f"({action!r}) name no event action that starts an auto apply (opened, synchronize or "
         f"ready_for_review). {REMEDY}"
     )
@@ -494,8 +494,8 @@ def test_cells_recording_two_runs_refuse(tmp_path, monkeypatch):
     code = _refusal(tmp_path, monkeypatch, auto=("dev-eu", "prod"), checks=checks, listing=(222,))
     assert code == (
         "::error::auto apply refused: the cells to apply record different plan runs (plan run "
-        "111: apply / dev-eu / stacks/app; plan run 222: apply / prod / stacks/app), so no one "
-        f"autoplan planned them all. {REMEDY}"
+        "111: shipmate / apply / dev-eu / stacks/app; plan run 222: shipmate / apply / prod / "
+        f"stacks/app), so no one autoplan planned them all. {REMEDY}"
     )
 
 
@@ -1086,8 +1086,8 @@ def test_a_bot_or_reader_clicker_refuses_the_deferred_plan(
 
 #: The refusal of a draft-origin plan no deferred ready run authorizes, hand-written.
 DRAFT_REFUSAL = (
-    "::error::auto apply refused: the plan records of apply / dev-eu / stacks/app say their "
-    "plan's push landed on a draft, and no ready-for-review run of the head that deferred to "
+    "::error::auto apply refused: the plan records of shipmate / apply / dev-eu / stacks/app say "
+    "their plan's push landed on a draft, and no ready-for-review run of the head that deferred to "
     f"plan run {RUN} is listed, so nothing authorizes it. {REMEDY}"
 )
 
@@ -1421,8 +1421,8 @@ def _holding(case, **kw):
 
 
 _NO_RUN = (
-    "::error::apply aborted: no plan run recorded for apply / dev-eu / stacks/app: the apply "
-    "check names no plan run to apply from (post-merge, the cell may have no apply check at "
+    "::error::apply aborted: no plan run recorded for shipmate / apply / dev-eu / stacks/app: the "
+    "apply check names no plan run to apply from (post-merge, the cell may have no apply check at "
     "all), so the apply is refused. Re-plan these stacks on their pull request, then apply "
     "again; if that pull request has already merged, a new pull request touching them plans and "
     "applies them afresh."

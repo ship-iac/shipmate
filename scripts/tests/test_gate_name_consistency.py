@@ -271,8 +271,8 @@ def test_credentialed_action_steps_thread_app_credentials():
     Never `secrets: inherit`, including on these engine-internal hops. The files sit in one
     organization but the run belongs to the consumer, and inherit is evaluated against the run:
     a cross-organization consumer's applies would execute and then strand their
-    `apply / <env> / <stack>` checks pending forever, because `stage.yml`'s `complete` job would
-    hold no key to complete them with.
+    `shipmate / apply / <env> / <stack>` checks pending forever, because `stage.yml`'s `complete`
+    job would hold no key to complete them with.
     """
     offenders = []
     workflow_docs = {wf.name: workflow_yaml(wf) for wf in sorted(WORKFLOWS.glob("*.yml"))}

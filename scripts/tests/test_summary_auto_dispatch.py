@@ -1165,7 +1165,10 @@ DEFERRED_SKIPS = {
     # Mutation: drop the `AUTO_ACTIONS` filter.
     "record action reopened": ({"checks": jsonl(_sbx(action="reopened"))}, _NO_AUTO),
     # Mutation: split the name by hand (`name.split(" / ")[1]`) in place of `parse_check_name`.
-    "name outside the grammar": ({"checks": jsonl(_sbx(check={"name": "apply / sbx"}))}, _NO_AUTO),
+    "name outside the grammar": (
+        {"checks": jsonl(_sbx(check={"name": "shipmate / apply / sbx"}))},
+        _NO_AUTO,
+    ),
     # A newer ready-for-review run decides itself, so no reply. Mutation: drop the authorizer
     # check. Mutation: reply on every mismatch (drop the `taken_over` return).
     "authorizer of a newer ready run": (

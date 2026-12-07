@@ -159,7 +159,7 @@ def test_every_script_prints_its_refusal_through_run_annotated(script):
         (
             "apply-snapshot",
             "by-wave",
-            '{"name": "apply / dev / dns", "id": 1}\n',
+            '{"name": "shipmate / apply / dev / dns", "id": 1}\n',
             "::error::usage: apply-snapshot",
         ),
         ("apply-release", "x", "", "::error::usage: apply-release guard|release"),

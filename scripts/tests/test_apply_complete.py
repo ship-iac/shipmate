@@ -27,9 +27,9 @@ apply_complete = load_script("apply-complete")
 deploy_detect = load_script("deploy-detect")
 
 BY_WAVE = {
-    "L0-W0": {"apply / dev-eu / stacks/dns": [1]},
-    "L0-W1": {"apply / dev-eu / stacks/app": [2, 3]},
-    "L0-W2": {"apply / dev-eu / stacks/web": [4]},
+    "L0-W0": {"shipmate / apply / dev-eu / stacks/dns": [1]},
+    "L0-W1": {"shipmate / apply / dev-eu / stacks/app": [2, 3]},
+    "L0-W2": {"shipmate / apply / dev-eu / stacks/web": [4]},
 }
 #: Every wave ran.
 RAN = {"L0-W0": "success", "L0-W1": "success", "L0-W2": "success"}
@@ -103,9 +103,9 @@ def _classify(jobs, by_wave=BY_WAVE, results=None, own=OWN):
     return _from_listing(by_wave, results, [own, *jobs], own["id"])
 
 
-DNS = "apply / dev-eu / stacks/dns"
-APP = "apply / dev-eu / stacks/app"
-WEB = "apply / dev-eu / stacks/web"
+DNS = "shipmate / apply / dev-eu / stacks/dns"
+APP = "shipmate / apply / dev-eu / stacks/app"
+WEB = "shipmate / apply / dev-eu / stacks/web"
 #: A skipped wave's one listing row: GitHub never expands a skipped job's matrix.
 SKIPPED_ROW = "deploy / waves / L1-W0 / ${{ matrix.environment }} / ${{ matrix.stack }}"
 SKIPPED_L0 = "apply / run / waves / L0-W0 / ${{ matrix.environment }} / ${{ matrix.stack }}"
@@ -157,7 +157,7 @@ def test_a_cell_of_another_level_is_not_this_jobs():
 @pytest.mark.parametrize(
     ("by_wave", "prefix"),
     [
-        ({"L0-W0": {"apply / run / detect": [5]}}, "apply / run / detect"),
+        ({"L0-W0": {"shipmate / apply / run / detect": [5]}}, "apply / run / detect"),
         (BY_WAVE, "apply / verify / dev-eu / stacks/app"),
     ],
     ids=["orchestration-job", "non-wave-cell-job"],
@@ -197,7 +197,7 @@ def test_a_job_of_a_longer_env_name_cannot_complete_or_hold_the_cell_it_shadows(
     count. Same idiom as scripts/apply-comment's _job_url, pinned in
     test_apply_comment.py::test_job_url_does_not_false_match_on_bare_endswith.
     Mutation: `apply-gate.cell_part` drops its ` / ` boundary -> the cell is held."""
-    by_wave = {"L0-W0": {"apply / eu / stacks/dns": [1]}}
+    by_wave = {"L0-W0": {"shipmate / apply / eu / stacks/dns": [1]}}
     assert (
         _classify(
             cell("apply / run / waves / L0-W0 / dev-eu / stacks/dns", "success", "failure"), by_wave
@@ -211,7 +211,12 @@ def test_suffix_collisions_on_similar_stack_and_env_names_never_complete():
     substring with each without naming them: a different stack ("stacks/my-app") and a
     different env ("prod-dev-eu"). None of it may complete or hold anything.
     Mutation: `apply-gate.cell_part` drops its ` / ` boundary -> both cells are held."""
-    by_wave = {"L0-W0": {"apply / dev-eu / stacks/app": [2, 3], "apply / dev-eu / app": [99]}}
+    by_wave = {
+        "L0-W0": {
+            "shipmate / apply / dev-eu / stacks/app": [2, 3],
+            "shipmate / apply / dev-eu / app": [99],
+        }
+    }
     jobs = [
         *cell("apply / run / waves / L0-W0 / dev-eu / stacks/my-app", "success", "failure"),
         *cell("apply / run / waves / L0-W0 / prod-dev-eu / stacks/app", "success", "failure"),
@@ -421,7 +426,10 @@ def test_a_cell_cancelled_before_a_runner_picked_it_up_is_cancelled(
     jobs = json.loads("".join(x for x in text.splitlines(True) if not x.startswith("#")))["jobs"]
     by_id = {j["id"]: j for j in jobs}
     (s0_apply, s0_save), l0_apply = (by_id[i] for i in s0_ids), by_id[l0_apply_id]
-    s0, l0 = "apply / dev-eu / stacks/m37b/s0", "apply / dev-eu / stacks/m37b/l0"
+    s0, l0 = (
+        "shipmate / apply / dev-eu / stacks/m37b/s0",
+        "shipmate / apply / dev-eu / stacks/m37b/l0",
+    )
     by_wave = {"L0-W0": {s0: [1], l0: [2]}}
     saved = [{**j, "conclusion": "success"} if j is s0_save else j for j in jobs]
     rows, unresolved = _from_listing(by_wave, {"L0-W0": "cancelled"}, saved, own_id)
@@ -1093,8 +1101,8 @@ echo '{"status": "in_progress"}'
 """
 
 HARNESS_BY_WAVE = {
-    "L0-W0": {"apply / dev-eu / dns": [11], "apply / dev-eu / app": [22]},
-    "L0-W1": {"apply / dev-eu / web": [33]},
+    "L0-W0": {"shipmate / apply / dev-eu / dns": [11], "shipmate / apply / dev-eu / app": [22]},
+    "L0-W1": {"shipmate / apply / dev-eu / web": [33]},
 }
 HARNESS_RAN = {"L0-W0": "success", "L0-W1": "success"}
 
@@ -1541,7 +1549,7 @@ def test_a_cancelled_wave_with_a_listed_cell_started_so_its_missing_sibling_is_u
     L0-W2's, which never expanded. Mutation: drop the expanded-sibling condition -> L0-W1's
     missing cell gets a `Not run` row."""
     by_wave = {
-        "L0-W1": {APP: [2, 3], "apply / dev-eu / stacks/api": [5]},
+        "L0-W1": {APP: [2, 3], "shipmate / apply / dev-eu / stacks/api": [5]},
         "L0-W2": BY_WAVE["L0-W2"],
     }
     listed, saved = cell("deploy / waves / L1-W0 / dev-eu / stacks/api", "cancelled")
@@ -1552,7 +1560,7 @@ def test_a_cancelled_wave_with_a_listed_cell_started_so_its_missing_sibling_is_u
         "900",
     )
     assert (rows, unresolved) == (
-        [row("apply / dev-eu / stacks/api", [5], listed), row(WEB, [4])],
+        [row("shipmate / apply / dev-eu / stacks/api", [5], listed), row(WEB, [4])],
         ["dev-eu / stacks/app"],
     )
 

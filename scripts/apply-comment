@@ -358,7 +358,7 @@ def load_check_maps(path, app_id):
     """(present, done, held) apply-check name sets from the scan step's check-runs JSONL file,
     tolerating failure.
 
-    `present` is every App-authored `apply / ...` check name on the head SHA
+    `present` is every App-authored `shipmate / apply / ...` check name on the head SHA
     (newest run per name); `done` is the subset whose newest run completed with
     a good conclusion; `held` the subset `ag.held_names` reads as held because the cell's
     state may not be saved. All come from `apply-gate`, per this module's COUPLING note.
