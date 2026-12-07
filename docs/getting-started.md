@@ -466,9 +466,9 @@ called workflow's check runs `<caller job> / <callee job>`, so every engine job
 name starts `shipmate / <entry.yml job> / `: the plan cells read
 `shipmate / plan / <env> / <stack>`. The plan comment's `plan` links and the
 engine's own reads of a run's jobs find them by that name. Keep the id, and give
-the job no `name:`, which would replace it in every one of those names;
-`shipmate doctor` reports a renamed job, and a `name:` while the file pins the
-engine commit doctor runs from.
+the job no `name:` other than `shipmate`, which would replace it in every one of
+those names, so every engine read of a run's jobs refuses; `shipmate doctor`
+reports a renamed job and such a `name:` at any pin.
 
 **The filename is load-bearing too.** `actions/build-matrix` refuses to plan a
 repository that has no `.github/workflows/shipmate.yml`; `actions/dispatch`

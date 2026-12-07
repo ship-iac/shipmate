@@ -1281,7 +1281,8 @@ def _pin_agreement(ctx, ref, pins):
         return [
             (
                 NOTICE,
-                f"engine pin agreement not verified: `{unknown[0]}` does not parse.",
+                f"engine pin agreement not verified: `{unknown[0]}` could not be read as a "
+                "workflow mapping.",
             )
         ]
     return []
@@ -1667,7 +1668,7 @@ def _engine_workflow_calls(doc, engine):
 
 def _shape_findings(doc, name, engine):
     """One WARNING per way `doc` is not one job, `shipmate`, calling the engine's `entry.yml`
-    at any ref: no such job, a `name:` on it, and each other job, a `drift.yml` caller aside
+    at any ref: no such job, a `name:` on it other than its id, and each other job, a `drift.yml` caller aside
     (`SHIPMATE_YML_CALLS_DRIFT` owns that one). A file calling no engine workflow at all is one
     WARNING instead."""
     if not _engine_workflow_calls(doc, engine):
@@ -1684,7 +1685,8 @@ def _shape_findings(doc, name, engine):
                 ),
             )
         )
-    if "name" in _mapping(_mapping(doc.get("jobs")).get(_ENTRY_JOB)):
+    entry = _mapping(_mapping(doc.get("jobs")).get(_ENTRY_JOB))
+    if "name" in entry and entry["name"] != _ENTRY_JOB:
         out.append(
             (
                 WARNING,

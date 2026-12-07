@@ -111,8 +111,9 @@ combining fourteen live probes.
     so that job id is what makes the plan cell checks
     `shipmate / plan / <env> / <stack>` and lets the plan comment's `plan`
     links and the engine's own reads of a run's jobs find them. A file with no
-    `shipmate` job calling `entry.yml` is reported, and so is each other job
-    but a drift call: a second engine call runs the work twice, and any other
+    `shipmate` job calling `entry.yml` is reported, and so is a `name:` on it
+    other than `shipmate`, which renames every engine job so every engine read
+    of a run's jobs refuses, and each other job but a drift call: a second engine call runs the work twice, and any other
     job runs on every shipmate event. A file calling no engine workflow at all
     is one finding: no pull request is planned and no comment is answered.
     Take the published file with
@@ -146,9 +147,11 @@ combining fourteen live probes.
     retried, which may start the command twice. Re-pin the file with
     `python <engine>/scripts/repin <consumer> <tag> --write-fence`.
   - Whether it calls the engine's `drift.yml`. A drift job in `shipmate.yml`
-    runs on that file's triggers. Move the drift job to a workflow file of its
-    own, and drop the `schedule` trigger and the `drift` verb option from
-    `shipmate.yml` ([`drift.md`](drift.md)).
+    runs on that file's triggers, and its jobs are listed outside the
+    `shipmate` entry job, so every gate refresh and `auto` apply refuses until
+    it moves. Move the drift job to a workflow file of its own, and drop the
+    `schedule` trigger and the `drift` verb option from `shipmate.yml`
+    ([`drift.md`](drift.md)).
   - Whether the whole file equals the fence
     [`getting-started.md`](getting-started.md) publishes at the engine commit
     doctor runs from, rendered for the repository's default branch. The two are
@@ -2840,7 +2843,7 @@ or names a run whose jobs are not under the entry job (§``the run's jobs are no
 named under the `shipmate` entry job: ...``). Nothing applied. Comment `shipmate apply`; when it recurs, the run's log has the
 API response.
 
-### ``the run's jobs are not named under the `shipmate` entry job: it predates the entry point or its caller is not the published one; re-plan with `shipmate plan`; if the new run is refused too, `shipmate.yml` is not the published file: take it with `scripts/repin <consumer> <tag> --write-fence```
+### `` the run's jobs are not named under the `shipmate` entry job: it predates the entry point or its caller is not the published one; push a commit to re-plan; if a run created after the re-pin is refused too, `shipmate.yml` is not the published file: take it with `scripts/repin <consumer> <tag> --write-fence` and push ``
 
 A run of `shipmate.yml` lists a job whose name does not start `shipmate / `:
 the run was created before the repository re-pinned to the one-job file, or
@@ -2859,13 +2862,16 @@ missing job as "did not plan". The text appears inside another error:
 
 On a `shipmate plan` run, `scripts/rerun-autoplan` also prints the notice
 `no autoplan re-run: a read failed: ...` naming the same cause. It is display
-only and needs no action beyond the plan already commented.
+only; the remedy below applies.
 
-Comment `shipmate plan` or push, so a run created after the re-pin plans the
-head. If that run is refused too, the caller job is not the published one:
-take the published file with `scripts/repin <consumer> <tag> --write-fence`
-(`shipmate doctor` names the difference), then re-plan. Do not re-run the old run: a re-run executes the engine commit it was
-created with, whose readers cannot read runs created after the re-pin.
+Push a commit. Each of these readers reads the head's autoplan runs, which only
+a push or a ready-for-review starts, so a commented `shipmate plan` does not
+replace the refused run. If the run the push starts is refused too, the caller
+job is not the published one: take the published file with
+`scripts/repin <consumer> <tag> --write-fence` (`shipmate doctor` names the
+difference), then push it. Do not re-run the old run: a re-run executes the
+engine commit it was created with, whose readers cannot read runs created after
+the re-pin.
 
 ### `auto apply refused: pull request #<n> head is <sha>, but this run applies <sha>`
 

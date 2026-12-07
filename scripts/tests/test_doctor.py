@@ -3602,7 +3602,7 @@ def test_an_unparseable_shipmate_yml_is_one_notice_from_the_parse_probe(monkeypa
         (doctor.NOTICE, _UNPARSEABLE_TEXT),
         (
             doctor.NOTICE,
-            "engine pin agreement not verified: `shipmate.yml` does not parse.",
+            "engine pin agreement not verified: `shipmate.yml` could not be read as a workflow mapping.",
         ),
     ]
 
@@ -3623,7 +3623,7 @@ def test_an_unparseable_file_does_not_stop_the_scan_of_the_others(monkeypatch):
     assert pin_level == doctor.WARNING and pin.startswith("`b.yml` pins `acme/engine@v2`")
     assert agreement == (
         doctor.NOTICE,
-        "engine pin agreement not verified: `a.yml` does not parse.",
+        "engine pin agreement not verified: `a.yml` could not be read as a workflow mapping.",
     )
     [(fork_level, fork)] = doctor._fork_trigger_warnings(ctx)
     assert fork_level == doctor.WARNING and fork.startswith("`b.yml` triggers on")
@@ -3656,7 +3656,7 @@ def test_a_file_nested_too_deeply_is_one_notice_and_the_others_are_still_checked
     assert pin_level == doctor.WARNING and pin.startswith("`b.yml` pins `acme/engine@v2`")
     assert agreement == (
         doctor.NOTICE,
-        "engine pin agreement not verified: `deep.yml` does not parse.",
+        "engine pin agreement not verified: `deep.yml` could not be read as a workflow mapping.",
     )
 
 
@@ -4770,11 +4770,15 @@ _NAMED_ENTRY_JOB_TEXT = (
 
 def test_a_named_entry_job_is_a_shape_warning_beside_a_wiring_finding(monkeypatch):
     """The fence comparison, which would also show the `name:`, is skipped beside either
-    finding. Mutation: drop the `name:` clause of `_shape_findings` -- the fence finding
-    instead, red."""
+    finding; `name: shipmate` draws no shape finding. Mutations: drop the `name:` clause of
+    `_shape_findings` -- the fence finding instead, red; warn on any `name:` -- the
+    `name: shipmate` row, red."""
     named = _SHIPMATE_WF.replace("  shipmate:\n", "  shipmate:\n    name: Shipmate\n", 1)
     assert named.count("name: Shipmate") == 1
     assert _shipmate_yml(monkeypatch, named) == [(doctor.WARNING, _NAMED_ENTRY_JOB_TEXT)]
+    own = _SHIPMATE_WF.replace("  shipmate:\n", "  shipmate:\n    name: shipmate\n", 1)
+    assert own.count("    name: shipmate\n") == 1
+    assert doctor._shape_findings(_doc(own), "shipmate.yml", _ENGINE_REPO) == []
     both = named.replace("ready_for_review, closed]", "ready_for_review]", 1)
     assert both != named
     assert _shipmate_yml(monkeypatch, both) == [
@@ -4917,7 +4921,7 @@ def test_a_drift_file_that_does_not_parse_leaves_the_agreement_unverified(monkey
     assert doctor._pin_warnings(_ctx()) == [
         (
             doctor.NOTICE,
-            "engine pin agreement not verified: `drift.yml` does not parse.",
+            "engine pin agreement not verified: `drift.yml` could not be read as a workflow mapping.",
         )
     ]
 
