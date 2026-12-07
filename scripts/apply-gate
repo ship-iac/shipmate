@@ -44,9 +44,9 @@ from _shipmate import (
     run_annotated,
 )
 
-#: Keeps the gate's pending-apply queue off the plan checks on the same head. The apply run's job
-#: checks (`guard`, `queue`, `run`, `run / ...`, `outcome`) share it; readers tell the App's apply
-#: checks apart by author (App id or app slug).
+#: Keeps the gate's pending-apply queue off the plan checks on the same head. The `apply` route's
+#: job checks (`guard`, `queue`, `run`, `run / ...`, `outcome`) share it; readers tell the App's
+#: apply checks apart by author (App id or app slug).
 APPLY_PREFIX = "shipmate / apply / "
 #: The consumer's one job, which calls `entry.yml`. GitHub names a called workflow's jobs and
 #: check runs `<caller job> / <callee job>` at every level, so `entry.yml`'s `plan` job names
