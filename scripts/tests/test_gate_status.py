@@ -955,10 +955,11 @@ def _jobs_read(run_id):
 def _captured_jobs(kind):
     """`fixtures/jobs-<kind>.json`: the bytes of `gh api
     'repos/ship-iac/repo-example-stacks/actions/runs/<id>/jobs?filter=latest&per_page=100'`
-    saved to a file on 2026-11-16, for a draft-skipped autoplan (run 43782205187), a zero-cell
-    one (43782335507) and a `closed`-event run (43772184166). `zero-cell-router` is synthetic,
-    no router capture of this shape: that capture with the `shipmate / ` segment added to every
-    job name. A `router-<kind>-<run id>` file is raw (`test_router_captures.py`)."""
+    saved to a file on 2026-11-16, for a zero-cell autoplan (run 43782335507). `deferred` is
+    hand-built (`_detect_fixtures.deferred_jobs`). `zero-cell-router` is synthetic, no router
+    capture of this shape: the zero-cell capture with the `shipmate / ` segment added to every
+    job name. `test_router_captures.py` records the provenance of each `router-<kind>-<run id>`
+    capture."""
     return (pathlib.Path(__file__).parent / "fixtures" / f"jobs-{kind}.json").read_text(
         encoding="utf-8"
     )
