@@ -2443,8 +2443,9 @@ def _check_rank(run):
 
 def latest_check_ids(lines, app_id=""):
     """[(id, name)] -- newest run per author and check name among shipmate-relevant
-    authors, so a name can appear twice; App-authored rows outside the `shipmate / apply / `
-    namespace excluded. Ranks by `started_at`, not check-run `id` (unlike
+    authors, so a name can appear twice: an App apply check can carry an apply job's exact name
+    (env `run`, stack `review`). App-authored rows outside the `shipmate / apply / ` namespace
+    are excluded. Ranks by `started_at`, not check-run `id` (unlike
     apply-gate.latest_by_name): a job's queued run has no `started_at` and no
     annotations to harvest, so ranking it BELOW a completed run is wanted. An
     App apply check carries no annotations, queued or completed, so its rank
