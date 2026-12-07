@@ -410,7 +410,10 @@ actual work here:
   dispatch reaches no key (`docs/hardening.md` names its residual). The
   `release` job reaches it on `pull_request_target` `closed`, at the base branch
   ref like the autoplan, and checks out nothing either: it reads only the event
-  payload (`docs/hardening.md` §Contributors without push access).
+  payload (`docs/hardening.md` §Contributors without push access). Comment-ops'
+  `ops` job reaches it on `issue_comment`, which evaluates at the default
+  branch's tip, never a pull request head. The drift `issues` job reaches it on
+  a scheduled or manually dispatched run, which evaluates at the default branch.
 - **The plan-run jobs that hold the key run no consumer repository content.**
   `claim`, which runs only on a commented `shipmate plan` dispatch, `progress`,
   which runs only on a `workflow_dispatch` and carries `summary`'s fork clause, `defer`,
@@ -421,8 +424,7 @@ actual work here:
   check out nothing, and a consumer
   cannot add a checkout: they call the workflow, they do not own its steps.
   Reaching the key from a pull-request-side trigger is safe only in that shape —
-  see `CONTRACT.md`
-  §Post-plan topology and `docs/hardening.md`.
+  see `docs/hardening.md` §Contributors without push access.
 - **The plan-text digest is authored in that job, and does not widen the
   boundary.** The `summary` job hashes the whole `plan.txt` it already downloads
   for the plan comment and the apply checks: reading author-produced data is not

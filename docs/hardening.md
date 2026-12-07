@@ -1183,8 +1183,8 @@ runs only on the first attempt of a ready-for-review run that deferred. `gate-ho
 `outcome` carries `summary`'s head-repository clause in its own `if:`, except
 after a failed `facts` on a commented plan, when no head is known.
 Both the fact and
-the comparison live in engine-owned, SHA-pinned YAML (`CONTRACT.md` §Post-plan
-topology), so a consumer supplies neither and can neither fail it closed nor
+the comparison live in engine-owned, SHA-pinned YAML (`docs/github-app.md`
+§Key-exposure boundary), so a consumer supplies neither and can neither fail it closed nor
 loosen it.
 
 **The `release` job holds the key on a fork's close too.** `entry.yml`'s
