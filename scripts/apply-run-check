@@ -21,9 +21,9 @@ create, a plan start reads the jobs again: a `shipmate / plan / summary` that en
 finished before the check existed, so the start completes the check it created, titled `Plan
 ended`, unless a read of it says it is already completed: `failure`, saying the run ended before
 it finished publishing its result, when that job ended `failure` or `cancelled`, else
-`neutral`, saying its plan comment and `shipmate / gate` show its result. A runnerless `queued`
-or `waiting` summary listed with a conclusion has ended (`apply-gate.ended`). When that read
-lists the summary `in_progress` with its `FINISH_STEP` not `completed`, the start reads the jobs
+`neutral`, saying its run page has the result. A runnerless `queued` or `waiting` summary listed
+with a conclusion has ended (`apply-gate.ended`). When that read lists the summary `in_progress`
+with every step before its `FINISH_STEP` `completed` and that step not, the start reads the jobs
 once more after `STEP_LAG` seconds, because the jobs API lists a finished step late; a failed
 re-read warns.
 
@@ -173,22 +173,32 @@ def _summary_end(job):
     return "neutral" if finished else None
 
 
+def _lagging(job):
+    """Whether `job` is listed `in_progress` with every step before its `FINISH_STEP` row
+    `completed` and that row not, so the finisher may have ended within `STEP_LAG`."""
+    steps = job.get("steps")
+    rows = steps if isinstance(steps, list) else []
+    names = [s.get("name") if isinstance(s, dict) else None for s in rows]
+    at = names.index(FINISH_STEP) if FINISH_STEP in names else None
+    return (
+        job["status"] == "in_progress"
+        and at is not None
+        and rows[at].get("status") != "completed"
+        and all(isinstance(s, dict) and s.get("status") == "completed" for s in rows[:at])
+    )
+
+
 def _summary_ended(repo, run_id, attempt, then):
     """`(end, lagging)` of this run attempt's `shipmate / plan / summary` job: `end` is its
-    `_summary_end`, or None when it has not ended or none is listed; `lagging` is True when it is
-    listed `in_progress` with a `FINISH_STEP` row not `completed`, which may have ended within
-    `STEP_LAG`. A failed read warns, naming `then`, and reads `(None, False)`."""
+    `_summary_end`, or None when it has not ended or none is listed; `lagging` is `_lagging` of
+    it. A failed read warns, naming `then`, and reads `(None, False)`."""
     jobs = listed_jobs(repo, run_id, run, attempt=attempt)
     if jobs is None:
         warn(f"could not read the jobs of run {run_id} attempt {attempt}; {then}")
         return None, False
     summaries = [j for j in jobs if j["name"] == ag.CALLER_PREFIX + "summary"]
     end = next((e for e in map(_summary_end, summaries) if e is not None), None)
-    lagging = any(
-        j["status"] == "in_progress" and any(s.get("status") != "completed" for s in _finisher(j))
-        for j in summaries
-    )
-    return end, lagging
+    return end, any(map(_lagging, summaries))
 
 
 def _swept(repo, sha, kind):
@@ -231,8 +241,7 @@ def _end_late(repo, created, url, conclusion):
     ending = (
         _ending("plan", False, True)
         if conclusion == "failure"
-        else "ended before this check was created. Its plan comment and `shipmate / gate` on the "
-        "head commit show its result."
+        else "ended before this check was created; its run page has the result."
     )
     late = {
         "status": "completed",

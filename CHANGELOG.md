@@ -25,8 +25,8 @@ Re-pin with `python <engine>/scripts/repin <consumer> <tag> --write-fence` in a 
 ### Fixed
 
 - **A dispatched plan's `shipmate / plan run` check ends when its summary was cancelled before a runner took it.** `shipmate / plan / progress` reads a `shipmate / plan / summary` listed `queued` or `waiting` with a conclusion and no runner as ended: it creates no check, or completes the one it created `failure` (`CONTRACT.md` §Plan run check).
-- **A check created while the summary's finish ran is completed.** When `shipmate / plan / progress` reads the summary's `End the plan run check` step not yet completed, it reads the jobs once more 2 s later, so a finish that ran before the check existed no longer leaves it `in_progress`.
-- **The plan run check says when the plan comment could not be written.** A held run whose plan comment write failed ends the check with ``The plan run ended. Its plan comment could not be written; `shipmate / gate` on the head commit carries its result.``, and a check completed after its summary ended reads ``The plan run ended before this check was created. Its plan comment and `shipmate / gate` on the head commit show its result.`` (`CONTRACT.md` §Plan run check).
+- **A check created while the summary's finish ran is completed.** When `shipmate / plan / progress` reads the summary's `End the plan run check` step not yet completed, with every earlier step completed, it reads the jobs once more 2 s later, so a finish that ran before the check existed no longer leaves it `in_progress`.
+- **The plan run check says when the run wrote no plan comment.** A run whose summary succeeded without writing its plan comment (a failed held write, or a cancelled plan job) ends the check with ``The plan run ended. Its plan comment could not be written; `shipmate / gate` on the head commit carries its result.``, and a check completed after its summary ended reads `The plan run ended before this check was created; its run page has the result.` (`CONTRACT.md` §Plan run check).
 
 ## [0.61.1] — 2026-12-06
 

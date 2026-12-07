@@ -142,8 +142,7 @@ _LATE = {
     "output": {
         "title": "Plan ended",
         "summary": "[The plan run](https://github.com/acme/demo/actions/runs/99) ended before "
-        "this check was created. Its plan comment and `shipmate / gate` on the head commit show "
-        "its result.",
+        "this check was created; its run page has the result.",
     },
 }
 
@@ -462,6 +461,18 @@ def _summary_with_finisher(status, conclusion=None):
     return [{"name": "shipmate / plan / summary", "status": "in_progress", "steps": [step]}]
 
 
+def test_a_summary_in_an_earlier_step_takes_no_re_read(gh):
+    """Mutation: drop the earlier-steps clause from `_lagging` -- a sleep and a third read."""
+    early = {"name": "Run summary", "status": "in_progress"}
+    finisher = {"name": "End the plan run check", "status": "pending"}
+    gh.jobs = [
+        {"name": "shipmate / plan / summary", "status": "in_progress", "steps": [early, finisher]}
+    ]
+    gh.listings = [[]]
+    arc.main(["start", _SHA, "--kind", "plan"])
+    assert gh.calls == [_JOBS, _PLAN_LIST, _PLAN_POST, _JOBS]
+
+
 def test_a_finisher_listed_pending_is_read_once_more(gh):
     """The jobs API lists a finished step `completed` about 1 s after it ends. Mutation: drop
     the re-read -- no sleep, third read or PATCH."""
@@ -506,9 +517,9 @@ def test_a_failed_re_read_warns_and_leaves_the_check(gh, capsys):
 
 
 #: Raw: `gh api` of `repos/ship-iac/repo-example-stacks/actions/runs/47722290560/attempts/2/`
-#: `jobs?per_page=100` saved to a file (not a TTY) on 2026-12-07, after a re-run of that run's
-#: failed jobs. Its `facts`, `defer` and `detect` were carried: attempt-1 `started_at` and
-#: runner, `completed`.
+#: `jobs?per_page=100` (gh 2.93.0) saved to a file (not a TTY) on 2026-12-07, after a re-run
+#: of that run's failed jobs. Its `facts`, `defer` and `detect` were carried: attempt-1
+#: `started_at` and runner, `completed`.
 _RERUN = json.loads(
     (
         pathlib.Path(__file__).parent

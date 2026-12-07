@@ -61,12 +61,9 @@ PROGRESS = {
     ],
 }
 
-#: A succeeding `summary` tolerates a failed comment write only in held mode, where `upsert` is
-#: one of these three words.
-UNPOSTED = (
-    '${{ contains(fromJSON(\'["failed", "list-failed", "head-failed"]\'), '
-    "steps.summary.outputs.upsert) }}"
-)
+#: `upsert-comment` prints `created` or `updated` only after a write; every other `upsert`
+#: (`hold` mode's empty one included) means no plan comment was written.
+UNPOSTED = '${{ !contains(fromJSON(\'["created", "updated"]\'), steps.summary.outputs.upsert) }}'
 
 #: `summary`'s last step: runs only while the job succeeds (no status function).
 SUMMARY_FINISH = {
@@ -189,26 +186,26 @@ def test_summary_finishes_the_check_last():
 @pytest.mark.parametrize(
     ("upsert", "unposted"),
     [
+        ("created", False),
+        ("updated", False),
         ("failed", True),
         ("list-failed", True),
         ("head-failed", True),
-        ("created", False),
-        ("updated", False),
-        ("moved", False),
-        ("skipped", False),
-        ("", False),
+        ("moved", True),
+        ("skipped", True),
+        ("", True),
     ],
 )
-def test_summary_finish_says_unposted_only_for_a_failed_write(upsert, unposted):
+def test_summary_finish_says_unposted_unless_the_comment_was_written(upsert, unposted):
     """GitHub's `contains` over an array compares each element whole, ignoring case. Mutations:
-    `unposted: "false"` -- every row red (no match); narrow the list to `failed` -- the second
-    and third."""
+    the failure-list form `contains(fromJSON('["failed", "list-failed", "head-failed"]'), ...)`
+    -- every row red, the empty one included; drop `updated` from the list -- the second."""
     expr = workflow_jobs("plan.yml")["summary"]["steps"][-1]["with"]["unposted"]
     m = re.fullmatch(
-        r"\$\{\{ contains\(fromJSON\('(.*)'\), steps\.summary\.outputs\.upsert\) \}\}", expr
+        r"\$\{\{ !contains\(fromJSON\('(.*)'\), steps\.summary\.outputs\.upsert\) \}\}", expr
     )
     assert m, expr
-    assert any(w.lower() == upsert.lower() for w in json.loads(m[1])) is unposted
+    assert all(w.lower() != upsert.lower() for w in json.loads(m[1])) is unposted
 
 
 def test_gate_hold_finishes_the_check_last_with_failure():
