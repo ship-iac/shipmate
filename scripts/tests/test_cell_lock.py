@@ -3497,6 +3497,40 @@ def test_evict_refuses_a_deploy_run_with_a_job_besides_warm_unfinished(
     assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
 
 
+@pytest.mark.parametrize(
+    "name",
+    ["shipmate / deploy-eu / waves / L0-W0 / dev / stacks/app / apply", "shipmate / extra / warm"],
+    ids=["second-caller", "foreign-warm"],
+)
+def test_evict_refuses_a_deploy_run_with_an_unfinished_job_outside_the_deploy_call(
+    monkeypatch, tmp_path, name
+):
+    """The standard `summary` has ended and only `warm` legs of the `deploy` call run, but
+    another job of the run, such as a second caller of `deploy.yml`, has not ended and may still
+    apply. Only the `deploy` call's `warm` legs are exempt.
+
+    Mutations: read the unfinished clause over the `deploy` call's jobs only -- both cases
+    proceed; exempt any job whose last segment is `warm` -- foreign-warm proceeds."""
+    jobs = json.loads(deploy_jobs(**WARMING))
+    jobs["jobs"].append(
+        {"name": name, "status": "in_progress", "conclusion": None, "run_attempt": 1}
+    )
+    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps(jobs))
+    assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
+
+
+@pytest.mark.parametrize("caller", ["deploy", "other / deploy"], ids=["pre-entry", "other"])
+def test_evict_refuses_a_deploy_run_of_another_job_shape_with_every_job_ended(
+    monkeypatch, tmp_path, caller
+):
+    """Every job has ended, its `summary` included, but none is the entry job's `deploy` call, so
+    no ended `shipmate / deploy / summary` is read and the run stays live. Mutation: match any
+    job named `... / summary` in the summary clause -- both cases proceed."""
+    jobs = deploy_jobs(caller, **{name: "completed" for name in WARMING})
+    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), jobs)
+    assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
+
+
 @pytest.mark.parametrize("job", ["waves / L0-W0 / dev / stacks/app / apply", "summary"])
 def test_evict_proceeds_past_a_deploy_job_cancelled_before_a_runner(monkeypatch, tmp_path, job):
     """A job cancelled before a runner picked it up stays listed `queued` `cancelled` with

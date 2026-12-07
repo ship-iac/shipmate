@@ -1620,14 +1620,16 @@ the comment ran in) may still apply a holder's cells: a live `apply` or `auto`
 run titled for the holder, whoever dispatched it; a live `workflow_dispatch` run
 whose title does not parse, since it may be the holder's; or, when the holder
 has merged, a live `push` run of its merge commit (its deploy) that may still
-apply. A deploy run may still apply until its `summary` job, which runs after
-every env-level, has ended, while any job but a `warm` leg (`warm` or
-`warm / <stack>`, which applies nothing) has not ended, and while a job is
-listed with a `run_attempt` other than the run's (a re-run not yet fully
-listed). Only its `shipmate / deploy / ` jobs decide the `summary` and
-unended-job clauses; a run whose jobs are named otherwise, one created before
-the entry point included, stays live. The attempt clause reads every listed job
-of the run: any job from another attempt keeps it live. A job
+apply. A deploy run may still apply until its `shipmate / deploy / summary` job,
+which runs after every env-level, has ended, while any job of the run but a
+`warm` leg of its `deploy` call (`shipmate / deploy / warm` or
+`shipmate / deploy / warm / <stack>`, which applies nothing) has not ended, and
+while a job is listed with a `run_attempt` other than the run's (a re-run not
+yet fully listed). The unended-job and attempt clauses read every listed job of
+the run, so a job outside the `deploy` call, such as a second caller of
+`deploy.yml`, keeps it live until it ends; a run with no
+`shipmate / deploy / summary` job, one created before the entry point
+included, stays live. A job
 has ended once it is listed `completed`; a job listed `queued` or `waiting` that
 ended without a runner, with any conclusion but `success`, has ended too. A job
 waiting on `needs` may not be listed yet, so the `summary` clause keeps such a

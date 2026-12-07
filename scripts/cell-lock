@@ -1134,23 +1134,23 @@ DEPLOY_JOB = "deploy"
 
 
 def _deploying(jobs, attempt):
-    """Whether a deploy run on `attempt` listing `jobs` may still apply: until its `summary`,
-    which runs after every env-level, has ended (`apply-gate.ended`); while any job but a
-    `warm` leg has not; and while a job is listed from another attempt (a re-run whose jobs are
-    not all listed yet). `warm` applies nothing, and a job blocked on `needs` may not be listed
-    yet. Only the entry job's `deploy` call is read: a run that names no job so, such as one
-    created before the entry point, has no ended `summary` and stays live."""
+    """Whether a deploy run on `attempt` listing `jobs` may still apply: until the `summary`
+    of the entry job's `deploy` call, which runs after every env-level, has ended
+    (`apply-gate.ended`); while any job of the run but a `warm` leg of that call has not; and
+    while a job is listed from another attempt (a re-run whose jobs are not all listed yet).
+    `warm` applies nothing, and a job blocked on `needs` may not be listed yet. A run that
+    names no job so, such as one created before the entry point, has no ended `summary` and
+    stays live."""
     prefix = f"{ag.ENTRY_JOB} / {DEPLOY_JOB} / "
-    called = [(j["name"].removeprefix(prefix), j) for j in jobs if j["name"].startswith(prefix)]
     return (
-        not any(name == "summary" and ag.ended(j) for name, j in called)
+        not any(j["name"] == prefix + "summary" and ag.ended(j) for j in jobs)
         or any(j.get("run_attempt") != attempt for j in jobs)
-        or any(not ag.ended(j) for name, j in called if not _warm(name))
+        or any(not ag.ended(j) for j in jobs if not _warm(j["name"], prefix))
     )
 
 
-def _warm(name):
-    return name == "warm" or name.startswith("warm / ")
+def _warm(name, prefix):
+    return name == prefix + "warm" or name.startswith(prefix + "warm / ")
 
 
 def evict_stacks(names, env):
