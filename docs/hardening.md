@@ -1001,9 +1001,10 @@ included, because it compares the policy names against the default branch alone.
 The documented file's `shipmate` job passes three secrets by name to `entry.yml`,
 whose jobs pass on `SHIPMATE_APP_PRIVATE_KEY`, `SHIPMATE_ENCRYPTION_KEY` wherever the callee
 writes or reads an encrypted plan artifact or encrypted local state (its `plan`,
-`deploy`, `apply` and `auto` jobs, and each drift file's `drift` job; `unlock` passes
-neither engine secret), and `SHIPMATE_SECRETS` on every job whose callee runs a
-cell. Nothing
+`deploy`, `apply` and `auto` jobs; `unlock` passes neither engine secret), and
+`SHIPMATE_SECRETS` on every job whose callee runs a cell. Each drift file is a
+workflow of its own: its `drift` job passes the three secrets to `drift.yml`
+itself. Nothing
 else crosses into a called workflow, because GHA forwards no secret a caller does
 not name.
 

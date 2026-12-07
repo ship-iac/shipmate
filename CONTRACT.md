@@ -6232,8 +6232,9 @@ by a plan run; passes `auto: true`, `ref` and `pr_number`) and its `unlock` job
 `deploy`, `apply` and `auto` jobs grant `pull-requests: read`, and the `unlock`
 job grants `pull-requests: write`, which `unlock.yml`'s `guard` requests for the
 🚀 reaction and its `result` job for the unlock result reply. The `shipmate` job's
-`permissions:` grants the union of these; with fewer, the run fails at startup, and
-`shipmate doctor` warns that the file differs from the published one.
+`permissions:` grants the union of these; with fewer, the run fails at startup.
+`shipmate doctor` warns that the file differs from the published one while every
+engine ref in it is the commit doctor runs from, and reports a NOTICE otherwise.
 
 ## OpenTofu note
 

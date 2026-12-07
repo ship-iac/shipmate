@@ -1085,7 +1085,8 @@ merged or closed.
 - **The `shipmate / release` job failed.** Open the closing run of #<n>'s `shipmate.yml`
   (`shipmate · release`) and re-run it.
 - **#<n>'s close started no run.** The file's `pull_request_target` types lack
-  `closed`; `shipmate doctor` warns that the file differs from the published one. A merge
+  `closed`; `shipmate doctor` warns that the file differs from the published one while every
+  engine ref in it is the commit doctor runs from, and reports a NOTICE otherwise. A merge
   is still released by the merge deploy's `summary` when the deploy mapped the
   merge to its pull request; a close without merge is not.
 - **#<n> merged and the cell's apply check is still pending on its head.** The

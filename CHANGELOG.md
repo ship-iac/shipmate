@@ -10,7 +10,7 @@ section below names the SHA the release tags.
 
 ## [Unreleased]
 
-Re-pin with `python <engine>/scripts/repin <consumer> <tag> --write-fence` in a pull request that changes no stack, merged while no `shipmate.yml` run is queued, waiting or in progress. The published `shipmate.yml` fence is replaced: `--write-fence` overwrites every local edit, so set a custom `runs_on` label again in the same commit. Do not re-run any run created before the re-pin: a re-run executes the engine commit it was created with, whose readers cannot read the runs created after it. Then re-plan every open pull request (comment `shipmate plan` or push). Update any ruleset, alert or dashboard that names an engine job check: the entry under Changed — BREAKING renames every one.
+Re-pin with `python <engine>/scripts/repin <consumer> <tag> --write-fence` in a pull request that changes no stack, merged while no `shipmate.yml` run is queued, waiting or in progress. The published `shipmate.yml` fence is replaced: `--write-fence` overwrites every local edit, so set a custom `runs_on` label again in the same commit. Do not re-run any run created before the re-pin: a re-run executes the engine commit it was created with, whose readers cannot read the runs created after it. Then push a commit to every open pull request to re-plan it: a commented `shipmate plan` does not replace a pull request's autoplan run, which the auto apply and gate refresh read. Update any ruleset, alert or dashboard that names an engine job check: the entry under Changed — BREAKING renames every one.
 
 ### Changed — BREAKING
 
