@@ -313,6 +313,24 @@ def test_every_copy_of_the_refusal_steps_is_these_whole_steps():
     assert workflow_jobs("unlock.yml")[GUARD_JOB]["steps"][0] == UNLOCK_ACTOR_STEP
 
 
+#: The jobs that run the refusal steps and whose failure must fail the run, per file. `apply.yml`'s
+#: `queue` runs them too but is `continue-on-error` by design: a lost runner or a setup error
+#: there fails that job, not the run, and `run`'s `if:` and `review` still refuse.
+REFUSAL_JOBS = {"apply.yml": ["guard"], "apply-run.yml": ["review"], "unlock.yml": ["guard"]}
+
+
+def test_no_refusal_job_continues_on_error():
+    """A job-level `continue-on-error` lets a refusal job fail while the run reads success.
+
+    Mutations: `continue-on-error: true` on unlock's `guard` job -- red; on `apply.yml`'s
+    `guard` -- red; on `apply-run.yml`'s `review` -- red; drop it from `queue` -- red."""
+    for name, job_ids in REFUSAL_JOBS.items():
+        jobs = workflow_jobs(name)
+        for job_id in job_ids:
+            assert "continue-on-error" not in jobs[job_id], f"{name}: {job_id}"
+    assert workflow_jobs("apply.yml")["queue"]["continue-on-error"] is True
+
+
 def test_guard_runs_only_when_run_is_skipped():
     """Mutations: `!cancelled()` for `always()` -- red; `== 'skipped'` for `!= 'skipped'`
     -- red."""
