@@ -32,7 +32,7 @@ Pinned on the unlock side:
   that env. The apply path gets this refusal from apply-run's `lock` job for the first populated
   env-level and from the first `entry` job of each later level, and of each lane's first level
   but lane 0's, in `stage.yml` for the others.
-- `detect`'s and `unlock`'s `permissions`, whole, keyed by job id. The consumer's `unlock` job
+- `detect`'s and `unlock`'s `permissions`, whole, keyed by job id. `entry.yml`'s `unlock` job
   grants `pull-requests: write`, and these blocks keep it from reaching `unlock`, which runs the
   pull request's HCL.
 

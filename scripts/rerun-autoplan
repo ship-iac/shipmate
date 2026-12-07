@@ -20,7 +20,7 @@ it, and nothing on stdout:
 2. it is `completed`;
 3. no live `shipmate plan` run of the pull request other than this one is listed, and the
    listing is complete (`_shipmate.other_live_plan_run`): a re-run would replace a waiting run
-   in the consumer's `plan-<pr>` concurrency group;
+   in `entry.yml`'s `plan-<pr>` concurrency group;
 4. its latest attempt's jobs are listed whole, every one at the run's listed `run_attempt`;
 5. it planned (`apply-gate.planned`);
 6. every job's conclusion is `success`, `skipped` or `failure`: GitHub's re-run of failed jobs

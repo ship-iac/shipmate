@@ -12,7 +12,7 @@ inputs:
     required: false
     default: ''
   verb:
-    description: Which job to run in shipmate.yml (plan, apply or unlock). Sent in the dispatch body, where the jobs' `if:` expressions read it. No default; a guessed verb runs one verb's job with another verb's inputs. `actions/comment-ops` exposes this as its `verb` output.
+    description: Which `entry.yml` route job the dispatched shipmate.yml run takes (plan, apply or unlock). Sent in the dispatch body, where the routes' `if:` expressions read it. No default; a guessed verb runs one verb's job with another verb's inputs. `actions/comment-ops` exposes this as its `verb` output.
     required: true
   ref:
     description: PR head SHA to check out and apply. Empty and unused on the plan route, whose dispatched run resolves the head from the pull request itself.

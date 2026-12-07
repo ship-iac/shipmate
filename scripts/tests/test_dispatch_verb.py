@@ -55,8 +55,8 @@ def _build_dispatch_body(verb, environment="", comment="77"):
 
 def test_plan_body_is_the_dispatch_ref_the_verb_the_pr_number_and_the_comment():
     """A commented plan body is exactly {ref: dispatch ref, inputs: {verb, pr_number,
-    comment_id}}. `verb` is what selects the `plan` job in `shipmate.yml`; without it every
-    job's `if:` is false and the dispatched run completes having done nothing. The top-level ref
+    comment_id}}. `verb` is what selects `entry.yml`'s `plan` job; without it every
+    route's `if:` is false and the dispatched run completes having done nothing. The top-level ref
     is the dispatch ref rather than the head SHA, because a plan states no head. `comment_id` is
     what the run claims, so a second run of one comment plans nothing.
 

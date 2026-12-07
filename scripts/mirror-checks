@@ -50,7 +50,8 @@ _PROGRESS_JOB = ag.CALLER_PREFIX + "progress"
 def bodies(lines, suite_id, head_sha):
     """One POST body per completed `shipmate / plan / ` check-run of `suite_id` other than
     `shipmate / plan / progress`, aimed at `head_sha`. Both conditions: a completed check named
-    outside that namespace is one of the consumer file's skipped router jobs, not a cell.
+    outside that namespace is one of `entry.yml`'s six skipped route jobs
+    (`shipmate / <route>`: release, comment, deploy, apply, auto, unlock), not a cell.
 
     An empty or non-decimal `suite_id` is refused rather than treated as "match
     everything": a run whose suite could not be identified would otherwise

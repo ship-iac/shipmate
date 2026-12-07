@@ -32,9 +32,10 @@ same rule makes the engine plan workflow's summary job report as
 `shipmate / plan / summary`.
 
 That job id is a contract element a consumer must match, with no `name:`.
-`shipmate doctor` reports a file without a `shipmate` job calling `entry.yml`;
-under any other name every `plan` link in the plan comment falls back to the
-workflow-run URL.
+`shipmate doctor` reports a file without a `shipmate` job calling `entry.yml`.
+Under any other name the readers that decide whether a run planned or deferred
+refuse as cannot-tell (§Post-plan topology), so no gate refresh or auto apply
+proceeds.
 
 `entry.yml` gates each of its jobs on the event (§Post-plan topology), so every
 run also carries one two-segment check-run per `entry.yml` job that did not
@@ -3510,8 +3511,12 @@ displayed as `shipmate` produces `shipmate / plan / <env> / <stack>` plan cells
 and the `shipmate / plan / summary`, `shipmate / plan / facts` and
 `shipmate / plan / detect` names beside them. `scripts/summary-comment` resolves
 each cell line's `plan` link by that exact name, and the engine's readers of a
-run's jobs select by it. A job displayed as anything else plans correctly and
-every such link falls back to the workflow-run page; `shipmate doctor` reports a
+run's jobs select by it. A job displayed as anything else names every engine job
+outside `shipmate / `: the readers that decide whether that run planned or
+deferred refuse as cannot-tell (`apply-gate.outside_entry`), so a gate refresh
+and an auto apply refuse; a dispatched plan's check mirror and the `shipmate / plan run` check's
+recheck of the summary job match no job, and every `plan` link falls back to
+the workflow-run page. `shipmate doctor` reports a
 file with no `shipmate` job calling `entry.yml`, and, while the file pins the
 engine commit doctor runs from, any difference from the published fence.
 
@@ -4575,7 +4580,7 @@ in this order, and stops at the first run that blocks:
 
 1. the live head's autoplan runs: one not `completed` blocks;
 2. the live `shipmate plan` runs of the pull request, by any actor, other than
-   this run: one blocks. The consumer's `plan-<pr>` group runs one plan run of
+   this run: one blocks. `entry.yml`'s `plan-<pr>` group runs one plan run of
    the pull request at a time, so while this run holds it, a listed plan run
    has not yet read its head and plans the live head. A run titled
    `shipmate · plan pr=<n> ` that does not parse (a hand dispatch naming a
@@ -4608,7 +4613,7 @@ dispatched", "pull request #<n> moved to <sha>; its shipmate plan run <id> is
 <status> and plans the live head; nothing dispatched" or "pull request #<n>
 moved to <sha>, whose autoplan run <id> succeeded; nothing dispatched", each
 naming the lowest such id. The dispatched plan is on demand, so no auto apply
-follows it (§`apply_mode: auto`). It joins the consumer's `plan-<pr>` concurrency group,
+follows it (§`apply_mode: auto`). It joins `entry.yml`'s `plan-<pr>` concurrency group,
 which cancels nothing in progress for a `workflow_dispatch`, so it queues
 behind this run; a later arrival replaces a waiting run, and the plan that runs
 resolves the live head from the pull request. A run with a matching title
@@ -4628,8 +4633,8 @@ merge.
 concluded (`!cancelled()`), on every run attempt. It binds `shipmate-engine`,
 takes the consumer's `runs_on` runner, requests no `GITHUB_TOKEN` permission,
 and is `continue-on-error`, as `warm` is, so a failed `replan` job stays off the
-run's conclusion. It holds the consumer's deploy concurrency group
-(`deploy-main` in getting-started) while it runs, so it begins no dispatch once
+run's conclusion. It holds `entry.yml`'s `deploy-main` concurrency group
+while it runs, so it begins no dispatch once
 10 minutes have passed since its dispatch step started (after the token mint),
 selection included: before each pull request it reads the clock, and once the
 budget is spent it warns ``not re-planned: the re-plan budget of 10 minutes is

@@ -37,9 +37,9 @@ jobs:
         run: |
           echo "::error::apply refused: the dispatching actor is not a [bot]; comment 'shipmate apply' on the pull request instead of running a direct workflow_dispatch"
           exit 1
-      # A called workflow's `github` context is its caller's, so this reads the dispatch itself; a
-      # call that is not a dispatch reads `''` and refuses. A non-auto apply claims its comment in
-      # `apply-run.yml`'s `review`; one without a comment id would bypass the claim.
+      # A non-auto call on any event without the dispatch's comment id refuses, since
+      # `apply-run.yml`'s `review` claims that comment. The auto form is gated by `entry.yml`'s
+      # routing and `detect`'s actor and provenance checks.
       - &reject-no-comment
         name: Reject an apply without a comment id
         if: ${{ !inputs.auto && github.event.inputs.comment_id == '' }}

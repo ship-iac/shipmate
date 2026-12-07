@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Apply detect: a dispatched apply's work set + waves, bare or targeted.
 
-The dispatched workflow is the consumer's `shipmate.yml`, whose `apply` job
-the `verb: apply` body selects; the engine's own `apply.yml` is `workflow_call`
-and is what that job calls, and it runs this in the `detect` job of the
-`apply-run.yml` it calls in turn.
+The dispatched workflow is the consumer's `shipmate.yml`, whose `shipmate` job
+calls `entry.yml`; a `verb: apply` or `verb: auto` body selects its `apply` or
+`auto` job, each calling the engine's `workflow_call` `apply.yml`, and this runs
+in the `detect` job of the `apply-run.yml` that `apply.yml` calls.
 
 Both forms source the work set from the head's own apply checks: a stack
 belongs to this run when `apply / <env> / <path>` is among the App-authored
