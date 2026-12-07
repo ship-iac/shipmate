@@ -10,6 +10,7 @@ and expressions are compared whole against hand-written constants; the `if:`s ar
 evaluated over fixtures by `evaluate`, a strict translator for the operators they use.
 """
 
+import json
 import os
 import re
 
@@ -60,6 +61,13 @@ PROGRESS = {
     ],
 }
 
+#: A succeeding `summary` tolerates a failed comment write only in held mode, where `upsert` is
+#: one of these three words.
+UNPOSTED = (
+    '${{ contains(fromJSON(\'["failed", "list-failed", "head-failed"]\'), '
+    "steps.summary.outputs.upsert) }}"
+)
+
 #: `summary`'s last step: runs only while the job succeeds (no status function).
 SUMMARY_FINISH = {
     "name": FINISH,
@@ -73,6 +81,7 @@ SUMMARY_FINISH = {
         "head-sha": "${{ needs.facts.outputs.head-sha }}",
         "conclusion": "${{ steps.summary.outputs.run-conclusion }}",
         "superseded": "${{ steps.summary.outputs.run-superseded }}",
+        "unposted": UNPOSTED,
         **KEY,
     },
 }
@@ -173,8 +182,33 @@ def test_no_job_finishes_the_check_after_the_plan_jobs():
 
 def test_summary_finishes_the_check_last():
     """Mutations: `always() && ` in the `if:`; drop `continue-on-error`; `conclusion: success`;
-    move the step before the auto environment steps -- each red."""
+    move the step before the auto environment steps; drop `unposted` -- each red."""
     assert workflow_jobs("plan.yml")["summary"]["steps"][-1] == SUMMARY_FINISH
+
+
+@pytest.mark.parametrize(
+    ("upsert", "unposted"),
+    [
+        ("failed", True),
+        ("list-failed", True),
+        ("head-failed", True),
+        ("created", False),
+        ("updated", False),
+        ("moved", False),
+        ("skipped", False),
+        ("", False),
+    ],
+)
+def test_summary_finish_says_unposted_only_for_a_failed_write(upsert, unposted):
+    """GitHub's `contains` over an array compares each element whole, ignoring case. Mutations:
+    `unposted: "false"` -- every row red (no match); narrow the list to `failed` -- the second
+    and third."""
+    expr = workflow_jobs("plan.yml")["summary"]["steps"][-1]["with"]["unposted"]
+    m = re.fullmatch(
+        r"\$\{\{ contains\(fromJSON\('(.*)'\), steps\.summary\.outputs\.upsert\) \}\}", expr
+    )
+    assert m, expr
+    assert any(w.lower() == upsert.lower() for w in json.loads(m[1])) is unposted
 
 
 def test_gate_hold_finishes_the_check_last_with_failure():

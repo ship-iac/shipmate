@@ -10,6 +10,9 @@ its concurrency group. The deploy captures:
 - `deploy-merge`: a merge whose cells were applied before the merge;
 - `deploy-second`: the second of two back-to-back merges, ended;
 - `deploy-waiting`: the same run while pending in `deploy-main`.
+
+`rerun-failed-attempt2` is instead `.../runs/47722290560/attempts/2/jobs?per_page=100`, saved the
+same way on 2026-12-07 after a re-run of that run's failed jobs.
 """
 
 import json
@@ -35,7 +38,7 @@ def _jobs(kind):
 
 def test_every_capture_is_read():
     """Mutation: move `jobs-router-release-47722005990.json` away -- red."""
-    assert len(_CAPTURES) == 12
+    assert len(_CAPTURES) == 13
 
 
 @pytest.mark.parametrize("name", _CAPTURES)

@@ -409,7 +409,10 @@ to the run:
 
 - `shipmate / plan / summary` succeeded: its last step completes the check after the plan
   comment and the gate are written, with the summary `The plan run ended. Its
-  result is on the pull request.` The first matching row decides:
+  result is on the pull request.`, or ``The plan run ended. Its plan comment could
+  not be written; `shipmate / gate` on the head commit carries its result.`` when
+  it held the gate and could not write its plan comment. The first matching row
+  decides:
 
   | The run | Conclusion |
   | --- | --- |
@@ -441,8 +444,9 @@ head, as above. A `shipmate / plan / progress` that starts after its attempt's
 `shipmate / plan / summary` ended creates no check and says so in a notice. One whose
 `shipmate / plan / summary` ends while it creates the check completes it at once, unless that summary's finish already
 completed it: `failure` with `shipmate / plan / gate-hold`'s summary when `shipmate / plan / summary`
-failed or was cancelled, else `neutral` with the summary `The plan run ended
-before this check was created. Its result is on the pull request.`
+failed or was cancelled, else `neutral` with the summary ``The plan run ended
+before this check was created. Its plan comment and `shipmate / gate` on the head
+commit show its result.``
 
 It is not a commit status, never writes or holds `shipmate / gate`, and is not
 a required check. It is display only: nothing reads it to decide, no job waits

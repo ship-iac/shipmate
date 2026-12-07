@@ -19,6 +19,9 @@ inputs:
   unpublished:
     description: "`finish` only: `true` says the plan run ended before it published its plan comment."
     default: "false"
+  unposted:
+    description: "`finish` only: `true` says the plan run could not write its plan comment."
+    default: "false"
   app-id:
     description: shipmate App id (a repo/org variable, not a secret).
     required: true
@@ -53,7 +56,8 @@ runs:
         CONCLUSION: ${{ inputs.conclusion }}
         SUPERSEDED: ${{ inputs.superseded }}
         UNPUBLISHED: ${{ inputs.unpublished }}
+        UNPOSTED: ${{ inputs.unposted }}
       run: >-
         python3 "$GITHUB_ACTION_PATH/../../scripts/apply-run-check" "$MODE" "$HEAD_SHA"
         --kind "$KIND" --conclusion "$CONCLUSION" --superseded "$SUPERSEDED"
-        --unpublished "$UNPUBLISHED"
+        --unpublished "$UNPUBLISHED" --unposted "$UNPOSTED"

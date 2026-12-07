@@ -22,6 +22,12 @@ Re-pin with `python <engine>/scripts/repin <consumer> <tag> --write-fence` in a 
 
 - **`shipmate doctor` compares `shipmate.yml` whole with the published fence.** While every engine ref in the file is the engine commit doctor runs from, a difference from the fence that commit publishes, rendered for the default branch and compared parsed, warns and quotes up to six changed lines; the `shipmate` job's `uses:` and a non-empty `runs_on` are left out. A file pinned at another commit, such as on a re-pin pull request or at `@main`, gets a NOTICE instead. Doctor warns when the file is not one `shipmate` job calling `entry.yml`, and when the engine pins of the repository's workflow files name more than one commit. The per-job routing, `auto` `with:`, `unlock` grant, plan job name and plan `concurrency` checks are removed: `entry.yml` holds what they checked (`docs/troubleshooting.md`).
 
+### Fixed
+
+- **A dispatched plan's `shipmate / plan run` check ends when its summary was cancelled before a runner took it.** `shipmate / plan / progress` reads a `shipmate / plan / summary` listed `queued` or `waiting` with a conclusion and no runner as ended: it creates no check, or completes the one it created `failure` (`CONTRACT.md` §Plan run check).
+- **A check created while the summary's finish ran is completed.** When `shipmate / plan / progress` reads the summary's `End the plan run check` step not yet completed, it reads the jobs once more 2 s later, so a finish that ran before the check existed no longer leaves it `in_progress`.
+- **The plan run check says when the plan comment could not be written.** A held run whose plan comment write failed ends the check with ``The plan run ended. Its plan comment could not be written; `shipmate / gate` on the head commit carries its result.``, and a check completed after its summary ended reads ``The plan run ended before this check was created. Its plan comment and `shipmate / gate` on the head commit show its result.`` (`CONTRACT.md` §Plan run check).
+
 ## [0.61.1] — 2026-12-06
 
 Tags `cb54e35`.
