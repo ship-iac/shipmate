@@ -54,7 +54,7 @@ CHECKS_ARGV = [
 ]
 DONE = json.dumps(
     {
-        "name": "apply / dev / a",
+        "name": "shipmate / apply / dev / a",
         "status": "completed",
         "conclusion": "success",
         "id": 1,
@@ -85,7 +85,7 @@ _DRAFT_NOT_WRITTEN = (
 
 #: A no-changes body, as `pending-checks` writes it: completed, so the refresh still runs.
 NO_CHANGES_BODY = json.dumps(
-    {"name": "apply / dev / b", "status": "completed", "conclusion": "neutral"}
+    {"name": "shipmate / apply / dev / b", "status": "completed", "conclusion": "neutral"}
 )
 
 

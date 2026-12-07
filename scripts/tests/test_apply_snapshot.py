@@ -71,43 +71,43 @@ def check(name, cid, app_id=APP_ID, **record):
 
 def test_maps_each_cell_to_its_app_authored_check_ids():
     runs = [
-        check("apply / dev-eu / stacks/dns", 1),
-        check("apply / dev-eu / stacks/app", 2),
+        check("shipmate / apply / dev-eu / stacks/dns", 1),
+        check("shipmate / apply / dev-eu / stacks/app", 2),
         check("stacks/dns / dev-eu", 3),
     ]
     out = apply_snapshot.snapshot(WAVES, runs, APP_ID)
     assert out == {
-        "apply / dev-eu / stacks/dns": [1],
-        "apply / dev-eu / stacks/app": [2],
+        "shipmate / apply / dev-eu / stacks/dns": [1],
+        "shipmate / apply / dev-eu / stacks/app": [2],
     }
 
 
 def test_ignores_same_name_checks_authored_by_another_identity():
     runs = [
-        check("apply / dev-eu / stacks/dns", 1),
-        check("apply / dev-eu / stacks/dns", 99, app_id=OTHER_APP_ID),
-        check("apply / dev-eu / stacks/app", 2),
+        check("shipmate / apply / dev-eu / stacks/dns", 1),
+        check("shipmate / apply / dev-eu / stacks/dns", 99, app_id=OTHER_APP_ID),
+        check("shipmate / apply / dev-eu / stacks/app", 2),
     ]
     out = apply_snapshot.snapshot(WAVES, runs, APP_ID)
-    assert out["apply / dev-eu / stacks/dns"] == [1]
+    assert out["shipmate / apply / dev-eu / stacks/dns"] == [1]
 
 
 def test_keeps_every_pre_existing_duplicate_for_a_cell():
     runs = [
-        check("apply / dev-eu / stacks/dns", 1),
-        check("apply / dev-eu / stacks/dns", 5),
-        check("apply / dev-eu / stacks/app", 2),
+        check("shipmate / apply / dev-eu / stacks/dns", 1),
+        check("shipmate / apply / dev-eu / stacks/dns", 5),
+        check("shipmate / apply / dev-eu / stacks/app", 2),
     ]
     out = apply_snapshot.snapshot(WAVES, runs, APP_ID)
-    assert out["apply / dev-eu / stacks/dns"] == [1, 5]
+    assert out["shipmate / apply / dev-eu / stacks/dns"] == [1, 5]
 
 
 #: The refusal for `stacks/app` with no matching unfinished check, hand-written.
 _NONE_APP = (
-    "::error::no App-authored apply check named 'apply / dev-eu / stacks/app' that is not yet "
-    f"completed and records plan run {PLAN_RUN} with its plan-text digest on the head SHA before "
-    "apply; this cell would apply with nothing to complete afterwards, stranding its check "
-    "pending. Re-plan."
+    "::error::no App-authored apply check named 'shipmate / apply / dev-eu / stacks/app' that is "
+    f"not yet completed and records plan run {PLAN_RUN} with its plan-text digest on the head SHA "
+    "before apply; this cell would apply with nothing to complete afterwards, stranding its "
+    "check pending. Re-plan."
 )
 
 
@@ -116,21 +116,21 @@ def test_a_completed_duplicate_is_dropped_and_the_open_one_kept():
     run's flip, is still pending. Mutations: keep every id, whatever its status -> dns maps to
     [1, 5]; keep only `queued` ids -> app has none and the run refuses."""
     runs = [
-        {**check("apply / dev-eu / stacks/dns", 1), "status": "queued"},
-        {**check("apply / dev-eu / stacks/dns", 5), "status": "completed"},
-        {**check("apply / dev-eu / stacks/app", 2), "status": "in_progress"},
+        {**check("shipmate / apply / dev-eu / stacks/dns", 1), "status": "queued"},
+        {**check("shipmate / apply / dev-eu / stacks/dns", 5), "status": "completed"},
+        {**check("shipmate / apply / dev-eu / stacks/app", 2), "status": "in_progress"},
     ]
     assert apply_snapshot.snapshot(WAVES, runs, APP_ID) == {
-        "apply / dev-eu / stacks/dns": [1],
-        "apply / dev-eu / stacks/app": [2],
+        "shipmate / apply / dev-eu / stacks/dns": [1],
+        "shipmate / apply / dev-eu / stacks/app": [2],
     }
 
 
 def test_a_cell_whose_only_check_is_completed_fails_the_whole_run():
     """Mutation: keep every id, whatever its status -> no refusal."""
     runs = [
-        check("apply / dev-eu / stacks/dns", 1),
-        {**check("apply / dev-eu / stacks/app", 2), "status": "completed"},
+        check("shipmate / apply / dev-eu / stacks/dns", 1),
+        {**check("shipmate / apply / dev-eu / stacks/app", 2), "status": "completed"},
     ]
     with pytest.raises(SystemExit) as exc:
         apply_snapshot.snapshot(WAVES, runs, APP_ID)
@@ -143,20 +143,20 @@ def test_a_single_cell_with_no_apply_check_fails_the_whole_run():
     # re-run hits the exact-plan stale-plan fail-safe against the state that cell already
     # advanced. This runs pre-flight, before its stage, so failing costs the run but applies none.
     with pytest.raises(SystemExit) as exc:
-        apply_snapshot.snapshot(WAVES, [check("apply / dev-eu / stacks/dns", 1)], APP_ID)
-    assert "apply / dev-eu / stacks/app" in str(exc.value)
+        apply_snapshot.snapshot(WAVES, [check("shipmate / apply / dev-eu / stacks/dns", 1)], APP_ID)
+    assert "shipmate / apply / dev-eu / stacks/app" in str(exc.value)
     assert str(exc.value).startswith("::error::")
 
 
 def test_a_cell_whose_only_check_belongs_to_another_identity_fails_too():
     # A forged same-name check is not a check this run can complete.
     runs = [
-        check("apply / dev-eu / stacks/dns", 1),
-        check("apply / dev-eu / stacks/app", 99, app_id=OTHER_APP_ID),
+        check("shipmate / apply / dev-eu / stacks/dns", 1),
+        check("shipmate / apply / dev-eu / stacks/app", 99, app_id=OTHER_APP_ID),
     ]
     with pytest.raises(SystemExit) as exc:
         apply_snapshot.snapshot(WAVES, runs, APP_ID)
-    assert "apply / dev-eu / stacks/app" in str(exc.value)
+    assert "shipmate / apply / dev-eu / stacks/app" in str(exc.value)
 
 
 def test_a_run_where_no_cell_has_a_check_fails_loudly():
@@ -164,7 +164,7 @@ def test_a_run_where_no_cell_has_a_check_fails_loudly():
     # check needs no separate whole-run branch, because the first wanted cell already fails it.
     with pytest.raises(SystemExit) as exc:
         apply_snapshot.snapshot(WAVES, [check("stacks/dns / dev-eu", 3)], APP_ID)
-    assert "apply / dev-eu / stacks/dns" in str(exc.value)
+    assert "shipmate / apply / dev-eu / stacks/dns" in str(exc.value)
 
 
 def test_an_empty_wave_set_needs_no_checks():
@@ -181,7 +181,9 @@ def test_an_empty_app_id_refuses_before_any_check_is_read(monkeypatch):
     monkeypatch.setenv("SHIPMATE_WAVES_JSON", json.dumps(WAVES))
     stdin = "\n".join(
         json.dumps(check(n, i))
-        for i, n in enumerate(("apply / dev-eu / stacks/dns", "apply / dev-eu / stacks/app"))
+        for i, n in enumerate(
+            ("shipmate / apply / dev-eu / stacks/dns", "shipmate / apply / dev-eu / stacks/app")
+        )
     )
     monkeypatch.setattr(apply_snapshot.sys, "stdin", io.StringIO(stdin))
     with pytest.raises(SystemExit) as exc:
@@ -345,9 +347,9 @@ _EIGHT_WAVES = {
     **{f"L0-W{n}": [] for n in range(2, 8)},
 }
 _EIGHT_SNAPSHOT = {
-    "apply / dev / dns": [1],
-    "apply / dev / app": [2, 5],
-    "apply / dev / web": [3],
+    "shipmate / apply / dev / dns": [1],
+    "shipmate / apply / dev / app": [2, 5],
+    "shipmate / apply / dev / web": [3],
 }
 
 
@@ -355,8 +357,8 @@ def test_by_wave_slices_the_snapshot_per_wave():
     """Mutations: put the whole snapshot under every key -> L0-W0 holds L0-W1's cells; drop the
     keys whose stage is empty -> L0-W2..L0-W7 are missing."""
     assert apply_snapshot.by_wave(_EIGHT_WAVES, _EIGHT_SNAPSHOT) == {
-        "L0-W0": {"apply / dev / dns": [1]},
-        "L0-W1": {"apply / dev / app": [2, 5], "apply / dev / web": [3]},
+        "L0-W0": {"shipmate / apply / dev / dns": [1]},
+        "L0-W1": {"shipmate / apply / dev / app": [2, 5], "shipmate / apply / dev / web": [3]},
         "L0-W2": {},
         "L0-W3": {},
         "L0-W4": {},
@@ -374,7 +376,7 @@ def test_a_wave_slice_reads_no_later_wave_as_unmatched():
     assert apply_complete.classify(by_wave, {"L0-W0": "success"}, JOBS, STAGE_PATH, 1) == (
         [
             {
-                "check": "apply / dev / dns",
+                "check": "shipmate / apply / dev / dns",
                 "ids": [1],
                 "conclusion": "success",
                 "job_id": 9,
@@ -393,11 +395,11 @@ def test_main_writes_only_the_per_wave_slices(monkeypatch, tmp_path, capsys):
     monkeypatch.setenv("SHIPMATE_APP_ID", str(APP_ID))
     monkeypatch.setenv("SHIPMATE_WAVES_JSON", json.dumps(waves))
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
-    stdin = io.StringIO(json.dumps(check("apply / dev / dns", 1)))
+    stdin = io.StringIO(json.dumps(check("shipmate / apply / dev / dns", 1)))
     monkeypatch.setattr(apply_snapshot.sys, "stdin", stdin)
     apply_snapshot.main()
     assert out.read_text(encoding="utf-8") == (
-        'by_wave={"L0-W0": {"apply / dev / dns": [1]}, "L0-W1": {}}\n'
+        'by_wave={"L0-W0": {"shipmate / apply / dev / dns": [1]}, "L0-W1": {}}\n'
     )
     assert capsys.readouterr() == ("", "")
 
@@ -411,14 +413,16 @@ def test_only_a_check_recording_the_rows_plan_is_collected():
     Mutation: collect a check whose record carries no `behind` -- the other-run row's id is
     collected, red."""
     runs = [
-        check("apply / dev-eu / stacks/dns", 1),
-        check("apply / dev-eu / stacks/dns", 2, plan_run="8", plan_sha256=None, behind=True),
-        check("apply / dev-eu / stacks/app", 3),
-        check("apply / dev-eu / stacks/app", 4, plan_run="8"),
+        check("shipmate / apply / dev-eu / stacks/dns", 1),
+        check(
+            "shipmate / apply / dev-eu / stacks/dns", 2, plan_run="8", plan_sha256=None, behind=True
+        ),
+        check("shipmate / apply / dev-eu / stacks/app", 3),
+        check("shipmate / apply / dev-eu / stacks/app", 4, plan_run="8"),
     ]
     assert apply_snapshot.snapshot(WAVES, runs, APP_ID) == {
-        "apply / dev-eu / stacks/dns": [1],
-        "apply / dev-eu / stacks/app": [3],
+        "shipmate / apply / dev-eu / stacks/dns": [1],
+        "shipmate / apply / dev-eu / stacks/app": [3],
     }
 
 
@@ -437,8 +441,8 @@ def test_a_cell_with_only_a_check_of_another_plan_refuses_before_the_stage(recor
     Mutation: warn and skip the cell instead of refusing -- no refusal, red.
     Mutation: let an older run's check keep the cell from refusing -- older-run, red."""
     runs = [
-        check("apply / dev-eu / stacks/dns", 1),
-        check("apply / dev-eu / stacks/app", 2, **record),
+        check("shipmate / apply / dev-eu / stacks/dns", 1),
+        check("shipmate / apply / dev-eu / stacks/app", 2, **record),
     ]
     with pytest.raises(SystemExit) as exc:
         apply_snapshot.snapshot(WAVES, runs, APP_ID)
@@ -458,7 +462,10 @@ def test_a_check_published_after_detect_is_never_completed_by_the_older_apply(ne
         if newer == "behind"
         else {"plan_run": "8"}
     )
-    runs = [check("apply / dev / dns", 1), check("apply / dev / dns", 2, **extra)]
+    runs = [
+        check("shipmate / apply / dev / dns", 1),
+        check("shipmate / apply / dev / dns", 2, **extra),
+    ]
     by_wave = apply_snapshot.by_wave(waves, apply_snapshot.snapshot(waves, runs, APP_ID))
     rows, _ = apply_complete.classify(by_wave, {"L0-W0": "success"}, JOBS, STAGE_PATH, 1)
     writes = [w for r in rows for w in apply_complete.writes(r, "acme/demo")]
@@ -476,14 +483,14 @@ def test_an_older_plans_unfinished_duplicate_is_collected_and_completed():
     waves = {"L0-W0": [row("dns", "dev")]}
     behind = {"plan_run": "6", "plan_sha256": None, "behind": True}
     runs = [
-        check("apply / dev / dns", 1, plan_run="6", plan_sha256="f" * 64),
-        check("apply / dev / dns", 2),
-        check("apply / dev / dns", 3, plan_run="8"),
-        check("apply / dev / dns", 4, **behind),
-        check("apply / dev / dns", 5, plan_run="6", plan_sha256="f" * 64, pr=OTHER_PR),
+        check("shipmate / apply / dev / dns", 1, plan_run="6", plan_sha256="f" * 64),
+        check("shipmate / apply / dev / dns", 2),
+        check("shipmate / apply / dev / dns", 3, plan_run="8"),
+        check("shipmate / apply / dev / dns", 4, **behind),
+        check("shipmate / apply / dev / dns", 5, plan_run="6", plan_sha256="f" * 64, pr=OTHER_PR),
     ]
     snap = apply_snapshot.snapshot(waves, runs, APP_ID)
-    assert snap == {"apply / dev / dns": [1, 2]}
+    assert snap == {"shipmate / apply / dev / dns": [1, 2]}
     rows, _ = apply_complete.classify(
         apply_snapshot.by_wave(waves, snap), {"L0-W0": "success"}, JOBS, STAGE_PATH, 1
     )
@@ -505,10 +512,10 @@ def test_an_older_check_without_the_same_valid_pr_is_not_collected(own_pr, older
     Mutation: drop the `pr` equality -- older-null, red."""
     waves = {"L0-W0": [row("dns", "dev")]}
     runs = [
-        check("apply / dev / dns", 1, plan_run="6", pr=older_pr),
-        check("apply / dev / dns", 2, pr=own_pr),
+        check("shipmate / apply / dev / dns", 1, plan_run="6", pr=older_pr),
+        check("shipmate / apply / dev / dns", 2, pr=own_pr),
     ]
-    assert apply_snapshot.snapshot(waves, runs, APP_ID) == {"apply / dev / dns": [2]}
+    assert apply_snapshot.snapshot(waves, runs, APP_ID) == {"shipmate / apply / dev / dns": [2]}
 
 
 def test_each_unfinished_check_is_decoded_once(monkeypatch):
@@ -523,14 +530,14 @@ def test_each_unfinished_check_is_decoded_once(monkeypatch):
 
     monkeypatch.setattr(apply_snapshot, "decoded", counting)
     runs = [
-        check("apply / dev-eu / stacks/dns", 1, plan_run="6"),
-        check("apply / dev-eu / stacks/dns", 2),
-        {**check("apply / dev-eu / stacks/dns", 3), "status": "completed"},
-        check("apply / dev-eu / stacks/app", 4),
+        check("shipmate / apply / dev-eu / stacks/dns", 1, plan_run="6"),
+        check("shipmate / apply / dev-eu / stacks/dns", 2),
+        {**check("shipmate / apply / dev-eu / stacks/dns", 3), "status": "completed"},
+        check("shipmate / apply / dev-eu / stacks/app", 4),
     ]
     assert apply_snapshot.snapshot(WAVES, runs, APP_ID) == {
-        "apply / dev-eu / stacks/dns": [1, 2],
-        "apply / dev-eu / stacks/app": [4],
+        "shipmate / apply / dev-eu / stacks/dns": [1, 2],
+        "shipmate / apply / dev-eu / stacks/app": [4],
     }
     assert seen == [1, 2, 4]
 
@@ -544,10 +551,12 @@ def test_plan_runs_compare_as_numbers(plan_run, other_run, expected):
     """Mutation: compare the `_plan_run` strings without `int` -- both cases red."""
     waves = {"L0-W0": [{**row("dns", "dev"), "plan_run_id": plan_run}]}
     runs = [
-        check("apply / dev / dns", 1, plan_run=plan_run),
-        check("apply / dev / dns", 2, plan_run=other_run),
+        check("shipmate / apply / dev / dns", 1, plan_run=plan_run),
+        check("shipmate / apply / dev / dns", 2, plan_run=other_run),
     ]
-    assert apply_snapshot.snapshot(waves, runs, APP_ID) == {"apply / dev / dns": expected}
+    assert apply_snapshot.snapshot(waves, runs, APP_ID) == {
+        "shipmate / apply / dev / dns": expected
+    }
 
 
 #: Two stages; only `L0-W0`'s cell has an apply check.
@@ -565,7 +574,7 @@ def _run_main(monkeypatch, tmp_path, key):
     monkeypatch.setenv("SHIPMATE_WAVES_JSON", json.dumps(_STAGES))
     monkeypatch.setenv("SHIPMATE_STAGE_KEY", key)
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
-    stdin = io.StringIO(json.dumps(check("apply / dev / dns", 1)))
+    stdin = io.StringIO(json.dumps(check("shipmate / apply / dev / dns", 1)))
     monkeypatch.setattr(apply_snapshot.sys, "stdin", stdin)
     apply_snapshot.main()
     return out.read_text(encoding="utf-8")
@@ -575,7 +584,7 @@ def test_a_stage_key_snapshots_only_that_stage(monkeypatch, tmp_path):
     """The sibling stage's cell has no check, so only a narrowed snapshot passes. Mutation:
     ignore `SHIPMATE_STAGE_KEY` and snapshot the whole map -- the sibling refuses, red."""
     assert _run_main(monkeypatch, tmp_path, "L0-W0") == (
-        'by_wave={"L0-W0": {"apply / dev / dns": [1]}}\n'
+        'by_wave={"L0-W0": {"shipmate / apply / dev / dns": [1]}}\n'
     )
 
 

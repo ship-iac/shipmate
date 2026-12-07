@@ -40,12 +40,12 @@ def patched(monkeypatch):
     return out
 
 
-_SNAP = {"apply / dev / web": [3], "apply / dev / app": [2, 5]}
+_SNAP = {"shipmate / apply / dev / web": [3], "shipmate / apply / dev / app": [2, 5]}
 
 
 def _release(monkeypatch, stage=_SNAP):
     """Run release mode over a snapshot holding `stage` as `L0-W1` beside an `L0-W0` stage."""
-    by_wave = {"L0-W0": {"apply / dev / dns": [9]}, "L0-W1": stage}
+    by_wave = {"L0-W0": {"shipmate / apply / dev / dns": [9]}, "L0-W1": stage}
     monkeypatch.setenv("SHIPMATE_BY_WAVE_JSON", json.dumps(by_wave))
     monkeypatch.setenv("SHIPMATE_STAGE_KEY", "L0-W1")
     ar.main(["release"])
@@ -111,7 +111,9 @@ def test_a_merge_deploy_flips_without_reading_its_pull_request(monkeypatch, patc
 def test_release_flips_both_cells_whose_names_differ_only_in_case(monkeypatch, patched):
     """`App` and `app` are two stacks; a lookup that folds case would flip one. Mutation: fold
     the stage's check-name map (`{k.lower(): v ...}`) -> only one cell's id is PATCHed."""
-    _release(monkeypatch, {"apply / dev / App": [11], "apply / dev / app": [12]})
+    _release(
+        monkeypatch, {"shipmate / apply / dev / App": [11], "shipmate / apply / dev / app": [12]}
+    )
     assert patched == [
         ("repos/acme/demo/check-runs/11", _FLIP),
         ("repos/acme/demo/check-runs/12", _FLIP),

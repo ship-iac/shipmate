@@ -7,7 +7,7 @@ calls `entry.yml`; a `verb: apply` or `verb: auto` body selects its `apply` or
 in the `detect` job of the `apply-run.yml` that `apply.yml` calls.
 
 Both forms source the work set from the head's own apply checks: a stack
-belongs to this run when `apply / <env> / <path>` is among the App-authored
+belongs to this run when `shipmate / apply / <env> / <path>` is among the App-authored
 checks on the head, and the plan run it applies from is the one that check
 records. Cells whose apply check already completed are dropped (idempotent
 no-op), and the rest wave-ordered. Both write the lane output contract
@@ -126,7 +126,7 @@ def write_report(report):
 
 
 def paths_with_checks(env, candidate_paths, check_names):
-    """The candidates whose `apply / <env> / <path>` check is on the head.
+    """The candidates whose `shipmate / apply / <env> / <path>` check is on the head.
 
     Forward-construct the expected name per candidate path, never parse it back:
     `pending-checks` builds these names from the stack PATH, so constructing from the
@@ -986,7 +986,7 @@ def bare_main(auto=False):
     """The bare `shipmate apply` work set -> env-levels -> stages.
 
     The pre-merge equivalent of deploy-detect, sourced like the targeted form:
-    cells are the tree's stacks whose `apply / <env> / <stack>` check is on the
+    cells are the tree's stacks whose `shipmate / apply / <env> / <stack>` check is on the
     head, each applying from the plan run its own check records, and the
     environment entries' `needs` bucket the pending ones into env-levels exactly as
     on the merge-deploy path. Env membership comes from stack tags

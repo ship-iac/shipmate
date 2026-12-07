@@ -12,14 +12,14 @@ Every plan and apply unit of work reports as its own GitHub check, using
 these names verbatim:
 
 - plan job check-run: `shipmate / plan / <env> / <stack>`
-- apply check-run: `apply / <env> / <stack>`
+- apply check-run: `shipmate / apply / <env> / <stack>`
 
 `<env>` and `<stack>` are placeholders substituted with the actual
 environment name and the Terramate stack path (as emitted by
 `terramate list` / `experimental run-graph --label stack.dir`, e.g.
 `stacks/network`) for that unit of work (for example,
 `shipmate / plan / staging / stacks/network` and
-`apply / staging / stacks/network`). Both name a cell `<env> / <stack>`, the
+`shipmate / apply / staging / stacks/network`). Both name a cell `<env> / <stack>`, the
 order every cell job name uses. The check name uses the stack path, never a
 display name.
 
@@ -122,11 +122,11 @@ ended `failure`. It is completed to success by whichever of these happens first,
 gate"):
 
 - the plan run's own `summary`, right after it writes `pending`, when it
-  published no queued apply check, found no behind cell, and every `apply / <env> /
+  published no queued apply check, found no behind cell, and every `shipmate / apply / <env> /
   <stack>` check on the PR head is already complete (an apply's refresh ran before that
   write);
 - the pre-merge apply path (`gate-refresh`, called from the apply
-  workflow's summary job) once every `apply / <env> / <stack>` check on
+  workflow's summary job) once every `shipmate / apply / <env> / <stack>` check on
   the PR head is complete — a targeted `shipmate apply <env>` of only some
   environments leaves the gate pending;
 - the post-merge deploy, which completes the gate on the merged PR's head
@@ -134,7 +134,7 @@ gate"):
 
 ### Apply check lifecycle
 
-An apply run writes an `apply / <env> / <stack>` check only while it is not
+An apply run writes an `shipmate / apply / <env> / <stack>` check only while it is not
 `completed`, and only when its record names the wave row's plan, or an older
 plan of the same pull request and no behind record: a check that a newer plan,
 or a plan that found the cell behind the base, published after the run's detect
@@ -371,7 +371,7 @@ more App check run, named verbatim:
 linked to the run, once `ref` reads as the pull request's head. `summary`
 completes it `neutral`, titled `Apply ended`, once its result comment posted;
 otherwise `apply.yml`'s `outcome` does after posting its reply (§Outcome
-reply). The name is outside `apply / `, so no apply-check reader selects it. It
+reply). The name is outside `shipmate / apply / `, so no apply-check reader selects it. It
 is not a commit status, never writes or holds `shipmate / gate`, and is not a
 required check. It is display only: nothing reads it to decide, and a failed
 write fails no job. The merge deploy writes none.
@@ -1547,7 +1547,7 @@ body contains `shipmate` in any case; every other comment starts no runner.
 `shipmate unlock <env> --evict` is its own route, `evict`, answered inside the
 comment-handling run and never dispatched. It deletes each cell lock in `<env>`
 that another pull request (or an unknown holder) holds on a stack whose
-App-authored `apply / <env> / <stack>` check on this pull request's head is
+App-authored `shipmate / apply / <env> / <stack>` check on this pull request's head is
 pending: its newest run is not completed `success` or `neutral` (no change), so
 a failed or cancelled cell counts and an applied one does not. It comments once
 on each holder's pull request, `` 🔓 <cells> released by
@@ -2010,7 +2010,7 @@ in `.github/shipmate-config.yml` and environments held for review (below). In bo
 forms a cell that runs after a pending cell not applying in that run waits and
 stays pending (see Env apply order). `targeted`
 environments (typically production) must always be named: their
-`apply / <env> / <stack>` checks stay pending under a bare apply — so
+`shipmate / apply / <env> / <stack>` checks stay pending under a bare apply — so
 `shipmate / gate` keeps gating the merge — until someone runs
 `shipmate apply <env>` for them. An entry without `apply_mode`, or with
 `apply_mode: bare` or `auto`, is part of a bare apply. Any value but
@@ -2026,7 +2026,7 @@ environment's required reviewers — which a shared environment cannot carry (se
 §Env model) — not this setting. The asymmetry is deliberate:
 after merge the pull request is closed, and the apply requirements above include
 mergeable, so a deploy that honoured the exclusion would strand those cells
-with no path to apply at all: their `apply / <env> / <stack>` checks would sit
+with no path to apply at all: their `shipmate / apply / <env> / <stack>` checks would sit
 pending forever.
 
 A parsed `shipmate apply <env>` command is authorized only when it satisfies
@@ -2066,7 +2066,7 @@ its own actionable rejection reason:
   refused when commented and fails an apply run, both with `could not
   determine the PR's review decision`. An environment whose entry holds `review: false` is exempt from this requirement, and from
   no other (below);
-- **undiverged**: at least one `apply / <env> / <stack>` check on the pull
+- **undiverged**: at least one `shipmate / apply / <env> / <stack>` check on the pull
   request's current head names the plan run its plan came from (each check
   records that run at plan time). The records are read from that head's own
   check runs, so no plan run reached here can belong to another head and none is
@@ -2421,7 +2421,7 @@ engine-owned scripts read it.
   unknown value or no decision fails the run.
 
 A held environment travels the path `targeted`-environment exclusions already
-travel: dropped before env-levels are built, its `apply / <env> / <stack>`
+travel: dropped before env-levels are built, its `shipmate / apply / <env> / <stack>`
 checks left pending — so `shipmate / gate` stays pending and the merge
 stays blocked — and environments ordered after it are skipped. The apply run
 names both halves: its result comment names the environments held for review,
@@ -2476,7 +2476,7 @@ otherwise create the environment on demand with no reviewers, no wait timer and
 no branch policy, and keep it: an unlock into a missing environment would retire
 the reviewer gate for every later apply of that env.
 
-Its queue is the cells in that environment whose `apply / <env> / <stack>` check
+Its queue is the cells in that environment whose `shipmate / apply / <env> / <stack>` check
 is still pending, not the reviewed plan artifacts: a state lock outlives the run
 that stranded it, and those artifacts may be long expired. Each queued cell runs
 `tofu init`, then a probe (`tofu plan -input=false -refresh=false`, which takes
@@ -2564,7 +2564,7 @@ write` never among them.
 The App authors every check/status/comment/issue that crosses a workflow-run
 boundary:
 
-- **Apply checks** (`apply / <env> / <stack>`) — created pending by
+- **Apply checks** (`shipmate / apply / <env> / <stack>`) — created pending by
   `actions/summary`, completed by `actions/cell-complete` in each cell's `save`
   job in `cell.yml`, and by `actions/apply-complete` in `stage.yml`'s
   `complete` job (both bound to `shipmate-engine`) — creator and completers each mint an App installation token, so completion works across the create/complete
@@ -2717,7 +2717,7 @@ original, whose step summary keeps the plan text. They exist so the pull request
 shows the cells, a failed one above all, and because the plan comment links each
 cell line's plan through them. No gate or apply queue reads them: neither the
 cell names nor `shipmate / plan / facts` / `shipmate / plan / detect` fall inside the
-`apply / ` namespace those select on. `shipmate doctor`'s annotation harvest is
+`shipmate / apply / ` namespace those select on. `shipmate doctor`'s annotation harvest is
 the one other reader, and it skips them for the same reason: outside that
 namespace it takes only the `github-actions` rows, because a mirrored copy
 shares a name with the autoplan check it was copied from and carries none of
@@ -2796,11 +2796,11 @@ call that fails itself adds its own error after gh's.
 | --- | --- | --- |
 | `shipmate apply`, bare or targeted | `apply-run.yml` `detect` | Refuses the whole run first when a cell it would apply is behind the base (§`apply_mode: auto`, Behind the base, bare and targeted). Reads the locks of the pending cells' environments; a bare apply reads none in an environment held for review or excluded as targeted. A pending cell another pull request, or an unknown holder, locks stays pending and out of the waves, exactly like a waiting cell: the cells that run after it wait, and on a bare apply the environments `needs` orders after its environment are skipped (§Env apply order). The apply result comment names it on a locked line (§Apply result comment) |
 | the same run | `apply-run.yml` `lock`, after `review` and `detect` and before the first stage | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply, then runs the pre-flight of the first populated env-level in every lane and snapshots lane 0's first level, flipping no check (§Apply check lifecycle, First level); each `entry` snapshots only its own lane-level (a lane's first stage of an env-level) or its own stage key (a later stage of the same env-level), never another lane, and can refuse its lane after another lane started applying. A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
-| merge | `entry.yml` `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the merge deploy refuses the cell, and the next pull request's `--evict` releases it |
+| merge | `entry.yml` `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `shipmate / apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the merge deploy refuses the cell, and the next pull request's `--evict` releases it |
 | merge deploy | `deploy.yml` `detect` | Reads the locks of the pending cells' environments. A pending cell another pull request, or an unknown holder, locks refuses the whole run before any stage, and no cell applies (below) |
 | merge deploy | `deploy.yml` stage cell | Refuses the cell when a pull request other than the merged one, or an unknown holder, holds its lock (below) |
 | merge deploy | `deploy.yml` `summary` | After the stages, even when one failed or was skipped, deletes every lock the merged pull request holds whose cell has no pending apply check. A cell whose apply failed keeps its lock through its pending check. After `detect` refused over another pull request's lock, it deletes every lock the merged pull request holds, pending cells' included |
-| close without merge | `entry.yml` `release` job (`release.yml`) | Lists the pull request's locks, then reads its state. Still closed, it deletes every one of them; merged since, it applies the merge rule: every one but those whose `apply / <env> / <stack>` check is still pending on the head it merged at; reopened since, only those whose commit is no newer than the close. A state that cannot be read refuses and deletes none |
+| close without merge | `entry.yml` `release` job (`release.yml`) | Lists the pull request's locks, then reads its state. Still closed, it deletes every one of them; merged since, it applies the merge rule: every one but those whose `shipmate / apply / <env> / <stack>` check is still pending on the head it merged at; reopened since, only those whose commit is no newer than the close. A state that cannot be read refuses and deletes none |
 | `shipmate unlock <env> --evict` | comment-ops `ops` | Deletes the other pull requests' locks on this pull request's cells in `<env>` whose apply check is pending on its head and is no behind record, a cell this pull request cannot apply; refuses, deleting none and naming every such holder in the run log (the reply may summarise past 4,000 characters), when a holder is stacked on this pull request at any depth, its walk is cut short or it cannot be read, or while a run that may still apply a holder's cells is live or the runs cannot all be read (§Comment-ops) |
 | plan | `plan.yml` `summary` | Ends each changed cell's plan comment line that another pull request locks with `🔒 locked by #<n>` (`🔒 locked by an unknown holder` for an unknown holder). When #<n> is stacked on this pull request, the marker goes on `, stacked on this pull request`, one line under the verdict per stacked holder names its chain and says to retarget it to <default branch> and merge it first, and a pending gate reads `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first`; a holder whose walk is cut short gets a `could not tell` line instead and leaves the gate alone (§Plan comment) |
 
@@ -2855,7 +2855,7 @@ reads the pull request's state and newest close event and refuses unless the pul
 that close (if any) is older than every installed lock's commit. A commit
 created before a close and installed after a reopen therefore refuses. On that
 confirmed close it deletes every lock it installed, except on a merge: each
-re-entered lock whose `apply / <env> / <stack>` check is pending on the head
+re-entered lock whose `shipmate / apply / <env> / <stack>` check is pending on the head
 the pull request merged at is the pull request's earlier hold, which the merge
 release keeps, so `lock` deletes the locks it created first, then reads those
 checks, keeps each such lock and adds `` ; <ref>, ... kept: their
@@ -3669,7 +3669,7 @@ writes nothing. The plan comment is left as it is.
 - **`plan`**, one `shipmate / plan / <env> / <stack>` check per cell — plans
   the pull request's head commit.
 - **`summary`** — writes the `shipmate / gate` status, and the pending
-  `apply / <env> / <stack>` checks and plan comment §Plan comment calls for, and on an `on-demand` run the
+  `shipmate / apply / <env> / <stack>` checks and plan comment §Plan comment calls for, and on an `on-demand` run the
   mirrored checks and the plan comment when no cell was planned
   (`⚪ nothing planned`, or a `⏪ nothing planned` verdict when a cell is behind
   the base). Its fork clause skips it for a fork's head: the head repository
@@ -5059,7 +5059,7 @@ log text holds every line:
   approval count of 0.
 
 Row status is derived from both the per-cell artifact and the real state of
-that cell's `apply / <env> / <stack>` check on the head SHA, which
+that cell's `shipmate / apply / <env> / <stack>` check on the head SHA, which
 `actions/apply-summary` reads with its own App installation token (only checks
 authored by the shipmate App count, judged by the newest run per name — the
 same predicate the gate and both detects use). The pending apply checks are the
@@ -5172,7 +5172,7 @@ would exceed GitHub's cap.
 The data feeding the comment ships in the per-cell artifact
 `apply-summary.<env>.<slug>` (see Apply summary artifacts, above); per-cell
 log links resolve against the run's job-name listing using the
-`apply / <env> / <stack>` check-name grammar (see Check names, above), and
+`shipmate / apply / <env> / <stack>` check-name grammar (see Check names, above), and
 degrade to the workflow-run URL on no match.
 
 ## Outcome reply
@@ -5364,7 +5364,7 @@ than cells. A "Re-run all jobs" attempt of the same run that plans a different
 cell set adds checks beside the first attempt's, so the run has more checks than
 one count, or records that disagree on it. Either way an apply of the published
 checks can lose an `after` ordering to a cell it cannot see. A run is complete
-only when every App-authored `apply / <env> / <stack>` check whose record names it,
+only when every App-authored `shipmate / apply / <env> / <stack>` check whose record names it,
 across all of the head's check runs and of any status, declares one `cells`
 integer and that integer equals the number of distinct check names. A record
 with no `cells`, written before the field existed, makes its run incomplete. The

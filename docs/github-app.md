@@ -288,7 +288,7 @@ as above, and step 5 runs in every consumer repository.
   `.github/workflows` (the contents API and a git-data tree both answer 403) and
   cannot move the default branch under its ruleset (422); probed 2026-10-24.
 - The App mints a fresh installation token per job and authors every
-  `apply / <env> / <stack>` check (create pending, completed by the `save` job
+  `shipmate / apply / <env> / <stack>` check (create pending, completed by the `save` job
   of the cell that applied it, or by the stage's `complete` job when the
   stage's `entry` job or one of its cells failed or was cancelled), the
   `shipmate / apply run` and `shipmate / plan run` checks that show an apply
