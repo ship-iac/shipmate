@@ -2230,13 +2230,32 @@ _QUEUED_APP_APPLY = (
 )
 
 
-def test_harvest_pending_ignores_the_queued_app_apply_checks():
-    """The App creates each changed cell's `shipmate / apply / ` check queued until it is applied,
-    so counting it reported every pull request with an unapplied cell as unfinished.
-
-    Mutation: drop the `shipmate / apply / ` skip -- True."""
+@pytest.mark.parametrize(
+    "app_row",
+    [
+        _QUEUED_APP_APPLY,
+        (
+            '{"id": 6, "name": "apply / dev / app", "app_slug": "shipmate", "app": {"id": 999}, '
+            '"status": "queued"}'
+        ),
+        (
+            '{"id": 7, "name": "shipmate / apply run", "app_slug": "shipmate", '
+            '"app": {"id": 999}, "status": "in_progress"}'
+        ),
+        (
+            '{"id": 8, "name": "shipmate / plan run", "app_slug": "shipmate", '
+            '"app": {"id": 999}, "status": "in_progress"}'
+        ),
+    ],
+    ids=["apply-check", "old-name", "apply-run", "plan-run"],
+)
+def test_harvest_pending_ignores_every_unfinished_app_row(app_row):
+    """Only workflow jobs carry annotations. An App apply check stays queued until its cell
+    applies, the run checks stay in progress for a whole run, and a check left by an earlier
+    engine (`apply / dev / app`) never completes. Mutation: skip App rows only under
+    `shipmate / apply / ` or in `RUN_CHECKS` -- `old-name` True."""
     lines = ['{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED]
-    assert doctor.harvest_pending([*lines, _QUEUED_APP_APPLY], app_id=_APP_ID) is False
+    assert doctor.harvest_pending([*lines, app_row], app_id=_APP_ID) is False
 
 
 def test_harvest_pending_counts_a_queued_github_actions_apply_job():
@@ -2255,53 +2274,14 @@ def test_harvest_pending_counts_a_queued_github_actions_apply_job():
     assert doctor.harvest_pending(lines, app_id=_APP_ID) is True
 
 
-def test_harvest_pending_counts_a_queued_app_run_outside_the_apply_checks():
-    """Mutation: skip every App-authored run -- False."""
-    lines = [
-        '{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED,
-        (
-            '{"id": 6, "name": "db / dev-eu", "app_slug": "shipmate", "app": {"id": 999}, '
-            '"status": "queued"}'
-        ),
-    ]
-    assert doctor.harvest_pending(lines, app_id=_APP_ID) is True
-
-
-def _run_check(app, status, name="shipmate / apply run"):
-    owner = '"app_slug": "shipmate", "app": {"id": 999}' if app else '"app_slug": "github-actions"'
-    return f'{{"id": 7, "name": "{name}", {owner}, "status": "{status}"}}'
-
-
-def test_harvest_pending_ignores_the_apps_running_apply_run_check():
-    """The App holds `shipmate / apply run` in progress for a whole apply run.
-
-    Mutation: no skip for it -- True."""
-    lines = ['{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED]
-    assert (
-        doctor.harvest_pending([*lines, _run_check(True, "in_progress")], app_id=_APP_ID) is False
-    )
-
-
-def test_harvest_pending_ignores_the_apps_running_plan_run_check():
-    """Mutation: skip only `shipmate / apply run` -- True."""
-    lines = ['{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED]
-    check = _run_check(True, "in_progress", name="shipmate / plan run")
-    assert doctor.harvest_pending([*lines, check], app_id=_APP_ID) is False
-
-
 def test_harvest_pending_counts_a_queued_github_actions_run_named_as_the_run_check():
     """Mutation: skip `shipmate / apply run` whoever authored it -- False."""
     lines = ['{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED]
-    assert doctor.harvest_pending([*lines, _run_check(False, "queued")], app_id=_APP_ID) is True
-
-
-def test_harvest_pending_counts_a_queued_app_run_only_prefixed_like_the_run_check():
-    """Mutation: skip every App run starting with `shipmate / ` -- False."""
-    lines = [
-        '{"id": 1, "name": "app / dev-eu", "started_at": "t", ' + _COMPLETED,
-        _run_check(True, "queued", name="shipmate / apply runs"),
-    ]
-    assert doctor.harvest_pending(lines, app_id=_APP_ID) is True
+    row = (
+        '{"id": 7, "name": "shipmate / apply run", "app_slug": "github-actions", '
+        '"status": "queued"}'
+    )
+    assert doctor.harvest_pending([*lines, row], app_id=_APP_ID) is True
 
 
 def test_harvest_pending_counts_a_queued_run_ranked_below_a_completed_one():
