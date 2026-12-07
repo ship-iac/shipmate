@@ -66,7 +66,7 @@ def in_call(jobs):
     """The jobs of `jobs` that run inside the `run` call, in `shipmate-apply-<pr_number>`;
     `guard`, `queue` and `outcome` sit outside the group, so their status says nothing about
     it."""
-    return [j for j in jobs if _segments(j)[:1] == ["run"]]
+    return [j for j in jobs if len(_segments(j)) > 1 and _segments(j)[0] == "run"]
 
 
 def _unfinished(jobs):

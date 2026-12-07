@@ -498,6 +498,15 @@ def test_a_job_outside_the_run_call_neither_holds_the_group_nor_keeps_a_stale_ru
     assert gh.posts == _reply(_CANCELLED.format(40))
 
 
+def test_the_bare_call_row_is_not_a_job_in_the_call():
+    """`shipmate / apply / run` is the call itself, listed beside its jobs; listed `queued`, it
+    says nothing about the group. Mutation: drop the length check from `in_call` -- red."""
+    bare = {"name": "shipmate / apply / run", "status": "queued"}
+    review = {"name": "shipmate / apply / run / review", "status": "queued"}
+    assert aq.in_call([bare, review]) == [review]
+    assert aq.in_call([bare]) == []
+
+
 def test_a_malformed_jobs_listing_keeps_its_run_and_the_queue_still_replies(gh, monkeypatch):
     """Through the real `run_jobs`: run 45's listing holds a job with no `name`, so it is
     incomplete and kept, and the holder pick after the cancel of 40 reads no job of it; 45 is
