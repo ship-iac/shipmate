@@ -34,8 +34,7 @@ same rule makes the engine plan workflow's summary job report as
 That job id is a contract element a consumer must match, with no `name:`.
 `shipmate doctor` reports a file without a `shipmate` job calling `entry.yml`.
 Under any other name the readers that decide whether a run planned or deferred
-refuse as cannot-tell (§Post-plan topology), so no gate refresh or auto apply
-proceeds.
+refuse as cannot-tell (§Post-plan topology), so no auto apply proceeds.
 
 `entry.yml` gates each of its jobs on the event (§Post-plan topology), so every
 run also carries one two-segment check-run per `entry.yml` job that did not
@@ -3515,9 +3514,11 @@ and the `shipmate / plan / summary`, `shipmate / plan / facts` and
 each cell line's `plan` link by that exact name, and the engine's readers of a
 run's jobs select by it. A job displayed as anything else names every engine job
 outside `shipmate / `: the readers that decide whether that run planned or
-deferred refuse as cannot-tell (`apply-gate.outside_entry`), so a gate refresh
-and an auto apply refuse; a dispatched plan's check mirror and the `shipmate / plan run` check's
-recheck of the summary job match no job, and every `plan` link falls back to
+deferred refuse as cannot-tell (`apply-gate.outside_entry`): an `auto` apply's
+`detect` and cells refuse, the plan run's auto apply decision and a
+ready-for-review run's `defer-auto` dispatch no auto apply, its `defer` plans
+the head itself, and the summary's check of a moved head dispatches no plan;
+a dispatched plan's check mirror and the `shipmate / plan run` check's recheck of the summary job match no job, and every `plan` link falls back to
 the workflow-run page. `shipmate doctor` reports a
 file with no `shipmate` job calling `entry.yml`, and, while the file pins the
 engine commit doctor runs from, any difference from the published fence.

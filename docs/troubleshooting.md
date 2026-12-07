@@ -155,8 +155,9 @@ combining fourteen live probes.
     `python <engine>/scripts/repin <consumer> <tag> --write-fence`.
   - Whether it calls the engine's `drift.yml`. A drift job in `shipmate.yml`
     runs on that file's triggers, and its jobs are listed outside the
-    `shipmate` entry job, so every gate refresh and `auto` apply refuses until
-    it moves. Move the drift job to a workflow file of its own, and drop the
+    `shipmate` entry job, so every `auto` apply and every reader of a plan
+    run's jobs refuses until it moves (§``the run's jobs are not named under
+    the `shipmate` entry job: ...``). Move the drift job to a workflow file of its own, and drop the
     `schedule` trigger and the `drift` verb option from `shipmate.yml`
     ([`drift.md`](drift.md)).
   - Whether the whole file equals the fence
@@ -2838,15 +2839,24 @@ the run was created before the repository re-pinned to the one-job file, or
 the file's caller job is not the published `shipmate` job (renamed, given a
 `name:`, or beside another job). An engine reader of that run's jobs cannot
 tell whether it planned or deferred, so it refuses rather than read the
-missing job as "did not plan". The text appears inside another error:
+missing job as "did not plan". The text appears inside another message:
 
 - an `auto` apply's `detect`: `auto apply refused: the autoplan listing read
   returned a malformed answer (...)`, nothing applied;
-- the plan run's auto apply decision: `the autoplan runs of <sha> could not be
-  read (the jobs of autoplan run <n> are not named under ...)`, no auto apply
-  dispatched;
-- a gate refresh: `autoplan run <n>: the run's jobs are not named under ...`,
-  the gate left as it was (§`could not refresh the gate of <sha>`).
+- an `auto` apply's cell, before it applies: `apply aborted for <where>: could
+  not confirm plan run <n> is the newest autoplan of <sha> (...)`, that cell
+  not applied;
+- the plan run's auto apply decision, and a ready-for-review run's `defer-auto`
+  job: the warning `the autoplan runs of <sha> could not be read (...)`, where
+  `...` may also read `the jobs of autoplan run <n> are not named under ...`;
+  no auto apply dispatched, and the pull request gets an `auto apply not
+  started` reply;
+- a ready-for-review run's `defer` job: the warning `could not read whether an
+  earlier plan run published <sha>: autoplan run <n>: the run's jobs are not
+  named under ...; this run plans`, and that run plans the head itself;
+- the plan summary's check of a moved head: the warning `could not decide
+  whether pull request #<n> needs a plan (autoplan run <n>: the run's jobs are
+  not named under ...); comment shipmate plan to plan it`, no plan dispatched.
 
 On a `shipmate plan` run, `scripts/rerun-autoplan` also prints the notice
 `no autoplan re-run: a read failed: ...` naming the same cause. It is display
