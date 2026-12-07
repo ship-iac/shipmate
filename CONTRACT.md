@@ -3599,7 +3599,7 @@ by name (never `secrets: inherit`) and one input, `runs_on`.
 Everything a `uses:` line reaches is engine-owned,
 SHA-pinned YAML. `entry.yml` routes the event: each of its jobs runs on the
 events in its row and calls one engine reusable workflow at `entry.yml`'s own
-commit.
+commit, passing each callee only the secrets it declares.
 
 | event or verb | `entry.yml` job | engine callee |
 |---|---|---|
@@ -3681,15 +3681,14 @@ itself, for apply exactly as for plan.
 **What each event does to the gate and the plan comment.**
 
 - A push, open or reopen (`pull_request_target` `synchronize`, `opened`,
-  `reopened`) of a pull request that is not a draft plans the head: `summary` writes the pending
-  `apply / <env> / <stack>` checks, the plan comment and the `shipmate / gate`
-  status. Only a first-attempt push, open or reopen run cancels the plan run in
+  `reopened`) of a pull request that is not a draft plans the head: `summary`
+  writes the `shipmate / gate` status, and the apply checks and plan comment
+  §Plan comment calls for. Only a first-attempt push, open or reopen run cancels the plan run in
   flight. Every re-run of a plan run, a ready run and a dispatched
   `shipmate plan` wait in `plan-<pr>`, and a later arrival replaces a waiting
   run.
 - A draft's autoplan plans nothing (below).
-- A `ready_for_review` run plans the head, unless the push run of that head
-  already planned and published it: then `defer` (below) makes it plan nothing.
+- A `ready_for_review` run plans the head unless `defer` (below) ends it.
 - A dispatched `shipmate plan`, an `on-demand` run, plans the head, a draft's
   included. Every
   check-run its own jobs create attaches to the dispatch ref rather than to the
@@ -3701,9 +3700,15 @@ itself, for apply exactly as for plan.
   `shipmate / gate` is ever written for a fork head, so the refusal is loud
   rather than an empty matrix (`docs/hardening.md` §Contributors without push
   access).
+- A re-run of a plan run waits in `plan-<pr>` (first bullet). A re-run of a
+  deferred ready-for-review run defers again (`defer`, below). A `shipmate plan`
+  can itself re-run the failed jobs of the autoplan it supersedes (`summary`,
+  below).
 
 A failed `detect` or `plan` still produces a red gate with an explanation:
-`summary` does not require either to have succeeded.
+`summary` does not require either to have succeeded. A failed `facts` on an
+autoplan writes no gate: `summary` and `gate-hold` are skipped, and a head that
+carries no `shipmate / gate` cannot merge until a re-plan writes one.
 
 **Drafts.** The draft flag is the pull request's when `facts`
 ran: on a payload that says draft, `actions/pr-facts` reads the pull request
@@ -3727,8 +3732,10 @@ writes nothing. The plan comment is left as it is.
 - **`claim`** (a commented `shipmate plan` only) — claims the command comment
   for this run with the App's 🚀 (§Comment-ops, "Reactions and the comment
   claim"). The run plans only when the claim owned the comment or was skipped.
-- **`facts`** — reads the pull request the run plans. A missing head SHA, base
-  SHA, base branch or number refuses.
+- **`facts`** — resolves the pull request's facts from the event payload,
+  reading the pull request through the API only for a dispatched run or a
+  payload that says draft. A missing head SHA, base SHA, base branch or number
+  refuses.
 - **`progress`** (a `workflow_dispatch` of a head in this repository) —
   starts the display-only `shipmate / plan run` check on the head; `summary`'s or
   `gate-hold`'s last step ends it (§Plan run check). Nothing waits for it.
@@ -3758,19 +3765,23 @@ writes nothing. The plan comment is left as it is.
   `.github/workflows/shipmate.yml`.
 - **`plan`**, one `shipmate / plan / <env> / <stack>` check per cell — plans
   the pull request's head commit.
-- **`summary`** — publishes the pending `apply / <env> / <stack>` checks, the
-  plan comment and the `shipmate / gate` status, and on an `on-demand` run the
+- **`summary`** — writes the `shipmate / gate` status, and the pending
+  `apply / <env> / <stack>` checks and plan comment §Plan comment calls for, and on an `on-demand` run the
   mirrored checks and the plan comment when no cell was planned
   (`⚪ nothing planned`, or a `⏪ nothing planned` verdict when a cell is behind
-  the base). Its fork clause skips it for a fork's head, and it is skipped after
-  `defer` named an earlier run. Two steps after it, shown
+  the base). Its fork clause skips it for a fork's head: the head repository
+  `facts` resolved must equal the running repository, an empty value refuses,
+  and no trigger, `on-demand` included, rescues a fork's run. It is also skipped
+  after `defer` named an earlier run. Two steps after it, shown
   on the run page, publish whether the plan changed an `auto` environment by which
   one succeeds: `An auto environment changed` when a changed cell is in an
   `apply_mode: auto` environment of the default branch's table, `No auto environment
   changed` when none is. Both skip when `detect` gave no readable list of that
   table's `auto` environments, or the run was superseded before it built its comment. `defer` reads them.
   A run that sees its pull request moved past its head writes no comment, apply
-  check or final gate on it (§Plan comment).
+  check or final gate on it, leaving any publish hold it already wrote, and
+  re-plans the live head when the pull request is open and not a draft and no
+  run of that head planned it or is about to (§Plan comment).
   After it writes the gate, a `shipmate plan` run whose plan job succeeded
   re-runs the failed jobs of the head's newest autoplan run when all of these
   hold:
