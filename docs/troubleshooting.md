@@ -2836,31 +2836,34 @@ for <where>:`.
 ### `auto apply refused: the <read> read returned a malformed answer (<error>)`
 
 `<read>` is `autoplan listing`: it came back in a shape `detect` cannot read,
-or names a run created before the re-pin (§``the run predates the shipmate entry
-point; comment `shipmate plan` to re-plan``). Nothing applied. Comment `shipmate apply`; when it recurs, the run's log has the
+or names a run whose jobs are not under the entry job (§``the run's jobs are not
+named under the `shipmate` entry job: ...``). Nothing applied. Comment `shipmate apply`; when it recurs, the run's log has the
 API response.
 
-### ``the run predates the shipmate entry point; comment `shipmate plan` to re-plan``
+### ``the run's jobs are not named under the `shipmate` entry job: it predates the entry point or its caller is not the published one; comment `shipmate plan` to re-plan``
 
-A run of `shipmate.yml` created before the repository re-pinned to the one-job
-file names its jobs without the `shipmate / ` segment. An engine reader of that
-run's jobs cannot tell whether it planned or deferred, so it refuses rather
-than read the missing job as "did not plan". The text appears inside another
-error:
+A run of `shipmate.yml` lists a job whose name does not start `shipmate / `:
+the run was created before the repository re-pinned to the one-job file, or
+the file's caller job is not the published `shipmate` job (renamed, given a
+`name:`, or beside another job). An engine reader of that run's jobs cannot
+tell whether it planned or deferred, so it refuses rather than read the
+missing job as "did not plan". The text appears inside another error:
 
 - an `auto` apply's `detect`: `auto apply refused: the autoplan listing read
   returned a malformed answer (...)`, nothing applied;
 - the plan run's auto apply decision: `the autoplan runs of <sha> could not be
-  read (autoplan run <n> predates the shipmate entry point; ...)`, no auto apply
+  read (the jobs of autoplan run <n> are not named under ...)`, no auto apply
   dispatched;
-- a gate refresh: `autoplan run <n>: the run predates the shipmate entry point;
-  ...`, the gate left as it was (§`could not refresh the gate of <sha>`).
+- a gate refresh: `autoplan run <n>: the run's jobs are not named under ...`,
+  the gate left as it was (§`could not refresh the gate of <sha>`).
 
 On a `shipmate plan` run, `scripts/rerun-autoplan` also prints the notice
 `no autoplan re-run: a read failed: ...` naming the same cause. It is display
 only and needs no action beyond the plan already commented.
 
-Comment `shipmate plan` or push, so a run created after the re-pin plans the
+When the caller job differs from the published file, take the published
+file first (`scripts/repin`, `shipmate doctor` names the difference). Then
+comment `shipmate plan` or push, so a run created after the re-pin plans the
 head. Do not re-run the old run: a re-run executes the engine commit it was
 created with, whose readers cannot read runs created after the re-pin.
 

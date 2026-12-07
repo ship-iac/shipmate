@@ -1894,7 +1894,10 @@ def test_newer_plan_names_a_counted_run_over_an_incomplete_listing():
     assert ag.newer_plan([], True) is None
 
 
-_PREDATES = "the run predates the shipmate entry point; comment `shipmate plan` to re-plan"
+_OUTSIDE = (
+    "the run's jobs are not named under the `shipmate` entry job: it predates the entry point or "
+    "its caller is not the published one; comment `shipmate plan` to re-plan"
+)
 
 
 def _raw_jobs(kind):
@@ -1917,12 +1920,34 @@ def _claim_and_facts():
 )
 def test_a_run_that_predates_the_entry_point_cannot_tell(reader, jobs):
     """Raw captures of runs whose consumer job was `plan`: no `shipmate / plan / detect` there is
-    no proof the run did not plan. Mutations: drop the `predates_entry` call from `planned` --
-    the planned rows return False; drop it from `deferred` -- the deferred rows return False;
-    narrow `predates_entry` to a `plan / detect` job -- claim-and-facts returns False."""
+    no proof the run did not plan. Mutations: drop the `_refuse_outside_entry` call from
+    `planned` -- the planned rows return False; drop it from `deferred` -- the deferred rows
+    return False."""
     with pytest.raises(ValueError) as exc:
         reader(jobs)
-    assert str(exc.value) == _PREDATES
+    assert str(exc.value) == _OUTSIDE
+
+
+@pytest.mark.parametrize(
+    "names",
+    [
+        ["Plan / detect"],
+        ["ship / plan / detect"],
+        ["plan / claim"],
+        ["shipmate / plan / claim", "shipmate / plan / detect", "drift / sweep"],
+    ],
+    ids=["capitalized-caller", "renamed-caller", "claim-only", "mixed"],
+)
+def test_a_listing_with_a_job_outside_the_entry_job_cannot_tell(names):
+    """A plan job named under any caller but `shipmate`, or one stray job beside the entry
+    job's, is no proof the run did not plan. Mutations: test for the `plan / ` prefix the
+    pre-entry runs used -- capitalized-caller and renamed-caller return False; refuse only when
+    no job is named under `shipmate / ` -- mixed returns False."""
+    jobs = [{"name": n, "status": "completed", "conclusion": "success"} for n in names]
+    assert ag.outside_entry(jobs) is True
+    with pytest.raises(ValueError) as exc:
+        ag.planned(jobs)
+    assert str(exc.value) == _OUTSIDE
 
 
 def _probe_router_names():
@@ -1940,12 +1965,12 @@ def _probe_router_names():
     return names
 
 
-def test_no_router_listing_predates_the_entry_point():
-    """Mutation: match `PRE_ENTRY_PREFIX` anywhere in the name -- every probe listing reads as
-    pre-entry, red."""
+def test_no_router_listing_is_outside_the_entry_job():
+    """An empty listing is not either. Mutation: refuse an empty listing -- red."""
     names = _probe_router_names()
     assert len(names) == 18
     assert all(n.startswith("shipmate / ") for n in names)
-    assert ag.predates_entry([{"name": n} for n in names]) is False
+    assert ag.outside_entry([{"name": n} for n in names]) is False
     for kind in ("zero-cell-router", "draft-skipped-router", "closed-router"):
-        assert ag.predates_entry(_raw_jobs(kind)) is False
+        assert ag.outside_entry(_raw_jobs(kind)) is False
+    assert ag.outside_entry([]) is False

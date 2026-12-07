@@ -1436,7 +1436,7 @@ def test_a_newer_authorizer_that_predates_the_entry_point_exits_unread(monkeypat
     """Authorizer 1002, newer than this run 1001, lists the raw draft-skipped capture's jobs,
     named before the entry point: `_ready_run` cannot tell whether it took over, so `_listed`
     exits `UNREAD`, the fail-closed side (the composite replies that no auto apply started).
-    Mutation: drop the `predates_entry` check from `_ready_run` -- no `shipmate / plan / defer`
+    Mutation: drop the `outside_entry` check from `_ready_run` -- no `shipmate / plan / defer`
     reads as not taken over and it exits `REFUSED`, red."""
     raw = (pathlib.Path(__file__).parent / "fixtures" / "jobs-draft-skipped.json").read_text(
         encoding="utf-8"
@@ -1447,6 +1447,7 @@ def test_a_newer_authorizer_that_predates_the_entry_point_exits_unread(monkeypat
         ad._authorizer("acme/demo", HEAD_SHA, "1000", "1001")
     assert exc.value.code == ad.UNREAD
     assert capsys.readouterr().err == (
-        f"::error::the autoplan runs of {HEAD_SHA} could not be read (autoplan run 1002 "
-        "predates the shipmate entry point; comment `shipmate plan` to re-plan)\n"
+        f"::error::the autoplan runs of {HEAD_SHA} could not be read (the jobs of autoplan run "
+        "1002 are not named under the `shipmate` entry job: it predates the entry point or its "
+        "caller is not the published one; comment `shipmate plan` to re-plan)\n"
     )

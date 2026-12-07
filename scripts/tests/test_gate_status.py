@@ -1413,8 +1413,9 @@ _JOBS_CAUSE = "autoplan run 9: job shipmate / plan / detect has status 'complete
         pytest.param(
             _row(9, "completed", "success"),
             {9: _captured_jobs("zero-cell")},
-            "autoplan run 9: the run predates the shipmate entry point; comment `shipmate plan` to "
-            "re-plan",
+            "autoplan run 9: the run's jobs are not named under the `shipmate` entry job: it "
+            "predates the entry point or its caller is not the published one; comment "
+            "`shipmate plan` to re-plan",
             [*_DISPATCH_READS, _jobs_read(9)],
             id="pre-entry",
         ),
@@ -1811,16 +1812,16 @@ def test_replan_the_re_list_is_bounded(in_process, monkeypatch, capsys):
     ("name", "planned"),
     [
         ("shipmate / plan / detect", True),
-        ("x / detect", False),
+        ("shipmate / x / detect", False),
         ("shipmate / plan / detect-extra", False),
         ("shipmate / plan / x / detect", False),
-        ("detect", False),
+        ("shipmate / detect", False),
     ],
 )
 def test_planned_counts_only_the_job_named_shipmate_plan_detect(name, planned):
-    """A job outside the entry job's `plan` call makes no run count. Mutations: match on a suffix
-    (`endswith("/ detect")`) -- x / detect counts; match on a substring -- detect-extra
-    counts."""
+    """A job of the entry job outside its `plan` call makes no run count. Mutations: match on a
+    suffix (`endswith("/ detect")`) -- shipmate / x / detect counts; match on a substring --
+    detect-extra counts."""
     jobs = json.loads(_with_detect(name=name))["jobs"]
     assert gs.ag.planned(jobs) is planned
 

@@ -53,8 +53,6 @@ ENTRY_JOB = "shipmate"
 CALLER_PREFIX = f"{ENTRY_JOB} / plan / "
 #: The job-name segments above an engine top-level workflow's own jobs in a `shipmate.yml` run.
 CALLER_DEPTH = 2
-#: A plan job's name prefix in a run created before the entry point.
-PRE_ENTRY_PREFIX = "plan / "
 #: A stage's job name segment, `L<env level>-W<wave>`, under which its cell and stage jobs run.
 STAGE = r"L[0-9]+-W[0-9]+"
 #: A lane's job name segment, `lane <k> of <n>`, under which its stages run; `<n>` counts the lanes.
@@ -637,18 +635,23 @@ def _deferred_run(repo, listed, run, *, live=False):
     return deferred_runs[key]
 
 
-def predates_entry(jobs):
-    """Whether `jobs` list a job whose name starts `PRE_ENTRY_PREFIX`, which only a run created
-    before the entry point does: every job since starts `ENTRY_JOB`. A live earlier run may list
-    only `plan / claim` or `plan / facts` yet, so any such job counts."""
-    return any(str(j.get("name")).startswith(PRE_ENTRY_PREFIX) for j in jobs)
+#: Why a run whose jobs are `outside_entry` cannot be read, after the words naming them.
+OUTSIDE_ENTRY = (
+    "are not named under the `shipmate` entry job: it predates the entry point or its "
+    "caller is not the published one; comment `shipmate plan` to re-plan"
+)
 
 
-def _refuse_pre_entry(jobs):
-    if predates_entry(jobs):
-        raise ValueError(
-            "the run predates the shipmate entry point; comment `shipmate plan` to re-plan"
-        )
+def outside_entry(jobs):
+    """Whether any job of `jobs` is named outside `ENTRY_JOB`: a run created before the entry
+    point, or by a caller other than the published one, names its plan jobs elsewhere, so no
+    `CALLER_PREFIX` job there is no proof. An empty listing is not."""
+    return not all(str(j.get("name")).startswith(ENTRY_JOB + " / ") for j in jobs)
+
+
+def _refuse_outside_entry(jobs):
+    if outside_entry(jobs):
+        raise ValueError(f"the run's jobs {OUTSIDE_ENTRY}")
 
 
 def planned(jobs):
@@ -659,11 +662,11 @@ def planned(jobs):
     conclusion did not. A draft-skipped or deferred run lists that job
     `skipped`, a `closed`-event run and a run cancelled before `detect` list none, a run cancelled
     before a runner took `detect` lists it `cancelled`, and a zero-cell plan lists it `success`.
-    Raises `ValueError` when it cannot tell: a run that `predates_entry`, where no such job is no
-    proof, two such jobs, or one whose `status` is not a str, that is `completed` with a
-    `conclusion` that is not a str, that has not ended, or that ended with an empty
-    conclusion."""
-    _refuse_pre_entry(jobs)
+    Raises `ValueError` when it cannot tell: a run whose jobs are `outside_entry`, where no
+    such job is no proof, two such jobs, or one whose `status` is not a str, that is
+    `completed` with a `conclusion` that is not a str, that has not ended, or that ended with
+    an empty conclusion."""
+    _refuse_outside_entry(jobs)
     detects = [j for j in jobs if j.get("name") == CALLER_PREFIX + "detect"]
     if len(detects) > 1:
         raise ValueError(f"{len(detects)} jobs are named {CALLER_PREFIX}detect")
@@ -682,8 +685,9 @@ def deferred(jobs):
     """Whether a plan run deferred to an earlier plan of its head, from `jobs`, a listing as
     `planned` takes: exactly one `CALLER_PREFIX + "defer"` job `completed` `success` and exactly
     one `CALLER_PREFIX + "detect"` job `completed` `skipped`. A draft-skipped run lists `defer`
-    skipped. Raises `ValueError` on a run that `predates_entry` and on two jobs of either name."""
-    _refuse_pre_entry(jobs)
+    skipped. Raises `ValueError` on a run whose jobs are `outside_entry` and on two jobs of
+    either name."""
+    _refuse_outside_entry(jobs)
     found = {}
     for name in ("defer", "detect"):
         matches = [j for j in jobs if j.get("name") == CALLER_PREFIX + name]
