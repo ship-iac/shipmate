@@ -264,30 +264,31 @@ A consumer calls two engine workflows, each with a `runs_on:` input:
 `entry.yml` requires it, and `drift.yml` defaults it to `ubuntu-26.04-arm`,
 the label both published fences pass. GitHub publishes no
 `ubuntu-latest`-style alias for arm64, so that label is pinned. The input sets the runner of every
-engine job but eighteen:
+engine job but seventeen:
 
 - `plan.yml`: `detect`, `plan` and `summary`.
 - `drift.yml`: `detect`, `drift` and `issues`.
 - `apply-run.yml` and `deploy.yml`: `detect`, each apply cell's `apply` and
   `save` jobs in `cell.yml`, which `stage.yml` calls with the
-  `runs_on` both pass through `waves.yml` and `lane.yml` (`apply.yml` passes it to `apply-run.yml`), `lock` in `apply-run.yml`, and `warm` and `replan` in
+  `runs_on` both pass through `waves.yml` and `lane.yml` (`apply.yml` passes it to `apply-run.yml`), `lock` in `apply-run.yml`, lane 0's first `entry` in `stage.yml` when it acquires a
+  one-lane run's locks (every other `entry` runs on `ubuntu-slim`), and `warm` and `replan` in
   `deploy.yml`.
 - `unlock.yml`: `detect` and `unlock`.
 - `comment-ops.yml`: `ops`.
 - `release.yml`: `release`.
 
-The input does not reach eighteen jobs, which run on `ubuntu-slim` and run neither
+The input does not reach seventeen jobs, which run on `ubuntu-slim` and run neither
 `tofu` nor `terramate`: `claim`, `facts`, `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` in
 `plan.yml`; `guard`,
-`queue` and `outcome` in `apply.yml`; `review`, `waiters` and `summary` in `apply-run.yml`; `summary` in `deploy.yml`; `entry` and
+`queue` and `outcome` in `apply.yml`; `review`, `waiters` and `summary` in `apply-run.yml`; `summary` in `deploy.yml`;
 `complete` in `stage.yml`; and
 `guard` and `result` in `unlock.yml`.
 
-`issues` in `drift.yml`, `lock` in `apply-run.yml`, `release` in `release.yml` and
-`replan` in `deploy.yml` run neither tool too, yet stay on the `runs_on` runner because an `ubuntu-slim`
+`issues` in `drift.yml`, `lock` in `apply-run.yml`, an acquiring `entry` in `stage.yml`,
+`release` in `release.yml` and `replan` in `deploy.yml` run neither tool too, yet stay on the `runs_on` runner because an `ubuntu-slim`
 job stops at 15 minutes and their work is not fixed: that of `issues` grows with
 the sweep's drifted cells and with the repository's open drift Issues, that of
-`lock` with the cells the apply runs, that of `release` with the cells the
+`lock` and an acquiring `entry` with the cells the apply runs, that of `release` with the cells the
 pull request holds locked, and that of `replan` with the open pull requests.
 
 The `shipmate.yml` fence in [`getting-started.md`](getting-started.md) §The
