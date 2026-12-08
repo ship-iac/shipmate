@@ -375,13 +375,15 @@ def test_each_commands_raw_output_is_echoed_in_a_group_with_workflow_commands_st
     )
 
 
-#: `detect`'s whole step list. `checks` has no `if:`: it runs only when `matrix`, which holds
-#: the fork refusal, succeeded. PyYAML gives the int 0 for `fetch-depth`.
+#: `detect`'s whole step list. `pr-facts` refuses a fork head before the checkout. `checks` has
+#: no `if:`: it runs only when `matrix`, which also refuses a fork, succeeded. PyYAML gives the
+#: int 0 for `fetch-depth`.
 DETECT_STEPS = [
+    {"id": "facts", "uses": "$/actions/pr-facts", "with": {"refuse-fork": "true"}},
     {
         "uses": "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1",
         "with": {
-            "ref": "${{ needs.facts.outputs.head-sha }}",
+            "ref": "${{ steps.facts.outputs.head-sha }}",
             "fetch-depth": 0,
             "filter": "blob:none",
         },
@@ -395,10 +397,10 @@ DETECT_STEPS = [
         "id": "matrix",
         "uses": "$/actions/build-matrix",
         "with": {
-            "base-sha": "${{ needs.facts.outputs.base-sha }}",
-            "base-ref": "${{ needs.facts.outputs.base-ref }}",
-            "head-repo": "${{ needs.facts.outputs.head-repo }}",
-            "head-sha": "${{ needs.facts.outputs.head-sha }}",
+            "base-sha": "${{ steps.facts.outputs.base-sha }}",
+            "base-ref": "${{ steps.facts.outputs.base-ref }}",
+            "head-repo": "${{ steps.facts.outputs.head-repo }}",
+            "head-sha": "${{ steps.facts.outputs.head-sha }}",
             "github-vars": "${{ toJSON(vars) }}",
             "tools": "${{ steps.setup.outputs.tools }}",
         },
@@ -410,7 +412,8 @@ DETECT_STEPS = [
 def test_detect_runs_hcl_check_after_build_matrix():
     """Mutations: swap `matrix` and `checks`; restore `plan.yml`'s `fmt check` step; add
     `if: always()` to `checks`; set setup's `tofu` to "true"; drop setup's `resolve`; drop
-    build-matrix's `tools` -- each red."""
+    build-matrix's `tools`; move the `pr-facts` step after the checkout (a fork head is checked
+    out before it is refused); drop its `refuse-fork` -- each red."""
     assert workflow_jobs("plan.yml")["detect"]["steps"] == DETECT_STEPS
 
 

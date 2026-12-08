@@ -65,12 +65,15 @@ _GATE_REFRESH_WITH = {
     "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
 }
 #: The whole job, hand-written. No step reads a `summary` output: a lost runner leaves them empty.
-#: The last step ends a dispatched plan's `shipmate / plan run` check `failure`.
+#: The last step ends a dispatched plan's `shipmate / plan run` check `failure`; it alone runs
+#: when `summary` skipped because `detect` planned another head than `facts` names.
 EXPECTED_GATE_HOLD = {
-    "needs": ["facts", "summary"],
+    "needs": ["facts", "detect", "summary"],
     "if": (
         "${{ !cancelled() && (needs.summary.result == 'cancelled' || "
-        "needs.summary.result == 'failure') }}"
+        "needs.summary.result == 'failure' || (needs.summary.result == 'skipped' && "
+        "needs.detect.result == 'success' && !(needs.facts.outputs.head-sha != '' && "
+        "needs.detect.outputs.head_sha == needs.facts.outputs.head-sha))) }}"
     ),
     "runs-on": "ubuntu-slim",
     "environment": ENGINE_ENVIRONMENT,
@@ -109,7 +112,8 @@ EXPECTED_GATE_HOLD = {
 
 
 def test_a_cancelled_or_failed_plan_summary_leaves_a_hold():
-    """Mutations: drop `|| needs.summary.result == 'failure'`; `always()` for `!cancelled()`;
+    """Mutations: drop `|| needs.summary.result == 'failure'`; drop the skipped-summary clause;
+    drop `detect` from `needs`; `always()` for `!cancelled()`;
     swap the two steps' inputs; drop step 1's `if:`; drop `hold-description` (a refresh greens
     the head instead)."""
     assert workflow_jobs("plan.yml")["gate-hold"] == EXPECTED_GATE_HOLD

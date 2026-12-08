@@ -283,6 +283,41 @@ def test_the_evaluator_refuses_a_literal_python_reads_otherwise(literal):
         evaluate(f"${{{{ x == {literal} }}}}", {"x": "it's"})
 
 
+@pytest.mark.parametrize(
+    ("expr", "ctx", "expected"),
+    [
+        pytest.param("x == false", {"x": None}, True, id="null-false"),
+        pytest.param("x == ''", {"x": None}, True, id="null-empty"),
+        pytest.param("x == ''", {"x": 0}, True, id="zero-empty"),
+        pytest.param("x == '1'", {"x": True}, True, id="true-one"),
+        pytest.param("x == 'a'", {"x": "A"}, True, id="case-eq"),
+        pytest.param("x != 'a'", {"x": "A"}, False, id="case-ne"),
+        pytest.param("x == false", {"x": "false"}, False, id="false-string"),
+        pytest.param("x == true", {"x": "true"}, False, id="true-string"),
+        pytest.param("x == y", {"x": {}, "y": {}}, False, id="object"),
+        pytest.param("toJSON(x) == 'null'", {"x": None}, True, id="tojson-null"),
+        pytest.param("toJSON(x) == 'false'", {"x": None}, False, id="tojson-null-not-false"),
+        pytest.param(
+            "needs.a.outputs.head-sha == 'b'", {"needs.a.outputs.head-sha": "b"}, True, id="hyphen"
+        ),
+        pytest.param(
+            "!cancelled() && x == 'a'", {"cancelled()": False, "x": "a"}, True, id="running"
+        ),
+        pytest.param(
+            "!cancelled() && x == 'a'", {"cancelled()": True, "x": "a"}, False, id="cancelled"
+        ),
+    ],
+)
+def test_the_evaluator_compares_as_github_does(expr, ctx, expected):
+    """GitHub's `==` compares operands of two types as numbers (null, false and '' are 0, a
+    non-numeric string NaN), strings ignoring case, and an object only to itself. Mutations:
+    Python's `==` (`null-false` through `case-ne`, and `object`); a case-sensitive string
+    compare (`case-eq`, `case-ne`); read '' as NaN (`null-empty`, `zero-empty`); read a
+    non-numeric string as 0 (`false-string`); compare objects by value (`object`); drop `-`
+    from the name token (`hyphen`); `cancelled()` always false (`cancelled`)."""
+    assert evaluate(f"${{{{ {expr} }}}}", ctx) is expected
+
+
 _CELLS_TEXT = json.dumps(tlh.CELLS, separators=(",", ":"))
 
 

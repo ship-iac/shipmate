@@ -11,10 +11,12 @@ passes an entry whose expression was mistyped; a substring test is satisfied by 
 
 import re
 
+import pytest
 from _loader import (
     ENGINE_ENVIRONMENT,
     WORKFLOWS,
     checkouts,
+    evaluate,
     local_action,
     secrets_refs,
     step_using,
@@ -50,10 +52,11 @@ def test_every_job_declares_its_own_permissions():
     assert {j: v.get("permissions") for j, v in jobs.items()} == {
         "claim": {},
         "facts": {"pull-requests": "read"},
+        "draft": {"pull-requests": "read"},
         "progress": {},
         "defer": {},
         "defer-auto": {},
-        "detect": {"contents": "read"},
+        "detect": {"contents": "read", "pull-requests": "read"},
         "plan": {"contents": "read", "id-token": "write"},
         "summary": {"contents": "read"},
         "gate-hold": {},
@@ -61,17 +64,24 @@ def test_every_job_declares_its_own_permissions():
     }
 
 
-def test_facts_is_the_single_producer_of_every_pull_request_fact():
-    """One producer, or two producers of one fact disagree eventually. Mutation: add a second
-    `actions/pr-facts` step to `detect`. Mutation: drop the `head-ref` line from `facts`'s
-    outputs. Mutation: drop the `base-ref` line from `facts`'s outputs."""
+def test_these_jobs_resolve_pull_request_facts_with_these_inputs():
+    """`facts` produces what `summary` publishes on; `draft`, `defer` and `detect` each read
+    their own, so none waits for `facts`, and `plan` and `summary` publish only when `detect`'s
+    head is `facts`'s. Mutations: add a second `actions/pr-facts` step to `detect`; drop
+    `refuse-fork` from `detect`'s or `defer`'s; drop `strict-draft` from `draft`'s; drop the
+    `head-ref` or `base-ref` line from `facts`'s outputs."""
     producers = [
-        job_id
+        (job_id, s.get("id"), s.get("with"))
         for job_id, job in workflow_jobs(WF).items()
         for s in (job.get("steps") or [])
         if "actions/pr-facts" in str(s.get("uses", ""))
     ]
-    assert producers == ["facts"]
+    assert producers == [
+        ("facts", "facts", None),
+        ("draft", "facts", {"strict-draft": "true"}),
+        ("defer", "facts", {"refuse-fork": "true"}),
+        ("detect", "facts", {"refuse-fork": "true"}),
+    ]
     assert workflow_jobs(WF)["facts"]["outputs"] == {
         "head-sha": "${{ steps.facts.outputs.head-sha }}",
         "head-repo": "${{ steps.facts.outputs.head-repo }}",
@@ -84,15 +94,16 @@ def test_facts_is_the_single_producer_of_every_pull_request_fact():
     }
 
 
-def test_build_matrix_reads_the_facts_job_and_states_no_constant():
+def test_build_matrix_reads_detects_own_facts_and_states_no_constant():
     """The half that matters more than the summary call's: a wrong value here passes the fork
     refusal itself. Mutation: `head-repo: ${{ github.repository }}`. Mutation: drop the
-    `base-ref` line -- build-matrix refuses every plan."""
+    `base-ref` line -- build-matrix refuses every plan. Mutation: read `needs.facts.outputs`
+    (`detect` no longer needs `facts`, so every value reads empty)."""
     assert step_using(WF, "detect", "actions/build-matrix")["with"] == {
-        "base-sha": "${{ needs.facts.outputs.base-sha }}",
-        "base-ref": "${{ needs.facts.outputs.base-ref }}",
-        "head-repo": "${{ needs.facts.outputs.head-repo }}",
-        "head-sha": "${{ needs.facts.outputs.head-sha }}",
+        "base-sha": "${{ steps.facts.outputs.base-sha }}",
+        "base-ref": "${{ steps.facts.outputs.base-ref }}",
+        "head-repo": "${{ steps.facts.outputs.head-repo }}",
+        "head-sha": "${{ steps.facts.outputs.head-sha }}",
         "github-vars": "${{ toJSON(vars) }}",
         "tools": "${{ steps.setup.outputs.tools }}",
     }
@@ -106,13 +117,15 @@ def test_the_plan_workflow_never_sets_sweep():
             assert "sweep" not in (step.get("with") or {})
 
 
-def test_every_checkout_takes_the_head_the_facts_job_named():
-    """Both jobs that check out, every checkout compared whole and in order. plan-cell refuses a
+def test_every_checkout_takes_the_head_its_job_planned():
+    """Both jobs that check out, every checkout compared whole and in order: `detect` its own
+    `pr-facts` head, `plan` the `facts` head, which its `if:` requires equal. plan-cell refuses a
     checkout that is not `expected-head`, so its cell and its checkout must agree; `detect` has
     no such refusal, and a `github.sha` there builds the matrix from base-branch content while
-    build-matrix's own refusals still pass, because they read the facts job. `fetch-depth: 0` is
-    load-bearing in `detect` only: without the full history `terramate list --changed` and
-    `lost_env_tags`' `git diff` find nothing and report it as no change. `plan` diffs nothing.
+    build-matrix's own refusals still pass, because they read `detect`'s own facts.
+    `fetch-depth: 0` is load-bearing in `detect` only: without the full history
+    `terramate list --changed` and `lost_env_tags`' `git diff` find nothing and report it as no
+    change. `plan` diffs nothing.
     `filter: blob:none` keeps that history and fetches file contents on demand.
     `persist-credentials: false` keeps the job token out of the git config of a checkout whose
     pull request code `plan` then runs; `detect` runs none of it.
@@ -125,7 +138,11 @@ def test_every_checkout_takes_the_head_the_facts_job_named():
     head = "${{ needs.facts.outputs.head-sha }}"
     # PyYAML gives the int 0, not "0".
     expected = {
-        "detect": {"ref": head, "fetch-depth": 0, "filter": "blob:none"},
+        "detect": {
+            "ref": "${{ steps.facts.outputs.head-sha }}",
+            "fetch-depth": 0,
+            "filter": "blob:none",
+        },
         "plan": {"ref": head, "persist-credentials": False},
     }
     for job_id, with_block in expected.items():
@@ -183,8 +200,8 @@ def test_the_cell_job_references_exactly_these_secrets():
     ]
 
 
-def test_the_workflow_reads_the_event_payload_nowhere():
-    """`facts` is the single producer of every pull-request fact, and a fact read from the
+def test_the_workflow_reads_the_event_payload_only_to_start_a_job():
+    """`pr-facts` produces every pull-request fact a job acts on, and a fact read from the
     payload beside it is a second producer of the same fact. This file answers to whatever
     trigger its caller declares -- a `workflow_dispatch` run's payload carries no
     `github.event.pull_request` at all, so every expression reading it renders empty, and an
@@ -192,15 +209,16 @@ def test_the_workflow_reads_the_event_payload_nowhere():
     Both fail toward a green gate over a pull request nobody planned.
 
     The shim owns the one read that has to exist -- the concurrency group, where `needs` is not
-    in scope -- so this file's count is zero outside `claim`, `defer`, `defer-auto` and `outcome`,
-    compared whole
-    rather than per expression. `claim` runs before `facts` exists and reads the dispatch's own
-    `comment_id`, which no pull request holds, and its `pr_number` only to address the
-    not-started reply; under `pull_request_target` both read empty and the job skips. `outcome`
-    reads `pr_number` only to address its reply when `facts` failed, and only for a run whose
-    `claim` validated that number. `facts` and `outcome` read `comment_id` for the claim gate's
-    bypass, which admits a run that carries none. `defer` and `defer-auto` read `action`, the
-    trigger's activity type, which no pull request fact carries.
+    in scope -- so each job's reads are compared whole rather than per expression. `claim` runs
+    before `facts` exists and reads the dispatch's own `comment_id`, which no pull request
+    holds, and its `pr_number` only to address the not-started reply; under
+    `pull_request_target` both read empty and the job skips. `outcome` reads `pr_number` only to
+    address its reply when `facts` failed, and only for a run whose `claim` validated that
+    number. `facts`, `detect` and `outcome` read `comment_id` for the claim gate's bypass, which
+    admits a run that carries none. `defer` and `defer-auto` read `action`, the trigger's
+    activity type, which no pull request fact carries. The draft flag decides only whether
+    `draft`, `defer` and `detect` start, read through `toJSON` because GitHub's `==` reads a
+    null flag equal to `false`; each started job reads its facts from `pr-facts`.
 
     Mutations: `env: { PR: ${{ github.event.pull_request.number }} }` on the `detect` job;
     `github.event.inputs.ref` added to `claim`'s `with:` or to `outcome`'s.
@@ -212,10 +230,11 @@ def test_the_workflow_reads_the_event_payload_nowhere():
     assert found == {
         "claim": ["github.event.inputs.comment_id", "github.event.inputs.pr_number"],
         "facts": ["github.event.inputs.comment_id"],
+        "draft": ["github.event.pull_request.draft"],
         "progress": [],
-        "defer": ["github.event.action"],
+        "defer": ["github.event.action", "github.event.pull_request.draft"],
         "defer-auto": ["github.event.action"],
-        "detect": [],
+        "detect": ["github.event.inputs.comment_id", "github.event.pull_request.draft"],
         "plan": [],
         "summary": [],
         "gate-hold": [],
@@ -226,29 +245,52 @@ def test_the_workflow_reads_the_event_payload_nowhere():
 #: Both gated jobs' whole `if:`, hand-written rather than read back from the file, as
 #: `test_engine_drift_workflow.py` pins drift's pair. A substring check over either survives
 #: `||` -> `&&`, which keeps every word and inverts the gate.
+#: The head-match predicate: `detect` planned the head `facts` names, and that head is known.
+#: `plan`, `summary` and `gate-hold` must carry it identically.
+HEAD_MATCH = (
+    "needs.facts.outputs.head-sha != '' && "
+    "needs.detect.outputs.head_sha == needs.facts.outputs.head-sha"
+)
 _GATED_IF = {
     "detect": (
-        "${{ !cancelled() && needs.facts.result == 'success' && needs.defer.outputs.run == '' && "
-        "(needs.facts.outputs.is-draft == 'false' || needs.facts.outputs.on-demand == 'true') }}"
+        "${{ !cancelled() && (needs.claim.outputs.state == 'owned' || "
+        "github.event.inputs.comment_id == '') && needs.defer.outputs.run == '' && "
+        "(github.event_name == 'workflow_dispatch' || "
+        "(toJSON(github.event.pull_request.draft) == 'false' && "
+        "needs.draft.result == 'skipped') || (needs.draft.result == 'success' && "
+        "needs.draft.outputs.is_draft == 'false')) }}"
     ),
     "plan": (
         "${{ !cancelled() && needs.detect.result == 'success' && "
-        "needs.detect.outputs.empty == 'false' }}"
+        f"needs.detect.outputs.empty == 'false' && {HEAD_MATCH} }}}}"
+    ),
+}
+#: Every `if:` carrying `HEAD_MATCH`, whole.
+_HEAD_MATCH_IF = {
+    "plan": _GATED_IF["plan"],
+    "summary": (
+        "${{ !cancelled() && needs.facts.outputs.head-repo != '' && "
+        "needs.facts.outputs.head-repo == github.repository && needs.defer.outputs.run == '' && "
+        f"(needs.detect.result != 'success' || ({HEAD_MATCH})) }}}}"
+    ),
+    "gate-hold": (
+        "${{ !cancelled() && (needs.summary.result == 'cancelled' || "
+        "needs.summary.result == 'failure' || (needs.summary.result == 'skipped' && "
+        f"needs.detect.result == 'success' && !({HEAD_MATCH}))) }}}}"
     ),
 }
 
 
 def test_the_detect_and_plan_jobs_carry_exactly_these_gates():
-    """Mutations, each reddening only its own case: drop `detect`'s `on-demand` clause, and a
-    `shipmate plan` on a draft skips `detect` and `plan`, so the plan a person asked for never
-    runs and gate-state writes a `failure` gate (a skipped detect under an on-demand run is not
-    the draft branch); turn either `||` into `&&`;
+    """Mutations, each reddening only its own case: drop `detect`'s `workflow_dispatch` clause,
+    and a `shipmate plan` on a draft skips `detect` and `plan`, so the plan a person asked for
+    never runs; turn any `||` into `&&`;
     invert `plan`'s `empty` comparison, and a pull request with changed stacks plans no cell
     while the gate greens over it; replace either `!cancelled()` with nothing (the implicit
     `success()` reads every ancestor, so an autoplan's skipped `claim` would skip both); drop
-    either `result == 'success'` clause (a failed `facts` or `detect` would start the next job);
-    drop `detect`'s `needs.defer.outputs.run == ''` (a ready run plans the head an earlier
-    autoplan published).
+    `plan`'s `result == 'success'` clause (a failed `detect` would start the cells); drop
+    `detect`'s claim clause (a second run of one comment plans again); drop `detect`'s
+    `needs.defer.outputs.run == ''` (a ready run plans the head an earlier autoplan published).
 
     `facts` and `summary` are absent by design: `test_claim_wiring.py` owns `facts`'s gate, and
     `test_summary_workflow_guards.py` owns `summary`'s. The job-id list there is what fails when
@@ -258,30 +300,33 @@ def test_the_detect_and_plan_jobs_carry_exactly_these_gates():
     assert {j: " ".join(jobs[j]["if"].split()) for j in _GATED_IF} == _GATED_IF
 
 
-def test_detect_and_summary_wait_for_defer():
+def test_detect_and_summary_wait_for_defer_and_draft():
     """Mutations: drop `defer` from `detect`'s `needs`; drop it from `summary`'s (either
-    then reads `needs.defer.outputs.run` as empty and plans)."""
+    then reads `needs.defer.outputs.run` as empty and plans); drop `draft` from either (its
+    result reads empty, so `detect` never starts on a draft and `summary` reads a failed draft
+    read); re-add `needs: facts` to `defer`, or `facts` to `detect`'s (each waits for
+    `facts` again)."""
     jobs = workflow_jobs(WF)
-    assert {j: jobs[j]["needs"] for j in ("defer", "detect", "summary")} == {
-        "defer": "facts",
-        "detect": ["facts", "defer"],
-        "summary": ["facts", "defer", "detect", "plan"],
+    assert {j: jobs[j].get("needs") for j in ("draft", "defer", "detect", "summary")} == {
+        "draft": None,
+        "defer": None,
+        "detect": ["claim", "draft", "defer"],
+        "summary": ["facts", "draft", "defer", "detect", "plan"],
     }
 
 
 def test_the_defer_job_is_wired_exactly():
-    """It holds the App key only for a head `summary` would admit, and only on a ready-for-review
-    autoplan. Mutations: drop the fork clause (the key reaches a fork's ready run); drop the
-    `ready_for_review` clause (every autoplan reads); drop the `is-draft` clause; pass
-    `head-sha: ${{ github.sha }}`; drop the `auto` output (`defer-auto` reads it empty and starts
-    on a published `no`)."""
+    """Only on a ready-for-review autoplan of a non-draft payload, and its first step refuses a
+    fork head before the App key is used, so the key reaches only a head `summary` would admit.
+    Mutations: drop the `pr-facts` step (a fork's ready run reaches `plan-defer`); re-add
+    `needs: facts`; drop the `ready_for_review` clause (every autoplan reads); drop the draft
+    clause; pass `head-sha: ${{ github.sha }}`; drop the `auto` output (`defer-auto` reads it
+    empty and starts on a published `no`)."""
     assert workflow_jobs(WF)["defer"] == {
-        "needs": "facts",
         "if": (
-            "${{ !cancelled() && github.event_name == 'pull_request_target' && "
-            "github.event.action == 'ready_for_review' && needs.facts.result == 'success' && "
-            "needs.facts.outputs.is-draft == 'false' && "
-            "needs.facts.outputs.head-repo == github.repository }}"
+            "${{ github.event_name == 'pull_request_target' && "
+            "github.event.action == 'ready_for_review' && "
+            "toJSON(github.event.pull_request.draft) == 'false' }}"
         ),
         "runs-on": "ubuntu-slim",
         "environment": ENGINE_ENVIRONMENT,
@@ -291,16 +336,17 @@ def test_the_defer_job_is_wired_exactly():
             "auto": "${{ steps.defer.outputs.auto }}",
         },
         "steps": [
+            {"id": "facts", "uses": local_action("pr-facts"), "with": {"refuse-fork": "true"}},
             {
                 "id": "defer",
                 "uses": local_action("plan-defer"),
                 "with": {
-                    "head-sha": "${{ needs.facts.outputs.head-sha }}",
-                    "pr-number": "${{ needs.facts.outputs.pr-number }}",
+                    "head-sha": "${{ steps.facts.outputs.head-sha }}",
+                    "pr-number": "${{ steps.facts.outputs.pr-number }}",
                     "app-id": "${{ vars.SHIPMATE_APP_ID }}",
                     "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
                 },
-            }
+            },
         ],
     }
 
@@ -356,3 +402,223 @@ def test_the_defer_auto_job_is_wired_exactly():
         ],
     }
     assert WF.read_text(encoding="utf-8").count(_DEFER_AUTO_WHY) == 1
+
+
+def test_the_draft_job_is_wired_exactly():
+    """It re-reads only a draft payload's flag, on an autoplan, and a failed or unreadable read
+    fails it with no output rather than keeping the payload's `true`. Mutations: drop
+    `strict-draft`; drop the `toJSON` draft clause (every autoplan waits for the API read);
+    `permissions: {}` (the read fails); bind `shipmate-engine`."""
+    assert workflow_jobs(WF)["draft"] == {
+        "if": (
+            "${{ github.event_name == 'pull_request_target' && "
+            "toJSON(github.event.pull_request.draft) == 'true' }}"
+        ),
+        "runs-on": "ubuntu-slim",
+        "permissions": {"pull-requests": "read"},
+        "outputs": {"is_draft": "${{ steps.facts.outputs.is-draft }}"},
+        "steps": [
+            {"id": "facts", "uses": local_action("pr-facts"), "with": {"strict-draft": "true"}}
+        ],
+    }
+
+
+def test_plan_summary_and_gate_hold_carry_one_head_match():
+    """The three `if:`s, whole, each built on the one hand-written `HEAD_MATCH`. Mutations: drop
+    `head-sha != ''` from any one; drop the head-match clause from `summary`; turn
+    `gate-hold`'s `!(...)` into `(...)`."""
+    jobs = workflow_jobs(WF)
+    assert {j: " ".join(jobs[j]["if"].split()) for j in _HEAD_MATCH_IF} == _HEAD_MATCH_IF
+
+
+#: An autoplan of a non-draft payload: `claim` and `draft` skipped, nothing deferred.
+_AUTOPLAN = {
+    "cancelled()": False,
+    "github.event_name": "pull_request_target",
+    "github.event.action": "synchronize",
+    "github.event.pull_request.draft": False,
+    "github.event.inputs.comment_id": None,
+    "needs.claim.outputs.state": "",
+    "needs.defer.outputs.run": "",
+    "needs.draft.result": "skipped",
+    "needs.draft.outputs.is_draft": "",
+}
+#: A draft payload: `draft` ran and re-read the flag.
+_DRAFT = {**_AUTOPLAN, "github.event.pull_request.draft": True}
+#: A commented plan whose claim this run owns. A dispatch carries no pull request payload.
+_COMMENTED = {
+    **_AUTOPLAN,
+    "github.event_name": "workflow_dispatch",
+    "github.event.pull_request.draft": None,
+    "github.event.inputs.comment_id": "42",
+    "needs.claim.outputs.state": "owned",
+}
+
+
+@pytest.mark.parametrize(
+    ("ctx", "expected"),
+    [
+        pytest.param(_AUTOPLAN, True, id="non-draft"),
+        pytest.param({**_AUTOPLAN, "github.event.pull_request.draft": None}, False, id="null"),
+        pytest.param(
+            {**_DRAFT, "needs.draft.result": "success", "needs.draft.outputs.is_draft": "false"},
+            True,
+            id="draft-read-ready",
+        ),
+        pytest.param(
+            {**_DRAFT, "needs.draft.result": "success", "needs.draft.outputs.is_draft": "true"},
+            False,
+            id="draft-read-draft",
+        ),
+        pytest.param({**_DRAFT, "needs.draft.result": "failure"}, False, id="draft-read-failed"),
+        pytest.param({**_DRAFT, "needs.draft.result": "success"}, False, id="draft-read-empty"),
+        pytest.param({**_AUTOPLAN, "needs.draft.result": "failure"}, False, id="non-draft-failed"),
+        pytest.param(_COMMENTED, True, id="dispatch-owned"),
+        pytest.param({**_COMMENTED, "needs.claim.outputs.state": "taken"}, False, id="taken"),
+        pytest.param({**_AUTOPLAN, "needs.defer.outputs.run": "9"}, False, id="deferred"),
+    ],
+)
+def test_detect_starts_on_these_runs(ctx, expected):
+    """`detect`'s `if:`, evaluated with GitHub's loose `==`. Mutation: compare
+    `github.event.pull_request.draft == false` instead of through `toJSON` -- `null` red,
+    because GitHub reads a null flag equal to `false`."""
+    assert evaluate(workflow_jobs(WF)["detect"]["if"], ctx) is expected
+
+
+@pytest.mark.parametrize(
+    ("ctx", "expected"),
+    [
+        pytest.param({**_AUTOPLAN, "github.event.action": "ready_for_review"}, True, id="ready"),
+        pytest.param(
+            {
+                **_AUTOPLAN,
+                "github.event.action": "ready_for_review",
+                "github.event.pull_request.draft": None,
+            },
+            False,
+            id="null",
+        ),
+        pytest.param(_AUTOPLAN, False, id="push"),
+        pytest.param(_COMMENTED, False, id="dispatch"),
+    ],
+)
+def test_defer_starts_only_on_a_ready_click_from_the_payload(ctx, expected):
+    """It names an earlier run of the head from the payload alone, with no wait for `facts`.
+    Mutation: compare `github.event.pull_request.draft == false` -- `null` red."""
+    assert evaluate(workflow_jobs(WF)["defer"]["if"], ctx) is expected
+
+
+_DRAFT_TEXT = (
+    "could not re-read whether the pull request is a draft; push again or comment shipmate plan"
+)
+
+
+def _summary_inputs(ctx):
+    """`summary`'s `is-draft`, `detect-result` and `detect-refusal` inputs, evaluated."""
+    step = step_using(WF, "summary", "actions/summary")["with"]
+    return tuple(evaluate(step[k], ctx) for k in ("is-draft", "detect-result", "detect-refusal"))
+
+
+def _draft_read(result, is_draft="", *, facts="false", detect="success", refusal=""):
+    return {
+        "needs.draft.result": result,
+        "needs.draft.outputs.is_draft": is_draft,
+        "needs.facts.outputs.is-draft": facts,
+        "needs.detect.result": detect,
+        "needs.detect.outputs.refusal": refusal,
+    }
+
+
+@pytest.mark.parametrize(
+    ("ctx", "expected"),
+    [
+        pytest.param(_draft_read("skipped"), ("false", "success", ""), id="skipped"),
+        pytest.param(
+            _draft_read("skipped", detect="failure", refusal="fmt"),
+            ("false", "failure", "fmt"),
+            id="skipped-refused",
+        ),
+        pytest.param(
+            _draft_read("success", "true", detect="skipped"),
+            ("true", "skipped", ""),
+            id="draft-ready-after-read",
+        ),
+        pytest.param(
+            _draft_read("success", "false", facts="true"),
+            ("false", "success", ""),
+            id="draft-read-ready",
+        ),
+        pytest.param(
+            _draft_read("failure", facts="true", detect="skipped"),
+            ("", "failure", _DRAFT_TEXT),
+            id="failure",
+        ),
+        pytest.param(
+            _draft_read("cancelled", detect="skipped"),
+            ("", "failure", _DRAFT_TEXT),
+            id="cancelled",
+        ),
+        pytest.param(
+            _draft_read("success", detect="skipped"),
+            ("", "failure", _DRAFT_TEXT),
+            id="success-empty",
+        ),
+    ],
+)
+def test_summary_follows_the_draft_read_and_fails_closed_without_one(ctx, expected):
+    """`draft-ready-after-read`: a ready click between the `draft` and `facts` reads; `summary`
+    follows `draft` (a draft hold), never `facts`. A `draft` that ran and left no answer is a
+    failed detect with its own refusal. Mutations: the positive `D && refusal || text` form of
+    `detect-refusal` (`skipped` red: an empty refusal falls through to the draft text);
+    `is-draft` falling back to `facts` on a failed `draft` (`failure` red); `is-draft` reading
+    `facts` first (`draft-ready-after-read` red)."""
+    assert _summary_inputs(ctx) == expected
+
+
+_SHA_A, _SHA_B = "a" * 40, "b" * 40
+
+
+@pytest.mark.parametrize(
+    ("facts_head", "detect_head", "publishes"),
+    [
+        pytest.param("", "", False, id="both-empty"),
+        pytest.param(_SHA_A, "", False, id="detect-empty"),
+        pytest.param("", _SHA_A, False, id="facts-empty"),
+        pytest.param(_SHA_A, _SHA_A, True, id="equal"),
+        pytest.param(_SHA_A, _SHA_B, False, id="different"),
+    ],
+)
+def test_only_the_head_both_jobs_read_publishes(facts_head, detect_head, publishes):
+    """A commanded plan whose head moved between `facts` and `detect`, or a re-run of failed
+    jobs whose `facts` names a newer head than the carried `detect`: no cell plans, `summary`
+    skips, `gate-hold` runs with its two gate steps skipped, so only its plan run check ending
+    runs (on `facts`' head), and `outcome` replies. Mutations: drop `head-sha != ''` from
+    `plan`'s `if:` (`both-empty` red); drop the head-match clause from `summary`'s
+    (`different` red); drop `gate-hold`'s skipped-summary clause (`different` red)."""
+    jobs = workflow_jobs(WF)
+    ctx = {
+        **_COMMENTED,
+        "github.repository": "acme/demo",
+        "needs.facts.outputs.head-repo": "acme/demo",
+        "needs.facts.outputs.head-sha": facts_head,
+        "needs.facts.outputs.on-demand": "true",
+        "needs.facts.result": "success",
+        "needs.detect.result": "success",
+        "needs.detect.outputs.empty": "false",
+        "needs.detect.outputs.head_sha": detect_head,
+    }
+    plans, summarizes = (evaluate(jobs[j]["if"], ctx) for j in ("plan", "summary"))
+    ctx |= {
+        "needs.summary.result": "success" if summarizes else "skipped",
+        "needs.summary.outputs.superseded": "",
+        "needs.summary.outputs.upsert": "created" if summarizes else "",
+    }
+    holds = evaluate(jobs["gate-hold"]["if"], ctx)
+    gate_steps = [evaluate(s["if"], ctx) for s in jobs["gate-hold"]["steps"][:2]]
+    assert (plans, summarizes, holds, gate_steps, evaluate(jobs["outcome"]["if"], ctx)) == (
+        publishes,
+        publishes,
+        not publishes,
+        [False, False],
+        not publishes,
+    )

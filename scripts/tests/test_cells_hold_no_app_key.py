@@ -46,7 +46,7 @@ STAGE = WORKFLOWS / "stage.yml"
 PLAN_WF = WORKFLOWS / "plan.yml"
 #: Every job in plan.yml that runs repository content. The key holders are absent: they hold
 #: the key, and none checks anything out.
-UNTRUSTED_PLAN_JOBS = ("facts", "detect", "plan")
+UNTRUSTED_PLAN_JOBS = ("facts", "draft", "detect", "plan")
 #: Every job in plan.yml that references the App key, hand-written.
 PLAN_KEY_HOLDERS = (
     "claim",
@@ -126,9 +126,10 @@ def test_the_cell_workflow_reaches_the_app_key_only_in_these_steps():
 @pytest.mark.parametrize("job_id", UNTRUSTED_PLAN_JOBS)
 def test_plan_workflow_untrusted_jobs_never_reach_the_app_key(job_id):
     """plan.yml declares the App key so its `summary` job can mint. Declaring it puts the secret
-    in the file's scope, and the three untrusted jobs must not reference it -- by an `env:`
+    in the file's scope, and the untrusted jobs must not reference it -- by an `env:`
     value, a `with:` value or a `run:` body. Two of them check out and execute pull-request
-    content; `facts` checks nothing out, but it runs on the same untrusted side of the file.
+    content; `facts` and `draft` check nothing out, but run on the same untrusted side of the
+    file.
 
     Mutation: add `env: { K: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }} }` to the `plan` job.
     """

@@ -2,8 +2,8 @@ name: plan
 on:
   workflow_call:
     inputs:
-      # `detect`, the plan cells and `summary` take it; `claim`, `facts`, `progress`, `defer`,
-      # `defer-auto`, `gate-hold` and `outcome` run on ubuntu-slim.
+      # `detect`, the plan cells and `summary` take it; `claim`, `facts`, `draft`, `progress`,
+      # `defer`, `defer-auto`, `gate-hold` and `outcome` run on ubuntu-slim.
       runs_on: { required: false, default: ubuntu-26.04-arm, type: string }
     secrets:
       # All `required: false`, for apply.yml's reason: `summary` binds `shipmate-engine` and the
@@ -42,9 +42,9 @@ jobs:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # One producer for every pull-request fact below, and its own job rather than `detect`'s first
-  # step: `detect` can fail on a fmt check or stale codegen, and `summary` must still be told which
-  # head to gate -- an empty `head-repo` there refuses, turning a failing gate into no gate at all.
+  # The producer of the facts `summary` publishes on. `detect` reads its own beside this job, and
+  # `plan` and `summary` publish only when both name one head. Its own job: `detect` can fail on a
+  # fmt check or stale codegen, and `summary` must still be told which head to gate.
   facts:
     needs: [claim]
     # A status function, so a skipped `claim` does not skip this job; a failed one gates it closed.
@@ -65,6 +65,21 @@ jobs:
     steps:
       - id: facts
         uses: $/actions/pr-facts
+
+  # Re-reads a draft payload's flag for `detect` and `summary`, so a ready click after the push
+  # plans. A failed or unreadable read writes no `is_draft`, which `summary` turns into a failure.
+  # `toJSON`: GitHub's `==` reads a null flag equal to `false`.
+  draft:
+    if: ${{ github.event_name == 'pull_request_target' && toJSON(github.event.pull_request.draft) == 'true' }}
+    runs-on: ubuntu-slim
+    permissions:
+      pull-requests: read
+    outputs:
+      is_draft: ${{ steps.facts.outputs.is-draft }}
+    steps:
+      - id: facts
+        uses: $/actions/pr-facts
+        with: { strict-draft: "true" }
 
   # Shows a dispatched plan of a same-repository head as the `shipmate / plan run` check, whose
   # job checks attach to the dispatch ref. Display only: nothing waits for it, so it adds no hop
@@ -88,9 +103,9 @@ jobs:
 
   # A ready-for-review run races the push run of the same head. When that run already planned and
   # published the head, this job names it, and `detect` and `summary` skip rather than plan twice.
+  # Its first step fails a fork head before the App key is used; `detect` then refuses it too.
   defer:
-    needs: facts
-    if: ${{ !cancelled() && github.event_name == 'pull_request_target' && github.event.action == 'ready_for_review' && needs.facts.result == 'success' && needs.facts.outputs.is-draft == 'false' && needs.facts.outputs.head-repo == github.repository }}
+    if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'ready_for_review' && toJSON(github.event.pull_request.draft) == 'false' }}
     runs-on: ubuntu-slim
     environment: { name: shipmate-engine, deployment: false }
     permissions: {}
@@ -98,11 +113,14 @@ jobs:
       run: ${{ steps.defer.outputs.run }}
       auto: ${{ steps.defer.outputs.auto }}
     steps:
+      - id: facts
+        uses: $/actions/pr-facts
+        with: { refuse-fork: "true" }
       - id: defer
         uses: $/actions/plan-defer
         with:
-          head-sha: ${{ needs.facts.outputs.head-sha }}
-          pr-number: ${{ needs.facts.outputs.pr-number }}
+          head-sha: ${{ steps.facts.outputs.head-sha }}
+          pr-number: ${{ steps.facts.outputs.pr-number }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
@@ -133,14 +151,17 @@ jobs:
           auto-change: ${{ needs.defer.outputs.auto }}
 
   detect:
-    needs: [facts, defer]
-    # Autoplan skips drafts; `shipmate plan` on a draft is an explicit request and plans it. The
-    # implicit `success()` reads every ancestor, the skipped `claim` of an autoplan included.
-    if: ${{ !cancelled() && needs.facts.result == 'success' && needs.defer.outputs.run == '' && (needs.facts.outputs.is-draft == 'false' || needs.facts.outputs.on-demand == 'true') }}
+    needs: [claim, draft, defer]
+    # Autoplan skips drafts, on `draft`'s answer when it ran; `shipmate plan` on a draft is an
+    # explicit request and plans it. The implicit `success()` reads every ancestor, the skipped
+    # `claim` of an autoplan included. A failed `defer` (a fork) leaves `run` empty: this job refuses.
+    if: ${{ !cancelled() && (needs.claim.outputs.state == 'owned' || github.event.inputs.comment_id == '') && needs.defer.outputs.run == '' && (github.event_name == 'workflow_dispatch' || (toJSON(github.event.pull_request.draft) == 'false' && needs.draft.result == 'skipped') || (needs.draft.result == 'success' && needs.draft.outputs.is_draft == 'false')) }}
     runs-on: ${{ inputs.runs_on }}
     permissions:
       contents: read
+      pull-requests: read
     outputs:
+      head_sha: ${{ steps.facts.outputs.head-sha }}
       matrix: ${{ steps.matrix.outputs.matrix }}
       empty: ${{ steps.matrix.outputs.empty }}
       count: ${{ steps.matrix.outputs.count }}
@@ -156,12 +177,16 @@ jobs:
       behind: ${{ steps.matrix.outputs.behind }}
       tools: ${{ steps.setup.outputs.tools }}
     steps:
+      # Before the checkout: a fork head is refused before any of its content is fetched.
+      - id: facts
+        uses: $/actions/pr-facts
+        with: { refuse-fork: "true" }
       # Both triggers check out something else by default -- the base branch under
       # `pull_request_target`, the dispatch ref under `workflow_dispatch`. Naming the head SHA is
       # what makes this a plan of the pull request.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.facts.outputs.head-sha }}
+          ref: ${{ steps.facts.outputs.head-sha }}
           # Full history for the `--changed` and tag-loss diffs; file contents are fetched only
           # when a diff or read needs them, so the history costs commits and trees, not blobs.
           fetch-depth: 0
@@ -169,15 +194,15 @@ jobs:
       - id: setup
         uses: $/actions/setup
         with: { tofu: "false", resolve: "true" }
-      # Before the `hcl-check` step, not after: this step is where a fork's pull request is
-      # refused, and `terramate fmt`/`generate` evaluate the checked-out HCL.
+      # Before the `hcl-check` step, not after: this step refuses a fork's pull request too, and
+      # `terramate fmt`/`generate` evaluate the checked-out HCL.
       - id: matrix
         uses: $/actions/build-matrix
         with:
-          base-sha: ${{ needs.facts.outputs.base-sha }}
-          base-ref: ${{ needs.facts.outputs.base-ref }}
-          head-repo: ${{ needs.facts.outputs.head-repo }}
-          head-sha: ${{ needs.facts.outputs.head-sha }}
+          base-sha: ${{ steps.facts.outputs.base-sha }}
+          base-ref: ${{ steps.facts.outputs.base-ref }}
+          head-repo: ${{ steps.facts.outputs.head-repo }}
+          head-sha: ${{ steps.facts.outputs.head-sha }}
           github-vars: ${{ toJSON(vars) }}
           tools: ${{ steps.setup.outputs.tools }}
       - id: checks
@@ -185,7 +210,9 @@ jobs:
 
   plan:
     needs: [facts, detect]
-    if: ${{ !cancelled() && needs.detect.result == 'success' && needs.detect.outputs.empty == 'false' }}
+    # The head-match clause, identical in `summary` and `gate-hold`: the cells check out the head
+    # `facts` names, so they plan only the matrix `detect` built from that head.
+    if: ${{ !cancelled() && needs.detect.result == 'success' && needs.detect.outputs.empty == 'false' && needs.facts.outputs.head-sha != '' && needs.detect.outputs.head_sha == needs.facts.outputs.head-sha }}
     runs-on: ${{ inputs.runs_on }}
     permissions:
       contents: read
@@ -223,15 +250,17 @@ jobs:
 
   # Holds the App key, as `claim`, `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` do.
   # None checks anything out, so `pull_request_target` runs no consumer content here. Its own `if:`
-  # decides trust, reading only `facts`, the one producer of pull-request facts.
+  # decides trust from `facts`, and publishes only a `detect` that planned `facts`' head.
   summary:
-    needs: [facts, defer, detect, plan]
+    needs: [facts, draft, defer, detect, plan]
     # The fork clause yields to no trigger; it alone guards App-key exposure over fork-authored
     # content. A draft is not skipped here: `detect` skips it, and gate-state writes the gate
     # pending with the reason, so the pull request says why nothing was planned.
     if: >-
       ${{ !cancelled() && needs.facts.outputs.head-repo != '' &&
-      needs.facts.outputs.head-repo == github.repository && needs.defer.outputs.run == '' }}
+      needs.facts.outputs.head-repo == github.repository && needs.defer.outputs.run == '' &&
+      (needs.detect.result != 'success' || (needs.facts.outputs.head-sha != '' &&
+      needs.detect.outputs.head_sha == needs.facts.outputs.head-sha)) }}
     runs-on: ${{ inputs.runs_on }}
     # One gate writer per head at a time, across the plan, apply and deploy runs; up to 100 wait.
     # An arrival at a full queue is cancelled, and `gate-hold` then holds the gate.
@@ -285,13 +314,16 @@ jobs:
           pr-number: ${{ needs.facts.outputs.pr-number }}
           head-sha: ${{ needs.facts.outputs.head-sha }}
           head-ref: ${{ needs.facts.outputs.head-ref }}
-          detect-result: ${{ needs.detect.result }}
-          detect-refusal: ${{ needs.detect.outputs.refusal }}
+          # A `draft` that ran and left no answer fails `detect`. The negated form, so an empty
+          # `refusal` never falls through to the draft text.
+          detect-result: ${{ !(needs.draft.result == 'skipped' || (needs.draft.result == 'success' && needs.draft.outputs.is_draft != '')) && 'failure' || needs.detect.result }}
+          detect-refusal: ${{ !(needs.draft.result == 'skipped' || (needs.draft.result == 'success' && needs.draft.outputs.is_draft != '')) && 'could not re-read whether the pull request is a draft; push again or comment shipmate plan' || needs.detect.outputs.refusal }}
           plan-result: ${{ needs.plan.result }}
           planned-cells: ${{ needs.detect.outputs.count }}
           planned-cell-names: ${{ needs.detect.outputs.cells }}
           on-demand: ${{ needs.facts.outputs.on-demand }}
-          is-draft: ${{ needs.facts.outputs.is-draft }}
+          # `draft`'s answer when it ran, the one `detect` started on; `facts` only when it did not.
+          is-draft: ${{ needs.draft.result == 'skipped' && needs.facts.outputs.is-draft || needs.draft.outputs.is_draft }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
           github-vars: ${{ toJSON(vars) }}
@@ -311,7 +343,7 @@ jobs:
         if: ${{ steps.summary.outputs.auto-change == 'no' }}
         run: "true"
       # The plan run check's finisher while this job succeeds; `gate-hold` finishes it when this
-      # job failed or was cancelled. Display only, so it never fails the job.
+      # job failed, was cancelled or skipped on a head mismatch. Display only, so it never fails.
       - name: End the plan run check
         if: ${{ github.event_name == 'workflow_dispatch' && needs.facts.result == 'success' && needs.facts.outputs.head-repo != '' && needs.facts.outputs.head-repo == github.repository }}
         uses: $/actions/apply-run-check
@@ -329,10 +361,11 @@ jobs:
 
   # Holds the gate when `summary` was cancelled, or ends this run's publish hold when it failed,
   # outside the group, since either write only closes the gate. A `summary` its fork `if:`
-  # refused or `defer` skipped is `skipped`, so this job never holds the App key for it.
+  # refused or `defer` skipped is `skipped` beside a refused or skipped `detect`, so this job never
+  # holds the App key for it. A `summary` skipped on a head mismatch runs only the last step.
   gate-hold:
-    needs: [facts, summary]
-    if: ${{ !cancelled() && (needs.summary.result == 'cancelled' || needs.summary.result == 'failure') }}
+    needs: [facts, detect, summary]
+    if: ${{ !cancelled() && (needs.summary.result == 'cancelled' || needs.summary.result == 'failure' || (needs.summary.result == 'skipped' && needs.detect.result == 'success' && !(needs.facts.outputs.head-sha != '' && needs.detect.outputs.head_sha == needs.facts.outputs.head-sha))) }}
     runs-on: ubuntu-slim
     environment: { name: shipmate-engine, deployment: false }
     permissions: {}
@@ -355,7 +388,7 @@ jobs:
           end-description: >-
             re-plan this pull request (comment shipmate plan or push): its plan summary failed
             before it published
-      # `summary`'s finisher did not run: its job failed or was cancelled, and the gate is held.
+      # `summary`'s finisher did not run: its job failed, was cancelled or skipped on a head mismatch.
       - name: End the plan run check
         if: ${{ always() && github.event_name == 'workflow_dispatch' && needs.facts.result == 'success' && needs.facts.outputs.head-repo != '' && needs.facts.outputs.head-repo == github.repository }}
         uses: $/actions/apply-run-check
