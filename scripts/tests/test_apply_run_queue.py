@@ -46,13 +46,14 @@ RUN_JOB = {
 }
 
 
-#: The whole `workflow_call.outputs` of `apply-run.yml`. Each reads empty when the call was
+#: The whole `workflow_call.outputs` of `apply-run.yml`. `posted` is `summary`'s, or else a
+#: one-cell run's `save` posted it. Each reads empty when the call was
 #: cancelled while it waited in the queue, and a job's values read empty when it never ran.
 APPLY_RUN_OUTPUTS = {
     "admitted": {"value": "${{ jobs.review.outputs.admitted }}"},
     "review_result": {"value": "${{ jobs.review.result }}"},
     "unbound": {"value": "${{ jobs.review.outputs.unbound }}"},
-    "posted": {"value": "${{ jobs.summary.outputs.posted }}"},
+    "posted": {"value": "${{ jobs.summary.outputs.posted || jobs.waves.outputs.posted }}"},
     "summary_result": {"value": "${{ jobs.summary.result }}"},
     "run_cancelled": {
         "value": (
@@ -97,7 +98,8 @@ def test_no_apply_yml_job_sits_in_a_concurrency_group():
 
 def test_apply_run_exports_exactly_these_outputs():
     """Mutations: drop `jobs.lock.result == 'cancelled'` from `run_cancelled` -- red; read
-    `posted` from `jobs.review` -- red; drop `admitted` -- red."""
+    `posted` from `jobs.review` -- red; read `posted` from `jobs.summary` only, so a one-cell
+    run's `save` comment draws `outcome`'s no-result reply -- red; drop `admitted` -- red."""
     assert workflow_yaml("apply-run.yml")["on"]["workflow_call"]["outputs"] == APPLY_RUN_OUTPUTS
 
 

@@ -2,6 +2,8 @@ import io
 import json
 import pathlib
 import re
+import subprocess
+import sys
 
 import pytest
 import test_cell_lock as tcl
@@ -3437,3 +3439,201 @@ def test_a_skipped_environment_after_an_attempted_cell_points_at_its_line():
         "⚪ prod: skipped, waits on dev-eu (a cell of it does not apply this run; see its line "
         "below)"
     )
+
+
+_READY_CHECK = "shipmate / apply / dev-eu / stacks/app"
+_READY_MISS = "::notice::summary posts the result comment: "
+_READY_SUMMARIES = (_cell(),)
+_READY_CHECKS = (_check(_READY_CHECK),)
+_READY_REPORT = pathlib.Path("apply-report/report.json")
+
+
+def _ready(
+    monkeypatch,
+    tmp_path,
+    capsys,
+    *,
+    cells='[{"stack": "stacks/app", "environment": "dev-eu"}]',
+    summaries=_READY_SUMMARIES,
+    report=None,
+    checks=_READY_CHECKS,
+):
+    """(exit code, stdout) of `ready` over a fixture that is ready unless a keyword changes one
+    piece of it. `report` None writes the complete report; `report=False` writes none."""
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("CELLS", raising=False)
+    (tmp_path / "cells").mkdir()
+    for i, summary in enumerate(summaries):
+        _write_cell(tmp_path / "cells", summary["environment"], f"s{i}", summary)
+    if report is not False:
+        (tmp_path / "apply-report").mkdir()
+        (tmp_path / "apply-report" / "report.json").write_text(
+            json.dumps({"complete": True} if report is None else report), encoding="utf-8"
+        )
+    (tmp_path / "checks.jsonl").write_text("\n".join(_jsonl(*checks)), encoding="utf-8")
+    monkeypatch.setenv("SHIPMATE_CELLS", cells)
+    monkeypatch.setenv("SHIPMATE_CHECKS", "checks.jsonl")
+    monkeypatch.setenv("SHIPMATE_REPORT_PATH", "apply-report/report.json")
+    monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
+    try:
+        ac.ready()
+        code = 0
+    except SystemExit as exc:
+        code = exc.code
+    return code, capsys.readouterr().out
+
+
+def test_ready_passes_on_complete_evidence(monkeypatch, tmp_path, capsys):
+    """One cell, its summary applied, its App check completed `success`, a complete report."""
+    assert _ready(monkeypatch, tmp_path, capsys) == (0, "")
+
+
+@pytest.mark.parametrize("status", ["in_progress", "queued"])
+def test_ready_waits_on_a_check_not_yet_completed(monkeypatch, tmp_path, capsys, status):
+    """Exit 3 is the one miss the action re-reads after 3 s."""
+    checks = (_check(_READY_CHECK, status=status, conclusion=None),)
+    assert _ready(monkeypatch, tmp_path, capsys, checks=checks) == (
+        3,
+        f"{_READY_MISS}{_READY_CHECK} is {status}\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("checks", "miss"),
+    [
+        pytest.param(
+            (_check(_READY_CHECK, conclusion="failure"),),
+            f"{_READY_CHECK} is completed failure",
+            id="failure",
+        ),
+        # Mutation: wait on any status but `completed` -- red.
+        pytest.param(
+            (_check(_READY_CHECK, status="waiting", conclusion=None),),
+            f"{_READY_CHECK} is waiting None",
+            id="waiting",
+        ),
+        # Mutation: judge the check with `ag.done_names`, which accepts `neutral` -- red.
+        pytest.param(
+            (_check(_READY_CHECK, run_id=1), _check(_READY_CHECK, conclusion="neutral", run_id=2)),
+            f"{_READY_CHECK} is completed neutral",
+            id="latest-neutral",
+        ),
+        # Mutation: read the checks with `ag.parse_jsonl` instead of `ag.app_runs` -- red.
+        pytest.param(
+            (_check(_READY_CHECK, app_id=999),),
+            f"no App check {_READY_CHECK}",
+            id="other-app",
+        ),
+    ],
+)
+def test_ready_refuses_a_check_that_is_not_our_success(monkeypatch, tmp_path, capsys, checks, miss):
+    assert _ready(monkeypatch, tmp_path, capsys, checks=checks) == (1, f"{_READY_MISS}{miss}\n")
+
+
+@pytest.mark.parametrize(
+    ("summaries", "miss"),
+    [
+        # Mutation: read the first summary when one or more arrived -- the first is the ready
+        # cell's, so red.
+        pytest.param(
+            (_cell(), _cell(stack="stacks/db")), "2 cell summaries arrived, not one", id="two"
+        ),
+        pytest.param((), "0 cell summaries arrived, not one", id="none"),
+        pytest.param(
+            (_cell(stack="stacks/db"),),
+            "the cell summary reads dev-eu / stacks/db applied, not dev-eu / stacks/app applied",
+            id="other-cell",
+        ),
+        # Mutation: drop `command_data` from the summary cause -- the newline starts a second
+        # workflow command, red.
+        pytest.param(
+            (_cell(stack="x\n::error::y"),),
+            (
+                "the cell summary reads dev-eu / x%0A::error::y applied, "
+                "not dev-eu / stacks/app applied"
+            ),
+            id="escaped",
+        ),
+        pytest.param(
+            (_cell(result="failed"),),
+            "the cell summary reads dev-eu / stacks/app failed, not dev-eu / stacks/app applied",
+            id="failed",
+        ),
+    ],
+)
+def test_ready_refuses_any_summary_set_but_the_cells_applied_one(
+    monkeypatch, tmp_path, capsys, summaries, miss
+):
+    assert _ready(monkeypatch, tmp_path, capsys, summaries=summaries) == (
+        1,
+        f"{_READY_MISS}{miss}\n",
+    )
+
+
+@pytest.mark.parametrize(
+    ("report", "miss"),
+    [
+        pytest.param({}, "it is incomplete, and detect named no error", id="placeholder"),
+        # Mutation: replace `read_report` with a non-empty-object check -- red.
+        pytest.param(
+            {"complete": True, "excluded_envs": "dev-eu"},
+            "excluded_envs is not a JSON list",
+            id="partial",
+        ),
+        pytest.param(
+            False,
+            f"[Errno 2] No such file or directory: {str(_READY_REPORT)!r}",
+            id="missing",
+        ),
+    ],
+)
+def test_ready_refuses_a_report_the_render_would_not_read(
+    monkeypatch, tmp_path, capsys, report, miss
+):
+    """One notice, no warning: `read_report`'s own warning names the cause inside it."""
+    assert _ready(monkeypatch, tmp_path, capsys, report=report) == (
+        1,
+        f"{_READY_MISS}could not read the detect report ({miss})\n",
+    )
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        "",
+        "[]",
+        (
+            '[{"stack": "stacks/app", "environment": "dev-eu"}, '
+            '{"stack": "stacks/db", "environment": "dev-eu"}]'
+        ),
+        # A set would read this as one cell.
+        (
+            '[{"stack": "stacks/app", "environment": "dev-eu"}, '
+            '{"stack": "stacks/app", "environment": "dev-eu"}]'
+        ),
+    ],
+)
+def test_ready_refuses_any_cell_count_but_one(monkeypatch, tmp_path, capsys, cells):
+    assert _ready(monkeypatch, tmp_path, capsys, cells=cells) == (
+        1,
+        f"{_READY_MISS}SHIPMATE_CELLS does not hold exactly one cell\n",
+    )
+
+
+def test_an_unknown_mode_refuses_before_rendering(tmp_path):
+    """Mutation: drop `usage` from the render's `run_annotated` -- the typo renders and exits
+    0."""
+    proc = subprocess.run(
+        [sys.executable, str(_ENGINE / "scripts" / "apply-comment"), "redy"],
+        cwd=tmp_path,
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        encoding="utf-8",
+        check=False,
+    )
+    assert (proc.returncode, proc.stdout, proc.stderr) == (
+        1,
+        "",
+        "::error::usage: apply-comment [ready]\n",
+    )
+    assert not (tmp_path / "comment.md").exists()

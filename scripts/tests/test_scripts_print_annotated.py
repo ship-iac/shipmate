@@ -75,6 +75,13 @@ SCRIPTS_EXPECTED = [
 MAIN_BLOCK = "if __name__ == '__main__':\n    run_annotated(main)"
 #: Hand-written: each block that is not `MAIN_BLOCK`.
 BLOCKS = {
+    "apply-comment": (
+        "if __name__ == '__main__':\n"
+        "    if sys.argv[1:] == ['ready']:\n"
+        "        run_annotated(ready)\n"
+        "    else:\n"
+        "        run_annotated(main, usage='apply-comment [ready]')"
+    ),
     "apply-detect": "if __name__ == '__main__':\n    run_annotated(main, refusal_output=True)",
     "apply-complete": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",
     "apply-release": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",
@@ -144,7 +151,8 @@ def test_every_script_prints_its_refusal_through_run_annotated(script):
 
     Mutations: revert `apply-gate`'s block to `main()`; revert `gate-status`'s to
     `main(sys.argv[1:])`; raise `plan-cell-summary`'s argument refusal in its `__main__` block
-    again; drop `usage=` from `reply-comment`'s block; delete `waves` from `LIBRARIES`; add an
+    again; drop `usage=` from `reply-comment`'s block; replace `apply-comment`'s
+    `run_annotated(ready)` with `ready()`; delete `waves` from `LIBRARIES`; add an
     extensionless script with no block -- each red."""
     if script in LIBRARIES:
         expected = []

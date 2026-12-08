@@ -2076,7 +2076,8 @@ new head SHA: push a commit, and the plan run re-creates only the checks that
 exist now.
 
 **The gate is pending over apply checks that are all done.** An apply run's
-`summary` cancelled after it posted the result comment refreshes no gate.
+`summary` cancelled after the result comment posted, its own or a one-cell
+run's `save`'s, refreshes no gate.
 Comment `shipmate apply` again: once the command passes the apply requirements,
 its run's `summary` refreshes the gate whenever `review` succeeds and admits the
 run, even when no cell is pending (`CONTRACT.md` §Comment-ops, "The aggregate
@@ -2469,11 +2470,30 @@ reply of its own after the cancel; its `queue` job may already have posted a
 waits reply. Comment `shipmate apply` again (`CONTRACT.md` §Outcome reply).
 
 An apply run whose `summary` job was cancelled before it posted, for example
-at a full gate-writer queue for the head, also posts no apply comment. It
+at a full gate-writer queue for the head, also posts no apply comment, unless a
+one-cell run's `save` posted it (below). It
 replies `the apply run posted no result: its summary was cancelled
 before it posted a result. Its cells' results are on their apply checks.` Its
 results and its waiting cells show only on that run's page. The head's gate
 keeps its last write until the head's next gate writer writes it.
+
+A run of one cell posts its result comment from that cell's `save` job, on the
+run's first attempt, when the cell applied and its evidence is complete; its
+`summary` posts otherwise (`CONTRACT.md` §Apply result comment). When `save`
+posted and `summary` then did not succeed, for example when it was cancelled,
+`outcome` ends the run's `shipmate / apply run` check and skips its reply when
+`save`'s `posted` output reached it. When `save`'s POST landed but `posted` did
+not arrive (a lost response, a lost runner, the step's timeout), `outcome` can
+still post its reply beside the result comment.
+Whenever `save`'s `posted` output does not reach `summary` after its post
+landed, `summary` posts a second result comment: for example after a lost
+runner, after the post step stopped at its 3-minute timeout, or after a post
+that GitHub accepted but whose response was lost. After a lost runner, on a run
+with no other waiting cell, that comment's verdict reads `🔴 failed, 1 applied`
+beside `save`'s 🟢 one, because `save` and `waves` read `failure`; `summary`'s
+verdict also reflects the failed workflow result and any waiting cells. The
+cell's apply check stays `success`. A check held `State not saved`
+instead follows §`The apply step ran and its state was not saved`.
 
 The same step refuses, also before any wave:
 

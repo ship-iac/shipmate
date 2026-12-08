@@ -115,15 +115,17 @@ jobs:
   # `always()`, not `!cancelled()`: it must answer a cancelled run too, and only job-level status
   # functions see that cancel. It answers only a run whose `review` wrote `admitted`, so a run
   # cancelled while it waited in the group stays silent. Holds the App key but checks nothing out.
+  # After a posted result comment it runs only when `summary` did not succeed, to end the run check.
   outcome:
     needs: [run]
-    if: ${{ always() && needs.run.outputs.posted != 'true' && (needs.run.outputs.review_result != 'failure' || (needs.run.outputs.unbound != 'true' && !inputs.auto)) && needs.run.outputs.admitted == 'true' }}
+    if: ${{ always() && (needs.run.outputs.posted != 'true' || needs.run.outputs.summary_result != 'success') && (needs.run.outputs.review_result != 'failure' || (needs.run.outputs.unbound != 'true' && !inputs.auto)) && needs.run.outputs.admitted == 'true' }}
     runs-on: ubuntu-slim
     environment: { name: shipmate-engine, deployment: false }
     permissions: {}
     steps:
       # An output that did not arrive reads empty, never the refused text.
       - id: reply
+        if: ${{ needs.run.outputs.posted != 'true' }}
         uses: $/actions/outcome-reply
         with:
           verb: apply
@@ -136,7 +138,7 @@ jobs:
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
       # Display only: nothing reads the check, so a failure here must not fail outcome.
       - name: End the running apply check
-        if: ${{ always() && steps.reply.outputs.posted == 'true' }}
+        if: ${{ always() && (steps.reply.outputs.posted == 'true' || needs.run.outputs.posted == 'true') }}
         uses: $/actions/apply-run-check
         continue-on-error: true
         timeout-minutes: 1

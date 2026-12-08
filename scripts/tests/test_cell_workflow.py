@@ -7,12 +7,17 @@ value than the `apply` job's state output or job id; (d) lets the stage pass the
 row's environment or stack, which the concurrency group and the steps read, or another value
 than the unparsed `by_wave`, or runs the cells after a refused or cancelled `entry`; (e) lets
 `save` write the check before its state step succeeded, or after an `apply` that did not
-succeed. Whole parsed values against hand-written constants.
+succeed; (f) lets `save` post a result comment on a re-run attempt, before its check write
+succeeded, on a deploy, or outside `strict` mode, or lets `posted` read anything but that
+post's own evidence. Whole parsed values against hand-written constants; the reply payload and
+the reply steps' `if:`s are also evaluated.
 """
 
+import json
 import re
 
-from _loader import load_script, local_action, workflow_jobs
+import pytest
+from _loader import evaluate, load_script, local_action, workflow_jobs
 
 ag = load_script("apply-gate")
 
@@ -30,6 +35,7 @@ CELL_WITH = {
     "deploy": "${{ inputs.deploy }}",
     # Unparsed: an expression lookup ignores case, so `save` matches the check name exactly.
     "by_wave": "${{ needs.entry.outputs.by_wave }}",
+    "reply": "${{ inputs.reply }}",
 }
 #: The App key passes through: with an empty literal, `save` did not receive shipmate-engine's key
 #: (sample run 45911273841).
@@ -60,6 +66,20 @@ CELL_JOB = {
     "secrets": CELL_SECRETS,
 }
 
+#: Each `save` reply step's `if:`: a first attempt's applied cell whose check `save` completed.
+#: `inputs.reply` leads: GitHub short-circuits `&&`, and `fromJSON('')` fails the step.
+_REPLY_IF = (
+    "inputs.reply != '' && github.run_attempt == '1' && needs.apply.result == 'success' && "
+    "steps.complete.outcome == 'success'"
+)
+_DOWNLOAD = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
+#: The `save` steps that post a one-cell run's result comment, by name.
+REPLY_STEPS = (
+    "Download apply cell summaries for the result comment",
+    "Download the apply report for the result comment",
+    "Post the result comment of a one-cell run",
+)
+
 SAVE = {
     "needs": ["apply"],
     "if": "${{ always() }}",
@@ -67,6 +87,7 @@ SAVE = {
     "cache-mode": "write",
     "permissions": {"actions": "read"},
     "environment": {"name": "shipmate-engine", "deployment": False},
+    "outputs": {"posted": "${{ steps.reply.outputs.posted }}"},
     "steps": [
         {
             "name": "Save the cell's state",
@@ -80,6 +101,7 @@ SAVE = {
         },
         {
             "name": "Complete this cell's apply check",
+            "id": "complete",
             "if": "${{ needs.apply.result == 'success' }}",
             "uses": local_action("cell-complete"),
             "with": {
@@ -89,6 +111,51 @@ SAVE = {
                 "apply-job-id": "${{ needs.apply.outputs.job_id }}",
                 "deploy": "${{ inputs.deploy }}",
                 "pr-number": "${{ inputs.pr_number }}",
+                "app-id": "${{ vars.SHIPMATE_APP_ID }}",
+                "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
+            },
+        },
+        {
+            "name": REPLY_STEPS[0],
+            "if": f"${{{{ {_REPLY_IF} }}}}",
+            "continue-on-error": True,
+            "timeout-minutes": 1,
+            "uses": _DOWNLOAD,
+            "with": {
+                "pattern": "apply-summary.*",
+                "path": "${{ runner.temp }}/reply/cells",
+                "github-token": "${{ github.token }}",
+                "merge-multiple": False,
+            },
+        },
+        {
+            "name": REPLY_STEPS[1],
+            "if": f"${{{{ {_REPLY_IF} && fromJSON(inputs.reply).report != '' }}}}",
+            "continue-on-error": True,
+            "timeout-minutes": 1,
+            "uses": _DOWNLOAD,
+            "with": {
+                "name": "${{ fromJSON(inputs.reply).report }}",
+                "path": "${{ runner.temp }}/reply/apply-report",
+            },
+        },
+        {
+            "name": REPLY_STEPS[2],
+            "id": "reply",
+            "if": f"${{{{ {_REPLY_IF} }}}}",
+            "continue-on-error": True,
+            "timeout-minutes": 3,
+            "uses": local_action("apply-summary"),
+            "with": {
+                "dir": "${{ runner.temp }}/reply",
+                "strict": "true",
+                "pr-number": "${{ inputs.pr_number }}",
+                "head-sha": "${{ inputs.head_sha }}",
+                "environment": "${{ fromJSON(inputs.reply).environment }}",
+                "cells": "${{ toJSON(fromJSON(inputs.reply).cells) }}",
+                "detect-result": "success",
+                "results": "success",
+                "auto": "${{ fromJSON(inputs.reply).auto }}",
                 "app-id": "${{ vars.SHIPMATE_APP_ID }}",
                 "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
             },
@@ -129,7 +196,7 @@ def test_the_stage_calls_the_cell_with_one_block():
     `by_wave: ${{ toJSON(fromJSON(needs.entry.outputs.by_wave)) }}` (re-serializing merges names
     differing only in case); drop `by_wave`; the empty literal `""` for the App key, which left
     `save` without the key in sample run 45911273841; drop `!cancelled() &&` from `if:`; restore
-    `|| needs.entry.result == 'skipped' && inputs.by_wave != ''` in it."""
+    `|| needs.entry.result == 'skipped' && inputs.by_wave != ''` in it; drop `reply`."""
     assert workflow_jobs("stage.yml")["cell"] == CELL_JOB
 
 
@@ -138,7 +205,10 @@ def test_the_save_job_is_whole():
     succeeded (no status function) and only when `apply` succeeded. Mutations: `if: success()`
     on the job; bind `${{ fromJSON(inputs.cell).env_binding }}`; add an `actions/checkout`
     step; read `state` from `needs.apply.outputs.digest`; `always() &&` on the write step's
-    `if:`; drop `deploy` from its `with:`; swap the two steps."""
+    `if:`; drop `deploy` from its `with:`; swap the state step and the check write. The reply
+    steps post only on a first attempt, in `strict` mode, from files under `$RUNNER_TEMP/reply`,
+    never failing `save`: drop `github.run_attempt == '1'` from the post's `if:`; `strict: "false"`;
+    `dir: .`; drop the post's `continue-on-error`; read `posted` from `steps.complete`."""
     assert workflow_jobs("cell.yml")["save"] == SAVE
 
 
@@ -197,3 +267,93 @@ def test_the_apply_job_outputs_its_cells_state_and_its_job_id():
         {"state": "${{ steps.cell.outputs.state }}", "job_id": "${{ job.check_run_id }}"},
         local_action("apply-cell"),
     )
+
+
+_CELLS = '[{"stack":"stacks/a","environment":"dev"}]'
+_REPORT = "apply-report-1-0123456789abcdef"
+
+
+def _reply(one_cell="true", environment="", cells=_CELLS, report=_REPORT, auto=False):
+    """`apply-run.yml`'s `waves.with.reply`, evaluated as GitHub supplies its arguments."""
+    return evaluate(
+        workflow_jobs("apply-run.yml")["waves"]["with"]["reply"],
+        {
+            "needs.detect.outputs.one_cell": one_cell,
+            "inputs.environment": environment,
+            "needs.detect.outputs.cells": cells,
+            "needs.detect.outputs.report_artifact": report,
+            "inputs.auto": auto,
+        },
+    )
+
+
+_PAYLOAD = {"environment": "", "cells": json.loads(_CELLS), "report": _REPORT, "auto": False}
+
+
+@pytest.mark.parametrize(
+    ("given", "changed"),
+    [
+        ({}, {}),
+        ({"auto": True}, {"auto": True}),
+        ({"environment": 'dev"eu'}, {"environment": 'dev"eu'}),
+        ({"report": ""}, {"report": ""}),
+        ({"cells": ""}, {"cells": []}),
+    ],
+    ids=["bare", "auto", "quote", "no-report", "no-cells"],
+)
+def test_a_one_cell_run_hands_save_this_reply(given, changed):
+    """An unwritten `cells` reads `[]`, which `apply-comment ready` refuses. Mutations: drop
+    `toJSON` around `inputs.environment` (`quote` red); drop `|| '[]'` (`no-cells` red);
+    `inputs.auto` without `toJSON` (`auto` red: the evaluator's `format` takes strings only)."""
+    assert json.loads(_reply(**given)) == {**_PAYLOAD, **changed}
+
+
+@pytest.mark.parametrize("one_cell", ["false", ""])
+def test_any_other_run_hands_save_no_reply(one_cell):
+    """Mutation: drop `needs.detect.outputs.one_cell == 'true' &&` -- red."""
+    assert _reply(one_cell=one_cell) == ""
+
+
+def _reply_steps_run(attempt="1", apply="success", complete="success", **reply):
+    """Each reply step's `if:`, in `REPLY_STEPS` order, evaluated over `_reply(**reply)`."""
+    steps = {s.get("name"): s for s in workflow_jobs("cell.yml")["save"]["steps"]}
+    ctx = {
+        "inputs.reply": _reply(**reply),
+        "github.run_attempt": attempt,
+        "needs.apply.result": apply,
+        "steps.complete.outcome": complete,
+    }
+    return [evaluate(steps[name]["if"], ctx) for name in REPLY_STEPS]
+
+
+@pytest.mark.parametrize(
+    ("case", "expected"),
+    [
+        ({}, [True, True, True]),
+        ({"report": ""}, [True, False, True]),
+        ({"one_cell": "false"}, [False, False, False]),
+        ({"attempt": "2"}, [False, False, False]),
+        ({"apply": "failure"}, [False, False, False]),
+        ({"complete": "failure"}, [False, False, False]),
+    ],
+    ids=["one-cell", "no-report", "no-reply", "re-run", "apply-failed", "check-not-written"],
+)
+def test_save_posts_only_a_first_attempts_completed_one_cell_reply(case, expected):
+    """An empty `reply` (a deploy, or a run of more than one cell) skips every step before any
+    `fromJSON`, which fails on `''`. Mutations: drop `inputs.reply != '' &&` from the report
+    download's `if:` (`no-reply` red, `fromJSON('')` raises) or from the post's (`no-reply` red);
+    drop `&& fromJSON(inputs.reply).report != ''` (`no-report` red); drop
+    `github.run_attempt == '1' &&` from a download's `if:` (`re-run` red)."""
+    assert _reply_steps_run(**case) == expected
+
+
+@pytest.mark.parametrize("auto", [True, False])
+def test_the_post_reads_the_environment_cells_and_auto_of_the_run(auto):
+    """The comment says auto as `summary`'s does. Mutations: `auto: ${{ inputs.auto }}` in the
+    post's `with:` (red, not in the reply); `toJSON(inputs.environment)` for
+    `toJSON(inputs.auto)` in the payload -- red."""
+    (post,) = [s for s in workflow_jobs("cell.yml")["save"]["steps"] if s.get("id") == "reply"]
+    ctx = {"inputs.reply": _reply(environment="dev-eu", auto=auto)}
+    given = {k: evaluate(post["with"][k], ctx) for k in ("environment", "cells", "auto")}
+    given["cells"] = json.loads(given["cells"])
+    assert given == {"environment": "dev-eu", "cells": json.loads(_CELLS), "auto": auto}

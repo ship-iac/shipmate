@@ -1282,7 +1282,8 @@ which every stage passes to the cell. A repository- or organization-scoped key
 therefore makes every `apply` refuse.
 
 The cell's `save` job, in the same `cell.yml` call, binds `shipmate-engine`
-and holds the App key to complete the cell's apply check. It checks out nothing
+and holds the App key to complete the cell's apply check and, on a one-cell
+run, post the apply result comment. It checks out nothing
 and runs no pull-request code. It runs on the cell's `runs_on` runner class
 right after the cell's `apply` job ran providers and provisioners from the pull
 request on that class. On a GitHub-hosted runner each job gets a fresh machine.

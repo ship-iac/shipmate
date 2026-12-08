@@ -20,9 +20,12 @@ on:
       deploy: { required: false, type: boolean, default: false }
       # A lane's first stage only: `lock-job`, or the JSON handoff whose locks its `entry` acquires.
       lock: { required: false, type: string, default: "" }
+      # A one-cell apply run's JSON reply payload; empty on any other run.
+      reply: { required: false, type: string, default: "" }
     outputs:
       entry_refusal: { value: "${{ jobs.entry.outputs.refusal }}" }
       entry_refused_by_rule: { value: "${{ jobs.entry.outputs.refused_by_rule }}" }
+      posted: { value: "${{ jobs.cell.outputs.posted }}" }
     secrets:
       SHIPMATE_ENCRYPTION_KEY:
         required: false
@@ -140,6 +143,7 @@ jobs:
       base_sha: ${{ inputs.base_sha }}
       deploy: ${{ inputs.deploy }}
       by_wave: ${{ needs.entry.outputs.by_wave }}
+      reply: ${{ inputs.reply }}
     # Named, never `inherit`: see the `waves` job in apply-run.yml. Do not map the App key to
     # an empty literal: with "" here, `save` did not receive shipmate-engine's key (sample run
     # 45911273841).

@@ -131,7 +131,8 @@ def idle(jobs):
     told from one between its stages, and a lane not listed yet may start its next `apply` at
     any time, so either keeps the run. Any other unfinished job keeps the run: a
     `pending` cell or `summary` waits on its own concurrency group mid-run, a started `save`
-    writes the state, and a cancelled `summary` drops the apply comment and the gate refresh.
+    writes the state, and a cancelled `summary` drops the gate refresh and the apply comment
+    that a one-cell run's `save` did not post.
     An unfinished `waiters` job keeps the run too: a stale run is not cancelled while its
     `waiters` is pending, an accepted cost of a display-only job."""
     if _in_group_wait(jobs):

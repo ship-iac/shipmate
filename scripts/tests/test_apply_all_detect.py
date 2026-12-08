@@ -1022,7 +1022,7 @@ def test_main_refuses_outputs_over_the_cap_before_the_report(tmp_path, monkeypat
     with pytest.raises(SystemExit) as exc:
         _long_bare(tmp_path, monkeypatch, 130_000)
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 521039 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 521054 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert not (tmp_path / "out").exists()

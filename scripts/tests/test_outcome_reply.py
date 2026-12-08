@@ -18,6 +18,7 @@ from _loader import (
     action_steps,
     action_yaml,
     bash_only,
+    evaluate,
     read_calls,
     run_step,
     step_by,
@@ -302,14 +303,15 @@ def test_the_apply_outcome_job_is_wired_exactly():
     `run_cancelled` alone.
 
     Mutations: drop the `admitted` clause; drop `&& !inputs.auto`; drop
-    `&& needs.run.outputs.posted != 'true'`; flip the `unbound` clause's `!=` to `==`;
+    `|| needs.run.outputs.summary_result != 'success'`; flip the `unbound` clause's `!=` to `==`;
     `permissions: { pull-requests: write }`; replace `always()` with `!cancelled()`; pass
     `'true'` as `run-cancelled`. The constant pins each: the expression is never evaluated
     here."""
     assert workflow_jobs("apply.yml")["outcome"] == {
         "needs": ["run"],
         "if": (
-            "${{ always() && needs.run.outputs.posted != 'true' && "
+            "${{ always() && (needs.run.outputs.posted != 'true' || "
+            "needs.run.outputs.summary_result != 'success') && "
             "(needs.run.outputs.review_result != 'failure' || "
             "(needs.run.outputs.unbound != 'true' && !inputs.auto)) && "
             "needs.run.outputs.admitted == 'true' }}"
@@ -320,6 +322,7 @@ def test_the_apply_outcome_job_is_wired_exactly():
         "steps": [
             {
                 "id": "reply",
+                "if": "${{ needs.run.outputs.posted != 'true' }}",
                 "uses": "$/actions/outcome-reply",
                 "with": {
                     "verb": "apply",
@@ -334,7 +337,10 @@ def test_the_apply_outcome_job_is_wired_exactly():
             },
             {
                 "name": "End the running apply check",
-                "if": "${{ always() && steps.reply.outputs.posted == 'true' }}",
+                "if": (
+                    "${{ always() && (steps.reply.outputs.posted == 'true' || "
+                    "needs.run.outputs.posted == 'true') }}"
+                ),
                 "uses": "$/actions/apply-run-check",
                 "continue-on-error": True,
                 "timeout-minutes": 1,
@@ -347,6 +353,53 @@ def test_the_apply_outcome_job_is_wired_exactly():
             },
         ],
     }
+
+
+def _outcome(posted, summary_result):
+    """(`outcome` runs, its reply runs, its finish runs), evaluated for an admitted run whose
+    `review` succeeded and whose reply posts whenever it runs. The evaluator knows no
+    `always()`, so it is dropped from the job and finish conditions."""
+    job = workflow_jobs("apply.yml")["outcome"]
+    reply, finish = job["steps"]
+    ctx = {
+        "needs.run.outputs.posted": posted,
+        "needs.run.outputs.summary_result": summary_result,
+        "needs.run.outputs.review_result": "success",
+        "needs.run.outputs.unbound": "",
+        "needs.run.outputs.admitted": "true",
+        "inputs.auto": False,
+    }
+
+    def run(expr, ctx):
+        lead = "${{ always() && "
+        return bool(evaluate(expr.replace(lead, "${{ ", 1), ctx))
+
+    replies = run(reply["if"], ctx)
+    ctx["steps.reply.outputs.posted"] = "true" if replies else ""
+    return run(job["if"], ctx), replies, run(finish["if"], ctx)
+
+
+@pytest.mark.parametrize(
+    ("posted", "summary_result", "expected"),
+    [
+        # `save` posted, then `summary` never ended the run check: only `outcome` can.
+        ("true", "cancelled", (True, False, True)),
+        # `summary` ended the check itself.
+        ("true", "success", (False, False, False)),
+        # No result comment: reply, then end the check.
+        ("", "cancelled", (True, True, True)),
+    ],
+)
+def test_the_apply_outcome_ends_a_check_summary_left_open(posted, summary_result, expected):
+    """Mutations: drop `|| needs.run.outputs.summary_result != 'success'` from the job's `if:`
+    (first case); drop the job's `posted` clause (second); drop the reply step's `if:` (first);
+    flip its `!=` to `==` (first and third); drop `|| needs.run.outputs.posted == 'true'` from
+    the finish `if:` (first) -- each red."""
+    outcome = _outcome(posted, summary_result)
+    if expected[0]:
+        assert outcome == expected
+    else:
+        assert outcome[0] is False
 
 
 def test_the_plan_outcome_job_is_wired_exactly():

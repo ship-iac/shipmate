@@ -500,9 +500,9 @@ def main():
         f"head={head} cells={len(cells)} completed={len(completed)} pending={len(pending)} "
         f"{ad.lane_counts(stages)} empty={stages['empty']}"
     )
-    # deploy.yml reads no `cells`, `bindings` or `lock_in_entry`, and every output counts
-    # against the output cap.
-    del stages["cells"], stages["bindings"], stages["lock_in_entry"]
+    # deploy.yml reads no `cells`, `bindings`, `lock_in_entry` or `one_cell`, and every output
+    # counts against the output cap.
+    del stages["cells"], stages["bindings"], stages["lock_in_entry"], stages["one_cell"]
     write_outputs(
         cap_cells=len(pending),
         reserve=len(f"warm={TOOLS_WARM}\n"),

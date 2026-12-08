@@ -75,6 +75,14 @@ _LOCK_HANDOFF = (
     "toJSON(needs.review.outputs.decision), toJSON(needs.detect.outputs.decision)) || 'lock-job' }}"
 )
 _LANE_LOCK = "${{ matrix.n == 0 && inputs.lock || '' }}"
+#: `apply-run.yml`'s reply payload: a one-cell run's environment, cells, report name and auto
+#: form, for its cell's `save` to post the result comment; empty on any other run.
+_REPLY = (
+    "${{ needs.detect.outputs.one_cell == 'true' && "
+    'format(\'{{"environment":{0},"cells":{1},"report":{2},"auto":{3}}}\', '
+    "toJSON(inputs.environment), needs.detect.outputs.cells || '[]', "
+    "toJSON(needs.detect.outputs.report_artifact), toJSON(inputs.auto)) || '' }}"
+)
 
 #: Each caller's whole `waves` `with:`. The pre-merge apply passes its pull request and its lock
 #: handoff; the merge deploy passes the merged pull request with `deploy: true` and no handoff, so
@@ -89,6 +97,7 @@ EXPECTED_WAVES_WITH = {
         "provenance_run": "${{ needs.detect.outputs.provenance_run }}",
         "base_sha": "${{ needs.detect.outputs.base_sha }}",
         "lock": _LOCK_HANDOFF,
+        "reply": _REPLY,
     },
     "deploy.yml": {
         **_STAGES,
@@ -117,6 +126,7 @@ EXPECTED_LANE_WITH = {
     "levels": "${{ inputs.levels }}",
     **_CALL_PASS_THROUGH,
     "lock": "${{ inputs.lock }}",
+    "reply": "${{ inputs.reply }}",
 }
 
 #: `lane.yml`'s whole `stage` `with:`.
@@ -129,6 +139,7 @@ EXPECTED_STAGE_WITH = {
     "counts": "${{ inputs.counts }}",
     **_CALL_PASS_THROUGH,
     "lock": _LANE_LOCK,
+    "reply": "${{ inputs.reply }}",
 }
 
 _OPTIONAL = {
@@ -138,6 +149,7 @@ _OPTIONAL = {
     "base_sha": {"required": False, "type": "string", "default": ""},
     "deploy": {"required": False, "type": "boolean", "default": False},
     "lock": {"required": False, "type": "string", "default": ""},
+    "reply": {"required": False, "type": "string", "default": ""},
 }
 _REQUIRED = {
     "head_sha": {"required": True, "type": "string"},
@@ -216,27 +228,31 @@ def test_the_stage_workflows_take_no_cap():
 
 
 #: The whole `workflow_call.outputs` of the three stage workflows: `stage.yml` publishes its
-#: `entry`'s lock refusal, an acquiring entry's or a refused handoff's, and `lane.yml` and
-#: `waves.yml` pass it up.
+#: `entry`'s lock refusal, an acquiring entry's or a refused handoff's, and its cell's `posted`,
+#: and `lane.yml` and `waves.yml` pass them up.
 EXPECTED_OUTPUTS = {
     "waves.yml": {
         "entry_refusal": {"value": "${{ jobs.lane.outputs.entry_refusal }}"},
         "entry_refused_by_rule": {"value": "${{ jobs.lane.outputs.entry_refused_by_rule }}"},
+        "posted": {"value": "${{ jobs.lane.outputs.posted }}"},
     },
     "lane.yml": {
         "entry_refusal": {"value": "${{ jobs.stage.outputs.entry_refusal }}"},
         "entry_refused_by_rule": {"value": "${{ jobs.stage.outputs.entry_refused_by_rule }}"},
+        "posted": {"value": "${{ jobs.stage.outputs.posted }}"},
     },
     "stage.yml": {
         "entry_refusal": {"value": "${{ jobs.entry.outputs.refusal }}"},
         "entry_refused_by_rule": {"value": "${{ jobs.entry.outputs.refused_by_rule }}"},
+        "posted": {"value": "${{ jobs.cell.outputs.posted }}"},
     },
 }
 
 
 def test_the_stage_workflows_publish_only_these_outputs():
     """Mutations: add a `by_wave` output to `waves.yml`'s `on.workflow_call.outputs`; drop
-    `entry_refused_by_rule` from `stage.yml`'s; drop `entry_refusal` from `lane.yml`'s."""
+    `entry_refused_by_rule` from `stage.yml`'s; drop `entry_refusal` from `lane.yml`'s; read
+    `waves.yml`'s `posted` from `jobs.lane.outputs.entry_refusal`."""
     found = {w: workflow_yaml(w)["on"]["workflow_call"].get("outputs") for w in EXPECTED_INPUTS}
     assert found == EXPECTED_OUTPUTS
 
@@ -258,27 +274,30 @@ def test_no_stage_call_passes_a_cap():
     assert workflow_jobs("lane.yml")["stage"]["with"] == EXPECTED_STAGE_WITH
 
 
-#: Every job in every engine workflow calling a stage workflow: its callee and the `lock` and
-#: `deploy` it passes (`None`: not passed). A deploy takes no lock handoff; a pre-merge apply is
-#: not a deploy; `waves.yml` and `lane.yml` forward both.
+_FORWARD = "${{ inputs.reply }}"
+#: Every job in every engine workflow calling a stage workflow: its callee and the `lock`,
+#: `deploy` and `reply` it passes (`None`: not passed). A deploy takes no lock handoff and no
+#: reply; a pre-merge apply is not a deploy; `waves.yml` and `lane.yml` forward all three.
 EXPECTED_STAGE_CALLERS = {
-    ("apply-run.yml", "waves"): ("waves.yml", _LOCK_HANDOFF, None),
-    ("deploy.yml", "waves"): ("waves.yml", None, True),
-    ("waves.yml", "lane"): ("lane.yml", "${{ inputs.lock }}", "${{ inputs.deploy }}"),
-    ("lane.yml", "stage"): ("stage.yml", _LANE_LOCK, "${{ inputs.deploy }}"),
+    ("apply-run.yml", "waves"): ("waves.yml", _LOCK_HANDOFF, None, _REPLY),
+    ("deploy.yml", "waves"): ("waves.yml", None, True, None),
+    ("waves.yml", "lane"): ("lane.yml", "${{ inputs.lock }}", "${{ inputs.deploy }}", _FORWARD),
+    ("lane.yml", "stage"): ("stage.yml", _LANE_LOCK, "${{ inputs.deploy }}", _FORWARD),
 }
 
 
 def test_every_stage_workflow_call_passes_these_lock_and_deploy():
     """Found by scanning every workflow, so a new caller of `waves`, `lane` or `stage` is red
     until it is listed. Mutations: drop `deploy: true` from `deploy.yml`'s call; pass `lock`
-    in it; pass `deploy` in `apply-run.yml`'s; drop `lock` from `waves.yml`'s `lane` call."""
+    in it; pass `deploy` in `apply-run.yml`'s; drop `lock` from `waves.yml`'s `lane` call;
+    pass `reply` in `deploy.yml`'s call; drop it from `lane.yml`'s `stage` call."""
     callees = {f"./.github/workflows/{w}": w for w in ("waves.yml", "lane.yml", "stage.yml")}
     found = {
         (path.name, job_id): (
             callees[job["uses"]],
             (job.get("with") or {}).get("lock"),
             (job.get("with") or {}).get("deploy"),
+            (job.get("with") or {}).get("reply"),
         )
         for path in _workflow_files()
         for job_id, job in workflow_jobs(path).items()

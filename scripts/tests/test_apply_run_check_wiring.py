@@ -113,20 +113,27 @@ REVIEW_STEP = {
     "with": _with("start"),
 }
 
-#: `summary`'s step, whole: last, after the comment and the gate refresh.
+#: `summary`'s step, whole: last, after the comment and the gate refresh, once either `summary`
+#: or a one-cell run's `save` posted the result.
 SUMMARY_STEP = {
     "name": FINISH,
-    "if": "${{ always() && steps.result.outputs.posted == 'true' }}",
+    "if": (
+        "${{ always() && (steps.result.outputs.posted == 'true' || "
+        "needs.waves.outputs.posted == 'true') }}"
+    ),
     "uses": USES,
     "continue-on-error": True,
     "timeout-minutes": 1,
     "with": _with("finish"),
 }
 
-#: `outcome`'s step, whole: after the no-result reply, only when it posted.
+#: `outcome`'s step, whole: after the no-result reply, when it or the result comment posted.
 OUTCOME_STEP = {
     "name": FINISH,
-    "if": "${{ always() && steps.reply.outputs.posted == 'true' }}",
+    "if": (
+        "${{ always() && (steps.reply.outputs.posted == 'true' || "
+        "needs.run.outputs.posted == 'true') }}"
+    ),
     "uses": USES,
     "continue-on-error": True,
     "timeout-minutes": 1,
@@ -173,8 +180,8 @@ def test_review_starts_the_check_after_rd():
 def test_summary_finishes_the_check_after_the_apply_comment():
     """`finish` is last, after the apply comment and the gate refresh, in that order.
     Mutations: drop `continue-on-error`; drop `always() && ` from the `if:`; drop the
-    `posted` clause; `head-sha: ${{ github.sha }}`; move the step before the gate step --
-    each red."""
+    `posted` clause; drop the `waves` `posted` clause; `head-sha: ${{ github.sha }}`; move the
+    step before the gate step -- each red."""
     _, step = _site("apply-run.yml", "summary")
     steps = workflow_jobs("apply-run.yml")["summary"]["steps"]
     assert [s.get("name") for s in steps[-3:]] == [

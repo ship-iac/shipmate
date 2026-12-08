@@ -24,6 +24,8 @@ is always last, so this script keeps the TAIL.
 """
 
 import collections
+import contextlib
+import io
 import json
 import os
 import pathlib
@@ -1187,6 +1189,55 @@ def read_report(path, detect_errored=False):
     return fields, False
 
 
+def _ready_miss():
+    """(exit code, cause) of the first miss `ready` finds, or None; the cause is escaped as
+    workflow-command data. The check comes last, so 3 means the only miss is a check a re-read
+    can still find completed."""
+    cells = cell_names(os.environ.get("SHIPMATE_CELLS", ""))
+    if cells is None or len(cells) != 1:
+        return 1, "SHIPMATE_CELLS does not hold exactly one cell"
+    want = (cells[0]["environment"], cells[0]["stack"])
+    summaries = [cell for cell, _ in load_cells(os.environ.get("CELLS", "cells"))]
+    if len(summaries) != 1:
+        return 1, f"{len(summaries)} cell summaries arrived, not one"
+    got = summaries[0]
+    if (got["environment"], got["stack"], got["result"]) != (*want, "applied"):
+        return 1, command_data(
+            f"the cell summary reads {got['environment']} / {got['stack']} {got['result']}, "
+            f"not {want[0]} / {want[1]} applied"
+        )
+    with contextlib.redirect_stdout(io.StringIO()) as warning:
+        _, unread = read_report(os.environ.get("SHIPMATE_REPORT_PATH", ""))
+    if unread:
+        return 1, warning.getvalue().strip().removeprefix("::warning::")
+    name = ag.check_name(want[1], want[0])
+    with open(os.environ.get("SHIPMATE_CHECKS", "checks.jsonl"), encoding="utf-8") as fh:
+        run = ag.latest_by_name(ag.app_runs(fh, os.environ.get("SHIPMATE_APP_ID", ""))).get(name)
+    if run is None:
+        return 1, command_data(f"no App check {name}")
+    if run["status"] in ("queued", "in_progress"):
+        return 3, command_data(f"{name} is {run['status']}")
+    if (run["status"], run.get("conclusion")) != ("completed", "success"):
+        return 1, command_data(f"{name} is {run['status']} {run.get('conclusion')}")
+    return None
+
+
+def ready():
+    """`apply-comment ready`: return when a one-cell run's evidence is complete, so a strict
+    `apply-summary` may post; else print one `::notice::` naming the first miss and exit 3
+    while the cell's newest App apply check is queued or in progress, 1 on any other miss.
+
+    Complete means `SHIPMATE_CELLS` holds exactly one cell, the cells dir exactly one summary,
+    naming that cell with result `applied`, `read_report` reads the report as complete, and
+    the cell's newest App apply check completed `success` (`ag.done_names` also accepts
+    `neutral`). A miss leaves the comment to the run's `summary` job, so it is a notice."""
+    miss = _ready_miss()
+    if miss is not None:
+        code, cause = miss
+        print(f"::notice::summary posts the result comment: {cause}")
+        raise SystemExit(code)
+
+
 def main():
     jobs = ag.parse_jsonl(sys.stdin)
     downloaded = load_cells(os.environ.get("CELLS", "cells"))
@@ -1235,4 +1286,7 @@ def main():
 
 
 if __name__ == "__main__":
-    run_annotated(main)
+    if sys.argv[1:] == ["ready"]:
+        run_annotated(ready)
+    else:
+        run_annotated(main, usage="apply-comment [ready]")

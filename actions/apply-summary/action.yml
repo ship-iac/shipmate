@@ -1,5 +1,5 @@
 name: shipmate apply-summary
-description: Render the apply result comment and post it to the pull request. Reads the per-cell apply-summary.* artifacts the calling job downloads into cells/ and apply-detect's report it downloads into apply-report/ (none when detect never ran), the comment's dispositions, waiting and held cells, environment order and autoplan actor (a missing or unreadable one renders a red line and never a green verdict), mints a shipmate App installation token, scans the head SHA's apply checks, and lists the run's jobs for per-cell log links. Reads the job's GITHUB_TOKEN, which needs actions:read for the jobs listing.
+description: Render the apply result comment and post it to the pull request. Reads the per-cell apply-summary.* artifacts the calling job downloads into `cells/` under `dir` and apply-detect's report it downloads into `apply-report/` under `dir` (none when detect never ran), the comment's dispositions, waiting and held cells, environment order and autoplan actor (a missing or unreadable one renders a red line and never a green verdict), mints a shipmate App installation token, scans the head SHA's apply checks, and lists the run's jobs for per-cell log links. Reads the job's GITHUB_TOKEN, which needs actions:read for the jobs listing.
 inputs:
   pr-number:
     description: Pull request number to comment on.
@@ -44,6 +44,14 @@ inputs:
   private-key:
     description: shipmate App private key (from the shipmate-engine environment secret).
     required: true
+  dir:
+    description: The directory every step reads and writes its files in, `cells/`, `apply-report/report.json`, `checks.jsonl`, `jobs.jsonl` and `comment.md`.
+    required: false
+    default: "."
+  strict:
+    description: "`true` posts only on complete evidence for a one-cell run (`apply-comment ready`): the cell's summary `applied`, its App apply check completed `success` and a complete detect report. The checks are read through a counted listing, re-read once after 3 s while the check is queued or in progress, and any miss or failed listing fails the action before the comment renders. Otherwise a failed check scan degrades to artifact-only status."
+    required: false
+    default: "false"
 outputs:
   posted:
     description: "`true` once the result comment is posted. Empty when the POST failed or never ran."
@@ -72,7 +80,9 @@ runs:
         permission-pull-requests: write
 
     - name: Scan apply checks (degrade to no data on failure)
+      if: ${{ inputs.strict != 'true' }}
       shell: bash
+      working-directory: ${{ inputs.dir }}
       env:
         GH_TOKEN: ${{ steps.token.outputs.token }}
         HEAD_SHA: ${{ inputs.head-sha }}
@@ -88,8 +98,36 @@ runs:
           echo "::warning::apply-check scan failed; the comment falls back to artifact-only status"
         fi
 
+    - name: Scan apply checks and require complete evidence (strict)
+      if: ${{ inputs.strict == 'true' }}
+      shell: bash
+      working-directory: ${{ inputs.dir }}
+      env:
+        GH_TOKEN: ${{ steps.token.outputs.token }}
+        HEAD_SHA: ${{ inputs.head-sha }}
+        SHIPMATE_CELLS: ${{ inputs.cells }}
+        SHIPMATE_CHECKS: checks.jsonl
+        SHIPMATE_REPORT_PATH: apply-report/report.json
+        SHIPMATE_APP_ID: ${{ inputs.app-id }}
+      # Fails rather than degrades: a miss leaves the comment to the run's `summary` job, and the
+      # render and post steps run only after this one succeeds.
+      run: |
+        set -euo pipefail
+        scan() { python3 "$GITHUB_ACTION_PATH/../../scripts/gate-status" checks "$HEAD_SHA" '.check_runs[]' --counted > checks.jsonl; }
+        ready() { python3 "$GITHUB_ACTION_PATH/../../scripts/apply-comment" ready; }
+        scan
+        rc=0
+        ready || rc=$?
+        # 3: the cell's check is still queued or in progress, as a listing read right after
+        # cell-complete wrote it can show.
+        if [ "$rc" -ne 3 ]; then exit "$rc"; fi
+        sleep 3
+        scan
+        ready
+
     - name: List run jobs (log links; degrade to none on failure)
       shell: bash
+      working-directory: ${{ inputs.dir }}
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
@@ -104,6 +142,7 @@ runs:
 
     - name: Render apply result comment
       shell: bash
+      working-directory: ${{ inputs.dir }}
       env:
         SHIPMATE_ENVIRONMENT: ${{ inputs.environment }}
         SHIPMATE_CELLS: ${{ inputs.cells }}
@@ -124,6 +163,7 @@ runs:
     - name: Post apply result comment
       id: post
       shell: bash
+      working-directory: ${{ inputs.dir }}
       env:
         GH_TOKEN: ${{ steps.token.outputs.token }}
         PR_NUMBER: ${{ inputs.pr-number }}
@@ -133,6 +173,6 @@ runs:
         # an existing one.
         [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::pr-number must be numeric (got: $PR_NUMBER)"; exit 1; }
         gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@comment.md >/dev/null
-        # Written only after the POST: an unset `posted`, read through apply-run.yml's outputs,
-        # makes apply.yml's outcome job reply.
+        # Written only after the POST: an unset `posted` makes apply-run.yml's `summary` post
+        # after a one-cell run's `save`, and apply.yml's outcome job reply after `summary`.
         echo "posted=true" >> "$GITHUB_OUTPUT"

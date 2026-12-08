@@ -27,6 +27,7 @@ EXPECTED_INPUTS = {
             "head_sha",
             "pr_number",
             "provenance_run",
+            "reply",
             "runs_on",
             "stack",
             "tools",
@@ -50,6 +51,7 @@ EXPECTED_INPUTS = {
             "lock",
             "pr_number",
             "provenance_run",
+            "reply",
             "runs_on",
             "stages",
             "tools",
@@ -73,6 +75,7 @@ EXPECTED_INPUTS = {
             "n",
             "pr_number",
             "provenance_run",
+            "reply",
             "runs_on",
             "tools",
         ]
@@ -89,6 +92,7 @@ EXPECTED_INPUTS = {
             "lock",
             "pr_number",
             "provenance_run",
+            "reply",
             "runs_on",
             "tools",
         ]

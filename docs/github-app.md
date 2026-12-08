@@ -294,7 +294,8 @@ as above, and step 5 runs in every consumer repository.
   `shipmate / apply run` and `shipmate / plan run` checks that show an apply
   or a dispatched plan run is running, the
   aggregate `shipmate / gate` commit status, the plan comment (a new one per
-  plan), the `shipmate doctor` report, the apply result comments, the outcome
+  plan), the `shipmate doctor` report, the apply result comments (posted by
+  the apply run's `summary` job, or a one-cell run's `save` job), the outcome
   reply of a plan or apply run that ends without its result, the queue reply
   of an apply run, the reply telling an apply run which run it waits behind,
   and drift issues. It cancels a pull request's stale apply

@@ -168,6 +168,7 @@ def stage_outputs(order, deps, cells, tags, level):
     - `cells`: a JSON list of every cell's `{stack, environment}`, in run order.
     - `empty`: true when there is no stage.
     - `lock_in_entry`: "true" when the run has stages in exactly one lane, "false" otherwise.
+    - `one_cell`: "true" when the run holds exactly one cell, "false" otherwise.
 
     Refuses more than `MATRIX_LIMIT` stages, a stage of more than `MATRIX_LIMIT` cells (both over
     the run's stages, whatever lane holds them), more than `MATRIX_LIMIT` lanes, or a `levels`
@@ -247,6 +248,7 @@ def _emit(rows, run):
         ),
         "empty": not run,
         "lock_in_entry": "true" if count == 1 else "false",
+        "one_cell": "true" if len(run) == 1 else "false",
     }
 
 
