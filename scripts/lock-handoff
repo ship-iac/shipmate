@@ -52,7 +52,8 @@ def _counts(text):
         counts = None
     if not isinstance(counts, list) or not all(type(c) is int and c >= 0 for c in counts):
         refuse(
-            f"the stage cell counts '{text}' are not a JSON list of counts, so no cell is locked"
+            f"the stage cell counts '{text}' are not a JSON list of counts, so no cell is "
+            f"locked; {DEFECT}"
         )
     return counts
 
@@ -71,12 +72,12 @@ def main():
         return
     n = os.environ.get("SHIPMATE_STAGE_N", "")
     if not re.fullmatch(r"[0-9]+", n):
-        refuse(f"the stage position '{n}' is not a decimal number, so no cell is locked")
+        refuse(f"the stage position '{n}' is not a decimal number, so no cell is locked; {DEFECT}")
     if int(n) > 0:
         if lock:
             refuse(
                 f"a lock handoff reached stage {n} of its lane, which only the first stage takes; "
-                "the apply workflow is miswired"
+                f"the apply workflow is miswired; {DEFECT}"
             )
         return
     if not lock:

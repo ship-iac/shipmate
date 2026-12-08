@@ -30,6 +30,10 @@ NOT_THE_OBJECT = "the lock handoff is not the object this stage reads" + _DEFECT
 WRONG_CELLS = (
     "the lock handoff does not list as many distinct cells as this run's stages hold" + _DEFECT
 )
+MISWIRED = (
+    "a lock handoff reached stage 1 of its lane, which only the first stage takes; "
+    "the apply workflow is miswired" + _DEFECT
+)
 
 
 def _match(review, detect):
@@ -89,10 +93,9 @@ def test_a_later_stage_with_no_handoff_passes(tmp_path):
 
 @pytest.mark.parametrize("lock", ["lock-job", _lock()])
 def test_a_later_stage_with_a_handoff_refuses_as_miswired(tmp_path, lock):
-    """The lane passes `lock` only to its first stage. Mutation: pass every `n > 0` stage."""
-    r, outputs = _run(tmp_path, lock, n="1")
-    assert (r.returncode, r.stdout, outputs.keys()) == (1, "", {"refusal"})
-    assert r.stderr == f"::error::{outputs['refusal']}\n"
+    """The lane passes `lock` only to its first stage. Mutations: pass every `n > 0` stage;
+    drop the defect remedy from the refusal."""
+    _assert_refuses(tmp_path, lock, MISWIRED, n="1")
 
 
 def test_a_first_stage_with_no_handoff_refuses(tmp_path):
@@ -174,10 +177,23 @@ def test_a_malformed_handoff_refuses(tmp_path, lock):
 
 
 @pytest.mark.parametrize(
-    ("n", "counts"), [("x", "[2, 1]"), ("-1", "[2, 1]"), ("0", "nope"), ("0", "[2, true]")]
+    ("n", "counts", "message"),
+    [
+        ("x", "[2, 1]", "the stage position 'x' is not a decimal number, so no cell is locked"),
+        ("-1", "[2, 1]", "the stage position '-1' is not a decimal number, so no cell is locked"),
+        (
+            "0",
+            "nope",
+            "the stage cell counts 'nope' are not a JSON list of counts, so no cell is locked",
+        ),
+        (
+            "0",
+            "[2, true]",
+            "the stage cell counts '[2, true]' are not a JSON list of counts, so no cell is locked",
+        ),
+    ],
 )
-def test_an_unreadable_stage_position_or_count_refuses(tmp_path, n, counts):
-    """Mutation: read a non-decimal `n` as 0 or skip the count's type check."""
-    r, outputs = _run(tmp_path, _lock(), n=n, counts=counts)
-    assert (r.returncode, r.stdout, outputs.keys()) == (1, "", {"refusal"})
-    assert r.stderr == f"::error::{outputs['refusal']}\n"
+def test_an_unreadable_stage_position_or_count_refuses(tmp_path, n, counts, message):
+    """Mutations: read a non-decimal `n` as 0 or skip the count's type check; drop the defect
+    remedy from either refusal."""
+    _assert_refuses(tmp_path, _lock(), message + _DEFECT, n=n, counts=counts)

@@ -343,6 +343,12 @@ def test_an_acquiring_entrys_refusal_reaches_the_summary():
     """A one-lane run's `lock` job skips, so its refusal reads empty and the first entry's reaches
     `apply-summary`'s `lock-refusal`, which `test_apply_comment.py` renders in the comment.
 
+    This test evaluates each workflow's own output expressions, chained entry to stage to lane to
+    waves to summary. The hop through matrix-called reusable workflows is not modelled here; it
+    is platform evidence, probed on repo-example-stacks: a failed matrix leg's `workflow_call`
+    output reaches the caller through three levels (run 48010348519), and an earlier succeeding
+    leg that writes nothing does not blank it (run 48021568084).
+
     Mutations: drop the `waves` fallback from `summary`'s `lock-refusal` -- red; read
     `jobs.stage.outputs.refusal` in `lane.yml`'s output -- red."""
     entry = _entry_refusal(_HANDOFF, verify=_VERIFY_REFUSAL)
