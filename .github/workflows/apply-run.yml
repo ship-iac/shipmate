@@ -226,10 +226,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Locks every cell the run applies, then pre-flights the run's first env-level across lanes and
-  # snapshots lane 0's first level, flipping nothing. A cell another pull request took after
-  # `detect` read the locks refuses the run; a new `shipmate apply` recomputes. A one-lane run
-  # skips it: lane 0's first `entry` does all of this from `waves`' `lock` handoff.
+  # Locks every cell the run applies, pre-flights its first env-level across lanes and snapshots
+  # lane 0's first level, flipping nothing; a cell another pull request took after `detect` refuses
+  # the run. A one-lane run skips it: lane 0's first `entry` does this from the `lock` handoff.
   lock:
     needs: [review, detect]
     if: ${{ !failure() && !cancelled() && needs.review.outputs.admitted == 'true' && needs.detect.outputs.lock_in_entry != 'true' }}
