@@ -3791,7 +3791,10 @@ writes nothing. The plan comment is left as it is.
   `failure`, reading "re-plan this pull request (comment shipmate plan or push):
   its plan summary failed before it published", and writes nothing when the
   newest gate is anything else. When `summary` was skipped on that mismatch, it
-  writes no gate and logs the notice naming both heads and base branches.
+  writes no gate and logs the notice naming both heads and base branches. It runs
+  outside the `shipmate-gate-<head sha>` group, since its writes only close the
+  gate. A `summary` skipped by its fork clause or after `defer` sits beside a
+  refused or skipped `detect`, so `gate-hold` never runs for a fork's head.
 - **`outcome`** — posts the outcome reply when a `shipmate plan` run ends
   without writing its plan comment (§Outcome reply).
 
@@ -5359,8 +5362,9 @@ cancelled on a head that did not move replies as below. The reply is:
 - otherwise ended before a result. That covers a `summary` that failed before
   or at its comment write, and a plan cell that ended `cancelled` without a run
   cancel (a job timeout): its `summary` holds the gate and writes no comment.
-  It also covers a `summary` skipped because `detect` succeeded on a head other
-  than the one `facts` resolved.
+  It also covers a `summary` skipped because `detect` succeeded on a head or
+  base branch other than the one `facts` resolved. A base-only change (a
+  retarget) pushes nothing that would plan again: comment `shipmate plan`.
 
 A commanded plan whose `facts` job failed after its claim owned the comment
 gets the ended text, posted to the dispatch's `pr_number`, which `claim`

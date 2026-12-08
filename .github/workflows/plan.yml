@@ -154,10 +154,9 @@ jobs:
 
   detect:
     needs: [claim, draft, defer]
-    # Autoplan skips drafts, on `draft`'s answer when it ran; `shipmate plan` on a draft is an
-    # explicit request and plans it. The implicit `success()` reads every ancestor, the skipped
-    # `claim` of an autoplan included. A skipped `defer` (a fork) leaves `run` empty: this job
-    # refuses.
+    # Autoplan skips drafts, on `draft`'s answer when it ran; `shipmate plan` plans one. A status
+    # function, since the implicit `success()` would read an autoplan's skipped `claim`. A skipped
+    # `defer` (a fork) leaves `run` empty: this job refuses.
     if: ${{ !cancelled() && (needs.claim.outputs.state == 'owned' || github.event.inputs.comment_id == '') && needs.defer.outputs.run == '' && (github.event_name == 'workflow_dispatch' || (toJSON(github.event.pull_request.draft) == 'false' && needs.draft.result == 'skipped') || (needs.draft.result == 'success' && needs.draft.outputs.is_draft == 'false')) }}
     runs-on: ${{ inputs.runs_on }}
     permissions:
@@ -366,11 +365,9 @@ jobs:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # Only in a run that was not cancelled: holds the gate when `summary` was cancelled, or ends this
-  # run's publish hold when it failed, outside the group, since either write only closes the gate.
-  # A `summary` its fork `if:` refused or `defer` skipped is `skipped` beside a refused or skipped
-  # `detect`, so this job never holds the App key for it. A `summary` skipped beside a successful
-  # `facts` and `detect` that name another head or base runs only the last two steps.
+  # Outside the gate group: its writes only close the gate. A `summary` skipped by its fork `if:`
+  # or `defer` sits beside a refused or skipped `detect`, so this job never holds the App key for
+  # a fork. A head or base branch mismatch runs only the last two steps.
   gate-hold:
     needs: [facts, detect, summary]
     if: ${{ !cancelled() && (needs.summary.result == 'cancelled' || needs.summary.result == 'failure' || (needs.summary.result == 'skipped' && needs.facts.result == 'success' && needs.detect.result == 'success' && !(needs.facts.outputs.head-sha != '' && needs.detect.outputs.head_sha == needs.facts.outputs.head-sha && needs.detect.outputs.base_ref == needs.facts.outputs.base-ref))) }}

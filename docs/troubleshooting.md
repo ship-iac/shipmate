@@ -2038,13 +2038,14 @@ merge, which is the intended direction. The head repository comes from the
 `facts` job in the same engine file, so a skipped `summary` is not a wiring
 mistake: check the pull request's head repository. A pull request whose head is
 in a fork is refused earlier still, at `detect` ("Fork pull request
-refused", below). A dispatched plan whose `detect` succeeded on a head other
-than the one `facts` resolved writes no gate either: the head moved between the
-two reads, and the push that moved it plans the new head (`CONTRACT.md`
-§Post-plan topology). On a public repository where no Actions event policy
-allows `pull_request_target`, the autoplan starts no job and writes no gate
-either (§A public repository's pull request gets no plan, comment or gate
-status).
+refused", below). A dispatched plan whose `detect` succeeded on a head or base
+branch other than the one `facts` resolved writes no gate either: the head moved
+or the pull request was retargeted between the two reads. The push that moved
+the head plans the new head; a base-only change (a retarget) pushes nothing, so
+comment `shipmate plan` (`CONTRACT.md` §Post-plan topology). On a public
+repository where no Actions event policy allows `pull_request_target`, the
+autoplan starts no job and writes no gate either (§A public repository's pull
+request gets no plan, comment or gate status).
 
 **The gate is pending with the draft reason.** The description reads "the pull
 request was a draft when this run started, so nothing was planned; comment
