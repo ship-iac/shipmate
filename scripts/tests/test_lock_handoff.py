@@ -153,7 +153,7 @@ def test_a_handoff_not_naming_every_cell_refuses(tmp_path, cells):
 @pytest.mark.parametrize(
     "lock",
     [
-        '{"cells": [], "review": "A", "review": "B", "detect": "B"}',
+        f'{{"cells": {json.dumps(CELLS)}, "review": "A", "review": "B", "detect": "B"}}',
         _lock(extra="x"),
         json.dumps({"cells": CELLS, "review": "APPROVED"}),
         "not json",
@@ -164,8 +164,6 @@ def test_a_handoff_not_naming_every_cell_refuses(tmp_path, cells):
 )
 def test_a_malformed_handoff_refuses(tmp_path, lock):
     """Mutation: parse with last-key-wins (`duplicate-key` passes: its cells are valid)."""
-    if lock.startswith('{"cells": []'):
-        lock = lock.replace('"cells": []', f'"cells": {json.dumps(CELLS)}')
     r, outputs = _run(tmp_path, lock)
     assert (r.returncode, r.stdout, outputs.keys()) == (1, "", {"refusal"})
     assert r.stderr == f"::error::{outputs['refusal']}\n"
@@ -178,4 +176,5 @@ def test_a_malformed_handoff_refuses(tmp_path, lock):
 def test_an_unreadable_stage_position_or_count_refuses(tmp_path, n, counts):
     """Mutation: read a non-decimal `n` as 0 or skip the count's type check."""
     r, outputs = _run(tmp_path, _lock(), n=n, counts=counts)
-    assert (r.returncode, outputs.keys()) == (1, {"refusal"})
+    assert (r.returncode, r.stdout, outputs.keys()) == (1, "", {"refusal"})
+    assert r.stderr == f"::error::{outputs['refusal']}\n"
