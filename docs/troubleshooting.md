@@ -2793,11 +2793,13 @@ apply`.
 A `shipmate plan` of this pull request was dispatched after the autoplan, and
 the auto apply counts it as planned because its `shipmate / plan / detect` job
 succeeded, whatever the run's conclusion: it may have planned the head again,
-even if it published no apply check. It published no reviewable plan when it was
-cancelled after `detect`, when `detect` found no cells, or when `detect` read a
-different head or base branch than the run's `facts` job; comment `shipmate
-plan` again then. Comment `shipmate apply` only after reviewing a published
-plan.
+even if it published no apply check. Check whether run `<m>` published a plan
+for the current head: its plan comment and the `shipmate / gate` status it
+wrote. If it published none (cancelled before publishing, or its `detect` read
+a different head or base branch than the run's `facts` job), comment
+`shipmate plan` again. If it planned zero cells, see
+[A pull request planned zero cells](#a-pull-request-planned-zero-cells) instead
+of replanning. Comment `shipmate apply` only after reviewing a published plan.
 
 ### `auto apply refused: the shipmate plan runs of this pull request could not all be listed, so a newer one may exist`
 
@@ -3576,14 +3578,18 @@ has that head:
 
 ### Fork pull request refused
 
-`detect` fails with `fork pull requests are not supported`, with
-`this run did not state its head repository`, or with `this pull request's
-head repository no longer exists (a deleted fork)`.
+`detect` fails with `fork pull requests are not supported` or
+`this run did not state its head repository`. `this pull request's head
+repository no longer exists (a deleted fork)` comes from any `actions/pr-facts`
+read of a missing head repository, so it shows in `facts`, in `draft` (on a
+draft payload, and then `detect` is skipped) or in `detect`: read whichever of
+those failed.
 
 `detect`'s first step, `actions/pr-facts`, refuses a fork before the checkout:
 engine `plan.yml` passes it `refuse-fork: "true"`, and it compares the head
 repository it reads itself with this repository. A pull request whose head
-repository no longer exists is refused there with the deleted-fork text.
+repository no longer exists is refused by every `actions/pr-facts` read, with
+the deleted-fork text.
 `actions/build-matrix` refuses again on its `head-repo` input, and refuses by
 default: a run that states no head repository is refused, with a message naming
 the input.
