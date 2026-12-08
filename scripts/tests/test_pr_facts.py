@@ -377,7 +377,8 @@ def test_a_draft_payload_logs_the_payload_and_re_read_values(monkeypatch, tmp_pa
 
 
 def test_a_failed_re_read_logs_failed_and_skips_as_a_draft(monkeypatch, tmp_path, capsys):
-    """Mutations: map a failed read to `false`; log a failed read as `re-read draft=true`."""
+    """Mutations: map a failed read to `false`; log a failed read as `re-read draft=true`; refuse a
+    failed re-read whatever `SHIPMATE_STRICT_DRAFT` says."""
     text, _ = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=_fail)
     assert _facts_out(text)["is_draft"] == "true"
     captured = capsys.readouterr()
@@ -442,6 +443,7 @@ def test_refuse_fork_refuses_a_head_repository_differing_only_in_case(monkeypatc
 
 
 def test_refuse_fork_passes_a_same_repository_head(monkeypatch, tmp_path):
+    """Mutation: refuse whenever `SHIPMATE_REFUSE_FORK` is set, dropping `if refusal:`."""
     monkeypatch.setenv("SHIPMATE_REFUSE_FORK", "true")
     text, _ = _main(monkeypatch, tmp_path, {"pull_request": _PAYLOAD_PR})
     assert _facts_out(text)["head_repo"] == "own/repo"
@@ -480,13 +482,8 @@ def test_strict_draft_refuses_an_unreadable_draft_flag_and_emits_nothing(
 
 
 def test_strict_draft_plans_a_ready_re_read(monkeypatch, tmp_path):
+    """Mutations: keep the payload's draft after a read that answered `false`; refuse every read
+    under `strict-draft`."""
     monkeypatch.setenv("SHIPMATE_STRICT_DRAFT", "true")
     text, _ = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=_api(_PAYLOAD_PR))
     assert _facts_out(text)["is_draft"] == "false"
-
-
-def test_without_strict_draft_a_failed_re_read_skips_as_a_draft(monkeypatch, tmp_path):
-    """Mutation: refuse a failed re-read whatever the flag says."""
-    monkeypatch.delenv("SHIPMATE_STRICT_DRAFT", raising=False)
-    text, _ = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=_fail)
-    assert _facts_out(text)["is_draft"] == "true"
