@@ -1188,7 +1188,7 @@ head-repository clause too, and
 runs only on the first attempt of a ready-for-review run that deferred. `gate-hold` runs only in a
 run that was not cancelled, and then when `summary` was cancelled or failed, or
 was skipped beside a `facts` and a `detect` that both succeeded on a different
-head or base. A refused `summary` is skipped, not cancelled or failed, and a
+head or base branch. A refused `summary` is skipped, not cancelled or failed, and a
 fork's run never reaches the last case: `detect` refuses a fork's head.
 `outcome` carries `summary`'s head-repository clause in its own `if:`, except
 after a failed `facts` on a commented plan, when no head is known.

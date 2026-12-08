@@ -454,7 +454,7 @@ dispatch ref — and a dispatched run carries no pull request in its event paylo
 at all. The engine's `facts` job resolves the pull request, from the event
 payload on a pull-request event and from the API by the dispatched `pr_number`
 otherwise. `detect` resolves it the same way itself. When `detect` succeeds, the
-run plans and publishes only when both name the same head and base; a failed
+run plans and publishes only when both name the same head and base branch; a failed
 `detect` publishes its red gate without that check. On a payload that says draft, the
 `draft` job reads the draft flag once more, so a pull request marked ready
 seconds after a push plans that push.

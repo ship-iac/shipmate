@@ -475,7 +475,7 @@ def test_strict_draft_refuses_an_unreadable_draft_flag_and_emits_nothing(
         _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=gh)
     assert str(exc.value) == (
         f"::error::could not re-read whether pull request #7 is still a draft ({cause}), so "
-        "this run cannot tell whether to plan it. Re-run the workflow."
+        "this run cannot tell whether to plan it; push again or comment shipmate plan."
     )
     assert out.read_text(encoding="utf-8") == ""
     assert capsys.readouterr().err == ""

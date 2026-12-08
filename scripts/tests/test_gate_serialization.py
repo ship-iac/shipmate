@@ -66,8 +66,8 @@ _GATE_REFRESH_WITH = {
 }
 #: The whole job, hand-written. No step reads a `summary` output: a lost runner leaves them empty.
 #: The last step ends a dispatched plan's `shipmate / plan run` check `failure`. When `summary`
-#: skipped because `detect` planned another head or base than `facts` names, the last two run:
-#: the third logs both heads and bases, which `outcome`'s ended reply points to.
+#: skipped because `detect` planned another head or base branch than `facts` names, the last two
+#: run: the third logs both heads and base branches, which `outcome`'s ended reply points to.
 EXPECTED_GATE_HOLD = {
     "needs": ["facts", "detect", "summary"],
     "if": (
@@ -76,7 +76,7 @@ EXPECTED_GATE_HOLD = {
         "needs.facts.result == 'success' && needs.detect.result == 'success' && "
         "!(needs.facts.outputs.head-sha != '' && "
         "needs.detect.outputs.head_sha == needs.facts.outputs.head-sha && "
-        "needs.detect.outputs.base_sha == needs.facts.outputs.base-sha))) }}"
+        "needs.detect.outputs.base_ref == needs.facts.outputs.base-ref))) }}"
     ),
     "runs-on": "ubuntu-slim",
     "environment": ENGINE_ENVIRONMENT,
@@ -93,18 +93,18 @@ EXPECTED_GATE_HOLD = {
             "with": {**_GATE_REFRESH_WITH, "end-description": END_DESCRIPTION},
         },
         {
-            "name": "Name the head or base mismatch",
+            "name": "Name the head or base branch mismatch",
             "if": "${{ needs.summary.result == 'skipped' }}",
             "env": {
                 "DETECT_HEAD": "${{ needs.detect.outputs.head_sha }}",
-                "DETECT_BASE": "${{ needs.detect.outputs.base_sha }}",
+                "DETECT_BASE": "${{ needs.detect.outputs.base_ref }}",
                 "FACTS_HEAD": "${{ needs.facts.outputs.head-sha }}",
-                "FACTS_BASE": "${{ needs.facts.outputs.base-sha }}",
+                "FACTS_BASE": "${{ needs.facts.outputs.base-ref }}",
             },
             "run": (
                 'echo "::notice::this run planned nothing: detect read head $DETECT_HEAD on base '
-                "$DETECT_BASE, facts read head $FACTS_HEAD on base $FACTS_BASE; comment shipmate "
-                'plan to plan the pull request as it is now"'
+                "branch $DETECT_BASE, facts read head $FACTS_HEAD on base branch $FACTS_BASE; "
+                'comment shipmate plan to plan the pull request as it is now"'
             ),
         },
         {

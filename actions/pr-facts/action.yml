@@ -5,7 +5,7 @@ description: >-
   API by the dispatched pr_number otherwise. Four plan jobs run it: `facts`, whose outputs decide
   what `summary` publishes; `detect` (refuse-fork, before its checkout), which reads the same facts itself;
   `draft` (strict-draft); and `defer` (refuse-fork). A `detect` that succeeded on a head or base
-  other than `facts'` publishes nothing. On a pull-request event whose payload says draft, the draft flag is read once
+  branch other than `facts'` publishes nothing. On a pull-request event whose payload says draft, the draft flag is read once
   more from the API, so a ready click after the push plans. Needs `pull-requests: read` on the job
   (the dispatch leg, and that draft read).
 inputs:

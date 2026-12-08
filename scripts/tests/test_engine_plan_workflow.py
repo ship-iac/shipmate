@@ -252,12 +252,12 @@ def test_the_workflow_reads_the_event_payload_only_to_start_a_job():
 #: Both gated jobs' whole `if:`, hand-written rather than read back from the file, as
 #: `test_engine_drift_workflow.py` pins drift's pair. A substring check over either survives
 #: `||` -> `&&`, which keeps every word and inverts the gate.
-#: The head-match predicate: `detect` planned the head and base `facts` names, and that head is
-#: known. `plan`, `summary` and `gate-hold` must carry it identically.
+#: The head-match predicate: `detect` planned the head and base branch `facts` names, and that
+#: head is known. `plan`, `summary` and `gate-hold` must carry it identically.
 HEAD_MATCH = (
     "needs.facts.outputs.head-sha != '' && "
     "needs.detect.outputs.head_sha == needs.facts.outputs.head-sha && "
-    "needs.detect.outputs.base_sha == needs.facts.outputs.base-sha"
+    "needs.detect.outputs.base_ref == needs.facts.outputs.base-ref"
 )
 _GATED_IF = {
     "detect": (
@@ -626,37 +626,44 @@ _SHA_A, _SHA_B = "a" * 40, "b" * 40
 
 
 @pytest.mark.parametrize(
-    ("facts_head", "detect_head", "detect_base", "publishes"),
+    ("facts_head", "detect_head", "detect_ref", "detect_base", "publishes"),
     [
-        pytest.param("", "", _SHA_A, False, id="both-empty"),
-        pytest.param(_SHA_A, "", _SHA_A, False, id="detect-empty"),
-        pytest.param("", _SHA_A, _SHA_A, False, id="facts-empty"),
-        pytest.param(_SHA_A, _SHA_A, _SHA_A, True, id="equal"),
-        pytest.param(_SHA_A, _SHA_B, _SHA_A, False, id="different"),
-        pytest.param(_SHA_A, _SHA_A, _SHA_B, False, id="other-base"),
+        pytest.param("", "", "main", _SHA_A, False, id="both-empty"),
+        pytest.param(_SHA_A, "", "main", _SHA_A, False, id="detect-empty"),
+        pytest.param("", _SHA_A, "main", _SHA_A, False, id="facts-empty"),
+        pytest.param(_SHA_A, _SHA_A, "main", _SHA_A, True, id="equal"),
+        pytest.param(_SHA_A, _SHA_B, "main", _SHA_A, False, id="different"),
+        pytest.param(_SHA_A, _SHA_A, "release", _SHA_A, False, id="other-base-ref"),
+        pytest.param(_SHA_A, _SHA_A, "main", _SHA_B, True, id="other-base-sha"),
     ],
 )
-def test_only_the_head_both_jobs_read_publishes(facts_head, detect_head, detect_base, publishes):
-    """A commanded plan whose head or base moved between `facts` and `detect`, or a re-run of
-    failed jobs whose `facts` names a newer head or base than the carried `detect`: no cell
-    plans, `summary` skips, `gate-hold` runs with its two gate steps skipped, so only its
-    mismatch notice and its plan run check ending run (on `facts`' head), and `outcome` replies.
-    Mutations: drop `head-sha != ''` from `plan`'s `if:` (`both-empty` red); drop the
-    head-match clause from `summary`'s (`different` red); drop `gate-hold`'s skipped-summary
-    clause (`different` red); drop the base clause from all three `if:`s (`other-base`
-    red)."""
+def test_only_the_head_both_jobs_read_publishes(
+    facts_head, detect_head, detect_ref, detect_base, publishes
+):
+    """A commanded plan whose head or base branch moved between `facts` and `detect`, or a
+    re-run of failed jobs whose `facts` names a newer head or base branch than the carried
+    `detect`: no cell plans, `summary` skips, `gate-hold` runs with its two gate steps skipped,
+    so only its mismatch notice and its plan run check ending run (on `facts`' head), and
+    `outcome` replies. A push to the base branch between the two reads (`other-base-sha`)
+    still publishes. Mutations: drop `head-sha != ''` from `plan`'s `if:` (`both-empty` red);
+    drop the head-match clause from `summary`'s (`different` red); drop `gate-hold`'s
+    skipped-summary clause (`different` red); drop the base-ref clause from all three `if:`s
+    (`other-base-ref` red); compare `detect.outputs.base_sha` with `facts.outputs.base-sha`
+    instead (`other-base-sha` red)."""
     jobs = workflow_jobs(WF)
     ctx = {
         **_COMMENTED,
         "github.repository": "acme/demo",
         "needs.facts.outputs.head-repo": "acme/demo",
         "needs.facts.outputs.head-sha": facts_head,
+        "needs.facts.outputs.base-ref": "main",
         "needs.facts.outputs.base-sha": _SHA_A,
         "needs.facts.outputs.on-demand": "true",
         "needs.facts.result": "success",
         "needs.detect.result": "success",
         "needs.detect.outputs.empty": "false",
         "needs.detect.outputs.head_sha": detect_head,
+        "needs.detect.outputs.base_ref": detect_ref,
         "needs.detect.outputs.base_sha": detect_base,
     }
     plans, summarizes = (evaluate(jobs[j]["if"], ctx) for j in ("plan", "summary"))
@@ -685,9 +692,9 @@ def test_gate_hold_skips_beside_a_failed_facts():
         "needs.summary.result": "skipped",
         "needs.facts.result": "failure",
         "needs.facts.outputs.head-sha": "",
-        "needs.facts.outputs.base-sha": "",
+        "needs.facts.outputs.base-ref": "",
         "needs.detect.result": "success",
         "needs.detect.outputs.head_sha": _SHA_A,
-        "needs.detect.outputs.base_sha": _SHA_A,
+        "needs.detect.outputs.base_ref": "main",
     }
     assert evaluate(workflow_jobs(WF)["gate-hold"]["if"], ctx) is False

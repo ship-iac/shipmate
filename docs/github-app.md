@@ -427,7 +427,7 @@ actual work here:
   `defer` named an earlier plan run, the `summary` job, `gate-hold`, which runs only in a
   run that was not cancelled, and then when `summary` ended `cancelled` or `failure`, or
   was skipped beside a `facts` and a `detect` that both succeeded on a different
-  head or base, which a fork's run never reaches because `detect` refuses a
+  head or base branch, which a fork's run never reaches because `detect` refuses a
   fork's head, and `outcome`, which carries `summary`'s fork clause,
   check out nothing, and a consumer
   cannot add a checkout: they call the workflow, they do not own its steps.

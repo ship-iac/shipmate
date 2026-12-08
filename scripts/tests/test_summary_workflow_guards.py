@@ -43,7 +43,7 @@ EXPECTED_IF = (
     "needs.facts.outputs.head-repo == github.repository && needs.defer.outputs.run == '' && "
     "(needs.detect.result != 'success' || (needs.facts.outputs.head-sha != '' && "
     "needs.detect.outputs.head_sha == needs.facts.outputs.head-sha && "
-    "needs.detect.outputs.base_sha == needs.facts.outputs.base-sha)) }}"
+    "needs.detect.outputs.base_ref == needs.facts.outputs.base-ref)) }}"
 )
 #: `draft` evidence: it did not run, or it ran and answered. Its negation fails `detect`.
 NO_DRAFT_EVIDENCE = (
@@ -107,7 +107,7 @@ EXPECTED_SUMMARY_WITH = {
 #: passes on; `tools` is the version pair the plan cells install.
 EXPECTED_DETECT_OUTPUTS = {
     "head_sha": "${{ steps.facts.outputs.head-sha }}",
-    "base_sha": "${{ steps.facts.outputs.base-sha }}",
+    "base_ref": "${{ steps.facts.outputs.base-ref }}",
     "matrix": "${{ steps.matrix.outputs.matrix }}",
     "empty": "${{ steps.matrix.outputs.empty }}",
     "count": "${{ steps.matrix.outputs.count }}",
@@ -257,7 +257,7 @@ def test_the_workflow_passes_exactly_these_values_to_the_summary_action():
     Mutation: drop `detect`'s `tools` output -> every plan cell's setup refuses.
     Mutation: drop `detect`'s `behind` output, or the `behind:` line -> the summary reads no
     behind cell and holds every gate as an evidence gap.
-    Mutation: drop `detect`'s `head_sha` or `base_sha` output -> `plan` and `summary` never
+    Mutation: drop `detect`'s `head_sha` or `base_ref` output -> `plan` and `summary` never
     publish.
     Mutation: pass `is-draft: ${{ needs.facts.outputs.is-draft }}` -> a ready click after the
     `draft` read turns a draft hold into a failure."""
