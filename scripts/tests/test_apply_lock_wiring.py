@@ -258,13 +258,20 @@ def _waves_lock(lock_in_entry, cells, review="APPROVED", detect="APPROVED"):
 
 
 def test_the_evaluator_knows_these_functions():
-    """Literal cases for what the handoff and refusal checks below lean on. Mutations: let
-    `format` keep a lone brace; make `startsWith` case-sensitive."""
+    """Literal cases for what the handoff, refusal and reply checks lean on. Mutations: let
+    `format` keep a lone brace; make `startsWith` case-sensitive; make `fromJSON('')` read
+    `{}`; `toJSON` of `true` as `"True"`; drop the property skip from the `!` check."""
     assert evaluate("${{ format('{{a{0}}}{1}', 'x', 'y') }}", {}) == "{ax}y"
     with pytest.raises(ValueError, match="invalid format string"):
         evaluate("${{ format('{a{0}}', 'x') }}", {})
     assert evaluate("${{ toJSON(x) }}", {"x": 'A"b'}) == '"A\\"b"'
     assert evaluate("${{ startsWith(x, 'ab') && !startsWith(x, 'b') }}", {"x": "ABc"})
+    assert evaluate("${{ fromJSON(x).a }}", {"x": '{"a": "b"}'}) == "b"
+    with pytest.raises(json.JSONDecodeError):
+        evaluate("${{ fromJSON(x).a }}", {"x": ""})
+    assert evaluate("${{ toJSON(x) }}", {"x": True}) == "true"
+    with pytest.raises(AssertionError):
+        evaluate("${{ !fromJSON(x).a == 'b' }}", {"x": '{"a": "b"}'})
 
 
 @pytest.mark.parametrize("literal", ["'it''s'", "'a\\nb'"], ids=["doubled-quote", "backslash"])

@@ -727,13 +727,13 @@ def _github_starts_with(text, prefix):
 
 
 def _github_to_json(value):
-    """GitHub's `toJSON` of a string; other types are not needed here."""
-    assert isinstance(value, str), value
-    return json.dumps(value)
+    """GitHub's `toJSON`: a string as one line, any other value pretty-printed."""
+    return json.dumps(value) if isinstance(value, str) else json.dumps(value, indent=2)
 
 
 _FUNCTIONS = {
     "format": _github_format,
+    "fromJSON": json.loads,
     "startsWith": _github_starts_with,
     "toJSON": _github_to_json,
 }
@@ -742,13 +742,14 @@ _FUNCTIONS = {
 def evaluate(expr, ctx):
     """`expr` over `ctx`, a map of every dotted context path it names; a name missing from `ctx`
     raises. Knows only string literals, `true`, `false`, `null`, `!`, `&&`, `||`, `==`, `!=`,
-    parentheses and the functions `format`, `startsWith` and `toJSON` of strings, and compares
+    parentheses, a `.name` property of a parenthesized value, and the functions `format`,
+    `startsWith`, `toJSON` and `fromJSON` (which raises on `''`, as on a runner), and compares
     with Python's `==`, not GitHub's loose coercion. Python's `not` binds looser than `==`, where
     GitHub's `!` binds tighter, so a `!` operand followed by `==` or `!=` raises rather than
     evaluate differently. A literal holding a backslash, or two literals side by side (GitHub's
     `'it''s'`), raises: Python's `eval` reads both otherwise than GitHub."""
     body = expression_body(expr)
-    tokens = re.findall(r"\s*('[^']*'|==|!=|&&|\|\||!|\(|\)|,|[A-Za-z_][\w.]*)", body)
+    tokens = re.findall(r"\s*('[^']*'|==|!=|&&|\|\||!|\(|\)|,|\.\w+|[A-Za-z_][\w.]*)", body)
     assert "".join(tokens).replace(" ", "") == body.replace(" ", ""), expr
     tokens = [t.strip() for t in tokens]
     for prev, tok in zip(["", *tokens], tokens, strict=False):
@@ -759,16 +760,22 @@ def evaluate(expr, ctx):
             end, depth = i + 1 + (tokens[i + 1] in _FUNCTIONS), 0
             while (depth := depth + {"(": 1, ")": -1}.get(tokens[end], 0)) > 0:
                 end += 1
+            while tokens[end + 1 : end + 2] and tokens[end + 1][0] == ".":
+                end += 1
             assert tokens[end + 1 : end + 2] not in (["=="], ["!="]), expr
     ops = {"&&": " and ", "||": " or ", "!": " not ", "==": "==", "!=": "!="}
     ops |= {"(": "(", ")": ")", ",": ","}
     names = {"true": "True", "false": "False", "null": "None"}
     for tok in tokens:
-        assert tok[0] == "'" or tok in ops or tok in names or tok in _FUNCTIONS or tok in ctx, (
+        assert tok[0] in "'." or tok in ops or tok in names or tok in _FUNCTIONS or tok in ctx, (
             f"{tok} not in ctx: {expr}"
         )
     out = [
-        t if t[0] == "'" or t in _FUNCTIONS else ops.get(t) or names.get(t) or repr(ctx[t])
+        t
+        if t[0] == "'" or t in _FUNCTIONS
+        else f"[{t[1:]!r}]"
+        if t[0] == "."
+        else ops.get(t) or names.get(t) or repr(ctx[t])
         for t in tokens
     ]
     return eval("".join(out), {"__builtins__": {}, **_FUNCTIONS})  # noqa: S307 -- literals, operators, _FUNCTIONS

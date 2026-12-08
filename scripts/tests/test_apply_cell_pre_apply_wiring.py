@@ -125,7 +125,7 @@ def test_the_cell_checks_out_the_head_without_persisting_the_token():
 
 def test_the_cell_references_exactly_these_secrets():
     """`apply` runs pull request code, so every secret it references reaches that code; `save`
-    references only the App key. Which steps name the App key is
+    references only the App key, in its check write and its result comment. Which steps name it is
     `test_cells_hold_no_app_key.py`'s. Mutation: an `env: { K: ${{ secrets.SHIPMATE_VARS }} }`
     on the apply-cell step."""
     jobs = workflow_jobs("cell.yml")
@@ -135,7 +135,7 @@ def test_the_cell_references_exactly_these_secrets():
             "secrets.SHIPMATE_ENCRYPTION_KEY",
             "secrets.SHIPMATE_SECRETS",
         ],
-        "save": ["secrets.SHIPMATE_APP_PRIVATE_KEY"],
+        "save": ["secrets.SHIPMATE_APP_PRIVATE_KEY", "secrets.SHIPMATE_APP_PRIVATE_KEY"],
     }
 
 

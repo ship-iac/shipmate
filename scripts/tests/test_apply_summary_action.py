@@ -188,7 +188,7 @@ def test_the_gate_refreshes_after_a_failed_comment():
 _CELL_DOWNLOAD = {
     "name": "Download apply cell summaries",
     "id": "download",
-    "if": "${{ !cancelled() }}",
+    "if": "${{ !cancelled() && needs.waves.outputs.posted != 'true' }}",
     "continue-on-error": True,
     "timeout-minutes": 1,
     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
@@ -208,8 +208,9 @@ def test_the_cell_summaries_download_is_bounded_and_never_blocks_the_comment():
     error must not skip it. `timeout-minutes` ends the 180 s a retried download holds the job.
     `pattern:` mode succeeds on zero matches, where `name:` throws.
 
+    Skipped once a one-cell run's `save` posted the comment.
     Mutations: drop `!cancelled()`; drop `continue-on-error`; drop `timeout-minutes`; download
-    by `name:`."""
+    by `name:`; drop the `waves` `posted` clause."""
     assert _summary_job_step(_CELL_DOWNLOAD["name"]) == _CELL_DOWNLOAD
 
 
@@ -230,7 +231,10 @@ def test_download_pattern_matches_apply_cell_upload_prefix():
 #: The warning on a cell summaries download that did not complete, hand-written.
 _DOWNLOAD_WARNING = {
     "name": "Warn on apply cell summaries download failure",
-    "if": "${{ !cancelled() && steps.download.outcome == 'failure' }}",
+    "if": (
+        "${{ !cancelled() && needs.waves.outputs.posted != 'true' && "
+        "steps.download.outcome == 'failure' }}"
+    ),
     "run": (
         'echo "::warning::apply cell summaries download did not complete; the comment may '
         'render without per-cell detail"'
@@ -438,13 +442,14 @@ def test_apply_passes_apply_summary_exactly_this_with():
 def test_the_comment_step_is_bounded_before_the_gate_refresh():
     """`timeout-minutes` ends a hung comment as a failed step, so the `!cancelled()` gate refresh
     after it still runs, with the rest of `ubuntu-slim`'s 15-minute job cap; the `with:` is
-    pinned above. Mutations: drop `timeout-minutes` -- red; `timeout-minutes: 10` -- red; drop
-    the `if:` -- red."""
+    pinned above. It skips once a one-cell run's `save` posted, or the pull request gets two
+    comments. Mutations: drop `timeout-minutes` -- red; `timeout-minutes: 10` -- red; drop
+    the `if:` -- red; drop its `waves` `posted` clause -- red."""
     step = _summary_job_step("Post apply result comment")
     assert {k: v for k, v in step.items() if k != "with"} == {
         "name": "Post apply result comment",
         "id": "result",
-        "if": "${{ !cancelled() }}",
+        "if": "${{ !cancelled() && needs.waves.outputs.posted != 'true' }}",
         "timeout-minutes": 5,
         "uses": "$/actions/apply-summary",
     }
@@ -453,7 +458,10 @@ def test_the_comment_step_is_bounded_before_the_gate_refresh():
 #: The report download step, hand-written.
 _REPORT_DOWNLOAD = {
     "name": "Download the apply report",
-    "if": "${{ !cancelled() && needs.detect.outputs.report_artifact != '' }}",
+    "if": (
+        "${{ !cancelled() && needs.waves.outputs.posted != 'true' && "
+        "needs.detect.outputs.report_artifact != '' }}"
+    ),
     "continue-on-error": True,
     "timeout-minutes": 1,
     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
@@ -717,4 +725,4 @@ def test_a_failed_strict_scan_fails_the_step(tmp_path):
     non-strict `if ! ...; then echo ::warning::...; fi` -- the warning and a notice reach
     stdout, red."""
     proc, calls, sleeps = _run_strict(tmp_path, _SCAN_LISTING, checks_rc=1)
-    assert (proc.returncode != 0, proc.stdout, calls, sleeps) == (True, "", [_COUNTED], [])
+    assert (proc.returncode, proc.stdout, calls, sleeps) == (1, "", [_COUNTED], [])

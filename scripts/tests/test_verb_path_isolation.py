@@ -263,17 +263,27 @@ def test_every_summary_step_runs_on_every_apply_dispatch():
     once every check is done, or hits an API error, fails its step and the run check's finish
     still runs. Mutations: delete the gate step's `if:` (the default `success()` skips it) --
     red; delete the run check's finish step's `if:` -- red; drop `!cancelled()` from a download
-    or the warning -- red."""
+    or the warning -- red. Every step before the gate refresh skips once a one-cell run's `save`
+    posted; drop that clause from the warning -- red."""
     steps = _job(APPLY_RUN, "summary")["steps"]
     assert len(steps) == 6, f"summary no longer has exactly six steps: {len(steps)}"
     conditions = [s.get("if") for s in steps]
     assert conditions == [
+        "${{ !cancelled() && needs.waves.outputs.posted != 'true' }}",
+        (
+            "${{ !cancelled() && needs.waves.outputs.posted != 'true' && "
+            "needs.detect.outputs.report_artifact != '' }}"
+        ),
+        (
+            "${{ !cancelled() && needs.waves.outputs.posted != 'true' && "
+            "steps.download.outcome == 'failure' }}"
+        ),
+        "${{ !cancelled() && needs.waves.outputs.posted != 'true' }}",
         "${{ !cancelled() }}",
-        "${{ !cancelled() && needs.detect.outputs.report_artifact != '' }}",
-        "${{ !cancelled() && steps.download.outcome == 'failure' }}",
-        "${{ !cancelled() }}",
-        "${{ !cancelled() }}",
-        "${{ always() && steps.result.outputs.posted == 'true' }}",
+        (
+            "${{ always() && (steps.result.outputs.posted == 'true' || "
+            "needs.waves.outputs.posted == 'true') }}"
+        ),
     ], (
         f"summary's steps carry `if:` {conditions!r} -- a gate refresh or result comment "
         "that silently stops running leaves the developer no feedback and the gate unrefreshed"

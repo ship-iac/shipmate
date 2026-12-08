@@ -102,10 +102,10 @@ def test_every_stage_job_passes_or_reads_the_app_key():
 
 
 #: The only steps of `cell.yml` that reference the App key, by job: `apply`'s refusal, which
-#: reads it only to fail when it arrives, and `save`'s check write.
+#: reads it only to fail when it arrives, and `save`'s check write and result comment.
 CELL_KEY_STEPS = {
     "apply": ["Refuse an apply job that holds the App key"],
-    "save": ["Complete this cell's apply check"],
+    "save": ["Complete this cell's apply check", "Post the result comment of a one-cell run"],
 }
 
 

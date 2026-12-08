@@ -29,8 +29,9 @@ on:
       review_result: { value: "${{ jobs.review.result }}" }
       # `true`: no open pull request matched. Empty: `review` did not reach that refusal.
       unbound: { value: "${{ jobs.review.outputs.unbound }}" }
-      # `true`: the result comment posted. Empty: it did not, or `summary` never ran.
-      posted: { value: "${{ jobs.summary.outputs.posted }}" }
+      # `true`: the result comment posted, by `summary` or by a one-cell run's `save`. Empty: it
+      # did not, or neither ran.
+      posted: { value: "${{ jobs.summary.outputs.posted || jobs.waves.outputs.posted }}" }
       # Empty: `summary` never ran.
       summary_result: { value: "${{ jobs.summary.result }}" }
       # `summary` is left out: it can end `cancelled` with no run cancel, for example at a full
@@ -304,6 +305,9 @@ jobs:
       base_sha: ${{ needs.detect.outputs.base_sha }}
       # The decisions go as `toJSON` strings; `lock-handoff` refuses unless they match.
       lock: ${{ needs.detect.outputs.lock_in_entry == 'true' && format('{{"cells":{0},"review":{1},"detect":{2}}}', needs.detect.outputs.cells, toJSON(needs.review.outputs.decision), toJSON(needs.detect.outputs.decision)) || 'lock-job' }}
+      # A one-cell run's cell posts the result comment from `save`. An unwritten `cells` reads
+      # `[]`, which parses and which `save`'s strict check refuses.
+      reply: ${{ needs.detect.outputs.one_cell == 'true' && format('{{"environment":{0},"cells":{1},"report":{2},"auto":{3}}}', toJSON(inputs.environment), needs.detect.outputs.cells || '[]', toJSON(needs.detect.outputs.report_artifact), toJSON(inputs.auto)) || '' }}
     # Named, never `inherit`: `inherit` is evaluated against the consumer's run, so a cross-org
     # consumer's `complete` jobs and cells' `save` jobs would hold no key, its applies would
     # execute, and their apply checks would strand pending forever.
@@ -343,7 +347,7 @@ jobs:
       # comment reads these files and posts even when the job is red.
       - name: Download apply cell summaries
         id: download
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.waves.outputs.posted != 'true' }}
         # Reviewer-facing only: the comment is the feedback channel, so an artifact-API error must
         # not skip it. The renderer handles an empty or partial cells directory.
         continue-on-error: true
@@ -357,7 +361,7 @@ jobs:
       - name: Download the apply report
         # Reviewer-facing only: the render reads a missing report as unread, renders a red line and
         # never a green verdict. An empty name would download every artifact of the run.
-        if: ${{ !cancelled() && needs.detect.outputs.report_artifact != '' }}
+        if: ${{ !cancelled() && needs.waves.outputs.posted != 'true' && needs.detect.outputs.report_artifact != '' }}
         continue-on-error: true
         timeout-minutes: 1
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -365,13 +369,14 @@ jobs:
           name: ${{ needs.detect.outputs.report_artifact }}
           path: apply-report
       - name: Warn on apply cell summaries download failure
-        if: ${{ !cancelled() && steps.download.outcome == 'failure' }}
+        if: ${{ !cancelled() && needs.waves.outputs.posted != 'true' && steps.download.outcome == 'failure' }}
         run: echo "::warning::apply cell summaries download did not complete; the comment may render without per-cell detail"
       # The gate refresh follows, so a hung comment must end as a failed step, not a cancelled job;
       # 5 minutes leaves the untimed refresh the rest of the job's 15-minute `ubuntu-slim` cap.
+      # Skipped once a one-cell run's `save` posted: the pull request gets one result comment.
       - name: Post apply result comment
         id: result
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && needs.waves.outputs.posted != 'true' }}
         timeout-minutes: 5
         uses: $/actions/apply-summary
         with:
@@ -398,7 +403,7 @@ jobs:
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
       # Display only: nothing reads the check, so a failure here must not fail summary.
       - name: End the running apply check
-        if: ${{ always() && steps.result.outputs.posted == 'true' }}
+        if: ${{ always() && (steps.result.outputs.posted == 'true' || needs.waves.outputs.posted == 'true') }}
         uses: $/actions/apply-run-check
         continue-on-error: true
         timeout-minutes: 1

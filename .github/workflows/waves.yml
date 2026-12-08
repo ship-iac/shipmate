@@ -21,9 +21,14 @@ on:
       deploy: { required: false, type: boolean, default: false }
       # `lock-job`, or the JSON handoff of a one-lane apply run; empty on a deploy.
       lock: { required: false, type: string, default: "" }
+      # A one-cell apply run's JSON reply payload, for its cell's `save` to post the result
+      # comment; empty on any other run.
+      reply: { required: false, type: string, default: "" }
     outputs:
       entry_refusal: { value: "${{ jobs.lane.outputs.entry_refusal }}" }
       entry_refused_by_rule: { value: "${{ jobs.lane.outputs.entry_refused_by_rule }}" }
+      # `true` once a one-cell run's `save` posted the result comment; empty otherwise.
+      posted: { value: "${{ jobs.lane.outputs.posted }}" }
     secrets:
       SHIPMATE_ENCRYPTION_KEY:
         required: false
@@ -60,6 +65,7 @@ jobs:
       base_sha: ${{ inputs.base_sha }}
       deploy: ${{ inputs.deploy }}
       lock: ${{ inputs.lock }}
+      reply: ${{ inputs.reply }}
     # Named, never `inherit`: see the `waves` job in apply-run.yml.
     secrets:
       SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
