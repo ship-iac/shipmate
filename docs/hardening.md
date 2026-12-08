@@ -1109,9 +1109,12 @@ applies.
 
 ## Contributors without push access
 
-**Fork pull requests are refused outright.** `actions/build-matrix` fails the
-step unless the `head-repo` input states a head repository equal to this
-repository — and it refuses by default, so a run that states nothing is refused
+**Fork pull requests are refused outright.** `detect`'s first step,
+`actions/pr-facts`, refuses a head repository other than this repository
+before the checkout, so a fork's head is never fetched. The later
+`actions/build-matrix` step refuses again: it fails the step unless the
+`head-repo` input states a head repository equal to this repository — and it
+refuses by default, so a run that states nothing is refused
 rather than planned. No input, variable or setting permits a fork: the one
 opt-out, `sweep: "true"`, says the run has no pull request at all, and
 only engine `drift.yml` passes it. Both values are set in engine-owned,

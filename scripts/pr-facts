@@ -136,7 +136,8 @@ def draft_now(repository, number, strict=False):
         )
     print(
         f"::warning::could not re-read whether pull request #{number} is still a draft "
-        f"({command_data(one_line(cause))}); this run skips as a draft",
+        f"({command_data(one_line(cause))}); this step keeps the payload's draft=true, and the "
+        "draft job's own read decides whether this run plans",
         file=sys.stderr,
     )
     return ""
