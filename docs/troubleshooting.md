@@ -1067,7 +1067,7 @@ any lock it could not release (next item).
   means the lock was released or retaken by another run of this pull request
   while this one wrote it. Comment `shipmate apply` again.
 
-### `no lock handoff reached this apply's first stage`, or the lock handoff `is not the object this stage reads` or `does not name every cell of this run`
+### `no lock handoff reached this apply's first stage`, or the lock handoff `is not the object this stage reads` or `does not list as many distinct cells as this run's stages hold`
 
 A one-lane apply run's first stage `entry` refused before it took any lock, and
 no cell applied: the lock handoff its workflow passes from `detect` and `review`

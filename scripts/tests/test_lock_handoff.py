@@ -27,7 +27,9 @@ _DEFECT = (
 )
 NO_HANDOFF = "no lock handoff reached this apply's first stage" + _DEFECT
 NOT_THE_OBJECT = "the lock handoff is not the object this stage reads" + _DEFECT
-NOT_EVERY_CELL = "the lock handoff does not name every cell of this run" + _DEFECT
+WRONG_CELLS = (
+    "the lock handoff does not list as many distinct cells as this run's stages hold" + _DEFECT
+)
 
 
 def _match(review, detect):
@@ -147,11 +149,11 @@ def test_decisions_that_differ_or_are_empty_refuse_with_the_match_text(tmp_path,
         "not-list",
     ],
 )
-def test_a_handoff_not_naming_every_cell_refuses(tmp_path, cells):
+def test_a_handoff_without_the_run_cell_count_refuses(tmp_path, cells):
     """Mutations: drop the distinct-pair check (`repeat` red); compare the count with `>=`
     (`overlong` red)."""
     counts = "[0]" if cells == [] else "[2, 1]"
-    _assert_refuses(tmp_path, _lock(cells=cells), NOT_EVERY_CELL, counts=counts)
+    _assert_refuses(tmp_path, _lock(cells=cells), WRONG_CELLS, counts=counts)
 
 
 @pytest.mark.parametrize(

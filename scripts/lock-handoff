@@ -106,7 +106,10 @@ def _handoff_cells(lock):
         and all(map(_is_cell, cells))
         and len({(c["stack"], c["environment"]) for c in cells}) == len(cells) == count
     ):
-        refuse(f"the lock handoff does not name every cell of this run; {DEFECT}")
+        refuse(
+            "the lock handoff does not list as many distinct cells as this run's stages hold; "
+            + DEFECT
+        )
     return json.dumps(cells, separators=(",", ":"))
 
 

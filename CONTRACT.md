@@ -2821,8 +2821,9 @@ this apply's first stage; this is an engine defect, so nothing applies. Report i
 with the log of this run's failed `entry`.``, one that is not the object the stage
 reads with ``the lock handoff is not the object this stage reads; this is an engine
 defect, so nothing applies. Report it with the log of this run's failed `entry`.``,
-and one that does not name each of the run's cells once with ``the lock handoff
-does not name every cell of this run; this is an engine defect, so nothing applies.
+and one whose `cells` are not as many distinct cells as the run's stages hold with
+``the lock handoff does not list as many distinct cells as this run's stages hold;
+this is an engine defect, so nothing applies.
 Report it with the log of this run's failed `entry`.``; one whose review decisions
 differ refuses with the review decision text below; a
 re-run attempt acquires nothing, and every cell's pre-apply check refuses it
