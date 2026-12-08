@@ -9,9 +9,9 @@ excluded/skipped/held envs and the predecessors each skipped env waits on (bare 
 the waiting cells and the held cells, locked (both forms), overlap or attempted (auto form
 only), the envs left for a bare apply and the pusher (auto form only), the env order, the
 review-exempt and no-review envs, and, when detect refused cells behind the base, those cells
-and the base branch), and the detect or lock job's refusal, and writes a
-fresh comment.md -- this comment carries no marker, so nothing edits or minimizes it. The
-review-exempt and no-review envs go to stdout, the step log, as `notices` annotations, not
+and the base branch), and the refusal of detect, the lock job or a one-lane run's first entry,
+and writes a fresh comment.md -- this comment carries no marker, so nothing edits or minimizes it.
+The review-exempt and no-review envs go to stdout, the step log, as `notices` annotations, not
 into the comment.
 
 DO NOT refactor this and summary-comment into one renderer with a
@@ -1008,10 +1008,11 @@ def build_comment(
     environment), the notes, the footer lines,
     and `footer_hint`'s footer, which is empty under a 🟢 verdict. With no rows it is header,
     verdict, footer lines and footer. A non-empty `refusal`, the first error of the `::error::`
-    that failed detect or the lock job on one line (a lock acquisition that left a cell lock adds
-    each lock left and the remedy), sits in `sc.reason_fence` under the verdict. `behind` and
-    `base` are detect's behind refusal: `_behind_line` sits above the fence. An `auto_dispatched`
-    run puts `_auto_line(pusher)` directly under the verdict, above any fence.
+    that failed detect, the lock job or a one-lane run's first stage `entry` on one line (a lock
+    acquisition that left a cell lock adds each lock left and the remedy), sits in
+    `sc.reason_fence` under the verdict. `behind` and `base` are detect's behind refusal:
+    `_behind_line` sits above the fence. An `auto_dispatched` run puts `_auto_line(pusher)`
+    directly under the verdict, above any fence.
     `held_cells` is detect's: the verdict counts each cause, a cell under both once
     under `locked`, the footer lines name each locked cell's holder, and a footer line names
     the auto form's overlap cells and another its attempted cells. `skipped_after`
@@ -1019,9 +1020,9 @@ def build_comment(
     environment left for a bare apply. A run that applied nothing and left a `bare`, `targeted`
     or skipped environment is never 🟢. A `report_unread` run (`read_report`) is never 🟢: its
     verdict says the result is unknown, and `_REPORT_UNREAD` sits under it. A `refused` run
-    (detect's or the lock job's `refused_by_rule`) whose results read failed says `refused`
-    for `failed`; over results that do not read failed the flag is ignored, so the comment never
-    claims a refusal over a run that did not fail.
+    (detect's, the lock job's or a one-lane run's first `entry`'s `refused_by_rule`) whose
+    results read failed says `refused` for `failed`; over results that do not read failed the
+    flag is ignored, so the comment never claims a refusal over a run that did not fail.
 
     Every row is guaranteed its bare line: the space all headings and remaining rows' bare lines
     need is reserved up front, together, so an early giant apply.txt cannot starve a later row.
@@ -1215,7 +1216,7 @@ def main():
         r["review_held_envs"],
         os.environ.get("SHIPMATE_HEAD_SHA", ""),
         r["waiting_cells"],
-        # Exclusive: a detect refusal skips the lock job, whose output then reads empty.
+        # Exclusive: a detect refusal skips the lock job and `waves`, whose outputs then read empty.
         os.environ.get("SHIPMATE_DETECT_REFUSAL", "")
         or os.environ.get("SHIPMATE_LOCK_REFUSAL", ""),
         r["env_order"],
