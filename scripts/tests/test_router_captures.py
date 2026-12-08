@@ -12,7 +12,8 @@ its concurrency group. The deploy captures:
 - `deploy-waiting`: the same run while pending in `deploy-main`.
 
 `rerun-failed-attempt2` is instead `.../runs/47722290560/attempts/2/jobs?per_page=100`, saved the
-same way on 2026-12-07 after a re-run of that run's failed jobs.
+same way on 2026-12-07 after a re-run of that run's failed jobs. `draft-push` and `ready-click`
+come from ship-iac/repo-example-workspaces; their provenance is in `test_apply_gate.py`.
 """
 
 import json
@@ -38,7 +39,7 @@ def _jobs(kind):
 
 def test_every_capture_is_read():
     """Mutation: move `jobs-router-release-47722005990.json` away -- red."""
-    assert len(_CAPTURES) == 13
+    assert len(_CAPTURES) == 15
 
 
 @pytest.mark.parametrize("name", _CAPTURES)
