@@ -2076,7 +2076,8 @@ new head SHA: push a commit, and the plan run re-creates only the checks that
 exist now.
 
 **The gate is pending over apply checks that are all done.** An apply run's
-`summary` cancelled after it posted the result comment refreshes no gate.
+`summary` cancelled after the result comment posted, its own or a one-cell
+run's `save`'s, refreshes no gate.
 Comment `shipmate apply` again: once the command passes the apply requirements,
 its run's `summary` refreshes the gate whenever `review` succeeds and admits the
 run, even when no cell is pending (`CONTRACT.md` §Comment-ops, "The aggregate
@@ -2474,6 +2475,14 @@ replies `the apply run posted no result: its summary was cancelled
 before it posted a result. Its cells' results are on their apply checks.` Its
 results and its waiting cells show only on that run's page. The head's gate
 keeps its last write until the head's next gate writer writes it.
+
+A run of one cell posts its result comment from that cell's `save` job, on the
+run's first attempt, when the cell applied and its evidence is complete; its
+`summary` posts otherwise (`CONTRACT.md` §Apply result comment). When `save`
+posted and `summary` was then cancelled, no reply follows, and the run's
+`shipmate / apply run` check stays `in_progress` until the head's next apply
+run starts and ends it. A `save` runner lost after its post leaves a second
+result comment from `summary`; both describe the same run.
 
 The same step refuses, also before any wave:
 
