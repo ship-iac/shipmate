@@ -49,12 +49,12 @@ def test_the_plan_claim_job_is_this_whole_job():
 
 
 def test_plan_facts_runs_only_for_an_owned_or_skipped_claim():
-    """`facts` is the root of every plan job, so gating it gates the run: a `taken` claim skips
-    `facts`, which skips `detect`, `plan` and `summary`. `!cancelled()`, so a skipped claim does
-    not skip it. Mutations: drop `!cancelled() &&` (an autoplan's skipped claim skips the
-    autoplan); drop the claim clause (a second run of one comment plans again); drop `claim`
-    from `needs` (its outputs read empty); bypass on `needs.claim.result == 'skipped'` instead
-    of the trigger's empty `comment_id`."""
+    """A `taken` claim skips `facts`, so `summary` reads no head and skips; `detect` carries the
+    same claim clause (`test_engine_plan_workflow.py`), and `plan` follows it. `!cancelled()`,
+    so a skipped claim does not skip it. Mutations: drop `!cancelled() &&` (an autoplan's
+    skipped claim skips the autoplan); drop the claim clause (a second run of one comment plans
+    again); drop `claim` from `needs` (its outputs read empty); bypass on
+    `needs.claim.result == 'skipped'` instead of the trigger's empty `comment_id`."""
     facts = workflow_jobs("plan.yml")["facts"]
     assert (facts["needs"], facts["if"]) == (["claim"], f"${{{{ !cancelled() && {CLAIMED} }}}}")
 

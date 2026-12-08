@@ -2,8 +2,9 @@
 
 `progress` starts the check on a dispatched plan of a same-repository head, beside `detect`.
 `summary`'s last step completes it with the conclusion the summary action's final step
-decided; when `summary` failed or was cancelled, `gate-hold`'s last step completes it
-`failure`. No job waits for `progress`, and no job runs after the plan jobs to finish it.
+decided; when `summary` failed, was cancelled or skipped on a head or base mismatch, `gate-hold`'s
+last step completes it `failure`. No job waits for `progress`, and no job runs after the plan
+jobs to finish it.
 Threat model: accidental regression -- a clause of the eligibility checks dropped, a job moved
 onto the critical path, a grant widened, a conclusion that defaults to `success`. Jobs, steps
 and expressions are compared whole against hand-written constants; the `if:`s are also
@@ -83,7 +84,8 @@ SUMMARY_FINISH = {
     },
 }
 
-#: `gate-hold`'s last step: the job runs only after `summary` failed or was cancelled.
+#: `gate-hold`'s last step: the job runs only after `summary` failed, was cancelled or skipped on
+#: a head or base mismatch.
 GATE_HOLD_FINISH = {
     "name": FINISH,
     "if": "${{ always() && " + SHARED + " }}",
@@ -166,6 +168,7 @@ def test_no_job_finishes_the_check_after_the_plan_jobs():
     assert list(workflow_jobs("plan.yml")) == [
         "claim",
         "facts",
+        "draft",
         "progress",
         "defer",
         "defer-auto",
@@ -258,10 +261,10 @@ def test_nothing_on_the_critical_or_publication_path_waits_for_the_check():
     `outcome.needs` -- each red."""
     jobs = workflow_jobs("plan.yml")
     assert {j: jobs[j]["needs"] for j in ("detect", "plan", "summary", "gate-hold", "outcome")} == {
-        "detect": ["facts", "defer"],
+        "detect": ["claim", "draft", "defer"],
         "plan": ["facts", "detect"],
-        "summary": ["facts", "defer", "detect", "plan"],
-        "gate-hold": ["facts", "summary"],
+        "summary": ["facts", "draft", "defer", "detect", "plan"],
+        "gate-hold": ["facts", "detect", "summary"],
         "outcome": ["claim", "facts", "summary"],
     }
 

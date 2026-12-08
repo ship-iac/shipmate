@@ -2,11 +2,19 @@ name: shipmate pr-facts
 description: >-
   Resolve the pull request's facts (head SHA, head repository, head branch, base SHA, base
   branch, number, draft flag) for either plan trigger: from the event payload on a pull-request event, from the
-  API by the dispatched pr_number otherwise. Every later job reads these outputs instead of the event
-  payload, so the fork refusal, the draft skip and the checkout ref cannot read two different
-  answers to one question. On a pull-request event whose payload says draft, the draft flag is
-  read once more from the API, so a ready click after the push plans. Needs `pull-requests: read`
-  on the job (the dispatch leg, and that draft read).
+  API by the dispatched pr_number otherwise. Four plan jobs run it: `facts`, whose outputs decide
+  what `summary` publishes; `detect` (refuse-fork, before its checkout), which reads the same facts itself;
+  `draft` (strict-draft); and `defer` (refuse-fork). A `detect` that succeeded on a head or base
+  branch other than `facts'` publishes nothing. On a pull-request event whose payload says draft, the draft flag is read once
+  more from the API, so a ready click after the push plans. Needs `pull-requests: read` on the job
+  (the dispatch leg, and that draft read).
+inputs:
+  refuse-fork:
+    description: '"true" fails the step, after every output is written, when the head repository is not this repository, with build-matrix''s fork refusal.'
+    default: "false"
+  strict-draft:
+    description: '"true" fails the step, writing no output, when the draft re-read fails or answers a non-boolean draft flag, instead of keeping the payload''s draft.'
+    default: "false"
 outputs:
   head-sha:
     description: The pull request's head commit. Name it as every checkout's `ref:` and as plan-cell's `expected-head`.
@@ -30,7 +38,7 @@ outputs:
     description: '"true" when the pull request is a draft. Autoplan skips a draft; an explicitly requested plan does not. The summary job passes it to the gate, which a draft autoplan writes pending.'
     value: ${{ steps.facts.outputs.is_draft }}
   on-demand:
-    description: '"true" when a human named this plan (the workflow_dispatch leg), "false" for a pull-request event. Read by the detect job, where "true" overrides the draft skip, and by the summary job, where "true" mirrors the run''s per-cell checks onto the head, lets gate-state tell a requested plan from a draft autoplan, and posts the plan comment (`⚪ nothing planned`) when no cell was planned; and by the outcome job, which replies on "true" when the run ends without writing its plan comment (when this action fails, the outcome job replies only for a run that owns its comment).'
+    description: '"true" when a human named this plan (the workflow_dispatch leg), "false" for a pull-request event. Read by the summary job, where "true" mirrors the run''s per-cell checks onto the head, lets gate-state tell a requested plan from a draft autoplan, and posts the plan comment (`⚪ nothing planned`) when no cell was planned; and by the outcome job, which replies on "true" when the run ends without writing its plan comment (when this action fails, the outcome job replies only for a run that owns its comment).'
     value: ${{ steps.facts.outputs.on_demand }}
 runs:
   using: composite
@@ -40,6 +48,8 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
+        SHIPMATE_REFUSE_FORK: ${{ inputs.refuse-fork }}
+        SHIPMATE_STRICT_DRAFT: ${{ inputs.strict-draft }}
       run: |
         set -euo pipefail
         python3 "$GITHUB_ACTION_PATH/../../scripts/pr-facts"

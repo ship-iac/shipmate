@@ -15,9 +15,11 @@ Importable from every test module because pytest's default ``prepend`` import mo
 ``scripts/tests`` on ``sys.path``, the directory having no ``__init__.py``.
 """
 
+import ast
 import copy
 import functools
 import json
+import math
 import os
 import pathlib
 import re
@@ -739,17 +741,59 @@ _FUNCTIONS = {
 }
 
 
+def _github_number(value):
+    """GitHub's coercion of a value to a number for `==` across types: null and '' are 0, a
+    boolean 0 or 1, a string holding a JSON number that number, anything else NaN."""
+    if value is None or value == "":
+        return 0.0
+    if isinstance(value, (bool, int, float)):
+        return float(value)
+    if isinstance(value, str) and re.fullmatch(r"-?(0|[1-9]\d*)(\.\d+)?([eE][+-]?\d+)?", value):
+        return float(value)
+    return math.nan
+
+
+def _github_kind(value):
+    return (
+        "number" if isinstance(value, (int, float)) and not isinstance(value, bool) else type(value)
+    )
+
+
+def _github_eq(left, right):
+    """GitHub's loose `==`: operands of two types compare as numbers, strings ignore case, and
+    an object or array equals only itself."""
+    if _github_kind(left) != _github_kind(right):
+        return _github_number(left) == _github_number(right)
+    if isinstance(left, str):
+        return left.casefold() == right.casefold()
+    if isinstance(left, (dict, list)):
+        return left is right
+    return left == right
+
+
+class _LooseEquality(ast.NodeTransformer):
+    """Rewrites each `a == b` and `a != b` into a `_github_eq` call."""
+
+    def visit_Compare(self, node):
+        self.generic_visit(node)
+        assert len(node.ops) == 1, "a chained comparison reads otherwise in Python"
+        call = ast.Call(ast.Name("_github_eq", ast.Load()), [node.left, *node.comparators], [])
+        return call if isinstance(node.ops[0], ast.Eq) else ast.UnaryOp(ast.Not(), call)
+
+
 def evaluate(expr, ctx):
     """`expr` over `ctx`, a map of every dotted context path it names; a name missing from `ctx`
     raises. Knows only string literals, `true`, `false`, `null`, `!`, `&&`, `||`, `==`, `!=`,
-    parentheses, a `.name` property of a parenthesized value, and the functions `format`,
-    `startsWith`, `toJSON` and `fromJSON` (which raises on `''`, as on a runner), and compares
-    with Python's `==`, not GitHub's loose coercion. Python's `not` binds looser than `==`, where
+    parentheses, a `.name` property of a parenthesized value, the functions `format`,
+    `startsWith`, `toJSON` and `fromJSON` (which raises on `''`, as on a runner), and
+    `cancelled()`, which reads `ctx["cancelled()"]`. `==` and `!=` are GitHub's loose ones
+    (`_github_eq`). Python's `not` binds looser than `==`, where
     GitHub's `!` binds tighter, so a `!` operand followed by `==` or `!=` raises rather than
     evaluate differently. A literal holding a backslash, or two literals side by side (GitHub's
     `'it''s'`), raises: Python's `eval` reads both otherwise than GitHub."""
     body = expression_body(expr)
-    tokens = re.findall(r"\s*('[^']*'|==|!=|&&|\|\||!|\(|\)|,|\.\w+|[A-Za-z_][\w.]*)", body)
+    functions = {**_FUNCTIONS, "cancelled": lambda: ctx["cancelled()"]}
+    tokens = re.findall(r"\s*('[^']*'|==|!=|&&|\|\||!|\(|\)|,|\.\w+|[A-Za-z_][\w.-]*)", body)
     assert "".join(tokens).replace(" ", "") == body.replace(" ", ""), expr
     tokens = [t.strip() for t in tokens]
     for prev, tok in zip(["", *tokens], tokens, strict=False):
@@ -757,7 +801,7 @@ def evaluate(expr, ctx):
             raise ValueError(f"literal {tok} reads otherwise in Python: {expr}")
     for i, tok in enumerate(tokens):
         if tok == "!":
-            end, depth = i + 1 + (tokens[i + 1] in _FUNCTIONS), 0
+            end, depth = i + 1 + (tokens[i + 1] in functions), 0
             while (depth := depth + {"(": 1, ")": -1}.get(tokens[end], 0)) > 0:
                 end += 1
             while tokens[end + 1 : end + 2] and tokens[end + 1][0] == ".":
@@ -767,15 +811,19 @@ def evaluate(expr, ctx):
     ops |= {"(": "(", ")": ")", ",": ","}
     names = {"true": "True", "false": "False", "null": "None"}
     for tok in tokens:
-        assert tok[0] in "'." or tok in ops or tok in names or tok in _FUNCTIONS or tok in ctx, (
+        assert tok[0] in "'." or tok in ops or tok in names or tok in functions or tok in ctx, (
             f"{tok} not in ctx: {expr}"
         )
     out = [
         t
-        if t[0] == "'" or t in _FUNCTIONS
+        if t[0] == "'" or t in functions
         else f"[{t[1:]!r}]"
         if t[0] == "."
         else ops.get(t) or names.get(t) or repr(ctx[t])
         for t in tokens
     ]
-    return eval("".join(out), {"__builtins__": {}, **_FUNCTIONS})  # noqa: S307 -- literals, operators, _FUNCTIONS
+    tree = ast.fix_missing_locations(
+        _LooseEquality().visit(ast.parse("".join(out).strip(), mode="eval"))
+    )
+    code = compile(tree, "<expression>", "eval")
+    return eval(code, {"__builtins__": {}, **functions, "_github_eq": _github_eq})  # noqa: S307 -- literals, operators, functions

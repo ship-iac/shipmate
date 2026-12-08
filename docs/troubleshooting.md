@@ -559,8 +559,9 @@ Each check refuses:
 - **The commit checked out is not the commit the run says it is planning.**
   Neither plan trigger checks out the pull request's head — `pull_request_target`
   takes the base branch, `workflow_dispatch` the dispatch ref — so engine
-  `plan.yml`'s `detect` and `plan` jobs name
-  `ref: ${{ needs.facts.outputs.head-sha }}` on their checkout. Without it
+  `plan.yml`'s `detect` job names `ref: ${{ steps.facts.outputs.head-sha }}`
+  and its `plan` job `ref: ${{ needs.facts.outputs.head-sha }}` on their
+  checkout. Without it
   the cell would plan the base and report a clean plan for a pull request it
   never read, so the mismatch is refused. `build-matrix` holds the same line
   one job earlier, in `detect`, and states its half of it two ways:
@@ -2037,10 +2038,14 @@ merge, which is the intended direction. The head repository comes from the
 `facts` job in the same engine file, so a skipped `summary` is not a wiring
 mistake: check the pull request's head repository. A pull request whose head is
 in a fork is refused earlier still, at `detect` ("Fork pull request
-refused", below). On a public repository where no Actions event policy
-allows `pull_request_target`, the autoplan starts no job and writes no gate
-either (§A public repository's pull request gets no plan, comment or gate
-status).
+refused", below). A dispatched plan whose `detect` succeeded on a head or base
+branch other than the one `facts` resolved writes no gate either: the head moved
+or the pull request was retargeted between the two reads. The push that moved
+the head plans the new head; a base-only change (a retarget) pushes nothing, so
+comment `shipmate plan` (`CONTRACT.md` §Post-plan topology). On a public
+repository where no Actions event policy allows `pull_request_target`, the
+autoplan starts no job and writes no gate either (§A public repository's pull
+request gets no plan, comment or gate status).
 
 **The gate is pending with the draft reason.** The description reads "the pull
 request was a draft when this run started, so nothing was planned; comment
@@ -3491,8 +3496,8 @@ the `plan-<pr>` queue by the ready-for-review run. The comment then shows only
 A newer plan run of the same pull request (a first-attempt push, open or reopen
 run) cancelled the autoplan, and the autoplan's checks (`shipmate / plan / detect`,
 `shipmate / plan / summary`, the `shipmate / plan / <env> / <stack>` matrix check) stay red or
-cancelled on its head. `shipmate / plan / gate-hold` shows skipped: it runs only when
-`summary` was cancelled or failed and the run was not cancelled.
+cancelled on its head. `shipmate / plan / gate-hold` shows skipped: it never runs in a
+cancelled run.
 
 While that head is still the pull request's, a `shipmate plan` comment plans it
 again. Its plan comment names an autoplan run under the verdict only when the

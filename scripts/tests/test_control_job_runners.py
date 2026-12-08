@@ -56,6 +56,7 @@ EXPECTED = {
     ("manifest-load.yml", "load"): LATEST,
     ("plan.yml", "claim"): SLIM,
     ("plan.yml", "facts"): SLIM,
+    ("plan.yml", "draft"): SLIM,
     ("plan.yml", "progress"): SLIM,
     ("plan.yml", "defer"): SLIM,
     ("plan.yml", "defer-auto"): SLIM,

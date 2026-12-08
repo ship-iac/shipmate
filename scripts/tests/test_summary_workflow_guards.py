@@ -40,7 +40,15 @@ sc = load_script("summary-comment")
 #: passes whatever the file says.
 EXPECTED_IF = (
     "${{ !cancelled() && needs.facts.outputs.head-repo != '' && "
-    "needs.facts.outputs.head-repo == github.repository && needs.defer.outputs.run == '' }}"
+    "needs.facts.outputs.head-repo == github.repository && needs.defer.outputs.run == '' && "
+    "(needs.detect.result != 'success' || (needs.facts.outputs.head-sha != '' && "
+    "needs.detect.outputs.head_sha == needs.facts.outputs.head-sha && "
+    "needs.detect.outputs.base_ref == needs.facts.outputs.base-ref)) }}"
+)
+#: `draft` evidence: it did not run, or it ran and answered. Its negation fails `detect`.
+NO_DRAFT_EVIDENCE = (
+    "!(needs.draft.result == 'skipped' || "
+    "(needs.draft.result == 'success' && needs.draft.outputs.is_draft != ''))"
 )
 #: The whole job, as an ordered list of what each step runs: the action it uses, or its
 #: `run:` script. A checkout step, another `run:` step, or any extra step at all changes this
@@ -71,13 +79,19 @@ EXPECTED_SUMMARY_WITH = {
     "pr-number": "${{ needs.facts.outputs.pr-number }}",
     "head-sha": "${{ needs.facts.outputs.head-sha }}",
     "head-ref": "${{ needs.facts.outputs.head-ref }}",
-    "detect-result": "${{ needs.detect.result }}",
-    "detect-refusal": "${{ needs.detect.outputs.refusal }}",
+    "detect-result": f"${{{{ {NO_DRAFT_EVIDENCE} && 'failure' || needs.detect.result }}}}",
+    "detect-refusal": (
+        f"${{{{ {NO_DRAFT_EVIDENCE} && 'could not re-read whether the pull request is a draft; "
+        "push again or comment shipmate plan' || needs.detect.outputs.refusal }}"
+    ),
     "plan-result": "${{ needs.plan.result }}",
     "planned-cells": "${{ needs.detect.outputs.count }}",
     "planned-cell-names": "${{ needs.detect.outputs.cells }}",
     "on-demand": "${{ needs.facts.outputs.on-demand }}",
-    "is-draft": "${{ needs.facts.outputs.is-draft }}",
+    "is-draft": (
+        "${{ needs.draft.result == 'skipped' && needs.facts.outputs.is-draft || "
+        "needs.draft.outputs.is_draft }}"
+    ),
     "app-id": "${{ vars.SHIPMATE_APP_ID }}",
     "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
     "github-vars": "${{ toJSON(vars) }}",
@@ -92,6 +106,8 @@ EXPECTED_SUMMARY_WITH = {
 #: `detect`'s whole outputs map: `unmanaged`, `refusal` and `cells` are what the `with:` above
 #: passes on; `tools` is the version pair the plan cells install.
 EXPECTED_DETECT_OUTPUTS = {
+    "head_sha": "${{ steps.facts.outputs.head-sha }}",
+    "base_ref": "${{ steps.facts.outputs.base-ref }}",
     "matrix": "${{ steps.matrix.outputs.matrix }}",
     "empty": "${{ steps.matrix.outputs.empty }}",
     "count": "${{ steps.matrix.outputs.count }}",
@@ -113,6 +129,7 @@ EXPECTED_DETECT_OUTPUTS = {
 EXPECTED_JOB_IDS = [
     "claim",
     "facts",
+    "draft",
     "progress",
     "defer",
     "defer-auto",
@@ -146,7 +163,8 @@ def test_the_trusted_job_refuses_forks():
 
     Mutation: restore `&& (needs.facts.outputs.is-draft == 'false' ||
     needs.facts.outputs.on-demand == 'true')`. Mutation: drop `needs.defer.outputs.run == ''` (a
-    ready run publishes again over the head an earlier autoplan published).
+    ready run publishes again over the head an earlier autoplan published). Mutation: drop the
+    head-match clause (a run whose `detect` planned another head than `facts` names publishes).
     """
     job, _ = _summary_job()
     assert " ".join(job["if"].split()) == EXPECTED_IF
@@ -238,7 +256,11 @@ def test_the_workflow_passes_exactly_these_values_to_the_summary_action():
     `targeted-envs` input -> the commands section offers only the bare `shipmate apply`.
     Mutation: drop `detect`'s `tools` output -> every plan cell's setup refuses.
     Mutation: drop `detect`'s `behind` output, or the `behind:` line -> the summary reads no
-    behind cell and holds every gate as an evidence gap."""
+    behind cell and holds every gate as an evidence gap.
+    Mutation: drop `detect`'s `head_sha` or `base_ref` output -> `plan` and `summary` never
+    publish.
+    Mutation: pass `is-draft: ${{ needs.facts.outputs.is-draft }}` -> a ready click after the
+    `draft` read turns a draft hold into a failure."""
     job, _ = _summary_job()
     call = [s for s in job["steps"] if "actions/summary" in str(s.get("uses", ""))]
     assert len(call) == 1

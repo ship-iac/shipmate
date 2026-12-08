@@ -419,10 +419,16 @@ actual work here:
 - **The plan-run jobs that hold the key run no consumer repository content.**
   `claim`, which runs only on a commented `shipmate plan` dispatch, `progress`,
   which runs only on a `workflow_dispatch` and carries `summary`'s fork clause, `defer`,
-  which carries `summary`'s fork clause in its own `if:`, `defer-auto`, which
-  carries it too and runs only on a ready-for-review run's first attempt after
-  `defer` named an earlier plan run, the `summary` job, `gate-hold`, which runs only when `summary` ended
-  `cancelled` or `failure` and the run was not cancelled, and `outcome`, which carries `summary`'s fork clause,
+  which skips at job level on a payload whose head repository id is not this
+  repository's and whose
+  first step refuses a head repository other than this one before any step uses
+  the key, `defer-auto`, which carries `summary`'s fork clause and runs only on a
+  ready-for-review run's first attempt after
+  `defer` named an earlier plan run, the `summary` job, `gate-hold`, which runs only in a
+  run that was not cancelled, and then when `summary` ended `cancelled` or `failure`, or
+  was skipped beside a `facts` and a `detect` that both succeeded on a different
+  head or base branch, which a fork's run never reaches because `detect` refuses a
+  fork's head, and `outcome`, which carries `summary`'s fork clause,
   check out nothing, and a consumer
   cannot add a checkout: they call the workflow, they do not own its steps.
   Reaching the key from a pull-request-side trigger is safe only in that shape —

@@ -1,6 +1,6 @@
 """Engine readers over raw job listings of runs routed through the entry job.
 
-Each `fixtures/jobs-router-<kind>-<run id>.json` holds the bytes of `gh api
+Each repo-example-stacks `fixtures/jobs-router-<kind>-<run id>.json` holds the bytes of `gh api
 'repos/ship-iac/repo-example-stacks/actions/runs/<run id>/jobs?per_page=100&filter=all'`
 saved to a file (not a TTY) on 2026-12-07, engine commit 060954d2, the sample's one-job
 `shipmate.yml` calling `entry.yml`. `deploy-waiting` was read while run 47726650756 waited in
@@ -13,6 +13,11 @@ its concurrency group. The deploy captures:
 
 `rerun-failed-attempt2` is instead `.../runs/47722290560/attempts/2/jobs?per_page=100`, saved the
 same way on 2026-12-07 after a re-run of that run's failed jobs.
+
+`jobs-router-draft-push-48068388248.json` and `jobs-router-ready-click-48068579901.json` are
+repo-example-workspaces captures instead: `gh api --paginate
+repos/ship-iac/repo-example-workspaces/actions/runs/<run id>/jobs`, unfiltered, 2026-12-08, engine
+45d6d4ba.
 """
 
 import json
@@ -37,8 +42,9 @@ def _jobs(kind):
 
 
 def test_every_capture_is_read():
-    """Mutation: move `jobs-router-release-47722005990.json` away -- red."""
-    assert len(_CAPTURES) == 13
+    """Fifteen captures: thirteen from repo-example-stacks and two from repo-example-workspaces.
+    Mutation: move `jobs-router-release-47722005990.json` away -- red."""
+    assert len(_CAPTURES) == 15
 
 
 @pytest.mark.parametrize("name", _CAPTURES)

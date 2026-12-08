@@ -1,4 +1,4 @@
-"""`pr-facts` is the single producer of the plan path's pull-request facts.
+"""`pr-facts` resolves the plan path's pull-request facts for every plan job that runs it.
 
 The properties worth pinning are all about where a fact comes from. A dispatched plan may state
 a pull-request number and nothing else: the moment a head SHA or head repository could arrive as
@@ -265,9 +265,22 @@ def test_the_actions_outputs_are_exactly_the_eight_step_outputs():
         "is-draft": "${{ steps.facts.outputs.is_draft }}",
         "on-demand": "${{ steps.facts.outputs.on_demand }}",
     }
-    # No inputs at all: `github.token` is available inside a composite action, so an input for
-    # it would be a consumer surface with no decision behind it.
-    assert "inputs" not in spec
+
+
+def test_the_actions_inputs_are_the_two_flags_and_reach_the_script_env():
+    """Whole-mapping: exactly `refuse-fork` and `strict-draft`, both off by default, each passed
+    to the step env under its own name. Mutations: default either to `"true"`; drop either env
+    line."""
+    spec = action_yaml("pr-facts")
+    assert {name: i.get("default") for name, i in spec["inputs"].items()} == {
+        "refuse-fork": "false",
+        "strict-draft": "false",
+    }
+    assert spec["runs"]["steps"][0]["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "SHIPMATE_REFUSE_FORK": "${{ inputs.refuse-fork }}",
+        "SHIPMATE_STRICT_DRAFT": "${{ inputs.strict-draft }}",
+    }
 
 
 _DRAFT_PAYLOAD = {"pull_request": dict(_PAYLOAD_PR, draft=True)}
@@ -364,7 +377,8 @@ def test_a_draft_payload_logs_the_payload_and_re_read_values(monkeypatch, tmp_pa
 
 
 def test_a_failed_re_read_logs_failed_and_skips_as_a_draft(monkeypatch, tmp_path, capsys):
-    """Mutations: map a failed read to `false`; log a failed read as `re-read draft=true`."""
+    """Mutations: map a failed read to `false`; log a failed read as `re-read draft=true`; refuse a
+    failed re-read whatever `SHIPMATE_STRICT_DRAFT` says."""
     text, _ = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=_fail)
     assert _facts_out(text)["is_draft"] == "true"
     captured = capsys.readouterr()
@@ -384,3 +398,92 @@ def test_the_dispatch_leg_logs_the_api_draft_value_alone(monkeypatch, tmp_path, 
     assert capsys.readouterr().out == (
         f"pull request #42 at {'c' * 40} (own/repo), draft=true, on-demand=true\n"
     )
+
+
+_FORK_PAYLOAD = {
+    "pull_request": dict(
+        _PAYLOAD_PR, head={"sha": "a" * 40, "ref": "feat-a", "repo": {"full_name": "evil/repo"}}
+    )
+}
+
+
+def test_refuse_fork_refuses_a_fork_head_after_writing_every_output(monkeypatch, tmp_path):
+    """The refusal is `build-matrix`'s fork text, and every output is still written, so the jobs
+    reading them see the fork head. Mutations: ignore `SHIPMATE_REFUSE_FORK`; refuse before
+    `write_outputs`."""
+    monkeypatch.setenv("SHIPMATE_REFUSE_FORK", "true")
+    out = tmp_path / "out.txt"
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, _FORK_PAYLOAD)
+    assert str(exc.value) == load_script("build-matrix").fork_pr_error(
+        "own/repo", "evil/repo", sweep=False
+    )
+    assert str(exc.value).startswith("::error::fork pull requests are not supported")
+    assert _facts_out(out.read_text(encoding="utf-8")) == {
+        "head_sha": "a" * 40,
+        "head_repo": "evil/repo",
+        "head_ref": "feat-a",
+        "base_sha": "b" * 40,
+        "base_ref": "main",
+        "pr_number": "7",
+        "is_draft": "false",
+        "on_demand": "false",
+    }
+
+
+def test_refuse_fork_refuses_a_head_repository_differing_only_in_case(monkeypatch, tmp_path):
+    """Mutation: compare the head repository case-insensitively."""
+    monkeypatch.setenv("SHIPMATE_REFUSE_FORK", "true")
+    payload = {
+        "pull_request": dict(_PAYLOAD_PR, head={"sha": "a" * 40, "repo": {"full_name": "Own/Repo"}})
+    }
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, payload)
+    assert str(exc.value).startswith("::error::fork pull requests are not supported")
+
+
+def test_refuse_fork_passes_a_same_repository_head(monkeypatch, tmp_path):
+    """Mutation: refuse whenever `SHIPMATE_REFUSE_FORK` is set, dropping `if refusal:`."""
+    monkeypatch.setenv("SHIPMATE_REFUSE_FORK", "true")
+    text, _ = _main(monkeypatch, tmp_path, {"pull_request": _PAYLOAD_PR})
+    assert _facts_out(text)["head_repo"] == "own/repo"
+
+
+def test_without_refuse_fork_a_fork_head_is_emitted(monkeypatch, tmp_path):
+    """Mutation: refuse a fork whatever the flag says."""
+    monkeypatch.delenv("SHIPMATE_REFUSE_FORK", raising=False)
+    text, _ = _main(monkeypatch, tmp_path, _FORK_PAYLOAD)
+    assert _facts_out(text)["head_repo"] == "evil/repo"
+
+
+@pytest.mark.parametrize(
+    ("gh", "cause"),
+    [
+        (_fail, "command failed (1): gh api repos/own/repo/pulls/7 | HTTP 502"),
+        (_api(dict(_PAYLOAD_PR, draft=None)), "draft is None"),
+    ],
+    ids=["failed", "null"],
+)
+def test_strict_draft_refuses_an_unreadable_draft_flag_and_emits_nothing(
+    monkeypatch, tmp_path, capsys, gh, cause
+):
+    """Under `strict-draft` a failed re-read is a failure, not a draft skip. Mutations: ignore
+    `SHIPMATE_STRICT_DRAFT`; return `"true"` on a failed read in strict mode."""
+    monkeypatch.setenv("SHIPMATE_STRICT_DRAFT", "true")
+    out = tmp_path / "out.txt"
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=gh)
+    assert str(exc.value) == (
+        f"::error::could not re-read whether pull request #7 is still a draft ({cause}), so "
+        "this run cannot tell whether to plan it; push again or comment shipmate plan."
+    )
+    assert out.read_text(encoding="utf-8") == ""
+    assert capsys.readouterr().err == ""
+
+
+def test_strict_draft_plans_a_ready_re_read(monkeypatch, tmp_path):
+    """Mutations: keep the payload's draft after a read that answered `false`; refuse every read
+    under `strict-draft`."""
+    monkeypatch.setenv("SHIPMATE_STRICT_DRAFT", "true")
+    text, _ = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=_api(_PAYLOAD_PR))
+    assert _facts_out(text)["is_draft"] == "false"
