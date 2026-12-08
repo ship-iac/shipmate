@@ -16,7 +16,8 @@ need. The job is compared whole against a hand-written constant and the compare 
 `DOWNSTREAM_NEEDS` in `test_apply_dispatch_actor_guard.py` pins that `lock` needs `review` and
 `detect`, `waves` needs `lock`, and `summary` needs exactly `review`, `detect`, `lock` and
 `waves`; `test_matrix_max_parallel_guard.py` pins the `waves` call's whole `with`. The handoff
-expression and the refusal chain back to `summary` are evaluated as read from the files.
+expression and the refusal chain back to `summary` are evaluated as read from the files;
+`actions/lock-handoff`'s step and outputs are compared whole.
 """
 
 import json
@@ -197,6 +198,50 @@ def test_the_lock_acquire_step_passes_exactly_this_env():
         "SHIPMATE_PR_NUMBER": "${{ inputs.pr-number }}",
         "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
     }
+
+
+#: `actions/lock-handoff/action.yml`'s whole `outputs:` and its one step, hand-written.
+_LOCK_HANDOFF_OUTPUTS = {
+    "cells": {
+        "description": (
+            "JSON list of `{stack, environment}` the stage acquires before it releases; empty "
+            "when it acquires nothing."
+        ),
+        "value": "${{ steps.h.outputs.cells }}",
+    },
+    "refusal": {
+        "description": (
+            "The refusal that failed the step, on one line; empty when it passed. Set although the "
+            "step fails."
+        ),
+        "value": "${{ steps.h.outputs.refusal }}",
+    },
+}
+_LOCK_HANDOFF_STEPS = [
+    {
+        "name": "Check the lock handoff",
+        "id": "h",
+        "shell": "bash",
+        "env": {
+            "SHIPMATE_LOCK": "${{ inputs.lock }}",
+            "SHIPMATE_DEPLOY": "${{ inputs.deploy }}",
+            "SHIPMATE_STAGE_N": "${{ inputs.n }}",
+            "SHIPMATE_STAGE_COUNTS": "${{ inputs.counts }}",
+        },
+        "run": 'python3 "$GITHUB_ACTION_PATH/../../scripts/lock-handoff"',
+    }
+]
+
+
+def test_the_lock_handoff_action_passes_its_inputs_and_outputs_whole():
+    """A broken `SHIPMATE_DEPLOY` refuses every deploy's first stage as an empty handoff; a
+    broken `cells` output skips `acquire`, so a one-lane run releases unlocked. Mutations:
+    `SHIPMATE_DEPLOY: ${{ inputs.n }}`; `value: ${{ steps.h.outputs.cell }}` on `cells`."""
+    action = action_yaml("lock-handoff")
+    assert (action["outputs"], action["runs"]) == (
+        _LOCK_HANDOFF_OUTPUTS,
+        {"using": "composite", "steps": _LOCK_HANDOFF_STEPS},
+    )
 
 
 def _waves_lock(lock_in_entry, cells, review="APPROVED", detect="APPROVED"):
