@@ -20,6 +20,7 @@ assertion, but still required to come out of `_read_names()`, so a rename in the
 (GITHUB_RUN_ID to RUN_ID, say) surfaces as a clear diff instead of vanishing from this guard.
 """
 
+import json
 import os
 import re
 
@@ -32,6 +33,7 @@ from _loader import (
     run_with_gate_gh,
     step_by,
     workflow_jobs,
+    write_stub,
 )
 
 SCRIPT = ENGINE / "scripts" / "apply-comment"
@@ -51,6 +53,10 @@ def _read_names():
     return {m.group(2) for rx in (_SUBSCRIPT_RE, _GET_RE) for m in rx.finditer(text)}
 
 
+def _render_step():
+    return step_by("apply-summary", name="Render apply result comment")
+
+
 def _find_step(steps, *, uses_contains=None, run_contains=None):
     for step in steps:
         if uses_contains and uses_contains in (step.get("uses") or ""):
@@ -66,9 +72,7 @@ def test_render_step_feeds_every_env_var_the_script_reads():
         "no os.environ reads found in scripts/apply-comment -- parser or script changed?"
     )
 
-    steps = action_yaml("apply-summary")["runs"]["steps"]
-    render_step = _find_step(steps, run_contains="scripts/apply-comment")
-    assert render_step is not None, "no run step invokes scripts/apply-comment"
+    render_step = _render_step()
 
     fed = set((render_step.get("env") or {}).keys())
     required = read_names - _AMBIENT_GHA_VARS - _SCRIPT_DEFAULTED
@@ -123,18 +127,13 @@ def test_render_step_env_block_matches_the_expected_mapping():
     failed -- red.
     Mutation: drop `SHIPMATE_AUTO` from the render step, so an auto run's comment never says
     so -- red."""
-    render_step = _find_step(
-        action_yaml("apply-summary")["runs"]["steps"], run_contains="scripts/apply-comment"
-    )
-    assert (render_step.get("env") or {}) == _RENDER_ENV
+    assert (_render_step().get("env") or {}) == _RENDER_ENV
 
 
 def test_render_step_never_interpolates_expr_directly():
     """A second guard alongside test_actions_shellcheck.py: every author-controlled value must
     reach the script through env:, never a ${{ }} interpolated into the shell body."""
-    steps = action_yaml("apply-summary")["runs"]["steps"]
-    render_step = _find_step(steps, run_contains="scripts/apply-comment")
-    assert "${{" not in (render_step.get("run") or "")
+    assert "${{" not in (_render_step().get("run") or "")
 
 
 def _summary_job_step(name):
@@ -281,6 +280,8 @@ def test_declared_inputs_are_exactly_these():
         "head-sha",
         "app-id",
         "private-key",
+        "dir",
+        "strict",
     }
 
 
@@ -300,7 +301,7 @@ def test_token_mint_precedes_the_scan_render_and_post_steps():
     steps = _steps()
     mint = _find_step(steps, uses_contains="create-github-app-token")
     scan = _scan_step()
-    render = _find_step(steps, run_contains="scripts/apply-comment")
+    render = _render_step()
     post = _find_step(steps, run_contains="issues/$PR_NUMBER/comments")
     assert steps.index(mint) < steps.index(scan) < steps.index(render) < steps.index(post)
     assert (post.get("env") or {}).get("GH_TOKEN") == (
@@ -325,8 +326,7 @@ def _run_scan(tmp_path, checks_rc=0):
 
     The file is the one the render step's `SHIPMATE_CHECKS` names, so a rename on either side
     of that coupling reads an absent file here."""
-    render = _find_step(_steps(), run_contains="scripts/apply-comment")
-    checks_file = (render.get("env") or {}).get("SHIPMATE_CHECKS")
+    checks_file = (_render_step().get("env") or {}).get("SHIPMATE_CHECKS")
     assert checks_file, "render step's env: block has no SHIPMATE_CHECKS key"
     env = {
         **os.environ,
@@ -569,3 +569,152 @@ def test_the_apply_summary_job_passes_posted_on():
     assert job["outputs"] == {"posted": "${{ steps.result.outputs.posted }}"}
     step = _find_step(job["steps"], uses_contains="actions/apply-summary")
     assert step["id"] == "result"
+
+
+def test_dir_and_strict_are_optional_and_off_by_default():
+    """`apply-run.yml`'s `summary` passes neither, so its comment keeps today's behavior.
+    Mutations: default `strict` to `"true"`; default `dir` to `reply`; set either `required:
+    true` -- each red."""
+    inputs = action_yaml("apply-summary")["inputs"]
+    assert {
+        name: {k: v for k, v in inputs[name].items() if k != "description"}
+        for name in ("dir", "strict")
+    } == {
+        "dir": {"required": False, "default": "."},
+        "strict": {"required": False, "default": "false"},
+    }
+
+
+_STRICT = "Scan apply checks and require complete evidence (strict)"
+
+#: Every step's name, `if:` and `working-directory`, in order, hand-written.
+_STEP_FRAME = [
+    ("Verify the App key arrived", None, None),
+    ("Mint App installation token", None, None),
+    (_SCAN, "${{ inputs.strict != 'true' }}", "${{ inputs.dir }}"),
+    (_STRICT, "${{ inputs.strict == 'true' }}", "${{ inputs.dir }}"),
+    ("List run jobs (log links; degrade to none on failure)", None, "${{ inputs.dir }}"),
+    ("Render apply result comment", None, "${{ inputs.dir }}"),
+    (_POST, None, "${{ inputs.dir }}"),
+]
+
+
+def test_each_step_runs_in_dir_and_strict_selects_one_scan():
+    """Render and post carry no `if:`, so a failed strict step skips both: the strict gate.
+    Mutations: `if: ${{ !cancelled() }}` on the render step; drop the `if:` of either scan;
+    drop `working-directory` from the jobs listing -- each red."""
+    assert [
+        (s.get("name"), s.get("if"), s.get("working-directory")) for s in _steps()
+    ] == _STEP_FRAME
+
+
+#: The strict scan step without its `run`, which the tests below execute, hand-written.
+_STRICT_FRAME = {
+    "name": _STRICT,
+    "if": "${{ inputs.strict == 'true' }}",
+    "shell": "bash",
+    "working-directory": "${{ inputs.dir }}",
+    "env": {
+        "GH_TOKEN": "${{ steps.token.outputs.token }}",
+        "HEAD_SHA": "${{ inputs.head-sha }}",
+        "SHIPMATE_CELLS": "${{ inputs.cells }}",
+        "SHIPMATE_CHECKS": "checks.jsonl",
+        "SHIPMATE_REPORT_PATH": "apply-report/report.json",
+        "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
+    },
+}
+
+
+def test_the_strict_step_reads_what_the_render_reads():
+    """Mutations: `SHIPMATE_CHECKS: check.jsonl`; drop `SHIPMATE_APP_ID` -- each red."""
+    step = step_by("apply-summary", name=_STRICT)
+    assert {k: v for k, v in step.items() if k != "run"} == _STRICT_FRAME
+    assert "${{" not in step["run"]
+
+
+def _run_strict(tmp_path, listing, checks_rc=0):
+    """Run the shipped strict step over a ready one-cell fixture against `listing`; return the
+    process, the gh calls and the `sleep` arguments.
+
+    Only the counted listing answers: the stub refuses today's projection."""
+    step = step_by("apply-summary", name=_STRICT)
+    cell = tmp_path / "cells" / "apply-summary.dev.a"
+    cell.mkdir(parents=True)
+    (cell / "cell.json").write_text(
+        json.dumps({"stack": "a", "environment": "dev", "result": "applied", "reason": ""}),
+        encoding="utf-8",
+    )
+    report = tmp_path / step["env"]["SHIPMATE_REPORT_PATH"]
+    report.parent.mkdir()
+    report.write_text('{"complete": true}', encoding="utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_stub(bin_dir, "sleep", 'printf \'%s\\n\' "$*" >> "$SLEEPS"')
+    sleeps = tmp_path / "sleeps"
+    env = {
+        **os.environ,
+        "GH_TOKEN": "x",
+        "HEAD_SHA": _HEAD,
+        "GITHUB_ACTION_PATH": str(ACTIONS / "apply-summary"),
+        "GITHUB_REPOSITORY": "acme/demo",
+        "SHIPMATE_CELLS": '[{"stack": "a", "environment": "dev"}]',
+        "SHIPMATE_CHECKS": step["env"]["SHIPMATE_CHECKS"],
+        "SHIPMATE_REPORT_PATH": step["env"]["SHIPMATE_REPORT_PATH"],
+        "SHIPMATE_APP_ID": "7",
+        "SLEEPS": str(sleeps),
+    }
+    proc, calls = run_with_gate_gh(
+        tmp_path, step["run"], env, sha=_HEAD, checks=listing, checks_rc=checks_rc
+    )
+    return proc, calls, sleeps.read_text(encoding="utf-8").splitlines() if sleeps.exists() else []
+
+
+_COUNTED = ["api", f"repos/acme/demo/commits/{_HEAD}/check-runs?filter=all&per_page=100&page=1"]
+_CHECK = "shipmate / apply / dev / a"
+_MISS = "::notice::summary posts the result comment: "
+
+
+@bash_only
+def test_strict_passes_on_one_counted_scan_of_complete_evidence(tmp_path):
+    """Mutation: scan with today's projection, uncounted -- the stub refuses it, red."""
+    proc, calls, sleeps = _run_strict(tmp_path, _SCAN_LISTING)
+    assert (proc.returncode, proc.stdout, calls, sleeps) == (0, "", [_COUNTED], []), proc.stderr
+
+
+@bash_only
+def test_strict_rereads_a_check_still_in_progress_once_then_fails(tmp_path):
+    """Mutations: drop the `ready` call -- exit 0, red; drop the re-read -- one call, red."""
+    listing = json.dumps(
+        {"name": _CHECK, "status": "in_progress", "conclusion": None, "id": 1, "app": {"id": 7}}
+    )
+    proc, calls, sleeps = _run_strict(tmp_path, listing + "\n")
+    assert (proc.returncode, proc.stdout, calls, sleeps) == (
+        3,
+        f"{_MISS}{_CHECK} is in_progress\n" * 2,
+        [_COUNTED, _COUNTED],
+        ["3"],
+    ), proc.stderr
+
+
+@bash_only
+def test_strict_fails_any_other_miss_without_a_reread(tmp_path):
+    """Mutation: re-read on any non-zero `ready` exit -- two calls and a sleep, red."""
+    listing = json.dumps(
+        {"name": _CHECK, "status": "completed", "conclusion": "failure", "id": 1, "app": {"id": 7}}
+    )
+    proc, calls, sleeps = _run_strict(tmp_path, listing + "\n")
+    assert (proc.returncode, proc.stdout, calls, sleeps) == (
+        1,
+        f"{_MISS}{_CHECK} is completed failure\n",
+        [_COUNTED],
+        [],
+    ), proc.stderr
+
+
+@bash_only
+def test_a_failed_strict_scan_fails_the_step(tmp_path):
+    """No degrade: a failed listing proves nothing. Mutation: wrap the strict scan in the
+    non-strict `if ! ...; then echo ::warning::...; fi` -- the warning and a notice reach
+    stdout, red."""
+    proc, calls, sleeps = _run_strict(tmp_path, _SCAN_LISTING, checks_rc=1)
+    assert (proc.returncode != 0, proc.stdout, calls, sleeps) == (True, "", [_COUNTED], [])
