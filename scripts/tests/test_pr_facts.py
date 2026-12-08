@@ -1,4 +1,4 @@
-"""`pr-facts` is the single producer of the plan path's pull-request facts.
+"""`pr-facts` resolves the plan path's pull-request facts for every plan job that runs it.
 
 The properties worth pinning are all about where a fact comes from. A dispatched plan may state
 a pull-request number and nothing else: the moment a head SHA or head repository could arrive as

@@ -430,9 +430,10 @@ to the run:
   | wrote its final gate | `success` |
   | anything else | `neutral` |
 
-- `shipmate / plan / summary` failed (a failed apply check or final gate write included) or
-  was cancelled while the run went on:
-  `shipmate / plan / gate-hold` holds the gate and its last step completes the check
+- `shipmate / plan / summary` failed (a failed apply check or final gate write included),
+  was cancelled while the run went on, or was skipped because `detect` succeeded on a
+  head other than the one `facts` resolved:
+  `shipmate / plan / gate-hold` holds the gate unless `summary` was skipped, and its last step completes the check
   `failure`, with the summary `The plan run ended before it finished publishing its
   result. Comment shipmate plan to plan again.`
 - Otherwise (the run was cancelled before either, a runner was lost, or a
@@ -3638,8 +3639,8 @@ itself, for apply exactly as for plan.
   pull request, so `summary` mirrors this run's completed `shipmate / plan / `
   checks, except `shipmate / plan / progress`, onto the head commit.
 - A pull request whose head is in another repository is not planned, and no
-  input permits one: `actions/build-matrix` fails `detect` outright unless the
-  run states a head repository equal to the running repository, and no
+  input permits one: `detect` fails outright, before it checks anything out,
+  unless the head repository it resolves equals the running repository, and no
   `shipmate / gate` is ever written for a fork head, so the refusal is loud
   rather than an empty matrix (`docs/hardening.md` §Contributors without push
   access).
@@ -3650,16 +3651,28 @@ itself, for apply exactly as for plan.
 
 A failed `detect` or `plan` still produces a red gate with an explanation:
 `summary` does not require either to have succeeded. A failed `facts` on an
-autoplan writes no gate: `summary` and `gate-hold` are skipped, and a head that
-carries no `shipmate / gate` cannot merge until a re-plan writes one.
+autoplan writes no gate: `summary` is skipped, `gate-hold` writes nothing, and a
+head that carries no `shipmate / gate` cannot merge until a re-plan writes one.
 
-**Drafts.** The draft flag is the pull request's when `facts`
-ran: on a payload that says draft, `actions/pr-facts` reads the pull request
-once more and takes its `draft`, so a pull request marked ready in the seconds
+`facts` decides what `summary` publishes; `detect` reads the same facts itself,
+and a `detect` that succeeded on a head other than `facts`' publishes nothing.
+On a dispatched run both read the pull request from the API, so they disagree
+when the head moved between the two reads, or when a re-run of failed jobs re-ran `facts` beside a `detect`
+carried from an earlier head. Then no cell plans, `summary` is skipped, no gate
+is written, the run's `shipmate / plan run` check ends `failure` (§Plan run
+check) and a commanded plan gets the ended reply (§Outcome reply). The push
+that moved the head plans it.
+
+**Drafts.** On a pull-request event whose payload says draft, the `draft` job
+reads the pull request once more and takes its `draft`, and `detect` and
+`summary` follow that answer, so a pull request marked ready in the seconds
 after a push plans that push's head, and the ready-for-review run that follows
-plans nothing (`defer`). A
-failed read, or a `draft` that is not a boolean, keeps the draft with a
-warning naming the cause; the read can only turn a skip into a plan. A draft's
+plans nothing (`defer`). A failed read, or a `draft` that is not a boolean,
+fails `shipmate / plan / draft` with an error naming the cause; `detect` is
+skipped and `summary` writes `shipmate / gate` `failure` with the description
+"detect failed: could not re-read whether the pull request is a draft; push
+again or comment shipmate plan". Any other run takes the draft flag `facts`
+resolved. A draft's
 autoplan skips `detect` and `plan` and still reaches `summary`, which writes
 `shipmate / gate` pending with the
 description "the pull request was a draft when this run started, so nothing
@@ -3678,7 +3691,10 @@ writes nothing. The plan comment is left as it is.
 - **`facts`** — resolves the pull request's facts from the event payload,
   reading the pull request through the API only for a dispatched run or a
   payload that says draft. A missing head SHA, base SHA, base branch or number
-  refuses.
+  refuses. Its facts decide what `summary` publishes.
+- **`draft`** (a pull-request event whose payload says draft) — reads the pull
+  request's `draft` once more; `detect` and `summary` follow its answer
+  (Drafts, above).
 - **`progress`** (a `workflow_dispatch` of a head in this repository) —
   starts the display-only `shipmate / plan run` check on the head; `summary`'s or
   `gate-hold`'s last step ends it (§Plan run check). Nothing waits for it.
@@ -3703,11 +3719,13 @@ writes nothing. The plan comment is left as it is.
   `verify-app-key` or `python-yaml` step ends this job `failure`, and the run
   still ends `success`; a failed decision or dispatch warns or replies and ends
   it `success`.
-- **`detect`** — finds the cells to plan. Besides the fork refusal above, on a
-  pull-request event it refuses a checkout with no
+- **`detect`** — resolves the pull request's facts itself, refuses a fork's
+  head before it checks anything out, and finds the cells to plan. On a
+  pull-request event it also refuses a checkout with no
   `.github/workflows/shipmate.yml`.
 - **`plan`**, one `shipmate / plan / <env> / <stack>` check per cell — plans
-  the pull request's head commit.
+  the pull request's head commit, only when `detect` resolved the head `facts`
+  did.
 - **`summary`** — writes the `shipmate / gate` status, and the pending
   `shipmate / apply / <env> / <stack>` checks and plan comment §Plan comment calls for, and on an `on-demand` run the
   mirrored checks and the plan comment when no cell was planned
@@ -3715,7 +3733,8 @@ writes nothing. The plan comment is left as it is.
   the base). Its fork clause skips it for a fork's head: the head repository
   `facts` resolved must equal the running repository, an empty value refuses,
   and no trigger, `on-demand` included, rescues a fork's run. It is also skipped
-  after `defer` named an earlier run. Two steps after it, shown
+  after `defer` named an earlier run, and when `detect` succeeded on a head
+  other than the one `facts` resolved. Two steps after it, shown
   on the run page, publish whether the plan changed an `auto` environment by which
   one succeeds: `An auto environment changed` when a changed cell is in an
   `apply_mode: auto` environment of the default branch's table, `No auto environment
@@ -3763,7 +3782,8 @@ writes nothing. The plan comment is left as it is.
   it published". When `summary` failed, it turns this run's publish hold
   `failure`, reading "re-plan this pull request (comment shipmate plan or push):
   its plan summary failed before it published", and writes nothing when the
-  newest gate is anything else.
+  newest gate is anything else. When `summary` was skipped because `detect`
+  succeeded on a head other than the one `facts` resolved, it writes no gate.
 - **`outcome`** — posts the outcome reply when a `shipmate plan` run ends
   without writing its plan comment (§Outcome reply).
 
@@ -3849,15 +3869,15 @@ App key and why a pull request's own code cannot reach it.
   `comment-ops.yml` and `release.yml` take a `runs_on` input, default `ubuntu-26.04-arm`;
   `apply.yml` passes it to `apply-run.yml`, and `apply-run.yml` and `deploy.yml`
   pass it through `waves.yml` and `lane.yml` to `stage.yml`, where it is required. It sets the runner of
-  every engine job but seventeen, which run on
-  `ubuntu-slim` whatever `runs_on` the caller passes: `plan.yml`'s `claim`, `facts`, `progress`,
+  every engine job but eighteen, which run on
+  `ubuntu-slim` whatever `runs_on` the caller passes: `plan.yml`'s `claim`, `facts`, `draft`, `progress`,
   `defer`, `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters` and `summary`, `deploy.yml`'s `summary`,
   `stage.yml`'s `complete`, and `unlock.yml`'s
   `guard` and `result`. `docs/aws.md` §Runner choice lists the jobs per workflow.
   `stage.yml`'s `entry` runs on `ubuntu-slim` too, except lane 0's first `entry` when it
   acquires a one-lane run's locks, which takes `runs_on`. A
   `runs_on` label the account lacks leaves the jobs that take `runs_on` waiting
-  for a runner. An account that cannot use `ubuntu-slim` leaves the seventeen
+  for a runner. An account that cannot use `ubuntu-slim` leaves the eighteen
   `ubuntu-slim` jobs, and every `entry` that acquires no locks, waiting for a runner.
 - PyYAML is the scripts' one third-party dependency; they parse the config
   and workflow files with it. Before the first step that parses YAML, the
@@ -5331,6 +5351,8 @@ cancelled on a head that did not move replies as below. The reply is:
 - otherwise ended before a result. That covers a `summary` that failed before
   or at its comment write, and a plan cell that ended `cancelled` without a run
   cancel (a job timeout): its `summary` holds the gate and writes no comment.
+  It also covers a `summary` skipped because `detect` succeeded on a head other
+  than the one `facts` resolved.
 
 A commanded plan whose `facts` job failed after its claim owned the comment
 gets the ended text, posted to the dispatch's `pr_number`, which `claim`

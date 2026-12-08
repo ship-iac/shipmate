@@ -559,8 +559,9 @@ Each check refuses:
 - **The commit checked out is not the commit the run says it is planning.**
   Neither plan trigger checks out the pull request's head — `pull_request_target`
   takes the base branch, `workflow_dispatch` the dispatch ref — so engine
-  `plan.yml`'s `detect` and `plan` jobs name
-  `ref: ${{ needs.facts.outputs.head-sha }}` on their checkout. Without it
+  `plan.yml`'s `detect` job names `ref: ${{ steps.facts.outputs.head-sha }}`
+  and its `plan` job `ref: ${{ needs.facts.outputs.head-sha }}` on their
+  checkout. Without it
   the cell would plan the base and report a clean plan for a pull request it
   never read, so the mismatch is refused. `build-matrix` holds the same line
   one job earlier, in `detect`, and states its half of it two ways:
@@ -2037,7 +2038,10 @@ merge, which is the intended direction. The head repository comes from the
 `facts` job in the same engine file, so a skipped `summary` is not a wiring
 mistake: check the pull request's head repository. A pull request whose head is
 in a fork is refused earlier still, at `detect` ("Fork pull request
-refused", below). On a public repository where no Actions event policy
+refused", below). A dispatched plan whose `detect` succeeded on a head other
+than the one `facts` resolved writes no gate either: the head moved between the
+two reads, and the push that moved it plans the new head (`CONTRACT.md`
+§Post-plan topology). On a public repository where no Actions event policy
 allows `pull_request_target`, the autoplan starts no job and writes no gate
 either (§A public repository's pull request gets no plan, comment or gate
 status).

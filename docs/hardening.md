@@ -1041,7 +1041,9 @@ A plan is only worth gating on if it planned the pull request's own head, and
 no plan trigger checks that head out by itself: `pull_request_target` takes
 the base branch, `workflow_dispatch` takes the ref it was dispatched on. So the
 engine *states* the commit it is planning — `head-sha` on the `build-matrix`
-step, `expected-head` on each `plan-cell`, both from the `facts` job — and both
+step, from `detect`'s own read of the pull request, and `expected-head` on each
+`plan-cell`, from the `facts` job; the cells run only when the two name one
+head — and both
 steps compare the statement against the tree they are actually standing in,
 failing the run when the two differ.
 
@@ -1134,7 +1136,9 @@ workflow found it) — unless the workflow passes
 default, and it is the outermost guard on this path: `shipmate doctor` warns on
 every occurrence of that input set to anything but `false`, including a `${{ }}`
 value, which is unknown rather than false. Second, and independently,
-`build-matrix`'s refusal in `detect` plus the `plan` job's `needs: detect`.
+`detect`'s refusal plus the `plan` job's `needs: detect`: its first step,
+`actions/pr-facts`, refuses a fork's head with `build-matrix`'s fork refusal
+before the checkout, and the `build-matrix` step refuses it again after.
 shipmate's own guard has to hold where the checkout refusal does not apply
 (the dispatch leg below), which is why the engine does not rely on the first
 one. It has
@@ -1176,10 +1180,16 @@ deployment is created and the environment is never entered. And that job has no
 checkout, so even admitted it would run nothing the fork wrote. The other six
 jobs holding the key check nothing out either. `claim` runs only on a
 `workflow_dispatch` carrying a comment id, which a fork's pull request event never
-is. `progress` and `defer` each carry the head-repository clause in their own
-`if:`; `progress` runs only on a `workflow_dispatch`. `defer-auto` carries it too, and
+is. `progress` carries the head-repository clause in its own `if:` and runs
+only on a `workflow_dispatch`. `defer` skips at job level on a payload whose
+head repository is a fork, and its first step refuses a head repository other
+than this one before any step uses the key. `defer-auto` carries the
+head-repository clause too, and
 runs only on the first attempt of a ready-for-review run that deferred. `gate-hold` runs only when
 `summary` was cancelled or failed and the run was not cancelled; a refused `summary` is skipped, not cancelled or failed.
+It also runs when `summary` was skipped beside a `detect` that succeeded on a
+head other than the one `facts` resolved, which a fork's run never reaches:
+`detect` refuses a fork's head.
 `outcome` carries `summary`'s head-repository clause in its own `if:`, except
 after a failed `facts` on a commented plan, when no head is known.
 Both the fact and
@@ -1218,9 +1228,11 @@ one. A number
 cannot lie about its own head repository, and a number naming a fork's pull
 request resolves to that fork, which the `build-matrix` step refuses in `detect`
 exactly as it refuses one on the autoplan leg. `pull-requests: read` sits on the
-one job that looks the pull request up, `facts`, for both legs: the dispatch
-leg reads the pull request by number, and an autoplan whose payload says draft
-reads the draft flag once more. What the dispatch leg does add is an
+jobs that read the pull request through the API: `facts` and `detect`, which
+read it by number on the dispatch leg and read the draft flag once more on an
+autoplan whose payload says draft, and `draft`, which reads that flag on such an
+autoplan. `defer` runs `actions/pr-facts` on a payload that is not a draft, so
+it reads nothing through the API, and its job grants nothing. What the dispatch leg does add is an
 authorization step ahead of comment-ops' dispatch: it sends one only for a
 commenter whose permission on the repository is `write` or `admin`
 ([`../CONTRACT.md`](../CONTRACT.md) §Comment-ops). A branch-pushed workflow can
@@ -1367,7 +1379,7 @@ targets the workflow path `.github/workflows/shipmate.yml`, so the events are
 allowed for that file and never repository-wide. GitHub's documentation says
 the policy allows the events; shipmate has not yet observed a run under the
 block with the policy in place.
-The engine's own fork handling does not change: a fork's pull request starts `facts`, `detect` and `release`, while plan and apply refuse it
+The engine's own fork handling does not change: a fork's pull request starts `facts`, `detect` (`draft` instead on a draft) and `release`, while plan and apply refuse it
 ("Contributors without push access") and unlock refuses it (`CONTRACT.md`
 §Comment-ops).
 

@@ -9,9 +9,10 @@ workflow file names dropped, must equal the derived job ids as a multiset; which
 sits under is not checked. Threat model: a job added, moved or relabelled without the prose
 following it.
 
-Mutations, each red: `seventeen` to `sixteen` at each of `CONTRACT.md`'s two sites,
+Mutations, each red: `eighteen` to `seventeen` at each of `CONTRACT.md`'s two sites,
 `docs/aws.md`'s two sites and `docs/getting-started.md`'s; `twenty-one` to `twenty` in
-`docs/troubleshooting.md`; drop `complete` from each list; drop `save` from
+`docs/troubleshooting.md`; drop `complete` from each list; drop `draft` from the
+`CONTRACT.md` and `docs/aws.md` lists; drop `save` from
 `docs/troubleshooting.md`'s list; drop `and `result`` from the `unlock.yml` entry of the
 `CONTRACT.md` and `docs/aws.md` lists; drop `waiters` from the `apply-run.yml` entry of each
 list; count `waves`, which has no `runs-on`, as slim; with `ci.yml`'s job moved to
