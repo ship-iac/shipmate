@@ -391,7 +391,7 @@ def test_an_acquiring_entrys_rule_refusal_reaches_the_summary():
     assert _summary_with("refused-by-rule", summary) == "true"
 
 
-def test_an_entry_that_acquires_nothing_publishes_no_refusal():
+def test_a_non_acquiring_entrys_own_step_refusals_stay_out():
     """A `lock-job` stage's verify refusal is not a lock refusal: the `lock` job wrote that one.
     Mutation: drop the `startsWith(inputs.lock, '{')` gate from the acquire, verify and snapshot
     refusals -- red."""

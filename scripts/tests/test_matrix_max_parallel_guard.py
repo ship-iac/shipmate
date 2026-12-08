@@ -216,7 +216,8 @@ def test_the_stage_workflows_take_no_cap():
 
 
 #: The whole `workflow_call.outputs` of the three stage workflows: `stage.yml` publishes its
-#: acquiring `entry`'s refusal, and `lane.yml` and `waves.yml` pass it up.
+#: `entry`'s lock refusal, an acquiring entry's or a refused handoff's, and `lane.yml` and
+#: `waves.yml` pass it up.
 EXPECTED_OUTPUTS = {
     "waves.yml": {
         "entry_refusal": {"value": "${{ jobs.lane.outputs.entry_refusal }}"},
