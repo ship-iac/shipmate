@@ -1182,13 +1182,13 @@ jobs holding the key check nothing out either. `claim` runs only on a
 `workflow_dispatch` carrying a comment id, which a fork's pull request event never
 is. `progress` carries the head-repository clause in its own `if:` and runs
 only on a `workflow_dispatch`. `defer` skips at job level on a payload whose
-head repository is a fork, and its first step refuses a head repository other
+head repository id is not this repository's, and its first step refuses a head repository other
 than this one before any step uses the key. `defer-auto` carries the
 head-repository clause too, and
-runs only on the first attempt of a ready-for-review run that deferred. `gate-hold` runs when the run
-was not cancelled and `summary` was cancelled or failed, or was skipped beside a
-`detect` that succeeded on a head other than the one `facts` resolved (a failed
-`facts` included). A refused `summary` is skipped, not cancelled or failed, and a
+runs only on the first attempt of a ready-for-review run that deferred. `gate-hold` runs only in a
+run that was not cancelled, and then when `summary` was cancelled or failed, or
+was skipped beside a `facts` and a `detect` that both succeeded on a different
+head or base. A refused `summary` is skipped, not cancelled or failed, and a
 fork's run never reaches the last case: `detect` refuses a fork's head.
 `outcome` carries `summary`'s head-repository clause in its own `if:`, except
 after a failed `facts` on a commented plan, when no head is known.
@@ -1226,8 +1226,8 @@ open pull requests mint an App token to dispatch,
 and any workflow file may grant itself that scope — must not be able to *state*
 one. A number
 cannot lie about its own head repository, and a number naming a fork's pull
-request resolves to that fork, which the `build-matrix` step refuses in `detect`
-exactly as it refuses one on the autoplan leg. `pull-requests: read` sits on the
+request resolves to that fork, which `detect`'s `actions/pr-facts` step refuses before
+its checkout, exactly as it refuses one on the autoplan leg. `pull-requests: read` sits on the
 jobs that read the pull request through the API: `facts` and `detect`, which
 read it by number on the dispatch leg and read the draft flag once more on an
 autoplan whose payload says draft, and `draft`, which reads that flag on such an
@@ -1379,7 +1379,7 @@ targets the workflow path `.github/workflows/shipmate.yml`, so the events are
 allowed for that file and never repository-wide. GitHub's documentation says
 the policy allows the events; shipmate has not yet observed a run under the
 block with the policy in place.
-The engine's own fork handling does not change: a fork's pull request starts `facts`, `detect` (`draft` instead on a draft) and `release`, while plan and apply refuse it
+The engine's own fork handling does not change: a fork's pull request starts `facts`, `detect`, which refuses it, and `release`; on a payload that says draft it starts `draft`, and `detect` only when that re-read answers not draft. Plan and apply refuse it
 ("Contributors without push access") and unlock refuses it (`CONTRACT.md`
 §Comment-ops).
 

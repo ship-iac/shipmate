@@ -419,14 +419,15 @@ actual work here:
 - **The plan-run jobs that hold the key run no consumer repository content.**
   `claim`, which runs only on a commented `shipmate plan` dispatch, `progress`,
   which runs only on a `workflow_dispatch` and carries `summary`'s fork clause, `defer`,
-  which skips at job level on a payload whose head repository is a fork and whose
+  which skips at job level on a payload whose head repository id is not this
+  repository's and whose
   first step refuses a head repository other than this one before any step uses
   the key, `defer-auto`, which carries `summary`'s fork clause and runs only on a
   ready-for-review run's first attempt after
-  `defer` named an earlier plan run, the `summary` job, `gate-hold`, which runs when the run
-  was not cancelled and `summary` ended `cancelled` or `failure`, or was skipped beside a
-  `detect` that succeeded on a head other than the one `facts` resolved (a failed
-  `facts` included), which a fork's run never reaches because `detect` refuses a
+  `defer` named an earlier plan run, the `summary` job, `gate-hold`, which runs only in a
+  run that was not cancelled, and then when `summary` ended `cancelled` or `failure`, or
+  was skipped beside a `facts` and a `detect` that both succeeded on a different
+  head or base, which a fork's run never reaches because `detect` refuses a
   fork's head, and `outcome`, which carries `summary`'s fork clause,
   check out nothing, and a consumer
   cannot add a checkout: they call the workflow, they do not own its steps.

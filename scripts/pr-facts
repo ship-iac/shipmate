@@ -2,17 +2,18 @@
 """Resolve the pull-request facts the plan path decides on, for either trigger.
 
 Eight values -- head SHA, head repository, head branch, base SHA, base branch, pull-request
-number, draft flag, and whether a human named this run -- read the same way by every plan job
-that runs it. The `facts` job's answer decides what `summary` publishes; `detect` reads its own,
-and a `detect` head other than the `facts` head publishes nothing.
+number, draft flag, and whether a human named this run -- from one pull-request object. The
+`facts` job's answer decides what `summary` publishes; `detect` reads its own, and a `detect`
+head or base other than the `facts` one publishes nothing.
 
 Payload-preferred. Under `pull_request` / `pull_request_target` every value comes
 from GITHUB_EVENT_PATH, so the autoplan path cannot disagree with the event that
 started it (the API answers with the head as it is NOW, which on a rapid re-push
 is a different commit). One exception: a payload that says draft re-reads the
 draft flag once from the API, since a ready click seconds after a push leaves the
-push's run holding a stale draft payload; that read can only turn a draft skip
-into a plan. A `workflow_dispatch` payload carries no pull request, so the
+push's run holding a stale draft payload. Without SHIPMATE_STRICT_DRAFT a failed read
+keeps the payload's draft, so the read can only turn a draft skip into a plan; with
+it, a failed read refuses. A `workflow_dispatch` payload carries no pull request, so the
 `pr_number` it does carry is resolved through the API instead.
 
 Nothing here reads a head SHA or a head repository from a dispatch input. The

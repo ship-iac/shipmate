@@ -432,7 +432,7 @@ to the run:
 
 - `shipmate / plan / summary` failed (a failed apply check or final gate write included),
   was cancelled while the run went on, or was skipped because `detect` succeeded on a
-  head other than the one `facts` resolved:
+  head or base other than the one `facts` resolved:
   `shipmate / plan / gate-hold` holds the gate unless `summary` was skipped, and its last step completes the check
   `failure`, with the summary `The plan run ended before it finished publishing its
   result. Comment shipmate plan to plan again.`
@@ -3651,17 +3651,20 @@ itself, for apply exactly as for plan.
 
 A failed `detect` or `plan` still produces a red gate with an explanation:
 `summary` does not require either to have succeeded. A failed `facts` on an
-autoplan writes no gate: `summary` is skipped, `gate-hold` writes nothing, and a
+autoplan writes no gate: `summary` and `gate-hold` are skipped, and a
 head that carries no `shipmate / gate` cannot merge until a re-plan writes one.
 
 `facts` decides what `summary` publishes; `detect` reads the same facts itself,
-and a `detect` that succeeded on a head other than `facts`' publishes nothing.
-On a dispatched run both read the pull request from the API, so they disagree
-when the head moved between the two reads, or when a re-run of failed jobs re-ran `facts` beside a `detect`
-carried from an earlier head. Then no cell plans, `summary` is skipped, no gate
-is written, the run's `shipmate / plan run` check ends `failure` (§Plan run
-check) and a commanded plan gets the ended reply (§Outcome reply). The push
-that moved the head plans it.
+and a `detect` that succeeded on a head or base other than `facts`' publishes
+nothing. On a dispatched run both read the pull request from the API, so they
+disagree when the head or base moved between the two reads, or when a re-run of
+failed jobs re-ran `facts` beside a `detect` carried from an earlier head or
+base. Then no cell plans, `summary` is skipped, no gate is written, `gate-hold`
+logs the notice `this run planned nothing: detect read head <sha> on base <sha>,
+facts read head <sha> on base <sha>; comment shipmate plan to plan the pull
+request as it is now`, the run's `shipmate / plan run` check ends `failure`
+(§Plan run check) and a commanded plan gets the ended reply (§Outcome reply).
+A push that moved the head plans it; otherwise comment `shipmate plan`.
 
 **Drafts.** On a pull-request event whose payload says draft, the `draft` job
 reads the pull request once more and takes its `draft`, and `detect` and
@@ -3699,7 +3702,7 @@ writes nothing. The plan comment is left as it is.
   starts the display-only `shipmate / plan run` check on the head; `summary`'s or
   `gate-hold`'s last step ends it (§Plan run check). Nothing waits for it.
 - **`defer`** (a `ready_for_review` run of a pull request that is not a draft
-  and not from a fork) — when the pull request's push run
+  and whose head repository id is this repository's) — when the pull request's push run
   planned and published this head while the ready click waited, this run plans
   nothing and posts no plan comment: `shipmate / plan / defer` succeeds with the notice "plan run
   <id> planned and published <sha> (auto environment changed: <state>); this
@@ -3724,8 +3727,8 @@ writes nothing. The plan comment is left as it is.
   pull-request event it also refuses a checkout with no
   `.github/workflows/shipmate.yml`.
 - **`plan`**, one `shipmate / plan / <env> / <stack>` check per cell — plans
-  the pull request's head commit, only when `detect` resolved the head `facts`
-  did.
+  the pull request's head commit, only when `detect` resolved the head and base
+  `facts` did.
 - **`summary`** — writes the `shipmate / gate` status, and the pending
   `shipmate / apply / <env> / <stack>` checks and plan comment §Plan comment calls for, and on an `on-demand` run the
   mirrored checks and the plan comment when no cell was planned
@@ -3733,8 +3736,8 @@ writes nothing. The plan comment is left as it is.
   the base). Its fork clause skips it for a fork's head: the head repository
   `facts` resolved must equal the running repository, an empty value refuses,
   and no trigger, `on-demand` included, rescues a fork's run. It is also skipped
-  after `defer` named an earlier run, and when `detect` succeeded on a head
-  other than the one `facts` resolved. Two steps after it, shown
+  after `defer` named an earlier run, and when `detect` succeeded on a head or
+  base other than the one `facts` resolved. Two steps after it, shown
   on the run page, publish whether the plan changed an `auto` environment by which
   one succeeds: `An auto environment changed` when a changed cell is in an
   `apply_mode: auto` environment of the default branch's table, `No auto environment
@@ -3775,17 +3778,17 @@ writes nothing. The plan comment is left as it is.
   lists the live plan runs and before it requests the re-run, or one that
   listing missed, waits in `plan-<pr>`, is replaced by the re-run, and ends
   cancelled with no reply (§Outcome reply). Comment `shipmate plan` again.
-- **`gate-hold`** — runs when the run was not cancelled and `summary` ended
-  `cancelled` or `failure` (§Comment-ops, "The aggregate gate"), or was skipped
-  beside a `detect` that succeeded on a head other than the one `facts` resolved
-  (a failed `facts` included). When `summary` was cancelled, for example at a full
+- **`gate-hold`** — runs only in a run that was not cancelled, and then when
+  `summary` ended `cancelled` or `failure` (§Comment-ops, "The aggregate gate"),
+  or was skipped beside a `facts` and a `detect` that both succeeded on a
+  different head or base. When `summary` was cancelled, for example at a full
   gate-writer queue for the head, it writes a hold reading "re-plan this pull
   request (comment shipmate plan or push): its plan summary was cancelled before
   it published". When `summary` failed, it turns this run's publish hold
   `failure`, reading "re-plan this pull request (comment shipmate plan or push):
   its plan summary failed before it published", and writes nothing when the
-  newest gate is anything else. When `summary` was skipped because `detect`
-  succeeded on a head other than the one `facts` resolved, it writes no gate.
+  newest gate is anything else. When `summary` was skipped on that mismatch, it
+  writes no gate and logs the notice naming both heads and bases.
 - **`outcome`** — posts the outcome reply when a `shipmate plan` run ends
   without writing its plan comment (§Outcome reply).
 

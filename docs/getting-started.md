@@ -453,8 +453,9 @@ default — `pull_request_target` runs at the *base* ref, a dispatched run at th
 dispatch ref — and a dispatched run carries no pull request in its event payload
 at all. The engine's `facts` job resolves the pull request, from the event
 payload on a pull-request event and from the API by the dispatched `pr_number`
-otherwise. `detect` resolves it the same way itself, and the run plans and
-publishes only when both name the same head. On a payload that says draft, the
+otherwise. `detect` resolves it the same way itself. When `detect` succeeds, the
+run plans and publishes only when both name the same head and base; a failed
+`detect` publishes its red gate without that check. On a payload that says draft, the
 `draft` job reads the draft flag once more, so a pull request marked ready
 seconds after a push plans that push.
 
