@@ -336,8 +336,8 @@ mints a token requesting the manifest's whole set and reports that mint failing
 on any missing permission. A scope the plan run's `summary` mint requests stops
 every plan run writing apply checks or a `shipmate / gate` status. An App or
 installation without `contents: write` still runs plans, but every mint that
-writes a cell lock fails: every `shipmate apply` refuses at its `lock` job (a
-one-lane run's first stage `entry`), and
+writes a cell lock fails: every `shipmate apply` refuses at its `lock` job, or on
+a one-lane run at its first stage's `entry`, and
 the `release` job, the deploy's lock release and `shipmate unlock <env> --evict`
 fail. `--evict`'s mint also requests `actions: read`, to list the lock holders'
 live runs; the manifest's `actions: write` covers it.

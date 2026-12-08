@@ -2919,7 +2919,7 @@ while this run started (review read '<review decision>', detect read '<detect de
 comment `shipmate apply` on the pull request again``, and no cell applies.
 Commenting `shipmate apply` again reads the decision afresh.
 
-**Limit: every env-level is locked up front.** `lock` acquires the cells of
+**Limit: every env-level is locked up front.** The lock step acquires the cells of
 every env-level before the first stage's cells start. When an earlier level fails, the later
 levels are skipped, and their cells stay locked to this pull request until it
 merges or closes, or another pull request evicts them with
@@ -2960,7 +2960,7 @@ deploy mode instead (below).
 locks a cell before it applies, so a cell another pull request locks may carry
 that pull request's applied change, and applying a merge's plan there would
 undo it. A lock ref proves neither that its holder is open nor that it applied
-anything (`lock` takes the cells of every env-level up front), so the refusals
+anything (the lock step takes the cells of every env-level up front), so the refusals
 state only the lock and one remedy. `deploy-detect` reads the locks of the
 pending cells' environments as the merged pull request; a push that merged no
 pull request reads them as pull request `0`, which holds no lock. A merge the
