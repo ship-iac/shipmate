@@ -252,6 +252,7 @@ def test_stage_outputs_emits_every_output_whole():
         ),
         "empty": False,
         "lock_in_entry": "true",
+        "one_cell": "false",
     }
 
 
@@ -264,6 +265,7 @@ def test_stage_outputs_of_no_cell_is_empty():
         "cells": "[]",
         "empty": True,
         "lock_in_entry": "false",
+        "one_cell": "false",
     }
 
 
@@ -286,6 +288,19 @@ def test_stage_outputs_locks_in_entry_for_exactly_one_lane():
         "false",
         "false",
     )
+
+
+def test_stage_outputs_marks_a_run_of_exactly_one_cell():
+    """`one_cell` reads "true" for one cell, "false" for two cells in one stage or none.
+
+    Mutations: `len(run) == 1` to `len(run) >= 1` -- the two-cell case reads "true": red;
+    `len(run) <= 1` -- the empty case reads "true": red."""
+    deps = {"stacks/a": set(), "stacks/b": set()}
+    one = _outputs({}, deps, [{"stack": "stacks/a", "environment": "dev"}])
+    two = _outputs({}, deps, [{"stack": s, "environment": "dev"} for s in ("stacks/a", "stacks/b")])
+    none = _outputs({}, deps, [])
+    assert (_keys(one), _keys(two), _keys(none)) == ([["L0-W0"]], [["L0-W0"]], [])
+    assert (one["one_cell"], two["one_cell"], none["one_cell"]) == ("true", "false", "false")
 
 
 def test_stage_outputs_empty_order_is_a_single_level():
@@ -917,6 +932,7 @@ def test_stage_outputs_emits_two_lanes_whole():
         ),
         "empty": False,
         "lock_in_entry": "false",
+        "one_cell": "false",
     }
 
 

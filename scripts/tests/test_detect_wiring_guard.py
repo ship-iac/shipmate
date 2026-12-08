@@ -94,6 +94,7 @@ _APPLY_DETECT_OUTPUTS = {
     "cells": "${{ steps.d.outputs.cells }}",
     "empty": "${{ steps.d.outputs.empty }}",
     "lock_in_entry": "${{ steps.d.outputs.lock_in_entry }}",
+    "one_cell": "${{ steps.d.outputs.one_cell }}",
     "head_sha": "${{ steps.d.outputs.head_sha }}",
     "provenance_run": "${{ steps.d.outputs.provenance_run }}",
     "base_sha": "${{ steps.d.outputs.base_sha }}",
@@ -309,6 +310,13 @@ _APPLY_DETECT_ACTION_OUTPUTS = {
             "two lanes or more)."
         ),
         "value": "${{ steps.d.outputs.lock_in_entry }}",
+    },
+    "one_cell": {
+        "description": (
+            "'true' when the run holds exactly one cell, 'false' otherwise (no cell, or two cells "
+            "or more)."
+        ),
+        "value": "${{ steps.d.outputs.one_cell }}",
     },
     "head_sha": {
         "description": "The echoed head SHA.",

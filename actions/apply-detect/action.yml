@@ -38,6 +38,7 @@ outputs:
   cells: { description: "JSON list of every cell's `{stack, environment}`, in run order.", value: "${{ steps.d.outputs.cells }}" }
   empty: { description: "'true' when no stage has a cell.", value: "${{ steps.d.outputs.empty }}" }
   lock_in_entry: { description: "'true' when the run has stages in exactly one lane, 'false' otherwise (no stage, or two lanes or more).", value: "${{ steps.d.outputs.lock_in_entry }}" }
+  one_cell: { description: "'true' when the run holds exactly one cell, 'false' otherwise (no cell, or two cells or more).", value: "${{ steps.d.outputs.one_cell }}" }
   head_sha: { description: "The echoed head SHA.", value: "${{ steps.d.outputs.head_sha }}" }
   provenance_run: { description: "Auto form only: the autoplan run every applied cell's record names; empty when no cell applies.", value: "${{ steps.d.outputs.provenance_run }}" }
   base_sha: { description: "The tip of the pull request's base branch, read from its ref (in the auto form after the mergeability wait), that the behind cells were computed on; empty when no cell was selected to apply.", value: "${{ steps.d.outputs.base_sha }}" }

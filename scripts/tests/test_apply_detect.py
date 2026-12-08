@@ -582,7 +582,7 @@ def test_main_refuses_outputs_over_the_cap_before_the_report(monkeypatch, tmp_pa
     with pytest.raises(SystemExit) as exc:
         ad.main()
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 521045 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 521060 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert not out.exists()
@@ -983,6 +983,7 @@ def test_main_writes_the_whole_output_file_verbatim(monkeypatch, tmp_path):
         'cells=[{"stack": "stacks/app", "environment": "dev-eu"}]\n'
         "empty=false\n"
         "lock_in_entry=true\n"
+        "one_cell=true\n"
         "head_sha=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n"
         "base_sha=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n"
     )
