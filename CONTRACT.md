@@ -378,7 +378,8 @@ more App check run, named verbatim:
 linked to the run, once `ref` reads as the pull request's head. `summary`
 completes it `neutral`, titled `Apply ended`, once the result comment posted,
 from `summary` or from a one-cell run's `save` (§Apply result comment);
-otherwise `apply.yml`'s `outcome` does after posting its reply (§Outcome
+otherwise `apply.yml`'s `outcome` does, after posting its reply or, when the
+result comment posted and `summary` did not end `success`, without one (§Outcome
 reply). The name is outside `shipmate / apply / `, so no apply-check reader selects it. It
 is not a commit status, never writes or holds `shipmate / gate`, and is not a
 required check. It is display only: nothing reads it to decide, and a failed
@@ -390,7 +391,7 @@ write fails no job. The merge deploy writes none.
 | the App key is missing or the token mint fails | `review` fails first, so none is created |
 | `review` passes | created `in_progress`, linked to the run |
 | `summary`, or a one-cell run's `save`, posts the result comment, after a run cancel included | `summary` completes it `neutral` |
-| a one-cell run's `save` posts the result comment and `summary` is cancelled at a full gate-writer queue | stays `in_progress`; `outcome` posts nothing, since the comment posted |
+| the result comment posted and `summary` did not end `success`, for example a one-cell run's `save` posted and `summary` was cancelled at a full gate-writer queue | `outcome` completes it `neutral` and posts no reply, since the comment posted |
 | no result comment posts (`summary` failed, was cancelled at a full gate-writer queue, or its post failed) and `outcome` posts its reply | `outcome` completes it `neutral` |
 | neither the result comment nor the reply is posted | stays `in_progress`: no result exists |
 | a second cancel, a lost runner, or a failed completion | stays `in_progress` |
@@ -2641,7 +2642,7 @@ boundary:
     apply `summary` cancelled after the result comment posted, its own or a
     one-cell run's `save`'s, refreshes no gate: the gate keeps its last write
     until the next refresh, and `outcome` posts no reply, since the comment
-    posted. To refresh the gate, comment `shipmate apply`
+    posted, and ends the `shipmate / apply run` check (§Apply run check). To refresh the gate, comment `shipmate apply`
     again: once the command passes the apply requirements (§Comment-ops), its run's
     `summary` refreshes the gate whenever `review` succeeds and admits the run,
     even when no cell is pending. The comment step stops at 5 minutes, which leaves the gate refresh the
@@ -4855,13 +4856,15 @@ complete. A miss, a failed download or listing included, posts nothing from
 more cells or none, a failed or cancelled cell, a run attempt above 1, whose
 `save` jobs never post. Once `save`
 posted, `summary` skips its downloads and post, and still refreshes the gate
-and ends the run's check (§Apply run check). A `save` whose runner was lost, or
-whose post step stopped at its 1-minute timeout, after its POST landed leaves
-`posted` unwritten, so `summary` posts a second comment for the run. After a
-timeout, `save` stays green. After a lost runner, `save` and the run's `waves`
-job read `failure`, so the second comment's verdict reads `🔴 failed, 1 applied`
-beside `save`'s 🟢 one. In both cases the cell's apply check stays completed
-`success`. A check that reads held, titled `State not saved`, instead (a stale
+and ends the run's check (§Apply run check). Whenever `save`'s `posted` output
+does not reach `summary` after its POST landed, `summary` posts a second comment
+for the run: for example after a lost runner, after the post step stopped at its
+3-minute timeout, or after a POST that GitHub accepted but whose response was
+lost. In the last two cases `save` stays green. After a lost runner, `save` and
+the run's `waves` job read `failure`; on a run with no other waiting cell, the
+second comment's verdict then reads `🔴 failed, 1 applied` beside `save`'s 🟢
+one. `summary`'s verdict also reflects the failed workflow result and any
+waiting cells. In every case the cell's apply check stays completed `success`. A check that reads held, titled `State not saved`, instead (a stale
 read, or a write racing the completion) follows `docs/troubleshooting.md`
 §`The apply step ran and its state was not saved`.
 
@@ -5270,8 +5273,10 @@ failed, or was cancelled after its jobs started, still passes the results and
 outputs of the jobs that finished. Empty never selects the refused text. `outcome` runs under `always()` when `review`
 recorded that this run owns the command (its claim owned the comment, or the run is `auto`), which also means
 the run passed every check of `apply.yml`, a canonical pull request number
-included, and `apply-run.yml` did not output `posted` as `true`: neither
-`summary` nor a one-cell run's `save` posted the result comment. So no reply is
+included, and either `apply-run.yml` did not output `posted` as `true` (neither
+`summary` nor a one-cell run's `save` posted the result comment) or `summary` did
+not end `success`. When `posted` reads `true`, `outcome` posts no reply and only
+ends the `shipmate / apply run` check (§Apply run check). So no reply is
 posted for a dispatch that `review`'s check steps or claim refuse (a failed claim
 posts its own reply), for a run whose claim reads taken, for a run cancelled
 while it waits in the queue or in `review` before the claim is recorded, or for a

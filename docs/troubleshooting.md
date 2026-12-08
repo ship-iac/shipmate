@@ -2480,13 +2480,16 @@ keeps its last write until the head's next gate writer writes it.
 A run of one cell posts its result comment from that cell's `save` job, on the
 run's first attempt, when the cell applied and its evidence is complete; its
 `summary` posts otherwise (`CONTRACT.md` §Apply result comment). When `save`
-posted and `summary` was then cancelled, no reply follows, and the run's
-`shipmate / apply run` check stays `in_progress` until the head's next apply
-run starts and ends it. A `save` whose runner was lost, or whose post step
-stopped at its 1-minute timeout, after its post leaves a second result comment
-from `summary`. After a lost runner that comment's verdict reads
-`🔴 failed, 1 applied`, because `save` and `waves` read `failure`; the cell's
-apply check stays `success`. A check held `State not saved`
+posted and `summary` then did not succeed, for example when it was cancelled, no
+reply follows, and `outcome` ends the run's `shipmate / apply run` check.
+Whenever `save`'s `posted` output does not reach `summary` after its post
+landed, `summary` posts a second result comment: for example after a lost
+runner, after the post step stopped at its 3-minute timeout, or after a post
+that GitHub accepted but whose response was lost. After a lost runner, on a run
+with no other waiting cell, that comment's verdict reads `🔴 failed, 1 applied`
+beside `save`'s 🟢 one, because `save` and `waves` read `failure`; `summary`'s
+verdict also reflects the failed workflow result and any waiting cells. The
+cell's apply check stays `success`. A check held `State not saved`
 instead follows §`The apply step ran and its state was not saved`.
 
 The same step refuses, also before any wave:
