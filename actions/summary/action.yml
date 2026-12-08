@@ -17,13 +17,14 @@ inputs:
     required: false
     default: ""
   detect-result:
-    description: 'Result of the plan workflow''s detect job (needs.detect.result): success|failure|cancelled|skipped.'
+    description: 'Result of the plan workflow''s detect job (needs.detect.result): success|failure|cancelled|skipped. "failure" also when the draft job ran and left no draft answer.'
     required: true
   detect-refusal:
     description: >-
       detect's `refusal` output, setup's, else build-matrix's, else hcl-check's: the first error of the
       `::error::` message from detect (a refusal, a fmt or codegen failure, or a failed tool or
-      API call) on one line, empty when detect raised none. When
+      API call) on one line, empty when detect raised none. When the draft job ran and left no
+      draft answer, the draft re-read refusal instead. When
       detect-result is not success, gate-state writes it into the gate description; empty
       keeps the generic text.
     required: false

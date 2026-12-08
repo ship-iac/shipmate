@@ -2,7 +2,8 @@ name: shipmate apply-pr-read
 description: >-
   Read the pull request's review decision server-side and refuse unless `ref` is the head of an
   open, non-draft, same-repository pull request. apply-run.yml's `review` reads with its App
-  token and `detect` with its job token; `lock` refuses unless both read the same decision.
+  token and `detect` with its job token; `lock`, or on a one-lane run the first stage's `entry`,
+  refuses unless both read the same decision.
 inputs:
   token:
     description: A token that can read the pull request.
