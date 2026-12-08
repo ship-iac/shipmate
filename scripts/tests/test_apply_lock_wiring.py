@@ -292,8 +292,7 @@ def test_a_one_lane_handoff_without_cells_refuses(tmp_path):
     lock = _waves_lock("true", "")
     assert lock == '{"cells":,"review":"APPROVED","detect":"APPROVED"}'
     r, outputs = tlh._run(tmp_path, lock, counts="[3]")
-    said = "the lock handoff is not the object this stage reads; comment `shipmate apply` again"
-    assert (r.returncode, outputs) == (1, {"refusal": said})
+    assert (r.returncode, outputs) == (1, {"refusal": tlh.NOT_THE_OBJECT})
 
 
 @pytest.mark.parametrize("lock_in_entry", ["false", ""])

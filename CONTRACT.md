@@ -2817,12 +2817,14 @@ its first stage (`.../waves / lane 0 of 1 / L<i>-W<w> / entry`) checks the lock
 handoff from `detect` and `review`, then acquires in its step `Acquire the cell
 locks` before its environment pre-flight, on the run's first attempt only. A
 handoff that does not arrive refuses before any lock with ``no lock handoff reached
-this apply's first stage; comment `shipmate apply` again``, one that is not the
-object the stage reads with ``the lock handoff is not the object this stage reads;
-comment `shipmate apply` again``, and one that does not name each of the run's
-cells once with ``the lock handoff does not name every cell of this run; comment
-`shipmate apply` again``; one whose review decisions differ refuses with the
-review decision text below; a
+this apply's first stage; this is an engine defect, so nothing applies. Report it
+with the log of this run's failed `entry`.``, one that is not the object the stage
+reads with ``the lock handoff is not the object this stage reads; this is an engine
+defect, so nothing applies. Report it with the log of this run's failed `entry`.``,
+and one that does not name each of the run's cells once with ``the lock handoff
+does not name every cell of this run; this is an engine defect, so nothing applies.
+Report it with the log of this run's failed `entry`.``; one whose review decisions
+differ refuses with the review decision text below; a
 re-run attempt acquires nothing, and every cell's pre-apply check refuses it
 (below). The texts below are the same from either job; only the job that fails
 differs. Below, `lock` names either.

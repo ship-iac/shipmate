@@ -27,7 +27,11 @@ import re
 
 from _shipmate import one_line, run_annotated, write_outputs
 
-AGAIN = "comment `shipmate apply` again"
+#: A missing or garbled handoff is engine wiring, so a retry repeats it.
+DEFECT = (
+    "this is an engine defect, so nothing applies. "
+    "Report it with the log of this run's failed `entry`."
+)
 
 
 def refuse(message):
@@ -76,7 +80,7 @@ def main():
             )
         return
     if not lock:
-        refuse(f"no lock handoff reached this apply's first stage; {AGAIN}")
+        refuse(f"no lock handoff reached this apply's first stage; {DEFECT}")
     if lock != "lock-job":
         write_outputs(cells=_handoff_cells(lock))
 
@@ -87,7 +91,7 @@ def _handoff_cells(lock):
     except ValueError:
         handoff = None
     if not isinstance(handoff, dict) or set(handoff) != {"cells", "review", "detect"}:
-        refuse(f"the lock handoff is not the object this stage reads; {AGAIN}")
+        refuse(f"the lock handoff is not the object this stage reads; {DEFECT}")
     review, detect = handoff["review"], handoff["detect"]
     if not (isinstance(review, str) and review and review == detect):
         refuse(
@@ -102,7 +106,7 @@ def _handoff_cells(lock):
         and all(map(_is_cell, cells))
         and len({(c["stack"], c["environment"]) for c in cells}) == len(cells) == count
     ):
-        refuse(f"the lock handoff does not name every cell of this run; {AGAIN}")
+        refuse(f"the lock handoff does not name every cell of this run; {DEFECT}")
     return json.dumps(cells, separators=(",", ":"))
 
 

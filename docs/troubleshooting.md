@@ -1072,7 +1072,9 @@ any lock it could not release (next item).
 A one-lane apply run's first stage `entry` refused before it took any lock, and
 no cell applied: the lock handoff its workflow passes from `detect` and `review`
 did not arrive whole ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks,
-Acquisition). Comment `shipmate apply` again.
+Acquisition). The refusal ends ``this is an engine defect, so nothing applies.
+Report it with the log of this run's failed `entry`.``: the engine's own jobs
+write the handoff, so commenting `shipmate apply` again repeats the refusal.
 
 ### The deploy's `summary` failed releasing cell locks
 

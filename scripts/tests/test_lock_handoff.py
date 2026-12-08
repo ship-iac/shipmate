@@ -20,10 +20,14 @@ CELLS = [
     {"stack": "stacks/app", "environment": "dev-eu"},
     {"stack": "stacks/dns", "environment": "prod"},
 ]
-NO_HANDOFF = "no lock handoff reached this apply's first stage; comment `shipmate apply` again"
-NOT_EVERY_CELL = (
-    "the lock handoff does not name every cell of this run; comment `shipmate apply` again"
+#: A missing or garbled handoff is engine wiring, so a retry repeats it.
+_DEFECT = (
+    "; this is an engine defect, so nothing applies. "
+    "Report it with the log of this run's failed `entry`."
 )
+NO_HANDOFF = "no lock handoff reached this apply's first stage" + _DEFECT
+NOT_THE_OBJECT = "the lock handoff is not the object this stage reads" + _DEFECT
+NOT_EVERY_CELL = "the lock handoff does not name every cell of this run" + _DEFECT
 
 
 def _match(review, detect):
@@ -164,10 +168,7 @@ def test_a_handoff_not_naming_every_cell_refuses(tmp_path, cells):
 )
 def test_a_malformed_handoff_refuses(tmp_path, lock):
     """Mutation: parse with last-key-wins (`duplicate-key` passes: its cells are valid)."""
-    r, outputs = _run(tmp_path, lock)
-    assert (r.returncode, r.stdout, outputs.keys()) == (1, "", {"refusal"})
-    assert r.stderr == f"::error::{outputs['refusal']}\n"
-    assert outputs["refusal"] not in (NO_HANDOFF, NOT_EVERY_CELL)
+    _assert_refuses(tmp_path, lock, NOT_THE_OBJECT)
 
 
 @pytest.mark.parametrize(
