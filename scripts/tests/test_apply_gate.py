@@ -2081,12 +2081,12 @@ def test_a_fork_ready_click_neither_planned_nor_deferred():
     ready-for-review event: `defer` `skipped` (its job `if:` needs the head repository id to be
     this one's), `detect` `failure` (its `refuse-fork` step), `summary` `skipped` (its `if:`
     needs `facts`' head repository to be this one), and the two plan cell rows replaced by the
-    draft-push capture's one literal matrix row, `skipped`, with this run's `run_id`. `facts`
-    stays `success`: that job does not refuse a fork. `claim`, `progress`, `defer-auto`,
-    `gate-hold` and `outcome` are `skipped` in the capture already, as their `if:` clauses skip
-    them for a fork. Mutations: leave `summary` `success` -- red; keep the `dev-eu` plan cell
-    beside the matrix row -- red; `deferred` compares each job's `status` only -- red; `planned`
-    returns `conclusion is not None` -- red."""
+    draft-push capture's one literal matrix row, `skipped`. `facts` stays `success`: that job
+    does not refuse a fork. `claim`, `progress`, `defer-auto`, `gate-hold` and `outcome` are
+    `skipped` in the capture already, as their `if:` clauses skip them for a fork. Mutations:
+    leave `summary` `success` -- red; keep the `dev-eu` plan cell beside the matrix row -- red;
+    `deferred` compares each job's `status` only -- red; `planned` returns `conclusion is not None`
+    -- red."""
     matrix_row = next(
         j
         for j in _raw_jobs("router-draft-push-48068388248")
