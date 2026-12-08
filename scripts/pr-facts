@@ -27,6 +27,7 @@ import sys
 
 from _shipmate import (
     READ_ERRORS,
+    _load,
     command_data,
     event_payload,
     exit_text,
@@ -113,10 +114,11 @@ def from_api(number, repository):
     return _facts(_gh_json(f"repos/{repository}/pulls/{number}"), "true")
 
 
-def draft_now(repository, number):
+def draft_now(repository, number, strict=False):
     """`"true"`, `"false"` or `""`: pull request `number`'s draft flag from one API read, for a
     payload that said draft. A failed read or a `draft` that is not a bool returns `""` and prints
-    one `::warning::` naming the cause; the caller treats `""` as a draft."""
+    one `::warning::` naming the cause; the caller treats `""` as a draft. With `strict`, that
+    read refuses with an `::error::` naming the cause instead."""
     try:
         draft = _gh_json(f"repos/{repository}/pulls/{number}")["draft"]
     except READ_ERRORS as exc:
@@ -125,6 +127,12 @@ def draft_now(repository, number):
         if isinstance(draft, bool):
             return "true" if draft else "false"
         cause = f"draft is {draft!r}"
+    if strict:
+        raise SystemExit(
+            f"::error::could not re-read whether pull request #{number} is still a draft "
+            f"({command_data(one_line(cause))}), so this run cannot tell whether to plan it. "
+            "Re-run the workflow."
+        )
     print(
         f"::warning::could not re-read whether pull request #{number} is still a draft "
         f"({command_data(one_line(cause))}); this run skips as a draft",
@@ -142,7 +150,11 @@ def main():
     if isinstance(pr, dict) and pr:
         facts = _facts(pr, "false")
         if facts["is_draft"] == "true":
-            now = draft_now(os.environ.get("GITHUB_REPOSITORY", ""), facts["pr_number"])
+            now = draft_now(
+                os.environ.get("GITHUB_REPOSITORY", ""),
+                facts["pr_number"],
+                strict=os.environ.get("SHIPMATE_STRICT_DRAFT") == "true",
+            )
             # A failed read keeps the payload's draft, so the read can only turn a skip into a plan.
             facts["is_draft"] = now or "true"
             reread = f"draft={now}" if now else "failed"
@@ -164,6 +176,14 @@ def main():
         f"({facts['head_repo']}), draft={facts['is_draft']}{provenance}, "
         f"on-demand={facts['on_demand']}"
     )
+    if os.environ.get("SHIPMATE_REFUSE_FORK") == "true":
+        # Loaded on request only: loading `pr-facts` loads no other script
+        # (`test_pr_facts_and_mirror_checks_load_no_build_matrix`).
+        refusal = _load("build-matrix").fork_pr_error(
+            os.environ.get("GITHUB_REPOSITORY", ""), facts["head_repo"], sweep=False
+        )
+        if refusal:
+            raise SystemExit(refusal)
 
 
 if __name__ == "__main__":

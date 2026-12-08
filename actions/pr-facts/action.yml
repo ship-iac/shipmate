@@ -7,6 +7,13 @@ description: >-
   answers to one question. On a pull-request event whose payload says draft, the draft flag is
   read once more from the API, so a ready click after the push plans. Needs `pull-requests: read`
   on the job (the dispatch leg, and that draft read).
+inputs:
+  refuse-fork:
+    description: '"true" fails the step, after every output is written, when the head repository is not this repository, with build-matrix''s fork refusal.'
+    default: "false"
+  strict-draft:
+    description: '"true" fails the step, writing no output, when the draft re-read fails or answers a non-boolean draft flag, instead of keeping the payload''s draft.'
+    default: "false"
 outputs:
   head-sha:
     description: The pull request's head commit. Name it as every checkout's `ref:` and as plan-cell's `expected-head`.
@@ -40,6 +47,8 @@ runs:
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
+        SHIPMATE_REFUSE_FORK: ${{ inputs.refuse-fork }}
+        SHIPMATE_STRICT_DRAFT: ${{ inputs.strict-draft }}
       run: |
         set -euo pipefail
         python3 "$GITHUB_ACTION_PATH/../../scripts/pr-facts"
