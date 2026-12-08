@@ -1,0 +1,35 @@
+name: shipmate lock-handoff
+description: Decide whether an apply stage's entry job acquires the cell locks before it releases its cells (scripts/lock-handoff). Refuses a first stage that no lock handoff reached, a handoff whose review decisions differ, and one that does not name every cell of the run.
+inputs:
+  lock:
+    description: The stage's lock handoff. `lock-job` when the run's `lock` job holds the locks; a JSON object `{cells, review, detect}` when this stage acquires them; empty on every stage but a lane's first.
+    required: false
+    default: ""
+  deploy:
+    description: The string `true` on a deploy run, which takes no lock handoff and always passes.
+    required: true
+  n:
+    description: The stage's position in its lane, from 0.
+    required: true
+  counts:
+    description: JSON list of each of the run's stages' cell counts; the handoff's `cells` must number their sum.
+    required: true
+outputs:
+  cells:
+    description: JSON list of `{stack, environment}` the stage acquires before it releases; empty when it acquires nothing.
+    value: ${{ steps.h.outputs.cells }}
+  refusal:
+    description: The refusal that failed the step, on one line; empty when it passed. Set although the step fails.
+    value: ${{ steps.h.outputs.refusal }}
+runs:
+  using: composite
+  steps:
+    - name: Check the lock handoff
+      id: h
+      shell: bash
+      env:
+        SHIPMATE_LOCK: ${{ inputs.lock }}
+        SHIPMATE_DEPLOY: ${{ inputs.deploy }}
+        SHIPMATE_STAGE_N: ${{ inputs.n }}
+        SHIPMATE_STAGE_COUNTS: ${{ inputs.counts }}
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/lock-handoff"

@@ -43,6 +43,7 @@ SCRIPTS_EXPECTED = [
     "gate-state",
     "gate-status",
     "hcl-check",
+    "lock-handoff",
     "lock-info",
     "mirror-checks",
     "onboard",
@@ -87,6 +88,7 @@ BLOCKS = {
     "cell-lock": "if __name__ == '__main__':\n    run_annotated(main, refusal_output=True)",
     "create-checks": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",
     "dispatch-body": "if __name__ == '__main__':\n    run_annotated(main, usage='dispatch-body')",
+    "lock-handoff": "if __name__ == '__main__':\n    run_annotated(main, refusal_output=True)",
     "gate-status": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",
     "hcl-check": (
         "if __name__ == '__main__':\n"

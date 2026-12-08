@@ -1,0 +1,181 @@
+"""`scripts/lock-handoff`: whether an apply stage's `entry` acquires the cell locks, and which.
+
+Threat model: an accidental edit that lets a first stage of an apply run release cells with no
+lock held (an empty or malformed handoff passing), that locks a set other than the run's cells, or
+that drops the review-decision match the `lock` job made. A hostile `lock` value is out of scope:
+the engine's own `detect` and `review` jobs write it.
+"""
+
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+from _loader import ENGINE, github_outputs
+
+SCRIPT = ENGINE / "scripts" / "lock-handoff"
+CELLS = [
+    {"stack": "stacks/dns", "environment": "dev-eu"},
+    {"stack": "stacks/app", "environment": "dev-eu"},
+    {"stack": "stacks/dns", "environment": "prod"},
+]
+NO_HANDOFF = "no lock handoff reached this apply's first stage; comment `shipmate apply` again"
+NOT_EVERY_CELL = (
+    "the lock handoff does not name every cell of this run; comment `shipmate apply` again"
+)
+
+
+def _match(review, detect):
+    return (
+        f"the review decision changed while this run started (review read '{review}', detect "
+        f"read '{detect}'); comment `shipmate apply` on the pull request again"
+    )
+
+
+def _lock(cells=CELLS, review="APPROVED", detect="APPROVED", **extra):
+    return json.dumps({"cells": cells, "review": review, "detect": detect, **extra})
+
+
+def _run(tmp_path, lock, *, deploy="false", n="0", counts="[2, 1]"):
+    out = tmp_path / "github_output"
+    out.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "SHIPMATE_LOCK": lock,
+        "SHIPMATE_DEPLOY": deploy,
+        "SHIPMATE_STAGE_N": n,
+        "SHIPMATE_STAGE_COUNTS": counts,
+        "GITHUB_OUTPUT": str(out),
+    }
+    r = subprocess.run(
+        [sys.executable, str(SCRIPT)], env=env, capture_output=True, text=True, check=False
+    )
+    return r, github_outputs(out)
+
+
+def _assert_refuses(tmp_path, lock, message, **kw):
+    r, outputs = _run(tmp_path, lock, **kw)
+    assert (r.returncode, r.stdout, r.stderr, outputs) == (
+        1,
+        "",
+        f"::error::{message}\n",
+        {"refusal": message},
+    )
+
+
+def _assert_passes(tmp_path, lock, expected_outputs, **kw):
+    r, outputs = _run(tmp_path, lock, **kw)
+    assert (r.returncode, r.stdout, r.stderr, outputs) == (0, "", "", expected_outputs)
+
+
+@pytest.mark.parametrize("lock", ["", "lock-job", _lock()])
+def test_a_deploy_run_passes_whatever_the_handoff(tmp_path, lock):
+    """A deploy run has no `lock` input and acquires nowhere here. Mutation: drop the deploy
+    rule (the empty case refuses)."""
+    _assert_passes(tmp_path, lock, {}, deploy="true")
+
+
+def test_a_later_stage_with_no_handoff_passes(tmp_path):
+    """Mutation: drop the `n > 0` rule (the empty handoff refuses at stage 1)."""
+    _assert_passes(tmp_path, "", {}, n="1")
+
+
+@pytest.mark.parametrize("lock", ["lock-job", _lock()])
+def test_a_later_stage_with_a_handoff_refuses_as_miswired(tmp_path, lock):
+    """The lane passes `lock` only to its first stage. Mutation: pass every `n > 0` stage."""
+    r, outputs = _run(tmp_path, lock, n="1")
+    assert (r.returncode, r.stdout, outputs.keys()) == (1, "", {"refusal"})
+    assert r.stderr == f"::error::{outputs['refusal']}\n"
+
+
+def test_a_first_stage_with_no_handoff_refuses(tmp_path):
+    """Fail closed: a handoff that did not arrive never releases a cell. Mutation: treat an
+    empty `lock` as a pass."""
+    _assert_refuses(tmp_path, "", NO_HANDOFF)
+
+
+def test_a_lock_job_handoff_passes_without_cells(tmp_path):
+    """The `lock` job already holds the locks. Mutation: write `cells` for `lock-job`."""
+    _assert_passes(tmp_path, "lock-job", {})
+
+
+def test_a_valid_handoff_names_the_cells_to_acquire(tmp_path):
+    """Mutations: write `cells` with `json.dumps` default separators; drop the last cell."""
+    r, outputs = _run(tmp_path, _lock())
+    assert (r.returncode, r.stdout, r.stderr, outputs.keys()) == (0, "", "", {"cells"})
+    assert json.loads(outputs["cells"]) == CELLS
+    assert outputs["cells"] == json.dumps(CELLS, separators=(",", ":"))
+
+
+@pytest.mark.parametrize(
+    ("review", "detect"),
+    [("APPROVED", "approved"), ("", ""), ("APPROVED", ""), ("", "APPROVED")],
+)
+def test_decisions_that_differ_or_are_empty_refuse_with_the_match_text(tmp_path, review, detect):
+    """The text of the `lock` job's `match` step. Mutations: compare case-insensitively (the
+    first case passes); drop the empty check (the second passes)."""
+    _assert_refuses(tmp_path, _lock(review=review, detect=detect), _match(review, detect))
+
+
+@pytest.mark.parametrize(
+    "cells",
+    [
+        [CELLS[0], CELLS[1], CELLS[0]],
+        CELLS[:2],
+        [*CELLS, {"stack": "stacks/auth", "environment": "dev-eu"}],
+        [],
+        [*CELLS[:2], {"stack": "stacks/dns"}],
+        [*CELLS[:2], {"stack": "stacks/dns", "environment": "prod", "x": "y"}],
+        [*CELLS[:2], {"stack": "stacks/dns", "environment": 1}],
+        [*CELLS[:2], ["stacks/dns", "prod"]],
+        "stacks/dns",
+    ],
+    ids=[
+        "repeat",
+        "short",
+        "overlong",
+        "empty",
+        "no-env",
+        "extra-key",
+        "non-string",
+        "not-object",
+        "not-list",
+    ],
+)
+def test_a_handoff_not_naming_every_cell_refuses(tmp_path, cells):
+    """Mutations: drop the distinct-pair check (`repeat` red); compare the count with `>=`
+    (`overlong` red)."""
+    counts = "[0]" if cells == [] else "[2, 1]"
+    _assert_refuses(tmp_path, _lock(cells=cells), NOT_EVERY_CELL, counts=counts)
+
+
+@pytest.mark.parametrize(
+    "lock",
+    [
+        '{"cells": [], "review": "A", "review": "B", "detect": "B"}',
+        _lock(extra="x"),
+        json.dumps({"cells": CELLS, "review": "APPROVED"}),
+        "not json",
+        json.dumps([CELLS]),
+        '"lock-job"',
+    ],
+    ids=["duplicate-key", "extra-key", "missing-key", "non-json", "non-object", "json-string"],
+)
+def test_a_malformed_handoff_refuses(tmp_path, lock):
+    """Mutation: parse with last-key-wins (`duplicate-key` passes: its cells are valid)."""
+    if lock.startswith('{"cells": []'):
+        lock = lock.replace('"cells": []', f'"cells": {json.dumps(CELLS)}')
+    r, outputs = _run(tmp_path, lock)
+    assert (r.returncode, r.stdout, outputs.keys()) == (1, "", {"refusal"})
+    assert r.stderr == f"::error::{outputs['refusal']}\n"
+    assert outputs["refusal"] not in (NO_HANDOFF, NOT_EVERY_CELL)
+
+
+@pytest.mark.parametrize(
+    ("n", "counts"), [("x", "[2, 1]"), ("-1", "[2, 1]"), ("0", "nope"), ("0", "[2, true]")]
+)
+def test_an_unreadable_stage_position_or_count_refuses(tmp_path, n, counts):
+    """Mutation: read a non-decimal `n` as 0 or skip the count's type check."""
+    r, outputs = _run(tmp_path, _lock(), n=n, counts=counts)
+    assert (r.returncode, outputs.keys()) == (1, {"refusal"})

@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Decide whether an apply stage's `entry` acquires the cell locks before it releases its cells.
+
+Reads `SHIPMATE_LOCK` (the stage's `lock` input), `SHIPMATE_DEPLOY` (`true` on a deploy run),
+`SHIPMATE_STAGE_N` (the stage's decimal position in its lane) and `SHIPMATE_STAGE_COUNTS` (a
+JSON list of each stage's cell count). Rules, first match wins:
+
+| Case | Result |
+| --- | --- |
+| a deploy run | pass |
+| `n` > 0, `lock` empty | pass |
+| `n` > 0, `lock` set | refuse: a lane passes `lock` to its first stage only |
+| `lock` empty | refuse: no handoff arrived |
+| `lock` = `lock-job` | pass: the `lock` job holds the locks |
+| a JSON object `{cells, review, detect}` | the checks below, then the step output `cells` |
+
+A JSON handoff refuses unless it holds exactly those keys, each once; `review` and `detect` are
+the same non-empty string (case-sensitive), else the text of `apply-run.yml`'s `lock` job
+`match` step; and `cells` is a non-empty list of distinct `{stack, environment}` string pairs,
+as many as `counts` sums to. A pass writes `cells` (compact JSON) only when the stage must
+acquire; a refusal writes `refusal` and one `::error::` line and exits 1.
+"""
+
+import json
+import os
+import re
+
+from _shipmate import one_line, run_annotated, write_outputs
+
+AGAIN = "comment `shipmate apply` again"
+
+
+def refuse(message):
+    raise SystemExit(f"::error::{one_line(message)}")
+
+
+def _unique_keys(pairs):
+    keys = [key for key, _ in pairs]
+    if len(set(keys)) != len(keys):
+        raise ValueError(f"duplicate key in {keys}")
+    return dict(pairs)
+
+
+def _counts(text):
+    try:
+        counts = json.loads(text)
+    except ValueError:
+        counts = None
+    if not isinstance(counts, list) or not all(type(c) is int and c >= 0 for c in counts):
+        refuse(
+            f"the stage cell counts '{text}' are not a JSON list of counts, so no cell is locked"
+        )
+    return counts
+
+
+def _is_cell(cell):
+    return (
+        isinstance(cell, dict)
+        and set(cell) == {"stack", "environment"}
+        and all(isinstance(v, str) and v for v in cell.values())
+    )
+
+
+def main():
+    lock = os.environ.get("SHIPMATE_LOCK", "")
+    if os.environ.get("SHIPMATE_DEPLOY", "") == "true":
+        return
+    n = os.environ.get("SHIPMATE_STAGE_N", "")
+    if not re.fullmatch(r"[0-9]+", n):
+        refuse(f"the stage position '{n}' is not a decimal number, so no cell is locked")
+    if int(n) > 0:
+        if lock:
+            refuse(
+                f"a lock handoff reached stage {n} of its lane, which only the first stage takes; "
+                "the apply workflow is miswired"
+            )
+        return
+    if not lock:
+        refuse(f"no lock handoff reached this apply's first stage; {AGAIN}")
+    if lock != "lock-job":
+        write_outputs(cells=_handoff_cells(lock))
+
+
+def _handoff_cells(lock):
+    try:
+        handoff = json.loads(lock, object_pairs_hook=_unique_keys)
+    except ValueError:
+        handoff = None
+    if not isinstance(handoff, dict) or set(handoff) != {"cells", "review", "detect"}:
+        refuse(f"the lock handoff is not the object this stage reads; {AGAIN}")
+    review, detect = handoff["review"], handoff["detect"]
+    if not (isinstance(review, str) and review and review == detect):
+        refuse(
+            f"the review decision changed while this run started (review read '{review}', "
+            f"detect read '{detect}'); comment `shipmate apply` on the pull request again"
+        )
+    cells = handoff["cells"]
+    count = sum(_counts(os.environ.get("SHIPMATE_STAGE_COUNTS", "")))
+    if not (
+        isinstance(cells, list)
+        and cells
+        and all(map(_is_cell, cells))
+        and len({(c["stack"], c["environment"]) for c in cells}) == len(cells) == count
+    ):
+        refuse(f"the lock handoff does not name every cell of this run; {AGAIN}")
+    return json.dumps(cells, separators=(",", ":"))
+
+
+if __name__ == "__main__":
+    run_annotated(main, refusal_output=True)
