@@ -101,11 +101,9 @@ jobs:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # A ready-for-review run races the push run of the same head. When that run already planned and
-  # published the head, this job names it, and `detect` and `summary` skip rather than plan twice.
-  # A payload whose head repository id is not this repository's skips it (`head.repo.fork` is true
-  # in a forked consumer, a null head repository reads 0); its first step still refuses a head
-  # repository that is not this one, case-sensitively, before the App key is used.
+  # Names an earlier push run that already planned and published this head, so `detect` and `summary`
+  # skip. It compares head repository ids (`head.repo.fork` is true in a forked consumer, a null head
+  # repository reads 0); its first step refuses a foreign head, case-sensitively, before the App key.
   defer:
     if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'ready_for_review' && toJSON(github.event.pull_request.draft) == 'false' && github.event.pull_request.head.repo.id == github.event.repository.id }}
     runs-on: ubuntu-slim
@@ -251,10 +249,9 @@ jobs:
           expected-head: ${{ needs.facts.outputs.head-sha }}
           encryption-key: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
 
-  # Holds the App key, as `claim`, `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` do.
-  # None checks anything out, so `pull_request_target` runs no consumer content here. Its own `if:`
-  # decides trust from `facts`, and a `detect` that succeeded must name `facts`' head and base
-  # branch; a failed `detect` publishes its red gate without that check.
+  # Holds the App key, as `claim`, `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` do; none
+  # checks anything out. Its `if:` decides trust from `facts`; a `detect` that succeeded must name
+  # `facts`' head and base branch, and a failed `detect` publishes its red gate without that check.
   summary:
     needs: [facts, draft, defer, detect, plan]
     # The fork clause yields to no trigger; it alone guards App-key exposure over fork-authored
