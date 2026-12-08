@@ -219,7 +219,8 @@ def test_the_workflow_reads_the_event_payload_only_to_start_a_job():
     activity type, which no pull request fact carries. The draft flag decides only whether
     `draft`, `defer` and `detect` start, read through `toJSON` because GitHub's `==` reads a
     null flag equal to `false`; each started job reads its facts from `pr-facts`. `defer` also
-    reads the fork flag the same way, only to keep a fork out of `shipmate-engine`.
+    compares the head repository's id with this repository's, only to keep a fork out of
+    `shipmate-engine`.
 
     Mutations: `env: { PR: ${{ github.event.pull_request.number }} }` on the `detect` job;
     `github.event.inputs.ref` added to `claim`'s `with:` or to `outcome`'s.
@@ -236,7 +237,8 @@ def test_the_workflow_reads_the_event_payload_only_to_start_a_job():
         "defer": [
             "github.event.action",
             "github.event.pull_request.draft",
-            "github.event.pull_request.head.repo.fork",
+            "github.event.pull_request.head.repo.id",
+            "github.event.repository.id",
         ],
         "defer-auto": ["github.event.action"],
         "detect": ["github.event.inputs.comment_id", "github.event.pull_request.draft"],
@@ -250,11 +252,12 @@ def test_the_workflow_reads_the_event_payload_only_to_start_a_job():
 #: Both gated jobs' whole `if:`, hand-written rather than read back from the file, as
 #: `test_engine_drift_workflow.py` pins drift's pair. A substring check over either survives
 #: `||` -> `&&`, which keeps every word and inverts the gate.
-#: The head-match predicate: `detect` planned the head `facts` names, and that head is known.
-#: `plan`, `summary` and `gate-hold` must carry it identically.
+#: The head-match predicate: `detect` planned the head and base `facts` names, and that head is
+#: known. `plan`, `summary` and `gate-hold` must carry it identically.
 HEAD_MATCH = (
     "needs.facts.outputs.head-sha != '' && "
-    "needs.detect.outputs.head_sha == needs.facts.outputs.head-sha"
+    "needs.detect.outputs.head_sha == needs.facts.outputs.head-sha && "
+    "needs.detect.outputs.base_sha == needs.facts.outputs.base-sha"
 )
 _GATED_IF = {
     "detect": (
@@ -281,6 +284,7 @@ _HEAD_MATCH_IF = {
     "gate-hold": (
         "${{ !cancelled() && (needs.summary.result == 'cancelled' || "
         "needs.summary.result == 'failure' || (needs.summary.result == 'skipped' && "
+        "needs.facts.result == 'success' && "
         f"needs.detect.result == 'success' && !({HEAD_MATCH}))) }}}}"
     ),
 }
@@ -321,10 +325,10 @@ def test_detect_and_summary_wait_for_defer_and_draft():
 
 
 def test_the_defer_job_is_wired_exactly():
-    """Only on a ready-for-review autoplan of a non-draft, non-fork payload, so a fork never enters
-    `shipmate-engine`; its first step refuses any other head repository before the App key is
-    used. Mutations: drop the fork clause; drop the `pr-facts` step (a case-only mismatch reaches
-    `plan-defer`); re-add
+    """Only on a ready-for-review autoplan of a non-draft payload whose head repository is this
+    one, so a fork never enters `shipmate-engine`; its first step refuses any other head
+    repository before the App key is used. Mutations: drop the id clause; drop the `pr-facts`
+    step (a case-only mismatch reaches `plan-defer`); re-add
     `needs: facts`; drop the `ready_for_review` clause (every autoplan reads); drop the draft
     clause; pass `head-sha: ${{ github.sha }}`; drop the `auto` output (`defer-auto` reads it
     empty and starts on a published `no`)."""
@@ -333,7 +337,7 @@ def test_the_defer_job_is_wired_exactly():
             "${{ github.event_name == 'pull_request_target' && "
             "github.event.action == 'ready_for_review' && "
             "toJSON(github.event.pull_request.draft) == 'false' && "
-            "toJSON(github.event.pull_request.head.repo.fork) == 'false' }}"
+            "github.event.pull_request.head.repo.id == github.event.repository.id }}"
         ),
         "runs-on": "ubuntu-slim",
         "environment": ENGINE_ENVIRONMENT,
@@ -432,8 +436,9 @@ def test_the_draft_job_is_wired_exactly():
 
 def test_plan_summary_and_gate_hold_carry_one_head_match():
     """The three `if:`s, whole, each built on the one hand-written `HEAD_MATCH`. Mutations: drop
-    `head-sha != ''` from any one; drop the head-match clause from `summary`; turn
-    `gate-hold`'s `!(...)` into `(...)`."""
+    `head-sha != ''` from any one; drop the head-match clause from `summary`; drop the base
+    clause from any one; turn `gate-hold`'s `!(...)` into `(...)`; drop `gate-hold`'s
+    `needs.facts.result` clause."""
     jobs = workflow_jobs(WF)
     assert {j: " ".join(jobs[j]["if"].split()) for j in _HEAD_MATCH_IF} == _HEAD_MATCH_IF
 
@@ -445,6 +450,8 @@ _AUTOPLAN = {
     "github.event.action": "synchronize",
     "github.event.pull_request.draft": False,
     "github.event.pull_request.head.repo.fork": False,
+    "github.event.pull_request.head.repo.id": 1,
+    "github.event.repository.id": 1,
     "github.event.inputs.comment_id": None,
     "needs.claim.outputs.state": "",
     "needs.defer.outputs.run": "",
@@ -461,6 +468,7 @@ _COMMENTED = {
     "github.event_name": "workflow_dispatch",
     "github.event.pull_request.draft": None,
     "github.event.pull_request.head.repo.fork": None,
+    "github.event.pull_request.head.repo.id": None,
     "github.event.inputs.comment_id": "42",
     "needs.claim.outputs.state": "owned",
 }
@@ -501,10 +509,27 @@ def test_detect_starts_on_these_runs(ctx, expected):
     [
         pytest.param({**_READY}, True, id="ready"),
         pytest.param(
-            {**_READY, "github.event.pull_request.head.repo.fork": True}, False, id="fork"
+            {**_READY, "github.event.pull_request.head.repo.fork": True},
+            True,
+            id="forked-consumer",
         ),
         pytest.param(
-            {**_READY, "github.event.pull_request.head.repo.fork": None}, False, id="fork-null"
+            {
+                **_READY,
+                "github.event.pull_request.head.repo.fork": True,
+                "github.event.pull_request.head.repo.id": 2,
+            },
+            False,
+            id="fork",
+        ),
+        pytest.param(
+            {
+                **_READY,
+                "github.event.pull_request.head.repo.fork": None,
+                "github.event.pull_request.head.repo.id": None,
+            },
+            False,
+            id="fork-null",
         ),
         pytest.param(
             {
@@ -522,9 +547,11 @@ def test_detect_starts_on_these_runs(ctx, expected):
 def test_defer_starts_only_on_a_ready_click_from_the_payload(ctx, expected):
     """It names an earlier run of the head from the payload alone, with no wait for `facts`, and
     a fork's click, or one whose head repository is gone (`fork-null`), never enters
-    `shipmate-engine`. Mutations: compare `github.event.pull_request.draft == false` -- `null`
-    red; drop the fork clause -- `fork` and `fork-null` red; compare
-    `github.event.pull_request.head.repo.fork == false` -- `fork-null` red."""
+    `shipmate-engine`. A same-repository click in a consumer that is itself a fork
+    (`forked-consumer`) reads `head.repo.fork` true and still starts it. Mutations: compare
+    `github.event.pull_request.draft == false` -- `null` red; drop the id clause -- `fork` and
+    `fork-null` red; restore `toJSON(github.event.pull_request.head.repo.fork) == 'false'` --
+    `forked-consumer` red."""
     assert evaluate(workflow_jobs(WF)["defer"]["if"], ctx) is expected
 
 
@@ -599,33 +626,38 @@ _SHA_A, _SHA_B = "a" * 40, "b" * 40
 
 
 @pytest.mark.parametrize(
-    ("facts_head", "detect_head", "publishes"),
+    ("facts_head", "detect_head", "detect_base", "publishes"),
     [
-        pytest.param("", "", False, id="both-empty"),
-        pytest.param(_SHA_A, "", False, id="detect-empty"),
-        pytest.param("", _SHA_A, False, id="facts-empty"),
-        pytest.param(_SHA_A, _SHA_A, True, id="equal"),
-        pytest.param(_SHA_A, _SHA_B, False, id="different"),
+        pytest.param("", "", _SHA_A, False, id="both-empty"),
+        pytest.param(_SHA_A, "", _SHA_A, False, id="detect-empty"),
+        pytest.param("", _SHA_A, _SHA_A, False, id="facts-empty"),
+        pytest.param(_SHA_A, _SHA_A, _SHA_A, True, id="equal"),
+        pytest.param(_SHA_A, _SHA_B, _SHA_A, False, id="different"),
+        pytest.param(_SHA_A, _SHA_A, _SHA_B, False, id="other-base"),
     ],
 )
-def test_only_the_head_both_jobs_read_publishes(facts_head, detect_head, publishes):
-    """A commanded plan whose head moved between `facts` and `detect`, or a re-run of failed
-    jobs whose `facts` names a newer head than the carried `detect`: no cell plans, `summary`
-    skips, `gate-hold` runs with its two gate steps skipped, so only its plan run check ending
-    runs (on `facts`' head), and `outcome` replies. Mutations: drop `head-sha != ''` from
-    `plan`'s `if:` (`both-empty` red); drop the head-match clause from `summary`'s
-    (`different` red); drop `gate-hold`'s skipped-summary clause (`different` red)."""
+def test_only_the_head_both_jobs_read_publishes(facts_head, detect_head, detect_base, publishes):
+    """A commanded plan whose head or base moved between `facts` and `detect`, or a re-run of
+    failed jobs whose `facts` names a newer head or base than the carried `detect`: no cell
+    plans, `summary` skips, `gate-hold` runs with its two gate steps skipped, so only its
+    mismatch notice and its plan run check ending run (on `facts`' head), and `outcome` replies.
+    Mutations: drop `head-sha != ''` from `plan`'s `if:` (`both-empty` red); drop the
+    head-match clause from `summary`'s (`different` red); drop `gate-hold`'s skipped-summary
+    clause (`different` red); drop the base clause from all three `if:`s (`other-base`
+    red)."""
     jobs = workflow_jobs(WF)
     ctx = {
         **_COMMENTED,
         "github.repository": "acme/demo",
         "needs.facts.outputs.head-repo": "acme/demo",
         "needs.facts.outputs.head-sha": facts_head,
+        "needs.facts.outputs.base-sha": _SHA_A,
         "needs.facts.outputs.on-demand": "true",
         "needs.facts.result": "success",
         "needs.detect.result": "success",
         "needs.detect.outputs.empty": "false",
         "needs.detect.outputs.head_sha": detect_head,
+        "needs.detect.outputs.base_sha": detect_base,
     }
     plans, summarizes = (evaluate(jobs[j]["if"], ctx) for j in ("plan", "summary"))
     ctx |= {
@@ -634,11 +666,28 @@ def test_only_the_head_both_jobs_read_publishes(facts_head, detect_head, publish
         "needs.summary.outputs.upsert": "created" if summarizes else "",
     }
     holds = evaluate(jobs["gate-hold"]["if"], ctx)
-    gate_steps = [evaluate(s["if"], ctx) for s in jobs["gate-hold"]["steps"][:2]]
-    assert (plans, summarizes, holds, gate_steps, evaluate(jobs["outcome"]["if"], ctx)) == (
+    steps = [evaluate(s["if"], ctx) for s in jobs["gate-hold"]["steps"][:3]]
+    assert (plans, summarizes, holds, steps, evaluate(jobs["outcome"]["if"], ctx)) == (
         publishes,
         publishes,
         not publishes,
-        [False, False],
+        [False, False, not publishes],
         not publishes,
     )
+
+
+def test_gate_hold_skips_beside_a_failed_facts():
+    """A failed `facts` leaves no head, so `summary` skips beside a `detect` that succeeded; with
+    no check to end and no gate to write, `gate-hold` must not enter `shipmate-engine`.
+    Mutation: drop `needs.facts.result == 'success'` from `gate-hold`'s `if:`."""
+    ctx = {
+        "cancelled()": False,
+        "needs.summary.result": "skipped",
+        "needs.facts.result": "failure",
+        "needs.facts.outputs.head-sha": "",
+        "needs.facts.outputs.base-sha": "",
+        "needs.detect.result": "success",
+        "needs.detect.outputs.head_sha": _SHA_A,
+        "needs.detect.outputs.base_sha": _SHA_A,
+    }
+    assert evaluate(workflow_jobs(WF)["gate-hold"]["if"], ctx) is False

@@ -2,7 +2,7 @@
 
 `progress` starts the check on a dispatched plan of a same-repository head, beside `detect`.
 `summary`'s last step completes it with the conclusion the summary action's final step
-decided; when `summary` failed, was cancelled or skipped on a head mismatch, `gate-hold`'s
+decided; when `summary` failed, was cancelled or skipped on a head or base mismatch, `gate-hold`'s
 last step completes it `failure`. No job waits for `progress`, and no job runs after the plan
 jobs to finish it.
 Threat model: accidental regression -- a clause of the eligibility checks dropped, a job moved
@@ -85,7 +85,7 @@ SUMMARY_FINISH = {
 }
 
 #: `gate-hold`'s last step: the job runs only after `summary` failed, was cancelled or skipped on
-#: a head mismatch.
+#: a head or base mismatch.
 GATE_HOLD_FINISH = {
     "name": FINISH,
     "if": "${{ always() && " + SHARED + " }}",

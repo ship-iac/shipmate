@@ -65,15 +65,18 @@ _GATE_REFRESH_WITH = {
     "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
 }
 #: The whole job, hand-written. No step reads a `summary` output: a lost runner leaves them empty.
-#: The last step ends a dispatched plan's `shipmate / plan run` check `failure`; it alone runs
-#: when `summary` skipped because `detect` planned another head than `facts` names.
+#: The last step ends a dispatched plan's `shipmate / plan run` check `failure`. When `summary`
+#: skipped because `detect` planned another head or base than `facts` names, the last two run:
+#: the third logs both heads and bases, which `outcome`'s ended reply points to.
 EXPECTED_GATE_HOLD = {
     "needs": ["facts", "detect", "summary"],
     "if": (
         "${{ !cancelled() && (needs.summary.result == 'cancelled' || "
         "needs.summary.result == 'failure' || (needs.summary.result == 'skipped' && "
-        "needs.detect.result == 'success' && !(needs.facts.outputs.head-sha != '' && "
-        "needs.detect.outputs.head_sha == needs.facts.outputs.head-sha))) }}"
+        "needs.facts.result == 'success' && needs.detect.result == 'success' && "
+        "!(needs.facts.outputs.head-sha != '' && "
+        "needs.detect.outputs.head_sha == needs.facts.outputs.head-sha && "
+        "needs.detect.outputs.base_sha == needs.facts.outputs.base-sha))) }}"
     ),
     "runs-on": "ubuntu-slim",
     "environment": ENGINE_ENVIRONMENT,
@@ -88,6 +91,21 @@ EXPECTED_GATE_HOLD = {
             "if": "${{ needs.summary.result == 'failure' }}",
             "uses": "$/actions/gate-refresh",
             "with": {**_GATE_REFRESH_WITH, "end-description": END_DESCRIPTION},
+        },
+        {
+            "name": "Name the head or base mismatch",
+            "if": "${{ needs.summary.result == 'skipped' }}",
+            "env": {
+                "DETECT_HEAD": "${{ needs.detect.outputs.head_sha }}",
+                "DETECT_BASE": "${{ needs.detect.outputs.base_sha }}",
+                "FACTS_HEAD": "${{ needs.facts.outputs.head-sha }}",
+                "FACTS_BASE": "${{ needs.facts.outputs.base-sha }}",
+            },
+            "run": (
+                'echo "::notice::this run planned nothing: detect read head $DETECT_HEAD on base '
+                "$DETECT_BASE, facts read head $FACTS_HEAD on base $FACTS_BASE; comment shipmate "
+                'plan to plan the pull request as it is now"'
+            ),
         },
         {
             "name": "End the plan run check",
@@ -113,7 +131,8 @@ EXPECTED_GATE_HOLD = {
 
 def test_a_cancelled_or_failed_plan_summary_leaves_a_hold():
     """Mutations: drop `|| needs.summary.result == 'failure'`; drop the skipped-summary clause;
-    drop `detect` from `needs`; `always()` for `!cancelled()`;
+    drop its `needs.facts.result` clause; drop the mismatch step's `if:`; read a SHA through
+    `${{ }}` inside `run:`; drop `detect` from `needs`; `always()` for `!cancelled()`;
     swap the two steps' inputs; drop step 1's `if:`; drop `hold-description` (a refresh greens
     the head instead)."""
     assert workflow_jobs("plan.yml")["gate-hold"] == EXPECTED_GATE_HOLD
