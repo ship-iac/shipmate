@@ -179,7 +179,7 @@ jobs:
         id: reply
         if: ${{ inputs.reply != '' && github.run_attempt == '1' && needs.apply.result == 'success' && steps.complete.outcome == 'success' }}
         continue-on-error: true
-        timeout-minutes: 1
+        timeout-minutes: 3
         uses: $/actions/apply-summary
         with:
           dir: ${{ runner.temp }}/reply

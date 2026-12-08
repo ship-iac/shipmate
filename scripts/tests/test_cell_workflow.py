@@ -144,7 +144,7 @@ SAVE = {
             "id": "reply",
             "if": f"${{{{ {_REPLY_IF} }}}}",
             "continue-on-error": True,
-            "timeout-minutes": 1,
+            "timeout-minutes": 3,
             "uses": local_action("apply-summary"),
             "with": {
                 "dir": "${{ runner.temp }}/reply",

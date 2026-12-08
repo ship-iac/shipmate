@@ -127,10 +127,13 @@ SUMMARY_STEP = {
     "with": _with("finish"),
 }
 
-#: `outcome`'s step, whole: after the no-result reply, only when it posted.
+#: `outcome`'s step, whole: after the no-result reply, when it or the result comment posted.
 OUTCOME_STEP = {
     "name": FINISH,
-    "if": "${{ always() && steps.reply.outputs.posted == 'true' }}",
+    "if": (
+        "${{ always() && (steps.reply.outputs.posted == 'true' || "
+        "needs.run.outputs.posted == 'true') }}"
+    ),
     "uses": USES,
     "continue-on-error": True,
     "timeout-minutes": 1,
