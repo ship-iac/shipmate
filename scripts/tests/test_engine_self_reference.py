@@ -207,6 +207,7 @@ LOCAL_ACTIONS = {
     "gate-refresh",
     "hcl-check",
     "lock-acquire",
+    "lock-handoff",
     "lock-release",
     "outcome-reply",
     "plan-cell",

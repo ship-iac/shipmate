@@ -3,8 +3,9 @@
 Jobs that run `terramate` or `tofu`, `plan.yml`'s `summary` and `comment-ops.yml`'s `ops` (both
 parse YAML), and every `drift.yml` job take the consumer's `runs_on:` input. `drift.yml`'s `issues`
 runs neither tool and parses no YAML; it follows the file's one runner by choice. `apply-run.yml`'s
-`lock` and `release.yml`'s `release` run neither either, but take the input because their API calls
-grow with the cell count and an `ubuntu-slim` job stops at 15 minutes; `deploy.yml`'s `replan`
+`lock`, `release.yml`'s `release` and `stage.yml`'s `entry` when it acquires the locks run neither
+either, but take the input because their API calls grow with the cell count and an `ubuntu-slim`
+job stops at 15 minutes; `deploy.yml`'s `replan`
 takes it for the same reason, its calls growing with the open pull requests. The other control
 jobs take the 1-CPU `ubuntu-slim` image. `deploy.yml`'s `warm` saves the provider and OpenTofu
 cache entries the cells restore, whose keys carry the runner's OS and architecture, so it takes the
@@ -13,7 +14,7 @@ cells' runner, as `cell.yml`'s `save` does for the state entry `apply` restores.
 `stage.yml`'s `cell` call a workflow and take no runner. Engine
 CI (`ci.yml`, `manifest-load.yml`) stays on `ubuntu-latest`. A new job, a moved job or a flipped
 label fails here. Mutations: `stage.yml` `complete` to `${{ inputs.runs_on }}`; `stage.yml`
-`entry` to `ubuntu-latest`;
+`entry` to `ubuntu-slim`;
 `plan.yml` `summary` to `ubuntu-slim`; `plan.yml` `facts` to `${{ inputs.runs_on }}`; the
 `cell.yml` `save` job to `ubuntu-latest`; `comment-ops.yml` `ops` to `ubuntu-slim`; `unlock.yml`
 `unlock` to `ubuntu-latest`; `apply-run.yml` `lock` to `ubuntu-slim`; `release.yml` `release`
@@ -25,9 +26,13 @@ from _loader import WORKFLOWS, workflow_yaml
 SLIM = "ubuntu-slim"
 LATEST = "ubuntu-latest"
 INPUT = "${{ inputs.runs_on }}"
+#: An entry that acquires the run's locks takes the consumer's runner, as `lock` does.
+ACQUIRING = (
+    "${{ inputs.lock != '' && inputs.lock != 'lock-job' && inputs.runs_on || 'ubuntu-slim' }}"
+)
 
 EXPECTED = {
-    ("stage.yml", "entry"): SLIM,
+    ("stage.yml", "entry"): ACQUIRING,
     ("stage.yml", "complete"): SLIM,
     ("cell.yml", "apply"): INPUT,
     ("cell.yml", "save"): INPUT,

@@ -68,6 +68,7 @@ EXPECTED_INPUTS = {
             "key",
             "keys",
             "level_waves",
+            "lock",
             "n",
             "pr_number",
             "provenance_run",

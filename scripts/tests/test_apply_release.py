@@ -238,17 +238,44 @@ _ONE_STAGE = "${{ !inputs.first && inputs.key || '' }}"
 #: `stage.yml`'s whole `entry` job, hand-written. It has no `if:`: every stage, each lane's first
 #: included, pre-flights, snapshots and releases itself. `releasing` overrides `mark`'s `refused`
 #: just before the release, which selects `key` from the raw `by_wave` by exact name: an
-#: expression lookup folds case.
+#: expression lookup folds case. A first stage handed a JSON `lock` acquires the run's locks
+#: before the guard, on the consumer's runner, and only it writes `refusal`.
 STAGE_ENTRY = {
-    "runs-on": "ubuntu-slim",
+    "runs-on": "${{ inputs.lock != '' && inputs.lock != 'lock-job' && inputs.runs_on"
+    " || 'ubuntu-slim' }}",
     "permissions": {"actions": "read", "checks": "read"},
     "environment": ENGINE_ENVIRONMENT,
     "outputs": {
         "phase": "${{ steps.releasing.outputs.phase || steps.mark.outputs.phase }}",
         "by_wave": "${{ steps.snap.outputs.by_wave }}",
+        "refusal": "${{ startsWith(inputs.lock, '{') && (steps.handoff.outputs.refusal"
+        " || steps.acquire.outputs.refusal || steps.verify.outputs.refusal"
+        " || steps.snap.outputs.refusal) || '' }}",
+        "refused_by_rule": "${{ steps.acquire.outputs.refused_by_rule }}",
     },
     "steps": [
         {"id": "mark", "shell": "bash", "run": 'echo "phase=refused" >> "$GITHUB_OUTPUT"'},
+        {
+            "id": "handoff",
+            "uses": "$/actions/lock-handoff",
+            "with": {
+                "lock": "${{ inputs.lock }}",
+                "deploy": "${{ inputs.deploy }}",
+                "n": "${{ inputs.n }}",
+                "counts": "${{ inputs.counts }}",
+            },
+        },
+        {
+            "id": "acquire",
+            "name": "Acquire the cell locks",
+            "if": "${{ steps.handoff.outputs.cells != '' && github.run_attempt == '1' }}",
+            "uses": "$/actions/lock-acquire",
+            "with": {
+                "cells": "${{ steps.handoff.outputs.cells }}",
+                "pr-number": "${{ inputs.pr_number }}",
+                **_APP_KEY,
+            },
+        },
         {
             "name": "Guard the earlier stages",
             "if": "${{ inputs.n > 0 }}",
@@ -262,6 +289,7 @@ STAGE_ENTRY = {
             },
         },
         {
+            "id": "verify",
             "uses": "$/actions/verify-environments",
             "with": {"waves-json": "${{ inputs.level_waves }}", "key": _ONE_STAGE},
         },
@@ -296,5 +324,8 @@ def test_a_stages_entry_guards_preflights_and_releases_by_exact_name():
     `phase` output; release `by-wave: ${{ toJSON(fromJSON(steps.snap.outputs.by_wave)[inputs.key])
     }}`; drop `key` from the snapshot; `inputs.n > 1` on the guard; restore the job's
     `if: ${{ inputs.n > 0 || inputs.by_wave == '' }}`; `if: ${{ inputs.by_wave == '' }}` on the
-    snapshot step."""
+    snapshot step; move `handoff` before `mark`; drop the `run_attempt` clause from `acquire`;
+    drop `cells` from `acquire`; `runs-on: ubuntu-slim`; omit `steps.handoff.outputs.refusal` or
+    `steps.verify.outputs.refusal` from `refusal`; drop its `startsWith(inputs.lock, '{')` gate;
+    `deploy: ${{ inputs.deploy == true }}` on `handoff`."""
     assert workflow_jobs("stage.yml")["entry"] == STAGE_ENTRY

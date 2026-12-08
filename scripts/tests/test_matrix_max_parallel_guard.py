@@ -154,6 +154,7 @@ EXPECTED_INPUTS = {
         "first": {"required": True, "type": "boolean"},
         "keys": {"required": True, "type": "string"},
         "counts": {"required": True, "type": "string"},
+        "lock": {"required": False, "type": "string", "default": ""},
         **_REQUIRED,
         **_OPTIONAL,
     },
@@ -201,10 +202,23 @@ def test_the_stage_workflows_take_no_cap():
     assert found == EXPECTED_INPUTS
 
 
-def test_the_stage_workflows_publish_no_output():
-    """Mutation: declare `on.workflow_call.outputs` with a `by_wave` output on `waves.yml`."""
-    found = {w: "outputs" in workflow_yaml(w)["on"]["workflow_call"] for w in EXPECTED_INPUTS}
-    assert found == {"waves.yml": False, "lane.yml": False, "stage.yml": False}
+#: The whole `workflow_call.outputs` of the three stage workflows: `stage.yml` publishes its
+#: acquiring `entry`'s refusal.
+EXPECTED_OUTPUTS = {
+    "waves.yml": None,
+    "lane.yml": None,
+    "stage.yml": {
+        "entry_refusal": {"value": "${{ jobs.entry.outputs.refusal }}"},
+        "entry_refused_by_rule": {"value": "${{ jobs.entry.outputs.refused_by_rule }}"},
+    },
+}
+
+
+def test_the_stage_workflows_publish_only_these_outputs():
+    """Mutations: declare `on.workflow_call.outputs` with a `by_wave` output on `waves.yml`;
+    drop `entry_refused_by_rule` from `stage.yml`'s."""
+    found = {w: workflow_yaml(w)["on"]["workflow_call"].get("outputs") for w in EXPECTED_INPUTS}
+    assert found == EXPECTED_OUTPUTS
 
 
 def test_no_stage_call_passes_a_cap():
