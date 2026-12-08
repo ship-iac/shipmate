@@ -745,11 +745,15 @@ def evaluate(expr, ctx):
     parentheses and the functions `format`, `startsWith` and `toJSON` of strings, and compares
     with Python's `==`, not GitHub's loose coercion. Python's `not` binds looser than `==`, where
     GitHub's `!` binds tighter, so a `!` operand followed by `==` or `!=` raises rather than
-    evaluate differently."""
+    evaluate differently. A literal holding a backslash, or two literals side by side (GitHub's
+    `'it''s'`), raises: Python's `eval` reads both otherwise than GitHub."""
     body = expression_body(expr)
     tokens = re.findall(r"\s*('[^']*'|==|!=|&&|\|\||!|\(|\)|,|[A-Za-z_][\w.]*)", body)
     assert "".join(tokens).replace(" ", "") == body.replace(" ", ""), expr
     tokens = [t.strip() for t in tokens]
+    for prev, tok in zip(["", *tokens], tokens, strict=False):
+        if tok[0] == "'" and ("\\" in tok or prev[:1] == "'"):
+            raise ValueError(f"literal {tok} reads otherwise in Python: {expr}")
     for i, tok in enumerate(tokens):
         if tok == "!":
             end, depth = i + 1 + (tokens[i + 1] in _FUNCTIONS), 0

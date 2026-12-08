@@ -222,6 +222,15 @@ def test_the_evaluator_knows_these_functions():
     assert evaluate("${{ startsWith(x, 'ab') && !startsWith(x, 'b') }}", {"x": "ABc"})
 
 
+@pytest.mark.parametrize("literal", ["'it''s'", "'a\\nb'"], ids=["doubled-quote", "backslash"])
+def test_the_evaluator_refuses_a_literal_python_reads_otherwise(literal):
+    """GitHub reads `'it''s'` as `it's` and a backslash as itself; Python `eval` reads
+    `its` and an escape. Mutations: drop the adjacent-literal check (`doubled-quote` red);
+    drop the backslash check (`backslash` red)."""
+    with pytest.raises(ValueError, match="literal"):
+        evaluate(f"${{{{ x == {literal} }}}}", {"x": "it's"})
+
+
 _CELLS_TEXT = json.dumps(tlh.CELLS, separators=(",", ":"))
 
 
