@@ -4948,9 +4948,10 @@ names an error. A job that failed without an `::error::` renders no fence.
   API call read `failed`, as does any other failed job. `cancelled` when no
   job failed and a job ended `cancelled`, whether the run was cancelled or
   only the job was (§Comment-ops names the causes). A run cancelled after
-  `review` succeeded and admitted it posts its result comment with `cancelled`;
-  `outcome` replies only when the run was cancelled before `review` ended or the
-  post failed (§Outcome reply). `refused` and `cancelled` always lead the
+  `review` succeeded and admitted it posts its result comment with `cancelled`,
+  unless a one-cell run's `save` posted the result comment first: that comment
+  stands and no `cancelled` comment follows. `outcome` replies only when the
+  run was cancelled before `review` ended or the post failed (§Outcome reply). `refused` and `cancelled` always lead the
   counts. `failed` leads them when no row is failed or blocked, so an apply run
   that dies before any cell reports (a missing/denied apply environment) still
   surfaces a failure signal. A
@@ -5339,9 +5340,9 @@ post failed. One known limit: a cell cancelled at a full queue of its cell's
 concurrency group, in a run whose `summary` post failed, gets the cancelled
 text.
 
-After posting its reply, an apply run's `outcome` completes the run's
-`shipmate / apply run` check `neutral` (§Apply run check). A reply that was
-not posted leaves the check `in_progress`.
+After posting its reply, or with no reply when `posted` reads `true`, an apply
+run's `outcome` completes the run's `shipmate / apply run` check `neutral`
+(§Apply run check). A reply that was not posted leaves the check `in_progress`.
 
 **Plan.** `outcome` runs under `!cancelled()`, so a cancelled `shipmate plan`
 run posts nothing: a push cancels a dispatched plan through the fence's

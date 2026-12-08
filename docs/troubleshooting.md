@@ -2065,11 +2065,16 @@ for a push made before the pull request was marked ready that reaches the
 plans its own head. The `facts` step's log line names both values, for example
 `draft=false (payload draft=true, re-read draft=false)`, so a stale draft
 payload reads apart from a real draft. When that read fails or answers a draft
-flag that is not a boolean, the line reads
-`draft=true (payload draft=true, re-read failed)` and the run warns `could not
-re-read whether pull request #<n> is still a draft (<cause>); this run skips as a
-draft` and plans nothing; comment `shipmate plan` to recover (the gate's "mark
-it ready" remedy does not apply: the pull request is already ready).
+flag that is not a boolean, the non-strict `actions/pr-facts` steps (`facts`,
+and `detect` on a draft payload) keep the payload's draft and log
+`could not re-read whether pull request #<n> is still a draft (<cause>); this
+step keeps the payload's draft=true, and the draft job's own read decides
+whether this run plans`. When the `draft` job's read fails the same way, that
+job fails with `could not re-read whether pull request #<n> is still a draft
+(<cause>), so this run cannot tell whether to plan it; push again or comment
+shipmate plan.`, `detect` skips, and the gate fails with `detect failed: could not re-read whether the pull request
+is a draft; push again or comment shipmate plan`. Push again or comment
+`shipmate plan` to recover.
 
 **A pending apply check nothing will complete.** `gate-refresh` greens the gate
 only when every shipmate-App-authored check on that commit whose name begins
@@ -2786,10 +2791,11 @@ apply`.
 
 ### `auto apply refused: shipmate plan run <m> of this pull request planned after plan run <n>`
 
-A `shipmate plan` of this pull request dispatched after the autoplan finished
-with its `shipmate / plan / detect` job succeeded, whatever the run's conclusion: it planned
-the head again, even if it published no apply check. Review its plan, then
-comment `shipmate apply`.
+A `shipmate plan` of this pull request was dispatched after the autoplan and
+has ended. The auto apply counts run `<m>` as planned once its
+`shipmate / plan / detect` job succeeded, whether or not it published. Review
+its plan, then comment `shipmate apply`. If run `<m>` published no plan comment
+and apply checks for the current head, comment `shipmate plan` first.
 
 ### `auto apply refused: the shipmate plan runs of this pull request could not all be listed, so a newer one may exist`
 
@@ -3568,11 +3574,19 @@ has that head:
 
 ### Fork pull request refused
 
-`detect` fails with `fork pull requests are not supported`, or with
-`this run did not state its head repository`.
+`detect` fails with `fork pull requests are not supported`.
+`this run did not state its head repository` comes only from a caller that
+passes `actions/build-matrix` no `head-repo`, not from engine `plan.yml`.
+`this pull request's head repository no longer exists (a deleted fork)` appears
+when the pull request that `actions/pr-facts` resolves has no head repository
+name, in whichever of `facts`, `draft` or `detect` read it.
 
-The refusal keys on the `head-repo` input, and it refuses by default: a run
-that states no head repository is refused too, with a message naming the input.
+`detect`'s first step, `actions/pr-facts`, refuses a fork before the checkout:
+engine `plan.yml` passes it `refuse-fork: "true"`, and it compares the head
+repository it reads itself with this repository.
+`actions/build-matrix` refuses again on its `head-repo` input, and refuses by
+default: a run that states no head repository is refused, with a message naming
+the input.
 No input allows a fork; engine `drift.yml`'s `sweep: "true"`, which
 says the run has no pull request at all, is the only opt-out
 (`docs/drift.md`). [`hardening.md`](hardening.md) §Contributors without push

@@ -1109,9 +1109,12 @@ applies.
 
 ## Contributors without push access
 
-**Fork pull requests are refused outright.** `actions/build-matrix` fails the
-step unless the `head-repo` input states a head repository equal to this
-repository — and it refuses by default, so a run that states nothing is refused
+**Fork pull requests are refused outright.** `detect`'s first step,
+`actions/pr-facts`, refuses a head repository other than this repository
+before the checkout, so a fork's head is never fetched. The later
+`actions/build-matrix` step refuses again: it fails the step unless the
+`head-repo` input states a head repository equal to this repository — and it
+refuses by default, so a run that states nothing is refused
 rather than planned. No input, variable or setting permits a fork: the one
 opt-out, `sweep: "true"`, says the run has no pull request at all, and
 only engine `drift.yml` passes it. Both values are set in engine-owned,
@@ -1126,25 +1129,24 @@ Measured on the dispatch leg, 2026-08-29, when the two commands were still
 separate steps: `build-matrix` failed and both terramate steps were skipped.
 
 **Two things keep a fork out of a plan cell, in this order.** First,
-`actions/checkout` itself refuses to check out a fork's head under
-`pull_request_target` — measured on a current release (2026-08-23), against a
-workflow naming the pull request's head SHA on its checkout `ref:`, which is what
-engine `plan.yml` does (it reads that SHA from `actions/pr-facts` rather than
-from the event payload; the refusal keys on the commit, not on where the
-workflow found it) — unless the workflow passes
-`allow-unsafe-pr-checkout: true`. That is a third party's
-default, and it is the outermost guard on this path: `shipmate doctor` warns on
-every occurrence of that input set to anything but `false`, including a `${{ }}`
-value, which is unknown rather than false. Second, and independently,
 `detect`'s refusal plus the `plan` job's `needs: detect`: its first step,
 `actions/pr-facts`, refuses a fork's head with `build-matrix`'s fork refusal
 before the checkout, and the `build-matrix` step refuses it again after.
+Second, and independently, `actions/checkout` itself refuses to check out a
+fork's head under `pull_request_target` — measured on a current release
+(2026-08-23), against a workflow naming the pull request's head SHA on its
+checkout `ref:`, which is what engine `plan.yml` does (it reads that SHA from
+`actions/pr-facts` rather than from the event payload; the refusal keys on the
+commit, not on where the workflow found it) — unless the workflow passes
+`allow-unsafe-pr-checkout: true`. That is a third party's default:
+`shipmate doctor` warns on every occurrence of that input set to anything but
+`false`, including a `${{ }}` value, which is unknown rather than false.
 shipmate's own guard has to hold where the checkout refusal does not apply
-(the dispatch leg below), which is why the engine does not rely on the first
-one. It has
-been seen to hold: against a real fork's pull request on the dispatch leg
-(2026-08-29), where the first guard does not apply, `build-matrix` failed
-`detect` with its fork refusal and the trusted `summary` job never started.
+(the dispatch leg below), which is why the engine does not rely on the second
+one. The `build-matrix` refusal has been seen to hold: against a real fork's
+pull request on the dispatch leg (2026-08-29), where the checkout refusal does
+not apply, `build-matrix` failed `detect` with its fork refusal and the trusted
+`summary` job never started.
 
 `actions/comment-ops` refuses a commented `shipmate plan` naming a fork's pull
 request, rather than dispatching a run whose refusal would land on the dispatch
@@ -1240,24 +1242,22 @@ send the same dispatch with its own `GITHUB_TOKEN`; the run still executes only
 the default branch's workflow code, and derives every fact from the number as
 above.
 
-**The outer of the two fork guards does not reach this leg, which is why step
-order matters here.** The `actions/checkout` refusal above was measured under
-`pull_request_target`; a dispatched run carries no pull-request context for it to
-key on, so on this leg the fork's head checks out and the inner refusal in
-`build-matrix` is the only one left — measured 2026-08-29: a dispatched plan
-naming a real fork's pull request checked that fork's head out and then failed
-in `build-matrix`. Engine `plan.yml`'s `detect` therefore
-runs that step before the `hcl-check` step, which runs `terramate fmt --check`
+**The `actions/checkout` refusal does not reach this leg, which is why step
+order matters here.** That refusal was measured under `pull_request_target`; a
+dispatched run carries no pull-request context for it to key on, so on this leg
+`detect`'s own refusals are the only ones — measured 2026-08-29, without the
+`actions/pr-facts` refusal: a dispatched plan naming a real fork's pull request
+checked that fork's head out and then failed in `build-matrix`. Engine
+`plan.yml`'s `detect` therefore refuses a fork in `actions/pr-facts` before
+the checkout, so the fork's head is never fetched, and runs `build-matrix`
+before the `hcl-check` step, which runs `terramate fmt --check`
 and `terramate generate`, so a fork is turned away before either evaluates the
-tree it wrote. Keep that order: reversed, the `hcl-check` step evaluates (and
-generates from) fork-authored HCL first. What the reversed order would cost is
+tree it wrote. Keep that order: reversed, a fork past the `actions/pr-facts` refusal would
+have its HCL evaluated (and generated from) by the `hcl-check` step first. What the reversed order would cost is
 bounded — `detect` holds `contents: read` and no App key, binds no
 environment, runs no `tofu`, and only a commenter with `write` or `admin`
-permission can start the run at all — but the outer guard reaching one step
-less far is exactly the kind of difference worth not having. The two legs are
-not identical, and that is the measured shape: on the autoplan leg
-`actions/checkout` refused and `build-matrix` never ran; on the dispatch leg
-the checkout succeeded and `build-matrix` did the refusing.
+permission can start the run at all — but a guard reaching one step less far
+is exactly the kind of difference worth not having.
 
 The refusal in `detect` is loud (a red step) rather than a quiet empty matrix,
 because a fork pull request could not merge either way: with the `summary` job

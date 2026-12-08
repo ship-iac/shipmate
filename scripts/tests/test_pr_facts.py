@@ -335,7 +335,7 @@ def _fail(path):
     ],
     ids=["failed", "null", "string", "missing"],
 )
-def test_an_unreadable_draft_flag_keeps_the_draft_skip_and_warns(
+def test_an_unreadable_draft_flag_keeps_the_payload_draft_and_warns(
     monkeypatch, tmp_path, capsys, gh, cause
 ):
     """The fresh read can only turn a skip into a plan: a failed read or a non-bool `draft`
@@ -347,7 +347,8 @@ def test_an_unreadable_draft_flag_keeps_the_draft_skip_and_warns(
     assert capsys.readouterr().err.splitlines() == [
         (
             f"::warning::could not re-read whether pull request #7 is still a draft ({cause}); "
-            "this run skips as a draft"
+            "this step keeps the payload's draft=true, and the draft job's own read decides "
+            "whether this run plans"
         )
     ]
 
@@ -376,7 +377,7 @@ def test_a_draft_payload_logs_the_payload_and_re_read_values(monkeypatch, tmp_pa
     )
 
 
-def test_a_failed_re_read_logs_failed_and_skips_as_a_draft(monkeypatch, tmp_path, capsys):
+def test_a_failed_re_read_logs_failed_and_keeps_the_payload_draft(monkeypatch, tmp_path, capsys):
     """Mutations: map a failed read to `false`; log a failed read as `re-read draft=true`; refuse a
     failed re-read whatever `SHIPMATE_STRICT_DRAFT` says."""
     text, _ = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=_fail)
@@ -385,8 +386,8 @@ def test_a_failed_re_read_logs_failed_and_skips_as_a_draft(monkeypatch, tmp_path
     assert captured.out == _facts_line("true (payload draft=true, re-read failed)") + "\n"
     assert captured.err == (
         "::warning::could not re-read whether pull request #7 is still a draft "
-        "(command failed (1): gh api repos/own/repo/pulls/7 | HTTP 502); this run skips as a "
-        "draft\n"
+        "(command failed (1): gh api repos/own/repo/pulls/7 | HTTP 502); this step keeps the "
+        "payload's draft=true, and the draft job's own read decides whether this run plans\n"
     )
 
 
