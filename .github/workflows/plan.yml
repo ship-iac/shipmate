@@ -103,9 +103,10 @@ jobs:
 
   # A ready-for-review run races the push run of the same head. When that run already planned and
   # published the head, this job names it, and `detect` and `summary` skip rather than plan twice.
-  # Its first step fails a fork head before the App key is used; `detect` then refuses it too.
+  # A fork payload skips it, so a fork never enters the environment; its first step still refuses a
+  # head repository that is not this one, case-sensitively, before the App key is used.
   defer:
-    if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'ready_for_review' && toJSON(github.event.pull_request.draft) == 'false' }}
+    if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'ready_for_review' && toJSON(github.event.pull_request.draft) == 'false' && toJSON(github.event.pull_request.head.repo.fork) == 'false' }}
     runs-on: ubuntu-slim
     environment: { name: shipmate-engine, deployment: false }
     permissions: {}

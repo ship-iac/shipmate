@@ -218,7 +218,8 @@ def test_the_workflow_reads_the_event_payload_only_to_start_a_job():
     admits a run that carries none. `defer` and `defer-auto` read `action`, the trigger's
     activity type, which no pull request fact carries. The draft flag decides only whether
     `draft`, `defer` and `detect` start, read through `toJSON` because GitHub's `==` reads a
-    null flag equal to `false`; each started job reads its facts from `pr-facts`.
+    null flag equal to `false`; each started job reads its facts from `pr-facts`. `defer` also
+    reads the fork flag the same way, only to keep a fork out of `shipmate-engine`.
 
     Mutations: `env: { PR: ${{ github.event.pull_request.number }} }` on the `detect` job;
     `github.event.inputs.ref` added to `claim`'s `with:` or to `outcome`'s.
@@ -232,7 +233,11 @@ def test_the_workflow_reads_the_event_payload_only_to_start_a_job():
         "facts": ["github.event.inputs.comment_id"],
         "draft": ["github.event.pull_request.draft"],
         "progress": [],
-        "defer": ["github.event.action", "github.event.pull_request.draft"],
+        "defer": [
+            "github.event.action",
+            "github.event.pull_request.draft",
+            "github.event.pull_request.head.repo.fork",
+        ],
         "defer-auto": ["github.event.action"],
         "detect": ["github.event.inputs.comment_id", "github.event.pull_request.draft"],
         "plan": [],
@@ -316,9 +321,10 @@ def test_detect_and_summary_wait_for_defer_and_draft():
 
 
 def test_the_defer_job_is_wired_exactly():
-    """Only on a ready-for-review autoplan of a non-draft payload, and its first step refuses a
-    fork head before the App key is used, so the key reaches only a head `summary` would admit.
-    Mutations: drop the `pr-facts` step (a fork's ready run reaches `plan-defer`); re-add
+    """Only on a ready-for-review autoplan of a non-draft, non-fork payload, so a fork never enters
+    `shipmate-engine`; its first step refuses any other head repository before the App key is
+    used. Mutations: drop the fork clause; drop the `pr-facts` step (a case-only mismatch reaches
+    `plan-defer`); re-add
     `needs: facts`; drop the `ready_for_review` clause (every autoplan reads); drop the draft
     clause; pass `head-sha: ${{ github.sha }}`; drop the `auto` output (`defer-auto` reads it
     empty and starts on a published `no`)."""
@@ -326,7 +332,8 @@ def test_the_defer_job_is_wired_exactly():
         "if": (
             "${{ github.event_name == 'pull_request_target' && "
             "github.event.action == 'ready_for_review' && "
-            "toJSON(github.event.pull_request.draft) == 'false' }}"
+            "toJSON(github.event.pull_request.draft) == 'false' && "
+            "toJSON(github.event.pull_request.head.repo.fork) == 'false' }}"
         ),
         "runs-on": "ubuntu-slim",
         "environment": ENGINE_ENVIRONMENT,
@@ -437,12 +444,15 @@ _AUTOPLAN = {
     "github.event_name": "pull_request_target",
     "github.event.action": "synchronize",
     "github.event.pull_request.draft": False,
+    "github.event.pull_request.head.repo.fork": False,
     "github.event.inputs.comment_id": None,
     "needs.claim.outputs.state": "",
     "needs.defer.outputs.run": "",
     "needs.draft.result": "skipped",
     "needs.draft.outputs.is_draft": "",
 }
+#: A ready-for-review click on a same-repository, non-draft payload.
+_READY = {**_AUTOPLAN, "github.event.action": "ready_for_review"}
 #: A draft payload: `draft` ran and re-read the flag.
 _DRAFT = {**_AUTOPLAN, "github.event.pull_request.draft": True}
 #: A commented plan whose claim this run owns. A dispatch carries no pull request payload.
@@ -450,6 +460,7 @@ _COMMENTED = {
     **_AUTOPLAN,
     "github.event_name": "workflow_dispatch",
     "github.event.pull_request.draft": None,
+    "github.event.pull_request.head.repo.fork": None,
     "github.event.inputs.comment_id": "42",
     "needs.claim.outputs.state": "owned",
 }
@@ -488,7 +499,13 @@ def test_detect_starts_on_these_runs(ctx, expected):
 @pytest.mark.parametrize(
     ("ctx", "expected"),
     [
-        pytest.param({**_AUTOPLAN, "github.event.action": "ready_for_review"}, True, id="ready"),
+        pytest.param({**_READY}, True, id="ready"),
+        pytest.param(
+            {**_READY, "github.event.pull_request.head.repo.fork": True}, False, id="fork"
+        ),
+        pytest.param(
+            {**_READY, "github.event.pull_request.head.repo.fork": None}, False, id="fork-null"
+        ),
         pytest.param(
             {
                 **_AUTOPLAN,
@@ -503,8 +520,11 @@ def test_detect_starts_on_these_runs(ctx, expected):
     ],
 )
 def test_defer_starts_only_on_a_ready_click_from_the_payload(ctx, expected):
-    """It names an earlier run of the head from the payload alone, with no wait for `facts`.
-    Mutation: compare `github.event.pull_request.draft == false` -- `null` red."""
+    """It names an earlier run of the head from the payload alone, with no wait for `facts`, and
+    a fork's click, or one whose head repository is gone (`fork-null`), never enters
+    `shipmate-engine`. Mutations: compare `github.event.pull_request.draft == false` -- `null`
+    red; drop the fork clause -- `fork` and `fork-null` red; compare
+    `github.event.pull_request.head.repo.fork == false` -- `fork-null` red."""
     assert evaluate(workflow_jobs(WF)["defer"]["if"], ctx) is expected
 
 
