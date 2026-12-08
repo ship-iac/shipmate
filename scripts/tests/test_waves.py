@@ -251,6 +251,7 @@ def test_stage_outputs_emits_every_output_whole():
             ]
         ),
         "empty": False,
+        "lock_in_entry": "true",
     }
 
 
@@ -262,7 +263,29 @@ def test_stage_outputs_of_no_cell_is_empty():
         "bindings": "[]",
         "cells": "[]",
         "empty": True,
+        "lock_in_entry": "false",
     }
+
+
+def test_stage_outputs_locks_in_entry_for_exactly_one_lane():
+    """`lock_in_entry` reads "true" for one lane with stages, "false" for two lanes or none.
+
+    Mutations: `count == 1` to `count >= 1` -- the two-lane case reads "true": red;
+    `count <= 1` -- the empty case reads "true": red."""
+    deps = {"stacks/a": set(), "stacks/b": {"stacks/a"}, "stacks/e": set()}
+    one = _outputs({}, deps, [{"stack": "stacks/a", "environment": "dev"}])
+    two = _outputs(
+        {},
+        deps,
+        [{"stack": s, "environment": "dev"} for s in ("stacks/a", "stacks/b", "stacks/e")],
+    )
+    none = _outputs({}, deps, [])
+    assert (len(_keys(one)), len(_keys(two)), len(_keys(none))) == (1, 2, 0)
+    assert (one["lock_in_entry"], two["lock_in_entry"], none["lock_in_entry"]) == (
+        "true",
+        "false",
+        "false",
+    )
 
 
 def test_stage_outputs_empty_order_is_a_single_level():
@@ -893,6 +916,7 @@ def test_stage_outputs_emits_two_lanes_whole():
             ]
         ),
         "empty": False,
+        "lock_in_entry": "false",
     }
 
 

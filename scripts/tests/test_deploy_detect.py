@@ -949,8 +949,9 @@ def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp
 
 
 def test_main_writes_no_cells_output(tmp_path, monkeypatch):
-    """deploy.yml reads no `cells` or `bindings`, and they would count against the output cap.
-    Mutations: write `stage_outputs`' `cells` again -- red; its `bindings` -- red."""
+    """deploy.yml reads no `cells`, `bindings` or `lock_in_entry`, and they would count against
+    the output cap. Mutations: write `stage_outputs`' `cells` again -- red; its `bindings` --
+    red; its `lock_in_entry` -- red."""
     parsed = _run_main(
         tmp_path,
         monkeypatch,
