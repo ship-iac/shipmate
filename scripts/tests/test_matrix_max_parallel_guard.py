@@ -67,9 +67,19 @@ _STAGES = {
     "levels": "${{ needs.detect.outputs.levels }}",
 }
 
-#: Each caller's whole `waves` `with:`. The pre-merge apply passes its pull request; the merge
-#: deploy passes the merged pull request with `deploy: true`, so each cell refuses only a lock
-#: another pull request holds. Neither passes a snapshot: every lane's first stage takes its own.
+#: `apply-run.yml`'s lock handoff: the cells and both decisions when lane 0's first `entry` locks,
+#: else `lock-job`.
+_LOCK_HANDOFF = (
+    "${{ needs.detect.outputs.lock_in_entry == 'true' && "
+    'format(\'{{"cells":{0},"review":{1},"detect":{2}}}\', needs.detect.outputs.cells, '
+    "toJSON(needs.review.outputs.decision), toJSON(needs.detect.outputs.decision)) || 'lock-job' }}"
+)
+_LANE_LOCK = "${{ matrix.n == 0 && inputs.lock || '' }}"
+
+#: Each caller's whole `waves` `with:`. The pre-merge apply passes its pull request and its lock
+#: handoff; the merge deploy passes the merged pull request with `deploy: true` and no handoff, so
+#: each cell refuses only a lock another pull request holds. Neither passes a snapshot: every
+#: lane's first stage takes its own.
 EXPECTED_WAVES_WITH = {
     "apply-run.yml": {
         **_STAGES,
@@ -78,6 +88,7 @@ EXPECTED_WAVES_WITH = {
         "auto": "${{ inputs.auto }}",
         "provenance_run": "${{ needs.detect.outputs.provenance_run }}",
         "base_sha": "${{ needs.detect.outputs.base_sha }}",
+        "lock": _LOCK_HANDOFF,
     },
     "deploy.yml": {
         **_STAGES,
@@ -105,6 +116,7 @@ EXPECTED_LANE_WITH = {
     "counts": "${{ toJSON(matrix.counts) }}",
     "levels": "${{ inputs.levels }}",
     **_CALL_PASS_THROUGH,
+    "lock": "${{ inputs.lock }}",
 }
 
 #: `lane.yml`'s whole `stage` `with:`.
@@ -116,6 +128,7 @@ EXPECTED_STAGE_WITH = {
     "keys": "${{ inputs.keys }}",
     "counts": "${{ inputs.counts }}",
     **_CALL_PASS_THROUGH,
+    "lock": _LANE_LOCK,
 }
 
 _OPTIONAL = {
@@ -124,6 +137,7 @@ _OPTIONAL = {
     "provenance_run": {"required": False, "type": "string", "default": ""},
     "base_sha": {"required": False, "type": "string", "default": ""},
     "deploy": {"required": False, "type": "boolean", "default": False},
+    "lock": {"required": False, "type": "string", "default": ""},
 }
 _REQUIRED = {
     "head_sha": {"required": True, "type": "string"},
@@ -201,17 +215,38 @@ def test_the_stage_workflows_take_no_cap():
     assert found == EXPECTED_INPUTS
 
 
-def test_the_stage_workflows_publish_no_output():
-    """Mutation: declare `on.workflow_call.outputs` with a `by_wave` output on `waves.yml`."""
-    found = {w: "outputs" in workflow_yaml(w)["on"]["workflow_call"] for w in EXPECTED_INPUTS}
-    assert found == {"waves.yml": False, "lane.yml": False, "stage.yml": False}
+#: The whole `workflow_call.outputs` of the three stage workflows: `stage.yml` publishes its
+#: `entry`'s lock refusal, an acquiring entry's or a refused handoff's, and `lane.yml` and
+#: `waves.yml` pass it up.
+EXPECTED_OUTPUTS = {
+    "waves.yml": {
+        "entry_refusal": {"value": "${{ jobs.lane.outputs.entry_refusal }}"},
+        "entry_refused_by_rule": {"value": "${{ jobs.lane.outputs.entry_refused_by_rule }}"},
+    },
+    "lane.yml": {
+        "entry_refusal": {"value": "${{ jobs.stage.outputs.entry_refusal }}"},
+        "entry_refused_by_rule": {"value": "${{ jobs.stage.outputs.entry_refused_by_rule }}"},
+    },
+    "stage.yml": {
+        "entry_refusal": {"value": "${{ jobs.entry.outputs.refusal }}"},
+        "entry_refused_by_rule": {"value": "${{ jobs.entry.outputs.refused_by_rule }}"},
+    },
+}
+
+
+def test_the_stage_workflows_publish_only_these_outputs():
+    """Mutations: add a `by_wave` output to `waves.yml`'s `on.workflow_call.outputs`; drop
+    `entry_refused_by_rule` from `stage.yml`'s; drop `entry_refusal` from `lane.yml`'s."""
+    found = {w: workflow_yaml(w)["on"]["workflow_call"].get("outputs") for w in EXPECTED_INPUTS}
+    assert found == EXPECTED_OUTPUTS
 
 
 def test_no_stage_call_passes_a_cap():
     """Mutations: pass `max_parallel` in `deploy.yml`'s `waves` call; drop `deploy: true`
     from it; pass `deploy` in `apply-run.yml`'s; pass `by_wave: ${{ needs.lock.outputs.by_wave }}`
     in `apply-run.yml`'s; pass `by_wave: ''` in `deploy.yml`'s; pass
-    `by_wave: ${{ matrix.level == 0 && inputs.by_wave || '' }}` in `lane.yml`'s."""
+    `by_wave: ${{ matrix.level == 0 && inputs.by_wave || '' }}` in `lane.yml`'s; pass `lock` to
+    every stage in `lane.yml`'s."""
     found = {
         workflow: job["with"]
         for workflow in ("apply-run.yml", "deploy.yml")
@@ -221,6 +256,35 @@ def test_no_stage_call_passes_a_cap():
     assert found == EXPECTED_WAVES_WITH
     assert workflow_jobs("waves.yml")["lane"]["with"] == EXPECTED_LANE_WITH
     assert workflow_jobs("lane.yml")["stage"]["with"] == EXPECTED_STAGE_WITH
+
+
+#: Every job in every engine workflow calling a stage workflow: its callee and the `lock` and
+#: `deploy` it passes (`None`: not passed). A deploy takes no lock handoff; a pre-merge apply is
+#: not a deploy; `waves.yml` and `lane.yml` forward both.
+EXPECTED_STAGE_CALLERS = {
+    ("apply-run.yml", "waves"): ("waves.yml", _LOCK_HANDOFF, None),
+    ("deploy.yml", "waves"): ("waves.yml", None, True),
+    ("waves.yml", "lane"): ("lane.yml", "${{ inputs.lock }}", "${{ inputs.deploy }}"),
+    ("lane.yml", "stage"): ("stage.yml", _LANE_LOCK, "${{ inputs.deploy }}"),
+}
+
+
+def test_every_stage_workflow_call_passes_these_lock_and_deploy():
+    """Found by scanning every workflow, so a new caller of `waves`, `lane` or `stage` is red
+    until it is listed. Mutations: drop `deploy: true` from `deploy.yml`'s call; pass `lock`
+    in it; pass `deploy` in `apply-run.yml`'s; drop `lock` from `waves.yml`'s `lane` call."""
+    callees = {f"./.github/workflows/{w}": w for w in ("waves.yml", "lane.yml", "stage.yml")}
+    found = {
+        (path.name, job_id): (
+            callees[job["uses"]],
+            (job.get("with") or {}).get("lock"),
+            (job.get("with") or {}).get("deploy"),
+        )
+        for path in _workflow_files()
+        for job_id, job in workflow_jobs(path).items()
+        if job.get("uses") in callees
+    }
+    assert found == EXPECTED_STAGE_CALLERS
 
 
 def test_only_the_capped_workflows_expose_the_detect_output():

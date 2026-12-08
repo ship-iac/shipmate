@@ -73,6 +73,8 @@ jobs:
       - if: false
         uses: ship-iac/shipmate/actions/lock-acquire@main
       - if: false
+        uses: ship-iac/shipmate/actions/lock-handoff@main
+      - if: false
         uses: ship-iac/shipmate/actions/lock-release@main
       - if: false
         uses: ship-iac/shipmate/actions/outcome-reply@main

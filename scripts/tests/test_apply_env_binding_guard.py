@@ -54,6 +54,8 @@ CELL_BOUND = {
 #: this.
 ENTRY_STEPS = [
     None,
+    local_action("lock-handoff"),
+    local_action("lock-acquire"),
     local_action("apply-release"),
     local_action("verify-environments"),
     local_action("apply-snapshot"),
@@ -119,8 +121,9 @@ def test_entry_and_complete_bind_the_engine_environment():
 
 
 def test_entry_verifies_the_environments_before_snapshotting_the_checks():
-    """Mutations: swap `entry`'s verify and snapshot steps; `needs: []` on `cell`;
-    `continue-on-error: true` on the guard step."""
+    """Mutations: swap `entry`'s verify and snapshot steps; move `handoff` before `mark`; swap
+    `acquire` and the guard; `needs: []` on `cell`; `continue-on-error: true` on the guard
+    step."""
     jobs = workflow_jobs("stage.yml")
     steps = jobs["entry"]["steps"]
     assert [s.get("uses") for s in steps] == ENTRY_STEPS, (

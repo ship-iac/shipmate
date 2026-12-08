@@ -28,7 +28,7 @@ the dispatcher-controlled ref had already been checked out.
 import re
 
 import _shipmate
-from _loader import workflow_jobs
+from _loader import evaluate, expression_body, workflow_jobs
 
 GUARD_JOB = "guard"
 GUARD_IF = "${{ !endsWith(github.actor, '[bot]') }}"
@@ -218,11 +218,6 @@ def test_dispatched_workflows_reject_dispatches_missing_a_bot_actor():
         assert got == want, f"{name}: {GUARD_JOB} steps differ from the pinned list: {got!r}"
 
 
-def _body(expression):
-    assert expression.startswith("${{ ") and expression.endswith(" }}"), expression
-    return expression[len("${{ ") : -len(" }}")]
-
-
 def test_the_fence_ifs_are_these_whole_expressions():
     """Mutations: delete the actor clause from `run.if` -- red; swap the actor and comment-id
     clauses of `queue.if` -- red; delete the `< 1e10` clause from `run.if` -- red; drop
@@ -242,34 +237,10 @@ def test_the_fence_negates_each_guard_check_step_in_order():
     jobs = workflow_jobs("apply.yml")
     checks = jobs[GUARD_JOB]["steps"][:CHECK_STEP_COUNT]
     assert "if" not in checks[-1]
-    clauses = [f"!({_body(step['if'])})" for step in checks[:-1]]
+    clauses = [f"!({expression_body(step['if'])})" for step in checks[:-1]]
     body = " && ".join([*clauses, CANONICAL_PR_NUMBER_CLAUSE])
     assert jobs["queue"]["if"] == "${{ " + body + " }}"
     assert jobs["run"]["if"] == "${{ !cancelled() && " + body + " }}"
-
-
-def _evaluate(expr, ctx):
-    """`expr` over `ctx`, a map of every dotted context path it names; a name missing from `ctx`
-    raises. Knows only string literals, `true`, `false`, `null`, `!`, `&&`, `||`, `==`, `!=` and
-    parentheses, and compares with Python's `==`, not GitHub's loose coercion. Python's `not`
-    binds looser than `==`, where GitHub's `!` binds tighter, so a `!` operand followed by `==` or
-    `!=` raises rather than evaluate differently."""
-    tokens = re.findall(r"\s*('[^']*'|==|!=|&&|\|\||!|\(|\)|[A-Za-z_][\w.]*)", _body(expr))
-    assert "".join(tokens).replace(" ", "") == _body(expr).replace(" ", ""), expr
-    for i, tok in enumerate(tokens):
-        if tok == "!":
-            end, depth = i + 1, 0
-            while (depth := depth + {"(": 1, ")": -1}.get(tokens[end], 0)) > 0:
-                end += 1
-            assert tokens[end + 1 : end + 2] not in (["=="], ["!="]), expr
-    ops = {"&&": " and ", "||": " or ", "!": " not ", "==": "==", "!=": "!=", "(": "(", ")": ")"}
-    names = {"true": "True", "false": "False", "null": "None"}
-    for tok in tokens:
-        assert tok[0] == "'" or tok in ops or tok in names or tok in ctx, (
-            f"{tok} not in ctx: {expr}"
-        )
-    out = [t if t[0] == "'" else ops.get(t) or names.get(t) or repr(ctx[t]) for t in tokens]
-    return eval("".join(out), {"__builtins__": {}})  # noqa: S307 -- only literals and operators
 
 
 def test_the_comment_id_check_refuses_every_non_auto_call_without_one():
@@ -286,14 +257,14 @@ def test_the_comment_id_check_refuses_every_non_auto_call_without_one():
         "github.event.inputs.verb": "",
         "github.event.inputs.comment_id": "",
     }
-    assert _evaluate(cond, {**call, "inputs.auto": False})
+    assert evaluate(cond, {**call, "inputs.auto": False})
     apply = {**call, "github.event_name": "workflow_dispatch", "github.event.inputs.verb": "apply"}
-    assert _evaluate(cond, {**apply, "inputs.auto": False})
-    assert not _evaluate(
+    assert evaluate(cond, {**apply, "inputs.auto": False})
+    assert not evaluate(
         cond, {**apply, "inputs.auto": False, "github.event.inputs.comment_id": "7"}
     )
     auto = {**call, "github.event_name": "workflow_dispatch", "github.event.inputs.verb": "auto"}
-    assert not _evaluate(cond, {**auto, "inputs.auto": True})
+    assert not evaluate(cond, {**auto, "inputs.auto": True})
 
 
 def test_every_copy_of_the_refusal_steps_is_these_whole_steps():

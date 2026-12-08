@@ -405,9 +405,10 @@ _APPLY_SUMMARY_WITH = {
     "cells": "${{ needs.detect.outputs.cells }}",
     "detect-result": "${{ needs.detect.result }}",
     "detect-refusal": "${{ needs.detect.outputs.refusal }}",
-    "lock-refusal": "${{ needs.lock.outputs.refusal }}",
+    "lock-refusal": "${{ needs.lock.outputs.refusal || needs.waves.outputs.entry_refusal }}",
     "refused-by-rule": (
-        "${{ needs.detect.outputs.refused_by_rule || needs.lock.outputs.refused_by_rule }}"
+        "${{ needs.detect.outputs.refused_by_rule || needs.lock.outputs.refused_by_rule || "
+        "needs.waves.outputs.entry_refused_by_rule }}"
     ),
     "auto": "${{ inputs.auto }}",
     "results": "${{ join(needs.*.result, ',') }}",
@@ -427,7 +428,8 @@ def test_apply_passes_apply_summary_exactly_this_with():
     Mutation: drop `detect-refusal:` from the step's `with:` -- red.
     Mutation: wire `needs.detect.outputs.refusal` into `lock-refusal` -- red.
     Mutation: drop `auto:` from the step's `with:` -- red.
-    Mutation: wire only `needs.detect.outputs.refused_by_rule` into `refused-by-rule` -- red."""
+    Mutation: wire only `needs.detect.outputs.refused_by_rule` into `refused-by-rule` -- red.
+    Mutation: drop the `waves` fallback from `lock-refusal` -- red."""
     steps = workflow_jobs("apply-run.yml")["summary"]["steps"]
     step = _find_step(steps, uses_contains="actions/apply-summary")
     assert step["with"] == _APPLY_SUMMARY_WITH

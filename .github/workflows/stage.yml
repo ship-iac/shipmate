@@ -18,6 +18,11 @@ on:
       provenance_run: { required: false, type: string, default: "" }
       base_sha: { required: false, type: string, default: "" }
       deploy: { required: false, type: boolean, default: false }
+      # A lane's first stage only: `lock-job`, or the JSON handoff whose locks its `entry` acquires.
+      lock: { required: false, type: string, default: "" }
+    outputs:
+      entry_refusal: { value: "${{ jobs.entry.outputs.refusal }}" }
+      entry_refused_by_rule: { value: "${{ jobs.entry.outputs.refused_by_rule }}" }
     secrets:
       SHIPMATE_ENCRYPTION_KEY:
         required: false
@@ -29,10 +34,12 @@ on:
 # id-token: write.
 permissions: {}
 jobs:
-  # Guards that every earlier stage applied and saved, pre-flights and snapshots, then releases
-  # this stage.
+  # Acquires the run's locks when handed a JSON `lock`, guards that every earlier stage applied
+  # and saved, pre-flights and snapshots, then releases this stage.
   entry:
-    runs-on: ubuntu-slim
+    # An acquiring entry's API calls grow with the run's cell count; an `ubuntu-slim` job stops at
+    # 15 minutes.
+    runs-on: ${{ inputs.lock != '' && inputs.lock != 'lock-job' && inputs.runs_on || 'ubuntu-slim' }}
     # Permissions cap at each `uses:` boundary, so every calling job must grant these too. On a
     # private repository, listing environments 403s without actions:read (measured; undocumented).
     permissions: { actions: read, checks: read }
@@ -43,10 +50,31 @@ jobs:
     outputs:
       phase: ${{ steps.releasing.outputs.phase || steps.mark.outputs.phase }}
       by_wave: ${{ steps.snap.outputs.by_wave }}
+      # Only an acquiring entry or a refused handoff writes it: a run's lock refusal has one
+      # producer, that entry, the one entry whose handoff refused, or the `lock` job.
+      refusal: ${{ steps.handoff.outputs.refusal || startsWith(inputs.lock, '{') && (steps.acquire.outputs.refusal || steps.verify.outputs.refusal || steps.snap.outputs.refusal) || '' }}
+      refused_by_rule: ${{ steps.acquire.outputs.refused_by_rule }}
     steps:
       - id: mark
         shell: bash
         run: echo "phase=refused" >> "$GITHUB_OUTPUT"
+      - id: handoff
+        uses: $/actions/lock-handoff
+        with:
+          lock: ${{ inputs.lock }}
+          deploy: ${{ inputs.deploy }}
+          n: ${{ inputs.n }}
+          counts: ${{ inputs.counts }}
+      # A re-run attempt takes no lock: pre-apply refuses every cell of an attempt above 1.
+      - id: acquire
+        name: Acquire the cell locks
+        if: ${{ steps.handoff.outputs.cells != '' && github.run_attempt == '1' }}
+        uses: $/actions/lock-acquire
+        with:
+          cells: ${{ steps.handoff.outputs.cells }}
+          pr-number: ${{ inputs.pr_number }}
+          app-id: ${{ vars.SHIPMATE_APP_ID }}
+          private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
       - name: Guard the earlier stages
         if: ${{ inputs.n > 0 }}
         uses: $/actions/apply-release
@@ -58,7 +86,8 @@ jobs:
           job-id: ${{ job.check_run_id }}
       # Before any cell binds the environments it checks: binding one nobody created auto-creates
       # it with no protection. A level's first stage checks the whole level, later ones their own.
-      - uses: $/actions/verify-environments
+      - id: verify
+        uses: $/actions/verify-environments
         with:
           waves-json: ${{ inputs.level_waves }}
           key: ${{ !inputs.first && inputs.key || '' }}

@@ -698,3 +698,77 @@ def record_calls(monkeypatch, module, *names):
 
         monkeypatch.setattr(module, name, recorder)
     return calls
+
+
+def expression_body(expression):
+    """The text between `${{ ` and ` }}` of a whole-value expression."""
+    assert expression.startswith("${{ ") and expression.endswith(" }}"), expression
+    return expression[len("${{ ") : -len(" }}")]
+
+
+def _github_format(template, *args):
+    """GitHub's `format`: `{{` and `}}` are literal braces, `{n}` is argument `n`, and any
+    other brace fails the expression, as on a runner."""
+
+    def sub(match):
+        if match.group(1) is not None:
+            return args[int(match.group(1))]
+        if match.group(0) in ("{{", "}}"):
+            return match.group(0)[0]
+        raise ValueError(f"invalid format string: {template!r}")
+
+    assert all(isinstance(a, str) for a in args), args
+    return re.sub(r"\{\{|\}\}|\{(\d+)\}|[{}]", sub, template)
+
+
+def _github_starts_with(text, prefix):
+    """GitHub's `startsWith`, which ignores case."""
+    return text.casefold().startswith(prefix.casefold())
+
+
+def _github_to_json(value):
+    """GitHub's `toJSON` of a string; other types are not needed here."""
+    assert isinstance(value, str), value
+    return json.dumps(value)
+
+
+_FUNCTIONS = {
+    "format": _github_format,
+    "startsWith": _github_starts_with,
+    "toJSON": _github_to_json,
+}
+
+
+def evaluate(expr, ctx):
+    """`expr` over `ctx`, a map of every dotted context path it names; a name missing from `ctx`
+    raises. Knows only string literals, `true`, `false`, `null`, `!`, `&&`, `||`, `==`, `!=`,
+    parentheses and the functions `format`, `startsWith` and `toJSON` of strings, and compares
+    with Python's `==`, not GitHub's loose coercion. Python's `not` binds looser than `==`, where
+    GitHub's `!` binds tighter, so a `!` operand followed by `==` or `!=` raises rather than
+    evaluate differently. A literal holding a backslash, or two literals side by side (GitHub's
+    `'it''s'`), raises: Python's `eval` reads both otherwise than GitHub."""
+    body = expression_body(expr)
+    tokens = re.findall(r"\s*('[^']*'|==|!=|&&|\|\||!|\(|\)|,|[A-Za-z_][\w.]*)", body)
+    assert "".join(tokens).replace(" ", "") == body.replace(" ", ""), expr
+    tokens = [t.strip() for t in tokens]
+    for prev, tok in zip(["", *tokens], tokens, strict=False):
+        if tok[0] == "'" and ("\\" in tok or prev[:1] == "'"):
+            raise ValueError(f"literal {tok} reads otherwise in Python: {expr}")
+    for i, tok in enumerate(tokens):
+        if tok == "!":
+            end, depth = i + 1 + (tokens[i + 1] in _FUNCTIONS), 0
+            while (depth := depth + {"(": 1, ")": -1}.get(tokens[end], 0)) > 0:
+                end += 1
+            assert tokens[end + 1 : end + 2] not in (["=="], ["!="]), expr
+    ops = {"&&": " and ", "||": " or ", "!": " not ", "==": "==", "!=": "!="}
+    ops |= {"(": "(", ")": ")", ",": ","}
+    names = {"true": "True", "false": "False", "null": "None"}
+    for tok in tokens:
+        assert tok[0] == "'" or tok in ops or tok in names or tok in _FUNCTIONS or tok in ctx, (
+            f"{tok} not in ctx: {expr}"
+        )
+    out = [
+        t if t[0] == "'" or t in _FUNCTIONS else ops.get(t) or names.get(t) or repr(ctx[t])
+        for t in tokens
+    ]
+    return eval("".join(out), {"__builtins__": {}, **_FUNCTIONS})  # noqa: S307 -- literals, operators, _FUNCTIONS

@@ -93,6 +93,7 @@ _APPLY_DETECT_OUTPUTS = {
     "bindings": "${{ steps.d.outputs.bindings }}",
     "cells": "${{ steps.d.outputs.cells }}",
     "empty": "${{ steps.d.outputs.empty }}",
+    "lock_in_entry": "${{ steps.d.outputs.lock_in_entry }}",
     "head_sha": "${{ steps.d.outputs.head_sha }}",
     "provenance_run": "${{ steps.d.outputs.provenance_run }}",
     "base_sha": "${{ steps.d.outputs.base_sha }}",
@@ -301,6 +302,13 @@ _APPLY_DETECT_ACTION_OUTPUTS = {
     "empty": {
         "description": "'true' when no stage has a cell.",
         "value": "${{ steps.d.outputs.empty }}",
+    },
+    "lock_in_entry": {
+        "description": (
+            "'true' when the run has stages in exactly one lane, 'false' otherwise (no stage, or "
+            "two lanes or more)."
+        ),
+        "value": "${{ steps.d.outputs.lock_in_entry }}",
     },
     "head_sha": {
         "description": "The echoed head SHA.",

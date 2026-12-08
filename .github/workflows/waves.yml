@@ -19,6 +19,11 @@ on:
       provenance_run: { required: false, type: string, default: "" }
       base_sha: { required: false, type: string, default: "" }
       deploy: { required: false, type: boolean, default: false }
+      # `lock-job`, or the JSON handoff of a one-lane apply run; empty on a deploy.
+      lock: { required: false, type: string, default: "" }
+    outputs:
+      entry_refusal: { value: "${{ jobs.lane.outputs.entry_refusal }}" }
+      entry_refused_by_rule: { value: "${{ jobs.lane.outputs.entry_refused_by_rule }}" }
     secrets:
       SHIPMATE_ENCRYPTION_KEY:
         required: false
@@ -54,6 +59,7 @@ jobs:
       provenance_run: ${{ inputs.provenance_run }}
       base_sha: ${{ inputs.base_sha }}
       deploy: ${{ inputs.deploy }}
+      lock: ${{ inputs.lock }}
     # Named, never `inherit`: see the `waves` job in apply-run.yml.
     secrets:
       SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}

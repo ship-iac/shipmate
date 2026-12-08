@@ -147,10 +147,13 @@ REACHED_WORKFLOWS = {
 }
 
 #: The whole `if:` of `waves`. The mode clause went with the input, and it must not come back as a
-#: verb clause either. `lock` skipped, as for a `taken` run, stops every stage.
+#: verb clause either. `lock` skipped stops every stage unless it skipped for a one-lane run that
+#: `review` admitted, whose first `entry` locks.
 WAVES_IF = (
     "${{ !failure() && !cancelled() && needs.detect.outputs.empty != 'true'"
-    " && !contains(join(needs.*.result, ','), 'cancelled') && needs.lock.result == 'success' }}"
+    " && !contains(join(needs.*.result, ','), 'cancelled') && (needs.lock.result == 'success'"
+    " || (needs.lock.result == 'skipped' && needs.detect.outputs.lock_in_entry == 'true'"
+    " && needs.review.outputs.admitted == 'true')) }}"
 )
 
 #: The whole `if:` of the unlock job. `guard` is in its `needs` too, so a rejected dispatch
@@ -246,7 +249,8 @@ def test_the_waves_job_runs_on_every_apply_dispatch():
     `lock`.
 
     Mutations: drop the cancel guard from `waves`' `if:` -- red; drop
-    `needs.lock.result == 'success'` from it -- red."""
+    `needs.lock.result == 'success'` from it -- red; accept a skipped `lock` without the
+    `lock_in_entry` clause -- red; without the `admitted` clause -- red."""
     got = _job(APPLY_RUN, "waves").get("if")
     assert got == WAVES_IF, (
         f"the waves job's `if:` is {got!r}, not {WAVES_IF!r} -- a verb clause here "
