@@ -22,7 +22,7 @@ CELLS = [
 ]
 #: A missing or garbled handoff is engine wiring, so a retry repeats it.
 _DEFECT = (
-    "; this is an engine defect, so nothing applies. "
+    "; this is an engine defect, so this stage does not run. "
     "Report it with the log of this run's failed `entry`."
 )
 NO_HANDOFF = "no lock handoff reached this apply's first stage" + _DEFECT

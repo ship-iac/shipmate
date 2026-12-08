@@ -2817,13 +2817,13 @@ its first stage (`.../waves / lane 0 of 1 / L<i>-W<w> / entry`) checks the lock
 handoff from `detect` and `review`, then acquires in its step `Acquire the cell
 locks` before its environment pre-flight, on the run's first attempt only. A
 handoff that does not arrive refuses before any lock with ``no lock handoff reached
-this apply's first stage; this is an engine defect, so nothing applies. Report it
+this apply's first stage; this is an engine defect, so this stage does not run. Report it
 with the log of this run's failed `entry`.``, one that is not the object the stage
 reads with ``the lock handoff is not the object this stage reads; this is an engine
-defect, so nothing applies. Report it with the log of this run's failed `entry`.``,
+defect, so this stage does not run. Report it with the log of this run's failed `entry`.``,
 and one whose `cells` are not as many distinct cells as the run's stages hold with
 ``the lock handoff does not list as many distinct cells as this run's stages hold;
-this is an engine defect, so nothing applies.
+this is an engine defect, so this stage does not run.
 Report it with the log of this run's failed `entry`.``; one whose review decisions
 differ refuses with the review decision text below; a
 re-run attempt acquires nothing, and every cell's pre-apply check refuses it
