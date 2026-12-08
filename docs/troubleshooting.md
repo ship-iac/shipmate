@@ -2470,7 +2470,8 @@ reply of its own after the cancel; its `queue` job may already have posted a
 waits reply. Comment `shipmate apply` again (`CONTRACT.md` §Outcome reply).
 
 An apply run whose `summary` job was cancelled before it posted, for example
-at a full gate-writer queue for the head, also posts no apply comment. It
+at a full gate-writer queue for the head, also posts no apply comment, unless a
+one-cell run's `save` posted it (below). It
 replies `the apply run posted no result: its summary was cancelled
 before it posted a result. Its cells' results are on their apply checks.` Its
 results and its waiting cells show only on that run's page. The head's gate
@@ -2481,8 +2482,12 @@ run's first attempt, when the cell applied and its evidence is complete; its
 `summary` posts otherwise (`CONTRACT.md` §Apply result comment). When `save`
 posted and `summary` was then cancelled, no reply follows, and the run's
 `shipmate / apply run` check stays `in_progress` until the head's next apply
-run starts and ends it. A `save` runner lost after its post leaves a second
-result comment from `summary`; both describe the same run.
+run starts and ends it. A `save` whose runner was lost, or whose post step
+stopped at its 1-minute timeout, after its post leaves a second result comment
+from `summary`. After a lost runner that comment's verdict reads
+`🔴 failed, 1 applied`, because `save` and `waves` read `failure`; the cell's
+apply check stays `success`. A check held `State not saved`
+instead follows §`The apply step ran and its state was not saved`.
 
 The same step refuses, also before any wave:
 

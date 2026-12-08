@@ -206,9 +206,8 @@ def test_the_save_job_is_whole():
     on the job; bind `${{ fromJSON(inputs.cell).env_binding }}`; add an `actions/checkout`
     step; read `state` from `needs.apply.outputs.digest`; `always() &&` on the write step's
     `if:`; drop `deploy` from its `with:`; swap the state step and the check write. The reply
-    steps post only on a
-    first attempt, in `strict` mode, from files under `$RUNNER_TEMP/reply`, never failing
-    `save`: drop `github.run_attempt == '1'` from the post's `if:`; `strict: "false"`;
+    steps post only on a first attempt, in `strict` mode, from files under `$RUNNER_TEMP/reply`,
+    never failing `save`: drop `github.run_attempt == '1'` from the post's `if:`; `strict: "false"`;
     `dir: .`; drop the post's `continue-on-error`; read `posted` from `steps.complete`."""
     assert workflow_jobs("cell.yml")["save"] == SAVE
 

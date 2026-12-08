@@ -4848,17 +4848,22 @@ comment claim").
 **Who posts.** On a run whose `detect` finds exactly one cell to apply, the
 cell's `save` job posts the comment on the run's first attempt, once that cell
 applied and `save` completed its apply check, and only on complete evidence:
-the head's newest App apply check of the cell reads completed `success`
-(re-read once after 3 seconds while it is queued or in progress), the cell's
+the head's newest App apply check of the cell reads completed `success`, the cell's
 summary is the only one and reads `applied`, and `detect`'s report reads
 complete. A miss, a failed download or listing included, posts nothing from
 `save`, and `summary` posts. `summary` posts whenever no `save` posted: a run of
 more cells or none, a failed or cancelled cell, a run attempt above 1, whose
 `save` jobs never post. Once `save`
 posted, `summary` skips its downloads and post, and still refreshes the gate
-and ends the run's check (§Apply run check). A `save` runner lost after its
-POST landed leaves `posted` unwritten, so `summary` posts a second comment for
-the run.
+and ends the run's check (§Apply run check). A `save` whose runner was lost, or
+whose post step stopped at its 1-minute timeout, after its POST landed leaves
+`posted` unwritten, so `summary` posts a second comment for the run. After a
+timeout, `save` stays green. After a lost runner, `save` and the run's `waves`
+job read `failure`, so the second comment's verdict reads `🔴 failed, 1 applied`
+beside `save`'s 🟢 one. In both cases the cell's apply check stays completed
+`success`. A check that reads held, titled `State not saved`, instead (a stale
+read, or a write racing the completion) follows `docs/troubleshooting.md`
+§`The apply step ran and its state was not saved`.
 
 Structure, in order, blank lines between the parts, each part present only when
 it has content: the header, the verdict line, an `auto` run's line
