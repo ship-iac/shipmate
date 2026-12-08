@@ -1197,7 +1197,7 @@ can use to steer what is deleted, because the head SHA is read only on the
 merged path, which a maintainer controls; and it deletes only cell locks held
 by that pull request's number, which a fork never holds: `shipmate apply` refuses a head branch outside this
 repository (the same-repository apply requirement, `CONTRACT.md`
-§Comment-ops), so no `lock` job ever runs for a fork.
+§Comment-ops), so no `lock` job or acquiring `entry` ever runs for a fork.
 
 **`workflow_dispatch` keeps every fact out of a dispatcher's hands.** A commented
 `shipmate plan` `workflow_dispatch`es the same `shipmate.yml` the autoplan runs
@@ -1299,7 +1299,7 @@ The pull-request condition is the review decision GitHub reports for the pull
 request. `scripts/authorize` reads it when `shipmate apply` is commented and
 refuses there any decision the list below does not admit; `apply-run.yml`'s
 `review` and `detect` jobs each read it again in the apply run, `scripts/apply-detect`
-decides on `detect`'s value, and `lock` refuses unless the two agree. The decision admits an apply to an environment when it
+decides on `detect`'s value, and the job that acquires the locks (`lock`, or a one-lane run's first stage `entry`) refuses unless the two agree. The decision admits an apply to an environment when it
 is:
 
 - `APPROVED`. The engine checks no freshness of its own: whether a push after

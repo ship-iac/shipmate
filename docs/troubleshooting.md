@@ -437,11 +437,13 @@ place. Re-run with `--key <path to the App's PEM private key>`.
 
 ## Common failures
 
-When a `shipmate apply` fails at `detect` or `lock` with an `::error::`
+When a `shipmate apply` fails at `detect` or at its lock step with an `::error::`
 (whatever its cause, a failed tool or API call included), its comment shows the message's
 first error on one line, in a fence under the `🔴 refused` or `🔴 failed` verdict: search
-this page for its text. A `lock` failure that left a cell lock adds each lock left and the
-remedy after it.
+this page for its text. The lock step is the `lock` job, or on a run of one lane, which has
+no `lock` job, the `entry` of its first stage (`.../waves / lane 0 of 1 / L<i>-W<w> / entry`,
+step `Acquire the cell locks`); the texts are the same from either. A lock step failure that
+left a cell lock adds each lock left and the remedy after it.
 The post-merge deploy posts no apply comment, so a deploy's `detect` error is
 only in that run's `detect` annotation.
 
@@ -694,8 +696,8 @@ stack.
 An apply run, merge deploy or unlock run stopped in an environment pre-flight,
 before any cell bound it:
 
-- In an apply run, `lock` verifies the environments of the first populated
-  env-level, across every lane.
+- In an apply run of more than one lane, `lock` verifies the environments of the
+  first populated env-level, across every lane.
 - In an apply run and a merge deploy, the `entry` of each lane's first stage of
   an env-level, lane 0's first level included, verifies that whole lane-level.
 - The `entry` of each later stage of the same env-level verifies its own stage
@@ -972,7 +974,7 @@ The apply result comment carries
 ``🔒 locked by #<n>: <cells>. Wait for #<n> to merge or close, then re-plan. If
 #<n> has already merged or closed, comment `shipmate unlock <env> --evict` once
 #<n>'s apply, auto and deploy runs have ended.``, the plan comment ends a cell's line with `🔒 locked by #<n>`, or the apply run's
-`lock` job fails with `` `<env>` / `<stack>` is locked by #<n>; wait for #<n> to
+lock step (the `lock` job, or a one-lane run's first stage `entry`) fails with `` `<env>` / `<stack>` is locked by #<n>; wait for #<n> to
 merge or close, then re-plan. If #<n> has already merged or closed, comment
 `shipmate unlock <env> --evict` once #<n>'s apply, auto and deploy runs have ended ``,
 or an apply cell
@@ -983,8 +985,8 @@ Pull request #<n> applied that cell first and holds its cell lock until it
 merges or closes ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks). This is not
 an OpenTofu state lock, and `shipmate unlock <env>` does not release it. In
 the comment form, the cell stays pending, the cells that run after it wait, and
-the rest of the run applied. In the `lock` job form, #<n> took the cell between
-this run's `detect` and its `lock` job, so the whole run refused and applied
+the rest of the run applied. In the lock step form, #<n> took the cell between
+this run's `detect` and its lock step, so the whole run refused and applied
 nothing.
 
 - Wait for #<n> to merge or close, then re-plan (comment `shipmate plan` or
@@ -1006,11 +1008,12 @@ nothing.
   branches needs more than 20 pages of pull requests`); while a run of #<n> may
   still apply, it fails (§`shipmate unlock <env> --evict` failed: `a holder's
   run may still apply`).
-- After the `lock` job form, comment `shipmate apply` again: the new run leaves
+- After the lock step form, comment `shipmate apply` again: the new run leaves
   the locked cell pending and applies the rest. "Re-run failed jobs" does not
-  re-run `detect`, so its `lock` job tries the same cells again.
-- "Re-run failed jobs" on an apply run re-runs its failed waves without the
-  `lock` job. Every apply cell checks the lock before its cloud credentials and
+  re-run `detect`, so its `lock` job tries the same cells again, and a one-lane
+  run's re-run `entry` takes no lock, so every cell refuses.
+- "Re-run failed jobs" on an apply run re-runs its failed stages without the
+  `lock` job, and a re-run `entry` acquires nothing. Every apply cell checks the lock before its cloud credentials and
   refuses if this pull request no longer holds it, which the `no longer holds
   its cell lock` form reports. Comment `shipmate apply` again instead: the new
   run locks the cell again, or leaves it pending and names its holder.
@@ -1022,8 +1025,8 @@ nothing.
 
 The apply result comment carries
 ``🔒 locked by an unknown holder: <cells>. Comment `shipmate unlock <env> --evict`.``,
-the plan comment marks a cell `🔒 locked by an unknown holder`, or the `lock`
-job fails with `` `<env>` / `<stack>` is locked by an unknown holder (<ref>) ``.
+the plan comment marks a cell `🔒 locked by an unknown holder`, or the lock
+step (the `lock` job, or a one-lane run's first stage `entry`) fails with `` `<env>` / `<stack>` is locked by an unknown holder (<ref>) ``.
 
 The lock ref's commit message is not the record the engine writes, or names
 another cell: someone wrote or edited the ref outside shipmate. No merge or close
@@ -1042,8 +1045,8 @@ locked cell at all. `--evict` cannot delete it. Run the command the error names 
 
 ### `could not lock <n> cell(s) of pull request #<pr>: updateRefs failed after <k> send(s): ...`
 
-The apply run's `lock` job failed writing the cell lock refs, and no cell
-applied. The rest of the line is gh's error for the last call: `HTTP 502` or
+The apply run's lock step (the `lock` job, or a one-lane run's first stage
+`entry`) failed writing the cell lock refs, and no cell applied. The rest of the line is gh's error for the last call: `HTTP 502` or
 `Something went wrong` for a GitHub fault, or a secondary rate limit. A later
 error names a read that failed after it. The job resent the
 write for up to 300 s ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), then
@@ -1063,6 +1066,13 @@ any lock it could not release (next item).
 - ``could not lock `<env>` / `<stack>`: <ref> moved while this run acquired it``
   means the lock was released or retaken by another run of this pull request
   while this one wrote it. Comment `shipmate apply` again.
+
+### `no lock handoff reached this apply's first stage`, or the lock handoff `is not the object this stage reads` or `does not name every cell of this run`
+
+A one-lane apply run's first stage `entry` refused before it took any lock, and
+no cell applied: the lock handoff its workflow passes from `detect` and `review`
+did not arrive whole ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks,
+Acquisition). Comment `shipmate apply` again.
 
 ### The deploy's `summary` failed releasing cell locks
 
