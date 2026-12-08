@@ -44,29 +44,55 @@ def test_a_ready_click_that_did_not_defer_planned():
     assert ag.deferred(jobs) is False
 
 
+_FORK_READY_CLICK = [
+    ("shipmate / plan / defer", "completed", "skipped"),
+    ("shipmate / release", "completed", "skipped"),
+    ("shipmate / plan / facts", "completed", "success"),
+    ("shipmate / unlock", "completed", "skipped"),
+    ("shipmate / comment", "completed", "skipped"),
+    ("shipmate / plan / draft", "completed", "skipped"),
+    ("shipmate / plan / claim", "completed", "skipped"),
+    ("shipmate / deploy", "completed", "skipped"),
+    ("shipmate / plan / progress", "completed", "skipped"),
+    ("shipmate / apply", "completed", "skipped"),
+    ("shipmate / auto", "completed", "skipped"),
+    ("shipmate / plan / detect", "completed", "failure"),
+    ("shipmate / plan / ${{ matrix.environment }} / ${{ matrix.stack }}", "completed", "skipped"),
+    ("shipmate / plan / defer-auto", "completed", "skipped"),
+    ("shipmate / plan / summary", "completed", "skipped"),
+    ("shipmate / plan / gate-hold", "completed", "skipped"),
+    ("shipmate / plan / outcome", "completed", "skipped"),
+]
+
+
 def test_a_fork_ready_click_neither_planned_nor_deferred():
-    """Derived, not captured: the ready-click capture with `defer` `skipped` (its job `if:` needs
-    the head repository id to be this one's), `detect` `failure` (its `refuse-fork` step), and
-    the two plan cell rows replaced by the draft-push capture's one literal matrix row, `skipped`.
-    `facts` stays `success`: that job does not refuse a fork. `defer-auto` is `skipped` in the
-    capture already. Mutations: `deferred` compares each job's `status` only -- red; `planned`
-    returns `conclusion is not None` -- red."""
+    """Derived, not captured, from the ready-click capture as `plan.yml` runs a fork head's
+    ready-for-review event: `defer` `skipped` (its job `if:` needs the head repository id to be
+    this one's), `detect` `failure` (its `refuse-fork` step), `summary` `skipped` (its `if:`
+    needs `facts`' head repository to be this one), and the two plan cell rows replaced by the
+    draft-push capture's one literal matrix row, `skipped`. `facts` stays `success`: that job does
+    not refuse a fork. `claim`, `progress`, `defer-auto`, `gate-hold` and `outcome` are
+    `skipped` in the capture already, as their `if:` clauses skip them for a fork. Mutations:
+    leave `summary` `success` -- red; keep the `dev-eu` plan cell beside the matrix row -- red;
+    `deferred` compares each job's `status` only -- red; `planned` returns
+    `conclusion is not None` -- red."""
     matrix_row = next(
         j for j in _jobs("draft-push-48068388248") if j["name"].startswith("shipmate / plan / ${{")
     )
+    changed = {
+        "shipmate / plan / defer": "skipped",
+        "shipmate / plan / detect": "failure",
+        "shipmate / plan / summary": "skipped",
+    }
     jobs, placed = [], False
     for job in _jobs("ready-click-48068579901"):
-        if job["name"] == "shipmate / plan / defer":
-            job = {**job, "conclusion": "skipped"}
-        elif job["name"] == "shipmate / plan / detect":
-            job = {**job, "conclusion": "failure"}
+        if job["name"] in changed:
+            job = {**job, "conclusion": changed[job["name"]]}
         elif job["name"].startswith("shipmate / plan / dev-"):
             if placed:
                 continue
             job, placed = matrix_row, True
         jobs.append(job)
-    assert [j["name"] for j in jobs if j["name"].startswith("shipmate / plan / ${{")] == [
-        "shipmate / plan / ${{ matrix.environment }} / ${{ matrix.stack }}"
-    ]
+    assert [(j["name"], j["status"], j["conclusion"]) for j in jobs] == _FORK_READY_CLICK
     assert ag.planned(jobs) is False
     assert ag.deferred(jobs) is False
