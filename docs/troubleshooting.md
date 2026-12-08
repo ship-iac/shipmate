@@ -3495,8 +3495,8 @@ the `plan-<pr>` queue by the ready-for-review run. The comment then shows only
 A newer plan run of the same pull request (a first-attempt push, open or reopen
 run) cancelled the autoplan, and the autoplan's checks (`shipmate / plan / detect`,
 `shipmate / plan / summary`, the `shipmate / plan / <env> / <stack>` matrix check) stay red or
-cancelled on its head. `shipmate / plan / gate-hold` shows skipped: it runs only when
-`summary` was cancelled or failed and the run was not cancelled.
+cancelled on its head. `shipmate / plan / gate-hold` shows skipped: it never runs in a
+cancelled run.
 
 While that head is still the pull request's, a `shipmate plan` comment plans it
 again. Its plan comment names an autoplan run under the verdict only when the

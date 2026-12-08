@@ -3775,8 +3775,10 @@ writes nothing. The plan comment is left as it is.
   lists the live plan runs and before it requests the re-run, or one that
   listing missed, waits in `plan-<pr>`, is replaced by the re-run, and ends
   cancelled with no reply (§Outcome reply). Comment `shipmate plan` again.
-- **`gate-hold`** — runs only when `summary` ended `cancelled` or `failure`
-  and the run was not cancelled (§Comment-ops, "The aggregate gate"). When `summary` was cancelled, for example at a full
+- **`gate-hold`** — runs when the run was not cancelled and `summary` ended
+  `cancelled` or `failure` (§Comment-ops, "The aggregate gate"), or was skipped
+  beside a `detect` that succeeded on a head other than the one `facts` resolved
+  (a failed `facts` included). When `summary` was cancelled, for example at a full
   gate-writer queue for the head, it writes a hold reading "re-plan this pull
   request (comment shipmate plan or push): its plan summary was cancelled before
   it published". When `summary` failed, it turns this run's publish hold

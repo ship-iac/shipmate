@@ -1185,11 +1185,11 @@ only on a `workflow_dispatch`. `defer` skips at job level on a payload whose
 head repository is a fork, and its first step refuses a head repository other
 than this one before any step uses the key. `defer-auto` carries the
 head-repository clause too, and
-runs only on the first attempt of a ready-for-review run that deferred. `gate-hold` runs only when
-`summary` was cancelled or failed and the run was not cancelled; a refused `summary` is skipped, not cancelled or failed.
-It also runs when `summary` was skipped beside a `detect` that succeeded on a
-head other than the one `facts` resolved, which a fork's run never reaches:
-`detect` refuses a fork's head.
+runs only on the first attempt of a ready-for-review run that deferred. `gate-hold` runs when the run
+was not cancelled and `summary` was cancelled or failed, or was skipped beside a
+`detect` that succeeded on a head other than the one `facts` resolved (a failed
+`facts` included). A refused `summary` is skipped, not cancelled or failed, and a
+fork's run never reaches the last case: `detect` refuses a fork's head.
 `outcome` carries `summary`'s head-repository clause in its own `if:`, except
 after a failed `facts` on a commented plan, when no head is known.
 Both the fact and
