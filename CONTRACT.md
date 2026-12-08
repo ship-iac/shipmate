@@ -391,7 +391,7 @@ write fails no job. The merge deploy writes none.
 | the App key is missing or the token mint fails | `review` fails first, so none is created |
 | `review` passes | created `in_progress`, linked to the run |
 | `summary`, or a one-cell run's `save`, posts the result comment, after a run cancel included | `summary` completes it `neutral` |
-| the result comment posted and `summary` did not end `success`, for example a one-cell run's `save` posted and `summary` was cancelled at a full gate-writer queue | `outcome` completes it `neutral` and posts no reply, since the comment posted |
+| the result comment posted and `summary` did not end `success`, for example a one-cell run's `save` posted and `summary` was cancelled at a full gate-writer queue | `outcome` completes it `neutral` and skips its reply when `save`'s `posted` output reached it; when `save`'s POST landed but `posted` did not arrive (a lost response, a lost runner, the step's timeout), `outcome` can still post its reply beside the result comment |
 | no result comment posts (`summary` failed, was cancelled at a full gate-writer queue, or its post failed) and `outcome` posts its reply | `outcome` completes it `neutral` |
 | neither the result comment nor the reply is posted | stays `in_progress`: no result exists |
 | a second cancel, a lost runner, or a failed completion | stays `in_progress` |
@@ -2641,8 +2641,11 @@ boundary:
     apply checks pending, so no refresh greens the gate until they apply. An
     apply `summary` cancelled after the result comment posted, its own or a
     one-cell run's `save`'s, refreshes no gate: the gate keeps its last write
-    until the next refresh, and `outcome` posts no reply, since the comment
-    posted, and ends the `shipmate / apply run` check (§Apply run check). To refresh the gate, comment `shipmate apply`
+    until the next refresh, and `outcome` ends the `shipmate / apply run` check
+    (§Apply run check) and skips its reply when the `posted` output reached it;
+    when `save`'s POST landed but `posted` did not arrive (a lost response, a
+    lost runner, the step's timeout), `outcome` can still post its reply beside
+    the result comment. To refresh the gate, comment `shipmate apply`
     again: once the command passes the apply requirements (§Comment-ops), its run's
     `summary` refreshes the gate whenever `review` succeeds and admits the run,
     even when no cell is pending. The comment step stops at 5 minutes, which leaves the gate refresh the

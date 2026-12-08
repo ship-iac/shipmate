@@ -2480,8 +2480,11 @@ keeps its last write until the head's next gate writer writes it.
 A run of one cell posts its result comment from that cell's `save` job, on the
 run's first attempt, when the cell applied and its evidence is complete; its
 `summary` posts otherwise (`CONTRACT.md` §Apply result comment). When `save`
-posted and `summary` then did not succeed, for example when it was cancelled, no
-reply follows, and `outcome` ends the run's `shipmate / apply run` check.
+posted and `summary` then did not succeed, for example when it was cancelled,
+`outcome` ends the run's `shipmate / apply run` check and skips its reply when
+`save`'s `posted` output reached it. When `save`'s POST landed but `posted` did
+not arrive (a lost response, a lost runner, the step's timeout), `outcome` can
+still post its reply beside the result comment.
 Whenever `save`'s `posted` output does not reach `summary` after its post
 landed, `summary` posts a second result comment: for example after a lost
 runner, after the post step stopped at its 3-minute timeout, or after a post
