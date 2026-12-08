@@ -348,11 +348,25 @@ def test_an_acquiring_entrys_refusal_reaches_the_summary():
     `jobs.stage.outputs.refusal` in `lane.yml`'s output -- red."""
     entry = _entry_refusal(_HANDOFF, verify=_VERIFY_REFUSAL)
     assert entry == _VERIFY_REFUSAL
+    assert _summary_lock_refusal(entry) == _VERIFY_REFUSAL
+
+
+def _summary_lock_refusal(entry):
+    """`summary`'s `lock-refusal` after a skipped `lock` job, from an `entry` refusal."""
     stage = _call_output("stage.yml", "entry_refusal", {"jobs.entry.outputs.refusal": entry})
     lane = _call_output("lane.yml", "entry_refusal", {"jobs.stage.outputs.entry_refusal": stage})
     waves = _call_output("waves.yml", "entry_refusal", {"jobs.lane.outputs.entry_refusal": lane})
     summary = {"needs.lock.outputs.refusal": "", "needs.waves.outputs.entry_refusal": waves}
-    assert _summary_with("lock-refusal", summary) == _VERIFY_REFUSAL
+    return _summary_with("lock-refusal", summary)
+
+
+def test_a_first_stage_with_no_handoff_shows_its_refusal_in_the_summary(tmp_path):
+    """An empty `lock` at stage 0 is no JSON, yet the handoff's own refusal still reaches
+    `lock-refusal`. Mutation: gate `steps.handoff.outputs.refusal` on
+    `startsWith(inputs.lock, '{')` with the others -- red."""
+    r, outputs = tlh._run(tmp_path, "")
+    assert (r.returncode, outputs) == (1, {"refusal": tlh.NO_HANDOFF})
+    assert _summary_lock_refusal(_entry_refusal("", handoff=tlh.NO_HANDOFF)) == tlh.NO_HANDOFF
 
 
 def test_an_acquiring_entrys_rule_refusal_reaches_the_summary():
@@ -380,7 +394,8 @@ def test_an_acquiring_entrys_rule_refusal_reaches_the_summary():
 
 def test_an_entry_that_acquires_nothing_publishes_no_refusal():
     """A `lock-job` stage's verify refusal is not a lock refusal: the `lock` job wrote that one.
-    Mutation: drop the `startsWith(inputs.lock, '{')` gate -- red."""
+    Mutation: drop the `startsWith(inputs.lock, '{')` gate from the acquire, verify and snapshot
+    refusals -- red."""
     assert _entry_refusal("lock-job", verify=_VERIFY_REFUSAL) == ""
     assert _entry_refusal("", verify=_VERIFY_REFUSAL) == ""
 
