@@ -76,7 +76,6 @@ ag = _load("apply-gate")
 gs = _load("gate-state")
 sc = _load("summary-comment")
 NEWER_RUN = 3
-# Not 4: the summary step reads 4 as `gate-status refuse-newer`'s refusal.
 WITHHELD = 5
 DETECT_RESULTS = ("success", "failure", "cancelled", "skipped")
 EXTERNAL_ID_CAP = 255
