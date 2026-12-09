@@ -1095,10 +1095,13 @@ ended.
 The step fails before any delete, and the merged pull request keeps every
 lock, when the merged head's App check listing is refused:
 `the check-run listing on <sha> is incomplete` (the warning above it names the
-cause: a failed read, a count it is still short of, more than 50 pages, or a
-repeated row), or `the check-run listing on <sha> holds a row that is not the
+cause: a failed read, a count it is still short of, more than 50 pages, a
+repeated row, or a row with no id), or `the check-run listing on <sha> holds a row that is not the
 shipmate App's or has no name, status or conclusion`. A deploy whose `detect`
 refused over another pull request's lock lists no check and cannot fail this way.
+A `SHIPMATE_APP_ID` that is not a decimal id refuses the same way before any
+read, with `SHIPMATE_APP_ID must be the shipmate App's decimal id (got:
+<value>); see docs/github-app.md`.
 
 The merged pull request still holds those locks, and other pull requests' applies
 leave the cells pending. Re-run the deploy's failed jobs. Each run releases every
@@ -1156,8 +1159,8 @@ have ended.
 
 ### `gh did not answer within <n> s`
 
-An engine step killed a `gh` call that ran past its timeout. `<n>` is 120 for
-one call, 220 for a paginated read (10 s more per page, up to 10 pages), 900
+An engine script killed a `gh` call that ran past its timeout. `<n>` is 120 for
+one call, 220 for a paginated read, 900
 for `apply-complete`'s jobs listing, and less inside a cell-lock phase, which
 cuts each call to the time left in it ([`../CONTRACT.md`](../CONTRACT.md)
 §Cell locks). A call with no time left is not started:
@@ -1184,8 +1187,9 @@ cuts each call to the time left in it ([`../CONTRACT.md`](../CONTRACT.md)
 
 A job that writes cell locks stops at its `timeout-minutes`: the `lock` job,
 an acquiring stage `entry`, the `release` job and the comment-ops `ops` job
-at 30 minutes, and the merge deploy's `summary` at 15. It ends `cancelled`,
-its later steps do not run, and locks it created stay held. What each stop
+at 30 minutes, and the merge deploy's `summary` at 15. It ends `cancelled`.
+No later step of these jobs has an `if:` with `always()`, so none runs, and
+locks the job created stay held. What each stop
 leaves:
 
 - **Stage `entry`.** Stopped once its stage release began (phase `releasing`),

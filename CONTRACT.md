@@ -1793,7 +1793,7 @@ connection, a truncated body) may have started a run, since GitHub can start
 one and still answer 502, so it gets up to two more attempts. Before each retry
 `scripts/dispatch-body` lists `shipmate.yml`'s runs; what stops the retry
 depends on the dispatch. An attempt whose `gh` call did not answer within 120 s
-is listed for the same way at once and never sent again:
+has its run looked for the same way at once and is never sent again:
 
 - A comment's dispatch and a comment-less `plan` stop at a `workflow_dispatch`
   run whose `actor` is the App's `<slug>[bot]` and whose title (§Check names)
@@ -2798,8 +2798,8 @@ after the one they read. Each write call applies all of its refs or none. After
 a failed call the refs are read again and decided by what they hold. For a
 delete, an absent ref counts as deleted and is reported so, a ref on another
 commit is not this deleter's lock, and one still on the same commit is sent
-again. Each `gh` call is killed after 120 s (a paginated read gets 10 s
-more per page, up to 10 pages) and fails with `` gh did not answer within <n> s:
+again. Each `gh` call the engine's scripts make is killed after 120 s (220 s for a
+paginated read) and fails with `` gh did not answer within <n> s:
 <command> ``; whether a killed write took effect is unknown, so its refs are
 read back as after any failed call. A call inside a phase gets at most the time
 left in it; with none left it is not started and fails with `` not sent: no
@@ -2822,9 +2822,9 @@ then refuses, naming each lock left:
 `` could not release <n> cell lock(s): <reason> ``, then
 `` <ref> of <cell> at <sha> was not released `` per lock, followed by
 `` : <reason> `` when that lock's reason differs from the first. In an
-acquisition's cleanup, a create whose refs were not read on this run's commit,
-because its delete's read-back failed or ran out of time or no delete was sent,
-reads `` <ref> of <cell> at <sha> may still be held `` instead: its create
+acquisition's cleanup, an unsure create (its create call failed) whose refs were
+not read on this run's commit, because its delete's read-back failed or ran out
+of time or no delete was sent, reads `` <ref> of <cell> at <sha> may still be held `` instead: its create
 can still land. A reason is
 `` updateRefs failed after <k> send(s): <gh text> ``, or `` not sent: the write
 deadline passed `` for a call the deadline kept from starting, which is the
