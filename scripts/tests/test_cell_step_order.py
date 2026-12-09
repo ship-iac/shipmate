@@ -135,7 +135,9 @@ def test_each_cell_reads_its_slug_input_and_refuses_one_outside_the_charset(cell
     ],
     ids=["slug", "empty", "slash"],
 )
-def test_the_slug_step_refuses_an_empty_input(tmp_path, cell, slug, rc, stdout, outputs):
+def test_the_slug_step_refuses_an_empty_or_unslugged_input(
+    tmp_path, cell, slug, rc, stdout, outputs
+):
     """The step body run under bash. Mutation: drop the charset check -- the empty and slash
     cases write an output, red."""
     out = tmp_path / "out"
