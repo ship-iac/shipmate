@@ -53,6 +53,9 @@ DRAFT_DESCRIPTION = (
 BEHIND_UNREAD = (
     "the behind cells were not reported, so this run's evidence is unknown; re-plan before merging"
 )
+CELLS_UNREAD = (
+    "the cell summaries were not counted, so this run's evidence is unknown; re-plan before merging"
+)
 OLDER_UNREAD = "could not read this head's apply checks; push a commit to re-plan"
 _BEHIND_KEYS = {"base", "tip", "since", "commits", "cells"}
 _ROW_KEYS = {"stack", "environment", "cause", "shas", "more"}
@@ -78,16 +81,25 @@ def _valid_row(row):
         return False
     if row["cause"] == "conflict" and (shas or more):
         return False
+    if more and len(shas) < BEHIND_SHAS:
+        return False
     return all(isinstance(s, str) and _SHORT_SHA.fullmatch(s) for s in shas)
+
+
+def _one_row_per_cell(report):
+    """Whether each (stack, environment) of `report` has one row."""
+    cells = [(r["stack"], r["environment"]) for r in report["cells"]]
+    return len(set(cells)) == len(cells)
 
 
 def behind_cells(raw):
     """The `behind` output of `build-matrix` (`behind_report`) parsed from `raw`, or None unless
     it is exactly that shape: a base branch name; a tip and a merge base that are commit shas
-    when a cell is behind and empty when none is; `commits` mapping exactly the short shas the
-    cells list to their subjects; each cell a stack, an environment, a cause of `changed` or
-    `conflict`, up to three listed shas (none for a conflict) and a count of the rest. The one
-    reader `pending-checks`, `summary-comment` and `decide` share."""
+    when a cell is behind, distinct, and empty when none is; `commits` mapping exactly the
+    short shas the cells list to their subjects; each cell a stack, an environment, a cause of
+    `changed` or `conflict`, up to three listed shas (none for a conflict, three when any is
+    left out) and a count of the rest, with one row per stack and environment. The one reader
+    `pending-checks`, `summary-comment` and `decide` share."""
     try:
         report = json.loads(raw)
     except ValueError:
@@ -100,9 +112,9 @@ def behind_cells(raw):
     if not isinstance(commits, dict) or not all(isinstance(v, str) for v in commits.values()):
         return None
     ends = (report["tip"], report["since"])
-    if not (all(is_head_sha(e) for e in ends) if rows else ends == ("", "")):
+    if not (all(is_head_sha(e) for e in ends) and ends[0] != ends[1] if rows else ends == ("", "")):
         return None
-    if not all(_valid_row(r) for r in rows):
+    if not all(_valid_row(r) for r in rows) or not _one_row_per_cell(report):
         return None
     if set(commits) != {s for r in rows for s in r["shas"]}:
         return None
@@ -195,7 +207,7 @@ def _evidence_gap(*, cell_count, planned):
     return None
 
 
-def evidence_gap(*, plan_result, planned_cells, cell_count, behind, missing=()):
+def evidence_gap(*, detect_result, plan_result, planned_cells, cell_count, behind, missing=()):
     """A hold description when this plan run's evidence is not trustworthy, else None.
 
     The one predicate the gate and the apply-check publisher share: `decide` holds the gate on
@@ -205,9 +217,13 @@ def evidence_gap(*, plan_result, planned_cells, cell_count, behind, missing=()):
     is a gap: a behind cell nobody reported would have no check and no row.
     The plan-job checks run before the evidence check, so a plan job that broke or never ran is
     reported as a plan problem rather than shadowed by the evidence shortfall it also produces.
+    A `detect_result` other than `success` is checked first and is `_detect_gap`'s generic text:
+    `decide` returns on it before calling here, so only `pending-checks` reaches it.
     `missing`, the planned cells with no cell summary, changes only a failed plan job's text,
     never whether there is a gap.
     """
+    if detect_result != "success":
+        return _detect_gap(detect_result, "")
     planned = _as_int(planned_cells)
     if planned is None:
         return (
@@ -270,6 +286,9 @@ def decide(
     It returns before `planned_cells` is read, because a skipped `detect` reports
     no count.
 
+    `cell_count` or `pending` None, which `main` reads when `summary-comment` reported no
+    count or flag, holds the gate: nobody knows what this run planned or left pending.
+
     `refusal` is the first error of the `::error::` message `build-matrix` or `hcl-check` failed
     with, on one line (`_detect_gap`). `missing` goes to `evidence_gap`. `stacked_hold`, when not
     empty, is the `pending` description in place of the generic one.
@@ -287,7 +306,10 @@ def decide(
         return "failure", _detect_gap(detect_result, refusal), _HELD
     if plan_result == "cancelled":
         return None, "", _HOLD
+    if cell_count is None or pending is None:
+        return "failure", CELLS_UNREAD, _HELD
     gap = evidence_gap(
+        detect_result=detect_result,
         plan_result=plan_result,
         planned_cells=planned_cells,
         cell_count=cell_count,
@@ -323,11 +345,9 @@ def main():
         detect_result=os.environ["SHIPMATE_DETECT_RESULT"],
         plan_result=os.environ["SHIPMATE_PLAN_RESULT"],
         planned_cells=os.environ.get("SHIPMATE_PLANNED_CELLS", ""),
-        # Bare `int()`, unlike the planned count: this one is `len(cells)` from summary-comment,
-        # so a non-integer means that step did not run and the ValueError kills the action
-        # before any gate is written -- blocking the merge. Fail-closed, not a hold's guarantee.
-        cell_count=int(os.environ.get("SHIPMATE_CELL_COUNT", "0")),
-        pending=os.environ.get("SHIPMATE_PENDING", "false") == "true",
+        # GitHub delivers a missing step output as "": None for either holds the gate.
+        cell_count=_as_int(os.environ.get("SHIPMATE_CELL_COUNT", "")),
+        pending={"true": True, "false": False}.get(os.environ.get("SHIPMATE_PENDING", "")),
         is_draft=os.environ.get("SHIPMATE_IS_DRAFT", "false") == "true",
         on_demand=os.environ.get("SHIPMATE_ON_DEMAND", "false") == "true",
         refusal=os.environ.get("SHIPMATE_DETECT_REFUSAL", ""),

@@ -42,6 +42,7 @@ from _shipmate import (
     plan_runs_since,
     retried,
     run_annotated,
+    status_text,
 )
 
 #: Keeps the gate's pending-apply queue off the plan checks on the same head. The `apply` route's
@@ -823,13 +824,31 @@ def newer_plans(repo, pr_number, newest, *, since, run):
 
 def newer_plan(counted, complete):
     """The newer-plan check of an auto apply over `newer_plans`' answer, as `(cause, detail)`,
-    or None when it passes. Pure: each caller words the cause.
+    or None when it passes. Pure: `newer_plan_text` words a newer-plan cause.
 
     - `("newer-plan", run)`: `run` is the lowest counted id, as listed.
     - `("plan-listing", None)`: none is counted and the listing is incomplete."""
     if counted:
         return "newer-plan", counted[0]
     return None if complete else ("plan-listing", None)
+
+
+def newer_plan_text(newer, plan_run):
+    """The refusal clause, with no prefix or final period, for `newer_plan`'s counted run
+    `newer` over plan run `plan_run`, which the auto apply applies. A run may end without
+    publishing a plan, so the clause names both remedies; a live run is waited for first."""
+    status = status_text(newer.get("status"))
+    plan = f"shipmate plan run {newer['id']} of this pull request"
+    remedy = (
+        "review its plan if it published one, then comment `shipmate apply`; if it published "
+        "none, comment `shipmate plan`"
+    )
+    if status == "completed":
+        return f"{plan} planned after plan run {plan_run}, which this auto apply applies; {remedy}"
+    return (
+        f"{plan} is {status} and newer than plan run {plan_run}, which this auto apply applies; "
+        f"wait for it to finish, {remedy}"
+    )
 
 
 def base_tip(repo, pull, *, run):

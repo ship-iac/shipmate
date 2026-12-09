@@ -2119,7 +2119,9 @@ safeguards, "Lock files and the provider cache").
 ### `detect failed: <n> file(s) not formatted`, or `<n> generated file(s) stale`
 
 The held plan comment reads one of these, and the gate's description its first
-140 characters:
+140 characters. When the merge of the base into the branch also conflicts, the
+held comment adds `⏪ the branch conflicts with <base> (update the branch from
+<base>)` under it; update the branch from the base too.
 
 ```text
 detect failed: 2 file(s) not formatted; run terramate fmt and commit the result: stacks/app/globals.tm.hcl, stacks/dns/globals.tm.hcl
@@ -2254,7 +2256,7 @@ the gate from its `gate-hold` job, reading "its plan summary was cancelled
 before it published". That hold can land after another run's summary greened the head,
 closing a gate over work already applied. Every one of these holds clears the
 same way: comment `shipmate plan` or push.
-A run held for its plan job or its cell count also publishes no apply check.
+A run held for its `detect`, its plan job or its cell count also publishes no apply check.
 Checks an earlier plan run of the same head published stay; on a head with none,
 a `shipmate apply` replies "no reviewed plan for the current PR head".
 
@@ -2901,16 +2903,18 @@ request to apply it.``:
 Someone, the App or a person, dispatched a `shipmate plan` of this pull request
 after the autoplan the `auto` run applies, and it has not finished. It plans the
 head again and replaces its apply records, so the older plan does not apply
-under it. Wait for run `<m>` to finish, review its plan, then comment `shipmate
-apply`.
+under it. Wait for run `<m>` to finish. If it published a plan comment and apply
+checks for the current head, review its plan, then comment `shipmate apply`; if
+it published none, comment `shipmate plan`.
 
 ### `auto apply refused: shipmate plan run <m> of this pull request planned after plan run <n>`
 
 A `shipmate plan` of this pull request was dispatched after the autoplan and
 has ended. The auto apply counts run `<m>` as planned once its
-`shipmate / plan / detect` job succeeded, whether or not it published. Review
-its plan, then comment `shipmate apply`. If run `<m>` published no plan comment
-and apply checks for the current head, comment `shipmate plan` first.
+`shipmate / plan / detect` job succeeded, whether or not it published. If run
+`<m>` published a plan comment and apply checks for the current head, review its
+plan, then comment `shipmate apply`; if it published none, comment `shipmate
+plan`.
 
 ### `auto apply refused: the shipmate plan runs of this pull request could not all be listed, so a newer one may exist`
 
@@ -3225,12 +3229,13 @@ An `auto` cell also refuses when:
   created at or after the plan run, with a greater id, has not completed while
   the wave waits: dispatched since `detect`, missing from `detect`'s listing,
   cancelled before its `detect` and re-run, or re-run after its `shipmate / plan / detect`
-  failed or was skipped. Wait for it to finish, review its plan, then comment
-  `shipmate apply`.
+  failed or was skipped. Wait for it to finish; if it published a plan, review
+  it, then comment `shipmate apply`; if it published none, comment `shipmate
+  plan`.
 - `shipmate plan run <m> of this pull request planned after plan run <n>, which
   this auto apply applies`: such a plan ran and ended, its `shipmate / plan / detect` job
-  succeeded, while the wave waited. Review its plan, then comment `shipmate
-  apply`.
+  succeeded, while the wave waited. If it published a plan, review it, then
+  comment `shipmate apply`; if it published none, comment `shipmate plan`.
 - `could not confirm no newer shipmate plan run of pull request #<pr> (the
   listing is incomplete)`: the plan runs created since the plan run could not be
   judged, for the causes under ``auto apply refused: the shipmate plan runs of
@@ -3356,6 +3361,13 @@ the head reaches it. Update the branch from the base and push: the push plans
 the cell on the merged tree. A plan whose behind
 report could not be read holds the gate with `the behind cells were not
 reported, so this run's evidence is unknown; re-plan before merging`; re-plan.
+A report whose tip equals its merge base, that lists a stack and environment
+twice, or whose cell lists fewer than three base commits with a count of more
+reads as not reported too. A plan whose `detect` failed checks no behind report:
+the gate is `detect`'s `failure` and no behind cell gets an apply check; when
+the merge of the base conflicts, the held comment shows `⏪ the branch conflicts
+with <base> (update the branch from <base>)` under the reason. Fix the `detect`
+failure and update the branch from the base.
 
 When every behind cell is behind on a base change and a behind line does not fit
 beside the cell lines under the comment cap, it and the rest of the behind lines

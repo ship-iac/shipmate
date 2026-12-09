@@ -43,6 +43,7 @@ from _loader import (
     action_steps,
     bash_only,
     fail_script,
+    github_outputs,
     load_script,
     read_calls,
     run_lines,
@@ -222,6 +223,13 @@ def _check_post(slug, cells):
     return ["api", "repos/acme/demo/check-runs", "--input", "-", json.dumps(body)]
 
 
+def _outputs(tmp_path):
+    """The step outputs as a dict, `{}` when no step wrote any: `github_outputs` raises on an
+    absent file."""
+    path = tmp_path / "github_output"
+    return github_outputs(path) if path.exists() else {}
+
+
 def _run(
     tmp_path,
     *,
@@ -243,6 +251,7 @@ def _run(
     behind='{"base":"main","tip":"","since":"","commits":{},"cells":[]}',
     gate_behind="0",
     state="pending",
+    detect_result="success",
 ):
     """`planned_cells=None` reports as many planned cells as the test wrote cell summaries.
 
@@ -309,9 +318,25 @@ def _run(
         "FAKE_STATUS_POST_RC": str(status_post_rc),
         "FAKE_FAIL_CHECK": str(fail_check),
     }
+    # The hold step's env comes from its YAML, each expression answered from these params; one
+    # missing here raises, so a dropped or rebound env line reaches the tests.
+    answers = {
+        "${{ steps.token.outputs.token }}": "x",
+        "${{ inputs.head-sha }}": head,
+        "${{ inputs.pr-number }}": "7",
+        "${{ inputs.app-id }}": APP_ID,
+        "${{ inputs.detect-result }}": detect_result,
+        "${{ inputs.plan-result }}": plan_result,
+        "${{ inputs.planned-cells }}": planned_cells,
+        "${{ inputs.behind }}": behind,
+        "${{ steps.token.outputs.app-slug }}": "shipmate-test",
+    }
+    hold_env = {k: v for k, v in env.items() if not k.startswith("SHIPMATE_") and k != "GH_TOKEN"}
+    hold_env |= {k: answers[v] for k, v in step_by("summary", name=HOLD)["env"].items()}
     codes, stderr, stdout = [], "", ""
     for name in steps:
-        proc = run_step(tmp_path, step_by("summary", name=name)["run"], env)
+        step_env = hold_env if name == HOLD else env
+        proc = run_step(tmp_path, step_by("summary", name=name)["run"], step_env)
         codes.append(proc.returncode)
         stderr += proc.stderr
         stdout += proc.stdout
@@ -950,6 +975,63 @@ _BEHIND_POST = [
         }
     ),
 ]
+
+
+@bash_only
+@pytest.mark.parametrize(
+    ("detect_result", "published"),
+    [("failure", []), ("success", [USER_READ, STATUSES_LIST, _BEHIND_POST])],
+)
+def test_a_behind_cell_after_a_failed_detect_keeps_the_publish_hold(
+    tmp_path, detect_result, published
+):
+    """After a failed detect, `pending-checks` withholds the behind cell's check (exit 5) and the
+    hold step still writes the publish hold: `gate-hold` turns it `failure` if `summary` stops
+    before its final gate write, so no earlier green stands. Mutations: drop the detect check in
+    `evidence_gap` -- `failure` posts the check, red; read exit 5 as success without adding it to
+    the publish-hold condition -- `failure` writes no publish hold, red; drop
+    `SHIPMATE_DETECT_RESULT` from the hold step -- `pending-checks` refuses and `failure` holds,
+    red."""
+    codes, calls, _, _ = _run(
+        tmp_path,
+        plan_result="skipped",
+        planned_cells="0",
+        behind=_ONE_BEHIND,
+        detect_result=detect_result,
+    )
+    assert codes == [0, 0]
+    assert calls == [PULL_READ, USER_READ, STATUSES_LIST, APPLY_LIST, PUBLISH_HOLD_POST, *published]
+    assert _outputs(tmp_path) == {"held": "true"}
+
+
+@bash_only
+def test_an_empty_detect_result_holds_failure_and_publishes_nothing(tmp_path):
+    """A changed cell summary with an empty detect result: `pending-checks` refuses, so the hold
+    step writes the `failure` hold and exits 1, before any check, publish hold or gate post.
+    Mutation: read an empty value as `success` (`or "success"`) -- the publish hold, the check
+    POST and the gate post, red."""
+    _write_cells(tmp_path, "a")
+    codes, calls, _, _ = _run(tmp_path, steps=(HOLD, CREATE, GATE), detect_result="")
+    assert codes == [1]
+    assert calls == [PULL_READ, USER_READ, STATUSES_LIST, APPLY_LIST, HOLD_POST]
+    assert _outputs(tmp_path) == {}
+
+
+@bash_only
+def test_a_draft_autoplan_writes_no_publish_hold(tmp_path):
+    """A skipped detect with no behind value and no cell summary withholds nothing. Mutation: exit
+    `WITHHELD` on every non-success detect -- the publish hold, red."""
+    codes, calls, _, _ = _run(
+        tmp_path,
+        steps=(HOLD,),
+        detect_result="skipped",
+        behind="",
+        plan_result="skipped",
+        planned_cells="",
+    )
+    assert codes == [0]
+    assert calls == [PULL_READ, USER_READ, STATUSES_LIST, APPLY_LIST]
+    assert _outputs(tmp_path) == {}
 
 
 @bash_only

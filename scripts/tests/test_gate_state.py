@@ -288,6 +288,58 @@ def test_main_holds_the_gate_when_the_planned_count_env_is_absent(tmp_path, monk
     }
 
 
+_CELLS_UNREAD = (
+    "the cell summaries were not counted, so this run's evidence is unknown; re-plan before merging"
+)
+
+
+@pytest.mark.parametrize("kw", [{"cell_count": None}, {"pending": None}])
+def test_an_unreported_cell_count_or_pending_flag_holds(kw):
+    """Over otherwise successful inputs. Mutation: drop the None check in `decide` -- `pending`
+    None greens, `cell_count` None gives the evidence text; both red."""
+    assert d(**{"pending": False, **kw}) == ("failure", _CELLS_UNREAD, "held")
+
+
+def test_a_draft_or_failed_detect_keeps_its_answer_without_a_cell_count():
+    """Mutation: move the None check above the draft return -- the draft case, red."""
+    assert d(detect_result="skipped", is_draft=True, cell_count=None, pending=None) == (
+        "pending",
+        gate_state.DRAFT_DESCRIPTION,
+        "draft",
+    )
+    assert d(detect_result="failure", cell_count=None, pending=None) == (
+        "failure",
+        (
+            "change detection did not succeed (failure); fix the shipmate / plan / detect job "
+            "before merging"
+        ),
+        "held",
+    )
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"SHIPMATE_CELL_COUNT": None},
+        {"SHIPMATE_CELL_COUNT": ""},
+        {"SHIPMATE_PENDING": None},
+        {"SHIPMATE_PENDING": ""},
+        {"SHIPMATE_PENDING": "yes"},
+    ],
+)
+def test_main_holds_the_gate_on_an_unreported_cell_count(tmp_path, monkeypatch, capsys, env):
+    """Mutations: read the count as `int(os.environ.get("SHIPMATE_CELL_COUNT", "0"))` -- unset
+    gives the evidence text, `""` raises; read pending as `== "true"` -- each pending case
+    greens; all red."""
+    body = _main_body(tmp_path, monkeypatch, capsys, **env)
+    assert body == {
+        "state": "failure",
+        "description": _CELLS_UNREAD,
+        "reason": _CELLS_UNREAD,
+        "comment_mode": "held",
+    }
+
+
 def _main_draft(tmp_path, monkeypatch, capsys, on_demand):
     return _main_body(
         tmp_path,
@@ -407,6 +459,7 @@ def test_evidence_gap_is_the_one_evidence_rule(
     140-character bound -- the 141-character row."""
     assert (
         gate_state.evidence_gap(
+            detect_result="success",
             plan_result=plan_result,
             planned_cells=planned_cells,
             cell_count=cell_count,
@@ -420,9 +473,43 @@ def test_evidence_gap_is_the_one_evidence_rule(
 def test_pending_checks_call_without_names_gets_the_no_names_text():
     """`pending-checks` passes no `missing`. Mutation: default `missing` to a name -- red."""
     assert (
-        gate_state.evidence_gap(plan_result="failure", planned_cells="2", cell_count=1, behind=0)
+        gate_state.evidence_gap(
+            detect_result="success",
+            plan_result="failure",
+            planned_cells="2",
+            cell_count=1,
+            behind=0,
+        )
         == _PLAN_FAILED
     )
+
+
+@pytest.mark.parametrize(
+    ("result", "description"),
+    [
+        (
+            "failure",
+            (
+                "change detection did not succeed (failure); fix the shipmate / plan / detect job "
+                "before merging"
+            ),
+        ),
+        (
+            "skipped",
+            (
+                "change detection did not succeed (skipped); fix the shipmate / plan / detect job "
+                "before merging"
+            ),
+        ),
+    ],
+)
+def test_a_detect_that_did_not_succeed_is_an_evidence_gap(result, description):
+    """Over evidence that is otherwise complete, so `pending-checks` publishes no apply check.
+    Mutation: drop the detect check from `evidence_gap` -- no gap, red."""
+    got = gate_state.evidence_gap(
+        detect_result=result, plan_result="success", planned_cells="1", cell_count=1, behind=0
+    )
+    assert got == description
 
 
 def test_main_reads_the_missing_cells_and_flattens_a_line_break(tmp_path, monkeypatch, capsys):
@@ -489,7 +576,7 @@ _ROW = {
     "environment": "dev",
     "cause": "changed",
     "shas": ["abc1234"],
-    "more": 2,
+    "more": 0,
 }
 ONE_BEHIND = {
     "base": "main",
@@ -504,6 +591,33 @@ def test_the_behind_reader_accepts_the_no_behind_value_and_one_behind_cell():
     """Mutation: require a non-empty `tip` -- the no-behind value is unread, red."""
     assert gate_state.behind_cells(json.dumps(NO_BEHIND)) == NO_BEHIND
     assert gate_state.behind_cells(json.dumps(ONE_BEHIND)) == ONE_BEHIND
+
+
+_THREE_SHAS = ["abc1234", "def5678", "0a1b2c3"]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        pytest.param(
+            {
+                **ONE_BEHIND,
+                "commits": dict.fromkeys(_THREE_SHAS, "x"),
+                "cells": [{**_ROW, "shas": _THREE_SHAS, "more": 4}],
+            },
+            id="three-shas-and-more",
+        ),
+        pytest.param(
+            {**ONE_BEHIND, "cells": [_ROW, {**_ROW, "environment": "prod"}]},
+            id="one-stack-in-two-environments",
+        ),
+    ],
+)
+def test_the_behind_reader_accepts_what_build_matrix_emits(report):
+    """Mutations: reject a short changed row with `<=` in place of `<` --
+    `three-shas-and-more` red; key duplicate rows on `stack` alone --
+    `one-stack-in-two-environments` red."""
+    assert gate_state.behind_cells(json.dumps(report)) == report
 
 
 @pytest.mark.parametrize(
@@ -521,12 +635,30 @@ def test_the_behind_reader_accepts_the_no_behind_value_and_one_behind_cell():
         ),
         pytest.param({k: v for k, v in NO_BEHIND.items() if k != "cells"}, id="no-cells-key"),
         pytest.param([], id="not-an-object"),
+        pytest.param({**ONE_BEHIND, "cells": [{**_ROW, "more": 2}]}, id="one-sha-and-more"),
+        pytest.param(
+            {
+                **ONE_BEHIND,
+                "commits": {"abc1234": "a", "def5678": "b"},
+                "cells": [{**_ROW, "shas": ["abc1234", "def5678"], "more": 2}],
+            },
+            id="two-shas-and-more",
+        ),
+        pytest.param({**ONE_BEHIND, "cells": [_ROW, _ROW]}, id="two-rows-one-cell"),
+        pytest.param(
+            {**ONE_BEHIND, "cells": [_ROW, {**_ROW, "shas": [], "more": 0}]},
+            id="two-different-rows-one-cell",
+        ),
+        pytest.param({**ONE_BEHIND, "since": "c" * 40}, id="tip-equals-since"),
     ],
 )
 def test_the_behind_reader_refuses_any_other_shape(report):
     """Mutations: skip the check that every listed sha is a key of `commits` --
     `sha-missing-from-commits` red; accept cells with an empty tip -- `cells-without-a-tip`
-    red."""
+    red; drop `shas or` from the conflict check -- `conflict-with-shas` red; drop the
+    short changed row check -- `one-sha-and-more` and `two-shas-and-more` red; drop the
+    duplicate cell check -- `two-rows-one-cell` red; key the duplicate check on the whole row --
+    `two-different-rows-one-cell` red; drop the equal ends check -- `tip-equals-since` red."""
     assert gate_state.behind_cells(json.dumps(report)) is None
 
 
@@ -534,6 +666,7 @@ def test_the_behind_reader_refuses_any_other_shape(report):
 def test_an_unreadable_behind_value_is_an_evidence_gap(raw):
     """Mutation: drop the `behind is None` check from `evidence_gap` -- no gap, red."""
     got = gate_state.evidence_gap(
+        detect_result="success",
         plan_result="success",
         planned_cells="1",
         cell_count=1,
@@ -746,7 +879,7 @@ def test_a_failed_plan_job_is_named_before_an_unread_behind_report():
     """The plan-job checks run before the evidence checks. Mutation: test `behind` before the
     plan job -- the behind text, red."""
     got = gate_state.evidence_gap(
-        plan_result="failure", planned_cells="2", cell_count=1, behind=None
+        detect_result="success", plan_result="failure", planned_cells="2", cell_count=1, behind=None
     )
     assert got == _PLAN_FAILED
 

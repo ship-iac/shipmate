@@ -17,7 +17,7 @@ inputs:
     required: false
     default: ""
   detect-result:
-    description: 'Result of the plan workflow''s detect job (needs.detect.result): success|failure|cancelled|skipped. "failure" also when the draft job ran and left no draft answer.'
+    description: 'Result of the plan workflow''s detect job (needs.detect.result): success|failure|cancelled|skipped. "failure" also when the draft job ran and left no draft answer. Any result but success publishes no apply check, not even for a behind cell; with a behind cell listed the publish hold is still written. An empty or other value holds the gate failure.'
     required: true
   detect-refusal:
     description: >-
@@ -139,11 +139,13 @@ inputs:
       changed cells whose stack the base changed since the branch left it, or a merge of the base
       into the branch conflicts; they were not planned. Each gets a pending apply check titled
       `Behind <base>: update the branch`, and the plan comment names them with one line per listed
-      base commit, except on a conflict, which the verdict states once with no line per cell. When
-      every behind cell is behind on a base change, once a behind line does not fit under the
-      comment cap, it and the rest of the behind lines are left out, with one warning; a report with
-      a conflict leaves each line that does not fit out on its own. The gate stays pending while any cell is listed.
+      base commit, except on a conflict, which the verdict states once with no line per cell; a held
+      gate's comment states a conflict once, after its reason. When every behind cell is behind on
+      a base change, once a behind line does not fit under the comment cap, it and the rest of the
+      behind lines are left out, with one warning; a report with a conflict leaves each line that
+      does not fit out on its own. The gate stays pending while any cell is listed.
       With detect succeeded, an empty value or one not of that shape is an evidence gap: the gate holds and no apply check is published.
+      With detect not succeeded, no behind cell gets a check, and the gate still holds.
     required: false
     default: ""
 outputs:
@@ -212,6 +214,7 @@ runs:
         SHIPMATE_HEAD_SHA: ${{ inputs.head-sha }}
         SHIPMATE_PR_NUMBER: ${{ inputs.pr-number }}
         SHIPMATE_APP_ID: ${{ inputs.app-id }}
+        SHIPMATE_DETECT_RESULT: ${{ inputs.detect-result }}
         SHIPMATE_PLAN_RESULT: ${{ inputs.plan-result }}
         SHIPMATE_PLANNED_CELLS: ${{ inputs.planned-cells }}
         SHIPMATE_BEHIND: ${{ inputs.behind }}
@@ -270,15 +273,14 @@ runs:
         # Exit 3 is pending-checks' newer-run refusal, which writes nothing.
         if [ "$rc" = 3 ]; then superseded pending.err; fi
         cat pending.err >&2
-        if [ "$rc" != 0 ]; then
+        if [ "$rc" != 0 ] && [ "$rc" != 5 ]; then
           hold "$ended"
           exit 1
         fi
-        # Fail-closed, never `|| true`: gate-refresh refuses this hold but greens an absent gate or a
-        # final `pending`, so a job dying mid-publish would merge the unpublished cells. A re-run
-        # that publishes nothing still holds, until `Create/refresh gate`; checks publish after it.
-        # A run of only behind cells has no cell summary and still publishes their checks.
-        if [ -n "$cells" ] || [ -s bodies.jsonl ]; then
+        # Fail-closed, never `|| true`: gate-refresh greens an absent gate or a final `pending`, so a
+        # job dying mid-publish would merge unpublished cells. A cell summary, a body or exit 5 (see
+        # pending-checks) holds, even on a re-run that publishes nothing.
+        if [ -n "$cells" ] || [ -s bodies.jsonl ] || [ "$rc" = 5 ]; then
           python3 "$gate_status" publishing "$SHIPMATE_HEAD_SHA"
           echo "held=true" >> "$GITHUB_OUTPUT"
         fi
@@ -456,6 +458,7 @@ runs:
         # The held render's inputs; `reason` is the gate description before its 140-character cut.
         SHIPMATE_HOLD_REASON: ${{ steps.gate.outputs.reason }}
         SHIPMATE_MISSING: ${{ steps.build.outputs.missing }}
+        SHIPMATE_BEHIND: ${{ inputs.behind }}
       run: |
         set -euo pipefail
         # `draft` and `hold` call no `upsert-comment --head`, so this is their read of a head that

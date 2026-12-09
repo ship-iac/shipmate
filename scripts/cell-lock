@@ -120,7 +120,6 @@ from _shipmate import (
     sleep,
     split_errors,
     stacked_through,
-    status_text,
     write_outputs,
     write_retried,
 )
@@ -1679,17 +1678,9 @@ def _verify_auto(repo, head, provenance, digest, env, stack, where, run, pr):
             f"incomplete); {_RETRY}"
         )
     if reason is not None:
-        newer = reason[1]
-        status = status_text(newer.get("status"))
-        plan = f"shipmate plan run {newer['id']} of this pull request"
-        why = (
-            f"{plan} planned after plan run {provenance}, which this auto apply applies; review "
-            "its plan, then comment `shipmate apply`"
-            if status == "completed"
-            else f"{plan} is {status} and newer than plan run {provenance}, which this auto apply "
-            "applies; wait for it to finish, review its plan, then comment `shipmate apply`"
+        raise SystemExit(
+            f"::error::apply aborted for {where}: {ag.newer_plan_text(reason[1], provenance)}"
         )
-        raise SystemExit(f"::error::apply aborted for {where}: {why}")
     # The authorizer's write access can be revoked while a wave waits on an approval.
     reason = az.pusher_reason(repo, authorizer, run=run)
     if reason:

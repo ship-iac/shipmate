@@ -747,23 +747,28 @@ def reason_fence(text, cap=REASON_CAP):
     return fence(text, _fence_of(text), lang="")
 
 
-def held_comment(reason, missing, checks, run_url, head_sha, errors=None, attempt=""):
+def held_comment(reason, missing, checks, run_url, head_sha, errors=None, attempt="", behind=None):
     """The comment of a held gate: marker, header, `🔴 the gate is held` and `provenance`, then
     `reason` (the gate description before its 140-character cut, at most `REASON_CAP`
-    characters) in a plain fence, then one line per cell of `missing` (`{stack, environment}`
-    pairs) linking its plan check, then `FOOTER_HINT`. At most `HELD_CELL_NAMES` cell lines,
-    then a count. The fence shows `reason` verbatim: it can name author-controlled stack paths,
-    and `_md_name`'s mention guard would show as written inside a fence. A cell's state is `no
-    plan summary read`: its plan matrix job did not succeed or the summary download failed. A
-    cell's entry in `errors` (`cell_errors`), `(error, recorded attempt)`, follows its line when
-    the error is not empty: `recorded by attempt <n> of this run` when `<n>` is set and is not
-    `attempt`, this run's attempt, then the error in a plain fence cut at `CELL_ERROR_CAP`."""
+    characters) in a plain fence, then `⏪ the branch conflicts with <base> (update the branch from
+    <base>)` when the behind report `behind` has any `conflict` row, then one line per cell of
+    `missing` (`{stack, environment}` pairs) linking its plan check, then `FOOTER_HINT`. At most
+    `HELD_CELL_NAMES` cell lines, then a count. The fence shows `reason` verbatim: it can name
+    author-controlled stack paths, and `_md_name`'s mention guard would show as written inside a
+    fence. A cell's state is `no plan summary read`: its plan matrix job did not succeed or the
+    summary download failed. A cell's entry in `errors` (`cell_errors`), `(error, recorded
+    attempt)`, follows its line when the error is not empty: `recorded by attempt <n> of this
+    run` when `<n>` is set and is not `attempt`, this run's attempt, then the error in a plain
+    fence cut at `CELL_ERROR_CAP`."""
     errors = errors or {}
     parts = [
         f"{MARKER}\n{header('plan')}",
         f"🔴 the gate is held {provenance(head_sha, run_url)}",
         reason_fence(reason),
     ]
+    if behind and any(r["cause"] == "conflict" for r in behind["cells"]):
+        base = _md_name(behind["base"])
+        parts.append(f"⏪ the branch conflicts with {base} (update the branch from {base})")
     if missing:
         lines = []
         for c in missing[:HELD_CELL_NAMES]:
@@ -1344,6 +1349,7 @@ def _held_main(checks, url):
         os.environ.get("HEAD_SHA", ""),
         cell_errors(os.environ.get("CELL_ERRORS", "cell-errors")),
         os.environ.get("GITHUB_RUN_ATTEMPT", ""),
+        gs.behind_cells(os.environ.get("SHIPMATE_BEHIND", "")),
     )
     with open("held.md", "w", encoding="utf-8") as fh:
         fh.write(body)

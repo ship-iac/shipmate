@@ -910,7 +910,10 @@ PLANS_READ = [
         "&created=%3E%3D2026-11-15T22%3A47%3A48Z&per_page=100&page=1"
     ),
 ]
-WAIT = "Wait for it to finish, review its plan, then comment `shipmate apply`."
+LIVE_TAIL = (
+    "which this auto apply applies; wait for it to finish, review its plan if it published one, "
+    "then comment `shipmate apply`; if it published none, comment `shipmate plan`."
+)
 LISTING_REFUSAL = (
     "::error::auto apply refused: the shipmate plan runs of this pull request could not all be "
     f"listed, so a newer one may exist. {REMEDY}"
@@ -921,7 +924,7 @@ _FAIL = SystemExit("::error::command failed (1): gh api")
 def _live_refusal(status):
     return (
         f"::error::auto apply refused: shipmate plan run {NEWER} of this pull request is "
-        f"{status} and newer than plan run {RUN}. {WAIT}"
+        f"{status} and newer than plan run {RUN}, {LIVE_TAIL}"
     )
 
 
@@ -1194,8 +1197,24 @@ def test_a_completed_newer_shipmate_plan_run_that_planned_refuses(
     plan = dispatched_plan(NEWER, PR_NUMBER, status="completed", conclusion=conclusion)
     assert _refusal(tmp_path, monkeypatch, plans=[plan], jobs={NEWER: plan_jobs(NEWER)}) == (
         f"::error::auto apply refused: shipmate plan run {NEWER} of this pull request planned "
-        f"after plan run {RUN}. Review its plan, then comment `shipmate apply`."
+        f"after plan run {RUN}, which this auto apply applies; review its plan if it published "
+        "one, then comment `shipmate apply`; if it published none, comment `shipmate plan`."
     )
+
+
+def test_the_newer_plan_refusal_is_apply_gates_text(tmp_path, monkeypatch):
+    """Mutation: word the clause inline in place of `ag.newer_plan_text` (the marker is
+    missing and nothing is recorded)."""
+    seen = []
+
+    def text(newer, plan_run):
+        seen.append((newer, plan_run))
+        return "MARKER"
+
+    monkeypatch.setattr(aad.ag, "newer_plan_text", text)
+    plan = dispatched_plan(NEWER, PR_NUMBER)
+    assert _refusal(tmp_path, monkeypatch, plans=[plan]) == "::error::auto apply refused: MARKER."
+    assert seen == [(plan, RUN)]
 
 
 def _completed(conclusion="cancelled"):

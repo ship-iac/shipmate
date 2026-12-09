@@ -1942,6 +1942,43 @@ def test_newer_plan_names_a_counted_run_over_an_incomplete_listing():
     assert ag.newer_plan([], True) is None
 
 
+@pytest.mark.parametrize(
+    ("status", "text"),
+    [
+        (
+            "completed",
+            (
+                "shipmate plan run 9 of this pull request planned after plan run 4, which this "
+                "auto apply applies; review its plan if it published one, then comment "
+                "`shipmate apply`; if it published none, comment `shipmate plan`"
+            ),
+        ),
+        (
+            "in_progress",
+            (
+                "shipmate plan run 9 of this pull request is in progress and newer than plan run "
+                "4, which this auto apply applies; wait for it to finish, review its plan if it "
+                "published one, then comment `shipmate apply`; if it published none, comment "
+                "`shipmate plan`"
+            ),
+        ),
+        (
+            "waiting",
+            (
+                "shipmate plan run 9 of this pull request is waiting and newer than plan run 4, "
+                "which this auto apply applies; wait for it to finish, review its plan if it "
+                "published one, then comment `shipmate apply`; if it published none, comment "
+                "`shipmate plan`"
+            ),
+        ),
+    ],
+)
+def test_newer_plan_text_names_both_remedies(status, text):
+    """Mutations: the fixed remedy `review its plan, then comment `shipmate apply`` (each
+    differs); word the raw status without `status_text` (in_progress differs)."""
+    assert ag.newer_plan_text({"id": 9, "status": status}, "4") == text
+
+
 _OUTSIDE = (
     "the run's jobs are not named under the `shipmate` entry job: it predates the entry point or "
     "its caller is not the published one; push a commit to re-plan; if a run created after the "

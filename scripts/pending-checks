@@ -39,13 +39,16 @@ summary job leaves alone a check an apply has completed, or is completing, since
 over this run's own behind record, which an earlier attempt published, gets its plan check
 anyway. A record from a
 newer plan run refuses before any cell summary is read, so an older run never replaces a newer
-run's checks, whatever its cells hold. That refusal alone exits `NEWER_RUN`: the summary step holds
-the gate on any other failure.
+run's checks, whatever its cells hold. That refusal exits `NEWER_RUN`. Then the detect job's result,
+`SHIPMATE_DETECT_RESULT`, is read: a value that is not a job result refuses.
 
-A run whose evidence `gate-state.evidence_gap` rejects (a plan job that did not succeed, a missing
-or unparseable `SHIPMATE_PLANNED_CELLS` or `SHIPMATE_BEHIND`, or parsed cell summaries that do
-not match it) emits nothing and reads no plan text, with a `::warning::` when that withholds a
-body.
+A run whose evidence `gate-state.evidence_gap` rejects (a detect or plan job that did not succeed,
+a missing or unparseable `SHIPMATE_PLANNED_CELLS` or `SHIPMATE_BEHIND`, or parsed cell summaries
+that do not match it) emits nothing and reads no plan text, with a `::warning::` when that
+withholds a body. When detect did not succeed and the behind report has a row, it then exits
+`WITHHELD`, so the summary step still writes its publish hold: `gate-hold` turns that hold
+`failure` when `summary` fails before its final gate write, so no earlier green stands. The
+summary step holds the gate on any exit but 0, `NEWER_RUN` and `WITHHELD`.
 """
 
 import hashlib
@@ -73,6 +76,8 @@ ag = _load("apply-gate")
 gs = _load("gate-state")
 sc = _load("summary-comment")
 NEWER_RUN = 3
+WITHHELD = 5
+DETECT_RESULTS = ("success", "failure", "cancelled", "skipped")
 EXTERNAL_ID_CAP = 255
 
 
@@ -220,11 +225,23 @@ def published(check_run_lines, app_id, plan_run):
     return {name for name, run in runs.items() if run == this_run}
 
 
+def _detect_result():
+    """`SHIPMATE_DETECT_RESULT`; anything but a job result refuses."""
+    result = os.environ.get("SHIPMATE_DETECT_RESULT", "")
+    if result not in DETECT_RESULTS:
+        raise SystemExit(
+            f"::error::the detect result is missing or unknown (got: '{result}'); "
+            "this run publishes no apply check"
+        )
+    return result
+
+
 def main():
     head = os.environ["SHIPMATE_HEAD_SHA"]
     plan_run = _plan_run()
     lines = pathlib.Path(os.environ["SHIPMATE_CHECK_RUNS"]).read_text(encoding="utf-8").splitlines()
     done = published(lines, os.environ.get("SHIPMATE_APP_ID", ""), plan_run)
+    detect = _detect_result()
     pr = env_pr_number()
     cells = [
         (ag.check_name(cell["stack"], cell["environment"]), cj, cell)
@@ -238,6 +255,7 @@ def main():
     report = gs.behind_cells(os.environ.get("SHIPMATE_BEHIND", ""))
     rows = [] if report is None else report["cells"]
     gap = gs.evidence_gap(
+        detect_result=detect,
         plan_result=os.environ.get("SHIPMATE_PLAN_RESULT", ""),
         planned_cells=os.environ.get("SHIPMATE_PLANNED_CELLS", ""),
         cell_count=len(cells),
@@ -246,6 +264,8 @@ def main():
     if gap:
         if todo or rows:
             print(f"::warning::this run publishes no apply check: {gap}", file=sys.stderr)
+        if detect != "success" and rows:
+            raise SystemExit(WITHHELD)
         return
     action, draft = event_action(), event_draft()
     url = current_run_url()
