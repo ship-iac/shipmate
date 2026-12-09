@@ -65,6 +65,7 @@ _PASS_THROUGH = {
 _STAGES = {
     "lanes": "${{ needs.detect.outputs.lanes }}",
     "levels": "${{ needs.detect.outputs.levels }}",
+    "projections": "${{ needs.detect.outputs.projections }}",
 }
 
 #: `apply-run.yml`'s lock handoff: the cells and both decisions when lane 0's first `entry` locks,
@@ -124,6 +125,7 @@ EXPECTED_LANE_WITH = {
     "keys": "${{ toJSON(matrix.keys) }}",
     "counts": "${{ toJSON(matrix.counts) }}",
     "levels": "${{ inputs.levels }}",
+    "projections": "${{ inputs.projections }}",
     **_CALL_PASS_THROUGH,
     "lock": "${{ inputs.lock }}",
     "reply": "${{ inputs.reply }}",
@@ -132,6 +134,7 @@ EXPECTED_LANE_WITH = {
 #: `lane.yml`'s whole `stage` `with:`.
 EXPECTED_STAGE_WITH = {
     "level_waves": "${{ fromJSON(inputs.levels)[matrix.level] }}",
+    "level_projection": "${{ fromJSON(inputs.projections)[matrix.level] }}",
     "key": "${{ matrix.key }}",
     "n": "${{ matrix.n }}",
     "first": "${{ matrix.first }}",
@@ -162,6 +165,7 @@ EXPECTED_INPUTS = {
     "waves.yml": {
         "lanes": {"required": True, "type": "string"},
         "levels": {"required": True, "type": "string"},
+        "projections": {"required": True, "type": "string"},
         **_REQUIRED,
         **_OPTIONAL,
     },
@@ -170,11 +174,13 @@ EXPECTED_INPUTS = {
         "keys": {"required": True, "type": "string"},
         "counts": {"required": True, "type": "string"},
         "levels": {"required": True, "type": "string"},
+        "projections": {"required": True, "type": "string"},
         **_REQUIRED,
         **_OPTIONAL,
     },
     "stage.yml": {
         "level_waves": {"required": True, "type": "string"},
+        "level_projection": {"required": True, "type": "string"},
         "key": {"required": True, "type": "string"},
         "n": {"required": True, "type": "number"},
         "first": {"required": True, "type": "boolean"},

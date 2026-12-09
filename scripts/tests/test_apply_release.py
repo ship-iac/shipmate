@@ -292,14 +292,14 @@ STAGE_ENTRY = {
         {
             "id": "verify",
             "uses": "$/actions/verify-environments",
-            "with": {"waves-json": "${{ inputs.level_waves }}", "key": _ONE_STAGE},
+            "with": {"waves-json": "${{ inputs.level_projection }}", "key": _ONE_STAGE},
         },
         {
             "id": "snap",
             "uses": "$/actions/apply-snapshot",
             "with": {
                 "head-sha": "${{ inputs.head_sha }}",
-                "waves-json": "${{ inputs.level_waves }}",
+                "waves-json": "${{ inputs.level_projection }}",
                 "key": _ONE_STAGE,
                 **_APP_KEY,
             },

@@ -3,11 +3,12 @@ on:
   workflow_call:
     inputs:
       # One element of detect's `lanes`: its `stages`, `keys` and `counts`; and detect's
-      # `levels`, which each stage's `level` indexes.
+      # `levels` and `projections`, which each stage's `level` indexes.
       stages: { required: true, type: string }
       keys: { required: true, type: string }
       counts: { required: true, type: string }
       levels: { required: true, type: string }
+      projections: { required: true, type: string }
       head_sha: { required: true, type: string }
       runs_on: { required: true, type: string }
       # The version pair the caller's detect job resolved; every cell installs exactly it.
@@ -55,6 +56,7 @@ jobs:
         include: ${{ fromJSON(inputs.stages) }}
     with:
       level_waves: ${{ fromJSON(inputs.levels)[matrix.level] }}
+      level_projection: ${{ fromJSON(inputs.projections)[matrix.level] }}
       key: ${{ matrix.key }}
       n: ${{ matrix.n }}
       first: ${{ matrix.first }}

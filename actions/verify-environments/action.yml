@@ -2,7 +2,7 @@ name: shipmate verify-environments
 description: Refuse an apply run before the given stages apply when a cell would bind a GitHub Environment that does not exist or has no deployment branch policy. Holds no App key; GITHUB_TOKEN lists environments with checks:read plus actions:read, which a private repository needs as well.
 inputs:
   waves-json:
-    description: JSON object mapping each stage key to its cell rows, such as one element of detect's `levels`. Exactly one of `waves-json` and `bindings` is set, else the step refuses.
+    description: JSON object mapping each stage key to its cell rows, such as one element of detect's `projections`. Exactly one of `waves-json` and `bindings` is set, else the step refuses.
     required: false
     default: ""
   bindings:

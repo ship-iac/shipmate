@@ -159,6 +159,7 @@ jobs:
     # An unwritten `empty` reads '', runs `waves` and dies at fromJSON.
     outputs:
       levels: ${{ steps.d.outputs.levels }}
+      projections: ${{ steps.d.outputs.projections }}
       lanes: ${{ steps.d.outputs.lanes }}
       bindings: ${{ steps.d.outputs.bindings }}
       cells: ${{ steps.d.outputs.cells }}
@@ -282,7 +283,7 @@ jobs:
         uses: $/actions/apply-snapshot
         with:
           head-sha: ${{ needs.detect.outputs.head_sha }}
-          waves-json: ${{ fromJSON(needs.detect.outputs.levels)[0] }}
+          waves-json: ${{ fromJSON(needs.detect.outputs.projections)[0] }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
@@ -297,6 +298,7 @@ jobs:
     with:
       lanes: ${{ needs.detect.outputs.lanes }}
       levels: ${{ needs.detect.outputs.levels }}
+      projections: ${{ needs.detect.outputs.projections }}
       head_sha: ${{ needs.detect.outputs.head_sha }}
       runs_on: ${{ inputs.runs_on }}
       tools: ${{ needs.detect.outputs.tools }}

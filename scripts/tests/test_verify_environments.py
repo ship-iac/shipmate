@@ -355,6 +355,19 @@ def test_a_stage_key_the_map_lacks_refuses(tmp_path):
     )
 
 
+def test_the_waves_json_input_names_the_projection():
+    """Mutation: restore `levels` in the description -- red."""
+    assert action_yaml("verify-environments")["inputs"]["waves-json"] == {
+        "description": (
+            "JSON object mapping each stage key to its cell rows, such as one element of "
+            "detect's `projections`. Exactly one of `waves-json` and `bindings` is set, else "
+            "the step refuses."
+        ),
+        "required": False,
+        "default": "",
+    }
+
+
 def test_the_key_input_reaches_the_script():
     """Mutation: rename the step's `SHIPMATE_STAGE_KEY` env -- red."""
     assert action_yaml("verify-environments")["inputs"]["key"] == {

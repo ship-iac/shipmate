@@ -596,6 +596,18 @@ def test_a_stage_key_the_map_lacks_refuses(monkeypatch, tmp_path):
     assert str(exc.value) == _NO_STAGE
 
 
+def test_the_waves_json_input_names_the_projection():
+    """Mutation: restore `levels` in the description -- red."""
+    action = action_yaml(ACTIONS / "apply-snapshot" / "action.yml")
+    assert action["inputs"]["waves-json"] == {
+        "description": (
+            "JSON object mapping each stage key to its cell rows, such as one element of "
+            "detect's `projections`."
+        ),
+        "required": True,
+    }
+
+
 def test_the_key_input_reaches_the_script():
     """Mutation: rename the step's `SHIPMATE_STAGE_KEY` env -- red."""
     action = action_yaml(ACTIONS / "apply-snapshot" / "action.yml")

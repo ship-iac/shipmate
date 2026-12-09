@@ -2,8 +2,10 @@ name: stage
 on:
   workflow_call:
     inputs:
-      # This stage's level, as detect wrote it: a JSON string of its stages' cell rows by key.
+      # This stage's level, as detect wrote it: a JSON string of its stages' cell rows by key, and
+      # its env projection, which every step that reads the level from an env takes.
       level_waves: { required: true, type: string }
+      level_projection: { required: true, type: string }
       key: { required: true, type: string }
       # The stage's run position; `first` marks its level's first stage.
       n: { required: true, type: number }
@@ -93,13 +95,13 @@ jobs:
       - id: verify
         uses: $/actions/verify-environments
         with:
-          waves-json: ${{ inputs.level_waves }}
+          waves-json: ${{ inputs.level_projection }}
           key: ${{ !inputs.first && inputs.key || '' }}
       - id: snap
         uses: $/actions/apply-snapshot
         with:
           head-sha: ${{ inputs.head_sha }}
-          waves-json: ${{ inputs.level_waves }}
+          waves-json: ${{ inputs.level_projection }}
           key: ${{ !inputs.first && inputs.key || '' }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
@@ -170,7 +172,7 @@ jobs:
         uses: $/actions/apply-snapshot
         with:
           head-sha: ${{ inputs.head_sha }}
-          waves-json: ${{ inputs.level_waves }}
+          waves-json: ${{ inputs.level_projection }}
           key: ${{ inputs.key }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}

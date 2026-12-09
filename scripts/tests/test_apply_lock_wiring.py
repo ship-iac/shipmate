@@ -47,7 +47,7 @@ _MATCH_RUN = (
 )
 
 #: Lane 0's first level, the raw string detect wrote, hand-written.
-FIRST_WAVES = "${{ fromJSON(needs.detect.outputs.levels)[0] }}"
+FIRST_WAVES = "${{ fromJSON(needs.detect.outputs.projections)[0] }}"
 NOT_EMPTY = "${{ needs.detect.outputs.empty != 'true' }}"
 APP_KEY = {
     "app-id": "${{ vars.SHIPMATE_APP_ID }}",

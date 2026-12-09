@@ -5,7 +5,7 @@ inputs:
     description: PR head SHA carrying the pending apply checks.
     required: true
   waves-json:
-    description: JSON object mapping each stage key to its cell rows, such as one element of detect's `levels`.
+    description: JSON object mapping each stage key to its cell rows, such as one element of detect's `projections`.
     required: true
   app-id:
     description: shipmate App id (repo/org variable); only checks authored by this App count.

@@ -1638,7 +1638,7 @@ STAGE_COMPLETE = {
             "uses": "$/actions/apply-snapshot",
             "with": {
                 "head-sha": "${{ inputs.head_sha }}",
-                "waves-json": "${{ inputs.level_waves }}",
+                "waves-json": "${{ inputs.level_projection }}",
                 "key": "${{ inputs.key }}",
                 **_APP,
                 "counted": "true",
@@ -1664,7 +1664,7 @@ def test_a_stages_complete_job_writes_its_own_stage_from_its_cells_result():
     """Mutations: drop `needs.entry.outputs.phase != 'refused' &&` from `if:`; drop the
     `!(needs.entry.result == 'cancelled' && needs.entry.outputs.phase == '') &&` clause; drop
     `needs.cell.result == 'cancelled' ||` from it; drop `key` from `resnap`; replace it with
-    `waves-json: ${{ toJSON(fromJSON(inputs.level_waves)[inputs.key]) }}`; `wave-results`
+    `waves-json: ${{ toJSON(fromJSON(inputs.level_projection)[inputs.key]) }}`; `wave-results`
     keyed `L0-W0`; drop `phase`; `continue-on-error: true` on the job; prefix `by-wave` with
     `inputs.by_wave ||`; drop `needs.entry.outputs.by_wave ||` from it."""
     assert workflow_jobs("stage.yml")["complete"] == STAGE_COMPLETE

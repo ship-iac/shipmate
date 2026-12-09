@@ -2,9 +2,10 @@ name: waves
 on:
   workflow_call:
     inputs:
-      # detect's `lanes` and `levels` outputs, unparsed.
+      # detect's `lanes`, `levels` and `projections` outputs, unparsed.
       lanes: { required: true, type: string }
       levels: { required: true, type: string }
+      projections: { required: true, type: string }
       head_sha: { required: true, type: string }
       runs_on: { required: true, type: string }
       # The version pair the caller's detect job resolved; every cell installs exactly it.
@@ -56,6 +57,7 @@ jobs:
       keys: ${{ toJSON(matrix.keys) }}
       counts: ${{ toJSON(matrix.counts) }}
       levels: ${{ inputs.levels }}
+      projections: ${{ inputs.projections }}
       head_sha: ${{ inputs.head_sha }}
       runs_on: ${{ inputs.runs_on }}
       tools: ${{ inputs.tools }}
