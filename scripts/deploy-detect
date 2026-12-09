@@ -35,6 +35,7 @@ from _shipmate import (
     OUTPUT_CAP,
     StackCycle,
     _load,
+    app_check_runs,
     command_data,
     deploy_lock_remedy,
     exit_text,
@@ -470,11 +471,10 @@ def main():
         write_outputs(push=push)
     table = bm.env_config(cells)
     cells = bm.stamp_rows(cells, table, "apply")
-    app_id = os.environ["SHIPMATE_APP_ID"]
     # One listing answers both questions: which cells are already applied, and which plan
     # run each remaining one applies from. A re-plan landing between two reads makes them
     # disagree — the name leaves `completed` and its cell re-queues on the earlier record.
-    lines = ad._check_run_lines(repo, head)
+    lines, app_id = app_check_runs(repo, head, run=ad._run)
     completed = ad.ag.app_done_names(lines, app_id)
     pending = ad.filter_pending(cells, completed)
     refuse_locked(repo, pending, pr_number or 0)

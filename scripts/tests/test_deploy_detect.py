@@ -29,7 +29,11 @@ ac = load_script("apply-complete")
 pc = load_script("patch-checks")
 
 HEAD = "a" * 40
-CHECK_RUNS_URL = f"repos/acme/iac/commits/{HEAD}/check-runs?filter=all&per_page=100"
+#: The counted App listing's path, page `page` appended.
+LISTING_PATH = (
+    f"repos/acme/iac/commits/{HEAD}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page="
+)
+CHECK_RUNS_URL = f"{LISTING_PATH}1"
 LOCKS_URL = "repos/acme/iac/git/matching-refs/shipmate/locks/dev-eu/"
 PULLS_PATH = "repos/o/r/commits/merge123/pulls"
 CLOSED_PATH = "repos/o/r/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100"
@@ -339,6 +343,24 @@ def _cell(stack, env="dev-eu"):
     return {"stack": stack, "environment": env, "workload": ""}
 
 
+def _listing_answer(checks, total, head):
+    """`_run_main`'s answer to a page of `head`'s counted App listing: `checks`, 100 to a page,
+    each page's `total_count` `total` when given, else the number of `checks`; None for any
+    other path."""
+    prefix = LISTING_PATH.replace(HEAD, head)
+
+    def answer(path):
+        if not path.startswith(prefix):
+            return None
+        page = int(path.removeprefix(prefix))
+        count = len(checks) if total is None else total
+        return json.dumps(
+            {"total_count": count, "check_runs": checks[(page - 1) * 100 : page * 100]}
+        )
+
+    return answer
+
+
 def _lock_answer(locks):
     """`_run_main`'s answer to a lock-ref or lock-commit path under its `locks` keyword, None
     for any other path. The cells one holder locks share one commit, as one acquisition's do."""
@@ -436,6 +458,7 @@ def _run_main(
     pull_reads=None,
     runs=None,
     attempt="1",
+    checks_total=None,
 ):
     """main() over the merged pull request's head, with every GitHub and Terramate call
     stubbed. Without `pull_reads`, `_merged_head` is stubbed rather than fed, so the only `gh api`
@@ -468,7 +491,8 @@ def _run_main(
     `attempt` is this run's `GITHUB_RUN_ATTEMPT`, set here because CI runs this suite inside a
     workflow run whose own attempt is in the environment.
 
-    `checks` must carry distinct ids, as GitHub's do; they are served unchanged.
+    `checks` must carry distinct ids, as GitHub's do; `_listing_answer` serves them unchanged,
+    under `checks_total`.
 
     Returns the parsed GITHUB_OUTPUT."""
     out = tmp_path / "out.txt"
@@ -491,6 +515,7 @@ def _run_main(
     # A copy per call, so `_answer` never consumes a parametrized case's own lists.
     runs = {k: list(v) if isinstance(v, list) else v for k, v in (runs or {}).items()}
     lock_answer = _lock_answer(locks)
+    listing = _listing_answer(checks, checks_total, head)
 
     def _run(args):
         # Every terramate call must be stubbed, because CI installs uv alone: a real
@@ -499,7 +524,13 @@ def _run_main(
         path = next(a for a in args if a.startswith("repos/"))
         if urls is not None:
             urls.append(path)
-        return _answer(runs, path) or (pull_reads or {}).get(path) or lock_answer(path) or jsonl
+        return (
+            _answer(runs, path)
+            or (pull_reads or {}).get(path)
+            or lock_answer(path)
+            or listing(path)
+            or jsonl
+        )
 
     _stub_merged_head(monkeypatch, pull_reads, (head, pr_number), _run)
     # `compute_cells` returns (env->workloads map, rows, tree names, unmanaged stacks, reported
@@ -583,7 +614,7 @@ def test_main_refuses_a_malformed_merged_head_before_any_api_read(tmp_path, monk
     is refused before any `gh api` path is requested.
 
     Mutation: delete the `validate_head_sha` call -- `check_runs` refuses instead, with its
-    `head SHA` message. Mutation: move the call after `_check_run_lines` -- the same."""
+    `head SHA` message. Mutation: move the call after `app_check_runs` -- the same."""
     urls = []
     with pytest.raises(SystemExit) as exc_info:
         _run_main(
@@ -850,22 +881,77 @@ def test_main_notice_reports_the_no_op_evidence(tmp_path, monkeypatch, capsys):
     )
 
 
+#: What a deploy that refuses at its check-run listing has written.
+HEAD_ONLY = {
+    "head_sha": HEAD,
+    "pr_number": "7",
+    "push": '{"stacks": ["stacks/app"], "outside": true}',
+}
+
+#: `app_check_runs`' refusal of a row it cannot attribute or read, on `HEAD`.
+UNREADABLE_ROW = (
+    f"::error::the check-run listing on {HEAD} holds a row that is not the shipmate App's or "
+    "has no valid id, name, status or conclusion"
+)
+
+
 def test_a_forged_completed_check_does_not_mark_a_cell_applied(tmp_path, monkeypatch):
     """A completed+success check of the same name from another identity (github-actions, app id
-    15368) must not count the cell as applied. It is also the newer run of that name, so only
-    the App filter keeps the cell in, and main() is what feeds that filter its app id -- so
-    this is the behavioural pin on the threading test_detect_app_scoping only sees
-    structurally."""
-    parsed = _run_main(
-        tmp_path,
-        monkeypatch,
-        cells=[_cell("stacks/app")],
-        checks=[
-            _apply_check("stacks/app", cells=1),
-            _check(name="shipmate / apply / dev-eu / stacks/app", id=2, app={"id": 15368}),
-        ],
-    )
-    assert [c["stack"] for c in wave_cells(parsed)] == ["stacks/app"]
+    15368), newer than the App's pending one, in the App-scoped listing refuses the deploy
+    rather than counting the cell applied, and writes no wave. This is the behavioural pin on
+    the threading test_detect_app_scoping only sees structurally.
+
+    Mutation: drop the `app.id` checks in `app_check_runs` -- `from_app` drops the row and
+    the cell queues."""
+    with pytest.raises(SystemExit) as exc:
+        _run_main(
+            tmp_path,
+            monkeypatch,
+            cells=[_cell("stacks/app")],
+            checks=[
+                _apply_check("stacks/app", cells=1),
+                _check(name="shipmate / apply / dev-eu / stacks/app", id=2, app={"id": 15368}),
+            ],
+        )
+    assert str(exc.value) == UNREADABLE_ROW
+    assert github_outputs(tmp_path / "out.txt") == HEAD_ONLY
+
+
+def test_an_unattributed_newer_check_refuses_the_deploy(tmp_path, monkeypatch):
+    """A newer pending row of the cell's name with no `app` behind an older `success` refuses
+    the deploy and writes no wave: dropped, it would leave the older `success` the newest.
+
+    Mutation: drop the `app.id` checks in `app_check_runs` -- the cell counts as applied and
+    the deploy writes `empty=true`."""
+    newer = _apply_check("stacks/app", cells=1, id=2)
+    del newer["app"]
+    with pytest.raises(SystemExit) as exc:
+        _run_main(
+            tmp_path,
+            monkeypatch,
+            cells=[_cell("stacks/app")],
+            checks=[_check(name="shipmate / apply / dev-eu / stacks/app"), newer],
+        )
+    assert str(exc.value) == UNREADABLE_ROW
+    assert github_outputs(tmp_path / "out.txt") == HEAD_ONLY
+
+
+def test_a_short_listing_refuses_the_deploy(tmp_path, monkeypatch):
+    """A listing that returns fewer rows than its `total_count` refuses and writes no wave:
+    the omitted row can be the newer pending check behind an older `success`.
+
+    Mutation: read `ad._check_run_lines` again -- the cell counts as applied and the deploy
+    writes `empty=true`."""
+    with pytest.raises(SystemExit) as exc:
+        _run_main(
+            tmp_path,
+            monkeypatch,
+            cells=[_cell("stacks/app")],
+            checks=[_check(name="shipmate / apply / dev-eu / stacks/app")],
+            checks_total=2,
+        )
+    assert str(exc.value) == f"::error::the check-run listing on {HEAD} is incomplete"
+    assert github_outputs(tmp_path / "out.txt") == HEAD_ONLY
 
 
 def test_main_emits_the_dag_shape_notice(tmp_path, monkeypatch, capsys):
