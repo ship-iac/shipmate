@@ -1543,9 +1543,11 @@ def test_the_upsert_quiet_inputs_read_doctor_and_build():
 
 def test_the_upsert_step_maps_exactly_these_env_vars():
     """The held render reads the uncut reason and the cells with no plan summary;
-    the head comparison reads `HEAD_SHA`; the moved-head notice reads `HELD`. Mutations: map
-    `SHIPMATE_HOLD_REASON` to `steps.gate.outputs.description` -- the cut text; drop `HEAD_SHA`
-    -- every write skips; drop `HELD` -- the moved-head notice then claims no hold."""
+    the held render's conflict line reads the behind report; the head comparison reads
+    `HEAD_SHA`; the moved-head notice reads `HELD`. Mutations: map `SHIPMATE_HOLD_REASON` to
+    `steps.gate.outputs.description` -- the cut text; drop `SHIPMATE_BEHIND` or bind it to
+    `steps.gate.outputs.behind` -- no conflict line; drop `HEAD_SHA` -- every write skips; drop
+    `HELD` -- the moved-head notice then claims no hold."""
     assert step_by("summary", name="Write the plan comment")["env"] == {
         "GH_TOKEN": "${{ steps.token.outputs.token }}",
         "PR": "${{ inputs.pr-number }}",
@@ -1558,6 +1560,7 @@ def test_the_upsert_step_maps_exactly_these_env_vars():
         "HELD": "${{ steps.hold.outputs.held }}",
         "SHIPMATE_HOLD_REASON": "${{ steps.gate.outputs.reason }}",
         "SHIPMATE_MISSING": "${{ steps.build.outputs.missing }}",
+        "SHIPMATE_BEHIND": "${{ inputs.behind }}",
     }
 
 
@@ -4011,6 +4014,45 @@ def test_main_renders_the_behind_rows(tmp_path, monkeypatch):
     monkeypatch.setenv("SHIPMATE_BEHIND", json.dumps(_BEHIND_REPORT))
     _run_main(tmp_path, monkeypatch, [_cell()])
     assert _ROW_CONFLICT in (tmp_path / "comment.md").read_text(encoding="utf-8").splitlines()
+
+
+_HELD_CONFLICT = "⏪ the branch conflicts with release/1.x (update the branch from release/1.x)\n\n"
+_HELD_ROW_A = f'🔴 stacks/a (dev): no plan summary read <a href="{RUN_URL}">plan</a>\n\n'
+
+
+@pytest.mark.parametrize(
+    ("behind", "line"),
+    [
+        ({**_BEHIND_REPORT, "base": "release/1.x", "cells": _BEHIND_REPORT["cells"][1:]}, True),
+        ({**_BEHIND_REPORT, "base": "release/1.x", "cells": _BEHIND_REPORT["cells"][:2]}, False),
+        (None, False),
+    ],
+    ids=["mixed", "changed-only", "none"],
+)
+def test_held_comment_names_a_reported_conflict_after_the_reason(behind, line):
+    """The reason fills its cap, so a line inside the fence would be cut.
+    Mutations: append the line to `reason` before the fence -- `mixed` red; `is_conflict` in
+    place of `any` -- `mixed` red; a hard-coded `main` -- `mixed` red; draw the line for any
+    row -- `changed-only` red."""
+    body = sc.held_comment("x" * 4000, [_A_DEV], {}, RUN_URL, SHA, behind=behind)
+    assert body == (
+        HEAD
+        + f"🔴 the gate is held {AT}\n\n```\n{'x' * 4000}\n```\n\n"
+        + (_HELD_CONFLICT if line else "")
+        + _HELD_ROW_A
+        + HINT
+    )
+
+
+@pytest.mark.parametrize(("raw", "line"), [(json.dumps(_ONE_CONFLICT), True), ("{", False)])
+def test_main_held_mode_names_a_reported_conflict(tmp_path, monkeypatch, raw, line):
+    """Mutation: drop the `SHIPMATE_BEHIND` read in `_held_main` -- the first case red."""
+    monkeypatch.setenv("SHIPMATE_BEHIND", raw)
+    _held_main(tmp_path, monkeypatch, "held")
+    conflict = "⏪ the branch conflicts with main (update the branch from main)\n\n"
+    assert (tmp_path / "held.md").read_text(encoding="utf-8") == (
+        _HELD_TOP + (conflict if line else "") + f"{_ROW_A_DEV}\n\n" + HINT
+    )
 
 
 #: The auto line for `dev-eu`, and the two sections that carry it, hand-written.
