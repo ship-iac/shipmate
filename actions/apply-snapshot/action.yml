@@ -27,7 +27,7 @@ inputs:
     default: "false"
 outputs:
   by_wave:
-    description: JSON object mapping each stage key snapshotted to the pre-existing apply-check ids of that stage's cells; `{}` for an empty stage.
+    description: JSON object mapping each stage key snapshotted to the pre-existing apply-check ids of that stage's cells; `{}` for an empty stage. Over 120,000 UTF-8 bytes the step refuses and writes none.
     value: ${{ steps.snap.outputs.by_wave }}
   refusal:
     description: The first error of the `::error::` message that failed the step, without the prefix, its lines joined into one; empty when the step raised none. Set although the step fails. Branch-controlled text (it can name a stack path), so a reader passes it through `env:`.

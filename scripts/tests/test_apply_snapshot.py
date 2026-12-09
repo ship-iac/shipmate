@@ -298,7 +298,8 @@ def test_the_action_declares_exactly_these_outputs():
         "by_wave": {
             "description": (
                 "JSON object mapping each stage key snapshotted to the pre-existing "
-                "apply-check ids of that stage's cells; `{}` for an empty stage."
+                "apply-check ids of that stage's cells; `{}` for an empty stage. Over 120,000 "
+                "UTF-8 bytes the step refuses and writes none."
             ),
             "value": "${{ steps.snap.outputs.by_wave }}",
         },

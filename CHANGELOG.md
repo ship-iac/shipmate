@@ -10,6 +10,10 @@ section below names the SHA the release tags.
 
 ## [Unreleased]
 
+### Changed
+
+- **Apply steps read each level's env projection, and every cell list a step reads from one environment variable has a ceiling.** A lane's env-level refuses at detect past 128,000 bytes of its projection, each cell cut to stack, environment, plan run, plan digest and environment binding, instead of its full stage map, so a level holds more cells. Detect refuses an apply run whose lock handoff is over 120,000 bytes; a stage refuses before it releases when its apply-check snapshot is; `shipmate unlock` probes no cell when its queue is. A drift sweep whose tree list is over 120,000 bytes no longer fails its `issues` job: it updates Issues, closes no Issue of a removed cell, and warns (`CONTRACT.md` §Fan-out, `docs/drift.md`).
+
 ### Fixed
 
 - **Every `gh` call the engine's Python scripts make ends within a timeout.** A call is killed after 120 s (900 s for a paginated read, 480 s for an artifact download: `state-save`'s state archive, whose retries share the 480 s, so a download that stalls to its timeout gets no retry, and `shipmate doctor`'s cell summaries, all of which share 600 s) and fails with `gh did not answer within <n> s: <command>`. Every call the engine retries, writes included (the gate status, check run updates, lock holder objects, run cancels), retries a timeout as a transient failure. The `gh` calls in action shell steps are not bounded this way (`docs/troubleshooting.md` §`gh did not answer within <n> s`).

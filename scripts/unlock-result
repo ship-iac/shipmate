@@ -4,7 +4,7 @@ released nothing.
 
 Runs in `unlock.yml`'s `result` job, which checks nothing out. Reads `GITHUB_REPOSITORY`,
 `GITHUB_SERVER_URL`, `GITHUB_RUN_ID`, `COMMENT_ID` (the command comment), `SHIPMATE_ENV`,
-`SHIPMATE_CELLS` (`detect`'s `cells`), `SHIPMATE_DETECT_RESULT` (`detect`'s job result),
+`SHIPMATE_CELLS` (`detect`'s `queue`), `SHIPMATE_DETECT_RESULT` (`detect`'s job result),
 `SHIPMATE_DOWNLOAD_OUTCOME` (the record download step's outcome), `SHIPMATE_RECORDS` (the
 directory the records were downloaded into) and `GH_TOKEN` (`pull-requests: write`).
 
