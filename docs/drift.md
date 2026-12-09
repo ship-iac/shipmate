@@ -18,14 +18,15 @@ its cell. An open `drift` Issue whose title starts with `drift: ` and names no
 stack × environment cell shipmate still manages is closed too, by any sweep
 whatever its query, with a comment that the cell is no longer managed: its
 stack or environment left the repository, or its stack carries no `env/*` tag.
-An Issue titled any other way is never closed. That close runs
-only when the sweep planned the default branch's current head: a re-run of an
-old sweep, or an older sweep finishing after a newer one, leaves those Issues
-open with a notice, and a head it cannot read fails the run. It also runs only
-when the scanned tree's cell list is within 120,000 bytes (below). A sweep that plans
-no cell — every stack deleted or untagged, or a query matching nothing — skips
-the `issues` job and closes nothing, so after deleting or untagging every stack
-close its Issues by hand. The lookup is over open Issues only, so drift that
+An Issue titled any other way is never closed. That close runs only when the
+sweep's tree list, the scanned tree's cell list, is within 120,000 bytes
+(below); past that the sweep reads no head, so a head it cannot read does not
+fail it. Within that, the close runs only when the sweep planned the default
+branch's current head: a re-run of an old sweep, or an older sweep finishing
+after a newer one, leaves those Issues open with a notice, and a head it cannot
+read fails the run. A sweep that plans no cell — every stack deleted or
+untagged, or a query matching nothing — skips the `issues` job and closes
+nothing, so after deleting or untagging every stack close its Issues by hand. The lookup is over open Issues only, so drift that
 returns later opens a fresh Issue rather than reopening the closed one.
 To reach Slack, subscribe GitHub's Slack app
 (`/github subscribe <owner>/<repo> issues workflows`): it posts Issue opens and

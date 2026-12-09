@@ -298,7 +298,8 @@ attempt of a pre-merge apply run whose pull request has not merged, or in a
 merge deploy. A pre-merge apply run that is a re-run, or whose pull request
 reads merged, writes only `success` and held entries, so a check this or an
 earlier attempt released stays `in_progress`; a merge deploy still writes
-`Not run` ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an
+`Not run`. A `complete` whose snapshot refuses writes nothing, so the checks
+stay as they were ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an
 in-progress apply check by hand). Whether a later `auto` run holds a `Not run`
 cell is decided by §`apply_mode: auto`, Attempted cells.
 
@@ -1527,9 +1528,9 @@ stack formatted and its generated code current, or every plan's `detect` fails,
 naming the files.
 
 The stack's open drift Issues close on the next sweep that plans at least one
-cell, planned the default branch's current head, and whose tree list is within
-120,000 bytes, as Issues of a cell no longer managed. A sweep left with no cell skips its
-`issues` job ([`docs/drift.md`](docs/drift.md)), so close them by hand then.
+cell, planned the default branch's current head, and whose tree list, the
+scanned tree's cell list, is within 120,000 bytes, as Issues of a cell no longer
+managed. A sweep left with no cell skips its `issues` job ([`docs/drift.md`](docs/drift.md)), so close them by hand then.
 
 A stack that exists once, such as one in a management account, is a
 single-stack environment, not an unmanaged stack: give it an environment of its
