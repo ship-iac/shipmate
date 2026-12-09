@@ -298,7 +298,8 @@ attempt of a pre-merge apply run whose pull request has not merged, or in a
 merge deploy. A pre-merge apply run that is a re-run, or whose pull request
 reads merged, writes only `success` and held entries, so a check this or an
 earlier attempt released stays `in_progress`; a merge deploy still writes
-`Not run` ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an
+`Not run`. A `complete` whose snapshot refuses writes nothing, so the checks
+stay as they were ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an
 in-progress apply check by hand). Whether a later `auto` run holds a `Not run`
 cell is decided by §`apply_mode: auto`, Attempted cells.
 
@@ -1527,9 +1528,10 @@ stack formatted and its generated code current, or every plan's `detect` fails,
 naming the files.
 
 The stack's open drift Issues close on the next sweep that plans at least one
-cell and planned the default branch's current head, as Issues of a cell no
-longer managed. A sweep left with no cell skips its
-`issues` job ([`docs/drift.md`](docs/drift.md)), so close them by hand then.
+cell, planned the default branch's current head, and whose tree list, the
+scanned tree's cell list, is within 120,000 bytes, as Issues of a cell no longer
+managed. A sweep left with no cell skips its `issues` job
+([`docs/drift.md`](docs/drift.md)), so close them by hand then.
 
 A stack that exists once, such as one in a management account, is a
 single-stack environment, not an unmanaged stack: give it an environment of its
@@ -2502,7 +2504,10 @@ the lock and so prints the holder's `Lock Info:` block when one is held), then
 else. Three outcomes per cell: no lock held and lock released are both green,
 while `could not be determined` fails the cell with an `::error::` and is
 never reported as "no lock held". A cell whose apply check is not pending is not
-in the queue and not reachable by this verb.
+in the queue and not reachable by this verb. A queue whose JSON is more than
+120,000 UTF-8 bytes, what one environment variable carries, probes no cell:
+`detect` refuses with
+`::error::the unlock queue of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so no lock was probed; release these locks out of band; see the state-lock section of docs/troubleshooting.md.`
 
 It needs no IAM change. On an S3 backend with `use_lockfile`, releasing a
 state lock is the same `s3:DeleteObject` on `…/terraform.tfstate.tflock` that taking
@@ -2545,7 +2550,7 @@ verdict line is one of:
   read; see the run.`` When every cell has its record, the reply is the one
   a successful download gives.
 - ``🔴 failed: could not read the unlock queue; see the run.`` when `detect`
-  succeeded and its `cells` output is not a list of cells.
+  succeeded and its `queue` output is not a list of cells.
 - ``🔴 failed: the unlock run failed before probing any cell; see the run.``
   when `detect` failed; no record is read.
 
@@ -4095,12 +4100,27 @@ App key and why a pull request's own code cannot reach it.
   `::error::stage <key> holds <n> cells (> 256); split the change.`; when it
   spans more than 256 lanes:
   `::error::the apply spans <n> lanes (> 256), one per set of cells that order against each other; split the change.`;
-  when one lane's stage map for env-level `<i>` (the `<i>` of its stage keys
-  `L<i>-W<w>`) is more than 128,000 UTF-8 bytes, what one environment variable
-  carries:
-  `::error::lane <k> env-level L<i> holds <n> cells whose stage map is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.`;
-  and when its outputs total more than 500,000 characters:
+  when one lane's env projection for env-level `<i>` (the `<i>` of its stage
+  keys `L<i>-W<w>`) is more than 128,000 UTF-8 bytes, what one environment
+  variable carries. The projection is that level's stage map with each cell cut
+  to its stack, environment, plan run, plan digest and environment binding, the
+  fields its pre-flight and snapshot steps read:
+  `::error::lane <k> env-level L<i> holds <n> cells whose env projection is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.`;
+  on an apply run, when its lock handoff, the run's cells and review decisions,
+  is more than 120,000 UTF-8 bytes: the `lock` job reads its cell list, and a
+  one-lane run's first stage the whole handoff, from one environment variable:
+  `::error::the run's <n> cells make a lock handoff of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`;
+  and when its outputs total more than 500,000 characters, which count each
+  level's full rows and its env projection together (a projection adds about
+  46% of its level's full rows):
   `::error::the outputs for <n> cells total <m> characters (> 500000), past what a job's outputs carry; split the change.`
+- The snapshot of a stage's apply-check ids reaches the steps that release and
+  complete those checks, each cell's `save` among them, in one environment
+  variable. When it is more than 120,000 UTF-8 bytes, the step
+  taking it refuses before writing it, in a stage's `entry` (and its
+  `complete`, which takes it again when `entry` wrote none) or an apply run's
+  `lock`, and none of the stage's cells applies:
+  `::error::the snapshot of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so this step writes no snapshot.`
 - A cell `(stack, env)` runs after these cells of each stack its stack is
   `after`, directly or transitively. "The same environment" below is the
   environment of the cell each step walks from, not only the starting cell's:

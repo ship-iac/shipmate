@@ -20,6 +20,12 @@ outputs:
       lane 0's first level; each element is a JSON string of that pair's
       `{"L<i>-W<w>": [cell row, ...]}` stage map.
     value: "${{ steps.detect.outputs.levels }}"
+  projections:
+    description: >-
+      JSON list parallel to `levels`: each element is the JSON string of the same pair's stage map
+      with each cell row cut to `stack`, `environment`, `plan_run_id`, `plan_sha256` and
+      `env_binding`, the fields the pre-flight and snapshot steps read.
+    value: "${{ steps.detect.outputs.projections }}"
   lanes:
     description: >-
       JSON list of `{lane, of, stages, keys, counts}`, one per lane: its position, the lane count,

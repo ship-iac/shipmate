@@ -191,7 +191,7 @@ def test_the_cell_passes_this_whole_with_block():
     every cell against the wrong environment and fails nothing.
 
     Mutations: `env` deleted, and a `state-path:` key added back; `encryption-key` deleted,
-    and every local-state restore refuses.
+    and every local-state restore refuses; `slug` deleted.
     """
     assert step_using(WF, "drift", "actions/drift-cell")["with"] == {
         "tf-vars": "${{ toJSON(matrix.tf_vars) }}",
@@ -199,6 +199,7 @@ def test_the_cell_passes_this_whole_with_block():
         "consumer-secrets": "${{ secrets.SHIPMATE_SECRETS }}",
         "encryption-key": "${{ secrets.SHIPMATE_ENCRYPTION_KEY }}",
         "stack": "${{ matrix.stack }}",
+        "slug": "${{ matrix.slug }}",
         "env": "${{ matrix.environment }}",
     }
 

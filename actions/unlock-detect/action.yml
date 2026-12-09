@@ -1,5 +1,5 @@
 name: shipmate unlock-detect
-description: Emits the flat queue of one environment's cells whose apply check is still pending, for the unlock job's matrix. Reads the job's GITHUB_TOKEN, which needs actions:read, checks:read and contents:read.
+description: Emits the flat queue of one environment's cells whose apply check is still pending, for the unlock job's matrix; a `queue` over 120,000 UTF-8 bytes refuses before any output is written. Reads the job's GITHUB_TOKEN, which needs actions:read, checks:read and contents:read.
 inputs:
   environment:
     description: Target environment, e.g. dev-eu. Empty refuses.
@@ -18,6 +18,7 @@ inputs:
     default: ""
 outputs:
   cells: { description: "The unlock queue as a flat JSON array, [] when it is empty, never the empty string.", value: "${{ steps.d.outputs.cells }}" }
+  queue: { description: "cells cut to stack, environment and env_binding, in the same order; [] when it is empty.", value: "${{ steps.d.outputs.queue }}" }
 runs:
   using: composite
   steps:

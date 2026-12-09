@@ -63,6 +63,7 @@ from _shipmate import (
     other_live_plan_run,
     run,
     run_annotated,
+    stack_slug,
     status_text,
     validate_head_sha,
 )
@@ -147,7 +148,7 @@ def _uploaded(repo, rid, what, failed):
         return f"the artifacts of {what} could not be listed"
     names = {a.get("name") for a in artifacts}
     for c in failed:
-        slug = c["stack"].replace("/", "-")
+        slug = stack_slug(c["stack"])
         for kind in ("plan", "cell-summary"):
             if (name := f"{kind}.{c['environment']}.{slug}") in names:
                 return f"{what} already uploaded {name}"

@@ -68,8 +68,8 @@ def given_bindings(raw):
 
 def selected_bindings():
     """The bindings to verify: `SHIPMATE_BINDINGS`'s (`given_bindings`) or those of the stage
-    map `SHIPMATE_WAVES_JSON` narrowed to `SHIPMATE_STAGE_KEY`. Refuses unless exactly one of
-    the two is set."""
+    map `SHIPMATE_WAVES_JSON` narrowed to `SHIPMATE_STAGE_KEY`, refusing a map without
+    `SHIPMATE_STAGE`'s cells (`selected_stage`). Refuses unless exactly one of the two is set."""
     raw_waves = os.environ.get("SHIPMATE_WAVES_JSON", "")
     raw_bindings = os.environ.get("SHIPMATE_BINDINGS", "")
     if bool(raw_waves) == bool(raw_bindings):
@@ -80,14 +80,8 @@ def selected_bindings():
         )
     if raw_bindings:
         return given_bindings(raw_bindings)
-    try:
-        waves = json.loads(raw_waves)
-    except ValueError as exc:
-        raise SystemExit(
-            f"::error::the wave matrices did not parse as JSON ({exc}), so no "
-            "environment could be checked; refusing to apply."
-        ) from exc
-    return required_bindings(selected_stage(waves, os.environ.get("SHIPMATE_STAGE_KEY", "")))
+    key, stage = os.environ.get("SHIPMATE_STAGE_KEY", ""), os.environ.get("SHIPMATE_STAGE", "")
+    return required_bindings(selected_stage(raw_waves, key, stage))
 
 
 def existing_names(listing):

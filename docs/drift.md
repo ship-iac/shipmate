@@ -18,14 +18,17 @@ its cell. An open `drift` Issue whose title starts with `drift: ` and names no
 stack × environment cell shipmate still manages is closed too, by any sweep
 whatever its query, with a comment that the cell is no longer managed: its
 stack or environment left the repository, or its stack carries no `env/*` tag.
-An Issue titled any other way is never closed. That close runs
-only when the sweep planned the default branch's current head: a re-run of an
-old sweep, or an older sweep finishing after a newer one, leaves those Issues
-open with a notice, and a head it cannot read fails the run. A sweep that plans
-no cell — every stack deleted or untagged, or a query matching nothing — skips
-the `issues` job and closes nothing, so after deleting or untagging every stack
-close its Issues by hand. The lookup is over open Issues only, so drift that
-returns later opens a fresh Issue rather than reopening the closed one.
+An Issue titled any other way is never closed. That close runs only when the
+sweep's tree list, the scanned tree's cell list, is within 120,000 bytes
+(below); past that the sweep reads no head, so a head it cannot read does not
+fail it. Within that, the close runs only when the sweep planned the default
+branch's current head: a re-run of an old sweep, or an older sweep finishing
+after a newer one, leaves those Issues open with a notice, and a head it cannot
+read fails the run. A sweep that plans no cell — every stack deleted or
+untagged, or a query matching nothing — skips the `issues` job and closes
+nothing, so after deleting or untagging every stack close its Issues by hand.
+The lookup is over open Issues only, so drift that returns later opens a fresh
+Issue rather than reopening the closed one.
 To reach Slack, subscribe GitHub's Slack app
 (`/github subscribe <owner>/<repo> issues workflows`): it posts Issue opens and
 closes and workflow runs, not an update to an Issue that stays open.
@@ -140,10 +143,14 @@ and so do a pull request's plan and a merge deploy's `warm` legs beside them,
 so stagger the drift files' crons.
 
 Splitting does not lift the tree's own ceiling. Every sweep hands drift-issues
-the full tree's cell list in one environment variable. Past about 2,000 cells
-(128 KiB, Linux's per-string limit) every sweep's `issues` job fails at its
-"Upsert / close drift issues" step before the script starts, after every cell
-has planned.
+the full tree's cell list in one environment variable. Past 120,000 bytes, about
+1,200 cells at 60-byte stack paths, the sweep still opens, updates and resolves
+its cells' Issues but closes no Issue of a cell that is no longer managed.
+`detect` warns `the scanned tree's cell list is <m> bytes (> 120000), past what
+one environment variable carries, so drift-issues closes no Issue of a cell that
+is no longer managed`, and `issues` warns `the scanned tree's cell list is over
+120000 bytes, past what one environment variable carries, so no Issue of a cell
+that is no longer managed was closed`. Close those Issues by hand.
 
 ## Scoping a sweep
 

@@ -35,9 +35,14 @@ released, so none of them may make `env` unable to unlock.
 
 No review decision is read because an approval reviews a diff and unlock
 applies none — the run-time half of the decision `scripts/authorize` already
-made at comment time. `cells` is written even for an empty queue, as `[]`,
+made at comment time. `cells` and `queue` are written even for an empty queue, as `[]`,
 because the unlock job's `strategy.matrix.include` is `fromJSON(cells)` and
 `fromJSON('')` is an error.
+
+`queue` is `cells` cut to `stack`, `environment` and `env_binding`, in the same order: the
+environment pre-flight reads it from one environment variable, and `unlock-result` matches each
+leg's record to it by index. A queue over `CELLS_ENV_LIMIT` bytes refuses before any output is
+written, and its refusal does not prescribe splitting a pull request, for the reason above.
 """
 
 import json
@@ -87,7 +92,18 @@ def main():
     )
     if not pending:
         print(f"::warning::{empty_queue(env)}")
-    write_outputs(cells=json.dumps(pending))
+    queue = json.dumps(
+        [{k: c[k] for k in ("stack", "environment", "env_binding")} for c in pending]
+    )
+    size = ad.wv.oversized(queue, ad.wv.CELLS_ENV_LIMIT)
+    if size is not None:
+        raise SystemExit(
+            f"::error::the unlock queue of {len(pending)} cells is {size} bytes "
+            f"(> {ad.wv.CELLS_ENV_LIMIT}), past what one environment variable carries, so no "
+            "lock was probed; release these locks out of band; see the state-lock section of "
+            "docs/troubleshooting.md."
+        )
+    write_outputs(cells=json.dumps(pending), queue=queue)
 
 
 if __name__ == "__main__":

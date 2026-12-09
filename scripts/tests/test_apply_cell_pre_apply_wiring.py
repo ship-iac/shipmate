@@ -91,6 +91,8 @@ def test_the_cell_checks_first_and_refuses_through_apply_cell():
     refuses as not listed); drop apply-cell's `if:` (a failed check skips
     apply-cell and the cell reports no blocked reason); drop its `!cancelled() &&`; pass
     `steps.pre-apply.conclusion`; drop the refusal input (the blocked reason names no cause);
+    drop `slug:` from apply-cell's `with:`, or pass `inputs.stack` (the cell's artifacts and state
+    key lose their name);
     drop `contents: read`, `pull-requests: read` or `checks: read` from `cell.yml`'s `apply`
     permissions, or from `stage.yml`'s `cell`, which caps it (a read 403s and every pre-merge
     cell refuses)."""
@@ -101,15 +103,26 @@ def test_the_cell_checks_first_and_refuses_through_apply_cell():
         apply["permissions"],
         steps[1],
         cell.get("if"),
-        {k: v for k, v in cell["with"].items() if k.startswith("pre-apply")},
+        cell["with"],
     )
     expected = (
         PERMISSIONS,
         WAVE_VERIFY,
         "${{ !cancelled() && (success() || steps.pre-apply.outcome == 'failure') }}",
         {
+            "tf-vars": "${{ toJSON(fromJSON(inputs.cell).tf_vars) }}",
+            "github-vars": "${{ toJSON(vars) }}",
+            "consumer-secrets": "${{ secrets.SHIPMATE_SECRETS }}",
+            "stack": "${{ inputs.stack }}",
+            "slug": "${{ fromJSON(inputs.cell).slug }}",
+            "env": "${{ inputs.environment }}",
+            "plan-run-id": "${{ fromJSON(inputs.cell).plan_run_id }}",
+            "plan-sha256": "${{ fromJSON(inputs.cell).plan_sha256 }}",
+            "encryption-key": "${{ secrets.SHIPMATE_ENCRYPTION_KEY }}",
             "pre-apply-outcome": "${{ steps.pre-apply.outcome }}",
             "pre-apply-refusal": "${{ steps.pre-apply.outputs.refusal }}",
+            "deploy": "${{ inputs.deploy }}",
+            "auto": "${{ inputs.auto }}",
         },
     )
     assert found == expected

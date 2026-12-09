@@ -292,15 +292,20 @@ STAGE_ENTRY = {
         {
             "id": "verify",
             "uses": "$/actions/verify-environments",
-            "with": {"waves-json": "${{ inputs.level_waves }}", "key": _ONE_STAGE},
+            "with": {
+                "waves-json": "${{ inputs.level_projection }}",
+                "key": _ONE_STAGE,
+                "stage": "${{ inputs.key }}",
+            },
         },
         {
             "id": "snap",
             "uses": "$/actions/apply-snapshot",
             "with": {
                 "head-sha": "${{ inputs.head_sha }}",
-                "waves-json": "${{ inputs.level_waves }}",
+                "waves-json": "${{ inputs.level_projection }}",
                 "key": _ONE_STAGE,
+                "stage": "${{ inputs.key }}",
                 **_APP_KEY,
             },
         },
@@ -323,10 +328,10 @@ STAGE_ENTRY = {
 def test_a_stages_entry_guards_preflights_and_releases_by_exact_name():
     """Mutations: move `releasing` after the release step; swap the `||` operands of the
     `phase` output; release `by-wave: ${{ toJSON(fromJSON(steps.snap.outputs.by_wave)[inputs.key])
-    }}`; drop `key` from the snapshot; `inputs.n > 1` on the guard; restore the job's
-    `if: ${{ inputs.n > 0 || inputs.by_wave == '' }}`; `if: ${{ inputs.by_wave == '' }}` on the
-    snapshot step; move `handoff` before `mark`; drop the `run_attempt` clause from `acquire`;
-    drop `cells` from `acquire`; `runs-on: ubuntu-slim`; omit `steps.handoff.outputs.refusal` or
-    `steps.verify.outputs.refusal` from `refusal`; drop its `startsWith(inputs.lock, '{')` gate;
-    `deploy: ${{ inputs.deploy == true }}` on `handoff`."""
+    }}`; drop `key` from the snapshot; drop `stage` from the snapshot; `inputs.n > 1` on the
+    guard; restore the job's `if: ${{ inputs.n > 0 || inputs.by_wave == '' }}`;
+    `if: ${{ inputs.by_wave == '' }}` on the snapshot step; move `handoff` before `mark`; drop
+    the `run_attempt` clause from `acquire`; drop `cells` from `acquire`; `runs-on: ubuntu-slim`;
+    omit `steps.handoff.outputs.refusal` or `steps.verify.outputs.refusal` from `refusal`; drop its
+    `startsWith(inputs.lock, '{')` gate; `deploy: ${{ inputs.deploy == true }}` on `handoff`."""
     assert workflow_jobs("stage.yml")["entry"] == STAGE_ENTRY

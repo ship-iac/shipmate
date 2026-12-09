@@ -558,18 +558,55 @@ _ENV_CHARSET = (
 
 
 def _long_targeted(monkeypatch, tmp_path, length):
-    """A targeted apply of two cells whose stack names are `length` characters long."""
-    # These one-level cells would trip the per-level limit `test_waves` pins before the cap.
-    monkeypatch.setattr(ad.wv, "ENV_STRING_LIMIT", 10**6)
-    stacks = [f"stacks/{c * length}" for c in "ab"]
+    """A targeted apply of two cells, each carrying `length` characters of `tf_vars`, a full-row
+    field that reaches neither `projections` nor `cells`."""
+    stacks = ["stacks/a", "stacks/b"]
+    pad = {"vars": {"TF_VAR_pad": "v" * length}}
+    out = _apply_env(
+        monkeypatch, tmp_path, table={"layout": "folder", "environments": {"dev-eu": pad}}
+    )
+    _stub_apply(monkeypatch, {s: set() for s in stacks}, [_apply_check(s, cells=2) for s in stacks])
+    return out
+
+
+def _long_named(monkeypatch, tmp_path, handoff):
+    """A targeted apply of two cells, one stack name padded so the lock handoff, `cells` plus the
+    50 bytes of its `APPROVED` wrapper, is `handoff` bytes."""
+    short = [
+        {"stack": "stacks/a", "environment": "dev-eu"},
+        {"stack": "s/", "environment": "dev-eu"},
+    ]
+    stacks = ["stacks/a", "s/" + "x" * (handoff - 50 - len(json.dumps(short)))]
     out = _apply_env(monkeypatch, tmp_path)
     _stub_apply(monkeypatch, {s: set() for s in stacks}, [_apply_check(s, cells=2) for s in stacks])
     return out
 
 
+def test_main_writes_a_lock_handoff_at_the_env_limit(monkeypatch, tmp_path):
+    """Mutation: `>=` in the handoff check -- refuses, red."""
+    out = _long_named(monkeypatch, tmp_path, 120_000)
+    ad.main()
+    assert len(github_outputs(out)["cells"]) == 119_950
+
+
+def test_main_refuses_a_lock_handoff_over_the_env_limit_before_any_output(monkeypatch, tmp_path):
+    """`cells` is 119,951 bytes, under the limit. Mutations: measure `stages["cells"]` instead of
+    the handoff -- passes, red; drop the check from `main` -- red; check after `write_outputs` --
+    the outputs exist, red."""
+    out = _long_named(monkeypatch, tmp_path, 120_001)
+    with pytest.raises(SystemExit) as exc:
+        ad.main()
+    assert str(exc.value) == (
+        "::error::the run's 2 cells make a lock handoff of 120001 bytes (> 120000), past what one "
+        "environment variable carries; split the change across pull requests."
+    )
+    assert not out.exists()
+    assert not pathlib.Path(os.environ["SHIPMATE_REPORT_PATH"]).exists()
+
+
 def test_main_writes_stage_outputs_under_the_output_cap(monkeypatch, tmp_path):
     """Mutation: `OUTPUT_CAP = 400_000` -- refuses, red."""
-    out = _long_targeted(monkeypatch, tmp_path, 117_000)
+    out = _long_targeted(monkeypatch, tmp_path, 234_000)
     ad.main()
     lanes = json.loads(github_outputs(out)["lanes"])
     assert [lane["counts"] for lane in lanes] == [[2]]
@@ -578,11 +615,11 @@ def test_main_writes_stage_outputs_under_the_output_cap(monkeypatch, tmp_path):
 def test_main_refuses_outputs_over_the_cap_before_the_report(monkeypatch, tmp_path):
     """Mutation: drop the cap check -- no refusal, red. Mutation: write the report before the
     outputs -- the report exists, red."""
-    out = _long_targeted(monkeypatch, tmp_path, 130_000)
+    out = _long_targeted(monkeypatch, tmp_path, 260_000)
     with pytest.raises(SystemExit) as exc:
         ad.main()
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 521060 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 521596 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert not out.exists()
@@ -680,6 +717,7 @@ def test_main_wires_the_tag_map_into_the_cells(tmp_path, monkeypatch):
             "tf_vars": {},
             "config_path": "apply",
             "env_binding": "dev-eu-apply",
+            "slug": "stacks-app",
             "plan_run_id": "42",
             "plan_sha256": PLAN_SHA,
         }
@@ -976,9 +1014,14 @@ def test_main_writes_the_whole_output_file_verbatim(monkeypatch, tmp_path):
         'levels=["{\\"L0-W0\\": [{\\"stack\\": \\"stacks/app\\", \\"environment\\": '
         '\\"dev-eu\\", \\"workload\\": \\"app\\", \\"role_arn\\": \\"\\", '
         '\\"cred_region\\": \\"\\", \\"tf_vars\\": {}, \\"config_path\\": \\"apply\\", '
-        '\\"env_binding\\": \\"dev-eu-apply\\", \\"plan_run_id\\": \\"42\\", '
+        '\\"env_binding\\": \\"dev-eu-apply\\", \\"slug\\": \\"stacks-app\\", '
+        '\\"plan_run_id\\": \\"42\\", '
         '\\"plan_sha256\\": \\"dddddddddddddddd'
         'dddddddddddddddddddddddddddddddddddddddddddddddd\\"}]}"]\n'
+        'projections=["{\\"L0-W0\\": [{\\"stack\\": \\"stacks/app\\", \\"environment\\": '
+        '\\"dev-eu\\", \\"plan_run_id\\": \\"42\\", \\"plan_sha256\\": '
+        '\\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\\", '
+        '\\"env_binding\\": \\"dev-eu-apply\\"}]}"]\n'
         'bindings=["dev-eu-apply"]\n'
         'cells=[{"stack": "stacks/app", "environment": "dev-eu"}]\n'
         "empty=false\n"

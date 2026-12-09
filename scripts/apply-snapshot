@@ -12,7 +12,8 @@ found the cell behind the base, published after detect is not this run's to comp
 older plan's unfinished duplicate is superseded by this apply.
 Every job that runs it holds the App key and checks out no repository content, so no branch
 content runs beside the key. `by_wave` slices the snapshot per stage, so each stage's checks
-are flipped right before that stage.
+are flipped right before that stage. Its readers take it from one environment variable, so a
+`by_wave` over `waves.CELLS_ENV_LIMIT` UTF-8 bytes refuses before it is written.
 """
 
 import json
@@ -22,6 +23,7 @@ import sys
 from _shipmate import _load, decoded, is_pr_number, run_annotated, selected_stage, write_outputs
 
 ag = _load("apply-gate")
+wv = _load("waves")
 
 
 def snapshot(waves, check_runs, app_id):
@@ -99,17 +101,28 @@ def by_wave(waves, snap):
 
 def main():
     """Write output `by_wave` to `GITHUB_OUTPUT`, from `SHIPMATE_WAVES_JSON`,
-    `SHIPMATE_APP_ID` (an empty one refuses first), the check runs on stdin, and
-    `SHIPMATE_STAGE_KEY`, which narrows the waves to one stage when set (`selected_stage`)."""
+    `SHIPMATE_APP_ID` (an empty one refuses first), the check runs on stdin, `SHIPMATE_STAGE_KEY`,
+    which narrows the waves to one stage when set, and `SHIPMATE_STAGE`, the calling stage, whose
+    cells the waves must hold (`selected_stage`)."""
     app_id = os.environ["SHIPMATE_APP_ID"]
     # Refuses an empty id before the waves or the listing are parsed, so a misconfiguration is
     # reported first.
     ag.from_app([], app_id)
     waves = selected_stage(
-        json.loads(os.environ["SHIPMATE_WAVES_JSON"]), os.environ.get("SHIPMATE_STAGE_KEY", "")
+        os.environ["SHIPMATE_WAVES_JSON"],
+        os.environ.get("SHIPMATE_STAGE_KEY", ""),
+        os.environ.get("SHIPMATE_STAGE", ""),
     )
     snap = snapshot(waves, ag.parse_jsonl(sys.stdin), app_id)
-    write_outputs(by_wave=json.dumps(by_wave(waves, snap)))
+    text = json.dumps(by_wave(waves, snap))
+    size = wv.oversized(text, wv.CELLS_ENV_LIMIT)
+    if size is not None:
+        raise SystemExit(
+            f"::error::the snapshot of {len(snap)} cells is {size} bytes "
+            f"(> {wv.CELLS_ENV_LIMIT}), past what one environment variable carries, so this "
+            "step writes no snapshot."
+        )
+    write_outputs(by_wave=text)
 
 
 if __name__ == "__main__":

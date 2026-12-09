@@ -33,6 +33,7 @@ inputs:
     default: ""
 outputs:
   levels: { description: "JSON list, one element per populated (lane, env-level) pair, lane-major, so element 0 is lane 0's first level; each element is a JSON string of that pair's `{\"L<i>-W<w>\": [cell row, ...]}` stage map. A targeted apply has one level.", value: "${{ steps.d.outputs.levels }}" }
+  projections: { description: "JSON list parallel to `levels`: each element is the JSON string of the same pair's stage map with each cell row cut to `stack`, `environment`, `plan_run_id`, `plan_sha256` and `env_binding`, the fields the pre-flight and snapshot steps read.", value: "${{ steps.d.outputs.projections }}" }
   lanes: { description: "JSON list of `{lane, of, stages, keys, counts}`, one per lane: its position, the lane count, its `{key, n, level, first}` stages in run order (`n` its position in the lane, `level` its index into `levels`, `first` whether it is the first stage of its env-level in the lane), and its stage keys and cell counts in run order.", value: "${{ steps.d.outputs.lanes }}" }
   bindings: { description: "JSON list of the sorted distinct GitHub Environments the cells of the run's first env-level bind, across lanes.", value: "${{ steps.d.outputs.bindings }}" }
   cells: { description: "JSON list of every cell's `{stack, environment}`, in run order.", value: "${{ steps.d.outputs.cells }}" }

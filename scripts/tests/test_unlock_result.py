@@ -111,6 +111,20 @@ def test_released_cells_are_listed_with_their_lock_ids(gh, tmp_path):
     )
 
 
+def test_a_three_field_queue_replies_as_full_rows_do(gh, monkeypatch, tmp_path):
+    """`unlock.yml` hands `detect`'s `queue`, rows cut to `stack`, `environment` and
+    `env_binding`. Mutation: make `cell_names` refuse a row with a key past the two it keeps
+    (the reply reads the queue as unreadable)."""
+    posts, _ = gh
+    queue = [{**c, "env_binding": "dev-eu-apply"} for c in _CELLS]
+    monkeypatch.setenv("SHIPMATE_CELLS", json.dumps(queue))
+    _records(tmp_path, "released", "none", "released")
+    ur.main()
+    assert posts == _post(
+        "notice", f"released 2 state lock(s) in dev-eu: stacks/app ({_ID}), stacks/dns ({_ID})."
+    )
+
+
 def test_every_probed_cell_without_a_lock_is_a_notice(gh, tmp_path):
     """Mutation: return the released list for an all-`none` run (`released 0 state lock`)."""
     posts, _ = gh

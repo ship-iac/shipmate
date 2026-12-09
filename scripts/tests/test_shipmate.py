@@ -15,6 +15,7 @@ from _shipmate import (
     PLAN_CELL_SKEW,
     GhTimeout,
     Refused,
+    _load,
     _run,
     approval_rules,
     cell_names,
@@ -43,6 +44,8 @@ from _shipmate import (
     review_count,
     run,
     run_annotated,
+    selected_stage,
+    stack_slug,
     status_text,
     utf8_output,
     validate_head_sha,
@@ -1448,3 +1451,73 @@ def test_run_doubles_take_runs_keywords():
         "timeout": (inspect.Parameter.KEYWORD_ONLY, None),
     }
     assert [keywords(run), keywords(Gh()), keywords(_JobsRun())] == [want] * 3
+
+
+#: A level map whose first stage holds no cell.
+_LEVEL = {"L0-W0": [], "L0-W1": [{"stack": "a", "environment": "dev"}]}
+
+
+@pytest.mark.parametrize("raw", ["", "not json"], ids=["empty", "unparseable"])
+def test_selected_stage_refuses_text_that_does_not_parse(raw):
+    """Mutation: let the parse error escape -- a `JSONDecodeError` in place of the refusal, red."""
+    with pytest.raises(SystemExit) as exc:
+        selected_stage(raw, "", "")
+    assert str(exc.value) == (
+        "::error::the wave matrices did not parse as JSON (Expecting value: line 1 column 1 "
+        "(char 0)), so no cell could be checked; refusing to apply."
+    )
+
+
+@pytest.mark.parametrize("raw", ["{}", "[]", "null", '["L0-W0"]'])
+def test_selected_stage_refuses_anything_but_a_non_empty_object(raw):
+    """Mutation: drop the refusal -- `{}` returns `{}`, red."""
+    with pytest.raises(SystemExit) as exc:
+        selected_stage(raw, "", "")
+    assert str(exc.value) == (
+        "::error::the wave matrices hold no stage, so no cell could be checked; this is a "
+        "malformed hand-off rather than an empty run; refusing to apply."
+    )
+
+
+@pytest.mark.parametrize("stage", ["L0-W9", "L0-W0"], ids=["absent", "empty"])
+def test_selected_stage_refuses_a_calling_stage_without_a_cell(stage):
+    """Mutation: test `stage in waves` alone -- the `empty` case passes, red."""
+    with pytest.raises(SystemExit) as exc:
+        selected_stage(json.dumps(_LEVEL), "", stage)
+    assert str(exc.value) == (
+        f"::error::stage `{stage}` holds no cell in the wave matrices, so it cannot be checked; "
+        "this is a malformed hand-off rather than an empty run; refusing to apply."
+    )
+
+
+def test_selected_stage_keeps_an_empty_stage_other_than_the_calling_one():
+    """The first-stage and `lock` forms: no `stage`, or one that holds a cell. Mutation: refuse
+    any empty stage of the map -- red."""
+    assert selected_stage(json.dumps(_LEVEL), "", "") == _LEVEL
+    assert selected_stage(json.dumps(_LEVEL), "", "L0-W1") == _LEVEL
+    assert selected_stage(json.dumps(_LEVEL), "L0-W1", "L0-W1") == {"L0-W1": _LEVEL["L0-W1"]}
+
+
+@pytest.mark.parametrize(
+    ("stack", "slug"),
+    [("stacks/app/eu", "stacks-app-eu"), ("stacks/app", "stacks-app"), (".", ".")],
+)
+def test_stack_slug_turns_each_slash_into_a_dash(stack, slug):
+    """Mutation: `replace("/", "_")` -- red."""
+    assert stack_slug(stack) == slug
+
+
+def test_the_artifact_and_state_names_build_from_the_stack_slug():
+    """The plan artifact, the state key prefix and `state-handoff`'s artifact name. Mutation:
+    `replace("/", "_")` -- red."""
+    slug = stack_slug("stacks/app")
+    found = (
+        f"plan.dev-eu.{slug}",
+        f"state/{slug}/dev-eu/",
+        _load("state-handoff").artifact_name("dev-eu", slug, 1),
+    )
+    assert found == (
+        "plan.dev-eu.stacks-app",
+        "state/stacks-app/dev-eu/",
+        "state.dev-eu.stacks-app.1",
+    )

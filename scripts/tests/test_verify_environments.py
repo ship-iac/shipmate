@@ -355,6 +355,19 @@ def test_a_stage_key_the_map_lacks_refuses(tmp_path):
     )
 
 
+def test_the_waves_json_input_names_the_projection():
+    """Mutation: restore `levels` in the description -- red."""
+    assert action_yaml("verify-environments")["inputs"]["waves-json"] == {
+        "description": (
+            "JSON object mapping each stage key to its cell rows, such as one element of "
+            "detect's `projections`. Exactly one of `waves-json` and `bindings` is set, else "
+            "the step refuses."
+        ),
+        "required": False,
+        "default": "",
+    }
+
+
 def test_the_key_input_reaches_the_script():
     """Mutation: rename the step's `SHIPMATE_STAGE_KEY` env -- red."""
     assert action_yaml("verify-environments")["inputs"]["key"] == {
@@ -441,3 +454,113 @@ def test_the_bindings_input_reaches_the_script():
     assert (inputs["waves-json"]["required"], inputs["waves-json"]["default"]) == (False, "")
     step = next(s for s in action_steps("verify-environments") if s.get("id") == "verify")
     assert step["env"]["SHIPMATE_BINDINGS"] == "${{ inputs.bindings }}"
+
+
+def _selected(monkeypatch, raw, stage=""):
+    """`selected_bindings` over the stage map `raw`, called by `stage`."""
+    monkeypatch.setenv("SHIPMATE_WAVES_JSON", raw)
+    monkeypatch.setenv("SHIPMATE_BINDINGS", "")
+    monkeypatch.setenv("SHIPMATE_STAGE_KEY", "")
+    monkeypatch.setenv("SHIPMATE_STAGE", stage)
+    return vf.selected_bindings()
+
+
+#: `L0-W0` holds no cell; `L0-W1` binds `prod-apply`.
+_LEVEL = {
+    "L0-W0": [],
+    "L0-W1": [{"stack": "b", "environment": "prod", "env_binding": "prod-apply"}],
+}
+_NO_STAGE_MAP = (
+    "::error::the wave matrices hold no stage, so no cell could be checked; this is a "
+    "malformed hand-off rather than an empty run; refusing to apply."
+)
+
+
+@pytest.mark.parametrize(
+    ("raw", "stage", "refusal"),
+    [
+        (
+            "",
+            "L0-W0",
+            (
+                "::error::the pre-flight takes exactly one of the wave matrices and the binding "
+                "list, and got neither; this is a malformed hand-off; refusing to apply."
+            ),
+        ),
+        ("{}", "", _NO_STAGE_MAP),
+        (
+            json.dumps(_LEVEL),
+            "L0-W9",
+            (
+                "::error::stage `L0-W9` holds no cell in the wave matrices, so it cannot be "
+                "checked; this is a malformed hand-off rather than an empty run; refusing to apply."
+            ),
+        ),
+        (
+            json.dumps(_LEVEL),
+            "L0-W0",
+            (
+                "::error::stage `L0-W0` holds no cell in the wave matrices, so it cannot be "
+                "checked; this is a malformed hand-off rather than an empty run; refusing to apply."
+            ),
+        ),
+    ],
+    ids=["empty", "no-stage", "absent-stage", "empty-stage"],
+)
+def test_a_stage_map_without_the_calling_stage_refuses(monkeypatch, raw, stage, refusal):
+    """`empty` is a control: the exactly-one refusal fires before `selected_stage`. Mutations:
+    drop `selected_stage`'s `{}` refusal -- `no-stage` refuses as a run with no cell, red; test
+    `stage in waves` alone -- `empty-stage` passes, red; read no `SHIPMATE_STAGE` -- both stage
+    cases pass, red."""
+    with pytest.raises(SystemExit) as exc:
+        _selected(monkeypatch, raw, stage)
+    assert str(exc.value) == refusal
+
+
+def test_a_stage_map_with_an_empty_stage_passes_when_no_stage_calls(monkeypatch):
+    """The first-stage and `lock` forms. Mutation: refuse any empty stage -- red."""
+    assert _selected(monkeypatch, json.dumps(_LEVEL)) == ["prod-apply"]
+
+
+def test_a_projected_row_without_its_binding_refuses(monkeypatch):
+    """Mutation: `required_bindings` skips a row without `env_binding` -- `prod-apply` alone
+    returns, red."""
+    level = {"L0-W1": [*_LEVEL["L0-W1"], {"stack": "c", "environment": "dev"}]}
+    with pytest.raises(SystemExit) as exc:
+        _selected(monkeypatch, json.dumps(level), "L0-W1")
+    assert str(exc.value) == (
+        "::error::a wave matrix cell carries no 'env_binding' key, so the environment it would "
+        "bind could not be checked; this is a malformed hand-off rather than an empty run; "
+        "refusing to apply."
+    )
+
+
+def test_the_projection_detect_writes_carries_the_binding(monkeypatch):
+    """Fed from `waves.stage_outputs`, not a literal row. Mutation: drop `env_binding` from
+    `waves.PROJECTED` -- the row refuses, red."""
+    wv = load_script("waves")
+    cell = {
+        "stack": "stacks/dns",
+        "environment": "dev",
+        "env_binding": "dev-apply",
+        "plan_run_id": "7",
+        "plan_sha256": "e" * 64,
+    }
+    tags = {"stacks/dns": ["env/dev"]}
+    out = wv.stage_outputs({}, {"stacks/dns": set()}, [cell], tags, wv.cell_levels({}, tags))
+    projection = json.loads(out["projections"])[0]
+    assert _selected(monkeypatch, projection, "L0-W0") == ["dev-apply"]
+
+
+def test_the_stage_input_reaches_the_script():
+    """Mutation: rename the step's `SHIPMATE_STAGE` env -- red."""
+    assert action_yaml("verify-environments")["inputs"]["stage"] == {
+        "description": (
+            "The calling stage's key; refuses unless `waves-json` holds it with at least one "
+            "cell. Empty where no single stage calls (the `lock` job, unlock's pre-flight)."
+        ),
+        "required": False,
+        "default": "",
+    }
+    step = next(s for s in action_steps("verify-environments") if s.get("id") == "verify")
+    assert step["env"]["SHIPMATE_STAGE"] == "${{ inputs.stage }}"

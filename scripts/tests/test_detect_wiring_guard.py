@@ -89,6 +89,7 @@ _DETECT_STEPS = {
 #: `empty` reads '' and runs `waves` red, never skips it.
 _APPLY_DETECT_OUTPUTS = {
     "levels": "${{ steps.d.outputs.levels }}",
+    "projections": "${{ steps.d.outputs.projections }}",
     "lanes": "${{ steps.d.outputs.lanes }}",
     "bindings": "${{ steps.d.outputs.bindings }}",
     "cells": "${{ steps.d.outputs.cells }}",
@@ -111,6 +112,7 @@ _APPLY_DETECT_OUTPUTS = {
 #: cells install; dropped, each cell's `versions` reads '' and refuses.
 _DEPLOY_DETECT_OUTPUTS = {
     "levels": "${{ steps.d.outputs.levels }}",
+    "projections": "${{ steps.d.outputs.projections }}",
     "lanes": "${{ steps.d.outputs.lanes }}",
     "empty": "${{ steps.d.outputs.empty }}",
     "head_sha": "${{ steps.d.outputs.head_sha }}",
@@ -279,6 +281,14 @@ _APPLY_DETECT_ACTION_OUTPUTS = {
             '`{"L<i>-W<w>": [cell row, ...]}` stage map. A targeted apply has one level.'
         ),
         "value": "${{ steps.d.outputs.levels }}",
+    },
+    "projections": {
+        "description": (
+            "JSON list parallel to `levels`: each element is the JSON string of the same pair's "
+            "stage map with each cell row cut to `stack`, `environment`, `plan_run_id`, "
+            "`plan_sha256` and `env_binding`, the fields the pre-flight and snapshot steps read."
+        ),
+        "value": "${{ steps.d.outputs.projections }}",
     },
     "lanes": {
         "description": (

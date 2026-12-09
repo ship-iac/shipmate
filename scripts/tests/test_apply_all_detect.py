@@ -373,6 +373,7 @@ def test_main_wires_the_tag_map_into_the_cells(tmp_path, monkeypatch):
             "tf_vars": {},
             "config_path": "apply",
             "env_binding": "dev-eu-apply",
+            "slug": "stacks-app",
             "plan_run_id": "42",
             "plan_sha256": PLAN_SHA,
         }
@@ -994,10 +995,50 @@ def test_main_prints_the_dag_shape_notice_before_a_stage_count_refusal(
 
 
 def _long_bare(tmp_path, monkeypatch, length):
-    """A bare apply of two dev-eu cells whose stack names are `length` characters long."""
-    # These one-level cells would trip the per-level limit `test_waves` pins before the cap.
-    monkeypatch.setattr(aad.wv, "ENV_STRING_LIMIT", 10**6)
-    stacks = [f"stacks/{c * length}" for c in "ab"]
+    """A bare apply of two dev-eu cells, each carrying `length` characters of `tf_vars`, a
+    full-row field that reaches neither `projections` nor `cells`."""
+    stacks = ["stacks/a", "stacks/b"]
+    pad = {"vars": {"TF_VAR_pad": "v" * length}}
+    return _run_main(
+        tmp_path,
+        monkeypatch,
+        envs=["dev-eu"],
+        table={"layout": "folder", "environments": {"dev-eu": pad}},
+        decision="APPROVED",
+        tree={"dev-eu": stacks},
+        tags={s: [] for s in stacks},
+        checks=[_apply_check(s, "dev-eu", cells=2) for s in stacks],
+        deps={s: set() for s in stacks},
+    )
+
+
+def test_main_writes_stage_outputs_under_the_output_cap(tmp_path, monkeypatch):
+    """Mutation: `OUTPUT_CAP = 400_000` -- refuses, red."""
+    parsed = _long_bare(tmp_path, monkeypatch, 234_000)
+    assert [lane["counts"] for lane in json.loads(parsed["lanes"])] == [[2]]
+
+
+def test_main_refuses_outputs_over_the_cap_before_the_report(tmp_path, monkeypatch):
+    """Mutations: drop `cap_cells` from `bare_main`'s `write_outputs` call -- no refusal, red;
+    write the report before the outputs in `bare_main` -- the report exists, red."""
+    with pytest.raises(SystemExit) as exc:
+        _long_bare(tmp_path, monkeypatch, 260_000)
+    assert str(exc.value) == (
+        "::error::the outputs for 2 cells total 521590 characters (> 500000), past what a "
+        "job's outputs carry; split the change."
+    )
+    assert not (tmp_path / "out").exists()
+    assert not pathlib.Path(os.environ["SHIPMATE_REPORT_PATH"]).exists()
+
+
+def _long_named_bare(tmp_path, monkeypatch, handoff):
+    """A bare apply of two dev-eu cells, one stack name padded so the lock handoff, `cells` plus
+    the 50 bytes of its `APPROVED` wrapper, is `handoff` bytes."""
+    short = [
+        {"stack": "stacks/a", "environment": "dev-eu"},
+        {"stack": "s/", "environment": "dev-eu"},
+    ]
+    stacks = ["stacks/a", "s/" + "x" * (handoff - 50 - len(json.dumps(short)))]
     return _run_main(
         tmp_path,
         monkeypatch,
@@ -1010,20 +1051,20 @@ def _long_bare(tmp_path, monkeypatch, length):
     )
 
 
-def test_main_writes_stage_outputs_under_the_output_cap(tmp_path, monkeypatch):
-    """Mutation: `OUTPUT_CAP = 400_000` -- refuses, red."""
-    parsed = _long_bare(tmp_path, monkeypatch, 117_000)
-    assert [lane["counts"] for lane in json.loads(parsed["lanes"])] == [[2]]
+def test_main_writes_a_lock_handoff_at_the_env_limit(tmp_path, monkeypatch):
+    """Mutation: `>=` in the handoff check -- refuses, red."""
+    assert len(_long_named_bare(tmp_path, monkeypatch, 120_000)["cells"]) == 119_950
 
 
-def test_main_refuses_outputs_over_the_cap_before_the_report(tmp_path, monkeypatch):
-    """Mutations: drop `cap_cells` from `bare_main`'s `write_outputs` call -- no refusal, red;
-    write the report before the outputs in `bare_main` -- the report exists, red."""
+def test_main_refuses_a_lock_handoff_over_the_env_limit_before_any_output(tmp_path, monkeypatch):
+    """`cells` is 119,951 bytes, under the limit. Mutations: measure `stages["cells"]` instead of
+    the handoff -- passes, red; drop the check from `bare_main` -- red; check after
+    `write_outputs` -- the outputs exist, red."""
     with pytest.raises(SystemExit) as exc:
-        _long_bare(tmp_path, monkeypatch, 130_000)
+        _long_named_bare(tmp_path, monkeypatch, 120_001)
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 521054 characters (> 500000), past what a "
-        "job's outputs carry; split the change."
+        "::error::the run's 2 cells make a lock handoff of 120001 bytes (> 120000), past what one "
+        "environment variable carries; split the change across pull requests."
     )
     assert not (tmp_path / "out").exists()
     assert not pathlib.Path(os.environ["SHIPMATE_REPORT_PATH"]).exists()

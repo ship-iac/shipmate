@@ -2,7 +2,7 @@ name: shipmate verify-environments
 description: Refuse an apply run before the given stages apply when a cell would bind a GitHub Environment that does not exist or has no deployment branch policy. Holds no App key; GITHUB_TOKEN lists environments with checks:read plus actions:read, which a private repository needs as well.
 inputs:
   waves-json:
-    description: JSON object mapping each stage key to its cell rows, such as one element of detect's `levels`. Exactly one of `waves-json` and `bindings` is set, else the step refuses.
+    description: JSON object mapping each stage key to its cell rows, such as one element of detect's `projections`. Exactly one of `waves-json` and `bindings` is set, else the step refuses.
     required: false
     default: ""
   bindings:
@@ -11,6 +11,10 @@ inputs:
     default: ""
   key:
     description: One stage key of `waves-json` to verify alone; empty verifies every stage. A key the map lacks refuses.
+    required: false
+    default: ""
+  stage:
+    description: The calling stage's key; refuses unless `waves-json` holds it with at least one cell. Empty where no single stage calls (the `lock` job, unlock's pre-flight).
     required: false
     default: ""
 outputs:
@@ -27,6 +31,7 @@ runs:
         GH_TOKEN: ${{ github.token }}
         SHIPMATE_WAVES_JSON: ${{ inputs.waves-json }}
         SHIPMATE_STAGE_KEY: ${{ inputs.key }}
+        SHIPMATE_STAGE: ${{ inputs.stage }}
         SHIPMATE_BINDINGS: ${{ inputs.bindings }}
       # Unpaginated on purpose: the script refuses a listing whose total_count exceeds what it
       # read, because a missing page is indistinguishable from a missing environment.

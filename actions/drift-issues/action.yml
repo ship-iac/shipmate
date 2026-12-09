@@ -11,8 +11,9 @@ inputs:
     description: >-
       Every cell of the scanned tree as JSON [{environment,stack},...], from build-matrix's
       `cells` output, not only the cells this sweep's tag query selects: a filtered sweep must not
-      close another sweep's Issues. An open drift Issue naming no cell in it is closed. Empty or
-      unparseable is refused.
+      close another sweep's Issues. An open drift Issue naming no cell in it is closed. `null`,
+      written for a list past what one environment variable carries, closes none and warns. Empty
+      or unparseable is refused.
     required: true
   default-branch:
     description: >-

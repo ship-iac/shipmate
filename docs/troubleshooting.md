@@ -820,7 +820,10 @@ merge it through a bypass actor.
 | `needs is cyclic: <a> -> <b> -> <a>` | the environments' `needs` order them in a loop, so none of them can go first. The path names the loop in apply order; an env listing itself is the one-node case. Drop one of the `needs` items |
 | `the apply spans <n> stages (> 256), one per populated env-level and stack-wave pair; split the change.` | detect refused before any cell ran. Each populated pair of env-level and stack wave is one stage, and one run holds at most 256. Split the change across pull requests |
 | `stage <key> holds <n> cells (> 256); split the change.` | one stage, the cells of one stack wave across the environments of one env-level, holds more cells than one matrix runs. Split the change so fewer of those cells change in one pull request |
-| `lane <k> env-level L<i> holds <n> cells whose stage map is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.` | the lane's stage map for that env-level reaches its steps in one environment variable, which Linux refuses past 128 KiB. Split the change across pull requests so fewer cells of that env-level change together |
+| `lane <k> env-level L<i> holds <n> cells whose env projection is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.` | the lane's env projection for that env-level, its stage map cut to the fields the steps read, reaches its steps in one environment variable, which Linux refuses past 128 KiB. Split the change across pull requests so fewer cells of that env-level change together |
+| `the run's <n> cells make a lock handoff of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.` | detect refused before any cell ran: an apply run's `lock` job reads the run's cell list, and a one-lane run's first stage the cells with the review decisions, from one environment variable, so detect measures that handoff on every apply run. Split the change across pull requests so fewer cells apply in one run |
+| `the snapshot of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so this step writes no snapshot.` | the stage's apply-check ids reach the steps that release and complete its checks, each cell's `save` among them, in one environment variable, so the stage refused before any of its cells applied. The snapshot holds every unfinished apply check of each cell on the pull request's head, its older plan runs' included, so many re-plans of one head grow it. Before merge, push a new commit: the pull request is planned on a fresh head whose checks are its own. A merge deploy reads the merged head's checks, and no in-band remedy exists for it |
+| `the unlock queue of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so no lock was probed; release these locks out of band; see the state-lock section of docs/troubleshooting.md.` | `shipmate unlock <env>` reads its queue, the env's cells with a pending apply check, from one environment variable, so it probed no cell. Release each held lock by hand, as §A state lock is held says for a cell outside the queue |
 | `the apply spans <n> lanes (> 256), one per set of cells that order against each other; split the change.` | detect refused before any cell ran. Cells that order against each other share a lane, and one run holds at most 256 lanes. Split the change across pull requests |
 | `the outputs for <n> cells total <m> characters (> 500000), past what a job's outputs carry; split the change.` | detect's outputs carry every cell's row, more than one job's outputs pass on. Split the change across pull requests |
 
@@ -957,11 +960,16 @@ fail-safe of §`Saved plan is stale`, or `does not match the reviewed plan's
 fingerprint` — re-plan and apply the fresh plan. The
 lock is released either way; the plan is a separate question.
 
-Two locks this verb does not reach:
+Three locks this verb does not reach:
 
 - **A cell with no pending apply check.** A stack applied out of band, or one
   whose check already completed, is not in the queue, so release it the way
   it was locked: `tofu force-unlock <id>` in that stack's directory, with the
+  backend's credentials, having confirmed the id against the error the next
+  apply prints.
+- **A lock in an oversized queue.** When the queue is more than 120,000 bytes,
+  `detect` refuses with `the unlock queue of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so no lock was probed; release these locks out of band; see the state-lock section of docs/troubleshooting.md.` and probes no cell. Release each held lock
+  the same way: `tofu force-unlock <id>` in that stack's directory, with the
   backend's credentials, having confirmed the id against the error the next
   apply prints.
 - **A lock a human is holding right now.** Someone is running OpenTofu by hand
@@ -3776,7 +3784,8 @@ takes precedence), on a first attempt of a pre-merge apply run whose pull
 request has not merged, or in a merge deploy. A pre-merge apply run that is a
 re-run, or whose pull request reads merged, writes only `success` and held
 entries, so a check this or an earlier attempt released stays `in_progress`; a
-merge deploy still writes `Not run`. For a check left `in_progress` this way,
+merge deploy still writes `Not run`. A `complete` whose snapshot refuses writes
+nothing, so the checks stay as they were. For a check left `in_progress` this way,
 follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
 Whether a later `auto` run holds a `Not run` cell is decided by CONTRACT.md

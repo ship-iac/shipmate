@@ -4,6 +4,9 @@ inputs:
   stack:
     description: Stack path, e.g. stacks/app.
     required: true
+  slug:
+    description: "The matrix row's `slug`, the stack path with `/` as `-` (`_shipmate.stack_slug`), which names the cell's artifacts and state key. Empty, or any character outside [A-Za-z0-9._-], refuses."
+    required: true
   env:
     description: Environment name, e.g. dev-eu.
     required: true
@@ -37,13 +40,15 @@ runs:
     - name: Stack slug
       id: ids
       shell: bash
-      # Author-controlled $STACK via env (never interpolated), so injection-safe.
+      # The slug and stack via env (never interpolated), so injection-safe.
       env:
+        SLUG: ${{ inputs.slug }}
         STACK: ${{ inputs.stack }}
       run: |
-        slug=$(printf '%s' "$STACK" | tr / -)
-        [[ "$slug" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::stack path produced invalid slug"; exit 1; }
-        echo "slug=$slug" >> "$GITHUB_OUTPUT"
+        s=${STACK//%/%25}; s=${s//$'\r'/%0D}; s=${s//$'\n'/%0A}
+        [[ -n "$SLUG" ]] || { echo "::error::the slug input of stack '$s' is empty; this is an engine defect, report it."; exit 1; }
+        [[ "$SLUG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::the slug of stack '$s' holds a character outside [A-Za-z0-9._-]; rename the stack."; exit 1; }
+        echo "slug=$SLUG" >> "$GITHUB_OUTPUT"
 
     - name: Initialize the stack
       id: init

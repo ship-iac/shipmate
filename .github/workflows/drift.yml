@@ -85,6 +85,7 @@ jobs:
           consumer-secrets: ${{ secrets.SHIPMATE_SECRETS }}
           encryption-key: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
           stack: ${{ matrix.stack }}
+          slug: ${{ matrix.slug }}
           env: ${{ matrix.environment }}
 
   # Completes the credentialed work drift-cell does not do: authors and closes the drift Issues

@@ -39,6 +39,7 @@ jobs:
     permissions: { contents: read, checks: read, actions: read }
     outputs:
       cells: ${{ steps.d.outputs.cells }}
+      queue: ${{ steps.d.outputs.queue }}
       tools: ${{ steps.setup.outputs.tools }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -66,7 +67,7 @@ jobs:
           # The flat queue is wrapped as one stage because the action's input shape is the stage
           # map. It refuses an empty cell set by design, which is why the step's `if:` filters
           # `[]` out rather than letting it decide.
-          waves-json: ${{ format('{{"wave0":{0}}}', steps.d.outputs.cells) }}
+          waves-json: ${{ format('{{"wave0":{0}}}', steps.d.outputs.queue) }}
 
   unlock:
     # `guard` is in `needs` as well as `detect`: a rejected dispatch leaves `detect` skipped, and a
@@ -141,7 +142,7 @@ jobs:
           # A re-run of failed jobs replaces its own record.
           overwrite: true
 
-  # Reads only the legs' records and `detect`'s cells, and checks nothing out, so it runs no
+  # Reads only the legs' records and `detect`'s queue, and checks nothing out, so it runs no
   # pull-request code. A cancelled run posts nothing.
   result:
     needs: [guard, detect, unlock]
@@ -167,6 +168,6 @@ jobs:
         with:
           comment-id: ${{ github.event.inputs.comment_id }}
           environment: ${{ inputs.environment }}
-          cells: ${{ needs.detect.outputs.cells }}
+          cells: ${{ needs.detect.outputs.queue }}
           detect-result: ${{ needs.detect.result }}
           download-outcome: ${{ steps.download.outcome }}

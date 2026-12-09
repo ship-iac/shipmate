@@ -30,6 +30,7 @@ from _loader import (
     action_yaml,
     bash_only,
     evaluate,
+    load_script,
     run_step,
     workflow_jobs,
     workflow_yaml,
@@ -46,8 +47,8 @@ _MATCH_RUN = (
     "fi\n"
 )
 
-#: Lane 0's first level, the raw string detect wrote, hand-written.
-FIRST_WAVES = "${{ fromJSON(needs.detect.outputs.levels)[0] }}"
+#: Lane 0's first level's env projection, as detect wrote it.
+FIRST_WAVES = "${{ fromJSON(needs.detect.outputs.projections)[0] }}"
 NOT_EMPTY = "${{ needs.detect.outputs.empty != 'true' }}"
 APP_KEY = {
     "app-id": "${{ vars.SHIPMATE_APP_ID }}",
@@ -116,10 +117,10 @@ def test_the_lock_job_acquires_every_cell_with_the_engine_key():
     pre-flight of the run's first env-level across lanes and lane 0's first-level snapshot follow
     `lock-acquire`, in that order, and nothing follows them.
 
-    Mutations: drop `cells` from `lock-acquire`; pre-flight lane 0's first level as `waves-json`
-    in place of `bindings`; remove `environment`; `if:` to `always()`; move `verify` after
-    `snap`; snapshot `levels)[1]`; `permissions: { actions: read, checks: write }`; drop the
-    `admitted` clause from `if:`, so a `taken` run locks; drop the `lock_in_entry` clause, so a
+    Mutations: drop `cells` from `lock-acquire`; pre-flight lane 0's first level's env projection as
+    `waves-json` in place of `bindings`; remove `environment`; `if:` to `always()`; move `verify`
+    after `snap`; snapshot `projections)[1]`; `permissions: { actions: read, checks: write }`; drop
+    the `admitted` clause from `if:`, so a `taken` run locks; drop the `lock_in_entry` clause, so a
     one-lane run locks twice; drop the `l` step's name, which the release benchmark reads; re-add
     the `apply-release` release step after `snap`; re-add the
     `by_wave: ${{ steps.snap.outputs.by_wave }}` output."""
@@ -255,6 +256,21 @@ def _waves_lock(lock_in_entry, cells, review="APPROVED", detect="APPROVED"):
             "needs.review.outputs.decision": review,
             "needs.detect.outputs.decision": detect,
         },
+    )
+
+
+@pytest.mark.parametrize("decision", ["APPROVED", ""])
+def test_the_lock_handoff_detect_measures_is_the_text_the_waves_call_builds(decision):
+    """`apply-detect` refuses an oversized handoff by measuring `waves.lock_handoff`. Mutation: a
+    space after `"cells":` in `lock_handoff` -- red."""
+    cells = json.dumps(
+        [
+            {"stack": "stacks/a", "environment": "dev-eu"},
+            {"stack": "stacks/b", "environment": "dev-eu"},
+        ]
+    )
+    assert _waves_lock("true", cells, decision, decision) == load_script("waves").lock_handoff(
+        cells, decision
     )
 
 
