@@ -288,6 +288,58 @@ def test_main_holds_the_gate_when_the_planned_count_env_is_absent(tmp_path, monk
     }
 
 
+_CELLS_UNREAD = (
+    "the cell summaries were not counted, so this run's evidence is unknown; re-plan before merging"
+)
+
+
+@pytest.mark.parametrize("kw", [{"cell_count": None}, {"pending": None}])
+def test_an_unreported_cell_count_or_pending_flag_holds(kw):
+    """Over otherwise successful inputs. Mutation: drop the None check in `decide` -- `pending`
+    None greens, `cell_count` None gives the evidence text; both red."""
+    assert d(**{"pending": False, **kw}) == ("failure", _CELLS_UNREAD, "held")
+
+
+def test_a_draft_or_failed_detect_keeps_its_answer_without_a_cell_count():
+    """Mutation: move the None check above the draft return -- the draft case, red."""
+    assert d(detect_result="skipped", is_draft=True, cell_count=None, pending=None) == (
+        "pending",
+        gate_state.DRAFT_DESCRIPTION,
+        "draft",
+    )
+    assert d(detect_result="failure", cell_count=None, pending=None) == (
+        "failure",
+        (
+            "change detection did not succeed (failure); fix the shipmate / plan / detect job "
+            "before merging"
+        ),
+        "held",
+    )
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"SHIPMATE_CELL_COUNT": None},
+        {"SHIPMATE_CELL_COUNT": ""},
+        {"SHIPMATE_PENDING": None},
+        {"SHIPMATE_PENDING": ""},
+        {"SHIPMATE_PENDING": "yes"},
+    ],
+)
+def test_main_holds_the_gate_on_an_unreported_cell_count(tmp_path, monkeypatch, capsys, env):
+    """Mutations: read the count as `int(os.environ.get("SHIPMATE_CELL_COUNT", "0"))` -- unset
+    gives the evidence text, `""` raises; read pending as `== "true"` -- each pending case
+    greens; all red."""
+    body = _main_body(tmp_path, monkeypatch, capsys, **env)
+    assert body == {
+        "state": "failure",
+        "description": _CELLS_UNREAD,
+        "reason": _CELLS_UNREAD,
+        "comment_mode": "held",
+    }
+
+
 def _main_draft(tmp_path, monkeypatch, capsys, on_demand):
     return _main_body(
         tmp_path,

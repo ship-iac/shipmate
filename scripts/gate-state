@@ -53,6 +53,9 @@ DRAFT_DESCRIPTION = (
 BEHIND_UNREAD = (
     "the behind cells were not reported, so this run's evidence is unknown; re-plan before merging"
 )
+CELLS_UNREAD = (
+    "the cell summaries were not counted, so this run's evidence is unknown; re-plan before merging"
+)
 OLDER_UNREAD = "could not read this head's apply checks; push a commit to re-plan"
 _BEHIND_KEYS = {"base", "tip", "since", "commits", "cells"}
 _ROW_KEYS = {"stack", "environment", "cause", "shas", "more"}
@@ -283,6 +286,9 @@ def decide(
     It returns before `planned_cells` is read, because a skipped `detect` reports
     no count.
 
+    `cell_count` or `pending` None, which `main` reads when `summary-comment` reported no
+    count or flag, holds the gate: nobody knows what this run planned or left pending.
+
     `refusal` is the first error of the `::error::` message `build-matrix` or `hcl-check` failed
     with, on one line (`_detect_gap`). `missing` goes to `evidence_gap`. `stacked_hold`, when not
     empty, is the `pending` description in place of the generic one.
@@ -300,6 +306,8 @@ def decide(
         return "failure", _detect_gap(detect_result, refusal), _HELD
     if plan_result == "cancelled":
         return None, "", _HOLD
+    if cell_count is None or pending is None:
+        return "failure", CELLS_UNREAD, _HELD
     gap = evidence_gap(
         detect_result=detect_result,
         plan_result=plan_result,
@@ -337,11 +345,9 @@ def main():
         detect_result=os.environ["SHIPMATE_DETECT_RESULT"],
         plan_result=os.environ["SHIPMATE_PLAN_RESULT"],
         planned_cells=os.environ.get("SHIPMATE_PLANNED_CELLS", ""),
-        # Bare `int()`, unlike the planned count: this one is `len(cells)` from summary-comment,
-        # so a non-integer means that step did not run and the ValueError kills the action
-        # before any gate is written -- blocking the merge. Fail-closed, not a hold's guarantee.
-        cell_count=int(os.environ.get("SHIPMATE_CELL_COUNT", "0")),
-        pending=os.environ.get("SHIPMATE_PENDING", "false") == "true",
+        # GitHub delivers a missing step output as "": None for either holds the gate.
+        cell_count=_as_int(os.environ.get("SHIPMATE_CELL_COUNT", "")),
+        pending={"true": True, "false": False}.get(os.environ.get("SHIPMATE_PENDING", "")),
         is_draft=os.environ.get("SHIPMATE_IS_DRAFT", "false") == "true",
         on_demand=os.environ.get("SHIPMATE_ON_DEMAND", "false") == "true",
         refusal=os.environ.get("SHIPMATE_DETECT_REFUSAL", ""),
