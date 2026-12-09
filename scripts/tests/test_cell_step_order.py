@@ -105,12 +105,11 @@ _SLUG_STEP = {
     "shell": "bash",
     "env": {"SLUG": "${{ inputs.slug }}", "STACK": "${{ inputs.stack }}"},
     "run": (
-        '[[ "$SLUG" =~ ^[A-Za-z0-9._-]+$ ]] || {\n'
-        "  s=${STACK//%/%25}; s=${s//$'\\r'/%0D}; s=${s//$'\\n'/%0A}\n"
-        "  echo \"::error::the slug of stack '$s' is empty or holds a character outside "
-        '[A-Za-z0-9._-]; rename the stack."\n'
-        "  exit 1\n"
-        "}\n"
+        "s=${STACK//%/%25}; s=${s//$'\\r'/%0D}; s=${s//$'\\n'/%0A}\n"
+        '[[ -n "$SLUG" ]] || { echo "::error::the slug input of stack \'$s\' is empty; this is '
+        'an engine defect, report it."; exit 1; }\n'
+        '[[ "$SLUG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::the slug of stack '
+        "'$s' holds a character outside [A-Za-z0-9._-]; rename the stack.\"; exit 1; }\n"
         'echo "slug=$SLUG" >> "$GITHUB_OUTPUT"\n'
     ),
 }
@@ -120,8 +119,15 @@ _SLUG_CELLS = ["apply-cell", "drift-cell", "plan-cell"]
 
 def _refusal(stack):
     return (
-        f"::error::the slug of stack '{stack}' is empty or holds a character outside "
-        "[A-Za-z0-9._-]; rename the stack.\n"
+        f"::error::the slug of stack '{stack}' holds a character outside [A-Za-z0-9._-]; "
+        "rename the stack.\n"
+    )
+
+
+def _empty(stack):
+    return (
+        f"::error::the slug input of stack '{stack}' is empty; this is an engine defect, "
+        "report it.\n"
     )
 
 
@@ -141,19 +147,20 @@ def test_each_cell_reads_its_slug_input_and_refuses_one_outside_the_charset(cell
     ("stack", "slug", "rc", "stdout", "outputs"),
     [
         ("stacks/app", "stacks-app", 0, "", {"slug": "stacks-app"}),
-        ("stacks/app", "", 1, _refusal("stacks/app"), {}),
+        ("stacks/app", "", 1, _empty("stacks/app"), {}),
+        ("stacks/a%\r\nb", "", 1, _empty("stacks/a%25%0D%0Ab"), {}),
         ("stacks/app", "stacks/app", 1, _refusal("stacks/app"), {}),
         ("stacks/my app", "stacks-my app", 1, _refusal("stacks/my app"), {}),
         ("stacks/a%\r\nb c", "stacks-a%\r\nb c", 1, _refusal("stacks/a%25%0D%0Ab c"), {}),
     ],
-    ids=["slug", "empty", "slash", "space", "escaped"],
+    ids=["slug", "empty", "escaped-empty", "slash", "space", "escaped"],
 )
 def test_the_slug_step_refuses_an_empty_or_unslugged_input(
     tmp_path, cell, stack, slug, rc, stdout, outputs
 ):
-    """The step body run under bash. Mutations: drop the charset check -- the refusing cases
-    write an output, red; drop the `%` escape -- `escaped` red; print `$STACK` unescaped --
-    `escaped` red."""
+    """The step body run under bash. Mutations: drop the empty check -- `empty` gets the
+    charset refusal, red; drop the charset check -- `slash`, `space` and `escaped` write an
+    output, red; drop the `%` escape -- both escaped cases red."""
     out = tmp_path / "out"
     out.write_text("", encoding="utf-8")
     body = step_by(cell, name="Stack slug")["run"]

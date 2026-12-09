@@ -12,7 +12,7 @@ section below names the SHA the release tags.
 
 ### Changed
 
-- **Apply steps read each level's env projection, and every cell list a step reads from one environment variable has a ceiling.** A lane's env-level refuses at detect past 128,000 bytes of its projection, each cell cut to stack, environment, plan run, plan digest and environment binding, instead of its full stage map, so a level holds more cells. Detect refuses an apply run whose lock handoff is over 120,000 bytes; a stage refuses before it releases when its apply-check snapshot is; `shipmate unlock` probes no cell when its queue is. A drift sweep whose tree list is over 120,000 bytes no longer fails its `issues` job: it updates Issues, closes no Issue of a removed cell, and warns (`CONTRACT.md` §Fan-out, `docs/drift.md`).
+- **Apply steps read each level's env projection, and every cell list a step reads from one environment variable has a ceiling.** A lane's env-level refuses at detect past 128,000 bytes of its projection, each cell cut to stack, environment, plan run, plan digest and environment binding, instead of its full stage map, so a level holds more cells. Detect refuses an apply run whose lock handoff is over 120,000 bytes; the step taking a stage's apply-check snapshot refuses, and no cell of the stage applies, when the snapshot is; `shipmate unlock` probes no cell when its queue is. A drift sweep whose tree list is over 120,000 bytes no longer fails its `issues` job: it updates Issues, closes no Issue of a removed cell, and warns (`CONTRACT.md` §Fan-out, `docs/drift.md`).
 
 ### Fixed
 

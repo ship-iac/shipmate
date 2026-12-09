@@ -61,11 +61,9 @@ runs:
         SLUG: ${{ inputs.slug }}
         STACK: ${{ inputs.stack }}
       run: |
-        [[ "$SLUG" =~ ^[A-Za-z0-9._-]+$ ]] || {
-          s=${STACK//%/%25}; s=${s//$'\r'/%0D}; s=${s//$'\n'/%0A}
-          echo "::error::the slug of stack '$s' is empty or holds a character outside [A-Za-z0-9._-]; rename the stack."
-          exit 1
-        }
+        s=${STACK//%/%25}; s=${s//$'\r'/%0D}; s=${s//$'\n'/%0A}
+        [[ -n "$SLUG" ]] || { echo "::error::the slug input of stack '$s' is empty; this is an engine defect, report it."; exit 1; }
+        [[ "$SLUG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::the slug of stack '$s' holds a character outside [A-Za-z0-9._-]; rename the stack."; exit 1; }
         echo "slug=$SLUG" >> "$GITHUB_OUTPUT"
 
     # Carries the pre-apply refusal into the blocked reason; the check ran before the cloud
