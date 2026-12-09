@@ -2345,6 +2345,8 @@ def test_release_takes_exactly_one_mode():
     with pytest.raises(ValueError):
         cl.release(REPO, PR, pending=set(), closed_at=EARLY, run=Gh())
     with pytest.raises(ValueError):
+        cl.release(REPO, PR, merged_head=HEAD, closed_at=EARLY, run=Gh())
+    with pytest.raises(ValueError):
         cl.release(REPO, PR, run=Gh())
 
 
@@ -3492,6 +3494,22 @@ _REFUSED_NEWEST = [
 ]
 
 
+#: A merged release of AUTH's lock reads the locks and the lock commit before the head's checks.
+LOCKS_THEN_CHECKS = [listing("shipmate/locks/"), commit_read(OLD), CHECK_RUNS_READ]
+
+
+def test_release_cli_merged_with_no_lock_reads_no_check(monkeypatch, tmp_path, capsys):
+    """A merged pull request holding no lock releases nothing and succeeds, whatever its head's
+    listing would answer: the double serves a short one. Mutation: read the head's checks before
+    listing the locks in `release` -- the refusal fails the step, red."""
+    gh = Gh().on(listing("shipmate/locks/"), "[]")
+    gh.on(CHECK_RUNS_READ, _checks(AUTH_DONE, total=2)).on(UNCOUNTED_READ, jsonl(AUTH_DONE))
+    env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": None}
+    _main(monkeypatch, tmp_path, "release", gh, env)
+    assert capsys.readouterr().out == "::notice::released 0 cell lock(s) of pull request #7\n"
+    assert gh.log == [listing("shipmate/locks/")]
+
+
 def test_release_cli_merged_keeps_every_lock_over_a_short_check_listing(monkeypatch, tmp_path):
     """The counted listing advertises two rows and returns AUTH's done one; the double also
     serves that row uncounted, and AUTH's delete. Mutation: list the head through the uncounted
@@ -3502,7 +3520,7 @@ def test_release_cli_merged_keeps_every_lock_over_a_short_check_listing(monkeypa
     env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": None}
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "release", gh, env)
-    assert (exc.value.code, gh.log) == (_short(HEAD), [CHECK_RUNS_READ])
+    assert (exc.value.code, gh.log) == (_short(HEAD), LOCKS_THEN_CHECKS)
 
 
 @pytest.mark.parametrize("newest", _REFUSED_NEWEST)
@@ -3517,7 +3535,7 @@ def test_release_cli_merged_keeps_every_lock_over_a_row_it_cannot_attribute(
     env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": None}
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "release", gh, env)
-    assert (exc.value.code, gh.log) == (_unattributed(HEAD), [CHECK_RUNS_READ])
+    assert (exc.value.code, gh.log) == (_unattributed(HEAD), LOCKS_THEN_CHECKS)
 
 
 def test_evict_cli_refuses_a_short_check_listing_before_any_lock_read(monkeypatch, tmp_path):

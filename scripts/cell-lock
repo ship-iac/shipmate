@@ -999,21 +999,22 @@ def fence_open(
         raise SystemExit(cleaned)
 
 
-def release(repo, pr: int, *, pending=None, closed_at=None, run=_run):
+def release(repo, pr: int, *, pending=None, merged_head=None, closed_at=None, run=_run):
     """Delete `pr`'s locks in every environment. Returns (deleted locks, [(lock, refusal,
     outcome)] for each delete refused), as `evict` does: a refusal does not stop the rest. The
     reads before the deletes are bounded per call only; the deletes end within
-    `WRITE_DEADLINE` (`_delete`). Merged
-    (`pending`): keep a lock whose apply check name is in `pending`. Unmerged (`closed_at`):
+    `WRITE_DEADLINE` (`_delete`). Merged (`pending`): keep a lock whose apply check name is in
+    `pending`. Merged (`merged_head`): the same, with the pending checks of `merged_head`, read
+    only when `pr` holds a lock. Unmerged (`closed_at`):
     read `pr`'s state after listing its locks; still closed, delete them all; merged since,
     apply the merge rule to the pending checks of the head it merged at; open again, delete
     only a lock committed at or before the close. An unreadable state or repository id refuses
     before any delete. An unknown holder is never released here."""
-    if (pending is None) == (closed_at is None):
-        raise ValueError("pass exactly one of pending and closed_at")
+    if (pending, merged_head, closed_at).count(None) != 2:
+        raise ValueError("pass exactly one of pending, merged_head and closed_at")
     mine = [lock for lock in _scan(repo, "shipmate/locks/", run).values() if lock.pr == pr]
-    state, _, head = _pr_state(repo, pr, run) if closed_at and mine else (None, None, None)
-    if state == "MERGED":
+    state, _, head = _pr_state(repo, pr, run) if closed_at and mine else (None, None, merged_head)
+    if mine and (state == "MERGED" or merged_head is not None):
         pending = pending_names(*app_check_runs(repo, head, run=run))
 
     def keep(lock):
@@ -1236,13 +1237,11 @@ def _release_cmd(repo, pr, run):
             f"SHIPMATE_MERGED={merged!r})"
         )
     if merged == "true":
-        head = os.environ.get("SHIPMATE_HEAD_SHA", "")
-        pending = (
-            set()
-            if release_pending == "true"
-            else pending_names(*app_check_runs(repo, head, run=run))
-        )
-        gone, refused = release(repo, pr, pending=pending, run=run)
+        if release_pending == "true":
+            gone, refused = release(repo, pr, pending=set(), run=run)
+        else:
+            head = os.environ.get("SHIPMATE_HEAD_SHA", "")
+            gone, refused = release(repo, pr, merged_head=head, run=run)
     elif merged == "false":
         closed_at = os.environ.get("SHIPMATE_CLOSED_AT", "")
         try:
