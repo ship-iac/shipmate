@@ -367,6 +367,27 @@ def oversized(text, limit):
     return size if size > limit else None
 
 
+def lock_handoff(cells, decision):
+    """The lock handoff a one-lane run's first stage reads from one environment variable, for run
+    cell list `cells` and review decision `decision`, which `lock-handoff` requires twice."""
+    # Must stay byte-identical to `apply-run.yml`'s `waves.with.lock`; pinned by
+    # `test_the_lock_handoff_detect_measures_is_the_text_the_waves_call_builds`.
+    d = json.dumps(decision)
+    return '{"cells":' + cells + ',"review":' + d + ',"detect":' + d + "}"
+
+
+def refuse_oversized_cells(text, count):
+    """Refuse lock handoff `text` of `count` cells when it is over `CELLS_ENV_LIMIT` UTF-8 bytes:
+    the first stage that reads it would fail at exec with no reason."""
+    size = oversized(text, CELLS_ENV_LIMIT)
+    if size is not None:
+        raise SystemExit(
+            f"::error::the run's {count} cells make a lock handoff of {size} bytes "
+            f"(> {CELLS_ENV_LIMIT}), past what one environment variable carries; split the change "
+            "across pull requests."
+        )
+
+
 def refuse_oversized_level(text, lane, level, cells):
     """Refuse lane `lane`'s env-level `level` env projection `text`, of `cells` cells, when it is
     over `ENV_STRING_LIMIT` UTF-8 bytes: the step that reads it would fail at exec with no

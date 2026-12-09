@@ -569,6 +569,41 @@ def _long_targeted(monkeypatch, tmp_path, length):
     return out
 
 
+def _long_named(monkeypatch, tmp_path, handoff):
+    """A targeted apply of two cells, one stack name padded so the lock handoff, `cells` plus the
+    50 bytes of its `APPROVED` wrapper, is `handoff` bytes."""
+    short = [
+        {"stack": "stacks/a", "environment": "dev-eu"},
+        {"stack": "s/", "environment": "dev-eu"},
+    ]
+    stacks = ["stacks/a", "s/" + "x" * (handoff - 50 - len(json.dumps(short)))]
+    out = _apply_env(monkeypatch, tmp_path)
+    _stub_apply(monkeypatch, {s: set() for s in stacks}, [_apply_check(s, cells=2) for s in stacks])
+    return out
+
+
+def test_main_writes_a_lock_handoff_at_the_env_limit(monkeypatch, tmp_path):
+    """Mutation: `>=` in the handoff check -- refuses, red."""
+    out = _long_named(monkeypatch, tmp_path, 120_000)
+    ad.main()
+    assert len(github_outputs(out)["cells"]) == 119_950
+
+
+def test_main_refuses_a_lock_handoff_over_the_env_limit_before_any_output(monkeypatch, tmp_path):
+    """`cells` is 119,951 bytes, under the limit. Mutations: measure `stages["cells"]` instead of
+    the handoff -- passes, red; drop the check from `main` -- red; check after `write_outputs` --
+    the outputs exist, red."""
+    out = _long_named(monkeypatch, tmp_path, 120_001)
+    with pytest.raises(SystemExit) as exc:
+        ad.main()
+    assert str(exc.value) == (
+        "::error::the run's 2 cells make a lock handoff of 120001 bytes (> 120000), past what one "
+        "environment variable carries; split the change across pull requests."
+    )
+    assert not out.exists()
+    assert not pathlib.Path(os.environ["SHIPMATE_REPORT_PATH"]).exists()
+
+
 def test_main_writes_stage_outputs_under_the_output_cap(monkeypatch, tmp_path):
     """Mutation: `OUTPUT_CAP = 400_000` -- refuses, red."""
     out = _long_targeted(monkeypatch, tmp_path, 234_000)

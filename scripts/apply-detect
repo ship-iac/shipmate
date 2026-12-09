@@ -1173,6 +1173,7 @@ def bare_main(auto=False):
         # from a CHANGES_REQUESTED one.
         f"review_decision={decision!r}"
     )
+    wv.refuse_oversized_cells(wv.lock_handoff(stages["cells"], decision), len(runnable))
     # Before the report, so an over-cap refusal leaves none.
     write_outputs(cap_cells=len(runnable), **stages, head_sha=head, **auto_outputs)
     write_report(
@@ -1267,6 +1268,7 @@ def main():
         f"waiting={len(waiting)} locked={len(locked)} "
         f"{lane_counts(stages)} empty={stages['empty']}"
     )
+    wv.refuse_oversized_cells(wv.lock_handoff(stages["cells"], decision), len(runnable))
     write_outputs(cap_cells=len(runnable), **stages, head_sha=head, base_sha=base_sha)
     write_report(
         {

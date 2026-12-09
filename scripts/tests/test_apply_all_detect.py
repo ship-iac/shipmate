@@ -1030,6 +1030,45 @@ def test_main_refuses_outputs_over_the_cap_before_the_report(tmp_path, monkeypat
     assert not pathlib.Path(os.environ["SHIPMATE_REPORT_PATH"]).exists()
 
 
+def _long_named_bare(tmp_path, monkeypatch, handoff):
+    """A bare apply of two dev-eu cells, one stack name padded so the lock handoff, `cells` plus
+    the 50 bytes of its `APPROVED` wrapper, is `handoff` bytes."""
+    short = [
+        {"stack": "stacks/a", "environment": "dev-eu"},
+        {"stack": "s/", "environment": "dev-eu"},
+    ]
+    stacks = ["stacks/a", "s/" + "x" * (handoff - 50 - len(json.dumps(short)))]
+    return _run_main(
+        tmp_path,
+        monkeypatch,
+        envs=["dev-eu"],
+        decision="APPROVED",
+        tree={"dev-eu": stacks},
+        tags={s: [] for s in stacks},
+        checks=[_apply_check(s, "dev-eu", cells=2) for s in stacks],
+        deps={s: set() for s in stacks},
+    )
+
+
+def test_main_writes_a_lock_handoff_at_the_env_limit(tmp_path, monkeypatch):
+    """Mutation: `>=` in the handoff check -- refuses, red."""
+    assert len(_long_named_bare(tmp_path, monkeypatch, 120_000)["cells"]) == 119_950
+
+
+def test_main_refuses_a_lock_handoff_over_the_env_limit_before_any_output(tmp_path, monkeypatch):
+    """`cells` is 119,951 bytes, under the limit. Mutations: measure `stages["cells"]` instead of
+    the handoff -- passes, red; drop the check from `bare_main` -- red; check after
+    `write_outputs` -- the outputs exist, red."""
+    with pytest.raises(SystemExit) as exc:
+        _long_named_bare(tmp_path, monkeypatch, 120_001)
+    assert str(exc.value) == (
+        "::error::the run's 2 cells make a lock handoff of 120001 bytes (> 120000), past what one "
+        "environment variable carries; split the change across pull requests."
+    )
+    assert not (tmp_path / "out").exists()
+    assert not pathlib.Path(os.environ["SHIPMATE_REPORT_PATH"]).exists()
+
+
 def test_main_emits_the_apply_all_detect_notice_named_by_the_held_remedy(
     tmp_path, monkeypatch, capsys
 ):

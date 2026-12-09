@@ -30,6 +30,7 @@ from _loader import (
     action_yaml,
     bash_only,
     evaluate,
+    load_script,
     run_step,
     workflow_jobs,
     workflow_yaml,
@@ -255,6 +256,21 @@ def _waves_lock(lock_in_entry, cells, review="APPROVED", detect="APPROVED"):
             "needs.review.outputs.decision": review,
             "needs.detect.outputs.decision": detect,
         },
+    )
+
+
+@pytest.mark.parametrize("decision", ["APPROVED", ""])
+def test_the_lock_handoff_detect_measures_is_the_text_the_waves_call_builds(decision):
+    """`apply-detect` refuses an oversized handoff by measuring `waves.lock_handoff`. Mutation: a
+    space after `"cells":` in `lock_handoff` -- red."""
+    cells = json.dumps(
+        [
+            {"stack": "stacks/a", "environment": "dev-eu"},
+            {"stack": "stacks/b", "environment": "dev-eu"},
+        ]
+    )
+    assert _waves_lock("true", cells, decision, decision) == load_script("waves").lock_handoff(
+        cells, decision
     )
 
 

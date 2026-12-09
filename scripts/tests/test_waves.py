@@ -405,6 +405,17 @@ def test_refuse_oversized_level_counts_utf8_bytes_not_characters():
     )
 
 
+def test_refuse_oversized_cells_passes_the_limit_and_refuses_one_byte_past():
+    """Mutations: drop the check -- 120001 passes, red; `>=` -- 120000 refuses, red."""
+    w.refuse_oversized_cells("x" * 120_000, 2)
+    with pytest.raises(SystemExit) as exc:
+        w.refuse_oversized_cells("x" * 120_001, 2)
+    assert str(exc.value) == (
+        "::error::the run's 2 cells make a lock handoff of 120001 bytes (> 120000), past what one "
+        "environment variable carries; split the change across pull requests."
+    )
+
+
 def test_oversized_returns_the_utf8_size_past_the_limit_alone():
     """Mutations: `>=` -- the at-limit case returns 4, red; `len(text)` -- the two-byte case
     returns None, red."""
