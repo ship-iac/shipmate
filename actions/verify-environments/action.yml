@@ -13,6 +13,10 @@ inputs:
     description: One stage key of `waves-json` to verify alone; empty verifies every stage. A key the map lacks refuses.
     required: false
     default: ""
+  stage:
+    description: The calling stage's key; refuses unless `waves-json` holds it with at least one cell. Empty where no single stage calls (the `lock` job, unlock's pre-flight).
+    required: false
+    default: ""
 outputs:
   refusal:
     description: The first error of the `::error::` message that failed the step, without the prefix, its lines joined into one; empty when the step raised none. Set although the step fails. Branch-controlled text (it can name an environment), so a reader passes it through `env:`.
@@ -27,6 +31,7 @@ runs:
         GH_TOKEN: ${{ github.token }}
         SHIPMATE_WAVES_JSON: ${{ inputs.waves-json }}
         SHIPMATE_STAGE_KEY: ${{ inputs.key }}
+        SHIPMATE_STAGE: ${{ inputs.stage }}
         SHIPMATE_BINDINGS: ${{ inputs.bindings }}
       # Unpaginated on purpose: the script refuses a listing whose total_count exceeds what it
       # read, because a missing page is indistinguishable from a missing environment.

@@ -37,7 +37,8 @@ MATRIX_LIMIT = 256
 #: Linux refuses exec for one environment string over 128 KiB (`MAX_ARG_STRLEN`), and a step
 #: reads one lane's env projection for one env-level from one; the full rows never reach an env.
 ENV_STRING_LIMIT = 128_000
-#: The ceiling on a run's cell list that a step reads from one environment variable.
+#: The ceiling on a run's cell list, or a snapshot, that a step reads from one environment
+#: variable: headroom under the 131,072-byte env-string limit for the wrappers around the list.
 CELLS_ENV_LIMIT = 120_000
 #: A cell's fields in the env projection: what the steps reading a level from an env read.
 PROJECTED = ("stack", "environment", "plan_run_id", "plan_sha256", "env_binding")

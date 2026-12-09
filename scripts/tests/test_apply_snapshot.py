@@ -240,7 +240,7 @@ def test_a_failed_listing_fails_the_snapshot_step(
     assert (proc.returncode, proc.stdout) == (expected_rc, expected_stdout), proc.stderr
     written = (tmp_path / "out.txt").read_text(encoding="utf-8")
     refused = "refusal=" + expected_stdout.removeprefix("::error::")
-    assert written == ("by_wave={}\n" if checks_rc == 0 else refused)
+    assert written == ('by_wave={"L0-W0": {}}\n' if checks_rc == 0 else refused)
     assert calls == [
         [
             "api",
@@ -331,7 +331,7 @@ def _snap_env(tmp_path, counted):
         **os.environ,
         "GH_TOKEN": "x",
         "HEAD_SHA": _HEAD,
-        "SHIPMATE_WAVES_JSON": "{}",
+        "SHIPMATE_WAVES_JSON": '{"L0-W0": []}',
         "SHIPMATE_APP_ID": str(APP_ID),
         "GITHUB_ACTION_PATH": str(ACTIONS / "apply-snapshot"),
         "GITHUB_REPOSITORY": "acme/demo",
@@ -568,14 +568,22 @@ _NO_STAGE = (
 )
 
 
-def _run_main(monkeypatch, tmp_path, key):
+def _main_env(monkeypatch, tmp_path, key, raw=None, stage=""):
+    """`main`'s environment and stdin over `raw` (default `_STAGES`), called by `stage`; the
+    listing holds `dns`'s check. Returns the `GITHUB_OUTPUT` path."""
     out = tmp_path / "out.txt"
     monkeypatch.setenv("SHIPMATE_APP_ID", str(APP_ID))
-    monkeypatch.setenv("SHIPMATE_WAVES_JSON", json.dumps(_STAGES))
+    monkeypatch.setenv("SHIPMATE_WAVES_JSON", json.dumps(_STAGES) if raw is None else raw)
     monkeypatch.setenv("SHIPMATE_STAGE_KEY", key)
+    monkeypatch.setenv("SHIPMATE_STAGE", stage)
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
     stdin = io.StringIO(json.dumps(check("shipmate / apply / dev / dns", 1)))
     monkeypatch.setattr(apply_snapshot.sys, "stdin", stdin)
+    return out
+
+
+def _run_main(monkeypatch, tmp_path, key, raw=None, stage=""):
+    out = _main_env(monkeypatch, tmp_path, key, raw, stage)
     apply_snapshot.main()
     return out.read_text(encoding="utf-8")
 
@@ -622,3 +630,133 @@ def test_the_key_input_reaches_the_script():
     assert step_by("apply-snapshot", id="snap")["env"]["SHIPMATE_STAGE_KEY"] == (
         "${{ inputs.key }}"
     )
+
+
+#: `L0-W0` holds no cell; `L0-W1` holds `dns`, whose check `_run_main` lists.
+_LEVEL = {"L0-W0": [], "L0-W1": [row("dns", "dev")]}
+
+
+@pytest.mark.parametrize(
+    ("raw", "stage", "refusal"),
+    [
+        (
+            "",
+            "",
+            (
+                "::error::the wave matrices did not parse as JSON (Expecting value: line 1 "
+                "column 1 (char 0)), so no cell could be checked; refusing to apply."
+            ),
+        ),
+        (
+            "{}",
+            "",
+            (
+                "::error::the wave matrices hold no stage, so no cell could be checked; this is a "
+                "malformed hand-off rather than an empty run; refusing to apply."
+            ),
+        ),
+        (
+            json.dumps(_LEVEL),
+            "L0-W9",
+            (
+                "::error::stage `L0-W9` holds no cell in the wave matrices, so it cannot be "
+                "checked; this is a malformed hand-off rather than an empty run; refusing to apply."
+            ),
+        ),
+        (
+            json.dumps(_LEVEL),
+            "L0-W0",
+            (
+                "::error::stage `L0-W0` holds no cell in the wave matrices, so it cannot be "
+                "checked; this is a malformed hand-off rather than an empty run; refusing to apply."
+            ),
+        ),
+    ],
+    ids=["empty", "no-stage", "absent-stage", "empty-stage"],
+)
+def test_a_stage_map_without_the_calling_stage_refuses(monkeypatch, tmp_path, raw, stage, refusal):
+    """Mutations: drop `selected_stage`'s `{}` refusal -- `no-stage` snapshots `{}`, red; test
+    `stage in waves` alone -- `empty-stage` passes, red; read no `SHIPMATE_STAGE` -- both stage
+    cases pass, red."""
+    with pytest.raises(SystemExit) as exc:
+        _run_main(monkeypatch, tmp_path, "", raw, stage)
+    assert str(exc.value) == refusal
+
+
+def test_a_stage_map_with_an_empty_stage_passes_when_no_stage_calls(monkeypatch, tmp_path):
+    """The first-stage and `lock` forms. Mutation: refuse any empty stage -- red."""
+    assert _run_main(monkeypatch, tmp_path, "", json.dumps(_LEVEL)) == (
+        'by_wave={"L0-W0": {}, "L0-W1": {"shipmate / apply / dev / dns": [1]}}\n'
+    )
+
+
+def test_a_projected_row_without_its_digest_refuses(monkeypatch, tmp_path):
+    """The listed check records plan run `PLAN_RUN`. Mutation: `_records` compares only
+    `plan_run` -- the row snapshots, red."""
+    cell = {k: v for k, v in row("dns", "dev").items() if k != "plan_sha256"}
+    with pytest.raises(SystemExit) as exc:
+        _run_main(monkeypatch, tmp_path, "", json.dumps({"L0-W0": [cell]}), "L0-W0")
+    assert str(exc.value) == (
+        "::error::no App-authored apply check named 'shipmate / apply / dev / dns' that is not "
+        "yet completed and records plan run 7 with its plan-text digest on the head SHA before "
+        "apply; this cell would apply with nothing to complete afterwards, stranding its check "
+        "pending. Re-plan."
+    )
+
+
+def test_the_projection_detect_writes_carries_the_plan_fields(monkeypatch, tmp_path):
+    """Fed from `waves.stage_outputs`, not a literal row. Mutation: drop `plan_sha256` from
+    `waves.PROJECTED` -- the row matches no check and refuses, red."""
+    wv = load_script("waves")
+    cell = {**row("dns", "dev"), "env_binding": "dev-apply"}
+    tags = {"dns": ["env/dev"]}
+    out = wv.stage_outputs({}, {"dns": set()}, [cell], tags, wv.cell_levels({}, tags))
+    projection = json.loads(out["projections"])[0]
+    assert _run_main(monkeypatch, tmp_path, "", projection, "L0-W0") == (
+        'by_wave={"L0-W0": {"shipmate / apply / dev / dns": [1]}}\n'
+    )
+
+
+def _sized(monkeypatch, tmp_path, size):
+    """Run the script's entry point, `run_annotated` included, over one cell whose snapshot
+    serializes to `size` bytes; returns what it wrote to `GITHUB_OUTPUT`."""
+    name = "shipmate / apply / dev / dns"
+    pad = size - len(json.dumps({"L0-W0": {name: [""]}}))
+    monkeypatch.setattr(apply_snapshot, "snapshot", lambda *_: {name: ["x" * pad]})
+    out = _main_env(monkeypatch, tmp_path, "", json.dumps({"L0-W0": [row("dns", "dev")]}))
+    apply_snapshot.run_annotated(apply_snapshot.main, refusal_output=True)
+    return out.read_text(encoding="utf-8")
+
+
+def test_a_snapshot_at_the_env_limit_publishes(monkeypatch, tmp_path):
+    """Mutation: refuse at `CELLS_ENV_LIMIT - 1` (`>=`) -- red."""
+    written = _sized(monkeypatch, tmp_path, 120_000)
+    assert written.startswith("by_wave=")
+    assert len(written.removeprefix("by_wave=").removesuffix("\n").encode("utf-8")) == 120_000
+
+
+def test_a_snapshot_over_the_env_limit_refuses_and_writes_only_the_refusal(monkeypatch, tmp_path):
+    """Mutations: drop the size check -- `by_wave` written, red; write `by_wave` before the
+    check -- `by_wave=` precedes the refusal, red."""
+    reason = (
+        "the snapshot of 1 cells is 120001 bytes (> 120000), past what one environment variable "
+        "carries, so this stage does not release."
+    )
+    with pytest.raises(SystemExit) as exc:
+        _sized(monkeypatch, tmp_path, 120_001)
+    assert exc.value.code == 1
+    assert (tmp_path / "out.txt").read_text(encoding="utf-8") == f"refusal={reason}\n"
+
+
+def test_the_stage_input_reaches_the_script():
+    """Mutation: rename the step's `SHIPMATE_STAGE` env -- red."""
+    action = action_yaml(ACTIONS / "apply-snapshot" / "action.yml")
+    assert action["inputs"]["stage"] == {
+        "description": (
+            "The calling stage's key; refuses unless `waves-json` holds it with at least one "
+            "cell. Empty where no single stage calls (the `lock` job, unlock's pre-flight)."
+        ),
+        "required": False,
+        "default": "",
+    }
+    assert step_by("apply-snapshot", id="snap")["env"]["SHIPMATE_STAGE"] == "${{ inputs.stage }}"

@@ -198,6 +198,7 @@ _SNAPSHOT_SNAP = {
         "SHIPMATE_WAVES_JSON": "${{ inputs.waves-json }}",
         "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
         "SHIPMATE_STAGE_KEY": "${{ inputs.key }}",
+        "SHIPMATE_STAGE": "${{ inputs.stage }}",
         "COUNTED": "${{ inputs.counted }}",
     },
     "run": (

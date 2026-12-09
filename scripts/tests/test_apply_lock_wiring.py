@@ -46,7 +46,7 @@ _MATCH_RUN = (
     "fi\n"
 )
 
-#: Lane 0's first level, the raw string detect wrote, hand-written.
+#: Lane 0's first level's env projection, as detect wrote it.
 FIRST_WAVES = "${{ fromJSON(needs.detect.outputs.projections)[0] }}"
 NOT_EMPTY = "${{ needs.detect.outputs.empty != 'true' }}"
 APP_KEY = {
@@ -116,12 +116,12 @@ def test_the_lock_job_acquires_every_cell_with_the_engine_key():
     pre-flight of the run's first env-level across lanes and lane 0's first-level snapshot follow
     `lock-acquire`, in that order, and nothing follows them.
 
-    Mutations: drop `cells` from `lock-acquire`; pre-flight lane 0's first level as `waves-json`
-    in place of `bindings`; remove `environment`; `if:` to `always()`; move `verify` after
-    `snap`; snapshot `levels)[1]`; `permissions: { actions: read, checks: write }`; drop the
-    `admitted` clause from `if:`, so a `taken` run locks; drop the `lock_in_entry` clause, so a
-    one-lane run locks twice; drop the `l` step's name, which the release benchmark reads; re-add
-    the `apply-release` release step after `snap`; re-add the
+    Mutations: drop `cells` from `lock-acquire`; pre-flight lane 0's first level's env projection
+    as `waves-json` in place of `bindings`; remove `environment`; `if:` to `always()`; move
+    `verify` after `snap`; snapshot `levels)[1]`; `permissions: { actions: read, checks: write }`;
+    drop the `admitted` clause from `if:`, so a `taken` run locks; drop the `lock_in_entry`
+    clause, so a one-lane run locks twice; drop the `l` step's name, which the release benchmark
+    reads; re-add the `apply-release` release step after `snap`; re-add the
     `by_wave: ${{ steps.snap.outputs.by_wave }}` output."""
     assert workflow_jobs("apply-run.yml")["lock"] == LOCK_JOB
 

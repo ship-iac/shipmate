@@ -17,6 +17,10 @@ inputs:
     description: One stage key of `waves-json` to snapshot alone; empty snapshots every stage. A key the map lacks refuses.
     required: false
     default: ""
+  stage:
+    description: The calling stage's key; refuses unless `waves-json` holds it with at least one cell. Empty where no single stage calls (the `lock` job, unlock's pre-flight).
+    required: false
+    default: ""
   counted:
     description: '"true" refuses a check-run listing that holds fewer rows than its total_count.'
     required: false
@@ -44,6 +48,7 @@ runs:
         SHIPMATE_WAVES_JSON: ${{ inputs.waves-json }}
         SHIPMATE_APP_ID: ${{ inputs.app-id }}
         SHIPMATE_STAGE_KEY: ${{ inputs.key }}
+        SHIPMATE_STAGE: ${{ inputs.stage }}
         COUNTED: ${{ inputs.counted }}
       run: |
         set -euo pipefail
