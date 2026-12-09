@@ -4023,7 +4023,15 @@ _HELD_ROW_A = f'🔴 stacks/a (dev): no plan summary read <a href="{RUN_URL}">pl
 @pytest.mark.parametrize(
     ("behind", "line"),
     [
-        ({**_BEHIND_REPORT, "base": "release/1.x", "cells": _BEHIND_REPORT["cells"][1:]}, True),
+        (
+            {
+                **_BEHIND_REPORT,
+                "base": "release/1.x",
+                "commits": {},
+                "cells": _BEHIND_REPORT["cells"][1:],
+            },
+            True,
+        ),
         ({**_BEHIND_REPORT, "base": "release/1.x", "cells": _BEHIND_REPORT["cells"][:2]}, False),
         (None, False),
     ],
@@ -4034,6 +4042,8 @@ def test_held_comment_names_a_reported_conflict_after_the_reason(behind, line):
     Mutations: append the line to `reason` before the fence -- `mixed` red; `is_conflict` in
     place of `any` -- `mixed` red; a hard-coded `main` -- `mixed` red; draw the line for any
     row -- `changed-only` red."""
+    if behind is not None:
+        assert sc.gs.behind_cells(json.dumps(behind)) is not None
     body = sc.held_comment("x" * 4000, [_A_DEV], {}, RUN_URL, SHA, behind=behind)
     assert body == (
         HEAD
@@ -4041,6 +4051,17 @@ def test_held_comment_names_a_reported_conflict_after_the_reason(behind, line):
         + (_HELD_CONFLICT if line else "")
         + _HELD_ROW_A
         + HINT
+    )
+
+
+def test_the_held_conflict_line_escapes_the_base():
+    """Mutation: drop `_md_name` from the held conflict line's base -- a live link and mention,
+    red."""
+    behind = {**_ONE_CONFLICT, "base": "[x](https://e)@team"}
+    body = sc.held_comment("r", [], {}, RUN_URL, SHA, behind=behind)
+    assert body.split("\n\n")[3] == (
+        "⏪ the branch conflicts with &#91;x&#93;(https://e)@<!-- -->team (update the branch from "
+        "&#91;x&#93;(https://e)@<!-- -->team)"
     )
 
 
