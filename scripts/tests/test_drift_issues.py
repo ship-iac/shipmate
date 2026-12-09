@@ -625,6 +625,32 @@ def test_a_null_tree_updates_drifted_cells_and_closes_no_removed_cells_issue(
     )
 
 
+def test_a_null_tree_still_fails_the_run_on_a_failed_cell_update(tmp_path, monkeypatch, capsys):
+    """Skipping the removed-cell close fails nothing, but a cell update that failed still does.
+    Mutation: return early from the `null` branch."""
+    _write_cell(tmp_path, "app", _cell(drifted=True, add=1))
+    _main_env(monkeypatch, tmp_path, [])
+    monkeypatch.setenv("SHIPMATE_TREE_CELLS", "null")
+    rows = [{"number": 4, "title": "drift: dev-eu / stacks/app"}]
+
+    def fake_run(args):
+        if args == _LIST:
+            return json.dumps(rows)
+        raise SystemExit("::error::command failed (1): gh issue edit")
+
+    monkeypatch.setattr(di, "_run", fake_run)
+    with pytest.raises(SystemExit) as exc:
+        di.main()
+    assert str(exc.value) == "::error::drift reporting failed for: dev-eu / stacks/app"
+    assert capsys.readouterr().out == (
+        "loaded 1 drift cell summaries\n"
+        "::error::drift issue update failed for dev-eu / stacks/app: "
+        "command failed (1): gh issue edit\n"
+        "::warning::the scanned tree's cell list is over 120000 bytes, past what one environment "
+        "variable carries, so no Issue of a cell that is no longer managed was closed\n"
+    )
+
+
 def test_the_script_step_hands_the_script_exactly_these_names():
     """The whole `env:`, the whole `run:` and the `cells` input's `required`. `gh issue` and
     `gh label` resolve their repository from a checkout's git remote, and this job checks out

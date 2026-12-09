@@ -28,7 +28,8 @@ sweep's Issues, and a lost artifact or a cell job that died before uploading mus
 not read as a removed cell. An unset, unparseable or empty list is refused before
 any Issue call, since an empty "present" set would close every drift Issue. A `null`
 list, which build-matrix writes for a tree whose list is past what one environment
-variable carries, skips that close with a warning, reads no head and fails nothing.
+variable carries, skips that close with a warning and reads no head; the skip fails
+nothing, but a failed cell update still fails the run.
 
 That close runs only when this run planned the default branch's live head. A
 re-run of an old sweep keeps its original commit, and an overlapping older

@@ -1611,8 +1611,8 @@ def test_a_sweep_writes_a_tree_list_past_one_environment_variable_as_null(
     monkeypatch, tmp_path, capsys
 ):
     """drift-issues reads `cells` from one environment variable, which fails at exec past its
-    limit with no reason; `null` tells it to skip the removed-cell close instead. Mutation: `>=`
-    in the check (the 120,000 case writes `null`)."""
+    limit with no reason; `null` tells it to skip the removed-cell close instead. Mutation: return
+    the list unchanged past the limit."""
     outputs, _ = _run_main(monkeypatch, tmp_path, _SWEEP, tree=_tree_of(120_001))
     assert outputs["cells"] == "null"
     assert (
@@ -1623,6 +1623,7 @@ def test_a_sweep_writes_a_tree_list_past_one_environment_variable_as_null(
 
 
 def test_a_sweep_writes_a_tree_list_at_the_limit(monkeypatch, tmp_path, capsys):
+    """Mutation: `>=` in the check (this case writes `null`)."""
     tree = _tree_of(120_000)
     outputs, _ = _run_main(monkeypatch, tmp_path, _SWEEP, tree=tree)
     assert json.loads(outputs["cells"]) == tree
