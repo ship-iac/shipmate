@@ -5447,9 +5447,10 @@ def test_verify_auto_words_the_newer_plan_refusal_with_apply_gates_text(monkeypa
         return "MARKER"
 
     monkeypatch.setattr(cl.ag, "newer_plan_text", text)
-    gh = _newer_gh(_plans(dispatched_plan(NEWER, str(PR))))
+    plan = dispatched_plan(NEWER, str(PR))
+    gh = _newer_gh(_plans(plan))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == f"::error::{WHERE} MARKER"
-    assert [(n["id"], r) for n, r in seen] == [(NEWER, RUN)]
+    assert seen == [(plan, RUN)]
 
 
 @pytest.mark.parametrize("conclusion", ["success", "failure"])

@@ -910,7 +910,7 @@ PLANS_READ = [
         "&created=%3E%3D2026-11-15T22%3A47%3A48Z&per_page=100&page=1"
     ),
 ]
-WAIT = (
+LIVE_TAIL = (
     "which this auto apply applies; wait for it to finish, review its plan if it published one, "
     "then comment `shipmate apply`; if it published none, comment `shipmate plan`."
 )
@@ -924,7 +924,7 @@ _FAIL = SystemExit("::error::command failed (1): gh api")
 def _live_refusal(status):
     return (
         f"::error::auto apply refused: shipmate plan run {NEWER} of this pull request is "
-        f"{status} and newer than plan run {RUN}, {WAIT}"
+        f"{status} and newer than plan run {RUN}, {LIVE_TAIL}"
     )
 
 
@@ -1214,7 +1214,7 @@ def test_the_newer_plan_refusal_is_apply_gates_text(tmp_path, monkeypatch):
     monkeypatch.setattr(aad.ag, "newer_plan_text", text)
     plan = dispatched_plan(NEWER, PR_NUMBER)
     assert _refusal(tmp_path, monkeypatch, plans=[plan]) == "::error::auto apply refused: MARKER."
-    assert [(n["id"], r) for n, r in seen] == [(NEWER, RUN)]
+    assert seen == [(plan, RUN)]
 
 
 def _completed(conclusion="cancelled"):
