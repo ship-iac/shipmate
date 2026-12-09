@@ -120,7 +120,7 @@ def main():
         raise SystemExit(
             f"::error::the snapshot of {len(snap)} cells is {size} bytes "
             f"(> {wv.CELLS_ENV_LIMIT}), past what one environment variable carries, so this "
-            "stage does not release."
+            "step writes no snapshot."
         )
     write_outputs(by_wave=text)
 

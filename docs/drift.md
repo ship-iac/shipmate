@@ -26,8 +26,9 @@ branch's current head: a re-run of an old sweep, or an older sweep finishing
 after a newer one, leaves those Issues open with a notice, and a head it cannot
 read fails the run. A sweep that plans no cell — every stack deleted or
 untagged, or a query matching nothing — skips the `issues` job and closes
-nothing, so after deleting or untagging every stack close its Issues by hand. The lookup is over open Issues only, so drift that
-returns later opens a fresh Issue rather than reopening the closed one.
+nothing, so after deleting or untagging every stack close its Issues by hand.
+The lookup is over open Issues only, so drift that returns later opens a fresh
+Issue rather than reopening the closed one.
 To reach Slack, subscribe GitHub's Slack app
 (`/github subscribe <owner>/<repo> issues workflows`): it posts Issue opens and
 closes and workflow runs, not an update to an Issue that stays open.

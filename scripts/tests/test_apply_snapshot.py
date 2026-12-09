@@ -692,8 +692,9 @@ def test_a_stage_map_with_an_empty_stage_passes_when_no_stage_calls(monkeypatch,
 
 
 def test_a_projected_row_without_its_digest_refuses(monkeypatch, tmp_path):
-    """The listed check records plan run `PLAN_RUN`. Mutation: `_records` compares only
-    `plan_run` -- the row snapshots, red."""
+    """The listed check records plan run `PLAN_RUN`. Mutation: `_records` returns
+    `record.get("plan_run") == plan[0]`, dropping `all(plan)` and the digest -- the row
+    snapshots, red. Dropping only the digest keeps `all(plan)`, which still refuses the row."""
     cell = {k: v for k, v in row("dns", "dev").items() if k != "plan_sha256"}
     with pytest.raises(SystemExit) as exc:
         _run_main(monkeypatch, tmp_path, "", json.dumps({"L0-W0": [cell]}), "L0-W0")
@@ -741,7 +742,7 @@ def test_a_snapshot_over_the_env_limit_refuses_and_writes_only_the_refusal(monke
     check -- `by_wave=` precedes the refusal, red."""
     reason = (
         "the snapshot of 1 cells is 120001 bytes (> 120000), past what one environment variable "
-        "carries, so this stage does not release."
+        "carries, so this step writes no snapshot."
     )
     with pytest.raises(SystemExit) as exc:
         _sized(monkeypatch, tmp_path, 120_001)

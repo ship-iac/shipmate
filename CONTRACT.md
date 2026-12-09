@@ -1530,7 +1530,8 @@ naming the files.
 The stack's open drift Issues close on the next sweep that plans at least one
 cell, planned the default branch's current head, and whose tree list, the
 scanned tree's cell list, is within 120,000 bytes, as Issues of a cell no longer
-managed. A sweep left with no cell skips its `issues` job ([`docs/drift.md`](docs/drift.md)), so close them by hand then.
+managed. A sweep left with no cell skips its `issues` job
+([`docs/drift.md`](docs/drift.md)), so close them by hand then.
 
 A stack that exists once, such as one in a management account, is a
 single-stack environment, not an unmanaged stack: give it an environment of its
@@ -4105,8 +4106,9 @@ App key and why a pull request's own code cannot reach it.
   to its stack, environment, plan run, plan digest and environment binding, the
   fields its pre-flight and snapshot steps read:
   `::error::lane <k> env-level L<i> holds <n> cells whose env projection is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.`;
-  on an apply run, when its lock handoff, the run's cells and review decisions
-  that a one-lane run's first stage reads, is more than 120,000 UTF-8 bytes:
+  on an apply run, when its lock handoff, the run's cells and review decisions,
+  is more than 120,000 UTF-8 bytes: the `lock` job reads its cell list, and a
+  one-lane run's first stage the whole handoff, from one environment variable:
   `::error::the run's <n> cells make a lock handoff of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`;
   and when its outputs total more than 500,000 characters:
   `::error::the outputs for <n> cells total <m> characters (> 500000), past what a job's outputs carry; split the change.`
@@ -4115,8 +4117,8 @@ App key and why a pull request's own code cannot reach it.
   variable. When it is more than 120,000 UTF-8 bytes, the step
   taking it refuses before writing it, in a stage's `entry` (and its
   `complete`, which takes it again when `entry` wrote none) or an apply run's
-  `lock`, so the stage does not release and none of its cells applies:
-  `::error::the snapshot of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so this stage does not release.`
+  `lock`, and none of the stage's cells applies:
+  `::error::the snapshot of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so this step writes no snapshot.`
 - A cell `(stack, env)` runs after these cells of each stack its stack is
   `after`, directly or transitively. "The same environment" below is the
   environment of the cell each step walks from, not only the starting cell's:
