@@ -2347,6 +2347,8 @@ def test_release_takes_exactly_one_mode():
     with pytest.raises(ValueError):
         cl.release(REPO, PR, merged_head=HEAD, closed_at=EARLY, run=Gh())
     with pytest.raises(ValueError):
+        cl.release(REPO, PR, pending=set(), merged_head=HEAD, run=Gh())
+    with pytest.raises(ValueError):
         cl.release(REPO, PR, run=Gh())
 
 
