@@ -1251,14 +1251,14 @@ def test_status_text_reads_a_listed_status_as_words():
 
 def test_a_gh_call_gets_a_timeout_and_git_and_terramate_get_none():
     """Mutations: give `git` the gh timeout (git reads 120); ignore the `timeout` override (the
-    override reads 220)."""
+    override reads 900); bound `--paginate` by `_MAX_PAGES` (it reads 220)."""
     assert [
         gh_timeout(["gh", "api", "x"]),
         gh_timeout(["gh", "api", "--paginate", "x"]),
-        gh_timeout(["gh", "api", "--paginate", "x"], 900),
+        gh_timeout(["gh", "api", "--paginate", "x"], 300),
         gh_timeout(["git", "fetch"]),
         gh_timeout(["terramate", "list"]),
-    ] == [120, 220, 900, None, None]
+    ] == [120, 900, 300, None, None]
 
 
 def test_run_hands_the_timeout_to_the_child(monkeypatch):

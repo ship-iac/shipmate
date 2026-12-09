@@ -129,7 +129,7 @@ def scrub(text, secrets):
 
 #: Seconds a `gh` call may take before `run` kills it.
 GH_TIMEOUT = 120
-#: Seconds a `--paginate` call adds per page, up to `_MAX_PAGES`.
+#: Seconds a `--paginate` call adds per page, up to `PAGINATE_PAGES`.
 PAGE_TIMEOUT = 10
 #: Seconds an artifact download may take: covers the one observed blob-egress recovery, about
 #: 310 s, with margin. `plan-download` spends it across its retries.
@@ -166,13 +166,13 @@ def _past_deadline(wait):
 
 def gh_timeout(args, timeout=None):
     """The seconds `run` gives `args`: None unless it is a `gh` call. Otherwise `timeout`
-    when given, else `GH_TIMEOUT`, plus `PAGE_TIMEOUT` per page up to `_MAX_PAGES` for a
+    when given, else `GH_TIMEOUT`, plus `PAGE_TIMEOUT` per page up to `PAGINATE_PAGES` for a
     `--paginate` call; cut to the time left before the ambient deadline, so at or below 0 when
     none is left."""
     if args[0] != "gh":
         return None
     if timeout is None:
-        timeout = GH_TIMEOUT + (PAGE_TIMEOUT * _MAX_PAGES if "--paginate" in args else 0)
+        timeout = GH_TIMEOUT + (PAGE_TIMEOUT * PAGINATE_PAGES if "--paginate" in args else 0)
     if _deadline is not None:
         timeout = min(timeout, _deadline - clock())
     return timeout
@@ -826,6 +826,8 @@ _MAX_PAGES = 10
 #: the consumer's 6 other jobs) = 1,290. `filter=all` lists every attempt, so 78 pages (at most
 #: 7,799 jobs: 77 full pages and a short one) cover 6 attempts (7,740); more reads as unreadable.
 JOB_PAGES = 78
+#: Pages a `--paginate` call's timeout covers: that of the longest listing, the jobs listing.
+PAGINATE_PAGES = JOB_PAGES
 
 
 def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):

@@ -1160,8 +1160,7 @@ have ended.
 ### `gh did not answer within <n> s`
 
 An engine script killed a `gh` call that ran past its timeout. `<n>` is 120 for
-one call, 220 for a paginated read, 900 for `apply-complete`'s jobs listing,
-480 for an artifact download, and less
+one call, 900 for a paginated read, 480 for an artifact download, and less
 inside a cell-lock phase, which cuts each call to the time left in it, rounded
 up to whole seconds ([`../CONTRACT.md`](../CONTRACT.md)
 §Cell locks). A call with no time left is not started:
@@ -1193,7 +1192,8 @@ up to whole seconds ([`../CONTRACT.md`](../CONTRACT.md)
 
 A job that writes cell locks stops at its `timeout-minutes`: the `lock` job,
 an acquiring stage `entry`, the `release` job and the comment-ops `ops` job
-at 30 minutes, and the merge deploy's `summary` at 15 minutes. The running step
+at 30 minutes. The merge deploy's `summary` sets `timeout-minutes: 15`, which
+states its `ubuntu-slim` runner's own 15-minute cap explicitly. The running step
 ends `cancelled`; a later step runs only when its `if:` uses `always()` or
 `cancelled()`, and one under `!cancelled()` or `failure()` skips. No later step
 of these jobs uses `always()` or `cancelled()`: the deploy's `Release the merged

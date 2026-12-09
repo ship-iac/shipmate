@@ -2798,9 +2798,8 @@ after the one they read. Each write call applies all of its refs or none. After
 a failed call the refs are read again and decided by what they hold. For a
 delete, an absent ref counts as deleted and is reported so, a ref on another
 commit is not this deleter's lock, and one still on the same commit is sent
-again. Each `gh` call the engine's scripts make is killed after 120 s (220 s for a
-paginated read, 900 s for `apply-complete`'s jobs listing, 480 s for an artifact
-download; the retries of `plan-download`'s and `state-save`'s artifact downloads
+again. Each `gh` call the engine's scripts make is killed after 120 s (900 s for a
+paginated read, 480 s for an artifact download; the retries of `plan-download`'s and `state-save`'s artifact downloads
 share one 480 s deadline) and fails with `` gh did not answer within <n> s:
 <command> ``; whether a killed write took effect is unknown, so its refs are
 read back as after any failed call. A call inside a phase gets at most the time
@@ -2811,7 +2810,8 @@ the 300 s after that, and its cleanup and close check within the 120 s after
 the writes' end. A release's and an eviction's deletes end within 300 s of the
 first of them. Their reads before the deletes have no phase budget: each call
 has its own 120 s, and the job its `timeout-minutes` (30 minutes for the
-`release` and comment-ops `ops` jobs, 15 for the merge deploy's `summary`).
+`release` and comment-ops `ops` jobs; the merge deploy's `summary` sets 15, the
+`ubuntu-slim` runner's own cap, explicitly).
 Within the write and delete phases, the last 60 s stay reserved for the
 read-back after the last send: no throttle wait ends in them, and no send
 starts, nor resend delay ends, within 10 s of them, so a send has time to

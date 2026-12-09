@@ -961,16 +961,18 @@ class _JobsRun:
 
 
 def test_list_jobs_bounds_the_listing_per_page(monkeypatch, capsys):
-    """78 pages at 10 s past the 120 s base: 900 s, where `run`'s paginated 220 s would cut a
-    slow 78-page listing short. The stub tests below run in a subprocess and cannot see the
-    timeout. Mutation: drop the `timeout=` argument (the double reads None, `run`'s 220)."""
+    """The listing takes `run`'s paginated bound, 78 pages at 10 s past the 120 s base: 900 s.
+    The stub tests below run in a subprocess and cannot see the timeout. Mutations: pass
+    `timeout=220` (the double reads 220); bound `--paginate` by `_MAX_PAGES` in `gh_timeout` (it
+    reads 220)."""
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
     monkeypatch.setenv("GITHUB_RUN_ID", "999")
     double = _JobsRun()
     monkeypatch.setattr(apply_complete, "run", double)
     apply_complete.list_jobs()
     argv = ["gh", *LIST_ARGV]
-    assert double.calls == [(argv, 900)]
+    assert double.calls == [(argv, None)]
+    assert _shipmate.gh_timeout(argv) == 900
     assert capsys.readouterr().out == '{"id": 1}\n'
 
 
@@ -979,7 +981,7 @@ def test_list_jobs_exits_unresolved_on_a_timed_out_listing(monkeypatch, capsys):
     every failure in `list_jobs` (`if True:` for `if not is_transient(exc):`) -- exit 1."""
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
     monkeypatch.setenv("GITHUB_RUN_ID", "999")
-    cause = "gh did not answer within 220 s: gh api x"
+    cause = "gh did not answer within 900 s: gh api x"
 
     def hang(args, **_):
         raise _shipmate.GhTimeout(cause)
