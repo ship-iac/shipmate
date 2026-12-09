@@ -297,29 +297,32 @@ def test_three_transient_failures_are_undetermined(calls, monkeypatch, capsys):
 #: A POST killed at its timeout: GitHub may have started the run.
 TIMEOUT = _shipmate.GhTimeout("gh did not answer within 120 s: gh api x")
 UNKNOWN = _warned("dispatch outcome unknown; the run may have started: " + TIMEOUT.code)
+#: `TIMEOUT` as its retry notice, hand-written.
+TIMED_OUT = "::notice::gh did not answer within 120 s: gh api x\n"
 
 
 def test_a_timed_out_dispatch_with_no_listed_run_is_not_resent(calls, monkeypatch, capsys):
     """A timed-out POST may have started a run even when none is listed yet. Mutation: let it
     resend (no `GhTimeout` branch in `attempt`) -> a second POST answers, exit 0."""
     answering(monkeypatch, calls, [TIMEOUT, ANSWER], [""])
-    assert (post(capsys), calls) == ((db.UNDETERMINED, "", UNKNOWN), [SENT, LIST])
+    assert (post(capsys), calls) == ((db.UNDETERMINED, "", TIMED_OUT + UNKNOWN), [SENT, LIST])
 
 
 def test_a_timed_out_dispatch_whose_run_is_listed_may_have_started(calls, monkeypatch, capsys):
-    """Mutation: skip the lookup after a timeout -> exit 4 over a listed run."""
+    """The timeout reaches the log though the warning does not print. Mutations: skip the lookup
+    after a timeout -> exit 4 over a listed run; drop its `note_retry` -> stderr is empty."""
     answering(monkeypatch, calls, [TIMEOUT, ANSWER], [row(T0)])
-    assert (post(capsys)[0], calls) == (db.MAY_HAVE_STARTED, [SENT, LIST])
+    assert (post(capsys), calls) == ((db.MAY_HAVE_STARTED, "", TIMED_OUT), [SENT, LIST])
 
 
-@pytest.mark.parametrize(("listed", "code"), [(row(T0), 3), ("", 4)])
-def test_a_final_attempt_that_times_out_is_looked_up(calls, monkeypatch, capsys, listed, code):
+@pytest.mark.parametrize(("listed", "want"), [(row(T0), 3), ("", 4)])
+def test_a_final_attempt_that_times_out_is_looked_up(calls, monkeypatch, capsys, listed, want):
     """`retried` makes its final call outside its loop, so the lookup runs in the attempt.
     Mutation: run the timeout lookup only from `before_retry` -> the listed run exits 4."""
     answering(monkeypatch, calls, [SystemExit(BAD_GATEWAY)] * 2 + [TIMEOUT], ["", "", listed])
-    code_, _, err = post(capsys)
-    assert (code_, calls) == (code, [SENT, SLEPT_2, LIST, SENT, SLEPT_5, LIST, SENT, LIST])
-    assert err.endswith(UNKNOWN) == (code == 4)
+    code, _, err = post(capsys)
+    assert (code, calls) == (want, [SENT, SLEPT_2, LIST, SENT, SLEPT_5, LIST, SENT, LIST])
+    assert err.endswith(UNKNOWN) == (want == 4)
 
 
 def test_a_4xx_after_a_transient_failure_is_undetermined(calls, monkeypatch, capsys):

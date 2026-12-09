@@ -77,6 +77,7 @@ from _shipmate import (
     _PAGE,
     SHIPMATE_WORKFLOW,
     GhTimeout,
+    note_retry,
     parse_run_title,
     retried,
     run,
@@ -311,8 +312,9 @@ def main():
         try:
             return run(args, stdin=data)
         except GhTimeout as e:
-            # Listed for here, not in `before_retry`: `retried`'s final call is outside its loop.
+            # The lookup runs here, not in before_retry: retried's final call is outside its loop.
             failed_at.append(_now())
+            note_retry(e)
             before_retry()
             warn(f"dispatch outcome unknown; the run may have started: {e.code}")
             raise SystemExit(UNDETERMINED) from None
