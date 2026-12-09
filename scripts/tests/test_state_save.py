@@ -701,8 +701,9 @@ def test_a_rerun_cell_cancelled_while_pending_skips(monkeypatch, tmp_path):
 
 
 def test_a_download_keeps_the_archives_bytes(monkeypatch):
-    """An archive is not text, and its download is bounded like any gh call. Mutations: call
-    `run` with `text=True` in `_download`; decode stdout in `run` under `text=False`."""
+    """An archive is not text, and its download gets the 480 s artifact bound. Mutations: call
+    `run` with `text=True` in `_download`; decode stdout in `run` under `text=False`; drop
+    `timeout=` in `_download` (the call gets 120)."""
     raw = _zip(_bundle())
     seen = []
 
@@ -713,7 +714,7 @@ def test_a_download_keeps_the_archives_bytes(monkeypatch):
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
     monkeypatch.setattr(_shipmate.subprocess, "run", fake)
     assert ss._download(5) == raw
-    assert seen == [(["gh", "api", "repos/o/r/actions/artifacts/5/zip"], 120)]
+    assert seen == [(["gh", "api", "repos/o/r/actions/artifacts/5/zip"], 480)]
 
 
 _STATE_WITH = {

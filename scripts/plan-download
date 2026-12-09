@@ -35,13 +35,20 @@ import tempfile
 import time
 from urllib.parse import urlsplit
 
-from _shipmate import RATE_LIMIT_WAIT, TRANSIENT, command_data, run_annotated, sleep, write_outputs
+from _shipmate import (
+    ARTIFACT_TIMEOUT,
+    RATE_LIMIT_WAIT,
+    TRANSIENT,
+    command_data,
+    run_annotated,
+    sleep,
+    write_outputs,
+)
 
 DELAYS = (15, 30, 60)
 DELAY_CAP = 60
-#: Seconds from the first attempt's start; covers the one observed blob-egress recovery, about
-#: 310 s, with margin. A longer outage is the operator's re-run.
-DEADLINE = 480
+#: Seconds from the first attempt's start; a longer outage is the operator's re-run.
+DEADLINE = ARTIFACT_TIMEOUT
 MIN_ATTEMPT = 30
 #: Seconds an early attempt leaves unspent for a retry after it times out.
 RETRY_RESERVE = 120

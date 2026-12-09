@@ -6,6 +6,7 @@ consumed, so a write a test expects cannot silently go missing.
 """
 
 import json
+import urllib.parse
 
 import _shipmate
 import pytest
@@ -1968,6 +1969,57 @@ def test_app_check_runs_refuses_an_empty_app_id_before_any_call(monkeypatch):
     assert (exc.value.code, gh.log) == (refusal, [])
 
 
+_AUTH_CHECK = "shipmate / apply / dev / stacks/auth"
+
+
+def _one_row_listing(row, name=None):
+    """`app_check_runs` over MERGED_HEAD (only checks named `name`, when given) answered by
+    one counted page holding `row` as is; returns its refusal."""
+    path = MERGED_CHECKS[2]
+    if name is not None:
+        query = urllib.parse.quote(name, safe="")
+        path = path.replace("&per_page", f"&check_name={query}&per_page")
+    gh = Gh().on(["gh", "api", path], json.dumps({"total_count": 1, "check_runs": [row]}))
+    with pytest.raises(SystemExit) as exc:
+        _shipmate.app_check_runs(REPO, MERGED_HEAD, run=gh, name=name)
+    return exc.value.code
+
+
+@pytest.mark.parametrize("row_id", [0, -1])
+def test_app_check_runs_refuses_a_row_id_that_is_not_positive(monkeypatch, row_id):
+    """GitHub ids are positive, and `latest_by_name` reads 0 as a missing id. Mutation: drop
+    `row["id"] > 0` -- both rows are returned, red."""
+    monkeypatch.setenv("SHIPMATE_APP_ID", "99")
+    assert _one_row_listing({**_apply("stacks/auth", "queued", None), "id": row_id}) == (
+        _unattributed(MERGED_HEAD)
+    )
+
+
+@pytest.mark.parametrize(
+    "listed",
+    ["shipmate / apply / dev / stacks/dns", f"{_AUTH_CHECK} "],
+    ids=["other", "trailing-space"],
+)
+def test_app_check_runs_refuses_a_row_of_another_name_in_a_named_listing(monkeypatch, listed):
+    """Mutation: drop the `row_name == name` check -- both rows are returned, red."""
+    monkeypatch.setenv("SHIPMATE_APP_ID", "99")
+    row = {**_apply("stacks/auth", "queued", None), "name": listed}
+    assert _one_row_listing(row, name=_AUTH_CHECK) == _unattributed(MERGED_HEAD)
+
+
+@pytest.mark.parametrize("conclusion", ["missing", 1])
+def test_app_check_runs_refuses_a_row_without_a_str_or_null_conclusion(monkeypatch, conclusion):
+    """A row with no `conclusion` key is not GitHub's shape. Mutations: read it with
+    `row.get("conclusion")` (drop the key check) -- missing is returned, red; drop the type
+    check -- the int is returned, red."""
+    monkeypatch.setenv("SHIPMATE_APP_ID", "99")
+    row = _apply("stacks/auth", "completed", "success")
+    row = {k: v for k, v in row.items() if k != "conclusion"}
+    if conclusion != "missing":
+        row["conclusion"] = conclusion
+    assert _one_row_listing(row) == _unattributed(MERGED_HEAD)
+
+
 # --- foreign, evict and release over an unknown holder -------------------------------------------
 
 
@@ -3388,7 +3440,7 @@ def _short(sha):
 def _unattributed(sha):
     return (
         f"::error::the check-run listing on {sha} holds a row that is not the shipmate App's or "
-        "has no name, status or conclusion"
+        "has no valid id, name, status or conclusion"
     )
 
 
@@ -4780,7 +4832,7 @@ def test_verify_refuses_a_newest_record_with_no_app(monkeypatch, tmp_path):
     assert _verify_refusal(monkeypatch, tmp_path, gh) == (
         f"::error::{WHERE} could not confirm the cell's newest plan record names plan run {RUN} "
         f"(the check-run listing on {HEAD} holds a row that is not the shipmate App's or has no "
-        f"name, status or conclusion); {RETRY}"
+        f"valid id, name, status or conclusion); {RETRY}"
     )
 
 

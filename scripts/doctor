@@ -60,6 +60,7 @@ import re
 
 from _shipmate import (
     ANNOTATION_CAP,
+    ARTIFACT_TIMEOUT,
     GATE_CONTEXT,
     _load,
     approval_rules,
@@ -2597,7 +2598,8 @@ def _download_cells(repo, lines, app_id):
                     "cell-summary.*",
                     "-D",
                     f"doctor-cells/{rid}",
-                ]
+                ],
+                timeout=ARTIFACT_TIMEOUT,
             )
         except (Exception, SystemExit) as e:  # noqa: BLE001 - doctor degrades, never fails
             _degrade(

@@ -1097,7 +1097,7 @@ lock, when the merged head's App check listing is refused:
 `the check-run listing on <sha> is incomplete` (the warning above it names the
 cause: a failed read, a count it is still short of, more than 50 pages, a
 repeated row, or a row with no id), or `the check-run listing on <sha> holds a row that is not the
-shipmate App's or has no name, status or conclusion`. A deploy whose `detect`
+shipmate App's or has no valid id, name, status or conclusion`. A deploy whose `detect`
 refused over another pull request's lock lists no check and cannot fail this way.
 A `SHIPMATE_APP_ID` that is not a decimal id refuses the same way before any
 read, with `SHIPMATE_APP_ID must be the shipmate App's decimal id (got:
@@ -1120,7 +1120,7 @@ merged or closed.
 - **The `shipmate / release` job failed.** Open the closing run of #<n>'s `shipmate.yml`
   (`shipmate · release`) and re-run it. A release whose App check listing of the
   merged head is refused (`the check-run listing on <sha> is incomplete`, or
-  `... holds a row that is not the shipmate App's or has no name, status or
+  `... holds a row that is not the shipmate App's or has no valid id, name, status or
   conclusion`) fails before any delete and keeps every lock; so does one that
   cannot read the pull request's state. A job stopped at its timeout is §A lock
   job timed out.
@@ -1160,9 +1160,9 @@ have ended.
 ### `gh did not answer within <n> s`
 
 An engine script killed a `gh` call that ran past its timeout. `<n>` is 120 for
-one call, 220 for a paginated read, 900
-for `apply-complete`'s jobs listing, and less inside a cell-lock phase, which
-cuts each call to the time left in it ([`../CONTRACT.md`](../CONTRACT.md)
+one call, 220 for a paginated read, 480 for an artifact download, and less
+inside a cell-lock phase, which cuts each call to the time left in it, rounded
+up to whole seconds ([`../CONTRACT.md`](../CONTRACT.md)
 §Cell locks). A call with no time left is not started:
 `not sent: no time left before the deadline: <command>`.
 
@@ -1177,7 +1177,7 @@ cuts each call to the time left in it ([`../CONTRACT.md`](../CONTRACT.md)
   may have started`).
 - `shipmate doctor` downloads each plan run's cell summaries in one
   `gh run download` call, every matching artifact of the run at once. On a
-  head with many cells it can run past 120 s; doctor then degrades with
+  head with many cells it can run past 480 s; doctor then degrades with
   `the cell summaries of plan run <run> could not be downloaded; doctor's
   environment probes may be incomplete` and reports the rest. Comment
   `shipmate doctor` again; a repeat timeout on the same head is the call's
@@ -3856,7 +3856,7 @@ it names the cause:
   planned with its own checks.
 
 A listing whose rows all arrived can still refuse, with `the check-run listing
-on <sha> holds a row that is not the shipmate App's or has no name, status or
+on <sha> holds a row that is not the shipmate App's or has no valid id, name, status or
 conclusion` and no warning before it: a row it cannot attribute or read could be
 the newest of its name. Re-run the job.
 

@@ -2362,15 +2362,18 @@ def _apply_check(cid, name, plan_run):
     }
 
 
-def _run_check_ids(monkeypatch, tmp_path, answers):
+def _run_check_ids(monkeypatch, tmp_path, answers, timeouts=None):
     """[(argv, GH_TOKEN)] check-ids mode called `run` with, in order, answered from `answers`
     ({argv: stdout, a BaseException to raise, or a callable of the argv}). A download absent
-    from `answers` succeeds; any other unanswered argv raises `_Unexpected`."""
+    from `answers` succeeds; any other unanswered argv raises `_Unexpected`. `timeouts`, when
+    given, maps each argv to the `timeout=` it was passed."""
     calls = []
 
-    def fake_run(args, secrets=(), stdin=None):
+    def fake_run(args, secrets=(), stdin=None, *, timeout=None):
         key = tuple(args)
         calls.append((key, os.environ.get("GH_TOKEN")))
+        if timeouts is not None:
+            timeouts[key] = timeout
         answer = answers.get(key, "" if key[:3] == ("gh", "run", "download") else _Unexpected(key))
         if isinstance(answer, BaseException):
             raise answer
@@ -2678,7 +2681,7 @@ _ARTIFACTS = {
 }
 
 
-def _download_cells(monkeypatch, tmp_path, undownloadable=(), extra=()):
+def _download_cells(monkeypatch, tmp_path, undownloadable=(), extra=(), timeouts=None):
     """(surviving summaries, plan_run_ids) after check-ids mode, with `gh run download` faked to
     extract `_ARTIFACTS[rid]` into `-D`, or to fail for a run in `undownloadable`.
 
@@ -2709,6 +2712,7 @@ def _download_cells(monkeypatch, tmp_path, undownloadable=(), extra=()):
             **{_ann_argv(cid): "[]" for _, cid, _ in planned},
             **{_download_argv(rid): download for rid in _ARTIFACTS},
         },
+        timeouts,
     )
     cells = sorted(
         (
@@ -2734,6 +2738,15 @@ def test_every_plan_run_the_head_recorded_is_downloaded(monkeypatch, tmp_path):
         ("cell-summary.dev-us.stacks-db", "1281", 7),
     ]
     assert run_ids == "plan_run_ids=1281 1290"
+
+
+def test_each_plan_runs_summaries_download_gets_the_artifact_bound(monkeypatch, tmp_path):
+    """One call downloads every matching artifact of a run, which can outlast a call's 120 s.
+    Mutation: drop `timeout=` from the download (None, `run`'s 120 s)."""
+    timeouts = {}
+    _download_cells(monkeypatch, tmp_path, timeouts=timeouts)
+    downloads = {k: v for k, v in timeouts.items() if k[:3] == ("gh", "run", "download")}
+    assert downloads == {_download_argv("1281"): 480, _download_argv("1290"): 480}
 
 
 def test_a_run_whose_summaries_cannot_be_downloaded_is_a_warning_not_a_failure(

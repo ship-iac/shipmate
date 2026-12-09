@@ -1294,15 +1294,16 @@ def _slow_child(calls, answer=_ANSWER):
 
 
 def test_a_gh_call_past_its_timeout_raises_gh_timeout_scrubbed(monkeypatch):
-    """Mutations: drop `timeout=` from `run`'s `subprocess.run` call (the call answers
-    `late`); build the message from the raw argv (the secret shows)."""
+    """A 0.5 s bound prints as 1 s: whole seconds, rounded up. Mutations: drop `timeout=` from
+    `run`'s `subprocess.run` call (the call answers `late`); build the message from the raw
+    argv (the secret shows); print `{limit:g}` (`0.5 s`)."""
     calls = []
     monkeypatch.setattr(subprocess, "run", _slow_child(calls))
     with pytest.raises(GhTimeout) as exc:
         run(["gh", "api", "-f", "token=s3cret", "x"], secrets=["s3cret"], timeout=0.5)
     assert (type(exc.value), exc.value.code) == (
         GhTimeout,
-        "gh did not answer within 0.5 s: gh api -f token=*** x",
+        "gh did not answer within 1 s: gh api -f token=*** x",
     )
 
 

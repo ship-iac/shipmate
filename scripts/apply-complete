@@ -66,9 +66,6 @@ import sys
 import unicodedata
 
 from _shipmate import (
-    GH_TIMEOUT,
-    JOB_PAGES,
-    PAGE_TIMEOUT,
     _load,
     command_data,
     current_run_url,
@@ -287,15 +284,12 @@ def list_jobs():
     404) refuses at once. A transient one prints its cause as one `::error::` and a
     `RETRY_PREFIX` line; an empty listing prints a `RETRY_PREFIX` line. Both exit
     `UNRESOLVED_EXIT`: the listing lags a finished job, and a failed or empty one is the extreme
-    form of that lag. The caller's loop is the only retry. The call is bounded at
-    `GH_TIMEOUT + PAGE_TIMEOUT * JOB_PAGES` (900 s), the 15 minutes of its `ubuntu-slim` job."""
+    form of that lag. The caller's loop is the only retry. The call has `run`'s paginated bound
+    (220 s), well inside its `ubuntu-slim` job's 15 minutes, so a hang is one transient failure."""
     repo, run_id = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_RUN_ID"]
     path = f"repos/{repo}/actions/runs/{run_id}/jobs?filter=all&per_page=100"
     try:
-        listing = run(
-            ["gh", "api", "--paginate", "--jq", ".jobs[]", path],
-            timeout=GH_TIMEOUT + PAGE_TIMEOUT * JOB_PAGES,
-        )
+        listing = run(["gh", "api", "--paginate", "--jq", ".jobs[]", path])
     except SystemExit as exc:
         cause = one_line(exc.code)
         if not is_transient(exc):

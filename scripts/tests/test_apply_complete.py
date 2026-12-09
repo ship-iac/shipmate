@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 
+import _shipmate
 import pytest
 from _loader import (
     ENGINE,
@@ -959,17 +960,38 @@ class _JobsRun:
         return '{"id": 1}\n'
 
 
-def test_list_jobs_bounds_the_listing_at_the_complete_jobs_cap(monkeypatch, capsys):
-    """78 pages at 10 s past the 120 s base: 900 s, the 15 minutes of the `ubuntu-slim`
-    `complete` job. The stub tests below run in a subprocess and cannot see the timeout.
-    Mutation: drop the `timeout=` argument (the double reads None; `run` would give 220)."""
+def test_list_jobs_keeps_runs_paginated_bound(monkeypatch, capsys):
+    """The listing gets `run`'s 220 s paginated bound, so a hang ends well inside the
+    15-minute `ubuntu-slim` `complete` job. The stub tests below run in a subprocess and cannot
+    see the timeout. Mutation: pass `timeout=GH_TIMEOUT + PAGE_TIMEOUT * JOB_PAGES` again (the
+    double reads 900)."""
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
     monkeypatch.setenv("GITHUB_RUN_ID", "999")
     double = _JobsRun()
     monkeypatch.setattr(apply_complete, "run", double)
     apply_complete.list_jobs()
-    assert double.calls == [(["gh", *LIST_ARGV], 900)]
+    argv = ["gh", *LIST_ARGV]
+    assert (double.calls, _shipmate.gh_timeout(argv)) == ([(argv, None)], 220)
     assert capsys.readouterr().out == '{"id": 1}\n'
+
+
+def test_list_jobs_exits_unresolved_on_a_timed_out_listing(monkeypatch, capsys):
+    """A killed listing is transient: the action's re-read loop asks again. Mutation: refuse
+    every failure in `list_jobs` (`if True:` for `if not is_transient(exc):`) -- exit 1."""
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "999")
+    cause = "gh did not answer within 220 s: gh api x"
+
+    def hang(args, **_):
+        raise _shipmate.GhTimeout(cause)
+
+    monkeypatch.setattr(apply_complete, "run", hang)
+    with pytest.raises(SystemExit) as exc:
+        apply_complete.list_jobs()
+    assert (exc.value.code, capsys.readouterr().err.splitlines()[-1]) == (
+        apply_complete.UNRESOLVED_EXIT,
+        "retry: " + cause,
+    )
 
 
 def _list(tmp_path, **gh):

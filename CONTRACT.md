@@ -2638,7 +2638,7 @@ boundary:
     fails the run, writing nothing, when it cannot read the head's App check runs
     whole: the listing is still short of its `total_count` or still repeats a row
     after two more reads, lists a row with no id, or runs past 50 pages, or
-    holds a row that is not the App's or has no name, status or conclusion, or
+    holds a row that is not the App's or has no valid id, name, status or conclusion, or
     `SHIPMATE_APP_ID` is not a decimal id. Re-run the apply run, or comment
     `shipmate apply` again; past 50 pages a re-run refuses again on the same head,
     so push a commit to plan a new head (`docs/troubleshooting.md` §`could not
@@ -2799,8 +2799,8 @@ a failed call the refs are read again and decided by what they hold. For a
 delete, an absent ref counts as deleted and is reported so, a ref on another
 commit is not this deleter's lock, and one still on the same commit is sent
 again. Each `gh` call the engine's scripts make is killed after 120 s (220 s for a
-paginated read, 900 s for `apply-complete`'s jobs listing; `plan-download`'s
-artifact download has its own 480 s deadline instead) and fails with `` gh did not answer within <n> s:
+paginated read, 480 s for an artifact download; `plan-download`'s retries share
+one 480 s deadline instead) and fails with `` gh did not answer within <n> s:
 <command> ``; whether a killed write took effect is unknown, so its refs are
 read back as after any failed call. A call inside a phase gets at most the time
 left in it; with none left it is not started and fails with `` not sent: no
@@ -2838,7 +2838,7 @@ call that fails itself adds its own error after gh's.
 | --- | --- | --- |
 | `shipmate apply`, bare or targeted | `apply-run.yml` `detect` | Refuses the whole run first when a cell it would apply is behind the base (§`apply_mode: auto`, Behind the base, bare and targeted). Reads the locks of the pending cells' environments; a bare apply reads none in an environment held for review or excluded as targeted. A pending cell another pull request, or an unknown holder, locks stays pending and out of the waves, exactly like a waiting cell: the cells that run after it wait, and on a bare apply the environments `needs` orders after its environment are skipped (§Env apply order). The apply result comment names it on a locked line (§Apply result comment) |
 | the same run | the lock step: `apply-run.yml` `lock`, after `review` and `detect` and before the first stage; on a one-lane run, its first stage's `entry` (Acquisition, below) | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply. `lock` then runs the pre-flight of the first populated env-level in every lane and snapshots lane 0's first level, flipping no check (§Apply check lifecycle, First level); a one-lane run's first `entry` goes on to its own pre-flight, snapshot and release; each `entry` snapshots only its own lane-level (a lane's first stage of an env-level) or its own stage key (a later stage of the same env-level), never another lane, and can refuse its lane after another lane started applying. A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
-| merge | `entry.yml` `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `shipmate / apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the merge deploy refuses the cell, and the next pull request's `--evict` releases it. A listing of the head's App checks that is short of its count, cannot be read, or holds a row that is not the App's or has no name, status or conclusion keeps every lock and refuses, with `` the check-run listing on <sha> is incomplete `` or `` the check-run listing on <sha> holds a row that is not the shipmate App's or has no name, status or conclusion `` |
+| merge | `entry.yml` `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `shipmate / apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the merge deploy refuses the cell, and the next pull request's `--evict` releases it. A listing of the head's App checks that is short of its count, cannot be read, or holds a row that is not the App's or has no valid id, name, status or conclusion keeps every lock and refuses, with `` the check-run listing on <sha> is incomplete `` or `` the check-run listing on <sha> holds a row that is not the shipmate App's or has no valid id, name, status or conclusion `` |
 | merge deploy | `deploy.yml` `detect` | Reads the locks of the pending cells' environments. A pending cell another pull request, or an unknown holder, locks refuses the whole run before any stage, and no cell applies (below) |
 | merge deploy | `deploy.yml` stage cell | Refuses the cell when a pull request other than the merged one, or an unknown holder, holds its lock (below) |
 | merge deploy | `deploy.yml` `summary` | After the stages, even when one failed or was skipped, deletes every lock the merged pull request holds whose cell has no pending apply check. A cell whose apply failed keeps its lock through its pending check. After `detect` refused over another pull request's lock, it deletes every lock the merged pull request holds, pending cells' included, and lists no check. Otherwise a check listing that fails as on merge keeps every lock and refuses |
@@ -2921,7 +2921,7 @@ the pull request merged at is the pull request's earlier hold, which the merge
 release keeps, so `lock` deletes the locks it created first, then reads those
 checks, keeps each such lock and adds `` ; <ref>, ... kept: their
 apply check is pending on the merged head ``. When those checks cannot be read
-(a failed or incomplete listing, or a row that is not the App's or has no name,
+(a failed or incomplete listing, or a row that is not the App's or has no valid id, name,
 status or conclusion)
 it keeps every re-entered lock and adds `` ; the merged head's apply checks
 could not be read; the locks it re-entered are kept ``. An acquisition that

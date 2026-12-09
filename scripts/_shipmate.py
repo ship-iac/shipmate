@@ -12,6 +12,7 @@ import glob
 import importlib.util
 import io
 import json
+import math
 import os
 import pathlib
 import re
@@ -130,6 +131,9 @@ def scrub(text, secrets):
 GH_TIMEOUT = 120
 #: Seconds a `--paginate` call adds per page, up to `_MAX_PAGES`.
 PAGE_TIMEOUT = 10
+#: Seconds an artifact download may take: covers the one observed blob-egress recovery, about
+#: 310 s, with margin. `plan-download` spends it across its retries.
+ARTIFACT_TIMEOUT = 480
 _clock = time.monotonic
 #: The ambient deadline `gh_deadline` sets, a `clock` reading; None sets none.
 _deadline = None
@@ -218,7 +222,7 @@ def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
         )
     except subprocess.TimeoutExpired:
         # subprocess.run has killed the child before raising.
-        raise GhTimeout(f"gh did not answer within {limit:g} s: {command}") from None
+        raise GhTimeout(f"gh did not answer within {math.ceil(limit)} s: {command}") from None
     if p.returncode != 0:
         # gh's stderr is the only diagnosis a hand-run script gets.
         stderr = p.stderr.decode("utf-8", "replace").strip()
@@ -1247,10 +1251,12 @@ def app_check_runs(repo, sha, run=None, name=None):
     A `SHIPMATE_APP_ID` that is not a decimal id refuses before any call: an empty `app_id`
     query lists every App's check runs. The listing is `check_runs` counted and scoped to the
     App, up to `APP_CHECK_PAGES` pages and `APP_CHECK_REREADS` more reads, and refuses when it
-    is incomplete. It then refuses when any row's `app.id` is not the App's int id, its `name`
-    is not a str holding a non-whitespace character, its `status` is not a str, or its
-    `conclusion` is neither a str nor null: `apply-gate.from_app` would drop the first and
-    `latest_by_name` skip a blank name, and either dropped row can be the newest of its name."""
+    is incomplete. It then refuses when any row's `app.id` is not the App's int id, its `id`
+    is not a positive int, its `name` is not a str holding a non-whitespace character or, with
+    `name` given, is not `name`, its `status` is not a str, or it has no `conclusion` key
+    holding a str or null: `apply-gate.from_app` would drop the first, `latest_by_name` read
+    an id of 0 as missing and skip a blank name, and any dropped row can be the newest of its
+    name."""
     app_id = os.environ.get(APP_ID_VAR, "")
     if not re.fullmatch(r"[1-9][0-9]*", app_id):
         raise SystemExit(
@@ -1273,14 +1279,18 @@ def app_check_runs(repo, sha, run=None, name=None):
             isinstance(app, dict)
             and type(app.get("id")) is int
             and app["id"] == int(app_id)
+            and type(row.get("id")) is int
+            and row["id"] > 0
             and isinstance(row_name, str)
             and row_name.strip()
+            and (name is None or row_name == name)
             and isinstance(row.get("status"), str)
-            and isinstance(row.get("conclusion"), (str, type(None)))
+            and "conclusion" in row
+            and isinstance(row["conclusion"], (str, type(None)))
         ):
             raise SystemExit(
                 f"::error::the check-run listing on {sha} holds a row that is not the shipmate "
-                "App's or has no name, status or conclusion"
+                "App's or has no valid id, name, status or conclusion"
             )
     return lines, app_id
 
