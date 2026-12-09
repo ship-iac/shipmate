@@ -21,7 +21,7 @@ SOURCES = [
     r"inputs\.cell(?![\w-])",
 ]
 UNLOCK_SOURCES = [r"steps\.d\.outputs\.cells(?![\w-])", r"needs\.detect\.outputs\.cells(?![\w-])"]
-_ONE_FIELD = re.compile(r"fromJSON\(\s*inputs\.cell\s*\)\.[\w-]+")
+_ONE_FIELD = re.compile(r"fromJSON\(\s*inputs\.cell\s*\)\.[\w-]+", re.IGNORECASE)
 
 #: Job-level calls that carry rows between jobs; none reaches a step's environment.
 FULL_ROW_READS = {
@@ -46,9 +46,10 @@ FULL_ROW_READS = {
 
 
 def _reads_full_rows(value, sources):
+    # GHA expressions ignore case, so the patterns do too.
     # The whole value, not each `${{ }}`: a `format()` string's `}}` ends a non-greedy match early.
     text = _ONE_FIELD.sub("", str(value))
-    return any(re.search(source, text) for source in sources)
+    return any(re.search(source, text, re.IGNORECASE) for source in sources)
 
 
 def _leaves(value, path):
@@ -70,7 +71,7 @@ def _step_places(job, steps):
 def collect(name, spec):
     """`{(file, job, step or "job", key): value}` for every value that reads a full row."""
     sources = SOURCES + UNLOCK_SOURCES if name == "unlock.yml" else SOURCES
-    places = []
+    places = [("workflow", "workflow", "env", spec["env"])] if "env" in spec else []
     for job_name, job in (spec.get("jobs") or {}).items():
         places += [
             (job_name, "job", key, job[key]) for key in ("env", "with", "strategy") if key in job
@@ -103,9 +104,27 @@ def test_only_job_level_calls_read_full_rows():
     [
         ("env", {"X": "${{ inputs.level_waves }}"}, ("env.X", "${{ inputs.level_waves }}")),
         ("with", {"cell": "${{ inputs.cell }}"}, ("with.cell", "${{ inputs.cell }}")),
+        ("env", {"X": "${{ Inputs.Level_Waves }}"}, ("env.X", "${{ Inputs.Level_Waves }}")),
     ],
 )
 def test_a_step_reading_full_rows_is_collected(key, block, expected):
-    """Mutation: empty `SOURCES`; both cases go red."""
+    """Mutations: empty `SOURCES`, every case goes red; drop `re.IGNORECASE` from the search,
+    the mixed-case one goes red."""
     spec = {"jobs": {"j": {"steps": [{"id": "s", key: block}]}}}
     assert collect("x.yml", spec) == {("x.yml", "j", "s", expected[0]): expected[1]}
+
+
+def test_a_workflow_env_reading_full_rows_is_collected():
+    """Mutation: `collect` stops walking the workflow-level `env`; red."""
+    spec = {"env": {"X": "${{ inputs.levels }}"}, "jobs": {}}
+    assert collect("x.yml", spec) == {
+        ("x.yml", "workflow", "workflow", "env.X"): "${{ inputs.levels }}"
+    }
+
+
+def test_one_field_of_the_cell_ignores_case():
+    """Mutation: drop `re.IGNORECASE` from `_ONE_FIELD`; red."""
+    assert (
+        collect("x.yml", {"jobs": {"j": {"with": {"s": "${{ FromJSON(Inputs.Cell).slug }}"}}}})
+        == {}
+    )
