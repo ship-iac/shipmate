@@ -103,15 +103,26 @@ _SLUG_STEP = {
     "name": "Stack slug",
     "id": "ids",
     "shell": "bash",
-    "env": {"SLUG": "${{ inputs.slug }}"},
+    "env": {"SLUG": "${{ inputs.slug }}", "STACK": "${{ inputs.stack }}"},
     "run": (
-        '[[ "$SLUG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::the slug input is empty or not '
-        'a stack slug"; exit 1; }\n'
+        '[[ "$SLUG" =~ ^[A-Za-z0-9._-]+$ ]] || {\n'
+        "  s=${STACK//%/%25}; s=${s//$'\\r'/%0D}; s=${s//$'\\n'/%0A}\n"
+        "  echo \"::error::the slug of stack '$s' is empty or holds a character outside "
+        '[A-Za-z0-9._-]; rename the stack."\n'
+        "  exit 1\n"
+        "}\n"
         'echo "slug=$SLUG" >> "$GITHUB_OUTPUT"\n'
     ),
 }
 
 _SLUG_CELLS = ["apply-cell", "drift-cell", "plan-cell"]
+
+
+def _refusal(stack):
+    return (
+        f"::error::the slug of stack '{stack}' is empty or holds a character outside "
+        "[A-Za-z0-9._-]; rename the stack.\n"
+    )
 
 
 @pytest.mark.parametrize("cell", _SLUG_CELLS)
@@ -127,21 +138,24 @@ def test_each_cell_reads_its_slug_input_and_refuses_one_outside_the_charset(cell
 @bash_only
 @pytest.mark.parametrize("cell", _SLUG_CELLS)
 @pytest.mark.parametrize(
-    ("slug", "rc", "stdout", "outputs"),
+    ("stack", "slug", "rc", "stdout", "outputs"),
     [
-        ("stacks-app", 0, "", {"slug": "stacks-app"}),
-        ("", 1, "::error::the slug input is empty or not a stack slug\n", {}),
-        ("stacks/app", 1, "::error::the slug input is empty or not a stack slug\n", {}),
+        ("stacks/app", "stacks-app", 0, "", {"slug": "stacks-app"}),
+        ("stacks/app", "", 1, _refusal("stacks/app"), {}),
+        ("stacks/app", "stacks/app", 1, _refusal("stacks/app"), {}),
+        ("stacks/my app", "stacks-my app", 1, _refusal("stacks/my app"), {}),
+        ("stacks/a%\r\nb c", "stacks-a%\r\nb c", 1, _refusal("stacks/a%25%0D%0Ab c"), {}),
     ],
-    ids=["slug", "empty", "slash"],
+    ids=["slug", "empty", "slash", "space", "escaped"],
 )
 def test_the_slug_step_refuses_an_empty_or_unslugged_input(
-    tmp_path, cell, slug, rc, stdout, outputs
+    tmp_path, cell, stack, slug, rc, stdout, outputs
 ):
-    """The step body run under bash. Mutation: drop the charset check -- the empty and slash
-    cases write an output, red."""
+    """The step body run under bash. Mutations: drop the charset check -- the refusing cases
+    write an output, red; drop the `%` escape -- `escaped` red; print `$STACK` unescaped --
+    `escaped` red."""
     out = tmp_path / "out"
     out.write_text("", encoding="utf-8")
     body = step_by(cell, name="Stack slug")["run"]
-    r = run_step(tmp_path, body, {"SLUG": slug, "GITHUB_OUTPUT": str(out)})
+    r = run_step(tmp_path, body, {"SLUG": slug, "STACK": stack, "GITHUB_OUTPUT": str(out)})
     assert (r.returncode, r.stdout, github_outputs(out)) == (rc, stdout, outputs)

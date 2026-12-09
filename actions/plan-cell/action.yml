@@ -35,11 +35,16 @@ runs:
       id: ids
       shell: bash
       # First, a pure string check, so a failure at any later step uploads its cell error under
-      # this cell's name. The engine-built slug via env (never interpolated), so injection-safe.
+      # this cell's name. The slug and stack via env (never interpolated), so injection-safe.
       env:
         SLUG: ${{ inputs.slug }}
+        STACK: ${{ inputs.stack }}
       run: |
-        [[ "$SLUG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::the slug input is empty or not a stack slug"; exit 1; }
+        [[ "$SLUG" =~ ^[A-Za-z0-9._-]+$ ]] || {
+          s=${STACK//%/%25}; s=${s//$'\r'/%0D}; s=${s//$'\n'/%0A}
+          echo "::error::the slug of stack '$s' is empty or holds a character outside [A-Za-z0-9._-]; rename the stack."
+          exit 1
+        }
         echo "slug=$SLUG" >> "$GITHUB_OUTPUT"
 
     - name: Record the planned commit
