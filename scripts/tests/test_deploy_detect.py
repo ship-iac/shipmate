@@ -468,6 +468,8 @@ def _run_main(
     `attempt` is this run's `GITHUB_RUN_ATTEMPT`, set here because CI runs this suite inside a
     workflow run whose own attempt is in the environment.
 
+    `checks` must carry distinct ids, as GitHub's do; they are served unchanged.
+
     Returns the parsed GITHUB_OUTPUT."""
     out = tmp_path / "out.txt"
     for k, v in {
@@ -483,6 +485,8 @@ def _run_main(
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("SHIPMATE_BASE_SHA", raising=False)
     stub_read_table(monkeypatch, (dd.bm.ec,), table, order, reads=reads)
+    ids = [c.get("id") for c in checks]
+    assert len(set(ids)) == len(ids), f"check ids must be distinct: {ids}"
     jsonl = "\n".join(json.dumps(c) for c in checks)
     # A copy per call, so `_answer` never consumes a parametrized case's own lists.
     runs = {k: list(v) if isinstance(v, list) else v for k, v in (runs or {}).items()}
@@ -607,8 +611,8 @@ def test_main_gives_each_cell_the_plan_run_its_own_check_names(tmp_path, monkeyp
         monkeypatch,
         cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
         checks=[
-            _apply_check("stacks/app", "dev-eu", plan_run="111", cells=1),
-            _apply_check("stacks/app", "dev-us", plan_run="222", cells=1),
+            _apply_check("stacks/app", "dev-eu", plan_run="111", cells=1, id=1),
+            _apply_check("stacks/app", "dev-us", plan_run="222", cells=1, id=2),
         ],
     )
     assert sorted((c["environment"], c["plan_run_id"]) for c in wave_cells(parsed)) == [
@@ -628,8 +632,10 @@ def test_main_refuses_a_cell_whose_check_records_no_plan_text_digest(tmp_path, m
             monkeypatch,
             cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
             checks=[
-                _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1),
-                _apply_check("stacks/app", "dev-us", plan_run="43", plan_sha256=None, cells=1),
+                _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1, id=1),
+                _apply_check(
+                    "stacks/app", "dev-us", plan_run="43", plan_sha256=None, cells=1, id=2
+                ),
             ],
         )
     assert str(exc_info.value) == (
@@ -675,12 +681,13 @@ def test_main_refuses_a_cell_whose_check_records_no_plan_run(tmp_path, monkeypat
             monkeypatch,
             cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
             checks=[
-                _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1),
+                _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1, id=1),
                 _check(
                     name="shipmate / apply / dev-us / stacks/app",
                     status="queued",
                     conclusion=None,
                     external_id="b" * 64,
+                    id=2,
                 ),
             ],
         )
@@ -741,8 +748,8 @@ def test_main_lets_a_record_less_completed_check_through(tmp_path, monkeypatch):
         monkeypatch,
         cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
         checks=[
-            _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1),
-            _check(name="shipmate / apply / dev-us / stacks/app", external_id="b" * 64),
+            _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1, id=1),
+            _check(name="shipmate / apply / dev-us / stacks/app", external_id="b" * 64, id=2),
         ],
     )
     assert [c["environment"] for c in wave_cells(parsed)] == ["dev-eu"]
@@ -833,8 +840,8 @@ def test_main_notice_reports_the_no_op_evidence(tmp_path, monkeypatch, capsys):
         monkeypatch,
         cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/dns", "dev-eu")],
         checks=[
-            _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1),
-            _check(name="shipmate / apply / dev-eu / stacks/dns"),
+            _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1, id=1),
+            _check(name="shipmate / apply / dev-eu / stacks/dns", id=2),
         ],
     )
     assert (
@@ -892,7 +899,7 @@ def test_main_prints_the_dag_shape_notice_before_a_stage_count_refusal(
             tmp_path,
             monkeypatch,
             cells=[_cell(s) for s in stacks],
-            checks=[_apply_check(s, cells=257) for s in stacks],
+            checks=[_apply_check(s, cells=257, id=i + 1) for i, s in enumerate(stacks)],
             deps={s: ({stacks[i - 1]} if i else set()) for i, s in enumerate(stacks)},
         )
     assert capsys.readouterr().out.splitlines() == [
@@ -917,7 +924,7 @@ def _long_deploy(tmp_path, monkeypatch):
         tmp_path,
         monkeypatch,
         cells=[_cell(s, "dev") for s in stacks],
-        checks=[_apply_check(s, "dev", cells=2) for s in stacks],
+        checks=[_apply_check(s, "dev", cells=2, id=i + 1) for i, s in enumerate(stacks)],
         table=_LONG_TABLE,
     )
 
@@ -1043,8 +1050,8 @@ def test_main_takes_the_ordering_map_from_the_loaded_table(tmp_path, monkeypatch
         monkeypatch,
         cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
         checks=[
-            _apply_check("stacks/app", "dev-eu", cells=2),
-            _apply_check("stacks/app", "dev-us", cells=2),
+            _apply_check("stacks/app", "dev-eu", cells=2, id=1),
+            _apply_check("stacks/app", "dev-us", cells=2, id=2),
         ],
         order={"dev-us": ["dev-eu"]},
     )
@@ -1067,8 +1074,8 @@ def test_main_loads_the_environment_table_exactly_once(tmp_path, monkeypatch):
         monkeypatch,
         cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
         checks=[
-            _apply_check("stacks/app", "dev-eu", cells=2),
-            _apply_check("stacks/app", "dev-us", cells=2),
+            _apply_check("stacks/app", "dev-eu", cells=2, id=1),
+            _apply_check("stacks/app", "dev-us", cells=2, id=2),
         ],
         order={"dev-us": ["dev-eu"]},
         reads=reads,
@@ -1135,8 +1142,8 @@ def test_main_refuses_a_cyclic_needs_before_sorting_env_levels(tmp_path, monkeyp
             monkeypatch,
             cells=[_cell("stacks/app", "a"), _cell("stacks/app", "b")],
             checks=[
-                _apply_check("stacks/app", "a", cells=2),
-                _apply_check("stacks/app", "b", cells=2),
+                _apply_check("stacks/app", "a", cells=2, id=1),
+                _apply_check("stacks/app", "b", cells=2, id=2),
             ],
             order={"a": ["b"], "b": ["a"]},
         )
@@ -1158,8 +1165,8 @@ def test_the_earliest_refusal_still_writes_the_head_sha(tmp_path, monkeypatch):
             monkeypatch,
             cells=[_cell("stacks/app", "a"), _cell("stacks/app", "b")],
             checks=[
-                _apply_check("stacks/app", "a", cells=2),
-                _apply_check("stacks/app", "b", cells=2),
+                _apply_check("stacks/app", "a", cells=2, id=1),
+                _apply_check("stacks/app", "b", cells=2, id=2),
             ],
             order={"a": ["b"], "b": ["a"]},
         )
@@ -1200,10 +1207,10 @@ def test_main_refuses_a_pending_apply_check_on_an_unmanaged_stack(tmp_path, monk
             monkeypatch,
             cells=[],
             checks=[
-                _apply_check("stacks/app", cells=3),
-                _apply_check("stacks/gone", "dev-eu", cells=3),
-                _apply_check("stacks/gone", "dev-us", cells=3),
-                _check(name="shipmate / apply / prod / stacks/gone"),
+                _apply_check("stacks/app", cells=3, id=1),
+                _apply_check("stacks/gone", "dev-eu", cells=3, id=2),
+                _apply_check("stacks/gone", "dev-us", cells=3, id=3),
+                _check(name="shipmate / apply / prod / stacks/gone", id=4),
             ],
             stacks={"stacks/app": ["env/dev-eu"], "stacks/gone": []},
             deps={"stacks/app": set(), "stacks/gone": set()},
@@ -1227,7 +1234,10 @@ def test_the_refusal_names_a_pending_cell_that_has_no_apply_check(tmp_path, monk
             tmp_path,
             monkeypatch,
             cells=[],
-            checks=[_apply_check("stacks/app", cells=2), _apply_check("stacks/gone", cells=2)],
+            checks=[
+                _apply_check("stacks/app", cells=2),
+                _apply_check("stacks/gone", cells=2, id=2),
+            ],
             stacks={"stacks/app": ["env/dev-eu"], "stacks/new": ["env/dev-eu"], "stacks/gone": []},
             deps={"stacks/app": set(), "stacks/new": set(), "stacks/gone": set()},
         )
@@ -1303,8 +1313,8 @@ def test_main_refuses_an_open_check_for_an_env_the_stack_no_longer_tags(tmp_path
             monkeypatch,
             cells=[],
             checks=[
-                _apply_check("stacks/app", cells=2),
-                _apply_check("stacks/app", "prod", cells=2),
+                _apply_check("stacks/app", cells=2, id=1),
+                _apply_check("stacks/app", "prod", cells=2, id=2),
             ],
             stacks={"stacks/app": ["env/dev-eu"]},
             deps={"stacks/app": set()},
@@ -1320,7 +1330,7 @@ def test_main_skips_an_open_check_on_a_stack_the_scan_does_not_cover(tmp_path, m
         tmp_path,
         monkeypatch,
         cells=[],
-        checks=[_apply_check("stacks/app", cells=2), _apply_check("stacks/other", cells=2)],
+        checks=[_apply_check("stacks/app", cells=2), _apply_check("stacks/other", cells=2, id=2)],
         stacks={"stacks/app": ["env/dev-eu"]},
         deps={"stacks/app": set()},
     )
@@ -1336,8 +1346,8 @@ def test_a_stack_holding_the_separator_is_not_its_first_segment_s_check(tmp_path
         monkeypatch,
         cells=[],
         checks=[
-            _apply_check("stacks/app", cells=2),
-            _apply_check("stacks/app / x", "prod", cells=2),
+            _apply_check("stacks/app", cells=2, id=1),
+            _apply_check("stacks/app / x", "prod", cells=2, id=2),
         ],
         stacks={"stacks/app": ["env/dev-eu"]},
         deps={"stacks/app": set()},
@@ -1400,8 +1410,8 @@ def test_main_deploys_past_an_unmanaged_stack_with_no_open_apply_check(tmp_path,
         monkeypatch,
         cells=[],
         checks=[
-            _apply_check("stacks/app", cells=1),
-            _check(name="shipmate / apply / dev-eu / stacks/gone"),
+            _apply_check("stacks/app", cells=1, id=1),
+            _check(name="shipmate / apply / dev-eu / stacks/gone", id=2),
         ],
         stacks={"stacks/app": ["env/dev-eu"], "stacks/gone": []},
         deps={"stacks/app": set(), "stacks/gone": set()},
@@ -1430,7 +1440,10 @@ def _run_probe(tmp_path, monkeypatch, order):
         tmp_path,
         monkeypatch,
         cells=_PROBE_CELLS,
-        checks=[_apply_check(c["stack"], c["environment"], cells=5) for c in _PROBE_CELLS],
+        checks=[
+            _apply_check(c["stack"], c["environment"], cells=5, id=i + 1)
+            for i, c in enumerate(_PROBE_CELLS)
+        ],
         deps=_PROBE_DEPS,
         order=order,
     )
@@ -1488,7 +1501,10 @@ def test_main_refuses_a_cycle_before_an_inversion_naming_the_pending_cells(tmp_p
             tmp_path,
             monkeypatch,
             cells=_AB_CELLS,
-            checks=[_apply_check(c["stack"], c["environment"], cells=2) for c in _AB_CELLS],
+            checks=[
+                _apply_check(c["stack"], c["environment"], cells=2, id=i + 1)
+                for i, c in enumerate(_AB_CELLS)
+            ],
             order={"dev-us": ["dev-eu"]},
             dot=run_graph_capture("cycle-two"),
         )
@@ -1512,8 +1528,8 @@ def test_a_cycle_refusal_with_no_pending_cell_lists_none(tmp_path, monkeypatch):
             monkeypatch,
             cells=_AB_CELLS,
             checks=[
-                _check(name=f"shipmate / apply / {c['environment']} / {c['stack']}")
-                for c in _AB_CELLS
+                _check(name=f"shipmate / apply / {c['environment']} / {c['stack']}", id=i + 1)
+                for i, c in enumerate(_AB_CELLS)
             ],
             dot=run_graph_capture("cycle-two"),
         )
@@ -1589,7 +1605,7 @@ def _locked_run(tmp_path, monkeypatch, locks, pr_number="12"):
         tmp_path,
         monkeypatch,
         cells=[_cell("stacks/app"), _cell("stacks/dns")],
-        checks=[_apply_check("stacks/app", cells=2), _apply_check("stacks/dns", cells=2)],
+        checks=[_apply_check("stacks/app", cells=2), _apply_check("stacks/dns", cells=2, id=2)],
         pr_number=pr_number,
         locks=locks,
     )
@@ -1916,8 +1932,8 @@ def test_a_stranded_check_refuses_before_a_behind_one(tmp_path, monkeypatch):
             monkeypatch,
             cells=[],
             checks=[
-                behind_check("stacks/app", cells=2),
-                behind_check("stacks/gone", cells=2),
+                behind_check("stacks/app", cells=2, id=1),
+                behind_check("stacks/gone", cells=2, id=2),
             ],
             stacks={"stacks/app": ["env/dev-eu"], "stacks/gone": []},
             deps={"stacks/app": set(), "stacks/gone": set()},
@@ -2754,7 +2770,10 @@ def test_main_keeps_a_chain_in_one_lane(tmp_path, monkeypatch):
         tmp_path,
         monkeypatch,
         cells=[_cell("stacks/a", "dev"), _cell("stacks/b", "dev")],
-        checks=[_apply_check(s, "dev", cells=2) for s in ("stacks/a", "stacks/b")],
+        checks=[
+            _apply_check(s, "dev", cells=2, id=i + 1)
+            for i, s in enumerate(("stacks/a", "stacks/b"))
+        ],
         deps={"stacks/a": set(), "stacks/b": {"stacks/a"}},
     )
     assert [lane["keys"] for lane in json.loads(parsed["lanes"])] == [["L0-W0", "L0-W1"]]
