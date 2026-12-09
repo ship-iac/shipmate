@@ -62,12 +62,13 @@ REMEDY = (
 
 @pytest.fixture
 def one_send(monkeypatch):
-    """A clock fixed at 0, the write deadline at 1 s and cleanup's 0.5 s past it: each chunk is
-    sent once, and one whose refs read back at their source is refused before its first wait
-    (2 s)."""
-    monkeypatch.setattr(cl, "_clock", lambda: 0)
+    """A clock fixed at 0, the write deadline at 1 s, cleanup's 0.5 s past it and a 0.5 s
+    read-back reserve: each chunk is sent once, and one whose refs read back at their source is
+    refused before its first wait (2 s)."""
+    monkeypatch.setattr(_shipmate, "_clock", lambda: 0)
     monkeypatch.setattr(cl, "WRITE_DEADLINE", 1)
     monkeypatch.setattr(cl, "CLEANUP_DEADLINE", 0.5)
+    monkeypatch.setattr(cl, "READBACK", 0.5)
 
 
 @pytest.fixture
@@ -79,7 +80,7 @@ def chunk_of_one(monkeypatch):
 def ticks(monkeypatch):
     """A clock at 0 that each patched `_shipmate._sleep` advances; returns the sleeps."""
     slept = []
-    monkeypatch.setattr(cl, "_clock", lambda: sum(slept))
+    monkeypatch.setattr(_shipmate, "_clock", lambda: sum(slept))
     monkeypatch.setattr(_shipmate, "_sleep", slept.append)
     return slept
 
@@ -623,8 +624,8 @@ def test_an_unsure_create_read_on_this_runs_commit_after_its_refused_delete_is_h
 ):
     """The create's call failed and its ref read absent, so it was unsure; the cleanup delete is
     refused with the ref now on this run's commit: it landed, so it is named held, with no
-    `(may still be held)`. Mutation: flag every refused unsure create outside a collision may
-    still be held (`not (collided and not unread)`) -- the entry gains `(may still be held)`."""
+    `(may still be held)`. Mutation: flag every refused unsure create may still be held (drop
+    the outcome clause from `_maybe_held`) -- the entry gains `(may still be held)`."""
     gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), BAD_GATEWAY)
     gh.on(listing("shipmate/locks/dev/"), "[]", refs((AUTH_REF, NEW)))
     gh.on(dels((AUTH_REF, NEW)), FAIL)
@@ -663,11 +664,11 @@ def test_acquire_cli_refuses_with_ghs_text_once_the_chunk_stays_at_its_source(
 def test_cleanup_runs_past_the_write_deadline_that_stopped_acquisition(
     ticks, chunk_of_one, monkeypatch
 ):
-    """AUTH applies, then DNS stays at its source until the write deadline (2 s) stops it; the
-    cleanup starts at that deadline and still deletes AUTH; DNS's delete fails and reads absent,
-    so DNS may still be held. Mutation: give `_abandon` the write deadline itself -- no cleanup
-    call is sent and AUTH is named as left."""
-    monkeypatch.setattr(cl, "WRITE_DEADLINE", 2)
+    """AUTH applies, then DNS stays at its source until the send deadline (2 s, `READBACK` before
+    the write deadline) stops it; the cleanup starts at that deadline and still deletes AUTH;
+    DNS's delete fails and reads absent, so DNS may still be held. Mutation: give `_abandon`
+    the write deadline itself -- no cleanup call is sent and AUTH is named as left."""
+    monkeypatch.setattr(cl, "WRITE_DEADLINE", 62)
     gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
     gh.on(batch(create(DNS_REF)), FAIL)
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)), "[]")
@@ -810,11 +811,12 @@ def test_one_cleanup_wait_is_shared_by_the_create_and_reentry_deletes(ticks, mon
 
 
 def test_a_chunk_whose_first_send_never_started_is_not_cleaned(ticks, chunk_of_one, monkeypatch):
-    """EDGE's throttled call waits out the 60 s write deadline and reads back applied, so APP's
-    call never starts and its create gets no cleanup delete. Mutation: count a never-started
-    chunk as sent (ignore `unsent` in `_send_all`) -- APP's delete is an unexpected call."""
-    monkeypatch.setattr(cl, "WRITE_DEADLINE", 60)
-    gh = acquire_gh(EDGE, APP).on(batch(create(EDGE_REF)), THROTTLED)
+    """EDGE's throttled call waits out the 60 s send deadline and reads back applied, so APP's
+    re-entry is never sent and gets no fence. A never-sent create would be left out anyway: no
+    call of it failed, so `only_throttled` holds. Mutation: count a never-started chunk as sent
+    (ignore `NOT_SENT` in `_send_all`) -- the fence's state read is an unexpected call."""
+    monkeypatch.setattr(cl, "WRITE_DEADLINE", 120)
+    gh = acquire_gh(EDGE, APP, held=[(APP, OLD, PR)]).on(batch(create(EDGE_REF)), THROTTLED)
     gh.on(listing("shipmate/locks/dev/"), refs((EDGE_REF, NEW)))
     gh.on(dels((EDGE_REF, NEW)), APPLIED)
     with pytest.raises(SystemExit) as exc:
@@ -887,7 +889,7 @@ def test_an_unsure_create_whose_delete_the_deadline_kept_from_being_sent_may_sti
     assert exc.value.code == (
         f"::error::could not lock 1 cell(s) of pull request #7: {WHY_502}\n::error::could not "
         f"release 1 cell lock(s): not sent: the write deadline passed\n::error::{AUTH_REF} of "
-        f"`dev` / `stacks/auth` at {NEW} was not released\n::error::{REMEDY}"
+        f"`dev` / `stacks/auth` at {NEW} may still be held\n::error::{REMEDY}"
     )
     assert exc.value.refusal == (
         f"could not lock 1 cell(s) of pull request #7: {WHY_502}; 1 cell lock(s) left: {AUTH_REF} "
@@ -979,6 +981,273 @@ def test_a_malformed_response_refuses_before_any_ref_write():
         "::error::could not lock the cells: an API response was malformed (KeyError('sha'))"
     )
     assert gh.drained()
+
+
+# --- phase deadlines ----------------------------------------------------------------------------
+
+
+class Clock:
+    """A clock at 0 that each sleep advances; `sleeps` records them."""
+
+    def __init__(self):
+        self.now, self.sleeps = 0, []
+
+    def sleep(self, seconds):
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    c = Clock()
+    monkeypatch.setattr(_shipmate, "_clock", lambda: c.now)
+    monkeypatch.setattr(_shipmate, "_sleep", c.sleep)
+    return c
+
+
+def timed(gh, clock, spend=None):
+    """`(run, limits)`: a `run` double over `gh` that records `_shipmate.gh_timeout(argv)` at
+    each call in `limits`, refuses a call with none left as `run` does, and moves `clock` on by
+    `spend[i]` seconds during the 0-based call `i`."""
+    limits, spend = [], spend or {}
+
+    def run(argv, stdin=None):
+        limit = _shipmate.gh_timeout(argv)
+        limits.append(limit)
+        if limit <= 0:
+            raise SystemExit(f"not sent: no time left before the deadline: {' '.join(argv)}")
+        clock.now += spend.get(len(limits) - 1, 0)
+        return gh(argv, stdin)
+
+    return run, limits
+
+
+PROD = cell("stacks/auth", "prod")
+PROD_REF = ref_of(PROD)
+NO_TIME = "not sent: no time left before the deadline: gh api repos/acme/infra/git"
+
+
+def test_a_send_keeps_the_read_back_reserve_and_starts_only_before_it(clock):
+    """With 100 s left the send gets 40; with 50 s left none starts. Mutations: drop the reserve
+    (`send_by = deadline`) -- the send gets 100; drop the cap around `_batch` -- the send gets
+    100."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
+    run, limits = timed(gh, clock)
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], run, 100) == ([lock(AUTH_REF, OLD)], [])
+    assert limits == [100, 40]
+    run, limits = timed(Gh().on(REPO_ID_READ, REPO_ID), clock)
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], run, 50) == (
+        [],
+        [(lock(AUTH_REF, OLD), "not sent: the write deadline passed", cl.Outcome.NOT_SENT)],
+    )
+    assert clock.sleeps == []
+
+
+def test_a_ten_prefix_chunk_at_the_start_of_the_phase_is_sent(clock):
+    """One read-back reserve for the whole chunk, whatever its prefixes. Mutation: reserve
+    `READBACK` per prefix -- no send starts."""
+    locks = [lock(cl.ref_name(f"e{n}", "stacks/a"), OLD, env=f"e{n}") for n in range(10)]
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels(*[(x.ref, OLD) for x in locks]), APPLIED)
+    assert cl._delete(REPO, locks, timed(gh, clock)[0], 300) == (locks, [])
+    assert gh.drained()
+
+
+def test_each_read_of_a_failed_writes_read_back_gets_at_most_the_read_back_window(clock):
+    """The write fails at the start of a 300 s phase. Mutation: run `_seen` under the phase
+    deadline only -- the read gets 120."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), "[]")
+    run, limits = timed(gh, clock)
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], run, 300) == ([lock(AUTH_REF, OLD)], [])
+    assert (limits, gh.drained()) == ([120, 120, 60], True)
+
+
+def test_a_read_back_whose_first_read_spends_its_window_refuses_the_chunk_unread(clock):
+    """One call creates AUTH and PROD behind a 502; the read of dev/ takes the read-back's 60 s,
+    so prod/ is not read: the chunk refuses unread, and both creates, whose cleanup delete is
+    refused unread too, are named may still be held. Mutation: give each prefix its own 60 s
+    (`gh_deadline(READBACK)` around each read) -- the second read is an unexpected call."""
+    gh = acquire_gh(AUTH, PROD).on(batch(create(AUTH_REF), create(PROD_REF)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), "[]", FAIL)
+    gh.on(dels((AUTH_REF, NEW), (PROD_REF, NEW)), FAIL)
+    run, limits = timed(gh, clock, {6: 60})
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, PROD], PR, ACQ, run=run)
+    unread = f"{NO_TIME}/matching-refs/shipmate/locks/prod/"
+    assert exc.value.code == (
+        f"::error::could not lock 2 cell(s) of pull request #7: {WHY_502}\n::error::could not "
+        f"read the cell lock refs back: {unread}\n::error::could not release 2 cell lock(s): "
+        f"{WHY_FAIL}\n{UNREAD}\n::error::{AUTH_REF} of `dev` / `stacks/auth` at {NEW} may still be "
+        f"held\n::error::{PROD_REF} of `prod` / `stacks/auth` at {NEW} may still be held\n"
+        f"::error::{REMEDY}"
+    )
+    assert exc.value.refusal == (
+        f"could not lock 2 cell(s) of pull request #7: {WHY_502}; 2 cell lock(s) left: {AUTH_REF} "
+        f"of `dev` / `stacks/auth` (may still be held), {PROD_REF} of `prod` / `stacks/auth` (may "
+        f"still be held); {REMEDY}"
+    )
+    assert (limits[5:8], gh.drained()) == ([120, 60, 0], True)
+
+
+def test_a_write_failing_at_the_end_of_the_send_phase_still_gets_its_read_back(monkeypatch, clock):
+    """The 502 returns at the send deadline (120 s of 180): each read of the read-back still
+    gets 60 s; the chunk stays at its source and refuses, and the creates, whose cleanup delete
+    reads them absent, are named may still be held. Mutation: run `_seen` under the send deadline
+    (`send_by`) -- the reads have no time and the chunk refuses unread."""
+    gh = acquire_gh(AUTH, PROD).on(batch(create(AUTH_REF), create(PROD_REF)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), "[]", "[]").on(
+        listing("shipmate/locks/prod/"), "[]", "[]"
+    )
+    gh.on(dels((AUTH_REF, NEW), (PROD_REF, NEW)), FAIL)
+    monkeypatch.setattr(cl, "WRITE_DEADLINE", 180)
+    run, limits = timed(gh, clock, {5: 120})
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, PROD], PR, ACQ, run=run)
+    assert exc.value.code == (
+        f"::error::could not lock 2 cell(s) of pull request #7: {WHY_502}\n::error::{AUTH_REF}, "
+        f"{PROD_REF} may still be held: no delete call confirmed its release\n::error::{REMEDY}"
+    )
+    assert exc.value.refusal == (
+        f"could not lock 2 cell(s) of pull request #7: {WHY_502}; 2 cell lock(s) left: {AUTH_REF} "
+        f"of `dev` / `stacks/auth` (may still be held), {PROD_REF} of `prod` / `stacks/auth` (may "
+        f"still be held); {REMEDY}"
+    )
+    assert (limits[5:8], clock.sleeps, gh.drained()) == ([120, 60, 60], [], True)
+
+
+def test_a_throttle_whose_wait_would_end_past_the_send_deadline_is_read_back_and_refused(clock):
+    """40 s left to the send deadline, less than a 60 s wait: no wait, the read-back runs and
+    the chunk refuses. Mutation: compare the wait with `deadline` instead of `send_by` -- it
+    waits 60 s."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), THROTTLED)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
+    why = f"updateRefs failed after 1 send(s): {WHY_THROTTLED}"
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], timed(gh, clock)[0], 100) == (
+        [],
+        [(lock(AUTH_REF, OLD), why, cl.Outcome.REFUSED_READ_ON_THIS_RUN)],
+    )
+    assert (clock.sleeps, gh.drained()) == ([], True)
+
+
+def test_a_part_applied_read_without_its_wait_and_read_back_left_refuses_at_once(
+    monkeypatch, clock
+):
+    """The call fails at the send deadline (120 s of 180) and reads part applied; a 2 s wait and
+    a 60 s read-back pass the deadline, so it refuses with no sleep. Mutation: drop `READBACK`
+    from the reread check -- it sleeps, and the second read is an unexpected call."""
+    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF), create(DNS_REF)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)))
+    gh.on(dels((AUTH_REF, NEW), (DNS_REF, NEW)), APPLIED)
+    monkeypatch.setattr(cl, "WRITE_DEADLINE", 180)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=timed(gh, clock, {5: 120})[0])
+    assert exc.value.code == f"::error::could not lock 2 cell(s) of pull request #7: {WHY_FAIL}"
+    assert (clock.sleeps, gh.drained()) == ([], True)
+
+
+def test_a_moved_refs_holder_read_ends_by_the_send_phase_and_cleanup_keeps_its_window(
+    monkeypatch, clock
+):
+    """The read-back ends at the 180 s deadline with AUTH on another commit: its holder read has
+    no time left, so the chunk refuses, and the cleanup still deletes the create. Mutation: run
+    `_moved` outside the send phase's deadline -- the holder read is an unexpected call."""
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), FAIL)
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, HELD))).on(dels((AUTH_REF, NEW)), APPLIED)
+    monkeypatch.setattr(cl, "WRITE_DEADLINE", 180)
+    run, limits = timed(gh, clock, {4: 120, 5: 60})
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=run)
+    assert type(exc.value) is SystemExit
+    assert exc.value.code == (
+        f"::error::could not lock 1 cell(s) of pull request #7: {WHY_FAIL}\n::error::could not "
+        f"read the holder of a moved cell lock: {NO_TIME}/commits/{HELD}"
+    )
+    assert (limits[4:], gh.drained()) == ([120, 60, 0, 60], True)
+
+
+def test_a_timed_out_write_is_read_back_and_cleaned(sleeps):
+    """A `GhTimeout` on `updateRefs` is read back like a 502 and the create cleaned; no
+    `GhTimeout` leaves `acquire`. Mutation: re-raise a `GhTimeout` in `_send_calls` -- the
+    read-back is never sent."""
+    timeout = _shipmate.GhTimeout("gh did not answer within 240 s: gh api graphql")
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), timeout)
+    gh.on(listing("shipmate/locks/dev/"), FAIL).on(dels((AUTH_REF, NEW)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH], PR, ACQ, run=gh)
+    assert type(exc.value) is SystemExit
+    assert exc.value.code == (
+        "::error::could not lock 1 cell(s) of pull request #7: updateRefs failed after 1 send(s): "
+        f"gh did not answer within 240 s: gh api graphql\n{UNREAD}"
+    )
+    assert gh.drained()
+
+
+def test_a_cleanup_with_no_time_left_names_every_unsure_create(monkeypatch, tmp_path, clock):
+    """The 502 returns at the send deadline (120 s of 180); with no cleanup window past it the
+    deletes cannot start.
+    Mutation: give a never-sent delete the outcome of one read on this run
+    (`REFUSED_READ_ON_THIS_RUN` at the start check) -- neither is named may still be held."""
+    monkeypatch.setattr(cl, "WRITE_DEADLINE", 180)
+    monkeypatch.setattr(cl, "CLEANUP_DEADLINE", 0)
+    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF), create(DNS_REF)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), "[]")
+    run, limits = timed(gh, clock, {5: 120})
+    with pytest.raises(SystemExit):
+        _shipmate.run_annotated(
+            lambda: _main(monkeypatch, tmp_path, "acquire", run, _cells(AUTH, DNS)),
+            refusal_output=True,
+        )
+    assert github_outputs(tmp_path / "out") == {
+        "refusal": f"could not lock 2 cell(s) of pull request #7: {WHY_502}; 2 cell lock(s) left: "
+        f"{AUTH_REF} of `dev` / `stacks/auth` (may still be held), {DNS_REF} of `dev` / "
+        f"`stacks/dns` (may still be held); {REMEDY}"
+    }
+    assert (clock.sleeps, gh.drained()) == ([], True)
+
+
+#: A refused delete's gh text quoting the read-back failure's words.
+QUOTING = SystemExit(
+    "::error::command failed (1): gh api x | could not read the cell lock refs back"
+)
+WHY_QUOTING = (
+    "updateRefs failed after 1 send(s): command failed (1): gh api x | could not read the cell "
+    "lock refs back"
+)
+
+
+@pytest.mark.parametrize(
+    ("read_back", "why", "maybe"),
+    [
+        pytest.param(refs((AUTH_REF, NEW)), WHY_QUOTING, False, id="read-at-source"),
+        pytest.param(FAIL, f"{WHY_QUOTING}\n{UNREAD}", True, id="read-failed"),
+    ],
+)
+def test_a_rollback_names_a_refused_unsure_create_by_its_outcome_not_its_text(
+    clock, read_back, why, maybe
+):
+    """One gh text, two outcomes: read at its source until the deadline, the create is held;
+    unread, it may still be held. Mutations: decide by the text (`could not read the cell lock
+    refs back` in `why`) -- read-at-source is named may still be held; rebuild the `_Unsent` in
+    `_classified` with `REFUSED_READ_ON_THIS_RUN` -- read-failed is not."""
+    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, NEW)), QUOTING)
+    gh.on(listing("shipmate/locks/dev/"), read_back)
+    unfreed = []
+    got = cl._rollback(REPO, [], "::error::why", gh, 61, unsure=[AUTH_NEW], unfreed=unfreed)
+    state = "may still be held" if maybe else "was not released"
+    assert got == (
+        f"::error::why\n::error::could not release 1 cell lock(s): {why}\n::error::{AUTH_REF} of "
+        f"`dev` / `stacks/auth` at {NEW} {state}"
+    )
+    assert (unfreed, clock.sleeps, gh.drained()) == ([(AUTH_NEW, maybe)], [], True)
+
+
+def test_acquires_preparation_reads_and_writes_end_by_the_prepare_deadline(clock):
+    """The lock listing takes 100 s, so each later preparation call gets the 80 s left. Mutation:
+    leave `_prepare` outside `gh_deadline(PREPARE_DEADLINE)` -- each gets 120."""
+    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), APPLIED).on(PR_STATE_READ, OPEN)
+    run, limits = timed(gh, clock, {0: 100})
+    assert cl.acquire(REPO, [AUTH], PR, ACQ, run=run) == locked(AUTH)
+    assert (limits, gh.drained()) == ([120, 80, 80, 80, 120, 120], True)
 
 
 # --- fence_open ----------------------------------------------------------------------------------
@@ -1499,18 +1768,18 @@ def test_a_merged_close_deletes_the_creates_before_a_check_read_that_spends_the_
     re-entry is left unsent. Mutation: read the checks before the creates' deletes (one
     `_deleted` over every doomed lock after `_merge_kept`) -- EDGE is left unsent too."""
     now = [0]
-    monkeypatch.setattr(cl, "_clock", lambda: now[0])
+    monkeypatch.setattr(_shipmate, "_clock", lambda: now[0])
     gh = Gh().on(PR_STATE_READ, MERGED_11).on(REPO_ID_READ, REPO_ID)
     gh.on(dels((EDGE_REF, NEW)), APPLIED)
     gh.on(MERGED_CHECKS, _checks(_apply("stacks/dns", "completed", "success")))
 
     def run(argv, stdin=None):
         if list(argv) == MERGED_CHECKS:
-            now[0] = 10
+            now[0] = 70
         return gh(argv, stdin)
 
     with pytest.raises(SystemExit) as exc:
-        cl.fence_open(REPO, PR, [EDGE_NEW, DNS_NEW], [EDGE_NEW], run=run, deadline=10)
+        cl.fence_open(REPO, PR, [EDGE_NEW, DNS_NEW], [EDGE_NEW], run=run, deadline=70)
     assert exc.value.code == (
         f"{MERGED_TEXT}; {EDGE_REF} released\n::error::could not release 1 cell lock(s): not "
         f"sent: the write deadline passed\n::error::{DNS_REF} of `dev` / `stacks/dns` at {NEW} "
@@ -1537,7 +1806,7 @@ def test_a_fence_after_a_rollback_that_named_the_remedy_does_not_repeat_it(one_s
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, NEW)), FAIL)
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, NEW)))
     reason, unfreed = f"::error::why\n::error::{REMEDY}", []
-    got = cl._fence_reentered(REPO, PR, [(AUTH_NEW, OLD)], reason, gh, (0.5, [1]), False, unfreed)
+    got = cl._fence_reentered(REPO, PR, [(AUTH_NEW, OLD)], reason, gh, (1, [1]), False, unfreed)
     log = (
         f"{reason}\n{CLOSED_TEXT}\n::error::could not release 1 cell lock(s): {WHY_FAIL}\n"
         f"::error::{AUTH_REF} of `dev` / `stacks/auth` at {NEW} was not released"
@@ -1755,7 +2024,7 @@ def test_evict_continues_past_a_refused_delete(one_send, chunk_of_one):
     gh = _two_foreign_locks_first_refused()
     assert cl.evict(REPO, "dev", PR, {"stacks/auth", "stacks/dns"}, "feat-a", "main", run=gh) == (
         [lock(DNS_REF, OTHER, pr=12, stack="stacks/dns")],
-        [(lock(AUTH_REF, OLD, pr=12), WHY_FAIL)],
+        [(lock(AUTH_REF, OLD, pr=12), WHY_FAIL, cl.Outcome.REFUSED_READ_ON_THIS_RUN)],
     )
     assert gh.drained()
 
@@ -1979,7 +2248,7 @@ def test_release_continues_past_a_refused_chunk(one_send, chunk_of_one):
     gh.on(dels((DNS_REF, OTHER)), APPLIED)
     assert cl.release(REPO, PR, pending=set(), run=gh) == (
         [lock(DNS_REF, OTHER, stack="stacks/dns")],
-        [(lock(AUTH_REF, OLD), WHY_FAIL)],
+        [(lock(AUTH_REF, OLD), WHY_FAIL, cl.Outcome.REFUSED_READ_ON_THIS_RUN)],
     )
     assert gh.drained()
 
@@ -2089,9 +2358,12 @@ def test_a_zero_exit_without_the_success_body_is_read_back(sleeps):
     assert gh.drained()
 
 
-def test_the_first_chunk_refused_at_the_deadline_leaves_the_next_to_run(ticks, chunk_of_one):
+def test_the_first_chunk_refused_at_the_deadline_leaves_the_next_to_run(
+    ticks, chunk_of_one, monkeypatch
+):
     """Chunk 1 still at its source when the next wait would pass the deadline: refused; chunk
     2 still sent. Mutation: stop `_delete` after a refused chunk -- DNS is never deleted."""
+    monkeypatch.setattr(cl, "READBACK", 0)
     gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), BAD_GATEWAY)
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
     gh.on(dels((DNS_REF, OTHER)), APPLIED)
@@ -2099,14 +2371,18 @@ def test_the_first_chunk_refused_at_the_deadline_leaves_the_next_to_run(ticks, c
         "updateRefs failed after 1 send(s): command failed (1): gh api x | gh: Bad Gateway "
         "(HTTP 502)"
     )
-    assert cl._delete(REPO, TWO_LOCKS, gh, 1) == ([TWO_LOCKS[1]], [(TWO_LOCKS[0], why)])
+    assert cl._delete(REPO, TWO_LOCKS, gh, 1) == (
+        [TWO_LOCKS[1]],
+        [(TWO_LOCKS[0], why, cl.Outcome.REFUSED_READ_ON_THIS_RUN)],
+    )
     assert (ticks, gh.drained()) == ([], True)
 
 
-def test_no_send_starts_at_or_after_the_deadline(ticks, chunk_of_one):
+def test_no_send_starts_at_or_after_the_deadline(ticks, chunk_of_one, monkeypatch):
     """Chunk 1's first wait ends at the deadline: its resend and chunk 2's first send are not
     started. Mutation: drop the per-send deadline check -- chunk 1's resend is an unexpected
     call."""
+    monkeypatch.setattr(cl, "READBACK", 0)
     gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), BAD_GATEWAY)
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
     why = (
@@ -2115,7 +2391,10 @@ def test_no_send_starts_at_or_after_the_deadline(ticks, chunk_of_one):
     )
     assert cl._delete(REPO, TWO_LOCKS, gh, 2) == (
         [],
-        [(TWO_LOCKS[0], why), (TWO_LOCKS[1], "not sent: the write deadline passed")],
+        [
+            (TWO_LOCKS[0], why, cl.Outcome.REFUSED_READ_ON_THIS_RUN),
+            (TWO_LOCKS[1], "not sent: the write deadline passed", cl.Outcome.NOT_SENT),
+        ],
     )
     assert (ticks, gh.drained()) == ([2], True)
 
@@ -2148,7 +2427,10 @@ def test_a_failed_read_back_refuses_the_chunk_with_the_writes_error_first(answer
         "reporting this issue."
     )
     why = f"{write}\n::error::could not read the cell lock refs back: {read}"
-    assert cl._delete(REPO, TWO_LOCKS, gh, FAR) == ([], [(lk, why) for lk in TWO_LOCKS])
+    assert cl._delete(REPO, TWO_LOCKS, gh, FAR) == (
+        [],
+        [(lk, why, cl.Outcome.REFUSED_UNREAD) for lk in TWO_LOCKS],
+    )
     assert gh.drained()
 
 
@@ -2175,7 +2457,10 @@ def test_a_secondary_limit_with_the_process_budget_spent_refuses_with_ghs_text(t
         "updateRefs failed after 1 send(s): command failed (1): gh api x | gh: You have exceeded "
         "a secondary rate limit. (HTTP 403)"
     )
-    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], gh, 300) == ([], [(lock(AUTH_REF, OLD), why)])
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], gh, 300) == (
+        [],
+        [(lock(AUTH_REF, OLD), why, cl.Outcome.REFUSED_READ_ON_THIS_RUN)],
+    )
     assert (ticks, gh.drained()) == ([], True)
 
 
@@ -2211,7 +2496,10 @@ def test_a_read_back_listing_a_null_sha_refuses_with_the_writes_error_first(slee
         f"{WHY_FAIL}\n::error::could not read the cell lock refs back: matching-refs listed "
         f"{json.dumps(entry)}, not a ref name and a commit sha"
     )
-    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], gh, FAR) == ([], [(lock(AUTH_REF, OLD), why)])
+    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], gh, FAR) == (
+        [],
+        [(lock(AUTH_REF, OLD), why, cl.Outcome.REFUSED_UNREAD)],
+    )
     assert gh.drained()
 
 
@@ -3013,25 +3301,26 @@ def test_release_cli_names_each_refused_delete_after_releasing_the_rest(
 def test_release_cli_resends_until_the_write_deadline_then_names_ghs_text(
     monkeypatch, tmp_path, ticks
 ):
-    """Both locks stay at their source: 13 sends over 277 s, then the next wait would pass
-    `WRITE_DEADLINE`. Mutations: drop the deadline check -- a 14th send, an unexpected call;
+    """Both locks stay at their source: 11 sends over 217 s, then the next wait would pass the
+    send deadline, `READBACK` before `WRITE_DEADLINE`. Mutations: drop the resend delay's
+    deadline check -- an 11th sleep, to 247 s;
     drop gh's text from the reason -- the headline loses `HTTP 502`."""
     gh = _all_locks(
         (AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY),
         (DNS_REF, OTHER, message(PR, "dev", "stacks/dns"), EARLY),
     )
-    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), *[BAD_GATEWAY] * 13)
-    gh.on(listing("shipmate/locks/dev/"), *[refs((AUTH_REF, OLD), (DNS_REF, OTHER))] * 13)
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), *[BAD_GATEWAY] * 11)
+    gh.on(listing("shipmate/locks/dev/"), *[refs((AUTH_REF, OLD), (DNS_REF, OTHER))] * 11)
     env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": "true"}
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "release", gh, env)
     assert exc.value.code == (
-        "::error::could not release 2 cell lock(s): updateRefs failed after 13 send(s): command "
+        "::error::could not release 2 cell lock(s): updateRefs failed after 11 send(s): command "
         "failed (1): gh api x | gh: Bad Gateway (HTTP 502)\n"
         f"::error::{AUTH_REF} of `dev` / `stacks/auth` at {OLD} was not released\n"
         f"::error::{DNS_REF} of `dev` / `stacks/dns` at {OTHER} was not released"
     )
-    assert (ticks, gh.drained()) == ([2, 5, 10, 20, 30, 30, 30, 30, 30, 30, 30, 30], True)
+    assert (ticks, gh.drained()) == ([2, 5, 10, 20, 30, 30, 30, 30, 30, 30], True)
 
 
 @pytest.mark.parametrize(
