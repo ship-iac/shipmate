@@ -4870,7 +4870,8 @@ replaces the hold. A run whose plan job was cancelled writes no final gate; it
 turns this run's publish hold `failure`, whichever attempt of the run wrote it
 (an attempt writes one when it downloaded any cell summary or had an apply
 check to publish, a behind cell's included, or listed a behind cell under a
-`detect` that did not succeed), reading
+`detect` that did not succeed; a behind report the reader rejects lists none,
+so a failed `detect` with no accepted behind cell writes no hold), reading
 "re-plan this pull request (comment shipmate plan or push): its plan job was
 cancelled before it published". A `summary` job that fails after the publish
 hold leaves it to `gate-hold`, which turns it `failure` (§Post-plan topology).
@@ -4918,7 +4919,9 @@ A run with incomplete evidence publishes no apply check at all, changed or not: 
 reported; a parsed cell count that disagrees with it; or a cell count or pending
 flag the plan summary did not report, which holds the gate with `the cell
 summaries were not counted, so this run's evidence is unknown; re-plan before
-merging`. The gate holds every such run except one whose plan job was
+merging`, a defensive hold: the gate step runs only after the step that writes
+the count and the flag succeeded, so it shows only if that step ends without
+them. The gate holds every such run except one whose plan job was
 cancelled, for which it writes no final gate: it turns this run's publish hold
 `failure` and leaves any other hold standing. A
 plan job skipped with no cell planned is the empty matrix and is not held.
