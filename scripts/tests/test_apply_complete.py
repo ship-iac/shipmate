@@ -960,18 +960,17 @@ class _JobsRun:
         return '{"id": 1}\n'
 
 
-def test_list_jobs_keeps_runs_paginated_bound(monkeypatch, capsys):
-    """The listing gets `run`'s 220 s paginated bound, so a hang ends well inside the
-    15-minute `ubuntu-slim` `complete` job. The stub tests below run in a subprocess and cannot
-    see the timeout. Mutation: pass `timeout=900` to the listing's `run` (the double reads
-    900)."""
+def test_list_jobs_bounds_the_listing_per_page(monkeypatch, capsys):
+    """78 pages at 10 s past the 120 s base: 900 s, where `run`'s paginated 220 s would cut a
+    slow 78-page listing short. The stub tests below run in a subprocess and cannot see the
+    timeout. Mutation: drop the `timeout=` argument (the double reads None, `run`'s 220)."""
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
     monkeypatch.setenv("GITHUB_RUN_ID", "999")
     double = _JobsRun()
     monkeypatch.setattr(apply_complete, "run", double)
     apply_complete.list_jobs()
     argv = ["gh", *LIST_ARGV]
-    assert (double.calls, _shipmate.gh_timeout(argv)) == ([(argv, None)], 220)
+    assert double.calls == [(argv, 900)]
     assert capsys.readouterr().out == '{"id": 1}\n'
 
 

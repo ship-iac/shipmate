@@ -1160,7 +1160,8 @@ have ended.
 ### `gh did not answer within <n> s`
 
 An engine script killed a `gh` call that ran past its timeout. `<n>` is 120 for
-one call, 220 for a paginated read, 480 for an artifact download, and less
+one call, 220 for a paginated read, 900 for `apply-complete`'s jobs listing,
+480 for an artifact download, and less
 inside a cell-lock phase, which cuts each call to the time left in it, rounded
 up to whole seconds ([`../CONTRACT.md`](../CONTRACT.md)
 §Cell locks). A call with no time left is not started:
@@ -1181,7 +1182,10 @@ up to whole seconds ([`../CONTRACT.md`](../CONTRACT.md)
   `ops` job time to post the report. On a head with many cells a call can run
   past its bound; doctor then degrades with
   `the cell summaries of plan run <run> could not be downloaded; doctor's
-  environment probes may be incomplete` and reports the rest. Comment
+  environment probes may be incomplete`, and once the 600 s are spent it skips
+  the runs left with one warning, `the download budget ran out before the cell
+  summaries of plan run(s) <runs>; doctor's environment probes may be
+  incomplete`, and reports the rest. Comment
   `shipmate doctor` again; a repeat timeout on the same head is the call's
   limit, not a fault.
 

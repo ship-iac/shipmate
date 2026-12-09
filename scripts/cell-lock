@@ -150,6 +150,9 @@ CLEANUP_DEADLINE = 120
 READBACK = 60
 #: The waits before each resend of a refused call, then the last one again until the deadline.
 SEND_DELAYS = (2, 5, 10, 20, 30)
+#: Seconds a send must have before the read-back reserve: one started with less can be killed in
+#: flight, leaving its outcome unsure, where one not sent is known not sent.
+MIN_SEND = 10
 PR_STATE = (
     "query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) "
     "{ pullRequest(number: $pr) { state headRefOid timelineItems(itemTypes: [CLOSED_EVENT], "
@@ -361,7 +364,8 @@ def _send(repo, chunk, run, classify, deadline, spare=None):
     20, then 30 s). Every gh call ends by `deadline` (a `clock` reading); a send starts, and a
     wait or delay ends, `READBACK` before it, so the read-back after the last send keeps its
     window. Raises `_Unsent` when a needed wait is not left in the budget or would end after
-    that point, or a send, the first included, would start at or after it. A `reread` waits
+    that point, or a send, the first included, would start less than `MIN_SEND` before it, as
+    would a resend after its delay. A `reread` waits
     only when the wait and a `READBACK` are left before `deadline`. Any error but a throttle,
     a `GhTimeout` included, is read back and resent until then, a lost permission included:
     that costs about 7 minutes and ends with the same gh text, the price of not refusing on a
@@ -383,7 +387,7 @@ def _send_calls(repo, chunk, run, classify, deadline, spare, only):
     sends, why, applied = 0, None, []
     send_by = deadline - READBACK
     while True:
-        if clock() >= send_by:
+        if clock() + MIN_SEND >= send_by:
             why = why or "not sent: the write deadline passed"
             outcome = Outcome.REFUSED_READ_ON_THIS_RUN if sends else Outcome.NOT_SENT
             raise _Unsent(why, chunk, applied, outcome=outcome)
@@ -408,7 +412,7 @@ def _send_calls(repo, chunk, run, classify, deadline, spare, only):
         if throttled:
             continue
         wait = next(delays, SEND_DELAYS[-1])
-        if clock() + wait > send_by:
+        if clock() + wait + MIN_SEND > send_by:
             raise _Unsent(why, chunk, applied, outcome=Outcome.REFUSED_READ_ON_THIS_RUN)
         note_retry(error)
         sleep(wait)

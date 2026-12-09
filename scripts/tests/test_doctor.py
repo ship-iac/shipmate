@@ -2682,7 +2682,9 @@ _ARTIFACTS = {
 }
 
 
-def _download_cells(monkeypatch, tmp_path, undownloadable=(), extra=(), timeouts=None, now=None):
+def _download_cells(
+    monkeypatch, tmp_path, undownloadable=(), extra=(), timeouts=None, now=None, cost=500
+):
     """(surviving summaries, plan_run_ids) after check-ids mode, with `gh run download` faked to
     extract `_ARTIFACTS[rid]` into `-D`, or to fail for a run in `undownloadable`.
 
@@ -2691,7 +2693,7 @@ def _download_cells(monkeypatch, tmp_path, undownloadable=(), extra=(), timeouts
 
     def download(argv):
         if now is not None:
-            now[0] += 500
+            now[0] += cost
         rid, target = argv[3], tmp_path / argv[-1]
         if rid in undownloadable:
             raise SystemExit(f"command failed (1): gh run download {rid}")
@@ -2760,6 +2762,34 @@ def test_the_summaries_downloads_share_one_budget(monkeypatch, tmp_path):
     _download_cells(monkeypatch, tmp_path, timeouts=timeouts, now=now)
     downloads = {k: v for k, v in timeouts.items() if k[:3] == ("gh", "run", "download")}
     assert downloads == {_download_argv("1281"): 480, _download_argv("1290"): 100}
+
+
+def test_a_spent_download_budget_skips_the_runs_left_with_one_warning(
+    monkeypatch, tmp_path, capsys
+):
+    """Run 1281's download takes the whole `DOWNLOAD_BUDGET`: 1290 and two more runs are skipped
+    and named once. Mutation: drop the budget check -- 1290 is downloaded and no warning names
+    the runs left."""
+    now, timeouts = [0], {}
+    monkeypatch.setattr(_shipmate, "_clock", lambda: now[0])
+    extra = [
+        (f"shipmate / apply / dev-eu / stacks/x{r}", c, json.dumps({"plan_run": r, "pr": "8"}))
+        for r, c in (("1300", 30), ("1310", 31))
+    ]
+    cells, _ = _download_cells(
+        monkeypatch, tmp_path, extra=extra, timeouts=timeouts, now=now, cost=600
+    )
+    downloads = [k[3] for k in timeouts if k[:3] == ("gh", "run", "download")]
+    assert (downloads, [c[1] for c in cells], _warnings(capsys)) == (
+        ["1281"],
+        ["1281", "1281", "1281"],
+        [
+            (
+                "::warning::the download budget ran out before the cell summaries of plan run(s) "
+                "1290, 1300, 1310; doctor's environment probes may be incomplete"
+            )
+        ],
+    )
 
 
 def test_a_run_whose_summaries_cannot_be_downloaded_is_a_warning_not_a_failure(

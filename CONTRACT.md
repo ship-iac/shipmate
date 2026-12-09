@@ -2799,8 +2799,9 @@ a failed call the refs are read again and decided by what they hold. For a
 delete, an absent ref counts as deleted and is reported so, a ref on another
 commit is not this deleter's lock, and one still on the same commit is sent
 again. Each `gh` call the engine's scripts make is killed after 120 s (220 s for a
-paginated read, 480 s for an artifact download; `plan-download`'s retries share
-one 480 s deadline instead) and fails with `` gh did not answer within <n> s:
+paginated read, 900 s for `apply-complete`'s jobs listing, 480 s for an artifact
+download; the retries of `plan-download`'s and `state-save`'s artifact downloads
+share one 480 s deadline) and fails with `` gh did not answer within <n> s:
 <command> ``; whether a killed write took effect is unknown, so its refs are
 read back as after any failed call. A call inside a phase gets at most the time
 left in it; with none left it is not started and fails with `` not sent: no
@@ -2811,9 +2812,10 @@ the writes' end. A release's and an eviction's deletes end within 300 s of the
 first of them. Their reads before the deletes have no phase budget: each call
 has its own 120 s, and the job its `timeout-minutes` (30 minutes for the
 `release` and comment-ops `ops` jobs, 15 for the merge deploy's `summary`).
-Within the write and delete phases, no send starts, and no throttle wait or
-resend delay ends, in the last 60 s, which stay reserved for the read-back
-after the last send. Each read-back ends within 60 s; one that fails or does
+Within the write and delete phases, the last 60 s stay reserved for the
+read-back after the last send: no throttle wait ends in them, and no send
+starts, nor resend delay ends, within 10 s of them, so a send has time to
+finish. Each read-back ends within 60 s; one that fails or does
 not finish in time leaves the call's outcome unread. A call refused by GitHub's secondary rate limit waits 60 s,
 from the process's budget of three such waits, before its refs are read again;
 an acquisition's cleanup, its close check over re-entered locks included, may spend one more wait beside that budget, and the close check after an acquisition that succeeded may spend one such wait of its own;
