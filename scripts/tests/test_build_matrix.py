@@ -1588,6 +1588,65 @@ def test_the_cells_output_is_the_scanned_tree_not_the_matrix(monkeypatch, tmp_pa
     ]
 
 
+def _tree_of(size):
+    """Two dev-eu cells whose `cells` text is `size` bytes, by the length of the second stack's
+    name."""
+
+    def tree(pad):
+        return [{"environment": "dev-eu", "stack": s} for s in ("stacks/app", f"stacks/{pad}")]
+
+    pad = "p" * (size - len(json.dumps(tree(""))))
+    assert len(json.dumps(tree(pad))) == size
+    return tree(pad)
+
+
+_SWEEP = {
+    "GITHUB_EVENT_NAME": "schedule",
+    "GITHUB_REPOSITORY": "acme/iac",
+    "SHIPMATE_SWEEP": "true",
+}
+
+
+def test_a_sweep_writes_a_tree_list_past_one_environment_variable_as_null(
+    monkeypatch, tmp_path, capsys
+):
+    """drift-issues reads `cells` from one environment variable, which fails at exec past its
+    limit with no reason; `null` tells it to skip the removed-cell close instead. Mutation: `>=`
+    in the check (the 120,000 case writes `null`)."""
+    outputs, _ = _run_main(monkeypatch, tmp_path, _SWEEP, tree=_tree_of(120_001))
+    assert outputs["cells"] == "null"
+    assert (
+        "::warning::the scanned tree's cell list is 120001 bytes (> 120000), past what one "
+        "environment variable carries, so drift-issues closes no Issue of a cell that is no "
+        "longer managed"
+    ) in capsys.readouterr().out.splitlines()
+
+
+def test_a_sweep_writes_a_tree_list_at_the_limit(monkeypatch, tmp_path, capsys):
+    tree = _tree_of(120_000)
+    outputs, _ = _run_main(monkeypatch, tmp_path, _SWEEP, tree=tree)
+    assert json.loads(outputs["cells"]) == tree
+    assert "::warning::" not in capsys.readouterr().out
+
+
+def test_a_plan_never_writes_the_tree_list_as_null(monkeypatch, tmp_path):
+    """A plan's tree is its changed cells, capped by the matrix, and the plan summary reads the
+    list. Mutation: run the check outside a sweep."""
+    tree = _tree_of(120_001)
+    outputs, _ = _run_main(
+        monkeypatch,
+        tmp_path,
+        {
+            "GITHUB_EVENT_NAME": "pull_request",
+            "GITHUB_REPOSITORY": "acme/iac",
+            "SHIPMATE_HEAD_REPO": "acme/iac",
+        },
+        head_sha="cafe1234",
+        tree=tree,
+    )
+    assert json.loads(outputs["cells"]) == tree
+
+
 def test_rejects_stacks_that_slug_to_one_artifact_name():
     # `a/b` and `a-b` both slug to `a-b`, so both cells' plan artifact is
     # `plan.dev-eu.a-b` and an apply downloads whichever landed last.

@@ -573,11 +573,12 @@ def test_a_failing_removed_cell_close_is_collected_and_fails_the_run(tmp_path, m
     )
 
 
-@pytest.mark.parametrize("value", [None, "", "[]", "not json"], ids=["unset", "empty", "[]", "bad"])
+@pytest.mark.parametrize("value", [None, "", "[]", "{"], ids=["unset", "empty", "[]", "bad"])
 def test_main_refuses_a_missing_or_empty_tree_before_any_gh_call(tmp_path, monkeypatch, value):
     """An empty `present` set would close every drift Issue. Mutations: in `tree_titles`,
     return the empty set for an unset, empty or `[]` input (reddens three cases), or for an
-    unparseable one (reddens `unset`, `empty` and `bad`)."""
+    unparseable one (reddens `unset`, `empty` and `bad`); read a parse failure as `null`
+    (reddens `unset`, `empty` and `bad`)."""
     _write_cell(tmp_path, "app", _cell(drifted=True))
     _main_env(monkeypatch, tmp_path, [])
     if value is None:
@@ -591,6 +592,36 @@ def test_main_refuses_a_missing_or_empty_tree_before_any_gh_call(tmp_path, monke
     assert str(exc.value) == (
         "::error::drift-issues needs every cell of the scanned tree as a non-empty JSON list "
         f"in SHIPMATE_TREE_CELLS, got {value or ''!r}"
+    )
+
+
+@pytest.mark.parametrize("head", [_SHA, None], ids=["head", "unreadable-head"])
+def test_a_null_tree_updates_drifted_cells_and_closes_no_removed_cells_issue(
+    tmp_path, monkeypatch, capsys, head
+):
+    """build-matrix writes `null` for a tree list past what one environment variable carries.
+    Mutations: read `null` as an empty tree (every Issue closes); branch on `null` after the head
+    lookup (`unreadable-head` fails the run, and both read the branch)."""
+    cell = _cell(drifted=True, add=1)
+    _write_cell(tmp_path, "app", cell)
+    _main_env(monkeypatch, tmp_path, [])
+    monkeypatch.setenv("SHIPMATE_TREE_CELLS", "null")
+    reads = []
+    monkeypatch.setattr(di, "default_branch_head", lambda b: reads.append(b) or head)
+    calls = _gh(
+        monkeypatch,
+        [
+            {"number": 4, "title": "drift: dev-eu / stacks/app"},
+            {"number": 5, "title": "drift: dev-eu / stacks/old"},
+        ],
+    )
+    di.main()
+    assert calls == [["gh", "issue", "edit", "4", "--body", di._body(cell, _RUN_URL)]]
+    assert reads == []
+    assert capsys.readouterr().out == (
+        "loaded 1 drift cell summaries\n"
+        "::warning::the scanned tree's cell list is over 120000 bytes, past what one environment "
+        "variable carries, so no Issue of a cell that is no longer managed was closed\n"
     )
 
 

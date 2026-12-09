@@ -1125,6 +1125,23 @@ def changed_tools(raw, sweep: bool):
     return {tool: v for tool, (v, _) in resolved.items() if v != given[tool]}
 
 
+def tree_list(tree, held, sweep):
+    """The `cells` output: the names of `tree`'s cells outside `held`, or `null`, with a warning,
+    on a sweep whose list is over `waves.CELLS_ENV_LIMIT` UTF-8 bytes. drift-issues reads the list
+    from one environment variable, which fails at exec past its limit; `null` makes it skip only
+    the removed-cell close."""
+    names = json.dumps([t for t in tree if (t["stack"], t["environment"]) not in held])
+    size = wv.oversized(names, wv.CELLS_ENV_LIMIT) if sweep else None
+    if size is None:
+        return names
+    print(
+        f"::warning::the scanned tree's cell list is {size} bytes (> {wv.CELLS_ENV_LIMIT}), "
+        "past what one environment variable carries, so drift-issues closes no Issue of a cell "
+        "that is no longer managed"
+    )
+    return "null"
+
+
 def main():
     sweep = os.environ.get("SHIPMATE_SWEEP", "") == "true"
     base = os.environ.get("SHIPMATE_BASE_SHA", "")
@@ -1189,7 +1206,7 @@ def main():
         command_hints=hints,
         auto_envs=json.dumps(ec.mode_envs(table, "auto")),
         targeted_envs=json.dumps(ec.mode_envs(table, "targeted")),
-        cells=json.dumps([t for t in tree if (t["stack"], t["environment"]) not in held]),
+        cells=tree_list(tree, held, sweep),
         unmanaged=json.dumps(named),
         lost=lost,
         env_order=json.dumps(wv.env_sequence(order, {c["environment"] for c in planned})),
