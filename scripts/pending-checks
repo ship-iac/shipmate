@@ -46,8 +46,9 @@ A run whose evidence `gate-state.evidence_gap` rejects (a detect or plan job tha
 a missing or unparseable `SHIPMATE_PLANNED_CELLS` or `SHIPMATE_BEHIND`, or parsed cell summaries
 that do not match it) emits nothing and reads no plan text, with a `::warning::` when that
 withholds a body. When detect did not succeed and the behind report has a row, it then exits
-`WITHHELD`, so the summary step still writes its publish hold. The summary step holds the gate
-on any exit but 0, `NEWER_RUN` and `WITHHELD`.
+`WITHHELD`, so the summary step still writes its publish hold: `gate-hold` turns that hold
+`failure` when `summary` fails before its final gate write, so no earlier green stands. The
+summary step holds the gate on any exit but 0, `NEWER_RUN` and `WITHHELD`.
 """
 
 import hashlib
