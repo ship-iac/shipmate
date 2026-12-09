@@ -407,6 +407,7 @@ def test_evidence_gap_is_the_one_evidence_rule(
     140-character bound -- the 141-character row."""
     assert (
         gate_state.evidence_gap(
+            detect_result="success",
             plan_result=plan_result,
             planned_cells=planned_cells,
             cell_count=cell_count,
@@ -420,9 +421,43 @@ def test_evidence_gap_is_the_one_evidence_rule(
 def test_pending_checks_call_without_names_gets_the_no_names_text():
     """`pending-checks` passes no `missing`. Mutation: default `missing` to a name -- red."""
     assert (
-        gate_state.evidence_gap(plan_result="failure", planned_cells="2", cell_count=1, behind=0)
+        gate_state.evidence_gap(
+            detect_result="success",
+            plan_result="failure",
+            planned_cells="2",
+            cell_count=1,
+            behind=0,
+        )
         == _PLAN_FAILED
     )
+
+
+@pytest.mark.parametrize(
+    ("result", "description"),
+    [
+        (
+            "failure",
+            (
+                "change detection did not succeed (failure); fix the shipmate / plan / detect job "
+                "before merging"
+            ),
+        ),
+        (
+            "skipped",
+            (
+                "change detection did not succeed (skipped); fix the shipmate / plan / detect job "
+                "before merging"
+            ),
+        ),
+    ],
+)
+def test_a_detect_that_did_not_succeed_is_an_evidence_gap(result, description):
+    """Over evidence that is otherwise complete, so `pending-checks` publishes no apply check.
+    Mutation: drop the detect check from `evidence_gap` -- no gap, red."""
+    got = gate_state.evidence_gap(
+        detect_result=result, plan_result="success", planned_cells="1", cell_count=1, behind=0
+    )
+    assert got == description
 
 
 def test_main_reads_the_missing_cells_and_flattens_a_line_break(tmp_path, monkeypatch, capsys):
@@ -579,6 +614,7 @@ def test_the_behind_reader_refuses_any_other_shape(report):
 def test_an_unreadable_behind_value_is_an_evidence_gap(raw):
     """Mutation: drop the `behind is None` check from `evidence_gap` -- no gap, red."""
     got = gate_state.evidence_gap(
+        detect_result="success",
         plan_result="success",
         planned_cells="1",
         cell_count=1,
@@ -791,7 +827,7 @@ def test_a_failed_plan_job_is_named_before_an_unread_behind_report():
     """The plan-job checks run before the evidence checks. Mutation: test `behind` before the
     plan job -- the behind text, red."""
     got = gate_state.evidence_gap(
-        plan_result="failure", planned_cells="2", cell_count=1, behind=None
+        detect_result="success", plan_result="failure", planned_cells="2", cell_count=1, behind=None
     )
     assert got == _PLAN_FAILED
 

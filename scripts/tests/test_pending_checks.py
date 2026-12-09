@@ -43,6 +43,7 @@ def _plan_run(monkeypatch):
     monkeypatch.setenv("GITHUB_SERVER_URL", "https://ghe.example.com")
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
     monkeypatch.setenv("SHIPMATE_BEHIND", NO_BEHIND)
+    monkeypatch.setenv("SHIPMATE_DETECT_RESULT", "success")
 
 
 #: build-matrix's `behind` output for a plan with no behind cell.
@@ -282,7 +283,8 @@ def test_the_publishing_step_hands_the_script_exactly_these_names():
     """The whole `env:` of the summary step running pending-checks. Mutations: drop
     `SHIPMATE_PR_NUMBER` from it -- red; drop `SHIPMATE_APP_ID` -- red; drop
     `SHIPMATE_PLANNED_CELLS` -- red; rebind or drop `GH_TOKEN` -- red; drop `SHIPMATE_APP_SLUG`
-    or read it from `steps.plantoken` -- red; drop `SHIPMATE_BEHIND` -- red."""
+    or read it from `steps.plantoken` -- red; drop `SHIPMATE_BEHIND` -- red; drop
+    `SHIPMATE_DETECT_RESULT` or bind it to `inputs.plan-result` -- red."""
     (step,) = [
         s
         for s in action_yaml("summary")["runs"]["steps"]
@@ -293,11 +295,94 @@ def test_the_publishing_step_hands_the_script_exactly_these_names():
         "SHIPMATE_HEAD_SHA": "${{ inputs.head-sha }}",
         "SHIPMATE_PR_NUMBER": "${{ inputs.pr-number }}",
         "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
+        "SHIPMATE_DETECT_RESULT": "${{ inputs.detect-result }}",
         "SHIPMATE_PLAN_RESULT": "${{ inputs.plan-result }}",
         "SHIPMATE_PLANNED_CELLS": "${{ inputs.planned-cells }}",
         "SHIPMATE_BEHIND": "${{ inputs.behind }}",
         "SHIPMATE_APP_SLUG": "${{ steps.token.outputs.app-slug }}",
     }
+
+
+#: build-matrix's `behind` output for one cell whose merge of the base conflicts.
+ONE_CONFLICT = json.dumps(
+    {
+        "base": "main",
+        "tip": "c" * 40,
+        "since": "d" * 40,
+        "commits": {},
+        "cells": [
+            {"stack": "stacks/a", "environment": "dev", "cause": "conflict", "shas": [], "more": 0}
+        ],
+    }
+)
+
+
+def _after_detect(tmp_path, monkeypatch, capsys, detect, behind, listing=""):
+    """`main()` with no cell summary and a plan job skipped over zero planned cells, the detect
+    result `detect` (None: unset) and the behind report `behind`. Returns the exit code (None
+    for a normal return), stdout and stderr."""
+    checks = tmp_path / "check-runs.jsonl"
+    checks.write_text(listing, encoding="utf-8")
+    monkeypatch.setenv("SHIPMATE_HEAD_SHA", HEAD)
+    monkeypatch.setenv("SHIPMATE_CELLS_DIR", str(tmp_path))
+    monkeypatch.setenv("SHIPMATE_CHECK_RUNS", str(checks))
+    monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
+    monkeypatch.setenv("SHIPMATE_PLAN_RESULT", "skipped")
+    monkeypatch.setenv("SHIPMATE_PLANNED_CELLS", "0")
+    monkeypatch.setenv("SHIPMATE_BEHIND", behind)
+    if detect is None:
+        monkeypatch.delenv("SHIPMATE_DETECT_RESULT")
+    else:
+        monkeypatch.setenv("SHIPMATE_DETECT_RESULT", detect)
+    code = None
+    try:
+        pc.main()
+    except SystemExit as exc:
+        code = exc.code
+    out = capsys.readouterr()
+    return code, out.out, out.err
+
+
+def test_a_behind_cell_after_a_failed_detect_is_withheld(tmp_path, monkeypatch, capsys):
+    """The summary step reads exit 5 as a withheld body and writes the publish hold.
+    Mutations: drop the detect check in `evidence_gap` -- the behind body on stdout, red; drop
+    the `WITHHELD` exit -- exit 0, red."""
+    got = _after_detect(tmp_path, monkeypatch, capsys, "failure", ONE_CONFLICT)
+    warning = (
+        "::warning::this run publishes no apply check: change detection did not succeed "
+        "(failure); fix the shipmate / plan / detect job before merging\n"
+    )
+    assert got == (5, "", warning)
+
+
+@pytest.mark.parametrize(
+    ("detect", "behind"), [("skipped", ""), ("failure", NO_BEHIND)], ids=["draft", "no-row"]
+)
+def test_a_failed_detect_with_no_behind_row_returns(tmp_path, monkeypatch, capsys, detect, behind):
+    """A draft autoplan (detect skipped, no behind value) and a failed detect with no behind cell
+    withhold nothing. Mutation: exit `WITHHELD` on every non-success detect -- both red."""
+    assert _after_detect(tmp_path, monkeypatch, capsys, detect, behind) == (None, "", "")
+
+
+@pytest.mark.parametrize(("detect", "shown"), [(None, ""), ("", ""), ("succeeded", "succeeded")])
+def test_a_missing_or_unknown_detect_result_refuses(tmp_path, monkeypatch, capsys, detect, shown):
+    """Mutations: default the read to `success` (`.get(name, "success")`) -- unset, red; accept
+    any non-empty value -- `succeeded`, red."""
+    code, out, _ = _after_detect(tmp_path, monkeypatch, capsys, detect, NO_BEHIND)
+    refusal = (
+        f"::error::the detect result is missing or unknown (got: '{shown}'); "
+        "this run publishes no apply check"
+    )
+    assert (code, out) == (refusal, "")
+
+
+def test_a_newer_runs_record_refuses_before_the_detect_result_is_read(
+    tmp_path, monkeypatch, capsys
+):
+    """Mutation: read the detect result before `published()` -- it refuses, red."""
+    newer = _record_line(1, "shipmate / apply / dev / a", _ext(str(int(RUN_ID) + 1))) + "\n"
+    code, out, _ = _after_detect(tmp_path, monkeypatch, capsys, None, NO_BEHIND, listing=newer)
+    assert (code, out) == (pc.NEWER_RUN, "")
 
 
 def test_cells_sorted_and_multiple(tmp_path):

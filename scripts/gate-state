@@ -204,7 +204,7 @@ def _evidence_gap(*, cell_count, planned):
     return None
 
 
-def evidence_gap(*, plan_result, planned_cells, cell_count, behind, missing=()):
+def evidence_gap(*, detect_result, plan_result, planned_cells, cell_count, behind, missing=()):
     """A hold description when this plan run's evidence is not trustworthy, else None.
 
     The one predicate the gate and the apply-check publisher share: `decide` holds the gate on
@@ -214,9 +214,13 @@ def evidence_gap(*, plan_result, planned_cells, cell_count, behind, missing=()):
     is a gap: a behind cell nobody reported would have no check and no row.
     The plan-job checks run before the evidence check, so a plan job that broke or never ran is
     reported as a plan problem rather than shadowed by the evidence shortfall it also produces.
+    A `detect_result` other than `success` is checked first and is `_detect_gap`'s generic text:
+    `decide` returns on it before calling here, so only `pending-checks` reaches it.
     `missing`, the planned cells with no cell summary, changes only a failed plan job's text,
     never whether there is a gap.
     """
+    if detect_result != "success":
+        return _detect_gap(detect_result, "")
     planned = _as_int(planned_cells)
     if planned is None:
         return (
@@ -297,6 +301,7 @@ def decide(
     if plan_result == "cancelled":
         return None, "", _HOLD
     gap = evidence_gap(
+        detect_result=detect_result,
         plan_result=plan_result,
         planned_cells=planned_cells,
         cell_count=cell_count,
