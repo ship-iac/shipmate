@@ -126,8 +126,66 @@ def scrub(text, secrets):
     return text
 
 
-def run(args, secrets=(), stdin=None, *, env=None):
-    r"""Run a `gh`, `git` or `terramate` invocation, returning stdout; raise on a nonzero exit.
+#: Seconds a `gh` call may take before `run` kills it.
+GH_TIMEOUT = 120
+#: Seconds a `--paginate` call adds per page, up to `_MAX_PAGES`.
+PAGE_TIMEOUT = 10
+_clock = time.monotonic
+#: The ambient deadline `gh_deadline` sets, a `clock` reading; None sets none.
+_deadline = None
+
+
+def clock():
+    """`_clock()`, looked up at each call so a patched `_shipmate._clock` drives every deadline."""
+    return _clock()
+
+
+@contextlib.contextmanager
+def gh_deadline(seconds):
+    """While the block runs, no `gh` call or retry wait ends more than `seconds` from now, nor
+    after an enclosing deadline. The outer deadline is restored on exit, an exception included.
+    Ambient rather than a keyword, because `functools.cache`d reads key on their arguments."""
+    global _deadline
+    outer = _deadline
+    end = clock() + seconds
+    _deadline = end if outer is None else min(outer, end)
+    try:
+        yield
+    finally:
+        _deadline = outer
+
+
+def _past_deadline(wait):
+    """Whether a wait of `wait` seconds from now would end after the ambient deadline."""
+    return _deadline is not None and clock() + wait > _deadline
+
+
+def gh_timeout(args, timeout=None):
+    """The seconds `run` gives `args`: None unless it is a `gh` call. Otherwise `timeout`
+    when given, else `GH_TIMEOUT`, plus `PAGE_TIMEOUT` per page up to `_MAX_PAGES` for a
+    `--paginate` call; cut to the time left before the ambient deadline, so at or below 0 when
+    none is left."""
+    if args[0] != "gh":
+        return None
+    if timeout is None:
+        timeout = GH_TIMEOUT + (PAGE_TIMEOUT * _MAX_PAGES if "--paginate" in args else 0)
+    if _deadline is not None:
+        timeout = min(timeout, _deadline - clock())
+    return timeout
+
+
+class GhTimeout(SystemExit):
+    """A `gh` call killed at its timeout, so whether it took effect is unknown. `is_transient`
+    reads it as transient by type: a read can be asked again, a create cannot."""
+
+
+def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
+    r"""Run a `gh`, `git` or `terramate` invocation, returning stdout, decoded unless `text` is
+    False; raise on a nonzero exit.
+
+    A `gh` call is killed at `gh_timeout(args, timeout)` seconds and raises `GhTimeout`; with
+    no time left before the ambient deadline it is not started and raises a plain `SystemExit`.
+    git and terramate get no timeout.
 
     `stdin` is sent as UTF-8 bytes rather than through `text=True`, which wraps
     the child's stdin in a `TextIOWrapper` and rewrites every \n to
@@ -144,22 +202,31 @@ def run(args, secrets=(), stdin=None, *, env=None):
 
     `env`, when given, is the child's whole environment; None inherits this process's.
     """
-    # args is a code-controlled gh/git/terramate argv run with shell=False, so no value in
-    # it is shell-parsed. Values bound into a path are validated where they enter the script.
-    p = subprocess.run(  # noqa: S603
-        args,
-        capture_output=True,
-        input=None if stdin is None else stdin.encode("utf-8"),
-        env=env,
-    )
+    limit = gh_timeout(args, timeout)
+    command = scrub(" ".join(args), secrets)
+    if limit is not None and limit <= 0:
+        raise SystemExit(f"not sent: no time left before the deadline: {command}")
+    try:
+        # args is a code-controlled gh/git/terramate argv run with shell=False, so no value in
+        # it is shell-parsed. Values bound into a path are validated where they enter the script.
+        p = subprocess.run(  # noqa: S603
+            args,
+            capture_output=True,
+            input=None if stdin is None else stdin.encode("utf-8"),
+            env=env,
+            timeout=limit,
+        )
+    except subprocess.TimeoutExpired:
+        # subprocess.run has killed the child before raising.
+        raise GhTimeout(f"gh did not answer within {limit:g} s: {command}") from None
     if p.returncode != 0:
         # gh's stderr is the only diagnosis a hand-run script gets.
         stderr = p.stderr.decode("utf-8", "replace").strip()
         raise SystemExit(
-            f"command failed ({p.returncode}): {scrub(' '.join(args), secrets)}"
+            f"command failed ({p.returncode}): {command}"
             + (f"\n{scrub(stderr, secrets)}" if stderr else "")
         )
-    return p.stdout.decode("utf-8", "replace")
+    return p.stdout.decode("utf-8", "replace") if text else p.stdout
 
 
 class StackCycle(SystemExit):
@@ -175,7 +242,7 @@ class Refused(SystemExit):
 
 def _run(args, stdin=None):
     """stdout of `args` through `run`, `stdin` passed on, its failure re-raised as an ::error::
-    annotation.
+    annotation of the same type for a `GhTimeout`.
     `run` stays unprefixed for the hand-run scripts that share it.
 
     Homed here because every CI script already imports this module, so reaching it takes no
@@ -183,6 +250,8 @@ def _run(args, stdin=None):
     """
     try:
         return run(args, stdin=stdin)
+    except GhTimeout as e:
+        raise GhTimeout(f"::error::{e}") from None
     except SystemExit as e:
         raise SystemExit(f"::error::{e}") from None
 
@@ -215,8 +284,10 @@ def sleep(seconds):
 
 
 def is_transient(exc):
-    """True when `exc`, a `SystemExit`, carries a `TRANSIENT` failure under its first line: that
-    line is the argv, which can carry a consumer's text."""
+    """True when `exc`, a `SystemExit`, is a `GhTimeout` or carries a `TRANSIENT` failure under
+    its first line: that line is the argv, which can carry a consumer's text."""
+    if isinstance(exc, GhTimeout):
+        return True
     if not isinstance(exc.code, str):
         return False
     return TRANSIENT.search("\n".join(exc.code.splitlines()[1:])) is not None
@@ -234,13 +305,14 @@ def retried(call, before_retry=None):
     """`call()`, called again after each `RETRY_DELAYS` sleep while it raises a transient
     `SystemExit` (`is_transient`), each retry noted (`note_retry`). `before_retry`, when given,
     runs after each sleep and may raise to stop. Any other `SystemExit` re-raises at once; the
-    third transient one re-raises unchanged. A write can land and still fail, so a retried write
-    can overwrite what another run wrote since; a caller that must not passes `before_retry`."""
+    third transient one re-raises unchanged, as does one whose sleep would pass the ambient
+    deadline (`gh_deadline`). A write can land and still fail, so a retried write can overwrite
+    what another run wrote since; a caller that must not passes `before_retry`."""
     for delay in RETRY_DELAYS:
         try:
             return call()
         except SystemExit as e:
-            if not is_transient(e):
+            if not is_transient(e) or _past_deadline(delay):
                 raise
             note_retry(e)
         _sleep(delay)
@@ -288,8 +360,9 @@ def rate_limit_wait(exc, spare=None):
     """Whether `exc`, a failed write's `SystemExit`, was caused by GitHub's secondary rate limit
     (`is_rate_limited`) with a wait left in the process's budget of `RATE_LIMIT_WAITS`. When it
     was, one wait is spent: noted as one `::notice::` on stderr, then slept (`RATE_LIMIT_WAIT`).
-    `spare`, a one-item list, counts the caller's own waits beside the budget, spent first."""
-    if not is_rate_limited(exc):
+    `spare`, a one-item list, counts the caller's own waits beside the budget, spent first. A wait
+    that would end after the ambient deadline (`gh_deadline`) is not taken, and spends nothing."""
+    if not is_rate_limited(exc) or _past_deadline(RATE_LIMIT_WAIT):
         return False
     if spare and spare[0] > 0:
         spare[0] -= 1

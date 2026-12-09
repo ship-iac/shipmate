@@ -18,9 +18,11 @@ import io
 import json
 import os
 import re
+import subprocess
 import urllib.parse
 import zipfile
 
+import _shipmate
 import pytest
 from _loader import (
     ENGINE,
@@ -699,19 +701,19 @@ def test_a_rerun_cell_cancelled_while_pending_skips(monkeypatch, tmp_path):
 
 
 def test_a_download_keeps_the_archives_bytes(monkeypatch):
-    """An archive is not text. Mutation: read it through `run`, which decodes stdout."""
+    """An archive is not text, and its download is bounded like any gh call. Mutations: call
+    `run` with `text=True` in `_download`; decode stdout in `run` under `text=False`."""
     raw = _zip(_bundle())
     seen = []
 
     def fake(argv, **kwargs):
-        seen.append(argv)
-        return ss.subprocess.CompletedProcess(argv, 0, stdout=raw, stderr=b"")
+        seen.append((argv, kwargs["timeout"]))
+        return subprocess.CompletedProcess(argv, 0, stdout=raw, stderr=b"")
 
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
-    monkeypatch.setattr(ss.subprocess, "run", fake)
-    monkeypatch.setattr(ss, "run", lambda argv: raw.decode("utf-8", "replace"))
+    monkeypatch.setattr(_shipmate.subprocess, "run", fake)
     assert ss._download(5) == raw
-    assert seen == [["gh", "api", "repos/o/r/actions/artifacts/5/zip"]]
+    assert seen == [(["gh", "api", "repos/o/r/actions/artifacts/5/zip"], 120)]
 
 
 _STATE_WITH = {

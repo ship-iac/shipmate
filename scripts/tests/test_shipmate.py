@@ -1,15 +1,19 @@
+import inspect
 import io
 import json
 import os
 import subprocess
 import sys
+import time
 import types
 
+import _shipmate
 import pytest
 from _loader import ENGINE
 from _shipmate import (
     PLAN_CELL_KEYS,
     PLAN_CELL_SKEW,
+    GhTimeout,
     Refused,
     _run,
     approval_rules,
@@ -23,7 +27,9 @@ from _shipmate import (
     event_payload,
     evict_release,
     gate_check,
+    gh_deadline,
     gh_json,
+    gh_timeout,
     is_head_sha,
     is_pr_number,
     is_transient,
@@ -32,6 +38,7 @@ from _shipmate import (
     plan_runs_since,
     pr_head,
     print_annotated,
+    rate_limit_wait,
     retried,
     review_count,
     run,
@@ -42,6 +49,8 @@ from _shipmate import (
     write_outputs,
     write_retried,
 )
+from test_apply_complete import _JobsRun
+from test_cell_lock import Gh
 
 
 def test_utf8_output_switches_both_streams_from_cp1252_to_utf8(monkeypatch):
@@ -169,7 +178,7 @@ def test_run_annotates_the_shared_runners_failure(monkeypatch, capsys):
     nothing itself: the stderr rides in the message. Reddens on returning `run(args)` with no
     `except` (the prefix is gone), and on writing stderr before raising."""
 
-    def fake_subprocess_run(args, capture_output=False, input=None, env=None):
+    def fake_subprocess_run(args, capture_output=False, input=None, env=None, timeout=None):
         return types.SimpleNamespace(returncode=1, stdout=b"", stderr=b"gh: boom\n")
 
     monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
@@ -183,7 +192,7 @@ def test_run_sends_stdin_to_the_child(monkeypatch):
     """Mutation: call `run(args)` in `_run`, dropping `stdin` -- the child gets no input."""
     seen = []
 
-    def fake_subprocess_run(args, capture_output=False, input=None, env=None):
+    def fake_subprocess_run(args, capture_output=False, input=None, env=None, timeout=None):
         seen.append(input)
         return subprocess.CompletedProcess(args, 0, b"out", b"")
 
@@ -1238,3 +1247,190 @@ def test_status_text_reads_a_listed_status_as_words():
     """Mutations: drop the `_` replacement; drop `one_line` (the newline survives)."""
     assert status_text("in_progress") == "in progress"
     assert status_text("a\nb") == "a | b"
+
+
+def test_a_gh_call_gets_a_timeout_and_git_and_terramate_get_none():
+    """Mutations: give `git` the gh timeout (git reads 120); ignore the `timeout` override (the
+    override reads 220)."""
+    assert [
+        gh_timeout(["gh", "api", "x"]),
+        gh_timeout(["gh", "api", "--paginate", "x"]),
+        gh_timeout(["gh", "api", "--paginate", "x"], 900),
+        gh_timeout(["git", "fetch"]),
+        gh_timeout(["terramate", "list"]),
+    ] == [120, 220, 900, None, None]
+
+
+def test_run_hands_the_timeout_to_the_child(monkeypatch):
+    """Mutation: drop `timeout=` from `run`'s `subprocess.run` call (the fake reads None)."""
+    seen = []
+
+    def fake(args, **kwargs):
+        seen.append(kwargs["timeout"])
+        return subprocess.CompletedProcess(args, 0, b"", b"")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    run(["gh", "api", "x"])
+    run(["git", "fetch"])
+    assert seen == [120, None]
+
+
+#: How long the fake child takes to answer.
+_ANSWER = 1
+
+
+def _slow_child(calls, answer=_ANSWER):
+    """A `subprocess.run` fake that times out below `answer` seconds and answers after them
+    otherwise."""
+
+    def fake(args, capture_output=False, input=None, env=None, timeout=None):
+        calls.append(args)
+        if timeout is not None and timeout < answer:
+            raise subprocess.TimeoutExpired(args, timeout)
+        time.sleep(answer)
+        return subprocess.CompletedProcess(args, 0, b"late", b"")
+
+    return fake
+
+
+def test_a_gh_call_past_its_timeout_raises_gh_timeout_scrubbed(monkeypatch):
+    """Mutations: drop `timeout=` from `run`'s `subprocess.run` call (the call answers
+    `late`); build the message from the raw argv (the secret shows)."""
+    calls = []
+    monkeypatch.setattr(subprocess, "run", _slow_child(calls))
+    with pytest.raises(GhTimeout) as exc:
+        run(["gh", "api", "-f", "token=s3cret", "x"], secrets=["s3cret"], timeout=0.5)
+    assert (type(exc.value), exc.value.code) == (
+        GhTimeout,
+        "gh did not answer within 0.5 s: gh api -f token=*** x",
+    )
+
+
+def _clock_at(monkeypatch, now):
+    """Patch `_shipmate._clock` to read `now[0]`."""
+    monkeypatch.setattr(_shipmate, "_clock", lambda: now[0])
+
+
+def test_run_sends_nothing_with_no_time_left(monkeypatch):
+    """Mutations: build the message from the raw argv (the secret shows); start the call anyway
+    (the fake records it)."""
+    now, calls = [0], []
+    _clock_at(monkeypatch, now)
+    monkeypatch.setattr(subprocess, "run", _slow_child(calls))
+    with gh_deadline(10), pytest.raises(SystemExit) as exc:
+        now[0] = 10
+        run(["gh", "api", "-f", "token=s3cret", "x"], secrets=["s3cret"])
+    assert (type(exc.value), exc.value.code, calls, is_transient(exc.value)) == (
+        SystemExit,
+        "not sent: no time left before the deadline: gh api -f token=*** x",
+        [],
+        False,
+    )
+
+
+def test_run_annotated_keeps_a_timeouts_type(monkeypatch):
+    """`_run` under a 10 s deadline 4 s in: the call gets 6 s. Mutations: re-raise it as a plain
+    `SystemExit` in `_run`; drop the `::error::` prefix."""
+    now = [0]
+    _clock_at(monkeypatch, now)
+    monkeypatch.setattr(subprocess, "run", _slow_child([], answer=7))
+    with gh_deadline(10), pytest.raises(SystemExit) as exc:
+        now[0] = 4
+        _run(["gh", "api", "x"])
+    assert (type(exc.value), exc.value.code) == (
+        GhTimeout,
+        "::error::gh did not answer within 6 s: gh api x",
+    )
+
+
+_TIMED_OUT = "gh did not answer within 120 s: gh api x"
+
+
+def test_retried_resends_after_a_timeout_and_create_retried_does_not(sleeps):
+    """A timed-out call has an unknown outcome: a read is asked again, a create is not.
+    Mutation: classify by text only in `is_transient` (the one-line message is not transient,
+    so `retried` raises after one call)."""
+    calls = []
+
+    def call():
+        calls.append(None)
+        if len(calls) == 1:
+            raise GhTimeout(_TIMED_OUT)
+        return "x"
+
+    assert retried(call) == "x"
+    calls.clear()
+    with pytest.raises(GhTimeout):
+        create_retried(call)
+    assert (len(calls), sleeps) == (1, [2])
+
+
+def test_a_nested_deadline_never_raises_the_outer_one(monkeypatch):
+    """Under a 10 s deadline 4 s in, a gh call gets 6 s, a nested 60 s deadline included.
+    Mutation: set the nested deadline without the min with the outer one (it reads 60)."""
+    now = [0]
+    _clock_at(monkeypatch, now)
+    with gh_deadline(10):
+        now[0] = 4
+        outer = gh_timeout(["gh", "api", "x"])
+        with gh_deadline(60):
+            nested = gh_timeout(["gh", "api", "x"])
+        after = gh_timeout(["gh", "api", "x"])
+    assert (outer, nested, after, gh_timeout(["gh", "api", "x"])) == (6, 6, 6, 120)
+
+
+def test_a_deadline_left_by_an_exception_restores_the_outer_one(monkeypatch):
+    """Mutation: restore the outer deadline outside a `finally` (the inner 5 s stays)."""
+    _clock_at(monkeypatch, [0])
+    with gh_deadline(10):
+        with pytest.raises(ValueError), gh_deadline(5):
+            raise ValueError
+        assert gh_timeout(["gh", "api", "x"]) == 10
+
+
+def test_a_rate_limit_wait_past_the_deadline_is_not_taken(monkeypatch, sleeps):
+    """A 60 s wait does not fit a 30 s deadline: nothing is spent or slept and the write
+    re-raises. Mutations: drop the deadline check in `rate_limit_wait` (a 60 s sleep); check it
+    after spending (`spare` or the process budget drops)."""
+    _clock_at(monkeypatch, [0])
+    spare = [1]
+    calls, call = _failing(_SECONDARY)
+    with gh_deadline(30):
+        waited = rate_limit_wait(SystemExit(_SECONDARY), spare)
+        no_spare = rate_limit_wait(SystemExit(_SECONDARY))
+        with pytest.raises(SystemExit):
+            create_retried(call)
+    assert (waited, no_spare, spare, _shipmate.rate_limit_spent["waits"]) == (False, False, [1], 0)
+    assert (len(calls), sleeps) == (1, [])
+
+
+def test_a_retry_sleep_past_the_deadline_is_not_taken(monkeypatch, sleeps, capsys):
+    """With 1 s left, a transient read re-raises rather than sleep 2 s; with 29 s left it sleeps
+    and retries. Mutation: drop the deadline check in `retried` (a 2 s sleep and a second call
+    with 1 s left)."""
+    now = [0]
+    _clock_at(monkeypatch, now)
+    with gh_deadline(30):
+        calls, call = _failing(_BAD_GATEWAY)
+        assert retried(call) == "x"
+        now[0] = 29
+        late_calls, late = _failing(_BAD_GATEWAY)
+        with pytest.raises(SystemExit) as exc:
+            retried(late)
+    assert (len(calls), len(late_calls), exc.value.code, sleeps) == (2, 1, _BAD_GATEWAY, [2])
+    assert capsys.readouterr().err.count("::notice::") == 1
+
+
+def test_run_doubles_take_runs_keywords():
+    """The `run` doubles passed in place of `run` accept its keyword-only `text` and
+    `timeout`. Mutation: drop `timeout` from `Gh.__call__` in `test_cell_lock.py`."""
+
+    def keywords(fn):
+        params = inspect.signature(fn).parameters
+        return {n: (params[n].kind, params[n].default) for n in ("text", "timeout") if n in params}
+
+    want = {
+        "text": (inspect.Parameter.KEYWORD_ONLY, True),
+        "timeout": (inspect.Parameter.KEYWORD_ONLY, None),
+    }
+    assert [keywords(run), keywords(Gh()), keywords(_JobsRun())] == [want] * 3

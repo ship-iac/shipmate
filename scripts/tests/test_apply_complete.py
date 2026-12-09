@@ -948,6 +948,30 @@ LIST_CMD = (
 )
 
 
+class _JobsRun:
+    """`run` double for `list_jobs`: records each argv with its timeout and answers one job."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
+        self.calls.append((args, timeout))
+        return '{"id": 1}\n'
+
+
+def test_list_jobs_bounds_the_listing_at_the_complete_jobs_cap(monkeypatch, capsys):
+    """78 pages at 10 s past the 120 s base: 900 s, the 15 minutes of the `ubuntu-slim`
+    `complete` job. The stub tests below run in a subprocess and cannot see the timeout.
+    Mutation: drop the `timeout=` argument (the double reads None; `run` would give 220)."""
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "999")
+    double = _JobsRun()
+    monkeypatch.setattr(apply_complete, "run", double)
+    apply_complete.list_jobs()
+    assert double.calls == [(["gh", *LIST_ARGV], 900)]
+    assert capsys.readouterr().out == '{"id": 1}\n'
+
+
 def _list(tmp_path, **gh):
     env = {**os.environ, "GITHUB_REPOSITORY": "acme/demo", "GITHUB_RUN_ID": "999"}
     body = f'python3 "{(SCRIPTS / "apply-complete").as_posix()}" list'
