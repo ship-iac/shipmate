@@ -3,7 +3,7 @@ on:
   workflow_call:
     inputs:
       # This stage's level, as detect wrote it: a JSON string of its stages' cell rows by key, and
-      # its env projection: every step reads the projection, since full rows can pass one
+      # its env projection: every step reads the projection, since full rows can exceed one
       # environment variable's size limit.
       level_waves: { required: true, type: string }
       level_projection: { required: true, type: string }

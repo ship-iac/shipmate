@@ -730,9 +730,9 @@ def _sized(monkeypatch, tmp_path, size):
 
 def test_a_snapshot_at_the_env_limit_publishes(monkeypatch, tmp_path):
     """Mutation: refuse at `CELLS_ENV_LIMIT - 1` (`>=`) -- red."""
-    written = _sized(monkeypatch, tmp_path, 120_000)
-    assert written.startswith("by_wave=")
-    assert len(written.removeprefix("by_wave=").removesuffix("\n").encode("utf-8")) == 120_000
+    assert _sized(monkeypatch, tmp_path, 120_000) == (
+        'by_wave={"L0-W0": {"shipmate / apply / dev / dns": ["' + "x" * 119_951 + '"]}}\n'
+    )
 
 
 def test_a_snapshot_over_the_env_limit_refuses_and_writes_only_the_refusal(monkeypatch, tmp_path):
