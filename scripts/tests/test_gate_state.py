@@ -558,6 +558,10 @@ def test_the_behind_reader_accepts_what_build_matrix_emits(report):
             id="two-shas-and-more",
         ),
         pytest.param({**ONE_BEHIND, "cells": [_ROW, _ROW]}, id="two-rows-one-cell"),
+        pytest.param(
+            {**ONE_BEHIND, "cells": [_ROW, {**_ROW, "shas": [], "more": 0}]},
+            id="two-different-rows-one-cell",
+        ),
         pytest.param({**ONE_BEHIND, "since": "c" * 40}, id="tip-equals-since"),
     ],
 )
@@ -566,8 +570,8 @@ def test_the_behind_reader_refuses_any_other_shape(report):
     `sha-missing-from-commits` red; accept cells with an empty tip -- `cells-without-a-tip`
     red; drop `shas or` from the conflict check -- `conflict-with-shas` red; drop the
     short changed row check -- `one-sha-and-more` and `two-shas-and-more` red; drop the
-    duplicate cell check -- `two-rows-one-cell` red; drop the equal ends check --
-    `tip-equals-since` red."""
+    duplicate cell check -- `two-rows-one-cell` red; key the duplicate check on the whole row --
+    `two-different-rows-one-cell` red; drop the equal ends check -- `tip-equals-since` red."""
     assert gate_state.behind_cells(json.dumps(report)) is None
 
 

@@ -78,15 +78,15 @@ def _valid_row(row):
         return False
     if row["cause"] == "conflict" and (shas or more):
         return False
-    if row["cause"] == "changed" and more and len(shas) < BEHIND_SHAS:
+    if more and len(shas) < BEHIND_SHAS:
         return False
     return all(isinstance(s, str) and _SHORT_SHA.fullmatch(s) for s in shas)
 
 
 def _one_row_per_cell(report):
-    """Whether each (stack, environment) has one row and a behind report's ends differ."""
+    """Whether each (stack, environment) of `report` has one row."""
     cells = [(r["stack"], r["environment"]) for r in report["cells"]]
-    return len(set(cells)) == len(cells) and not (cells and report["tip"] == report["since"])
+    return len(set(cells)) == len(cells)
 
 
 def behind_cells(raw):
@@ -109,7 +109,7 @@ def behind_cells(raw):
     if not isinstance(commits, dict) or not all(isinstance(v, str) for v in commits.values()):
         return None
     ends = (report["tip"], report["since"])
-    if not (all(is_head_sha(e) for e in ends) if rows else ends == ("", "")):
+    if not (all(is_head_sha(e) for e in ends) and ends[0] != ends[1] if rows else ends == ("", "")):
         return None
     if not all(_valid_row(r) for r in rows) or not _one_row_per_cell(report):
         return None
