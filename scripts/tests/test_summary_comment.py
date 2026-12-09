@@ -3602,13 +3602,13 @@ _BEHIND_REPORT: dict = {
     "base": "main",
     "tip": "c" * 40,
     "since": "d" * 40,
-    "commits": {"abc1234": "edit workers (#41)", "def5678": "tune @team"},
+    "commits": {"abc1234": "edit workers (#41)", "def5678": "tune @team", "0a1b2c3": "pin net"},
     "cells": [
         {
             "stack": "stacks/workers",
             "environment": "dev-eu",
             "cause": "changed",
-            "shas": ["abc1234", "def5678"],
+            "shas": ["abc1234", "def5678", "0a1b2c3"],
             "more": 4,
         },
         {"stack": "stacks/net", "environment": "prod", "cause": "changed", "shas": [], "more": 0},
@@ -3623,8 +3623,9 @@ _BEHIND_REPORT: dict = {
 }
 _ROW_COMMITS = (
     "⏪ stacks/workers / dev-eu is behind main: `abc1234` edit workers (#41); `def5678` tune "
-    "@<!-- -->team and 4 more commit(s) changed it since this branch left main. A plan of this "
-    "branch would leave out changes from main that affect it. Update the branch from main."
+    "@<!-- -->team; `0a1b2c3` pin net and 4 more commit(s) changed it since this branch left "
+    "main. A plan of this branch would leave out changes from main that affect it. Update the "
+    "branch from main."
 )
 _ROW_MODULE = (
     "⏪ stacks/net / prod is behind main: merging main into this branch marks this stack as "
@@ -3742,6 +3743,7 @@ _GROUPED = (
     "main.\n\n"
     "⏪ `def5678` tune @<!-- -->team changed stacks/workers / dev-eu since this branch left "
     "main.\n\n"
+    "⏪ `0a1b2c3` pin net changed stacks/workers / dev-eu since this branch left main.\n\n"
     "⏪ Further base commits changed stacks/workers / dev-eu (4).\n\n"
     "⏪ Merging main into this branch marks stacks/net / prod as changed (base commits "
     "`ddddddd..ccccccc`)."

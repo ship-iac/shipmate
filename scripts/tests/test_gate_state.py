@@ -489,7 +489,7 @@ _ROW = {
     "environment": "dev",
     "cause": "changed",
     "shas": ["abc1234"],
-    "more": 2,
+    "more": 0,
 }
 ONE_BEHIND = {
     "base": "main",
@@ -504,6 +504,33 @@ def test_the_behind_reader_accepts_the_no_behind_value_and_one_behind_cell():
     """Mutation: require a non-empty `tip` -- the no-behind value is unread, red."""
     assert gate_state.behind_cells(json.dumps(NO_BEHIND)) == NO_BEHIND
     assert gate_state.behind_cells(json.dumps(ONE_BEHIND)) == ONE_BEHIND
+
+
+_THREE_SHAS = ["abc1234", "def5678", "0a1b2c3"]
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        pytest.param(
+            {
+                **ONE_BEHIND,
+                "commits": dict.fromkeys(_THREE_SHAS, "x"),
+                "cells": [{**_ROW, "shas": _THREE_SHAS, "more": 4}],
+            },
+            id="three-shas-and-more",
+        ),
+        pytest.param(
+            {**ONE_BEHIND, "cells": [_ROW, {**_ROW, "environment": "prod"}]},
+            id="one-stack-in-two-environments",
+        ),
+    ],
+)
+def test_the_behind_reader_accepts_what_build_matrix_emits(report):
+    """Mutations: reject a short changed row with `<=` in place of `<` --
+    `three-shas-and-more` red; key duplicate rows on `stack` alone --
+    `one-stack-in-two-environments` red."""
+    assert gate_state.behind_cells(json.dumps(report)) == report
 
 
 @pytest.mark.parametrize(
@@ -521,12 +548,26 @@ def test_the_behind_reader_accepts_the_no_behind_value_and_one_behind_cell():
         ),
         pytest.param({k: v for k, v in NO_BEHIND.items() if k != "cells"}, id="no-cells-key"),
         pytest.param([], id="not-an-object"),
+        pytest.param({**ONE_BEHIND, "cells": [{**_ROW, "more": 2}]}, id="one-sha-and-more"),
+        pytest.param(
+            {
+                **ONE_BEHIND,
+                "commits": {"abc1234": "a", "def5678": "b"},
+                "cells": [{**_ROW, "shas": ["abc1234", "def5678"], "more": 2}],
+            },
+            id="two-shas-and-more",
+        ),
+        pytest.param({**ONE_BEHIND, "cells": [_ROW, _ROW]}, id="two-rows-one-cell"),
+        pytest.param({**ONE_BEHIND, "since": "c" * 40}, id="tip-equals-since"),
     ],
 )
 def test_the_behind_reader_refuses_any_other_shape(report):
     """Mutations: skip the check that every listed sha is a key of `commits` --
     `sha-missing-from-commits` red; accept cells with an empty tip -- `cells-without-a-tip`
-    red."""
+    red; drop `shas or` from the conflict check -- `conflict-with-shas` red; drop the
+    short changed row check -- `one-sha-and-more` and `two-shas-and-more` red; drop the
+    duplicate cell check -- `two-rows-one-cell` red; drop the equal ends check --
+    `tip-equals-since` red."""
     assert gate_state.behind_cells(json.dumps(report)) is None
 
 
