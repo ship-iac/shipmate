@@ -790,6 +790,7 @@ def test_a_transposed_one_segment_cell_reads_the_stack_first_check_as_its_own(
         "push": '{"stacks": ["dev-us"], "outside": true}',
         "lanes": "[]",
         "levels": "[]",
+        "projections": "[]",
         "empty": "true",
         "warm": '[{"stack": "", "tf_vars": {}}]',
         "max_parallel": "10",
@@ -902,21 +903,22 @@ def test_main_prints_the_dag_shape_notice_before_a_stage_count_refusal(
     ]
 
 
-#: Two cells whose stage outputs total about 468,000 characters: under the 500,000 cap alone.
-_LONG_STACKS = [f"stacks/{c * 234_000}" for c in "ab"]
+#: A table whose `dev` cells each carry 234,000 characters of `tf_vars`, a full-row field: two
+#: such cells' stage outputs total about 468,000 characters, under the 500,000 cap alone.
+_LONG_TABLE = {"layout": "folder", "environments": {"dev": {"vars": {"TF_VAR_pad": "v" * 234_000}}}}
 
 #: A `push` of 60,000 characters, inside `PUSH_CAP`, written before the stage outputs.
 _LONG_PUSH = '{"stacks": ["' + "p" * 59_960 + '"], "outside": false}'
 
 
 def _long_deploy(tmp_path, monkeypatch):
-    # These one-level cells would trip the per-level limit `test_waves` pins before the cap.
-    monkeypatch.setattr(dd.wv, "ENV_STRING_LIMIT", 10**6)
+    stacks = ["stacks/a", "stacks/b"]
     return _run_main(
         tmp_path,
         monkeypatch,
-        cells=[_cell(s, "dev") for s in _LONG_STACKS],
-        checks=[_apply_check(s, "dev", cells=2) for s in _LONG_STACKS],
+        cells=[_cell(s, "dev") for s in stacks],
+        checks=[_apply_check(s, "dev", cells=2) for s in stacks],
+        table=_LONG_TABLE,
     )
 
 
@@ -938,7 +940,7 @@ def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp
     with pytest.raises(SystemExit) as exc:
         _long_deploy(tmp_path, monkeypatch)
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 528895 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 529369 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert github_outputs(tmp_path / "out.txt") == {
@@ -951,7 +953,8 @@ def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp
 def test_main_writes_no_cells_output(tmp_path, monkeypatch):
     """deploy.yml reads no `cells`, `bindings`, `lock_in_entry` or `one_cell`, and they would
     count against the output cap. Mutations: write `stage_outputs`' `cells` again -- red; its
-    `bindings` -- red; its `lock_in_entry` -- red; its `one_cell` -- red."""
+    `bindings` -- red; its `lock_in_entry` -- red; its `one_cell` -- red; add
+    `stages["projections"]` to the `del` -- red."""
     parsed = _run_main(
         tmp_path,
         monkeypatch,
@@ -965,6 +968,7 @@ def test_main_writes_no_cells_output(tmp_path, monkeypatch):
         "levels",
         "max_parallel",
         "pr_number",
+        "projections",
         "push",
         "warm",
     ]

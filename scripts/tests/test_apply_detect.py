@@ -558,18 +558,20 @@ _ENV_CHARSET = (
 
 
 def _long_targeted(monkeypatch, tmp_path, length):
-    """A targeted apply of two cells whose stack names are `length` characters long."""
-    # These one-level cells would trip the per-level limit `test_waves` pins before the cap.
-    monkeypatch.setattr(ad.wv, "ENV_STRING_LIMIT", 10**6)
-    stacks = [f"stacks/{c * length}" for c in "ab"]
-    out = _apply_env(monkeypatch, tmp_path)
+    """A targeted apply of two cells, each carrying `length` characters of `tf_vars`, a full-row
+    field that reaches neither `projections` nor `cells`."""
+    stacks = ["stacks/a", "stacks/b"]
+    pad = {"vars": {"TF_VAR_pad": "v" * length}}
+    out = _apply_env(
+        monkeypatch, tmp_path, table={"layout": "folder", "environments": {"dev-eu": pad}}
+    )
     _stub_apply(monkeypatch, {s: set() for s in stacks}, [_apply_check(s, cells=2) for s in stacks])
     return out
 
 
 def test_main_writes_stage_outputs_under_the_output_cap(monkeypatch, tmp_path):
     """Mutation: `OUTPUT_CAP = 400_000` -- refuses, red."""
-    out = _long_targeted(monkeypatch, tmp_path, 117_000)
+    out = _long_targeted(monkeypatch, tmp_path, 234_000)
     ad.main()
     lanes = json.loads(github_outputs(out)["lanes"])
     assert [lane["counts"] for lane in lanes] == [[2]]
@@ -578,11 +580,11 @@ def test_main_writes_stage_outputs_under_the_output_cap(monkeypatch, tmp_path):
 def test_main_refuses_outputs_over_the_cap_before_the_report(monkeypatch, tmp_path):
     """Mutation: drop the cap check -- no refusal, red. Mutation: write the report before the
     outputs -- the report exists, red."""
-    out = _long_targeted(monkeypatch, tmp_path, 130_000)
+    out = _long_targeted(monkeypatch, tmp_path, 260_000)
     with pytest.raises(SystemExit) as exc:
         ad.main()
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 521060 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 521548 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert not out.exists()
@@ -979,6 +981,10 @@ def test_main_writes_the_whole_output_file_verbatim(monkeypatch, tmp_path):
         '\\"env_binding\\": \\"dev-eu-apply\\", \\"plan_run_id\\": \\"42\\", '
         '\\"plan_sha256\\": \\"dddddddddddddddd'
         'dddddddddddddddddddddddddddddddddddddddddddddddd\\"}]}"]\n'
+        'projections=["{\\"L0-W0\\": [{\\"stack\\": \\"stacks/app\\", \\"environment\\": '
+        '\\"dev-eu\\", \\"plan_run_id\\": \\"42\\", \\"plan_sha256\\": '
+        '\\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\\", '
+        '\\"env_binding\\": \\"dev-eu-apply\\"}]}"]\n'
         'bindings=["dev-eu-apply"]\n'
         'cells=[{"stack": "stacks/app", "environment": "dev-eu"}]\n'
         "empty=false\n"

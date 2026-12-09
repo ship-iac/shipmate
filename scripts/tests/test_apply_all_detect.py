@@ -994,14 +994,15 @@ def test_main_prints_the_dag_shape_notice_before_a_stage_count_refusal(
 
 
 def _long_bare(tmp_path, monkeypatch, length):
-    """A bare apply of two dev-eu cells whose stack names are `length` characters long."""
-    # These one-level cells would trip the per-level limit `test_waves` pins before the cap.
-    monkeypatch.setattr(aad.wv, "ENV_STRING_LIMIT", 10**6)
-    stacks = [f"stacks/{c * length}" for c in "ab"]
+    """A bare apply of two dev-eu cells, each carrying `length` characters of `tf_vars`, a
+    full-row field that reaches neither `projections` nor `cells`."""
+    stacks = ["stacks/a", "stacks/b"]
+    pad = {"vars": {"TF_VAR_pad": "v" * length}}
     return _run_main(
         tmp_path,
         monkeypatch,
         envs=["dev-eu"],
+        table={"layout": "folder", "environments": {"dev-eu": pad}},
         decision="APPROVED",
         tree={"dev-eu": stacks},
         tags={s: [] for s in stacks},
@@ -1012,7 +1013,7 @@ def _long_bare(tmp_path, monkeypatch, length):
 
 def test_main_writes_stage_outputs_under_the_output_cap(tmp_path, monkeypatch):
     """Mutation: `OUTPUT_CAP = 400_000` -- refuses, red."""
-    parsed = _long_bare(tmp_path, monkeypatch, 117_000)
+    parsed = _long_bare(tmp_path, monkeypatch, 234_000)
     assert [lane["counts"] for lane in json.loads(parsed["lanes"])] == [[2]]
 
 
@@ -1020,9 +1021,9 @@ def test_main_refuses_outputs_over_the_cap_before_the_report(tmp_path, monkeypat
     """Mutations: drop `cap_cells` from `bare_main`'s `write_outputs` call -- no refusal, red;
     write the report before the outputs in `bare_main` -- the report exists, red."""
     with pytest.raises(SystemExit) as exc:
-        _long_bare(tmp_path, monkeypatch, 130_000)
+        _long_bare(tmp_path, monkeypatch, 260_000)
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 521054 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 521542 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert not (tmp_path / "out").exists()

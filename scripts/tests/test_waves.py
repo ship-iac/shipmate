@@ -5,7 +5,7 @@ import subprocess
 import pytest
 from _loader import SCRIPTS as _dir
 from _loader import github_outputs, load_script
-from _shipmate import run_annotated
+from _shipmate import OUTPUT_CAP, run_annotated
 
 w = load_script("waves")
 
@@ -111,11 +111,18 @@ def test_assign_waves_raises_when_stack_missing_from_graph():
     assert "stacks/does-not-exist" in str(exc_info.value)
 
 
+#: The plan digest every test cell carries.
+SHA = "d" * 64
+
+
 def _outputs(order, deps, cells):
     """`stage_outputs` with every stack tagged with its cells' envs, `level` from `order`. Binds
-    each cell without an `env_binding` to `<env>-apply`, in place."""
+    each cell without an `env_binding` to `<env>-apply`, and gives each cell without a plan run
+    plan run `42` and digest `SHA`, in place."""
     for c in cells:
         c.setdefault("env_binding", f"{c['environment']}-apply")
+        c.setdefault("plan_run_id", "42")
+        c.setdefault("plan_sha256", SHA)
     tags = {}
     for c in cells:
         tags.setdefault(c["stack"], []).append(f"env/{c['environment']}")
@@ -214,7 +221,8 @@ def test_stage_outputs_emits_every_output_whole():
     env-level's alone.
 
     Mutations: emit each `levels` element as an object (no inner `json.dumps`) -- red;
-    `first` true only for `n == 0` -- red; `level` as the env-level `i` -- red."""
+    `first` true only for `n == 0` -- red; `level` as the env-level `i` -- red; drop
+    `plan_sha256` from `PROJECTED` -- red."""
     dns_eu = {"stack": "stacks/dns", "environment": "dev-eu", "workload": "x"}
     app_eu = {"stack": "stacks/app", "environment": "dev-eu", "workload": "x"}
     dns_us = {"stack": "stacks/dns", "environment": "dev-us", "workload": "x"}
@@ -242,6 +250,17 @@ def test_stage_outputs_emits_every_output_whole():
                 json.dumps({"L2-W0": [dns_us]}),
             ]
         ),
+        "projections": json.dumps(
+            [
+                json.dumps(
+                    {
+                        "L0-W0": [_projected("stacks/dns", "dev-eu")],
+                        "L0-W1": [_projected("stacks/app", "dev-eu")],
+                    }
+                ),
+                json.dumps({"L2-W0": [_projected("stacks/dns", "dev-us")]}),
+            ]
+        ),
         "bindings": '["dev-eu-apply"]',
         "cells": json.dumps(
             [
@@ -261,6 +280,7 @@ def test_stage_outputs_of_no_cell_is_empty():
     assert w.stage_outputs({}, {"stacks/a": set()}, [], {}, {}) == {
         "lanes": "[]",
         "levels": "[]",
+        "projections": "[]",
         "bindings": "[]",
         "cells": "[]",
         "empty": True,
@@ -343,36 +363,78 @@ def test_stage_outputs_allows_a_256_cell_stage_and_refuses_257():
 
 
 def _padded_level(size):
-    """One-cell `stage_outputs` input whose level string is exactly `size` bytes."""
-    cell = {"stack": "stacks/app", "environment": "dev", "env_binding": "dev-apply", "pad": ""}
+    """One-cell `stage_outputs` input whose level projection is exactly `size` bytes, padded in
+    `env_binding`, and whose full level carries 200,000 more bytes of `tf_vars`."""
+    cell = {
+        "stack": "stacks/app",
+        "environment": "dev",
+        "env_binding": "",
+        "plan_run_id": "42",
+        "plan_sha256": SHA,
+    }
     base = len(json.dumps({"L0-W0": [cell]}))
-    return [{**cell, "pad": "x" * (size - base)}]
+    return [{**cell, "env_binding": "x" * (size - base), "tf_vars": {"TF_VAR_pad": "y" * 200_000}}]
 
 
-def test_stage_outputs_allows_a_128000_byte_level_and_refuses_128001():
-    """Mutations: drop the size check -- 128001 passes, red; `>=` -- 128000 refuses, red."""
+def test_stage_outputs_allows_a_128000_byte_projection_and_refuses_128001():
+    """The full level of the passing case is over 128,000 bytes. Mutations: drop the size check
+    -- 128001 passes, red; `>=` in `oversized` -- 128000 refuses, red; measure the full level
+    text instead of the projection -- 128000 refuses, red."""
     ok = _outputs({}, {"stacks/app": set()}, _padded_level(128_000))
-    assert len(json.loads(ok["levels"])[0]) == 128_000
+    assert len(json.loads(ok["projections"])[0]) == 128_000
+    assert len(json.loads(ok["levels"])[0]) > 128_000
     with pytest.raises(SystemExit) as exc:
         _outputs({}, {"stacks/app": set()}, _padded_level(128_001))
     assert str(exc.value) == (
-        "::error::lane 0 env-level L0 holds 1 cells whose stage map is 128001 bytes (> 128000), "
-        "past what one environment variable carries; split the change across pull requests so "
-        "each env-level holds fewer cells."
+        "::error::lane 0 env-level L0 holds 1 cells whose env projection is 128001 bytes "
+        "(> 128000), past what one environment variable carries; split the change across pull "
+        "requests so each env-level holds fewer cells."
     )
 
 
 def test_refuse_oversized_level_counts_utf8_bytes_not_characters():
     """64,001 characters, 128,002 UTF-8 bytes. `stage_outputs` escapes non-ASCII today, so this
-    pins the measure directly. Mutations: `len(text)` -- passes, red; drop `lane {lane} ` from the
-    message -- red."""
+    pins the measure directly. Mutations: `len(text)` in `oversized` -- passes, red; drop
+    `lane {lane} ` from the message -- red."""
     with pytest.raises(SystemExit) as exc:
         w.refuse_oversized_level("\xe9" * 64_001, 3, 2, 7)
     assert str(exc.value) == (
-        "::error::lane 3 env-level L2 holds 7 cells whose stage map is 128002 bytes (> 128000), "
-        "past what one environment variable carries; split the change across pull requests so "
-        "each env-level holds fewer cells."
+        "::error::lane 3 env-level L2 holds 7 cells whose env projection is 128002 bytes "
+        "(> 128000), past what one environment variable carries; split the change across pull "
+        "requests so each env-level holds fewer cells."
     )
+
+
+def test_oversized_returns_the_utf8_size_past_the_limit_alone():
+    """Mutations: `>=` -- the at-limit case returns 4, red; `len(text)` -- the two-byte case
+    returns None, red."""
+    assert (w.oversized("abcd", 4), w.oversized("abcde", 4), w.oversized("\xe9" * 3, 4)) == (
+        None,
+        5,
+        6,
+    )
+
+
+def test_stage_outputs_passes_a_256_cell_level_whose_full_map_is_over_the_limit():
+    """256 cells of 60-byte paths, a role ARN and 500 bytes of `tf_vars`: the projection fits one
+    environment variable and the full map does not, and the level's outputs fit `OUTPUT_CAP`.
+    Mutation: measure the full level text in `_emit` -- refuses, red."""
+    cells = [
+        {
+            "stack": f"stacks/{n:03}/" + "p" * 49,
+            "environment": "dev-eu",
+            "workload": "app",
+            "role_arn": "arn:aws:iam::123456789012:role/shipmate-dev-eu-apply",
+            "cred_region": "eu-west-1",
+            "tf_vars": {"TF_VAR_pad": "v" * 500},
+            "config_path": "apply",
+        }
+        for n in range(256)
+    ]
+    assert {len(c["stack"]) for c in cells} == {60}
+    out = _outputs({}, {c["stack"]: set() for c in cells}, cells)
+    assert len(json.loads(out["projections"])[0]) < 128_000 < len(json.loads(out["levels"])[0])
+    assert sum(len(out[k]) for k in ("levels", "projections", "cells")) < OUTPUT_CAP
 
 
 def test_stack_levels_refuses_a_cycle_naming_it():
@@ -775,7 +837,24 @@ def test_upstream_excludes_the_root_on_a_cycle():
 
 
 def _bound(stack, env):
-    return {"stack": stack, "environment": env, "env_binding": f"{env}-apply"}
+    return {
+        "stack": stack,
+        "environment": env,
+        "env_binding": f"{env}-apply",
+        "plan_run_id": "42",
+        "plan_sha256": SHA,
+    }
+
+
+def _projected(stack, env):
+    """A `_bound` or `_outputs` cell's env projection, written out field by field."""
+    return {
+        "stack": stack,
+        "environment": env,
+        "plan_run_id": "42",
+        "plan_sha256": SHA,
+        "env_binding": f"{env}-apply",
+    }
 
 
 def _lane_ids(order, deps, cells, tags, level):
@@ -922,6 +1001,12 @@ def test_stage_outputs_emits_two_lanes_whole():
         "levels": json.dumps(
             [json.dumps({"L0-W0": [a], "L0-W1": [b]}), json.dumps({"L0-W0": [c]})]
         ),
+        "projections": json.dumps(
+            [
+                json.dumps({"L0-W0": [_projected("a", "dev")], "L0-W1": [_projected("b", "dev")]}),
+                json.dumps({"L0-W0": [_projected("c", "qa")]}),
+            ]
+        ),
         "bindings": '["dev-apply", "qa-apply"]',
         "cells": json.dumps(
             [
@@ -958,6 +1043,7 @@ def _handoff():
     parsed = {
         "lanes": json.loads(out["lanes"]),
         "levels": [json.loads(t) for t in json.loads(out["levels"])],
+        "projections": [json.loads(t) for t in json.loads(out["projections"])],
         "bindings": json.loads(out["bindings"]),
         "empty": out["empty"],
     }
@@ -969,6 +1055,7 @@ def _check(parsed, rows, cells):
     out = {
         "lanes": json.dumps(parsed["lanes"]),
         "levels": json.dumps([json.dumps(m) for m in parsed["levels"]]),
+        "projections": json.dumps([json.dumps(m) for m in parsed["projections"]]),
         "bindings": json.dumps(parsed["bindings"]),
         "empty": parsed["empty"],
     }
@@ -1032,6 +1119,27 @@ def _no_bindings(p, rows, cells):
 
 def _lane_0s_binding_missing(p, rows, cells):
     p["bindings"] = ["qa-apply"]
+    return rows, cells
+
+
+def _projection_dropped(p, rows, cells):
+    del p["projections"][1]
+    return rows, cells
+
+
+def _projection_without_digest(p, rows, cells):
+    del p["projections"][0]["L0-W1"][0]["plan_sha256"]
+    return rows, cells
+
+
+def _projection_rekeyed(p, rows, cells):
+    p["projections"][1] = {"L0-W1": p["projections"][1]["L0-W0"]}
+    return rows, cells
+
+
+def _cell_without_digest(p, rows, cells):
+    for c in (cells[0], p["levels"][0]["L0-W0"][0], p["projections"][0]["L0-W0"][0]):
+        del c["plan_sha256"]
     return rows, cells
 
 
@@ -1101,6 +1209,10 @@ def _stages_reversed(p, rows, cells):
         (_wrong_first, "lane 0 stage 1 does not resolve to its cells"),
         (_first_as_one, "lane 0 stage 0 does not resolve to its cells"),
         (_stages_reversed, "lane 0 stage 0 does not resolve to its cells"),
+        (_projection_dropped, "1 projections for 2 levels"),
+        (_projection_without_digest, "projection 0 is not level 0 cut to its projected fields"),
+        (_projection_rekeyed, "projection 1 is not level 1 cut to its projected fields"),
+        (_cell_without_digest, "a cell of level 0 lacks plan_sha256"),
     ],
 )
 def test_check_handoff_refuses_a_corrupted_handoff(corrupt, reason):
@@ -1115,7 +1227,9 @@ def test_check_handoff_refuses_a_corrupted_handoff(corrupt, reason):
     drop the stage-count refusal (`_extra_stage`, an `IndexError`); drop the
     `empty` refusal (`_empty_over_cells`); drop the `first` comparison (`_wrong_first`); compare
     `first` with `!=` (`_first_as_one`, as `1 == True`); look the row up by the stage's own key,
-    `(lane, key)`, instead of by position (`_stages_reversed`)."""
+    `(lane, key)`, instead of by position (`_stages_reversed`); the projection-count refusal
+    (`_projection_dropped`); the projection equality (`_projection_without_digest`,
+    `_projection_rekeyed`); the missing-field refusal (`_cell_without_digest`)."""
     parsed, rows, cells = _handoff()
     _check(parsed, rows, cells)
     rows, cells = corrupt(parsed, rows, cells)
@@ -1145,6 +1259,19 @@ def test_stage_outputs_refuses_a_corrupted_emitter(monkeypatch):
     assert str(exc.value) == (
         "::error::the apply's lane handoff does not resolve to its stages (lane 0 stage 1 does not "
         "resolve to its cells); this is an engine defect, so nothing applies. Report it with this "
+        "run's detect log."
+    )
+
+
+def test_stage_outputs_refuses_a_cell_without_a_projected_field():
+    """A cell without `plan_sha256` refuses as a handoff defect, not a `KeyError`. Mutation: cut
+    the projection with `if f in c` and no refusal -- the run is returned, red."""
+    cell = {"stack": "a", "environment": "dev", "env_binding": "dev-apply", "plan_run_id": "42"}
+    with pytest.raises(SystemExit) as exc:
+        w.stage_outputs({}, {"a": set()}, [cell], _tags(a="dev"), {})
+    assert str(exc.value) == (
+        "::error::the apply's lane handoff does not resolve to its stages (a cell of level 0 "
+        "lacks plan_sha256); this is an engine defect, so nothing applies. Report it with this "
         "run's detect log."
     )
 

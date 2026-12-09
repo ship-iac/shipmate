@@ -34,9 +34,13 @@ from _shipmate import StackCycle
 #: GitHub's matrix cap: the lane matrix holds one row per lane, a lane's stage matrix one per
 #: stage, a stage's cell matrix one per cell.
 MATRIX_LIMIT = 256
-#: Linux refuses exec for one environment string over 128 KiB (`MAX_ARG_STRLEN`), and
-#: a step reads one lane's stage map for one env-level from one.
+#: Linux refuses exec for one environment string over 128 KiB (`MAX_ARG_STRLEN`), and a step
+#: reads one lane's env projection for one env-level from one; the full rows never reach an env.
 ENV_STRING_LIMIT = 128_000
+#: The ceiling on a run's cell list that a step reads from one environment variable.
+CELLS_ENV_LIMIT = 120_000
+#: A cell's fields in the env projection: what the steps reading a level from an env read.
+PROJECTED = ("stack", "environment", "plan_run_id", "plan_sha256", "env_binding")
 _NODE = re.compile(r'(\w+)\s*\[label="([^"]+)"\]')
 _EDGE = re.compile(r"^\s*(\w+)\s*->\s*(\w+)")
 
@@ -159,6 +163,8 @@ def stage_outputs(order, deps, cells, tags, level):
 
     - `levels`: a JSON list, one JSON *string* per populated (lane, env-level) pair, lane-major,
       of `{key: [cell, ...]}`; `levels[0]` is lane 0's first level.
+    - `projections`: `levels`' env projection, a JSON list parallel to it, each element the JSON
+      string of the same pair's `{key: [cell, ...]}` with each cell cut to `PROJECTED`.
     - `lanes`: a JSON list of `{lane, of, stages, keys, counts}`: `of` is the lane count, `stages`
       the lane's `{key, n, level, first}` in run order (`n` lane-local, `level` an index into
       `levels`, `first` the first stage of its env-level within the lane), `keys` and `counts`
@@ -171,8 +177,9 @@ def stage_outputs(order, deps, cells, tags, level):
     - `one_cell`: "true" when the run holds exactly one cell, "false" otherwise.
 
     Refuses more than `MATRIX_LIMIT` stages, a stage of more than `MATRIX_LIMIT` cells (both over
-    the run's stages, whatever lane holds them), more than `MATRIX_LIMIT` lanes, or a `levels`
-    string over `ENV_STRING_LIMIT` UTF-8 bytes (`refuse_oversized_level`)."""
+    the run's stages, whatever lane holds them), more than `MATRIX_LIMIT` lanes, a `projections`
+    string over `ENV_STRING_LIMIT` UTF-8 bytes (`refuse_oversized_level`), or a cell without a
+    `PROJECTED` field."""
     env_level = env_levels(order, {c["environment"] for c in cells})
     run = _run_order(cells, deps, env_level)
     _refuse_oversized_stages(run)
@@ -216,11 +223,12 @@ def _emit(rows, run):
     for k, key, i, s in rows:
         maps.setdefault((k, i), {})[key] = s
     index = {pair: n for n, pair in enumerate(maps)}
-    level_maps = []
-    for (k, i), stage_map in maps.items():
-        text = json.dumps(stage_map)
+    level_maps, projections = [], []
+    for n, ((k, i), stage_map) in enumerate(maps.items()):
+        text = json.dumps(_projection(stage_map, n))
         refuse_oversized_level(text, k, i, sum(len(s) for s in stage_map.values()))
-        level_maps.append(text)
+        level_maps.append(json.dumps(stage_map))
+        projections.append(text)
     count = len({k for k, *_ in rows})
     lane_rows = []
     for k in range(count):
@@ -242,6 +250,7 @@ def _emit(rows, run):
     return {
         "lanes": json.dumps(lane_rows),
         "levels": json.dumps(level_maps),
+        "projections": json.dumps(projections),
         "bindings": json.dumps(sorted(bindings)),
         "cells": json.dumps(
             [{"stack": c["stack"], "environment": c["environment"]} for _, _, c in run]
@@ -250,6 +259,14 @@ def _emit(rows, run):
         "lock_in_entry": "true" if count == 1 else "false",
         "one_cell": "true" if len(run) == 1 else "false",
     }
+
+
+def _projection(stage_map, n):
+    """Level `n`'s `stage_map` with each cell cut to `PROJECTED`; refuses a cell without one."""
+    try:
+        return {key: [{f: c[f] for f in PROJECTED} for c in s] for key, s in stage_map.items()}
+    except KeyError as e:
+        _refuse_handoff(f"a cell of level {n} lacks {e.args[0]}")
 
 
 def _refuse_handoff(reason):
@@ -265,9 +282,10 @@ def check_handoff(out, rows, cells, first):
     when `cells` is empty; every lane sits at its position and holds its rows' stages, no more;
     each stage's `key` and `first` are those of the row at its lane and position,
     `levels[level][key]` is that row's cells, non-empty, `n` its position, `keys[n]` its key and
-    `counts[n]` its cell count; every cell of `cells` is scheduled exactly once; and `bindings`
+    `counts[n]` its cell count; every cell of `cells` is scheduled exactly once; `bindings`
     is the sorted distinct `env_binding` of `first`, the cells of the run's first env-level, which
-    a non-empty run populates."""
+    a non-empty run populates; and `projections` holds one element per `levels` element, each
+    equal to it with every cell cut to `PROJECTED`, which every cell carries."""
     if out["empty"] is not (not cells):
         _refuse_handoff(f"empty reads {out['empty']!r} for {len(cells)} cells")
     want = {}
@@ -284,6 +302,17 @@ def check_handoff(out, rows, cells, first):
         _refuse_handoff("a cell is scheduled other than once")
     if json.loads(out["bindings"]) != sorted({c["env_binding"] for c in first}):
         _refuse_handoff("the bindings are not those of the first env-level")
+    _check_projections(json.loads(out["projections"]), maps)
+
+
+def _check_projections(projections, maps):
+    """Refuse unless `projections` holds one JSON string per level of `maps`, the parsed
+    `levels`, each that level cut to `PROJECTED` (`check_handoff`)."""
+    if len(projections) != len(maps):
+        _refuse_handoff(f"{len(projections)} projections for {len(maps)} levels")
+    for n, (text, stage_map) in enumerate(zip(projections, maps, strict=True)):
+        if json.loads(text) != _projection(stage_map, n):
+            _refuse_handoff(f"projection {n} is not level {n} cut to its projected fields")
 
 
 def _lane_cells(pos, lane, mine, maps):
@@ -330,13 +359,20 @@ def _ident(cell):
     return json.dumps(cell, sort_keys=True)
 
 
-def refuse_oversized_level(text, lane, level, cells):
-    """Refuse lane `lane`'s env-level `level` stage map `text`, of `cells` cells, when it is over
-    `ENV_STRING_LIMIT` UTF-8 bytes: the step that reads it would fail at exec with no reason."""
+def oversized(text, limit):
+    """`text`'s UTF-8 size in bytes when it is over `limit`, else None."""
     size = len(text.encode("utf-8"))
-    if size > ENV_STRING_LIMIT:
+    return size if size > limit else None
+
+
+def refuse_oversized_level(text, lane, level, cells):
+    """Refuse lane `lane`'s env-level `level` env projection `text`, of `cells` cells, when it is
+    over `ENV_STRING_LIMIT` UTF-8 bytes: the step that reads it would fail at exec with no
+    reason."""
+    size = oversized(text, ENV_STRING_LIMIT)
+    if size is not None:
         raise SystemExit(
-            f"::error::lane {lane} env-level L{level} holds {cells} cells whose stage map is "
+            f"::error::lane {lane} env-level L{level} holds {cells} cells whose env projection is "
             f"{size} bytes (> {ENV_STRING_LIMIT}), past what one environment variable carries; "
             "split the change across pull requests so each env-level holds fewer cells."
         )
