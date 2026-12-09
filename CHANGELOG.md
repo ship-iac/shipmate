@@ -8,6 +8,16 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [Unreleased]
+
+### Fixed
+
+- **Every `gh` call the engine's Python scripts make ends within a timeout.** A call is killed after 120 s (900 s for a paginated read, 480 s for an artifact download: `state-save`'s state archive, whose retries share the 480 s, so a download that stalls to its timeout gets no retry, and `shipmate doctor`'s cell summaries, all of which share 600 s) and fails with `gh did not answer within <n> s: <command>`. Every call the engine retries, writes included (the gate status, check run updates, lock holder objects, run cancels), retries a timeout as a transient failure. The `gh` calls in action shell steps are not bounded this way (`docs/troubleshooting.md` §`gh did not answer within <n> s`).
+- **A dispatch that timed out is never sent again.** The engine lists `shipmate.yml`'s runs at once: a listed run of the command gets the `⚪` notice, and none gets the `🔴 failed:` reply saying a run may have started, so one command no longer starts two runs (`CONTRACT.md` §Comment-ops).
+- **Every cell lock phase is bounded.** An acquisition's reads end within 180 s, its writes within 300 s after that and its cleanup and close check within 120 s more; a release's and an eviction's deletes end within 300 s. No send starts, and no wait ends, in a write phase's last 60 s, which stay for the read-back after the last send, and each read-back ends within 60 s. An acquisition's cleanup names a create whose refs were not read back `may still be held` in its log, as its `refusal` already did (`CONTRACT.md` §Cell locks).
+- **The lock release, eviction, pre-apply check, re-entry fence and gate refresh refuse a short or unattributed check listing.** The merge and close release, the merge deploy's lock release, `--evict`, the pre-apply check, the acquisition's re-entry fence and the gate refresh list only the App's check runs, counted, up to 50 pages, and refuse with `the check-run listing on <sha> is incomplete` or `the check-run listing on <sha> holds a row that is not the shipmate App's or has no valid id, name, status or conclusion` instead of reading a missing pending check as done; a release or eviction refuses before any delete and keeps every lock. A merged head that is not a commit SHA refuses as an unreadable pull request state.
+- **The jobs that write cell locks stop at `timeout-minutes`.** `lock`, an acquiring stage `entry`, `release` and comment-ops `ops` stop at 30 minutes. The merge deploy's `summary` sets `timeout-minutes: 15`, which states its `ubuntu-slim` runner's own 15-minute cap explicitly (`docs/troubleshooting.md` §A lock job timed out).
+
 ## [0.62.0] — 2026-12-08
 
 Tags `c3f40eb`.

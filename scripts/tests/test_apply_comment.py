@@ -2819,7 +2819,13 @@ def test_main_renders_a_lock_refusal_that_names_the_lock_left(monkeypatch, tmp_p
     `SHIPMATE_LOCK_REFUSAL`: the comment carries the cause, the lock left and its remedy in the
     fence under the failed verdict. Mutation: ignore `refusal` in `run_annotated` -- the fence
     holds the collision alone."""
-    for name, value in [("_clock", lambda: 0), ("WRITE_DEADLINE", 1), ("CLEANUP_DEADLINE", 0.5)]:
+    monkeypatch.setattr(tcl._shipmate, "_clock", lambda: 0)
+    for name, value in [
+        ("WRITE_DEADLINE", 1),
+        ("CLEANUP_DEADLINE", 0.5),
+        ("READBACK", 0.5),
+        ("MIN_SEND", 0.1),
+    ]:
         monkeypatch.setattr(tcl.cl, name, value)
     monkeypatch.setattr(tcl.cl, "CHUNK", 1)
     gh = tcl._collision_left_behind()

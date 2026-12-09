@@ -60,15 +60,18 @@ import re
 
 from _shipmate import (
     ANNOTATION_CAP,
+    ARTIFACT_TIMEOUT,
     GATE_CONTEXT,
     _load,
     approval_rules,
     check_runs,
+    clock,
     code_owner_review,
     command_data,
     current_run_url,
     first_codeowners,
     gate_check,
+    gh_deadline,
     gh_json,
     is_head_sha,
     is_run_id,
@@ -2557,11 +2560,19 @@ def _harvest(repo, head, app_id):
     return lines, failed
 
 
+#: Seconds all of one doctor's cell-summary downloads share. Each call alone may take
+#: `ARTIFACT_TIMEOUT`, and the comment-ops `ops` job stops at 30 minutes, so stalled runs must
+#: leave it time to render and post the report.
+DOWNLOAD_BUDGET = 600
+
+
 def _download_cells(repo, lines, app_id):
     """The decimal plan run ids this head's apply checks record, each one's cell summaries
     downloaded into `doctor-cells/<run id>/`. Read from the listing, so a renamed plan
     workflow cannot silently empty the environment probes. A behind record is skipped: its run
-    may have planned no cell, and a run that did is named by its planned cells' records."""
+    may have planned no cell, and a run that did is named by its planned cells' records. Every
+    download ends within `DOWNLOAD_BUDGET` of the first; one cut short degrades as a failed one
+    does, and once the budget is spent the runs left are named in one warning and skipped."""
     try:
         records = ag.plan_records(lines, app_id)
         behind = ag.behind_names(lines, app_id)
@@ -2581,30 +2592,40 @@ def _download_cells(repo, lines, app_id):
         }
     )
     pathlib.Path("doctor-cells").mkdir(exist_ok=True)
-    for rid in run_ids:
-        # -R: this job checks out nothing, so gh has no remote to infer the repo from. One
-        # directory per run: one cell planned in two runs has one artifact name in both.
-        try:
-            run(
-                [
-                    "gh",
-                    "run",
-                    "download",
-                    rid,
-                    "-R",
-                    repo,
-                    "-p",
-                    "cell-summary.*",
-                    "-D",
-                    f"doctor-cells/{rid}",
-                ]
-            )
-        except (Exception, SystemExit) as e:  # noqa: BLE001 - doctor degrades, never fails
-            _degrade(
-                e,
-                f"the cell summaries of plan run {rid} could not be downloaded; "
-                "doctor's environment probes may be incomplete",
-            )
+    end = clock() + DOWNLOAD_BUDGET
+    with gh_deadline(DOWNLOAD_BUDGET):
+        for i, rid in enumerate(run_ids):
+            if clock() >= end:
+                left = ", ".join(run_ids[i:])
+                print(
+                    "::warning::the download budget ran out before the cell summaries of plan "
+                    f"run(s) {left}; doctor's environment probes may be incomplete"
+                )
+                break
+            # -R: this job checks out nothing, so gh has no remote to infer the repo from. One
+            # directory per run: one cell planned in two runs has one artifact name in both.
+            try:
+                run(
+                    [
+                        "gh",
+                        "run",
+                        "download",
+                        rid,
+                        "-R",
+                        repo,
+                        "-p",
+                        "cell-summary.*",
+                        "-D",
+                        f"doctor-cells/{rid}",
+                    ],
+                    timeout=ARTIFACT_TIMEOUT,
+                )
+            except (Exception, SystemExit) as e:  # noqa: BLE001 - doctor degrades, never fails
+                _degrade(
+                    e,
+                    f"the cell summaries of plan run {rid} could not be downloaded; "
+                    "doctor's environment probes may be incomplete",
+                )
     return run_ids
 
 

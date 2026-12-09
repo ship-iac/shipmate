@@ -61,6 +61,7 @@ LOCK_JOB = {
         "&& needs.detect.outputs.lock_in_entry != 'true' }}"
     ),
     "runs-on": "${{ inputs.runs_on }}",
+    "timeout-minutes": 30,
     "environment": ENGINE_ENVIRONMENT,
     "permissions": {"actions": "read", "checks": "read"},
     "outputs": {

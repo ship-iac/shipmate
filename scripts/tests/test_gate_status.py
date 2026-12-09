@@ -320,7 +320,7 @@ def test_refresh_reads_again_a_listing_whose_count_grew_between_pages(in_process
 
 def test_refresh_refuses_a_listing_still_moving_after_two_more_reads(in_process, monkeypatch):
     """Three reads whose counts move each time: exit 1, no gate read or write. Mutation:
-    `REFRESH_REREADS = 3` -- a fourth read (the fake runs out of pages, so it raises)."""
+    `APP_CHECK_REREADS = 3` -- a fourth read (the fake runs out of pages, so it raises)."""
     full, extra = _app_rows(1, 100), _app_rows(101, 1)
     moving = [(full, 100), (extra, 101)]
     listed, other = _paged_refresh(monkeypatch, [moving, moving, moving])
@@ -370,7 +370,7 @@ def test_refresh_reads_again_a_listing_that_repeated_a_row(in_process, monkeypat
 
 def test_refresh_reads_past_ten_pages_of_app_checks(in_process, monkeypatch):
     """1,050 App check runs, all done, over 11 pages, read whole. Mutation: drop
-    `max_pages=REFRESH_PAGES` from `refresh` -- the default 10 pages refuse."""
+    `max_pages=APP_CHECK_PAGES` from `app_check_runs` -- the default 10 pages refuse."""
     rows = _app_rows(1, 1050)
     read = [(rows[i : i + 100], 1050) for i in range(0, 1050, 100)]
     listed, other = _paged_refresh(monkeypatch, [read])
@@ -396,6 +396,57 @@ def test_refresh_refuses_an_app_id_that_is_no_decimal_id_before_any_call(
         [],
         [],
     )
+
+
+@pytest.mark.parametrize(("count", "pages"), [(4999, 50), (5000, 51)])
+def test_refresh_reads_4999_app_checks_and_refuses_5000(in_process, monkeypatch, count, pages):
+    """A listing that fills the 50th page runs past `APP_CHECK_PAGES`. Mutations:
+    `APP_CHECK_PAGES = 51` -- 5,000 greens; the default 10 pages -- 4,999 refuses."""
+    rows = _app_rows(1, count)
+    read = [(rows[i : i + 100], count) for i in range(0, pages * 100, 100)]
+    listed, other = _paged_refresh(monkeypatch, [read])
+    if count == 4999:
+        gs.refresh(SHA)
+        assert (listed, other) == (_page_paths(*range(1, 51)), [_USER, _READ, ["gh", *GREEN]])
+        return
+    with pytest.raises(SystemExit) as exc:
+        gs.refresh(SHA)
+    assert (exc.value.code, listed, other) == (
+        f"::error::the check-run listing on {SHA} is incomplete",
+        _page_paths(*range(1, 51)),
+        [],
+    )
+
+
+_DONE_S1 = _app_rows(1, 1)[0]
+_QUEUED_S1 = {**_DONE_S1, "status": "queued", "conclusion": None, "id": 2}
+
+
+@pytest.mark.parametrize(
+    "newest",
+    [
+        pytest.param({k: v for k, v in _QUEUED_S1.items() if k != "app"}, id="no-app"),
+        pytest.param({**_QUEUED_S1, "app": {"id": 15368}}, id="other-app"),
+        pytest.param({**_QUEUED_S1, "name": ""}, id="empty-name"),
+        pytest.param({**_QUEUED_S1, "name": " \t"}, id="blank-name"),
+        pytest.param({**_QUEUED_S1, "status": None}, id="status-null"),
+        pytest.param({**_QUEUED_S1, "status": "completed", "conclusion": 1}, id="conclusion-int"),
+    ],
+)
+def test_refresh_refuses_a_row_it_cannot_attribute_or_read(in_process, monkeypatch, newest):
+    """A newer row beside s1's done check: exit 1, no gate read or write. Mutations in
+    `_shipmate.app_check_runs`, each run: drop the App id check -- no-app and other-app green
+    the gate; accept any str name -- empty-name and blank-name green it; drop the status check
+    -- status-null reads open and exits 0; drop the conclusion check -- conclusion-int reads
+    open and exits 0."""
+    listed, other = _paged_refresh(monkeypatch, [[([_DONE_S1, newest], 2)]])
+    with pytest.raises(SystemExit) as exc:
+        gs.refresh(SHA)
+    refusal = (
+        f"::error::the check-run listing on {SHA} holds a row that is not the shipmate App's or "
+        "has no valid id, name, status or conclusion"
+    )
+    assert (exc.value.code, listed, other) == (refusal, _page_paths(1), [])
 
 
 @bash_only
@@ -797,7 +848,7 @@ def test_refresh_stops_when_a_hold_lands_while_its_write_retries(in_process, mon
     """Read pending, the green POST 502s, the re-read finds a hold. Mutation: drop `refresh`'s
     `before_retry` -> the second POST greens over the hold."""
     monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
-    monkeypatch.setattr(gs, "check_runs", lambda *_, **__: DONE)
+    monkeypatch.setattr(gs, "app_check_runs", lambda *_, **__: (DONE.splitlines(), APP_ID))
     calls = []
 
     def run(args):
@@ -2419,7 +2470,7 @@ def test_a_bot_user_answer_without_an_integer_id_refuses(
     and exit 0 or `HELD`; test `isinstance(uid, int)` -> `bool` reads the statuses; drop the
     `ValueError` arm -> `html` and `empty` raise `JSONDecodeError`, not the refusal."""
     monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
-    monkeypatch.setattr(gs, "check_runs", lambda *_, **__: DONE)
+    monkeypatch.setattr(gs, "app_check_runs", lambda *_, **__: (DONE.splitlines(), APP_ID))
     calls = []
 
     def run(args):
@@ -2542,7 +2593,7 @@ def test_refresh_stops_when_a_hold_lands_while_it_waits_out_a_rate_limit(
     hold. Mutation: drop `before_retry=` from `post`'s `write_retried` -> the second POST greens
     over the hold."""
     monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
-    monkeypatch.setattr(gs, "check_runs", lambda *_, **__: DONE)
+    monkeypatch.setattr(gs, "app_check_runs", lambda *_, **__: (DONE.splitlines(), APP_ID))
     calls = []
 
     def run(args):

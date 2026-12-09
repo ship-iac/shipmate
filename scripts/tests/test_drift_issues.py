@@ -2,6 +2,7 @@
 
 import json
 import os
+import subprocess
 
 import pytest
 from _loader import action_steps, action_yaml, load_script, workflow_jobs
@@ -188,7 +189,7 @@ def test_drifted_with_no_existing_issue_creates_one(monkeypatch):
     label_calls = []
     monkeypatch.setattr(
         "subprocess.run",
-        lambda *a, **k: label_calls.append(a) or type("R", (), {"returncode": 0})(),
+        lambda *a, **k: label_calls.append(a) or subprocess.CompletedProcess(a[0], 0, b"", b""),
     )
     cell = _cell(drifted=True, add=1)
     di.upsert_or_close(cell, {}, "url")
@@ -200,13 +201,32 @@ def test_drifted_with_no_existing_issue_creates_one(monkeypatch):
     ]
 
 
+def _label_fails(*a, **k):
+    return subprocess.CompletedProcess(a[0], 1, b"", b"gh: boom\n")
+
+
+def _label_times_out(*a, **k):
+    raise subprocess.TimeoutExpired(a[0], k["timeout"])
+
+
+@pytest.mark.parametrize("label", [_label_fails, _label_times_out], ids=["fails", "times-out"])
+def test_a_failed_label_create_does_not_stop_the_issue_create(monkeypatch, label):
+    """The label exists once any sweep has made it, and `gh issue create --label` needs no more.
+    Mutation: call `run` outside the `suppress` in `_ensure_label` (both raise)."""
+    rec = _Recorder()
+    monkeypatch.setattr(di, "_run", rec)
+    monkeypatch.setattr("subprocess.run", label)
+    di.upsert_or_close(_cell(drifted=True, add=1), {}, "url")
+    assert [c[:3] for c in rec.calls] == [["gh", "issue", "create"]]
+
+
 def test_two_new_issues_create_the_label_once(monkeypatch):
     """Mutation: `@functools.cache` -> `@functools.lru_cache(maxsize=0)` on `_ensure_label`."""
     monkeypatch.setattr(di, "_run", _Recorder())
     label_calls = []
     monkeypatch.setattr(
         "subprocess.run",
-        lambda *a, **k: label_calls.append(a) or type("R", (), {"returncode": 0})(),
+        lambda *a, **k: label_calls.append(a) or subprocess.CompletedProcess(a[0], 0, b"", b""),
     )
     di.upsert_or_close(_cell(drifted=True, stack="stacks/app"), {}, "url")
     di.upsert_or_close(_cell(drifted=True, stack="stacks/db"), {}, "url")
@@ -280,7 +300,9 @@ def test_one_cells_failure_does_not_abandon_the_rest(tmp_path, monkeypatch, caps
         return ""
 
     monkeypatch.setattr(di, "_run", fake_run)
-    monkeypatch.setattr("subprocess.run", lambda *a, **k: type("R", (), {"returncode": 0})())
+    monkeypatch.setattr(
+        "subprocess.run", lambda *a, **k: subprocess.CompletedProcess(a[0], 0, b"", b"")
+    )
     with pytest.raises(SystemExit) as exc:
         di.main()
     assert created == ["drift: dev-eu / stacks/a", "drift: dev-eu / stacks/c"]

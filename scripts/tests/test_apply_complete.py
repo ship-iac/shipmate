@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 
+import _shipmate
 import pytest
 from _loader import (
     ENGINE,
@@ -946,6 +947,52 @@ LIST_CMD = (
     "command failed (1): gh api --paginate --jq .jobs[] "
     "repos/acme/demo/actions/runs/999/jobs?filter=all&per_page=100"
 )
+
+
+class _JobsRun:
+    """`run` double for `list_jobs`: records each argv with its timeout and answers one job."""
+
+    def __init__(self):
+        self.calls = []
+
+    def __call__(self, args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
+        self.calls.append((args, timeout))
+        return '{"id": 1}\n'
+
+
+def test_list_jobs_bounds_the_listing_per_page(monkeypatch, capsys):
+    """The listing takes `run`'s paginated bound, 78 pages at 10 s past the 120 s base: 900 s.
+    The stub tests below run in a subprocess and cannot see the timeout. Mutations: pass
+    `timeout=220` (the double reads 220); bound `--paginate` by `_MAX_PAGES` in `gh_timeout` (it
+    reads 220)."""
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "999")
+    double = _JobsRun()
+    monkeypatch.setattr(apply_complete, "run", double)
+    apply_complete.list_jobs()
+    argv = ["gh", *LIST_ARGV]
+    assert double.calls == [(argv, None)]
+    assert _shipmate.gh_timeout(argv) == 900
+    assert capsys.readouterr().out == '{"id": 1}\n'
+
+
+def test_list_jobs_exits_unresolved_on_a_timed_out_listing(monkeypatch, capsys):
+    """A killed listing is transient: the action's re-read loop asks again. Mutation: refuse
+    every failure in `list_jobs` (`if True:` for `if not is_transient(exc):`) -- exit 1."""
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
+    monkeypatch.setenv("GITHUB_RUN_ID", "999")
+    cause = "gh did not answer within 900 s: gh api x"
+
+    def hang(args, **_):
+        raise _shipmate.GhTimeout(cause)
+
+    monkeypatch.setattr(apply_complete, "run", hang)
+    with pytest.raises(SystemExit) as exc:
+        apply_complete.list_jobs()
+    assert (exc.value.code, capsys.readouterr().err.splitlines()[-1]) == (
+        apply_complete.UNRESOLVED_EXIT,
+        "retry: " + cause,
+    )
 
 
 def _list(tmp_path, **gh):

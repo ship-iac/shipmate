@@ -102,6 +102,7 @@ jobs:
     needs: [detect, waves]
     if: always()
     runs-on: ubuntu-slim
+    timeout-minutes: 15
     # One gate writer per head at a time, across the plan, apply and deploy runs; the run-id
     # fallback keeps a failed detect's empty head SHA out of a shared group.
     concurrency:

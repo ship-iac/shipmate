@@ -35,14 +35,15 @@ import io
 import json
 import os
 import re
-import subprocess
 import urllib.parse
 import zipfile
 
 from _shipmate import (
+    ARTIFACT_TIMEOUT,
     _load,
     command_data,
     exit_text,
+    gh_deadline,
     listed_jobs,
     one_line,
     retried,
@@ -108,22 +109,17 @@ def _artifacts(name):
 
 
 def _download(artifact_id):
-    """The zip archive's bytes; `run` decodes stdout as text, which would corrupt them."""
+    """The zip archive's bytes, read undecoded (`text=False`): decoding would corrupt them. A
+    zip can take longer than one `gh` call's default, so the download and its retries share
+    `ARTIFACT_TIMEOUT`, as `plan-download`'s do. The first attempt may spend all of it, so a
+    transfer that needs most of it still completes, and one that stalls gets no retry."""
     argv = [
         "gh",
         "api",
         f"repos/{os.environ['GITHUB_REPOSITORY']}/actions/artifacts/{artifact_id}/zip",
     ]
-
-    def call():
-        # A fixed gh argv run with shell=False; the id is an integer from the listing.
-        p = subprocess.run(argv, capture_output=True)  # noqa: S603
-        if p.returncode != 0:
-            stderr = p.stderr.decode("utf-8", "replace").strip()
-            raise SystemExit(f"command failed ({p.returncode}): {' '.join(argv)}\n{stderr}")
-        return p.stdout
-
-    return retried(call)
+    with gh_deadline(ARTIFACT_TIMEOUT):
+        return retried(lambda: run(argv, text=False, timeout=ARTIFACT_TIMEOUT))
 
 
 def _bundle(archive):

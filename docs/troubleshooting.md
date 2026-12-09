@@ -1047,11 +1047,14 @@ locked cell at all. `--evict` cannot delete it. Run the command the error names 
 ### `could not lock <n> cell(s) of pull request #<pr>: updateRefs failed after <k> send(s): ...`
 
 The apply run's lock step (the `lock` job, or a one-lane run's first stage
-`entry`) failed writing the cell lock refs, and no cell applied. The rest of the line is gh's error for the last call: `HTTP 502` or
-`Something went wrong` for a GitHub fault, or a secondary rate limit. A later
-error names a read that failed after it. The job resent the
-write for up to 300 s ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), then
-attempted to delete the locks it created. It kept the ones it re-entered unless
+`entry`) failed writing the cell lock refs, and no cell applied. The rest of
+the line is gh's error for the last call: `HTTP 502` or `Something went wrong`
+for a GitHub fault, a secondary rate limit, or `gh did not answer within <n> s`
+for a write killed at its timeout, whose outcome the read-back decided. A later
+error names a read that failed after it. The job resent the write until 60 s
+before its 300 s write phase ended, keeping those 60 s for the last read-back
+([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), then attempted to delete the
+locks it created within 120 s more. It kept the ones it re-entered unless
 the pull request was confirmed closed, when it attempted to delete those on this
 run's commit. On a merge it keeps each one whose apply check is pending on the
 merged head, and every one when those checks cannot be read. The reply reports
@@ -1085,15 +1088,35 @@ locks`, with `could not release <n> cell lock(s): <reason>` followed by
 `: <reason>` when its reason differs from the first, or with a failed App token
 mint. A reason is `updateRefs failed after <k> send(s): <gh text>`, or
 `not sent: the write deadline passed` for a call the deadline kept from
-starting, which is the first line's reason when the first call never started. The release resent its deletes
-for up to 300 s first.
+starting, which is the first line's reason when the first call never started. Before it
+refused, the release resent its deletes until 60 s before its 300 s delete phase
+ended.
+
+The step fails before any delete, and the merged pull request keeps every
+lock, when the merged head's App check listing is refused:
+`the check-run listing on <sha> is incomplete` (the warning above it names the
+cause: a failed read, a count it is still short of, more than 50 pages, a
+repeated row, or a row with no id), or `the check-run listing on <sha> holds a row that is not the
+shipmate App's or has no valid id, name, status or conclusion`. A deploy whose `detect`
+refused over another pull request's lock lists no check and cannot fail this way.
+A `SHIPMATE_APP_ID` that is not a decimal id refuses the same way before any
+read, with `SHIPMATE_APP_ID must be the shipmate App's decimal id (got:
+<value>); see docs/github-app.md`.
 
 The merged pull request still holds those locks, and other pull requests' applies
-leave the cells pending. Re-run the deploy's failed jobs. Each run releases every
+leave the cells pending. For a failed read or a count still short, re-run the
+deploy's failed jobs. Each run releases every
 lock the merged pull request holds whose cell has no pending apply check, and
 every one after a `detect` that refused over another pull request's lock, so a
-re-run releases what the failed one owed, whatever else it re-applies. A failed
-mint names its cause; when the App lacks `contents: write`, or the installation
+re-run releases what the failed one owed, whatever else it re-applies.
+When the warning says the listing runs past 50 pages (more than 4,999 App
+check runs on the merged head), every re-run refuses the same way, because the
+merged head does not change. Comment `shipmate unlock <env> --evict`
+([A cell is `locked by #<n>`](#a-cell-is-locked-by-n)) once for each environment
+of a held cell, on a pull request that planned the held cells: each needs a
+pending apply check on its head whose plan is not behind its base, and the
+eviction refuses while a run of the merged pull request that may still apply is
+live. A failed mint names its cause; when the App lacks `contents: write`, or the installation
 has not accepted it, see [`github-app.md`](github-app.md) §Re-approve after
 permission changes.
 
@@ -1103,7 +1126,14 @@ Another pull request's apply still reports ``🔒 locked by #<n>`` after #<n>
 merged or closed.
 
 - **The `shipmate / release` job failed.** Open the closing run of #<n>'s `shipmate.yml`
-  (`shipmate · release`) and re-run it.
+  (`shipmate · release`) and re-run it. A release whose App check listing of the
+  merged head is refused (`the check-run listing on <sha> is incomplete`, or
+  `... holds a row that is not the shipmate App's or has no valid id, name, status or
+  conclusion`) fails before any delete and keeps every lock; so does one that
+  cannot read the pull request's state. A listing that runs past 50 pages refuses
+  every re-run: release the locks with `--evict` as in [The deploy's `summary`
+  failed releasing cell locks](#the-deploys-summary-failed-releasing-cell-locks).
+  A job stopped at its timeout is §A lock job timed out.
 - **#<n>'s close started no run.** The file's `pull_request_target` types lack
   `closed`; `shipmate doctor` warns that the `pull_request_target` types are not the
   published ones. A merge
@@ -1111,7 +1141,9 @@ merged or closed.
   merge to its pull request; a close without merge is not.
 - **#<n> merged and the cell's apply check is still pending on its head.** The
   lock stays until the merge deploy applies the cell; a failed deploy keeps it
-  (§The deploy's `summary` failed releasing cell locks). Re-run the deploy. A
+  (§The deploy's `summary` failed releasing cell locks). Re-run the deploy; when
+  its release refused a check listing past 50 pages, that section's `--evict`
+  recovery applies instead. A
   deploy refused over another pull request's lock releases it instead, when the
   deploy mapped the merge to its pull request, with every other lock #<n> holds (§A merge deploy refused: `deploy refused: <n>
   pending cell(s) are locked by another pull request`). A merge into a
@@ -1136,6 +1168,81 @@ For the second and third causes, re-pin the fence
 differs. In every case, `shipmate unlock <env> --evict` from a pull request that
 changes the cell and still has to apply it releases the lock once #<n>'s runs
 have ended.
+
+### `gh did not answer within <n> s`
+
+An engine script killed a `gh` call that ran past its timeout. `<n>` is 120 for
+one call, 900 for a paginated read, 480 for an artifact download, and less
+under a shared deadline, which cuts each call to the time left in it, rounded
+up to whole seconds: a cell-lock phase ([`../CONTRACT.md`](../CONTRACT.md)
+§Cell locks), `shipmate doctor`'s 600 s download budget, and `state-save`'s
+480 s archive deadline, whose first attempt may spend all of it, so a stalled
+archive download gets no retry. A call with no time left is not started:
+`not sent: no time left before the deadline: <command>`.
+
+- A call that timed out is retried like a server error, up to three attempts in
+  all, wherever the engine retries that call, writes included; the last timeout
+  fails the step as any failed call would. Re-run the job, or comment the command again.
+- A cell-lock write that timed out may have landed: the refs are read back and
+  decided by what they hold (§`could not lock <n> cell(s) of pull request
+  #<pr>: updateRefs failed after <k> send(s): ...`).
+- A comment dispatch that timed out is never sent again
+  (§`dispatching its workflow failed with a server or network error, so a run
+  may have started`).
+- `shipmate doctor` downloads each plan run's cell summaries in one
+  `gh run download` call, every matching artifact of the run at once. Each
+  call is bounded at 480 s and all of them together at 600 s, which leaves the
+  `ops` job time to post the report. On a head with many cells a call can run
+  past its bound; doctor then degrades with
+  `the cell summaries of plan run <run> could not be downloaded; doctor's
+  environment probes may be incomplete`, and once the 600 s are spent it skips
+  the runs left with one warning, `the download budget ran out before the cell
+  summaries of plan run(s) <runs>; doctor's environment probes may be
+  incomplete`, and reports the rest. Comment
+  `shipmate doctor` again; a repeat timeout on the same head is the call's
+  limit, not a fault.
+
+### A lock job timed out
+
+A job that writes cell locks stops at its `timeout-minutes`: the `lock` job,
+an acquiring stage `entry`, the `release` job and the comment-ops `ops` job
+at 30 minutes. The merge deploy's `summary` sets `timeout-minutes: 15`, which
+states its `ubuntu-slim` runner's own 15-minute cap explicitly. The running step
+ends `cancelled`; a later step runs only when its `if:` uses `always()` or
+`cancelled()`, and one under `!cancelled()` or `failure()` skips. No later step
+of these jobs uses `always()` or `cancelled()`: the deploy's `Release the merged
+pull request's cell locks` (`!cancelled()`) and the comment-ops evict replies
+(`!cancelled()`, `failure()`) do not run. Locks the job created stay held. What
+each stop leaves:
+
+- **Stage `entry`.** Stopped once its stage release began (phase `releasing`),
+  `complete` runs and writes back the checks it flipped. Stopped earlier, or
+  after a refusal, `complete` skips and no check was flipped. Either way,
+  comment `shipmate apply` again; a lock it created stays held by this pull
+  request, and `shipmate unlock <env> --evict` from another pull request frees
+  it.
+- **`lock`.** `waves` skips, so no cell applies. `summary` runs and its result
+  comment reads the run as cancelled. When `summary` posted no result comment
+  or did not succeed, `apply.yml`'s `outcome` job runs: it replies when no
+  result comment was posted, and otherwise only ends the running apply check.
+  Comment `shipmate apply` again.
+- **`release`.** Stopped in its reads before the deletes, it sent no delete and
+  every lock stays held. Stopped during the deletes, deletes of earlier chunks
+  may have landed and the rest stay held. Re-run it (§A cell stays locked after
+  its pull request closed), or evict.
+- **Deploy `summary`.** Stopped in `Complete gate on the merged PR head SHA`,
+  whether the gate was written is unknown: a status can land before the stop.
+  Stopped in `Release the merged pull request's cell locks`, the gate was
+  written, earlier deletes may have landed and the rest stay held. Re-run the
+  deploy's failed jobs.
+- **Comment-ops `ops` (`--evict`).** Stopped in its reads before the deletes,
+  nothing was deleted. Stopped during the deletes, the locks it deleted are
+  gone and their holders are not told. Either way no reply is posted; comment
+  the command again.
+
+A release or an eviction whose reads before the deletes run to the job's limit
+ends with no delete sent and every lock kept: those reads have no phase budget
+of their own, only each call's timeout.
 
 ### `shipmate unlock <env> --evict` is refused: `#<h> is stacked on this pull request`
 
@@ -2668,7 +2775,7 @@ file or trigger it points at the fence in
 
 ``auto apply may have started: the dispatch answered with an error; check the
 Actions tab before commenting `shipmate apply` `` means the dispatch failed with
-a server or network error and an `auto` run may have started (`CONTRACT.md`
+a server or network error, or did not answer in time, and an `auto` run may have started (`CONTRACT.md`
 §Comment-ops). It is a `⚪` notice when a `shipmate.yml` run started since the
 dispatch, and `🔴 failed:` when the engine cannot tell. Find a run whose title
 starts `shipmate · auto` (`CONTRACT.md` §Check names), created at the plan run's
@@ -2699,7 +2806,7 @@ requests this push may put behind` step logs why a pull request got no plan:
 | `pull request #<n> was not re-planned: <failure>` | Its head's check runs could not be read. |
 | `the plan dispatch for pull request #<n> failed; comment shipmate plan on it to check it against the base` | The dispatch failed with no run started. |
 | `not re-planned: the re-plan budget of 10 minutes is spent; comment shipmate plan on #<n>, ...` | 10 minutes passed since the dispatch step started (after the token mint), selection included, so no further dispatch began; the named pull requests were not reached. The budget shortens the run's hold on `entry.yml`'s `deploy-main` concurrency group. It bounds when a dispatch may begin, not the hold: the job's 15-minute timeout caps its runtime once it starts, and time queued for a runner is not counted. |
-| `the plan dispatch for pull request #<n> answered with an error, so a plan may have started; check the Actions tab` | The dispatch failed with a server or network error. Look for a run titled `shipmate · plan pr=<n>` before commenting. |
+| `the plan dispatch for pull request #<n> answered with an error, so a plan may have started; check the Actions tab` | The dispatch failed with a server or network error, or did not answer in time. Look for a run titled `shipmate · plan pr=<n>` before commenting. |
 
 A draft, a pull request with no App apply check, and one whose checks name no
 stack the push changed (when the push changed nothing outside every stack) are
@@ -3307,8 +3414,8 @@ files plans the destroy of what the revert removed from configuration, and a
 
 The pull request carries ``⚪ the dispatch answered with an error, but this
 command's run is listed in the Actions tab, so it was not dispatched again.``.
-The dispatch call failed with a server or network error, and before retrying it
-the engine found a `shipmate.yml` run the App dispatched for this command: its
+The dispatch call failed with a server or network error, or did not answer
+within its timeout, and before deciding the reply the engine found a `shipmate.yml` run the App dispatched for this command: its
 title names this verb and this comment's id (`CONTRACT.md` §Comment-ops). Wait
 for its answer on the pull request.
 
@@ -3338,8 +3445,12 @@ The pull request carries ``🔴 failed: the command was authorized, but
 dispatching its workflow failed with a server or network error, so a run may
 have started. Check the Actions tab before commenting again; the error is in
 this run's log.``. The dispatch call failed with a server or network error
-and no later attempt succeeded, or the listing that decides whether to retry it
-failed, so the engine cannot tell whether a run started. The comment-handling
+and no later attempt succeeded, or it did not answer within its timeout and no
+run of this command is listed, or the listing that decides whether to retry it
+failed, so the engine cannot tell whether a run started. A timed-out dispatch is
+never sent again, since GitHub may have accepted it; its log line reads
+`dispatch outcome unknown; the run may have started: gh did not answer within
+<n> s: ...`. The comment-handling
 run's log holds gh's error: the final failure printed is the dispatch's own,
 or the listing's when the listing failed, and then the dispatch's failures are
 in the retry notices above it.
@@ -3763,6 +3874,11 @@ it names the cause:
 - `<listing> runs past 50 pages`: 5,000 or more App check runs on the head.
   Re-running refuses again on the same head: push a commit, so a new head is
   planned with its own checks.
+
+A listing whose rows all arrived can still refuse, with `the check-run listing
+on <sha> holds a row that is not the shipmate App's or has no valid id, name, status or
+conclusion` and no warning before it: a row it cannot attribute or read could be
+the newest of its name. Re-run the job.
 
 The gate keeps the state it had until a refresh succeeds.
 

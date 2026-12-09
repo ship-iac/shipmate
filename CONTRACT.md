@@ -1792,7 +1792,8 @@ A dispatch that fails transiently (a 5xx, a refused, reset or timed-out
 connection, a truncated body) may have started a run, since GitHub can start
 one and still answer 502, so it gets up to two more attempts. Before each retry
 `scripts/dispatch-body` lists `shipmate.yml`'s runs; what stops the retry
-depends on the dispatch:
+depends on the dispatch. An attempt whose `gh` call did not answer within 120 s
+has its run looked for the same way at once and is never sent again:
 
 - A comment's dispatch and a comment-less `plan` stop at a `workflow_dispatch`
   run whose `actor` is the App's `<slug>[bot]` and whose title (§Check names)
@@ -1833,13 +1834,16 @@ A failed comment dispatch posts one of three replies:
   with a server or network error, so a run may have started. Check the Actions
   tab before commenting again; the error is in this run's log.`` when the
   attempts ended on transient failures, a later attempt failed after a
-  transient one, or the listing failed or was malformed. The step fails. After
+  transient one, an attempt timed out and the listing found no run of this
+  command, or the listing failed or was malformed. A timed-out dispatch is
+  never sent again: GitHub may have accepted it. The step fails. After
   a failed listing, the last failure `dispatch-body` prints is the listing's;
   the dispatch's own failures are in the retry notices above it.
 
 The look for the run is a point in time: a run that landed but is not yet
 listed, or a runner clock ahead of GitHub's by more than five seconds, can hide
-it, so that attempt is retried and the command can start twice.
+it, so a failed attempt is retried and the command can start twice; a
+timed-out one gets the `🔴 failed:` reply above instead.
 
 A double-started `plan` or `apply` of one comment does no harm: the second run
 reads the claim as taken and plans or applies nothing. A double-started `auto` run still
@@ -2634,6 +2638,7 @@ boundary:
     fails the run, writing nothing, when it cannot read the head's App check runs
     whole: the listing is still short of its `total_count` or still repeats a row
     after two more reads, lists a row with no id, or runs past 50 pages, or
+    holds a row that is not the App's or has no valid id, name, status or conclusion, or
     `SHIPMATE_APP_ID` is not a decimal id. Re-run the apply run, or comment
     `shipmate apply` again; past 50 pages a re-run refuses again on the same head,
     so push a commit to plan a new head (`docs/troubleshooting.md` §`could not
@@ -2793,18 +2798,37 @@ after the one they read. Each write call applies all of its refs or none. After
 a failed call the refs are read again and decided by what they hold. For a
 delete, an absent ref counts as deleted and is reported so, a ref on another
 commit is not this deleter's lock, and one still on the same commit is sent
-again. A release, an eviction, and an acquisition start no lock write send or
-budgeted throttle wait more than 300 s after their first send; an acquisition's
-cleanup and close check start none more than 120 s after that. The close
-check's reads, and a read-back already under way, are not bounded by them. A call refused by GitHub's secondary rate limit waits 60 s,
+again. Each `gh` call the engine's scripts make is killed after 120 s (900 s for a
+paginated read, 480 s for an artifact download; the retries of `plan-download`'s and `state-save`'s artifact downloads
+share one 480 s deadline) and fails with `` gh did not answer within <n> s:
+<command> ``; whether a killed write took effect is unknown, so its refs are
+read back as after any failed call. A call inside a phase gets at most the time
+left in it; with none left it is not started and fails with `` not sent: no
+time left before the deadline: <command> ``. An acquisition runs three
+phases: its lock reads and holder commit end within 180 s, its writes within
+the 300 s after that, and its cleanup and close check within the 120 s after
+the writes' end. A release's and an eviction's deletes end within 300 s of the
+first of them. Their reads before the deletes have no phase budget: each call
+has its own 120 s, and the job its `timeout-minutes` (30 minutes for the
+`release` and comment-ops `ops` jobs; the merge deploy's `summary` sets 15, the
+`ubuntu-slim` runner's own cap, explicitly).
+Within the write and delete phases, the last 60 s stay reserved for the
+read-back after the last send: no throttle wait ends in them, and no send
+starts, nor resend delay ends, within 10 s of them, so a send has time to
+finish. Each read-back ends within 60 s; one that fails or does
+not finish in time leaves the call's outcome unread. A call refused by GitHub's secondary rate limit waits 60 s,
 from the process's budget of three such waits, before its refs are read again;
 an acquisition's cleanup, its close check over re-entered locks included, may spend one more wait beside that budget, and the close check after an acquisition that succeeded may spend one such wait of its own;
-when the budget is spent or the wait would end after that limit, it skips the
+when the budget is spent or the wait would end inside that reserve, it skips the
 wait and refuses unless its refs show it applied. A delete still on its commit
 then refuses, naming each lock left:
 `` could not release <n> cell lock(s): <reason> ``, then
 `` <ref> of <cell> at <sha> was not released `` per lock, followed by
-`` : <reason> `` when that lock's reason differs from the first. A reason is
+`` : <reason> `` when that lock's reason differs from the first. In an
+acquisition's cleanup, an unsure create (its create call failed) whose refs were
+not read on this run's commit, because its delete's read-back failed or ran out
+of time or no delete was sent, reads `` <ref> of <cell> at <sha> may still be held `` instead: its create
+can still land. A reason is
 `` updateRefs failed after <k> send(s): <gh text> ``, or `` not sent: the write
 deadline passed `` for a call the deadline kept from starting, which is the
 headline's reason when the first call never started. A read after a failed
@@ -2816,12 +2840,12 @@ call that fails itself adds its own error after gh's.
 | --- | --- | --- |
 | `shipmate apply`, bare or targeted | `apply-run.yml` `detect` | Refuses the whole run first when a cell it would apply is behind the base (§`apply_mode: auto`, Behind the base, bare and targeted). Reads the locks of the pending cells' environments; a bare apply reads none in an environment held for review or excluded as targeted. A pending cell another pull request, or an unknown holder, locks stays pending and out of the waves, exactly like a waiting cell: the cells that run after it wait, and on a bare apply the environments `needs` orders after its environment are skipped (§Env apply order). The apply result comment names it on a locked line (§Apply result comment) |
 | the same run | the lock step: `apply-run.yml` `lock`, after `review` and `detect` and before the first stage; on a one-lane run, its first stage's `entry` (Acquisition, below) | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply. `lock` then runs the pre-flight of the first populated env-level in every lane and snapshots lane 0's first level, flipping no check (§Apply check lifecycle, First level); a one-lane run's first `entry` goes on to its own pre-flight, snapshot and release; each `entry` snapshots only its own lane-level (a lane's first stage of an env-level) or its own stage key (a later stage of the same env-level), never another lane, and can refuse its lane after another lane started applying. A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
-| merge | `entry.yml` `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `shipmate / apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the merge deploy refuses the cell, and the next pull request's `--evict` releases it |
+| merge | `entry.yml` `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `shipmate / apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the merge deploy refuses the cell, and the next pull request's `--evict` releases it. A listing of the head's App checks that is short of its count, cannot be read, or holds a row that is not the App's or has no valid id, name, status or conclusion keeps every lock and refuses, with `` the check-run listing on <sha> is incomplete `` or `` the check-run listing on <sha> holds a row that is not the shipmate App's or has no valid id, name, status or conclusion ``. A listing past 50 pages (more than 4,999 App check runs) refuses every re-run on the same merged head; `shipmate unlock <env> --evict` (§Comment-ops) releases those locks, once for each environment of a held cell, from a pull request that planned the held cells: each needs a pending apply check on its head whose plan is not behind its base, and the eviction refuses while a run of the merged pull request that may still apply is live |
 | merge deploy | `deploy.yml` `detect` | Reads the locks of the pending cells' environments. A pending cell another pull request, or an unknown holder, locks refuses the whole run before any stage, and no cell applies (below) |
 | merge deploy | `deploy.yml` stage cell | Refuses the cell when a pull request other than the merged one, or an unknown holder, holds its lock (below) |
-| merge deploy | `deploy.yml` `summary` | After the stages, even when one failed or was skipped, deletes every lock the merged pull request holds whose cell has no pending apply check. A cell whose apply failed keeps its lock through its pending check. After `detect` refused over another pull request's lock, it deletes every lock the merged pull request holds, pending cells' included |
-| close without merge | `entry.yml` `release` job (`release.yml`) | Lists the pull request's locks, then reads its state. Still closed, it deletes every one of them; merged since, it applies the merge rule: every one but those whose `shipmate / apply / <env> / <stack>` check is still pending on the head it merged at; reopened since, only those whose commit is no newer than the close. A state that cannot be read refuses and deletes none |
-| `shipmate unlock <env> --evict` | comment-ops `ops` | Deletes the other pull requests' locks on this pull request's cells in `<env>` whose apply check is pending on its head and is no behind record, a cell this pull request cannot apply; refuses, deleting none and naming every such holder in the run log (the reply may summarise past 4,000 characters), when a holder is stacked on this pull request at any depth, its walk is cut short or it cannot be read, or while a run that may still apply a holder's cells is live or the runs cannot all be read (§Comment-ops) |
+| merge deploy | `deploy.yml` `summary` | After the stages, even when one failed or was skipped, deletes every lock the merged pull request holds whose cell has no pending apply check. A cell whose apply failed keeps its lock through its pending check. After `detect` refused over another pull request's lock, it deletes every lock the merged pull request holds, pending cells' included, and lists no check. Otherwise a check listing that fails as on merge keeps every lock and refuses |
+| close without merge | `entry.yml` `release` job (`release.yml`) | Lists the pull request's locks, then reads its state. Still closed, it deletes every one of them; merged since, it applies the merge rule: every one but those whose `shipmate / apply / <env> / <stack>` check is still pending on the head it merged at; reopened since, only those whose commit is no newer than the close. A state that cannot be read, a merged head that is not a commit SHA included, refuses and deletes none, and so does a merged head's check listing that fails as on merge |
+| `shipmate unlock <env> --evict` | comment-ops `ops` | Deletes the other pull requests' locks on this pull request's cells in `<env>` whose apply check is pending on its head and is no behind record, a cell this pull request cannot apply; refuses, deleting none and naming every such holder in the run log (the reply may summarise past 4,000 characters), when a holder is stacked on this pull request at any depth, its walk is cut short or it cannot be read, or while a run that may still apply a holder's cells is live or the runs cannot all be read (§Comment-ops). A listing of its head's checks that fails as on merge refuses before any lock is read |
 | plan | `plan.yml` `summary` | Ends each changed cell's plan comment line that another pull request locks with `🔒 locked by #<n>` (`🔒 locked by an unknown holder` for an unknown holder). When #<n> is stacked on this pull request, the marker goes on `, stacked on this pull request`, one line under the verdict per stacked holder names its chain and says to retarget it to <default branch> and merge it first, and a pending gate reads `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first`; a holder whose walk is cut short gets a `could not tell` line instead and leaves the gate alone (§Plan comment) |
 
 **Acquisition.** The lock step acquires. In an apply run of more than one lane it
@@ -2849,16 +2873,16 @@ any cell, naming each such cell (texts below). It then writes one commit
 listing every cell and moves each ref to it, in ref-name order, over one or more
 calls: an absent ref is created, and a ref this pull request holds is
 re-entered, conditional on the commit read. After a failed call, all of its refs
-on the new commit is done, all of them where they were is sent again (until the
-300 s above), a mix is read once more before it refuses when the next delay ends
-before that limit, and a ref anywhere else refuses: naming its holder when
+on the new commit is done, all of them where they were is sent again (within
+the write phase above), a mix is read once more before it refuses when the next
+delay and a read-back end before that phase does, and a ref anywhere else refuses: naming its holder when
 another pull request or an unknown holder has it (the holder, not gh's text), else with `` could not lock
 `<env>` / `<stack>`: <ref> moved while this run acquired it ``. A call still
-unapplied at 300 s fails with `` could not lock <n> cell(s) of pull request
+unapplied when no send can start fails with `` could not lock <n> cell(s) of pull request
 #<pr>: updateRefs failed after <k> send(s): <gh text> ``.
 
 A refusal or failure after the first call cleans up every call that started,
-the failing one included, within the 120 s above. It deletes each ref this run
+the failing one included, within the cleanup phase above. It deletes each ref this run
 created that still holds this run's commit, the creates of a call that may still
 land in calls of their own after the rest. A create can land after the cleanup, and after
 the merge or close release listed the refs; a merge release also keeps a
@@ -2899,7 +2923,8 @@ the pull request merged at is the pull request's earlier hold, which the merge
 release keeps, so `lock` deletes the locks it created first, then reads those
 checks, keeps each such lock and adds `` ; <ref>, ... kept: their
 apply check is pending on the merged head ``. When those checks cannot be read
-(a failed or incomplete listing, or a row of the App without an integer `id`)
+(a failed or incomplete listing, or a row that is not the App's or has no valid id, name,
+status or conclusion)
 it keeps every re-entered lock and adds `` ; the merged head's apply checks
 could not be read; the locks it re-entered are kept ``. An acquisition that
 re-entered no lock reads no check. Limit: a merge deploy whose `detect`
@@ -3059,7 +3084,12 @@ request's head branch is the default branch, where no holder is read for
 stacking; a runs listing of the live-run check, or that check's own holder
 read, that fails refuses too. A release and an eviction continue past a delete
 that refuses, then fail naming each lock left held. A failed release stays owed until
-a re-run of that job succeeds. The plan comment's marker alone degrades: a lock
+a re-run of that job succeeds, except one refused over a merged head's App check
+listing past 50 pages, which every re-run refuses again: `shipmate unlock <env>
+--evict` (§Comment-ops) releases those locks, once for each environment of a
+held cell, from a pull request that planned the held cells: each needs a pending
+apply check on its head whose plan is not behind its base, and the eviction
+refuses while a run of the merged pull request that may still apply is live. The plan comment's marker alone degrades: a lock
 read that fails there warns, and the comment marks no cell; a holder whose walk
 is cut short warns, and the comment says it cannot tell whether it is stacked.
 

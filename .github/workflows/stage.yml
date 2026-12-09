@@ -40,9 +40,10 @@ jobs:
   # Acquires the run's locks when handed a JSON `lock`, guards that every earlier stage applied
   # and saved, pre-flights and snapshots, then releases this stage.
   entry:
-    # An acquiring entry's API calls grow with the run's cell count; an `ubuntu-slim` job stops at
-    # 15 minutes.
+    # An acquiring entry's API calls grow with the run's cell count, and an `ubuntu-slim` job stops
+    # at 15 minutes, so it runs on the consumer runner; `timeout-minutes` bounds a hang.
     runs-on: ${{ inputs.lock != '' && inputs.lock != 'lock-job' && inputs.runs_on || 'ubuntu-slim' }}
+    timeout-minutes: 30
     # Permissions cap at each `uses:` boundary, so every calling job must grant these too. On a
     # private repository, listing environments 403s without actions:read (measured; undocumented).
     permissions: { actions: read, checks: read }

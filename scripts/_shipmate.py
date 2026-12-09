@@ -12,6 +12,7 @@ import glob
 import importlib.util
 import io
 import json
+import math
 import os
 import pathlib
 import re
@@ -126,8 +127,71 @@ def scrub(text, secrets):
     return text
 
 
-def run(args, secrets=(), stdin=None, *, env=None):
-    r"""Run a `gh`, `git` or `terramate` invocation, returning stdout; raise on a nonzero exit.
+#: Seconds a `gh` call may take before `run` kills it.
+GH_TIMEOUT = 120
+#: Seconds a `--paginate` call adds per page, up to `PAGINATE_PAGES`.
+PAGE_TIMEOUT = 10
+#: Seconds an artifact download may take: covers the one observed blob-egress recovery, about
+#: 310 s, with margin. `plan-download` spends it across its retries.
+ARTIFACT_TIMEOUT = 480
+#: Seconds an early `plan-download` attempt leaves unspent for a retry after it times out.
+RETRY_RESERVE = 120
+_clock = time.monotonic
+#: The ambient deadline `gh_deadline` sets, a `clock` reading; None sets none.
+_deadline = None
+
+
+def clock():
+    """`_clock()`, looked up at each call so a patched `_shipmate._clock` drives every deadline."""
+    return _clock()
+
+
+@contextlib.contextmanager
+def gh_deadline(seconds):
+    """While the block runs, no `gh` call or retry wait ends more than `seconds` from now, nor
+    after an enclosing deadline. The outer deadline is restored on exit, an exception included.
+    Ambient rather than a keyword, because `functools.cache`d reads key on their arguments."""
+    global _deadline
+    outer = _deadline
+    end = clock() + seconds
+    _deadline = end if outer is None else min(outer, end)
+    try:
+        yield
+    finally:
+        _deadline = outer
+
+
+def _past_deadline(wait):
+    """Whether a wait of `wait` seconds from now would end after the ambient deadline."""
+    return _deadline is not None and clock() + wait > _deadline
+
+
+def gh_timeout(args, timeout=None):
+    """The seconds `run` gives `args`: None unless it is a `gh` call. Otherwise `timeout`
+    when given, else `GH_TIMEOUT`, plus `PAGE_TIMEOUT` per page up to `PAGINATE_PAGES` for a
+    `--paginate` call; cut to the time left before the ambient deadline, so at or below 0 when
+    none is left."""
+    if args[0] != "gh":
+        return None
+    if timeout is None:
+        timeout = GH_TIMEOUT + (PAGE_TIMEOUT * PAGINATE_PAGES if "--paginate" in args else 0)
+    if _deadline is not None:
+        timeout = min(timeout, _deadline - clock())
+    return timeout
+
+
+class GhTimeout(SystemExit):
+    """A `gh` call killed at its timeout, so whether it took effect is unknown. `is_transient`
+    reads it as transient by type: a read can be asked again, a create cannot."""
+
+
+def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
+    r"""Run a `gh`, `git` or `terramate` invocation, returning stdout, decoded unless `text` is
+    False; raise on a nonzero exit.
+
+    A `gh` call is killed at `gh_timeout(args, timeout)` seconds and raises `GhTimeout`; with
+    no time left before the ambient deadline it is not started and raises a plain `SystemExit`.
+    git and terramate get no timeout.
 
     `stdin` is sent as UTF-8 bytes rather than through `text=True`, which wraps
     the child's stdin in a `TextIOWrapper` and rewrites every \n to
@@ -144,22 +208,31 @@ def run(args, secrets=(), stdin=None, *, env=None):
 
     `env`, when given, is the child's whole environment; None inherits this process's.
     """
-    # args is a code-controlled gh/git/terramate argv run with shell=False, so no value in
-    # it is shell-parsed. Values bound into a path are validated where they enter the script.
-    p = subprocess.run(  # noqa: S603
-        args,
-        capture_output=True,
-        input=None if stdin is None else stdin.encode("utf-8"),
-        env=env,
-    )
+    limit = gh_timeout(args, timeout)
+    command = scrub(" ".join(args), secrets)
+    if limit is not None and limit <= 0:
+        raise SystemExit(f"not sent: no time left before the deadline: {command}")
+    try:
+        # args is a code-controlled gh/git/terramate argv run with shell=False, so no value in
+        # it is shell-parsed. Values bound into a path are validated where they enter the script.
+        p = subprocess.run(  # noqa: S603
+            args,
+            capture_output=True,
+            input=None if stdin is None else stdin.encode("utf-8"),
+            env=env,
+            timeout=limit,
+        )
+    except subprocess.TimeoutExpired:
+        # subprocess.run has killed the child before raising.
+        raise GhTimeout(f"gh did not answer within {math.ceil(limit)} s: {command}") from None
     if p.returncode != 0:
         # gh's stderr is the only diagnosis a hand-run script gets.
         stderr = p.stderr.decode("utf-8", "replace").strip()
         raise SystemExit(
-            f"command failed ({p.returncode}): {scrub(' '.join(args), secrets)}"
+            f"command failed ({p.returncode}): {command}"
             + (f"\n{scrub(stderr, secrets)}" if stderr else "")
         )
-    return p.stdout.decode("utf-8", "replace")
+    return p.stdout.decode("utf-8", "replace") if text else p.stdout
 
 
 class StackCycle(SystemExit):
@@ -175,7 +248,7 @@ class Refused(SystemExit):
 
 def _run(args, stdin=None):
     """stdout of `args` through `run`, `stdin` passed on, its failure re-raised as an ::error::
-    annotation.
+    annotation of the same type for a `GhTimeout`.
     `run` stays unprefixed for the hand-run scripts that share it.
 
     Homed here because every CI script already imports this module, so reaching it takes no
@@ -183,6 +256,8 @@ def _run(args, stdin=None):
     """
     try:
         return run(args, stdin=stdin)
+    except GhTimeout as e:
+        raise GhTimeout(f"::error::{e}") from None
     except SystemExit as e:
         raise SystemExit(f"::error::{e}") from None
 
@@ -205,6 +280,9 @@ TRANSIENT = re.compile(
 )
 #: The sleeps before the second and third attempts.
 RETRY_DELAYS = (2, 5)
+#: Seconds a retry must have left before the ambient deadline: a call started with less fails
+#: `not sent` or times out at once, and that text would hide the failure being retried.
+MIN_RETRY_CALL = 5
 _sleep = time.sleep
 
 
@@ -215,8 +293,10 @@ def sleep(seconds):
 
 
 def is_transient(exc):
-    """True when `exc`, a `SystemExit`, carries a `TRANSIENT` failure under its first line: that
-    line is the argv, which can carry a consumer's text."""
+    """True when `exc`, a `SystemExit`, is a `GhTimeout` or carries a `TRANSIENT` failure under
+    its first line: that line is the argv, which can carry a consumer's text."""
+    if isinstance(exc, GhTimeout):
+        return True
     if not isinstance(exc.code, str):
         return False
     return TRANSIENT.search("\n".join(exc.code.splitlines()[1:])) is not None
@@ -234,13 +314,15 @@ def retried(call, before_retry=None):
     """`call()`, called again after each `RETRY_DELAYS` sleep while it raises a transient
     `SystemExit` (`is_transient`), each retry noted (`note_retry`). `before_retry`, when given,
     runs after each sleep and may raise to stop. Any other `SystemExit` re-raises at once; the
-    third transient one re-raises unchanged. A write can land and still fail, so a retried write
-    can overwrite what another run wrote since; a caller that must not passes `before_retry`."""
+    third transient one re-raises unchanged, as does one whose sleep would leave less than
+    `MIN_RETRY_CALL` seconds before the ambient deadline (`gh_deadline`). A write can land and
+    still fail, so a retried write can overwrite what another run wrote since; a caller that
+    must not passes `before_retry`."""
     for delay in RETRY_DELAYS:
         try:
             return call()
         except SystemExit as e:
-            if not is_transient(e):
+            if not is_transient(e) or _past_deadline(delay + MIN_RETRY_CALL):
                 raise
             note_retry(e)
         _sleep(delay)
@@ -288,8 +370,9 @@ def rate_limit_wait(exc, spare=None):
     """Whether `exc`, a failed write's `SystemExit`, was caused by GitHub's secondary rate limit
     (`is_rate_limited`) with a wait left in the process's budget of `RATE_LIMIT_WAITS`. When it
     was, one wait is spent: noted as one `::notice::` on stderr, then slept (`RATE_LIMIT_WAIT`).
-    `spare`, a one-item list, counts the caller's own waits beside the budget, spent first."""
-    if not is_rate_limited(exc):
+    `spare`, a one-item list, counts the caller's own waits beside the budget, spent first. A wait
+    that would end after the ambient deadline (`gh_deadline`) is not taken, and spends nothing."""
+    if not is_rate_limited(exc) or _past_deadline(RATE_LIMIT_WAIT):
         return False
     if spare and spare[0] > 0:
         spare[0] -= 1
@@ -745,6 +828,8 @@ _MAX_PAGES = 10
 #: the consumer's 6 other jobs) = 1,290. `filter=all` lists every attempt, so 78 pages (at most
 #: 7,799 jobs: 77 full pages and a short one) cover 6 attempts (7,740); more reads as unreadable.
 JOB_PAGES = 78
+#: Pages a `--paginate` call's timeout covers: that of the longest listing, the jobs listing.
+PAGINATE_PAGES = JOB_PAGES
 
 
 def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):
@@ -1157,6 +1242,65 @@ def check_runs(
         return "".join(json.dumps(r) + "\n" for r in rows)
     args = ["gh", "api", "--paginate", f"{path}&per_page=100{query}", "--jq", jq]
     return retried(lambda: (run or _run)(args))
+
+
+#: `app_check_runs`' page bound. With `filter=all` every plan run of a head re-creates its apply
+#: checks, up to 256 cells each, so 50 pages (4,999 App check runs: a listing that fills the 50th
+#: page runs past it) cover 19 plans of a 256-cell head, where the default 10 pages cover three.
+APP_CHECK_PAGES = 50
+#: How many more times `app_check_runs` reads a listing whose count changed while it was read.
+APP_CHECK_REREADS = 2
+
+
+def app_check_runs(repo, sha, run=None, name=None):
+    """`(lines, app_id)`: the shipmate App's check runs on `sha`, or only those named `name`,
+    as JSONL lines, and the App id `SHIPMATE_APP_ID` holds.
+
+    A `SHIPMATE_APP_ID` that is not a decimal id refuses before any call: an empty `app_id`
+    query lists every App's check runs. The listing is `check_runs` counted and scoped to the
+    App, up to `APP_CHECK_PAGES` pages and `APP_CHECK_REREADS` more reads, and refuses when it
+    is incomplete. It then refuses when any row's `app.id` is not the App's int id, its `id`
+    is not a positive int, its `name` is not a str holding a non-whitespace character or, with
+    `name` given, is not `name`, its `status` is not a str, or it has no `conclusion` key
+    holding a str or null: `apply-gate.from_app` would drop the first, `latest_by_name` read
+    an id of 0 as missing and skip a blank name, and any dropped row can be the newest of its
+    name."""
+    app_id = os.environ.get(APP_ID_VAR, "")
+    if not re.fullmatch(r"[1-9][0-9]*", app_id):
+        raise SystemExit(
+            f"::error::SHIPMATE_APP_ID must be the shipmate App's decimal id (got: {app_id!r}); "
+            "see docs/github-app.md"
+        )
+    lines = check_runs(
+        repo,
+        sha,
+        run=run,
+        name=name,
+        counted=True,
+        app_id=app_id,
+        max_pages=APP_CHECK_PAGES,
+        rereads=APP_CHECK_REREADS,
+    ).splitlines()
+    for row in map(json.loads, lines):
+        app, row_name = row.get("app"), row.get("name")
+        if not (
+            isinstance(app, dict)
+            and type(app.get("id")) is int
+            and app["id"] == int(app_id)
+            and type(row.get("id")) is int
+            and row["id"] > 0
+            and isinstance(row_name, str)
+            and row_name.strip()
+            and (name is None or row_name == name)
+            and isinstance(row.get("status"), str)
+            and "conclusion" in row
+            and isinstance(row["conclusion"], (str, type(None)))
+        ):
+            raise SystemExit(
+                f"::error::the check-run listing on {sha} holds a row that is not the shipmate "
+                "App's or has no valid id, name, status or conclusion"
+            )
+    return lines, app_id
 
 
 def named(items, cap):

@@ -43,7 +43,9 @@ Exit codes:
     3 MAY_HAVE_STARTED  a listed run is this dispatch's by its title, or was created since `t0`
                         (`auto`); not retried
     4 UNDETERMINED      the attempts ended on transient failures, a later attempt failed after a
-                        transient one, or the listing failed or was malformed
+                        transient one, the listing failed or was malformed, or an attempt timed
+                        out (`GhTimeout`) and no run is listed. A timed-out attempt is listed for
+                        at once, the same way, and never resent
 
 When the attempts fail (1 or 4), the final failure's message goes to stderr as one escaped
 `::warning::` line. When 4 follows a failed or malformed listing, that message is the listing's
@@ -74,6 +76,8 @@ from _shipmate import (
     _MAX_PAGES,
     _PAGE,
     SHIPMATE_WORKFLOW,
+    GhTimeout,
+    note_retry,
     parse_run_title,
     retried,
     run,
@@ -302,16 +306,24 @@ def main():
     args += ["--input", "-"]
     t0 = _now() - _CLOCK_MARGIN
     failed_at = []
+    before_retry = _before_retry(repo, t0, failed_at)
 
     def attempt():
         try:
             return run(args, stdin=data)
+        except GhTimeout as e:
+            # The lookup runs here, not in before_retry: retried's final call is outside its loop.
+            failed_at.append(_now())
+            note_retry(e)
+            before_retry()
+            warn(f"dispatch outcome unknown; the run may have started: {e.code}")
+            raise SystemExit(UNDETERMINED) from None
         except SystemExit:
             failed_at.append(_now())
             raise
 
     try:
-        out = retried(attempt, _before_retry(repo, t0, failed_at))
+        out = retried(attempt, before_retry)
     except SystemExit as e:
         _exit_failed(e, len(failed_at))
     sys.stdout.write(out)
