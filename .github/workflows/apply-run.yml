@@ -234,8 +234,8 @@ jobs:
   lock:
     needs: [review, detect]
     if: ${{ !failure() && !cancelled() && needs.review.outputs.admitted == 'true' && needs.detect.outputs.lock_in_entry != 'true' }}
-    # Its API calls, the locks and the check listing, grow with the cell count, so it runs on the
-    # consumer runner; `timeout-minutes` bounds a hang.
+    # Its API calls, the locks and the check listing, grow with the cell count, and an `ubuntu-slim`
+    # job stops at 15 minutes, so it runs on the consumer runner; `timeout-minutes` bounds a hang.
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 30
     environment: { name: shipmate-engine, deployment: false }
