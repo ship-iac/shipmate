@@ -24,7 +24,10 @@ is enforced entirely by GitHub branch protection requiring one aggregate check:
   planned: it is behind, its apply check reads `Behind <base>: update the
   branch`, the gate stays `pending`, and every pre-merge apply refuses or holds
   it, since its plan was made without main's change. Update the branch from the
-  base and push to plan it.
+  base and push to plan it. The behind check and its `pending` hold need
+  `detect` to succeed: after a failed
+  `detect` the gate is `failure`, no behind cell gets an apply check, and the
+  held plan comment states a conflict.
 
 `shipmate / gate` is written on the PR head commit by `scripts/gate-status`,
 through `actions/summary` (the plan run) and `actions/gate-refresh` (the
@@ -37,13 +40,14 @@ resolves to:
 | `detect` failed without an `::error::` line (a crash with none) | `failure` — "change detection did not succeed" | blocked |
 | A plan cell failed | `failure` — "shipmate / plan / <env> / <stack> has no plan summary; fix its plan or re-plan", "shipmate / plan / <env> / <stack> and <N> more have no plan summary; fix their plans or re-plan", or, when no cell without a summary is known or the named text passes 140 characters, "plan incomplete (plan job: failure); fix the failing plan checks before merging" | blocked |
 | The plan summary could not read the head's gate statuses or apply checks, or build the checks to publish | `failure` — "re-plan this pull request (comment shipmate plan or push): its plan run ended before writing a final gate" | blocked |
-| A plan run is publishing its apply checks | `pending` — "Plan run <id> holds this while it publishes; if that run has ended, re-plan (comment shipmate plan or push)", written when it downloaded a cell summary or has an apply check to publish, a behind cell's included | blocked; no apply greens it |
+| A plan run is publishing its apply checks | `pending` — "Plan run <id> holds this while it publishes; if that run has ended, re-plan (comment shipmate plan or push)", written when it downloaded a cell summary or has an apply check to publish, a behind cell's included, or lists a behind cell after a `detect` that did not succeed | blocked; no apply greens it |
 | The plan job was cancelled and the run was not, while this run's publish hold is the newest gate | `failure` — "re-plan this pull request (comment shipmate plan or push): its plan job was cancelled before it published" | blocked |
 | The summary job failed after the publish hold, a lost runner included, while this run's publish hold is the newest gate | `failure` — "re-plan this pull request (comment shipmate plan or push): its plan summary failed before it published" | blocked |
 | The summary job failed or the plan job was cancelled before any publish hold | the head keeps its earlier gate | as that gate allows (none: blocked, the required check never arrives) |
 | The plan run was cancelled while its summary waited for the gate-writer queue or ran | no write: `gate-hold` skips on a run cancel. The head keeps its earlier gate, the publish hold (`pending`), or this run's final write, by when the cancel landed | as that gate allows; the publish hold blocks |
 | The plan summary was cancelled and its run was not, for example at a full gate-writer queue for the head | `failure` — "re-plan this pull request (comment shipmate plan or push): its plan summary was cancelled before it published" | blocked |
 | `detect` succeeded but its behind report did not arrive or is malformed | `failure` — "the behind cells were not reported, so this run's evidence is unknown; re-plan before merging" | blocked |
+| The plan summary reported no cell count or pending flag | `failure` — "the cell summaries were not counted, so this run's evidence is unknown; re-plan before merging" | blocked |
 | A changed cell's stack was changed by the base since the branch left it, or the merge of the base conflicts | `pending` — "<n> cell(s) behind <base>; update the branch from <base>" | blocked |
 | Plans succeeded, applies still pending | `pending` | blocked |
 | Nothing for this run to apply, but an earlier plan's apply check is still open on the head | `pending` — "an earlier plan's <n> apply check(s) are still open on this head; push a commit to re-plan", or "could not read this head's apply checks; push a commit to re-plan" | blocked |

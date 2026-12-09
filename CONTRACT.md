@@ -2993,8 +2993,10 @@ is live or planned, and the autoplan actor
 still passes detect's autoplan actor check (§`apply_mode: auto`, same function and
 wording). Mergeability is not re-read: a base move refuses already. A read that fails refuses with
 `` apply aborted for `<env>` / `<stack>`: could not confirm <what> (<why>); push,
-or comment `shipmate apply` on the pull request ``, and every other `auto`
-mismatch names itself with the same remedy; a closed pull request refuses with `nothing applies`. A refused cell assumes no cloud role, and the apply
+or comment `shipmate apply` on the pull request ``, a newer plan run's refusal
+names the remedy for a run that published a plan and for one that did not
+(§`apply_mode: auto`), and every other `auto` mismatch names itself with the
+same remedy as a failed read; a closed pull request refuses with `nothing applies`. A refused cell assumes no cloud role, and the apply
 result comment gives it the refusal, less its `apply aborted for` prefix, as the
 blocked reason, or `could not confirm the pull request still allows this apply (see
 the job log)` when no refusal arrived. A merge deploy's cell runs the check in its
@@ -3337,13 +3339,16 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   so applying the older plan under it would apply what the reviewer no longer
   sees. A live run refuses:
   ``auto apply refused: shipmate plan run <m> of this pull request is <status>
-  and newer than plan run <n>. Wait for it to finish, review its plan, then
-  comment `shipmate apply`.`` `<status>` is the listed status with `_` as a
-  space. A completed run refuses when its latest attempt lists one `plan /
-  detect` job concluded `success`, whatever the run's conclusion, since a
-  failed plan run may have planned and published no record:
+  and newer than plan run <n>, which this auto apply applies; wait for it to
+  finish, review its plan if it published one, then comment `shipmate apply`;
+  if it published none, comment `shipmate plan`.`` `<status>` is the listed
+  status with `_` as a space. A completed run refuses when its latest attempt
+  lists one `plan / detect` job concluded `success`, whatever the run's
+  conclusion, since a failed plan run may have planned and published no record:
   ``auto apply refused: shipmate plan run <m> of this pull request planned
-  after plan run <n>. Review its plan, then comment `shipmate apply`.`` A
+  after plan run <n>, which this auto apply applies; review its plan if it
+  published one, then comment `shipmate apply`; if it published none, comment
+  `shipmate plan`.`` A
   completed run that never reached `detect` or skipped it, or whose jobs
   listing is complete and empty (cancelled while queued, a startup failure),
   does not count. Runs are judged in id order and the read stops at the first
@@ -3503,11 +3508,12 @@ plan run, with a greater id: such a run refuses the cell while it is live, and
 once completed when its `shipmate / plan / detect` job succeeded, as at `detect`. A
 counted live plan refuses with ``apply aborted for `<env>` / `<stack>`:
 shipmate plan run <m> of this pull request is <status> and newer than plan run
-<n>, which this auto apply applies; wait for it to finish, review its plan, then
-comment `shipmate apply` ``, a completed one with ``apply aborted for `<env>` /
+<n>, which this auto apply applies; wait for it to finish, review its plan if it
+published one, then comment `shipmate apply`; if it published none, comment
+`shipmate plan` ``, a completed one with ``apply aborted for `<env>` /
 `<stack>`: shipmate plan run <m> of this pull request planned after plan run
-<n>, which this auto apply applies; review its plan, then comment `shipmate
-apply` ``, and a check that cannot rule one out (the causes above) with
+<n>, which this auto apply applies; review its plan if it published one, then
+comment `shipmate apply`; if it published none, comment `shipmate plan` ``, and a check that cannot rule one out (the causes above) with
 ``could not confirm no newer shipmate plan run of pull request #<pr> (the
 listing is incomplete)``. Known limit: a plan dispatched after a cell's check,
 one missing from a listing read seconds after its dispatch, and a re-run of a
@@ -4234,6 +4240,9 @@ the publish hold (below). In order, blank lines between the parts:
 - the hold reason: the gate description before its 140-character cut, at most
   4,000 characters, in a plain backtick fence longer than any backtick run in
   it, so a stack path it names shows as written and nothing in it renders;
+- when the `behind` report is that shape (Behind cells, below) and names a
+  conflict, `⏪ the branch conflicts with <base> (update the branch from
+  <base>)`, once, whether or not `detect` succeeded;
 - when `detect` succeeded, one line per planned cell that left no cell summary,
   sorted by environment then stack: `🔴 <stack> (<env>): no plan summary read`,
   linking the cell's `shipmate / plan / <env> / <stack>` check, or the run when the
@@ -4536,7 +4545,11 @@ and `lost` outputs, which the same rule reads.
   no apply that would reach one. A `behind` value that is empty or not that shape,
   with `detect` succeeded, holds the gate (`the behind cells were not reported, so
   this run's evidence is unknown; re-plan before merging`), publishes no apply
-  check, and renders no line, with a warning. A plan reads the tip only when a cell
+  check, and renders no line, with a warning. Not that shape includes a tip
+  equal to its merge base, a stack and environment listed twice, and a cell that
+  lists fewer than three base commits with a count of more. When `detect` did not
+  succeed, no behind check runs: the gate is `detect`'s `failure`, no behind cell
+  gets an apply check, and the held comment states a conflict once. A plan reads the tip only when a cell
   changed. Updating the branch from the base and pushing plans the cells on the
   merged tree.
 - **Superseded autoplan lines.** On a `shipmate plan` run only, one line per
@@ -4854,7 +4867,8 @@ run) skips the publish step without reading anything. The job's final gate write
 replaces the hold. A run whose plan job was cancelled writes no final gate; it
 turns this run's publish hold `failure`, whichever attempt of the run wrote it
 (an attempt writes one when it downloaded any cell summary or had an apply
-check to publish, a behind cell's included), reading
+check to publish, a behind cell's included, or listed a behind cell under a
+`detect` that did not succeed), reading
 "re-plan this pull request (comment shipmate plan or push): its plan job was
 cancelled before it published". A `summary` job that fails after the publish
 hold leaves it to `gate-hold`, which turns it `failure` (§Post-plan topology).
@@ -4897,9 +4911,12 @@ leaves the `pending` standing until an apply refreshes it. A refresh refused by 
 hold warns that the gate is held: it stays held until a new plan run rewrites it.
 
 A run with incomplete evidence publishes no apply check at all, changed or not: a
-plan job whose result is neither `success` nor `skipped`, or `skipped` while cells
-were planned; a planned count that was not reported; or a parsed cell count that
-disagrees with it. The gate holds every such run except one whose plan job was
+`detect` that did not succeed; a plan job whose result is neither `success` nor
+`skipped`, or `skipped` while cells were planned; a planned count that was not
+reported; a parsed cell count that disagrees with it; or a cell count or pending
+flag the plan summary did not report, which holds the gate with `the cell
+summaries were not counted, so this run's evidence is unknown; re-plan before
+merging`. The gate holds every such run except one whose plan job was
 cancelled, for which it writes no final gate: it turns this run's publish hold
 `failure` and leaves any other hold standing. A
 plan job skipped with no cell planned is the empty matrix and is not held.
