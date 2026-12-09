@@ -8,7 +8,7 @@ inputs:
     description: The unlocked environment.
     required: true
   cells:
-    description: The `detect` job's `cells` output, the unlock queue as a JSON array.
+    description: The `detect` job's `queue` output, the unlock queue as a JSON array of `stack`, `environment` and `env_binding`.
     required: true
   detect-result:
     description: The `detect` job's result; anything but `success` replies that no cell was probed.

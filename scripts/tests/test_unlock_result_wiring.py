@@ -35,7 +35,7 @@ RESULT_JOB = {
             "with": {
                 "comment-id": "${{ github.event.inputs.comment_id }}",
                 "environment": "${{ inputs.environment }}",
-                "cells": "${{ needs.detect.outputs.cells }}",
+                "cells": "${{ needs.detect.outputs.queue }}",
                 "detect-result": "${{ needs.detect.result }}",
                 "download-outcome": "${{ steps.download.outcome }}",
             },

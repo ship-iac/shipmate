@@ -50,7 +50,14 @@ reviews.
 """
 
 import pytest
-from _loader import checkouts, local_action, secrets_refs, workflow_jobs, workflow_yaml
+from _loader import (
+    action_yaml,
+    checkouts,
+    local_action,
+    secrets_refs,
+    workflow_jobs,
+    workflow_yaml,
+)
 
 APPLY = "apply.yml"
 APPLY_RUN = "apply-run.yml"
@@ -133,6 +140,7 @@ UNLOCK_PERMISSIONS = {
 #: `waves`, the empty string here, which fans the job out and dies at fromJSON.
 DETECT_OUTPUTS = {
     "cells": "${{ steps.d.outputs.cells }}",
+    "queue": "${{ steps.d.outputs.queue }}",
     "tools": "${{ steps.setup.outputs.tools }}",
 }
 
@@ -176,7 +184,7 @@ DETECT_WITH = {
 PREFLIGHT_ACTION = local_action("verify-environments")
 PREFLIGHT_IF = "${{ steps.d.outputs.cells != '[]' }}"
 PREFLIGHT_WITH = {
-    "waves-json": "${{ format('{{\"wave0\":{0}}}', steps.d.outputs.cells) }}",
+    "waves-json": "${{ format('{{\"wave0\":{0}}}', steps.d.outputs.queue) }}",
 }
 
 
@@ -354,6 +362,13 @@ def test_the_unlock_detect_publishes_the_queue_and_the_tool_versions():
         "`cells`, and a producer re-aimed at `waves` hands it the empty string, which "
         "`!= '[]'` reads as a queue and fromJSON then kills; without `tools` every unlock "
         "cell's setup refuses"
+    )
+
+
+def test_the_unlock_detect_action_hands_its_script_the_queue():
+    """Mutation: point the action's `queue` at `steps.d.outputs.cells` -- red."""
+    assert action_yaml("unlock-detect")["outputs"]["queue"]["value"] == (
+        "${{ steps.d.outputs.queue }}"
     )
 
 

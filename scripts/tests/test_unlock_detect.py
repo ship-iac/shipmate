@@ -130,14 +130,86 @@ def test_unlock_empty_queue_warns_that_nothing_was_probed(monkeypatch, tmp_path,
         monkeypatch, _DEV_EU_CELLS, [_check(name="shipmate / apply / dev-eu / stacks/app")]
     )
     ud.main()
-    # Whole file: unlock.yml reads `cells` alone, so nothing else is written.
-    assert out.read_text(encoding="utf-8") == "cells=[]\n"
+    # Whole file: unlock.yml reads `cells` and `queue`, so nothing else is written.
+    assert out.read_text(encoding="utf-8") == "cells=[]\nqueue=[]\n"
     assert (
         "::warning::no cell in dev-eu has a pending apply check, so no lock was "
         "probed; a lock on a cell whose check already completed, or on a stack "
         "applied out of band, is released out of band; see the state-lock "
         "section of docs/troubleshooting.md." in capsys.readouterr().out.splitlines()
     )
+
+
+def test_unlock_queue_is_the_cells_cut_to_three_fields_in_order(monkeypatch, tmp_path):
+    """`unlock-result` matches each leg's record to `queue` by index, and the matrix legs come
+    from `cells`, so the two must list the same cells in the same order.
+
+    Mutation: write `queue` reversed -- red."""
+    out = _unlock_env(monkeypatch, tmp_path)
+    _stub_unlock_tree(monkeypatch, _DEV_EU_CELLS)
+    ud.main()
+    parsed = github_outputs(out)
+    cells, queue = json.loads(parsed["cells"]), json.loads(parsed["queue"])
+    assert queue == [
+        {"stack": c["stack"], "environment": c["environment"], "env_binding": c["env_binding"]}
+        for c in cells
+    ]
+    assert queue == [
+        {"stack": s, "environment": "dev-eu", "env_binding": "dev-eu-apply"}
+        for s in ("stacks/app", "stacks/db", "stacks/dns")
+    ]
+
+
+def _padded_queue(monkeypatch, tmp_path, size):
+    """Two pending dev-eu cells whose queue text is `size` UTF-8 bytes, by the length of the second
+    stack's name; returns the GITHUB_OUTPUT path."""
+    out = _unlock_env(monkeypatch, tmp_path)
+
+    def queue_text(pad):
+        return json.dumps(
+            [
+                {"stack": s, "environment": "dev-eu", "env_binding": "dev-eu-apply"}
+                for s in ("stacks/app", f"stacks/{pad}")
+            ]
+        )
+
+    pad = "p" * (size - len(queue_text("")))
+    assert len(queue_text(pad).encode("utf-8")) == size
+    stacks = ("stacks/app", f"stacks/{pad}")
+    _stub_unlock_tree(
+        monkeypatch,
+        [{"stack": s, "environment": "dev-eu", "workload": "app"} for s in stacks],
+        [
+            _check(name=f"shipmate / apply / dev-eu / {s}", status="in_progress", conclusion=None)
+            for s in stacks
+        ],
+    )
+    return out
+
+
+def test_unlock_refuses_a_queue_past_one_environment_variable(monkeypatch, tmp_path):
+    """The pre-flight reads the queue from one environment variable, which fails at exec past
+    its limit with no reason. `waves.oversized`'s own tests pin bytes over characters.
+
+    Mutations: `>=` in the check (the 120,000 case refuses); write the outputs before the check
+    (the output file exists)."""
+    out = _padded_queue(monkeypatch, tmp_path, 120_001)
+    with pytest.raises(SystemExit) as exc:
+        ud.main()
+    assert str(exc.value) == (
+        "::error::the unlock queue of 2 cells is 120001 bytes (> 120000), past what one "
+        "environment variable carries, so no lock was probed; release these locks out of band; "
+        "see the state-lock section of docs/troubleshooting.md."
+    )
+    assert not out.exists()
+
+
+def test_unlock_writes_a_queue_at_the_limit(monkeypatch, tmp_path):
+    out = _padded_queue(monkeypatch, tmp_path, 120_000)
+    ud.main()
+    parsed = github_outputs(out)
+    assert len(parsed["queue"].encode("utf-8")) == 120_000
+    assert len(json.loads(parsed["cells"])) == 2
 
 
 def test_unlock_non_empty_queue_does_not_warn(monkeypatch, tmp_path, capsys):

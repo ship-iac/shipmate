@@ -38,8 +38,7 @@ MATRIX_LIMIT = 256
 #: reads one lane's env projection for one env-level from one; the full rows never reach an env.
 ENV_STRING_LIMIT = 128_000
 #: The ceiling on a run's cell list, or a snapshot, that a step reads from one environment
-#: variable: below `ENV_STRING_LIMIT`, leaving room for the variable name and the lock handoff's
-#: wrapper.
+#: variable: below `ENV_STRING_LIMIT`, leaving room for the variable name.
 CELLS_ENV_LIMIT = 120_000
 #: A cell's fields in the env projection: what the steps reading a level from an env read.
 PROJECTED = ("stack", "environment", "plan_run_id", "plan_sha256", "env_binding")
