@@ -3513,7 +3513,8 @@ published one, then comment `shipmate apply`; if it published none, comment
 `shipmate plan` ``, a completed one with ``apply aborted for `<env>` /
 `<stack>`: shipmate plan run <m> of this pull request planned after plan run
 <n>, which this auto apply applies; review its plan if it published one, then
-comment `shipmate apply`; if it published none, comment `shipmate plan` ``, and a check that cannot rule one out (the causes above) with
+comment `shipmate apply`; if it published none, comment `shipmate plan` ``, and
+a check that cannot rule one out (the causes above) with
 ``could not confirm no newer shipmate plan run of pull request #<pr> (the
 listing is incomplete)``. Known limit: a plan dispatched after a cell's check,
 one missing from a listing read seconds after its dispatch, and a re-run of a
@@ -4549,8 +4550,9 @@ and `lost` outputs, which the same rule reads.
   equal to its merge base, a stack and environment listed twice, and a cell that
   lists fewer than three base commits with a count of more. When `detect` did not
   succeed, no behind check runs: the gate is `detect`'s `failure`, no behind cell
-  gets an apply check, and the held comment states a conflict once. A plan reads the tip only when a cell
-  changed. Updating the branch from the base and pushing plans the cells on the
+  gets an apply check, and, when the merge of the base conflicts and the report
+  is that shape, the held comment states the conflict once (§Plan comment). A
+  plan reads the tip only when a cell changed. Updating the branch from the base and pushing plans the cells on the
   merged tree.
 - **Superseded autoplan lines.** On a `shipmate plan` run only, one line per
   earlier autoplan run, ascending run id: `⚪ <n> check(s) from autoplan run

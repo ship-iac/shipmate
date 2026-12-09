@@ -25,9 +25,9 @@ is enforced entirely by GitHub branch protection requiring one aggregate check:
   branch`, the gate stays `pending`, and every pre-merge apply refuses or holds
   it, since its plan was made without main's change. Update the branch from the
   base and push to plan it. The behind check and its `pending` hold need
-  `detect` to succeed: after a failed
-  `detect` the gate is `failure`, no behind cell gets an apply check, and the
-  held plan comment states a conflict.
+  `detect` to succeed: after a failed `detect` the gate is `failure`, no behind
+  cell gets an apply check, and, when the merge of the base conflicts, the held
+  plan comment states the conflict once.
 
 `shipmate / gate` is written on the PR head commit by `scripts/gate-status`,
 through `actions/summary` (the plan run) and `actions/gate-refresh` (the
