@@ -457,25 +457,25 @@ def _delete(repo, locks, run, deadline, spare=None, confirmed=None):
     call deleted. The repository id is read once before any send; its failure raises."""
     if not locks:
         return [], []
-    # Each `_send` sets the same deadline for its own calls.
     with gh_deadline(deadline - clock()):
         _repo_id(repo, run)
-    by_ref = {lock.ref: lock for lock in locks}
-    updates = [
-        {"name": lock.ref, "beforeOid": lock.sha, "afterOid": ZERO, "force": False}
-        for lock in locks
-    ]
-    gone, refused = [], []
-    for i in range(0, len(updates), CHUNK):
-        try:
-            read, deleted = _send(repo, updates[i : i + CHUNK], run, _at_source, deadline, spare)
-        except _Unsent as exc:
-            gone += [by_ref[u["name"]] for u in exc.applied]
-            refused += [(by_ref[u["name"]], exc.why, exc.outcome) for u in exc.left]
-        else:
-            gone += [by_ref[u["name"]] for u in read + deleted]
-            if confirmed is not None:
-                confirmed += [by_ref[u["name"]] for u in deleted]
+        by_ref = {lock.ref: lock for lock in locks}
+        updates = [
+            {"name": lock.ref, "beforeOid": lock.sha, "afterOid": ZERO, "force": False}
+            for lock in locks
+        ]
+        gone, refused = [], []
+        for i in range(0, len(updates), CHUNK):
+            try:
+                chunk = updates[i : i + CHUNK]
+                read, deleted = _send(repo, chunk, run, _at_source, deadline, spare)
+            except _Unsent as exc:
+                gone += [by_ref[u["name"]] for u in exc.applied]
+                refused += [(by_ref[u["name"]], exc.why, exc.outcome) for u in exc.left]
+            else:
+                gone += [by_ref[u["name"]] for u in read + deleted]
+                if confirmed is not None:
+                    confirmed += [by_ref[u["name"]] for u in deleted]
     return gone, refused
 
 
@@ -554,12 +554,12 @@ def _rollback(
         unfreed += [(lock, lock in maybe) for lock in unsent]
         return f"{reason}\n{exc.code}{_unsent(unsent, maybe)}{left if unsent else ''}"
     maybe = [lock for lock in gone if lock not in sure + confirmed and not collided]
-    held = [lock for lock, _, outcome in refused if _maybe_held(lock, outcome, sure)]
-    unfreed += [(lock, lock in held) for lock, *_ in refused]
+    maybe_held = [lock for lock, _, outcome in refused if _maybe_held(lock, outcome, sure)]
+    unfreed += [(lock, lock in maybe_held) for lock, *_ in refused]
     unfreed += [(lock, True) for lock in maybe]
     if not (refused or maybe):
         return str(reason)
-    cleaned = f"{reason}\n{_unreleased(refused, held)}" if refused else str(reason)
+    cleaned = f"{reason}\n{_unreleased(refused, maybe_held)}" if refused else str(reason)
     if maybe:
         refs = ", ".join(lock.ref for lock in maybe)
         cleaned += f"\n::error::{refs} may still be held: no delete call confirmed its release"

@@ -1169,7 +1169,7 @@ def test_a_timed_out_write_is_read_back_and_cleaned(sleeps):
     """A `GhTimeout` on `updateRefs` is read back like a 502 and the create cleaned; no
     `GhTimeout` leaves `acquire`. Mutation: re-raise a `GhTimeout` in `_send_calls` -- the
     read-back is never sent."""
-    timeout = _shipmate.GhTimeout("gh did not answer within 240 s: gh api graphql")
+    timeout = _shipmate.GhTimeout("gh did not answer within 120 s: gh api graphql")
     gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), timeout)
     gh.on(listing("shipmate/locks/dev/"), FAIL).on(dels((AUTH_REF, NEW)), APPLIED)
     with pytest.raises(SystemExit) as exc:
@@ -1177,30 +1177,41 @@ def test_a_timed_out_write_is_read_back_and_cleaned(sleeps):
     assert type(exc.value) is SystemExit
     assert exc.value.code == (
         "::error::could not lock 1 cell(s) of pull request #7: updateRefs failed after 1 send(s): "
-        f"gh did not answer within 240 s: gh api graphql\n{UNREAD}"
+        f"gh did not answer within 120 s: gh api graphql\n{UNREAD}"
     )
     assert gh.drained()
 
 
-def test_a_cleanup_with_no_time_left_names_every_unsure_create(monkeypatch, tmp_path, clock):
-    """The 502 returns at the send deadline (120 s of 180); with no cleanup window past it the
-    deletes cannot start.
-    Mutation: give a never-sent delete the outcome of one read on this run
-    (`REFUSED_READ_ON_THIS_RUN` at the start check) -- neither is named may still be held."""
+def test_a_cleanup_with_no_time_left_names_every_unsure_create(
+    monkeypatch, tmp_path, clock, capsys
+):
+    """One call creates AUTH and PROD behind a 502 that returns at the send deadline (120 s of
+    180); with no cleanup window past it neither delete starts, and both creates are named may
+    still be held in the log and in `refusal`. Mutation: give a never-sent delete the outcome of
+    one read on this run (`REFUSED_READ_ON_THIS_RUN` at the start check) -- neither is named
+    may still be held."""
     monkeypatch.setattr(cl, "WRITE_DEADLINE", 180)
     monkeypatch.setattr(cl, "CLEANUP_DEADLINE", 0)
-    gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF), create(DNS_REF)), BAD_GATEWAY)
-    gh.on(listing("shipmate/locks/dev/"), "[]")
-    run, limits = timed(gh, clock, {5: 120})
-    with pytest.raises(SystemExit):
+    gh = acquire_gh(AUTH, PROD).on(batch(create(AUTH_REF), create(PROD_REF)), BAD_GATEWAY)
+    gh.on(listing("shipmate/locks/dev/"), "[]").on(listing("shipmate/locks/prod/"), "[]")
+    run, _ = timed(gh, clock, {5: 120})
+    with pytest.raises(SystemExit) as exc:
         _shipmate.run_annotated(
-            lambda: _main(monkeypatch, tmp_path, "acquire", run, _cells(AUTH, DNS)),
+            lambda: _main(monkeypatch, tmp_path, "acquire", run, _cells(AUTH, PROD)),
             refusal_output=True,
         )
+    assert exc.value.code == 1
+    assert capsys.readouterr().err == (
+        f"::error::could not lock 2 cell(s) of pull request #7: {WHY_502}\n::error::could not "
+        "release 2 cell lock(s): not sent: the write deadline passed\n"
+        f"::error::{AUTH_REF} of `dev` / `stacks/auth` at {NEW} may still be held\n"
+        f"::error::{PROD_REF} of `prod` / `stacks/auth` at {NEW} may still be held\n"
+        f"::error::{REMEDY}\n"
+    )
     assert github_outputs(tmp_path / "out") == {
         "refusal": f"could not lock 2 cell(s) of pull request #7: {WHY_502}; 2 cell lock(s) left: "
-        f"{AUTH_REF} of `dev` / `stacks/auth` (may still be held), {DNS_REF} of `dev` / "
-        f"`stacks/dns` (may still be held); {REMEDY}"
+        f"{AUTH_REF} of `dev` / `stacks/auth` (may still be held), {PROD_REF} of `prod` / "
+        f"`stacks/auth` (may still be held); {REMEDY}"
     }
     assert (clock.sleeps, gh.drained()) == ([], True)
 
