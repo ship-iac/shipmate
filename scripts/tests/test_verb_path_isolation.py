@@ -366,10 +366,13 @@ def test_the_unlock_detect_publishes_the_queue_and_the_tool_versions():
 
 
 def test_the_unlock_detect_action_hands_its_script_the_queue():
-    """Mutation: point the action's `queue` at `steps.d.outputs.cells` -- red."""
-    assert action_yaml("unlock-detect")["outputs"]["queue"]["value"] == (
-        "${{ steps.d.outputs.queue }}"
-    )
+    """Mutations: point the action's `queue` at `steps.d.outputs.cells`, or `cells` at
+    `steps.d.outputs.queue` -- red."""
+    got = {k: v["value"] for k, v in action_yaml("unlock-detect")["outputs"].items()}
+    assert got == {
+        "cells": "${{ steps.d.outputs.cells }}",
+        "queue": "${{ steps.d.outputs.queue }}",
+    }
 
 
 def test_the_unlock_job_runs_only_with_a_non_empty_queue():

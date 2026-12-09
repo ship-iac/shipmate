@@ -191,8 +191,7 @@ def test_unlock_refuses_a_queue_past_one_environment_variable(monkeypatch, tmp_p
     """The pre-flight reads the queue from one environment variable, which fails at exec past
     its limit with no reason. `waves.oversized`'s own tests pin bytes over characters.
 
-    Mutations: `>=` in the check (the 120,000 case refuses); write the outputs before the check
-    (the output file exists)."""
+    Mutation: write the outputs before the check (the output file exists)."""
     out = _padded_queue(monkeypatch, tmp_path, 120_001)
     with pytest.raises(SystemExit) as exc:
         ud.main()
@@ -205,6 +204,7 @@ def test_unlock_refuses_a_queue_past_one_environment_variable(monkeypatch, tmp_p
 
 
 def test_unlock_writes_a_queue_at_the_limit(monkeypatch, tmp_path):
+    """Mutation: `>=` in the check (this case refuses)."""
     out = _padded_queue(monkeypatch, tmp_path, 120_000)
     ud.main()
     parsed = github_outputs(out)
