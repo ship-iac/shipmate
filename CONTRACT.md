@@ -4110,7 +4110,9 @@ App key and why a pull request's own code cannot reach it.
   is more than 120,000 UTF-8 bytes: the `lock` job reads its cell list, and a
   one-lane run's first stage the whole handoff, from one environment variable:
   `::error::the run's <n> cells make a lock handoff of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`;
-  and when its outputs total more than 500,000 characters:
+  and when its outputs total more than 500,000 characters, which count each
+  level's full rows and its env projection together (a projection adds about
+  46% of its level's full rows):
   `::error::the outputs for <n> cells total <m> characters (> 500000), past what a job's outputs carry; split the change.`
 - The snapshot of a stage's apply-check ids reaches the steps that release and
   complete those checks, each cell's `save` among them, in one environment
