@@ -21,10 +21,6 @@ inputs:
     description: The calling stage's key; refuses unless `waves-json` holds it with at least one cell. Empty where no single stage calls (the `lock` job, unlock's pre-flight).
     required: false
     default: ""
-  counted:
-    description: '"true" refuses a check-run listing that holds fewer rows than its total_count.'
-    required: false
-    default: "false"
 outputs:
   by_wave:
     description: JSON object mapping each stage key snapshotted to the pre-existing apply-check ids of that stage's cells; `{}` for an empty stage. Over 120,000 UTF-8 bytes the step refuses and writes none.
@@ -49,13 +45,10 @@ runs:
         SHIPMATE_APP_ID: ${{ inputs.app-id }}
         SHIPMATE_STAGE_KEY: ${{ inputs.key }}
         SHIPMATE_STAGE: ${{ inputs.stage }}
-        COUNTED: ${{ inputs.counted }}
       run: |
         set -euo pipefail
-        flag=()
-        if [ "$COUNTED" = true ]; then flag=(--counted); fi
-        if ! python3 "$GITHUB_ACTION_PATH/../../scripts/gate-status" checks "$HEAD_SHA" \
-          '.check_runs[]' "${flag[@]}" > "$RUNNER_TEMP/checks.jsonl"; then
+        if ! python3 "$GITHUB_ACTION_PATH/../../scripts/gate-status" app-checks "$HEAD_SHA" \
+          > "$RUNNER_TEMP/checks.jsonl"; then
           msg="could not list the check runs on $HEAD_SHA; the step log names the cause"
           echo "refusal=$msg" >> "$GITHUB_OUTPUT"
           echo "::error::$msg"

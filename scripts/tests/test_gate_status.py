@@ -723,17 +723,56 @@ def test_checks_fails_unannotated_when_the_listing_fails(tmp_path):
 
 
 @bash_only
-def test_checks_refuses_a_malformed_sha_unannotated(tmp_path):
+@pytest.mark.parametrize(
+    "args", [("checks", "A" * 40, ".check_runs[]"), ("app-checks", "A" * 40)], ids=lambda a: a[0]
+)
+def test_checks_refuses_a_malformed_sha_unannotated(tmp_path, args):
     """A degrading site's warning must stay the only annotation on its passing step, a malformed
-    head included. Mutation: drop the `checks` branch in `main` -> `validate_head_sha`'s
-    `::error::` line."""
-    proc, calls = _run(tmp_path, "checks", "A" * 40, ".check_runs[]", checks_jq=".check_runs[]")
+    head included. Mutation: drop `checks` or `app-checks` from the unannotated set in `main` ->
+    that case gets `validate_head_sha`'s `::error::` line."""
+    proc, calls = _run(tmp_path, *args, checks_jq=".check_runs[]")
     assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
         1,
         "",
         f"head SHA must be a 40-char lowercase hex SHA (got: {'A' * 40!r})\n",
         [],
     )
+
+
+@bash_only
+def test_app_checks_writes_the_app_listing_as_utf8_lines(tmp_path):
+    """The bytes are the counted App listing's rows, one JSON object a line, LF-ended, as
+    `checks --counted` wrote them. Mutation: list through `check_runs(..., counted=True)` without
+    `app_id` -> the call list holds the unfiltered page."""
+    proc, calls = _run(tmp_path, "app-checks", SHA, checks=DONE, text=False)
+    assert (proc.returncode, proc.stdout, calls) == (0, DONE.encode("utf-8"), [CHECKS_ARGV])
+
+
+@bash_only
+def test_app_checks_refuses_a_short_listing_and_writes_nothing(tmp_path):
+    """The page counts one more row than it returns: the missing one may be a cell's apply check.
+    Mutation: list through the uncounted `check_runs` projection -> the rows are on stdout."""
+    proc, calls = _run(
+        tmp_path, "app-checks", SHA, checks=DONE, checks_total=3, checks_jq=".check_runs[]"
+    )
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        1,
+        "",
+        (
+            f"::warning::repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID} "
+            "advertised [3] entries and returned 2\n"
+            f"::error::the check-run listing on {SHA} is incomplete\n"
+        ),
+        [CHECKS_ARGV],
+    )
+
+
+@bash_only
+def test_app_checks_refuses_an_extra_argument(tmp_path):
+    """Mutation: give `app-checks` one argument after the sha in `_COMMANDS` -> it lists."""
+    proc, calls = _run(tmp_path, "app-checks", SHA, ".check_runs[]", checks=DONE)
+    assert (proc.returncode, proc.stdout, calls) == (1, "", [])
+    assert proc.stderr.startswith("::error::usage: gate-status "), proc.stderr
 
 
 @bash_only

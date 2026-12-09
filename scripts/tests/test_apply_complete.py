@@ -1642,7 +1642,6 @@ STAGE_COMPLETE = {
                 "key": "${{ inputs.key }}",
                 "stage": "${{ inputs.key }}",
                 **_APP,
-                "counted": "true",
             },
         },
         {

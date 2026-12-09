@@ -11,6 +11,7 @@
     gate-status refresh <sha>                    green the gate once every apply check is done
     gate-status deploy <sha> <detect> <results>  write the post-merge verdict over job results
     gate-status checks <sha> <jq> [--counted]    print one `jq` projection per line of check runs
+    gate-status app-checks <sha>                 print the shipmate App's check runs, one per line
     gate-status moved <sha> <pr>                 print `<pr>`'s live head when it is not `<sha>`
     gate-status replan <sha> <pr>                print that live head when it needs a plan
     gate-status published <sha> <pr>             print the earlier run that published it on `<pr>`
@@ -19,15 +20,15 @@
 The gate is a commit status, not a check-run: a check-run binds to a check-suite and can land in
 a stale one when a commit carries two plan runs, which blocks the merge forever. Every write sets
 `target_url` to this run. Env: `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_SERVER_URL`,
-`GITHUB_RUN_ID`, `SHIPMATE_APP_ID` for `refresh`, and `SHIPMATE_APP_SLUG`, the shipmate App's
-slug, for `newest`, `refuse-newer`, `refresh`, `post`, `end` and `published`: each refuses an
-empty one before any API call, and looks up the id of the App's bot user `<slug>[bot]` once,
-before its first statuses listing; an invocation that lists no statuses makes no lookup. A
-`<sha>` that is not 40 lowercase hex characters is refused before any API call. A failed API
-call exits 1 with an `::error::` line, except in `checks`, `moved`, `replan` and `published`. A
-call that fails transiently retries twice, each retry noted on stderr. A gate write (`post`, `hold`,
-`publishing`, `end`, `refresh`, `deploy`) that GitHub's secondary rate limit refuses also waits
-60 s and retries, noted on stderr, up to three waits per invocation.
+`GITHUB_RUN_ID`, `SHIPMATE_APP_ID` for `refresh` and `app-checks`, and `SHIPMATE_APP_SLUG`, the
+shipmate App's slug, for `newest`, `refuse-newer`, `refresh`, `post`, `end` and `published`:
+each refuses an empty one before any API call, and looks up the id of the App's bot user
+`<slug>[bot]` once, before its first statuses listing; an invocation that lists no statuses makes
+no lookup. A `<sha>` that is not 40 lowercase hex characters is refused before any API call. A
+failed API call exits 1 with an `::error::` line, except in `checks`, `moved`, `replan` and
+`published`. A call that fails transiently retries twice, each retry noted on stderr. A gate
+write (`post`, `hold`, `publishing`, `end`, `refresh`, `deploy`) that GitHub's secondary rate
+limit refuses also waits 60 s and retries, noted on stderr, up to three waits per invocation.
 A hold (`is_hold`) is a `failure` gate or a publish hold: a `pending` gate whose description is
 `PUBLISH_HOLD` naming the run of its `target_url`, which a plan run writes while it publishes.
 `end` turns this run's publish hold `failure` with its description; when the newest gate is
@@ -44,6 +45,8 @@ on any host, and a malformed `<sha>` or a failed listing exits 1 unannotated, a 
 with the command and gh's stderr after any retry notices: a caller that degrades prints its own
 warning, and a fail-closed caller prints its own `::error::`. `--counted` lists through
 `check_runs` counted: a failed or short listing then exits 1 with an `::error::` line.
+`app-checks` writes `_shipmate.app_check_runs`' rows as `checks` writes its lines; a malformed
+`<sha>` exits 1 unannotated, and a failed, short or unreadable listing with an `::error::` line.
 
 `moved` and `replan` read the pull request through `_shipmate.pr_head`. `replan` prints the
 live head when it is not `<sha>`, the pull request is open and not a draft, and no run of the
@@ -417,6 +420,11 @@ def _checks(sha, jq, counted=False):
     sys.stdout.buffer.write(check_runs(_repo(), sha, jq, run=run, counted=counted).encode("utf-8"))
 
 
+def _app_checks(sha):
+    lines, _ = app_check_runs(_repo(), sha, run=run)
+    sys.stdout.buffer.write("".join(line + "\n" for line in lines).encode("utf-8"))
+
+
 def _moved(sha, pr):
     live, _, _ = pr_head(_repo(), pr, run=run)
     if live != sha:
@@ -697,6 +705,7 @@ _COMMANDS = {
     "newest": (0, _newest),
     "refuse-newer": (0, _refuse_newer),
     "checks": (1, _checks),
+    "app-checks": (0, _app_checks),
     "moved": (1, _moved),
     "replan": (1, _replan),
     "published": (1, _published),
@@ -723,7 +732,9 @@ def main(argv):
         raise SystemExit("::error::detect produced no head SHA; deploy cannot gate")
     # Unannotated for these: each caller annotates, as a warning where it degrades.
     validate_head_sha(
-        sha, "head SHA", annotate=cmd not in ("checks", "moved", "replan", "published")
+        sha,
+        "head SHA",
+        annotate=cmd not in ("checks", "app-checks", "moved", "replan", "published"),
     )
     if cmd in ("moved", "replan", "published") and not is_pr_number(args[1]):
         raise SystemExit(f"::error::<pr> must be a pull request number (got: {args[1]!r})")
