@@ -212,7 +212,7 @@ def _label_times_out(*a, **k):
 @pytest.mark.parametrize("label", [_label_fails, _label_times_out], ids=["fails", "times-out"])
 def test_a_failed_label_create_does_not_stop_the_issue_create(monkeypatch, label):
     """The label exists once any sweep has made it, and `gh issue create --label` needs no more.
-    Mutation: call `run` outside the `try` in `_ensure_label` (both raise)."""
+    Mutation: call `run` outside the `suppress` in `_ensure_label` (both raise)."""
     rec = _Recorder()
     monkeypatch.setattr(di, "_run", rec)
     monkeypatch.setattr("subprocess.run", label)
