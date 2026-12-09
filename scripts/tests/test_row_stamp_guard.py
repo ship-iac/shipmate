@@ -1,8 +1,8 @@
 """Every matrix row every detect emits carries all five resolved fields: `role_arn`,
-`cred_region`, `tf_vars`, `config_path` and `env_binding`. Only `tf_vars` reaches a cell action,
-as its `tf-vars` input; `role_arn` and `cred_region` are read by the job's credentials step,
-`env_binding` names the GitHub Environment the job binds, and `config_path` is diagnostic and
-read by nothing (`CONTRACT.md` §Resolution).
+`cred_region`, `tf_vars`, `config_path` and `env_binding`, and its `slug`. Of the five, only
+`tf_vars` reaches a cell action, as its `tf-vars` input; `role_arn` and `cred_region` are read
+by the job's credentials step, `env_binding` names the GitHub Environment the job binds, and
+`config_path` is diagnostic and read by nothing (`CONTRACT.md` §Resolution).
 
 `scripts/env-inject` refuses anything but a JSON object of strings and there is no default
 anywhere on the route, so a row that reaches a cell without `tf_vars` fails that cell -- and one
@@ -101,6 +101,7 @@ def test_the_plan_matrix_resolves_the_plan_tier(monkeypatch, tmp_path):
             "environment": "dev-eu",
             "workload": "",
             **_table("plan"),
+            "slug": "stacks-app",
         }
     ]
 
@@ -118,6 +119,7 @@ def test_the_drift_matrix_resolves_the_plan_tier(monkeypatch, tmp_path):
             "environment": "dev-eu",
             "workload": "",
             **_table("plan"),
+            "slug": "stacks-app",
         }
     ]
 
@@ -142,6 +144,7 @@ def test_the_deploy_rows_resolve_the_apply_tier(monkeypatch, tmp_path):
             "environment": "dev-eu",
             "workload": "",
             **_table("apply"),
+            "slug": "stacks-app",
             "plan_run_id": "123456",
             "plan_sha256": PLAN_SHA,
         }
@@ -162,6 +165,7 @@ def test_the_unlock_rows_resolve_the_apply_tier(monkeypatch, tmp_path):
         "environment": "dev-eu",
         "workload": "app",
         **_table("apply"),
+        "slug": "stacks-app",
     }
 
 
@@ -181,6 +185,7 @@ def test_the_targeted_apply_rows_resolve_the_apply_tier(monkeypatch, tmp_path):
             "environment": "dev-eu",
             "workload": "app",
             **_table("apply"),
+            "slug": "stacks-app",
             "plan_run_id": "42",
             "plan_sha256": PLAN_SHA,
         }
@@ -202,6 +207,7 @@ def test_the_bare_apply_all_rows_resolve_the_apply_tier(monkeypatch, tmp_path):
             "environment": "dev-eu",
             "workload": "",
             **_table("apply"),
+            "slug": "stacks-app",
             "plan_run_id": "123456",
             "plan_sha256": PLAN_SHA,
         }
@@ -228,6 +234,7 @@ def test_a_shared_environment_resolves_the_apply_tier_on_the_plan_path(monkeypat
             "environment": "dev-eu",
             "workload": "",
             **_table("apply"),
+            "slug": "stacks-app",
             "env_binding": "dev-eu",
         }
     ]

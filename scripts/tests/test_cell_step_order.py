@@ -20,7 +20,7 @@ reds here.
 """
 
 import pytest
-from _loader import action_steps
+from _loader import action_steps, action_yaml, bash_only, github_outputs, run_step, step_by
 
 _EXPECTED = {
     "cell-init": [
@@ -86,3 +86,60 @@ def test_each_cell_runs_its_steps_in_the_expected_order(cell):
     `Locate state` and `Restore state` in `cell-init`; move `Inject identity variables` back above
     the pre-apply refusal in `apply-cell`; move that refusal above `Stack slug` in `apply-cell`."""
     assert [s.get("name") for s in action_steps(cell)] == _EXPECTED[cell]
+
+
+#: The `slug` input of each cell action. GitHub does not enforce `required` on a composite
+#: action's input, so the step below refuses an empty one.
+_SLUG_INPUT = {
+    "description": (
+        "The matrix row's `slug`, the stack path with `/` as `-` (`_shipmate.stack_slug`), which "
+        "names the cell's artifacts and state key. Empty, or any character outside "
+        "[A-Za-z0-9._-], refuses."
+    ),
+    "required": True,
+}
+
+_SLUG_STEP = {
+    "name": "Stack slug",
+    "id": "ids",
+    "shell": "bash",
+    "env": {"SLUG": "${{ inputs.slug }}"},
+    "run": (
+        '[[ "$SLUG" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::the slug input is empty or not '
+        'a stack slug"; exit 1; }\n'
+        'echo "slug=$SLUG" >> "$GITHUB_OUTPUT"\n'
+    ),
+}
+
+_SLUG_CELLS = ["apply-cell", "drift-cell", "plan-cell"]
+
+
+@pytest.mark.parametrize("cell", _SLUG_CELLS)
+def test_each_cell_reads_its_slug_input_and_refuses_one_outside_the_charset(cell):
+    """Mutations, in one cell: drop the `slug` input -- red; restore `tr / -` on `$STACK` --
+    red; drop the charset check -- red."""
+    assert (action_yaml(cell)["inputs"].get("slug"), step_by(cell, name="Stack slug")) == (
+        _SLUG_INPUT,
+        _SLUG_STEP,
+    )
+
+
+@bash_only
+@pytest.mark.parametrize("cell", _SLUG_CELLS)
+@pytest.mark.parametrize(
+    ("slug", "rc", "stdout", "outputs"),
+    [
+        ("stacks-app", 0, "", {"slug": "stacks-app"}),
+        ("", 1, "::error::the slug input is empty or not a stack slug\n", {}),
+        ("stacks/app", 1, "::error::the slug input is empty or not a stack slug\n", {}),
+    ],
+    ids=["slug", "empty", "slash"],
+)
+def test_the_slug_step_refuses_an_empty_input(tmp_path, cell, slug, rc, stdout, outputs):
+    """The step body run under bash. Mutation: drop the charset check -- the empty and slash
+    cases write an output, red."""
+    out = tmp_path / "out"
+    out.write_text("", encoding="utf-8")
+    body = step_by(cell, name="Stack slug")["run"]
+    r = run_step(tmp_path, body, {"SLUG": slug, "GITHUB_OUTPUT": str(out)})
+    assert (r.returncode, r.stdout, github_outputs(out)) == (rc, stdout, outputs)

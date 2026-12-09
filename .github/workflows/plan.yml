@@ -247,6 +247,7 @@ jobs:
           github-vars: ${{ toJSON(vars) }}
           consumer-secrets: ${{ secrets.SHIPMATE_SECRETS }}
           stack: ${{ matrix.stack }}
+          slug: ${{ matrix.slug }}
           env: ${{ matrix.environment }}
           expected-head: ${{ needs.facts.outputs.head-sha }}
           encryption-key: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}

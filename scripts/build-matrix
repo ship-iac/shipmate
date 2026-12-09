@@ -29,6 +29,7 @@ from _shipmate import (
     one_line,
     run,
     run_annotated,
+    stack_slug,
     write_outputs,
 )
 
@@ -86,7 +87,7 @@ def guard_slug_collisions(cells):
         by_slug = {}
         for c in cells:
             if c["environment"] == env:
-                by_slug.setdefault(c["stack"].replace("/", "-"), set()).add(c["stack"])
+                by_slug.setdefault(stack_slug(c["stack"]), set()).add(c["stack"])
         for slug, paths in sorted(by_slug.items()):
             if len(paths) > 1:
                 raise SystemExit(
@@ -836,7 +837,8 @@ def stamp_rows(cells, table, tier):
     """Stamp each row with what the table resolves for it, or `SystemExit`.
 
     `tier` is the calling detect's path (`plan` or `apply`) and is always passed
-    explicitly: one call site serves both tiers, so nothing may infer it. Applied at each
+    explicitly: one call site serves both tiers, so nothing may infer it. Each row also gains
+    `slug`, `stack_slug` of its stack, which the cell actions read. Applied at each
     site that emits rows rather than inside `full_tree`, which stays pure and
     unit-testable. `test_row_stamp_guard.py` pins each site.
 
@@ -845,7 +847,12 @@ def stamp_rows(cells, table, tier):
     an empty one, so the cell would run outside every environment control.
     """
     rows = [
-        {**cell, **ec.resolve(table, cell["environment"], tier, cell["workload"])} for cell in cells
+        {
+            **cell,
+            **ec.resolve(table, cell["environment"], tier, cell["workload"]),
+            "slug": stack_slug(cell["stack"]),
+        }
+        for cell in cells
     ]
     for row in rows:
         binding = row.get("env_binding")

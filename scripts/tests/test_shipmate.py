@@ -15,6 +15,7 @@ from _shipmate import (
     PLAN_CELL_SKEW,
     GhTimeout,
     Refused,
+    _load,
     _run,
     approval_rules,
     cell_names,
@@ -44,6 +45,7 @@ from _shipmate import (
     run,
     run_annotated,
     selected_stage,
+    stack_slug,
     status_text,
     utf8_output,
     validate_head_sha,
@@ -1494,3 +1496,28 @@ def test_selected_stage_keeps_an_empty_stage_other_than_the_calling_one():
     assert selected_stage(json.dumps(_LEVEL), "", "") == _LEVEL
     assert selected_stage(json.dumps(_LEVEL), "", "L0-W1") == _LEVEL
     assert selected_stage(json.dumps(_LEVEL), "L0-W1", "L0-W1") == {"L0-W1": _LEVEL["L0-W1"]}
+
+
+@pytest.mark.parametrize(
+    ("stack", "slug"),
+    [("stacks/app/eu", "stacks-app-eu"), ("stacks/app", "stacks-app"), (".", ".")],
+)
+def test_stack_slug_turns_each_slash_into_a_dash(stack, slug):
+    """Mutation: `replace("/", "_")` -- red."""
+    assert stack_slug(stack) == slug
+
+
+def test_the_artifact_and_state_names_build_from_the_stack_slug():
+    """The plan artifact, the state key prefix and `state-handoff`'s artifact name. Mutation:
+    `replace("/", "_")` -- red."""
+    slug = stack_slug("stacks/app")
+    found = (
+        f"plan.dev-eu.{slug}",
+        f"state/{slug}/dev-eu/",
+        _load("state-handoff").artifact_name("dev-eu", slug, 1),
+    )
+    assert found == (
+        "plan.dev-eu.stacks-app",
+        "state/stacks-app/dev-eu/",
+        "state.dev-eu.stacks-app.1",
+    )

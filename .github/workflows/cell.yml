@@ -107,6 +107,7 @@ jobs:
           github-vars: ${{ toJSON(vars) }}
           consumer-secrets: ${{ secrets.SHIPMATE_SECRETS }}
           stack: ${{ inputs.stack }}
+          slug: ${{ fromJSON(inputs.cell).slug }}
           env: ${{ inputs.environment }}
           plan-run-id: ${{ fromJSON(inputs.cell).plan_run_id }}
           plan-sha256: ${{ fromJSON(inputs.cell).plan_sha256 }}

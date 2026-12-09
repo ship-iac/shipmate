@@ -1020,6 +1020,7 @@ def test_a_plan_passes_when_only_one_end_of_the_inverted_edge_changed(monkeypatc
                     "tf_vars": {},
                     "config_path": "plan",
                     "env_binding": "dev-eu-plan",
+                    "slug": "stacks-platform",
                 }
             ]
         }
@@ -2126,6 +2127,7 @@ def test_a_cell_the_table_no_longer_lists_stamps_with_no_role():
             "tf_vars": {},
             "config_path": "apply",
             "env_binding": "dev-eu-apply",
+            "slug": "stacks-db",
         }
     ]
 

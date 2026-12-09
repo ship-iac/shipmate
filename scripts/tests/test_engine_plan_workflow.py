@@ -173,13 +173,15 @@ def test_the_cell_passes_this_whole_with_block():
     than as an error. plan-cell refuses an empty `expected-head` and an empty
     `encryption-key`, but only once a run reaches the cell.
 
-    Mutations: `encryption-key` deleted, and `expected-head: ${{ github.sha }}`.
+    Mutations: `encryption-key` deleted, `expected-head: ${{ github.sha }}`, and `slug`
+    deleted.
     """
     assert step_using(WF, "plan", "actions/plan-cell")["with"] == {
         "tf-vars": "${{ toJSON(matrix.tf_vars) }}",
         "github-vars": "${{ toJSON(vars) }}",
         "consumer-secrets": "${{ secrets.SHIPMATE_SECRETS }}",
         "stack": "${{ matrix.stack }}",
+        "slug": "${{ matrix.slug }}",
         "env": "${{ matrix.environment }}",
         "expected-head": "${{ needs.facts.outputs.head-sha }}",
         "encryption-key": "${{ secrets.SHIPMATE_ENCRYPTION_KEY }}",

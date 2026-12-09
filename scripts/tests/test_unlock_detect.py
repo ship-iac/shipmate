@@ -115,6 +115,7 @@ def test_unlock_queue_is_the_pending_cells_of_the_target_env(monkeypatch, tmp_pa
             "tf_vars": {},
             "config_path": "apply",
             "env_binding": "dev-eu-apply",
+            "slug": "stacks-app",
         },
     ]
 
@@ -252,6 +253,7 @@ def test_unlock_is_not_capped_by_the_whole_tree_matrix_limit(monkeypatch, tmp_pa
             "tf_vars": {},
             "config_path": "apply",
             "env_binding": "dev-eu-apply",
+            "slug": "stacks-app",
         }
     ]
 
@@ -434,6 +436,7 @@ def test_unlock_tolerates_an_untagged_stack_elsewhere_in_the_tree(monkeypatch, t
             "tf_vars": {},
             "config_path": "apply",
             "env_binding": "dev-eu-apply",
+            "slug": "stacks-app",
         }
     ]
 
@@ -464,6 +467,7 @@ def test_unlock_tolerates_an_unusable_env_tag_elsewhere_in_the_tree(monkeypatch,
             "tf_vars": {},
             "config_path": "apply",
             "env_binding": "dev-eu-apply",
+            "slug": "stacks-app",
         }
     ]
 
@@ -522,5 +526,6 @@ def test_unlock_ignores_two_workload_tags_on_a_stack_outside_the_queue(monkeypat
             "tf_vars": {},
             "config_path": "apply",
             "env_binding": "dev-eu-apply",
+            "slug": "stacks-app",
         }
     ]

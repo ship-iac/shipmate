@@ -79,7 +79,18 @@ def test_the_plan_matrix_refuses_over_the_stamped_cells(monkeypatch, tmp_path):
     calls = _spy(monkeypatch, tbm.bm)
     tbm._run_main(monkeypatch, tmp_path, trs._PLAN_ENV, head_sha="cafe1234", table=trs._TABLE)
     assert calls == [
-        ([{"stack": "stacks/app", "environment": "dev-eu", "workload": "", **_PLAN}], trs._TABLE)
+        (
+            [
+                {
+                    "stack": "stacks/app",
+                    "environment": "dev-eu",
+                    "workload": "",
+                    **_PLAN,
+                    "slug": "stacks-app",
+                }
+            ],
+            trs._TABLE,
+        )
     ]
 
 
@@ -90,7 +101,18 @@ def test_the_drift_matrix_refuses_over_the_stamped_cells(monkeypatch, tmp_path):
     calls = _spy(monkeypatch, tbm.bm)
     tbm._run_main(monkeypatch, tmp_path, trs._DRIFT_ENV, table=trs._TABLE)
     assert calls == [
-        ([{"stack": "stacks/app", "environment": "dev-eu", "workload": "", **_PLAN}], trs._TABLE)
+        (
+            [
+                {
+                    "stack": "stacks/app",
+                    "environment": "dev-eu",
+                    "workload": "",
+                    **_PLAN,
+                    "slug": "stacks-app",
+                }
+            ],
+            trs._TABLE,
+        )
     ]
 
 
@@ -114,6 +136,7 @@ def test_the_deploy_refuses_over_the_pending_cells_only(monkeypatch, tmp_path):
                     "environment": "dev-eu",
                     "workload": "",
                     **_APPLY,
+                    "slug": "stacks-app",
                     "plan_run_id": "123456",
                     "plan_sha256": PLAN_SHA,
                 }
@@ -143,6 +166,7 @@ def test_the_targeted_apply_refuses_over_the_pending_cells_only(monkeypatch, tmp
                     "environment": "dev-eu",
                     "workload": "app",
                     **_APPLY,
+                    "slug": "stacks-app",
                     "plan_run_id": "42",
                     "plan_sha256": PLAN_SHA,
                 }
@@ -172,7 +196,15 @@ def test_the_unlock_refuses_over_the_queue_only(monkeypatch, tmp_path):
     tud.ud.main()
     assert calls == [
         (
-            [{"stack": "stacks/app", "environment": "dev-eu", "workload": "app", **_APPLY}],
+            [
+                {
+                    "stack": "stacks/app",
+                    "environment": "dev-eu",
+                    "workload": "app",
+                    **_APPLY,
+                    "slug": "stacks-app",
+                }
+            ],
             trs._TABLE,
         )
     ]
@@ -201,6 +233,7 @@ def test_the_bare_apply_refuses_over_the_runnable_cells_only(monkeypatch, tmp_pa
                     "environment": "dev-eu",
                     "workload": "",
                     **_APPLY,
+                    "slug": "stacks-app",
                     "plan_run_id": "123456",
                     "plan_sha256": PLAN_SHA,
                 }

@@ -63,7 +63,7 @@ inputs:
     default: ""
 outputs:
   matrix:
-    description: 'JSON {"include":[{stack,environment,workload,role_arn,cred_region,tf_vars,config_path,env_binding},...]} for the plan matrix; a behind cell (`behind`) is not in it.'
+    description: 'JSON {"include":[{stack,environment,workload,role_arn,cred_region,tf_vars,config_path,env_binding,slug},...]} for the plan matrix; a behind cell (`behind`) is not in it.'
     value: ${{ steps.build.outputs.matrix }}
   empty:
     description: '"true" when the plan matrix has no cell: no stack changed in any environment, or every changed cell is behind.'
