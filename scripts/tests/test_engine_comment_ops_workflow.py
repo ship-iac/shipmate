@@ -45,6 +45,11 @@ def test_only_human_pull_request_comments_naming_shipmate_are_handled():
     )
 
 
+def test_the_ops_job_stops_at_30_minutes():
+    """Mutations: drop `timeout-minutes`; set it to 5."""
+    assert workflow_jobs(WF)["ops"]["timeout-minutes"] == 30
+
+
 def test_the_dispatch_step_runs_only_when_the_guard_authorized():
     """Mutation: delete the dispatch step's `if:`, or change `'true'` to `'false'`."""
     assert (

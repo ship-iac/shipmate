@@ -13,6 +13,7 @@ EXPECTED_SUMMARY = {
     "needs": ["detect", "waves"],
     "if": "always()",
     "runs-on": "ubuntu-slim",
+    "timeout-minutes": 15,
     "concurrency": {
         "group": "shipmate-gate-${{ needs.detect.outputs.head_sha || github.run_id }}",
         "cancel-in-progress": False,

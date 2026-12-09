@@ -11,9 +11,10 @@ on:
 permissions: {}
 jobs:
   release:
-    # Its API calls grow with the pull request's locked cells; an `ubuntu-slim` job stops at
-    # 15 minutes.
+    # Its API calls grow with the pull request's locked cells, so it runs on the consumer runner;
+    # `timeout-minutes` bounds a hang.
     runs-on: ${{ inputs.runs_on }}
+    timeout-minutes: 30
     environment: { name: shipmate-engine, deployment: false }
     permissions: {}
     steps:

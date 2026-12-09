@@ -243,6 +243,7 @@ _ONE_STAGE = "${{ !inputs.first && inputs.key || '' }}"
 STAGE_ENTRY = {
     "runs-on": "${{ inputs.lock != '' && inputs.lock != 'lock-job' && inputs.runs_on"
     " || 'ubuntu-slim' }}",
+    "timeout-minutes": 30,
     "permissions": {"actions": "read", "checks": "read"},
     "environment": ENGINE_ENVIRONMENT,
     "outputs": {

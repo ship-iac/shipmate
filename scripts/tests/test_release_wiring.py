@@ -28,6 +28,7 @@ RELEASE_WORKFLOW = {
     "jobs": {
         "release": {
             "runs-on": "${{ inputs.runs_on }}",
+            "timeout-minutes": 30,
             "environment": ENGINE_ENVIRONMENT,
             "permissions": {},
             "steps": [
