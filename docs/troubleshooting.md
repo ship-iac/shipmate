@@ -1111,9 +1111,12 @@ every one after a `detect` that refused over another pull request's lock, so a
 re-run releases what the failed one owed, whatever else it re-applies.
 When the warning says the listing runs past 50 pages (more than 4,999 App
 check runs on the merged head), every re-run refuses the same way, because the
-merged head does not change: comment `shipmate unlock <env> --evict` on a pull
-request that changes the held cells, once for each environment of a held cell. A failed
-mint names its cause; when the App lacks `contents: write`, or the installation
+merged head does not change. Comment `shipmate unlock <env> --evict`
+([A cell is `locked by #<n>`](#a-cell-is-locked-by-n)) once for each environment
+of a held cell, on a pull request that planned the held cells: each needs a
+pending apply check on its head whose plan is not behind its base, and the
+eviction refuses while a run of the merged pull request that may still apply is
+live. A failed mint names its cause; when the App lacks `contents: write`, or the installation
 has not accepted it, see [`github-app.md`](github-app.md) §Re-approve after
 permission changes.
 
@@ -1128,9 +1131,9 @@ merged or closed.
   `... holds a row that is not the shipmate App's or has no valid id, name, status or
   conclusion`) fails before any delete and keeps every lock; so does one that
   cannot read the pull request's state. A listing that runs past 50 pages refuses
-  every re-run: comment `shipmate unlock <env> --evict` on a pull request that
-  changes the held cells, once for each environment of a held cell. A job stopped at its timeout is §A lock
-  job timed out.
+  every re-run: release the locks with `--evict` as in [The deploy's `summary`
+  failed releasing cell locks](#the-deploys-summary-failed-releasing-cell-locks).
+  A job stopped at its timeout is §A lock job timed out.
 - **#<n>'s close started no run.** The file's `pull_request_target` types lack
   `closed`; `shipmate doctor` warns that the `pull_request_target` types are not the
   published ones. A merge
@@ -1173,12 +1176,13 @@ one call, 900 for a paginated read, 480 for an artifact download, and less
 under a shared deadline, which cuts each call to the time left in it, rounded
 up to whole seconds: a cell-lock phase ([`../CONTRACT.md`](../CONTRACT.md)
 §Cell locks), `shipmate doctor`'s 600 s download budget, and `state-save`'s
-480 s archive deadline. A call with no time left is not started:
+480 s archive deadline, whose first attempt may spend all of it, so a stalled
+archive download gets no retry. A call with no time left is not started:
 `not sent: no time left before the deadline: <command>`.
 
-- A read that timed out is retried like a server error, up to three attempts in
-  all, when the step retries its reads; the last timeout fails the step as any
-  failed read would. Re-run the job, or comment the command again.
+- A call that timed out is retried like a server error, up to three attempts in
+  all, wherever the engine retries that call, writes included; the last timeout
+  fails the step as any failed call would. Re-run the job, or comment the command again.
 - A cell-lock write that timed out may have landed: the refs are read back and
   decided by what they hold (§`could not lock <n> cell(s) of pull request
   #<pr>: updateRefs failed after <k> send(s): ...`).
