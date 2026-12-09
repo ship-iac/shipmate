@@ -6,6 +6,7 @@ import re
 import sys
 import time
 
+import _shipmate
 import pytest
 from _detect_fixtures import forbid_shared_runner
 from _loader import ENGINE, SCRIPTS, jsonl, load_script
@@ -2373,7 +2374,7 @@ def _run_check_ids(monkeypatch, tmp_path, answers, timeouts=None):
         key = tuple(args)
         calls.append((key, os.environ.get("GH_TOKEN")))
         if timeouts is not None:
-            timeouts[key] = timeout
+            timeouts[key] = _shipmate.gh_timeout(args, timeout)
         answer = answers.get(key, "" if key[:3] == ("gh", "run", "download") else _Unexpected(key))
         if isinstance(answer, BaseException):
             raise answer
@@ -2681,7 +2682,7 @@ _ARTIFACTS = {
 }
 
 
-def _download_cells(monkeypatch, tmp_path, undownloadable=(), extra=(), timeouts=None):
+def _download_cells(monkeypatch, tmp_path, undownloadable=(), extra=(), timeouts=None, now=None):
     """(surviving summaries, plan_run_ids) after check-ids mode, with `gh run download` faked to
     extract `_ARTIFACTS[rid]` into `-D`, or to fail for a run in `undownloadable`.
 
@@ -2689,6 +2690,8 @@ def _download_cells(monkeypatch, tmp_path, undownloadable=(), extra=(), timeouts
     keyed on the artifact name would collapse two runs' copies of one cell into one."""
 
     def download(argv):
+        if now is not None:
+            now[0] += 500
         rid, target = argv[3], tmp_path / argv[-1]
         if rid in undownloadable:
             raise SystemExit(f"command failed (1): gh run download {rid}")
@@ -2747,6 +2750,16 @@ def test_each_plan_runs_summaries_download_gets_the_artifact_bound(monkeypatch, 
     _download_cells(monkeypatch, tmp_path, timeouts=timeouts)
     downloads = {k: v for k, v in timeouts.items() if k[:3] == ("gh", "run", "download")}
     assert downloads == {_download_argv("1281"): 480, _download_argv("1290"): 480}
+
+
+def test_the_summaries_downloads_share_one_budget(monkeypatch, tmp_path):
+    """Each download takes 500 s of a fake clock: the second starts with 100 s of
+    `DOWNLOAD_BUDGET` left. Mutation: drop the shared `gh_deadline` -- the second gets 480."""
+    now, timeouts = [0], {}
+    monkeypatch.setattr(_shipmate, "_clock", lambda: now[0])
+    _download_cells(monkeypatch, tmp_path, timeouts=timeouts, now=now)
+    downloads = {k: v for k, v in timeouts.items() if k[:3] == ("gh", "run", "download")}
+    assert downloads == {_download_argv("1281"): 480, _download_argv("1290"): 100}
 
 
 def test_a_run_whose_summaries_cannot_be_downloaded_is_a_warning_not_a_failure(

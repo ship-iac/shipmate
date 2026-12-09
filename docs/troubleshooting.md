@@ -1176,8 +1176,10 @@ up to whole seconds ([`../CONTRACT.md`](../CONTRACT.md)
   (§`dispatching its workflow failed with a server or network error, so a run
   may have started`).
 - `shipmate doctor` downloads each plan run's cell summaries in one
-  `gh run download` call, every matching artifact of the run at once. On a
-  head with many cells it can run past 480 s; doctor then degrades with
+  `gh run download` call, every matching artifact of the run at once. Each
+  call is bounded at 480 s and all of them together at 600 s, which leaves the
+  `ops` job time to post the report. On a head with many cells a call can run
+  past its bound; doctor then degrades with
   `the cell summaries of plan run <run> could not be downloaded; doctor's
   environment probes may be incomplete` and reports the rest. Comment
   `shipmate doctor` again; a repeat timeout on the same head is the call's

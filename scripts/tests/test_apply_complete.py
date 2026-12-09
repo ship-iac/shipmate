@@ -963,8 +963,8 @@ class _JobsRun:
 def test_list_jobs_keeps_runs_paginated_bound(monkeypatch, capsys):
     """The listing gets `run`'s 220 s paginated bound, so a hang ends well inside the
     15-minute `ubuntu-slim` `complete` job. The stub tests below run in a subprocess and cannot
-    see the timeout. Mutation: pass `timeout=GH_TIMEOUT + PAGE_TIMEOUT * JOB_PAGES` again (the
-    double reads 900)."""
+    see the timeout. Mutation: pass `timeout=900` to the listing's `run` (the double reads
+    900)."""
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
     monkeypatch.setenv("GITHUB_RUN_ID", "999")
     double = _JobsRun()

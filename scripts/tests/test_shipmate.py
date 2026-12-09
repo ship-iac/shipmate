@@ -1389,6 +1389,19 @@ def test_a_deadline_left_by_an_exception_restores_the_outer_one(monkeypatch):
         assert gh_timeout(["gh", "api", "x"]) == 10
 
 
+def test_retried_re_raises_the_failure_when_too_little_time_is_left_to_retry(monkeypatch, sleeps):
+    """A 502 at 3 s before the deadline: a retry after the 2 s sleep would have 1 s, less than
+    `MIN_RETRY_CALL`, so the 502 itself re-raises. Mutation: check only the sleep against the
+    deadline (`_past_deadline(delay)`) -- the retry is called and returns `x`."""
+    now = [0]
+    _clock_at(monkeypatch, now)
+    calls, call = _failing(_BAD_GATEWAY)
+    with gh_deadline(10), pytest.raises(SystemExit) as exc:
+        now[0] = 7
+        retried(call)
+    assert (exc.value.code, len(calls), sleeps) == (_BAD_GATEWAY, 1, [])
+
+
 def test_a_rate_limit_wait_past_the_deadline_is_not_taken(monkeypatch, sleeps):
     """A 60 s wait does not fit a 30 s deadline: nothing is spent or slept and the write
     re-raises. Mutations: drop the deadline check in `rate_limit_wait` (a 60 s sleep); check it

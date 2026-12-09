@@ -278,6 +278,9 @@ TRANSIENT = re.compile(
 )
 #: The sleeps before the second and third attempts.
 RETRY_DELAYS = (2, 5)
+#: Seconds a retry must have left before the ambient deadline: a call started with less fails
+#: `not sent` or times out at once, and that text would hide the failure being retried.
+MIN_RETRY_CALL = 5
 _sleep = time.sleep
 
 
@@ -309,14 +312,15 @@ def retried(call, before_retry=None):
     """`call()`, called again after each `RETRY_DELAYS` sleep while it raises a transient
     `SystemExit` (`is_transient`), each retry noted (`note_retry`). `before_retry`, when given,
     runs after each sleep and may raise to stop. Any other `SystemExit` re-raises at once; the
-    third transient one re-raises unchanged, as does one whose sleep would pass the ambient
-    deadline (`gh_deadline`). A write can land and still fail, so a retried write can overwrite
-    what another run wrote since; a caller that must not passes `before_retry`."""
+    third transient one re-raises unchanged, as does one whose sleep would leave less than
+    `MIN_RETRY_CALL` seconds before the ambient deadline (`gh_deadline`). A write can land and
+    still fail, so a retried write can overwrite what another run wrote since; a caller that
+    must not passes `before_retry`."""
     for delay in RETRY_DELAYS:
         try:
             return call()
         except SystemExit as e:
-            if not is_transient(e) or _past_deadline(delay):
+            if not is_transient(e) or _past_deadline(delay + MIN_RETRY_CALL):
                 raise
             note_retry(e)
         _sleep(delay)
