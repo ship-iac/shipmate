@@ -5432,8 +5432,24 @@ def test_verify_auto_refuses_a_live_newer_shipmate_plan_run(monkeypatch, tmp_pat
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
         f"::error::{WHERE} shipmate plan run {NEWER} of this pull request is {status} and newer "
         f"than plan run {RUN}, which this auto apply applies; wait for it to finish, review its "
-        "plan, then comment `shipmate apply`"
+        "plan if it published one, then comment `shipmate apply`; if it published none, comment "
+        "`shipmate plan`"
     )
+
+
+def test_verify_auto_words_the_newer_plan_refusal_with_apply_gates_text(monkeypatch, tmp_path):
+    """Mutation: word the clause inline in place of `ag.newer_plan_text` (the marker is
+    missing and nothing is recorded)."""
+    seen = []
+
+    def text(newer, plan_run):
+        seen.append((newer, plan_run))
+        return "MARKER"
+
+    monkeypatch.setattr(cl.ag, "newer_plan_text", text)
+    gh = _newer_gh(_plans(dispatched_plan(NEWER, str(PR))))
+    assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == f"::error::{WHERE} MARKER"
+    assert [(n["id"], r) for n, r in seen] == [(NEWER, RUN)]
 
 
 @pytest.mark.parametrize("conclusion", ["success", "failure"])
@@ -5447,7 +5463,8 @@ def test_verify_auto_refuses_a_newer_plan_that_planned_since_detect(
     gh = _newer_gh(_plans(plan)).on(NEWER_JOBS, plan_jobs(NEWER))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
         f"::error::{WHERE} shipmate plan run {NEWER} of this pull request planned after plan run "
-        f"{RUN}, which this auto apply applies; review its plan, then comment `shipmate apply`"
+        f"{RUN}, which this auto apply applies; review its plan if it published one, then comment "
+        "`shipmate apply`; if it published none, comment `shipmate plan`"
     )
 
 
@@ -5528,15 +5545,17 @@ BETWEEN = "2026-11-15T23:00:00Z"
             dispatched_plan(NEWER, str(PR), created_at=BETWEEN, run_attempt=2),
             None,
             f"shipmate plan run {NEWER} of this pull request is in progress and newer than plan "
-            f"run {RUN}, which this auto apply applies; wait for it to finish, review its plan, "
-            "then comment `shipmate apply`",
+            f"run {RUN}, which this auto apply applies; wait for it to finish, review its plan if "
+            "it published one, then comment `shipmate apply`; if it published none, comment "
+            "`shipmate plan`",
             id="re-run-live",
         ),
         pytest.param(
             dispatched_plan(NEWER, str(PR), status="completed", created_at=BETWEEN, run_attempt=2),
             plan_jobs(NEWER, attempt=2),
             f"shipmate plan run {NEWER} of this pull request planned after plan run {RUN}, which "
-            "this auto apply applies; review its plan, then comment `shipmate apply`",
+            "this auto apply applies; review its plan if it published one, then comment "
+            "`shipmate apply`; if it published none, comment `shipmate plan`",
             id="re-run-planned",
         ),
     ],

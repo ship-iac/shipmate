@@ -862,16 +862,7 @@ def _newer_plan_text(run_id, cause, newer):
             "the shipmate plan runs of this pull request could not all be listed, so a newer one "
             "may exist. " + _AUTO_REMEDY
         )
-    status = status_text(newer.get("status"))
-    if status == "completed":
-        return (
-            f"shipmate plan run {newer['id']} of this pull request planned after plan run "
-            f"{run_id}. Review its plan, then comment `shipmate apply`."
-        )
-    return (
-        f"shipmate plan run {newer['id']} of this pull request is {status} and newer than plan "
-        f"run {run_id}. Wait for it to finish, review its plan, then comment `shipmate apply`."
-    )
+    return ag.newer_plan_text(newer, run_id) + "."
 
 
 def _malformed(what, e):
