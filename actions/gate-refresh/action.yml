@@ -1,8 +1,8 @@
 name: shipmate gate-refresh
 description: >-
   Write the shipmate / gate commit status on a head through scripts/gate-status: green it once
-  every apply check is done, write a deploy run's verdict, write a hold, or turn this run's
-  `pending` publish hold `failure`.
+  every apply check is done, write a deploy run's verdict over the apply checks its detect bound
+  (`mode: deploy`), write a hold, or turn this run's `pending` publish hold `failure`.
 inputs:
   head-sha:
     description: PR head SHA carrying the apply checks and the gate.
@@ -13,18 +13,37 @@ inputs:
   private-key:
     description: shipmate App private key (from the shipmate-engine environment secret).
     required: true
-  deploy-results:
+  mode:
     description: >-
-      A deploy run's comma-separated job results. This or detect-result selects the post-merge
-      verdict instead of a refresh; neither may be set with hold-description or end-description.
-      Without detect-result the verdict is always `failure`.
+      `deploy` writes a deploy run's post-merge verdict instead of a refresh, and may not be set
+      with hold-description or end-description; any other non-empty value refuses. Empty:
+      hold-description or end-description selects the write, else a refresh.
     required: false
     default: ""
   detect-result:
     description: >-
-      The deploy run's `detect` job result. This or deploy-results selects the post-merge verdict.
-      A non-empty value other than `success` writes `failure`: detect stopped, so nothing applied.
-      An empty value also writes `failure`, naming the missing input.
+      Read only with `mode: deploy`: the deploy run's `detect` job result. A value other than
+      `success`, empty included, writes `failure`: detect stopped, so nothing applied.
+    required: false
+    default: ""
+  waves-result:
+    description: >-
+      Read only with `mode: deploy`: the deploy run's `waves` job result. A value that is not a
+      job result, `failure` or `cancelled` writes `failure`, and so does `skipped` with apply
+      checks bound.
+    required: false
+    default: ""
+  deploy-expected:
+    description: >-
+      Read only with `mode: deploy`: the JSON list of apply check ids detect bound. The verdict
+      is `success` only when each is completed `success` or `neutral` on the head; an
+      unreadable list or listing writes `failure`.
+    required: false
+    default: ""
+  deploy-count:
+    description: >-
+      Read only with `mode: deploy`: the number of ids in deploy-expected, in decimal; any other
+      value writes `failure`.
     required: false
     default: ""
   hold-description:
@@ -63,28 +82,38 @@ runs:
         GH_TOKEN: ${{ steps.token.outputs.token }}
         HEAD_SHA: ${{ inputs.head-sha }}
         SHIPMATE_APP_ID: ${{ inputs.app-id }}
-        DEPLOY_RESULTS: ${{ inputs.deploy-results }}
+        MODE: ${{ inputs.mode }}
         DETECT_RESULT: ${{ inputs.detect-result }}
+        WAVES_RESULT: ${{ inputs.waves-result }}
+        DEPLOY_EXPECTED: ${{ inputs.deploy-expected }}
+        DEPLOY_COUNT: ${{ inputs.deploy-count }}
         HOLD_DESCRIPTION: ${{ inputs.hold-description }}
         END_DESCRIPTION: ${{ inputs.end-description }}
         SHIPMATE_APP_SLUG: ${{ steps.token.outputs.app-slug }}
       run: |
         set -euo pipefail
         gate_status="$GITHUB_ACTION_PATH/../../scripts/gate-status"
+        deploy_inputs="$DETECT_RESULT$WAVES_RESULT$DEPLOY_EXPECTED$DEPLOY_COUNT"
         if [ -n "$END_DESCRIPTION" ]; then
-          if [ -n "$HOLD_DESCRIPTION$DEPLOY_RESULTS$DETECT_RESULT" ]; then
-            echo "::error::end-description cannot be set with hold-description, deploy-results or detect-result"
+          if [ -n "$HOLD_DESCRIPTION$MODE$deploy_inputs" ]; then
+            echo "::error::end-description cannot be set with hold-description, mode, detect-result, waves-result, deploy-expected or deploy-count"
             exit 1
           fi
           python3 "$gate_status" end "$HEAD_SHA" "$END_DESCRIPTION"
         elif [ -n "$HOLD_DESCRIPTION" ]; then
-          if [ -n "$DEPLOY_RESULTS$DETECT_RESULT" ]; then
-            echo "::error::hold-description cannot be set with deploy-results or detect-result"
+          if [ -n "$MODE$deploy_inputs" ]; then
+            echo "::error::hold-description cannot be set with mode, detect-result, waves-result, deploy-expected or deploy-count"
             exit 1
           fi
           python3 "$gate_status" hold "$HEAD_SHA" "$HOLD_DESCRIPTION"
-        elif [ -n "$DEPLOY_RESULTS$DETECT_RESULT" ]; then
-          python3 "$gate_status" deploy "$HEAD_SHA" "$DETECT_RESULT" "$DEPLOY_RESULTS"
+        elif [ "$MODE" = deploy ]; then
+          python3 "$gate_status" deploy "$HEAD_SHA" "$DETECT_RESULT" "$WAVES_RESULT" "$DEPLOY_EXPECTED" "$DEPLOY_COUNT"
+        elif [ -n "$MODE" ]; then
+          echo "::error::mode must be deploy or empty"
+          exit 1
+        elif [ -n "$deploy_inputs" ]; then
+          echo "::error::detect-result, waves-result, deploy-expected and deploy-count are read only with mode: deploy"
+          exit 1
         else
           rc=0
           out=$(python3 "$gate_status" refresh "$HEAD_SHA") || rc=$?

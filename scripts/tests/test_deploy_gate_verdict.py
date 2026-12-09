@@ -1,9 +1,9 @@
 """deploy.yml's `summary` job writes the post-merge gate through `actions/gate-refresh`.
 
-The verdict over the env-level results is `gate-status deploy`, whose cases live in
-`test_gate_status.py`. This guard pins the wiring that feeds it: a dropped `deploy-results` writes
-a verdict over no env-level result, and dropping both inputs turns the step into a refresh, which
-greens the merged head without reading a single deploy result.
+The verdict over the job results and the apply checks `detect` bound is `gate-status deploy`,
+whose cases live in `test_gate_status.py`. This guard pins the wiring that feeds it: a dropped
+`mode` turns the step into a refusal, and a `waves-result` that joins every job result, or a
+dropped `deploy-count`, writes a verdict over the wrong input.
 """
 
 from _loader import ENGINE_ENVIRONMENT, workflow_jobs
@@ -29,8 +29,11 @@ EXPECTED_SUMMARY = {
                 "head-sha": "${{ needs.detect.outputs.head_sha }}",
                 "app-id": "${{ vars.SHIPMATE_APP_ID }}",
                 "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
+                "mode": "deploy",
                 "detect-result": "${{ needs.detect.result }}",
-                "deploy-results": "${{ join(needs.*.result, ',') }}",
+                "waves-result": "${{ needs.waves.result }}",
+                "deploy-expected": "${{ needs.detect.outputs.expected }}",
+                "deploy-count": "${{ needs.detect.outputs.expected_count }}",
             },
         },
         {
@@ -73,7 +76,8 @@ EXPECTED_REPLAN = {
 
 
 def test_the_deploy_gate_step_hands_gate_refresh_every_result():
-    """Mutations: drop `deploy-results` or `detect-result`; add back a mint step;
+    """Mutations: drop `mode`, `detect-result` or `deploy-count`; pass
+    `join(needs.*.result, ',')` as `waves-result`; add back a mint step;
     `head_sha` -> `head-sha`; drop `queue: max`."""
     assert workflow_jobs("deploy.yml")["summary"] == EXPECTED_SUMMARY
 
