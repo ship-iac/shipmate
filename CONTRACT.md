@@ -2799,7 +2799,8 @@ a failed call the refs are read again and decided by what they hold. For a
 delete, an absent ref counts as deleted and is reported so, a ref on another
 commit is not this deleter's lock, and one still on the same commit is sent
 again. Each `gh` call the engine's scripts make is killed after 120 s (220 s for a
-paginated read) and fails with `` gh did not answer within <n> s:
+paginated read, 900 s for `apply-complete`'s jobs listing; `plan-download`'s
+artifact download has its own 480 s deadline instead) and fails with `` gh did not answer within <n> s:
 <command> ``; whether a killed write took effect is unknown, so its refs are
 read back as after any failed call. A call inside a phase gets at most the time
 left in it; with none left it is not started and fails with `` not sent: no

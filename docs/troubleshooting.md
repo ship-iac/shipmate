@@ -1187,10 +1187,13 @@ cuts each call to the time left in it ([`../CONTRACT.md`](../CONTRACT.md)
 
 A job that writes cell locks stops at its `timeout-minutes`: the `lock` job,
 an acquiring stage `entry`, the `release` job and the comment-ops `ops` job
-at 30 minutes, and the merge deploy's `summary` at 15. It ends `cancelled`.
-No later step of these jobs has an `if:` with `always()`, so none runs, and
-locks the job created stay held. What each stop
-leaves:
+at 30 minutes, and the merge deploy's `summary` at 15 minutes. The running step
+ends `cancelled`; a later step runs only when its `if:` uses `always()` or
+`cancelled()`, and one under `!cancelled()` or `failure()` skips. No later step
+of these jobs uses `always()` or `cancelled()`: the deploy's `Release the merged
+pull request's cell locks` (`!cancelled()`) and the comment-ops evict replies
+(`!cancelled()`, `failure()`) do not run. Locks the job created stay held. What
+each stop leaves:
 
 - **Stage `entry`.** Stopped once its stage release began (phase `releasing`),
   `complete` runs and writes back the checks it flipped. Stopped earlier, or
