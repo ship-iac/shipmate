@@ -39,6 +39,7 @@ SUBCOMMANDS = {
     "refresh",
     "deploy",
     "checks",
+    "app-checks",
     "moved",
     "replan",
     "published",
