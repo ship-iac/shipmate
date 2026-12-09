@@ -1232,6 +1232,59 @@ def check_runs(
     return retried(lambda: (run or _run)(args))
 
 
+#: `app_check_runs`' page bound. With `filter=all` every plan run of a head re-creates its apply
+#: checks, up to 256 cells each, so 50 pages (4,999 App check runs: a listing that fills the 50th
+#: page runs past it) cover 19 plans of a 256-cell head, where the default 10 pages cover three.
+APP_CHECK_PAGES = 50
+#: How many more times `app_check_runs` reads a listing whose count changed while it was read.
+APP_CHECK_REREADS = 2
+
+
+def app_check_runs(repo, sha, run=None, name=None):
+    """`(lines, app_id)`: the shipmate App's check runs on `sha`, or only those named `name`,
+    as JSONL lines, and the App id `SHIPMATE_APP_ID` holds.
+
+    A `SHIPMATE_APP_ID` that is not a decimal id refuses before any call: an empty `app_id`
+    query lists every App's check runs. The listing is `check_runs` counted and scoped to the
+    App, up to `APP_CHECK_PAGES` pages and `APP_CHECK_REREADS` more reads, and refuses when it
+    is incomplete. It then refuses when any row's `app.id` is not the App's int id, its `name`
+    is not a str holding a non-whitespace character, its `status` is not a str, or its
+    `conclusion` is neither a str nor null: `apply-gate.from_app` would drop the first and
+    `latest_by_name` skip a blank name, and either dropped row can be the newest of its name."""
+    app_id = os.environ.get(APP_ID_VAR, "")
+    if not re.fullmatch(r"[1-9][0-9]*", app_id):
+        raise SystemExit(
+            f"::error::SHIPMATE_APP_ID must be the shipmate App's decimal id (got: {app_id!r}); "
+            "see docs/github-app.md"
+        )
+    lines = check_runs(
+        repo,
+        sha,
+        run=run,
+        name=name,
+        counted=True,
+        app_id=app_id,
+        max_pages=APP_CHECK_PAGES,
+        rereads=APP_CHECK_REREADS,
+    ).splitlines()
+    for row in map(json.loads, lines):
+        app, row_name = row.get("app"), row.get("name")
+        if not (
+            isinstance(app, dict)
+            and type(app.get("id")) is int
+            and app["id"] == int(app_id)
+            and isinstance(row_name, str)
+            and row_name.strip()
+            and isinstance(row.get("status"), str)
+            and isinstance(row.get("conclusion"), (str, type(None)))
+        ):
+            raise SystemExit(
+                f"::error::the check-run listing on {sha} holds a row that is not the shipmate "
+                "App's or has no name or status"
+            )
+    return lines, app_id
+
+
 def named(items, cap):
     """`items` joined with `, `: the first `cap`, the rest as `, and N more`."""
     listed = ", ".join(items[:cap])

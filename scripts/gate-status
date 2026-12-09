@@ -93,6 +93,7 @@ from _shipmate import (
     GATE_CONTEXT,
     _load,
     _run,
+    app_check_runs,
     attempt_jobs,
     check_runs,
     current_run_url,
@@ -135,12 +136,6 @@ REPLAN_POLL = 5
 #: probes, and in 5 of 30 in a second run, where each lag was one read and converged within 0.97 s.
 HOLD_REREADS = 3
 HOLD_REREAD_WAIT = 2
-#: `refresh`'s page bound. With `filter=all` every plan run of a head re-creates its apply
-#: checks, up to 256 cells each, so 50 pages (5,000 App check runs) cover 19 plans of a 256-cell
-#: head, where `_shipmate`'s default 10 pages cover three.
-REFRESH_PAGES = 50
-#: How many more times `refresh` reads a check-run listing whose count changed while it read it.
-REFRESH_REREADS = 2
 _COMMENTS_JQ = '.[] | {login: .user.login, lines: ((.body // "") | split("\\n")[0:4])}'
 
 
@@ -355,29 +350,14 @@ def refresh(sha):
     A check re-created mid-apply stays open until its own plan is applied: `apply-gate` judges
     the newest run per name.
 
-    The listing asks GitHub for the App's check runs only (`app_id`), so no other CI check
-    counts toward its bound, and is counted (`_shipmate.check_runs`): one that fails, returns
-    fewer rows than its `total_count` after `REFRESH_REREADS` more reads of a count that
-    changed while it was read, or runs past `REFRESH_PAGES` pages exits 1 and writes nothing,
-    since a listing that omits an open apply check reads done. A `SHIPMATE_APP_ID` that is not
-    a decimal id exits 1 before any call."""
+    The listing is `_shipmate.app_check_runs`: only the App's check runs, so no other CI check
+    counts toward its bound, counted and checked row by row. One it refuses (a failed, short or
+    moving listing, or a row it cannot attribute or read) exits 1 and writes nothing, since a
+    listing that omits an open apply check reads done; so does a `SHIPMATE_APP_ID` that is not
+    a decimal id, before any call."""
     _require_slug()
-    app_id = os.environ.get("SHIPMATE_APP_ID", "")
-    if not re.fullmatch(r"[1-9][0-9]*", app_id):
-        raise SystemExit(
-            f"::error::SHIPMATE_APP_ID must be the shipmate App's decimal id (got: {app_id!r}); "
-            "see docs/github-app.md"
-        )
-    out = check_runs(
-        _repo(),
-        sha,
-        run=run,
-        counted=True,
-        app_id=app_id,
-        max_pages=REFRESH_PAGES,
-        rereads=REFRESH_REREADS,
-    )
-    runs = ag.app_runs(out.splitlines(), app_id)
+    lines, app_id = app_check_runs(_repo(), sha, run=run)
+    runs = ag.app_runs(lines, app_id)
     if ag.verdict(runs) == "pending":
         open_ = sorted(set(ag.latest_by_name(runs)) - ag.done_names(runs))
         print(

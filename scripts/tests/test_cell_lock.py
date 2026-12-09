@@ -1421,7 +1421,7 @@ MERGED_TEXT = CLOSED_TEXT.replace("state CLOSED", "state MERGED")
 MERGED_CHECKS = [
     "gh",
     "api",
-    f"repos/{REPO}/commits/{MERGED_HEAD}/check-runs?filter=all&per_page=100&page=1",
+    f"repos/{REPO}/commits/{MERGED_HEAD}/check-runs?filter=all&app_id=99&per_page=100&page=1",
 ]
 PENDING_KEPT = "kept: their apply check is pending on the merged head"
 CHECKS_UNREAD = "the merged head's apply checks could not be read; the locks it re-entered are kept"
@@ -1457,19 +1457,16 @@ DNS_NEW = lock(DNS_REF, NEW, stack="stacks/dns")
 
 def test_a_merged_close_keeps_a_pending_reentry_and_deletes_the_rest(merged_env):
     """AUTH and DNS re-entered, EDGE created; AUTH and EDGE pending on the merged head, DNS done.
-    A newer queued DNS check and a newer done AUTH check from another App are ignored, and
-    `SHIPMATE_HEAD_SHA`'s checks are never served. A row with no id cannot reach this reader:
-    the counted listing refuses it. Mutations, each red: delete every acquired lock on any close;
-    keep a pending create too (EDGE's delete is missing); read the checks of `SHIPMATE_HEAD_SHA`
-    (an unexpected call); drop the App filter (AUTH is deleted, DNS kept)."""
+    `SHIPMATE_HEAD_SHA`'s checks are never served. A row with no id or of another App cannot
+    reach this reader: `app_check_runs` refuses it. Mutations, each red: delete every acquired
+    lock on any close; keep a pending create too (EDGE's delete is missing); read the checks of
+    `SHIPMATE_HEAD_SHA` (an unexpected call); list without `app_id` (an unexpected call)."""
     gh = Gh().on(PR_STATE_READ, MERGED_11)
     gh.on(
         MERGED_CHECKS,
         _checks(
             _apply("stacks/auth", "queued", None),
-            _apply("stacks/auth", "completed", "success", run_id=5, app=15368),
             _apply("stacks/dns", "completed", "success"),
-            _apply("stacks/dns", "queued", None, run_id=5, app=15368),
             _apply("stacks/edge", "queued", None),
         ),
     )
@@ -1585,7 +1582,7 @@ _UNREADABLE_CHECKS = [
         _checks({"name": "shipmate / apply / dev / stacks/auth", "id": 1, "app": {"id": 99}}),
         id="row",
     ),
-    pytest.param("", _checks(_apply("stacks/auth", "queued", None)), id="no-app-id"),
+    pytest.param("", None, id="no-app-id"),
     pytest.param(
         "99",
         _checks(
@@ -1594,15 +1591,24 @@ _UNREADABLE_CHECKS = [
         ),
         id="queued-row-without-id",
     ),
+    pytest.param(
+        "99",
+        _checks(
+            _apply("stacks/auth", "completed", "success"),
+            _apply("stacks/auth", "queued", None, run_id=5, app=15368),
+        ),
+        id="other-app-row",
+    ),
 ]
 
 
 @pytest.mark.parametrize(("app_id", "listing"), _UNREADABLE_CHECKS)
 def test_a_merged_close_with_unreadable_checks_keeps_every_reentry(monkeypatch, app_id, listing):
-    """AUTH re-entered and EDGE created: EDGE is still deleted. Mutation: read an unreadable
-    listing as no pending check -- AUTH's delete is an unexpected call."""
+    """AUTH re-entered and EDGE created: EDGE is still deleted. Mutations: read an unreadable
+    listing as no pending check -- AUTH's delete is an unexpected call; drop the App id check in
+    `app_check_runs` -- other-app-row reads AUTH done and deletes it, an unexpected call."""
     monkeypatch.setenv("SHIPMATE_APP_ID", app_id)
-    gh = Gh().on(PR_STATE_READ, MERGED_11).on(MERGED_CHECKS, listing)
+    gh = Gh().on(PR_STATE_READ, MERGED_11).on(MERGED_CHECKS, *[listing] if listing else [])
     gh.on(REPO_ID_READ, REPO_ID).on(dels((EDGE_REF, NEW)), APPLIED)
     with pytest.raises(SystemExit) as exc:
         cl.fence_open(REPO, PR, [EDGE_NEW, AUTH_NEW], [EDGE_NEW], run=gh, deadline=FAR)
@@ -1659,12 +1665,27 @@ def test_a_merged_fence_with_nothing_pending_deletes_every_reentry(merged_env):
 
 @pytest.mark.parametrize(("app_id", "listing"), _UNREADABLE_CHECKS)
 def test_a_merged_fence_with_unreadable_checks_keeps_every_reentry(monkeypatch, app_id, listing):
-    """Mutation: read an unreadable listing as no pending check -- the delete is an unexpected
-    call."""
+    """Mutations: read an unreadable listing as no pending check -- the delete is an unexpected
+    call; drop the App id check in `app_check_runs` -- other-app-row deletes AUTH."""
     monkeypatch.setenv("SHIPMATE_APP_ID", app_id)
-    gh = Gh().on(MERGED_CHECKS, listing)
+    gh = Gh().on(MERGED_CHECKS, *[listing] if listing else [])
     assert _fence_merged(gh) == f"::error::why\n{MERGED_TEXT}; {CHECKS_UNREAD}"
     assert gh.drained()
+
+
+def test_app_check_runs_refuses_an_empty_app_id_before_any_call(monkeypatch):
+    """An empty `app_id` query lists every App's check runs, and the double serves it.
+    Mutation: drop the id check in `app_check_runs` -- the listing is read, red."""
+    monkeypatch.setenv("SHIPMATE_APP_ID", "")
+    every_app = MERGED_CHECKS[2].replace("app_id=99", "app_id=")
+    gh = Gh().on(["gh", "api", every_app], _checks(_apply("stacks/auth", "queued", None)))
+    with pytest.raises(SystemExit) as exc:
+        _shipmate.app_check_runs(REPO, MERGED_HEAD, run=gh)
+    refusal = (
+        "::error::SHIPMATE_APP_ID must be the shipmate App's decimal id (got: ''); "
+        "see docs/github-app.md"
+    )
+    assert (exc.value.code, gh.log) == (refusal, [])
 
 
 # --- foreign, evict and release over an unknown holder -------------------------------------------
@@ -1744,7 +1765,7 @@ def test_evict_cli_reports_locks_a_failed_call_deleted_as_evicted(monkeypatch, t
     absent ref gone (`gone = []` in `_at_source`) -- `evicted` is empty."""
     gh = Gh().on(
         CHECK_RUNS_READ,
-        jsonl(
+        _checks(
             _check("shipmate / apply / dev / stacks/auth", "queued", None),
             _check("shipmate / apply / dev / stacks/dns", "queued", None, run_id=2),
         ),
@@ -1772,7 +1793,7 @@ def test_evict_cli_writes_both_sets_then_refuses(monkeypatch, tmp_path, one_send
     final refusal (the step reads green)."""
     gh = Gh().on(
         CHECK_RUNS_READ,
-        jsonl(
+        _checks(
             _check("shipmate / apply / dev / stacks/auth", "queued", None),
             _check("shipmate / apply / dev / stacks/dns", "queued", None, run_id=2),
         ),
@@ -1881,8 +1902,8 @@ def test_release_unmerged_of_a_since_merged_pull_request_keeps_its_pending_locks
     )
     gh.on(PR_STATE_READ, _pr_state("MERGED", "2026-10-24T11:00:00Z")).on(REPO_ID_READ, REPO_ID)
     gh.on(
-        [a.replace(HEAD, MERGED_HEAD) for a in CHECK_RUNS_READ],
-        jsonl(
+        MERGED_CHECKS,
+        _checks(
             _check("shipmate / apply / dev / stacks/auth", "queued", None),
             _check("shipmate / apply / dev / stacks/dns", "completed", "success", run_id=2),
         ),
@@ -1891,6 +1912,47 @@ def test_release_unmerged_of_a_since_merged_pull_request_keeps_its_pending_locks
     gone, refused = cl.release(REPO, PR, closed_at="2026-10-24T11:00:00Z", run=gh)
     assert ([g.ref for g in gone], refused) == ([DNS_REF, LATER_REF], [])
     assert gh.drained()
+
+
+def _merged_since(monkeypatch, head=MERGED_HEAD):
+    """A double for `release` by close time: AUTH's lock, then the pull request merged at
+    `head`; `SHIPMATE_HEAD_SHA` names HEAD."""
+    monkeypatch.setenv("SHIPMATE_HEAD_SHA", HEAD)
+    monkeypatch.setenv("SHIPMATE_APP_ID", "99")
+    gh = _all_locks((AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY))
+    gh.on(PR_STATE_READ, _pr_state("MERGED", "2026-10-24T11:00:00Z", head=head))
+    return gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
+
+
+_MERGED_SINCE_READS = [listing("shipmate/locks/"), commit_read(OLD), PR_STATE_READ]
+
+
+def test_release_unmerged_of_a_since_merged_pull_request_keeps_every_lock_over_a_short_listing(
+    monkeypatch,
+):
+    """The counted listing advertises two rows and returns AUTH's done one; the double also
+    serves that row uncounted. Mutation: list the merged head through the uncounted
+    `check_runs` in `release` -- AUTH's lock is deleted, red."""
+    gh = _merged_since(monkeypatch).on(MERGED_CHECKS, _checks(AUTH_DONE, total=2))
+    gh.on([a.replace(HEAD, MERGED_HEAD) for a in UNCOUNTED_READ], jsonl(AUTH_DONE))
+    with pytest.raises(SystemExit) as exc:
+        cl.release(REPO, PR, closed_at="2026-10-24T11:00:00Z", run=gh)
+    assert (exc.value.code, gh.log) == (_short(MERGED_HEAD), [*_MERGED_SINCE_READS, MERGED_CHECKS])
+
+
+@pytest.mark.parametrize("head", [None, ""], ids=["null", "empty"])
+def test_release_unmerged_refuses_a_merged_pull_request_whose_head_is_no_sha(monkeypatch, head):
+    """HEAD's listing and AUTH's delete are served. Mutations: return `SHIPMATE_HEAD_SHA` from
+    `_pr_state` for a merged head that is no SHA -- HEAD is listed and AUTH's lock deleted, red;
+    drop the merged-head check in `_pr_state` -- `check_runs` refuses with its head-SHA text,
+    red."""
+    gh = _merged_since(monkeypatch, head=head).on(CHECK_RUNS_READ, _checks(AUTH_DONE))
+    with pytest.raises(SystemExit) as exc:
+        cl.release(REPO, PR, closed_at="2026-10-24T11:00:00Z", run=gh)
+    assert (exc.value.code, gh.log) == (
+        f"::error::the state of pull request #{PR} could not be read (merged head {head!r})",
+        _MERGED_SINCE_READS,
+    )
 
 
 def test_release_unmerged_with_an_unreadable_state_refuses_before_any_delete():
@@ -2445,7 +2507,8 @@ def test_the_comment_offers_no_eviction_that_evict_refuses(monkeypatch, tmp_path
     blocked = set()
     for env in envs:
         gh = _per_env_double({env}).on(
-            CHECK_RUNS_READ, jsonl(_check(f"shipmate / apply / {env} / stacks/app", "queued", None))
+            CHECK_RUNS_READ,
+            _checks(_check(f"shipmate / apply / {env} / stacks/app", "queued", None)),
         )
         try:
             _main(monkeypatch, tmp_path, "evict", gh, {**EVICT_ENV, "SHIPMATE_ENV": env})
@@ -2738,6 +2801,13 @@ HEAD = "d" * 40
 CHECK_RUNS_READ = [
     "gh",
     "api",
+    f"repos/{REPO}/commits/{HEAD}/check-runs?filter=all&app_id=99&per_page=100&page=1",
+]
+#: The uncounted listing of every App's checks on HEAD: a double serving it beside
+#: `CHECK_RUNS_READ` lets a regression to `check_runs` reach the delete it would send.
+UNCOUNTED_READ = [
+    "gh",
+    "api",
     "--paginate",
     f"repos/{REPO}/commits/{HEAD}/check-runs?filter=all&per_page=100",
     "--jq",
@@ -2870,10 +2940,10 @@ def test_acquire_refuses_bad_input_before_any_call(monkeypatch, tmp_path, env, r
     ],
 )
 def test_release_cli_releases_by_mode(monkeypatch, tmp_path, env, released):
-    """Mutations: release nothing in the unmerged branch (`gone = []`: no delete is sent); read
-    `pending` without the App filter (`parse_jsonl` for `app_runs` in `pending_names`: the
-    foreign check on stacks/dns keeps its lock); read release-pending `false` as `true` (`if
-    release_pending`: merged-release-pending-false deletes the pending stacks/auth lock)."""
+    """Mutations: release nothing in the unmerged branch (`gone = []`: no delete is sent); list
+    without `app_id` (the listing is an unexpected call); read release-pending `false` as
+    `true` (`if release_pending`: merged-release-pending-false deletes the pending stacks/auth
+    lock)."""
     gh = _all_locks(
         (AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY),
         (DNS_REF, NEW, message(PR, "dev", "stacks/dns"), LATE),
@@ -2881,9 +2951,9 @@ def test_release_cli_releases_by_mode(monkeypatch, tmp_path, env, released):
     if env["SHIPMATE_MERGED"] == "true":
         gh.on(
             CHECK_RUNS_READ,
-            jsonl(
+            _checks(
                 _check("shipmate / apply / dev / stacks/auth", "queued", None),
-                _check("shipmate / apply / dev / stacks/dns", "queued", None, run_id=2, app=15368),
+                _check("shipmate / apply / dev / stacks/dns", "completed", "success", run_id=2),
             ),
         )
     else:
@@ -3011,14 +3081,88 @@ def test_release_cli_refuses_a_bad_mode_before_any_call(monkeypatch, tmp_path, e
     assert exc.value.code == "::error::" + refusal
 
 
+def _short(sha):
+    return f"::error::the check-run listing on {sha} is incomplete"
+
+
+def _unattributed(sha):
+    return (
+        f"::error::the check-run listing on {sha} holds a row that is not the shipmate App's or "
+        "has no name or status"
+    )
+
+
+AUTH_DONE = _check("shipmate / apply / dev / stacks/auth", "completed", "success")
+AUTH_QUEUED = _check("shipmate / apply / dev / stacks/auth", "queued", None)
+#: Rows newer than AUTH_DONE that the reader must refuse: `from_app` drops the first two and
+#: `latest_by_name` skips the blank names, so each leaves AUTH's done row deciding.
+_REFUSED_NEWEST = [
+    pytest.param({k: v for k, v in {**AUTH_QUEUED, "id": 2}.items() if k != "app"}, id="no-app"),
+    pytest.param({**AUTH_QUEUED, "id": 2, "app": {"id": 15368}}, id="other-app"),
+    pytest.param({**AUTH_QUEUED, "id": 2, "name": ""}, id="empty-name"),
+    pytest.param({**AUTH_QUEUED, "id": 2, "name": " \t"}, id="blank-name"),
+]
+
+
+def test_release_cli_merged_keeps_every_lock_over_a_short_check_listing(monkeypatch, tmp_path):
+    """The counted listing advertises two rows and returns AUTH's done one; the double also
+    serves that row uncounted, and AUTH's delete. Mutation: list the head through the uncounted
+    `check_runs` in `_release_cmd` -- AUTH's lock is deleted, red."""
+    gh = _all_locks((AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY))
+    gh.on(CHECK_RUNS_READ, _checks(AUTH_DONE, total=2)).on(UNCOUNTED_READ, jsonl(AUTH_DONE))
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
+    env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": None}
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, "release", gh, env)
+    assert (exc.value.code, gh.log) == (_short(HEAD), [CHECK_RUNS_READ])
+
+
+@pytest.mark.parametrize("newest", _REFUSED_NEWEST)
+def test_release_cli_merged_keeps_every_lock_over_a_row_it_cannot_attribute(
+    monkeypatch, tmp_path, newest
+):
+    """Mutations: drop the App id check in `app_check_runs` (no-app and other-app delete AUTH's
+    lock); accept any str name there (empty-name and blank-name delete it)."""
+    gh = _all_locks((AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY))
+    gh.on(CHECK_RUNS_READ, _checks(AUTH_DONE, newest))
+    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
+    env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": None}
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, "release", gh, env)
+    assert (exc.value.code, gh.log) == (_unattributed(HEAD), [CHECK_RUNS_READ])
+
+
+def test_evict_cli_refuses_a_short_check_listing_before_any_lock_read(monkeypatch, tmp_path):
+    """The counted listing advertises two rows and returns AUTH's queued one; the double also
+    serves it uncounted, #12's lock and its delete. Mutation: list the head through the
+    uncounted `check_runs` in `_evict_cmd` -- the lock is read and deleted, red."""
+    gh = _evict_auth(listed=_checks(AUTH_QUEUED, total=2)).on(UNCOUNTED_READ, jsonl(AUTH_QUEUED))
+    quiet(gh, 12).on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
+    assert (exc.value.code, gh.log) == (_short(HEAD), [CHECK_RUNS_READ])
+
+
+def test_evict_cli_refuses_another_apps_row_before_any_lock_read(monkeypatch, tmp_path):
+    """AUTH's App check is queued and a newer one of another App is done. Mutation: drop the
+    App id check in `app_check_runs` -- `from_app` drops the foreign row and #12's lock is
+    deleted, red."""
+    foreign = {**AUTH_DONE, "id": 2, "app": {"id": 15368}}
+    gh = _evict_auth(listed=_checks(AUTH_QUEUED, foreign))
+    quiet(gh, 12).on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
+    assert (exc.value.code, gh.log) == (_unattributed(HEAD), [CHECK_RUNS_READ])
+
+
 def test_evict_cli_evicts_only_cells_with_an_app_check(monkeypatch, tmp_path):
-    """Mutation: `parse_jsonl` for `app_runs` in `pending_names` (the foreign check on
-    stacks/dns evicts its lock)."""
+    """stacks/dns's App check is done, so its lock is no target. Mutation: list without
+    `app_id` (the listing is an unexpected call)."""
     gh = Gh().on(
         CHECK_RUNS_READ,
-        jsonl(
+        _checks(
             _check("shipmate / apply / dev / stacks/auth", "queued", None),
-            _check("shipmate / apply / dev / stacks/dns", "queued", None, run_id=2, app=15368),
+            _check("shipmate / apply / dev / stacks/dns", "completed", "success", run_id=2),
         ),
     )
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
@@ -3044,7 +3188,7 @@ def _stacked_line(holder, count):
 
 def _evict_three(*checks):
     """A double reading `checks` and the locks of #12 on auth and app and of #9 on dns."""
-    gh = Gh().on(CHECK_RUNS_READ, jsonl(*checks))
+    gh = Gh().on(CHECK_RUNS_READ, _checks(*checks))
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER), (APP_REF, NEW)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(commit_read(OTHER), commit(OTHER, message(9, "dev", "stacks/dns")))
@@ -3189,7 +3333,7 @@ def test_evict_cli_targets_only_pending_cells_failed_included(monkeypatch, tmp_p
     target only checks with `status != completed` -- auth's lock stays."""
     gh = Gh().on(
         CHECK_RUNS_READ,
-        jsonl(
+        _checks(
             _check("shipmate / apply / dev / stacks/auth", "completed", "failure"),
             _check("shipmate / apply / dev / stacks/app", "completed", "success", run_id=2),
         ),
@@ -3218,7 +3362,7 @@ def test_evict_refusal_past_the_cap_keeps_whole_sentences_and_logs_every_holder(
     shas = [f"{i + 1:040d}" for i in range(20)]
     gh = Gh().on(
         CHECK_RUNS_READ,
-        jsonl(
+        _checks(
             *(
                 _check(f"shipmate / apply / dev / {s}", "queued", None, run_id=i)
                 for i, s in enumerate(stacks)
@@ -3256,7 +3400,7 @@ def test_evict_refusal_cuts_a_lone_sentence_past_the_cap(monkeypatch, tmp_path, 
     red."""
     cause = "x" * 5000
     gh = Gh().on(
-        CHECK_RUNS_READ, jsonl(_check("shipmate / apply / dev / stacks/auth", "queued", None))
+        CHECK_RUNS_READ, _checks(_check("shipmate / apply / dev / stacks/auth", "queued", None))
     )
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
@@ -3285,7 +3429,7 @@ def test_evict_on_the_default_branch_reads_no_holder(monkeypatch, tmp_path):
     `head_ref == default_branch` return -- #12, based on `main`, reads stacked and the evict
     refuses, red."""
     gh = Gh().on(
-        CHECK_RUNS_READ, jsonl(_check("shipmate / apply / dev / stacks/auth", "queued", None))
+        CHECK_RUNS_READ, _checks(_check("shipmate / apply / dev / stacks/auth", "queued", None))
     )
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
@@ -3329,11 +3473,10 @@ def test_evict_retries_a_transient_holder_read(sleeps):
     assert (gh.drained(), sleeps) == (True, [2])
 
 
-def _evict_auth(holder=12):
-    """A double reading auth's pending check and `holder`'s lock on it, not stacked."""
-    gh = Gh().on(
-        CHECK_RUNS_READ, jsonl(_check("shipmate / apply / dev / stacks/auth", "queued", None))
-    )
+def _evict_auth(holder=12, listed=None):
+    """A double reading auth's pending check, or `listed`, and `holder`'s lock on it, not
+    stacked."""
+    gh = Gh().on(CHECK_RUNS_READ, listed or _checks(AUTH_QUEUED))
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, message(holder, "dev", "stacks/auth")))
     return gh.on(pull_read(holder), pull("main"))
@@ -3801,14 +3944,17 @@ WHERE = "apply aborted for `dev` / `stacks/auth`:"
 
 
 TIP_READ = ["gh", "api", f"repos/{REPO}/git/ref/heads/main"]
+_AUTH_NAME_QUERY = "&check_name=shipmate%20%2F%20apply%20%2F%20dev%20%2F%20stacks%2Fauth"
 RECORD_READ = [
     "gh",
     "api",
+    f"repos/{REPO}/commits/{HEAD}/check-runs?filter=all&app_id=99{_AUTH_NAME_QUERY}&per_page=100&page=1",
+]
+UNCOUNTED_RECORD_READ = [
+    "gh",
+    "api",
     "--paginate",
-    (
-        f"repos/{REPO}/commits/{HEAD}/check-runs?filter=all&per_page=100"
-        "&check_name=shipmate%20%2F%20apply%20%2F%20dev%20%2F%20stacks%2Fauth"
-    ),
+    f"repos/{REPO}/commits/{HEAD}/check-runs?filter=all&per_page=100{_AUTH_NAME_QUERY}",
     "--jq",
     ".check_runs[]",
 ]
@@ -3863,7 +4009,7 @@ def _record(
 
 
 def _records(*plan_runs, action="synchronize", draft=False):
-    return jsonl(*(_record(r, i, action, draft=draft) for i, r in enumerate(plan_runs, 1)))
+    return _checks(*(_record(r, i, action, draft=draft) for i, r in enumerate(plan_runs, 1)))
 
 
 def _held():
@@ -4281,15 +4427,23 @@ def test_verify_auto_refuses_a_cell_planned_by_another_run(monkeypatch, tmp_path
 
 
 @pytest.mark.parametrize(
-    ("failing", "what"),
+    ("failing", "what", "why"),
     [
-        pytest.param("list", f"plan run {RUN} is the newest autoplan of {HEAD}", id="list"),
         pytest.param(
-            "check-runs", f"the cell's newest plan record names plan run {RUN}", id="check-runs"
+            "list",
+            f"plan run {RUN} is the newest autoplan of {HEAD}",
+            "command failed (1): gh api",
+            id="list",
+        ),
+        pytest.param(
+            "check-runs",
+            f"the cell's newest plan record names plan run {RUN}",
+            f"the check-run listing on {HEAD} is incomplete",
+            id="check-runs",
         ),
     ],
 )
-def test_verify_auto_refuses_a_provenance_it_cannot_read(monkeypatch, tmp_path, failing, what):
+def test_verify_auto_refuses_a_provenance_it_cannot_read(monkeypatch, tmp_path, failing, what, why):
     """Mutation: answer a failed read with None in `_confirm` (`return None` for the raise;
     list then reads "not listed", check-runs "no plan run")."""
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
@@ -4297,7 +4451,36 @@ def test_verify_auto_refuses_a_provenance_it_cannot_read(monkeypatch, tmp_path, 
     if failing == "check-runs":
         gh.on(RECORD_READ, FAIL)
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
-        f"::error::{WHERE} could not confirm {what} (command failed (1): gh api); {RETRY}"
+        f"::error::{WHERE} could not confirm {what} ({why}); {RETRY}"
+    )
+
+
+def test_verify_refuses_a_short_plan_record_listing(monkeypatch, tmp_path):
+    """The counted listing advertises two rows and returns the one recording RUN; the double
+    also serves it uncounted. Mutation: list through the uncounted `check_runs` in
+    `_plan_record` -- the verify passes, red."""
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
+    gh.on(RECORD_READ, _checks(_record(RUN), total=2))
+    gh.on(UNCOUNTED_RECORD_READ, _checks(_record(RUN)))
+    with pytest.raises(SystemExit) as exc:
+        _verify(monkeypatch, tmp_path, gh)
+    assert exc.value.code == (
+        f"::error::{WHERE} could not confirm the cell's newest plan record names plan run {RUN} "
+        f"(the check-run listing on {HEAD} is incomplete); {RETRY}"
+    )
+
+
+def test_verify_refuses_a_newest_record_with_no_app(monkeypatch, tmp_path):
+    """The newest row records another plan run and carries no `app`; the older one records
+    RUN. Mutation: drop the App id check in `app_check_runs` -- `from_app` drops the newest
+    row and the verify passes, red."""
+    newest = {k: v for k, v in _record("4243", run_id=2).items() if k != "app"}
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
+    gh.on(RECORD_READ, _checks(_record(RUN), newest))
+    assert _verify_refusal(monkeypatch, tmp_path, gh) == (
+        f"::error::{WHERE} could not confirm the cell's newest plan record names plan run {RUN} "
+        f"(the check-run listing on {HEAD} holds a row that is not the shipmate App's or has no "
+        f"name or status); {RETRY}"
     )
 
 
@@ -4430,7 +4613,7 @@ def test_verify_refuses_a_commanded_cell_whose_record_changed(
     Mutation: key the split on the run alone -- no-digest and other-run-no-digest, red.
     Mutation: give the same-run digest row the `shipmate plan` remedy -- other-digest, red.
     Mutation: key the split on the digest alone -- no-run gets a review remedy, red."""
-    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(RECORD_READ, jsonl(record))
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(RECORD_READ, _checks(record))
     assert _verify_refusal(monkeypatch, tmp_path, gh) == (
         f"::error::{WHERE} the cell's newest apply check no longer records plan run {RUN} (it "
         f"records {records}); {remedy}"
@@ -4443,7 +4626,7 @@ def test_verify_auto_refuses_a_cell_whose_digest_changed(monkeypatch, tmp_path):
     Mutations: keep the `shipmate plan` remedy when `newest` is set -- red; name "the same
     `shipmate apply` command" when `newest` is set (an auto run had no command) -- red."""
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, _autoplans(RUN))
-    gh.on(RECORD_READ, jsonl(_record(RUN, plan_sha256="f" * 64)))
+    gh.on(RECORD_READ, _checks(_record(RUN, plan_sha256="f" * 64)))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
         f"::error::{WHERE} the cell's newest apply check no longer records plan run {RUN} (it "
         f"records plan run {RUN} with another plan-text digest); review its plan, then comment "
@@ -4460,7 +4643,7 @@ def test_verify_refuses_a_cell_whose_newest_check_is_behind(monkeypatch, tmp_pat
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
     if form:
         gh.on(AUTOPLANS_READ, _autoplans(RUN))
-    gh.on(RECORD_READ, jsonl(_record("4243", plan_sha256=None, behind=True)))
+    gh.on(RECORD_READ, _checks(_record("4243", plan_sha256=None, behind=True)))
     assert _verify_refusal(monkeypatch, tmp_path, gh, form) == (
         f"::error::{WHERE} the cell's newest apply check no longer records plan run {RUN} (it "
         "records a behind check); update the branch from the base and push"
@@ -4973,7 +5156,7 @@ def test_evict_cli_releases_no_lock_on_a_behind_cell(monkeypatch, tmp_path):
     behind = {"plan_run": "5", "pr": "7", "cells": 2, "behind": True}
     gh = Gh().on(
         CHECK_RUNS_READ,
-        jsonl(
+        _checks(
             _check("shipmate / apply / dev / stacks/auth", "queued", None),
             {
                 **_check("shipmate / apply / dev / stacks/auth", "queued", None, run_id=4),

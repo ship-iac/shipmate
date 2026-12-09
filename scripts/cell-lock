@@ -30,10 +30,12 @@ Subcommands, each reading the environment, printing `::notice::` lines and refus
   check is pending on `SHIPMATE_HEAD_SHA`, and every one of them with `SHIPMATE_RELEASE_PENDING`
   `true` (a deploy refused before applying any cell); `false` deletes them all while the pull
   request is closed, and only those committed by `SHIPMATE_CLOSED_AT` once it is open again.
-  Refuses, after releasing the rest, naming each lock whose delete refused.
+  Refuses, after releasing the rest, naming each lock whose delete refused. A merged head whose
+  listing `_shipmate.app_check_runs` refuses refuses before any delete, keeping every lock.
 - `evict`: deletes the locks other pull requests (or an unknown holder) hold in `SHIPMATE_ENV`
   on the cells whose apply check on `SHIPMATE_HEAD_SHA` is pending (failed and cancelled
-  included) and is no behind record, a cell this pull request cannot apply; writes outputs
+  included) and is no behind record, a cell this pull request cannot apply (a listing
+  `_shipmate.app_check_runs` refuses refuses before any read of the locks); writes outputs
   `evicted` and `refused` (the locks whose delete refused, each also an `::error::`) before
   refusing. Refuses before any delete, writing neither, naming every
   `blocking` holder and every holder whose read failed or answered malformed (`blocked=true`
@@ -88,8 +90,8 @@ from _shipmate import (
     Refused,
     _load,
     _run,
+    app_check_runs,
     cell_names,
-    check_runs,
     command_data,
     current_run_url,
     deploy_lock_remedy,
@@ -870,16 +872,21 @@ def _when(stamp):
 def _pr_state(repo, pr, run):
     """`(state, close times, head)` of `pr`: `OPEN`, `CLOSED` or `MERGED`, the time of its
     newest close, if any, and its head commit (the one it merged at, once merged). A transient
-    failure is retried (`retried`). Refuses when the read fails or its answer is malformed."""
+    failure is retried (`retried`). Refuses when the read fails or its answer is malformed, a
+    merged head that is not a head SHA included."""
     owner, name = repo.split("/", 1)
     args = ["gh", "api", "graphql", "-f", f"query={PR_STATE}", "-f", f"owner={owner}"]
     args += ["-f", f"name={name}", "-F", f"pr={pr}", "--jq", ".data.repository.pullRequest"]
     try:
         pull = json.loads(retried(lambda: run(args)))
         closes = [_when(n["createdAt"]) for n in pull["timelineItems"]["nodes"]]
-        if pull["state"] in ("OPEN", "CLOSED", "MERGED"):
-            return pull["state"], closes, pull["headRefOid"]
-        why = f"state {pull['state']!r}"
+        head = pull["headRefOid"]
+        if pull["state"] == "MERGED" and not is_head_sha(head):
+            why = f"merged head {head!r}"
+        elif pull["state"] in ("OPEN", "CLOSED", "MERGED"):
+            return pull["state"], closes, head
+        else:
+            why = f"state {pull['state']!r}"
     except (SystemExit, LookupError, TypeError, ValueError) as exc:
         why = str(exc)
     raise SystemExit(f"::error::the state of pull request #{pr} could not be read ({why})")
@@ -903,17 +910,12 @@ def _closed(repo, pr, locks, run):
 def _merge_kept(repo, state, head, reentered, run):
     """`(locks of reentered to keep, note)` after a confirmed close in `state` at `head`. Merged,
     each re-entry whose apply check is pending on `head` is kept, as the merge release keeps it;
-    a read that fails, is incomplete or malformed, or an empty `SHIPMATE_APP_ID` keeps them all.
-    No re-entry or not merged: nothing is read or kept."""
+    a listing `app_check_runs` refuses, or a malformed one, keeps them all. No re-entry or not
+    merged: nothing is read or kept."""
     if state != "MERGED" or not reentered:
         return [], ""
     try:
-        lines = check_runs(repo, head, run=run, counted=True).splitlines()
-        app_id = os.environ.get("SHIPMATE_APP_ID", "")
-        # `latest_by_name` reads a missing id as 0, so a queued row could lose to an older one.
-        if any(type(r.get("id")) is not int for r in ag.from_app(ag.parse_jsonl(lines), app_id)):
-            raise ValueError("an App check row has no integer id")
-        pending = pending_names(lines, app_id)
+        pending = pending_names(*app_check_runs(repo, head, run=run))
     except (SystemExit, LookupError, TypeError, ValueError, AttributeError):
         return list(reentered), (
             "; the merged head's apply checks could not be read; the locks it re-entered are kept"
@@ -975,7 +977,7 @@ def release(repo, pr: int, *, pending=None, closed_at=None, run=_run):
     mine = [lock for lock in _scan(repo, "shipmate/locks/", run).values() if lock.pr == pr]
     state, _, head = _pr_state(repo, pr, run) if closed_at and mine else (None, None, None)
     if state == "MERGED":
-        pending = pending_names(*_head_names(repo, run, head))
+        pending = pending_names(*app_check_runs(repo, head, run=run))
 
     def keep(lock):
         if pending is not None:
@@ -1175,12 +1177,6 @@ def _run_cells():
     return cells
 
 
-def _head_names(repo, run, sha=None):
-    sha = os.environ.get("SHIPMATE_HEAD_SHA", "") if sha is None else sha
-    lines = check_runs(repo, sha, run=run).splitlines()
-    return lines, os.environ.get("SHIPMATE_APP_ID", "")
-
-
 def _acquire_cmd(repo, pr, run):
     ids = [os.environ.get(k, "") for k in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT")]
     if not all(map(is_run_id, ids)):
@@ -1202,7 +1198,12 @@ def _release_cmd(repo, pr, run):
             f"SHIPMATE_MERGED={merged!r})"
         )
     if merged == "true":
-        pending = set() if release_pending == "true" else pending_names(*_head_names(repo, run))
+        head = os.environ.get("SHIPMATE_HEAD_SHA", "")
+        pending = (
+            set()
+            if release_pending == "true"
+            else pending_names(*app_check_runs(repo, head, run=run))
+        )
         gone, refused = release(repo, pr, pending=pending, run=run)
     elif merged == "false":
         closed_at = os.environ.get("SHIPMATE_CLOSED_AT", "")
@@ -1231,7 +1232,7 @@ def _evict_cmd(repo, pr, run):
             "::error::SHIPMATE_HEAD_REF and SHIPMATE_DEFAULT_BRANCH must name branches (got: "
             f"{head_ref!r}, {default_branch!r})"
         )
-    lines, app_id = _head_names(repo, run)
+    lines, app_id = app_check_runs(repo, os.environ.get("SHIPMATE_HEAD_SHA", ""), run=run)
     stacks = evict_stacks(pending_names(lines, app_id) - ag.behind_names(lines, app_id), env)
     by_ref = {ref_name(env, s): s for s in stacks}
     try:
@@ -1560,8 +1561,7 @@ def _plan_record(repo, head, name, run):
     named `name` on `head` records, from one listing: each of the first three None when absent,
     whether it is a behind record (`apply-gate.behind_names`), and whether its plan's push landed
     on a draft (`apply-gate.draft_names`)."""
-    lines = check_runs(repo, head, run=run, name=name).splitlines()
-    app_id = os.environ.get("SHIPMATE_APP_ID", "")
+    lines, app_id = app_check_runs(repo, head, run=run, name=name)
     plan_run, digest, _ = ag.plan_records(lines, app_id).get(name, (None, None, None))
     action = ag.plan_actions(lines, app_id).get(name)
     behind = name in ag.behind_names(lines, app_id)
