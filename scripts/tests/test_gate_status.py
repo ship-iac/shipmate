@@ -444,7 +444,7 @@ def test_refresh_refuses_a_row_it_cannot_attribute_or_read(in_process, monkeypat
         gs.refresh(SHA)
     refusal = (
         f"::error::the check-run listing on {SHA} holds a row that is not the shipmate App's or "
-        "has no name or status"
+        "has no name, status or conclusion"
     )
     assert (exc.value.code, listed, other) == (refusal, _page_paths(1), [])
 

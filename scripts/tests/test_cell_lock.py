@@ -3088,7 +3088,7 @@ def _short(sha):
 def _unattributed(sha):
     return (
         f"::error::the check-run listing on {sha} holds a row that is not the shipmate App's or "
-        "has no name or status"
+        "has no name, status or conclusion"
     )
 
 
@@ -4458,10 +4458,10 @@ def test_verify_auto_refuses_a_provenance_it_cannot_read(monkeypatch, tmp_path, 
 def test_verify_refuses_a_short_plan_record_listing(monkeypatch, tmp_path):
     """The counted listing advertises two rows and returns the one recording RUN; the double
     also serves it uncounted. Mutation: list through the uncounted `check_runs` in
-    `_plan_record` -- the verify passes, red."""
+    `_plan_record` -- it reads the whole record, the verify passes and raises nothing, red."""
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
     gh.on(RECORD_READ, _checks(_record(RUN), total=2))
-    gh.on(UNCOUNTED_RECORD_READ, _checks(_record(RUN)))
+    gh.on(UNCOUNTED_RECORD_READ, jsonl(_record(RUN)))
     with pytest.raises(SystemExit) as exc:
         _verify(monkeypatch, tmp_path, gh)
     assert exc.value.code == (
@@ -4480,7 +4480,7 @@ def test_verify_refuses_a_newest_record_with_no_app(monkeypatch, tmp_path):
     assert _verify_refusal(monkeypatch, tmp_path, gh) == (
         f"::error::{WHERE} could not confirm the cell's newest plan record names plan run {RUN} "
         f"(the check-run listing on {HEAD} holds a row that is not the shipmate App's or has no "
-        f"name or status); {RETRY}"
+        f"name, status or conclusion); {RETRY}"
     )
 
 

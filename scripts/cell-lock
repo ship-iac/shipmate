@@ -30,12 +30,14 @@ Subcommands, each reading the environment, printing `::notice::` lines and refus
   check is pending on `SHIPMATE_HEAD_SHA`, and every one of them with `SHIPMATE_RELEASE_PENDING`
   `true` (a deploy refused before applying any cell); `false` deletes them all while the pull
   request is closed, and only those committed by `SHIPMATE_CLOSED_AT` once it is open again.
-  Refuses, after releasing the rest, naming each lock whose delete refused. A merged head whose
-  listing `_shipmate.app_check_runs` refuses refuses before any delete, keeping every lock.
+  Refuses, after releasing the rest, naming each lock whose delete refused. When
+  `_shipmate.app_check_runs` refuses the merged head's listing, release refuses before any
+  delete, keeping every lock.
 - `evict`: deletes the locks other pull requests (or an unknown holder) hold in `SHIPMATE_ENV`
   on the cells whose apply check on `SHIPMATE_HEAD_SHA` is pending (failed and cancelled
-  included) and is no behind record, a cell this pull request cannot apply (a listing
-  `_shipmate.app_check_runs` refuses refuses before any read of the locks); writes outputs
+  included) and is no behind record, a cell this pull request cannot apply (when
+  `_shipmate.app_check_runs` refuses the head's listing, evict refuses before any read of the
+  locks); writes outputs
   `evicted` and `refused` (the locks whose delete refused, each also an `::error::`) before
   refusing. Refuses before any delete, writing neither, naming every
   `blocking` holder and every holder whose read failed or answered malformed (`blocked=true`

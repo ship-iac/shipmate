@@ -1280,7 +1280,7 @@ def app_check_runs(repo, sha, run=None, name=None):
         ):
             raise SystemExit(
                 f"::error::the check-run listing on {sha} holds a row that is not the shipmate "
-                "App's or has no name or status"
+                "App's or has no name, status or conclusion"
             )
     return lines, app_id
 
