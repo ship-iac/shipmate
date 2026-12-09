@@ -26,6 +26,7 @@ from _loader import github_outputs, load_script, workflow_jobs
 
 dd = load_script("deploy-detect")
 ac = load_script("apply-complete")
+snap = load_script("apply-snapshot")
 pc = load_script("patch-checks")
 
 HEAD = "a" * 40
@@ -814,8 +815,9 @@ def test_a_transposed_one_segment_cell_reads_the_stack_first_check_as_its_own(
     """Pins a stated limit so that any change to it is seen: `shipmate / apply / dns / dev-us`,
     written stack first for stack `dns` in `dev-us`, is also the env-first name of stack `dev-us` in
     env `dns`, so that cell reads as applied and the deploy neither applies nor refuses it.
-    Records carry no cell identity, so nothing tells the two apart. Mutation: `filter_pending`
-    keeps the `dev-us` / `dns` cell pending -- the whole output changes."""
+    Records carry no cell identity, so nothing tells the two apart. Mutations: `filter_pending`
+    keeps the `dev-us` / `dns` cell pending -- the whole output changes; write `expected` and
+    `expected_count` only when `pending` is non-empty -- red."""
     done = {
         **_apply_check("dev-us", "dns", plan_run="42", cells=1),
         "status": "completed",
@@ -830,6 +832,8 @@ def test_a_transposed_one_segment_cell_reads_the_stack_first_check_as_its_own(
         "levels": "[]",
         "projections": "[]",
         "empty": "true",
+        "expected": "[]",
+        "expected_count": "0",
         "warm": '[{"stack": "", "tf_vars": {}}]',
         "max_parallel": "10",
     }
@@ -1033,7 +1037,7 @@ def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp
     with pytest.raises(SystemExit) as exc:
         _long_deploy(tmp_path, monkeypatch)
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 529417 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 529449 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert github_outputs(tmp_path / "out.txt") == {
@@ -1045,9 +1049,10 @@ def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp
 
 def test_main_writes_no_cells_output(tmp_path, monkeypatch):
     """deploy.yml reads no `cells`, `bindings`, `lock_in_entry` or `one_cell`, and they would
-    count against the output cap. Mutations: write `stage_outputs`' `cells` again -- red; its
-    `bindings` -- red; its `lock_in_entry` -- red; its `one_cell` -- red; add
-    `stages["projections"]` to the `del` -- red."""
+    count against the output cap; `expected` and `expected_count` are written with the rest.
+    Mutations: write `stage_outputs`' `cells` again -- red; its `bindings` -- red; its
+    `lock_in_entry` -- red; its `one_cell` -- red; add `stages["projections"]` to the `del` --
+    red."""
     parsed = _run_main(
         tmp_path,
         monkeypatch,
@@ -1056,6 +1061,8 @@ def test_main_writes_no_cells_output(tmp_path, monkeypatch):
     )
     assert sorted(parsed) == [
         "empty",
+        "expected",
+        "expected_count",
         "head_sha",
         "lanes",
         "levels",
@@ -1065,6 +1072,72 @@ def test_main_writes_no_cells_output(tmp_path, monkeypatch):
         "push",
         "warm",
     ]
+
+
+#: Cell A's one queued check; cell B's queued check (3) behind a newer `failure` (9) of the same
+#: record, which `with_plan_runs` reads; cell C's record match (8) and its older same-PR unfinished
+#: duplicate (4). Listed out of id order.
+_BOUND_CHECKS = [
+    _apply_check("stacks/c", cells=3, id=8),
+    {**_apply_check("stacks/b", cells=3, id=9), "status": "completed", "conclusion": "failure"},
+    _apply_check("stacks/a", cells=3, id=5),
+    _apply_check("stacks/c", plan_run="123400", cells=3, id=4),
+    _apply_check("stacks/b", cells=3, id=3),
+]
+
+
+def _bound_deploy(tmp_path, monkeypatch):
+    return _run_main(
+        tmp_path,
+        monkeypatch,
+        cells=[_cell(s) for s in ("stacks/a", "stacks/b", "stacks/c")],
+        checks=_BOUND_CHECKS,
+    )
+
+
+def _snapshot_ids(stage_maps):
+    """The ascending ids `apply-snapshot` binds over `stage_maps`, JSON strings of stage maps,
+    from `_BOUND_CHECKS`."""
+    ids = []
+    for text in stage_maps:
+        waves = json.loads(text)
+        bound = snap.by_wave(waves, snap.snapshot(waves, _BOUND_CHECKS, APP_ID))
+        ids += [i for names in bound.values() for v in names.values() for i in v]
+    return sorted(ids)
+
+
+def test_expected_is_what_the_stage_snapshots_bind(tmp_path, monkeypatch):
+    """`expected` holds the ids `apply-snapshot` binds over the `projections` the stages read,
+    and over `levels`; `expected_count` counts them. Mutations: bind `latest_by_name`'s id per
+    name -- B and C red; bind only the record match -- C red."""
+    parsed = _bound_deploy(tmp_path, monkeypatch)
+    ids = _snapshot_ids(json.loads(parsed["projections"]))
+    assert ids == _snapshot_ids(json.loads(parsed["levels"]))
+    assert json.loads(parsed["expected"]) == ids
+    assert parsed["expected_count"] == str(len(ids))
+
+
+def test_expected_is_the_compact_ascending_id_list(tmp_path, monkeypatch):
+    """Mutations: drop `sorted` -- red; default `json.dumps` separators -- red; count the bound
+    cells, not ids -- red on C's two."""
+    parsed = _bound_deploy(tmp_path, monkeypatch)
+    assert (parsed["expected"], parsed["expected_count"]) == ("[3,4,5,8]", "4")
+
+
+def test_a_pending_cell_with_no_bindable_check_refuses_at_detect(tmp_path, monkeypatch):
+    """A pending cell whose only check is `completed`/`failure` refuses with `snapshot`'s message
+    and writes no `levels`, `expected` or `expected_count`. Mutation: skip a cell
+    `snapshot` refuses -- writes the stage outputs, red."""
+    failed = {**_apply_check("stacks/app", cells=1), "status": "completed", "conclusion": "failure"}
+    with pytest.raises(SystemExit) as exc:
+        _run_main(tmp_path, monkeypatch, cells=[_cell("stacks/app")], checks=[failed])
+    assert str(exc.value) == (
+        "::error::no App-authored apply check named 'shipmate / apply / dev-eu / stacks/app' that "
+        "is not yet completed and records plan run 123456 with its plan-text digest on the head "
+        "SHA before apply; this cell would apply with nothing to complete afterwards, stranding "
+        "its check pending. Re-plan."
+    )
+    assert github_outputs(tmp_path / "out.txt") == HEAD_ONLY
 
 
 def test_a_warm_matrix_past_the_cap_warms_only_the_tools_and_never_refuses(

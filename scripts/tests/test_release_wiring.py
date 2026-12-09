@@ -81,6 +81,30 @@ def test_deploy_summary_releases_last_after_any_level_result():
     assert steps[-1] == DEPLOY_RELEASE_STEP
 
 
+#: The `deploy-detect` action's outputs, name to value.
+DEPLOY_DETECT_ACTION_OUTPUTS = {
+    "levels": "${{ steps.detect.outputs.levels }}",
+    "projections": "${{ steps.detect.outputs.projections }}",
+    "lanes": "${{ steps.detect.outputs.lanes }}",
+    "empty": "${{ steps.detect.outputs.empty }}",
+    "head_sha": "${{ steps.detect.outputs.head_sha }}",
+    "pr_number": "${{ steps.detect.outputs.pr_number }}",
+    "warm": "${{ steps.detect.outputs.warm }}",
+    "max_parallel": "${{ steps.detect.outputs.max_parallel }}",
+    "push": "${{ steps.detect.outputs.push }}",
+    "expected": "${{ steps.detect.outputs.expected }}",
+    "expected_count": "${{ steps.detect.outputs.expected_count }}",
+    "refused_locked": "${{ steps.detect.outputs.refused_locked }}",
+}
+
+
+def test_deploy_detect_action_hands_every_output_to_the_job():
+    """Mutations: read the action's `expected` from `steps.detect.outputs.expectd` -- red; its
+    `expected_count` from `steps.detect.outputs.expected_cnt` -- red."""
+    outputs = action_yaml("deploy-detect")["outputs"]
+    assert {k: v["value"] for k, v in outputs.items()} == DEPLOY_DETECT_ACTION_OUTPUTS
+
+
 def test_deploy_detect_hands_the_pull_request_number_to_the_summary():
     """Mutations: drop `pr_number` from `detect`'s job outputs; from the action's outputs."""
     assert workflow_jobs("deploy.yml")["detect"]["outputs"]["pr_number"] == (

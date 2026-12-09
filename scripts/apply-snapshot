@@ -10,9 +10,10 @@ relink or retitle it — and only those whose record names the wave row's plan r
 digest, or an older plan run of the same pull request: a check a newer plan, or a plan that
 found the cell behind the base, published after detect is not this run's to complete, while an
 older plan's unfinished duplicate is superseded by this apply.
-Every job that runs it holds the App key and checks out no repository content, so no branch
-content runs beside the key. `by_wave` slices the snapshot per stage, so each stage's checks
-are flipped right before that stage. Its readers take it from one environment variable, so a
+Every job that runs it as a script holds the App key and checks out no repository content, so no
+branch content runs beside the key; `deploy-detect` imports `snapshot` in its keyless job.
+`by_wave` slices the snapshot per stage, so each stage's checks are flipped right before that
+stage. Its readers take it from one environment variable, so a
 `by_wave` over `waves.CELLS_ENV_LIMIT` UTF-8 bytes refuses before it is written.
 """
 
