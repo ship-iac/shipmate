@@ -38,6 +38,7 @@ from urllib.parse import urlsplit
 from _shipmate import (
     ARTIFACT_TIMEOUT,
     RATE_LIMIT_WAIT,
+    RETRY_RESERVE,
     TRANSIENT,
     command_data,
     run_annotated,
@@ -50,8 +51,6 @@ DELAY_CAP = 60
 #: Seconds from the first attempt's start; a longer outage is the operator's re-run.
 DEADLINE = ARTIFACT_TIMEOUT
 MIN_ATTEMPT = 30
-#: Seconds an early attempt leaves unspent for a retry after it times out.
-RETRY_RESERVE = 120
 GH_TEXT_CAP = 500
 #: gh's one-line texts for a run with no unexpired artifact and for an absent name.
 ABSENT = (

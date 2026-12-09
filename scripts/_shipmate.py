@@ -134,6 +134,8 @@ PAGE_TIMEOUT = 10
 #: Seconds an artifact download may take: covers the one observed blob-egress recovery, about
 #: 310 s, with margin. `plan-download` spends it across its retries.
 ARTIFACT_TIMEOUT = 480
+#: Seconds an early artifact download attempt leaves unspent for a retry after it times out.
+RETRY_RESERVE = 120
 _clock = time.monotonic
 #: The ambient deadline `gh_deadline` sets, a `clock` reading; None sets none.
 _deadline = None

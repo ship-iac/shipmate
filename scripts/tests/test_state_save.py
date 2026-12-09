@@ -701,9 +701,9 @@ def test_a_rerun_cell_cancelled_while_pending_skips(monkeypatch, tmp_path):
 
 
 def test_a_download_keeps_the_archives_bytes(monkeypatch):
-    """An archive is not text, and its download gets the 480 s artifact bound. Mutations: call
-    `run` with `text=True` in `_download`; decode stdout in `run` under `text=False`; drop
-    `timeout=` in `_download` (the call gets 120)."""
+    """An archive is not text, and its first download attempt gets the 480 s artifact bound less
+    the 120 s retry reserve. Mutations: call `run` with `text=True` in `_download`; decode stdout
+    in `run` under `text=False`; drop `timeout=` in `_download` (the call gets 120)."""
     raw = _zip(_bundle())
     seen = []
 
@@ -715,13 +715,13 @@ def test_a_download_keeps_the_archives_bytes(monkeypatch):
     monkeypatch.setattr(_shipmate, "_clock", lambda: 0)
     monkeypatch.setattr(_shipmate.subprocess, "run", fake)
     assert ss._download(5) == raw
-    assert seen == [(["gh", "api", "repos/o/r/actions/artifacts/5/zip"], 480)]
+    assert seen == [(["gh", "api", "repos/o/r/actions/artifacts/5/zip"], 360)]
 
 
 def test_a_downloads_retries_share_the_artifact_bound(monkeypatch):
     """The first attempt fails with a 502 after 470 s: the retry after the 2 s sleep gets the 8 s
     left of `ARTIFACT_TIMEOUT`. Mutation: drop the `gh_deadline` in `_download` -- the retry
-    gets 480."""
+    gets 360."""
     raw, now, seen = _zip(_bundle()), [0], []
 
     def fake(argv, **kwargs):
@@ -737,7 +737,27 @@ def test_a_downloads_retries_share_the_artifact_bound(monkeypatch):
     monkeypatch.setattr(_shipmate, "_clock", lambda: now[0])
     monkeypatch.setattr(_shipmate, "_sleep", lambda s: now.__setitem__(0, now[0] + s))
     monkeypatch.setattr(_shipmate.subprocess, "run", fake)
-    assert (ss._download(5), seen) == (raw, [480, 8])
+    assert (ss._download(5), seen) == (raw, [360, 8])
+
+
+def test_a_stalled_first_download_leaves_time_for_a_retry(monkeypatch):
+    """The first attempt stalls to its 360 s timeout, which keeps the 120 s retry reserve: the
+    retry after the 2 s sleep gets the 118 s left and succeeds. Mutation: drop the reserve in
+    `_download` (`timeout = left`) -- the first attempt spends all 480 s and no retry runs."""
+    raw, now, seen = _zip(_bundle()), [0], []
+
+    def fake(argv, **kwargs):
+        seen.append(kwargs["timeout"])
+        if len(seen) == 1:
+            now[0] += kwargs["timeout"]
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        return subprocess.CompletedProcess(argv, 0, stdout=raw, stderr=b"")
+
+    monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
+    monkeypatch.setattr(_shipmate, "_clock", lambda: now[0])
+    monkeypatch.setattr(_shipmate, "_sleep", lambda s: now.__setitem__(0, now[0] + s))
+    monkeypatch.setattr(_shipmate.subprocess, "run", fake)
+    assert (ss._download(5), seen) == (raw, [360, 118])
 
 
 _STATE_WITH = {
