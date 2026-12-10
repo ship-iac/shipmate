@@ -5,6 +5,7 @@ import pathlib
 import pytest
 from _detect_fixtures import (
     APP_ID,
+    BASE_REFUSALS,
     BASE_TIP,
     HELD_CASES,
     MINIMAL_TABLE,
@@ -1126,29 +1127,19 @@ def test_a_leftover_check_planned_against_the_old_base_refuses(tmp_path, monkeyp
     form refuses it rather than apply it over the new base. Mutation: drop the base compare in
     `with_plan_runs` -- `stacks/dns` applies, red."""
     with pytest.raises(SystemExit) as exc_info:
-        _leftover(tmp_path, monkeypatch, base="c05fcf1b")
+        _leftover(tmp_path, monkeypatch, base="ffffffff")
     assert str(exc_info.value) == (
         "::error::apply refused: stacks/dns / dev-eu: planned against a base branch other than "
         "main; push a commit to re-plan"
     )
 
 
-@pytest.mark.parametrize(
-    ("base", "refusal"),
-    [
-        pytest.param(
-            "ffffffff",
-            "planned against a base branch other than main; push a commit to re-plan",
-            id="other",
-        ),
-        pytest.param(None, "its plan records no base branch; push a commit to re-plan", id="none"),
-    ],
-)
+@pytest.mark.parametrize(("base", "refusal"), BASE_REFUSALS)
 def test_main_refuses_a_runnable_cell_planned_against_another_base_branch(
     tmp_path, monkeypatch, base, refusal
 ):
     """The pull request's base is `main` (`base_answers`). Mutation: drop `base_ref` from
-    `bare_main`'s `with_plan_runs` call -- the digest of None raises in the other row, red."""
+    `bare_main`'s `with_plan_runs` call -- the missing-base refusal, both rows red."""
     with pytest.raises(SystemExit) as exc_info:
         _run_main(
             tmp_path,

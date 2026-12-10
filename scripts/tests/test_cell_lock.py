@@ -12,6 +12,7 @@ import urllib.parse
 import _shipmate
 import pytest
 from _detect_fixtures import (
+    BASE_REFUSALS,
     autoplans_read,
     deferred_jobs,
     dispatched_plan,
@@ -5138,17 +5139,7 @@ def test_verify_auto_refuses_another_base_before_provenance(monkeypatch, tmp_pat
 
 
 @pytest.mark.parametrize("form", [{}, AUTO], ids=["commanded", "auto"])
-@pytest.mark.parametrize(
-    ("base", "refusal"),
-    [
-        pytest.param(
-            "ffffffff",
-            "planned against a base branch other than main; push a commit to re-plan",
-            id="other",
-        ),
-        pytest.param(None, "its plan records no base branch; push a commit to re-plan", id="none"),
-    ],
-)
+@pytest.mark.parametrize(("base", "refusal"), BASE_REFUSALS)
 def test_verify_refuses_a_plan_made_against_another_base_branch(
     monkeypatch, tmp_path, form, base, refusal
 ):

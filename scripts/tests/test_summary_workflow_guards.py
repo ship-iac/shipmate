@@ -424,14 +424,13 @@ def test_the_summary_job_passes_the_action_outputs_on():
 #: The `base-ref` input, hand-written.
 EXPECTED_BASE_REF_INPUT = {
     "description": (
-        "The pull request's base branch name this run planned against (pr-facts' `base-ref`). Two "
-        "readers. `Hold the gate while apply checks publish` passes it to `pending-checks`, which "
-        "records its digest on every apply check so apply refuses a plan made against another "
-        "base; past an evidence gap there an empty value fails the step before any apply check "
-        "is created, and the gate holds. `Write the plan comment` passes it to "
-        "`upsert-comment --base`: when the pull request's live base differs, this run writes no "
-        "comment, apply check or gate (`upsert` is `retargeted`); on the paths that pass `--head` "
-        "an empty value fails the step before any write."
+        "The pull request's base branch name this run planned against (pr-facts' `base-ref`). Read "
+        "by `pending-checks` and `upsert-comment --base`. `pending-checks` records its digest on "
+        "every apply check, so apply refuses a plan made against another base; when the run "
+        "publishes, an empty value fails the step before any apply check is created, and the gate "
+        "holds. When the pull request's live base differs from it, this run writes no comment, "
+        "apply check or gate (`upsert` is `retargeted`), and on the paths that pass `--head` an "
+        "empty value fails the step before any write."
     ),
     "required": False,
     "default": "",

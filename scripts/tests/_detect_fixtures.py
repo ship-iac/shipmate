@@ -6,6 +6,7 @@ import re
 from typing import Any
 
 import _shipmate
+import pytest
 
 HEAD = "0" * 40
 APP_ID = "999"
@@ -15,6 +16,16 @@ PR_NUMBER = "8"
 #: The record's `base` for base branch `main`: the first 8 hex of sha256(b"main"), computed once
 #: off the tree.
 BASE_DIGEST = "0d6e4079"
+#: `(base, refusal)` rows for a cell whose record names another base branch's digest, or no base,
+#: with the refusal clause each draws against live base branch `main`.
+BASE_REFUSALS = [
+    pytest.param(
+        "ffffffff",
+        "planned against a base branch other than main; push a commit to re-plan",
+        id="other",
+    ),
+    pytest.param(None, "its plan records no base branch; push a commit to re-plan", id="none"),
+]
 
 
 #: The argv `build-matrix.run_graph_deps` runs.

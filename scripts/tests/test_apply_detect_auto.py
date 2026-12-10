@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from _detect_fixtures import (
     APP_ID,
+    BASE_REFUSALS,
     HELD_CASES,
     HOLDER,
     PR_NUMBER,
@@ -605,17 +606,7 @@ def test_a_fork_head_refuses(tmp_path, monkeypatch):
     )
 
 
-@pytest.mark.parametrize(
-    ("base", "refusal"),
-    [
-        pytest.param(
-            "ffffffff",
-            "planned against a base branch other than main; push a commit to re-plan",
-            id="other",
-        ),
-        pytest.param(None, "its plan records no base branch; push a commit to re-plan", id="none"),
-    ],
-)
+@pytest.mark.parametrize(("base", "refusal"), BASE_REFUSALS)
 def test_a_plan_made_against_another_base_branch_refuses(tmp_path, monkeypatch, base, refusal):
     """The pull request's base is `main` (`PULL_OK`). Mutation: drop the base compare in
     `with_plan_runs` -- dev-eu applies, red. Mutation: return `("", tip)` from `wait_mergeable`

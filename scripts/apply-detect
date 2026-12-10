@@ -185,7 +185,8 @@ def with_plan_runs(cells, check_run_lines, app_id, *, pr_number, base_ref=None):
     With a `pr_number`, each cell's record must also name `base_ref`, the pull request's live
     base branch (`apply-gate.plan_bases` against `apply-gate.base_digest`): a plan made before a
     retarget, or one that records no base branch, refuses the whole run with a push remedy, since a
-    pushed commit plans against the live base. Deploy reads no base.
+    pushed commit plans against the live base; a `base_ref` of None refuses too. Deploy reads no
+    base.
 
     With at least one cell to apply, a run that published only part of its apply
     checks refuses last (`refuse_incomplete`): a cell recording it, or the head's
@@ -242,7 +243,13 @@ def with_plan_runs(cells, check_run_lines, app_id, *, pr_number, base_ref=None):
 def refuse_other_base(rows, bases, base_ref):
     """Refuse the whole run at the first of `with_plan_runs`' `rows` whose record's base
     (`bases`, `apply-gate.plan_bases`) is not live base branch `base_ref`'s
-    (`apply-gate.base_reason`)."""
+    (`apply-gate.base_reason`). A `base_ref` of None refuses before any row is read: the caller
+    read no base branch to check the records against."""
+    if base_ref is None:
+        raise SystemExit(
+            "::error::apply refused: no base branch was read for the pull request, so no plan "
+            "record can be checked against it"
+        )
     for c, name, *_ in rows:
         reason = ag.base_reason(bases.get(name), base_ref)
         if reason:

@@ -8,6 +8,7 @@ import types
 import pytest
 from _detect_fixtures import (
     APP_ID,
+    BASE_REFUSALS,
     BASE_TIP,
     GH_FAILED,
     HEAD,
@@ -1104,17 +1105,7 @@ def test_no_pull_request_number_never_compares_a_record():
     ]
 
 
-@pytest.mark.parametrize(
-    ("base", "refusal"),
-    [
-        pytest.param(
-            "ffffffff",
-            "planned against a base branch other than main; push a commit to re-plan",
-            id="other",
-        ),
-        pytest.param(None, "its plan records no base branch; push a commit to re-plan", id="none"),
-    ],
-)
+@pytest.mark.parametrize(("base", "refusal"), BASE_REFUSALS)
 def test_a_plan_made_against_another_base_branch_refuses(base, refusal):
     """`stacks/app` records the live base `main`'s digest, `stacks/dns` `base`. Mutation: drop the
     base compare in `with_plan_runs` -- both rows apply, red. Mutation: read a missing base as a
@@ -1125,6 +1116,19 @@ def test_a_plan_made_against_another_base_branch_refuses(base, refusal):
     with pytest.raises(SystemExit) as exc_info:
         ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert str(exc_info.value) == f"::error::apply refused: stacks/dns / dev-eu: {refusal}"
+
+
+def test_a_pull_request_with_no_base_ref_refuses():
+    """A pre-merge caller that read no base branch refuses rather than skip the check. Mutation:
+    drop the None refusal in `refuse_other_base` -- the digest of None raises an
+    `AttributeError`, red."""
+    lines = _lines(_apply_check("stacks/app", cells=1))
+    with pytest.raises(SystemExit) as exc_info:
+        ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number=PR_NUMBER)
+    assert str(exc_info.value) == (
+        "::error::apply refused: no base branch was read for the pull request, so no plan record "
+        "can be checked against it"
+    )
 
 
 def test_deploy_never_reads_a_base():
@@ -1395,22 +1399,12 @@ def test_main_refuses_a_pending_cell_recorded_for_another_pull_request(monkeypat
     )
 
 
-@pytest.mark.parametrize(
-    ("base", "refusal"),
-    [
-        pytest.param(
-            "ffffffff",
-            "planned against a base branch other than main; push a commit to re-plan",
-            id="other",
-        ),
-        pytest.param(None, "its plan records no base branch; push a commit to re-plan", id="none"),
-    ],
-)
+@pytest.mark.parametrize(("base", "refusal"), BASE_REFUSALS)
 def test_main_refuses_a_pending_cell_planned_against_another_base_branch(
     monkeypatch, tmp_path, base, refusal
 ):
     """The pull request's base is `main` (`base_answers`). Mutation: drop `base_ref` from `main`'s
-    `with_plan_runs` call -- the digest of None raises in the other row, red. Mutation: return
+    `with_plan_runs` call -- the missing-base refusal, both rows red. Mutation: return
     `("", tip)` from `refuse_behind` -- other names no branch, red."""
     _apply_env(monkeypatch, tmp_path)
     _stub_apply(
