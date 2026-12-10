@@ -197,13 +197,14 @@ def test_the_summary_decides_and_calls_the_dispatch_composite_exactly():
     """Only a run whose upsert did not report a newer head decides, and only a decision naming
     environments calls `actions/auto-dispatch`, which replies with the summary's main token.
 
-    Mutations: drop `&& steps.upsert.outputs.result != 'moved'`; drop `SHIPMATE_AUTO_ENVS_TABLE`
-    from the decision; drop the decision's `GH_TOKEN`; drop the call's `if:`; pass
-    `deferred-to` to the call; reply with another token."""
+    Mutations: drop `&& steps.upsert.outputs.result != 'moved'` or the `retargeted` clause;
+    drop `SHIPMATE_AUTO_ENVS_TABLE` from the decision; drop the decision's `GH_TOKEN`; drop the
+    call's `if:`; pass `deferred-to` to the call; reply with another token."""
     decide = step_by("summary", name=DECIDE)
     assert decide["id"] == "autodecide"
     assert decide["if"] == (
-        "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' }}"
+        "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
+        "steps.upsert.outputs.result != 'retargeted' }}"
     )
     assert decide["env"] == {
         "GH_TOKEN": "${{ steps.token.outputs.token }}",

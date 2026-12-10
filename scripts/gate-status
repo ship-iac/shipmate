@@ -501,7 +501,7 @@ def _app_checks(sha):
 
 
 def _moved(sha, pr):
-    live, _, _ = pr_head(_repo(), pr, run=run)
+    live, _, _, _ = pr_head(_repo(), pr, run=run)
     if live != sha:
         print(live)
 
@@ -592,7 +592,7 @@ def _stop(pr, live, draft, state):
 def _changed(pr, live):
     """Why the pull request, read again after the wait, no longer wants `live` planned, or
     None."""
-    now, draft, state = pr_head(_repo(), pr, run=run)
+    now, draft, state, _ = pr_head(_repo(), pr, run=run)
     if state == "open" and now != live:
         return (
             f"pull request #{pr} moved from {live} to {now} while this run waited; "
@@ -613,7 +613,7 @@ def _dispatched(pr):
 
 
 def _replan(sha, pr):
-    live, draft, state = pr_head(_repo(), pr, run=run)
+    live, draft, state, _ = pr_head(_repo(), pr, run=run)
     if live == sha:
         return
     if stop := _stop(pr, live, draft, state):

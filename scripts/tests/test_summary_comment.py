@@ -1544,15 +1544,17 @@ def test_the_upsert_quiet_inputs_read_doctor_and_build():
 def test_the_upsert_step_maps_exactly_these_env_vars():
     """The held render reads the uncut reason and the cells with no plan summary;
     the held render's conflict line reads the behind report; the head comparison reads
-    `HEAD_SHA`; the moved-head notice reads `HELD`. Mutations: map `SHIPMATE_HOLD_REASON` to
-    `steps.gate.outputs.description` -- the cut text; drop `SHIPMATE_BEHIND` or bind it to
-    `steps.gate.outputs.behind` -- no conflict line; drop `HEAD_SHA` -- every write skips; drop
-    `HELD` -- the moved-head notice then claims no hold."""
+    `HEAD_SHA`, the base comparison `BASE_REF`; the moved-head notice reads `HELD`. Mutations:
+    map `SHIPMATE_HOLD_REASON` to `steps.gate.outputs.description` -- the cut text; drop
+    `SHIPMATE_BEHIND` or bind it to `steps.gate.outputs.behind` -- no conflict line; drop
+    `HEAD_SHA` -- every write skips; drop `BASE_REF` -- every `--head` write refuses; drop `HELD`
+    -- the moved-head notice then claims no hold."""
     assert step_by("summary", name="Write the plan comment")["env"] == {
         "GH_TOKEN": "${{ steps.token.outputs.token }}",
         "PR": "${{ inputs.pr-number }}",
         "ON_DEMAND": "${{ inputs.on-demand }}",
         "HEAD_SHA": "${{ inputs.head-sha }}",
+        "BASE_REF": "${{ inputs.base-ref }}",
         "MODE": "${{ steps.gate.outputs.comment_mode }}",
         "DOCTOR_WARNED": "${{ steps.doctor.outputs.warned }}",
         "UNMANAGED": "${{ steps.build.outputs.unmanaged }}",

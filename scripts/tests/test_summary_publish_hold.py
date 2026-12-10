@@ -143,7 +143,8 @@ elif [ "$*" = "api --paginate $head/check-runs?filter=all&per_page=100 --jq $FAK
 then
   printf '%s' "$FAKE_REFRESH_CHECKS"
 elif [ "$*" = "api repos/acme/demo/pulls/7" ]; then
-  printf '{"head": {"sha": "%s"}, "draft": false, "state": "open"}\\n' "$FAKE_PULL_HEAD"
+  printf '{"head": {"sha": "%s"}, "draft": false, "state": "open", "base": {"ref": "main"}}\\n' \\
+    "$FAKE_PULL_HEAD"
   exit "$FAKE_PULL_RC"
 elif [ "$1 $2" = "api repos/acme/demo/statuses/$FAKE_SHA" ]; then
   echo '{}'
@@ -292,6 +293,7 @@ def _run(
         "MODE": "post",
         "BEHIND": gate_behind,
         "PR": "7",
+        "BASE_REF": "main",
         "DOCTOR_WARNED": "false",
         "UNMANAGED": "false",
         "LOST": "false",
@@ -695,7 +697,8 @@ def _notice(error):
 
 NOT_SUPERSEDED = "${{ steps.hold.outputs.superseded != 'true' }}"
 NOT_MOVED = (
-    "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' }}"
+    "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
+    "steps.upsert.outputs.result != 'retargeted' }}"
 )
 #: Every step after the hold, by name (or `uses` for the unnamed one), to its whole `if:`.
 LATER_STEP_IFS = {
@@ -714,7 +717,8 @@ LATER_STEP_IFS = {
     GATE: NOT_MOVED,
     "Decide whether to re-run the superseded autoplan": (
         "${{ inputs.on-demand == 'true' && inputs.plan-result == 'success' && "
-        "steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' }}"
+        "steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
+        "steps.upsert.outputs.result != 'retargeted' }}"
     ),
     "Mint the autoplan re-run token": "${{ steps.rerundecide.outputs.run != '' }}",
     "Re-run the superseded autoplan's failed jobs": "${{ steps.rerundecide.outputs.run != '' }}",

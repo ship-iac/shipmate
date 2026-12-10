@@ -20,12 +20,14 @@ reason.
 
 import re
 
+import pytest
 from _loader import (
     ACTIONS,
     ENGINE_ENVIRONMENT,
     WORKFLOWS,
     action_steps,
     action_yaml,
+    evaluate,
     load_script,
     local_action,
     step_by,
@@ -79,6 +81,7 @@ EXPECTED_SUMMARY_WITH = {
     "pr-number": "${{ needs.facts.outputs.pr-number }}",
     "head-sha": "${{ needs.facts.outputs.head-sha }}",
     "head-ref": "${{ needs.facts.outputs.head-ref }}",
+    "base-ref": "${{ needs.facts.outputs.base-ref }}",
     "detect-result": f"${{{{ {NO_DRAFT_EVIDENCE} && 'failure' || needs.detect.result }}}}",
     "detect-refusal": (
         f"${{{{ {NO_DRAFT_EVIDENCE} && 'could not re-read whether the pull request is a draft; "
@@ -334,15 +337,19 @@ def test_no_engine_action_downloads_an_artifact():
     assert downloads == []
 
 
-#: Hand-written: a superseded run or a moved upsert writes no apply check and no gate.
+#: Hand-written: a superseded run, or a moved or retargeted upsert, writes no apply check and no
+#: gate.
 NOT_MOVED = (
-    "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' }}"
+    "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
+    "steps.upsert.outputs.result != 'retargeted' }}"
 )
 
 
 def test_a_moved_head_skips_the_apply_checks_and_the_gate():
-    """A `moved` upsert, `held` mode included, means the pull request left this head.
-    Mutations: `&&` -> `||` in either `if:`; drop the `moved` clause from either."""
+    """A `moved` upsert, `held` mode included, means the pull request left this head; a
+    `retargeted` one, that it no longer merges into the base this run planned against.
+    Mutations: `&&` -> `||` in either `if:`; drop the `moved` or `retargeted` clause from
+    either."""
     names = ["Create apply checks (pending / no-changes)", "Create/refresh gate"]
     assert {n: step_by("summary", name=n)["if"] for n in names} == dict.fromkeys(names, NOT_MOVED)
 
@@ -353,8 +360,9 @@ EXPECTED_ACTION_OUTPUTS = {
         "description": (
             "What `Write the plan comment` did: upsert-comment's one word, `moved` when a "
             "`draft` or `hold` run finds the pull request moved past its head, or `failed` when "
-            "the held render or write failed. Empty when the step skipped or exited before "
-            "writing."
+            "the held render or write failed. `retargeted` means the pull request's base branch "
+            "is no longer `base-ref`, so this run wrote no comment, apply check or gate. Empty "
+            "when the step skipped or exited before writing."
         ),
         "value": "${{ steps.upsert.outputs.result }}",
     },
@@ -379,11 +387,11 @@ EXPECTED_ACTION_OUTPUTS = {
     "run-conclusion": {
         "description": (
             "The `shipmate / plan run` check's conclusion, decided last whatever failed before "
-            "it, first match wins: `neutral` when superseded (`superseded` true or `upsert` "
-            "`moved`); `failure` when the comment mode holds (`held` or `hold`); `success` when "
-            "the final gate step succeeded; `neutral` otherwise, never `success`. `plan.yml` reads "
-            "it only in a `summary` job that is succeeding; a failed publication step fails that "
-            "job, and `gate-hold` ends the check `failure`."
+            "it, first match wins: `neutral` when superseded (`superseded` true, or `upsert` "
+            "`moved` or `retargeted`); `failure` when the comment mode holds (`held` or "
+            "`hold`); `success` when the final gate step succeeded; `neutral` otherwise, never "
+            "`success`. `plan.yml` reads it only in a `summary` job that is succeeding; a failed "
+            "publication step fails that job, and `gate-hold` ends the check `failure`."
         ),
         "value": "${{ steps.runcheck.outputs.conclusion }}",
     },
@@ -411,3 +419,79 @@ def test_the_summary_job_passes_the_action_outputs_on():
         "superseded": "${{ steps.summary.outputs.superseded }}",
     }
     assert [s.get("id") for s in job["steps"]] == [None, None, "summary", None, None, None]
+
+
+#: The `base-ref` input, hand-written.
+EXPECTED_BASE_REF_INPUT = {
+    "description": (
+        "The pull request's base branch name this run planned against (pr-facts' `base-ref`). "
+        "`Write the plan comment` passes it to `upsert-comment --base`: when the pull "
+        "request's live base differs, this run writes no comment, apply check or gate (`upsert` "
+        "is `retargeted`). Read only on the paths that pass `--head`; there an empty value "
+        "fails the step before any write."
+    ),
+    "required": False,
+    "default": "",
+}
+
+
+def test_the_base_ref_input_is_declared_whole():
+    """Mutations: `required: true` (a composite does not enforce it); drop the default; drop the
+    empty-value sentence."""
+    assert action_yaml("summary")["inputs"]["base-ref"] == EXPECTED_BASE_REF_INPUT
+
+
+#: Each publish-path step after the comment, by name, to its whole `if:`, hand-written.
+PUBLISH_IFS = {
+    "Create apply checks (pending / no-changes)": NOT_MOVED,
+    "Create/refresh gate": NOT_MOVED,
+    "Decide whether to re-run the superseded autoplan": (
+        "${{ inputs.on-demand == 'true' && inputs.plan-result == 'success' && "
+        "steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
+        "steps.upsert.outputs.result != 'retargeted' }}"
+    ),
+    "Decide whether to dispatch an auto apply": NOT_MOVED,
+}
+LIVEHEAD = "Check whether the live head needs a plan"
+LIVEHEAD_IF = "${{ steps.hold.outputs.moved == 'true' || steps.upsert.outputs.result == 'moved' }}"
+
+
+def test_every_reader_of_the_upsert_result_is_pinned_whole():
+    """The publish-path steps skip on `retargeted`; `livehead` stays as it was. Mutations: restore
+    any `if:` without its `retargeted` clause; add `retargeted` to `livehead`'s -- red."""
+    ifs = {n: step_by("summary", name=n)["if"] for n in [*PUBLISH_IFS, LIVEHEAD]}
+    assert ifs == {**PUBLISH_IFS, LIVEHEAD: LIVEHEAD_IF}
+
+
+def _step_runs(name, result):
+    """The parsed `if:` of step `name` on a successful on-demand run whose hold step neither
+    superseded nor saw a move, and whose upsert printed `result`."""
+    ctx = {
+        "inputs.on-demand": "true",
+        "inputs.plan-result": "success",
+        "steps.hold.outputs.superseded": "",
+        "steps.hold.outputs.moved": "",
+        "steps.upsert.outputs.result": result,
+    }
+    return bool(evaluate(step_by("summary", name=name)["if"], ctx))
+
+
+@pytest.mark.parametrize("name", list(PUBLISH_IFS))
+@pytest.mark.parametrize(
+    ("result", "runs"), [("created", True), ("moved", False), ("retargeted", False)]
+)
+def test_a_retargeted_upsert_skips_every_publish_step(name, result, runs):
+    """`retargeted` falls through to no publish step. Mutations: restore the 544525ab `if:` (no
+    `retargeted` clause) at `Create apply checks`, `Create/refresh gate`, the re-run decision
+    or the auto apply decision -- that step's `retargeted` row red."""
+    assert _step_runs(name, result) is runs
+
+
+@pytest.mark.parametrize(
+    ("result", "runs"), [("created", False), ("moved", True), ("retargeted", False)]
+)
+def test_a_retargeted_upsert_does_not_replan_the_live_head(result, runs):
+    """The head did not move, so the live-head replan does not run; a re-plan of the new base is
+    the base-change run's. Mutation: add `|| steps.upsert.outputs.result == 'retargeted'` to
+    `livehead`'s `if:` -- the `retargeted` row red."""
+    assert _step_runs(LIVEHEAD, result) is runs

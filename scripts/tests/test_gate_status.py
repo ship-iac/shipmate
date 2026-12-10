@@ -1410,7 +1410,9 @@ _DRAFT_LOG = f"pull request #7 moved to {_LIVE}, a draft; nothing dispatched\n"
 
 
 def _pull(sha=_LIVE, draft=False, state="open"):
-    return json.dumps({"head": {"sha": sha}, "draft": draft, "state": state})
+    return json.dumps(
+        {"head": {"sha": sha}, "draft": draft, "state": state, "base": {"ref": "main"}}
+    )
 
 
 #: The live `workflow_dispatch` listing's one page per live status, hand-written.

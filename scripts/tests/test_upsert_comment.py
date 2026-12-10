@@ -83,10 +83,12 @@ def _fake_graphql(
 _NOTICE = "::notice::command failed (1): gh api%0AHTTP 502\n"
 
 
-def _fake_head(head, fails):
+def _fake_head(head, fails, base="main"):
     if fails:
         raise SystemExit("command failed (1): gh api\nHTTP 502\r::add-mask::x\r\n")
-    return json.dumps({"head": {"sha": head}, "draft": False, "state": "open"})
+    return json.dumps(
+        {"head": {"sha": head}, "draft": False, "state": "open", "base": {"ref": base}}
+    )
 
 
 def _upsert(
@@ -100,11 +102,13 @@ def _upsert(
     pr="7",
     head=_HEAD,
     head_fails=False,
+    base="main",
     post_response='{"id": 99, "body": "response", "user": {"login": "shipmate[bot]"}}',
     **graphql,
 ):
     """Run `main` in-process against a fake API; return (exit code, `run` calls). The pull
-    request's head reads as `head`, or fails with a gh error holding a CR and a command. A POST
+    request's head reads as `head` on base branch `base`, or fails with a gh error holding a CR
+    and a command. A POST
     or PATCH answers `post_response`; `graphql` goes to `_fake_graphql`."""
     body = tmp_path / "comment.md"
     body.write_text(f"{first_line}\n### shipmate plan\n", encoding="utf-8")
@@ -113,7 +117,7 @@ def _upsert(
     def fake_run(args):
         calls.append(args)
         if args[2].startswith("repos/o/r/pulls/"):
-            return _fake_head(head, head_fails)
+            return _fake_head(head, head_fails, base)
         if args[2] == "--paginate":
             if list_fails:
                 raise SystemExit("command failed (1): gh api\nHTTP 502")
@@ -240,6 +244,47 @@ def test_a_moved_head_prints_moved_and_writes_nothing(monkeypatch, tmp_path, cap
     code, calls = _upsert(monkeypatch, tmp_path, [], "--new", "--head", "d" * 40)
     assert (code, calls) == (0, [LIST_ARGV, PULLS_ARGV])
     assert capsys.readouterr() == ("moved\n", "")
+
+
+@pytest.mark.parametrize("flag", ["--new", "--update-only"])
+def test_a_retargeted_base_prints_retargeted_and_writes_nothing(
+    monkeypatch, tmp_path, capsys, flag
+):
+    """The head matches and the live base is not `--base`: no visibility read and no write, and
+    the live base is stderr's one line. Mutations: compare the head only in `_head_stop` -- the
+    write follows; return None on a base mismatch -- `created` or `updated`."""
+    listing = [] if flag == "--new" else [_head(5, SUMMARY)]
+    code, calls = _upsert(
+        monkeypatch, tmp_path, listing, flag, "--head", _HEAD, "--base", "main", base="release"
+    )
+    assert (code, calls) == (0, [LIST_ARGV, PULLS_ARGV])
+    assert capsys.readouterr() == ("retargeted\n", "release\n")
+
+
+def test_a_matching_base_writes(monkeypatch, tmp_path, capsys):
+    """Mutation: return `retargeted` whenever `--base` is given -- no write."""
+    code, calls = _upsert(monkeypatch, tmp_path, [], "--new", "--head", _HEAD, "--base", "main")
+    assert (code, calls) == (0, [LIST_ARGV, PULLS_ARGV, _post(tmp_path)])
+    assert capsys.readouterr() == ("created\n", "")
+
+
+def test_a_moved_head_on_a_changed_base_prints_moved(monkeypatch, tmp_path, capsys):
+    """The head is checked first: a moved head is the live-head step's case. Mutation: check the
+    base before the head -- `retargeted`."""
+    code, calls = _upsert(
+        monkeypatch, tmp_path, [], "--new", "--head", "d" * 40, "--base", "main", base="release"
+    )
+    assert (code, calls) == (0, [LIST_ARGV, PULLS_ARGV])
+    assert capsys.readouterr() == ("moved\n", "")
+
+
+def test_a_failed_head_read_with_a_base_prints_head_failed(monkeypatch, tmp_path, capsys, sleeps):
+    """Mutation: print `retargeted` on a failed read when `--base` is given -- red."""
+    code, calls = _upsert(
+        monkeypatch, tmp_path, [], "--new", "--head", _HEAD, "--base", "main", head_fails=True
+    )
+    assert (code, calls, sleeps) == (0, [LIST_ARGV] + [PULLS_ARGV] * 3, [2, 5])
+    assert capsys.readouterr().out == "head-failed\n"
 
 
 def test_a_failed_head_read_prints_head_failed_on_one_stderr_line(
@@ -420,6 +465,9 @@ def test_an_unparseable_listing_line_prints_list_failed_and_writes_nothing(
         ["--update-only", "--update-only"],
         ["--head"],
         ["--head", "c" * 40, "--head", "c" * 40],
+        ["--new", "--base", "main"],
+        ["--new", "--head", "c" * 40, "--base"],
+        ["--new", "--head", "c" * 40, "--base", "main", "--base", "main"],
         ["--new", "--new"],
         ["--new", "--update-only"],
         ["--update-only", "--new"],
@@ -428,9 +476,13 @@ def test_an_unparseable_listing_line_prints_list_failed_and_writes_nothing(
 def test_unknown_arguments_are_refused_before_any_call(monkeypatch, tmp_path, flags):
     """Mutations: drop the missing-mode refusal (`[]` and `--head` alone red); accept any third
     argument as `--update-only`; accept `--new` repeated
-    (`--new --new` red); accept `--new` with `--update-only` (both orders red)."""
+    (`--new --new` red); accept `--new` with `--update-only` (both orders red); accept `--base`
+    without `--head` (`--new --base main` red); accept `--base` repeated -- red."""
     code, calls = _upsert(monkeypatch, tmp_path, [], *flags)
-    assert code == "::error::usage: upsert-comment PR BODYFILE (--new | --update-only) [--head SHA]"
+    assert code == (
+        "::error::usage: upsert-comment PR BODYFILE (--new | --update-only) "
+        "[--head SHA [--base REF]]"
+    )
     assert calls == []
 
 
@@ -846,6 +898,7 @@ def _run_summary(
         "GH_TOKEN": "x",
         "PR": "7",
         "HEAD_SHA": _SHA,
+        "BASE_REF": "main",
         "MODE": mode,
         "DOCTOR_WARNED": warned,
         "UNMANAGED": unmanaged,
@@ -1064,6 +1117,30 @@ def test_summary_writes_nothing_over_a_newer_head(tmp_path, mode):
         [_LIST, _PULLS],
     )
     assert (tmp_path / "github_output").read_text(encoding="utf-8") == "result=moved\n"
+
+
+_RETARGETED = (
+    "::notice::pull request #7 now targets release, not main; this run writes no comment, apply "
+    "check or gate on it\n"
+)
+
+
+@bash_only
+@pytest.mark.parametrize("mode", ["held", "post", "nothing-changed"])
+def test_summary_writes_nothing_on_a_retargeted_pull_request(tmp_path, mode):
+    """The real `upsert-comment` names the live base on its last stderr line; the step puts it in
+    the notice and does not replay it. `result=retargeted` skips `Create apply checks` and
+    `Create/refresh gate`. Mutations: drop `--base` from either upsert-comment call -- a write
+    follows; replay the whole of `upsert.err` or `held.err` -- `release` on stderr; route
+    `retargeted` to the degraded warning on the held path -- red."""
+    proc, calls = _run_summary(tmp_path, mode, warned="true", env={"FAKE_BASE": "release"})
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        0,
+        _RETARGETED,
+        "",
+        [_LIST, _PULLS],
+    )
+    assert (tmp_path / "github_output").read_text(encoding="utf-8") == "result=retargeted\n"
 
 
 #: upsert-comment's one-line stderr for a failed head read; the stub prints no gh stderr.

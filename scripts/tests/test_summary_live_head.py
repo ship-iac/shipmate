@@ -141,7 +141,7 @@ elif [ "$2" = "--paginate" ]; then
   printf '%s' "$FAKE_RUNS"
   exit "$FAKE_RUNS_RC"
 elif [[ "$2" =~ ^repos/[^/]+/[^/]+/pulls/[0-9]+$ ]]; then
-  printf '{"head": {"sha": "%s"}, "draft": %s, "state": "%s"}\\n' \
+  printf '{"head": {"sha": "%s"}, "draft": %s, "state": "%s", "base": {"ref": "main"}}\\n' \
     "$FAKE_HEAD" "$FAKE_DRAFT" "$FAKE_STATE"
 elif [[ "$*" == *status* ]]; then
   echo '{"state": "failure", "statuses": [{"state": "failure", "context": "shipmate / gate"}]}'
@@ -450,3 +450,85 @@ def test_a_dispatch_that_may_have_started_a_run_warns_to_check_the_actions_tab(t
             "started; check the Actions tab before commenting shipmate plan on pull request #42"
         )
     ]
+
+
+UPSERT = "Write the plan comment"
+#: The plan comment step's notice on a pull request now targeting `release`, not `main`.
+RETARGETED = (
+    "::notice::pull request #42 now targets release, not main; this run writes no comment, apply "
+    "check or gate on it"
+)
+NO_BASE = (
+    "::error::this run has no base branch to compare with pull request #42's, so no plan comment "
+    "was written; re-plan this pull request (comment shipmate plan or push)"
+)
+
+
+def _run_upsert(tmp_path, mode, base_ref="main"):
+    """Run `Write the plan comment` in `mode` with its parsed `env:`, `upsert-comment` stubbed to
+    print `retargeted` with the live base `release` on its last stderr line, as the real script
+    does. Return (process, step outputs)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_python3_shim(bin_dir)
+    fail_script(bin_dir, "upsert-comment", 0, "release", stdout="retargeted")
+    (bin_dir / "gh").write_text(_GH, encoding="utf-8", newline="\n")
+    (bin_dir / "gh").chmod(0o755)
+    (tmp_path / "comment.md").write_text("<!-- shipmate:summary -->\n", encoding="utf-8")
+    (tmp_path / "check-runs.jsonl").write_text("", encoding="utf-8")
+    out = tmp_path / "out"
+    out.write_text("", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+    env |= {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "CALLS": str(tmp_path / "calls"),
+        "GITHUB_ACTION_PATH": str(ACTIONS / "summary"),
+        "GITHUB_OUTPUT": str(out),
+        "GITHUB_REPOSITORY": "acme/demo",
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_RUN_ID": "999",
+        "GITHUB_RUN_NUMBER": "7",
+    }
+    expressions = {
+        "${{ steps.token.outputs.token }}": "main-token",
+        "${{ inputs.pr-number }}": "42",
+        "${{ inputs.on-demand }}": "false",
+        "${{ inputs.head-sha }}": HEAD_SHA,
+        "${{ inputs.base-ref }}": base_ref,
+        "${{ steps.gate.outputs.comment_mode }}": mode,
+        "${{ steps.doctor.outputs.warned }}": "false",
+        "${{ steps.build.outputs.unmanaged }}": "false",
+        "${{ steps.build.outputs.lost }}": "false",
+        "${{ steps.hold.outputs.held }}": "true",
+        "${{ steps.gate.outputs.reason }}": "the reason",
+        "${{ steps.build.outputs.missing }}": "[]",
+        "${{ inputs.behind }}": "",
+    }
+    proc = run_step(
+        tmp_path, step_by("summary", name=UPSERT)["run"], env | _step_env(UPSERT, expressions)
+    )
+    return proc, github_outputs(out)
+
+
+@bash_only
+@pytest.mark.parametrize("mode", ["post", "held"])
+def test_a_retargeted_upsert_writes_its_result_and_the_notice(tmp_path, mode):
+    """The step passes, so the job goes on to skip the publish steps on `result=retargeted`; the
+    held path does not call it `degraded`, and the live base line is not replayed. Mutations:
+    route `retargeted` to the degraded warning on the held path -- `held` red; drop the
+    `retargeted` arm on the main path -- no notice; replay the whole stderr -- `release` on
+    stderr; drop `BASE_REF` from the step's `env:` -- exit 1."""
+    proc, outputs = _run_upsert(tmp_path, mode)
+    assert (proc.returncode, proc.stdout.splitlines(), proc.stderr) == (0, [RETARGETED], "")
+    assert outputs == {"result": "retargeted"}
+
+
+@bash_only
+@pytest.mark.parametrize("mode", ["post", "held"])
+def test_an_empty_base_ref_fails_the_step_before_any_write(tmp_path, mode):
+    """With no base to compare, a write cannot be judged current, so the job fails as on
+    `head-failed`. Mutation: accept an empty `BASE_REF` (drop the refusal) -- the stub runs and
+    `result=retargeted` is written."""
+    proc, outputs = _run_upsert(tmp_path, mode, base_ref="")
+    assert (proc.returncode, proc.stdout.splitlines(), outputs) == (1, [NO_BASE], {})
+    assert not (tmp_path / "held.md").exists()

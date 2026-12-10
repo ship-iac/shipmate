@@ -788,3 +788,25 @@ def test_gate_hold_skips_beside_a_failed_facts():
         "needs.detect.outputs.base_ref": "main",
     }
     assert evaluate(workflow_jobs(WF)["gate-hold"]["if"], ctx) is False
+
+
+@pytest.mark.parametrize(
+    ("upsert", "replies"), [("created", False), ("moved", False), ("retargeted", True)]
+)
+def test_a_retargeted_commanded_plan_replies_that_it_posted_nothing(upsert, replies):
+    """Under an old fence nothing else re-plans a retargeted pull request, so the commenter hears
+    that the run posted no result; the log names the new base. Mutation: add
+    `&& needs.summary.outputs.upsert != 'retargeted'` to `outcome`'s `if:` -- the `retargeted`
+    row red."""
+    ctx = {
+        "cancelled()": False,
+        "github.repository": "acme/demo",
+        "github.event.inputs.comment_id": "11",
+        "needs.claim.outputs.state": "owned",
+        "needs.facts.result": "success",
+        "needs.facts.outputs.on-demand": "true",
+        "needs.facts.outputs.head-repo": "acme/demo",
+        "needs.summary.outputs.superseded": "",
+        "needs.summary.outputs.upsert": upsert,
+    }
+    assert bool(evaluate(workflow_jobs(WF)["outcome"]["if"], ctx)) is replies

@@ -150,9 +150,9 @@ def test_the_detect_actions_install_first(action):
 
 def test_summary_installs_directly_before_doctor_and_its_gate_step_skips_when_superseded_or_moved():
     """A failing step before `Create/refresh gate` would skip it, and the install never fails.
-    The install skips only on a superseded run, the gate also on a moved upsert; both write
-    nothing. Mutations: move the step after `Doctor`; add `&& inputs.on-demand == 'true'` to the
-    gate step's `if:`; `&&` -> `||` in it."""
+    The install skips only on a superseded run, the gate also on a moved or retargeted upsert;
+    both write nothing. Mutations: move the step after `Doctor`; add
+    `&& inputs.on-demand == 'true'` to the gate step's `if:`; `&&` -> `||` in it."""
     not_superseded = "${{ steps.hold.outputs.superseded != 'true' }}"
     steps = action_steps("summary")
     names = [s.get("name") for s in steps]
@@ -160,7 +160,8 @@ def test_summary_installs_directly_before_doctor_and_its_gate_step_skips_when_su
     assert steps[doctor - 1] == {"uses": _USES, "if": not_superseded}
     gate = steps[names.index("Create/refresh gate")]
     assert gate["if"] == (
-        "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' }}"
+        "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
+        "steps.upsert.outputs.result != 'retargeted' }}"
     )
 
 

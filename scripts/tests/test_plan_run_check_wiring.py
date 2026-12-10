@@ -196,6 +196,7 @@ def test_summary_finishes_the_check_last():
         ("list-failed", True),
         ("head-failed", True),
         ("moved", True),
+        ("retargeted", True),
         ("skipped", True),
         ("", True),
     ],
@@ -278,6 +279,7 @@ DECIDE = "Decide the plan run check's conclusion"
 TABLE = [
     (("true", "", "", "skipped"), ("neutral", "true")),
     (("", "moved", "post", "skipped"), ("neutral", "true")),
+    (("", "retargeted", "held", "skipped"), ("neutral", "true")),
     (("", "created", "held", "success"), ("failure", "false")),
     (("", "", "hold", "success"), ("failure", "false")),
     (("", "created", "post", "success"), ("success", "false")),
@@ -313,8 +315,10 @@ def test_the_decision_reads_publication_steps_that_exist():
 @pytest.mark.parametrize(("given", "expected"), TABLE)
 def test_the_run_conclusion_takes_the_first_matching_rule(tmp_path, given, expected):
     """Superseded, then held, then published; anything else is `neutral`, never `success`.
-    Mutations: `success` as the default -- the seventh to ninth rows; test held before
-    superseded -- the tenth; drop the `moved` clause -- the second; drop `hold` -- the fourth."""
+    Mutations: `success` as the default -- the eighth to tenth rows; test held before
+    superseded -- the third and the eleventh; drop the `moved` clause -- the second; drop the
+    `retargeted` clause -- the third (`conclusion=failure`, `superseded=false`); drop `hold` --
+    the fifth."""
     names = ("SUPERSEDED", "UPSERT", "MODE", "GATE")
     out = tmp_path / "github_output"
     env = {**os.environ, **dict(zip(names, given, strict=True)), "GITHUB_OUTPUT": str(out)}

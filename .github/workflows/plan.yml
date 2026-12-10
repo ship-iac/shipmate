@@ -340,6 +340,7 @@ jobs:
           pr-number: ${{ needs.facts.outputs.pr-number }}
           head-sha: ${{ needs.facts.outputs.head-sha }}
           head-ref: ${{ needs.facts.outputs.head-ref }}
+          base-ref: ${{ needs.facts.outputs.base-ref }}
           # A `draft` that ran and left no answer fails `detect`. The negated form, so an empty
           # `refusal` never falls through to the draft text.
           detect-result: ${{ !(needs.draft.result == 'skipped' || (needs.draft.result == 'success' && needs.draft.outputs.is_draft != '')) && 'failure' || needs.detect.result }}
