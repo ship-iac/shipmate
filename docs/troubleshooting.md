@@ -1370,7 +1370,8 @@ missed.
 
 The deploy's `detect` job warns this when neither read maps the merge commit to
 the pull request that merged it. `<listed>` reads `none`, or the pull requests
-the association lists, such as `#<n>, #<m>`.
+the association lists, such as `#<n>, #<m>`; one of another repository reads
+`<owner>/<repo>#<n>`.
 
 - Cause: `commits/<sha>/pulls` lists no pull request that merged `<sha>`, and
   none of the 100 most recently updated merged pull requests into `<branch>`

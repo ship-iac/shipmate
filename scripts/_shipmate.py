@@ -180,7 +180,7 @@ def api_argv(args):
         raise SystemExit(
             f"gh api argv already sets X-GitHub-Api-Version, which run adds: {' '.join(args)}"
         )
-    if args[2:3] == ["graphql"]:
+    if list(args[2:3]) == ["graphql"]:
         return list(args)
     return [*args, "-H", f"X-GitHub-Api-Version: {API_VERSION}"]
 
@@ -620,6 +620,8 @@ def pull_merges(repo, numbers, run=None):
     int, a failed call, an answer `graphql_repository` refuses, a missing or null alias, a node
     `merge_of` rejects or one whose `number` is not its alias's. The text names the cause only;
     each caller adds its remedy."""
+    if not numbers:
+        return {}
     bad = [n for n in numbers if not (type(n) is int and n > 0)]
     if bad:
         # Distinct by repr, as an answer's number may be unhashable or a bool beside its int.

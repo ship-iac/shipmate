@@ -108,7 +108,8 @@ def _merged_head(repo, merge_sha, branch, _attempts=3, _sleep=2):
     most recently updated merged pull requests into `branch` are read (`_merged_pulls`): a
     merge older than that page is not found. One match returns `(head, str(number))`; two or
     more refuse, a re-run reading the same; none returns `(merge_sha, "")`, a push, after one
-    warning naming every number the association listed, flushed to stderr so it precedes a
+    warning naming every entry the association listed (`#<n>`, or `<owner>/<repo>#<n>` for
+    another repository's), flushed to stderr so it precedes a
     later refusal in the log. A failed association read raises `gh_json`'s refusal; an
     unreadable GraphQL read or entry refuses `could not read which pull request merged <sha>`.
     Each GraphQL read retries a transient failure inside `graphql_read` only.
@@ -127,13 +128,20 @@ def _merged_head(repo, merge_sha, branch, _attempts=3, _sleep=2):
         found = _merged(merge_sha, _read(merge_sha, _merged_pulls, repo, branch))
     if found:
         return found
-    listed = ", ".join(f"#{p.get('number')}" for p in pulls) or "none"
+    listed = ", ".join(_entry(repo, p) for p in pulls) or "none"
     return _push(
         f"could not map {merge_sha} to the pull request that merged it (commits/{merge_sha}/pulls "
         f"listed {listed}, and none of the 100 most recently updated merged pull requests into "
         f"{branch} has it as its merge commit); deploying it as a push to {branch}",
         merge_sha,
     )
+
+
+def _entry(repo, pull):
+    """A `commits/{sha}/pulls` entry `_same_repo` read, as the push warning names it: `#<n>`, or
+    `<owner>/<repo>#<n>` for another repository's."""
+    base = pull["base"]["repo"]["full_name"]
+    return f"{'' if base == repo else base}#{pull.get('number')}"
 
 
 def _same_repo(repo, merge_sha, pulls):

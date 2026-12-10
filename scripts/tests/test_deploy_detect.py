@@ -472,11 +472,23 @@ def test_merged_head_falls_through_to_the_merged_listing(
 
 
 def test_merged_head_warns_of_another_repositorys_entry_it_dropped(monkeypatch, capsys):
-    """A dropped entry reads no candidate, and the warning still names it. Mutation: name only
-    the kept entries -- `listed none`."""
-    reads(monkeypatch, {ASSOC_ARGV: [assoc(5, repo="fork/r")], listing_argv(): [EMPTY]})
+    """A dropped entry reads no candidate, and the warning still names it, by its repository's
+    full name; a kept one stays `#<n>`. Mutations: name only the kept entries -- `listed #7`;
+    print every entry as `#<n>` -- `#7, #5`."""
+    entries = [
+        {"number": 7, "base": {"repo": {"full_name": "o/r"}}},
+        {"number": 5, "base": {"repo": {"full_name": "fork/r"}}},
+    ]
+    reads(
+        monkeypatch,
+        {
+            ASSOC_ARGV: [json.dumps(entries)],
+            candidates_argv([7]): [candidates(node(7, merge=None, merged=False))],
+            listing_argv(): [EMPTY],
+        },
+    )
     assert dd._merged_head("o/r", MERGE_SHA, "main") == (MERGE_SHA, "")
-    assert capsys.readouterr().err == push_warning("#5")
+    assert capsys.readouterr().err == push_warning("#7, fork/r#5")
 
 
 def test_merged_head_falls_back_to_the_merged_pull_that_merged_it(monkeypatch):
