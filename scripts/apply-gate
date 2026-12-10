@@ -612,8 +612,9 @@ def newest_autoplan(repo, head, *, run):
     listed, and its jobs, every one at the listed `run_attempt`, are `deferred`: it planned
     nothing and left the head the older run's plan. Jobs at another attempt are not deferred, as
     a re-run turned the run live. When no older run routed, the oldest deferred run read past is
-    returned. Retries and raises as `autoplan_runs` does, and raises `ValueError` on an
-    ended run's jobs listing that cannot be read, or one `deferred` cannot read."""
+    returned. Retries and raises as `autoplan_runs` does, and raises `ValueError` when the
+    jobs of a run listed `completed` `success` above the oldest cannot be read, or `deferred`
+    cannot read them; any other ended run whose jobs cannot be read stays the candidate."""
     return _walk(repo, autoplan_runs(repo, head, run=run), run)
 
 
@@ -621,7 +622,7 @@ def _walk(repo, runs, run):
     runs = sorted(runs, key=lambda listed: listed["id"], reverse=True)
     passed = None
     for listed in runs:
-        routed, jobs = _routed(repo, listed, run)
+        routed, jobs = _routed(repo, listed, run, older=listed is not runs[-1])
         if routed is False:
             continue
         if listed is runs[-1] or not _deferred_run(listed, jobs):
@@ -646,7 +647,7 @@ def auto_source(repo, head, *, run):
     Retries and raises as `newest_autoplan` does."""
     runs = sorted(autoplan_runs(repo, head, run=run), key=lambda listed: listed["id"], reverse=True)
     for top in runs:
-        routed, jobs = _routed(repo, top, run)
+        routed, jobs = _routed(repo, top, run, older=top is not runs[-1])
         if routed is not False:
             break
     else:
@@ -693,7 +694,7 @@ ROUTE_READS = 5
 ROUTE_GAP = 5
 
 
-def _routed(repo, listed, run):
+def _routed(repo, listed, run, *, older=True):
     """`(plan_routed, jobs)` of listed run `listed`: its jobs (`listed_jobs` counted, through
     `run`) and whether they show it routed to the plan path. A run not listed `completed` is
     live. A listing `plan_routed` reads undetermined, or an ended run's listing with neither a
@@ -701,7 +702,10 @@ def _routed(repo, listed, run):
     `ROUTE_GAP` seconds apart: route rows appear over seconds, after the run is listed and even
     after it ended. An ended run's empty listing (cancelled before any job) is read once and
     reads True. Past the bound a live run stays None and an ended one True. A live run whose
-    jobs cannot be listed reads `(None, None)`; an ended one raises `ValueError`. An ended run's
+    jobs cannot be listed reads `(None, None)`. An ended one raises `ValueError` when it is
+    listed `completed` `success` and `older` (a run is listed below it), the runs whose jobs
+    every reader read before routes were read; any other reads `(True, None)`, a candidate,
+    as those readers returned it unread. An ended run's
     listing, every job at the listed `run_attempt`, is read once per process, settled or past
     the bound: its answer is then fixed."""
     live = listed.get("status") != "completed"
@@ -714,7 +718,7 @@ def _routed(repo, listed, run):
             sleep(ROUTE_GAP)
         jobs = listed_jobs(repo, listed["id"], run, counted=True)
         if jobs is None and not live:
-            raise ValueError(f"the jobs of autoplan run {listed['id']} could not be listed")
+            return _unlisted(listed, older)
         if jobs is not None and not _unsettled(jobs, live):
             break
     if jobs is None:
@@ -723,6 +727,12 @@ def _routed(repo, listed, run):
     if not live and attempt:
         deferred_runs[key] = jobs
     return plan_routed(jobs, live=live), jobs
+
+
+def _unlisted(listed, older):
+    if older and listed.get("conclusion") == "success":
+        raise ValueError(f"the jobs of autoplan run {listed['id']} could not be listed")
+    return True, None
 
 
 def _unsettled(jobs, live):

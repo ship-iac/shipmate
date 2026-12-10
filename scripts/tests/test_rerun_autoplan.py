@@ -577,48 +577,73 @@ _TRANSIENT = "command failed (1): gh api x\nHTTP 502"
 _TRANSIENT_WARNING = "::warning::command failed (1): gh api x | HTTP 502\n"
 
 
+def test_row_4_s_failed_jobs_read_prints_its_notice(slept, monkeypatch, capsys):
+    """Run 9's route read and row 4's read both fail. Mutation: drop row 4's jobs read (the run
+    id prints)."""
+    calls = stub(monkeypatch)
+    inner, left = ra.run, [2]
+
+    def run(args):
+        if args == jobs_read(9) and left[0]:
+            left[0] -= 1
+            calls.append(args)
+            raise SystemExit(_TRANSIENT)
+        return inner(args)
+
+    monkeypatch.setattr(ra, "run", run)
+    assert (cli("decide"), capsys.readouterr(), calls) == (
+        0,
+        (
+            "",
+            _TRANSIENT_WARNING * 2
+            + notice("a read failed: the jobs of autoplan run 9 could not be listed"),
+        ),
+        [AUTOPLANS, jobs_read(9), *DISPATCH, jobs_read(9)],
+    )
+
+
 @pytest.mark.parametrize(
-    ("site", "stderr", "calls"),
+    ("site", "out", "stderr", "calls"),
     [
         pytest.param(
             AUTOPLANS,
+            "",
             notice("a read failed: command failed (1): gh api x | HTTP 502"),
             [AUTOPLANS],
             id="autoplans",
         ),
         pytest.param(
             DISPATCH[0],
+            "",
             _TRANSIENT_WARNING + _INCOMPLETE,
             [AUTOPLANS, jobs_read(9), *DISPATCH],
             id="live",
         ),
-        pytest.param(
-            jobs_read(9),
-            _TRANSIENT_WARNING
-            + notice("a read failed: the jobs of autoplan run 9 could not be listed"),
-            [AUTOPLANS, jobs_read(9)],
-            id="jobs",
-        ),
+        pytest.param(jobs_read(9), "9\n", _TRANSIENT_WARNING, happy_calls(), id="route-jobs"),
         pytest.param(
             artifacts_read(9),
+            "",
             _TRANSIENT_WARNING + notice("the artifacts of autoplan run 9 could not be listed"),
             _UP_TO_ARTIFACTS,
             id="artifacts",
         ),
         pytest.param(
             run_read(9),
+            "",
             notice("a read failed: command failed (1): gh api x | HTTP 502"),
             [*_UP_TO_ARTIFACTS, run_read(9)],
             id="autoplan-run",
         ),
     ],
 )
-def test_decide_retries_no_read(slept, monkeypatch, capsys, site, stderr, calls):
-    """The summary holds the head's gate-writer group, so a read fails once into a notice.
-    Mutation: drop `with no_retries()` from `main` -- every case reads its site twice after a
-    sleep and prints the run id."""
+def test_decide_retries_no_read(slept, monkeypatch, capsys, site, out, stderr, calls):
+    """The summary holds the head's gate-writer group, so a read fails once into a notice. The
+    route read of lone run 9 failing leaves it the candidate, as the walk never read it before
+    routes were read, and row 4 reads its jobs again. Mutations: drop `with no_retries()` from
+    `main` -- every other case reads its site twice after a sleep and prints the run id; raise
+    on every ended run's failed read -- route-jobs prints a notice and no run id."""
     got = stub(monkeypatch, fail=[(site, SystemExit(_TRANSIENT))])
-    assert (cli("decide"), capsys.readouterr(), got, slept) == (0, ("", stderr), calls, [])
+    assert (cli("decide"), capsys.readouterr(), got, slept) == (0, (out, stderr), calls, [])
 
 
 def test_an_empty_head_sha_exits_1_before_any_call(slept, monkeypatch, capsys):

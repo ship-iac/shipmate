@@ -1672,14 +1672,17 @@ def _jobs_argv(run_id):
 
 def _walk(rows, jobs=None):
     """`newest_autoplan` over listing `rows`, each jobs read of run id `k` answered by
-    `jobs[k]`, and every argv it ran."""
+    `jobs[k]` (raised when an exception), and every argv it ran."""
     argv = []
 
     def run(args):
         argv.append(args)
         if args == autoplans_read("o/r", _HEAD):
             return "".join(json.dumps(row) + "\n" for row in rows)
-        return (jobs or {})[int(args[2].split("/")[5])]
+        answer = (jobs or {})[int(args[2].split("/")[5])]
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
 
     return ag.newest_autoplan("o/r", _HEAD, run=run), argv
 
@@ -1909,7 +1912,10 @@ def _source(rows, jobs):
         argv.append(args)
         if args == autoplans_read("o/r", _HEAD):
             return "".join(json.dumps(row) + "\n" for row in rows)
-        return jobs[int(args[2].split("/")[5])]
+        answer = jobs[int(args[2].split("/")[5])]
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
 
     plan, authorizer = ag.auto_source("o/r", _HEAD, run=run)
     return (plan and plan["id"], authorizer and authorizer["id"]), argv
@@ -2400,11 +2406,35 @@ def test_routed_reads_a_live_run_that_cannot_be_listed_as_undetermined(sleeps):
 
 
 def test_routed_raises_on_an_ended_run_that_cannot_be_listed():
-    """Every reader maps the `ValueError` to a refusal or `UNREAD`. Mutation: read an ended
-    run's failed read as undetermined (returns, no raise)."""
+    """A run listed `completed` `success` with an older run listed, whose jobs every reader
+    read before routes were read. Every reader maps the `ValueError` to a refusal or `UNREAD`.
+    Mutation: read every ended run's failed read as a candidate (returns, no raise)."""
     failed = SystemExit("::error::command failed (1): gh api")
     with pytest.raises(ValueError, match=r"^the jobs of autoplan run 48511574029 could not"):
-        _route_reads(_ENDED_EDIT, [failed])
+        _route_reads({**_ENDED_EDIT, "conclusion": "success"}, [failed])
+
+
+_FAILED_READ = SystemExit("command failed (1): gh api x\nHTTP 404")
+
+
+def test_newest_autoplan_keeps_an_oldest_run_whose_jobs_cannot_be_listed():
+    """Run 9 deferred; oldest run 5's failed read leaves it the answer, as on main, which
+    returned it unread. Mutation: raise on every ended run's failed read (`ValueError`)."""
+    newest, argv = _walk([_EARLIER, _READY], {9: _jobs_body("deferred"), 5: _FAILED_READ})
+    assert (newest, argv) == (
+        _EARLIER,
+        [autoplans_read("o/r", _HEAD), _jobs_argv(9), _jobs_argv(5)],
+    )
+
+
+def test_a_failed_top_run_whose_jobs_cannot_be_listed_stays_the_answer():
+    """Run 9 ended `failure`; main returned it unread from both readers. Mutation: raise on
+    every ended run's failed read (`ValueError`)."""
+    failed = _ended(9, conclusion="failure")
+    jobs = {9: _FAILED_READ, 5: _PLANNED}
+    top = [autoplans_read("o/r", _HEAD), _jobs_argv(9)]
+    assert _walk([_EARLIER, failed], jobs) == (failed, top)
+    assert _source([_EARLIER, failed], jobs) == ((9, 9), top)
 
 
 def test_routed_reads_an_ended_run_with_no_route_row_again(sleeps):
