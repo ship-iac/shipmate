@@ -182,8 +182,9 @@ be after another lane or an earlier stage applied (First level, below).
    job runs when the stage's `entry` job or one of its cells failed or was
    cancelled, or the run was cancelled, and then writes every check of the
    stage. It also runs when a cell's `save` could not read or write its check,
-   and then writes only the stage's checks still `in_progress` under the run,
-   going on past a failed write and failing at the end. A stage refused before
+   and then, even when a cell also failed, writes only the stage's checks still
+   `in_progress` under the run, going on past a failed write and failing at the
+   end. A stage refused before
    its release (§Fan-out) writes nothing, nor does one whose `entry` job was
    cancelled before it started. An `entry` that loses its runner is the
    exception (First level, below).
