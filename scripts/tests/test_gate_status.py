@@ -260,13 +260,14 @@ def test_a_waves_value_that_is_no_job_result_fails(waves, expected, count):
         ("[1,1]", "2"),
         ("[1,2]", "1"),
         ("{}", "0"),
+        ("[" * 100000, "0"),
     ],
 )
 def test_unreadable_bound_ids_fail_without_a_read(expected, count):
     """Mutations, each run: `int(count or 0) == len(ids)` -> `[]` with `""` greens; `int(count)
     == len(ids)` -> the oversized count raises `ValueError`; drop the length compare -> `[1,2]`
     with 1 greens; accept bools -> `[true]` greens; let `json.loads`' `ValueError` propagate ->
-    `""` and `[1` raise."""
+    `""` and `[1` raise; catch only `ValueError` -> the nested list raises `RecursionError`."""
     assert _verdict(
         [_check_row(1), _check_row(2, name="shipmate / apply / dev / b")],
         expected=expected,
@@ -1061,6 +1062,14 @@ def test_deploy_writes_failure_over_a_malformed_row_on_the_re_read(in_process, m
         [3],
         ("", _ROW_REFUSAL),
     )
+
+
+def test_deploy_writes_failure_over_a_nested_expected_list(in_process, monkeypatch):
+    """Mutation: catch only `ValueError` in `_bound_ids` -> `RecursionError` escapes, no POST."""
+    posts = []
+    monkeypatch.setattr(gs, "_run", lambda args: posts.append(args) or "{}")
+    gs.main(["deploy", SHA, "success", "success", "[" * 100000, "1"])
+    assert posts == [["gh", *_status_argv(*_NO_IDS)]]
 
 
 _POST = ["gh", *_status_argv("pending", "the reason")]

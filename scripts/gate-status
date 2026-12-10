@@ -187,7 +187,7 @@ def _bound_ids(expected, count):
     oversized or malformed count can raise."""
     try:
         ids = json.loads(expected)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     if (
         isinstance(ids, list)
