@@ -44,8 +44,8 @@ jobs:
   # and saved, pre-flights and snapshots, then releases this stage.
   entry:
     # The consumer runner: `entry` is on the stage-to-stage critical path, where `ubuntu-slim`
-    # pickup and run time varied 11-67 s per `entry`, and an acquiring entry's API calls grow
-    # with the cell count past the slim image's 15 minutes. `timeout-minutes` bounds a hang.
+    # pickup and run time varied 11-67 s per `entry`. An acquiring entry's API calls grow with
+    # the cell count, and a slim job stops at 15 minutes; `timeout-minutes` bounds a hang.
     runs-on: ${{ inputs.runs_on }}
     timeout-minutes: 30
     # Permissions cap at each `uses:` boundary, so every calling job must grant these too. On a
