@@ -569,6 +569,39 @@ def test_repair_rereads_before_a_patch_retry(monkeypatch, capsys, repair, now):
     assert (out, err.splitlines()[-1]) == ("", _left(1))
 
 
+@pytest.mark.parametrize(
+    "now", ["gh: Not Found (HTTP 404)", b"<html>bad gateway</html>"], ids=["failed", "not-json"]
+)
+def test_repair_counts_a_failed_reread_before_a_retry_as_a_failed_id(monkeypatch, repair, now):
+    """Mutation: catch `_Unwritten` with `_LeftAsItIs` around the PATCH -> 1 is left, no
+    failure."""
+    recorded, fail, reads = repair
+    reads[_path(1)] = _open()
+    fail["1"] = _BAD_GATEWAY
+
+    def change(_delay):
+        reads[_path(1)] = now
+
+    monkeypatch.setattr(_shipmate, "_sleep", change)
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, [_entry(1)])
+    assert exc.value.code == "::error::failed to write apply checks 1"
+    assert _patched(recorded) == ["1"]
+
+
+def test_repair_and_soft_together_refuse_before_a_read(monkeypatch, calls):
+    """Mutation: drop the refusal -> the pull request is read and 1 is written."""
+    recorded, _, reads = calls
+    monkeypatch.setenv("SHIPMATE_REPAIR", "true")
+    monkeypatch.setenv("SHIPMATE_SOFT_WRITE", "true")
+    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "31")
+    reads[f"repos/{_REPO}/pulls/31"] = _pr(False)
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, [_entry(1)])
+    assert exc.value.code == "::error::SHIPMATE_REPAIR and SHIPMATE_SOFT_WRITE cannot both be true"
+    assert (recorded, reads["calls"]) == ([], [])
+
+
 @pytest.mark.parametrize("name", ["SHIPMATE_REPAIR", "SHIPMATE_SOFT_WRITE"])
 @pytest.mark.parametrize("value", ["", "True", "1"])
 def test_a_mode_flag_that_is_not_true_or_false_refuses_before_a_read(

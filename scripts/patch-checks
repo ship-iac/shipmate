@@ -28,8 +28,8 @@ Fails closed, because the gate's work queue is the pending checks. An id fails w
 write still fails: a permanent failure at once, a transient one once its retries are exhausted,
 a rate-limited one once the process's rate-limit waits are spent. Every `gh` call times out at
 `GH_TIMEOUT` (120 s), and a timeout is transient, so retried. `SHIPMATE_REPAIR` and
-`SHIPMATE_SOFT_WRITE` select the mode, each read by `env_flag` before any read; no caller sets
-both.
+`SHIPMATE_SOFT_WRITE` select the mode, each read by `env_flag` before any read; both `true`
+refuses, also before any read.
 
 - Default (neither set): the first failed id stops the loop with `::error::failed to write apply
   check <id>`, then run's `command failed (1): gh api ...` line, then gh's own error line (a
@@ -171,6 +171,8 @@ def write(plan):
     repo = os.environ["GITHUB_REPOSITORY"]
     repair = env_flag("SHIPMATE_REPAIR")
     soft = env_flag("SHIPMATE_SOFT_WRITE")
+    if repair and soft:
+        raise SystemExit("::error::SHIPMATE_REPAIR and SHIPMATE_SOFT_WRITE cannot both be true")
     plan = _pre_merge(plan, repo)
     run_url = current_run_url() if repair else None
     failed = []
