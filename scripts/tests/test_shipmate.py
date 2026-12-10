@@ -887,6 +887,19 @@ def test_pull_merges_refuses_what_it_cannot_read(sleeps, numbers, answer, cause)
     )
 
 
+def test_pull_merges_lists_an_invalid_read_sorted_and_distinct(sleeps):
+    """The invalid-number refusal lists the numbers as every other refusal does. Mutation: list
+    the raw numbers -- `#15, #0, #15`."""
+    calls, run = _answering("")
+    with pytest.raises(SystemExit) as exc:
+        pull_merges("o/r", [15, 0, 15], run)
+    assert calls == []
+    assert exc.value.code == (
+        "::error::could not read the merge state of pull request(s) #0, #15 (not a pull request "
+        "number: 0)"
+    )
+
+
 _PULL_ARGV = ["gh", "api", "repos/o/r/pulls/7"]
 #: A failure through the unprefixed `run` that `pr_head` defaults to.
 _PULL_502 = "command failed (1): gh api repos/o/r/pulls/7\ngh: Bad Gateway (HTTP 502)"

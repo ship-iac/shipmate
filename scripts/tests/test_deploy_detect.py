@@ -748,8 +748,10 @@ def _run_main(
         # Every terramate call must be stubbed, because CI installs uv alone: a real
         # invocation passes on a developer machine and fails there.
         assert args[0] == "gh", args
-        # A GraphQL read names no `repos/` path; `pull_reads` keys it by its `-f base=` field.
+        # A GraphQL read names no `repos/` path; `pull_reads` keys the merged listing by its
+        # `-f base=` field, and a candidate read, which has none, fails the test.
         path = next((a for a in args if a.startswith(("repos/", "base="))), None)
+        assert path is not None, f"unkeyed read: {args}"
         if urls is not None:
             urls.append(path)
         return (

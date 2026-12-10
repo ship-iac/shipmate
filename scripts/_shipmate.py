@@ -600,7 +600,10 @@ def pull_merges(repo, numbers, run=None):
     each caller adds its remedy."""
     bad = [n for n in numbers if not (type(n) is int and n > 0)]
     if bad:
-        listed = ", ".join(f"#{n}" for n in numbers)
+        # Distinct by repr, as an answer's number may be unhashable or a bool beside its int.
+        distinct = {repr(n): n for n in numbers}.values()
+        order = sorted(distinct, key=lambda n: (type(n) is not int, n if type(n) is int else 0))
+        listed = ", ".join(f"#{n}" for n in order)
         raise SystemExit(
             f"::error::could not read the merge state of pull request(s) {listed} (not a pull "
             f"request number: {bad[0]!r})"
