@@ -135,8 +135,11 @@ gate"):
   workflow's summary job) once every `shipmate / apply / <env> / <stack>` check on
   the PR head is complete — a targeted `shipmate apply <env>` of only some
   environments leaves the gate pending;
-- the post-merge deploy, which completes the gate on the merged PR's head
-  SHA after its env-level applies finish.
+- the post-merge deploy's `summary`, which writes the gate on the merged PR's
+  head SHA: `success` only when every apply check its `detect` bound reads
+  completed `success` or `neutral` on that head, matched by id; `failure`
+  otherwise, also when it cannot read the head's App check listing whole
+  (`docs/troubleshooting.md` §A deploy wrote its gate `failure`).
 
 ### Apply check lifecycle
 
@@ -302,6 +305,20 @@ earlier attempt released stays `in_progress`; a merge deploy still writes
 stay as they were ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an
 in-progress apply check by hand). Whether a later `auto` run holds a `Not run`
 cell is decided by §`apply_mode: auto`, Attempted cells.
+
+A snapshot, at `lock`, `entry` or `complete`, and a merge deploy's `detect`
+read the head's App check runs and refuse when that listing is short of its count, runs past 50 pages (more than 4,999
+App check runs), or holds a row that is not the App's or has no valid id,
+name, status or conclusion: `lock`, `entry` and `detect` before their cells
+apply, `complete` with no write. A snapshot step fails with `` could not list the
+check runs on <sha>; the step log names the cause ``; `detect` fails with
+`` the check-run listing on <sha> is incomplete `` or `` the check-run
+listing on <sha> holds a row that is not the shipmate App's or has no valid id,
+name, status or conclusion ``. Re-run the job. Past 50 pages every re-run
+refuses on the same head: while the pull request is open, push a commit to
+plan a new head; on a merged head, follow
+[`docs/troubleshooting.md`](docs/troubleshooting.md) §A snapshot or deploy
+`detect` refused the check-run listing.
 
 **In-progress checks.** A merge deploy reads every App apply check of a pending
 cell that is `in_progress` under another run, and a pre-merge apply those of
@@ -2646,8 +2663,8 @@ boundary:
     holds a row that is not the App's or has no valid id, name, status or conclusion, or
     `SHIPMATE_APP_ID` is not a decimal id. Re-run the apply run, or comment
     `shipmate apply` again; past 50 pages a re-run refuses again on the same head,
-    so push a commit to plan a new head (`docs/troubleshooting.md` §`could not
-    refresh the gate of <sha>`); a
+    so, while the pull request is open, push a commit to plan a new head
+    (`docs/troubleshooting.md` §`could not refresh the gate of <sha>`); a
     deploy `summary` writes its deploy verdict. Its waiting cells keep their
     apply checks pending, so no refresh greens the gate until they apply. An
     apply `summary` cancelled after the result comment posted, its own or a

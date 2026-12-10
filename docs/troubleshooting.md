@@ -3879,8 +3879,9 @@ A refresh lists the head's check runs that the shipmate App created
 (`app_id=<SHIPMATE_APP_ID>`), counted, and refuses rather than judge a listing
 that may hide an open apply check. It then writes nothing and prints
 `the check-run listing on <sha> is incomplete`: a warning here, and an error
-that fails the step on an apply or deploy run's gate refresh. The line before
-it names the cause:
+that fails the step on an apply run's gate refresh. A deploy's `summary` writes
+`failure` instead ([A deploy wrote its gate `failure`](#a-deploy-wrote-its-gate-failure)).
+The line before it names the cause:
 
 - `<listing> advertised [<counts>] entries and returned <n>`: the listing was
   still short of its `total_count` after up to two more reads. Each re-read of a
@@ -3893,8 +3894,9 @@ it names the cause:
 - `<listing> lists a row with no id`: a row cannot be told apart from another.
   Re-run the job.
 - `<listing> runs past 50 pages`: 5,000 or more App check runs on the head.
-  Re-running refuses again on the same head: push a commit, so a new head is
-  planned with its own checks.
+  Re-running refuses again on the same head: while the pull request is open,
+  push a commit, so a new head is planned with its own checks. On a merged
+  head, see [A snapshot or deploy `detect` refused the check-run listing](#a-snapshot-or-deploy-detect-refused-the-check-run-listing).
 
 A listing whose rows all arrived can still refuse, with `the check-run listing
 on <sha> holds a row that is not the shipmate App's or has no valid id, name, status or
@@ -3907,6 +3909,35 @@ A refresh with a `SHIPMATE_APP_ID` that is not a decimal id prints only
 `SHIPMATE_APP_ID must be the shipmate App's decimal id (got: <value>); see
 docs/github-app.md` and lists nothing. Set the variable to the App's id
 ([`github-app.md`](github-app.md)), then re-run the job.
+
+### A snapshot or deploy `detect` refused the check-run listing
+
+A merge deploy's `detect`, and the snapshot step of `lock`, of a stage's
+`entry` and of its `complete`, read the head's App check runs and refuse the
+listings a gate refresh refuses: `lock`, `entry` and `detect` before their
+cells apply, `complete` with no write. `detect` fails with
+`the check-run listing on <sha> is incomplete`, or `the check-run listing on <sha> holds a row that is not the shipmate App's or has no valid id,
+name, status or conclusion`. A snapshot step fails with `could not list the
+check runs on <sha>; the step log names the cause`, and its log holds one of
+those two lines. The causes are those under
+[`could not refresh the gate of <sha>`](#could-not-refresh-the-gate-of-sha).
+
+- A short or moving listing, a repeated row, a row with no id, or an unreadable
+  row: re-run the failed job.
+- Past 50 pages on an open pull request's head: push a commit to plan a new
+  head.
+- Past 50 pages on a merged head: every re-run of the deploy refuses, because
+  the merged head does not change, and the merged pull request's cells stay
+  unapplied. Open a new pull request that changes those stacks. Once it has
+  planned them, comment `shipmate unlock <env> --evict` on it, once for each
+  environment of a held cell, to release the merged pull request's locks, as in
+  [The deploy's `summary` failed releasing cell locks](#the-deploys-summary-failed-releasing-cell-locks).
+  The new pull request then applies those stacks on its own head.
+
+A `complete` that refuses writes nothing, and a `complete` stopped at its
+`ubuntu-slim` runner's 15-minute cap may not finish its writes: either can
+leave its stage's checks `in_progress`: follow
+[Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
 
 ### A deploy refused a cell planned behind the base
 
@@ -3998,6 +4029,39 @@ failed step's log: a traceback or a failed checkout or setup step shows there.
 A gate reading `deploy gate got no detect result; see the run` means the deploy
 workflow passed no `detect` result to its `summary`; the engine's `deploy.yml`
 always passes one.
+
+### A deploy wrote its gate `failure`
+
+After `detect` succeeds, the deploy's `summary` writes `success` only when
+every apply check `detect` bound reads completed `success` or `neutral` on
+the merged head, matched by id. It writes `failure` otherwise:
+
+- `deploy gate got no waves result; see the run`: the deploy workflow passed
+  no `waves` job result to its `summary`; the engine's `deploy.yml` always
+  passes one. Re-run the deploy.
+- `deploy gate got no readable apply check ids from detect; see the run`: the
+  bound apply check ids, or their count, did not arrive from `detect`; the
+  engine's `deploy.yml` always passes them.
+- `deploy applied nothing: its waves were skipped with <n> apply check(s)
+  bound; see the run`: `detect` bound apply checks and the `waves` job was
+  skipped. Re-run the deploy.
+- `deploy incomplete: <n> of <count> bound apply checks not done; see the
+  run`: after one more read 3 s later, `<n>` bound checks are absent from the
+  head or not completed `success` or `neutral`. The `summary` log line
+  `bound apply checks not done: ...` names each, as `<id> absent` or
+  `<id> <name> <status>/<conclusion>`. The run's failed cells are the usual
+  cause. A check left `in_progress` with no run to write it follows
+  [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
+- `deploy gate could not read the apply checks; see the run`: the head's App
+  check listing could not be read whole. A warning in the `summary` log names
+  the cause, one of those under
+  [`could not refresh the gate of <sha>`](#could-not-refresh-the-gate-of-sha).
+  Re-run the deploy's `summary` job; past 50 pages on the merged head, see
+  [A snapshot or deploy `detect` refused the check-run listing](#a-snapshot-or-deploy-detect-refused-the-check-run-listing).
+
+The `summary` leaves the merged head's gate as it was only when its gate step
+gets no head SHA, App id or App key, when its gate write fails, or when the job
+stops at its 15-minute timeout ([A lock job timed out](#a-lock-job-timed-out)).
 
 ### A merge deploy refused an apply check another run holds in progress
 
