@@ -1701,7 +1701,8 @@ _APP = {
 }
 
 #: `stage.yml`'s whole `complete` job, hand-written. It writes nothing after a refusal before the
-#: release (`phase` `refused`), and otherwise runs on any failure or cancel of `entry` or the cells.
+#: release (`phase` `refused`), and otherwise runs on any failure or cancel of `entry` or the cells,
+#: or when a cell's `save` could not write its check.
 #: A lost `entry` runner leaves no `by_wave`: it then re-snapshots this stage alone, counted.
 STAGE_COMPLETE = {
     "needs": ["entry", "cell"],
@@ -1709,7 +1710,8 @@ STAGE_COMPLETE = {
         "${{ always() && needs.entry.outputs.phase != 'refused' && "
         "!(needs.entry.result == 'cancelled' && needs.entry.outputs.phase == '') && "
         "(cancelled() || needs.entry.result == 'failure' || needs.entry.result == 'cancelled' || "
-        "needs.cell.result == 'failure' || needs.cell.result == 'cancelled') }}"
+        "needs.cell.result == 'failure' || needs.cell.result == 'cancelled' || "
+        "needs.cell.outputs.unwritten == 'shipmate-check-write-failed') }}"
     ),
     "runs-on": "ubuntu-slim",
     "permissions": {"actions": "read", "checks": "read"},
@@ -1751,5 +1753,6 @@ def test_a_stages_complete_job_writes_its_own_stage_from_its_cells_result():
     replace `key` with `waves-json: ${{ toJSON(fromJSON(inputs.level_projection)[inputs.key]) }}`;
     `wave-results` keyed `L0-W0`; drop `phase`; `continue-on-error: true` on the job; prefix
     `by-wave` with `inputs.by_wave ||`; drop `needs.entry.outputs.by_wave ||` from it; drop
-    `repair`; key `repair` on `needs.cell.result == 'success'`; compare `unwritten` `!= ''`."""
+    `repair`; key `repair` on `needs.cell.result == 'success'`; compare `unwritten` `!= ''`; drop
+    the `unwritten` arm from `if:`; compare it there `!= ''`."""
     assert workflow_jobs("stage.yml")["complete"] == STAGE_COMPLETE
