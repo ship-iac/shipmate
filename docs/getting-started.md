@@ -487,13 +487,18 @@ Which trigger reaches which `entry.yml` job, and which engine workflow it calls:
 
 | Trigger | `entry.yml` job | Engine reusable workflow |
 | --- | --- | --- |
-| `pull_request_target` other than `closed`, or `verb: plan` | `plan` | `plan.yml` |
+| `pull_request_target` other than `closed`, and `edited` only with a base change, or `verb: plan` | `plan` | `plan.yml` |
 | `pull_request_target` `closed` | `release` | `release.yml` |
 | `issue_comment` | `comment` | `comment-ops.yml` |
 | `push` to the default branch | `deploy` | `deploy.yml` |
 | `verb: apply` | `apply` | `apply.yml` |
 | `verb: auto` | `auto` | `apply.yml` |
 | `verb: unlock` | `unlock` | `unlock.yml` |
+
+An `edited` pull request plans only when its base branch changed: that run holds
+the gate, then plans the head against the new base. A title or body edit runs no
+job and is titled `shipmate · edit`. Without `edited` in the types, a retargeted
+pull request keeps its plan against the old base until a push or `shipmate plan`.
 
 The `shipmate` job passes a `runs_on:` input, `ubuntu-26.04-arm` in the fence,
 which sets the runner of every engine job except nineteen that run neither
@@ -1143,7 +1148,7 @@ has write access; it runs as the shipmate App. A ready-for-review run that defer
 to the push run's plan dispatches it the same way, authorized as the clicker.
 The table refuses `apply_mode: auto` without `review: false`. A draft or
 unmergeable pull request, one whose newest plan came from a `shipmate plan`
-comment, or one just reopened, does not apply this way; comment
+comment, or one just reopened or retargeted, does not apply this way; comment
 `shipmate apply` instead. A cell whose stack the merge of the base into the
 branch changes, or removes files it owns, stays pending until the branch is
 updated from the base; a merge conflict, or a failure to read the base or run

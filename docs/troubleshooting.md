@@ -140,9 +140,12 @@ combining fourteen live probes.
     the reply names the remedy in place of the log pointer; for an input that
     is `scripts/repin --write-fence` (`CONTRACT.md` §Comment-ops).
   - Whether its `pull_request_target` types are exactly the fence's `opened`,
-    `synchronize`, `reopened`, `ready_for_review` and `closed`. A missing type
-    starts no run for its event, and nothing else shows it: without `closed`,
-    no cell lock of a pull request closed without merging is released. The
+    `synchronize`, `reopened`, `edited`, `ready_for_review` and `closed`. A
+    missing type starts no run for its event, and nothing else shows it: without
+    `closed`, no cell lock of a pull request closed without merging is released;
+    without `edited`, a retargeted pull request is not re-planned, its gate
+    keeps the result planned against the old base, and a plan run in flight
+    when the base changed writes nothing and leaves any publish hold it wrote. The
     finding names what each missing type loses, and any extra type, which
     starts a plan the fence never routes.
   - Whether its `run-name` is the fence's, compared with whitespace collapsed
@@ -2167,8 +2170,9 @@ in a fork is refused earlier still, at `detect` ("Fork pull request
 refused", below). A dispatched plan whose `detect` succeeded on a head or base
 branch other than the one `facts` resolved writes no gate either: the head moved
 or the pull request was retargeted between the two reads. The push that moved
-the head plans the new head; a base-only change (a retarget) pushes nothing, so
-comment `shipmate plan` (`CONTRACT.md` §Post-plan topology). On a public
+the head plans the new head, and the base change's own `edited` run plans the
+new base; under a fence without `edited`, comment `shipmate plan`
+(`CONTRACT.md` §Post-plan topology). On a public
 repository where no Actions event policy allows `pull_request_target`, the
 autoplan starts no job and writes no gate either (§A public repository's pull
 request gets no plan, comment or gate status).
@@ -2271,7 +2275,7 @@ a `shipmate apply` replies "no reviewed plan for the current PR head".
 
 A re-run of a plan run ("Re-run failed jobs" or a full re-run) re-enters the
 `plan-<pr>` concurrency group and waits for the run in flight. Only a
-first-attempt push, open or reopen run cancels the run in progress, a re-run in
+first-attempt push, open, reopen or base-change run cancels the run in progress, a re-run in
 flight included; a `ready_for_review` run and a `shipmate plan` dispatch wait
 too, and a later arrival replaces a waiting run. A `shipmate plan` whose plan
 job succeeded re-runs the failed jobs of the head's newest autoplan run itself
@@ -2701,7 +2705,8 @@ bare or targeted `shipmate apply` also applies it. Look in this order:
    apply`. When it dispatches nothing it logs `no auto apply dispatched:
    <reason>`: the run is not an autoplan (a `shipmate plan` run), neither a push
    nor the ready-for-review click started it (its event action is not `opened`,
-   `synchronize` or `ready_for_review`: the pull request was reopened), its push
+   `synchronize` or `ready_for_review`: the pull request was reopened or
+   retargeted), its push
    landed on a draft (`this plan's push landed on a draft; the run that marking it
    ready started decides the auto apply`), it is a
    re-run, the pull request is a draft, the gate is not pending over a complete
@@ -2887,7 +2892,8 @@ carry the commenter, so there is no autoplan actor to authorize. Comment
 `shipmate apply`, which applies that plan under the comment-time requirements.
 Otherwise a newer autoplan of the same head exists. One started by a push or a
 ready click dispatches its own `auto` apply once it completes with apply checks;
-one started by reopening it never dispatches one, so comment `shipmate apply`.
+one started by reopening or retargeting it never dispatches one, so comment
+`shipmate apply`.
 When it published no apply check, push. A ready-for-review run that deferred to
 an earlier plan ("A ready-for-review run planned nothing") is never the newest:
 the plan it deferred to is.
@@ -3167,6 +3173,36 @@ apply` again.`` A merge conflict refuses with `change detection on the merge of
 the base into the branch failed: <cause>. Update the branch from the base and
 push.` (§`could not resolve the merge base of the pull request's base`).
 
+### `apply refused: <stack> / <env>: planned against a base branch other than <base>`
+
+The annotation, and the apply result comment's error fence, read ``apply
+refused: <stack> / <env>: planned against a base branch other than <base>; push
+a commit to re-plan``. A wave cell refuses with the same text after ``apply
+aborted for \`<env>\` / \`<stack>\`: ``. Nothing applied.
+
+The cell's apply check records the base branch its plan was made against, and
+the pull request targets another one now: it was retargeted after that plan. A
+base-change plan run re-plans the cells it finds changed; the check of a cell
+outside that set keeps its old record and stays open. Push a commit to re-plan
+the head against the current base, review the plan, then apply again. Under a
+fence whose `pull_request_target` types do not list `edited`, no run re-plans
+a retargeted pull request until you push (§shipmate doctor).
+
+### `apply refused: <stack> / <env>: its plan records no base branch`
+
+The annotation, and the apply result comment's error fence, read ``apply
+refused: <stack> / <env>: its plan records no base branch; push a commit to
+re-plan``. A wave cell refuses with the same text after ``apply aborted for
+\`<env>\` / \`<stack>\`: ``. Nothing applied.
+
+The cell's apply check carries no base branch, so no apply can tell which base
+its plan was made against: it was published by an engine that recorded none.
+Push a commit to re-plan, review the plan, then apply again.
+
+``apply refused: no base branch was read for the pull request, so no plan
+record can be checked against it`` refuses the run before any cell is read.
+Comment `shipmate apply` again.
+
 ### An apply cell refused: ``apply aborted for `<env>` / `<stack>`: ...``
 
 Every pre-merge apply cell, on every apply form, runs a read-only pre-apply check
@@ -3195,6 +3231,9 @@ reason. On every form it refuses when:
   credentials. A base merge during a running bare apply leaves it half-applied.
   Update the branch from the base and push, then apply again: its `detect` runs
   the per-stack check.
+- `its plan records no base branch; push a commit to re-plan` or `planned
+  against a base branch other than <base>; push a commit to re-plan`: §`apply
+  refused: <stack> / <env>: planned against a base branch other than <base>`.
 - `the cell's newest apply check no longer records plan run <n> (it records
   <what>)`: a newer plan republished the cell's check while the wave waited.
   The text ends with the remedy for what the record names:
@@ -3640,8 +3679,8 @@ the `plan-<pr>` queue by the ready-for-review run. The comment then shows only
 
 ### A cancelled autoplan left red checks on the pull request
 
-A newer plan run of the same pull request (a first-attempt push, open or reopen
-run) cancelled the autoplan, and the autoplan's checks (`shipmate / plan / detect`,
+A newer plan run of the same pull request (a first-attempt push, open, reopen or
+base-change run) cancelled the autoplan, and the autoplan's checks (`shipmate / plan / detect`,
 `shipmate / plan / summary`, the `shipmate / plan / <env> / <stack>` matrix check) stay red or
 cancelled on its head. `shipmate / plan / gate-hold` shows skipped: it never runs in a
 cancelled run.
@@ -3665,7 +3704,7 @@ ends green at its hold step, with the notice "pull request #<n> has moved past
 `shipmate plan` for the live head only when no run of the live head planned it
 or is about to (below); that plan is on demand, so no auto apply follows it.
 
-A push, open or reopen run of an older head that arrives while the live head's
+A push, open, reopen or base-change run of an older head that arrives while the live head's
 autoplan runs cancels that autoplan. When that older run's summary finds the
 head moved, it dispatches `shipmate plan` for the live head if the pull request
 is open, is not a draft, and no run of the live head planned it or is about to;
@@ -3692,7 +3731,7 @@ ends green at its hold step, with a notice naming that run ("plan run <id>
 holds the gate of <sha> and is newer than this run", or "plan run <id>, newer
 than this run (<id>), published apply checks on this head"). A plan run of the
 same pull request that starts while the re-run is in flight cancels the re-run
-when it is a first-attempt push, open or reopen run, as it cancelled the
+when it is a first-attempt push, open, reopen or base-change run, as it cancelled the
 autoplan; any other plan run waits for the re-run instead, and a later arrival
 replaces a waiting run.
 Whatever the re-run ends with, pushing a commit after the newer plan run has
@@ -4010,6 +4049,41 @@ request merged without being updated from the base, so no reviewed plan of these
 cells exists. Open the pull request the message describes, review its plan, and
 apply it. The merged pull request keeps its cell locks on these cells; the new
 pull request's `shipmate unlock <env> --evict` releases them.
+
+### A deploy refused a cell whose merged configuration differs from its reviewed head
+
+The annotation reads:
+
+```text
+deploy aborted: <stack> / <env>: the merged configuration differs from the reviewed
+head <sha> (the base changed this stack). This deploy applies nothing, so these other
+cells of this merge are not applied either: <other stack> / <env>. Open a new pull
+request that changes every listed stack (any edit that `terramate list --changed`
+marks, such as a comment line). It plans the current default branch for all of them,
+this merged change included, and its cells are applied before merge under a required
+gate (`shipmate apply`, and `shipmate apply <env>` for a `targeted` environment), or
+by its deploy otherwise. Re-running this deploy checks out the same commit and refuses
+again. This deploy's apply checks are never read again and stay open on the merged
+pull request.
+```
+
+The message is one line; it is wrapped here. With more than one stack it reads
+`(the base changed these stacks)`. The base branch changed these stacks after
+the reviewed head was planned, and the pull request merged without being updated
+from it, so neither the reviewed plan nor an apply made before the merge matches
+the merged configuration. Open the pull request the message describes, review its
+plan, and apply it.
+
+A listed stack with no file of its own changed by the merge can be a false
+refusal: the base deleted a stack nested under it, and the merge also changed a
+path outside the deleted stack. Compare the merge with the reviewed head
+(`git diff --name-status <sha> <merge sha>`); when no path under the listed stack
+outside the deleted one changed, its configuration did not change. The remedy
+is the same.
+
+``the deploy could not compare the merged configuration with the reviewed head:
+<step> failed (<why>). Re-run this deploy.`` is a failed git fetch, commit, diff,
+checkout or Terramate listing. Re-run the deploy.
 
 ### A deploy refused an apply check on a stack that lost its env tag
 

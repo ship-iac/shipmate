@@ -438,5 +438,5 @@ def test_each_page_holds_its_fences():
         ("docs/releasing.md", "bash"): 8,
         ("docs/troubleshooting.md", "bash"): 4,
         ("docs/troubleshooting.md", "hcl"): 2,
-        ("docs/troubleshooting.md", "text"): 8,
+        ("docs/troubleshooting.md", "text"): 9,
     }, f"fence labels per page changed: {sorted(found.items())}"

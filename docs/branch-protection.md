@@ -31,8 +31,8 @@ is enforced entirely by GitHub branch protection requiring one aggregate check:
 
 `shipmate / gate` is written on the PR head commit by `scripts/gate-status`,
 through `actions/summary` (the plan run) and `actions/gate-refresh` (the
-pre-merge refresh, the post-merge deploy, and `plan.yml`'s `gate-hold`), and
-resolves to:
+pre-merge refresh, the post-merge deploy, and `plan.yml`'s `retarget` and
+`gate-hold`), and resolves to:
 
 | State | gate | Merge |
 |-------|-----------|-------|
@@ -41,6 +41,8 @@ resolves to:
 | A plan cell failed | `failure` — "shipmate / plan / <env> / <stack> has no plan summary; fix its plan or re-plan", "shipmate / plan / <env> / <stack> and <N> more have no plan summary; fix their plans or re-plan", or, when no cell without a summary is known or the named text passes 140 characters, "plan incomplete (plan job: failure); fix the failing plan checks before merging" | blocked |
 | The plan summary could not read the head's gate statuses or apply checks, or build the checks to publish | `failure` — "re-plan this pull request (comment shipmate plan or push): its plan run ended before writing a final gate" | blocked |
 | A plan run is publishing its apply checks | `pending` — "Plan run <id> holds this while it publishes; if that run has ended, re-plan (comment shipmate plan or push)", written when it downloaded a cell summary or has an apply check to publish, a behind cell's included, or lists a behind cell the reader accepts after a `detect` that did not succeed | blocked; no apply greens it |
+| The pull request's base branch changed (`plan.yml`'s `retarget`, before anything plans), unless a newer plan run holds the gate | `pending` — the publish hold above, naming the base-change run | blocked; no apply greens it |
+| A plan summary found the pull request on a base branch other than the one it planned against, after it wrote its publish hold | no write: its publish hold (`pending`) stays until the base-change run, a push or `shipmate plan` replaces it | blocked |
 | The plan job was cancelled and the run was not, while this run's publish hold is the newest gate | `failure` — "re-plan this pull request (comment shipmate plan or push): its plan job was cancelled before it published" | blocked |
 | The summary job failed after the publish hold, a lost runner included, while this run's publish hold is the newest gate | `failure` — "re-plan this pull request (comment shipmate plan or push): its plan summary failed before it published" | blocked |
 | The summary job failed or the plan job was cancelled before any publish hold | the head keeps its earlier gate | as that gate allows (none: blocked, the required check never arrives) |

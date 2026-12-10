@@ -106,7 +106,9 @@ per pull request"), and `scripts/dispatch-body` looks for a comment's run by it 
 it retries a dispatch (§Comment-ops). `shipmate doctor` reports a `run-name`
 that differs from the published one outside its quoted literals. A run of any
 other event is titled `shipmate · plan`, `shipmate · release`,
-`shipmate · comment` or `shipmate · deploy`. That file's own `name:` is plain
+`shipmate · comment` or `shipmate · deploy`, except a `pull_request_target`
+`edited` run that changes no base branch (a title or body edit), titled
+`shipmate · edit`: every `entry.yml` route skips it. That file's own `name:` is plain
 `shipmate`. The published drift fence sets no `run-name`, so a sweep's run is
 titled by the file's own `name:` (`shipmate drift` in the published fence).
 
@@ -467,7 +469,7 @@ to the run:
 
   | The run | Conclusion |
   | --- | --- |
-  | found the pull request moved past its head, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded`, with the summary `The plan run stopped publishing: the pull request moved on, or a newer plan run of it started.` |
+  | found the pull request moved past its head or on another base branch, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded`, with the summary `The plan run stopped publishing: the pull request moved on, or a newer plan run of it started.` |
   | held the gate (the plan comment says why), or its plan job was cancelled | `failure` |
   | wrote its final gate | `success` |
   | anything else | `neutral` |
@@ -692,7 +694,7 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   itself, that exists purely to scope the App private key to the
   default-branch ref (see `docs/github-app.md` §Key-exposure boundary).
   It appears only inside the engine's reusable workflows — `plan.yml`'s
-  `claim`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
+  `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
   `issues` job, `release.yml`'s `release` job, and the apply path (`apply.yml`'s
   `queue` and `outcome` (`guard` holds none), `apply-run.yml`'s `review`, `waiters`, `lock` and `summary`, `stage.yml`'s `entry`
   and `complete`, `cell.yml`'s `save`,
@@ -3182,8 +3184,8 @@ pr_number: <n>}` when all of these hold (`scripts/auto-dispatch`):
   `shipmate plan` run and a re-run dispatch nothing;
 - the event payload's `action` is `opened`, `synchronize` or `ready_for_review`:
   a push, or the click that marks the pull request ready for review. An autoplan
-  started by reopening the pull request, or with an unreadable payload,
-  dispatches nothing, and `shipmate apply` applies it;
+  started by reopening the pull request, by changing its base branch, or with an
+  unreadable payload, dispatches nothing, and `shipmate apply` applies it;
 - the event payload's `pull_request.draft` is not `true`: a push onto a draft
   dispatches nothing and logs "this plan's push landed on a draft; the run that
   marking it ready started decides the auto apply";
@@ -3193,7 +3195,9 @@ pr_number: <n>}` when all of these hold (`scripts/auto-dispatch`):
 - a changed cell of this run is in an `apply_mode: auto` environment of the
   default branch's table;
 - this run is the head's newest autoplan run, as `apply-gate.newest_autoplan`
-  lists them, the check the `auto` run's provenance check repeats. A
+  lists them, the check the `auto` run's provenance check repeats. A run whose
+  jobs show it skipped the `plan` route, a title or body edit or a close, is
+  passed over; one whose route its jobs do not yet show counts. A
   ready-for-review run of the same head is the newest unless it completed after
   deferring to an earlier plan (§Post-plan topology, `defer`). So a push run of
   a head marked ready for review while it ran starts no `auto` run: the
@@ -3287,7 +3291,7 @@ unparseable) warns and posts no reply. Neither changes the gate.
 
 When an autoplan of a pull request that is not a draft changes a cell of an
 `auto` environment that no other pull request locks, but neither a push nor the
-ready-for-review click started it (a reopen or an unreadable event did), its plan
+ready-for-review click started it (a reopen, a base-branch change or an unreadable event did), its plan
 comment says why no `auto` apply follows, under the verdict:
 ``⚪ auto apply not started: <reason>; push a commit, or comment `shipmate apply`.``,
 whatever `command_hints` is. A re-run of such an autoplan keeps the
@@ -3354,8 +3358,8 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   the head that published no apply check refuses it too, which the record-based
   binding of the bare and targeted forms cannot see (§Apply-match
   fingerprint). Every cell's record must also name the
-  event action `opened`, `synchronize` or `ready_for_review`: a reopen autoplan
-  of the head dispatches nothing yet becomes its newest autoplan. A record with
+  event action `opened`, `synchronize` or `ready_for_review`: a reopen or
+  base-change autoplan of the head dispatches nothing yet becomes its newest autoplan. A record with
   no action refuses too: ``auto apply refused: the plan records of <cells> name
   no event action that starts an auto apply (opened, synchronize or
   ready_for_review).`` A plan run whose event payload said draft, a push onto a
@@ -3514,13 +3518,50 @@ above. A pull request or tip read that fails refuses with ``apply refused: could
 not read the base tip of pull request #<n> (<why>); comment `shipmate apply`
 again.`` A cell that is not selected is not checked. `detect` writes the tip it
 checked as `base_sha` for the wave re-check, and checks out the head's full
-history, blobless, on every form. The merge deploy refuses a pending cell whose
+history, blobless, on every form.
+
+**Plan base.** Each apply check's plan record holds `base`, the first 8 hex
+characters of the SHA-256 of the base branch name its plan was made against;
+a plan summary given no base branch publishes no apply check (``SHIPMATE_BASE_REF
+is empty: an apply check must record the base branch its plan was made against;
+this run publishes no apply check``). A bare, targeted or `auto` apply's `detect`
+reads the pull request's base branch with the base tip and refuses the whole run
+at the first selected cell whose newest record holds no `base`, or another base
+branch's: ``apply refused: <stack> / <env>: its plan records no base branch; push
+a commit to re-plan`` or ``apply refused: <stack> / <env>: planned against a base
+branch other than <base>; push a commit to re-plan``. A run that read no base
+branch refuses with ``apply refused: no base branch was read for the pull
+request, so no plan record can be checked against it``. A base-change plan run
+re-publishes the apply checks of the cells it plans; the check of a cell outside
+its changed set stays `queued` with the old base, so a bare or targeted apply
+that selects it refuses until a push re-plans the head. The merge deploy reads
+no `base`: it compares the merged tree instead (below). The merge deploy refuses a pending cell whose
 newest apply check is a behind record, after its stranded-check refusal and
 before it reads any plan run: ``deploy aborted: <stack> / <env>, ...: each was
 planned behind the base, so no reviewed plan exists for it.``, followed by the
 cells of the merge it leaves unapplied and the new pull request that plans them
 all afresh ([`docs/troubleshooting.md`](docs/troubleshooting.md) §A deploy
 refused a cell planned behind the base).
+
+**Merged configuration.** When the merge commit is not the reviewed head, the
+merge deploy's `detect` lists the stacks whose configuration in the merged tree
+differs from the head: the stacks Terramate's change detection lists for the
+merged tree against the head, and every stack that owns the old or new path of
+a file the merge changes. It refuses when a cell of the merge, pending or
+completed, is in one: ``deploy aborted: <stack> / <env>, ...: the merged
+configuration differs from the reviewed head <sha> (the base changed this
+stack).`` (``these stacks`` for more than one stack), followed by the other
+pending cells of the merge it leaves unapplied and the new pull request that
+plans them all afresh. Neither the reviewed plan nor an apply before the merge
+matches the merged configuration. A failed fetch, commit, diff, checkout or
+listing refuses with ``the deploy could not compare the merged configuration
+with the reviewed head: <step> failed (<why>). Re-run this deploy.`` A stack
+Terramate lists only because the base deleted a stack nested under it is
+passed over when every changed path lies in the deleted stack; when the merge
+changes any other path too, the parent of the deleted stack refuses although
+its own configuration did not change. Such a refusal names the parent and no
+file of it changed in the merge ([`docs/troubleshooting.md`](docs/troubleshooting.md)
+§A deploy refused a cell whose merged configuration differs from its reviewed head).
 
 **`needs` predecessors.** An `auto` environment whose `needs` predecessor does
 not fully apply this run is skipped, its checks pending, and the result comment
@@ -3591,7 +3632,12 @@ plan-text digest, ``review its plan, then comment the same `shipmate apply`
 command`` when it names plan run <n> with another digest, and ``comment `shipmate
 plan`, review, then apply`` when it names no plan run or no digest. An `auto`
 cell reaches only the cases of its own plan run, another digest or no digest,
-and its review remedy reads ``review its plan, then comment `shipmate apply` ``. An empty base tip, plan run or
+and its review remedy reads ``review its plan, then comment `shipmate apply` ``. A
+record that names the plan run but no `base`, or another base branch's (Plan
+base, above), refuses with ``apply aborted for `<env>` / `<stack>`: its plan
+records no base branch; push a commit to re-plan`` or ``apply aborted for
+`<env>` / `<stack>`: planned against a base branch other than <base>; push a
+commit to re-plan``, before the `auto` provenance checks. An empty base tip, plan run or
 digest refuses the cell before any read.
 
 **Visibility.** An `auto` run posts the apply result comment as a bare apply
@@ -3626,7 +3672,7 @@ commit, passing each callee only the secrets it declares.
 
 | event or verb | `entry.yml` job | engine callee |
 |---|---|---|
-| `pull_request_target` other than `closed`, or `workflow_dispatch` with `verb: plan` | `plan` | `plan.yml` |
+| `pull_request_target` other than `closed`, and `edited` only with a base change, or `workflow_dispatch` with `verb: plan` | `plan` | `plan.yml` |
 | `pull_request_target` `closed` | `release` | `release.yml` |
 | `issue_comment` | `comment` | `comment-ops.yml` |
 | `push` | `deploy` | `deploy.yml` |
@@ -3712,10 +3758,14 @@ itself, for apply exactly as for plan.
 - A push, open or reopen (`pull_request_target` `synchronize`, `opened`,
   `reopened`) of a pull request that is not a draft plans the head: `summary`
   writes the `shipmate / gate` status, and the apply checks and plan comment
-  §Plan comment calls for. Only a first-attempt push, open or reopen run cancels the plan run in
+  §Plan comment calls for. Only a first-attempt push, open, reopen or base-change run cancels the plan run in
   flight. Every re-run of a plan run, a ready run and a dispatched
   `shipmate plan` wait in `plan-<pr>`, and a later arrival replaces a waiting
   run.
+- A base-branch change (`pull_request_target` `edited` with a base change) of a
+  pull request that is not a draft holds the gate (`retarget`, below) and plans
+  the head against the new base as a push does. Any other `edited` run, a title
+  or body edit, is titled `shipmate · edit` and runs no job.
 - A draft's autoplan plans nothing (below).
 - A `ready_for_review` run plans the head unless `defer` (below) ends it.
 - A dispatched `shipmate plan`, an `on-demand` run, plans the head, a draft's
@@ -3786,6 +3836,19 @@ writes nothing. The plan comment is left as it is.
 - **`draft`** (a pull-request event whose payload says draft) — reads the pull
   request's `draft` once more; `detect` and `summary` follow its answer
   (Drafts, above).
+- **`retarget`** (the first attempt of a base-change run of a pull request that
+  is not a draft and whose head repository id is this repository's) — writes
+  this run's `pending` publish hold on the payload head in the
+  `shipmate-gate-<head sha>` group, unless a newer plan run holds the gate, so
+  the head's earlier gate, planned against the old base, stops satisfying the
+  required check before anything plans. A failed write fails the job and the
+  run: a later ready-for-review run of the head plans instead of deferring to
+  it, the readers of a run's outcome read it as not succeeded, and a
+  `shipmate plan` does not re-run its failed jobs. Between the base change and
+  the hold landing, the earlier gate, green included, still satisfies the
+  required check; a merge in that window deploys through the merge deploy's
+  merged configuration compare (§`apply_mode: auto`, Merged configuration),
+  which refuses a cell whose stack the new base changed.
 - **`progress`** (a `workflow_dispatch` of a head in this repository) —
   starts the display-only `shipmate / plan run` check on the head; `summary`'s or
   `gate-hold`'s last step ends it (§Plan run check). Nothing waits for it.
@@ -3831,6 +3894,9 @@ writes nothing. The plan comment is left as it is.
   `apply_mode: auto` environment of the default branch's table, `No auto environment
   changed` when none is. Both skip when `detect` gave no readable list of that
   table's `auto` environments, or the run was superseded before it built its comment. `defer` reads them.
+  A run that sees its pull request on another base branch (`retargeted`)
+  writes no comment, apply check or final gate, leaves any publish hold it
+  already wrote for the base-change run to replace, and dispatches no plan.
   A run that sees its pull request moved past its head writes no comment, apply
   check or final gate on it, leaving any publish hold it already wrote, and
   re-plans the live head when the pull request is open and not a draft and no
@@ -4337,7 +4403,17 @@ they end: a moved head writes no apply check or gate, with the notice "pull
 request #<n> has moved past <sha>; this run writes no comment, apply check or
 gate on it", or, when the run already wrote its publish hold, "...; this run
 writes no comment or apply check on it, and its publish hold stays there"
-(that hold sits on a head the merge no longer gates on); a failed read warns
+(that hold sits on a head the merge no longer gates on). Every comment write
+also compares the pull request's base branch with the one this run planned
+against: on another base branch the run writes nothing
+(`retargeted`), with the notice "pull request #<n> now targets <base>, not
+<planned base>; this run writes no comment, apply check or gate on it", or,
+when the run already wrote its publish hold, "...; this run writes no comment or
+apply check on it, and its publish hold stays there until the base-change plan
+run replaces it". Under a fence that lists `edited`, the base change's own run
+replaces that hold. A run reaches `retargeted` when its fence does not list
+`edited`, or when a base change arrives with no `edited` run; then the hold stays
+until a push or `shipmate plan` re-plans the pull request; a failed read warns
 ("could not read the head of pull request #<n> (<why>); this run goes on for
 <sha>") and the run goes on. Each of these reads narrows the window to the
 seconds between it and the gate write; none closes it.
@@ -4396,7 +4472,7 @@ Structure, in order: the marker, the header `### shipmate plan`, a blank
 line, the verdict line, a blank line, the superseded autoplan lines and a blank
 line on a `shipmate plan` run whose head carries red checks of an earlier
 autoplan run (below), the auto apply line and a blank line when
-an autoplan started by reopening the pull request or by an unreadable event changed a cell of an `auto` environment
+an autoplan started by reopening the pull request, by changing its base branch or by an unreadable event changed a cell of an `auto` environment
 (§`apply_mode: auto`), the doctor line and a blank line when
 `doctor` counted a warning, the unmanaged line and a blank line when
 the pull request changes an unmanaged stack that is not local, the lost pairs
@@ -4762,7 +4838,8 @@ moved past the head this run planned, the run writes nothing on that head (no
 comment, apply check or gate), with the notice
 "pull request #<n> has moved past <sha>; this run writes no comment, apply check
 or gate on it", and ends green: the merge gates on the live head, not on this
-one. A failed read warns ("could not read the head of pull request #<n> (<why>);
+one. This read does not compare the base branch; the plan comment step does
+(§Plan comment). A failed read warns ("could not read the head of pull request #<n> (<why>);
 this run publishes on <sha>") and the run publishes as below. A run that skips
 its publish this way, or whose plan comment step later finds the head moved,
 then decides whether the live head needs a plan (`scripts/gate-status replan`).
@@ -5479,8 +5556,11 @@ cancelled on a head that did not move replies as below. The reply is:
   or at its comment write, and a plan cell that ended `cancelled` without a run
   cancel (a job timeout): its `summary` holds the gate and writes no comment.
   It also covers a `summary` skipped because `detect` succeeded on a head or
-  base branch other than the one `facts` resolved. A base-only change (a
-  retarget) pushes nothing that would plan again: comment `shipmate plan`.
+  base branch other than the one `facts` resolved, and a `summary` that found
+  the pull request on another base branch (`retargeted`) and wrote nothing.
+  Under a fence whose `pull_request_target` types list `edited`, the base
+  change's own run re-plans the pull request; under one that does not, comment
+  `shipmate plan`.
 
 A commanded plan whose `facts` job failed after its claim owned the comment
 gets the ended text, posted to the dispatch's `pr_number`, which `claim`
