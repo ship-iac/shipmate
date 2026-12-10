@@ -87,9 +87,9 @@ SKIPS = {
         "this plan's event could not be read",
     ),
     "other action": (
-        ("pull_request_target", "edited", "1", "", False),
+        ("pull_request_target", "labeled", "1", "", False),
         {},
-        "this plan was started by the `edited` event, not by a push or the ready-for-review click",
+        "this plan was started by the `labeled` event, not by a push or the ready-for-review click",
     ),
     "push onto a draft": (
         ("pull_request_target", "synchronize", "1", "false", True),
@@ -418,6 +418,8 @@ elif [[ "$*" == *actions/workflows/shipmate.yml/runs* ]]; then
   printf '%s' "$FAKE_RUNS"
   printf '%s' "${FAKE_RUNS_ERR:-}" >&2
   exit "${FAKE_RUNS_RC:-0}"
+elif [[ "$*" == */jobs[?]* ]]; then
+  printf '%s' "$FAKE_JOBS"
 elif [[ "$*" == *comments* ]]; then
   cat > "$REPLY_BODY"
   printf '%s' "$GH_TOKEN" > "$REPLY_BODY.token"
@@ -447,7 +449,8 @@ def _run(
     dispatch; `post_rc` makes `python3` exit with it for
     `dispatch-body` in place of running it. `runs` is the head's autoplan listing as `gh --jq`
     prints it, this run (999) alone by default; `runs_rc` is that listing's exit code and
-    `runs_err` its stderr. `action` names the composite holding `step`."""
+    `runs_err` its stderr. Every run's jobs read answers `plan_jobs`. `action` names the
+    composite holding `step`."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     write_python3_shim(bin_dir)
@@ -477,6 +480,7 @@ def _run(
         "FAKE_RUNS": jsonl(_autoplan(999)) if runs is None else runs,
         "FAKE_RUNS_RC": str(runs_rc),
         "FAKE_RUNS_ERR": runs_err,
+        "FAKE_JOBS": plan_jobs(999),
         "GITHUB_ACTION_PATH": str(ACTIONS / action),
         "GITHUB_OUTPUT": str(out),
         "GITHUB_REPOSITORY": "acme/demo",
@@ -514,6 +518,12 @@ _LISTING = (
 
 
 _COMMENTS = "repos/acme/demo/issues/42/comments"
+
+
+def _jobs(run_id):
+    """The jobs read `apply-gate._routed` makes of autoplan run `run_id`."""
+    return f"repos/acme/demo/actions/runs/{run_id}/jobs?filter=latest&per_page=100&page=1"
+
 
 _JQ = (
     ".workflow_runs[] | {id, event, head_sha, status, conclusion, run_attempt, created_at, "
@@ -567,8 +577,9 @@ def test_a_cell_summary_missing_a_key_refuses_as_plan_cell_skew(tmp_path, monkey
 
 
 def test_a_changed_auto_cell_decides_to_dispatch(tmp_path):
-    """The auto set comes from `SHIPMATE_AUTO_ENVS_TABLE`; the decision's one API call is the
-    head's autoplan listing, where this run (998 listed before it) is the newest.
+    """The auto set comes from `SHIPMATE_AUTO_ENVS_TABLE`; the decision's API calls are the
+    head's autoplan listing, where this run (998 listed before it) is the newest, and this run's
+    jobs, read for its route.
 
     Mutations: write `envs=` with no value; restore `ec.mode_envs(ec.read_table(), "auto")` (the
     stub answers the contents read with nothing, the read fails and a call is recorded); compare
@@ -576,7 +587,7 @@ def test_a_changed_auto_cell_decides_to_dispatch(tmp_path):
     runs = jsonl(_autoplan(998), _autoplan(999))
     proc, calls, outputs = _run(tmp_path, DECIDE, cells=[("dev", True), ("prod", True)], runs=runs)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert (_paths(calls), outputs) == ([_LISTING], {"envs": "dev"})
+    assert (_paths(calls), outputs) == ([_LISTING, _jobs(999)], {"envs": "dev"})
     assert proc.stderr == ""
 
 
@@ -588,7 +599,7 @@ def test_a_newer_autoplan_of_the_head_decides_nothing(tmp_path):
     runs = jsonl(_autoplan(999), _autoplan(1000))
     proc, calls, outputs = _run(tmp_path, DECIDE, cells=[("dev", True)], runs=runs)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert (_paths(calls), outputs) == ([_LISTING], {"envs": ""})
+    assert (_paths(calls), outputs) == ([_LISTING, _jobs(1000)], {"envs": ""})
     assert proc.stderr.splitlines() == [
         (
             f"::notice::autoplan run 1000 of {HEAD_SHA} is newer than this run; no auto apply "
@@ -599,16 +610,20 @@ def test_a_newer_autoplan_of_the_head_decides_nothing(tmp_path):
 
 @bash_only
 @pytest.mark.parametrize(
-    "runs", [pytest.param("", id="empty"), pytest.param(jsonl(_autoplan(998)), id="older")]
+    ("runs", "reads"),
+    [
+        pytest.param("", [], id="empty"),
+        pytest.param(jsonl(_autoplan(998)), [_jobs(998)], id="older"),
+    ],
 )
-def test_a_listing_that_lags_this_run_decides_to_dispatch_and_warns(tmp_path, runs):
+def test_a_listing_that_lags_this_run_decides_to_dispatch_and_warns(tmp_path, runs, reads):
     """The listing can lag this run, empty or showing only an older autoplan; the `auto` run's
     own provenance check still refuses if this run is not the newest. Mutations: treat an empty
     listing as not newest -- empty decides nothing; count any other id as newer (`!=`) -- older
     decides nothing."""
     proc, calls, outputs = _run(tmp_path, DECIDE, cells=[("dev", True)], runs=runs)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert (_paths(calls), outputs) == ([_LISTING], {"envs": "dev"})
+    assert (_paths(calls), outputs) == ([_LISTING, *reads], {"envs": "dev"})
     assert proc.stderr.splitlines() == [
         (
             f"::warning::autoplan run 999 of {HEAD_SHA} is not listed yet; dispatching the auto "
@@ -751,7 +766,7 @@ def test_a_push_onto_a_ready_pull_request_decides_to_dispatch(tmp_path):
     nothing is printed, red."""
     proc, calls, outputs = _run(tmp_path, DECIDE, **_push_by_k3np(False))
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert (_paths(calls), outputs) == ([_LISTING], {"envs": "sbx"})
+    assert (_paths(calls), outputs) == ([_LISTING, _jobs(999)], {"envs": "sbx"})
     assert proc.stderr == ""
 
 
@@ -886,28 +901,69 @@ def test_a_dispatch_that_may_have_started_a_run_replies_to_check_the_actions_tab
 @pytest.mark.parametrize(
     ("status", "conclusion", "newer", "reads"),
     [
-        pytest.param("completed", "success", None, 1, id="deferred"),
-        pytest.param("in_progress", None, 1000, 0, id="ready-in-progress"),
+        pytest.param("completed", "success", None, 2, id="deferred"),
+        pytest.param("in_progress", None, 1000, 1, id="ready-in-progress"),
     ],
 )
 def test_a_re_run_of_the_push_run_reads_past_a_deferred_ready_run_only(
     monkeypatch, status, conclusion, newer, reads
 ):
     """Run 999 is the push run on attempt 2 and 1000 a ready run whose jobs show it deferred: an
-    ended 1000 leaves 999 the newest (a re-run, so nothing dispatches), a live one is newer and
-    its jobs are not read. Mutation: read past any run whose `defer` job succeeded, whatever the
-    run's status (ready-in-progress returns None)."""
+    ended 1000 leaves 999 the newest (a re-run, so nothing dispatches), a live one is newer. Each
+    candidate's jobs are read once for its route. Mutation: read past any run whose `defer` job
+    succeeded, whatever the run's status (ready-in-progress returns None)."""
     ready = _autoplan(1000) | {"status": status, "conclusion": conclusion, "run_attempt": 1}
     listing = jsonl(_autoplan(999) | {"run_attempt": 2}, ready)
     calls = []
 
     def run(args):
         calls.append(args)
-        return deferred_jobs() if "/actions/runs/1000/jobs?" in args[2] else listing
+        if "/actions/runs/1000/jobs?" in args[2]:
+            return deferred_jobs()
+        return plan_jobs(999) if "/jobs?" in args[2] else listing
 
     monkeypatch.setattr(ad, "_run", run)
     assert ad.newer_autoplan("acme/demo", HEAD_SHA, "999") == newer
     assert len(calls) == 1 + reads
+
+
+def _route_capture(name):
+    """`fixtures/jobs-<name>.json`, a raw jobs listing (provenance in `test_apply_gate._ROUTES`)."""
+    return (pathlib.Path(__file__).parent / "fixtures" / f"jobs-{name}.json").read_text(
+        encoding="utf-8"
+    )
+
+
+@pytest.mark.parametrize(
+    ("newer", "jobs", "expected"),
+    [
+        pytest.param(
+            _autoplan(1000), "router-edit-first-read-48511574029", 1000, id="undetermined"
+        ),
+        pytest.param(
+            _autoplan(1000) | {"status": "completed", "conclusion": "skipped", "run_attempt": 1},
+            "router-edit-48511812657",
+            None,
+            id="edit",
+        ),
+    ],
+)
+def test_newer_autoplan_steps_past_an_edit_run_and_keeps_an_undetermined_one(
+    monkeypatch, sleeps, newer, jobs, expected
+):
+    """Push run 999 under run 1000. An edit run is no newer autoplan, so 999's auto apply is not
+    skipped; a live run whose route never settles is newer, as on main, and exits 0, not
+    `UNREAD`. Mutations: drop the step-past from `_walk` (edit returns 1000); raise
+    `ValueError` on an undetermined live listing (undetermined exits `UNREAD`)."""
+    listing = jsonl(_autoplan(999), newer)
+
+    def run(args):
+        if "/actions/runs/1000/jobs?" in args[2]:
+            return _route_capture(jobs)
+        return plan_jobs(999) if "/jobs?" in args[2] else listing
+
+    monkeypatch.setattr(ad, "_run", run)
+    assert ad.newer_autoplan("acme/demo", HEAD_SHA, "999") == expected
 
 
 @pytest.mark.parametrize("code", [None, 1], ids=["none", "int"])

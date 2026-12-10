@@ -1,6 +1,7 @@
 """apply-detect's auto form: selection, actor, provenance, pusher and mergeability."""
 
 import json
+import re
 from typing import Any
 
 import pytest
@@ -104,8 +105,9 @@ def _github(
     checks, listing, permission, pulls, calls, argv, tip=BASE, plans=(), jobs=None, runs=()
 ):
     """A `gh api` double answering each read `_run_auto` documents by its path prefix, or by
-    its whole path from `runs`, `(path, body)` pairs; any other read, a single-run
-    `actions/runs/<id>` read among them, fails the test."""
+    its whole path from `runs`, `(path, body)` pairs. A jobs read of a run `jobs` does not map
+    is answered with `plan_jobs`: every listed autoplan's jobs are read for its route. Any other
+    read, a single-run `actions/runs/<id>` read among them, fails the test."""
     jobs = jobs or {}
     exact = dict(runs)
     answers = [
@@ -135,6 +137,8 @@ def _github(
         if path in exact:
             return exact[path]
         answer = next((a for prefix, a in answers if path.startswith(prefix)), None)
+        if answer is None and re.fullmatch(r"repos/o/r/actions/runs/[0-9]+/jobs\?.*", path):
+            return plan_jobs(int(path.split("/")[5]))
         assert answer is not None, f"unexpected read: {args}"
         return answer()
 

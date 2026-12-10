@@ -1734,12 +1734,13 @@ def test_replan_prints_a_moved_head_no_run_planned_after_waiting_for_the_push(
 
 
 @pytest.mark.parametrize("status", ["queued", "in_progress", "requested", "waiting", "pending"])
-def test_replan_an_unfinished_autoplan_blocks_unread(in_process, monkeypatch, capsys, status):
-    """Any status but `completed` is unfinished: it blocks before any other read, its jobs
-    unread, and the log names the lowest unfinished id. Mutations: read jobs for it -- a jobs
-    call; block only `queued` and `in_progress` -- waiting red; name the highest id."""
+def test_replan_an_unfinished_autoplan_blocks(in_process, monkeypatch, capsys, status):
+    """Any status but `completed` is unfinished: after one read of its jobs, which route to the
+    plan path, it blocks before any other read, and the log names the lowest unfinished id.
+    Mutations: block only `queued` and `in_progress` -- waiting red; name the highest id; block
+    every live run unread -- the calls differ."""
     runs = _row(12, status, None) + _row(9, status, None) + _row(5, "completed", "failure")
-    calls = _live_head(monkeypatch, runs=runs)
+    calls = _live_head(monkeypatch, runs=runs, jobs={9: _ZERO_CELL})
     assert _cli("replan", SHA, "7") == 0
     assert (capsys.readouterr(), calls, in_process) == (
         (
@@ -1749,8 +1750,71 @@ def test_replan_an_unfinished_autoplan_blocks_unread(in_process, monkeypatch, ca
                 "nothing dispatched\n"
             ),
         ),
-        [_PULL_READ, _RUNS_READ],
+        [_PULL_READ, _RUNS_READ, _jobs_read(9)],
         [],
+    )
+
+
+def _route_jobs(name):
+    """`fixtures/jobs-<name>.json`, a raw jobs listing (provenance in `test_apply_gate._ROUTES`)."""
+    return _captured_jobs(name)
+
+
+@pytest.mark.parametrize(
+    ("jobs", "blocks"),
+    [
+        pytest.param("router-edit-48511812657", False, id="edit"),
+        pytest.param("router-closed-live-48513459892", False, id="closed-live"),
+        pytest.param("router-edit-first-read-48511574029", True, id="no-route-row"),
+        pytest.param("router-ready-waiting-48511841960", True, id="ready-waiting"),
+        pytest.param(None, True, id="no-job"),
+        pytest.param(SystemExit("command failed (1): gh api x\nHTTP 404"), True, id="unread"),
+    ],
+)
+def test_unfinished_reads_past_a_live_run_that_routed_nowhere(
+    in_process, monkeypatch, jobs, blocks
+):
+    """A live edit or `closed` run plans nothing; any other live listing blocks with no re-read
+    (`replan` polls), an empty or unreadable one included, which returns, not exits.
+    Mutations: block every live run again (edit and closed-live block); read an undetermined
+    listing as False (no-route-row and no-job pass); exit on an unreadable listing (unread
+    raises)."""
+    if jobs is None:
+        body = json.dumps({"total_count": 0, "jobs": []})
+    elif isinstance(jobs, str):
+        body = _route_jobs(jobs)
+    else:
+        body = jobs
+    calls = _live_head(monkeypatch, jobs={12: body})
+    reason = gs._unfinished([{"id": 12, "status": "in_progress"}])
+    assert reason == (", which has an autoplan run 12 in progress" if blocks else None)
+    assert calls == [_jobs_read(12)]
+
+
+@pytest.mark.parametrize("kind", ["router-edit-48511812657", "router-closed-48513459892"])
+def test_succeeded_reads_an_ended_edit_or_closed_run_as_planning_nothing(
+    in_process, monkeypatch, kind
+):
+    """`_succeeded` and `_planned` are unchanged: an edit or `closed` run lists no `detect`
+    job. Mutation: `planned` returns True on no `detect` job (the run blocks)."""
+    calls = _live_head(monkeypatch, jobs={12: _route_jobs(kind)})
+    row = {"id": 12, "status": "completed", "conclusion": "success", "run_attempt": 1}
+    assert (gs._succeeded([row], {}, True), calls) == (None, [_jobs_read(12)])
+
+
+def test_replan_prints_a_moved_head_whose_only_live_autoplan_is_an_edit_run(
+    in_process, monkeypatch, capsys
+):
+    """Edit run 12 is live on every listing and read each time. Mutation: block every live run
+    again (the log names run 12 and nothing prints)."""
+    edit = _route_jobs("router-edit-48511812657")
+    calls = _live_head(monkeypatch, runs=_row(12, "in_progress", None), jobs={12: edit})
+    assert _cli("replan", SHA, "7") == 0
+    relist = [_RUNS_READ, _jobs_read(12)]
+    assert (capsys.readouterr(), calls, in_process) == (
+        (f"{_LIVE}\n", ""),
+        _relisted([*relist, *_DISPATCH_READS], relist, relist, relist),
+        [5, 5, 5],
     )
 
 
@@ -2078,7 +2142,7 @@ def test_replan_a_dispatched_plan_listed_only_after_the_wait_blocks(
             "",
             _row(12, "in_progress", None),
             "which has an autoplan run 12 in progress",
-            [],
+            [_jobs_read(12)],
             id="empty-then-unfinished",
         ),
         pytest.param(
@@ -2112,7 +2176,7 @@ def test_replan_a_re_run_listed_again_unfinished_blocks(in_process, monkeypatch,
     head. Each re-list judges every listed run. Mutation: judge only ids not listed before --
     the head prints."""
     runs = [_row(9, "completed", "failure"), _row(9, "queued", None, attempt=2)]
-    calls = _live_head(monkeypatch, runs=runs)
+    calls = _live_head(monkeypatch, runs=runs, jobs={9: _ZERO_CELL})
     assert _cli("replan", SHA, "7") == 0
     assert capsys.readouterr() == (
         "",
@@ -2121,7 +2185,10 @@ def test_replan_a_re_run_listed_again_unfinished_blocks(in_process, monkeypatch,
             "nothing dispatched\n"
         ),
     )
-    assert (calls, in_process) == ([_PULL_READ, _RUNS_READ, *_DISPATCH_READS, _RUNS_READ], [5])
+    assert (calls, in_process) == (
+        [_PULL_READ, _RUNS_READ, *_DISPATCH_READS, _RUNS_READ, _jobs_read(9)],
+        [5],
+    )
 
 
 def test_replan_reads_a_run_attempt_s_jobs_once(in_process, monkeypatch, capsys):
@@ -3177,6 +3244,12 @@ def test_published_prints_whether_an_auto_environment_changed(
             id="g-draft-skipped",
         ),
         pytest.param(
+            {"jobs": _route_jobs("router-edit-48511812657")},
+            "7",
+            [*_GATE_READS, _PUB_RUNS_READ, _jobs_read(41)],
+            id="g-edit-run",
+        ),
+        pytest.param(
             {"jobs": _with_detect(attempt=2)},
             "7",
             [*_GATE_READS, _PUB_RUNS_READ, _jobs_read(41)],
@@ -3221,11 +3294,12 @@ def test_published_prints_nothing_when_a_rule_fails(
     Mutations: drop the state check -- (c-error) prints 41, and (c) too once the `is_hold` exclusion
     goes as well; drop the `is_hold` exclusion -- (r) prints 41; drop the own-run check -- (d)
     prints 999; pick any listed run, not `G`'s -- (e) prints 77; drop the conclusion check -- (f)
-    prints 41; drop `_planned` -- (g) prints 41; drop the attempt check -- (i) prints 41; exit 1 on
-    an empty statuses answer -- (j) red; drop rule 5 -- (l) prints 41, (m) still prints nothing,
-    since rule 6 holds (red only by its extra own-run read), and dropping rule 6 too prints 41; keep
-    the first App plan comment, not the newest -- (n) prints 41; match any `[bot]` login -- (o)
-    prints 41; drop rule 6 -- (p) and (q) print 41; compare with `>=` -- (q) prints 41."""
+    prints 41; drop `_planned` -- (g) and (g-edit-run) print 41; drop the attempt check -- (i)
+    prints 41; exit 1 on an empty statuses answer -- (j) red; drop rule 5 -- (l) prints 41, (m)
+    still prints nothing, since rule 6 holds (red only by its extra own-run read), and dropping
+    rule 6 too prints 41; keep the first App plan comment, not the newest -- (n) prints 41; match
+    any `[bot]` login -- (o) prints 41; drop rule 6 -- (p) and (q) print 41; compare with `>=` --
+    (q) prints 41."""
     calls = _publish_gh(monkeypatch, **fakes)
     assert (_cli("published", SHA, pr), capsys.readouterr(), calls) == (0, ("", ""), reads)
 

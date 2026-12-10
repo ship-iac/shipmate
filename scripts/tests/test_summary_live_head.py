@@ -290,15 +290,21 @@ def test_a_live_head_without_a_live_autoplan_is_planned_on_demand(tmp_path, runs
             id="succeeded",
         ),
         pytest.param(
-            ("in_progress", None), [], "which has an autoplan run 7 in progress", id="in-progress"
+            ("in_progress", None),
+            [JOBS_READ],
+            "which has an autoplan run 7 in progress",
+            id="in-progress",
         ),
-        pytest.param(("queued", None), [], "which has an autoplan run 7 in progress", id="queued"),
+        pytest.param(
+            ("queued", None), [JOBS_READ], "which has an autoplan run 7 in progress", id="queued"
+        ),
     ],
 )
 def test_a_live_head_with_a_live_or_planned_autoplan_is_not_planned(tmp_path, run, reads, log):
     """A duplicate plan would write newer plan records under a waiting auto apply. The
-    succeeded run's jobs are the zero-cell capture: its `shipmate / plan / detect` succeeded.
-    Mutation: never block a completed run -- succeeded dispatches."""
+    jobs are the zero-cell capture: its `shipmate / plan / detect` succeeded, so a live run
+    routed to the plan path. Mutations: never block a completed run -- succeeded dispatches; block a
+    live run only when its jobs cannot be read -- in-progress dispatches."""
     stdout, stderr, calls, outputs = _run(tmp_path, runs=(run,))
     assert (calls, outputs, stdout) == ([PULL_READ, RUNS_LIST, *reads], {}, "")
     assert stderr.splitlines() == [f"pull request #42 moved to {LIVE}, {log}; nothing dispatched"]

@@ -352,7 +352,7 @@ RATE_LIMIT_WAIT = 60
 RATE_LIMIT_WAITS = 3
 #: The waits `rate_limit_wait` spent from that budget in this process.
 rate_limit_spent = {"waits": 0}
-#: `apply-gate`'s deferred verdict per `(repo, run id, run attempt)` of an ended autoplan run.
+#: `apply-gate`'s settled jobs listing per `(repo, run id, run attempt)` of an ended autoplan run.
 #: It lives here, the one module every loaded script shares, so each process reads once.
 deferred_runs = {}
 

@@ -6,6 +6,7 @@ consumed, so a write a test expects cannot silently go missing.
 """
 
 import json
+import pathlib
 import urllib.parse
 
 import _shipmate
@@ -4386,6 +4387,11 @@ def _autoplans(*ids, **keys):
     return "\n".join(json.dumps(listed_autoplan(int(i), HEAD, **keys)) for i in ids)
 
 
+#: The jobs read `apply-gate._routed` makes of listed autoplan `RUN`, answered as a run that
+#: planned: every candidate's jobs are read once for its route.
+RUN_JOBS = (jobs_listing(RUN), plan_jobs(int(RUN)))
+
+
 PERMISSION_READ = ["gh", "api", f"repos/{REPO}/collaborators/k3np/permission"]
 PLANS_READ = [
     "gh",
@@ -4545,7 +4551,13 @@ def test_verify_auto_passes_a_plan_the_ready_click_or_opening_started(
 ):
     """Mutation: drop `ready_for_review` from `AUTO_ACTIONS` (the ready row refuses). Mutation:
     drop `opened` (the opened row refuses)."""
-    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, _autoplans(RUN))
+    gh = (
+        _held()
+        .on(PULL_READ, _pull())
+        .on(TIP_READ, _tip())
+        .on(AUTOPLANS_READ, _autoplans(RUN))
+        .on(*RUN_JOBS)
+    )
     gh.on(RECORD_READ, _records(RUN, action=action)).on(PLANS_READ, _plans())
     gh.on(PERMISSION_READ, json.dumps({"permission": "write"}))
     assert _verify(monkeypatch, tmp_path, gh, AUTO) == {}
@@ -4557,11 +4569,47 @@ def test_verify_auto_passes_the_newest_autoplan_at_the_detected_base(monkeypatch
     plan run is outvoted. Mutation: route `SHIPMATE_AUTO` `true` like `false` (the listing and
     check-run reads are left unconsumed). Mutation: read the record with no `name` (an
     unexpected call)."""
-    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, _autoplans(RUN))
+    gh = (
+        _held()
+        .on(PULL_READ, _pull())
+        .on(TIP_READ, _tip())
+        .on(AUTOPLANS_READ, _autoplans(RUN))
+        .on(*RUN_JOBS)
+    )
     gh.on(RECORD_READ, _records("1", RUN)).on(PLANS_READ, _plans())
     gh.on(PERMISSION_READ, json.dumps({"permission": "write"}))
     assert _verify(monkeypatch, tmp_path, gh, AUTO) == {}
     assert gh.drained()
+
+
+def _capture(name):
+    """`fixtures/jobs-<name>.json`, a raw jobs listing (provenance in `test_apply_gate._ROUTES`)."""
+    return (pathlib.Path(__file__).parent / "fixtures" / f"jobs-{name}.json").read_text(
+        encoding="utf-8"
+    )
+
+
+def test_verify_auto_passes_under_an_edit_run_whose_route_settles_on_the_second_read(
+    monkeypatch, tmp_path, sleeps
+):
+    """A title edit while the wave waits lists live run 4243 over push run `RUN`: its first jobs
+    read holds no `shipmate / plan` row, its second reads it `skipped`, so `RUN` stays the
+    plan. Mutation: `ROUTE_READS = 1` (4243 stays undetermined, is the newest autoplan, and
+    refuses as newer)."""
+    edit = listed_autoplan(4243, HEAD, status="in_progress", conclusion=None, run_attempt=1)
+    ended = {"status": "completed", "conclusion": "success", "run_attempt": 1}
+    autoplans = _autoplans(RUN, **ended) + "\n" + json.dumps(edit)
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, autoplans)
+    gh.on(
+        jobs_listing(4243),
+        _capture("router-edit-first-read-48511574029"),
+        _capture("router-edit-48511574029"),
+    )
+    gh.on(*RUN_JOBS).on(RECORD_READ, _records(RUN)).on(PLANS_READ, _plans())
+    gh.on(PERMISSION_READ, json.dumps({"permission": "write"}))
+    assert _verify(monkeypatch, tmp_path, gh, AUTO) == {}
+    assert gh.drained()
+    assert sleeps == [5]
 
 
 @pytest.mark.parametrize("action", ["reopened", "", None])
@@ -4571,7 +4619,13 @@ def test_verify_auto_refuses_a_plan_no_push_started(monkeypatch, tmp_path, actio
     Mutation: drop the action check from `provenance_reason` (the permission read runs,
     unexpected). Mutation: add `reopened` to `AUTO_ACTIONS` (the reopened row reads the
     permission, unexpected). Mutation: end `_refuse`'s action refusal with `_RETRY` (red)."""
-    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, _autoplans(RUN))
+    gh = (
+        _held()
+        .on(PULL_READ, _pull())
+        .on(TIP_READ, _tip())
+        .on(AUTOPLANS_READ, _autoplans(RUN))
+        .on(*RUN_JOBS)
+    )
     gh.on(RECORD_READ, _records(RUN, action=action))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
         f"::error::{WHERE} the plan records of shipmate / apply / dev / stacks/auth ({action!r}) "
@@ -4633,7 +4687,7 @@ def test_verify_outside_auto_reads_no_draft_state(monkeypatch, tmp_path):
 
 def _pusher_gh(autoplans, permission=None):
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, autoplans)
-    gh.on(RECORD_READ, _records(RUN)).on(PLANS_READ, _plans())
+    gh.on(*RUN_JOBS).on(RECORD_READ, _records(RUN)).on(PLANS_READ, _plans())
     if permission is not None:
         gh.on(PERMISSION_READ, permission)
     return gh
@@ -4721,7 +4775,7 @@ def test_verify_auto_refuses_a_newer_autoplan(monkeypatch, tmp_path, autoplans, 
     (newer-ended's planned jobs read run 4243 past, and the record read runs, unexpected).
     Mutation: swap `plan_run` and `head` in `_refuse`'s `provenance_text` call (newer red)."""
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, autoplans)
-    if '"completed"' in autoplans:
+    if autoplans:
         gh.on(jobs_listing(4243), plan_jobs(4243))
     code = _verify_refusal(monkeypatch, tmp_path, gh, AUTO)
     assert code == f"::error::{WHERE} {newest}; {RETRY}"
@@ -4747,7 +4801,7 @@ def _deferred_gh(records):
     ended = {"status": "completed", "conclusion": "success", "run_attempt": 1}
     autoplans = _autoplans(RUN, **ended) + "\n" + json.dumps(_READY)
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, autoplans)
-    return gh.on(jobs_listing(4243), deferred_jobs()).on(RECORD_READ, records)
+    return gh.on(jobs_listing(4243), deferred_jobs()).on(*RUN_JOBS).on(RECORD_READ, records)
 
 
 @pytest.mark.parametrize("draft", [False, True], ids=["pushed-ready", "pushed-draft"])
@@ -4775,7 +4829,13 @@ def test_verify_auto_refuses_a_draft_origin_plan_no_listed_ready_run_authorizes(
     neither). Mutation: skip `draft` in `_plan_record` (always `False`; the plans read runs,
     unexpected). Mutation: drop the `draft` cause from `provenance_reason` (the same).
     Mutation: end `_refuse`'s draft refusal with `_RETRY` (red)."""
-    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, _autoplans(RUN))
+    gh = (
+        _held()
+        .on(PULL_READ, _pull())
+        .on(TIP_READ, _tip())
+        .on(AUTOPLANS_READ, _autoplans(RUN))
+        .on(*RUN_JOBS)
+    )
     gh.on(RECORD_READ, _records(RUN, draft=True))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
         f"::error::{WHERE} the plan records of shipmate / apply / dev / stacks/auth say their "
@@ -4814,7 +4874,7 @@ def test_verify_auto_refuses_a_listed_run_the_listing_filter_should_drop(
     Mutation: render the head sha as given (null-head reads `None`). Mutation: pass another
     sha as `head` to `_verify_auto`'s `_refuse` call (head and null-head red)."""
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
-    gh.on(AUTOPLANS_READ, _autoplans(RUN, **keys))
+    gh.on(AUTOPLANS_READ, _autoplans(RUN, **keys)).on(*RUN_JOBS)
     code = _verify_refusal(monkeypatch, tmp_path, gh, AUTO)
     assert code == f"::error::{WHERE} {refusal}; {RETRY}"
 
@@ -4826,7 +4886,13 @@ def test_verify_auto_refuses_a_listed_run_the_listing_filter_should_drop(
 def test_verify_auto_refuses_a_cell_planned_by_another_run(monkeypatch, tmp_path, records):
     """Mutation: drop the record comparison (both pass). Mutation: swap `plan_run` and `head`
     in `_refuse`'s `provenance_text` call (both red)."""
-    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, _autoplans(RUN))
+    gh = (
+        _held()
+        .on(PULL_READ, _pull())
+        .on(TIP_READ, _tip())
+        .on(AUTOPLANS_READ, _autoplans(RUN))
+        .on(*RUN_JOBS)
+    )
     gh.on(RECORD_READ, _records(*records))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
         f"::error::{WHERE} the plan records of shipmate / apply / dev / stacks/auth name other "
@@ -4857,7 +4923,7 @@ def test_verify_auto_refuses_a_provenance_it_cannot_read(monkeypatch, tmp_path, 
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
     gh.on(AUTOPLANS_READ, FAIL if failing == "list" else _autoplans(RUN))
     if failing == "check-runs":
-        gh.on(RECORD_READ, FAIL)
+        gh.on(*RUN_JOBS).on(RECORD_READ, FAIL)
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
         f"::error::{WHERE} could not confirm {what} ({why}); {RETRY}"
     )
@@ -5033,7 +5099,13 @@ def test_verify_auto_refuses_a_cell_whose_digest_changed(monkeypatch, tmp_path):
 
     Mutations: keep the `shipmate plan` remedy when `newest` is set -- red; name "the same
     `shipmate apply` command" when `newest` is set (an auto run had no command) -- red."""
-    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, _autoplans(RUN))
+    gh = (
+        _held()
+        .on(PULL_READ, _pull())
+        .on(TIP_READ, _tip())
+        .on(AUTOPLANS_READ, _autoplans(RUN))
+        .on(*RUN_JOBS)
+    )
     gh.on(RECORD_READ, _checks(_record(RUN, plan_sha256="f" * 64)))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
         f"::error::{WHERE} the cell's newest apply check no longer records plan run {RUN} (it "
@@ -5050,7 +5122,7 @@ def test_verify_refuses_a_cell_whose_newest_check_is_behind(monkeypatch, tmp_pat
     Mutation: read the behind record as another plan run -- the re-plan remedy, red."""
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
     if form:
-        gh.on(AUTOPLANS_READ, _autoplans(RUN))
+        gh.on(AUTOPLANS_READ, _autoplans(RUN)).on(*RUN_JOBS)
     gh.on(RECORD_READ, _checks(_record("4243", plan_sha256=None, behind=True)))
     assert _verify_refusal(monkeypatch, tmp_path, gh, form) == (
         f"::error::{WHERE} the cell's newest apply check no longer records plan run {RUN} (it "
@@ -5402,7 +5474,13 @@ NEWER_JOBS = [
 def _newer_gh(plans):
     """A double whose wave check passes up to the `shipmate plan` listing, answered `plans`, read
     from the provenance autoplan's `created_at`."""
-    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, _autoplans(RUN))
+    gh = (
+        _held()
+        .on(PULL_READ, _pull())
+        .on(TIP_READ, _tip())
+        .on(AUTOPLANS_READ, _autoplans(RUN))
+        .on(*RUN_JOBS)
+    )
     return gh.on(RECORD_READ, _records(RUN)).on(PLANS_READ, plans)
 
 
@@ -5526,7 +5604,7 @@ def test_verify_auto_refuses_a_newer_plan_it_cannot_rule_out(
     passes); drop the timestamp check (created-at-bad reads an unqueued listing); word the
     refusal without the pull request (the text differs)."""
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, autoplans)
-    gh.on(RECORD_READ, _records(RUN))
+    gh.on(*RUN_JOBS).on(RECORD_READ, _records(RUN))
     if plans is not None:
         gh.on(PLANS_READ, plans)
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (

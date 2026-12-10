@@ -109,6 +109,7 @@ from _shipmate import (
     gh_json,
     is_pr_number,
     is_run_id,
+    listed_jobs,
     one_line,
     other_live_plan_run,
     pr_head,
@@ -526,8 +527,14 @@ def _autoplans(live):
 
 
 def _unfinished(runs):
+    """The block reason of the first run of `runs` not `completed` whose jobs do not read
+    `apply-gate.plan_routed` False: a live edit or `closed` run plans nothing. An undetermined or
+    unreadable listing blocks, as every live run did; `replan` reads again on its next poll."""
     for r in runs:
-        if r["status"] != "completed":
+        if r["status"] == "completed":
+            continue
+        jobs = listed_jobs(_repo(), r["id"], run, counted=True)
+        if jobs is None or ag.plan_routed(jobs, live=True) is not False:
             return f", which has an autoplan run {r['id']} in progress"
     return None
 

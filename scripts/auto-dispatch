@@ -100,6 +100,10 @@ _ACTION_REASONS = {
         "this plan was started by reopening the pull request, not by a push or the "
         "ready-for-review click"
     ),
+    "edited": (
+        "this plan was started by changing the pull request's base branch, not by a push or the "
+        "ready-for-review click"
+    ),
     "": "this plan's event could not be read",
 }
 

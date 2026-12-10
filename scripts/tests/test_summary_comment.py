@@ -3047,15 +3047,23 @@ _AUTO_CELLS = [(_cell(environment="dev"), "  + one"), (_cell(changed=False, stac
         (
             "edited",
             _auto(
-                "this plan was started by the `edited` event, not by a push or the "
+                "this plan was started by changing the pull request's base branch, not by a push "
+                "or the ready-for-review click"
+            ),
+        ),
+        (
+            "labeled",
+            _auto(
+                "this plan was started by the `labeled` event, not by a push or the "
                 "ready-for-review click"
             ),
         ),
     ],
-    ids=["reopened", "unreadable", "other"],
+    ids=["reopened", "unreadable", "edited", "other"],
 )
 def test_an_autoplan_not_started_by_a_push_says_why_no_auto_apply_follows(action, line):
-    """Mutation: swap the `reopened` and `""` reasons in auto-dispatch -- red."""
+    """Mutations: swap the `reopened` and `""` reasons in auto-dispatch -- red; drop the
+    `edited` entry (the fallback names `edited` as an event) -- red."""
     cells = [c for c, _ in _AUTO_CELLS]
     assert sc.auto_line(cells, ["dev"], {}, **_AUTOPLAN | {"action": action}) == line
 
@@ -3509,6 +3517,16 @@ def test_a_commanded_plan_names_every_listed_autoplan_s_red_checks_past_a_deferr
         HEAD + f"⚪ nothing planned {MAIN_AT}\n\n" + _superseded(1, 41) + "\n" + _superseded(1, 42)
     )
     assert calls == [_AUTOPLAN_ARGV]
+
+
+def test_an_edit_runs_route_rows_supersede_nothing():
+    """Edit run 48511812657's jobs (`fixtures/jobs-router-edit-48511812657.json`, provenance in
+    `test_apply_gate._ROUTES`) carry Actions job URLs, but none is a plan check. Mutation: drop
+    the `CALLER_PREFIX` filter from `plan_jobs` -- red."""
+    path = pathlib.Path(__file__).parent / "fixtures" / "jobs-router-edit-48511812657.json"
+    rows = json.loads(path.read_text(encoding="utf-8"))["jobs"]
+    assert sc.plan_jobs(rows) == []
+    assert sc.superseded_lines(sc.plan_jobs(rows), {48511812657}) == []
 
 
 def test_a_transient_listing_failure_is_retried(tmp_path, monkeypatch):
