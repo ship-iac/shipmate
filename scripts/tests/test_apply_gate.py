@@ -1844,10 +1844,27 @@ _NO_JOBS = json.dumps({"total_count": 0, "jobs": []})
 
 
 def test_newest_autoplan_returns_a_lone_ended_run_listing_no_job(sleeps):
-    """The last run is returned without a deferred check, so an empty listing does not raise.
-    Mutation: drop `listed is runs[-1] or` from `_walk` (`ValueError`)."""
+    """The last run is returned without a deferred check, so an empty listing does not raise,
+    and an ended empty listing costs one read. Mutations: drop `listed is runs[-1] or` from
+    `_walk` (`ValueError`); re-read an ended empty listing (five reads)."""
     newest, argv = _walk([_READY], {9: _NO_JOBS})
-    assert (newest, argv) == (_READY, [autoplans_read("o/r", _HEAD)] + [_jobs_argv(9)] * 5)
+    assert (newest, argv, sleeps) == (_READY, [autoplans_read("o/r", _HEAD), _jobs_argv(9)], [])
+
+
+def test_newest_autoplan_never_reads_below_a_run_that_answers():
+    """Run 5's jobs read would fail, but newer run 48511710164 routed and did not defer. Mutation:
+    route-read every listed run before walking (run 5's read raises)."""
+    failed = SystemExit("command failed (1): gh api x\nHTTP 502")
+    jobs = {5: failed, **_TRIO_JOBS}
+    assert _walk([_EARLIER, _A], jobs) == (
+        _A,
+        [autoplans_read("o/r", _HEAD), _jobs_argv(48511710164)],
+    )
+    ag.deferred_runs.clear()
+    assert _source([_EARLIER, _A], jobs) == (
+        (48511710164, 48511710164),
+        [autoplans_read("o/r", _HEAD), _jobs_argv(48511710164)],
+    )
 
 
 def test_newest_autoplan_reads_an_ended_run_past_the_bound_once_per_process(sleeps):
@@ -1860,7 +1877,7 @@ def test_newest_autoplan_reads_an_ended_run_past_the_bound_once_per_process(slee
         argv.append(args)
         if args == autoplans_read("o/r", _HEAD):
             return json.dumps(_READY) + "\n"
-        return _NO_JOBS
+        return _route_body("edit-first-read")
 
     newest = [ag.newest_autoplan("o/r", _HEAD, run=run) for _ in range(2)]
     listing = autoplans_read("o/r", _HEAD)
@@ -2479,13 +2496,14 @@ def test_newest_autoplan_returns_an_undetermined_live_run(sleeps):
 
 
 def test_newest_autoplan_keeps_an_ended_run_of_another_shape_a_candidate(sleeps):
-    """An ended run listing no job, after its re-reads, stays the candidate, as on main.
-    Mutation: raise on an ended shape other than the edit and `closed` ones (raises)."""
+    """An ended run listing no job (cancelled before any job) stays the candidate after one read,
+    as on main. Mutations: raise on an ended shape other than the edit and `closed` ones
+    (raises); re-read an ended empty listing (five reads)."""
     empty = json.dumps({"total_count": 0, "jobs": []})
     cancelled = listed_autoplan(9, _HEAD, status="completed", conclusion="cancelled", run_attempt=1)
     newest, argv = _walk([_P, cancelled], {9: empty, **_TRIO_JOBS})
     assert newest == cancelled
-    assert argv == [autoplans_read("o/r", _HEAD)] + [_jobs_argv(9)] * ag.ROUTE_READS
+    assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(9)]
 
 
 def test_auto_source_drops_an_edit_run_before_choosing_the_top():

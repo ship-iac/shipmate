@@ -2644,7 +2644,8 @@ boundary:
   `scripts/gate-status`, under an App token, called by `actions/summary` in
   `plan.yml`'s `summary` job (the plan run's gate) and by `actions/gate-refresh`
   in `apply-run.yml`'s `summary` job (the pre-merge refresh), `deploy.yml`'s
-  `summary` job (the post-merge verdict) and `plan.yml`'s `gate-hold` job (a
+  `summary` job (the post-merge verdict), `plan.yml`'s `retarget` job (the
+  publish hold of a base-change run) and `plan.yml`'s `gate-hold` job (a
   hold, or the end of a publish hold). `scripts/gate-status` counts only the gate statuses the shipmate App's
   bot user `<slug>[bot]` created, taking `<slug>` from the calling step's App
   token mint; `newest`, `refuse-newer`, `refresh`, `post`, `end` and
@@ -2659,8 +2660,8 @@ boundary:
   from another identity, such as a workflow `GITHUB_TOKEN` or a personal access
   token, neither holds the gate nor hides a hold, and the gate ruleset's
   `integration_id` pin keeps it from satisfying the required check
-  (`docs/branch-protection.md`). The three `summary` jobs run in one job-level
-  concurrency group,
+  (`docs/branch-protection.md`). The three `summary` jobs and `plan.yml`'s
+  `retarget` job run in one job-level concurrency group,
   `shipmate-gate-<head sha>` with `cancel-in-progress: false` and `queue: max`,
   shared across runs and called workflows, so one of them at a time reads and
   writes a head's gate. A deploy `detect` writes the

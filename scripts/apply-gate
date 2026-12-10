@@ -603,8 +603,9 @@ def autoplan_runs(repo, head, *, run):
 
 def newest_autoplan(repo, head, *, run):
     """The `autoplan_runs` entry with the greatest `id` that routed to the plan path and did not
-    defer, or None when no such run is listed. Every candidate's jobs are read (`_routed`), the
-    last one included. Walking down by id, a run whose jobs read `plan_routed` False is stepped
+    defer, or None when no such run is listed. Walking down by id, each run's jobs are read
+    (`_routed`), the last one included, until that answer: no run below it is read. A run whose
+    jobs read `plan_routed` False is stepped
     past: an edit run (title or body) and a `closed` run (the release route). A run that reads
     undetermined after its re-reads is the candidate, as any live run is. A run is read past as
     deferred only when it is listed `completed` with conclusion `success`, an older run is
@@ -698,7 +699,8 @@ def _routed(repo, listed, run):
     live. A listing `plan_routed` reads undetermined, or an ended run's listing with neither a
     `shipmate / plan` row nor a `CALLER_PREFIX` row, is read again, up to `ROUTE_READS` reads
     `ROUTE_GAP` seconds apart: route rows appear over seconds, after the run is listed and even
-    after it ended. Past the bound a live run stays None and an ended one True. A live run whose
+    after it ended. An ended run's empty listing (cancelled before any job) is read once and
+    reads True. Past the bound a live run stays None and an ended one True. A live run whose
     jobs cannot be listed reads `(None, None)`; an ended one raises `ValueError`. An ended run's
     listing, every job at the listed `run_attempt`, is read once per process, settled or past
     the bound: its answer is then fixed."""
@@ -725,7 +727,7 @@ def _routed(repo, listed, run):
 
 def _unsettled(jobs, live):
     return plan_routed(jobs, live=True) is None and (
-        live or all(j.get("name") != ENTRY_JOB + " / plan" for j in jobs)
+        live or (jobs and all(j.get("name") != ENTRY_JOB + " / plan" for j in jobs))
     )
 
 
