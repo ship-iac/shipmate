@@ -33,9 +33,9 @@ import os
 import pathlib
 import sys
 import time
-from urllib.parse import quote
 
 from _shipmate import (
+    MERGE_FIELDS,
     OUTPUT_CAP,
     StackCycle,
     _load,
@@ -43,9 +43,12 @@ from _shipmate import (
     command_data,
     deploy_lock_remedy,
     exit_text,
+    graphql_read,
     listed_jobs,
     lock_who,
+    merge_of,
     one_line,
+    pull_merges,
     run_annotated,
     validate_head_sha,
     write_outputs,
@@ -61,55 +64,126 @@ pck = _load("provider-cache-key")
 snap = _load("apply-snapshot")
 
 
+#: The 100 most recently updated merged pull requests into `$base`, on one line: `is_transient`
+#: scans the lines under a failed call's argv.
+MERGED_PULLS = (
+    "query($owner: String!, $name: String!, $base: String!) { repository(owner: $owner, name: "
+    "$name) { pullRequests(baseRefName: $base, states: [MERGED], first: 100, orderBy: {field: "
+    f"UPDATED_AT, direction: DESC}}) {{ nodes {{ {MERGE_FIELDS} }} }} }} }}"
+)
+
+
+def _merged_pulls(repo, branch, run=None):
+    """`merge_of` of each of the 100 most recently updated merged pull requests into `branch`,
+    `branch` passed whole as the GraphQL variable `base`. Refuses `could not read the merged
+    pull requests into <branch> (<cause>)` as `pull_merges` does, a node `merge_of` rejects
+    included."""
+    owner, name = repo.split("/", 1)
+    argv = ["gh", "api", "graphql", "-f", f"query={MERGED_PULLS}", "-f", f"owner={owner}"]
+    argv += ["-f", f"name={name}", "-f", f"base={branch}"]
+
+    def parse(repository):
+        try:
+            nodes = repository["pullRequests"]["nodes"]
+        except (LookupError, TypeError):
+            nodes = None
+        if not isinstance(nodes, list):
+            raise ValueError("no merged pull request listing")
+        return [merge_of(node) for node in nodes]
+
+    return graphql_read(argv, f"could not read the merged pull requests into {branch}", parse, run)
+
+
 def _merged_head(repo, merge_sha, branch, _attempts=3, _sleep=2):
-    """Map a merge commit -> (head SHA, number) of the PR it merged.
+    """Map a merge commit -> (head SHA, number) of the pull request it merged.
 
-    Reviewed .otplan artifacts and apply checks live on the PR head, not on main.
-    Edge cases handled: (1) `commits/{sha}/pulls` can transiently return [] for a
-    few seconds after the push (association indexing lag) — retry before falling
-    back; (2) a commit may be associated with more than one PR — pick the one
-    this commit actually merged (merge_commit_sha == merge_sha), which GitHub sets
-    to the commit the branch moved to for a merge commit, a squash and a rebase;
-    (3) a non-empty answer with no such PR maps to no PR (a listed PR's plans
-    would apply more or other than the branch holds): head = merge_sha and the
-    number is empty, at once, with a warning naming the listed PRs.
+    Reviewed .otplan artifacts and apply checks live on the PR head, not on main. GitHub's
+    GraphQL `mergeCommit` is the commit the branch moved to for a merge commit, a squash and a
+    rebase alike, so a pull request merged it when it is `merged` with that `mergeCommit`.
 
-    When every attempt returns [], one page of the 100 most recently updated closed pull
-    requests into `branch` is read, and only a pull request with `merge_commit_sha ==
-    merge_sha` and `merged_at` set is taken: GitHub fills `merge_commit_sha` with the
-    test-merge commit on a closed unmerged pull request. A merge older than that page is not
-    found. Each poll and the listing are reads of their own through `gh_json`, which retries a
-    transient failure; any other failure raises. With no match it returns `(merge_sha, "")`.
-    Each warning goes to stderr, flushed so it precedes a refusal in the log.
+    `commits/{sha}/pulls` is polled up to `_attempts` times, `_sleep` seconds apart, while it
+    answers [] (association indexing lag). Its entries of another repository are dropped (their
+    number would read another pull request here); an entry whose `base.repo.full_name` is not a
+    string refuses. The rest are confirmed through `pull_merges`. With none confirmed, the 100
+    most recently updated merged pull requests into `branch` are read (`_merged_pulls`): a
+    merge older than that page is not found. One match returns `(head, str(number))`; two or
+    more refuse, a re-run reading the same; none returns `(merge_sha, "")`, a push, after one
+    warning naming every number the association listed, flushed to stderr so it precedes a
+    later refusal in the log. A failed association read raises `gh_json`'s refusal; an
+    unreadable GraphQL read or entry refuses `could not read which pull request merged <sha>`.
+    Each GraphQL read retries a transient failure inside `graphql_read` only.
     """
     for attempt in range(_attempts):
         pulls = _gh_json(f"repos/{repo}/commits/{merge_sha}/pulls")
         if pulls:
-            pull = next((p for p in pulls if p.get("merge_commit_sha") == merge_sha), None)
-            if pull:
-                return pull["head"]["sha"], str(pull["number"])
-            listed = ", ".join(f"#{p['number']}" for p in pulls)
-            verb = "contains" if len(pulls) == 1 else "contain"
-            return _push(
-                f"could not map {merge_sha} to the pull request that merged it: {listed} {verb} "
-                f"it but none records it as its merge commit; deploying it as a push to {branch}",
-                merge_sha,
-            )
+            break
         if attempt < _attempts - 1:
             time.sleep(_sleep)
-    path = (
-        f"repos/{repo}/pulls?state=closed&base={quote(branch, safe='')}"
-        "&sort=updated&direction=desc&per_page=100"
-    )
-    closed = _gh_json(path)
-    for p in closed:
-        if p.get("merge_commit_sha") == merge_sha and p.get("merged_at"):
-            return p["head"]["sha"], str(p["number"])
+    numbers = _same_repo(repo, merge_sha, pulls)
+    found = None
+    if numbers:
+        found = _merged(merge_sha, _read(merge_sha, pull_merges, repo, numbers).values())
+    if not found:
+        found = _merged(merge_sha, _read(merge_sha, _merged_pulls, repo, branch))
+    if found:
+        return found
+    listed = ", ".join(f"#{p.get('number')}" for p in pulls) or "none"
     return _push(
-        f"could not map {merge_sha} to a merged pull request (commits/{merge_sha}/pulls stayed "
-        "empty and no recently closed pull request records it as its merge commit); deploying "
-        f"it as a push to {branch}",
+        f"could not map {merge_sha} to the pull request that merged it (commits/{merge_sha}/pulls "
+        f"listed {listed}, and none of the 100 most recently updated merged pull requests into "
+        f"{branch} has it as its merge commit); deploying it as a push to {branch}",
         merge_sha,
+    )
+
+
+def _same_repo(repo, merge_sha, pulls):
+    """The numbers of the `commits/{sha}/pulls` entries `pulls` whose base repository is `repo`;
+    refuses as unreadable (`_unreadable`) on an entry whose `base.repo.full_name` is no string."""
+    numbers = []
+    for p in pulls:
+        try:
+            base = p["base"]["repo"]["full_name"]
+        except (LookupError, TypeError):
+            base = None
+        if not isinstance(base, str):
+            raise _unreadable(
+                merge_sha, f"an entry of commits/{merge_sha}/pulls names no base repository"
+            )
+        if base == repo:
+            numbers.append(p.get("number"))
+    return numbers
+
+
+def _merged(merge_sha, merges):
+    """`(head, str(number))` of the one of `merges` (`merge_of` tuples) merged with merge
+    commit `merge_sha`, None when none is; refuses when more than one is."""
+    found = sorted((n, head) for n, merged, head, merge in merges if merged and merge == merge_sha)
+    if len(found) > 1:
+        listed = ", ".join(f"#{n}" for n, _ in found)
+        raise SystemExit(
+            f"::error::{merge_sha} is the merge commit of more than one pull request ({listed}), "
+            "so the deploy cannot tell whose reviewed plans to apply and applies nothing; a "
+            "re-run reads the same. Open a pull request that changes the stacks whose apply "
+            "checks are pending on their heads, comment shipmate unlock <env> --evict on it for "
+            "each environment, then apply it"
+        )
+    return (found[0][1], str(found[0][0])) if found else None
+
+
+def _read(merge_sha, read, *args):
+    """`read(*args)`, its refusal re-raised as unreadable (`_unreadable`)."""
+    try:
+        return read(*args)
+    except SystemExit as e:
+        raise _unreadable(merge_sha, exit_text(e)) from None
+
+
+def _unreadable(merge_sha, cause):
+    """The refusal of a merge state that could not be read. Its lead differs from the push
+    warning's, so no reader of that warning matches it."""
+    return SystemExit(
+        f"::error::could not read which pull request merged {merge_sha}: {cause}; the deploy "
+        "applies nothing. Re-run the deploy; a transient read succeeds"
     )
 
 
@@ -479,7 +553,7 @@ def main():
     validate_head_sha(
         head,
         "the deploy's head SHA (the merged pull request's head from "
-        f"commits/{merge_sha}/pulls or the closed pull requests of {branch}, else GITHUB_SHA)",
+        f"commits/{merge_sha}/pulls or the merged pull requests into {branch}, else GITHUB_SHA)",
     )
     # Before any refusal past head validation, so a refused deploy's summary can write the gate's
     # failure on the head.

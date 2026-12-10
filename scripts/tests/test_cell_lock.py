@@ -2679,15 +2679,34 @@ def pull_read(number):
     return ["gh", "api", f"repos/{REPO}/pulls/{number}"]
 
 
-def pull(base_ref, state="open", merged_at=None, merge_sha=None):
-    return json.dumps(
-        {
-            "state": state,
-            "base": {"ref": base_ref, "sha": "feat-a"},
-            "merged_at": merged_at,
-            "merge_commit_sha": merge_sha,
-        }
-    )
+def pull(base_ref, state="open"):
+    return json.dumps({"state": state, "base": {"ref": base_ref, "sha": "feat-a"}})
+
+
+def merge_read(number):
+    """`pull_merges`' argv for `number` alone, hand-written."""
+    return [
+        "gh",
+        "api",
+        "graphql",
+        "-f",
+        (
+            "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: "
+            f"$name) {{ p{number}: pullRequest(number: {number}) {{ number merged headRefOid "
+            "mergeCommit { oid } } } }"
+        ),
+        "-f",
+        f"owner={REPO.split('/')[0]}",
+        "-f",
+        f"name={REPO.split('/')[1]}",
+    ]
+
+
+def merge_answer(number, merged=False, oid=None):
+    """`pull_merges`' answer for `number`: merged or not, `oid` its merge commit or None."""
+    commit = None if oid is None else {"oid": oid}
+    node = {"number": number, "merged": merged, "headRefOid": "8" * 40, "mergeCommit": commit}
+    return json.dumps({"data": {"repository": {f"p{number}": node}}})
 
 
 #: `_shipmate.LIVE_RUN_STATUSES`, hand-written.
@@ -2695,6 +2714,14 @@ STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
 RUNS = f"repos/{REPO}/actions/workflows/shipmate.yml/runs"
 NO_RUNS = json.dumps({"workflow_runs": []})
 MERGE = "9" * 40
+#: gh 2.93.0's failure on a partial merge-state read of #12, its stderr the raw capture.
+PARTIAL_READ = SystemExit(
+    f"::error::command failed (1): {' '.join(merge_read(12))}\n"
+    + (pathlib.Path(__file__).parent / "fixtures" / "merge-identity" / "gql.partial.err")
+    .read_bytes()
+    .decode("utf-8")
+    .strip()
+)
 
 
 def dispatch_listing(status):
@@ -2706,11 +2733,11 @@ def push_listing(sha):
 
 
 def quiet(gh, *holders):
-    """Queue empty live-run listings and an unmerged fresh read of each of `holders`."""
+    """Queue empty live-run listings and an unmerged merge-state read of each of `holders`."""
     for status in STATUSES:
         gh.on(dispatch_listing(status), NO_RUNS)
     for holder in holders:
-        gh.on(pull_read(holder), pull("main"))
+        gh.on(merge_read(holder), merge_answer(holder))
     return gh
 
 
@@ -3936,7 +3963,7 @@ def test_evict_refuses_a_holders_live_apply_run_and_an_unparseable_dispatch_run(
         _dispatched(32, "nightly"),
     ]
     gh.on(dispatch_listing("waiting"), json.dumps({"workflow_runs": rows}))
-    gh.on(pull_read(12), pull("main"))
+    gh.on(merge_read(12), merge_answer(12))
     assert _refused(monkeypatch, tmp_path, gh) == (
         f"{_LIVE}\n#12 has a live `apply` run: {_URL}/31\n"
         f"a live run whose title is not a shipmate title may be a holder's: {_URL}/32"
@@ -3956,7 +3983,7 @@ def test_a_live_run_refusal_past_the_cap_keeps_the_header_and_the_lines_that_fit
             gh.on(dispatch_listing(status), NO_RUNS)
     rows = [_dispatched(i, "nightly", "queued") for i in range(1001, 1061)]
     gh.on(dispatch_listing("queued"), json.dumps({"workflow_runs": rows}))
-    gh.on(pull_read(12), pull("main"))
+    gh.on(merge_read(12), merge_answer(12))
     header = _LIVE.removeprefix("::error::")
     lines = [
         f"a live run whose title is not a shipmate title may be a holder's: {_URL}/{i}"
@@ -4014,7 +4041,7 @@ def _merged_holder_with_one_deploy_run():
     gh = _evict_auth()
     for status in STATUSES:
         gh.on(dispatch_listing(status), NO_RUNS)
-    gh.on(pull_read(12), pull("main", "closed", LATE, MERGE))
+    gh.on(merge_read(12), merge_answer(12, True, MERGE))
     rows = [{"id": 42, "status": "queued", "run_attempt": 1}]
     return gh.on(push_listing(MERGE), json.dumps({"workflow_runs": rows}))
 
@@ -4026,7 +4053,7 @@ def test_evict_refuses_a_merged_holders_live_deploy_run(monkeypatch, tmp_path):
     gh = _evict_auth()
     for status in STATUSES:
         gh.on(dispatch_listing(status), NO_RUNS)
-    gh.on(pull_read(12), pull("main", "closed", LATE, MERGE))
+    gh.on(merge_read(12), merge_answer(12, True, MERGE))
     rows = [{"id": 41, "status": "completed"}, {"id": 42, "status": "queued", "run_attempt": 1}]
     gh.on(push_listing(MERGE), json.dumps({"workflow_runs": rows}))
     gh.on(jobs_listing(42), deploy_jobs(detect="in_progress"))
@@ -4162,7 +4189,7 @@ def test_evict_proceeds_past_a_completed_deploy_run_without_reading_its_jobs(mon
     gh = _evict_auth()
     for status in STATUSES:
         gh.on(dispatch_listing(status), NO_RUNS)
-    gh.on(pull_read(12), pull("main", "closed", LATE, MERGE))
+    gh.on(merge_read(12), merge_answer(12, True, MERGE))
     gh.on(push_listing(MERGE), json.dumps({"workflow_runs": [{"id": 41, "status": "completed"}]}))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
@@ -4179,7 +4206,7 @@ def test_evict_refuses_a_deploy_run_with_a_job_of_another_attempt(monkeypatch, t
     gh = _evict_auth()
     for status in STATUSES:
         gh.on(dispatch_listing(status), NO_RUNS)
-    gh.on(pull_read(12), pull("main", "closed", LATE, MERGE))
+    gh.on(merge_read(12), merge_answer(12, True, MERGE))
     rows = [{"id": 42, "status": "in_progress", "run_attempt": 2}]
     gh.on(push_listing(MERGE), json.dumps({"workflow_runs": rows}))
     jobs = json.loads(deploy_jobs(attempt=2, **WARMING))["jobs"]
@@ -4230,7 +4257,7 @@ def test_evict_reads_locks_then_dispatch_runs_then_the_holder_then_its_push_runs
     gh = _evict_auth()
     for status in STATUSES:
         gh.on(dispatch_listing(status), NO_RUNS)
-    gh.on(pull_read(12), pull("main", "closed", LATE, MERGE)).on(push_listing(MERGE), NO_RUNS)
+    gh.on(merge_read(12), merge_answer(12, True, MERGE)).on(push_listing(MERGE), NO_RUNS)
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
     assert gh.log == [
@@ -4239,7 +4266,21 @@ def test_evict_reads_locks_then_dispatch_runs_then_the_holder_then_its_push_runs
         commit_read(OLD),
         pull_read(12),
         *[dispatch_listing(status) for status in STATUSES],
-        pull_read(12),
+        [
+            "gh",
+            "api",
+            "graphql",
+            "-f",
+            (
+                "query=query($owner: String!, $name: String!) { repository(owner: $owner, "
+                "name: $name) { p12: pullRequest(number: 12) { number merged headRefOid "
+                "mergeCommit { oid } } } }"
+            ),
+            "-f",
+            "owner=acme",
+            "-f",
+            "name=infra",
+        ],
         push_listing(MERGE),
         REPO_ID_READ,
         dels((AUTH_REF, OLD)),
@@ -4251,20 +4292,30 @@ def test_evict_reads_locks_then_dispatch_runs_then_the_holder_then_its_push_runs
     ("setup", "refusal"),
     [
         pytest.param(
-            lambda gh: gh.on(dispatch_listing("pending"), FAIL).on(pull_read(12), pull("main")),
+            lambda gh: gh.on(dispatch_listing("pending"), FAIL).on(
+                merge_read(12), merge_answer(12)
+            ),
             f"{_LIVE}\ncould not list the live runs of shipmate.yml",
             id="dispatch-listing",
         ),
         pytest.param(
-            lambda gh: gh.on(dispatch_listing("pending"), NO_RUNS).on(
-                pull_read(12), json.dumps({"merged_at": None})
-            ),
-            f"{_LIVE}\ncould not tell whether #12 has merged: KeyError('merge_commit_sha')",
+            lambda gh: gh.on(dispatch_listing("pending"), NO_RUNS).on(merge_read(12), PARTIAL_READ),
+            f"{_LIVE}\ncould not tell whether #12 has merged: could not read the merge state of "
+            f"pull request(s) #12 (command failed (1): {' '.join(merge_read(12))} | gh: Could not "
+            "resolve to a PullRequest with the number of 999999.)",
             id="holder-read",
         ),
         pytest.param(
             lambda gh: gh.on(dispatch_listing("pending"), NO_RUNS).on(
-                pull_read(12), pull("main", "closed", LATE, None)
+                merge_read(12), '{"data": {"repository": {}}}'
+            ),
+            f"{_LIVE}\ncould not tell whether #12 has merged: could not read the merge state of "
+            "pull request(s) #12 (no answer for #12)",
+            id="holder-no-alias",
+        ),
+        pytest.param(
+            lambda gh: gh.on(dispatch_listing("pending"), NO_RUNS).on(
+                merge_read(12), merge_answer(12, True)
             ),
             f"{_LIVE}\n#12 merged, but its merge commit reads None, so its deploy run is unknown",
             id="null-merge-sha",
@@ -4272,7 +4323,7 @@ def test_evict_reads_locks_then_dispatch_runs_then_the_holder_then_its_push_runs
         pytest.param(
             lambda gh: (
                 gh.on(dispatch_listing("pending"), NO_RUNS)
-                .on(pull_read(12), pull("main", "closed", LATE, MERGE))
+                .on(merge_read(12), merge_answer(12, True, MERGE))
                 .on(push_listing(MERGE), FAIL)
             ),
             f"{_LIVE}\ncould not list the deploy runs of #12's merge commit {MERGE}",
@@ -4281,10 +4332,12 @@ def test_evict_reads_locks_then_dispatch_runs_then_the_holder_then_its_push_runs
     ],
 )
 def test_evict_refuses_what_it_cannot_read(monkeypatch, tmp_path, setup, refusal):
-    """Each unknown refuses, retryable, and nothing is deleted. Mutations: ignore the dispatch
-    listings' `complete` -- red (dispatch-listing); `pull.get("merge_commit_sha")` -- red
-    (holder-read); drop the `is_head_sha` check -- the push listing of `None` is an unexpected
-    call (null-merge-sha); ignore the push listing's `complete` -- red (push-listing)."""
+    """Each unknown refuses, retryable, and nothing is deleted. holder-read is gh 2.93.0's raw
+    exit-1 stderr on a partial read; holder-no-alias the same refusal on a zero exit, synthetic.
+    Mutations: ignore the dispatch listings' `complete` -- red (dispatch-listing); read `merged`
+    as `mergeCommit is not None` -- null-merge-sha reads unmerged and the delete is an unexpected
+    call; drop the `is_head_sha` check -- the push listing of `None` is an unexpected call
+    (null-merge-sha); ignore the push listing's `complete` -- red (push-listing)."""
     gh = _evict_auth()
     for status in STATUSES:
         if status != "pending":
@@ -4329,12 +4382,14 @@ def test_evict_names_every_refusal_line_across_holders(monkeypatch, tmp_path):
             gh.on(dispatch_listing(status), NO_RUNS)
     rows = [_dispatched(31, f"shipmate · auto pr=12 ref={OLD} comment=")]
     gh.on(dispatch_listing("queued"), json.dumps({"workflow_runs": rows}))
-    gh.on(pull_read(9), SystemExit("::error::command failed (1): gh api\ngh: Not Found (HTTP 404)"))
-    gh.on(pull_read(12), pull("main"))
+    gh.on(
+        merge_read(9), SystemExit("::error::command failed (1): gh api\ngh: Not Found (HTTP 404)")
+    )
+    gh.on(merge_read(12), merge_answer(12))
     assert _refused(monkeypatch, tmp_path, gh) == (
         f"{_LIVE}\n#12 has a live `auto` run: {_URL}/31\n"
-        "could not tell whether #9 has merged: command failed (1): gh api | gh: Not Found (HTTP "
-        "404)"
+        "could not tell whether #9 has merged: could not read the merge state of pull request(s) "
+        "#9 (command failed (1): gh api | gh: Not Found (HTTP 404))"
     )
 
 

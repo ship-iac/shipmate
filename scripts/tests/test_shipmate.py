@@ -39,6 +39,7 @@ from _shipmate import (
     plan_runs_since,
     pr_head,
     print_annotated,
+    pull_merges,
     rate_limit_wait,
     retried,
     review_count,
@@ -770,6 +771,120 @@ def test_gh_json_raises_a_404_at_once(sleeps):
     with pytest.raises(SystemExit) as exc:
         gh_json("repos/o/r", run)
     assert (exc.value.code, calls, sleeps) == (message, [_GH_JSON_ARGV], [])
+
+
+_MERGES_ARGV = [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    (
+        "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { "
+        "p12: pullRequest(number: 12) { number merged headRefOid mergeCommit { oid } } "
+        "p15: pullRequest(number: 15) { number merged headRefOid mergeCommit { oid } } } }"
+    ),
+    "-f",
+    "owner=o",
+    "-f",
+    "name=r",
+]
+_MERGES_ANSWER = json.dumps(
+    {
+        "data": {
+            "repository": {
+                "p12": {
+                    "number": 12,
+                    "merged": True,
+                    "headRefOid": "1" * 40,
+                    "mergeCommit": {"oid": "2" * 40},
+                },
+                "p15": {"number": 15, "merged": False, "headRefOid": "3" * 40, "mergeCommit": None},
+            }
+        }
+    }
+)
+
+
+def test_pull_merges_reads_each_number_once_in_ascending_order(sleeps):
+    """The whole argv, hand-written. Mutations: drop `mergeCommit { oid }` from `MERGE_FIELDS`;
+    alias the numbers unsorted or once per listing; pass `--jq` -- each changes the argv."""
+    calls, run = _answering(_MERGES_ANSWER)
+    assert (pull_merges("o/r", [15, 12, 12], run), calls) == (
+        {12: (12, True, "1" * 40, "2" * 40), 15: (15, False, "3" * 40, None)},
+        [_MERGES_ARGV],
+    )
+
+
+def test_pull_merges_retries_a_transient_failure(sleeps):
+    """A 502 on gh's second line is retried. Mutation: raise the refusal inside the retried
+    function -- its text no longer reads as transient, and the 502 refuses."""
+    failed = "::error::command failed (1): gh api graphql\nHTTP 502: Bad Gateway"
+    calls, run = _answering(_MERGES_ANSWER, failed)
+    assert (pull_merges("o/r", [12, 15], run)[12], calls, sleeps) == (
+        (12, True, "1" * 40, "2" * 40),
+        [_MERGES_ARGV, _MERGES_ARGV],
+        [2],
+    )
+
+
+@pytest.mark.parametrize(
+    ("numbers", "answer", "cause"),
+    [
+        pytest.param([True], "", "not a pull request number: True", id="bool"),
+        pytest.param([0], "", "not a pull request number: 0", id="zero"),
+        pytest.param([12], "<html>", "not JSON", id="not-json"),
+        pytest.param([12], "[]", "no repository in the answer", id="not-an-object"),
+        pytest.param([12], '{"data": {"repository": {}}}', "no answer for #12", id="no-alias"),
+        pytest.param(
+            [12],
+            json.dumps(
+                {
+                    "data": {
+                        "repository": {
+                            "p12": {**json.loads(_MERGES_ANSWER)["data"]["repository"]["p15"]}
+                        }
+                    }
+                }
+            ),
+            "#12 answered as #15",
+            id="mis-keyed",
+        ),
+        pytest.param(
+            [12],
+            json.dumps(
+                {
+                    "data": {
+                        "repository": {
+                            "p12": {
+                                "number": 12,
+                                "merged": True,
+                                "headRefOid": "1" * 40,
+                                "mergeCommit": {"oid": "2" * 40, "url": "x"},
+                            }
+                        }
+                    }
+                }
+            ),
+            'unreadable merge state: {"number": 12, "merged": true, "headRefOid": "'
+            + "1" * 40
+            + '", "mergeCommit": {"oid": "'
+            + "2" * 40
+            + '", "url": "x"}}',
+            id="merge-commit-extra-key",
+        ),
+    ],
+)
+def test_pull_merges_refuses_what_it_cannot_read(sleeps, numbers, answer, cause):
+    """Each refusal names its cause only. Mutations: test numbers by `isinstance(n, int)` --
+    bool is read; drop the alias-number compare -- mis-keyed confirms #15 as #12; compare
+    `mergeCommit` by its `oid` alone -- the extra key is read."""
+    calls, run = _answering(answer)
+    with pytest.raises(SystemExit) as exc:
+        pull_merges("o/r", numbers, run)
+    listed = ", ".join(f"#{n}" for n in numbers)
+    assert exc.value.code == (
+        f"::error::could not read the merge state of pull request(s) {listed} ({cause})"
+    )
 
 
 _PULL_ARGV = ["gh", "api", "repos/o/r/pulls/7"]

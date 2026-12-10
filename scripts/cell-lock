@@ -113,6 +113,7 @@ from _shipmate import (
     lock_who,
     note_retry,
     one_line,
+    pull_merges,
     rate_limit_wait,
     refusal_text,
     retried,
@@ -1135,13 +1136,12 @@ def _refuse_live_runs(repo, env, holders, run):
 
 
 def _deploy_runs(repo, holder, run):
-    """The refusal lines for `holder`'s merge deploy, its pull request read fresh: one per live
-    deploy run of its merge commit that `_deploying` reads from its jobs, none while it is
-    unmerged, and one when the read fails, the merge commit is not a sha, or a runs or jobs
-    listing is incomplete."""
+    """The refusal lines for `holder`'s merge deploy, its merge state read fresh (`pull_merges`):
+    one per live deploy run of its merge commit that `_deploying` reads from its jobs, none
+    while it is unmerged, and one when the read fails, the merge commit is not a sha, or a runs
+    or jobs listing is incomplete."""
     try:
-        pull = gh_json(f"repos/{repo}/pulls/{holder}", run)
-        merged, sha = pull["merged_at"] is not None, pull["merge_commit_sha"]
+        _, merged, _, sha = pull_merges(repo, [holder], run)[holder]
     except READ_ERRORS as exc:
         return [f"could not tell whether #{holder} has merged: {_why(exc)}"]
     if not merged:
