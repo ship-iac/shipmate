@@ -3178,10 +3178,10 @@ push.` (§`could not resolve the merge base of the pull request's base`).
 The annotation, and the apply result comment's error fence, read ``apply
 refused: <stack> / <env>: planned against a base branch other than <base>; push
 a commit to re-plan``. A wave cell refuses with the same text after ``apply
-aborted for \`<env>\` / \`<stack>\`: ``. Nothing applied.
+aborted for `<env>` / `<stack>`: ``. Nothing applied.
 
 The cell's apply check records the base branch its plan was made against, and
-the pull request targets another one now: it was retargeted after that plan. A
+the pull request targets another one: it was retargeted after that plan. A
 base-change plan run re-plans the cells it finds changed; the check of a cell
 outside that set keeps its old record and stays open. Push a commit to re-plan
 the head against the current base, review the plan, then apply again. Under a
@@ -3193,7 +3193,7 @@ a retargeted pull request until you push (§shipmate doctor).
 The annotation, and the apply result comment's error fence, read ``apply
 refused: <stack> / <env>: its plan records no base branch; push a commit to
 re-plan``. A wave cell refuses with the same text after ``apply aborted for
-\`<env>\` / \`<stack>\`: ``. Nothing applied.
+`<env>` / `<stack>`: ``. Nothing applied.
 
 The cell's apply check carries no base branch, so no apply can tell which base
 its plan was made against: it was published by an engine that recorded none.
@@ -4078,8 +4078,9 @@ A listed stack with no file of its own changed by the merge can be a false
 refusal: the base deleted a stack nested under it, and the merge diff is more
 than the deletion of nested stacks' own files. Compare the merge with the reviewed head
 (`git diff --name-status <sha> <merge sha>`); when no path under the listed stack
-outside the deleted one changed, its configuration did not change. The remedy
-is the same.
+outside the deleted one changed, its own files did not change; a module or
+global it reads from outside its directory may still have. The remedy is the
+same.
 
 ``the deploy could not compare the merged configuration with the reviewed head:
 <step> failed (<why>). Re-run this deploy.`` is a failed git fetch, commit, diff,
