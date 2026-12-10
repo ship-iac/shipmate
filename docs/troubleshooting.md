@@ -1465,9 +1465,10 @@ cells ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), so the deploy applies
 nothing. When the deploy mapped the merge to its pull request, its lock release
 still runs and releases every lock the merged pull request holds, pending cells'
 included; a merge it could not map runs no lock release (see §`could not map
-<sha> to the pull request that merged it ...`). When the deploy mapped the merge to its pull
-request, the merged head's `shipmate / gate` turns to `failure`; otherwise the
-gate is written on the merge commit. The apply checks stay pending.
+<sha> to the pull request that merged it ...`). When the deploy mapped the merge
+to its pull request, the merged head's `shipmate / gate` turns to `failure`;
+otherwise the gate is written on the merge commit. The apply checks stay
+pending.
 
 1. Open a pull request that changes every stack the message lists as not
    applied (any edit `terramate list --changed` marks, such as a comment line).

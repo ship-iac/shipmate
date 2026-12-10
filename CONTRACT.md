@@ -3565,6 +3565,21 @@ change. Such a refusal names the parent and no
 file of it changed in the merge ([`docs/troubleshooting.md`](docs/troubleshooting.md)
 §A deploy refused a cell whose merged configuration differs from its reviewed head).
 
+**Merge mapping.** When two pull requests record the merge commit as their
+merge commit, the merge deploy's `detect` refuses and applies nothing:
+``<sha> is the merge commit of more than one pull request (#<a>, #<b>), so the
+deploy cannot tell whose reviewed plans to apply and applies nothing; a re-run
+reads the same. Open a pull request that changes the stacks whose apply checks
+are pending on their heads, comment shipmate unlock <env> --evict on it for each
+environment, then apply it``. When a read of which pull request merged it fails
+or answers malformed, it refuses with ``could not read which pull request merged
+<sha>: <cause>; the deploy applies nothing. Re-run the deploy; a transient read
+succeeds``; a cause that repeats on a re-run takes the first refusal's remedy.
+Either refusal writes no gate and releases no cell lock
+([`docs/troubleshooting.md`](docs/troubleshooting.md) §`<sha> is the merge commit
+of more than one pull request ...`, §`could not read which pull request merged
+<sha>: ...`).
+
 **`needs` predecessors.** An `auto` environment whose `needs` predecessor does
 not fully apply this run is skipped, its checks pending, and the result comment
 names the predecessor with its remedy by kind: `` `shipmate apply <pred>` `` for a

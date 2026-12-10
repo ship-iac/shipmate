@@ -295,11 +295,12 @@ the release commit, from `repo-example-stacks-aws`:
    file is dispatchable at all. `shipmate.yml` is on every sample's default
    branch, so `--ref` runs the scratch branch's copy. The command above sends
    exactly the inputs `actions/dispatch` builds for an apply. `<id>` is the id
-   of any comment on pull request `<n>`, such as one you post for the smoke. Nothing claims it: the dispatch runs as
-   your login, not the shipmate App, so `apply.yml` skips `run` and its `guard`
-   refuses it at its bot-actor check, which is this dispatch's expected end
-   (below). Sending it is what checks that the scratch branch's `shipmate.yml`
-   declares the input: a file without it answers HTTP 422.
+   of any comment on pull request `<n>`, such as one you post for the smoke.
+   Nothing claims it: the dispatch runs as your login, not the shipmate App, so
+   `apply.yml` skips `run` and its `guard` refuses it at its bot-actor check,
+   which is this dispatch's expected end (below). Sending it is what checks that
+   the scratch branch's `shipmate.yml` declares the input: a file without it
+   answers HTTP 422.
 
    **Not by commenting the verb.** An `issue_comment` workflow always runs from
    the repository's default branch, and the engine's `actions/dispatch` dispatches

@@ -1089,7 +1089,8 @@ Properties that fall out of the existing gate semantics:
   graph. It reads the commit→PR association (`commits/<sha>/pulls`) for
   candidates and takes the merged one whose merge commit (GraphQL
   `mergeCommit`) is the pushed commit; when none is, it takes the one among the
-  100 most recently updated merged pull requests into the branch.
+  100 most recently updated merged pull requests into the branch whose merge
+  commit is the pushed commit.
 
 ### Applying chosen environments without an approving review
 
