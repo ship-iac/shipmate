@@ -99,7 +99,7 @@ runs:
         # GITHUB_TOKEN, not the App: help must answer even when the App is not installed,
         # which is exactly when someone needs to be told what to run.
         python3 "$GITHUB_ACTION_PATH/../../scripts/comment-parse" --help-markdown > help.md
-        gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@help.md >/dev/null
+        gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@help.md -H 'X-GitHub-Api-Version: 2026-03-10' >/dev/null
 
     - name: Read the commenter's repository permission
       id: permission
@@ -113,7 +113,7 @@ runs:
         # The commenter's repository permission is read with the workflow token, into a variable
         # because a pipe under pipefail turns SIGPIPE into a failure. A failed read or a value
         # outside [a-z]+ is written empty, which authorize refuses, and stderr stays in the log.
-        if ! perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$USER/permission" --jq '.permission'); then
+        if ! perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$USER/permission" --jq '.permission' -H 'X-GitHub-Api-Version: 2026-03-10'); then
           perm=""
         fi
         [[ "$perm" =~ ^[a-z]+$ ]] || perm=""
@@ -157,7 +157,7 @@ runs:
         # `eyes` marks an accepted command. `|| true` because the reaction is cosmetic -- comment
         # deleted, reactions disabled -- and must not fail the command.
         gh api -X POST "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID/reactions" \
-          -f content=eyes >/dev/null || true
+          -f content=eyes -H 'X-GitHub-Api-Version: 2026-03-10' >/dev/null || true
 
     - name: Permission check failed
       # A failed step skips every later `success()`-gated step, so without `failure()` here
@@ -191,7 +191,7 @@ runs:
         # Not a second gate: build-matrix refuses a fork head inside the dispatched run, on
         # checks that land on the dispatch ref where the pull request cannot see them. A head
         # this cannot read falls through to that refusal rather than replacing it.
-        HEAD_REPO=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.repo.full_name 2>/dev/null || true)
+        HEAD_REPO=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.repo.full_name -H 'X-GitHub-Api-Version: 2026-03-10' 2>/dev/null || true)
         if [ -n "$HEAD_REPO" ] && [ "$HEAD_REPO" != "null" ] && [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
           echo "authorized=false" >> "$GITHUB_OUTPUT"
           echo "reason=this pull request's head is in \`$HEAD_REPO\`, and shipmate plans only branches of this repository: a fork's plan would execute the pull request's own Terramate/OpenTofu code with everything the plan environment holds." >> "$GITHUB_OUTPUT"
@@ -371,7 +371,7 @@ runs:
         PR_NUMBER: ${{ inputs.pr-number }}
       run: |
         set -euo pipefail
-        gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '"head_sha=\(.head.sha)", "head_ref=\(.head.ref // "")"' >> "$GITHUB_OUTPUT"
+        gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '"head_sha=\(.head.sha)", "head_ref=\(.head.ref // "")"' -H 'X-GitHub-Api-Version: 2026-03-10' >> "$GITHUB_OUTPUT"
 
     - name: "Evict: release the other pull requests' cell locks"
       id: evict
@@ -514,14 +514,14 @@ runs:
         if [ "$SHIPMATE_VERB" != unlock ]; then
           pr_ok=""
           for _ in 1 2 3 4 5; do
-            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > pr.json
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -H 'X-GitHub-Api-Version: 2026-03-10' > pr.json
             m=$(python3 -c "import json;print(json.load(open('pr.json')).get('mergeable'))")
             if [ "$m" != "None" ]; then pr_ok=1; break; fi
             sleep 3
           done
           [ -n "$pr_ok" ] || echo "::warning::PR mergeable still unknown after retries; treating as not-ready"
         else
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" > pr.json
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -H 'X-GitHub-Api-Version: 2026-03-10' > pr.json
         fi
         # reviewDecision is null when no rule requires a review, or code-owner review owns no
         # changed file. NONE makes that explicit, since an empty string must never be a pass value:
@@ -574,7 +574,7 @@ runs:
         # it claims the comment. `|| true`: the reaction is cosmetic, and a failed step skips the
         # caller's dispatch.
         gh api -X POST "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID/reactions" \
-          -f content=eyes >/dev/null || true
+          -f content=eyes -H 'X-GitHub-Api-Version: 2026-03-10' >/dev/null || true
         echo "::notice title=comment-ops::command authorized (the caller's next step dispatches it)"
 
     # A report, not a decision: `reviewDecision` keeps no history, so nothing else records that

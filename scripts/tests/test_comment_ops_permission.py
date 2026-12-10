@@ -19,7 +19,7 @@ _PIPE = re.compile(r"(?<!\|)\|(?!\|)")
 #: workflow token, so no App token scope enters the authorization path.
 _CALL = (
     'if ! perm=$(gh api "repos/$GITHUB_REPOSITORY/collaborators/$USER/permission"'
-    " --jq '.permission'); then"
+    " --jq '.permission' -H 'X-GitHub-Api-Version: 2026-03-10'); then"
 )
 
 

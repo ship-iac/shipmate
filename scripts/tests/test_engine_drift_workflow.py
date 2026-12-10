@@ -213,7 +213,8 @@ _DEFAULT_BRANCH_STEP = {
     "run": (
         "set -euo pipefail\n"
         "# An empty value fails the branch gate, which skips every sweep job green.\n"
-        'if ! branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch); then\n'
+        'if ! branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch'
+        " -H 'X-GitHub-Api-Version: 2026-03-10'); then\n"
         "  echo \"::error::Could not read the default branch of $GITHUB_REPOSITORY; gh's error is"
         ' above. The sweep needs it to gate its jobs. Re-run the sweep."\n'
         "  exit 1\n"

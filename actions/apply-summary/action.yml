@@ -135,7 +135,7 @@ runs:
         # Cosmetic: apply-comment falls back to the workflow-run URL per row. Mirror
         # actions/summary's treatment of a cosmetic API listing -- warn and degrade to an empty
         # file, never fail the step.
-        if ! gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[] | {name, html_url}' > jobs.jsonl; then
+        if ! gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?per_page=100" --jq '.jobs[] | {name, html_url}' -H 'X-GitHub-Api-Version: 2026-03-10' > jobs.jsonl; then
           echo "::warning::run jobs listing failed; per-cell log links degrade to the workflow-run URL"
           : > jobs.jsonl
         fi
@@ -172,7 +172,7 @@ runs:
         # Fresh comment every run (audit trail) -- never search for, PATCH or minimize
         # an existing one.
         [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] || { echo "::error::pr-number must be numeric (got: $PR_NUMBER)"; exit 1; }
-        gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@comment.md >/dev/null
+        gh api -X POST "repos/$GITHUB_REPOSITORY/issues/$PR_NUMBER/comments" -F body=@comment.md -H 'X-GitHub-Api-Version: 2026-03-10' >/dev/null
         # Written only after the POST: an unset `posted` makes apply-run.yml's `summary` post
         # after a one-cell run's `save`, and apply.yml's outcome job reply after `summary`.
         echo "posted=true" >> "$GITHUB_OUTPUT"
