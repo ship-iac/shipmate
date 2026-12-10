@@ -213,10 +213,10 @@ later stages do not start, and the check stays `in_progress` (**Failed
 completion**); the apply result comment then shows the cell applied and
 `not recorded`, and its `not recorded:` note says to re-plan. A `save` job
 that fails after that step for another reason (a missing key, a failed pull
-request read, a refused decision, a failed token) saved the state: its stage fails, so its lane's
-later stages do not start, and the stage's `complete` writes the cell's check
-`success`. The apply result comment then shows that cell applied,
-the cells that did not start `not attempted`, and
+request read, a refused decision, a failed token) saved the state: its stage
+fails, so its lane's later stages do not start, and the stage's `complete`
+writes the cell's check `success`. The apply result comment then shows that
+cell applied, the cells that did not start `not attempted`, and
 ``retry with `shipmate apply` ``: comment `shipmate apply` again, which applies
 only the checks still pending. A merge deploy posts no apply result comment:
 re-run the deploy, which starts from the checks still open. A `save` job that
@@ -224,13 +224,16 @@ ends or is rejected before `Save the cell's state` reports `success` did not sav
 before its first step under `shipmate-engine`'s deployment branch policy or
 protection rules. A cell whose apply may have run is then held.
 
-GitHub drops a job output equal to a secret's value. With a consumer secret
-whose value is `shipmate-check-write-failed`, a `save` that could not write
-its check hides that from the stage's `complete`, which then does not run for
-that cell: its check stays `in_progress`, the lane's later stages still apply,
-since its `apply` and `save` succeeded and its state is saved, `shipmate / gate`
-stays pending, and a merge deploy writes its gate `failure`. Remove that secret
-and recover by [`docs/troubleshooting.md`](docs/troubleshooting.md) §An apply
+GitHub skips a job output that contains a secret's value, and the `save` job
+logs `Skip output 'unwritten' since it may contain secret`. With a consumer
+secret or `::add-mask::` value that `shipmate-check-write-failed` contains, a
+short one such as `check` included, a `save` that could not write its check
+hides that from the stage's `complete`, which then does not run for that cell:
+its check stays `in_progress`, the lane's later stages still apply, since its
+`apply` and `save` succeeded and its state is saved, `shipmate / gate` stays
+pending, and a merge deploy writes its gate `failure`. Change that secret or
+masked value so `shipmate-check-write-failed` does not contain it, and recover
+by [`docs/troubleshooting.md`](docs/troubleshooting.md) §An apply
 check never completes after a successful apply.
 
 A pre-merge apply run reads its pull request before it writes. Once the pull

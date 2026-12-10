@@ -3838,13 +3838,17 @@ pending. Either the job that completes it, the cell's `save` job or the stage's
 `failed to write apply check <id>` and the stage's `complete` job then failed
 or never ran.
 
-`complete` never runs for such a cell when a consumer secret's value is
-`shipmate-check-write-failed`: GitHub drops a job output equal to a secret's
-value, so the flag that runs `complete` is lost. The check stays
+`complete` never runs for such a cell when `shipmate-check-write-failed`
+contains the value of a consumer secret or an `::add-mask::` value, a short one
+such as `check` included: GitHub skips a job output that contains a secret's
+value, and the `save` job logs
+`Skip output 'unwritten' since it may contain secret`, so the flag that runs
+`complete` is lost. The check stays
 `in_progress`, the lane's later stages still apply, the gate stays pending, and
 a merge deploy writes its gate `failure`
-(`deploy incomplete: <n> of <count> bound apply checks not done`). Remove the
-secret holding that value, then:
+(`deploy incomplete: <n> of <count> bound apply checks not done`). Change the
+secret or masked value so `shipmate-check-write-failed` does not contain it,
+then:
 
 - Open pull request: comment `shipmate plan`. The applied cell plans no change
   and gets a newer `neutral` "no changes" check, which the gate counts as done.
@@ -4104,8 +4108,8 @@ otherwise:
   it names the same ids, re-run the whole deploy, so `detect` binds those
   checks again and its stages apply them: a stage or lane matrix that listed no
   job row leaves its checks untouched while `waves` succeeds. A consumer secret
-  whose value is `shipmate-check-write-failed` also leaves an applied cell's
-  check `in_progress` ([An apply check never completes after a successful apply](#an-apply-check-never-completes-after-a-successful-apply)).
+  or `::add-mask::` value that `shipmate-check-write-failed` contains also
+  leaves an applied cell's check `in_progress` ([An apply check never completes after a successful apply](#an-apply-check-never-completes-after-a-successful-apply)).
   A cell that applied but whose check was not written follows
   [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
   instead of a deploy re-run, which would apply its reviewed plan a second time

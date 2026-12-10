@@ -336,8 +336,9 @@ def test_the_flag_patch_checks_writes_is_the_one_the_stage_repairs_on(
     monkeypatch, capsys, patch, tmp_path
 ):
     """`patch-checks` in soft mode over a failed PATCH; the value it writes, read back from
-    `GITHUB_OUTPUT`, makes `stage.yml` `complete`'s `repair` true, and an empty one false.
-    Mutation: change `UNWRITTEN` in `patch-checks` only."""
+    `GITHUB_OUTPUT`, makes `stage.yml` `complete`'s `repair` true, and an empty one false; its
+    `if:` holds the arm comparing `unwritten` with `UNWRITTEN`. Mutation: change `UNWRITTEN` in
+    `patch-checks` only, or the literal in `complete`'s `if:` only."""
     _, _, fail = patch
     fail.add("11")
     output = tmp_path / "github-output"
@@ -348,14 +349,12 @@ def test_the_flag_patch_checks_writes_is_the_one_the_stage_repairs_on(
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     _write(monkeypatch, capsys, _own(capsys, "stacks/App"))
     name, value = output.read_text(encoding="utf-8").rstrip("\n").split("=", 1)
-    (complete,) = [
-        s
-        for s in workflow_jobs("stage.yml")["complete"]["steps"]
-        if "with" in s and "repair" in s["with"]
-    ]
+    job = workflow_jobs("stage.yml")["complete"]
+    (complete,) = [s for s in job["steps"] if "with" in s and "repair" in s["with"]]
     repair = complete["with"]["repair"]
     assert name == "unwritten"
     assert [evaluate(repair, {"needs.cell.outputs.unwritten": v}) for v in (value, "")] == [
         True,
         False,
     ]
+    assert f"needs.cell.outputs.unwritten == '{pc.UNWRITTEN}'" in job["if"]

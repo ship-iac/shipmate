@@ -145,8 +145,8 @@ jobs:
           environment: ${{ inputs.environment }}
           state: ${{ needs.apply.outputs.state }}
       # Runs only after the state step succeeded. A failed check write leaves `save` green, so later
-      # stages start, and `unwritten` has the stage's `complete` write the check. GitHub drops a
-      # job output equal to a secret's value; a lost flag leaves the check open.
+      # stages start, and `unwritten` has the stage's `complete` write the check. GitHub skips a
+      # job output that contains a secret's value; a lost flag leaves the check open.
       - name: Complete this cell's apply check
         id: complete
         if: ${{ needs.apply.result == 'success' }}
