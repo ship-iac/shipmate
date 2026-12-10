@@ -307,16 +307,16 @@ in-progress apply check by hand). Whether a later `auto` run holds a `Not run`
 cell is decided by §`apply_mode: auto`, Attempted cells.
 
 A snapshot, at `lock`, `entry` or `complete`, and a merge deploy's `detect`
-read the head's App check runs and refuse when that listing is short of its count, runs past 50 pages (more than 4,999
-App check runs), or holds a row that is not the App's or has no valid id,
-name, status or conclusion: `lock`, `entry` and `detect` before their cells
-apply, `complete` with no write. A snapshot step fails with `` could not list the
-check runs on <sha>; the step log names the cause ``; `detect` fails with
-`` the check-run listing on <sha> is incomplete `` or `` the check-run
-listing on <sha> holds a row that is not the shipmate App's or has no valid id,
-name, status or conclusion ``. Re-run the job. Past 50 pages every re-run
-refuses on the same head: while the pull request is open, push a commit to
-plan a new head; on a merged head, follow
+read the head's App check runs and refuse when that listing is short of its
+count, runs past 50 pages (more than 4,999 App check runs), or holds a row that
+is not the App's or has no valid id, name, status or conclusion; `lock`,
+`entry` and `detect` refuse before their cells apply. A snapshot step fails
+with `` could not list the check runs on <sha>; the step log names the cause ``;
+`detect` fails with `` the check-run listing on <sha> is incomplete `` or
+`` the check-run listing on <sha> holds a row that is not the shipmate App's
+or has no valid id, name, status or conclusion ``. Re-run the job. Past 50
+pages every re-run refuses on the same head: while the pull request is open,
+push a commit to plan a new head; on a merged head, follow
 [`docs/troubleshooting.md`](docs/troubleshooting.md) §A snapshot or deploy
 `detect` refused the check-run listing.
 

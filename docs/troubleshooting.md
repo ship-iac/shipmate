@@ -3916,8 +3916,9 @@ A merge deploy's `detect`, and the snapshot step of `lock`, of a stage's
 `entry` and of its `complete`, read the head's App check runs and refuse the
 listings a gate refresh refuses: `lock`, `entry` and `detect` before their
 cells apply, `complete` with no write. `detect` fails with
-`the check-run listing on <sha> is incomplete`, or `the check-run listing on <sha> holds a row that is not the shipmate App's or has no valid id,
-name, status or conclusion`. A snapshot step fails with `could not list the
+`the check-run listing on <sha> is incomplete`, or `the check-run listing on
+<sha> holds a row that is not the shipmate App's or has no valid id, name,
+status or conclusion`. A snapshot step fails with `could not list the
 check runs on <sha>; the step log names the cause`, and its log holds one of
 those two lines. The causes are those under
 [`could not refresh the gate of <sha>`](#could-not-refresh-the-gate-of-sha).
@@ -4042,6 +4043,10 @@ the merged head, matched by id. It writes `failure` otherwise:
 - `deploy gate got no readable apply check ids from detect; see the run`: the
   bound apply check ids, or their count, did not arrive from `detect`; the
   engine's `deploy.yml` always passes them.
+- `deploy incomplete (deploy env-level applies completed)`: the `waves` job
+  ended `failure` or `cancelled`, so a cell failed or was cancelled; no apply
+  check is read. Read the run's failed cells, then re-run the deploy's failed
+  jobs.
 - `deploy applied nothing: its waves were skipped with <n> apply check(s)
   bound; see the run`: `detect` bound apply checks and the `waves` job was
   skipped. Re-run the deploy.
@@ -4049,8 +4054,10 @@ the merged head, matched by id. It writes `failure` otherwise:
   run`: after one more read 3 s later, `<n>` bound checks are absent from the
   head or not completed `success` or `neutral`. The `summary` log line
   `bound apply checks not done: ...` names each, as `<id> absent` or
-  `<id> <name> <status>/<conclusion>`. The run's failed cells are the usual
-  cause. A check left `in_progress` with no run to write it follows
+  `<id> <name> <status>/<conclusion>`. `waves` succeeded, so every cell's
+  `save` completed its own apply checks: the listing did not show that write
+  yet, or the check changed after it. Re-run the deploy's `summary` job. A
+  check left `in_progress` with no run to write it follows
   [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
 - `deploy gate could not read the apply checks; see the run`: the head's App
   check listing could not be read whole. A warning in the `summary` log names
