@@ -1693,14 +1693,19 @@ check as in
 A cell on any backend is held too when its `save` job ends, or is rejected,
 before `Save the cell's state` reports `success`.
 
-A `save` job whose `Complete this cell's apply check` step fails after
-`Save the cell's state` succeeded saved the state; this section does not
-apply. A failed check write logs `failed to write apply check <id>` and the
-job succeeds, so its lane's later stages run, and the stage's `complete` job
-writes the check `success`; when that check stays pending, see
-[An apply check never completes after a successful apply](#an-apply-check-never-completes-after-a-successful-apply). Any other failure of that step (a missing key, a refused decision, a
-failed token) fails the stage, its lane's later stages do not start, and the
-stage's `complete` job writes the check `success`.
+A `save` job whose `Save the cell's state` step succeeded saved the state;
+this section does not apply, whatever its `Complete this cell's apply check`
+step did:
+
+- A failed check write logs `failed to write apply check <id>`, flags the
+  check for the stage's `complete` job and the job succeeds, so its lane's
+  later stages run and `complete` writes the check `success`. When that check
+  stays pending, see
+  [An apply check never completes after a successful apply](#an-apply-check-never-completes-after-a-successful-apply).
+- Any other failure of that step (a missing key, a failed pull request read, a
+  refused decision, a failed token) fails the job and the stage, its lane's
+  later stages do not start, and the stage's `complete` job writes the check
+  `success`.
 
 A `save` job whose apply never ran saves nothing and succeeds. When an earlier
 attempt may have applied the cell without saving, a re-run's `save` job looks
@@ -3837,17 +3842,19 @@ or never ran.
 `shipmate-check-write-failed`: GitHub drops a job output equal to a secret's
 value, so the flag that runs `complete` is lost. The check stays
 `in_progress`, the lane's later stages still apply, the gate stays pending, and
-a merge deploy writes its gate `failure` (`deploy incomplete: <n> of <count> bound apply checks not done`). Remove the secret holding that value, then:
+a merge deploy writes its gate `failure`
+(`deploy incomplete: <n> of <count> bound apply checks not done`). Remove the
+secret holding that value, then:
 
 - Open pull request: comment `shipmate plan`. The applied cell plans no change
   and gets a newer `neutral` "no changes" check, which the gate counts as done.
   A later `shipmate apply` leaves the cell out and applies any other pending
   cell.
-- Merged pull request: complete the check by
+- Merged pull request: do not re-run the deploy: it does not refuse the cell as
+  held, so it would apply its reviewed plan a second time, or be refused as
+  stale. Complete the check by
   [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand),
-  since the change is applied and its state saved. A re-run of the same deploy
-  does not refuse the cell as held: it would apply its reviewed plan a second
-  time, or be refused as stale.
+  since the change is applied and its state saved.
 
 The `shipmate-engine` environment's deployment branch policy names a branch that
 does not exist — a typo, or a repository whose default branch is not `main`. A
