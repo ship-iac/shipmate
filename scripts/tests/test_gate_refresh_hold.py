@@ -254,7 +254,7 @@ def test_a_deploy_input_without_mode_deploy_is_refused(tmp_path, given):
 
 
 @bash_only
-def test_a_mode_other_than_deploy_is_refused(tmp_path):
+def test_a_mode_other_than_deploy_or_publishing_is_refused(tmp_path):
     """Mutation: drop that refusal -> a refresh greens the head."""
     proc, posted = _run_step(tmp_path, mode="Deploy")
     assert (proc.returncode, proc.stdout, posted) == (

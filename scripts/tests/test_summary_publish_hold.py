@@ -1084,10 +1084,10 @@ def test_the_gate_is_not_refreshed_over_a_behind_cell(tmp_path):
 
 @bash_only
 def test_the_final_gate_write_precedes_the_refresh(tmp_path):
-    """A pending gate with nothing queued: the `pending` write replaces this run's publish hold,
-    a `retarget` job's included, before the refresh reads the apply checks, so a refresh that
-    greens is never buried by it. Mutation: swap the `post` and `refresh` lines -- the
-    refresh's listing comes first, red."""
+    """A pending gate with nothing queued: the pending write precedes the refresh's listing, so
+    it replaces this run's publish hold, a `retarget` job's included, before the refresh reads
+    the apply checks. Mutation: swap the `post` and `refresh` lines -- the refresh's listing
+    comes first, red."""
     _write_bodies(tmp_path, "")
     codes, calls, _, _ = _run(tmp_path, steps=(GATE,))
     assert (codes, calls) == (
