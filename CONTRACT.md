@@ -179,9 +179,11 @@ be after another lane or an earlier stage applied (First level, below).
    time. A cell's `save` job writes its `success`, at its step
    `Complete this cell's apply check`, once the cell's `apply` job and the
    `save` job's `Save the cell's state` step succeeded. The stage's `complete`
-   job runs only when the stage's `entry` job or one of its cells failed or was
+   job runs when the stage's `entry` job or one of its cells failed or was
    cancelled, or the run was cancelled, and then writes every check of the
-   stage. A stage refused before its release (§Fan-out) writes nothing, nor
+   stage. It also runs when a cell's `save` could not read or write its check,
+   and then writes only the stage's checks still `in_progress` under the run,
+   going on past a failed write and failing at the end. A stage refused before its release (§Fan-out) writes nothing, nor
    does one whose `entry` job was cancelled before it started. An `entry` that
    loses its runner is the exception (First level, below).
 
@@ -202,10 +204,17 @@ cut at 120 characters, or `Failed` alone when there is none or it cannot be
 read.
 
 A cell's state counts as saved when its `save` job's `Save the cell's state`
-step succeeded, whatever the job's conclusion. A `save` job that fails after
-that step, at the check write, saved the state: its stage fails, so its
-lane's later stages do not start, and the stage's `complete` writes the
-cell's check `success`. The apply result comment then shows that cell applied,
+step succeeded, whatever the job's conclusion. A `save` job whose check write
+fails after that step logs `failed to write apply check <id>` and still
+succeeds: its lane's later stages run, and the stage's `complete` writes the
+cell's check `success`. A `complete` that fails fails the stage, so its lane's
+later stages do not start, and the check stays `in_progress` (**Failed
+completion**); the apply result comment then shows the cell applied and
+`not recorded`, and its `not recorded:` note says to re-plan. A `save` job
+that fails after that step for another reason (a missing key, a refused
+decision, a failed token) saved the state: its stage fails, so its lane's
+later stages do not start, and the stage's `complete` writes the cell's check
+`success`. The apply result comment then shows that cell applied,
 the cells that did not start `not attempted`, and
 ``retry with `shipmate apply` ``: comment `shipmate apply` again, which applies
 only the checks still pending. A merge deploy posts no apply result comment:
@@ -213,6 +222,14 @@ re-run the deploy, which starts from the checks still open. A `save` job that
 ends or is rejected before `Save the cell's state` reports `success` did not save; GitHub rejects one
 before its first step under `shipmate-engine`'s deployment branch policy or
 protection rules. A cell whose apply may have run is then held.
+
+GitHub drops a job output equal to a secret's value. With a consumer secret
+whose value is `shipmate-check-write-failed`, a `save` that could not write
+its check hides that from the stage's `complete`, which then does not run for
+that cell: its check stays `in_progress`, the lane's later stages still apply,
+since its `apply` and `save` succeeded and its state is saved, `shipmate / gate`
+stays pending, and a merge deploy writes its gate `failure`. Remove that secret and recover by [`docs/troubleshooting.md`](docs/troubleshooting.md)
+§An apply check never completes after a successful apply.
 
 A pre-merge apply run reads its pull request before it writes. Once the pull
 request has merged, the run writes only its `success` and held writes and
@@ -247,7 +264,8 @@ it, a merge deploy queues it, and an `auto` run holds it as attempted when that 
 **Failed completion.** A check of a cell whose `save` did not write its
 `success` is written by the stage's `complete` alone. A `complete` that fails,
 including one whose jobs listing still lags after its about 2 minutes of
-retries, leaves the stage's failed and cancelled cells' checks `in_progress`,
+retries, leaves the stage's failed and cancelled cells' checks, and the check
+of an applied cell whose `save` could not write it, `in_progress`,
 linked to the run, and the next apply or deploy of the cell reads that run as
 the holder (table below):
 
@@ -2341,7 +2359,8 @@ A cancelled stale run writes, by where it waited:
 - On an `<env>-apply` environment's approval (b): each lane's waiting stage ends `cancelled`,
   and its `complete` writes each cell's check from that cell's own jobs (§Apply check
   lifecycle): a cell whose `apply` waited returns to `queued` titled `Cancelled`, a
-  cell of the stage whose `apply` and `save` had already succeeded keeps its `success`,
+  cell of the stage whose `apply` and `save` had already succeeded reads `success`,
+  written by its `save`, or by that `complete` when its `save` could not write it,
   and any other finished cell is written per that table. The run's cancel starts no later stage in any lane, so their checks stay
   `queued`. `summary` runs after a
   successful `review`, posts the apply comment and refreshes the old head's gate,
@@ -2606,7 +2625,8 @@ boundary:
 - **Apply checks** (`shipmate / apply / <env> / <stack>`) — created pending by
   `actions/summary`, completed by `actions/cell-complete` in each cell's `save`
   job in `cell.yml`, and by `actions/apply-complete` in `stage.yml`'s
-  `complete` job (both bound to `shipmate-engine`) — creator and completers each mint an App installation token, so completion works across the create/complete
+  `complete` job, which also completes a check its cell's `save` could not
+  write (both bound to `shipmate-engine`) — creator and completers each mint an App installation token, so completion works across the create/complete
   workflow-run boundary (check runs are only updatable by the app that
   created them; using the same App on both sides keeps that identity
   consistent). Each stage's `entry` job flips them `in_progress` first. A completion sends

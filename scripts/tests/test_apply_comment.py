@@ -304,8 +304,8 @@ def test_a_mixed_run_renders_every_status_in_one_comment():
     )
 
 
-def test_a_cell_whose_save_failed_its_check_write_reads_applied_and_its_successor_retries():
-    """`stacks/dns` applied and its `save` state step succeeded, but the check write failed:
+def test_a_cell_whose_save_failed_after_its_state_step_reads_applied_and_its_successor_retries():
+    """`stacks/dns` applied and its `save` state step succeeded, but a later step failed:
     `save` is red, the wave failed, so the next wave's `stacks/app` never ran, and the level's
     `complete` wrote the dns check `success`. The comment shows dns applied, app not attempted,
     and the retry, which applies only the pending app cell.

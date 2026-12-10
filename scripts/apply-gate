@@ -254,8 +254,8 @@ def _applied(row):
 def state_safe(save_row):
     """Whether the `save` row `save_row` saved its cell's state: the job ended `success`
     (`concluded`), or its step
-    named exactly `STATE_STEP` succeeded, so a later step failing in the same job (the check
-    write) leaves the state safe. A row listing no steps (a lost runner) is safe only by its
+    named exactly `STATE_STEP` succeeded, so a later step failing in the same job leaves the state
+    safe. A row listing no steps (a lost runner) is safe only by its
     job conclusion."""
     if concluded(save_row) == "success":
         return True

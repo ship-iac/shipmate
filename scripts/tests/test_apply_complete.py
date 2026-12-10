@@ -325,7 +325,7 @@ def test_a_saved_cell_writes_its_apply_jobs_outcome(apply, title):
 
 
 def _save_steps(state, write):
-    """A `save` job's raw listed steps: its state step, then its check write."""
+    """A `save` job's raw listed steps: its state step, then its check step."""
     return [
         {"name": "Set up job", "conclusion": "success"},
         {"name": "Save the cell's state", "conclusion": state},
@@ -334,8 +334,8 @@ def _save_steps(state, write):
     ]
 
 
-def test_an_applied_cell_whose_state_was_saved_and_whose_write_failed_succeeds():
-    """The `save` job failed on its check write after its state step succeeded. Mutation:
+def test_an_applied_cell_whose_save_failed_after_its_state_step_succeeds():
+    """The `save` job failed at a step after its state step succeeded. Mutation:
     `_decide` reads the `save` job's conclusion instead of `apply-gate.state_safe` -> APP
     takes the failed `save` row."""
     apply = job("apply / run / waves / L0-W0 / dev-eu / stacks/app / apply", "success")
