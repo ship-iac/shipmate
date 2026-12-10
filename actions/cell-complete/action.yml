@@ -1,5 +1,5 @@
 name: shipmate cell-complete
-description: Complete one cell's apply checks from its own save job, after its apply job succeeded and the job's state step saved its state - completed success, linked to the apply job, the record title restored. A pre-merge re-run, and a run whose pull request has merged, still write it. Refuses a cell its by_wave lists in no stage or in two, or with no check ids, and a malformed apply job id; a failed pull request read or a write that still fails after its retries fails the job, and the stage's complete job then writes the check.
+description: Complete one cell's apply checks from its own save job, after its apply job succeeded and the job's state step saved its state - completed success, linked to the apply job, the record title restored. A pre-merge re-run, and a run whose pull request has merged, still write it. Refuses a cell its by_wave lists in no stage or in two, or with no check ids, and a malformed apply job id. A check read or write that still fails after its retries does not fail the job; it sets `unwritten`. A missing key, a refused decision, a failed mint or a failed pull request read still fails the job, and the stage's complete job then writes the check.
 inputs:
   by-wave:
     description: The apply-snapshot by_wave its stage received, which maps each cell's apply-check name to its ids; at most 120,000 bytes, which apply-snapshot refuses past, under the 128 KiB a single environment string or argument may hold.
@@ -25,6 +25,10 @@ inputs:
   private-key:
     description: shipmate App private key (from the shipmate-engine environment secret).
     required: true
+outputs:
+  unwritten:
+    description: "`shipmate-check-write-failed` when a check read or write failed after the decision; the action then succeeds and the stage's `complete` writes the check. Empty otherwise."
+    value: ${{ steps.write.outputs.unwritten }}
 runs:
   using: composite
   steps:
@@ -56,11 +60,13 @@ runs:
         permission-pull-requests: read
 
     - name: Write the cell's apply checks
+      id: write
       shell: bash
       env:
         GH_TOKEN: ${{ steps.token.outputs.token }}
         SHIPMATE_DEPLOY: ${{ inputs.deploy }}
         SHIPMATE_PR_NUMBER: ${{ inputs.pr-number }}
+        SHIPMATE_SOFT_WRITE: "true"
       run: |
         set -euo pipefail
         python3 "$GITHUB_ACTION_PATH/../../scripts/patch-checks" < "$RUNNER_TEMP/cell-writes.jsonl"

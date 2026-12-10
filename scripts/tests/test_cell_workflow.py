@@ -9,17 +9,20 @@ than the unparsed `by_wave`, or runs the cells after a refused or cancelled `ent
 `save` write the check before its state step succeeded, or after an `apply` that did not
 succeed; (f) lets `save` post a result comment on a re-run attempt, before its check write
 succeeded, on a deploy, or outside `strict` mode, or lets `posted` read anything but that
-post's own evidence. Whole parsed values against hand-written constants; the reply payload and
-the reply steps' `if:`s are also evaluated.
+post's own evidence; (g) fails `save` over a saved state at the check write, lets a refused
+decision green `save`, or loses the `unwritten` flag on its way to the stage's `complete`.
+Whole parsed values against hand-written constants; the reply payload and the reply steps' `if:`s
+are also evaluated.
 """
 
 import json
 import re
 
 import pytest
-from _loader import evaluate, load_script, local_action, workflow_jobs
+from _loader import evaluate, load_script, local_action, workflow_jobs, workflow_yaml
 
 ag = load_script("apply-gate")
+gs = load_script("gate-status")
 
 CELL_WITH = {
     "cell": "${{ toJSON(matrix) }}",
@@ -66,11 +69,12 @@ CELL_JOB = {
     "secrets": CELL_SECRETS,
 }
 
-#: Each `save` reply step's `if:`: a first attempt's applied cell whose check `save` completed.
+#: Each `save` reply step's `if:`: a first attempt's applied cell whose check `save` completed,
+#: neither failed nor flagged unwritten.
 #: `inputs.reply` leads: GitHub short-circuits `&&`, and `fromJSON('')` fails the step.
 _REPLY_IF = (
     "inputs.reply != '' && github.run_attempt == '1' && needs.apply.result == 'success' && "
-    "steps.complete.outcome == 'success'"
+    "steps.complete.outcome == 'success' && steps.complete.outputs.unwritten == ''"
 )
 _DOWNLOAD = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
 #: The `save` steps that post a one-cell run's result comment, by name.
@@ -87,7 +91,10 @@ SAVE = {
     "cache-mode": "write",
     "permissions": {"actions": "read"},
     "environment": {"name": "shipmate-engine", "deployment": False},
-    "outputs": {"posted": "${{ steps.reply.outputs.posted }}"},
+    "outputs": {
+        "posted": "${{ steps.reply.outputs.posted }}",
+        "unwritten": "${{ steps.complete.outputs.unwritten }}",
+    },
     "steps": [
         {
             "name": "Save the cell's state",
@@ -208,8 +215,20 @@ def test_the_save_job_is_whole():
     `if:`; drop `deploy` from its `with:`; swap the state step and the check write. The reply
     steps post only on a first attempt, in `strict` mode, from files under `$RUNNER_TEMP/reply`,
     never failing `save`: drop `github.run_attempt == '1'` from the post's `if:`; `strict: "false"`;
-    `dir: .`; drop the post's `continue-on-error`; read `posted` from `steps.complete`."""
+    `dir: .`; drop the post's `continue-on-error`; read `posted` from `steps.complete`. A failed
+    check write is flagged, never swallowed: add `continue-on-error: true` to the write (a refused
+    decision greens `save` without the flag) or to the state step (a failed state save must fail
+    `save`); read `unwritten` from `steps.complete.outcome`."""
     assert workflow_jobs("cell.yml")["save"] == SAVE
+
+
+def test_the_cell_outputs_the_posted_and_unwritten_flags_of_save():
+    """The stage reads both as `needs.cell.outputs`. Mutation: read `unwritten` from
+    `jobs.save.outputs.posted`."""
+    assert workflow_yaml("cell.yml")["on"]["workflow_call"]["outputs"] == {
+        "posted": {"value": "${{ jobs.save.outputs.posted }}"},
+        "unwritten": {"value": "${{ jobs.save.outputs.unwritten }}"},
+    }
 
 
 def test_the_state_steps_name_is_the_one_apply_gate_reads():
@@ -314,7 +333,7 @@ def test_any_other_run_hands_save_no_reply(one_cell):
     assert _reply(one_cell=one_cell) == ""
 
 
-def _reply_steps_run(attempt="1", apply="success", complete="success", **reply):
+def _reply_steps_run(attempt="1", apply="success", complete="success", unwritten="", **reply):
     """Each reply step's `if:`, in `REPLY_STEPS` order, evaluated over `_reply(**reply)`."""
     steps = {s.get("name"): s for s in workflow_jobs("cell.yml")["save"]["steps"]}
     ctx = {
@@ -322,6 +341,7 @@ def _reply_steps_run(attempt="1", apply="success", complete="success", **reply):
         "github.run_attempt": attempt,
         "needs.apply.result": apply,
         "steps.complete.outcome": complete,
+        "steps.complete.outputs.unwritten": unwritten,
     }
     return [evaluate(steps[name]["if"], ctx) for name in REPLY_STEPS]
 
@@ -335,15 +355,25 @@ def _reply_steps_run(attempt="1", apply="success", complete="success", **reply):
         ({"attempt": "2"}, [False, False, False]),
         ({"apply": "failure"}, [False, False, False]),
         ({"complete": "failure"}, [False, False, False]),
+        ({"unwritten": "shipmate-check-write-failed"}, [False, False, False]),
     ],
-    ids=["one-cell", "no-report", "no-reply", "re-run", "apply-failed", "check-not-written"],
+    ids=[
+        "one-cell",
+        "no-report",
+        "no-reply",
+        "re-run",
+        "apply-failed",
+        "check-not-written",
+        "check-flagged",
+    ],
 )
 def test_save_posts_only_a_first_attempts_completed_one_cell_reply(case, expected):
     """An empty `reply` (a deploy, or a run of more than one cell) skips every step before any
     `fromJSON`, which fails on `''`. Mutations: drop `inputs.reply != '' &&` from the report
     download's `if:` (`no-reply` red, `fromJSON('')` raises) or from the post's (`no-reply` red);
     drop `&& fromJSON(inputs.reply).report != ''` (`no-report` red); drop
-    `github.run_attempt == '1' &&` from a download's `if:` (`re-run` red)."""
+    `github.run_attempt == '1' &&` from a download's `if:` (`re-run` red); drop
+    `&& steps.complete.outputs.unwritten == ''` from the post's `if:` (`check-flagged` red)."""
     assert _reply_steps_run(**case) == expected
 
 
@@ -357,3 +387,30 @@ def test_the_post_reads_the_environment_cells_and_auto_of_the_run(auto):
     given = {k: evaluate(post["with"][k], ctx) for k in ("environment", "cells", "auto")}
     given["cells"] = json.loads(given["cells"])
     assert given == {"environment": "dev-eu", "cells": json.loads(_CELLS), "auto": auto}
+
+
+_FLAG_LOST_CHECK = {
+    "id": 1,
+    "name": "shipmate / apply / dev / a",
+    "status": "in_progress",
+    "conclusion": None,
+}
+
+
+def test_a_lost_flag_leaves_the_cells_check_open_to_the_gates():
+    """A flag GitHub dropped (masked as a secret's value) reads empty: `complete` does not repair,
+    so the cell's check stays `in_progress` under this run, and both the apply gate and the deploy
+    verdict read it not done rather than green. Mutation: count `in_progress` as done in
+    `apply-gate._is_done`."""
+    (step,) = [
+        s for s in workflow_jobs("stage.yml")["complete"]["steps"] if "repair" in s.get("with", {})
+    ]
+    repair = evaluate(step["with"]["repair"], {"needs.cell.outputs.unwritten": ""})
+    verdict = gs.deploy_verdict(
+        "success", "success", "[1]", "1", lambda: [_FLAG_LOST_CHECK], lambda _s: None
+    )
+    assert (repair, ag.done_names([_FLAG_LOST_CHECK]), verdict) == (
+        False,
+        set(),
+        ("failure", "deploy incomplete: 1 of 1 bound apply checks not done; see the run"),
+    )
