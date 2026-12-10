@@ -33,13 +33,15 @@ def calls(monkeypatch):
     """`patch-checks` in this process with every retry sleep skipped, on attempt 1 of a
     pre-merge run with no pull request read. Returns `(recorded, fail, reads)`: `recorded` holds
     each PATCH's `(args, stdin)`, `fail` maps an id to the stderr its PATCH fails with, and
-    `reads` maps a GET path to its JSON (a string is the stderr the GET fails with), each GET
-    appended to `reads["calls"]`. A PATCH updates the check stored at its path, so a later GET
-    sees it."""
+    `reads` maps a GET path to its JSON (a string is the stderr the GET fails with, bytes the
+    raw text it answers), each GET appended to `reads["calls"]`. A PATCH updates the check
+    stored at its path, so a later GET sees it."""
     monkeypatch.setenv("GITHUB_REPOSITORY", _REPO)
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     monkeypatch.delenv("SHIPMATE_DEPLOY", raising=False)
     monkeypatch.delenv("SHIPMATE_PR_NUMBER", raising=False)
+    monkeypatch.delenv("SHIPMATE_REPAIR", raising=False)
+    monkeypatch.delenv("SHIPMATE_SOFT_WRITE", raising=False)
     monkeypatch.setattr(_shipmate, "_sleep", lambda _s: None)
     recorded = []
     fail = {}
@@ -51,6 +53,8 @@ def calls(monkeypatch):
             value = reads[args[2]]
             if isinstance(value, str):
                 raise SystemExit(f"command failed (1): {' '.join(args)}\n{value}")
+            if isinstance(value, bytes):
+                return value.decode()
             return json.dumps(value)
         recorded.append((args, stdin))
         cid = args[4].rsplit("/", 1)[1]
@@ -413,3 +417,237 @@ def test_a_deploy_skips_the_pr_number_check(monkeypatch, calls, capsys):
         [],
     )
     assert capsys.readouterr() == ("1\n", "")
+
+
+_SERVER = "https://github.com"
+_RUN_URL = f"{_SERVER}/{_REPO}/actions/runs/77"
+_OTHER_URL = f"{_SERVER}/{_REPO}/actions/runs/76"
+_INVALID = "gh: Validation Failed (HTTP 422)"
+
+
+def _path(cid):
+    return f"repos/{_REPO}/check-runs/{cid}"
+
+
+def _open(url=_RUN_URL, status="in_progress"):
+    """A check as read: `in_progress` under this run's page unless told otherwise."""
+    return {**_check(), "status": status, "details_url": url}
+
+
+def _patched(recorded):
+    return [a[4].rsplit("/", 1)[1] for a, _ in recorded]
+
+
+def _left(cid):
+    return f"::notice::apply check {cid} is not in progress under this run; left as it is"
+
+
+def _failed(cid, call, cause):
+    return f"::error::failed to write apply check {cid}%0Acommand failed (1): {call}%0A{cause}"
+
+
+def _patch_call(cid):
+    return f"gh api -X PATCH {_path(cid)} --input -"
+
+
+@pytest.fixture
+def repair(monkeypatch, calls):
+    """`calls` in repair mode, this run's page `_RUN_URL`."""
+    monkeypatch.setenv("SHIPMATE_REPAIR", "true")
+    monkeypatch.setenv("GITHUB_SERVER_URL", _SERVER)
+    monkeypatch.setenv("GITHUB_RUN_ID", "77")
+    return calls
+
+
+def test_repair_writes_only_checks_in_progress_under_this_run(monkeypatch, capsys, repair):
+    """1 is completed under this run's page, 2 is `in_progress` under another run's, 3 is
+    `in_progress` under this run's. An untitled entry still reads its check, once. Mutations:
+    drop the `in_progress` test -> 1 is written; drop the owner comparison -> 2 is written; skip
+    every entry -> 3 is not written; read only titled entries -> 1 and 2 are written unread."""
+    recorded, _, reads = repair
+    reads[_path(1)] = _open(status="completed")
+    reads[_path(2)] = _open(_OTHER_URL)
+    reads[_path(3)] = _open()
+    _main(monkeypatch, [_entry(1), _entry(2), _entry(3, title=None)])
+    assert reads["calls"] == [_path(1), _path(2), _path(3)]
+    assert _patched(recorded) == ["3"]
+    assert json.loads(recorded[0][1]) == {
+        **_SUCCESS,
+        "output": {"title": _PLAN_TITLE, "summary": _SUMMARY},
+    }
+    assert capsys.readouterr() == ("3\n", f"{_left(1)}\n{_left(2)}\n")
+
+
+def test_repair_writes_every_kind_of_entry(monkeypatch, repair):
+    """A red cell's check is `in_progress` under this run since its release. Mutation: restrict
+    repair mode to `success` entries -> neither is written."""
+    recorded, _, reads = repair
+    reads[_path(1)] = _open()
+    reads[_path(2)] = _open()
+    _main(monkeypatch, [_entry(1, {"status": "queued"}, title="Failed: boom"), _held(2, held=True)])
+    assert _patched(recorded) == ["1", "2"]
+
+
+def test_repair_continues_past_a_failed_write_and_fails_at_the_end(monkeypatch, capsys, repair):
+    """Mutation: re-raise at the first failure -> 2 and 3 are not written."""
+    recorded, fail, reads = repair
+    for cid in (1, 2, 3):
+        reads[_path(cid)] = _open()
+    fail["1"] = _INVALID
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, [_entry(1), _entry(2), _entry(3)])
+    assert exc.value.code == "::error::failed to write apply checks 1"
+    assert _patched(recorded) == ["1", "2", "3"]
+    assert capsys.readouterr() == ("2\n3\n", _failed(1, _patch_call(1), _INVALID) + "\n")
+
+
+def test_repair_exits_1_at_the_command_line(monkeypatch, capsys, repair):
+    """Mutation: return after the loop without raising -> exit 0."""
+    _, fail, reads = repair
+    reads[_path(1)] = _open()
+    fail["1"] = _INVALID
+    monkeypatch.setattr(pc.sys, "argv", ["patch-checks"])
+    monkeypatch.setattr(pc.sys, "stdin", io.StringIO(json.dumps(_entry(1)) + "\n"))
+    with pytest.raises(SystemExit) as exc:
+        _shipmate.run_annotated(pc.main, usage="patch-checks")
+    assert exc.value.code == 1
+    assert capsys.readouterr().err.splitlines()[-1] == "::error::failed to write apply checks 1"
+
+
+def test_repair_counts_a_failed_read_as_a_failed_id(monkeypatch, capsys, repair):
+    """Mutation: treat a failed read as "not open, skip" -> no failure is raised."""
+    recorded, _, reads = repair
+    reads[_path(1)] = _open()
+    reads[_path(2)] = "gh: Not Found (HTTP 404)"
+    reads[_path(3)] = _open()
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, [_entry(1), _entry(2), _entry(3)])
+    assert exc.value.code == "::error::failed to write apply checks 2"
+    assert _patched(recorded) == ["1", "3"]
+    assert capsys.readouterr() == (
+        "1\n3\n",
+        _failed(2, f"gh api {_path(2)}", "gh: Not Found (HTTP 404)") + "\n",
+    )
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [b"<html>bad gateway</html>", {"status": "in_progress"}, [_open()]],
+    ids=["not-json", "no-details-url", "not-an-object"],
+)
+def test_repair_counts_a_malformed_read_as_a_failed_id(monkeypatch, repair, answer):
+    """Mutations: catch only `SystemExit` around the read -> not-json escapes as `ValueError`;
+    compare with `.get` -> no-details-url reads as another run's check and is skipped; drop the
+    `isinstance(check, dict)` test -> not-an-object raises `AttributeError`."""
+    recorded, _, reads = repair
+    reads[_path(1)] = _open()
+    reads[_path(2)] = answer
+    reads[_path(3)] = _open()
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, [_entry(1), _entry(2), _entry(3)])
+    assert exc.value.code == "::error::failed to write apply checks 2"
+    assert _patched(recorded) == ["1", "3"]
+
+
+@pytest.mark.parametrize(
+    "now", [_open(status="completed"), _open(_OTHER_URL)], ids=["completed", "other-run"]
+)
+def test_repair_rereads_before_a_patch_retry(monkeypatch, capsys, repair, now):
+    """The PATCH may have landed and reported failure, or another run took the check. Mutation:
+    pass no `before_retry` -> a second PATCH."""
+    recorded, fail, reads = repair
+    reads[_path(1)] = _open()
+    fail["1"] = _BAD_GATEWAY
+
+    def change(_delay):
+        reads[_path(1)] = now
+
+    monkeypatch.setattr(_shipmate, "_sleep", change)
+    _main(monkeypatch, [_entry(1)])
+    assert _patched(recorded) == ["1"]
+    out, err = capsys.readouterr()
+    assert (out, err.splitlines()[-1]) == ("", _left(1))
+
+
+@pytest.mark.parametrize("name", ["SHIPMATE_REPAIR", "SHIPMATE_SOFT_WRITE"])
+@pytest.mark.parametrize("value", ["", "True", "1"])
+def test_a_mode_flag_that_is_not_true_or_false_refuses_before_a_read(
+    monkeypatch, calls, name, value
+):
+    """Mutation: compare `.lower()` in `env_flag` -> `True` runs."""
+    recorded, _, reads = calls
+    monkeypatch.setenv(name, value)
+    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "31")
+    reads[f"repos/{_REPO}/pulls/31"] = _pr(False)
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, [_entry(1)])
+    assert exc.value.code == f"::error::{name} must be true or false (got: {value!r})"
+    assert (recorded, reads["calls"]) == ([], [])
+
+
+_UNWRITTEN_LINE = "unwritten=shipmate-check-write-failed\n"
+
+
+@pytest.fixture
+def soft(monkeypatch, tmp_path, calls):
+    """`calls` in soft mode; also returns the `GITHUB_OUTPUT` file, empty."""
+    out = tmp_path / "github-output"
+    out.write_text("", encoding="utf-8")
+    monkeypatch.setenv("SHIPMATE_SOFT_WRITE", "true")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(out))
+    return (*calls, out)
+
+
+def test_a_soft_failed_write_flags_and_stops(monkeypatch, capsys, soft):
+    """Mutations: re-raise -> `main` raises; write another literal -> the line differs; continue
+    the loop -> 12 is written."""
+    recorded, fail, _, out = soft
+    fail["11"] = _INVALID
+    _main(monkeypatch, [_entry(11), _entry(12)])
+    assert out.read_text(encoding="utf-8") == _UNWRITTEN_LINE
+    assert _patched(recorded) == ["11"]
+    assert capsys.readouterr() == ("", _failed(11, _patch_call(11), _INVALID) + "\n")
+
+
+def test_a_soft_failed_read_flags_and_stops(monkeypatch, capsys, soft):
+    """Mutation: wrap only the PATCH -> `main` raises."""
+    recorded, _, reads, out = soft
+    reads[_path(11)] = "gh: Not Found (HTTP 404)"
+    _main(monkeypatch, [_entry(11, title=None), _entry(12)])
+    assert out.read_text(encoding="utf-8") == _UNWRITTEN_LINE
+    assert recorded == []
+    assert capsys.readouterr() == (
+        "",
+        _failed(11, f"gh api {_path(11)}", "gh: Not Found (HTTP 404)") + "\n",
+    )
+
+
+@pytest.mark.parametrize("case", ["pull-request-read", "deploy-flag"])
+def test_a_soft_refusal_before_the_writes_fails_without_the_flag(monkeypatch, soft, case):
+    """Mutation: wrap the whole of `write` in the soft catch -> `main` returns, flagged."""
+    recorded, _, reads, out = soft
+    if case == "deploy-flag":
+        monkeypatch.setenv("SHIPMATE_DEPLOY", "x")
+    else:
+        monkeypatch.setenv("SHIPMATE_PR_NUMBER", "31")
+        reads[f"repos/{_REPO}/pulls/31"] = "gh: Not Found (HTTP 404)"
+    with pytest.raises(SystemExit):
+        _main(monkeypatch, [_entry(11)])
+    assert (out.read_text(encoding="utf-8"), recorded) == ("", [])
+
+
+def test_a_soft_run_that_writes_everything_writes_no_flag(monkeypatch, soft):
+    """Mutation: write the flag unconditionally -> the file holds it."""
+    recorded, _, _, out = soft
+    _main(monkeypatch, [_entry(11), _entry(12)])
+    assert (out.read_text(encoding="utf-8"), _patched(recorded)) == ("", ["11", "12"])
+
+
+def test_a_soft_failure_with_no_output_file_fails(monkeypatch, soft):
+    """The flag is lost, so the job must not end green. Mutation: catch the `write_outputs`
+    error and return -> `main` returns."""
+    _, fail, _, _ = soft
+    monkeypatch.delenv("GITHUB_OUTPUT")
+    fail["11"] = _INVALID
+    with pytest.raises(KeyError):
+        _main(monkeypatch, [_entry(11)])

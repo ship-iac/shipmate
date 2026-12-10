@@ -19,6 +19,9 @@ inputs:
   pr-number:
     description: The pull request the run applies; read before a pre-merge write.
     required: true
+  repair:
+    description: "`true` when a cell's `save` could not write its check: write only the stage's checks still `in_progress` under this run, continue past a failed write and fail at the end. `false` writes as before. Any other value, empty included, refuses before any read."
+    required: true
   app-id:
     description: shipmate App id (a repo/org variable, not a secret).
     required: true
@@ -41,6 +44,7 @@ runs:
         SHIPMATE_WAVE_RESULTS_JSON: ${{ inputs.wave-results }}
         SHIPMATE_JOB_ID: ${{ inputs.job-id }}
         SHIPMATE_ENTRY_PHASE: ${{ inputs.phase }}
+        SHIPMATE_REPAIR: ${{ inputs.repair }}
       # `apply-complete list` paginates because a 256-cell stage exceeds the 100-per-page cap.
       # Unlike apply-summary's cosmetic listing, this one decides which checks complete, so it
       # never degrades to no data: that would silently strand every applied check pending.
@@ -112,6 +116,7 @@ runs:
         GH_TOKEN: ${{ steps.token.outputs.token }}
         SHIPMATE_DEPLOY: ${{ inputs.deploy }}
         SHIPMATE_PR_NUMBER: ${{ inputs.pr-number }}
+        SHIPMATE_REPAIR: ${{ inputs.repair }}
       # Fails closed: a stranded check blocks the gate, and a re-run cannot recover it because
       # the applied state has already advanced past the reviewed plan.
       run: |

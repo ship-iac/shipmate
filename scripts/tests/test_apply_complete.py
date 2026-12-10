@@ -11,7 +11,9 @@ from _loader import (
     ENGINE,
     ENGINE_ENVIRONMENT,
     SCRIPTS,
+    _run_with_gh,
     action_steps,
+    action_yaml,
     bash_only,
     fail_script,
     jsonl,
@@ -1539,11 +1541,27 @@ def test_the_write_token_can_read_the_pull_request_and_nothing_more():
 
 
 def test_the_write_step_passes_the_deploy_flag_and_the_pull_request():
-    """Mutations: drop `SHIPMATE_DEPLOY`; drop `SHIPMATE_PR_NUMBER`; write with the job token."""
+    """Mutations: drop `SHIPMATE_DEPLOY`; drop `SHIPMATE_PR_NUMBER`; drop `SHIPMATE_REPAIR`; write
+    with the job token."""
     assert _step("Write the apply checks")["env"] == {
         "GH_TOKEN": "${{ steps.token.outputs.token }}",
         "SHIPMATE_DEPLOY": "${{ inputs.deploy }}",
         "SHIPMATE_PR_NUMBER": "${{ inputs.pr-number }}",
+        "SHIPMATE_REPAIR": "${{ inputs.repair }}",
+    }
+
+
+def test_the_repair_input_has_no_default():
+    """GHA does not enforce `required` on a composite input, so an omitted `repair` arrives
+    empty and refuses. Mutation: add `default: "false"` -> the input differs."""
+    assert action_yaml("apply-complete")["inputs"]["repair"] == {
+        "description": (
+            "`true` when a cell's `save` could not write its check: write only the stage's checks "
+            "still `in_progress` under this run, continue past a failed write and fail at the "
+            "end. `false` writes as before. Any other value, empty included, refuses before any "
+            "read."
+        ),
+        "required": True,
     }
 
 
@@ -1579,15 +1597,80 @@ def test_the_write_step_writes_the_plan(tmp_path):
     assert patched == ["repos/acme/demo/check-runs/1", "repos/acme/demo/check-runs/2"]
 
 
+@bash_only
+def test_the_listing_step_refuses_an_empty_repair_flag_before_listing(tmp_path):
+    """Mutation: drop the `env_flag` call from `list_jobs` -> the listing is read and the plan
+    written."""
+    proc, plan, attempts, _ = _select(
+        tmp_path, [_all_success("dns", "app", "web")], extra_env={"SHIPMATE_REPAIR": ""}
+    )
+    assert (proc.returncode, attempts, plan) == (1, 0, {})
+    assert "::error::SHIPMATE_REPAIR must be true or false (got: '')" in proc.stderr.splitlines()
+
+
+#: A bash `gh`: every call is recorded in `$CALLS`; a PATCH answers `{}`, a read of
+#: `check-runs/<id>` answers `$CHECKS/<id>.json`.
+CHECKS_STUB = r"""
+printf '%s\n' "$@" -- >> "$CALLS"
+if [ "$2" = -X ]; then echo '{}'; exit 0; fi
+cat "$CHECKS/${2##*/}.json"
+"""
+
+
+def _declared_env(name, context):
+    """Step `name`'s `env:` with each `${{ <expr> }}` value looked up in `context`."""
+    return {
+        k: context[v.removeprefix("${{ ").removesuffix(" }}")]
+        for k, v in _step(name)["env"].items()
+    }
+
+
+@bash_only
+def test_the_write_step_repairs_only_this_runs_open_checks(tmp_path):
+    """The step's own `env:` carries the flag. Mutation: drop `SHIPMATE_REPAIR` from the write
+    step -> 1 is written too."""
+    run_url = "https://github.com/acme/demo/actions/runs/77"
+    checks = tmp_path / "checks"
+    checks.mkdir()
+    for cid, status in ((1, "completed"), (2, "in_progress")):
+        (checks / f"{cid}.json").write_text(
+            json.dumps({"status": status, "details_url": run_url}), encoding="utf-8"
+        )
+    runner_temp = tmp_path / "runner"
+    runner_temp.mkdir()
+    success = {"status": "completed", "conclusion": "success"}
+    (runner_temp / "writes.jsonl").write_text(
+        jsonl({"id": 1, "body": success}, {"id": 2, "body": success}), encoding="utf-8"
+    )
+    inputs = {"inputs.deploy": "true", "inputs.pr-number": "", "inputs.repair": "true"}
+    host = {k: v for k, v in os.environ.items() if not k.startswith("SHIPMATE_")}
+    env = {
+        **host,
+        **_declared_env("Write the apply checks", {**inputs, "steps.token.outputs.token": "x"}),
+        "GITHUB_REPOSITORY": "acme/demo",
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_RUN_ID": "77",
+        "GITHUB_RUN_ATTEMPT": "1",
+        "GITHUB_ACTION_PATH": (ENGINE / "actions" / "apply-complete").as_posix(),
+        "RUNNER_TEMP": runner_temp.as_posix(),
+    }
+    proc, calls = _run_with_gh(
+        tmp_path, _write_body(), env, CHECKS_STUB, {"CHECKS": checks.as_posix()}
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert [c[3] for c in calls if "PATCH" in c] == ["repos/acme/demo/check-runs/2"]
+
+
 def test_the_listing_step_reads_this_job_and_the_wave_results():
     """Mutations: drop `SHIPMATE_JOB_ID`; map `SHIPMATE_WAVE_RESULTS_JSON` to `by-wave`; drop
-    `SHIPMATE_ENTRY_PHASE`; add `SHIPMATE_MODE: ${{ inputs.mode }}`."""
+    `SHIPMATE_ENTRY_PHASE`; add `SHIPMATE_MODE: ${{ inputs.mode }}`; drop `SHIPMATE_REPAIR`."""
     assert _step("List run jobs and decide each apply check's write")["env"] == {
         "GH_TOKEN": "${{ github.token }}",
         "SHIPMATE_BY_WAVE_JSON": "${{ inputs.by-wave }}",
         "SHIPMATE_WAVE_RESULTS_JSON": "${{ inputs.wave-results }}",
         "SHIPMATE_JOB_ID": "${{ inputs.job-id }}",
         "SHIPMATE_ENTRY_PHASE": "${{ inputs.phase }}",
+        "SHIPMATE_REPAIR": "${{ inputs.repair }}",
     }
 
 
@@ -1653,6 +1736,7 @@ STAGE_COMPLETE = {
                 "job-id": "${{ job.check_run_id }}",
                 "deploy": "${{ inputs.deploy }}",
                 "pr-number": "${{ inputs.pr_number }}",
+                "repair": "${{ needs.cell.outputs.unwritten == 'shipmate-check-write-failed' }}",
                 **_APP,
             },
         },
@@ -1666,5 +1750,6 @@ def test_a_stages_complete_job_writes_its_own_stage_from_its_cells_result():
     `needs.cell.result == 'cancelled' ||` from it; drop `key` from `resnap`; drop `stage` from it;
     replace `key` with `waves-json: ${{ toJSON(fromJSON(inputs.level_projection)[inputs.key]) }}`;
     `wave-results` keyed `L0-W0`; drop `phase`; `continue-on-error: true` on the job; prefix
-    `by-wave` with `inputs.by_wave ||`; drop `needs.entry.outputs.by_wave ||` from it."""
+    `by-wave` with `inputs.by_wave ||`; drop `needs.entry.outputs.by_wave ||` from it; drop
+    `repair`; key `repair` on `needs.cell.result == 'success'`; compare `unwritten` `!= ''`."""
     assert workflow_jobs("stage.yml")["complete"] == STAGE_COMPLETE

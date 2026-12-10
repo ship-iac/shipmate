@@ -188,5 +188,6 @@ jobs:
           job-id: ${{ job.check_run_id }}
           deploy: ${{ inputs.deploy }}
           pr-number: ${{ inputs.pr_number }}
+          repair: ${{ needs.cell.outputs.unwritten == 'shipmate-check-write-failed' }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
