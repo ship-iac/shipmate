@@ -4035,7 +4035,9 @@ always passes one.
 
 After `detect` succeeds, the deploy's `summary` writes `success` only when
 every apply check `detect` bound reads completed `success` or `neutral` on
-the merged head, matched by id. It writes `failure` otherwise:
+the merged head, matched by id: `all <n> bound apply check(s) done`, or
+`nothing pending to apply` when `detect` bound none. It writes `failure`
+otherwise:
 
 - `deploy gate got no waves result; see the run`: the deploy workflow passed
   no `waves` job result to its `summary`; the engine's `deploy.yml` always
@@ -4043,7 +4045,7 @@ the merged head, matched by id. It writes `failure` otherwise:
 - `deploy gate got no readable apply check ids from detect; see the run`: the
   bound apply check ids, or their count, did not arrive from `detect`; the
   engine's `deploy.yml` always passes them.
-- `deploy incomplete (deploy env-level applies completed)`: the `waves` job
+- `deploy incomplete: its waves ended <result>; see the run`: the `waves` job
   ended `failure` or `cancelled`, so a cell failed or was cancelled; no apply
   check is read. Read the run's failed cells, then re-run the deploy's failed
   jobs.
@@ -4054,10 +4056,12 @@ the merged head, matched by id. It writes `failure` otherwise:
   run`: after one more read 3 s later, `<n>` bound checks are absent from the
   head or not completed `success` or `neutral`. The `summary` log line
   `bound apply checks not done: ...` names each, as `<id> absent` or
-  `<id> <name> <status>/<conclusion>`. `waves` succeeded, so every cell's
-  `save` completed its own apply checks: the listing did not show that write
-  yet, or the check changed after it. Re-run the deploy's `summary` job. A
-  check left `in_progress` with no run to write it follows
+  `<id> <name> <status>/<conclusion>`. The usual cause is lag: the listing did
+  not show a cell's `save` write yet. Re-run the deploy's `summary` job. If
+  it names the same ids, re-run the whole deploy, so `detect` binds those
+  checks again and its stages apply them: a stage or lane matrix that listed no
+  job row leaves its checks untouched while `waves` succeeds. A cell that
+  applied but whose check was not written follows
   [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
 - `deploy gate could not read the apply checks; see the run`: the head's App
   check listing could not be read whole. A warning in the `summary` log names
@@ -4066,9 +4070,11 @@ the merged head, matched by id. It writes `failure` otherwise:
   Re-run the deploy's `summary` job; past 50 pages on the merged head, see
   [A snapshot or deploy `detect` refused the check-run listing](#a-snapshot-or-deploy-detect-refused-the-check-run-listing).
 
-The `summary` leaves the merged head's gate as it was only when its gate step
-gets no head SHA, App id or App key, when its gate write fails, or when the job
-stops at its 15-minute timeout ([A lock job timed out](#a-lock-job-timed-out)).
+The `summary` leaves the merged head's gate as it was when its gate step gets
+no head SHA, App id or App key, when its gate write fails, when the job stops at
+its 15-minute timeout ([A lock job timed out](#a-lock-job-timed-out)), when it
+is cancelled in a full `shipmate-gate-<sha>` queue or with its run, or when its
+runner is lost.
 
 ### A merge deploy refused an apply check another run holds in progress
 

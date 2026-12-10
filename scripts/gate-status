@@ -172,13 +172,13 @@ def deploy_verdict(detect, waves, expected, count, read, sleep=sleep):
     if waves not in _JOB_RESULTS:
         return "failure", "deploy gate got no waves result; see the run"
     if waves in ("failure", "cancelled"):
-        return "failure", "deploy incomplete (deploy env-level applies completed)"
+        return "failure", f"deploy incomplete: its waves ended {waves}; see the run"
     ids = _bound_ids(expected, count)
     if ids is None:
         return "failure", "deploy gate got no readable apply check ids from detect; see the run"
     if ids:
         return _bound_verdict(ids, waves, read, sleep)
-    return "success", "all env-levels applied (deploy env-level applies completed)"
+    return "success", "nothing pending to apply"
 
 
 def _bound_ids(expected, count):
@@ -220,7 +220,7 @@ def _bound_verdict(ids, waves, read, sleep):
             f"deploy incomplete: {len(open_)} of {len(ids)} bound apply checks not done; "
             "see the run"
         )
-    return "success", "all env-levels applied (deploy env-level applies completed)"
+    return "success", f"all {len(ids)} bound apply check(s) done"
 
 
 def _not_done(ids, runs):

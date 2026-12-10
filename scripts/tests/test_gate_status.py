@@ -125,8 +125,8 @@ def _run(tmp_path, *args, env=ENV, **fakes):
     )
 
 
-_APPLIED = ("success", "all env-levels applied (deploy env-level applies completed)")
-_INCOMPLETE = ("failure", "deploy incomplete (deploy env-level applies completed)")
+_APPLIED = ("success", "all 1 bound apply check(s) done")
+_NOTHING = ("success", "nothing pending to apply")
 _NO_WAVES = ("failure", "deploy gate got no waves result; see the run")
 _NO_IDS = ("failure", "deploy gate got no readable apply check ids from detect; see the run")
 _UNREAD = ("failure", "deploy gate could not read the apply checks; see the run")
@@ -219,7 +219,7 @@ def test_skipped_waves_with_bound_checks_fail_without_a_read():
 @pytest.mark.parametrize("waves", ["success", "skipped"])
 def test_an_empty_deploy_greens_without_a_read(waves):
     """Mutation: read the checks before the empty-ids return -> one read."""
-    assert _verdict([], waves=waves, expected="[]", count="0") == (_APPLIED, 0, [])
+    assert _verdict([], waves=waves, expected="[]", count="0") == (_NOTHING, 0, [])
 
 
 @pytest.mark.parametrize("waves", ["failure", "cancelled"])
@@ -227,7 +227,7 @@ def test_an_empty_deploy_greens_without_a_read(waves):
 def test_failed_or_cancelled_waves_are_incomplete(waves, expected, count):
     """Mutation: drop the `failure`/`cancelled` branch -> every row greens."""
     assert _verdict([_check_row(1)], waves=waves, expected=expected, count=count) == (
-        _INCOMPLETE,
+        ("failure", f"deploy incomplete: its waves ended {waves}; see the run"),
         0,
         [],
     )
@@ -611,11 +611,11 @@ def test_newest_prints_the_newest_gate_state_and_run_id(tmp_path, page1, printed
         (("post", SHA, "success", "x" * 150), _status_argv("success", "x" * 140)),
         (
             ("deploy", SHA, "success", "skipped", "[]", "0"),
-            _status_argv("success", "all env-levels applied (deploy env-level applies completed)"),
+            _status_argv("success", "nothing pending to apply"),
         ),
         (
             ("deploy", SHA, "success", "cancelled", "[]", "0"),
-            _status_argv("failure", "deploy incomplete (deploy env-level applies completed)"),
+            _status_argv("failure", "deploy incomplete: its waves ended cancelled; see the run"),
         ),
     ],
 )
@@ -903,7 +903,7 @@ def test_deploy_reads_the_bound_checks_then_writes(tmp_path):
         0,
         "",
         "",
-        [CHECKS_ARGV, _status_argv("success", _APPLIED[1])],
+        [CHECKS_ARGV, _status_argv("success", "all 2 bound apply check(s) done")],
     )
 
 
@@ -2820,7 +2820,7 @@ _SECONDARY = (
 
 _DEPLOYED = [
     "gh",
-    *_status_argv("success", "all env-levels applied (deploy env-level applies completed)"),
+    *_status_argv("success", "nothing pending to apply"),
 ]
 _HOLD = ["gh", *_status_argv("failure", "the reason")]
 _PUBLISHING = ["gh", *_status_argv("pending", _hold_text(999))]

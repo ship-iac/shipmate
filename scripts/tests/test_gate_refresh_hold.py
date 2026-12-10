@@ -196,9 +196,7 @@ def test_mode_deploy_writes_the_verdict_over_the_bound_checks(tmp_path):
     """Mutation: drop `"$DEPLOY_COUNT"` from the `deploy` call -> the usage refusal, no POST."""
     proc, posted = _run_step(tmp_path, **_DEPLOY)
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert posted == [
-        _status_argv("success", "all env-levels applied (deploy env-level applies completed)")
-    ]
+    assert posted == [_status_argv("success", "all 1 bound apply check(s) done")]
 
 
 @bash_only
