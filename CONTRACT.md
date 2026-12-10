@@ -3557,9 +3557,10 @@ matches the merged configuration. A failed fetch, commit, diff, checkout or
 listing refuses with ``the deploy could not compare the merged configuration
 with the reviewed head: <step> failed (<why>). Re-run this deploy.`` A stack
 Terramate lists only because the base deleted a stack nested under it is
-passed over when every changed path lies in the deleted stack; when the merge
-changes any other path too, the parent of the deleted stack refuses although
-its own configuration did not change. Such a refusal names the parent and no
+passed over only when the merge diff is nothing but the deletion of nested
+stacks' own files; when the merge changes, adds or renames any other path too,
+the parent of the deleted stack refuses although its own configuration did not
+change. Such a refusal names the parent and no
 file of it changed in the merge ([`docs/troubleshooting.md`](docs/troubleshooting.md)
 §A deploy refused a cell whose merged configuration differs from its reviewed head).
 

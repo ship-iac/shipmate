@@ -4075,8 +4075,8 @@ the merged configuration. Open the pull request the message describes, review it
 plan, and apply it.
 
 A listed stack with no file of its own changed by the merge can be a false
-refusal: the base deleted a stack nested under it, and the merge also changed a
-path outside the deleted stack. Compare the merge with the reviewed head
+refusal: the base deleted a stack nested under it, and the merge diff is more
+than the deletion of nested stacks' own files. Compare the merge with the reviewed head
 (`git diff --name-status <sha> <merge sha>`); when no path under the listed stack
 outside the deleted one changed, its configuration did not change. The remedy
 is the same.

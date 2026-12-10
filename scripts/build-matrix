@@ -421,8 +421,8 @@ def config_changed_stacks(head, merge, pr_number):
       `_diff_records(head, merge)` (`_inside`), which catches a change Terramate omits, such as
       one an `ignore-change` trigger hides;
     - each stack Terramate lists, except one with a diff path under its directory when every
-      diff path of the merge lies in a stack of `head` that `merge` lacks: such a stack is
-      listed for a deleted nested stack alone.
+      record of the merge diff deletes (`D`) a file owned by a stack of `head` that `merge`
+      lacks: such a stack is listed for a deleted nested stack alone.
 
     A failed fetch, commit, diff, worktree or listing raises `SystemExit` with one `::error::`
     line naming the step."""
@@ -455,7 +455,10 @@ def config_changed_stacks(head, merge, pr_number):
     stacks = head_stacks | merge_stacks
     own = {s for s in stacks if any(_inside(p, s, stacks) for p in paths)}
     gone = head_stacks - merge_stacks
-    deletion = all(any(p.startswith(f"{g}/") for g in gone) for p in paths)
+    deletion = all(
+        status == "D" and any(_inside(old, g, head_stacks) for g in gone)
+        for status, old, _ in records
+    )
 
     def nested_only(stack):
         return deletion and any(stack == "." or p.startswith(f"{stack}/") for p in paths)

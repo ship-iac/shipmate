@@ -5154,3 +5154,48 @@ def test_config_changed_stacks_removes_the_first_worktree_when_the_second_fails(
         "fatal: no). Re-run this deploy."
     )
     assert calls == [*_CMP_ARGV[:5], ["rmtree", "/t/merge"], _CMP_REMOVE[0]]
+
+
+def test_config_changed_stacks_keeps_a_parent_whose_surviving_grandchild_lost_a_file(monkeypatch):
+    """`parent/child` is deleted, `parent/child/grand` survives and a module file under it is
+    deleted: a path a surviving stack owns is not the nested deletion, so `parent` is kept.
+    Composed records and listings.
+
+    Mutation: judge the deletion by directory prefix, not ownership -- `parent` dropped, red."""
+    records = [
+        ("D", "parent/child/main.tf", None),
+        ("D", "parent/child/grand/modules/m/main.tf", None),
+    ]
+    listings = _flat(
+        "parent\nparent/child\nparent/child/grand\n",
+        "parent\nparent/child/grand\n",
+        "parent\nparent/child/grand\n",
+    )
+    result, _ = _compare(monkeypatch, records, listings)
+    assert result == {"parent", "parent/child", "parent/child/grand"}
+
+
+def test_config_changed_stacks_keeps_a_parent_when_a_removed_stack_keeps_changed_files(
+    monkeypatch,
+):
+    """The base removed `parent/child/stack.tm.hcl` and changed `parent/child/main.tf`, a
+    directory `parent` sources: a changed file is not a deletion, so `parent` is kept.
+    Composed records and listings.
+
+    Mutation: drop the `D` status check -- `parent` dropped, red."""
+    records = [("D", "parent/child/stack.tm.hcl", None), ("M", "parent/child/main.tf", None)]
+    listings = _flat(_CMP_NESTED_HEAD, _CMP_NESTED_MERGE, _CMP_NESTED_CHANGED)
+    result, _ = _compare(monkeypatch, records, listings)
+    assert result == {"parent", "parent/child"}
+
+
+def test_config_changed_stacks_drops_the_root_stack_listed_for_a_deleted_nested_stack(
+    monkeypatch,
+):
+    """The base deleted `child`, nested under the root stack `.`, and nothing else; Terramate
+    lists `.`. Composed records and listings.
+
+    Mutation: drop the root branch of the under-path test -- `.` returned, red."""
+    records = [("D", "child/main.tf", None), ("D", "child/stack.tm.hcl", None)]
+    result, _ = _compare(monkeypatch, records, _flat(".\nchild\n", ".\n", ".\n"))
+    assert result == {"child"}
