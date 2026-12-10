@@ -510,11 +510,13 @@ run-name: >-
   && format('shipmate · {0} pr={1} ref={2} comment={3}', inputs.verb, inputs.pr_number, inputs.ref, inputs.comment_id)
   || format('shipmate · {0}', github.event_name == 'pull_request_target'
   && github.event.action == 'closed' && 'release'
+  || github.event_name == 'pull_request_target' && github.event.action == 'edited'
+  && !github.event.changes.base && 'edit'
   || github.event_name == 'pull_request_target' && 'plan'
   || github.event_name == 'issue_comment' && 'comment' || 'deploy') }}
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review, closed]
+    types: [opened, synchronize, reopened, edited, ready_for_review, closed]
   issue_comment:
     types: [created]
   push:

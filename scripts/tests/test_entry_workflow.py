@@ -7,7 +7,8 @@ hostile edit. That each route grants what its callee's jobs request is covered i
 `test_apply_stage_permission_capping.py`.
 """
 
-from _loader import ENGINE_CALL_SECRETS, workflow_yaml
+import pytest
+from _loader import ENGINE_CALL_SECRETS, evaluate, workflow_yaml
 
 RUNS_ON = "${{ inputs.runs_on }}"
 DISPATCH = "github.event_name == 'workflow_dispatch' && github.event.inputs.verb == "
@@ -27,7 +28,8 @@ def _input(name):
 #: Every job of `entry.yml`, whole, without `secrets` (compared to `ENGINE_CALL_SECRETS`).
 EXPECTED_JOBS = {
     "plan": {
-        "if": "(github.event_name == 'pull_request_target' && github.event.action != 'closed')"
+        "if": "(github.event_name == 'pull_request_target' && github.event.action != 'closed'"
+        " && (github.event.action != 'edited' || github.event.changes.base))"
         " || (github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'plan')",
         "concurrency": {
             "group": "plan-${{ github.event.pull_request.number"
@@ -122,6 +124,30 @@ def test_every_route_is_pinned_whole():
         for job_id, job in EXPECTED_JOBS.items()
     }
     assert jobs == expected
+
+
+@pytest.mark.parametrize(
+    ("event", "action", "base", "verb", "expected"),
+    [
+        ("pull_request_target", "edited", {"ref": {"from": "main"}}, "", True),
+        ("pull_request_target", "edited", None, "", False),
+        ("pull_request_target", "closed", None, "", False),
+        ("pull_request_target", "synchronize", None, "", True),
+        ("workflow_dispatch", "", None, "plan", True),
+    ],
+)
+def test_the_plan_route_takes_a_base_change_and_no_other_edit(event, action, base, verb, expected):
+    """A title or body edit starts no plan; a base-branch change re-plans. Mutations: drop the
+    `(github.event.action != 'edited' || github.event.changes.base)` arm -- the bare edit, red;
+    invert its `!=` to `==` -- `synchronize`, red."""
+    ctx = {
+        "github.event_name": event,
+        "github.event.action": action,
+        "github.event.changes.base": base,
+        "github.event.inputs.verb": verb,
+    }
+    cond = workflow_yaml("entry.yml")["jobs"]["plan"]["if"]
+    assert bool(evaluate(f"${{{{ {cond} }}}}", ctx)) is expected
 
 
 def test_the_call_interface_and_floor_are_pinned_whole():

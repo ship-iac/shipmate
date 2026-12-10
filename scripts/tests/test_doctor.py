@@ -9,7 +9,7 @@ import time
 import _shipmate
 import pytest
 from _detect_fixtures import forbid_shared_runner
-from _loader import ENGINE, SCRIPTS, jsonl, load_script
+from _loader import ENGINE, SCRIPTS, evaluate, jsonl, load_script
 from _shipmate import codeowners_rules, first_codeowners, load_workflow_text
 from test_env_config_yaml_fixtures import CANONICAL
 
@@ -3626,7 +3626,7 @@ def test_fork_trigger_probe_is_registered(monkeypatch):
 _UNPARSEABLE_WF = _SHIPMATE_WF.replace("  shipmate:\n", "  shipmate:\n    on: [ unbalanced\n", 1)
 _UNPARSEABLE_TEXT = (
     "`shipmate.yml` could not be parsed as YAML (expected ',' or ']', but got ':' "
-    "(line 48, column 9)): doctor skipped its checks."
+    "(line 50, column 9)): doctor skipped its checks."
 )
 
 
@@ -7317,9 +7317,14 @@ def test_a_failed_shared_read_fails_every_probe_that_asks(monkeypatch):
 
 _NO_CLOSED_TEXT = (
     "`shipmate.yml`'s `pull_request_target` types are not the published `opened`, "
-    "`synchronize`, `reopened`, `ready_for_review` and `closed`: no cell lock of a pull "
-    "request closed without merging is released. Set its `types:` to exactly those "
+    "`synchronize`, `reopened`, `edited`, `ready_for_review` and `closed`: no cell lock of a "
+    "pull request closed without merging is released. Set its `types:` to exactly those "
     "(docs/getting-started.md)."
+)
+_NO_EDITED_TEXT = (
+    "`shipmate.yml`'s `pull_request_target` types are not the published `opened`, "
+    "`synchronize`, `reopened`, `edited`, `ready_for_review` and `closed`: a retargeted pull "
+    "request is not re-planned. Set its `types:` to exactly those (docs/getting-started.md)."
 )
 _WF_NO_CLOSED = _SHIPMATE_WF.replace("ready_for_review, closed]", "ready_for_review]", 1)
 
@@ -7328,10 +7333,10 @@ def test_the_trigger_types_match_the_documented_workflow_file():
     """The fence's `pull_request_target` types, doctor's `PR_TARGET_TYPES` and this hand-written
     list are one list.
 
-    Mutations: drop `closed` from the fence's `types:`; drop `closed` from
-    `PR_TARGET_TYPES`."""
+    Mutations: drop `closed` or `edited` from the fence's `types:`; drop `closed` or `edited`
+    from `PR_TARGET_TYPES`."""
     documented = load_workflow_text(_documented_workflow_file())["on"]["pull_request_target"]
-    expected = ["opened", "synchronize", "reopened", "ready_for_review", "closed"]
+    expected = ["opened", "synchronize", "reopened", "edited", "ready_for_review", "closed"]
     assert documented["types"] == expected
     assert list(doctor.PR_TARGET_TYPES) == expected
 
@@ -7353,13 +7358,27 @@ def test_the_trigger_types_probe_reports_a_missing_closed():
     ]
 
 
+def test_the_trigger_types_probe_reports_a_missing_edited():
+    """A fence without `edited` starts no run when a pull request's base branch changes.
+
+    Mutation: drop `edited` from `PR_TARGET_TYPES` -- the fixture then matches the published
+    set and draws nothing, red."""
+    text = _SHIPMATE_WF.replace(
+        "reopened, edited, ready_for_review", "reopened, ready_for_review", 1
+    )
+    assert text != _SHIPMATE_WF
+    assert doctor._pr_target_types_finding(_doc(text), "shipmate.yml") == [
+        (doctor.WARNING, _NO_EDITED_TEXT)
+    ]
+
+
 def test_the_trigger_types_probe_reads_githubs_defaults_for_a_bare_trigger():
-    """`pull_request_target:` with no `types:` gets GitHub's three, so it loses
+    """`pull_request_target:` with no `types:` gets GitHub's three, so it loses `edited`,
     `ready_for_review` and `closed`.
 
     Mutation: read a missing `types:` as `PR_TARGET_TYPES` instead of GitHub's defaults."""
     text = _SHIPMATE_WF.replace(
-        "    types: [opened, synchronize, reopened, ready_for_review, closed]\n", "", 1
+        "    types: [opened, synchronize, reopened, edited, ready_for_review, closed]\n", "", 1
     )
     assert text != _SHIPMATE_WF
     assert doctor._pr_target_types_finding(_doc(text), "shipmate.yml") == [
@@ -7367,9 +7386,10 @@ def test_the_trigger_types_probe_reads_githubs_defaults_for_a_bare_trigger():
             doctor.WARNING,
             (
                 "`shipmate.yml`'s `pull_request_target` types are not the published `opened`, "
-                "`synchronize`, `reopened`, `ready_for_review` and `closed`: a draft marked "
-                "ready is not planned; no cell lock of a pull request closed without merging "
-                "is released. Set its `types:` to exactly those (docs/getting-started.md)."
+                "`synchronize`, `reopened`, `edited`, `ready_for_review` and `closed`: a "
+                "retargeted pull request is not re-planned; a draft marked ready is not planned; "
+                "no cell lock of a pull request closed without merging is released. Set its "
+                "`types:` to exactly those (docs/getting-started.md)."
             ),
         )
     ]
@@ -7416,6 +7436,17 @@ _OLD_RUN_NAME = (
     "  || github.event_name == 'push' && 'deploy'\n"
     "  || inputs.verb }}\n"
 )
+#: The `run-name` the published fence carried before an edit was titled apart from a plan.
+_UNSPLIT_RUN_NAME = (
+    "run-name: >-\n"
+    "  ${{ github.event_name == 'workflow_dispatch'\n"
+    "  && format('shipmate · {0} pr={1} ref={2} comment={3}', inputs.verb, inputs.pr_number,"
+    " inputs.ref, inputs.comment_id)\n"
+    "  || format('shipmate · {0}', github.event_name == 'pull_request_target'\n"
+    "  && github.event.action == 'closed' && 'release'\n"
+    "  || github.event_name == 'pull_request_target' && 'plan'\n"
+    "  || github.event_name == 'issue_comment' && 'comment' || 'deploy') }}\n"
+)
 
 
 def _with_run_name(block):
@@ -7432,10 +7463,31 @@ def test_the_published_run_name_draws_no_finding():
     assert doctor._run_name_finding(doc, "shipmate.yml") == []
 
 
-def test_the_old_run_name_is_reported():
-    """Mutation: compare only that a `run-name` is present -- red."""
-    doc = _doc(_with_run_name(_OLD_RUN_NAME))
+@pytest.mark.parametrize("block", [_OLD_RUN_NAME, _UNSPLIT_RUN_NAME])
+def test_the_old_run_name_is_reported(block):
+    """Mutations: compare only that a `run-name` is present -- red; restore the unsplit
+    `RUN_NAME` -- its row, red."""
+    doc = _doc(_with_run_name(block))
     assert doctor._run_name_finding(doc, "shipmate.yml") == [(doctor.WARNING, _RUN_NAME_TEXT)]
+
+
+@pytest.mark.parametrize(
+    ("base", "title"), [(None, "shipmate · edit"), ({"ref": {"from": "main"}}, "shipmate · plan")]
+)
+def test_the_published_run_name_titles_an_edit_apart_from_a_base_change(base, title):
+    """A title or body edit starts a run no route takes; a base change starts a plan. Mutation:
+    delete the `'edit'` clause from the fence -- the bare edit titled `plan`, red."""
+    run_name = load_workflow_text(_documented_workflow_file())["run-name"]
+    ctx = {
+        "github.event_name": "pull_request_target",
+        "github.event.action": "edited",
+        "github.event.changes.base": base,
+        "inputs.verb": "",
+        "inputs.pr_number": "",
+        "inputs.ref": "",
+        "inputs.comment_id": "",
+    }
+    assert evaluate(run_name, ctx) == title
 
 
 def test_a_missing_run_name_is_reported():
@@ -7463,6 +7515,8 @@ def test_a_refolded_run_name_draws_no_finding():
         " inputs.ref, inputs.comment_id)\n"
         "  || format('shipmate · {0}', github.event_name == 'pull_request_target' &&\n"
         "  github.event.action == 'closed' && 'release' || github.event_name ==\n"
+        "  'pull_request_target' &&   github.event.action == 'edited'\n"
+        "  && !github.event.changes.base && 'edit' || github.event_name ==\n"
         "  'pull_request_target' && 'plan' || github.event_name == 'issue_comment' &&\n"
         "  'comment' || 'deploy') }}\"\n"
     )

@@ -1535,6 +1535,7 @@ PR_TARGET_TYPES = {
     "opened": "an opened pull request is not planned",
     "synchronize": "a push to a pull request is not planned",
     "reopened": "a reopened pull request is not planned",
+    "edited": "a retargeted pull request is not re-planned",
     "ready_for_review": "a draft marked ready is not planned",
     "closed": "no cell lock of a pull request closed without merging is released",
 }
@@ -1582,6 +1583,8 @@ RUN_NAME = (
     "inputs.pr_number, inputs.ref, inputs.comment_id) "
     f"|| format('shipmate {_DOT} {{0}}', github.event_name == 'pull_request_target' "
     "&& github.event.action == 'closed' && 'release' "
+    "|| github.event_name == 'pull_request_target' && github.event.action == 'edited' "
+    "&& !github.event.changes.base && 'edit' "
     "|| github.event_name == 'pull_request_target' && 'plan' "
     "|| github.event_name == 'issue_comment' && 'comment' || 'deploy') }}"
 )
