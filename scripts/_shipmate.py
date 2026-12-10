@@ -180,7 +180,7 @@ def api_argv(args):
         raise SystemExit(
             f"gh api argv already sets X-GitHub-Api-Version, which run adds: {' '.join(args)}"
         )
-    if args[2] == "graphql":
+    if args[2:3] == ["graphql"]:
         return list(args)
     return [*args, "-H", f"X-GitHub-Api-Version: {API_VERSION}"]
 

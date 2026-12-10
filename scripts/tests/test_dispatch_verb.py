@@ -9,6 +9,7 @@ from unittest.mock import patch
 import pytest
 from _loader import (
     ACTIONS,
+    API_VERSION_ARGS,
     action_yaml,
     bash_only,
     fail_script,
@@ -886,12 +887,15 @@ def _answering_stub(answer, reply_exit=0):
     """A gh stub that answers the dispatch call with `answer` on stdout and a warning on stderr,
     records each call's token and argv, saves the reply's body and the run id handed to
     `reply-comment`, and exits `reply_exit` on the reply call. The dispatch call is the one
-    whose API path argument is a dispatches path."""
+    whose API path argument is a dispatches path. A dispatch without `API_VERSION_ARGS` gets
+    an empty answer, as GitHub's 204 under the older version."""
+    version = " ".join(API_VERSION_ARGS)
     return (
         "#!/bin/bash\nprintf 'token=%s\\n' \"$GH_TOKEN\" >> argv.txt\n"
         "printf '%s\\n' \"$@\" >> argv.txt\n"
         'for a in "$@"; do if [[ "$a" == repos/*/actions/workflows/*/dispatches ]]; then\n'
         "  echo 'warning: gh noise on a successful call' >&2\n"
+        f'  [[ " $* " == *" {version} "* ]] || exit 0\n'
         f"  cat <<'ANSWER'\n{answer}\nANSWER\n"
         "  exit 0\nfi; done\n"
         "printf '%s' \"${SHIPMATE_REPLY_RUN_ID-}\" > run_id.txt\n"
@@ -910,6 +914,27 @@ _STARTED_ANSWER = (
     '"html_url":"https://github.com/org/repo/actions/runs/1) [x](https://evil.example"}'
 )
 _STARTED_URL = "https://github.com/org/repo/actions/runs/38481239914"
+
+
+@bash_only
+def test_the_dispatch_post_carries_the_api_version(tmp_path):
+    """Version 2026-03-10 answers a dispatch with the started run's details; the older default
+    answers an empty 204, and the unlock reply loses its run link. Mutation: send `args` instead
+    of `api_argv(args)` in `_shipmate.run` -- the header lines are gone."""
+    result, argv = _run_dispatch(tmp_path, verb="plan")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert argv == "".join(
+        f"{a}\n"
+        for a in [
+            "api",
+            "-X",
+            "POST",
+            "repos/org/repo/actions/workflows/shipmate.yml/dispatches",
+            "--input",
+            "-",
+            *API_VERSION_ARGS,
+        ]
+    )
 
 
 @bash_only

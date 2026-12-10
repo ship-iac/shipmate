@@ -268,6 +268,7 @@ def test_run_hands_env_to_the_child(monkeypatch):
         ),
         (["git", "fetch", "origin"], ["git", "fetch", "origin"]),
         (("gh", "api", "repos/o/r"), ["gh", "api", "repos/o/r", *API_VERSION_ARGS]),
+        (["gh", "api"], ["gh", "api", *API_VERSION_ARGS]),
     ],
     ids=[
         "rest",
@@ -279,12 +280,14 @@ def test_run_hands_env_to_the_child(monkeypatch):
         "gh-run",
         "git",
         "tuple",
+        "bare",
     ],
 )
 def test_api_argv_pins_the_rest_version_on_gh_api_calls_only(args, sent):
     """Mutations, each run: drop the injection -- the REST rows; inject on `graphql` too -- the
     graphql rows; insert after `api` -- the REST rows; inject on every `gh` argv -- `gh-run`;
-    compare `args[:2]` without `list` -- `tuple`."""
+    compare `args[:2]` without `list` -- `tuple`; read `args[2]` for `graphql` -- `bare` raises
+    IndexError."""
     assert _shipmate.api_argv(args) == sent
 
 
