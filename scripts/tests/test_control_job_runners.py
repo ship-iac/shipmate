@@ -3,10 +3,12 @@
 Jobs that run `terramate` or `tofu`, `plan.yml`'s `summary` and `comment-ops.yml`'s `ops` (both
 parse YAML), and every `drift.yml` job take the consumer's `runs_on:` input. `drift.yml`'s `issues`
 runs neither tool and parses no YAML; it follows the file's one runner by choice. `apply-run.yml`'s
-`lock`, `release.yml`'s `release` and `stage.yml`'s `entry` when it acquires the locks run neither
-either, but take the input because their API calls grow with the cell count and an `ubuntu-slim`
-job stops at 15 minutes; `deploy.yml`'s `replan`
-takes it for the same reason, its calls growing with the open pull requests. The other control
+`lock` and `release.yml`'s `release` run neither either, but take the input because their API
+calls grow with the cell count and an `ubuntu-slim` job stops at 15 minutes; `deploy.yml`'s `replan`
+takes it for the same reason, its calls growing with the open pull requests. `stage.yml`'s
+`entry` runs neither and takes it on every stage, because it sits on the stage-to-stage critical
+path, where the slim image's pickup and run time varied, and an acquiring `entry`'s calls grow
+with the cell count. The other control
 jobs take the 1-CPU `ubuntu-slim` image. `deploy.yml`'s `warm` saves the provider and OpenTofu
 cache entries the cells restore, whose keys carry the runner's OS and architecture, so it takes the
 cells' runner, as `cell.yml`'s `save` does for the state entry `apply` restores.
@@ -26,13 +28,9 @@ from _loader import WORKFLOWS, workflow_yaml
 SLIM = "ubuntu-slim"
 LATEST = "ubuntu-latest"
 INPUT = "${{ inputs.runs_on }}"
-#: An entry that acquires the run's locks takes the consumer's runner, as `lock` does.
-ACQUIRING = (
-    "${{ inputs.lock != '' && inputs.lock != 'lock-job' && inputs.runs_on || 'ubuntu-slim' }}"
-)
 
 EXPECTED = {
-    ("stage.yml", "entry"): ACQUIRING,
+    ("stage.yml", "entry"): INPUT,
     ("stage.yml", "complete"): SLIM,
     ("cell.yml", "apply"): INPUT,
     ("cell.yml", "save"): INPUT,

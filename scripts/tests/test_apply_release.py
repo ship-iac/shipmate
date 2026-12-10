@@ -238,11 +238,11 @@ _ONE_STAGE = "${{ !inputs.first && inputs.key || '' }}"
 #: `stage.yml`'s whole `entry` job, hand-written. It has no `if:`: every stage, each lane's first
 #: included, pre-flights, snapshots and releases itself. `releasing` overrides `mark`'s `refused`
 #: just before the release, which selects `key` from the raw `by_wave` by exact name: an
-#: expression lookup folds case. A first stage handed a JSON `lock` acquires the run's locks
-#: before the guard, on the consumer's runner, and only it, or a refused handoff, writes `refusal`.
+#: expression lookup folds case. Every stage's `entry` takes the consumer's runner. A first stage
+#: handed a JSON `lock` acquires the run's locks before the guard, and only it, or a refused
+#: handoff, writes `refusal`.
 STAGE_ENTRY = {
-    "runs-on": "${{ inputs.lock != '' && inputs.lock != 'lock-job' && inputs.runs_on"
-    " || 'ubuntu-slim' }}",
+    "runs-on": "${{ inputs.runs_on }}",
     "timeout-minutes": 30,
     "permissions": {"actions": "read", "checks": "read"},
     "environment": ENGINE_ENVIRONMENT,

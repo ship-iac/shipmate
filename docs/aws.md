@@ -270,9 +270,8 @@ engine job but nineteen:
 - `drift.yml`: `detect`, `drift` and `issues`.
 - `apply-run.yml` and `deploy.yml`: `detect`, each apply cell's `apply` and
   `save` jobs in `cell.yml`, which `stage.yml` calls with the
-  `runs_on` both pass through `waves.yml` and `lane.yml` (`apply.yml` passes it to `apply-run.yml`), `lock` in `apply-run.yml`, lane 0's first `entry` in `stage.yml` when it acquires a
-  one-lane run's locks (every other `entry` runs on `ubuntu-slim`), and `warm` and `replan` in
-  `deploy.yml`.
+  `runs_on` both pass through `waves.yml` and `lane.yml` (`apply.yml` passes it to `apply-run.yml`), `lock` in `apply-run.yml`, every stage's `entry` in `stage.yml`, and `warm` and
+  `replan` in `deploy.yml`.
 - `unlock.yml`: `detect` and `unlock`.
 - `comment-ops.yml`: `ops`.
 - `release.yml`: `release`.
@@ -284,12 +283,15 @@ The input does not reach nineteen jobs, which run on `ubuntu-slim` and run neith
 `complete` in `stage.yml`; and
 `guard` and `result` in `unlock.yml`.
 
-`issues` in `drift.yml`, `lock` in `apply-run.yml`, an acquiring `entry` in `stage.yml`,
+`issues` in `drift.yml`, `lock` in `apply-run.yml`, `entry` in `stage.yml`,
 `release` in `release.yml` and `replan` in `deploy.yml` run neither tool too, yet stay on the `runs_on` runner because an `ubuntu-slim`
 job stops at 15 minutes and their work is not fixed: that of `issues` grows with
 the sweep's drifted cells and with the repository's open drift Issues, that of
 `lock` and an acquiring `entry` with the cells the apply runs, that of `release` with the cells the
-pull request holds locked, and that of `replan` with the open pull requests.
+pull request holds locked, and that of `replan` with the open pull requests. `entry` also sits
+on the critical path between one stage and the next, where the `ubuntu-slim` image's pickup and
+run time varied from 11 to 67 s per `entry`. Each stage therefore bills one `entry` job on the
+`runs_on` runner besides its cells.
 
 The `shipmate.yml` fence in [`getting-started.md`](getting-started.md) §The
 workflow file sets the label once, as `runs_on: ubuntu-26.04-arm` on the

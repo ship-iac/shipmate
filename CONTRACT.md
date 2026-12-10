@@ -4053,11 +4053,9 @@ App key and why a pull request's own code cannot reach it.
   `defer`, `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters` and `summary`, `deploy.yml`'s `summary`,
   `stage.yml`'s `complete`, and `unlock.yml`'s
   `guard` and `result`. `docs/aws.md` §Runner choice lists the jobs per workflow.
-  `stage.yml`'s `entry` runs on `ubuntu-slim` too, except lane 0's first `entry` when it
-  acquires a one-lane run's locks, which takes `runs_on`. A
-  `runs_on` label the account lacks leaves the jobs that take `runs_on` waiting
+  A `runs_on` label the account lacks leaves the jobs that take `runs_on` waiting
   for a runner. An account that cannot use `ubuntu-slim` leaves the nineteen
-  `ubuntu-slim` jobs, and every `entry` that acquires no locks, waiting for a runner.
+  `ubuntu-slim` jobs waiting for a runner.
 - PyYAML is the scripts' one third-party dependency; they parse the config
   and workflow files with it. Before the first step that parses YAML, the
   engine's `python-yaml` action checks that `python3` imports it and, when it
