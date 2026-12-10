@@ -781,7 +781,6 @@ def test_a_dispatch_sends_the_exact_body(tmp_path):
     assert json.loads((tmp_path / "dispatch.json").read_text(encoding="utf-8")) == {
         "ref": "main",
         "inputs": {"verb": "auto", "ref": HEAD_SHA, "pr_number": "42"},
-        "return_run_details": True,
     }
 
 

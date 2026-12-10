@@ -8,6 +8,7 @@ import sys
 import _shipmate
 import pytest
 from _loader import (
+    API_VERSION_ARGS,
     ENGINE,
     ENGINE_ENVIRONMENT,
     SCRIPTS,
@@ -937,14 +938,15 @@ def test_a_wrong_argument_list_refuses(argv):
     )
 
 
-#: `apply-complete list`'s one gh call, whole.
-LIST_ARGV = [
+#: `apply-complete list`'s one gh call, whole, as the script names it and as `gh` receives it.
+_LIST = [
     "api",
     "--paginate",
     "--jq",
     ".jobs[]",
     "repos/acme/demo/actions/runs/999/jobs?filter=all&per_page=100",
 ]
+LIST_ARGV = [*_LIST, *API_VERSION_ARGS]
 LIST_CMD = (
     "command failed (1): gh api --paginate --jq .jobs[] "
     "repos/acme/demo/actions/runs/999/jobs?filter=all&per_page=100"
@@ -972,7 +974,7 @@ def test_list_jobs_bounds_the_listing_per_page(monkeypatch, capsys):
     double = _JobsRun()
     monkeypatch.setattr(apply_complete, "run", double)
     apply_complete.list_jobs()
-    argv = ["gh", *LIST_ARGV]
+    argv = ["gh", *_LIST]
     assert double.calls == [(argv, None)]
     assert _shipmate.gh_timeout(argv) == 900
     assert capsys.readouterr().out == '{"id": 1}\n'

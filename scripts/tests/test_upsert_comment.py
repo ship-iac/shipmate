@@ -9,6 +9,7 @@ import sys
 import pytest
 from _loader import (
     ACTIONS,
+    API_VERSION_ARGS,
     SCRIPTS,
     bash_only,
     load_script,
@@ -138,13 +139,9 @@ def _upsert(
     return 0, calls
 
 
-def _patch_of(cid, body):
-    """A PATCH of comment `cid` with `body`, as the argv after `gh`."""
-    return ["api", "-X", "PATCH", f"repos/o/r/issues/comments/{cid}", "-F", f"body=@{body}"]
-
-
 def _patch(cid, tmp_path):
-    return ["gh", *_patch_of(cid, tmp_path / "comment.md")]
+    body = tmp_path / "comment.md"
+    return ["gh", "api", "-X", "PATCH", f"repos/o/r/issues/comments/{cid}", "-F", f"body=@{body}"]
 
 
 def _post(tmp_path):
@@ -839,12 +836,25 @@ def test_a_listing_that_fails_after_printing_a_match_writes_nothing(tmp_path):
     assert calls == [_LIST]
 
 
-#: The listing each caller step makes, as the argv after `gh`.
-_LIST = LIST_ARGV[1:]
+#: The listing each caller step makes, as the argv after `gh` that `gh` receives.
+_LIST = [*LIST_ARGV[1:], *API_VERSION_ARGS]
 
 
 def _post_of(body):
-    return ["api", "repos/o/r/issues/7/comments", "-F", f"body=@{body}"]
+    return ["api", "repos/o/r/issues/7/comments", "-F", f"body=@{body}", *API_VERSION_ARGS]
+
+
+def _patch_of(cid, body):
+    """A PATCH of comment `cid` with `body`, as the argv after `gh` that `gh` receives."""
+    return [
+        "api",
+        "-X",
+        "PATCH",
+        f"repos/o/r/issues/comments/{cid}",
+        "-F",
+        f"body=@{body}",
+        *API_VERSION_ARGS,
+    ]
 
 
 #: The `--new` visibility read and minimize of `_head(5, ...)`'s comment, as the argv after `gh`.
@@ -863,7 +873,7 @@ _SUMMARY_SKIPPED = (
 )
 _SHA = "a" * 40
 #: The pull request head read every writing mode makes after the comment listing.
-_PULLS = ["api", "repos/o/r/pulls/7"]
+_PULLS = ["api", "repos/o/r/pulls/7", *API_VERSION_ARGS]
 _DEGRADED = (
     "::warning::the plan comment does not say why the gate is held; the gate description says it\n"
 )

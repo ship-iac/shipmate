@@ -26,6 +26,7 @@ import re
 
 from _loader import (
     ACTIONS,
+    API_VERSION_ARGS,
     ENGINE,
     action_yaml,
     bash_only,
@@ -366,6 +367,7 @@ def test_scan_step_writes_the_listing_to_the_file_the_render_step_reads(tmp_path
             f"repos/acme/demo/commits/{_HEAD}/check-runs?filter=all&per_page=100",
             "--jq",
             _SCAN_JQ,
+            *API_VERSION_ARGS,
         ]
     ]
     assert checks == _SCAN_LISTING
@@ -677,7 +679,11 @@ def _run_strict(tmp_path, listing, checks_rc=0):
     return proc, calls, sleeps.read_text(encoding="utf-8").splitlines() if sleeps.exists() else []
 
 
-_COUNTED = ["api", f"repos/acme/demo/commits/{_HEAD}/check-runs?filter=all&per_page=100&page=1"]
+_COUNTED = [
+    "api",
+    f"repos/acme/demo/commits/{_HEAD}/check-runs?filter=all&per_page=100&page=1",
+    *API_VERSION_ARGS,
+]
 _CHECK = "shipmate / apply / dev / a"
 _MISS = "::notice::summary posts the result comment: "
 

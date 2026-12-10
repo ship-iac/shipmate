@@ -166,6 +166,25 @@ def _past_deadline(wait):
     return _deadline is not None and clock() + wait > _deadline
 
 
+#: The REST API version every `gh api` REST call pins; GraphQL ignores it.
+API_VERSION = "2026-03-10"
+
+
+def api_argv(args):
+    """A new argv: `args` with `-H X-GitHub-Api-Version: API_VERSION` appended when it is a
+    `gh api` REST call, else a copy unchanged. Refuses an argv that already sets the version,
+    since `run` adds it."""
+    if list(args[:2]) != ["gh", "api"]:
+        return list(args)
+    if any(a.lower().startswith("x-github-api-version") for a in args):
+        raise SystemExit(
+            f"gh api argv already sets X-GitHub-Api-Version, which run adds: {' '.join(args)}"
+        )
+    if args[2] == "graphql":
+        return list(args)
+    return [*args, "-H", f"X-GitHub-Api-Version: {API_VERSION}"]
+
+
 def gh_timeout(args, timeout=None):
     """The seconds `run` gives `args`: None unless it is a `gh` call. Otherwise `timeout`
     when given, else `GH_TIMEOUT`, plus `PAGE_TIMEOUT` per page up to `PAGINATE_PAGES` for a
@@ -188,6 +207,9 @@ class GhTimeout(SystemExit):
 def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
     r"""Run a `gh`, `git` or `terramate` invocation, returning stdout, decoded unless `text` is
     False; raise on a nonzero exit.
+
+    A `gh api` REST call is sent with the `API_VERSION` header (`api_argv`); failures name
+    `args` as given.
 
     A `gh` call is killed at `gh_timeout(args, timeout)` seconds and raises `GhTimeout`; with
     no time left before the ambient deadline it is not started and raises a plain `SystemExit`.
@@ -216,7 +238,7 @@ def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
         # args is a code-controlled gh/git/terramate argv run with shell=False, so no value in
         # it is shell-parsed. Values bound into a path are validated where they enter the script.
         p = subprocess.run(  # noqa: S603
-            args,
+            api_argv(args),
             capture_output=True,
             input=None if stdin is None else stdin.encode("utf-8"),
             env=env,

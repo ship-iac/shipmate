@@ -61,14 +61,13 @@ def test_plan_body_is_the_dispatch_ref_the_verb_the_pr_number_and_the_comment():
     what the run claims, so a second run of one comment plans nothing.
 
     Mutations: drop the `verb` key; add `ref` or `environment` to the plan inputs; swap the
-    top-level ref for the head SHA; drop `return_run_details`, which every body carries so the
-    API answers with the started run's id; drop the `comment_id` key.
+    top-level ref for the head SHA; add `return_run_details`, which API version 2026-03-10
+    removed; drop the `comment_id` key.
     """
     body = _build_dispatch_body("plan", environment="dev-eu")
     assert body == {
         "ref": "main",
         "inputs": {"verb": "plan", "pr_number": "42", "comment_id": "77"},
-        "return_run_details": True,
     }, f"plan body must carry the verb, the PR number and the comment, on the dispatch ref: {body}"
 
 
@@ -78,7 +77,6 @@ def test_the_replan_body_carries_no_comment_id():
     assert _build_dispatch_body("plan", comment="") == {
         "ref": "main",
         "inputs": {"verb": "plan", "pr_number": "42"},
-        "return_run_details": True,
     }
 
 
@@ -88,7 +86,6 @@ def test_the_auto_body_carries_no_comment_id():
     assert _build_dispatch_body("auto", comment="") == {
         "ref": "main",
         "inputs": {"verb": "auto", "ref": "abc123def456", "pr_number": "42"},
-        "return_run_details": True,
     }
 
 
@@ -118,19 +115,18 @@ def test_apply_body_omits_the_environment_when_it_is_empty():
     which `apply.yml` reads as `inputs.environment == ''` and runs as the bare form.
 
     Mutations: drop the `if os.environ.get("ENVIRONMENT")` guard -- the body carries an empty
-    `environment`, red; drop `return_run_details`; drop the `comment_id` key.
+    `environment`, red; add `return_run_details`; drop the `comment_id` key.
     """
     assert _build_dispatch_body("apply") == {
         "ref": "main",
         "inputs": {"verb": "apply", "ref": "abc123def456", "pr_number": "42", "comment_id": "77"},
-        "return_run_details": True,
     }
 
 
 def test_apply_body_carries_the_environment_when_it_is_set():
     """A targeted `shipmate apply dev-eu` sends {verb, ref, pr_number, environment, comment_id}.
 
-    Mutations: drop the environment key entirely; drop `return_run_details`.
+    Mutations: drop the environment key entirely; add `return_run_details`.
     """
     assert _build_dispatch_body("apply", environment="dev-eu") == {
         "ref": "main",
@@ -141,7 +137,6 @@ def test_apply_body_carries_the_environment_when_it_is_set():
             "environment": "dev-eu",
             "comment_id": "77",
         },
-        "return_run_details": True,
     }
 
 
@@ -152,7 +147,7 @@ def test_unlock_body_is_the_verb_the_ref_the_environment_and_the_comment():
     `comment_id` is where the unlock run marks the command started.
 
     Mutations: add `pr_number` to the unlock branch; drop `verb`, and the dispatched run
-    matches no job's `if:` and unlocks nothing while reporting success; drop
+    matches no job's `if:` and unlocks nothing while reporting success; add
     `return_run_details`; drop the `comment_id` key.
     """
     assert _build_dispatch_body("unlock", environment="dev-eu") == {
@@ -163,7 +158,6 @@ def test_unlock_body_is_the_verb_the_ref_the_environment_and_the_comment():
             "environment": "dev-eu",
             "comment_id": "77",
         },
-        "return_run_details": True,
     }
 
 
@@ -534,17 +528,14 @@ _STDIN_SAVING_STUB = _on_dispatch_call(
         (
             "plan",
             "dev-eu",
-            (
-                '{"ref": "main", "inputs": {"verb": "plan", "pr_number": "42", '
-                '"comment_id": "77"}, "return_run_details": true}'
-            ),
+            '{"ref": "main", "inputs": {"verb": "plan", "pr_number": "42", "comment_id": "77"}}',
         ),
         (
             "apply",
             "",
             (
                 '{"ref": "main", "inputs": {"verb": "apply", "ref": "abc123", "pr_number": "42", '
-                '"comment_id": "77"}, "return_run_details": true}'
+                '"comment_id": "77"}}'
             ),
         ),
         (
@@ -552,7 +543,7 @@ _STDIN_SAVING_STUB = _on_dispatch_call(
             "dev-eu",
             (
                 '{"ref": "main", "inputs": {"verb": "apply", "ref": "abc123", "pr_number": "42", '
-                '"environment": "dev-eu", "comment_id": "77"}, "return_run_details": true}'
+                '"environment": "dev-eu", "comment_id": "77"}}'
             ),
         ),
         (
@@ -560,7 +551,7 @@ _STDIN_SAVING_STUB = _on_dispatch_call(
             "dev-eu",
             (
                 '{"ref": "main", "inputs": {"verb": "unlock", "ref": "abc123", '
-                '"environment": "dev-eu", "comment_id": "77"}, "return_run_details": true}'
+                '"environment": "dev-eu", "comment_id": "77"}}'
             ),
         ),
     ],
@@ -910,7 +901,7 @@ def _answering_stub(answer, reply_exit=0):
     )
 
 
-#: The answer probed on 2026-10-14 (`return_run_details=true` answers 200 with
+#: The answer probed on 2026-10-14 (API version 2026-03-10 answers 200 with
 #: `workflow_run_id`, `run_url` and `html_url`), with an `html_url` that is not the engine-built
 #: link and would break out of a markdown link if pasted.
 _STARTED_ANSWER = (

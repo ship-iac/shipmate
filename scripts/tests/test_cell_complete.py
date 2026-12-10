@@ -16,6 +16,7 @@ import os
 import _shipmate
 import pytest
 from _loader import (
+    API_VERSION_ARGS,
     ENGINE,
     action_steps,
     action_yaml,
@@ -327,7 +328,7 @@ def test_the_action_steps_fail_on_refused_ids_and_flag_a_failed_write(tmp_path, 
     )
     assert (failed.returncode, calls, output.read_text(encoding="utf-8")) == (
         0,
-        [["api", "repos/acme/demo/check-runs/11"]],
+        [["api", "repos/acme/demo/check-runs/11", *API_VERSION_ARGS]],
         "unwritten=shipmate-check-write-failed\n",
     ), failed.stderr
 

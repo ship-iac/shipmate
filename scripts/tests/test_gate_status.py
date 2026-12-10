@@ -17,7 +17,7 @@ import pathlib
 import _shipmate
 import pytest
 from _detect_fixtures import autoplans_read, listed_autoplan
-from _loader import GATE_USER, SCRIPTS, bash_only, load_script, run_with_gate_gh
+from _loader import API_VERSION_ARGS, GATE_USER, SCRIPTS, bash_only, load_script, run_with_gate_gh
 
 gs = load_script("gate-status")
 
@@ -69,23 +69,35 @@ def _status_argv(state, description):
         f"description={description}",
         "-f",
         f"target_url={RUN_URL}",
+        *API_VERSION_ARGS,
     ]
 
 
-#: `refresh`'s counted check-run listing: one page, read whole.
-CHECKS_ARGV = [
+#: `refresh`'s counted check-run listing: one page, read whole, as the script names it and as
+#: `gh` receives it.
+_CHECKS_READ = [
     "api",
     f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page=1",
 ]
-STATUSES_ARGV = [
+CHECKS_ARGV = [*_CHECKS_READ, *API_VERSION_ARGS]
+_STATUSES_READ = [
     "api",
     "--paginate",
     f"repos/acme/demo/commits/{SHA}/statuses?per_page=100",
     "--jq",
     ".[] | {context, state, description, target_url, id, creator: .creator.id}",
 ]
+STATUSES_ARGV = [*_STATUSES_READ, *API_VERSION_ARGS]
 #: The App bot user lookup, hand-written: `[` and `]` percent-encoded in the path.
-USER_ARGV = ["api", "users/shipmate-test%5Bbot%5D"]
+USER_ARGV = ["api", "users/shipmate-test%5Bbot%5D", *API_VERSION_ARGS]
+
+
+def _called(sent):
+    """The argv the script hands `run`: `sent`, what `gh` receives, less the version header."""
+    assert sent[-2:] == API_VERSION_ARGS
+    return ["gh", *sent[:-2]]
+
+
 GREEN = _status_argv("success", "all applies complete, nothing left to apply")
 
 
@@ -357,7 +369,7 @@ def test_refresh_fails_when_the_check_listing_fails(tmp_path):
         1,
         "",
         (
-            f"::warning::command failed (1): gh {' '.join(CHECKS_ARGV)}\n"
+            f"::warning::command failed (1): gh {' '.join(_CHECKS_READ)}\n"
             f"::error::the check-run listing on {SHA} is incomplete\n"
         ),
         [CHECKS_ARGV],
@@ -434,7 +446,7 @@ def test_refresh_reads_again_a_listing_whose_count_grew_between_pages(in_process
         monkeypatch, [[(full, 100), (extra, 101)], [(full, 101), (extra, 101)]]
     )
     gs.refresh(SHA)
-    assert (listed, other) == (_page_paths(1, 2, 1, 2), [_USER, _READ, ["gh", *GREEN]])
+    assert (listed, other) == (_page_paths(1, 2, 1, 2), [_USER, _READ, _called(GREEN)])
 
 
 def test_refresh_refuses_a_listing_still_moving_after_two_more_reads(in_process, monkeypatch):
@@ -484,7 +496,7 @@ def test_refresh_reads_again_a_listing_that_repeated_a_row(in_process, monkeypat
         monkeypatch, [[(full, 101), ([full[0]], 101)], [(full, 101), (last, 101)]]
     )
     gs.refresh(SHA)
-    assert (listed, other) == (_page_paths(1, 2, 1, 2), [_USER, _READ, ["gh", *GREEN]])
+    assert (listed, other) == (_page_paths(1, 2, 1, 2), [_USER, _READ, _called(GREEN)])
 
 
 def test_refresh_reads_past_ten_pages_of_app_checks(in_process, monkeypatch):
@@ -494,7 +506,7 @@ def test_refresh_reads_past_ten_pages_of_app_checks(in_process, monkeypatch):
     read = [(rows[i : i + 100], 1050) for i in range(0, 1050, 100)]
     listed, other = _paged_refresh(monkeypatch, [read])
     gs.refresh(SHA)
-    assert (listed, other) == (_page_paths(*range(1, 12)), [_USER, _READ, ["gh", *GREEN]])
+    assert (listed, other) == (_page_paths(*range(1, 12)), [_USER, _READ, _called(GREEN)])
 
 
 @pytest.mark.parametrize("app_id", ["", "42a", "0"])
@@ -526,7 +538,7 @@ def test_refresh_reads_4999_app_checks_and_refuses_5000(in_process, monkeypatch,
     listed, other = _paged_refresh(monkeypatch, [read])
     if count == 4999:
         gs.refresh(SHA)
-        assert (listed, other) == (_page_paths(*range(1, 51)), [_USER, _READ, ["gh", *GREEN]])
+        assert (listed, other) == (_page_paths(*range(1, 51)), [_USER, _READ, _called(GREEN)])
         return
     with pytest.raises(SystemExit) as exc:
         gs.refresh(SHA)
@@ -772,7 +784,7 @@ def test_refuse_newer_fails_when_the_statuses_listing_fails(tmp_path):
     assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
         1,
         "",
-        f"::error::command failed (1): gh {' '.join(STATUSES_ARGV)}\n",
+        f"::error::command failed (1): gh {' '.join(_STATUSES_READ)}\n",
         [USER_ARGV, STATUSES_ARGV],
     )
 
@@ -784,6 +796,7 @@ def _checks_argv(jq):
         f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&per_page=100",
         "--jq",
         jq,
+        *API_VERSION_ARGS,
     ]
 
 
@@ -981,11 +994,12 @@ def test_a_multi_line_failure_prints_as_one_escaped_annotation(tmp_path):
     `main(sys.argv[1:])` -- two raw lines."""
     cmd = f'python3 "{(SCRIPTS / "gate-status").as_posix()}" refuse-newer {SHA}'
     proc, calls = run_with_gate_gh(tmp_path, cmd, ENV, sha="b" * 40)
-    argv = " ".join(STATUSES_ARGV)
+    argv = " ".join(_STATUSES_READ)
+    sent = " ".join(STATUSES_ARGV)
     assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
         1,
         "",
-        f"::error::command failed (1): gh {argv}%0Aunexpected gh call: {argv}\n",
+        f"::error::command failed (1): gh {argv}%0Aunexpected gh call: {sent}\n",
         [USER_ARGV, STATUSES_ARGV],
     )
 
@@ -1057,8 +1071,8 @@ def test_deploy_writes_failure_over_a_malformed_row_on_the_re_read(in_process, m
     monkeypatch.setattr(gs, "_run", lambda args: posts.append(args) or "{}")
     gs.main(["deploy", SHA, "success", "success", "[1]", "1"])
     assert (reads, posts, in_process, capsys.readouterr()) == (
-        [["gh", *CHECKS_ARGV]] * 2,
-        [["gh", *_status_argv(*_UNREAD)]],
+        [_called(CHECKS_ARGV)] * 2,
+        [_called(_status_argv(*_UNREAD))],
         [3],
         ("", _ROW_REFUSAL),
     )
@@ -1069,12 +1083,12 @@ def test_deploy_writes_failure_over_a_nested_expected_list(in_process, monkeypat
     posts = []
     monkeypatch.setattr(gs, "_run", lambda args: posts.append(args) or "{}")
     gs.main(["deploy", SHA, "success", "success", "[" * 100000, "1"])
-    assert posts == [["gh", *_status_argv(*_NO_IDS)]]
+    assert posts == [_called(_status_argv(*_NO_IDS))]
 
 
-_POST = ["gh", *_status_argv("pending", "the reason")]
-_READ = ["gh", *STATUSES_ARGV]
-_USER = ["gh", *USER_ARGV]
+_POST = _called(_status_argv("pending", "the reason"))
+_READ = _called(STATUSES_ARGV)
+_USER = _called(USER_ARGV)
 
 
 def _flaky_run(monkeypatch, statuses):
@@ -1134,7 +1148,7 @@ def test_refresh_stops_when_a_hold_lands_while_its_write_retries(in_process, mon
         return "{}"
 
     monkeypatch.setattr(gs, "_run", run)
-    green = ["gh", *GREEN]
+    green = _called(GREEN)
     with pytest.raises(SystemExit) as exc:
         gs.refresh(SHA)
     assert (exc.value.code, calls, in_process, capsys.readouterr()) == (
@@ -1381,7 +1395,7 @@ def test_post_flattens_a_multi_line_description(in_process, monkeypatch):
     calls = []
     monkeypatch.setattr(gs, "_run", lambda args: calls.append(args) or "{}")
     gs.post(SHA, "failure", "held:\nHTTP 503  twice")
-    assert calls == [["gh", *_status_argv("failure", "held: HTTP 503 twice")]]
+    assert calls == [_called(_status_argv("failure", "held: HTTP 503 twice"))]
 
 
 def test_the_post_command_stops_when_a_newer_run_holds_before_its_retry(in_process, monkeypatch):
@@ -2718,7 +2732,7 @@ def _left(newest):
         pytest.param(
             _lines(_status(_GATE, "pending", description=_hold_text(999))),
             {"statuses_rc": 1},
-            (1, "", f"::error::command failed (1): gh {' '.join(STATUSES_ARGV)}\n"),
+            (1, "", f"::error::command failed (1): gh {' '.join(_STATUSES_READ)}\n"),
             [USER_ARGV, STATUSES_ARGV],
             id="failed-read",
         ),
@@ -2887,12 +2901,9 @@ _SECONDARY = (
 )
 
 
-_DEPLOYED = [
-    "gh",
-    *_status_argv("success", "nothing pending to apply"),
-]
-_HOLD = ["gh", *_status_argv("failure", "the reason")]
-_PUBLISHING = ["gh", *_status_argv("pending", _hold_text(999))]
+_DEPLOYED = _called(_status_argv("success", "nothing pending to apply"))
+_HOLD = _called(_status_argv("failure", "the reason"))
+_PUBLISHING = _called(_status_argv("pending", _hold_text(999)))
 
 
 @pytest.mark.parametrize(
@@ -2953,7 +2964,7 @@ def test_refresh_stops_when_a_hold_lands_while_it_waits_out_a_rate_limit(
         gs.refresh(SHA)
     assert (exc.value.code, calls, in_process) == (
         gs.HELD,
-        [_USER, _READ, ["gh", *GREEN], *[_READ] * 4],
+        [_USER, _READ, _called(GREEN), *[_READ] * 4],
         [60, 2, 2, 2],
     )
     assert capsys.readouterr().out == HELD
@@ -2967,7 +2978,7 @@ def test_a_rate_limited_refuse_newer_read_is_not_waited_out_as_the_write(in_proc
     sleep and a second POST."""
     calls = []
     limited = (
-        f"::error::command failed (1): gh {' '.join(STATUSES_ARGV)}\n" + _SECONDARY.split("\n")[1]
+        f"::error::command failed (1): gh {' '.join(_STATUSES_READ)}\n" + _SECONDARY.split("\n")[1]
     )
 
     def run(args):

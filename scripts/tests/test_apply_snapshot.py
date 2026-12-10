@@ -3,7 +3,15 @@ import json
 import os
 
 import pytest
-from _loader import ACTIONS, action_yaml, bash_only, load_script, run_with_gate_gh, step_by
+from _loader import (
+    ACTIONS,
+    API_VERSION_ARGS,
+    action_yaml,
+    bash_only,
+    load_script,
+    run_with_gate_gh,
+    step_by,
+)
 
 apply_snapshot = load_script("apply-snapshot")
 apply_complete = load_script("apply-complete")
@@ -247,6 +255,7 @@ def test_a_failed_listing_fails_the_snapshot_step(
 _APP_PAGE = [
     "api",
     f"repos/acme/demo/commits/{_HEAD}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page=1",
+    *API_VERSION_ARGS,
 ]
 
 

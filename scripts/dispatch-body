@@ -147,9 +147,7 @@ def body() -> dict:
         inputs["comment_id"] = comment
     elif verb in ("apply", "unlock"):
         raise SystemExit(f"::error::a commented {verb} needs COMMENT_ID, the command comment's id")
-    # `return_run_details` makes the API answer 200 with the started run's id, which the success
-    # reply links when it is a usable id; without it the answer is an empty 204.
-    return {"ref": os.environ["DISPATCH_REF"], "inputs": inputs, "return_run_details": True}
+    return {"ref": os.environ["DISPATCH_REF"], "inputs": inputs}
 
 
 def skew_hint(message: str) -> str:

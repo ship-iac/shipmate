@@ -9,7 +9,7 @@ import types
 
 import _shipmate
 import pytest
-from _loader import ENGINE
+from _loader import API_VERSION_ARGS, ENGINE
 from _shipmate import (
     PLAN_CELL_KEYS,
     PLAN_CELL_SKEW,
@@ -219,6 +219,121 @@ def test_run_hands_env_to_the_child(monkeypatch):
     monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
     assert run(["gh", "api", "x"], env={"GH_TOKEN": "t"}) == "out"
     assert seen == [{"GH_TOKEN": "t"}]
+
+
+@pytest.mark.parametrize(
+    ("args", "sent"),
+    [
+        (["gh", "api", "repos/o/r/pulls/1"], ["gh", "api", "repos/o/r/pulls/1", *API_VERSION_ARGS]),
+        (
+            ["gh", "api", "--paginate", "repos/o/r/pulls?state=closed", "--jq", ".[].number"],
+            [
+                "gh",
+                "api",
+                "--paginate",
+                "repos/o/r/pulls?state=closed",
+                "--jq",
+                ".[].number",
+                *API_VERSION_ARGS,
+            ],
+        ),
+        (
+            ["gh", "api", "-X", "POST", "repos/o/r/check-runs", "--input", "-"],
+            ["gh", "api", "-X", "POST", "repos/o/r/check-runs", "--input", "-", *API_VERSION_ARGS],
+        ),
+        (
+            ["gh", "api", "graphql", "-f", "query=query { viewer { login } }"],
+            ["gh", "api", "graphql", "-f", "query=query { viewer { login } }"],
+        ),
+        (
+            ["gh", "api", "graphql", "-H", "Content-Type: application/json", "--input", "-"],
+            ["gh", "api", "graphql", "-H", "Content-Type: application/json", "--input", "-"],
+        ),
+        (
+            ["gh", "api", "-X", "POST", "repos/o/r/git/commits", "-H", "Content-Type: a/j"],
+            [
+                "gh",
+                "api",
+                "-X",
+                "POST",
+                "repos/o/r/git/commits",
+                "-H",
+                "Content-Type: a/j",
+                *API_VERSION_ARGS,
+            ],
+        ),
+        (
+            ["gh", "run", "download", "5", "--dir", "d"],
+            ["gh", "run", "download", "5", "--dir", "d"],
+        ),
+        (["git", "fetch", "origin"], ["git", "fetch", "origin"]),
+        (("gh", "api", "repos/o/r"), ["gh", "api", "repos/o/r", *API_VERSION_ARGS]),
+    ],
+    ids=[
+        "rest",
+        "paginate-jq",
+        "post-input",
+        "graphql",
+        "graphql-input",
+        "rest-content-type",
+        "gh-run",
+        "git",
+        "tuple",
+    ],
+)
+def test_api_argv_pins_the_rest_version_on_gh_api_calls_only(args, sent):
+    """Mutations, each run: drop the injection -- the REST rows; inject on `graphql` too -- the
+    graphql rows; insert after `api` -- the REST rows; inject on every `gh` argv -- `gh-run`;
+    compare `args[:2]` without `list` -- `tuple`."""
+    assert _shipmate.api_argv(args) == sent
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["X-GitHub-Api-Version: 2022-11-28", "x-github-api-version: 2026-03-10"],
+    ids=["canonical", "lowercase"],
+)
+def test_api_argv_refuses_an_argv_that_sets_the_version_itself(header):
+    """Mutations, each run: drop the check -- both rows; compare case-sensitively -- `lowercase`;
+    refuse on any `-H` -- the `-H Content-Type` rows of the test above."""
+    args = ["gh", "api", "repos/o/r", "-H", header]
+    with pytest.raises(SystemExit) as exc:
+        _shipmate.api_argv(args)
+    assert str(exc.value) == (
+        "gh api argv already sets X-GitHub-Api-Version, which run adds: "
+        f"gh api repos/o/r -H {header}"
+    )
+
+
+def test_run_sends_the_version_each_time_and_leaves_the_callers_argv_alone(monkeypatch):
+    """A retry hands `run` one list twice. Mutation: append the header to `args` in place --
+    the second call refuses."""
+    sent = []
+
+    def fake(args, **kwargs):
+        sent.append(args)
+        return subprocess.CompletedProcess(args, 0, b"", b"")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    args = ["gh", "api", "repos/o/r/x"]
+    run(args)
+    run(args)
+    assert (sent, args) == (
+        [["gh", "api", "repos/o/r/x", *API_VERSION_ARGS]] * 2,
+        ["gh", "api", "repos/o/r/x"],
+    )
+
+
+def test_run_names_the_callers_argv_in_its_failure(monkeypatch):
+    """Mutation: build `command` from the sent argv -- the header joins the text."""
+
+    def fake(args, **kwargs):
+        return subprocess.CompletedProcess(args, 1, b"", b"gh: Not Found (HTTP 404)\n")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    with pytest.raises(SystemExit) as exc:
+        run(["gh", "api", "repos/o/r/x"])
+    assert str(exc.value) == "command failed (1): gh api repos/o/r/x\ngh: Not Found (HTTP 404)"
 
 
 def _cell_refusal(tmp_path, cell, keys, skew):

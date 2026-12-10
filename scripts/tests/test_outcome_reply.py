@@ -14,6 +14,7 @@ import re
 import pytest
 from _loader import (
     ACTIONS,
+    API_VERSION_ARGS,
     ENGINE_ENVIRONMENT,
     action_steps,
     action_yaml,
@@ -207,7 +208,17 @@ def test_each_case_posts_its_whole_body(tmp_path, case):
     inputs, body = SELECTIONS[case]
     proc, calls, _ = _run(tmp_path, inputs)
     assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert calls == [["api", "-X", "POST", "repos/acme/demo/issues/42/comments", "-F", "body=@-"]]
+    assert calls == [
+        [
+            "api",
+            "-X",
+            "POST",
+            "repos/acme/demo/issues/42/comments",
+            "-F",
+            "body=@-",
+            *API_VERSION_ARGS,
+        ]
+    ]
     assert (tmp_path / "reply.md").read_text(encoding="utf-8") == body
     assert (tmp_path / "reply.md.token").read_text(encoding="utf-8") == TOKEN
 

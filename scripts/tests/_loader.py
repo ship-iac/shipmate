@@ -23,6 +23,7 @@ import math
 import os
 import pathlib
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -298,6 +299,10 @@ def usable_bash():
     return None
 
 
+#: The header pair `_shipmate.run` appends to every `gh api` REST argv, hand-written so a changed
+#: version is a red compare rather than one the stubs follow.
+API_VERSION_ARGS = ["-H", "X-GitHub-Api-Version: 2026-03-10"]
+
 #: Marks a test that executes a shipped shell body. `conftest.py` skips it on a host with no
 #: working bash, probing only when a marked test runs rather than at every import.
 bash_only = pytest.mark.bash_only
@@ -391,21 +396,25 @@ def fail_script(bin_dir, name, rc, stderr="", *, subcommand=None, stdout=""):
 
 #: A bash ``gh`` for ``run_with_gh_recorder``: it appends each call's argv to ``$CALLS``, one line
 #: per argument and ``--`` after each call, answers a ``--paginate`` listing with
-#: ``$FAKE_LISTING``, ``$FAKE_LIST_STDERR`` on stderr and exit ``$FAKE_LIST_RC``, a bare
-#: ``repos/<o>/<r>/pulls/<n>`` read with pull JSON of head ``$FAKE_HEAD``, base ``$FAKE_BASE``
-#: (``main`` when unset), open and not a draft,
+#: ``$FAKE_LISTING``, ``$FAKE_LIST_STDERR`` on stderr and exit ``$FAKE_LIST_RC``, a
+#: ``repos/<o>/<r>/pulls/<n>`` read carrying only ``API_VERSION_ARGS`` with pull JSON of head
+#: ``$FAKE_HEAD``, base ``$FAKE_BASE`` (``main`` when unset), open and not a draft,
 #: and exit ``$FAKE_HEAD_RC``, a ``graphql`` query with every ``ids[]=`` node not minimized, a
 #: ``graphql`` mutation with a minimized comment, and any other call with JSON authored by
 #: ``shipmate[bot]`` and ``$FAKE_WRITE_RC``, after printing ``$FAKE_WRITE_STDERR`` (empty when
 #: unset) to stderr.
-_GH_RECORDER = """\
+_GH_RECORDER = (
+    """\
 printf '%s\\n' "$@" -- >> "$CALLS"
 if [ "$2" = "--paginate" ]; then
   printf '%s' "${FAKE_LISTING:-}"
   printf '%s' "${FAKE_LIST_STDERR:-}" >&2
   exit "${FAKE_LIST_RC:-0}"
 fi
-if [ "$#" = 2 ] && [[ "$2" =~ ^repos/[^/]+/[^/]+/pulls/[0-9]+$ ]]; then
+if [ "$#" = 4 ] && [[ "$2" =~ ^repos/[^/]+/[^/]+/pulls/[0-9]+$ ]] \\
+  && [ "$3 $4" = """
+    + shlex.quote(" ".join(API_VERSION_ARGS))
+    + """ ]; then
   printf '{"head": {"sha": "%s"}, "draft": false, "state": "open", "base": {"ref": "%s"}}\\n' \\
     "${FAKE_HEAD:-}" "${FAKE_BASE:-main}"
   exit "${FAKE_HEAD_RC:-0}"
@@ -428,6 +437,7 @@ echo '{"id": 99, "user": {"login": "shipmate[bot]"}}'
 printf '%s' "${FAKE_WRITE_STDERR:-}" >&2
 exit "${FAKE_WRITE_RC:-0}"
 """
+)
 
 
 def read_calls(path):
@@ -588,30 +598,35 @@ def jsonl(*rows):
 #: ``$FAKE_CHECKS_PAGE``, with or without ``app_id=$SHIPMATE_APP_ID``), also prints
 #: ``$FAKE_CHECKS_STDERR`` (empty when unset) to stderr.
 #: The lookup answers ``$FAKE_USER`` and ``$FAKE_USER_STDERR``.
-_GATE_GH = """\
+_GATE_GH = (
+    """\
 printf '%s\n' "$@" -- >> "$CALLS"
+version="""
+    + shlex.quote(" ".join(API_VERSION_ARGS))
+    + """
 head="repos/acme/demo/commits/$FAKE_SHA"
 checks="$head/check-runs?filter=all&per_page=100 --jq $FAKE_CHECKS_JQ"
 app_checks="$head/check-runs?filter=all&per_page=100&app_id=${SHIPMATE_APP_ID:-} --jq .check_runs[]"
 counted="$head/check-runs?filter=all&per_page=100&page=1"
 app_counted="$head/check-runs?filter=all&app_id=${SHIPMATE_APP_ID:-}&per_page=100&page=1"
 statuses="$head/statuses?per_page=100 --jq $FAKE_STATUSES_JQ"
-if [ "$*" = "api users/shipmate-test%5Bbot%5D" ]; then
+if [ "$*" = "api users/shipmate-test%5Bbot%5D $version" ]; then
   printf '%s' "$FAKE_USER"
   printf '%s' "$FAKE_USER_STDERR" >&2
   exit "$FAKE_USER_RC"
-elif [ "$*" = "api --paginate $checks" ] || [ "$*" = "api --paginate $app_checks" ]; then
+elif [ "$*" = "api --paginate $checks $version" ] \\
+  || [ "$*" = "api --paginate $app_checks $version" ]; then
   printf '%s' "$FAKE_CHECKS"
   printf '%s' "${FAKE_CHECKS_STDERR:-}" >&2
   exit "${FAKE_CHECKS_RC:-0}"
-elif [ "$*" = "api $counted" ] || [ "$*" = "api $app_counted" ]; then
+elif [ "$*" = "api $counted $version" ] || [ "$*" = "api $app_counted $version" ]; then
   printf '%s' "$FAKE_CHECKS_PAGE"
   printf '%s' "${FAKE_CHECKS_STDERR:-}" >&2
   exit "${FAKE_CHECKS_RC:-0}"
-elif [ "$*" = "api --paginate $statuses" ]; then
+elif [ "$*" = "api --paginate $statuses $version" ]; then
   printf '%s%s' "$FAKE_PAGE1" "$FAKE_PAGE2"
   exit "${FAKE_STATUSES_RC:-0}"
-elif [ "$*" = "api $statuses" ]; then
+elif [ "$*" = "api $statuses $version" ]; then
   printf '%s' "$FAKE_PAGE1"
 elif [ "$1 $2" = "api repos/acme/demo/statuses/$FAKE_SHA" ]; then
   echo '{}'
@@ -620,6 +635,7 @@ else
   exit 1
 fi
 """
+)
 
 #: The `--jq` projections `scripts/gate-status` sends, hand-written so a changed projection is an
 #: unexpected call rather than one the stub follows.
