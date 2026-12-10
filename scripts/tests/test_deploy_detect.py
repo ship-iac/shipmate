@@ -2947,10 +2947,22 @@ def test_main_keeps_a_chain_in_one_lane(tmp_path, monkeypatch):
 #: `refuse_merged_config`'s refusal of `stacks/app` and `stacks/web`, hand-written.
 _MERGED_REFUSAL = (
     "::error::deploy aborted: stacks/app / dev-eu, stacks/web / dev-eu: the merged "
-    f"configuration differs from the reviewed head {HEAD} (the base changed this stack). This "
+    f"configuration differs from the reviewed head {HEAD} (the base changed these stacks). This "
     "deploy applies nothing, so these other cells of this merge are not applied either: "
     "stacks/db / dev-eu. " + _BEHIND_REMEDY
 )
+
+
+def test_main_skips_the_compare_with_no_cell(tmp_path, monkeypatch):
+    """A deploy with no cell runs no compare: no fetch, worktree or listing, and no refusal.
+
+    Mutation: drop the no-cell skip -- the compare runs, red."""
+
+    def compare(head, merge, pr_number):
+        raise AssertionError("compare ran")
+
+    parsed = _run_main(tmp_path, monkeypatch, cells=[], checks=[], changed=compare)
+    assert parsed["empty"] == "true"
 
 
 def _completed(check, **kw):
@@ -2988,7 +3000,8 @@ def test_main_refuses_completed_and_pending_cells_whose_merged_config_differs(
     both and the other pending cell, and writes no wave.
 
     Mutation: drop the `refuse_merged_config` call -- no refusal, red.
-    Mutation: refuse over `pending` instead of `cells` -- `stacks/app` not named, red."""
+    Mutation: refuse over `pending` instead of `cells` -- `stacks/app` not named, red.
+    Mutation: always say "this stack" -- red."""
     with pytest.raises(SystemExit) as exc:
         _run_main(
             tmp_path,

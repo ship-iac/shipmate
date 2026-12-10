@@ -5037,10 +5037,11 @@ def test_config_changed_stacks_keeps_a_parent_whose_module_changed_beside_a_nest
     monkeypatch,
 ):
     """As the nested deletion above, plus a change to `modules/m/main.tf`, which `parent`
-    sources: a path outside every stack keeps Terramate's `parent`. The diff records and the
-    change listing are composed.
+    sources: a diff path in no deleted stack keeps Terramate's `parent`. The diff records and
+    the change listing are composed.
 
-    Mutation: drop the shared-path condition from the filter -- `parent` dropped, red."""
+    Mutation: drop a hit when only its own diff paths lie in deleted stacks -- `parent`
+    dropped, red."""
     records = [
         ("D", "parent/child/main.tf", None),
         ("D", "parent/child/stack.tm.hcl", None),
@@ -5051,13 +5052,37 @@ def test_config_changed_stacks_keeps_a_parent_whose_module_changed_beside_a_nest
     assert result == {"parent", "parent/child"}
 
 
-def test_config_changed_stacks_keeps_a_listed_stack_with_no_diff_path_of_its_own(monkeypatch):
-    """Under a root stack no path is outside every stack, and `stacks/a`, listed for a module it
-    sources, holds no diff path: the nested-deletion filter never drops a stack it has no path
-    to judge. Composed records and listings.
+def test_config_changed_stacks_keeps_a_parent_whose_module_in_another_stack_changed(monkeypatch):
+    """The base deleted `parent/child` and changed `stacks/t/modules/m/main.tf`, a module under
+    another stack that `parent` sources; Terramate lists `parent` and `stacks/t`. `parent`
+    is kept: the diff is more than the deletion. Composed records and listings.
 
-    Mutation: drop the filter's "some diff path under the stack" condition -- `stacks/a`
+    Mutation: drop a hit when only its own diff paths lie in deleted stacks -- `parent`
     dropped, red."""
+    records = [("D", "parent/child/main.tf", None), ("M", "stacks/t/modules/m/main.tf", None)]
+    listings = _flat("parent\nparent/child\nstacks/t\n", "parent\nstacks/t\n", "parent\nstacks/t\n")
+    result, _ = _compare(monkeypatch, records, listings)
+    assert result == {"parent", "parent/child", "stacks/t"}
+
+
+def test_config_changed_stacks_keeps_a_hit_beside_a_nested_deletion_with_no_path_of_its_own(
+    monkeypatch,
+):
+    """The nested deletion alone, and Terramate also lists `stacks/b`, which holds no diff
+    path: only a hit the deletion can explain is dropped. Composed `stacks/b` listing.
+
+    Mutation: drop every hit when the whole diff is the deletion -- `stacks/b` dropped, red."""
+    records = [("D", "parent/child/main.tf", None), ("D", "parent/child/stack.tm.hcl", None)]
+    listings = _flat(_CMP_NESTED_HEAD, _CMP_NESTED_MERGE, "parent\nstacks/b\n")
+    result, _ = _compare(monkeypatch, records, listings)
+    assert result == {"parent/child", "stacks/b"}
+
+
+def test_config_changed_stacks_keeps_a_listed_stack_with_no_diff_path_of_its_own(monkeypatch):
+    """Under a root stack, `stacks/a`, listed for a module it sources, holds no diff path and
+    is kept. Composed records and listings.
+
+    Mutation: drop every hit with no diff path under it -- `stacks/a` dropped, red."""
     records = [("M", "modules/m/main.tf", None)]
     stacks = ".\nstacks/a\n"
     result, _ = _compare(monkeypatch, records, _flat(stacks, stacks, ".\nstacks/a\n"))

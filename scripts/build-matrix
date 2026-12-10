@@ -420,10 +420,9 @@ def config_changed_stacks(head, merge, pr_number):
     - each stack of either listing that owns the old or new path of a record of
       `_diff_records(head, merge)` (`_inside`), which catches a change Terramate omits, such as
       one an `ignore-change` trigger hides;
-    - each stack Terramate lists, except one whose every diff path under its directory lies in
-      a stack of `head` that `merge` lacks, while no diff path lies outside every stack: such a
-      stack is listed for a deleted nested stack alone. A stack with no diff path under its
-      directory is always kept.
+    - each stack Terramate lists, except one with a diff path under its directory when every
+      diff path of the merge lies in a stack of `head` that `merge` lacks: such a stack is
+      listed for a deleted nested stack alone.
 
     A failed fetch, commit, diff, worktree or listing raises `SystemExit` with one `::error::`
     line naming the step."""
@@ -456,13 +455,12 @@ def config_changed_stacks(head, merge, pr_number):
     stacks = head_stacks | merge_stacks
     own = {s for s in stacks if any(_inside(p, s, stacks) for p in paths)}
     gone = head_stacks - merge_stacks
-    shared = any(not any(_inside(p, s, stacks) for s in stacks) for p in paths)
+    deletion = all(any(p.startswith(f"{g}/") for g in gone) for p in paths)
 
     def nested_only(stack):
-        under = [p for p in paths if stack == "." or p.startswith(f"{stack}/")]
-        return bool(under) and all(any(p.startswith(f"{g}/") for g in gone) for p in under)
+        return deletion and any(stack == "." or p.startswith(f"{stack}/") for p in paths)
 
-    return own | {s for s in hits if shared or not nested_only(s)}
+    return own | {s for s in hits if not nested_only(s)}
 
 
 def _compare_step(step, call, *args):
@@ -485,8 +483,7 @@ def _fetch_head(head, pr_number):
         run([*fetch, head])
         return
     except SystemExit:
-        if not pr_number:
-            raise
+        pass
     run([*fetch, f"refs/pull/{pr_number}/head"])
     fetched = run(["git", "rev-parse", "FETCH_HEAD"]).strip()
     if fetched != head:

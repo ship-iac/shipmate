@@ -222,10 +222,11 @@ def refuse_merged_config(cells, changed, pending, head):
         return
     keys = {(c["stack"], c["environment"]) for c in hit}
     names = sorted(f"{s} / {e}" for s, e in keys)
+    stacks = "this stack" if len({s for s, _ in keys}) == 1 else "these stacks"
     others = [c for c in pending if (c["stack"], c["environment"]) not in keys]
     raise SystemExit(
         f"::error::deploy aborted: {', '.join(names)}: the merged configuration differs from the "
-        f"reviewed head {head} (the base changed this stack).{_also(others)} Open a new pull "
+        f"reviewed head {head} (the base changed {stacks}).{_also(others)} Open a new pull "
         f"request that changes every listed stack {_PLANS_AFRESH} {_NOT_AGAIN}"
     )
 
@@ -493,7 +494,8 @@ def main():
     push = push_stacks(before, {c["stack"] for c in tree} | set(scanned), tag_map)
     if push is not None:
         write_outputs(push=push)
-    changed = bm.config_changed_stacks(head, merge_sha, pr_number)
+    # No cell, nothing to refuse: skip the fetch, worktrees and listings.
+    changed = bm.config_changed_stacks(head, merge_sha, pr_number) if cells else set()
     table = bm.env_config(cells)
     cells = bm.stamp_rows(cells, table, "apply")
     # One listing answers both questions: which cells are already applied, and which plan
