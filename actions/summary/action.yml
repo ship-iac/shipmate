@@ -519,7 +519,11 @@ runs:
         # request prints `retargeted`, with the live base on its last stderr line.
         moved="::notice::pull request #$PR has moved past $HEAD_SHA; its plan comment was not written"
         retargeted() {
-          echo "::notice::pull request #$PR now targets $1, not $BASE_REF; this run writes no comment, apply check or gate on it"
+          if [ "$HELD" = "true" ]; then
+            echo "::notice::pull request #$PR now targets $1, not $BASE_REF; this run writes no comment or apply check on it, and its publish hold stays there until the base-change plan run replaces it"
+          else
+            echo "::notice::pull request #$PR now targets $1, not $BASE_REF; this run writes no comment, apply check or gate on it"
+          fi
         }
         # Degrades: on a failed upsert `Create/refresh gate` still writes the gate, and a red gate
         # over a stale comment greens nothing; on `moved` or `retargeted` that step is skipped. A

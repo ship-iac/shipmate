@@ -781,8 +781,12 @@ def test_pr_head_retries_a_transient_failure(sleeps):
     """One read answers the head and the base branch. Mutations: read through
     `json.loads(run([...]))` directly -> the 502 raises; return `pull["head"]["ref"]` as the base
     -> red."""
-    pull = {"head": {"sha": _SHA, "ref": "feature"}, "draft": True, "state": "open"}
-    pull["base"] = {"ref": "main"}
+    pull = {
+        "head": {"sha": _SHA, "ref": "feature"},
+        "draft": True,
+        "state": "open",
+        "base": {"ref": "main"},
+    }
     calls, run = _answering(json.dumps(pull), _PULL_502)
     assert (pr_head("o/r", 7, run), calls, sleeps) == (
         (_SHA, True, "open", "main"),
