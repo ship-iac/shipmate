@@ -1,7 +1,6 @@
 """apply-detect's auto form: selection, actor, provenance, pusher and mergeability."""
 
 import json
-import re
 from typing import Any
 
 import pytest
@@ -88,6 +87,14 @@ def _listed(entry):
     return json.dumps(listed_autoplan(int(RUN), HEAD, **keys))
 
 
+def _listed_id(entry):
+    """The run id of `_listed(entry)`, or None for a line that is not a JSON object with one."""
+    try:
+        return json.loads(_listed(entry)).get("id")
+    except (ValueError, AttributeError):
+        return None
+
+
 def _answer(body):
     if isinstance(body, BaseException):
         raise body
@@ -105,10 +112,10 @@ def _github(
     checks, listing, permission, pulls, calls, argv, tip=BASE, plans=(), jobs=None, runs=()
 ):
     """A `gh api` double answering each read `_run_auto` documents by its path prefix, or by
-    its whole path from `runs`, `(path, body)` pairs. A jobs read of a run `jobs` does not map
-    is answered with `plan_jobs`: every listed autoplan's jobs are read for its route. Any other
-    read, a single-run `actions/runs/<id>` read among them, fails the test."""
-    jobs = jobs or {}
+    its whole path from `runs`, `(path, body)` pairs. Each run of `listing` has its jobs read
+    for its route, answered with `plan_jobs` unless `jobs` maps it. Any other read, a jobs read
+    of an unlisted run or a single-run `actions/runs/<id>` read among them, fails the test."""
+    jobs = {i: plan_jobs(i) for i in map(_listed_id, listing) if i is not None} | (jobs or {})
     exact = dict(runs)
     answers = [
         (
@@ -137,8 +144,6 @@ def _github(
         if path in exact:
             return exact[path]
         answer = next((a for prefix, a in answers if path.startswith(prefix)), None)
-        if answer is None and re.fullmatch(r"repos/o/r/actions/runs/[0-9]+/jobs\?.*", path):
-            return plan_jobs(int(path.split("/")[5]))
         assert answer is not None, f"unexpected read: {args}"
         return answer()
 

@@ -667,7 +667,8 @@ def _routed(repo, listed, run):
     `ROUTE_GAP` seconds apart: route rows appear over seconds, after the run is listed and even
     after it ended. Past the bound a live run stays None and an ended one True. A live run whose
     jobs cannot be listed reads `(None, None)`; an ended one raises `ValueError`. An ended run's
-    settled listing, every job at the listed `run_attempt`, is read once per process."""
+    listing, every job at the listed `run_attempt`, is read once per process, settled or past
+    the bound: its answer is then fixed."""
     live = listed.get("status") != "completed"
     key = (repo, listed["id"], listed.get("run_attempt"))
     if not live and key in deferred_runs:
@@ -684,7 +685,7 @@ def _routed(repo, listed, run):
     if jobs is None:
         return None, None
     attempt = all(j.get("run_attempt") == listed.get("run_attempt") for j in jobs)
-    if not live and attempt and not _unsettled(jobs, live):
+    if not live and attempt:
         deferred_runs[key] = jobs
     return plan_routed(jobs, live=live), jobs
 

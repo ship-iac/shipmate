@@ -1807,10 +1807,37 @@ def test_newest_autoplan_reads_an_ended_runs_jobs_once_per_process():
 
 def test_newest_autoplan_returns_a_lone_completed_run_after_one_jobs_read():
     """A deferred run always has an earlier one; the lone run's jobs are read for its route.
-    Mutation: drop the older-sibling condition (the deferred jobs skip the only run and None
-    returns)."""
+    Mutation: return `runs[-1]` unread (the argv lacks its jobs read)."""
     newest, argv = _walk([_READY], {9: _jobs_body("deferred")})
     assert (newest, argv) == (_READY, [autoplans_read("o/r", _HEAD), _jobs_argv(9)])
+
+
+_NO_JOBS = json.dumps({"total_count": 0, "jobs": []})
+
+
+def test_newest_autoplan_returns_a_lone_ended_run_listing_no_job(sleeps):
+    """The last run is returned without a deferred check, so an empty listing does not raise.
+    Mutation: drop `listed is runs[-1] or` from `_walk` (`ValueError`)."""
+    newest, argv = _walk([_READY], {9: _NO_JOBS})
+    assert (newest, argv) == (_READY, [autoplans_read("o/r", _HEAD)] + [_jobs_argv(9)] * 5)
+
+
+def test_newest_autoplan_reads_an_ended_run_past_the_bound_once_per_process(sleeps):
+    """An ended run whose route never settled reads True after `ROUTE_READS` reads, and that
+    answer is fixed. Mutation: cache only a settled listing (the second walk reads 5 times
+    again)."""
+    argv = []
+
+    def run(args):
+        argv.append(args)
+        if args == autoplans_read("o/r", _HEAD):
+            return json.dumps(_READY) + "\n"
+        return _NO_JOBS
+
+    newest = [ag.newest_autoplan("o/r", _HEAD, run=run) for _ in range(2)]
+    listing = autoplans_read("o/r", _HEAD)
+    assert newest == [_READY, _READY]
+    assert argv == [listing, *[_jobs_argv(9)] * 5, listing]
 
 
 #: Push run 1000 by `k3np` and the ready-for-review run 1001 its clicker `octocat` started.
@@ -2188,8 +2215,9 @@ def test_a_fork_ready_click_neither_planned_nor_deferred():
 
 
 #: Raw jobs listings of `ship-iac/repo-example-stacks` runs, engine at 5612eb17, each saved
-#: unfiltered from `gh api --paginate repos/ship-iac/repo-example-stacks/actions/runs/<id>/jobs`
-#: on 2026-12-10 (gh version not recorded), keyed by what the run shows:
+#: unfiltered from `gh api --paginate repos/ship-iac/repo-example-stacks/actions/runs/<id>/jobs`.
+#: gh version at capture: unknown; captured 2026-12-10 via gh api --paginate. Keyed by what the
+#: run shows:
 _ROUTES = {
     # 48511812657, a title edit: seven route rows `completed` `skipped`, at 09:11:23Z.
     "edit": "router-edit-48511812657",
@@ -2451,6 +2479,15 @@ def test_auto_source_names_the_plan_a_ready_run_deferred_to_past_an_edit_run():
             _jobs_argv(48511812657),
             _jobs_argv(48511710164),
         ],
+    )
+
+
+def test_newest_autoplan_returns_a_deferred_run_over_only_edit_runs():
+    """No run below R routed, so the deferred run read past is the answer. Mutation: drop
+    `passed = listed` (None returns)."""
+    assert _walk([_E, _R], _TRIO_JOBS) == (
+        _R,
+        [autoplans_read("o/r", _HEAD), _jobs_argv(48511841960), _jobs_argv(48511812657)],
     )
 
 

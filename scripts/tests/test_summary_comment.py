@@ -3519,14 +3519,19 @@ def test_a_commanded_plan_names_every_listed_autoplan_s_red_checks_past_a_deferr
     assert calls == [_AUTOPLAN_ARGV]
 
 
-def test_an_edit_runs_route_rows_supersede_nothing():
+def test_an_edit_runs_route_rows_supersede_nothing(monkeypatch):
     """Edit run 48511812657's jobs (`fixtures/jobs-router-edit-48511812657.json`, provenance in
-    `test_apply_gate._ROUTES`) carry Actions job URLs, but none is a plan check. Mutation: drop
-    the `CALLER_PREFIX` filter from `plan_jobs` -- red."""
+    `test_apply_gate._ROUTES`) carry Actions job URLs, but none is a plan check, and every one
+    is `skipped`, so none reads red even counted as one; `_superseded` lists no runs.
+    Mutations: drop the `CALLER_PREFIX` filter from `plan_jobs` -- red; drop `skipped` from
+    `_NOT_RED` -- red."""
     path = pathlib.Path(__file__).parent / "fixtures" / "jobs-router-edit-48511812657.json"
     rows = json.loads(path.read_text(encoding="utf-8"))["jobs"]
     assert sc.plan_jobs(rows) == []
-    assert sc.superseded_lines(sc.plan_jobs(rows), {48511812657}) == []
+    assert sc.superseded_lines([(48511812657, row) for row in rows], {48511812657}) == []
+    monkeypatch.setenv("SHIPMATE_ON_DEMAND", "true")
+    monkeypatch.setattr(sc, "_run", lambda args: pytest.fail(f"unexpected read: {args}"))
+    assert sc._superseded(rows) == []
 
 
 def test_a_transient_listing_failure_is_retried(tmp_path, monkeypatch):

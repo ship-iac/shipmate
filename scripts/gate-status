@@ -57,7 +57,8 @@ live head when it is not `<sha>`, the pull request is open and not a draft, and 
 live head planned or is about to plan it; otherwise it prints nothing, with one log line on
 stderr when the head moved. It reads, stopping at the first run that blocks:
 
-1. the live head's autoplan runs (`apply-gate.autoplan_runs`): one not `completed` blocks;
+1. the live head's autoplan runs (`apply-gate.autoplan_runs`): one not `completed` blocks
+   unless its jobs read `apply-gate.plan_routed` False (a live edit or `closed` run);
 2. the live `shipmate plan` runs of `<pr>`, any actor (`_shipmate.live_plan_runs`), other than
    this run (`GITHUB_RUN_ID`): one blocks;
 3. the jobs of each autoplan run `completed` with conclusion `success`: one that planned
