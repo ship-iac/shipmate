@@ -179,7 +179,7 @@ def with_plan_runs(cells, check_run_lines, app_id, *, pr_number, base_ref=None):
     pre-merge paths pass one: a cell whose check records another pull request,
     or none, refuses with a re-plan remedy. Deploy passes None, which skips the
     check, because its pull request comes from the merge's mapping to its pull
-    request (`commits/{sha}/pulls`, else the branch's closed pull requests)
+    request (`commits/{sha}/pulls`, else the branch's merged pull requests)
     rather than from a dispatch input.
 
     With a `pr_number`, each cell's record must also name `base_ref`, the pull request's live
