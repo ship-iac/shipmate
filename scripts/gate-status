@@ -530,7 +530,8 @@ def _autoplans(live):
 def _unfinished(runs):
     """The block reason of the first run of `runs` not `completed` whose jobs do not read
     `apply-gate.plan_routed` False: a live edit or `closed` run plans nothing. An undetermined or
-    unreadable listing blocks, as every live run did; `replan` reads again on its next poll."""
+    unreadable listing blocks, as every live run did, and ends `replan` with nothing
+    dispatched."""
     for r in runs:
         if r["status"] == "completed":
             continue
