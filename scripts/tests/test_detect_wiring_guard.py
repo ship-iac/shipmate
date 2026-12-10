@@ -122,6 +122,8 @@ _DEPLOY_DETECT_OUTPUTS = {
     "warm": "${{ steps.d.outputs.warm }}",
     "max_parallel": "${{ steps.d.outputs.max_parallel }}",
     "push": "${{ steps.d.outputs.push }}",
+    "expected": "${{ steps.d.outputs.expected }}",
+    "expected_count": "${{ steps.d.outputs.expected_count }}",
 }
 
 #: Every (workflow, job, step) that carries `toJSON(vars)`: five detect steps, four cell steps,

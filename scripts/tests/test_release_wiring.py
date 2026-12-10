@@ -81,6 +81,100 @@ def test_deploy_summary_releases_last_after_any_level_result():
     assert steps[-1] == DEPLOY_RELEASE_STEP
 
 
+#: The `deploy-detect` action's whole `outputs` map.
+DEPLOY_DETECT_ACTION_OUTPUTS = {
+    "levels": {
+        "description": (
+            "JSON list, one element per populated (lane, env-level) pair, lane-major, so "
+            "element 0 is lane 0's first level; each element is a JSON string of that "
+            'pair\'s `{"L<i>-W<w>": [cell row, ...]}` stage map.'
+        ),
+        "value": "${{ steps.detect.outputs.levels }}",
+    },
+    "projections": {
+        "description": (
+            "JSON list parallel to `levels`: each element is the JSON string of the same "
+            "pair's stage map with each cell row cut to `stack`, `environment`, "
+            "`plan_run_id`, `plan_sha256` and `env_binding`, the fields the pre-flight and "
+            "snapshot steps read."
+        ),
+        "value": "${{ steps.detect.outputs.projections }}",
+    },
+    "lanes": {
+        "description": (
+            "JSON list of `{lane, of, stages, keys, counts}`, one per lane: its position, "
+            "the lane count, its `{key, n, level, first}` stages in run order (`n` its "
+            "position in the lane, `level` its index into `levels`, `first` whether it is "
+            "the first stage of its env-level in the lane), and its stage keys and cell "
+            "counts in run order."
+        ),
+        "value": "${{ steps.detect.outputs.lanes }}",
+    },
+    "empty": {
+        "description": "'true' when no stage has a cell.",
+        "value": "${{ steps.detect.outputs.empty }}",
+    },
+    "head_sha": {
+        "description": "PR head SHA for the merged commit.",
+        "value": "${{ steps.detect.outputs.head_sha }}",
+    },
+    "pr_number": {
+        "description": (
+            "Number of the pull request the commit merged; empty for a push that merged none."
+        ),
+        "value": "${{ steps.detect.outputs.pr_number }}",
+    },
+    "warm": {
+        "description": (
+            "JSON list of `{stack, tf_vars}`, one managed stack of the merged tree per "
+            "distinct provider lock digest, changed or not, up to 256; one tools-only row "
+            '`{"stack": "", "tf_vars": {}}` when none has a lock naming a provider or the '
+            "list could not be built."
+        ),
+        "value": "${{ steps.detect.outputs.warm }}",
+    },
+    "max_parallel": {
+        "description": "The `warm` matrix's `max-parallel`, the table's validated `max_parallel`.",
+        "value": "${{ steps.detect.outputs.max_parallel }}",
+    },
+    "push": {
+        "description": (
+            'JSON `{"stacks": [...], "outside": <bool>}`: the stacks the push changed, '
+            "module dependents included, and whether it changed a path outside every stack "
+            '(also true when the previous tip is unknown). `{"stacks": null, "outside": '
+            "true}` past 64 KiB; empty when the diff failed or detect refused before "
+            "reading the changed stacks."
+        ),
+        "value": "${{ steps.detect.outputs.push }}",
+    },
+    "expected": {
+        "description": (
+            "Compact JSON list of the apply check ids this deploy completes, ascending; "
+            "`[]` when nothing is pending."
+        ),
+        "value": "${{ steps.detect.outputs.expected }}",
+    },
+    "expected_count": {
+        "description": "The number of ids in `expected`, in decimal.",
+        "value": "${{ steps.detect.outputs.expected_count }}",
+    },
+    "refused_locked": {
+        "description": (
+            "`true` when detect refused because another pull request holds a lock on a "
+            "pending cell; empty otherwise."
+        ),
+        "value": "${{ steps.detect.outputs.refused_locked }}",
+    },
+}
+
+
+def test_deploy_detect_action_hands_every_output_to_the_job():
+    """Mutations: read the action's `expected` from `steps.detect.outputs.expectd` -- red; its
+    `expected_count` from `steps.detect.outputs.expected_cnt` -- red; reword `expected`'s
+    description -- red."""
+    assert action_yaml("deploy-detect")["outputs"] == DEPLOY_DETECT_ACTION_OUTPUTS
+
+
 def test_deploy_detect_hands_the_pull_request_number_to_the_summary():
     """Mutations: drop `pr_number` from `detect`'s job outputs; from the action's outputs."""
     assert workflow_jobs("deploy.yml")["detect"]["outputs"]["pr_number"] == (

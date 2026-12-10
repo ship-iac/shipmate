@@ -29,6 +29,8 @@ jobs:
       warm: ${{ steps.d.outputs.warm }}
       max_parallel: ${{ steps.d.outputs.max_parallel }}
       push: ${{ steps.d.outputs.push }}
+      expected: ${{ steps.d.outputs.expected }}
+      expected_count: ${{ steps.d.outputs.expected_count }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Full history to diff against the previous default-branch tip; file contents are fetched
@@ -123,8 +125,11 @@ jobs:
           head-sha: ${{ needs.detect.outputs.head_sha }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
+          mode: deploy
           detect-result: ${{ needs.detect.result }}
-          deploy-results: ${{ join(needs.*.result, ',') }}
+          waves-result: ${{ needs.waves.result }}
+          deploy-expected: ${{ needs.detect.outputs.expected }}
+          deploy-count: ${{ needs.detect.outputs.expected_count }}
       # Runs after a failed or skipped stage too: a failed cell keeps its lock through its pending
       # check and the cells that applied release theirs, but a detect refused over another pull
       # request's lock applied nothing, so all go. A failure fails the job; a re-run retries it.

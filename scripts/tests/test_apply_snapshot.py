@@ -225,50 +225,48 @@ def test_a_failed_listing_fails_the_snapshot_step(
 ):
     """An empty wave set needs no check, so the listing is the step's only way to fail; the
     `listed` case is the control. Mutations: delete the failed listing's `exit 1` -> `failed`
-    exits 0; delete its `::error::` line -> `failed` prints nothing on stdout; pass `--counted`
-    whatever `COUNTED` holds -> the counted page call is sent; delete its `refusal=` line ->
-    `failed` writes no refusal, so `lock`'s `refusal` output and the result comment name no
-    cause."""
+    exits 0; delete its `::error::` line -> `failed` prints nothing on stdout; list through
+    `checks "$HEAD_SHA" '.check_runs[]'` again -> the `--paginate` call is sent; delete its
+    `refusal=` line -> `failed` writes no refusal, so `lock`'s `refusal` output and the result
+    comment name no cause."""
     proc, calls = run_with_gate_gh(
         tmp_path,
         step_by("apply-snapshot", id="snap")["run"],
-        _snap_env(tmp_path, "false"),
+        _snap_env(tmp_path),
         sha=_HEAD,
         checks_rc=checks_rc,
-        checks_jq=".check_runs[]",
     )
     assert (proc.returncode, proc.stdout) == (expected_rc, expected_stdout), proc.stderr
     written = (tmp_path / "out.txt").read_text(encoding="utf-8")
     refused = "refusal=" + expected_stdout.removeprefix("::error::")
     assert written == ('by_wave={"L0-W0": {}}\n' if checks_rc == 0 else refused)
-    assert calls == [
-        [
-            "api",
-            "--paginate",
-            f"repos/acme/demo/commits/{_HEAD}/check-runs?filter=all&per_page=100",
-            "--jq",
-            ".check_runs[]",
-        ]
-    ]
+    assert calls == [_APP_PAGE]
+
+
+#: The counted, App-filtered first page `gate-status app-checks` reads.
+_APP_PAGE = [
+    "api",
+    f"repos/acme/demo/commits/{_HEAD}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page=1",
+]
 
 
 @bash_only
-def test_counted_true_lists_through_the_counted_pages(tmp_path):
+def test_a_short_listing_refuses_the_snapshot(tmp_path):
     """The stub's one page counts a row it does not return, so the counted listing fails the
-    step. Mutation: drop the `flag=(--counted)` branch -> the `--paginate` listing is sent and
-    the step passes."""
+    step and writes the refusal. Mutation: list through `checks "$HEAD_SHA" '.check_runs[]'`
+    again -> the `--paginate` listing is answered and `by_wave` is written."""
     proc, calls = run_with_gate_gh(
         tmp_path,
         step_by("apply-snapshot", id="snap")["run"],
-        _snap_env(tmp_path, "true"),
+        _snap_env(tmp_path),
         sha=_HEAD,
         checks_jq=".check_runs[]",
         checks_total=1,
     )
     assert (proc.returncode, proc.stdout) == (1, _LISTING_FAILED), proc.stderr
-    assert calls == [
-        ["api", f"repos/acme/demo/commits/{_HEAD}/check-runs?filter=all&per_page=100&page=1"]
-    ]
+    written = (tmp_path / "out.txt").read_text(encoding="utf-8")
+    assert written == "refusal=" + _LISTING_FAILED.removeprefix("::error::")
+    assert calls == [_APP_PAGE]
 
 
 @bash_only
@@ -277,15 +275,11 @@ def test_a_script_refusal_writes_the_refusal_output(tmp_path):
     `lock` folds into its own. Mutation: drop `refusal_output=True` from the script's
     `run_annotated` -> no output written."""
     env = {
-        **_snap_env(tmp_path, "false"),
+        **_snap_env(tmp_path),
         "SHIPMATE_WAVES_JSON": json.dumps({"L0-W1": WAVES["L0-W1"]}),
     }
     proc, _ = run_with_gate_gh(
-        tmp_path,
-        step_by("apply-snapshot", id="snap")["run"],
-        env,
-        sha=_HEAD,
-        checks_jq=".check_runs[]",
+        tmp_path, step_by("apply-snapshot", id="snap")["run"], env, sha=_HEAD
     )
     assert proc.returncode == 1, proc.stderr
     written = (tmp_path / "out.txt").read_text(encoding="utf-8")
@@ -315,19 +309,7 @@ def test_the_action_declares_exactly_these_outputs():
     }
 
 
-def test_counted_defaults_to_false():
-    """Mutation: default `counted` to `"true"` -> every caller that omits it lists counted."""
-    inputs = action_yaml(ACTIONS / "apply-snapshot" / "action.yml")["inputs"]
-    assert inputs["counted"] == {
-        "description": (
-            '"true" refuses a check-run listing that holds fewer rows than its total_count.'
-        ),
-        "required": False,
-        "default": "false",
-    }
-
-
-def _snap_env(tmp_path, counted):
+def _snap_env(tmp_path):
     return {
         **os.environ,
         "GH_TOKEN": "x",
@@ -338,7 +320,6 @@ def _snap_env(tmp_path, counted):
         "GITHUB_REPOSITORY": "acme/demo",
         "GITHUB_OUTPUT": str(tmp_path / "out.txt"),
         "RUNNER_TEMP": str(tmp_path),
-        "COUNTED": counted,
     }
 
 

@@ -19,9 +19,12 @@ whose apply check another run holds in progress refuses unless that run ended wi
 it, and on a re-run so does a pending cell an earlier attempt of this run may have applied
 without saving its state (`refuse_in_flight`).
 
-It also writes `warm`, the cache warm-up matrix (`warm_rows`), which never refuses,
-`max_parallel`, its cap, and `push`, the stacks the push changed (`push_stacks`), which the
-`replan` job's re-plan of open pull requests reads.
+It also writes `expected`, the ascending ids of the apply checks the stages' snapshots bind
+(`apply-snapshot`'s `snapshot` over every pending cell), and `expected_count`, their number; a
+pending cell with no bindable check refuses with `snapshot`'s message. It writes `warm`, the
+cache warm-up matrix (`warm_rows`), which never refuses, `max_parallel`, its cap, and `push`, the
+stacks the push changed (`push_stacks`), which the `replan` job's re-plan of open pull requests
+reads.
 """
 
 import json
@@ -35,6 +38,7 @@ from _shipmate import (
     OUTPUT_CAP,
     StackCycle,
     _load,
+    app_check_runs,
     command_data,
     deploy_lock_remedy,
     exit_text,
@@ -53,6 +57,7 @@ wv = _load("waves")
 # ad.ag.app_done_names, and test_detect_app_scoping pins this script to it.
 ad = _load("apply-detect")
 pck = _load("provider-cache-key")
+snap = _load("apply-snapshot")
 
 
 def _merged_head(repo, merge_sha, branch, _attempts=3, _sleep=2):
@@ -470,11 +475,10 @@ def main():
         write_outputs(push=push)
     table = bm.env_config(cells)
     cells = bm.stamp_rows(cells, table, "apply")
-    app_id = os.environ["SHIPMATE_APP_ID"]
     # One listing answers both questions: which cells are already applied, and which plan
     # run each remaining one applies from. A re-plan landing between two reads makes them
     # disagree — the name leaves `completed` and its cell re-queues on the earlier record.
-    lines = ad._check_run_lines(repo, head)
+    lines, app_id = app_check_runs(repo, head, run=ad._run)
     completed = ad.ag.app_done_names(lines, app_id)
     pending = ad.filter_pending(cells, completed)
     refuse_locked(repo, pending, pr_number or 0)
@@ -503,11 +507,17 @@ def main():
     # deploy.yml reads no `cells`, `bindings`, `lock_in_entry` or `one_cell`, and every output
     # counts against the output cap.
     del stages["cells"], stages["bindings"], stages["lock_in_entry"], stages["one_cell"]
+    # The ids the stages' snapshots bind, by the same selector. A pending cell with none
+    # refuses here, before any stage.
+    bound = snap.snapshot({"deploy": pending}, ad.ag.parse_jsonl(lines), app_id)
+    ids = sorted(i for v in bound.values() for i in v)
     write_outputs(
         cap_cells=len(pending),
         reserve=len(f"warm={TOOLS_WARM}\n"),
         **stages,
         max_parallel=bm.ec.max_parallel(table),
+        expected=json.dumps(ids, separators=(",", ":")),
+        expected_count=str(len(ids)),
     )
     write_outputs(warm=warm_output(tag_map, table))
 

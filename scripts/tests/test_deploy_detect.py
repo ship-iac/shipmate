@@ -26,10 +26,15 @@ from _loader import github_outputs, load_script, workflow_jobs
 
 dd = load_script("deploy-detect")
 ac = load_script("apply-complete")
+snap = load_script("apply-snapshot")
 pc = load_script("patch-checks")
 
 HEAD = "a" * 40
-CHECK_RUNS_URL = f"repos/acme/iac/commits/{HEAD}/check-runs?filter=all&per_page=100"
+#: The counted App listing's path, page `page` appended.
+LISTING_PATH = (
+    f"repos/acme/iac/commits/{HEAD}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page="
+)
+CHECK_RUNS_URL = f"{LISTING_PATH}1"
 LOCKS_URL = "repos/acme/iac/git/matching-refs/shipmate/locks/dev-eu/"
 PULLS_PATH = "repos/o/r/commits/merge123/pulls"
 CLOSED_PATH = "repos/o/r/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100"
@@ -339,6 +344,24 @@ def _cell(stack, env="dev-eu"):
     return {"stack": stack, "environment": env, "workload": ""}
 
 
+def _listing_answer(checks, total, head):
+    """`_run_main`'s answer to a page of `head`'s counted App listing: `checks`, 100 to a page,
+    each page's `total_count` `total` when given, else the number of `checks`; None for any
+    other path."""
+    prefix = LISTING_PATH.replace(HEAD, head)
+
+    def answer(path):
+        if not path.startswith(prefix):
+            return None
+        page = int(path.removeprefix(prefix))
+        count = len(checks) if total is None else total
+        return json.dumps(
+            {"total_count": count, "check_runs": checks[(page - 1) * 100 : page * 100]}
+        )
+
+    return answer
+
+
 def _lock_answer(locks):
     """`_run_main`'s answer to a lock-ref or lock-commit path under its `locks` keyword, None
     for any other path. The cells one holder locks share one commit, as one acquisition's do."""
@@ -436,6 +459,7 @@ def _run_main(
     pull_reads=None,
     runs=None,
     attempt="1",
+    checks_total=None,
 ):
     """main() over the merged pull request's head, with every GitHub and Terramate call
     stubbed. Without `pull_reads`, `_merged_head` is stubbed rather than fed, so the only `gh api`
@@ -468,6 +492,9 @@ def _run_main(
     `attempt` is this run's `GITHUB_RUN_ATTEMPT`, set here because CI runs this suite inside a
     workflow run whose own attempt is in the environment.
 
+    `checks` must carry distinct ids, as GitHub's do; `_listing_answer` serves them unchanged,
+    under `checks_total`.
+
     Returns the parsed GITHUB_OUTPUT."""
     out = tmp_path / "out.txt"
     for k, v in {
@@ -483,10 +510,13 @@ def _run_main(
         monkeypatch.setenv(k, v)
     monkeypatch.delenv("SHIPMATE_BASE_SHA", raising=False)
     stub_read_table(monkeypatch, (dd.bm.ec,), table, order, reads=reads)
+    ids = [c.get("id") for c in checks]
+    assert len(set(ids)) == len(ids), f"check ids must be distinct: {ids}"
     jsonl = "\n".join(json.dumps(c) for c in checks)
     # A copy per call, so `_answer` never consumes a parametrized case's own lists.
     runs = {k: list(v) if isinstance(v, list) else v for k, v in (runs or {}).items()}
     lock_answer = _lock_answer(locks)
+    listing = _listing_answer(checks, checks_total, head)
 
     def _run(args):
         # Every terramate call must be stubbed, because CI installs uv alone: a real
@@ -495,7 +525,13 @@ def _run_main(
         path = next(a for a in args if a.startswith("repos/"))
         if urls is not None:
             urls.append(path)
-        return _answer(runs, path) or (pull_reads or {}).get(path) or lock_answer(path) or jsonl
+        return (
+            _answer(runs, path)
+            or (pull_reads or {}).get(path)
+            or lock_answer(path)
+            or listing(path)
+            or jsonl
+        )
 
     _stub_merged_head(monkeypatch, pull_reads, (head, pr_number), _run)
     # `compute_cells` returns (env->workloads map, rows, tree names, unmanaged stacks, reported
@@ -579,7 +615,7 @@ def test_main_refuses_a_malformed_merged_head_before_any_api_read(tmp_path, monk
     is refused before any `gh api` path is requested.
 
     Mutation: delete the `validate_head_sha` call -- `check_runs` refuses instead, with its
-    `head SHA` message. Mutation: move the call after `_check_run_lines` -- the same."""
+    `head SHA` message. Mutation: move the call after `app_check_runs` -- the same."""
     urls = []
     with pytest.raises(SystemExit) as exc_info:
         _run_main(
@@ -607,8 +643,8 @@ def test_main_gives_each_cell_the_plan_run_its_own_check_names(tmp_path, monkeyp
         monkeypatch,
         cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
         checks=[
-            _apply_check("stacks/app", "dev-eu", plan_run="111", cells=1),
-            _apply_check("stacks/app", "dev-us", plan_run="222", cells=1),
+            _apply_check("stacks/app", "dev-eu", plan_run="111", cells=1, id=1),
+            _apply_check("stacks/app", "dev-us", plan_run="222", cells=1, id=2),
         ],
     )
     assert sorted((c["environment"], c["plan_run_id"]) for c in wave_cells(parsed)) == [
@@ -628,8 +664,10 @@ def test_main_refuses_a_cell_whose_check_records_no_plan_text_digest(tmp_path, m
             monkeypatch,
             cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
             checks=[
-                _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1),
-                _apply_check("stacks/app", "dev-us", plan_run="43", plan_sha256=None, cells=1),
+                _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1, id=1),
+                _apply_check(
+                    "stacks/app", "dev-us", plan_run="43", plan_sha256=None, cells=1, id=2
+                ),
             ],
         )
     assert str(exc_info.value) == (
@@ -675,12 +713,13 @@ def test_main_refuses_a_cell_whose_check_records_no_plan_run(tmp_path, monkeypat
             monkeypatch,
             cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
             checks=[
-                _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1),
+                _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1, id=1),
                 _check(
                     name="shipmate / apply / dev-us / stacks/app",
                     status="queued",
                     conclusion=None,
                     external_id="b" * 64,
+                    id=2,
                 ),
             ],
         )
@@ -741,8 +780,8 @@ def test_main_lets_a_record_less_completed_check_through(tmp_path, monkeypatch):
         monkeypatch,
         cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
         checks=[
-            _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1),
-            _check(name="shipmate / apply / dev-us / stacks/app", external_id="b" * 64),
+            _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1, id=1),
+            _check(name="shipmate / apply / dev-us / stacks/app", external_id="b" * 64, id=2),
         ],
     )
     assert [c["environment"] for c in wave_cells(parsed)] == ["dev-eu"]
@@ -776,8 +815,9 @@ def test_a_transposed_one_segment_cell_reads_the_stack_first_check_as_its_own(
     """Pins a stated limit so that any change to it is seen: `shipmate / apply / dns / dev-us`,
     written stack first for stack `dns` in `dev-us`, is also the env-first name of stack `dev-us` in
     env `dns`, so that cell reads as applied and the deploy neither applies nor refuses it.
-    Records carry no cell identity, so nothing tells the two apart. Mutation: `filter_pending`
-    keeps the `dev-us` / `dns` cell pending -- the whole output changes."""
+    Records carry no cell identity, so nothing tells the two apart. Mutations: `filter_pending`
+    keeps the `dev-us` / `dns` cell pending -- the whole output changes; write `expected` and
+    `expected_count` only when `pending` is non-empty -- red."""
     done = {
         **_apply_check("dev-us", "dns", plan_run="42", cells=1),
         "status": "completed",
@@ -792,6 +832,8 @@ def test_a_transposed_one_segment_cell_reads_the_stack_first_check_as_its_own(
         "levels": "[]",
         "projections": "[]",
         "empty": "true",
+        "expected": "[]",
+        "expected_count": "0",
         "warm": '[{"stack": "", "tf_vars": {}}]',
         "max_parallel": "10",
     }
@@ -833,8 +875,8 @@ def test_main_notice_reports_the_no_op_evidence(tmp_path, monkeypatch, capsys):
         monkeypatch,
         cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/dns", "dev-eu")],
         checks=[
-            _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1),
-            _check(name="shipmate / apply / dev-eu / stacks/dns"),
+            _apply_check("stacks/app", "dev-eu", plan_run="42", cells=1, id=1),
+            _check(name="shipmate / apply / dev-eu / stacks/dns", id=2),
         ],
     )
     assert (
@@ -843,22 +885,77 @@ def test_main_notice_reports_the_no_op_evidence(tmp_path, monkeypatch, capsys):
     )
 
 
+#: What a deploy that refuses at its check-run listing has written.
+HEAD_ONLY = {
+    "head_sha": HEAD,
+    "pr_number": "7",
+    "push": '{"stacks": ["stacks/app"], "outside": true}',
+}
+
+#: `app_check_runs`' refusal of a row it cannot attribute or read, on `HEAD`.
+UNREADABLE_ROW = (
+    f"::error::the check-run listing on {HEAD} holds a row that is not the shipmate App's or "
+    "has no valid id, name, status or conclusion"
+)
+
+
 def test_a_forged_completed_check_does_not_mark_a_cell_applied(tmp_path, monkeypatch):
     """A completed+success check of the same name from another identity (github-actions, app id
-    15368) must not count the cell as applied. It is also the newer run of that name, so only
-    the App filter keeps the cell in, and main() is what feeds that filter its app id -- so
-    this is the behavioural pin on the threading test_detect_app_scoping only sees
-    structurally."""
-    parsed = _run_main(
-        tmp_path,
-        monkeypatch,
-        cells=[_cell("stacks/app")],
-        checks=[
-            _apply_check("stacks/app", cells=1),
-            _check(name="shipmate / apply / dev-eu / stacks/app", id=2, app={"id": 15368}),
-        ],
-    )
-    assert [c["stack"] for c in wave_cells(parsed)] == ["stacks/app"]
+    15368), newer than the App's pending one, in the App-scoped listing refuses the deploy
+    rather than counting the cell applied, and writes no wave. This is the behavioural pin on
+    the threading test_detect_app_scoping only sees structurally.
+
+    Mutation: drop the `app.id` checks in `app_check_runs` -- `from_app` drops the row and
+    the cell queues."""
+    with pytest.raises(SystemExit) as exc:
+        _run_main(
+            tmp_path,
+            monkeypatch,
+            cells=[_cell("stacks/app")],
+            checks=[
+                _apply_check("stacks/app", cells=1),
+                _check(name="shipmate / apply / dev-eu / stacks/app", id=2, app={"id": 15368}),
+            ],
+        )
+    assert str(exc.value) == UNREADABLE_ROW
+    assert github_outputs(tmp_path / "out.txt") == HEAD_ONLY
+
+
+def test_an_unattributed_newer_check_refuses_the_deploy(tmp_path, monkeypatch):
+    """A newer pending row of the cell's name with no `app` behind an older `success` refuses
+    the deploy and writes no wave: dropped, it would leave the older `success` the newest.
+
+    Mutation: drop the `app.id` checks in `app_check_runs` -- the cell counts as applied and
+    the deploy writes `empty=true`."""
+    newer = _apply_check("stacks/app", cells=1, id=2)
+    del newer["app"]
+    with pytest.raises(SystemExit) as exc:
+        _run_main(
+            tmp_path,
+            monkeypatch,
+            cells=[_cell("stacks/app")],
+            checks=[_check(name="shipmate / apply / dev-eu / stacks/app"), newer],
+        )
+    assert str(exc.value) == UNREADABLE_ROW
+    assert github_outputs(tmp_path / "out.txt") == HEAD_ONLY
+
+
+def test_a_short_listing_refuses_the_deploy(tmp_path, monkeypatch):
+    """A listing that returns fewer rows than its `total_count` refuses and writes no wave:
+    the omitted row can be the newer pending check behind an older `success`.
+
+    Mutation: read `ad._check_run_lines` again -- the cell counts as applied and the deploy
+    writes `empty=true`."""
+    with pytest.raises(SystemExit) as exc:
+        _run_main(
+            tmp_path,
+            monkeypatch,
+            cells=[_cell("stacks/app")],
+            checks=[_check(name="shipmate / apply / dev-eu / stacks/app")],
+            checks_total=2,
+        )
+    assert str(exc.value) == f"::error::the check-run listing on {HEAD} is incomplete"
+    assert github_outputs(tmp_path / "out.txt") == HEAD_ONLY
 
 
 def test_main_emits_the_dag_shape_notice(tmp_path, monkeypatch, capsys):
@@ -892,7 +989,7 @@ def test_main_prints_the_dag_shape_notice_before_a_stage_count_refusal(
             tmp_path,
             monkeypatch,
             cells=[_cell(s) for s in stacks],
-            checks=[_apply_check(s, cells=257) for s in stacks],
+            checks=[_apply_check(s, cells=257, id=i + 1) for i, s in enumerate(stacks)],
             deps={s: ({stacks[i - 1]} if i else set()) for i, s in enumerate(stacks)},
         )
     assert capsys.readouterr().out.splitlines() == [
@@ -917,7 +1014,7 @@ def _long_deploy(tmp_path, monkeypatch):
         tmp_path,
         monkeypatch,
         cells=[_cell(s, "dev") for s in stacks],
-        checks=[_apply_check(s, "dev", cells=2) for s in stacks],
+        checks=[_apply_check(s, "dev", cells=2, id=i + 1) for i, s in enumerate(stacks)],
         table=_LONG_TABLE,
     )
 
@@ -940,7 +1037,7 @@ def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp
     with pytest.raises(SystemExit) as exc:
         _long_deploy(tmp_path, monkeypatch)
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 529417 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 529449 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert github_outputs(tmp_path / "out.txt") == {
@@ -952,9 +1049,10 @@ def test_main_refuses_when_the_earlier_push_carries_the_outputs_over_the_cap(tmp
 
 def test_main_writes_no_cells_output(tmp_path, monkeypatch):
     """deploy.yml reads no `cells`, `bindings`, `lock_in_entry` or `one_cell`, and they would
-    count against the output cap. Mutations: write `stage_outputs`' `cells` again -- red; its
-    `bindings` -- red; its `lock_in_entry` -- red; its `one_cell` -- red; add
-    `stages["projections"]` to the `del` -- red."""
+    count against the output cap; `expected` and `expected_count` are written with the rest.
+    Mutations: write `stage_outputs`' `cells` again -- red; its `bindings` -- red; its
+    `lock_in_entry` -- red; its `one_cell` -- red; add `stages["projections"]` to the `del` --
+    red."""
     parsed = _run_main(
         tmp_path,
         monkeypatch,
@@ -963,6 +1061,8 @@ def test_main_writes_no_cells_output(tmp_path, monkeypatch):
     )
     assert sorted(parsed) == [
         "empty",
+        "expected",
+        "expected_count",
         "head_sha",
         "lanes",
         "levels",
@@ -972,6 +1072,72 @@ def test_main_writes_no_cells_output(tmp_path, monkeypatch):
         "push",
         "warm",
     ]
+
+
+#: Cell A's one queued check; cell B's queued check (3) behind a newer `failure` (9) of the same
+#: record, which `with_plan_runs` reads; cell C's record match (8) and its older same-PR unfinished
+#: duplicate (4). Listed out of id order.
+_BOUND_CHECKS = [
+    _apply_check("stacks/c", cells=3, id=8),
+    {**_apply_check("stacks/b", cells=3, id=9), "status": "completed", "conclusion": "failure"},
+    _apply_check("stacks/a", cells=3, id=5),
+    _apply_check("stacks/c", plan_run="123400", cells=3, id=4),
+    _apply_check("stacks/b", cells=3, id=3),
+]
+
+
+def _bound_deploy(tmp_path, monkeypatch):
+    return _run_main(
+        tmp_path,
+        monkeypatch,
+        cells=[_cell(s) for s in ("stacks/a", "stacks/b", "stacks/c")],
+        checks=_BOUND_CHECKS,
+    )
+
+
+def _snapshot_ids(stage_maps):
+    """The ascending ids `apply-snapshot` binds over `stage_maps`, JSON strings of stage maps,
+    from `_BOUND_CHECKS`."""
+    ids = []
+    for text in stage_maps:
+        waves = json.loads(text)
+        bound = snap.by_wave(waves, snap.snapshot(waves, _BOUND_CHECKS, APP_ID))
+        ids += [i for names in bound.values() for v in names.values() for i in v]
+    return sorted(ids)
+
+
+def test_expected_is_what_the_stage_snapshots_bind(tmp_path, monkeypatch):
+    """`expected` holds the ids `apply-snapshot` binds over the `projections` the stages read,
+    and over `levels`; `expected_count` counts them. Mutations: bind `latest_by_name`'s id per
+    name -- B and C red; bind only the record match -- C red."""
+    parsed = _bound_deploy(tmp_path, monkeypatch)
+    ids = _snapshot_ids(json.loads(parsed["projections"]))
+    assert ids == _snapshot_ids(json.loads(parsed["levels"]))
+    assert json.loads(parsed["expected"]) == ids
+    assert parsed["expected_count"] == str(len(ids))
+
+
+def test_expected_is_the_compact_ascending_id_list(tmp_path, monkeypatch):
+    """Mutations: drop `sorted` -- red; default `json.dumps` separators -- red; count the bound
+    cells, not ids -- red on C's two."""
+    parsed = _bound_deploy(tmp_path, monkeypatch)
+    assert (parsed["expected"], parsed["expected_count"]) == ("[3,4,5,8]", "4")
+
+
+def test_a_pending_cell_with_no_bindable_check_refuses_at_detect(tmp_path, monkeypatch):
+    """A pending cell whose only check is `completed`/`failure` refuses with `snapshot`'s message
+    and writes no `levels`, `expected` or `expected_count`. Mutation: skip a cell
+    `snapshot` refuses -- writes the stage outputs, red."""
+    failed = {**_apply_check("stacks/app", cells=1), "status": "completed", "conclusion": "failure"}
+    with pytest.raises(SystemExit) as exc:
+        _run_main(tmp_path, monkeypatch, cells=[_cell("stacks/app")], checks=[failed])
+    assert str(exc.value) == (
+        "::error::no App-authored apply check named 'shipmate / apply / dev-eu / stacks/app' that "
+        "is not yet completed and records plan run 123456 with its plan-text digest on the head "
+        "SHA before apply; this cell would apply with nothing to complete afterwards, stranding "
+        "its check pending. Re-plan."
+    )
+    assert github_outputs(tmp_path / "out.txt") == HEAD_ONLY
 
 
 def test_a_warm_matrix_past_the_cap_warms_only_the_tools_and_never_refuses(
@@ -1043,8 +1209,8 @@ def test_main_takes_the_ordering_map_from_the_loaded_table(tmp_path, monkeypatch
         monkeypatch,
         cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
         checks=[
-            _apply_check("stacks/app", "dev-eu", cells=2),
-            _apply_check("stacks/app", "dev-us", cells=2),
+            _apply_check("stacks/app", "dev-eu", cells=2, id=1),
+            _apply_check("stacks/app", "dev-us", cells=2, id=2),
         ],
         order={"dev-us": ["dev-eu"]},
     )
@@ -1067,8 +1233,8 @@ def test_main_loads_the_environment_table_exactly_once(tmp_path, monkeypatch):
         monkeypatch,
         cells=[_cell("stacks/app", "dev-eu"), _cell("stacks/app", "dev-us")],
         checks=[
-            _apply_check("stacks/app", "dev-eu", cells=2),
-            _apply_check("stacks/app", "dev-us", cells=2),
+            _apply_check("stacks/app", "dev-eu", cells=2, id=1),
+            _apply_check("stacks/app", "dev-us", cells=2, id=2),
         ],
         order={"dev-us": ["dev-eu"]},
         reads=reads,
@@ -1135,8 +1301,8 @@ def test_main_refuses_a_cyclic_needs_before_sorting_env_levels(tmp_path, monkeyp
             monkeypatch,
             cells=[_cell("stacks/app", "a"), _cell("stacks/app", "b")],
             checks=[
-                _apply_check("stacks/app", "a", cells=2),
-                _apply_check("stacks/app", "b", cells=2),
+                _apply_check("stacks/app", "a", cells=2, id=1),
+                _apply_check("stacks/app", "b", cells=2, id=2),
             ],
             order={"a": ["b"], "b": ["a"]},
         )
@@ -1158,8 +1324,8 @@ def test_the_earliest_refusal_still_writes_the_head_sha(tmp_path, monkeypatch):
             monkeypatch,
             cells=[_cell("stacks/app", "a"), _cell("stacks/app", "b")],
             checks=[
-                _apply_check("stacks/app", "a", cells=2),
-                _apply_check("stacks/app", "b", cells=2),
+                _apply_check("stacks/app", "a", cells=2, id=1),
+                _apply_check("stacks/app", "b", cells=2, id=2),
             ],
             order={"a": ["b"], "b": ["a"]},
         )
@@ -1200,10 +1366,10 @@ def test_main_refuses_a_pending_apply_check_on_an_unmanaged_stack(tmp_path, monk
             monkeypatch,
             cells=[],
             checks=[
-                _apply_check("stacks/app", cells=3),
-                _apply_check("stacks/gone", "dev-eu", cells=3),
-                _apply_check("stacks/gone", "dev-us", cells=3),
-                _check(name="shipmate / apply / prod / stacks/gone"),
+                _apply_check("stacks/app", cells=3, id=1),
+                _apply_check("stacks/gone", "dev-eu", cells=3, id=2),
+                _apply_check("stacks/gone", "dev-us", cells=3, id=3),
+                _check(name="shipmate / apply / prod / stacks/gone", id=4),
             ],
             stacks={"stacks/app": ["env/dev-eu"], "stacks/gone": []},
             deps={"stacks/app": set(), "stacks/gone": set()},
@@ -1227,7 +1393,10 @@ def test_the_refusal_names_a_pending_cell_that_has_no_apply_check(tmp_path, monk
             tmp_path,
             monkeypatch,
             cells=[],
-            checks=[_apply_check("stacks/app", cells=2), _apply_check("stacks/gone", cells=2)],
+            checks=[
+                _apply_check("stacks/app", cells=2),
+                _apply_check("stacks/gone", cells=2, id=2),
+            ],
             stacks={"stacks/app": ["env/dev-eu"], "stacks/new": ["env/dev-eu"], "stacks/gone": []},
             deps={"stacks/app": set(), "stacks/new": set(), "stacks/gone": set()},
         )
@@ -1303,8 +1472,8 @@ def test_main_refuses_an_open_check_for_an_env_the_stack_no_longer_tags(tmp_path
             monkeypatch,
             cells=[],
             checks=[
-                _apply_check("stacks/app", cells=2),
-                _apply_check("stacks/app", "prod", cells=2),
+                _apply_check("stacks/app", cells=2, id=1),
+                _apply_check("stacks/app", "prod", cells=2, id=2),
             ],
             stacks={"stacks/app": ["env/dev-eu"]},
             deps={"stacks/app": set()},
@@ -1320,7 +1489,7 @@ def test_main_skips_an_open_check_on_a_stack_the_scan_does_not_cover(tmp_path, m
         tmp_path,
         monkeypatch,
         cells=[],
-        checks=[_apply_check("stacks/app", cells=2), _apply_check("stacks/other", cells=2)],
+        checks=[_apply_check("stacks/app", cells=2), _apply_check("stacks/other", cells=2, id=2)],
         stacks={"stacks/app": ["env/dev-eu"]},
         deps={"stacks/app": set()},
     )
@@ -1336,8 +1505,8 @@ def test_a_stack_holding_the_separator_is_not_its_first_segment_s_check(tmp_path
         monkeypatch,
         cells=[],
         checks=[
-            _apply_check("stacks/app", cells=2),
-            _apply_check("stacks/app / x", "prod", cells=2),
+            _apply_check("stacks/app", cells=2, id=1),
+            _apply_check("stacks/app / x", "prod", cells=2, id=2),
         ],
         stacks={"stacks/app": ["env/dev-eu"]},
         deps={"stacks/app": set()},
@@ -1400,8 +1569,8 @@ def test_main_deploys_past_an_unmanaged_stack_with_no_open_apply_check(tmp_path,
         monkeypatch,
         cells=[],
         checks=[
-            _apply_check("stacks/app", cells=1),
-            _check(name="shipmate / apply / dev-eu / stacks/gone"),
+            _apply_check("stacks/app", cells=1, id=1),
+            _check(name="shipmate / apply / dev-eu / stacks/gone", id=2),
         ],
         stacks={"stacks/app": ["env/dev-eu"], "stacks/gone": []},
         deps={"stacks/app": set(), "stacks/gone": set()},
@@ -1430,7 +1599,10 @@ def _run_probe(tmp_path, monkeypatch, order):
         tmp_path,
         monkeypatch,
         cells=_PROBE_CELLS,
-        checks=[_apply_check(c["stack"], c["environment"], cells=5) for c in _PROBE_CELLS],
+        checks=[
+            _apply_check(c["stack"], c["environment"], cells=5, id=i + 1)
+            for i, c in enumerate(_PROBE_CELLS)
+        ],
         deps=_PROBE_DEPS,
         order=order,
     )
@@ -1488,7 +1660,10 @@ def test_main_refuses_a_cycle_before_an_inversion_naming_the_pending_cells(tmp_p
             tmp_path,
             monkeypatch,
             cells=_AB_CELLS,
-            checks=[_apply_check(c["stack"], c["environment"], cells=2) for c in _AB_CELLS],
+            checks=[
+                _apply_check(c["stack"], c["environment"], cells=2, id=i + 1)
+                for i, c in enumerate(_AB_CELLS)
+            ],
             order={"dev-us": ["dev-eu"]},
             dot=run_graph_capture("cycle-two"),
         )
@@ -1512,8 +1687,8 @@ def test_a_cycle_refusal_with_no_pending_cell_lists_none(tmp_path, monkeypatch):
             monkeypatch,
             cells=_AB_CELLS,
             checks=[
-                _check(name=f"shipmate / apply / {c['environment']} / {c['stack']}")
-                for c in _AB_CELLS
+                _check(name=f"shipmate / apply / {c['environment']} / {c['stack']}", id=i + 1)
+                for i, c in enumerate(_AB_CELLS)
             ],
             dot=run_graph_capture("cycle-two"),
         )
@@ -1589,7 +1764,7 @@ def _locked_run(tmp_path, monkeypatch, locks, pr_number="12"):
         tmp_path,
         monkeypatch,
         cells=[_cell("stacks/app"), _cell("stacks/dns")],
-        checks=[_apply_check("stacks/app", cells=2), _apply_check("stacks/dns", cells=2)],
+        checks=[_apply_check("stacks/app", cells=2), _apply_check("stacks/dns", cells=2, id=2)],
         pr_number=pr_number,
         locks=locks,
     )
@@ -1916,8 +2091,8 @@ def test_a_stranded_check_refuses_before_a_behind_one(tmp_path, monkeypatch):
             monkeypatch,
             cells=[],
             checks=[
-                behind_check("stacks/app", cells=2),
-                behind_check("stacks/gone", cells=2),
+                behind_check("stacks/app", cells=2, id=1),
+                behind_check("stacks/gone", cells=2, id=2),
             ],
             stacks={"stacks/app": ["env/dev-eu"], "stacks/gone": []},
             deps={"stacks/app": set(), "stacks/gone": set()},
@@ -2754,7 +2929,10 @@ def test_main_keeps_a_chain_in_one_lane(tmp_path, monkeypatch):
         tmp_path,
         monkeypatch,
         cells=[_cell("stacks/a", "dev"), _cell("stacks/b", "dev")],
-        checks=[_apply_check(s, "dev", cells=2) for s in ("stacks/a", "stacks/b")],
+        checks=[
+            _apply_check(s, "dev", cells=2, id=i + 1)
+            for i, s in enumerate(("stacks/a", "stacks/b"))
+        ],
         deps={"stacks/a": set(), "stacks/b": {"stacks/a"}},
     )
     assert [lane["keys"] for lane in json.loads(parsed["lanes"])] == [["L0-W0", "L0-W1"]]

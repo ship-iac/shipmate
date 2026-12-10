@@ -58,6 +58,14 @@ outputs:
       tip is unknown). `{"stacks": null, "outside": true}` past 64 KiB; empty when the diff
       failed or detect refused before reading the changed stacks.
     value: "${{ steps.detect.outputs.push }}"
+  expected:
+    description: >-
+      Compact JSON list of the apply check ids this deploy completes, ascending; `[]` when
+      nothing is pending.
+    value: "${{ steps.detect.outputs.expected }}"
+  expected_count:
+    description: The number of ids in `expected`, in decimal.
+    value: "${{ steps.detect.outputs.expected_count }}"
   refused_locked:
     description: >-
       `true` when detect refused because another pull request holds a lock on a pending cell;

@@ -581,7 +581,8 @@ def jsonl(*rows):
 #: App bot user lookup and the write ``scripts/gate-status`` makes; any other call prints to
 #: stderr and exits 1. It records each call's argv as ``run_with_gh_recorder``'s stub does. The
 #: statuses listing answers ``$FAKE_PAGE1$FAKE_PAGE2`` when paginated and ``$FAKE_PAGE1`` alone
-#: when not, as GitHub would. The check-runs listing, projected or counted (one page,
+#: when not, as GitHub would. The check-runs listing, projected (``$FAKE_CHECKS``, also as
+#: ``.check_runs[]`` with ``app_id=$SHIPMATE_APP_ID``) or counted (one page,
 #: ``$FAKE_CHECKS_PAGE``, with or without ``app_id=$SHIPMATE_APP_ID``), also prints
 #: ``$FAKE_CHECKS_STDERR`` (empty when unset) to stderr.
 #: The lookup answers ``$FAKE_USER`` and ``$FAKE_USER_STDERR``.
@@ -589,6 +590,7 @@ _GATE_GH = """\
 printf '%s\n' "$@" -- >> "$CALLS"
 head="repos/acme/demo/commits/$FAKE_SHA"
 checks="$head/check-runs?filter=all&per_page=100 --jq $FAKE_CHECKS_JQ"
+app_checks="$head/check-runs?filter=all&per_page=100&app_id=${SHIPMATE_APP_ID:-} --jq .check_runs[]"
 counted="$head/check-runs?filter=all&per_page=100&page=1"
 app_counted="$head/check-runs?filter=all&app_id=${SHIPMATE_APP_ID:-}&per_page=100&page=1"
 statuses="$head/statuses?per_page=100 --jq $FAKE_STATUSES_JQ"
@@ -596,7 +598,7 @@ if [ "$*" = "api users/shipmate-test%5Bbot%5D" ]; then
   printf '%s' "$FAKE_USER"
   printf '%s' "$FAKE_USER_STDERR" >&2
   exit "$FAKE_USER_RC"
-elif [ "$*" = "api --paginate $checks" ]; then
+elif [ "$*" = "api --paginate $checks" ] || [ "$*" = "api --paginate $app_checks" ]; then
   printf '%s' "$FAKE_CHECKS"
   printf '%s' "${FAKE_CHECKS_STDERR:-}" >&2
   exit "${FAKE_CHECKS_RC:-0}"

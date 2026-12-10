@@ -53,8 +53,16 @@ def test_no_detect_calls_the_unscoped_predicate():
         )
 
 
+#: The read through which each detect takes its App id: deploy-detect's comes with its listing.
+_APP_ID_READS = {
+    "apply-detect": 'os.environ["SHIPMATE_APP_ID"]',
+    "deploy-detect": "app_check_runs(",
+}
+
+
 def test_the_detects_read_the_app_id():
     """Mutation: `os.environ["SHIPMATE_APP_ID"]` -> `os.environ.get("SHIPMATE_APP_ID", "")` in
-    deploy-detect's main() -- the substring is gone."""
-    for name in DETECTS:
-        assert 'os.environ["SHIPMATE_APP_ID"]' in _source(name), name
+    apply-detect -- the substring is gone. Mutation: read `ad._check_run_lines` again in
+    deploy-detect -- `app_check_runs(` is gone."""
+    for name, read in _APP_ID_READS.items():
+        assert read in _source(name), name

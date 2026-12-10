@@ -125,56 +125,175 @@ def _run(tmp_path, *args, env=ENV, **fakes):
     )
 
 
+_APPLIED = ("success", "all 1 bound apply check(s) done")
+_NOTHING = ("success", "nothing pending to apply")
+_NO_WAVES = ("failure", "deploy gate got no waves result; see the run")
+_NO_IDS = ("failure", "deploy gate got no readable apply check ids from detect; see the run")
+_UNREAD = ("failure", "deploy gate could not read the apply checks; see the run")
+
+
+def _check_row(cid, status="completed", conclusion="success", name="shipmate / apply / dev / a"):
+    return {"id": cid, "name": name, "status": status, "conclusion": conclusion}
+
+
+#: An unbound check every listing holds, done, so a dropped branch cannot be masked by it.
+_UNBOUND = _check_row(99, name="shipmate / apply / prod / z")
+
+
+def _verdict(*listings, waves="success", expected="[1]", count="1", detect="success"):
+    """`deploy_verdict` with a `read` answering each of `listings` in turn, then the last again;
+    returns (verdict, read count, sleeps)."""
+    reads, slept = [], []
+
+    def read():
+        reads.append(1)
+        return [*listings[min(len(reads), len(listings)) - 1], _UNBOUND]
+
+    verdict = gs.deploy_verdict(detect, waves, expected, count, read, slept.append)
+    return verdict, len(reads), slept
+
+
 @pytest.mark.parametrize(
-    ("results", "expected"),
+    ("listing", "expected"),
     [
-        ("success", "success"),
-        ("success,skipped", "success"),
-        ("skipped,skipped,skipped,skipped", "success"),
-        ("success,skipped,skipped,skipped,skipped", "success"),
-        ("success,failure", "failure"),
-        ("failure,success", "failure"),
-        ("success,failure,skipped,skipped,skipped", "failure"),
-        ("success,cancelled", "failure"),
-        ("cancelled", "failure"),
-        ("skipped,timed_out", "failure"),
-        ("success,skipped,neutral", "failure"),
-        # No results at all: nothing was applied, so the gate must not green.
-        ("", "failure"),
+        ([_check_row(1, "queued", None)], ("failure", 2, [3])),
+        ([], ("failure", 2, [3])),
+        ([_check_row(1, "completed", "failure")], ("failure", 2, [3])),
+        ([_check_row(1, "completed", "neutral")], ("success", 1, [])),
+        ([_check_row(1, "completed", "success")], ("success", 1, [])),
+        ([_check_row(1, "queued", None), _check_row(5)], ("failure", 2, [3])),
+    ],
+    ids=["queued", "absent", "completed-failure", "neutral", "success", "newer-same-name"],
+)
+def test_the_deploy_verdict_greens_only_when_every_bound_check_is_done(listing, expected):
+    """Each bound id is matched by id in the App's listing, both reads alike here. Mutations,
+    each run: skip the read -> `queued` greens; judge only the ids the listing holds -> `absent`
+    greens; `status == "completed"` alone -> `completed-failure` greens; `conclusion ==
+    "success"` alone -> `neutral` fails; judge `ag.latest_by_name` -> `newer-same-name` greens."""
+    verdict, reads, slept = _verdict(listing)
+    state = expected[0]
+    want = (
+        _APPLIED
+        if state == "success"
+        else (
+            "failure",
+            "deploy incomplete: 1 of 1 bound apply checks not done; see the run",
+        )
+    )
+    assert (verdict, reads, slept) == (want, *expected[1:])
+
+
+def test_the_deploy_verdict_prints_each_bound_check_not_done(capsys):
+    """Mutation: drop the print -> stdout empty."""
+    verdict, _, _ = _verdict([_check_row(1, "queued", None)], expected="[1,2]", count="2")
+    assert verdict == (
+        "failure",
+        "deploy incomplete: 2 of 2 bound apply checks not done; see the run",
+    )
+    assert capsys.readouterr() == (
+        "bound apply checks not done: 1 shipmate / apply / dev / a queued/None; 2 absent\n",
+        "",
+    )
+
+
+def test_the_deploy_verdict_reads_again_once_after_a_wait():
+    """Mutations: no re-read -> `failure`; re-read without `sleep` -> no wait recorded."""
+    assert _verdict([_check_row(1, "queued", None)], [_check_row(1)]) == (_APPLIED, 2, [3])
+
+
+def test_skipped_waves_with_bound_checks_fail_without_a_read():
+    """Mutation: accept `skipped` with a count above 0 -> the done listing greens it."""
+    assert _verdict([_check_row(1)], waves="skipped") == (
+        (
+            "failure",
+            (
+                "deploy applied nothing: its waves were skipped with 1 apply check(s) bound; "
+                "see the run"
+            ),
+        ),
+        0,
+        [],
+    )
+
+
+@pytest.mark.parametrize("waves", ["success", "skipped"])
+def test_an_empty_deploy_greens_without_a_read(waves):
+    """Mutation: read the checks before the empty-ids return -> one read."""
+    assert _verdict([], waves=waves, expected="[]", count="0") == (_NOTHING, 0, [])
+
+
+@pytest.mark.parametrize("waves", ["failure", "cancelled"])
+@pytest.mark.parametrize(("expected", "count"), [("[]", "0"), ("[1]", "1")])
+def test_failed_or_cancelled_waves_are_incomplete(waves, expected, count):
+    """Mutation: drop the `failure`/`cancelled` branch -> every row greens."""
+    assert _verdict([_check_row(1)], waves=waves, expected=expected, count=count) == (
+        ("failure", f"deploy incomplete: its waves ended {waves}; see the run"),
+        0,
+        [],
+    )
+
+
+@pytest.mark.parametrize("waves", ["", "bogus", "success,skipped", "timed_out"])
+@pytest.mark.parametrize(("expected", "count"), [("[]", "0"), ("[1]", "1")])
+def test_a_waves_value_that_is_no_job_result_fails(waves, expected, count):
+    """Mutation: drop the recognized-result check -> the `""` + `[]` row greens."""
+    assert _verdict([_check_row(1)], waves=waves, expected=expected, count=count) == (
+        _NO_WAVES,
+        0,
+        [],
+    )
+
+
+@pytest.mark.parametrize(
+    ("expected", "count"),
+    [
+        ("[]", ""),
+        ("[1]", ""),
+        ("[1]", "x"),
+        ("[1]", "01"),
+        ("[1]", "1" + "0" * 5000),
+        ("", "0"),
+        ("[1", "1"),
+        ("[true]", "1"),
+        ('["1"]', "1"),
+        ("[0]", "1"),
+        ("[1,1]", "2"),
+        ("[1,2]", "1"),
+        ("{}", "0"),
+        ("[" * 100000, "0"),
     ],
 )
-def test_deploy_verdict(results, expected):
-    """Mutation: drop empty tokens (`if t`) from the split -> `""` reads as success."""
-    assert (
-        gs.deploy_verdict("success", results)
-        == {
-            "success": ("success", "all env-levels applied (deploy env-level applies completed)"),
-            "failure": ("failure", "deploy incomplete (deploy env-level applies completed)"),
-        }[expected]
+def test_unreadable_bound_ids_fail_without_a_read(expected, count):
+    """Mutations, each run: `int(count or 0) == len(ids)` -> `[]` with `""` greens; `int(count)
+    == len(ids)` -> the oversized count raises `ValueError`; drop the length compare -> `[1,2]`
+    with 1 greens; accept bools -> `[true]` greens; let `json.loads`' `ValueError` propagate ->
+    `""` and `[1` raise; catch only `ValueError` -> the nested list raises `RecursionError`."""
+    assert _verdict(
+        [_check_row(1), _check_row(2, name="shipmate / apply / dev / b")],
+        expected=expected,
+        count=count,
+    ) == (_NO_IDS, 0, [])
+
+
+@pytest.mark.parametrize("waves", ["success", "skipped", "failure", "", "bogus"])
+@pytest.mark.parametrize("detect", ["failure", "cancelled", "skipped"])
+def test_a_deploy_stopped_at_detect_says_so(detect, waves):
+    """Any detect result but `success` names itself in the description, whatever `waves`.
+    Mutation: drop the `detect != "success"` branch -> a waves verdict."""
+    assert _verdict([_check_row(1)], detect=detect, waves=waves, expected="[]", count="0") == (
+        ("failure", f"deploy stopped at detect ({detect}), nothing applied; see the run"),
+        0,
+        [],
     )
 
 
-@pytest.mark.parametrize("level", ["skipped", "success", "failure"])
-@pytest.mark.parametrize("detect", ["failure", "cancelled"])
-def test_a_deploy_stopped_at_detect_says_so(detect, level):
-    """Any detect result but `success` names itself in the description, whatever the env-level
-    results.
-
-    Mutations: drop the `detect != "success"` branch -> "deploy incomplete"; add
-    `and "success" not in results.split(",")[1:]` to it -> the `success` rows say "deploy
-    incomplete"."""
-    assert gs.deploy_verdict(detect, f"{detect},{level},{level},{level},{level}") == (
-        "failure",
-        f"deploy stopped at detect ({detect}), nothing applied; see the run",
-    )
-
-
-@pytest.mark.parametrize("results", ["", "success,success", "failure,skipped"])
-def test_an_empty_detect_result_names_the_missing_input(results):
+@pytest.mark.parametrize("waves", ["", "success", "failure"])
+def test_an_empty_detect_result_names_the_missing_input(waves):
     """Mutation: drop the `not detect` branch -> "deploy stopped at detect ()"."""
-    assert gs.deploy_verdict("", results) == (
-        "failure",
-        "deploy gate got no detect result; see the run",
+    assert _verdict([_check_row(1)], detect="", waves=waves, expected="[]", count="0") == (
+        ("failure", "deploy gate got no detect result; see the run"),
+        0,
+        [],
     )
 
 
@@ -491,12 +610,12 @@ def test_newest_prints_the_newest_gate_state_and_run_id(tmp_path, page1, printed
         (("publishing", SHA), _status_argv("pending", _hold_text(999))),
         (("post", SHA, "success", "x" * 150), _status_argv("success", "x" * 140)),
         (
-            ("deploy", SHA, "success", "success,skipped"),
-            _status_argv("success", "all env-levels applied (deploy env-level applies completed)"),
+            ("deploy", SHA, "success", "skipped", "[]", "0"),
+            _status_argv("success", "nothing pending to apply"),
         ),
         (
-            ("deploy", SHA, "success", "success,cancelled"),
-            _status_argv("failure", "deploy incomplete (deploy env-level applies completed)"),
+            ("deploy", SHA, "success", "cancelled", "[]", "0"),
+            _status_argv("failure", "deploy incomplete: its waves ended cancelled; see the run"),
         ),
     ],
 )
@@ -515,7 +634,7 @@ def test_post_and_hold_send_this_whole_argv(tmp_path, args, argv):
     ("args", "error"),
     [
         (
-            ("deploy", "", "failure", "failure"),
+            ("deploy", "", "failure", "skipped", "[]", "0"),
             "::error::detect produced no head SHA; deploy cannot gate\n",
         ),
         (
@@ -723,16 +842,134 @@ def test_checks_fails_unannotated_when_the_listing_fails(tmp_path):
 
 
 @bash_only
-def test_checks_refuses_a_malformed_sha_unannotated(tmp_path):
+@pytest.mark.parametrize(
+    "args", [("checks", "A" * 40, ".check_runs[]"), ("app-checks", "A" * 40)], ids=lambda a: a[0]
+)
+def test_checks_refuses_a_malformed_sha_unannotated(tmp_path, args):
     """A degrading site's warning must stay the only annotation on its passing step, a malformed
-    head included. Mutation: drop the `checks` branch in `main` -> `validate_head_sha`'s
-    `::error::` line."""
-    proc, calls = _run(tmp_path, "checks", "A" * 40, ".check_runs[]", checks_jq=".check_runs[]")
+    head included. Mutation: drop `checks` or `app-checks` from the unannotated set in `main` ->
+    that case gets `validate_head_sha`'s `::error::` line."""
+    proc, calls = _run(tmp_path, *args, checks_jq=".check_runs[]")
     assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
         1,
         "",
         f"head SHA must be a 40-char lowercase hex SHA (got: {'A' * 40!r})\n",
         [],
+    )
+
+
+@bash_only
+def test_app_checks_writes_the_app_listing_as_utf8_lines(tmp_path):
+    """The bytes are the counted App listing's rows, one JSON object a line, LF-ended, as
+    `checks --counted` wrote them. Mutation: list through `check_runs(..., counted=True)` without
+    `app_id` -> the call list holds the unfiltered page."""
+    proc, calls = _run(tmp_path, "app-checks", SHA, checks=DONE, text=False)
+    assert (proc.returncode, proc.stdout, calls) == (0, DONE.encode("utf-8"), [CHECKS_ARGV])
+
+
+@bash_only
+def test_app_checks_refuses_a_short_listing_and_writes_nothing(tmp_path):
+    """The page counts one more row than it returns: the missing one may be a cell's apply check.
+    Mutation: list through the uncounted `check_runs` projection -> the rows are on stdout."""
+    proc, calls = _run(
+        tmp_path, "app-checks", SHA, checks=DONE, checks_total=3, checks_jq=".check_runs[]"
+    )
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        1,
+        "",
+        (
+            f"::warning::repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID} "
+            "advertised [3] entries and returned 2\n"
+            f"::error::the check-run listing on {SHA} is incomplete\n"
+        ),
+        [CHECKS_ARGV],
+    )
+
+
+@bash_only
+def test_app_checks_refuses_an_extra_argument(tmp_path):
+    """Mutation: give `app-checks` one argument after the sha in `_COMMANDS` -> it lists."""
+    proc, calls = _run(tmp_path, "app-checks", SHA, ".check_runs[]", checks=DONE)
+    assert (proc.returncode, proc.stdout, calls) == (1, "", [])
+    assert proc.stderr.startswith("::error::usage: gate-status "), proc.stderr
+
+
+@bash_only
+def test_deploy_reads_the_bound_checks_then_writes(tmp_path):
+    """Mutation: give `deploy` three arguments after the sha in `_COMMANDS` -> the usage
+    refusal."""
+    proc, calls = _run(tmp_path, "deploy", SHA, "success", "success", "[1,2]", "2", checks=DONE)
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        0,
+        "",
+        "",
+        [CHECKS_ARGV, _status_argv("success", "all 2 bound apply check(s) done")],
+    )
+
+
+@bash_only
+def test_deploy_refuses_three_arguments(tmp_path):
+    """Mutation: arity 3 for `deploy` in `_COMMANDS` -> a `TypeError` traceback, not the usage
+    refusal."""
+    proc, calls = _run(tmp_path, "deploy", SHA, "success", "success", "[]", checks=DONE)
+    assert (proc.returncode, proc.stdout, calls) == (1, "", [])
+    assert proc.stderr.startswith("::error::usage: gate-status "), proc.stderr
+
+
+_BOUND_DONE = _lines(
+    _check(1, "completed", "success"), _check(2, "completed", "success", "shipmate / apply / x / b")
+)
+
+
+@bash_only
+def test_deploy_writes_failure_over_a_short_listing(tmp_path):
+    """The page counts one more row than it returns, and holds every bound id done, so only the
+    count tells the read is short. Mutations: let the read's error propagate -> exit 1, no POST;
+    read `check_runs(..., app_id=app_id)` uncounted -> the same rows green the gate."""
+    proc, calls = _run(
+        tmp_path,
+        "deploy",
+        SHA,
+        "success",
+        "success",
+        "[1,2]",
+        "2",
+        checks=_BOUND_DONE,
+        checks_total=3,
+    )
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        0,
+        "",
+        (
+            f"::warning::repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID} "
+            "advertised [3] entries and returned 2\n"
+            f"::warning::the check-run listing on {SHA} is incomplete\n"
+        ),
+        [CHECKS_ARGV, _status_argv(*_UNREAD)],
+    )
+
+
+_NO_STATUS = json.dumps(
+    {"name": "shipmate / apply / dev / a", "conclusion": "success", "id": 1, "app": {"id": 4242}}
+)
+_ROW_REFUSAL = (
+    f"::warning::the check-run listing on {SHA} holds a row that is not the shipmate App's or "
+    "has no valid id, name, status or conclusion\n"
+)
+
+
+@bash_only
+def test_deploy_writes_failure_over_a_malformed_row(tmp_path):
+    """Mutations: catch nothing around the read -> exit 1, no POST; drop the row validation in
+    `app_check_runs` and catch only `SystemExit` -> the `KeyError` escapes, no POST."""
+    proc, calls = _run(
+        tmp_path, "deploy", SHA, "success", "success", "[1]", "1", checks=_lines(_NO_STATUS)
+    )
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        0,
+        "",
+        _ROW_REFUSAL,
+        [CHECKS_ARGV, _status_argv(*_UNREAD)],
     )
 
 
@@ -799,6 +1036,40 @@ def test_checks_counted_lists_through_the_counted_pages(in_process, monkeypatch,
     assert calls == [
         ["gh", "api", f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&per_page=100&page=1"]
     ]
+
+
+def test_deploy_writes_failure_over_a_malformed_row_on_the_re_read(in_process, monkeypatch, capsys):
+    """The first read shows the bound check `queued`, the re-read a row with no `status`.
+    Mutations: catch nothing around the reads -> `SystemExit` escapes; drop the row validation in
+    `app_check_runs` and catch only `SystemExit` -> the `KeyError` escapes."""
+    pages = [
+        {"total_count": 1, "check_runs": [json.loads(_check(1, "queued"))]},
+        {"total_count": 1, "check_runs": [json.loads(_NO_STATUS)]},
+    ]
+    reads, posts = [], []
+
+    def run(args):
+        reads.append(args)
+        return json.dumps(pages[len(reads) - 1])
+
+    monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
+    monkeypatch.setattr(gs, "run", run)
+    monkeypatch.setattr(gs, "_run", lambda args: posts.append(args) or "{}")
+    gs.main(["deploy", SHA, "success", "success", "[1]", "1"])
+    assert (reads, posts, in_process, capsys.readouterr()) == (
+        [["gh", *CHECKS_ARGV]] * 2,
+        [["gh", *_status_argv(*_UNREAD)]],
+        [3],
+        ("", _ROW_REFUSAL),
+    )
+
+
+def test_deploy_writes_failure_over_a_nested_expected_list(in_process, monkeypatch):
+    """Mutation: catch only `ValueError` in `_bound_ids` -> `RecursionError` escapes, no POST."""
+    posts = []
+    monkeypatch.setattr(gs, "_run", lambda args: posts.append(args) or "{}")
+    gs.main(["deploy", SHA, "success", "success", "[" * 100000, "1"])
+    assert posts == [["gh", *_status_argv(*_NO_IDS)]]
 
 
 _POST = ["gh", *_status_argv("pending", "the reason")]
@@ -2284,23 +2555,24 @@ def test_a_gate_reader_without_the_slug_refuses_before_any_call(tmp_path, env, a
 
 @bash_only
 @pytest.mark.parametrize(
-    ("args", "checks", "argv"),
+    ("args", "checks", "argvs"),
     [
-        (("hold", SHA, "re-plan"), "", _status_argv("failure", "re-plan")),
-        (("publishing", SHA), "", _status_argv("pending", _hold_text(999))),
+        (("hold", SHA, "re-plan"), "", [_status_argv("failure", "re-plan")]),
+        (("publishing", SHA), "", [_status_argv("pending", _hold_text(999))]),
         (
-            ("deploy", SHA, "success", "success"),
-            "",
-            _status_argv("success", "all env-levels applied (deploy env-level applies completed)"),
+            ("deploy", SHA, "success", "success", "[1]", "1"),
+            DONE,
+            [CHECKS_ARGV, _status_argv("success", _APPLIED[1])],
         ),
-        (("checks", SHA, ".check_runs[]"), "{}\n", _checks_argv(".check_runs[]")),
+        (("checks", SHA, ".check_runs[]"), "{}\n", [_checks_argv(".check_runs[]")]),
     ],
     ids=["hold", "publishing", "deploy", "checks"],
 )
-def test_a_command_that_reads_no_gate_needs_no_slug(tmp_path, args, checks, argv):
-    """Mutation: call `_require_slug()` in `main` for every subcommand -> each exits 1."""
+def test_a_command_that_reads_no_gate_needs_no_slug(tmp_path, args, checks, argvs):
+    """`deploy` lists the App's check runs and writes, and reads no gate. Mutation: call
+    `_require_slug()` in `main` for every subcommand -> each exits 1."""
     proc, calls = _run(tmp_path, *args, env=NO_SLUG, checks=checks, checks_jq=".check_runs[]")
-    assert (proc.returncode, proc.stderr, calls) == (0, "", [argv])
+    assert (proc.returncode, proc.stderr, calls) == (0, "", argvs)
 
 
 _ENDED = "re-plan this pull request (comment shipmate plan or push): its plan summary failed"
@@ -2548,7 +2820,7 @@ _SECONDARY = (
 
 _DEPLOYED = [
     "gh",
-    *_status_argv("success", "all env-levels applied (deploy env-level applies completed)"),
+    *_status_argv("success", "nothing pending to apply"),
 ]
 _HOLD = ["gh", *_status_argv("failure", "the reason")]
 _PUBLISHING = ["gh", *_status_argv("pending", _hold_text(999))]
@@ -2560,7 +2832,7 @@ _PUBLISHING = ["gh", *_status_argv("pending", _hold_text(999))]
         (["post", SHA, "pending", "the reason"], [_POST, _USER, _READ, _POST]),
         (["hold", SHA, "the reason"], [_HOLD, _HOLD]),
         (["publishing", SHA], [_PUBLISHING, _PUBLISHING]),
-        (["deploy", SHA, "success", "success"], [_DEPLOYED, _DEPLOYED]),
+        (["deploy", SHA, "success", "success", "[]", "0"], [_DEPLOYED, _DEPLOYED]),
     ],
     ids=["post", "hold", "publishing", "deploy"],
 )

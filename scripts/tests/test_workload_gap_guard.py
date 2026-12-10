@@ -67,8 +67,8 @@ def _spy(monkeypatch, bm):
     return calls
 
 
-def _done(stack, env="dev-eu"):
-    return check_run(name=f"shipmate / apply / {env} / {stack}")
+def _done(stack, env="dev-eu", **kw):
+    return check_run(name=f"shipmate / apply / {env} / {stack}", **kw)
 
 
 def test_the_plan_matrix_refuses_over_the_stamped_cells(monkeypatch, tmp_path):
@@ -125,7 +125,7 @@ def test_the_deploy_refuses_over_the_pending_cells_only(monkeypatch, tmp_path):
         tmp_path,
         monkeypatch,
         cells=[tdd._cell("stacks/app"), tdd._cell("stacks/dns")],
-        checks=[_apply_check("stacks/app", cells=1), _done("stacks/dns")],
+        checks=[_apply_check("stacks/app", cells=1), _done("stacks/dns", id=2)],
         table=trs._TABLE,
     )
     assert calls == [
