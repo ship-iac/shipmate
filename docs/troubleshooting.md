@@ -3935,6 +3935,17 @@ those two lines. The causes are those under
   [The deploy's `summary` failed releasing cell locks](#the-deploys-summary-failed-releasing-cell-locks).
   The new pull request then applies those stacks on its own head.
 
+A snapshot step or a merge deploy's `detect` also refuses, before any cell
+applies, a pending cell with no apply check it can bind:
+
+```text
+no App-authored apply check named '<name>' that is not yet completed and records plan run <run> with its plan-text digest on the head SHA before apply; this cell would apply with nothing to complete afterwards, stranding its check pending. Re-plan.
+```
+
+On an open pull request, re-plan as the message says. On a merged head a
+re-plan cannot apply, and every re-run of the deploy refuses: follow the
+past-50-pages step for a merged head above.
+
 A `complete` that refuses writes nothing, and a `complete` stopped at its
 `ubuntu-slim` runner's 15-minute cap may not finish its writes: either can
 leave its stage's checks `in_progress`: follow

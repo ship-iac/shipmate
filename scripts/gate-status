@@ -21,7 +21,9 @@
 The gate is a commit status, not a check-run: a check-run binds to a check-suite and can land in
 a stale one when a commit carries two plan runs, which blocks the merge forever. Every write sets
 `target_url` to this run. Env: `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_SERVER_URL`,
-`GITHUB_RUN_ID`, `SHIPMATE_APP_ID` for `refresh`, `deploy` and `app-checks`, and
+`GITHUB_RUN_ID`, `SHIPMATE_APP_ID` for `refresh` and `app-checks`, each refusing one that is
+not a decimal id before any API call, and for `deploy`, which reads it only when `detect` bound
+apply check ids and writes `failure` when it is not a decimal id, and
 `SHIPMATE_APP_SLUG`, the shipmate App's slug, for `newest`, `refuse-newer`, `refresh`, `post`,
 `end` and `published`: each refuses an empty one before any API call, and looks up the id of
 the App's bot user `<slug>[bot]` once, before its first statuses listing; an invocation that
