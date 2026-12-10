@@ -36,10 +36,12 @@ runner.
 
 import json
 import os
+import shlex
 
 import pytest
 from _loader import (
     ACTIONS,
+    API_VERSION_ARGS,
     action_steps,
     bash_only,
     fail_script,
@@ -80,15 +82,17 @@ STATUSES_LIST = [
     f"repos/acme/demo/commits/{HEAD_SHA}/statuses?per_page=100",
     "--jq",
     STATUSES_JQ,
+    *API_VERSION_ARGS,
 ]
 #: `gate-status`'s App bot user lookup, once per process before its first statuses read.
-USER_READ = ["api", "users/shipmate-test%5Bbot%5D"]
+USER_READ = ["api", "users/shipmate-test%5Bbot%5D", *API_VERSION_ARGS]
 APPLY_LIST = [
     "api",
     "--paginate",
     f"repos/acme/demo/commits/{HEAD_SHA}/check-runs?filter=all&per_page=100",
     "--jq",
     APPLY_CHECKS_JQ,
+    *API_VERSION_ARGS,
 ]
 
 
@@ -104,12 +108,13 @@ def _status_post(state, description, run_id=RUN_ID):
         f"description={description}",
         "-f",
         f"target_url=https://github.com/acme/demo/actions/runs/{run_id}",
+        *API_VERSION_ARGS,
     ]
 
 
 HOLD_POST = _status_post("failure", HOLD_DESCRIPTION)
 #: `gate-status moved`'s one read, the first call of a hold step that reaches the API.
-PULL_READ = ["api", "repos/acme/demo/pulls/7"]
+PULL_READ = ["api", "repos/acme/demo/pulls/7", *API_VERSION_ARGS]
 LISTING_FAILED = (
     f"::error::could not list the check runs on {HEAD_SHA}; the step log names the cause"
 )
@@ -121,28 +126,32 @@ REFUSED = (
     "plan or push) if that run did not finish.\n"
 )
 
-# Records every call's argv one line per argument, then the stdin of an `--input -` call, then a
-# `--` line. FAKE_FAIL_CHECK fails that check-runs POST (1-based); pipeline members run in
+# Records every call's argv one line per argument, then the stdin of a call holding `--input -`,
+# then a `--` line. FAKE_FAIL_CHECK fails that check-runs POST (1-based); pipeline members run in
 # subshells, so its counter lives in a file. The pull request's comment listing fails. The pull
 # request read answers head FAKE_PULL_HEAD with exit FAKE_PULL_RC.
-GH_STUB = """\
+GH_STUB = (
+    """\
 #!/bin/bash
 printf '%s\\n' "$@" >> "$CALLS"
-if [ "${*: -1}" = "-" ]; then cat >> "$CALLS"; printf '\\n' >> "$CALLS"; fi
+if [[ " $* " == *" --input - "* ]]; then cat >> "$CALLS"; printf '\\n' >> "$CALLS"; fi
 printf -- '--\\n' >> "$CALLS"
+version="""
+    + shlex.quote(" ".join(API_VERSION_ARGS))
+    + """
 head="repos/acme/demo/commits/$FAKE_SHA"
-if [ "$*" = "api users/shipmate-test%5Bbot%5D" ]; then
+checks="api --paginate $head/check-runs?filter=all&per_page=100 --jq"
+if [ "$*" = "api users/shipmate-test%5Bbot%5D $version" ]; then
   echo '{"id": 306306466, "login": "shipmate-test[bot]"}'
-elif [ "$*" = "api --paginate $head/statuses?per_page=100 --jq $FAKE_STATUSES_JQ" ]; then
+elif [ "$*" = "api --paginate $head/statuses?per_page=100 --jq $FAKE_STATUSES_JQ $version" ]; then
   printf '%s' "$FAKE_STATUSES"
   exit "$FAKE_STATUSES_RC"
-elif [ "$*" = "api --paginate $head/check-runs?filter=all&per_page=100 --jq $FAKE_APPLY_JQ" ]; then
+elif [ "$*" = "$checks $FAKE_APPLY_JQ $version" ]; then
   printf '%s' "$FAKE_APPLY_CHECKS"
   exit "$FAKE_APPLY_RC"
-elif [ "$*" = "api --paginate $head/check-runs?filter=all&per_page=100 --jq $FAKE_REFRESH_JQ" ]
-then
+elif [ "$*" = "$checks $FAKE_REFRESH_JQ $version" ]; then
   printf '%s' "$FAKE_REFRESH_CHECKS"
-elif [ "$*" = "api repos/acme/demo/pulls/7" ]; then
+elif [ "$*" = "api repos/acme/demo/pulls/7 $version" ]; then
   printf '{"head": {"sha": "%s"}, "draft": false, "state": "open", "base": {"ref": "main"}}\\n' \\
     "$FAKE_PULL_HEAD"
   exit "$FAKE_PULL_RC"
@@ -151,7 +160,7 @@ elif [ "$1 $2" = "api repos/acme/demo/statuses/$FAKE_SHA" ]; then
   exit "$FAKE_STATUS_POST_RC"
 elif [ "$1 $2 $5" = "api --paginate repos/acme/demo/issues/7/comments?per_page=100" ]; then
   exit 1
-elif [ "$*" = "api repos/acme/demo/check-runs --input -" ]; then
+elif [ "$*" = "api repos/acme/demo/check-runs --input - $version" ]; then
   n=$(( $(cat "$COUNT" 2>/dev/null || echo 0) + 1 ))
   echo "$n" > "$COUNT"
   [ "$n" != "$FAKE_FAIL_CHECK" ]
@@ -160,6 +169,7 @@ else
   exit 1
 fi
 """
+)
 
 
 def _gate(state, run, description=""):
@@ -223,7 +233,14 @@ def _check_post(slug, cells):
         ),
         "output": {"title": "+? ~? -?", "summary": "```diff\nplan\n```"},
     }
-    return ["api", "repos/acme/demo/check-runs", "--input", "-", json.dumps(body)]
+    return [
+        "api",
+        "repos/acme/demo/check-runs",
+        "--input",
+        "-",
+        *API_VERSION_ARGS,
+        json.dumps(body),
+    ]
 
 
 def _outputs(tmp_path):
@@ -566,6 +583,7 @@ def test_a_failed_comment_write_stops_the_job_before_any_apply_check(tmp_path):
                     '{id, node_id, login: .user.login, head: ((.body // "")[0:64])}'
                 ),
                 "repos/acme/demo/issues/7/comments?per_page=100",
+                *API_VERSION_ARGS,
             ],
         ],
     )
@@ -965,6 +983,7 @@ _BEHIND_POST = [
     "repos/acme/demo/check-runs",
     "--input",
     "-",
+    *API_VERSION_ARGS,
     json.dumps(
         {
             "name": "shipmate / apply / dev / stacks/a",
@@ -1110,6 +1129,7 @@ def test_the_final_gate_write_precedes_the_refresh(tmp_path):
                     f"repos/acme/demo/commits/{HEAD_SHA}/check-runs"
                     f"?filter=all&app_id={APP_ID}&per_page=100&page=1"
                 ),
+                *API_VERSION_ARGS,
             ],
         ],
     )

@@ -27,6 +27,7 @@ import os
 import pytest
 from _loader import (
     ACTIONS,
+    API_VERSION_ARGS,
     bash_only,
     fail_script,
     gate_line,
@@ -39,19 +40,22 @@ from _loader import (
 
 HEAD_SHA = "a" * 40
 RUN_URL = "https://example.invalid/acme/demo/actions/runs/999"
-READ_ARGV = [
+#: The statuses read as `gate-status` names it, and `READ_ARGV` as `gh` receives it.
+_READ = [
     "api",
     "--paginate",
     f"repos/acme/demo/commits/{HEAD_SHA}/statuses?per_page=100",
     "--jq",
     ".[] | {context, state, description, target_url, id, creator: .creator.id}",
 ]
+READ_ARGV = [*_READ, *API_VERSION_ARGS]
 #: `gate-status`'s App bot user lookup, once per process before its first statuses read.
-USER_ARGV = ["api", "users/shipmate-test%5Bbot%5D"]
-CHECKS_ARGV = [
+USER_ARGV = ["api", "users/shipmate-test%5Bbot%5D", *API_VERSION_ARGS]
+_CHECKS = [
     "api",
     f"repos/acme/demo/commits/{HEAD_SHA}/check-runs?filter=all&app_id=7&per_page=100&page=1",
 ]
+CHECKS_ARGV = [*_CHECKS, *API_VERSION_ARGS]
 DONE = json.dumps(
     {
         "name": "shipmate / apply / dev / a",
@@ -75,6 +79,7 @@ def _write_argv(state, description):
         f"description={description}",
         "-f",
         f"target_url={RUN_URL}",
+        *API_VERSION_ARGS,
     ]
 
 
@@ -211,7 +216,7 @@ def test_a_failed_read_writes_nothing_and_warns(tmp_path):
     assert calls == [USER_ARGV, READ_ARGV]
     assert (proc.stdout, proc.stderr) == (
         _DRAFT_NOT_WRITTEN,
-        f"::warning::command failed (1): gh {' '.join(READ_ARGV)}\n",
+        f"::warning::command failed (1): gh {' '.join(_READ)}\n",
     )
 
 
@@ -286,7 +291,7 @@ def test_a_failed_refresh_warns_and_keeps_the_pending_gate(tmp_path):
     ]
     assert (proc.stdout, proc.stderr) == (
         (
-            f"::warning::command failed (1): gh {' '.join(CHECKS_ARGV)}\n"
+            f"::warning::command failed (1): gh {' '.join(_CHECKS)}\n"
             f"::warning::the check-run listing on {HEAD_SHA} is incomplete\n"
             f"::warning::could not refresh the gate of {HEAD_SHA}; it stays pending until an "
             "apply refreshes it\n"
@@ -307,7 +312,7 @@ def test_a_failed_refresh_logs_each_line_of_gh_stderr(tmp_path):
     proc, _ = _run_gate(tmp_path, "post", "pending", checks_rc=1, checks_stderr=stderr)
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
     escaped = (
-        f"::warning::command failed (1): gh {' '.join(CHECKS_ARGV)}"
+        f"::warning::command failed (1): gh {' '.join(_CHECKS)}"
         " | HTTP 403: forbidden | ::warning::injected | retry 100%250A later\n"
         f"::warning::the check-run listing on {HEAD_SHA} is incomplete"
     )
@@ -378,7 +383,7 @@ def test_a_draft_run_makes_no_comment_call(tmp_path):
     stub records the listing call."""
     proc, made = _run_upsert(tmp_path, "draft")
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert made == [["api", "repos/acme/demo/pulls/7"]]
+    assert made == [["api", "repos/acme/demo/pulls/7", *API_VERSION_ARGS]]
     assert "::warning::" not in proc.stdout
 
 
@@ -399,7 +404,8 @@ def test_the_upsert_stub_records_a_post_run(tmp_path):
                 '{id, node_id, login: .user.login, head: ((.body // "")[0:64])}'
             ),
             "repos/acme/demo/issues/7/comments?per_page=100",
+            *API_VERSION_ARGS,
         ],
-        ["api", "repos/acme/demo/pulls/7"],
-        ["api", "repos/acme/demo/issues/7/comments", "-F", "body=@comment.md"],
+        ["api", "repos/acme/demo/pulls/7", *API_VERSION_ARGS],
+        ["api", "repos/acme/demo/issues/7/comments", "-F", "body=@comment.md", *API_VERSION_ARGS],
     ]

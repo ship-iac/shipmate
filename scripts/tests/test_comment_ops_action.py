@@ -179,7 +179,7 @@ def _step(marker):
 #: reaction (comment deleted, reactions disabled) must not fail the command.
 _EYES_POST = (
     'gh api -X POST "repos/$GITHUB_REPOSITORY/issues/comments/$COMMENT_ID/reactions" \\\n'
-    "  -f content=eyes >/dev/null || true\n"
+    "  -f content=eyes -H 'X-GitHub-Api-Version: 2026-03-10' >/dev/null || true\n"
 )
 #: The acknowledgement's whole `if:`: `help` needs no permission; `doctor` and `evict` are
 #: acknowledged once the commenter's permission passed, before their own work.
@@ -1759,6 +1759,7 @@ def test_the_evict_route_reads_the_head_while_authorized_stays_false(tmp_path):
     assert out.read_text(encoding="utf-8") == f"head_sha={_HEAD}\nhead_ref=feat-a\n"
     assert (tmp_path / "argv.txt").read_text(encoding="utf-8") == (
         "api repos/org/repo/pulls/42 --jq "
-        '"head_sha=\\(.head.sha)", "head_ref=\\(.head.ref // "")"\n'
+        '"head_sha=\\(.head.sha)", "head_ref=\\(.head.ref // "")"'
+        " -H X-GitHub-Api-Version: 2026-03-10\n"
     )
     assert action_yaml("comment-ops")["outputs"]["authorized"]["value"] == _AUTHORIZED

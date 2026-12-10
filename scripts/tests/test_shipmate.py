@@ -9,7 +9,7 @@ import types
 
 import _shipmate
 import pytest
-from _loader import ENGINE
+from _loader import API_VERSION_ARGS, ENGINE
 from _shipmate import (
     PLAN_CELL_KEYS,
     PLAN_CELL_SKEW,
@@ -39,6 +39,7 @@ from _shipmate import (
     plan_runs_since,
     pr_head,
     print_annotated,
+    pull_merges,
     rate_limit_wait,
     retried,
     review_count,
@@ -218,6 +219,127 @@ def test_run_hands_env_to_the_child(monkeypatch):
     monkeypatch.setattr(subprocess, "run", fake_subprocess_run)
     assert run(["gh", "api", "x"], env={"GH_TOKEN": "t"}) == "out"
     assert seen == [{"GH_TOKEN": "t"}]
+
+
+@pytest.mark.parametrize(
+    ("args", "sent"),
+    [
+        (["gh", "api", "repos/o/r/pulls/1"], ["gh", "api", "repos/o/r/pulls/1", *API_VERSION_ARGS]),
+        (
+            ["gh", "api", "--paginate", "repos/o/r/pulls?state=closed", "--jq", ".[].number"],
+            [
+                "gh",
+                "api",
+                "--paginate",
+                "repos/o/r/pulls?state=closed",
+                "--jq",
+                ".[].number",
+                *API_VERSION_ARGS,
+            ],
+        ),
+        (
+            ["gh", "api", "-X", "POST", "repos/o/r/check-runs", "--input", "-"],
+            ["gh", "api", "-X", "POST", "repos/o/r/check-runs", "--input", "-", *API_VERSION_ARGS],
+        ),
+        (
+            ["gh", "api", "graphql", "-f", "query=query { viewer { login } }"],
+            ["gh", "api", "graphql", "-f", "query=query { viewer { login } }"],
+        ),
+        (
+            ["gh", "api", "graphql", "-H", "Content-Type: application/json", "--input", "-"],
+            ["gh", "api", "graphql", "-H", "Content-Type: application/json", "--input", "-"],
+        ),
+        (
+            ["gh", "api", "-X", "POST", "repos/o/r/git/commits", "-H", "Content-Type: a/j"],
+            [
+                "gh",
+                "api",
+                "-X",
+                "POST",
+                "repos/o/r/git/commits",
+                "-H",
+                "Content-Type: a/j",
+                *API_VERSION_ARGS,
+            ],
+        ),
+        (
+            ["gh", "run", "download", "5", "--dir", "d"],
+            ["gh", "run", "download", "5", "--dir", "d"],
+        ),
+        (["git", "fetch", "origin"], ["git", "fetch", "origin"]),
+        (("gh", "api", "repos/o/r"), ["gh", "api", "repos/o/r", *API_VERSION_ARGS]),
+        (("gh", "api", "graphql", "-f", "query=q"), ["gh", "api", "graphql", "-f", "query=q"]),
+        (["gh", "api"], ["gh", "api", *API_VERSION_ARGS]),
+    ],
+    ids=[
+        "rest",
+        "paginate-jq",
+        "post-input",
+        "graphql",
+        "graphql-input",
+        "rest-content-type",
+        "gh-run",
+        "git",
+        "tuple",
+        "tuple-graphql",
+        "bare",
+    ],
+)
+def test_api_argv_pins_the_rest_version_on_gh_api_calls_only(args, sent):
+    """Mutations, each run: drop the injection -- the REST rows; inject on `graphql` too -- the
+    graphql rows; insert after `api` -- the REST rows; inject on every `gh` argv -- `gh-run`;
+    compare `args[:2]` without `list` -- `tuple`; compare `args[2:3]` without `list` --
+    `tuple-graphql`; read `args[2]` for `graphql` -- `bare` raises
+    IndexError."""
+    assert _shipmate.api_argv(args) == sent
+
+
+@pytest.mark.parametrize(
+    "header",
+    ["X-GitHub-Api-Version: 2022-11-28", "x-github-api-version: 2026-03-10"],
+    ids=["canonical", "lowercase"],
+)
+def test_api_argv_refuses_an_argv_that_sets_the_version_itself(header):
+    """Mutations, each run: drop the check -- both rows; compare case-sensitively -- `lowercase`;
+    refuse on any `-H` -- the `-H Content-Type` rows of the test above."""
+    args = ["gh", "api", "repos/o/r", "-H", header]
+    with pytest.raises(SystemExit) as exc:
+        _shipmate.api_argv(args)
+    assert str(exc.value) == (
+        "gh api argv already sets X-GitHub-Api-Version, which run adds: "
+        f"gh api repos/o/r -H {header}"
+    )
+
+
+def test_run_sends_the_version_each_time_and_leaves_the_callers_argv_alone(monkeypatch):
+    """A retry hands `run` one list twice. Mutation: append the header to `args` in place --
+    the second call refuses."""
+    sent = []
+
+    def fake(args, **kwargs):
+        sent.append(args)
+        return subprocess.CompletedProcess(args, 0, b"", b"")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    args = ["gh", "api", "repos/o/r/x"]
+    run(args)
+    run(args)
+    assert (sent, args) == (
+        [["gh", "api", "repos/o/r/x", *API_VERSION_ARGS]] * 2,
+        ["gh", "api", "repos/o/r/x"],
+    )
+
+
+def test_run_names_the_callers_argv_in_its_failure(monkeypatch):
+    """Mutation: build `command` from the sent argv -- the header joins the text."""
+
+    def fake(args, **kwargs):
+        return subprocess.CompletedProcess(args, 1, b"", b"gh: Not Found (HTTP 404)\n")
+
+    monkeypatch.setattr(subprocess, "run", fake)
+    with pytest.raises(SystemExit) as exc:
+        run(["gh", "api", "repos/o/r/x"])
+    assert str(exc.value) == "command failed (1): gh api repos/o/r/x\ngh: Not Found (HTTP 404)"
 
 
 def _cell_refusal(tmp_path, cell, keys, skew):
@@ -770,6 +892,139 @@ def test_gh_json_raises_a_404_at_once(sleeps):
     with pytest.raises(SystemExit) as exc:
         gh_json("repos/o/r", run)
     assert (exc.value.code, calls, sleeps) == (message, [_GH_JSON_ARGV], [])
+
+
+_MERGES_ARGV = [
+    "gh",
+    "api",
+    "graphql",
+    "-f",
+    (
+        "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { "
+        "p12: pullRequest(number: 12) { number merged headRefOid mergeCommit { oid } } "
+        "p15: pullRequest(number: 15) { number merged headRefOid mergeCommit { oid } } } }"
+    ),
+    "-f",
+    "owner=o",
+    "-f",
+    "name=r",
+]
+_MERGES_ANSWER = json.dumps(
+    {
+        "data": {
+            "repository": {
+                "p12": {
+                    "number": 12,
+                    "merged": True,
+                    "headRefOid": "1" * 40,
+                    "mergeCommit": {"oid": "2" * 40},
+                },
+                "p15": {"number": 15, "merged": False, "headRefOid": "3" * 40, "mergeCommit": None},
+            }
+        }
+    }
+)
+
+
+def test_pull_merges_reads_each_number_once_in_ascending_order(sleeps):
+    """The whole argv, hand-written. Mutations: drop `mergeCommit { oid }` from `MERGE_FIELDS`;
+    alias the numbers unsorted or once per listing; pass `--jq` -- each changes the argv."""
+    calls, run = _answering(_MERGES_ANSWER)
+    assert (pull_merges("o/r", [15, 12, 12], run), calls) == (
+        {12: (12, True, "1" * 40, "2" * 40), 15: (15, False, "3" * 40, None)},
+        [_MERGES_ARGV],
+    )
+
+
+def test_pull_merges_retries_a_transient_failure(sleeps):
+    """A 502 on gh's second line is retried. Mutation: raise the refusal inside the retried
+    function -- its text no longer reads as transient, and the 502 refuses."""
+    failed = "::error::command failed (1): gh api graphql\nHTTP 502: Bad Gateway"
+    calls, run = _answering(_MERGES_ANSWER, failed)
+    assert (pull_merges("o/r", [12, 15], run)[12], calls, sleeps) == (
+        (12, True, "1" * 40, "2" * 40),
+        [_MERGES_ARGV, _MERGES_ARGV],
+        [2],
+    )
+
+
+@pytest.mark.parametrize(
+    ("numbers", "answer", "cause"),
+    [
+        pytest.param([True], "", "not a pull request number: True", id="bool"),
+        pytest.param([0], "", "not a pull request number: 0", id="zero"),
+        pytest.param([12], "<html>", "not JSON", id="not-json"),
+        pytest.param([12], "[]", "no repository in the answer", id="not-an-object"),
+        pytest.param([12], '{"data": {"repository": {}}}', "no answer for #12", id="no-alias"),
+        pytest.param(
+            [12],
+            json.dumps(
+                {
+                    "data": {
+                        "repository": {
+                            "p12": {**json.loads(_MERGES_ANSWER)["data"]["repository"]["p15"]}
+                        }
+                    }
+                }
+            ),
+            "#12 answered as #15",
+            id="mis-keyed",
+        ),
+        pytest.param(
+            [12],
+            json.dumps(
+                {
+                    "data": {
+                        "repository": {
+                            "p12": {
+                                "number": 12,
+                                "merged": True,
+                                "headRefOid": "1" * 40,
+                                "mergeCommit": {"oid": "2" * 40, "url": "x"},
+                            }
+                        }
+                    }
+                }
+            ),
+            'unreadable merge state: {"number": 12, "merged": true, "headRefOid": "'
+            + "1" * 40
+            + '", "mergeCommit": {"oid": "'
+            + "2" * 40
+            + '", "url": "x"}}',
+            id="merge-commit-extra-key",
+        ),
+    ],
+)
+def test_pull_merges_refuses_what_it_cannot_read(sleeps, numbers, answer, cause):
+    """Each refusal names its cause only. Mutations: test numbers by `isinstance(n, int)` --
+    bool is read; drop the alias-number compare -- mis-keyed confirms #15 as #12; compare
+    `mergeCommit` by its `oid` alone -- the extra key is read."""
+    calls, run = _answering(answer)
+    with pytest.raises(SystemExit) as exc:
+        pull_merges("o/r", numbers, run)
+    listed = ", ".join(f"#{n}" for n in numbers)
+    assert exc.value.code == (
+        f"::error::could not read the merge state of pull request(s) {listed} ({cause})"
+    )
+
+
+def test_pull_merges_reads_nothing_for_no_numbers(sleeps):
+    """Mutation: drop the early return -- an aliasless query is sent."""
+    calls, run = _answering("{}")
+    assert (pull_merges("o/r", [], run), calls) == ({}, [])
+
+
+def test_pull_merges_lists_an_invalid_read_sorted_and_distinct(sleeps):
+    """The invalid-number refusal lists the numbers as every other refusal does. Mutation: list
+    the raw numbers -- `#15, #0, #15`."""
+    calls, run = _answering("")
+    with pytest.raises(SystemExit) as exc:
+        pull_merges("o/r", [15, 0, 15], run)
+    assert calls == []
+    assert exc.value.code == (
+        "::error::could not read the merge state of pull request(s) #0, #15 (not a pull request "
+        "number: 0)"
+    )
 
 
 _PULL_ARGV = ["gh", "api", "repos/o/r/pulls/7"]

@@ -25,6 +25,7 @@ import zipfile
 import _shipmate
 import pytest
 from _loader import (
+    API_VERSION_ARGS,
     ENGINE,
     action_yaml,
     bash_only,
@@ -715,7 +716,7 @@ def test_a_download_keeps_the_archives_bytes(monkeypatch):
     monkeypatch.setattr(_shipmate, "_clock", lambda: 0)
     monkeypatch.setattr(_shipmate.subprocess, "run", fake)
     assert ss._download(5) == raw
-    assert seen == [(["gh", "api", "repos/o/r/actions/artifacts/5/zip"], 480)]
+    assert seen == [(["gh", "api", "repos/o/r/actions/artifacts/5/zip", *API_VERSION_ARGS], 480)]
 
 
 def test_a_downloads_retries_share_the_artifact_bound(monkeypatch):

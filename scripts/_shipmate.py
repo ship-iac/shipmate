@@ -166,6 +166,25 @@ def _past_deadline(wait):
     return _deadline is not None and clock() + wait > _deadline
 
 
+#: The REST API version every `gh api` REST call pins; GraphQL ignores it.
+API_VERSION = "2026-03-10"
+
+
+def api_argv(args):
+    """A new argv: `args` with `-H X-GitHub-Api-Version: API_VERSION` appended when it is a
+    `gh api` REST call, else a copy unchanged. Refuses an argv that already sets the version,
+    since `run` adds it."""
+    if list(args[:2]) != ["gh", "api"]:
+        return list(args)
+    if any(a.lower().startswith("x-github-api-version") for a in args):
+        raise SystemExit(
+            f"gh api argv already sets X-GitHub-Api-Version, which run adds: {' '.join(args)}"
+        )
+    if list(args[2:3]) == ["graphql"]:
+        return list(args)
+    return [*args, "-H", f"X-GitHub-Api-Version: {API_VERSION}"]
+
+
 def gh_timeout(args, timeout=None):
     """The seconds `run` gives `args`: None unless it is a `gh` call. Otherwise `timeout`
     when given, else `GH_TIMEOUT`, plus `PAGE_TIMEOUT` per page up to `PAGINATE_PAGES` for a
@@ -188,6 +207,9 @@ class GhTimeout(SystemExit):
 def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
     r"""Run a `gh`, `git` or `terramate` invocation, returning stdout, decoded unless `text` is
     False; raise on a nonzero exit.
+
+    A `gh api` REST call is sent with the `API_VERSION` header (`api_argv`); failures name
+    `args` as given.
 
     A `gh` call is killed at `gh_timeout(args, timeout)` seconds and raises `GhTimeout`; with
     no time left before the ambient deadline it is not started and raises a plain `SystemExit`.
@@ -216,7 +238,7 @@ def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
         # args is a code-controlled gh/git/terramate argv run with shell=False, so no value in
         # it is shell-parsed. Values bound into a path are validated where they enter the script.
         p = subprocess.run(  # noqa: S603
-            args,
+            api_argv(args),
             capture_output=True,
             input=None if stdin is None else stdin.encode("utf-8"),
             env=env,
@@ -521,6 +543,129 @@ def gh_json(path, run=None, *, retry=True):
         return (run or _run)(["gh", "api", path])
 
     return json.loads(retried(fetch) if retry else fetch())
+
+
+#: The GraphQL fields of a pull request's merge state that `merge_of` reads.
+MERGE_FIELDS = "number merged headRefOid mergeCommit { oid }"
+
+
+def merge_of(node):
+    """`(number, merged, head, merge)` from one GraphQL pull request node of `MERGE_FIELDS`;
+    `merge` is `mergeCommit.oid`, None while the pull request has none. Raises ValueError unless
+    `number` is an int, `merged` a bool, `headRefOid` a head SHA and `mergeCommit` null or
+    exactly `{"oid": <head SHA>}`."""
+    commit = node.get("mergeCommit") if isinstance(node, dict) else None
+    if not (
+        isinstance(node, dict)
+        and node.keys() >= {"number", "merged", "headRefOid", "mergeCommit"}
+        and type(node["number"]) is int
+        and type(node["merged"]) is bool
+        and is_head_sha(node["headRefOid"])
+        and (
+            commit is None
+            or (
+                isinstance(commit, dict) and commit.keys() == {"oid"} and is_head_sha(commit["oid"])
+            )
+        )
+    ):
+        raise ValueError(f"unreadable merge state: {json.dumps(node)}")
+    merge = None if commit is None else commit["oid"]
+    return node["number"], node["merged"], node["headRefOid"], merge
+
+
+def graphql_repository(out):
+    """`data.repository` of the GraphQL answer `out`, a dict; ValueError naming why it is
+    unreadable: `not JSON`, `errors: <first message>` (an `errors` key, also beside data),
+    or `no repository in the answer`."""
+    try:
+        answer = json.loads(out)
+    except ValueError:
+        raise ValueError("not JSON") from None
+    if isinstance(answer, dict) and "errors" in answer:
+        errors = answer["errors"]
+        try:
+            first = errors[0]["message"]
+        except (LookupError, TypeError):
+            first = json.dumps(errors)
+        raise ValueError(f"errors: {first}")
+    try:
+        repository = answer["data"]["repository"]
+    except (LookupError, TypeError):
+        repository = None
+    if not isinstance(repository, dict):
+        raise ValueError("no repository in the answer")
+    return repository
+
+
+def graphql_read(argv, refusal, parse, run=None):
+    """`parse(graphql_repository(<stdout of argv>))`, the call `retried` through `(run or _run)`
+    so `is_transient` reads gh's own stderr. A failed call, or a ValueError from the parse,
+    refuses as `::error::<refusal> (<cause>)`, the cause on one line (`one_line`): a failed
+    call's text (`exit_text`), else the ValueError's."""
+    try:
+        out = retried(lambda: (run or _run)(argv))
+    except SystemExit as e:
+        raise SystemExit(f"::error::{refusal} ({one_line(exit_text(e))})") from None
+    try:
+        return parse(graphql_repository(out))
+    except ValueError as e:
+        raise SystemExit(f"::error::{refusal} ({one_line(e)})") from None
+
+
+def pull_merges(repo, numbers, run=None):
+    """`{number: merge_of(node)}` for each distinct one of `numbers` in `repo`, from one GraphQL
+    read aliasing each `p<n>`, ascending, on one line (`is_transient` scans the lines under the
+    argv). No `--jq`, so the parse sees `errors`. Refuses `could not read the merge state of
+    pull request(s) #<a>, #<b> (<cause>)` (`graphql_read`) on a number that is not a positive
+    int, a failed call, an answer `graphql_repository` refuses, a missing or null alias, a node
+    `merge_of` rejects or one whose `number` is not its alias's. The text names the cause only;
+    each caller adds its remedy."""
+    if not numbers:
+        return {}
+    bad = [n for n in numbers if not (type(n) is int and n > 0)]
+    if bad:
+        # Distinct by repr, as an answer's number may be unhashable or a bool beside its int.
+        distinct = {repr(n): n for n in numbers}.values()
+        order = sorted(distinct, key=lambda n: (type(n) is not int, n if type(n) is int else 0))
+        listed = ", ".join(f"#{n}" for n in order)
+        raise SystemExit(
+            f"::error::could not read the merge state of pull request(s) {listed} (not a pull "
+            f"request number: {bad[0]!r})"
+        )
+    wanted = sorted(set(numbers))
+    owner, name = repo.split("/", 1)
+    aliases = " ".join(f"p{n}: pullRequest(number: {n}) {{ {MERGE_FIELDS} }}" for n in wanted)
+    query = (
+        "query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { "
+        f"{aliases} }} }}"
+    )
+    argv = [
+        "gh",
+        "api",
+        "graphql",
+        "-f",
+        f"query={query}",
+        "-f",
+        f"owner={owner}",
+        "-f",
+        f"name={name}",
+    ]
+
+    def parse(repository):
+        merges = {}
+        for n in wanted:
+            node = repository.get(f"p{n}")
+            if node is None:
+                raise ValueError(f"no answer for #{n}")
+            merges[n] = merge_of(node)
+            if merges[n][0] != n:
+                raise ValueError(f"#{n} answered as #{merges[n][0]}")
+        return merges
+
+    listed = ", ".join(f"#{n}" for n in wanted)
+    return graphql_read(
+        argv, f"could not read the merge state of pull request(s) {listed}", parse, run
+    )
 
 
 def stack_slug(stack):

@@ -19,6 +19,7 @@ import os
 import pytest
 from _loader import (
     ACTIONS,
+    API_VERSION_ARGS,
     action_yaml,
     bash_only,
     gate_line,
@@ -53,6 +54,7 @@ def _status_argv(state, description):
         f"description={description}",
         "-f",
         f"target_url={RUN_URL}",
+        *API_VERSION_ARGS,
     ]
 
 

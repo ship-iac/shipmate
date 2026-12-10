@@ -16,6 +16,7 @@ import pathlib
 import pytest
 from _loader import (
     ACTIONS,
+    API_VERSION_ARGS,
     bash_only,
     fail_script,
     github_outputs,
@@ -33,7 +34,7 @@ HEAD_SHA = "a" * 40
 LIVE = "b" * 40
 MOVED = "${{ steps.hold.outputs.moved == 'true' || steps.upsert.outputs.result == 'moved' }}"
 HAS_LIVE = "${{ steps.livehead.outputs.live != '' }}"
-PULL_READ = ["api", "repos/acme/demo/pulls/42"]
+PULL_READ = ["api", "repos/acme/demo/pulls/42", *API_VERSION_ARGS]
 RUNS_LIST = [
     "api",
     "--paginate",
@@ -47,6 +48,7 @@ RUNS_LIST = [
         "actor: {login: .actor.login}, triggering_actor: {login: .triggering_actor.login}} "
         "| tojson"
     ),
+    *API_VERSION_ARGS,
 ]
 DISPATCH_LISTS = [
     [
@@ -55,6 +57,7 @@ DISPATCH_LISTS = [
             "repos/acme/demo/actions/workflows/shipmate.yml/runs"
             f"?event=workflow_dispatch&status={status}&per_page=100&page=1"
         ),
+        *API_VERSION_ARGS,
     ]
     for status in ("requested", "pending", "queued", "waiting", "in_progress")
 ]
@@ -68,7 +71,11 @@ REPLAN_READS = [
     PULL_READ,
     *DISPATCH_LISTS,
 ]
-JOBS_READ = ["api", "repos/acme/demo/actions/runs/7/jobs?filter=latest&per_page=100&page=1"]
+JOBS_READ = [
+    "api",
+    "repos/acme/demo/actions/runs/7/jobs?filter=latest&per_page=100&page=1",
+    *API_VERSION_ARGS,
+]
 #: Synthetic, no router capture of this shape: the raw zero-cell capture with the `shipmate / `
 #: segment added to every job name.
 ZERO_CELL_JOBS = pathlib.Path(__file__).parent / "fixtures" / "jobs-zero-cell-router.json"
@@ -79,6 +86,7 @@ DISPATCH_POST = [
     "repos/acme/demo/actions/workflows/shipmate.yml/dispatches",
     "--input",
     "-",
+    *API_VERSION_ARGS,
 ]
 NOTICE = (
     f"::notice title=dispatch::pull request #42 moved to {LIVE}, which has no autoplan run that "
@@ -274,7 +282,6 @@ def test_a_live_head_without_a_live_autoplan_is_planned_on_demand(tmp_path, runs
     assert _sent_body(tmp_path) == {
         "ref": "main",
         "inputs": {"verb": "plan", "pr_number": "42"},
-        "return_run_details": True,
     }
     assert (tmp_path / "dispatch.json.token").read_text(encoding="utf-8") == "plan-token"
     assert (stdout.splitlines(), stderr) == ([NOTICE], "")

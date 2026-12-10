@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           # An empty value fails the branch gate, which skips every sweep job green.
-          if ! branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch); then
+          if ! branch=$(gh api "repos/$GITHUB_REPOSITORY" --jq .default_branch -H 'X-GitHub-Api-Version: 2026-03-10'); then
             echo "::error::Could not read the default branch of $GITHUB_REPOSITORY; gh's error is above. The sweep needs it to gate its jobs. Re-run the sweep."
             exit 1
           fi

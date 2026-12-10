@@ -3,7 +3,7 @@
 import os
 import shutil
 
-from _loader import SCRIPTS, bash_only, run_step, write_python3_shim
+from _loader import API_VERSION_ARGS, SCRIPTS, bash_only, run_step, write_python3_shim
 
 _SCRIPT = """\
 import sys
@@ -36,7 +36,7 @@ def test_a_script_run_through_the_shim_reaches_the_stub_gh_with_its_own_argument
     env["PATH"] = f"{bin_dir}{os.pathsep}{env.get('PATH', '')}"
     result = run_step(tmp_path, f'python3 "{scripts / "probe"}" "one word" two\n', env, cwd=cwd)
     assert result.returncode == 0, result.stderr
-    assert result.stdout == "api\none word\ntwo\n"
+    assert result.stdout == "".join(f"{a}\n" for a in ["api", "one word", "two", *API_VERSION_ARGS])
 
 
 @bash_only

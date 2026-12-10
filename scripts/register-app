@@ -36,7 +36,7 @@ import urllib.parse
 import urllib.request
 import webbrowser
 
-from _shipmate import APP_ID_VAR, REPO_RE, scrub, utf8_output
+from _shipmate import API_VERSION, APP_ID_VAR, REPO_RE, scrub, utf8_output
 from _shipmate import run as _run
 
 #: `code` is interpolated into the `app-manifests/<code>/conversions` API path and arrives over
@@ -141,7 +141,7 @@ def _convert(code):
     req = urllib.request.Request(  # noqa: S310
         url,
         method="POST",
-        headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"},
+        headers={"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": API_VERSION},
     )
     try:
         with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310

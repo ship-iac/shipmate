@@ -36,305 +36,536 @@ LISTING_PATH = (
 )
 CHECK_RUNS_URL = f"{LISTING_PATH}1"
 LOCKS_URL = "repos/acme/iac/git/matching-refs/shipmate/locks/dev-eu/"
-PULLS_PATH = "repos/o/r/commits/merge123/pulls"
-CLOSED_PATH = "repos/o/r/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100"
+MERGE_SHA = "e" * 40
 OWN_RUN = "900"
 RUN_PAGE = "https://github.com/acme/iac/actions/runs/"
 HOLDER = "77"
 RUN_PATH = f"repos/acme/iac/actions/runs/{HOLDER}"
 JOBS_PATH = f"{RUN_PATH}/jobs?filter=all&per_page=100&page=1"
 WARNING = (
-    "::warning::could not map merge123 to a merged pull request (commits/merge123/pulls stayed "
-    "empty and no recently closed pull request records it as its merge commit); deploying it "
-    "as a push to main"
+    f"::warning::could not map {MERGE_SHA} to the pull request that merged it (commits/"
+    f"{MERGE_SHA}/pulls listed none, and none of the 100 most recently updated merged pull "
+    f"requests into main has it as its merge commit); deploying it as a push to main"
 )
 
 
-def _answering(answers, paths=None):
-    """A `_gh_json` double answering each path from `answers`, appending it to `paths`; an
-    unexpected path raises KeyError."""
-
-    def gh_json(path):
-        if paths is not None:
-            paths.append(path)
-        return answers[path]
-
-    return gh_json
-
-
-def test_merged_head_exact_match_wins(monkeypatch):
-    # An exact merge_commit_sha match is picked over everything else.
-    pulls = [
-        {
-            "number": 6,
-            "merge_commit_sha": "other",
-            "merged_at": "2024-01-01T00:00:00Z",
-            "head": {"sha": "wrong"},
-        },
-        {
-            "number": 7,
-            "merge_commit_sha": "merge123",
-            "merged_at": "2024-01-02T00:00:00Z",
-            "head": {"sha": "right"},
-        },
-    ]
-    monkeypatch.setattr(dd, "_gh_json", lambda path: pulls)
-    assert dd._merged_head("o/r", "merge123", "main") == ("right", "7")
+#: The captures under fixtures/merge-identity/, copied byte for byte. Taken 2026-12-10 with gh
+#: 2.93.0 and a user token, stdout and stderr redirected to files (not a TTY), on the sample
+#: ship-iac/repo-example-workspaces right after merging #169 (squash), #170 (rebase) and #171
+#: (merge), and with #172 open, then closed unmerged:
+#: gh api graphql -f query="query(\$owner: String!, \$name: String!) { repository(owner:
+#: \$owner, name: \$name) { p$N: pullRequest(number: $N) { number merged headRefOid mergeCommit
+#: { oid } } } }" -f owner=ship-iac -f name=repo-example-workspaces > gql.<method>.json
+#: (gql.open.json and gql.closed.json for #172); MERGED_PULLS with -f base=main >
+#: gql.merged-pulls.json; and the #169 query plus an alias pX for #999999 > gql.partial.out
+#: 2> gql.partial.err, its exit status > gql.partial.exit (1).
+MERGE_CAPTURES = pathlib.Path(__file__).parent / "fixtures" / "merge-identity"
+SAMPLE = "ship-iac/repo-example-workspaces"
 
 
-def test_merged_head_only_open_pr_falls_back_to_merge_sha(monkeypatch, capsys):
-    """The sole candidate is an open, unmerged pull request that merely contains the pushed
-    commit. Its plans must not deploy, so the result is the merge SHA; the list was not empty,
-    so no closed listing is read, and the warning names #6. Mutations: run the closed listing
-    on any `(merge_sha, "")` outcome -- the listing is read, red; drop the warning -- red."""
-    pulls = [
-        {
-            "number": 6,
-            "merge_commit_sha": "unrelated",
-            "merged_at": None,
-            "head": {"sha": "open-pr-head"},
-        },
-    ]
-    paths = []
-    monkeypatch.setattr(dd, "_gh_json", _answering({PULLS_PATH: pulls}, paths))
-    assert dd._merged_head("o/r", "merge123", "main") == ("merge123", "")
-    assert paths == [PULLS_PATH]
-    assert capsys.readouterr().err == (
-        "::warning::could not map merge123 to the pull request that merged it: #6 contains it but "
-        "none records it as its merge commit; deploying it as a push to main\n"
+def capture(name):
+    """The raw text of capture `name` under `MERGE_CAPTURES`."""
+    return (MERGE_CAPTURES / name).read_bytes().decode("utf-8")
+
+
+def candidates_argv(numbers, repo="o/r"):
+    """The `pull_merges` argv over `numbers`, in the order given, with hand-written fields."""
+    owner, name = repo.split("/")
+    aliases = " ".join(
+        f"p{n}: pullRequest(number: {n}) {{ number merged headRefOid mergeCommit {{ oid }} }}"
+        for n in numbers
+    )
+    return (
+        "gh",
+        "api",
+        "graphql",
+        "-f",
+        "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { "
+        + aliases
+        + " } }",
+        "-f",
+        f"owner={owner}",
+        "-f",
+        f"name={name}",
     )
 
 
-def test_merged_head_one_merged_pull_with_another_merge_commit_is_a_push(monkeypatch, capsys):
-    """A direct push of a commit an earlier merged pull request contains: #8 is merged, but its
-    merge commit is another one, so its plans must not deploy. One read, no polling, no closed
-    listing, the warning whole. Mutation: restore the `merged_at` fallback (`exact or next(p
-    for p in pulls if p.get("merged_at"))`) -- `("merged-pr-head", "8")`, red."""
-    pulls = [
-        {
-            "number": 8,
-            "merge_commit_sha": "unrelated",
-            "merged_at": "2024-01-01T00:00:00Z",
-            "head": {"sha": "merged-pr-head"},
-        },
-    ]
-    paths = []
-    monkeypatch.setattr(dd, "_gh_json", _answering({PULLS_PATH: pulls}, paths))
-    assert dd._merged_head("o/r", "merge123", "main") == ("merge123", "")
-    assert paths == [PULLS_PATH]
-    assert capsys.readouterr().err == (
-        "::warning::could not map merge123 to the pull request that merged it: #8 contains it but "
-        "none records it as its merge commit; deploying it as a push to main\n"
+def listing_argv(branch="main", repo="o/r"):
+    """The `_merged_pulls` argv into `branch`, hand-written."""
+    owner, name = repo.split("/")
+    return (
+        "gh",
+        "api",
+        "graphql",
+        "-f",
+        (
+            "query=query($owner: String!, $name: String!, $base: String!) { repository("
+            "owner: $owner, name: $name) { pullRequests(baseRefName: $base, states: [MERGED], "
+            "first: 100, orderBy: {field: UPDATED_AT, direction: DESC}) { nodes { number merged "
+            "headRefOid mergeCommit { oid } } } } }"
+        ),
+        "-f",
+        f"owner={owner}",
+        "-f",
+        f"name={name}",
+        "-f",
+        f"base={branch}",
     )
 
 
-def test_merged_head_mix_of_merged_and_open_with_no_merge_commit_is_a_push(monkeypatch, capsys):
-    """No listed pull records `merge123` as its merge commit. GitHub sets `merge_commit_sha` to
-    the commit the base branch moved to for a merge commit, a squash and a rebase alike, so a
-    pull-request merge always matches and this is a direct push: the merged #8 is not picked,
-    and the warning names both pulls in listed order. Mutations: restore the `merged_at`
-    fallback -- `("merged-pr-head", "8")`, red; name only the first pull -- red."""
-    pulls = [
-        {
-            "number": 6,
-            "merge_commit_sha": "unrelated1",
-            "merged_at": None,
-            "head": {"sha": "open-pr-head"},
-        },
-        {
-            "number": 8,
-            "merge_commit_sha": "unrelated2",
-            "merged_at": "2024-01-01T00:00:00Z",
-            "head": {"sha": "merged-pr-head"},
-        },
-    ]
-    monkeypatch.setattr(dd, "_gh_json", lambda path: pulls)
-    assert dd._merged_head("o/r", "merge123", "main") == ("merge123", "")
-    assert capsys.readouterr().err == (
-        "::warning::could not map merge123 to the pull request that merged it: #6, #8 contain it "
-        "but none records it as its merge commit; deploying it as a push to main\n"
-    )
+def node(number, merge=MERGE_SHA, merged=True, head=None):
+    """One GraphQL pull request node; `head` defaults to `number` repeated as hex."""
+    return {
+        "number": number,
+        "merged": merged,
+        "headRefOid": head or f"{number:040x}",
+        "mergeCommit": None if merge is None else {"oid": merge},
+    }
 
 
-def test_merged_head_falls_back_to_the_closed_pull_that_merged_it(monkeypatch):
-    """Every `commits/{sha}/pulls` read is empty; the closed listing holds the pull request
-    whose merge commit this is, beside a later one. Its head and number come back as strings,
-    the primary path's shape. Mutation: drop the fallback call -- `("merge123", "")`."""
-    closed = [
-        {
-            "number": 9,
-            "merge_commit_sha": "later",
-            "merged_at": "2024-01-03T00:00:00Z",
-            "head": {"sha": "wrong"},
-        },
-        {
-            "number": 7,
-            "merge_commit_sha": "merge123",
-            "merged_at": "2024-01-02T00:00:00Z",
-            "head": {"sha": "right"},
-        },
-    ]
-    monkeypatch.setattr(dd, "_gh_json", _answering({PULLS_PATH: [], CLOSED_PATH: closed}))
-    assert dd._merged_head("o/r", "merge123", "main", _sleep=0) == ("right", "7")
+def candidates(*nodes):
+    """A `pull_merges` answer holding each of `nodes` under its alias."""
+    return json.dumps({"data": {"repository": {f"p{n['number']}": n for n in nodes}}})
 
 
-def test_merged_head_never_takes_a_closed_pull_with_another_merge_commit(monkeypatch):
-    """Neither closed pull request records `merge123` as its merge commit; one is merged. A
-    merged pull request is no evidence this commit is its merge. Mutation: match on
-    `merged_at` alone -- `("merged-head", "8")`."""
-    closed = [
-        {
-            "number": 8,
-            "merge_commit_sha": "other",
-            "merged_at": "2024-01-02T00:00:00Z",
-            "head": {"sha": "merged-head"},
-        },
-        {"number": 6, "merge_commit_sha": "another", "merged_at": None, "head": {"sha": "x"}},
-    ]
-    monkeypatch.setattr(dd, "_gh_json", _answering({PULLS_PATH: [], CLOSED_PATH: closed}))
-    assert dd._merged_head("o/r", "merge123", "main", _sleep=0) == ("merge123", "")
+def listing(*nodes):
+    """A `_merged_pulls` answer listing `nodes`."""
+    return json.dumps({"data": {"repository": {"pullRequests": {"nodes": list(nodes)}}}})
 
 
-def test_merged_head_never_takes_a_closed_unmerged_pull_by_its_test_merge(monkeypatch, capsys):
-    """GitHub fills `merge_commit_sha` with the test-merge commit on a closed unmerged pull
-    request, so a SHA match without `merged_at` is no merge. Mutation: drop the `merged_at`
-    condition -- `("unmerged-head", "6")` and no warning."""
-    closed = [
-        {
-            "number": 6,
-            "merge_commit_sha": "merge123",
-            "merged_at": None,
-            "head": {"sha": "unmerged-head"},
-        }
-    ]
-    monkeypatch.setattr(dd, "_gh_json", _answering({PULLS_PATH: [], CLOSED_PATH: closed}))
-    assert dd._merged_head("o/r", "merge123", "main", _sleep=0) == ("merge123", "")
-    assert capsys.readouterr().err == WARNING + "\n"
+def assoc(*numbers, repo="o/r"):
+    """A `commits/<sha>/pulls` answer: the two fields `_merged_head` reads of each entry."""
+    return json.dumps([{"number": n, "base": {"repo": {"full_name": repo}}} for n in numbers])
 
 
-def test_merged_head_warns_once_when_no_pull_request_records_the_merge(monkeypatch, capsys):
-    """A direct push: no pull request at all. The deploy proceeds as a push, after one warning
-    compared whole. Mutation: print the warning without its closed-listing clause -- red."""
-    monkeypatch.setattr(dd, "_gh_json", _answering({PULLS_PATH: [], CLOSED_PATH: []}))
-    assert dd._merged_head("o/r", "merge123", "main", _sleep=0) == ("merge123", "")
-    assert capsys.readouterr().err == WARNING + "\n"
+EMPTY = listing()
 
 
-def test_merged_head_lists_the_closed_pulls_of_a_quoted_branch(monkeypatch, capsys):
-    """The `base=` value is the branch URL-quoted with no safe characters; the warning names
-    it as workflow-command data, so its `%` reads `%25`. Mutations: drop the `quote` --
-    `base=release/50%`; drop `state=closed` -- the URL differs; drop `command_data` from the
-    warning -- `release/50%`. Red each way."""
-    paths = []
-    closed = (
-        "repos/o/r/pulls?state=closed&base=release%2F50%25&sort=updated&direction=desc&per_page=100"
-    )
-    monkeypatch.setattr(dd, "_gh_json", _answering({PULLS_PATH: [], closed: []}, paths))
-    assert dd._merged_head("o/r", "merge123", "release/50%", _attempts=1) == ("merge123", "")
-    assert paths == [PULLS_PATH, closed]
-    assert capsys.readouterr().err == (
-        "::warning::could not map merge123 to a merged pull request (commits/merge123/pulls "
-        "stayed empty and no recently closed pull request records it as its merge commit); "
-        "deploying it as a push to release/50%25\n"
-    )
+def assoc_argv(repo="o/r", sha=MERGE_SHA):
+    return ("gh", "api", f"repos/{repo}/commits/{sha}/pulls")
 
 
-def test_merged_head_retries_a_transient_failure_of_the_closed_listing(monkeypatch):
-    """One 502 on the closed listing is retried, not raised: a deploy with nothing pending
-    must not fail on it. Mutation: read without `retried` in `gh_json` (`json.loads(fetch())`)
-    -- the 502 raises."""
-    closed = [
-        {
-            "number": 7,
-            "merge_commit_sha": "merge123",
-            "merged_at": "2024-01-02T00:00:00Z",
-            "head": {"sha": "right"},
-        }
-    ]
-    answers = iter(
-        [SystemExit(f"::error::gh api {CLOSED_PATH}\nHTTP 502: Bad Gateway"), json.dumps(closed)]
-    )
+ASSOC_ARGV = assoc_argv()
+
+
+def reads(monkeypatch, answers):
+    """Make `_shipmate._run` answer each argv from `answers` (`{argv tuple: [answer, ...]}`,
+    each a text or an exception, popped in order), any other argv failing the test; no sleep is
+    real. Returns the argv list, appended per call."""
     calls = []
 
     def run(args):
-        calls.append(args)
-        if args == ["gh", "api", PULLS_PATH]:
-            return "[]"
-        answer = next(answers)
+        calls.append(tuple(args))
+        queue = answers.get(tuple(args))
+        assert queue, f"unexpected call: {args}"
+        answer = queue.pop(0)
         if isinstance(answer, BaseException):
             raise answer
         return answer
 
     monkeypatch.setattr(_shipmate, "_run", run)
     monkeypatch.setattr(_shipmate, "_sleep", lambda s: None)
-    assert dd._merged_head("o/r", "merge123", "main", _attempts=1) == ("right", "7")
-    assert calls == [["gh", "api", path] for path in (PULLS_PATH, CLOSED_PATH, CLOSED_PATH)]
+    monkeypatch.setattr(dd.time, "sleep", lambda s: None)
+    return calls
 
 
-def test_a_persistent_5xx_on_the_closed_listing_costs_three_reads(monkeypatch, capsys):
-    """The listing retries inside `gh_json` only. Mutation: read it through
-    `retried(lambda: _gh_json(path))` again -- nine listing calls."""
-    calls = []
+def failed(argv, stderr):
+    """`_shipmate._run`'s refusal of `argv` exiting 1 with `stderr`, as `run` words it."""
+    return SystemExit(f"::error::command failed (1): {' '.join(argv)}\n{stderr.strip()}")
+
+
+def unreadable(cause, sha=MERGE_SHA):
+    """`_merged_head`'s refusal of an unreadable merge state, `cause` its reason."""
+    return (
+        f"::error::could not read which pull request merged {sha}: {cause}; the deploy applies "
+        "nothing. Re-run the deploy; a transient read succeeds"
+    )
+
+
+def two_merges(numbers, sha=MERGE_SHA):
+    """`_merged_head`'s refusal of a merge commit `numbers` share, hand-written whole."""
+    return (
+        f"::error::{sha} is the merge commit of more than one pull request ({numbers}), so the "
+        "deploy cannot tell whose reviewed plans to apply and applies nothing; a re-run reads "
+        "the same. Open a pull request that changes the stacks whose apply checks are pending on "
+        "their heads, comment shipmate unlock <env> --evict on it for each environment, then "
+        "apply it"
+    )
+
+
+def push_warning(listed, sha=MERGE_SHA, branch="main"):
+    return (
+        f"::warning::could not map {sha} to the pull request that merged it (commits/{sha}/pulls "
+        f"listed {listed}, and none of the 100 most recently updated merged pull requests into "
+        f"{branch} has it as its merge commit); deploying it as a push to {branch}\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("method", "number", "head", "merge"),
+    [
+        (
+            "squash",
+            169,
+            "a7381a460af3397c2332ba9f046c8d5dd7e6447e",
+            "2acf9c70065db03b7d0777d5e08d142efc8b7722",
+        ),
+        (
+            "rebase",
+            170,
+            "222b52e5cb8ca752aa8a117f9c8c90ae101b15f4",
+            "8c363bc498cd8d8117fe266b57e21b4ab88157b7",
+        ),
+        (
+            "merge",
+            171,
+            "74d0b6ffe0df8a251d7d3e6fae2766bef1cf0e62",
+            "e3e3b46fb40ea48316442dd1c520d6d0faa7eaac",
+        ),
+    ],
+)
+def test_merged_head_maps_each_merge_method_from_raw_captures(
+    monkeypatch, capsys, method, number, head, merge
+):
+    """The association lists the pull request and its raw GraphQL capture confirms it. Mutation:
+    compare `headRefOid` with the merge sha -- nothing confirms and the merged listing is an
+    unexpected call."""
+    reads(
+        monkeypatch,
+        {
+            assoc_argv(SAMPLE, merge): [assoc(number, repo=SAMPLE)],
+            candidates_argv([number], SAMPLE): [capture(f"gql.{method}.json")],
+        },
+    )
+    assert dd._merged_head(SAMPLE, merge, "main") == (head, str(number))
+    assert capsys.readouterr().err == ""
+
+
+def test_merged_head_maps_an_unrelated_association_through_the_merged_listing(monkeypatch):
+    """The association lists only open #172, raw, and the raw merged listing holds #171, whose
+    merge commit this is. Mutation: return a push when no candidate confirms (the code before
+    the GraphQL reads) -- `(merge, "")`."""
+    merge = "e3e3b46fb40ea48316442dd1c520d6d0faa7eaac"
+    reads(
+        monkeypatch,
+        {
+            assoc_argv(SAMPLE, merge): [assoc(172, repo=SAMPLE)],
+            candidates_argv([172], SAMPLE): [capture("gql.open.json")],
+            listing_argv(repo=SAMPLE): [capture("gql.merged-pulls.json")],
+        },
+    )
+    assert dd._merged_head(SAMPLE, merge, "main") == (
+        "74d0b6ffe0df8a251d7d3e6fae2766bef1cf0e62",
+        "171",
+    )
+
+
+def test_merged_head_exact_match_wins(monkeypatch):
+    """Of two merged candidates, only #7 has this merge commit; candidates are read in ascending
+    order whatever order the association lists them in. Mutation: confirm on `merged` alone --
+    two matches refuse."""
+    reads(
+        monkeypatch,
+        {
+            ASSOC_ARGV: [assoc(7, 6)],
+            candidates_argv([6, 7]): [candidates(node(6, merge="f" * 40), node(7))],
+        },
+    )
+    assert dd._merged_head("o/r", MERGE_SHA, "main") == (f"{7:040x}", "7")
+
+
+def test_merged_head_refuses_two_confirmed_candidates(monkeypatch):
+    """Assembled; GitHub listed one: the raw #171 node and a copy numbered #173 with the same
+    merge commit. Mutations: take the first match -- `(head, "171")`; drop the remedy sentence
+    -- red."""
+    merge = "e3e3b46fb40ea48316442dd1c520d6d0faa7eaac"
+    raw = json.loads(capture("gql.merge.json"))["data"]["repository"]["p171"]
+    reads(
+        monkeypatch,
+        {
+            assoc_argv(SAMPLE, merge): [assoc(171, 173, repo=SAMPLE)],
+            candidates_argv([171, 173], SAMPLE): [candidates(raw, {**raw, "number": 173})],
+        },
+    )
+    with pytest.raises(SystemExit) as exc:
+        dd._merged_head(SAMPLE, merge, "main")
+    assert exc.value.code == two_merges("#171, #173", merge)
+
+
+def test_merged_head_refuses_two_matches_in_the_merged_listing(monkeypatch):
+    """Assembled; GitHub listed one: the raw merged listing plus a copy of #171's node numbered
+    #174. Mutations: take the first match -- `(head, "171")`; drop the remedy sentence -- red."""
+    merge = "e3e3b46fb40ea48316442dd1c520d6d0faa7eaac"
+    nodes = json.loads(capture("gql.merged-pulls.json"))["data"]["repository"]["pullRequests"]
+    copy = {**nodes["nodes"][0], "number": 174}
+    reads(
+        monkeypatch,
+        {
+            assoc_argv(SAMPLE, merge): ["[]"] * 3,
+            listing_argv(repo=SAMPLE): [listing(*nodes["nodes"], copy)],
+        },
+    )
+    with pytest.raises(SystemExit) as exc:
+        dd._merged_head(SAMPLE, merge, "main")
+    assert exc.value.code == two_merges("#171, #174", merge)
+
+
+PARTIAL_ARGV = candidates_argv([169], SAMPLE)
+PARTIAL_SHA = "2acf9c70065db03b7d0777d5e08d142efc8b7722"
+
+
+@pytest.mark.parametrize(
+    ("answer", "cause"),
+    [
+        pytest.param(
+            failed(PARTIAL_ARGV, capture("gql.partial.err")),
+            "command failed (1): "
+            + " ".join(PARTIAL_ARGV)
+            + " | gh: Could not resolve to a PullRequest with the number of 999999.",
+            id="exit-1",
+        ),
+        pytest.param(
+            capture("gql.partial.out"),
+            "errors: Could not resolve to a PullRequest with the number of 999999.",
+            id="zero-exit",
+        ),
+        pytest.param(
+            json.dumps({"data": {"repository": {"p169": None}}}),
+            "no answer for #169",
+            id="null-alias",
+        ),
+    ],
+)
+def test_merged_head_refuses_a_partial_candidate_read(monkeypatch, capsys, answer, cause):
+    """gh 2.93.0 exits 1 on the raw partial read (exit-1, its raw stderr), so zero-exit, its raw
+    stdout on exit 0, is synthetic. Each refuses whole after one candidate read: never maps,
+    never pushes, never retries ("Not Found" is not transient). Mutations: skip null aliases --
+    null-alias reads the merged listing, an unexpected call; let `pull_merges`' text through
+    unwrapped -- red."""
+    calls = reads(
+        monkeypatch,
+        {assoc_argv(SAMPLE, PARTIAL_SHA): [assoc(169, repo=SAMPLE)], PARTIAL_ARGV: [answer]},
+    )
+    with pytest.raises(SystemExit) as exc:
+        dd._merged_head(SAMPLE, PARTIAL_SHA, "main")
+    assert exc.value.code == unreadable(
+        f"could not read the merge state of pull request(s) #169 ({cause})", PARTIAL_SHA
+    )
+    assert (calls.count(PARTIAL_ARGV), capsys.readouterr().err) == (1, "")
+
+
+@pytest.mark.parametrize(
+    ("answer", "cause"),
+    [
+        pytest.param(
+            json.dumps(
+                {
+                    "data": {"repository": {"pullRequests": {"nodes": []}}},
+                    "errors": [{"message": "Something went\nwrong"}],
+                }
+            ),
+            "errors: Something went | wrong",
+            id="errors",
+        ),
+        pytest.param(
+            listing(node(7), {**node(8), "merged": "yes"}),
+            "unreadable merge state: " + json.dumps({**node(8), "merged": "yes"}),
+            id="malformed-node",
+        ),
+    ],
+)
+def test_merged_head_refuses_an_unreadable_merged_listing(monkeypatch, answer, cause):
+    """Mutations: skip nodes `merge_of` rejects -- malformed-node maps #7; read `errors` only
+    when `data` is missing -- errors reads as an empty listing, a push; let
+    `_merged_pulls`' text through unwrapped -- red."""
+    reads(monkeypatch, {ASSOC_ARGV: ["[]"] * 3, listing_argv(): [answer]})
+    with pytest.raises(SystemExit) as exc:
+        dd._merged_head("o/r", MERGE_SHA, "main")
+    assert exc.value.code == unreadable(
+        f"could not read the merged pull requests into main ({cause})"
+    )
+
+
+def test_merged_head_drops_another_repositorys_candidate(monkeypatch, capsys):
+    """The association lists a pull request of another repository beside the real one: the
+    candidate read names only the real number. Mutation: drop the `base.repo.full_name` filter
+    -- the read names #5 too, an unexpected call."""
+    reads(
+        monkeypatch,
+        {
+            ASSOC_ARGV: [
+                json.dumps(
+                    [
+                        {"number": 5, "base": {"repo": {"full_name": "fork/r"}}},
+                        {"number": 7, "base": {"repo": {"full_name": "o/r"}}},
+                    ]
+                )
+            ],
+            candidates_argv([7]): [candidates(node(7))],
+        },
+    )
+    assert dd._merged_head("o/r", MERGE_SHA, "main") == (f"{7:040x}", "7")
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        pytest.param({"number": 7}, id="no-base"),
+        pytest.param({"number": 7, "base": {"repo": None}}, id="null-repo"),
+        pytest.param({"number": 7, "base": {"repo": {"full_name": 1}}}, id="not-a-string"),
+    ],
+)
+def test_merged_head_refuses_an_entry_with_no_base_repository(monkeypatch, entry):
+    """An entry whose base repository cannot be read refuses, never drops. Mutation: skip
+    entries that lack the field -- the merged listing is an unexpected call."""
+    reads(monkeypatch, {ASSOC_ARGV: [json.dumps([entry])]})
+    with pytest.raises(SystemExit) as exc:
+        dd._merged_head("o/r", MERGE_SHA, "main")
+    assert exc.value.code == unreadable(
+        f"an entry of commits/{MERGE_SHA}/pulls names no base repository"
+    )
+
+
+def test_merged_head_never_confirms_an_unmerged_candidate(monkeypatch, capsys):
+    """An unmerged pull request whose `mergeCommit.oid` is this commit is no merge. Mutation:
+    drop the `merged` test -- `(head, "6")`."""
+    reads(
+        monkeypatch,
+        {
+            ASSOC_ARGV: [assoc(6)],
+            candidates_argv([6]): [candidates(node(6, merged=False))],
+            listing_argv(): [EMPTY],
+        },
+    )
+    assert dd._merged_head("o/r", MERGE_SHA, "main") == (MERGE_SHA, "")
+    assert capsys.readouterr().err == push_warning("#6")
+
+
+@pytest.mark.parametrize(
+    ("listed", "answer", "warned"),
+    [
+        pytest.param([6], [node(6, merge=None, merged=False)], "#6", id="open"),
+        pytest.param([8], [node(8, merge="f" * 40)], "#8", id="merged-elsewhere"),
+        pytest.param(
+            [8, 6], [node(6, merge=None, merged=False), node(8, merge="f" * 40)], "#8, #6", id="mix"
+        ),
+    ],
+)
+def test_merged_head_falls_through_to_the_merged_listing(
+    monkeypatch, capsys, listed, answer, warned
+):
+    """No listed pull request has this merge commit (a direct push of a commit they contain), so
+    the merged listing is read; empty, the deploy is a push and the warning names every listed
+    number in listed order. Mutations: confirm a merged candidate on `merged` alone --
+    merged-elsewhere maps #8; skip the merged listing -- its queued answer is never read."""
+    calls = reads(
+        monkeypatch,
+        {
+            ASSOC_ARGV: [assoc(*listed)],
+            candidates_argv(sorted(listed)): [candidates(*answer)],
+            listing_argv(): [EMPTY],
+        },
+    )
+    assert dd._merged_head("o/r", MERGE_SHA, "main") == (MERGE_SHA, "")
+    assert calls[-1] == listing_argv()
+    assert capsys.readouterr().err == push_warning(warned)
+
+
+def test_merged_head_warns_of_another_repositorys_entry_it_dropped(monkeypatch, capsys):
+    """A dropped entry reads no candidate, and the warning still names it, by its repository's
+    full name; a kept one stays `#<n>`. Mutations: name only the kept entries -- `listed #7`;
+    print every entry as `#<n>` -- `#7, #5`."""
+    entries = [
+        {"number": 7, "base": {"repo": {"full_name": "o/r"}}},
+        {"number": 5, "base": {"repo": {"full_name": "fork/r"}}},
+    ]
+    reads(
+        monkeypatch,
+        {
+            ASSOC_ARGV: [json.dumps(entries)],
+            candidates_argv([7]): [candidates(node(7, merge=None, merged=False))],
+            listing_argv(): [EMPTY],
+        },
+    )
+    assert dd._merged_head("o/r", MERGE_SHA, "main") == (MERGE_SHA, "")
+    assert capsys.readouterr().err == push_warning("#7, fork/r#5")
+
+
+def test_merged_head_falls_back_to_the_merged_pull_that_merged_it(monkeypatch):
+    """Every association read is empty; the merged listing holds the pull request whose merge
+    commit this is, beside a later one. Mutation: drop the fallback call -- `(MERGE_SHA, "")`."""
+    reads(
+        monkeypatch,
+        {ASSOC_ARGV: ["[]"] * 3, listing_argv(): [listing(node(9, merge="f" * 40), node(7))]},
+    )
+    assert dd._merged_head("o/r", MERGE_SHA, "main") == (f"{7:040x}", "7")
+
+
+def test_merged_head_warns_once_when_no_pull_request_records_the_merge(monkeypatch, capsys):
+    """A direct push: three empty polls 2 s apart, then an empty merged listing. One warning,
+    compared whole, on stderr before the return. Mutation: any word of the warning -- red."""
+    slept = []
+    calls = reads(monkeypatch, {ASSOC_ARGV: ["[]"] * 3, listing_argv(): [EMPTY]})
+    monkeypatch.setattr(dd.time, "sleep", slept.append)
+    assert dd._merged_head("o/r", MERGE_SHA, "main") == (MERGE_SHA, "")
+    assert (calls, slept) == ([ASSOC_ARGV] * 3 + [listing_argv()], [2, 2])
+    assert capsys.readouterr().err == WARNING + "\n"
+
+
+def test_merged_head_lists_the_merged_pulls_of_a_quoted_branch(monkeypatch, capsys):
+    """GraphQL takes the branch as a variable, so `base=` carries it whole and unquoted; the
+    warning names it as workflow-command data, so its `%` reads `%25`. Mutations: URL-quote
+    the branch -- `base=release%2F50%25`, an unexpected call; drop `command_data` from the
+    warning -- `release/50%`."""
+    reads(monkeypatch, {ASSOC_ARGV: ["[]"], listing_argv("release/50%"): [EMPTY]})
+    assert dd._merged_head("o/r", MERGE_SHA, "release/50%", _attempts=1) == (MERGE_SHA, "")
+    assert capsys.readouterr().err == push_warning("none", branch="release/50%25")
+
+
+def test_merged_head_retries_a_transient_failure_of_the_merged_listing(monkeypatch):
+    """One 502 on the merged listing is retried, not raised. Mutation: read it without
+    `retried` -- the 502 refuses."""
+    reads(
+        monkeypatch,
+        {
+            ASSOC_ARGV: ["[]"],
+            listing_argv(): [failed(listing_argv(), "HTTP 502: Bad Gateway"), listing(node(7))],
+        },
+    )
+    assert dd._merged_head("o/r", MERGE_SHA, "main", _attempts=1) == (f"{7:040x}", "7")
+
+
+def test_a_persistent_5xx_on_the_merged_listing_costs_three_reads(monkeypatch, capsys):
+    """The listing retries inside `graphql_read` only, its refusal on one line, so no caller can
+    read it as transient again. Mutation: call without `retried` in `graphql_read` -- one
+    listing call, no sleep."""
+    error = failed(listing_argv(), "HTTP 502")
+    calls = reads(monkeypatch, {ASSOC_ARGV: ["[]"], listing_argv(): [error] * 9})
     sleeps = []
-
-    def run(args):
-        calls.append(args)
-        if args == ["gh", "api", PULLS_PATH]:
-            return "[]"
-        raise SystemExit(f"::error::command failed (1): gh api {CLOSED_PATH}\nHTTP 502")
-
-    monkeypatch.setattr(_shipmate, "_run", run)
     monkeypatch.setattr(_shipmate, "_sleep", sleeps.append)
     with pytest.raises(SystemExit) as exc:
-        dd._merged_head("o/r", "merge123", "main", _attempts=1)
-    notice = f"::notice::command failed (1): gh api {CLOSED_PATH}%0AHTTP 502\n"
+        dd._merged_head("o/r", MERGE_SHA, "main", _attempts=1)
+    command = f"command failed (1): {' '.join(listing_argv())}"
     assert (exc.value.code, calls, sleeps, capsys.readouterr().err) == (
-        f"::error::command failed (1): gh api {CLOSED_PATH}\nHTTP 502",
-        [["gh", "api", PULLS_PATH]] + [["gh", "api", CLOSED_PATH]] * 3,
+        unreadable(f"could not read the merged pull requests into main ({command} | HTTP 502)"),
+        [ASSOC_ARGV] + [listing_argv()] * 3,
         [2, 5],
-        notice * 2,
+        f"::notice::{command}%0AHTTP 502\n" * 2,
     )
 
 
 def test_merged_head_retries_until_pulls_populated(monkeypatch):
-    # commits/{sha}/pulls can transiently return [] for a few seconds after the push, from
-    # association indexing lag, so it must retry rather than give up on the first empty
-    # response.
-    responses = [
-        [],
-        [],
-        [
-            {
-                "number": 7,
-                "merge_commit_sha": "merge123",
-                "merged_at": "2024-01-01T00:00:00Z",
-                "head": {"sha": "right"},
-            }
-        ],
-    ]
-    calls = {"n": 0}
-
-    def fake_gh_json(path):
-        result = responses[calls["n"]]
-        calls["n"] += 1
-        return result
-
+    """`commits/{sha}/pulls` can return [] for a few seconds after the push (association
+    lag), so it polls rather than give up on the first empty answer. Mutation: read once --
+    the merged listing is an unexpected call."""
     slept = []
-    monkeypatch.setattr(dd, "_gh_json", fake_gh_json)
-    monkeypatch.setattr(dd.time, "sleep", lambda s: slept.append(s))
-    assert dd._merged_head("o/r", "merge123", "main", _attempts=5, _sleep=2) == ("right", "7")
-    assert calls["n"] == 3
-    assert slept == [2, 2]  # It slept before the 2nd and 3rd attempts only.
-
-
-def test_merged_head_gives_up_after_attempts_exhausted_all_empty(monkeypatch):
-    # If every attempt returns [] the retry loop must stop at _attempts, read the closed
-    # listing once, and fall back to the merge SHA, not loop forever or raise.
-    paths = []
-    monkeypatch.setattr(dd, "_gh_json", _answering({PULLS_PATH: [], CLOSED_PATH: []}, paths))
-    monkeypatch.setattr(dd.time, "sleep", lambda s: None)
-    assert dd._merged_head("o/r", "merge123", "main", _attempts=3, _sleep=0) == ("merge123", "")
-    assert paths == [PULLS_PATH, PULLS_PATH, PULLS_PATH, CLOSED_PATH]
+    calls = reads(
+        monkeypatch,
+        {ASSOC_ARGV: ["[]", "[]", assoc(7)], candidates_argv([7]): [candidates(node(7))]},
+    )
+    monkeypatch.setattr(dd.time, "sleep", slept.append)
+    assert dd._merged_head("o/r", MERGE_SHA, "main", _attempts=5) == (f"{7:040x}", "7")
+    assert (calls, slept) == ([ASSOC_ARGV] * 3 + [candidates_argv([7])], [2, 2])
 
 
 def _cell(stack, env="dev-eu"):
@@ -398,11 +629,14 @@ def _lock_answer(locks):
 
 def _stub_merged_head(monkeypatch, pull_reads, answer, run):
     """`_run_main`'s `_merged_head`: a double returning `answer`, or with `pull_reads` the real
-    one reading through `run` without sleeping. Apart from `_run_main` to keep it under C901."""
+    one reading through `run` without sleeping, its GraphQL reads included. Apart from
+    `_run_main` to keep it under C901."""
     if pull_reads is None:
         monkeypatch.setattr(dd, "_merged_head", lambda repo, merge_sha, branch: answer)
     else:
         monkeypatch.setattr(dd, "_gh_json", functools.partial(dd._gh_json, run=run))
+        monkeypatch.setattr(dd, "pull_merges", functools.partial(dd.pull_merges, run=run))
+        monkeypatch.setattr(dd, "_merged_pulls", functools.partial(dd._merged_pulls, run=run))
         monkeypatch.setattr(dd.time, "sleep", lambda s: None)
 
 
@@ -526,7 +760,10 @@ def _run_main(
         # Every terramate call must be stubbed, because CI installs uv alone: a real
         # invocation passes on a developer machine and fails there.
         assert args[0] == "gh", args
-        path = next(a for a in args if a.startswith("repos/"))
+        # A GraphQL read names no `repos/` path; `pull_reads` keys the merged listing by its
+        # `-f base=` field, and a candidate read, which has none, fails the test.
+        path = next((a for a in args if a.startswith(("repos/", "base="))), None)
+        assert path is not None, f"unkeyed read: {args}"
         if urls is not None:
             urls.append(path)
         return (
@@ -634,7 +871,7 @@ def test_main_refuses_a_malformed_merged_head_before_any_api_read(tmp_path, monk
         )
     assert str(exc_info.value) == (
         "::error::the deploy's head SHA (the merged pull request's head from "
-        "commits/merge123/pulls or the closed pull requests of main, else GITHUB_SHA) must be "
+        "commits/merge123/pulls or the merged pull requests into main, else GITHUB_SHA) must be "
         "a 40-char lowercase hex SHA (got: '1/../../x')"
     )
     assert urls == []
@@ -747,7 +984,6 @@ def test_main_warns_of_an_unmapped_merge_before_refusing_its_record_less_cell(
     Mutation: write the warning to stdout -- stderr holds the refusal alone.
     Mutation: print the warning from `main` after `with_plan_runs` -- the same.
     Mutation: make the lock read fail -- its failure is raised instead of the refusal."""
-    closed = "repos/acme/iac/pulls?state=closed&base=main&sort=updated&direction=desc&per_page=100"
     main = dd.main
     monkeypatch.setattr(dd, "main", lambda: dd.run_annotated(main))
     with pytest.raises(SystemExit) as exc_info:
@@ -763,13 +999,10 @@ def test_main_warns_of_an_unmapped_merge_before_refusing_its_record_less_cell(
                     external_id="b" * 64,
                 )
             ],
-            pull_reads={f"repos/acme/iac/commits/{HEAD}/pulls": "[]", closed: "[]"},
+            pull_reads={f"repos/acme/iac/commits/{HEAD}/pulls": "[]", "base=main": EMPTY},
         )
     assert exc_info.value.code == 1
-    assert capsys.readouterr().err == (
-        f"::warning::could not map {HEAD} to a merged pull request (commits/{HEAD}/pulls stayed "
-        "empty and no recently closed pull request records it as its merge commit); deploying "
-        "it as a push to main\n"
+    assert capsys.readouterr().err == push_warning("none", HEAD) + (
         "::error::apply aborted: no plan run recorded for shipmate / apply / dev-eu / stacks/app: "
         "the apply check names no plan run to apply from (post-merge, the cell may have no apply "
         "check at all), so the apply is refused. Re-plan these stacks on their pull request, "

@@ -1366,15 +1366,21 @@ few seconds, one that changes status between its listings, or one a page shift
 skips (another run leaving the listed status between two page reads) may be
 missed.
 
-### `could not map <sha> to a merged pull request (commits/<sha>/pulls stayed empty and no recently closed pull request records it as its merge commit); deploying it as a push to <branch>`
+### `could not map <sha> to the pull request that merged it (commits/<sha>/pulls listed <listed>, and none of the 100 most recently updated merged pull requests into <branch> has it as its merge commit); deploying it as a push to <branch>`
 
 The deploy's `detect` job warns this when neither read maps the merge commit to
-a merged pull request:
+the pull request that merged it. `<listed>` reads `none`, or the pull requests
+the association lists, such as `#<n>, #<m>`; one of another repository reads
+`<owner>/<repo>#<n>`.
 
-- Cause: GitHub's commit→pull request association had not caught up after
-  three reads, or the merge is older than the 100 most recently updated closed
-  pull requests into `<branch>`. A direct push of a commit no pull request
-  contains warns the same way.
+- Cause: `commits/<sha>/pulls` lists no pull request that merged `<sha>`, and
+  none of the 100 most recently updated merged pull requests into `<branch>`
+  has it as its merge commit. For a merge, GitHub's commit→pull request
+  association had not caught up after three reads, and the merge is older than
+  those 100. A direct push warns the same way, including one by an actor the
+  branch ruleset lets bypass it, of a commit an open or an earlier merged pull
+  request contains: deploying a listed pull request's plans would apply more
+  than, or other than, what the branch holds, so the deploy maps none of them.
 - Effect: The deploy runs as a push to `<branch>`: it maps no pull request, so
   it releases no cell lock and writes its gate on the merge commit. A pending
   cell the merged pull request locked refuses with `deploy refused: ... locked
@@ -1392,27 +1398,54 @@ a merged pull request:
   auto and deploy runs of each pull request holding one to end, first, then
   apply it.
 
-### `could not map <sha> to the pull request that merged it: #<n> contains it but none records it as its merge commit; deploying it as a push to <branch>`
+### `<sha> is the merge commit of more than one pull request (#<a>, #<b>), so the deploy cannot tell whose reviewed plans to apply and applies nothing`
 
-The deploy's `detect` job warns this when `commits/<sha>/pulls` lists pull
-requests (`#<n>, #<m> contain it` for more than one) but none of them has
-`<sha>` as its `merge_commit_sha`.
+The deploy's `detect` job refuses with, on one line, `` <sha> is the merge
+commit of more than one pull request (#<a>, #<b>), so the deploy cannot tell
+whose reviewed plans to apply and applies nothing; a re-run reads the same. Open
+a pull request that changes the stacks whose apply checks are pending on their
+heads, comment shipmate unlock <env> --evict on it for each environment, then
+apply it ``.
 
-- Cause: The deploy maps the pull request whose recorded merge commit
-  (`merge_commit_sha`) is the pushed commit, and only that one. None of the
-  listed pull requests records `<sha>`, as when `<sha>` reached `<branch>` by a
-  direct push, such as one by an actor the branch ruleset lets bypass it, of a
-  commit an open or an earlier merged pull request contains. Deploying a listed
-  pull request's plans would apply more than, or other than, what the branch
-  holds, so the deploy maps none of them.
-- Effect: As for `could not map <sha> to a merged pull request (...)` above:
-  the deploy runs as a push to `<branch>`, maps no pull request and releases no
-  cell lock.
-- Remedy: Re-running the deploy maps nothing new: the same pull requests are
-  listed. When the deploy refuses with `deploy refused: ... locked by another
-  pull request`, follow §A merge deploy refused below. When it refuses with
-  `apply aborted: no plan run recorded`, open a pull request that changes the
-  unapplied stacks and apply it, as in the section above.
+- Cause: GitHub records each listed pull request as merged with `<sha>` as its
+  merge commit, so the deploy cannot tell whose reviewed plans to apply. A
+  re-run reads the same answer.
+- Effect: The deploy applies nothing, writes no gate and releases no cell
+  lock: its `summary` job fails with `detect produced no head SHA; deploy
+  cannot gate`. The merged head's `shipmate / gate` and its pending apply
+  checks stay as they were.
+- Remedy: Wait for the refused deploy run to end. Open a pull request that
+  changes every stack whose `shipmate / apply / <env> / <stack>` check is
+  pending on a listed pull request's head, comment `shipmate unlock <env>
+  --evict` on it for each environment those checks name, then apply it, waiting
+  first for the holders and runs the remedy of §`could not map <sha> to the pull
+  request that merged it ...` names.
+
+### `could not read which pull request merged <sha>: <cause>; the deploy applies nothing`
+
+The deploy's `detect` job refuses with `` could not read which pull request
+merged <sha>: <cause>; the deploy applies nothing. Re-run the deploy; a
+transient read succeeds ``.
+
+- Cause: `<cause>` names the read that failed or answered malformed: the read
+  of the candidates the association lists (`could not read the merge state of
+  pull request(s) #<a>, #<b> (<cause>)`), the read of the 100 most recently
+  updated merged pull requests into the branch (`could not read the merged pull
+  requests into <branch> (<cause>)`), or an association entry with no base
+  repository (`an entry of commits/<sha>/pulls names no base repository`). The
+  inner cause is a failed call, an `errors` answer, or a missing pull request.
+- Effect: The deploy applies nothing, writes no gate and releases no cell
+  lock: its `summary` job fails with `detect produced no head SHA; deploy
+  cannot gate`. The merged head's `shipmate / gate` and its pending apply
+  checks stay as they were.
+- Remedy: Re-run the deploy; a transient read succeeds. When the same cause
+  repeats on a re-run, follow the remedy of §`<sha> is the merge commit of more
+  than one pull request ...` above.
+
+The same read in `shipmate unlock <env> --evict` shows as `could not tell
+whether #<h> has merged: could not read the merge state ...` in its `🔴
+failed:` reply; comment the eviction again (§`shipmate unlock <env> --evict`
+failed: `a holder's run may still apply`).
 
 ### A merge deploy refused: `deploy refused: <n> pending cell(s) are locked by another pull request`
 
@@ -1433,9 +1466,10 @@ cells ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), so the deploy applies
 nothing. When the deploy mapped the merge to its pull request, its lock release
 still runs and releases every lock the merged pull request holds, pending cells'
 included; a merge it could not map runs no lock release (see §`could not map
-<sha> to a merged pull request ...`). When the deploy mapped the merge to its pull
-request, the merged head's `shipmate / gate` turns to `failure`; otherwise the
-gate is written on the merge commit. The apply checks stay pending.
+<sha> to the pull request that merged it ...`). When the deploy mapped the merge
+to its pull request, the merged head's `shipmate / gate` turns to `failure`;
+otherwise the gate is written on the merge commit. The apply checks stay
+pending.
 
 1. Open a pull request that changes every stack the message lists as not
    applied (any edit `terramate list --changed` marks, such as a comment line).

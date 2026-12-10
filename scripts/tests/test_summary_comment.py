@@ -9,6 +9,7 @@ import pytest
 from _detect_fixtures import deferred_jobs, plan_jobs
 from _loader import (
     ACTIONS,
+    API_VERSION_ARGS,
     action_steps,
     bash_only,
     load_script,
@@ -2546,6 +2547,7 @@ def test_the_build_step_lists_the_heads_check_runs_with_its_projection(tmp_path)
             f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&per_page=100",
             "--jq",
             _BUILD_JQ,
+            *API_VERSION_ARGS,
         ]
     ]
     assert (tmp_path / "check-runs.jsonl").read_text(encoding="utf-8") == _BUILD_LISTING

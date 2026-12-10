@@ -303,6 +303,19 @@ def test_convert_posts_the_quoted_code_to_the_conversions_endpoint(monkeypatch):
     assert seen == [("https://api.github.com/app-manifests/a%20b/conversions", "POST", 30)]
 
 
+def test_convert_sends_the_pinned_api_version(monkeypatch):
+    """Mutation: keep `2022-11-28` in `_convert`'s headers."""
+    seen = []
+
+    def fake_urlopen(req, timeout):
+        seen.append(req.headers)
+        return _Answer(b"{}")
+
+    monkeypatch.setattr(ra.urllib.request, "urlopen", fake_urlopen)
+    ra._convert("c")
+    assert seen == [{"Accept": "application/vnd.github+json", "X-github-api-version": "2026-03-10"}]
+
+
 def test_convert_failure_scrubs_the_code_out_of_the_url_and_answer(monkeypatch):
     """Mutation: drop `scrub` -> the code appears in the refusal."""
 

@@ -1086,11 +1086,15 @@ Properties that fall out of the existing gate semantics:
   applied pre-merge.
 - **Any merge method works.** Squash merges are fine: `deploy-detect` maps the
   merge commit back to the PR head SHA through GitHub's API, not the commit
-  graph. It reads the commit→PR association (`commits/<sha>/pulls`) and takes
-  only the pull request whose `merge_commit_sha` is the pushed commit; while the
-  association stays empty, it takes the merged pull request (`merged_at` set) whose
-  `merge_commit_sha` is the merge commit, from one page of the 100 most
-  recently updated closed pull requests into the branch.
+  graph. It reads the commit→PR association (`commits/<sha>/pulls`) for
+  candidates and takes the merged one whose merge commit (GraphQL
+  `mergeCommit`) is the pushed commit; when none is, it takes the one among the
+  100 most recently updated merged pull requests into the branch whose merge
+  commit is the pushed commit. The deploy applies nothing when two pull requests
+  have the pushed commit as their merge commit, or when it cannot read their
+  merge state ([`troubleshooting.md`](troubleshooting.md) §`<sha> is the merge
+  commit of more than one pull request` and §`could not read which pull request
+  merged <sha>`).
 
 ### Applying chosen environments without an approving review
 

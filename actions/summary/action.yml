@@ -324,7 +324,7 @@ runs:
         esc() { local s=${1//'%'/%25}; s=${s//$'\r'/%0D}; printf '%s' "${s//$'\n'/%0A}"; }
         while IFS= read -r body; do
           [ -z "$body" ] && continue
-          if ! printf '%s' "$body" | gh api "repos/$GITHUB_REPOSITORY/check-runs" --input - >/dev/null 2>mirror.err; then
+          if ! printf '%s' "$body" | gh api "repos/$GITHUB_REPOSITORY/check-runs" --input - -H 'X-GitHub-Api-Version: 2026-03-10' >/dev/null 2>mirror.err; then
             # Every remaining body is still attempted: the listing is unordered, so
             # bailing out drops an arbitrary suffix -- possibly the very failed cell
             # this mirror exists to show.

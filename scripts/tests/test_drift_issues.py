@@ -5,7 +5,7 @@ import os
 import subprocess
 
 import pytest
-from _loader import action_steps, action_yaml, load_script, workflow_jobs
+from _loader import API_VERSION_ARGS, action_steps, action_yaml, load_script, workflow_jobs
 
 di = load_script("drift-issues")
 
@@ -463,7 +463,14 @@ class _Proc:
         self.returncode, self.stdout, self.stderr = returncode, stdout.encode(), stderr.encode()
 
 
-_HEAD_READ = ["gh", "api", "repos/acme/demo/branches/main", "--jq", ".commit.sha"]
+_HEAD_READ = [
+    "gh",
+    "api",
+    "repos/acme/demo/branches/main",
+    "--jq",
+    ".commit.sha",
+    *API_VERSION_ARGS,
+]
 _502 = _Proc(1, "", "gh: Bad Gateway (HTTP 502)\n")
 
 
@@ -519,7 +526,10 @@ def test_default_branch_head_reads_the_branch_with_the_workflow_token(monkeypatc
     monkeypatch.setattr("subprocess.run", fake)
     assert di.default_branch_head("main") == _SHA
     assert seen == [
-        (["gh", "api", "repos/acme/demo/branches/main", "--jq", ".commit.sha"], "workflow-token")
+        (
+            _HEAD_READ,
+            "workflow-token",
+        )
     ]
 
 

@@ -31,7 +31,6 @@ BODY = json.dumps(
     {
         "ref": "main",
         "inputs": {"verb": "auto", "ref": "abc123", "pr_number": "42"},
-        "return_run_details": True,
     }
 )
 
@@ -450,7 +449,7 @@ def command(monkeypatch, log, verb, slug=SLUG):
 
     monkeypatch.setattr(db, "_now", lambda: clock[0])
     monkeypatch.setattr(_shipmate, "_sleep", sleep)
-    return (POST, json.dumps({"ref": "main", "inputs": inputs, "return_run_details": True}))
+    return (POST, json.dumps({"ref": "main", "inputs": inputs}))
 
 
 def run_row(title, actor=f"{SLUG}[bot]", event="workflow_dispatch", created_at=T0):
@@ -631,7 +630,6 @@ def comment_less_plan(monkeypatch, log, slug=SLUG):
     body = {
         "ref": "main",
         "inputs": {"verb": "plan", "pr_number": "42"},
-        "return_run_details": True,
     }
     return (POST, json.dumps(body))
 
