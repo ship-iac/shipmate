@@ -496,7 +496,7 @@ Which trigger reaches which `entry.yml` job, and which engine workflow it calls:
 | `verb: unlock` | `unlock` | `unlock.yml` |
 
 The `shipmate` job passes a `runs_on:` input, `ubuntu-26.04-arm` in the fence,
-which sets the runner of every engine job except eighteen that run neither
+which sets the runner of every engine job except nineteen that run neither
 `terramate` nor `tofu` and stay on `ubuntu-slim`, and the stage `entry` jobs, which
 stay there unless one acquires a one-lane run's locks. The drift fence sets its own.
 Set both to a label your account offers, such as `ubuntu-latest` for

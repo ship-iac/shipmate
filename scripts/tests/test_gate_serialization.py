@@ -69,7 +69,7 @@ _GATE_REFRESH_WITH = {
 #: skipped because `detect` planned another head or base branch than `facts` names, the last two
 #: run: the third logs both heads and base branches, which `outcome`'s ended reply points to.
 EXPECTED_GATE_HOLD = {
-    "needs": ["facts", "detect", "summary"],
+    "needs": ["facts", "detect", "summary", "retarget"],
     "if": (
         "${{ !cancelled() && (needs.summary.result == 'cancelled' || "
         "needs.summary.result == 'failure' || (needs.summary.result == 'skipped' && "

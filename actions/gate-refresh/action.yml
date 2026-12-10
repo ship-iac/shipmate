@@ -2,7 +2,8 @@ name: shipmate gate-refresh
 description: >-
   Write the shipmate / gate commit status on a head through scripts/gate-status: green it once
   every apply check is done, write a deploy run's verdict over the apply checks its detect bound
-  (`mode: deploy`), write a hold, or turn this run's `pending` publish hold `failure`.
+  (`mode: deploy`), write this run's `pending` publish hold (`mode: publishing`), write a hold,
+  or turn this run's `pending` publish hold `failure`.
 inputs:
   head-sha:
     description: PR head SHA carrying the apply checks and the gate.
@@ -15,9 +16,11 @@ inputs:
     required: true
   mode:
     description: >-
-      `deploy` writes a deploy run's post-merge verdict instead of a refresh, and may not be set
-      with hold-description or end-description; any other non-empty value refuses. Empty:
-      hold-description or end-description selects the write, else a refresh.
+      `deploy` writes a deploy run's post-merge verdict instead of a refresh; `publishing` writes
+      this run's `pending` publish hold unless a newer plan run holds the gate, and then writes
+      nothing. Neither may be set with hold-description or end-description, nor `publishing` with
+      a deploy input; any other non-empty value refuses. Empty: hold-description or
+      end-description selects the write, else a refresh.
     required: false
     default: ""
   detect-result:
@@ -108,12 +111,24 @@ runs:
           python3 "$gate_status" hold "$HEAD_SHA" "$HOLD_DESCRIPTION"
         elif [ "$MODE" = deploy ]; then
           python3 "$gate_status" deploy "$HEAD_SHA" "$DETECT_RESULT" "$WAVES_RESULT" "$DEPLOY_EXPECTED" "$DEPLOY_COUNT"
-        elif [ -n "$MODE" ]; then
-          echo "::error::mode must be deploy or empty"
+        elif [ -n "$MODE" ] && [ "$MODE" != publishing ]; then
+          echo "::error::mode must be deploy, publishing or empty"
           exit 1
         elif [ -n "$deploy_inputs" ]; then
           echo "::error::detect-result, waves-result, deploy-expected and deploy-count are read only with mode: deploy"
           exit 1
+        elif [ "$MODE" = publishing ]; then
+          rc=0
+          python3 "$gate_status" refuse-newer "$HEAD_SHA" 2>refuse.err || rc=$?
+          # Exit 4 is refuse-newer's newer-run refusal: that run's hold stands and this run writes
+          # nothing. Any other failure fails the step.
+          if [ "$rc" = 4 ]; then
+            sed 's/^::error::/::notice::/' refuse.err >&2
+            exit 0
+          fi
+          cat refuse.err >&2
+          if [ "$rc" != 0 ]; then exit "$rc"; fi
+          python3 "$gate_status" publishing "$HEAD_SHA"
         else
           rc=0
           out=$(python3 "$gate_status" refresh "$HEAD_SHA") || rc=$?

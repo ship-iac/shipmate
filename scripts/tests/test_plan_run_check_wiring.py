@@ -169,6 +169,7 @@ def test_no_job_finishes_the_check_after_the_plan_jobs():
         "claim",
         "facts",
         "draft",
+        "retarget",
         "progress",
         "defer",
         "defer-auto",
@@ -263,8 +264,8 @@ def test_nothing_on_the_critical_or_publication_path_waits_for_the_check():
     assert {j: jobs[j]["needs"] for j in ("detect", "plan", "summary", "gate-hold", "outcome")} == {
         "detect": ["claim", "draft", "defer"],
         "plan": ["facts", "detect"],
-        "summary": ["facts", "draft", "defer", "detect", "plan"],
-        "gate-hold": ["facts", "detect", "summary"],
+        "summary": ["facts", "draft", "defer", "detect", "plan", "retarget"],
+        "gate-hold": ["facts", "detect", "summary", "retarget"],
         "outcome": ["claim", "facts", "summary"],
     }
 

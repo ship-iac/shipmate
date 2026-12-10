@@ -1082,6 +1082,31 @@ def test_the_gate_is_not_refreshed_over_a_behind_cell(tmp_path):
     assert (codes, calls) == ([0], [USER_READ, STATUSES_LIST, _status_post("pending", "waiting")])
 
 
+@bash_only
+def test_the_final_gate_write_precedes_the_refresh(tmp_path):
+    """A pending gate with nothing queued: the `pending` write replaces this run's publish hold,
+    a `retarget` job's included, before the refresh reads the apply checks, so a refresh that
+    greens is never buried by it. Mutation: swap the `post` and `refresh` lines -- the
+    refresh's listing comes first, red."""
+    _write_bodies(tmp_path, "")
+    codes, calls, _, _ = _run(tmp_path, steps=(GATE,))
+    assert (codes, calls) == (
+        [0],
+        [
+            USER_READ,
+            STATUSES_LIST,
+            _status_post("pending", "waiting"),
+            [
+                "api",
+                (
+                    f"repos/acme/demo/commits/{HEAD_SHA}/check-runs"
+                    f"?filter=all&app_id={APP_ID}&per_page=100&page=1"
+                ),
+            ],
+        ],
+    )
+
+
 def test_the_gate_step_reads_the_behind_count():
     """The refresh runs only on a `0` count, so a step that stops passing it never greens a
     head. Mutation: drop the `BEHIND` line -- red."""

@@ -130,6 +130,7 @@ EXPECTED_JOB_IDS = [
     "claim",
     "facts",
     "draft",
+    "retarget",
     "progress",
     "defer",
     "defer-auto",

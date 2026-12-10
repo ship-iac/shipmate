@@ -17,7 +17,16 @@ import json
 import os
 
 import pytest
-from _loader import ACTIONS, action_yaml, bash_only, gate_line, run_with_gate_gh, step_by
+from _loader import (
+    ACTIONS,
+    action_yaml,
+    bash_only,
+    gate_line,
+    run_step,
+    run_with_gate_gh,
+    step_by,
+    write_stub,
+)
 
 HEAD_SHA = "a" * 40
 RUN_URL = "https://example.invalid/acme/demo/actions/runs/999"
@@ -250,9 +259,135 @@ def test_a_mode_other_than_deploy_is_refused(tmp_path):
     proc, posted = _run_step(tmp_path, mode="Deploy")
     assert (proc.returncode, proc.stdout, posted) == (
         1,
-        "::error::mode must be deploy or empty\n",
+        "::error::mode must be deploy, publishing or empty\n",
         [],
     )
+
+
+#: A `python3` that records each `gate-status` argv after the script path and answers
+#: `refuse-newer` with `$FAKE_NEWER_STDERR` and exit `$FAKE_NEWER_RC`, every other call with 0.
+_GATE_STATUS_STUB = """\
+printf '%s %s\\n' "${1##*/}" "${*:2}" >> "$CALLS"
+if [ "$2" = refuse-newer ]; then
+  printf '%s' "$FAKE_NEWER_STDERR" >&2
+  exit "$FAKE_NEWER_RC"
+fi
+"""
+NEWER = (
+    f"::error::plan run 50 holds the gate of {HEAD_SHA} and is newer than this run (999); this "
+    "run stops without writing its final gate.\n"
+)
+
+#: Every mode input of the step, as `_run_publishing` keyword names.
+_MODE_INPUTS = (
+    "mode",
+    "detect_result",
+    "waves_result",
+    "deploy_expected",
+    "deploy_count",
+    "hold_description",
+    "end_description",
+)
+
+
+def _run_publishing(tmp_path, *, newer_rc=0, newer_stderr="", **other):
+    """The `Write the gate` step under `mode: publishing` and `other`'s inputs, with
+    `_GATE_STATUS_STUB` as `python3`; return (process, the recorded `gate-status` calls)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_stub(bin_dir, "python3", _GATE_STATUS_STUB)
+    calls = tmp_path / "calls"
+    calls.touch()
+    inputs = {"mode": "publishing", **other}
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "CALLS": str(calls),
+        "FAKE_NEWER_RC": str(newer_rc),
+        "FAKE_NEWER_STDERR": newer_stderr,
+        "GITHUB_ACTION_PATH": str(ACTIONS / "gate-refresh"),
+        "HEAD_SHA": HEAD_SHA,
+        **{k.upper(): inputs.get(k, "") for k in _MODE_INPUTS},
+    }
+    proc = run_step(tmp_path, step_by("gate-refresh", name="Write the gate")["run"], env)
+    return proc, calls.read_text(encoding="utf-8").splitlines()
+
+
+@bash_only
+def test_mode_publishing_writes_the_publish_hold_after_refuse_newer(tmp_path):
+    """Mutations: call `publishing` without `refuse-newer` -- one call, red; drop the
+    `publishing` branch -- the unknown-mode refusal, red."""
+    proc, calls = _run_publishing(tmp_path)
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        0,
+        "",
+        "",
+        [f"gate-status refuse-newer {HEAD_SHA}", f"gate-status publishing {HEAD_SHA}"],
+    )
+
+
+@bash_only
+def test_mode_publishing_under_a_newer_runs_hold_writes_nothing_and_passes(tmp_path):
+    """A newer plan run holds the gate: its hold stands, and the refusal is a notice. Mutation:
+    treat exit 4 as a failure -- exit 4, red."""
+    proc, calls = _run_publishing(tmp_path, newer_rc=4, newer_stderr=NEWER)
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        0,
+        "",
+        NEWER.replace("::error::", "::notice::", 1),
+        [f"gate-status refuse-newer {HEAD_SHA}"],
+    )
+
+
+@bash_only
+def test_mode_publishing_fails_on_a_failed_newer_run_read(tmp_path):
+    """Mutation: drop the non-zero exit check before `publishing` -- the hold is written and the
+    step passes."""
+    proc, calls = _run_publishing(tmp_path, newer_rc=1, newer_stderr="::error::read failed\n")
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        1,
+        "",
+        "::error::read failed\n",
+        [f"gate-status refuse-newer {HEAD_SHA}"],
+    )
+
+
+@bash_only
+@pytest.mark.parametrize(
+    ("other", "refusal"),
+    [
+        (
+            {"hold_description": "re-plan"},
+            (
+                "hold-description cannot be set with mode, detect-result, waves-result, "
+                "deploy-expected or deploy-count"
+            ),
+        ),
+        (
+            {"end_description": "re-plan"},
+            (
+                "end-description cannot be set with hold-description, mode, detect-result, "
+                "waves-result, deploy-expected or deploy-count"
+            ),
+        ),
+        *(
+            (
+                {given: _DEPLOY[given]},
+                (
+                    "detect-result, waves-result, deploy-expected and deploy-count are read only "
+                    "with mode: deploy"
+                ),
+            )
+            for given in ("detect_result", "waves_result", "deploy_expected", "deploy_count")
+        ),
+    ],
+    ids=["hold", "end", "detect", "waves", "expected", "count"],
+)
+def test_mode_publishing_with_another_input_is_refused(tmp_path, other, refusal):
+    """Mutation: test the `publishing` branch before the deploy-input refusal -- the deploy
+    cases write the publish hold."""
+    proc, calls = _run_publishing(tmp_path, **other)
+    assert (proc.returncode, proc.stdout, calls) == (1, f"::error::{refusal}\n", [])
 
 
 @bash_only
@@ -289,9 +424,11 @@ EXPECTED_INPUTS = {
     },
     "mode": {
         "description": (
-            "`deploy` writes a deploy run's post-merge verdict instead of a refresh, and may not "
-            "be set with hold-description or end-description; any other non-empty value refuses. "
-            "Empty: hold-description or end-description selects the write, else a refresh."
+            "`deploy` writes a deploy run's post-merge verdict instead of a refresh; `publishing` "
+            "writes this run's `pending` publish hold unless a newer plan run holds the gate, and "
+            "then writes nothing. Neither may be set with hold-description or end-description, nor "
+            "`publishing` with a deploy input; any other non-empty value refuses. Empty: "
+            "hold-description or end-description selects the write, else a refresh."
         ),
         "required": False,
         "default": "",
@@ -352,5 +489,6 @@ EXPECTED_INPUTS = {
 
 def test_gate_refresh_declares_these_whole_inputs():
     """Mutations, each run: default `mode` to `deploy`; keep `deploy-results`; drop
-    `waves-result`, `deploy-expected` or `deploy-count`; mark one `required: true`."""
+    `waves-result`, `deploy-expected` or `deploy-count`; mark one `required: true`; drop
+    `publishing` from the `mode` description."""
     assert action_yaml("gate-refresh")["inputs"] == EXPECTED_INPUTS
