@@ -187,7 +187,7 @@ def test_an_earlier_cell_ended_with_no_conclusion_waits_to_the_deadline(monkeypa
 
 
 def test_a_present_failed_save_refuses_at_once(monkeypatch, listing):
-    """A `save` job whose state step succeeded and whose check write failed still refuses.
+    """A `save` job that failed at a step after its state step succeeded still refuses.
     Mutation: count `save` rows without their conclusion -> passes."""
     set_listings, sleeps, _ = listing
     set_listings([[*cell(APPLY, "L0-W0", "dns", save="failure"), own(APPLY, "L0-W1")]])

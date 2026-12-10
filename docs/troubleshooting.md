@@ -1693,10 +1693,19 @@ check as in
 A cell on any backend is held too when its `save` job ends, or is rejected,
 before `Save the cell's state` reports `success`.
 
-A `save` job that fails after `Save the cell's state` succeeded, at
-`Complete this cell's apply check`, saved the state; this section does not
-apply. Its check write failed, so the stage fails, its lane's later stages do not start,
-and the stage's `complete` job writes the check `success`.
+A `save` job whose `Save the cell's state` step succeeded saved the state;
+this section does not apply, whatever its `Complete this cell's apply check`
+step did:
+
+- A failed check write logs `failed to write apply check <id>`, flags the
+  check for the stage's `complete` job and the job succeeds, so its lane's
+  later stages run and `complete` writes the check `success`. When that check
+  stays pending, see
+  [An apply check never completes after a successful apply](#an-apply-check-never-completes-after-a-successful-apply).
+- Any other failure of that step (a missing key, a failed pull request read, a
+  refused decision, a failed token) fails the job and the stage, its lane's
+  later stages do not start, and the stage's `complete` job writes the check
+  `success`.
 
 A `save` job whose apply never ran saves nothing and succeeds. When an earlier
 attempt may have applied the cell without saving, a re-run's `save` job looks
@@ -3592,7 +3601,8 @@ longer has, and it was still waiting: in the apply queue, or on an
 the queue changed nothing. A run cancelled at an approval leaves the apply
 check of each cell that waited on the approval pending on the old head, titled
 `Cancelled`. A cell of the same stage whose `apply` and `save` had already
-succeeded keeps its `success`; any other finished cell is written as
+succeeded reads `success`, written by its `save`, or by that stage's `complete`
+when its `save` could not write it; any other finished cell is written as
 `CONTRACT.md` §Apply check lifecycle says. The checks of later stages stay `queued` as
 they were. The gate that counts is
 the current head's, which carries its own apply checks.
@@ -3807,7 +3817,9 @@ titled `State not saved` is a deliberate hold, not a dead run: follow
 first. Any other check that stays `in_progress` after its run ended was left by
 a run that died, or by a stage's `complete` job that failed, whatever the stage,
 such as one whose jobs listing never showed the cell's job
-(`the retries were exhausted and these apply checks are left pending`). Follow
+(`the retries were exhausted and these apply checks are left pending`). That
+failed `complete` job also leaves the check of an applied cell whose `save`
+could not write it. Follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
 for those checks. The next apply reads that run: a bare or targeted
 `shipmate apply` applies the cell when the run never applied it, and an `auto`
@@ -3821,8 +3833,32 @@ run holds in progress; follow the remedy that sentence names.
 ### An apply check never completes after a successful apply
 
 The apply itself succeeded, but the `shipmate / apply / <env> / <stack>` check stays
-pending and the job that completes it, the cell's `save` job or the stage's
-`complete` job, failed.
+pending. Either the job that completes it, the cell's `save` job or the stage's
+`complete` job, failed, or the `save` job succeeded with its log showing
+`failed to write apply check <id>` and the stage's `complete` job then failed
+or never ran.
+
+`complete` never runs for such a cell when `shipmate-check-write-failed`
+contains the value of a consumer secret or an `::add-mask::` value, a short one
+such as `check` included: GitHub skips a job output that contains a secret's
+value, and the `save` job logs
+`Skip output 'unwritten' since it may contain secret`, so the flag that runs
+`complete` is lost. The check stays
+`in_progress`, the lane's later stages still apply, the gate stays pending, and
+a merge deploy writes its gate `failure`
+(`deploy incomplete: <n> of <count> bound apply checks not done`). Change the
+secret or masked value so `shipmate-check-write-failed` does not contain it,
+then:
+
+- Open pull request: comment `shipmate plan`. The applied cell plans no change
+  and gets a newer `neutral` "no changes" check, which the gate counts as done.
+  A later `shipmate apply` leaves the cell out and applies any other pending
+  cell.
+- Merged pull request: do not re-run the deploy: it does not refuse the cell as
+  held, so it would apply its reviewed plan a second time, or be refused as
+  stale. Complete the check by
+  [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand),
+  since the change is applied and its state saved.
 
 The `shipmate-engine` environment's deployment branch policy names a branch that
 does not exist — a typo, or a repository whose default branch is not `main`. A
@@ -4071,9 +4107,13 @@ otherwise:
   not show a cell's `save` write yet. Re-run the deploy's `summary` job. If
   it names the same ids, re-run the whole deploy, so `detect` binds those
   checks again and its stages apply them: a stage or lane matrix that listed no
-  job row leaves its checks untouched while `waves` succeeds. A cell that
-  applied but whose check was not written follows
-  [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
+  job row leaves its checks untouched while `waves` succeeds. A consumer secret
+  or `::add-mask::` value that `shipmate-check-write-failed` contains also
+  leaves an applied cell's check `in_progress` ([An apply check never completes after a successful apply](#an-apply-check-never-completes-after-a-successful-apply)).
+  A cell that applied but whose check was not written follows
+  [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
+  instead of a deploy re-run, which would apply its reviewed plan a second time
+  or be refused as stale.
 - `deploy gate could not read the apply checks; see the run`: the head's App
   check listing could not be read whole. A warning in the `summary` log names
   the cause, one of those under

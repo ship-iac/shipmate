@@ -158,12 +158,12 @@ jobs:
       SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
       SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # Rewrites the stage's checks when its release or cells failed or were cancelled, or the run
-  # was cancelled; a green stage skips it, since each `save` completed its own cell. It needs
-  # `entry` and `cell`, so no flip lands after it.
+  # Rewrites the stage's checks when its release or cells failed or were cancelled, or the run was
+  # cancelled; a green stage skips it, since each `save` completed its own cell, unless one could
+  # not: then this run's `in_progress` ones. It needs `entry` and `cell`, so no flip lands after it.
   complete:
     needs: [entry, cell]
-    if: ${{ always() && needs.entry.outputs.phase != 'refused' && !(needs.entry.result == 'cancelled' && needs.entry.outputs.phase == '') && (cancelled() || needs.entry.result == 'failure' || needs.entry.result == 'cancelled' || needs.cell.result == 'failure' || needs.cell.result == 'cancelled') }}
+    if: ${{ always() && needs.entry.outputs.phase != 'refused' && !(needs.entry.result == 'cancelled' && needs.entry.outputs.phase == '') && (cancelled() || needs.entry.result == 'failure' || needs.entry.result == 'cancelled' || needs.cell.result == 'failure' || needs.cell.result == 'cancelled' || needs.cell.outputs.unwritten == 'shipmate-check-write-failed') }}
     runs-on: ubuntu-slim
     permissions: { actions: read, checks: read }
     environment: { name: shipmate-engine, deployment: false }
@@ -188,5 +188,6 @@ jobs:
           job-id: ${{ job.check_run_id }}
           deploy: ${{ inputs.deploy }}
           pr-number: ${{ inputs.pr_number }}
+          repair: ${{ needs.cell.outputs.unwritten == 'shipmate-check-write-failed' }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}

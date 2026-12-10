@@ -24,14 +24,32 @@ reads that pull request once before any write; when it is merged, only those ent
 written, since the merge deploy owns the rest. A held entry is written in both cases: it names a
 state loss the merge deploy must refuse over. A failed read writes nothing and fails.
 
-Fails closed, because the gate's work queue is the pending checks: the first id that still
-fails (a permanent failure at once, a transient one once its retries are exhausted, a
-rate-limited one once the process's rate-limit waits are spent) stops the loop with
-`::error::failed to write apply check <id>`, then run's `command failed (1): gh api ...`
-line, then gh's own error line; exit 1. Stopping there means the slim runner's time cap is never
-spent once per id. At 256 checks a completion job stays inside `ubuntu-slim`'s 15 minutes: about
-2 minutes of listing retries, one read and one write per check at about 1.7 a second, one
-annotation read per failed cell, and the 3-minute rate budget.
+Fails closed, because the gate's work queue is the pending checks. An id fails when its read or
+write still fails: a permanent failure at once, a transient one once its retries are exhausted,
+a rate-limited one once the process's rate-limit waits are spent. Every `gh` call times out at
+`GH_TIMEOUT` (120 s), and a timeout is transient, so retried. `SHIPMATE_REPAIR` and
+`SHIPMATE_SOFT_WRITE` select the mode, each read by `env_flag` before any read; both `true`
+refuses, also before any read.
+
+- Default (neither set): the first failed id stops the loop with `::error::failed to write apply
+  check <id>`, then run's `command failed (1): gh api ...` line, then gh's own error line (a
+  failed read prints only those two); exit 1. Stopping there means the slim runner's time cap is
+  never spent once per id. When every call answers, a 256-check completion job stays inside
+  `ubuntu-slim`'s 15 minutes: about 2 minutes of listing retries, one read and one write per
+  check at about 1.7 a second, one annotation read per failed cell, and the 3-minute rate
+  budget. A call that hangs costs about 367 s (three 120 s timeouts and the sleeps).
+- Soft (`SHIPMATE_SOFT_WRITE` `true`): a failed read or write of an entry prints the same
+  `::error::failed to write apply check <id>` text, writes the step output
+  `unwritten=shipmate-check-write-failed` (`UNWRITTEN`), attempts no later entry and exits 0.
+  Any other failure, a failing `GITHUB_OUTPUT` write included, exits 1 without the flag.
+- Repair (`SHIPMATE_REPAIR` `true`): every entry reads its check, and only a check `in_progress`
+  with this run's page as `details_url` is written (`_open_here`); any other prints a notice
+  and is left as it is. Before each PATCH retry the check is read again: no longer eligible
+  stops the retries with the same notice. A failed or malformed read, or a failed write, prints
+  the same error text and the loop goes on; at the end `::error::failed to write apply checks
+  <id>, <id>`, exit 1. An id's read, PATCH and each re-read can hang, about 367 s apiece, so one
+  unresponsive id can reach `ubuntu-slim`'s 15-minute cap: the job then fails and the remaining
+  checks stay open.
 """
 
 import functools
@@ -39,9 +57,30 @@ import json
 import os
 import sys
 
-from _shipmate import decoded, deploy_mode, env_pr_number, run, run_annotated, write_retried
+from _shipmate import (
+    current_run_url,
+    decoded,
+    deploy_mode,
+    env_flag,
+    env_pr_number,
+    print_annotated,
+    run,
+    run_annotated,
+    write_outputs,
+    write_retried,
+)
 
 SUCCESS = {"status": "completed", "conclusion": "success"}
+#: The soft-mode step output value; `stage.yml` compares the same literal.
+UNWRITTEN = "shipmate-check-write-failed"
+
+
+class _Unwritten(Exception):
+    """An entry's read or write failed in soft or repair mode; the message is its error text."""
+
+
+class _LeftAsItIs(Exception):
+    """A repair-mode re-read found the check no longer in progress under this run."""
 
 
 def _record_title(check):
@@ -70,58 +109,156 @@ def with_output(entry, check):
     return {**body, "output": {"title": title, "summary": summary}}
 
 
+def _get(path):
+    return json.loads(write_retried(functools.partial(run, ["gh", "api", path])))
+
+
 def read(path):
     """`gh api <path>` parsed, through `write_retried`: a read repeats safely, and the writes
     beside it can draw GitHub's secondary rate limit on it too."""
     try:
-        return json.loads(write_retried(functools.partial(run, ["gh", "api", path])))
+        return _get(path)
     except SystemExit as exc:
         raise SystemExit(f"::error::{exc.code}") from None
+
+
+def _open_here(path, run_url):
+    """The check at `path` as read, and whether it is `in_progress` under `run_url`, this run's
+    page: the only checks repair mode writes. A failed read, or one that is not an object with a
+    string `status` and `details_url`, raises its cause."""
+    try:
+        check = _get(path)
+    except ValueError:
+        check = None
+    if not (
+        isinstance(check, dict)
+        and isinstance(check.get("status"), str)
+        and isinstance(check.get("details_url"), str)
+    ):
+        raise SystemExit(f"gh api {path} answered no check with a string status and details_url")
+    return check, check["status"] == "in_progress" and check["details_url"] == run_url
 
 
 def _merged(repo):
     return read(f"repos/{repo}/pulls/{env_pr_number()}").get("merged") is True
 
 
+def _pre_merge(plan, repo):
+    """`plan` as a pre-merge run writes it (the module docstring); a deploy writes it whole."""
+    if deploy_mode():
+        return plan
+    attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+    pr = os.environ.get("SHIPMATE_PR_NUMBER", "")
+    if attempt != "1":
+        print(
+            f"::notice::run attempt {attempt} of a pre-merge apply writes only its successes "
+            "and held checks",
+            file=sys.stderr,
+        )
+        return [e for e in plan if _kept(e)]
+    if pr and _merged(repo):
+        print(
+            f"::notice::pull request #{pr} is merged; its merge deploy owns every apply check "
+            "this run did not apply",
+            file=sys.stderr,
+        )
+        return [e for e in plan if _kept(e)]
+    return plan
+
+
 def write(plan):
     """Write the entries of `plan` as the module docstring says."""
     repo = os.environ["GITHUB_REPOSITORY"]
-    if not deploy_mode():
-        attempt = os.environ["GITHUB_RUN_ATTEMPT"]
-        pr = os.environ.get("SHIPMATE_PR_NUMBER", "")
-        if attempt != "1":
-            print(
-                f"::notice::run attempt {attempt} of a pre-merge apply writes only its successes "
-                "and held checks",
-                file=sys.stderr,
-            )
-            plan = [e for e in plan if _kept(e)]
-        elif pr and _merged(repo):
-            print(
-                f"::notice::pull request #{pr} is merged; its merge deploy owns every apply check "
-                "this run did not apply",
-                file=sys.stderr,
-            )
-            plan = [e for e in plan if _kept(e)]
+    repair = env_flag("SHIPMATE_REPAIR")
+    soft = env_flag("SHIPMATE_SOFT_WRITE")
+    if repair and soft:
+        raise SystemExit("::error::SHIPMATE_REPAIR and SHIPMATE_SOFT_WRITE cannot both be true")
+    plan = _pre_merge(plan, repo)
+    run_url = current_run_url() if repair else None
+    failed = []
     for entry in plan:
-        cid = entry["id"]
-        path = f"repos/{repo}/check-runs/{cid}"
-        body = entry["body"]
-        if "title" in entry:
-            check = read(path)
-            if not _succeeds(entry) and check.get("status") == "completed":
-                print(
-                    f"::notice::apply check {cid} is already completed; left as it is",
-                    file=sys.stderr,
-                )
-                continue
-            body = with_output(entry, check)
-        args = ["gh", "api", "-X", "PATCH", path, "--input", "-"]
         try:
-            write_retried(functools.partial(run, args, stdin=json.dumps(body)))
-        except SystemExit as exc:
-            raise SystemExit(f"::error::failed to write apply check {cid}\n{exc.code}") from None
-        print(cid, flush=True)
+            written = _write(repo, entry, run_url, repair or soft)
+        except _Unwritten as exc:
+            print_annotated(str(exc))
+            if soft:
+                write_outputs(unwritten=UNWRITTEN)
+                return
+            failed.append(str(entry["id"]))
+            continue
+        if written:
+            print(entry["id"], flush=True)
+    if failed:
+        raise SystemExit(f"::error::failed to write apply checks {', '.join(failed)}")
+
+
+def _failure(cid, cause, careful):
+    message = f"::error::failed to write apply check {cid}\n{cause}"
+    return _Unwritten(message) if careful else SystemExit(message)
+
+
+def _read(path, entry, run_url, careful):
+    """The check at `path` as `entry` needs it read (None when it reads nothing), and whether it
+    may be written: in repair mode (`run_url`), only when `_open_here`."""
+    if not (run_url or "title" in entry):
+        return None, True
+    if not careful:
+        return read(path), True
+    try:
+        return _open_here(path, run_url) if run_url else (_get(path), True)
+    except SystemExit as exc:
+        raise _failure(entry["id"], exc.code, True) from None
+
+
+def _still_open(path, entry, run_url):
+    if not _read(path, entry, run_url, True)[1]:
+        raise _LeftAsItIs
+
+
+def _body(entry, check):
+    """`entry`'s PATCH body over `check`, or None when it does not complete its check `success`
+    and `check` reads `completed`."""
+    if "title" not in entry:
+        return entry["body"]
+    if not _succeeds(entry) and check.get("status") == "completed":
+        print(
+            f"::notice::apply check {entry['id']} is already completed; left as it is",
+            file=sys.stderr,
+        )
+        return None
+    return with_output(entry, check)
+
+
+def _left(cid):
+    print(
+        f"::notice::apply check {cid} is not in progress under this run; left as it is",
+        file=sys.stderr,
+    )
+    return False
+
+
+def _write(repo, entry, run_url, careful):
+    """Write one entry; return whether it was written. With `run_url`, repair mode. With
+    `careful`, a failed read or write raises `_Unwritten` instead of `SystemExit`."""
+    cid = entry["id"]
+    path = f"repos/{repo}/check-runs/{cid}"
+    check, here = _read(path, entry, run_url, careful)
+    if not here:
+        return _left(cid)
+    body = _body(entry, check)
+    if body is None:
+        return False
+    args = ["gh", "api", "-X", "PATCH", path, "--input", "-"]
+    try:
+        write_retried(
+            functools.partial(run, args, stdin=json.dumps(body)),
+            before_retry=functools.partial(_still_open, path, entry, run_url) if run_url else None,
+        )
+    except _LeftAsItIs:
+        return _left(cid)
+    except SystemExit as exc:
+        raise _failure(cid, exc.code, careful) from None
+    return True
 
 
 def main():

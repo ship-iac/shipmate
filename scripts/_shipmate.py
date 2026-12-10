@@ -609,13 +609,18 @@ def decoded(run):
     return record if isinstance(record, dict) else None
 
 
+def env_flag(name):
+    """Whether the environment variable `name` is `true`; unset reads as `false`, and any other
+    value, empty included, refuses."""
+    value = os.environ.get(name, "false")
+    if value not in ("true", "false"):
+        raise SystemExit(f"::error::{name} must be true or false (got: {value!r})")
+    return value == "true"
+
+
 def deploy_mode():
-    """Whether `SHIPMATE_DEPLOY` is `true` (a merge deploy); unset reads as `false`, and any
-    other value, empty included, refuses."""
-    deploy = os.environ.get("SHIPMATE_DEPLOY", "false")
-    if deploy not in ("true", "false"):
-        raise SystemExit(f"::error::SHIPMATE_DEPLOY must be true or false (got: {deploy!r})")
-    return deploy == "true"
+    """Whether `SHIPMATE_DEPLOY` is `true` (a merge deploy), read by `env_flag`."""
+    return env_flag("SHIPMATE_DEPLOY")
 
 
 def lock_who(holder: int | None) -> str:

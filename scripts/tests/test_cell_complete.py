@@ -4,7 +4,9 @@ saved the state.
 
 Threat model: an accidental edit that writes another outcome than `success`, drops the job link
 or the record title, accepts check ids or a job id `apply` (pull-request code) could have
-shaped, or lets a failed write end the job green. Whole values against hand-written constants.
+shaped, lets a refused decision end the job green, or lets a failed check read or write end it
+green without the `unwritten` flag the stage's `complete` reads. Whole values against hand-written
+constants.
 """
 
 import io
@@ -16,10 +18,13 @@ import pytest
 from _loader import (
     ENGINE,
     action_steps,
+    action_yaml,
     bash_only,
+    evaluate,
     load_script,
     local_action,
     run_with_gh_recorder,
+    workflow_jobs,
 )
 
 ac = load_script("apply-complete")
@@ -197,7 +202,7 @@ def test_a_write_that_fails_stops_and_fails(monkeypatch, capsys, patch):
 _WITH_KEY = {"app-id": "${{ inputs.app-id }}", "private-key": "${{ inputs.private-key }}"}
 
 #: The action's steps, whole: the key check, the decision, the mint, the write. A missing key or
-#: a refused decision fails before the mint.
+#: a refused decision fails before the mint; only the write is soft.
 STEPS = [
     {
         "name": "Verify the App key arrived",
@@ -232,11 +237,13 @@ STEPS = [
     },
     {
         "name": "Write the cell's apply checks",
+        "id": "write",
         "shell": "bash",
         "env": {
             "GH_TOKEN": "${{ steps.token.outputs.token }}",
             "SHIPMATE_DEPLOY": "${{ inputs.deploy }}",
             "SHIPMATE_PR_NUMBER": "${{ inputs.pr-number }}",
+            "SHIPMATE_SOFT_WRITE": "true",
         },
         "run": (
             "set -euo pipefail\n"
@@ -249,16 +256,45 @@ STEPS = [
 
 def test_the_steps_are_exactly_these():
     """Mutations: drop `SHIPMATE_PR_NUMBER` from the write step; write with `github.token`; add
-    `continue-on-error: true` to the write; pass the job id as `BY_WAVE`; move the mint first."""
+    `continue-on-error: true` to the write or the decide step; pass the job id as `BY_WAVE`; move
+    the mint first; drop `SHIPMATE_SOFT_WRITE`; set it on the decide step instead."""
     assert action_steps("cell-complete") == STEPS
 
 
+def test_the_action_outputs_only_the_write_steps_flag():
+    """Mutation: map `unwritten` from `steps.token.outputs.unwritten`."""
+    outputs = action_yaml("cell-complete")["outputs"]
+    assert outputs == {
+        "unwritten": {
+            "description": (
+                "`shipmate-check-write-failed` when a check read or write failed after the "
+                "decision; the action then succeeds and the stage's `complete` writes the check. "
+                "Empty otherwise."
+            ),
+            "value": "${{ steps.write.outputs.unwritten }}",
+        }
+    }
+
+
 @bash_only
-def test_the_action_steps_fail_on_refused_ids_and_on_a_failed_write(tmp_path):
-    """The two `run:` bodies as the runner runs them. Mutation: append `|| true` to the write's
-    `patch-checks` line (and to `STEPS`)."""
+@pytest.mark.parametrize(
+    ("by_wave", "refusal"),
+    [
+        ('{"L0-W0": {}}', f"::error::{APP} is listed in 0 waves of by_wave, not one"),
+        ("", "::error::by_wave is not a JSON object of waves"),
+    ],
+    ids=["no-wave", "lost-by-wave"],
+)
+def test_the_action_steps_fail_on_refused_ids_and_flag_a_failed_write(tmp_path, by_wave, refusal):
+    """The two `run:` bodies and the write step's own `SHIPMATE_SOFT_WRITE`, as the runner runs
+    them. A refused decision, a lost `by_wave` included, fails the step and writes no flag; a
+    failed check read exits 0 with the flag. Mutations: append `|| true` to the decide step's
+    `apply-complete` line (the refusal exits 0); drop `SHIPMATE_SOFT_WRITE` from the write step
+    (exit 1, no flag)."""
     runner_temp = tmp_path / "runner"
     runner_temp.mkdir()
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
     env = {
         **os.environ,
         "GH_TOKEN": "x",
@@ -269,18 +305,56 @@ def test_the_action_steps_fail_on_refused_ids_and_on_a_failed_write(tmp_path):
         "SHIPMATE_DEPLOY": "true",
         "SHIPMATE_PR_NUMBER": "",
         "GITHUB_ACTION_PATH": (ENGINE / "actions" / "cell-complete").as_posix(),
+        "GITHUB_OUTPUT": output.as_posix(),
         "RUNNER_TEMP": runner_temp.as_posix(),
     }
-    decide, write = STEPS[1]["run"], STEPS[3]["run"]
+    steps = action_steps("cell-complete")
+    decide, write = steps[1], steps[3]
+    literal = {k: v for k, v in write["env"].items() if "${{" not in v}
     cell = {**env, "STACK": "stacks/app", "ENV_NAME": "dev-eu", "APPLY_JOB_ID": JOB}
-    refused, _ = run_with_gh_recorder(tmp_path, decide, {**cell, "BY_WAVE": '{"L0-W0": {}}'})
-    assert (refused.returncode, refused.stderr.strip()) == (
+    refused, _ = run_with_gh_recorder(tmp_path, decide["run"], {**cell, "BY_WAVE": by_wave})
+    assert (refused.returncode, refused.stderr.strip(), output.read_text(encoding="utf-8")) == (
         1,
-        f"::error::{APP} is listed in 0 waves of by_wave, not one",
+        refusal,
+        "",
     )
     decided, _ = run_with_gh_recorder(
-        tmp_path, decide, {**cell, "BY_WAVE": json.dumps({"L0-W0": {APP: [11]}})}
+        tmp_path, decide["run"], {**cell, "BY_WAVE": json.dumps({"L0-W0": {APP: [11]}})}
     )
     assert decided.returncode == 0, decided.stderr
-    failed, calls = run_with_gh_recorder(tmp_path, write, env, write_rc=1, write_stderr="boom")
-    assert (failed.returncode, calls) == (1, [["api", "repos/acme/demo/check-runs/11"]])
+    failed, calls = run_with_gh_recorder(
+        tmp_path, write["run"], {**env, **literal}, write_rc=1, write_stderr="boom"
+    )
+    assert (failed.returncode, calls, output.read_text(encoding="utf-8")) == (
+        0,
+        [["api", "repos/acme/demo/check-runs/11"]],
+        "unwritten=shipmate-check-write-failed\n",
+    ), failed.stderr
+
+
+def test_the_flag_patch_checks_writes_is_the_one_the_stage_repairs_on(
+    monkeypatch, capsys, patch, tmp_path
+):
+    """`patch-checks` in soft mode over a failed PATCH; the value it writes, read back from
+    `GITHUB_OUTPUT`, makes `stage.yml` `complete`'s `repair` true, and an empty one false; its
+    `if:` holds the arm comparing `unwritten` with `UNWRITTEN`. Mutation: change `UNWRITTEN` in
+    `patch-checks` only, or the literal in `complete`'s `if:` only."""
+    _, _, fail = patch
+    fail.add("11")
+    output = tmp_path / "github-output"
+    output.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    monkeypatch.setenv("SHIPMATE_SOFT_WRITE", "true")
+    monkeypatch.setenv("SHIPMATE_DEPLOY", "true")
+    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
+    _write(monkeypatch, capsys, _own(capsys, "stacks/App"))
+    name, value = output.read_text(encoding="utf-8").rstrip("\n").split("=", 1)
+    job = workflow_jobs("stage.yml")["complete"]
+    (complete,) = [s for s in job["steps"] if "with" in s and "repair" in s["with"]]
+    repair = complete["with"]["repair"]
+    assert name == "unwritten"
+    assert [evaluate(repair, {"needs.cell.outputs.unwritten": v}) for v in (value, "")] == [
+        True,
+        False,
+    ]
+    assert f"needs.cell.outputs.unwritten == '{pc.UNWRITTEN}'" in job["if"]
