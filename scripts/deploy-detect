@@ -6,18 +6,19 @@ whose apply check is still pending (completed = applied pre-merge, or
 no-change). No 'last deployed ref' diff — pending checks ARE the queue, and
 each cell applies from the plan run its own apply check records.
 
-This is the path with no comment, no dispatch inputs and no operator watching, so
-a pending cell whose check records no plan run refuses the whole run — a default
-would apply it from nowhere and a skip would leave its check pending with nothing
-said. Every pending cell here is also runnable: this path holds nothing back, unlike
-the bare-apply path's targeted and held envs. It refuses the whole run instead in four more
-cases. A pending cell that `after` runs behind a pending cell `needs` puts on a later env-level
-has no order that meets both. A pending cell another pull request locks refuses too;
-CONTRACT.md §Cell locks gives the reason. A pending cell whose apply check records that its
-plan found the base changed it has no reviewed plan (`refuse_behind_checks`). A pending cell
-whose apply check another run holds in progress refuses unless that run ended without applying
-it, and on a re-run so does a pending cell an earlier attempt of this run may have applied
-without saving its state (`refuse_in_flight`).
+This is the path with no comment, no dispatch inputs and no operator watching, so a pending cell
+whose check records no plan run refuses the whole run — a default would apply it from nowhere
+and a skip would leave its check pending with nothing said. Every pending cell here is also
+runnable: this path holds nothing back, unlike the bare-apply path's targeted and held envs. It
+refuses the whole run instead in five more cases. A cell whose stack's merged configuration
+differs from the reviewed head, its check pending or completed, has no reviewed plan for what
+merged (`refuse_merged_config`). A pending cell that `after` runs behind a pending cell `needs`
+puts on a later env-level has no order that meets both. A pending cell another pull request
+locks refuses too; CONTRACT.md §Cell locks gives the reason. A pending cell whose apply check
+records that its plan found the base changed it has no reviewed plan (`refuse_behind_checks`). A
+pending cell whose apply check another run holds in progress refuses unless that run ended
+without applying it, and on a re-run so does a pending cell an earlier attempt of this run may
+have applied without saving its state (`refuse_in_flight`).
 
 It also writes `expected`, the ascending ids of the apply checks the stages' snapshots bind
 (`apply-snapshot`'s `snapshot` over every pending cell), and `expected_count`, their number; a
@@ -207,6 +208,25 @@ def refuse_behind_checks(pending, behind):
         f"::error::deploy aborted: {', '.join(cells)}: each was planned behind the base, so no "
         f"reviewed plan exists for it.{_also([c for c in pending if c not in hit])} Open a new "
         f"pull request that changes every listed stack {_PLANS_AFRESH} {_NOT_AGAIN}"
+    )
+
+
+def refuse_merged_config(cells, changed, pending, head):
+    """Refuse when a cell of `cells`, the merge's cells whether their check is pending or
+    completed, has its stack in `changed` (`build-matrix.config_changed_stacks`): the base
+    changed that stack after the plan of `head`, so neither the reviewed plan nor a pre-merge
+    apply matches the merged configuration. Names every other `pending` cell, which this deploy
+    does not apply either, and the new pull request that plans them all afresh."""
+    hit = [c for c in cells if c["stack"] in changed]
+    if not hit:
+        return
+    keys = {(c["stack"], c["environment"]) for c in hit}
+    names = sorted(f"{s} / {e}" for s, e in keys)
+    others = [c for c in pending if (c["stack"], c["environment"]) not in keys]
+    raise SystemExit(
+        f"::error::deploy aborted: {', '.join(names)}: the merged configuration differs from the "
+        f"reviewed head {head} (the base changed this stack).{_also(others)} Open a new pull "
+        f"request that changes every listed stack {_PLANS_AFRESH} {_NOT_AGAIN}"
     )
 
 
@@ -473,6 +493,7 @@ def main():
     push = push_stacks(before, {c["stack"] for c in tree} | set(scanned), tag_map)
     if push is not None:
         write_outputs(push=push)
+    changed = bm.config_changed_stacks(head, merge_sha, pr_number)
     table = bm.env_config(cells)
     cells = bm.stamp_rows(cells, table, "apply")
     # One listing answers both questions: which cells are already applied, and which plan
@@ -481,6 +502,8 @@ def main():
     lines, app_id = app_check_runs(repo, head, run=ad._run)
     completed = ad.ag.app_done_names(lines, app_id)
     pending = ad.filter_pending(cells, completed)
+    # Over `cells`: a completed check applied the head's configuration, not the merge's.
+    refuse_merged_config(cells, changed, pending, head)
     refuse_locked(repo, pending, pr_number or 0)
     # `scanned` includes local stacks on purpose: a stack moved to `shipmate/local` with an
     # open apply check must still refuse. Guard test:

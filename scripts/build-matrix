@@ -405,6 +405,110 @@ def _merge_stacks(base_ref, candidates, stacks):
     )
 
 
+def config_changed_stacks(head, merge, pr_number):
+    """The stacks whose configuration in the tree of `merge` differs from the reviewed `head`
+    of pull request `pr_number`: a stack the base changed after the head's plan. Empty, with no
+    git call, when `head` is `merge`.
+
+    A `head` the clone lacks is fetched from `origin` by SHA, then by `refs/pull/<pr_number>/head`,
+    which must resolve to `head`. `merge`'s tree is committed with parent `head` and listed by
+    Terramate's change detection against `head` in a detached worktree; every stack of `head`
+    and of that commit is listed in a detached worktree of each. Both worktrees are removed
+    whatever the outcome, as `_merge_stacks` removes its one.
+
+    Returns the union of:
+    - each stack of either listing that owns the old or new path of a record of
+      `_diff_records(head, merge)` (`_inside`), which catches a change Terramate omits, such as
+      one an `ignore-change` trigger hides;
+    - each stack Terramate lists, except one whose every diff path under its directory lies in
+      a stack of `head` that `merge` lacks, while no diff path lies outside every stack: such a
+      stack is listed for a deleted nested stack alone. A stack with no diff path under its
+      directory is always kept.
+
+    A failed fetch, commit, diff, worktree or listing raises `SystemExit` with one `::error::`
+    line naming the step."""
+    if head == merge:
+        return set()
+    try:
+        run(["git", "cat-file", "-e", f"{head}^{{commit}}"])
+    except SystemExit:
+        _compare_step(f"fetch the reviewed head {head}", _fetch_head, head, pr_number)
+    ident = ["-c", "user.name=shipmate", "-c", "user.email=shipmate@invalid"]
+    commit = ["git", *ident, "-c", "commit.gpgsign=false", "commit-tree", f"{merge}^{{tree}}"]
+    child = _compare_step(
+        "commit the merged tree on the reviewed head", run, [*commit, "-p", head, "-m", "overlay"]
+    ).strip()
+    records = _compare_step("diff the reviewed head and the merge", _diff_records, head, merge)
+    paths = {p for _, old, new in records for p in (old, new) if p}
+    trees = []
+    try:
+        head_tree = _compare_step("check out the reviewed head", _add_worktree, head, trees)
+        child_tree = _compare_step("check out the merged tree", _add_worktree, child, trees)
+        listed = "list the stacks of the reviewed head"
+        head_stacks = set(_compare_step(listed, _list_stacks, True, "", head_tree))
+        listed = "list the stacks of the merged tree"
+        merge_stacks = set(_compare_step(listed, _list_stacks, True, "", child_tree))
+        listed = "list the stacks the merged tree changes"
+        hits = set(_compare_step(listed, _list_stacks, False, head, child_tree))
+    finally:
+        for tree in trees:
+            _remove_worktree(tree)
+    stacks = head_stacks | merge_stacks
+    own = {s for s in stacks if any(_inside(p, s, stacks) for p in paths)}
+    gone = head_stacks - merge_stacks
+    shared = any(not any(_inside(p, s, stacks) for s in stacks) for p in paths)
+
+    def nested_only(stack):
+        under = [p for p in paths if stack == "." or p.startswith(f"{stack}/")]
+        return bool(under) and all(any(p.startswith(f"{g}/") for g in gone) for p in under)
+
+    return own | {s for s in hits if shared or not nested_only(s)}
+
+
+def _compare_step(step, call, *args):
+    """`call(*args)`; its `SystemExit` re-raised as one `::error::` line naming `step`."""
+    try:
+        return call(*args)
+    except SystemExit as e:
+        why = one_line(exit_text(e))
+        raise SystemExit(
+            "::error::the deploy could not compare the merged configuration with the reviewed "
+            f"head: {step} failed ({why}). Re-run this deploy."
+        ) from None
+
+
+def _fetch_head(head, pr_number):
+    """Fetch `head` from `origin` by SHA, else by `refs/pull/<pr_number>/head`, refusing when
+    that ref names another commit."""
+    fetch = ["git", "fetch", "--quiet", "--no-tags", "origin"]
+    try:
+        run([*fetch, head])
+        return
+    except SystemExit:
+        if not pr_number:
+            raise
+    run([*fetch, f"refs/pull/{pr_number}/head"])
+    fetched = run(["git", "rev-parse", "FETCH_HEAD"]).strip()
+    if fetched != head:
+        raise SystemExit(f"refs/pull/{pr_number}/head is {fetched}, not {head}")
+
+
+def _add_worktree(sha, trees):
+    """A detached worktree of `sha` in a new temporary directory, appended to `trees`; LFS
+    smudging skipped, as `_merge_stacks` skips it."""
+    tree = tempfile.mkdtemp(prefix="shipmate-merge-")
+    try:
+        run(
+            ["git", "worktree", "add", "--quiet", "--detach", tree, sha],
+            env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"},
+        )
+    except SystemExit:
+        shutil.rmtree(tree, ignore_errors=True)
+        raise
+    trees.append(tree)
+    return tree
+
+
 #: The most bytes the serialized `behind` output may take: the summary job hands it to four
 #: step `env:` values, each capped at 128 KiB by Linux.
 BEHIND_CAP = 100 * 1024
