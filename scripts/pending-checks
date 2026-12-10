@@ -8,7 +8,8 @@ queued check titled with the plan's counts whose summary is the plan in a fence,
 `CHECK_OUTPUT_CAP` UTF-8 bytes with a link to this run's page; no-change cells a
 completed/neutral "no changes" check. Each check's external_id is a compact JSON record of
 the id of the plan run that produced the cell, the number of the pull request it planned,
-the sha256 of the plan text that run published, on either branch, and
+the sha256 of the plan text that run published, on either branch, `base`, the
+`apply-gate.base_digest` of `SHIPMATE_BASE_REF`, the base branch the run planned against, and
 `cells`, the number of cells that run planned plus its behind cells, against which apply judges
 whether the run published every check, and `action`, the plan run's event action (`""` when its
 payload names none, as a `shipmate plan` dispatch's does), which the auto apply requires
@@ -25,10 +26,11 @@ Each behind cell (`SHIPMATE_BEHIND`, build-matrix's `behind` output read by
 `gate-state.behind_cells`) gets a queued check titled `Behind <base>: update the branch` whose
 summary names the base commits that changed its stack, or the conflict, or, for any other row
 with no base commit under the stack's own files (a module it sources, a `watch` file, the
-removal of a nested stack), the `since..tip` range, and whose record is `{plan_run, pr, cells,
-action, [draft: true,] behind: true}`: no digest, since no plan exists, and no title, which no
-apply restores.
-The base branch stays out of the record, whose size it would make unbounded.
+removal of a nested stack), the `since..tip` range, and whose record is `{plan_run, pr, base,
+cells, action, [draft: true,] behind: true}`: no digest, since no plan exists, and no title, which
+no apply restores.
+The record carries the base ref's 8-character digest, never the ref, whose length is unbounded.
+Apply refuses a cell whose record holds no digest or another base branch's.
 The check name uses the stack PATH so deploy-detect (which only has the path)
 reconstructs it exactly. A missing pending check is not a quiet degradation: the pre-apply snapshot
 refuses over it, and deploy-detect's work queue comes up empty.
@@ -47,7 +49,8 @@ a missing or unparseable `SHIPMATE_PLANNED_CELLS` or `SHIPMATE_BEHIND`, or parse
 that do not match it) emits nothing and reads no plan text, with a `::warning::` when that
 withholds a body. When detect did not succeed and the behind report has a row, it then exits
 `WITHHELD`, so the summary step still writes its publish hold: `gate-hold` turns that hold
-`failure` when `summary` fails before its final gate write, so no earlier green stands. The
+`failure` when `summary` fails before its final gate write, so no earlier green stands. Past
+the evidence gap, an empty `SHIPMATE_BASE_REF` refuses before any body is emitted. The
 summary step holds the gate on any exit but 0, `NEWER_RUN` and `WITHHELD`.
 """
 
@@ -115,11 +118,11 @@ def check_output(cell, raw, url):
     return {"title": title, "summary": sc.fence(kept, f) + sc.check_trailer(url)}
 
 
-def body(name, cell_json, cell, head_sha, plan_run, pr, cells, action, url, draft=False):
+def body(name, cell_json, cell, head_sha, plan_run, pr, base_ref, cells, action, url, draft=False):
     """The POST body for the cell summary `cell` at `cell_json`, whose apply check is `name`,
-    hashing the plan.txt beside it, which it reads once. `cells` is the number of cells the run
-    planned, `action` its event action, `url` the run page a cut plan links, `draft` whether
-    its event payload said draft."""
+    hashing the plan.txt beside it, which it reads once. `base_ref` is the base branch the run
+    planned against, `cells` the number of cells it planned, `action` its event action, `url`
+    the run page a cut plan links, `draft` whether its event payload said draft."""
     txt = pathlib.Path(cell_json).with_name("plan.txt")
     if not txt.is_file():
         raise SystemExit(
@@ -147,6 +150,7 @@ def body(name, cell_json, cell, head_sha, plan_run, pr, cells, action, url, draf
                 "plan_run": plan_run,
                 "plan_sha256": plan_sha256,
                 "pr": pr,
+                "base": ag.base_digest(base_ref),
                 "cells": cells,
                 "action": action,
                 **_draft(draft),
@@ -157,10 +161,11 @@ def body(name, cell_json, cell, head_sha, plan_run, pr, cells, action, url, draf
     }
 
 
-def behind_body(row, report, head_sha, plan_run, pr, cells, action, draft=False):
+def behind_body(row, report, head_sha, plan_run, pr, base_ref, cells, action, draft=False):
     """The POST body for the behind cell `row` of the behind report `report`: queued, titled
     with the base branch, its summary `summary-comment.behind_line` and that the cell is not
-    planned until the branch is updated. `cells`, `action` and `draft` are as `body`'s."""
+    planned until the branch is updated. `base_ref`, `cells`, `action` and `draft` are as
+    `body`'s."""
     base = report["base"]
     return {
         "name": ag.check_name(row["stack"], row["environment"]),
@@ -170,6 +175,7 @@ def behind_body(row, report, head_sha, plan_run, pr, cells, action, draft=False)
             {
                 "plan_run": plan_run,
                 "pr": pr,
+                "base": ag.base_digest(base_ref),
                 "cells": cells,
                 "action": action,
                 **_draft(draft),
@@ -267,16 +273,30 @@ def main():
         if detect != "success" and rows:
             raise SystemExit(WITHHELD)
         return
+    base_ref = os.environ.get("SHIPMATE_BASE_REF", "")
+    if not base_ref:
+        raise SystemExit(
+            "::error::SHIPMATE_BASE_REF is empty: an apply check must record the base branch its "
+            "plan was made against; this run publishes no apply check"
+        )
     action, draft = event_action(), event_draft()
     url = current_run_url()
     total = len(cells) + len(rows)
     for name, cj, cell in todo:
-        print(json.dumps(body(name, cj, cell, head, plan_run, pr, total, action, url, draft)))
+        print(
+            json.dumps(
+                body(name, cj, cell, head, plan_run, pr, base_ref, total, action, url, draft)
+            )
+        )
     # This run's earlier attempt may have published a plan check under the name; only a behind
     # record of this run stands for this behind cell.
     for row in rows:
         if ag.check_name(row["stack"], row["environment"]) not in done & behind:
-            print(json.dumps(behind_body(row, report, head, plan_run, pr, total, action, draft)))
+            print(
+                json.dumps(
+                    behind_body(row, report, head, plan_run, pr, base_ref, total, action, draft)
+                )
+            )
 
 
 if __name__ == "__main__":

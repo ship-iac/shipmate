@@ -4344,6 +4344,9 @@ RUN = "4242"
 PULL_READ = ["gh", "api", f"repos/{REPO}/pulls/{PR}"]
 AUTOPLANS_READ = autoplans_read(REPO, HEAD)
 DIGEST = "e" * 64
+#: The record's `base` for base branch `main`: the first 8 hex of sha256(b"main"), computed once
+#: off the tree.
+BASE_DIGEST = "0d6e4079"
 #: The wave row's plan run and digest, and the base tip detect read: a commanded wave's inputs.
 COMMANDED = {"SHIPMATE_BASE_SHA": BASE, "SHIPMATE_PLAN_RUN_ID": RUN, "SHIPMATE_PLAN_SHA256": DIGEST}
 AUTO = {**COMMANDED, "SHIPMATE_AUTO": "true", "SHIPMATE_PROVENANCE_RUN": RUN}
@@ -4410,9 +4413,18 @@ def _tip(sha=BASE):
 
 
 def _record(
-    plan_run, run_id=1, action="synchronize", plan_sha256=DIGEST, behind=False, draft=False
+    plan_run,
+    run_id=1,
+    action="synchronize",
+    plan_sha256=DIGEST,
+    behind=False,
+    draft=False,
+    base=BASE_DIGEST,
 ):
+    """The newest apply check of `dev` / `stacks/auth`, recording a plan on base branch `main`
+    unless `base` says otherwise; `base=None` records none."""
     record = {"plan_run": plan_run} | ({} if action is None else {"action": action})
+    record |= {} if base is None else {"base": base}
     record |= {} if plan_sha256 is None else {"plan_sha256": plan_sha256}
     record |= {"behind": True} if behind else {}
     record |= {"draft": True} if draft else {}
@@ -5114,16 +5126,56 @@ def test_verify_auto_refuses_a_cell_whose_digest_changed(monkeypatch, tmp_path):
     )
 
 
+def test_verify_auto_refuses_another_base_before_provenance(monkeypatch, tmp_path):
+    """A record of another base branch whose action provenance also refuses names the base.
+    Mutation: run the base check after the provenance block -- the action text, red."""
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
+    gh.on(AUTOPLANS_READ, _autoplans(RUN)).on(*RUN_JOBS)
+    gh.on(RECORD_READ, _checks(_record(RUN, action="labeled", base="ffffffff")))
+    assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
+        f"::error::{WHERE} planned against a base branch other than main; push a commit to re-plan"
+    )
+
+
+@pytest.mark.parametrize("form", [{}, AUTO], ids=["commanded", "auto"])
+@pytest.mark.parametrize(
+    ("base", "refusal"),
+    [
+        pytest.param(
+            "ffffffff",
+            "planned against a base branch other than main; push a commit to re-plan",
+            id="other",
+        ),
+        pytest.param(None, "its plan records no base branch; push a commit to re-plan", id="none"),
+    ],
+)
+def test_verify_refuses_a_plan_made_against_another_base_branch(
+    monkeypatch, tmp_path, form, base, refusal
+):
+    """The pull request's live base branch is `main` at the tip detect checked, so only the record
+    tells this plan from one made before a retarget. Mutation: drop the base compare in
+    `_verify_plan_record` -- every row passes the base and refuses nowhere, red. Mutation: read a
+    missing base as a match -- the none rows, red. Mutation: pass `""` as `_verify_auto`'s
+    `base_ref` -- auto-other names no branch, red."""
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
+    if form:
+        gh.on(AUTOPLANS_READ, _autoplans(RUN)).on(*RUN_JOBS)
+    gh.on(RECORD_READ, _checks(_record(RUN, base=base)))
+    assert _verify_refusal(monkeypatch, tmp_path, gh, form) == f"::error::{WHERE} {refusal}"
+
+
 @pytest.mark.parametrize("form", [{}, AUTO], ids=["commanded", "auto"])
 def test_verify_refuses_a_cell_whose_newest_check_is_behind(monkeypatch, tmp_path, form):
     """A plan that found the cell behind the base republished its check while the wave waited:
     the remedy is the branch update, never a re-plan.
 
-    Mutation: read the behind record as another plan run -- the re-plan remedy, red."""
+    The record also names another base branch, and the behind refusal speaks first. Mutation: read
+    the behind record as another plan run -- the re-plan remedy, red. Mutation: refuse the base
+    before the behind check -- the base text, red."""
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
     if form:
         gh.on(AUTOPLANS_READ, _autoplans(RUN)).on(*RUN_JOBS)
-    gh.on(RECORD_READ, _checks(_record("4243", plan_sha256=None, behind=True)))
+    gh.on(RECORD_READ, _checks(_record("4243", plan_sha256=None, behind=True, base="ffffffff")))
     assert _verify_refusal(monkeypatch, tmp_path, gh, form) == (
         f"::error::{WHERE} the cell's newest apply check no longer records plan run {RUN} (it "
         "records a behind check); update the branch from the base and push"

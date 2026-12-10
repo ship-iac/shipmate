@@ -18,11 +18,14 @@ inputs:
     default: ""
   base-ref:
     description: >-
-      The pull request's base branch name this run planned against (pr-facts' `base-ref`).
+      The pull request's base branch name this run planned against (pr-facts' `base-ref`). Two
+      readers. `Hold the gate while apply checks publish` passes it to `pending-checks`, which
+      records its digest on every apply check so apply refuses a plan made against another base;
+      past an evidence gap there an empty value fails the step before any apply check is created,
+      and the gate holds.
       `Write the plan comment` passes it to `upsert-comment --base`: when the pull request's live
-      base differs, this run writes no comment, apply check or gate (`upsert` is `retargeted`).
-      Read only on the paths that pass `--head`; there an empty value fails the step before any
-      write.
+      base differs, this run writes no comment, apply check or gate (`upsert` is `retargeted`);
+      on the paths that pass `--head` an empty value fails the step before any write.
     required: false
     default: ""
   detect-result:
@@ -230,6 +233,7 @@ runs:
         SHIPMATE_PLAN_RESULT: ${{ inputs.plan-result }}
         SHIPMATE_PLANNED_CELLS: ${{ inputs.planned-cells }}
         SHIPMATE_BEHIND: ${{ inputs.behind }}
+        SHIPMATE_BASE_REF: ${{ inputs.base-ref }}
         SHIPMATE_APP_SLUG: ${{ steps.token.outputs.app-slug }}
       run: |
         set -euo pipefail

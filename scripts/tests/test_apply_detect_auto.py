@@ -605,6 +605,25 @@ def test_a_fork_head_refuses(tmp_path, monkeypatch):
     )
 
 
+@pytest.mark.parametrize(
+    ("base", "refusal"),
+    [
+        pytest.param(
+            "ffffffff",
+            "planned against a base branch other than main; push a commit to re-plan",
+            id="other",
+        ),
+        pytest.param(None, "its plan records no base branch; push a commit to re-plan", id="none"),
+    ],
+)
+def test_a_plan_made_against_another_base_branch_refuses(tmp_path, monkeypatch, base, refusal):
+    """The pull request's base is `main` (`PULL_OK`). Mutation: drop the base compare in
+    `with_plan_runs` -- dev-eu applies, red. Mutation: return `("", tip)` from `wait_mergeable`
+    -- other names no branch, red."""
+    code = _refusal(tmp_path, monkeypatch, checks=[_check("stacks/app", "dev-eu", base=base)])
+    assert code == f"::error::apply refused: stacks/app / dev-eu: {refusal}"
+
+
 def test_the_base_tip_is_the_branch_refs_not_the_pull_requests_base_sha(tmp_path, monkeypatch):
     """Probed on a sample pull request: after a push to the base, `base.sha` kept the old tip
     for 20 s and more while `git/ref/heads/<base.ref>` answered the new one at once, so overlap

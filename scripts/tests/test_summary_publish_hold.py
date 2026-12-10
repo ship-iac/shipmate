@@ -213,6 +213,8 @@ def _check_post(slug, cells):
                 # sha256 of b"plan\n", computed once off the tree.
                 "plan_sha256": "1b4025dc7b8d27cf38df85e77b20ed44a00851a2c28b338560560d85deded8e3",
                 "pr": "7",
+                # The first 8 hex of sha256(b"main"), computed once off the tree.
+                "base": "0d6e4079",
                 "cells": cells,
                 "action": "synchronize",
                 "title": "+? ~? -?",
@@ -331,6 +333,7 @@ def _run(
         "${{ inputs.plan-result }}": plan_result,
         "${{ inputs.planned-cells }}": planned_cells,
         "${{ inputs.behind }}": behind,
+        "${{ inputs.base-ref }}": "main",
         "${{ steps.token.outputs.app-slug }}": "shipmate-test",
     }
     hold_env = {k: v for k, v in env.items() if not k.startswith("SHIPMATE_") and k != "GH_TOKEN"}
@@ -968,7 +971,8 @@ _BEHIND_POST = [
             "head_sha": HEAD_SHA,
             "status": "queued",
             "external_id": (
-                '{"plan_run":"42","pr":"7","cells":1,"action":"synchronize","behind":true}'
+                '{"plan_run":"42","pr":"7","base":"0d6e4079","cells":1,"action":"synchronize",'
+                '"behind":true}'
             ),
             "output": {
                 "title": "Behind main: update the branch",

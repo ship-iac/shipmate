@@ -1050,6 +1050,34 @@ def test_draft_names_reads_only_a_newest_app_record_whose_draft_is_true():
     assert ag.draft_names(lines, "999") == {"shipmate / apply / sbx / a"}
 
 
+def test_base_digest_is_the_first_8_hex_of_the_refs_sha256():
+    """Hand-written: sha256(b"main") and sha256 of 255 `b`s, computed once off the tree.
+    Mutation: hash with another length (`[:7]`) -- red."""
+    assert ag.base_digest("main") == "0d6e4079"
+    assert ag.base_digest("b" * 255) == "7bfe48f6"
+
+
+def test_plan_bases_reads_only_an_8_hex_base():
+    """Mutation: return the record's `base` unchecked -- the uppercase, long and integer rows,
+    red. Mutation: drop the newest-per-name grouping -- `a` reads the older record's base, red."""
+    lines = [
+        _ext("shipmate / apply / dev / a", 2, _record(base="0d6e4079")),
+        _ext("shipmate / apply / dev / a", 1, _record(base="ffffffff")),
+        _ext("shipmate / apply / dev / upper", 3, _record(base="0D6E4079")),
+        _ext("shipmate / apply / dev / long", 4, _record(base="0d6e40790")),
+        _ext("shipmate / apply / dev / int", 5, _record(base=12345678)),
+        _ext("shipmate / apply / dev / none", 6, _record()),
+        _ext("shipmate / apply / dev / undecodable", 7, "not json"),
+    ]
+    assert ag.plan_bases(lines, "999") == {
+        "shipmate / apply / dev / a": "0d6e4079",
+        "shipmate / apply / dev / upper": None,
+        "shipmate / apply / dev / long": None,
+        "shipmate / apply / dev / int": None,
+        "shipmate / apply / dev / none": None,
+    }
+
+
 def test_plan_records_ignores_foreign_app_even_when_newest():
     """Mutation: iterate `parse_jsonl(check_run_lines)` instead of `app_runs(...)`."""
     ours = _ext(

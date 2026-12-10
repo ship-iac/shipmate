@@ -44,7 +44,12 @@ def _plan_run(monkeypatch):
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
     monkeypatch.setenv("SHIPMATE_BEHIND", NO_BEHIND)
     monkeypatch.setenv("SHIPMATE_DETECT_RESULT", "success")
+    monkeypatch.setenv("SHIPMATE_BASE_REF", "main")
 
+
+#: The record's `base` for `SHIPMATE_BASE_REF` `main`: the first 8 hex of sha256(b"main"), computed
+#: once off the tree.
+BASE = "0d6e4079"
 
 #: build-matrix's `behind` output for a plan with no behind cell.
 NO_BEHIND = '{"base":"main","tip":"","since":"","commits":{},"cells":[]}'
@@ -81,8 +86,8 @@ def _emit(cells_dir):
 
 def test_changed_cell_yields_queued_body(tmp_path):
     """The record is compared as the exact string GitHub stores. Mutations: omit `"pr"` from the
-    record -- red; omit `"cells"` -- red; omit `"title"` -- red; drop the compact separators --
-    red."""
+    record -- red; omit `"base"` -- red; omit `"cells"` -- red; omit `"title"` -- red; drop the
+    compact separators -- red."""
     _write_cell(
         tmp_path,
         "dev-eu",
@@ -94,7 +99,7 @@ def test_changed_cell_yields_queued_body(tmp_path):
     (body,) = _emit(tmp_path)
     external_id = body.pop("external_id")
     assert external_id == (
-        f'{{"plan_run":"{RUN_ID}","plan_sha256":"{SHA_A}","pr":"{PR}","cells":1,'
+        f'{{"plan_run":"{RUN_ID}","plan_sha256":"{SHA_A}","pr":"{PR}","base":"{BASE}","cells":1,'
         '"action":"synchronize","title":"+? ~? -?"}'
     )
     assert body == {
@@ -131,6 +136,7 @@ def test_unchanged_cell_yields_completed_neutral_body(tmp_path):
         "plan_run": RUN_ID,
         "plan_sha256": SHA_B,
         "pr": PR,
+        "base": BASE,
         "cells": 1,
         "action": "synchronize",
         "title": "no changes",
@@ -177,6 +183,7 @@ def test_plan_run_comes_from_the_environment(tmp_path, monkeypatch):
         "plan_run": "409181227",
         "plan_sha256": SHA_A,
         "pr": "31",
+        "base": BASE,
         "cells": 1,
         "action": "synchronize",
         "title": "+? ~? -?",
@@ -217,7 +224,7 @@ def test_a_draft_payload_records_draft_after_the_action(tmp_path, _push_event):
     _write_cell(tmp_path, "sbx", "stacks-app", stack="stacks/app", environment="sbx", changed=True)
     (body,) = _emit(tmp_path)
     assert body["external_id"] == (
-        f'{{"plan_run":"{RUN_ID}","plan_sha256":"{SHA_A}","pr":"{PR}","cells":1,'
+        f'{{"plan_run":"{RUN_ID}","plan_sha256":"{SHA_A}","pr":"{PR}","base":"{BASE}","cells":1,'
         '"action":"synchronize","draft":true,"title":"+? ~? -?"}'
     )
 
@@ -284,7 +291,8 @@ def test_the_publishing_step_hands_the_script_exactly_these_names():
     `SHIPMATE_PR_NUMBER` from it -- red; drop `SHIPMATE_APP_ID` -- red; drop
     `SHIPMATE_PLANNED_CELLS` -- red; rebind or drop `GH_TOKEN` -- red; drop `SHIPMATE_APP_SLUG`
     or read it from `steps.plantoken` -- red; drop `SHIPMATE_BEHIND` -- red; drop
-    `SHIPMATE_DETECT_RESULT` or bind it to `inputs.plan-result` -- red."""
+    `SHIPMATE_DETECT_RESULT` or bind it to `inputs.plan-result` -- red; drop `SHIPMATE_BASE_REF` or
+    bind it to `inputs.head-ref` -- red."""
     (step,) = [
         s
         for s in action_yaml("summary")["runs"]["steps"]
@@ -299,6 +307,7 @@ def test_the_publishing_step_hands_the_script_exactly_these_names():
         "SHIPMATE_PLAN_RESULT": "${{ inputs.plan-result }}",
         "SHIPMATE_PLANNED_CELLS": "${{ inputs.planned-cells }}",
         "SHIPMATE_BEHIND": "${{ inputs.behind }}",
+        "SHIPMATE_BASE_REF": "${{ inputs.base-ref }}",
         "SHIPMATE_APP_SLUG": "${{ steps.token.outputs.app-slug }}",
     }
 
@@ -353,6 +362,29 @@ def test_a_behind_cell_after_a_failed_detect_is_withheld(tmp_path, monkeypatch, 
         "(failure); fix the shipmate / plan / detect job before merging\n"
     )
     assert got == (5, "", warning)
+
+
+def test_an_empty_base_ref_refuses_before_any_body(tmp_path, monkeypatch, capsys):
+    """Every apply check records the base branch its plan was made against, so a run that cannot
+    name it publishes nothing and the summary step holds. Mutation: drop the refusal -- two
+    bodies on stdout, red; read the base ref with no default (`os.environ[...]`) -- a
+    `KeyError` for the unset case, red."""
+    monkeypatch.delenv("SHIPMATE_BASE_REF")
+    with pytest.raises(SystemExit) as exc:
+        _main(tmp_path, monkeypatch)
+    assert exc.value.code == (
+        "::error::SHIPMATE_BASE_REF is empty: an apply check must record the base branch its "
+        "plan was made against; this run publishes no apply check"
+    )
+    assert capsys.readouterr().out == ""
+
+
+def test_an_empty_base_ref_keeps_the_withheld_exit(tmp_path, monkeypatch, capsys):
+    """An evidence gap is read before the base ref, so exit 5 keeps its meaning. Mutation: move the
+    empty-base-ref refusal above the evidence-gap return -- exit 1's text, red."""
+    monkeypatch.setenv("SHIPMATE_BASE_REF", "")
+    code, out, _ = _after_detect(tmp_path, monkeypatch, capsys, "failure", ONE_CONFLICT)
+    assert (code, out) == (5, "")
 
 
 @pytest.mark.parametrize(
@@ -594,6 +626,7 @@ def test_main_reads_the_listing_and_the_app_from_the_environment(tmp_path, monke
                 "plan_run": RUN_ID,
                 "plan_sha256": SHA_A,
                 "pr": PR,
+                "base": BASE,
                 "cells": 2,
                 "action": "synchronize",
                 "title": "+? ~? -?",
@@ -913,11 +946,11 @@ def test_each_changed_cells_plan_text_is_read_once(tmp_path, monkeypatch):
 #: check name env first after they reproduced the captured digests under the stack-first name,
 #: then recomputed under the `shipmate / apply / ` name after the old-name bodies reproduced them.
 _BODY_DIGESTS = {
-    "crlf": "ba1a93c5617612cd9c2ee7c8fe1f90ee4634f44720118c4b6a04b2896283702b",
-    "cr": "5463da9e8a378016679d385726bd7a39089cdcb6391e846933a0f9078f713005",
-    "big": "7b9218909c32cb2659e3b385788f9ac5feb76e21bcfb19a088b2d5f9351a7194",
-    "cr_tally": "26398695779485c17c34274f05d51873e986f40bdc749286b269832fc6bb7d95",
-    "edge": "1f6e86da20335dfecc39f62279496d92a3544cbf0c7c8d3901fea039882f617d",
+    "crlf": "976bac76758901658ed16f1973f78d603187e72251efbc8462490481492db65c",
+    "cr": "ee10f12eaa2f796f5443ddb2f89639cc8f1e7334428373dead9456ce58f44eaf",
+    "big": "31c76a851d44b46c025179a6093b4fa7dc89b1cfe9e6d679ecace172623dcf9f",
+    "cr_tally": "7e3b644fa6a8d85460933dd44161cb9486c0839135a99418a792dd508facf23b",
+    "edge": "3f2d13c81a7f583ec79e69d94a4c84c5798a684744f8ea109121dc228eb3cbf4",
 }
 _RIDER_TEXTS = {
     "crlf": b"  # a will be created\r\n  + x = 1\r\n\r\n"
@@ -949,6 +982,7 @@ def test_a_plan_text_with_cr_line_ends_publishes_the_same_body_as_before(tmp_pat
         "a" * 40,
         "1",
         "7",
+        "main",
         1,
         "synchronize",
         "https://x/run",
@@ -957,14 +991,19 @@ def test_a_plan_text_with_cr_line_ends_publishes_the_same_body_as_before(tmp_pat
     assert digest == _BODY_DIGESTS[name]
 
 
-#: A wide record: a 20-digit run id, a 6-digit pull request, 9999 cells, the longest event
-#: action an autoplan runs on, a draft payload, and all five counts at 4 digits. It is 238
-#: characters, 17 under the cap.
+#: The widest record, at each field's bound: a 20-digit run id (`_shipmate.is_run_id`, which
+#: `_plan_run` applies, accepts 20 digits), the 8-hex base digest (`apply-gate.base_digest`),
+#: 256 cells (`build-matrix.cap_cells` refuses more changed cells before the behind split), the
+#: longest event action an autoplan runs on, and a draft payload. No producer bounds the pull
+#: request or the counts at this width: they are taken at 6 and 4 digits. It is 255 characters,
+#: exactly the cap; a 7-digit pull request or a 5-digit count overflows, and the run publishes no
+#: apply check.
 _WIDEST = {
     "plan_run": "9" * 20,
     "plan_sha256": "a" * 64,
     "pr": "999999",
-    "cells": 9999,
+    "base": "0d6e4079",
+    "cells": 256,
     "action": "ready_for_review",
     "draft": True,
     "title": "+9999 ~9999 -9999, 9999 import, 9999 forget",
@@ -974,13 +1013,14 @@ _WIDEST = {
 def test_the_widest_record_fits_under_githubs_cap_whole():
     """GitHub truncates an `external_id` over 255 characters into JSON no reader decodes.
     Mutation: restore the default `json.dumps` separators -- red (the string differs); raise
-    `EXTERNAL_ID_CAP` past 255 -- red."""
+    `EXTERNAL_ID_CAP` past 255 -- red; lower it below 255 -- the widest record refuses, red."""
     text = pc.external_id(_WIDEST)
     assert text == (
         '{"plan_run":"99999999999999999999","plan_sha256":"' + "a" * 64 + '","pr":"999999",'
-        '"cells":9999,"action":"ready_for_review","draft":true,'
+        '"base":"0d6e4079","cells":256,"action":"ready_for_review","draft":true,'
         '"title":"+9999 ~9999 -9999, 9999 import, 9999 forget"}'
     )
+    assert len(text) == 255
     assert pc.EXTERNAL_ID_CAP == 255
 
 
@@ -989,7 +1029,7 @@ def test_a_record_over_the_cap_refuses():
     with pytest.raises(SystemExit) as exc:
         pc.external_id({**_WIDEST, "action": "x" * 200})
     assert str(exc.value.code) == (
-        "::error::the apply check record is 422 characters, over GitHub's 255-character "
+        "::error::the apply check record is 439 characters, over GitHub's 255-character "
         "external_id cap"
     )
 
@@ -1070,7 +1110,8 @@ def test_a_behind_cell_gets_a_queued_check_with_a_record_and_no_digest(tmp_path,
         "head_sha": HEAD,
         "status": "queued",
         "external_id": (
-            f'{{"plan_run":"{RUN_ID}","pr":"{PR}","cells":3,"action":"synchronize","behind":true}}'
+            f'{{"plan_run":"{RUN_ID}","pr":"{PR}","base":"{BASE}","cells":3,"action":"synchronize",'
+            '"behind":true}'
         ),
         "output": {"title": "Behind main: update the branch", "summary": _WORKERS_SUMMARY},
     }
@@ -1090,8 +1131,8 @@ def test_a_draft_payload_records_draft_on_a_behind_cell(tmp_path, monkeypatch, _
     )
     workers = _emit_behind(tmp_path, monkeypatch)[1]
     assert workers["external_id"] == (
-        f'{{"plan_run":"{RUN_ID}","pr":"{PR}","cells":3,"action":"synchronize","draft":true,'
-        '"behind":true}'
+        f'{{"plan_run":"{RUN_ID}","pr":"{PR}","base":"{BASE}","cells":3,"action":"synchronize",'
+        '"draft":true,"behind":true}'
     )
 
 
@@ -1142,13 +1183,16 @@ def test_a_published_behind_check_is_not_published_again(tmp_path, monkeypatch):
 
 
 def test_a_long_base_branch_keeps_the_record_under_the_cap(tmp_path, monkeypatch):
-    """The base branch goes in the check title, never the record, so a 255-character branch
-    keeps the record bounded. Mutation: add `"base"` to the behind record -- over the cap,
-    red."""
+    """The base branch goes in the check title whole, and in each record only as its 8-hex
+    digest, so a 255-character branch keeps the record bounded. The digest of 255 `b`s is
+    hand-written, computed once off the tree. Mutation: record the ref in place of its digest --
+    over the cap, red."""
     base = "b" * 255
+    monkeypatch.setenv("SHIPMATE_BASE_REF", base)
     bodies = _emit_behind(tmp_path, monkeypatch, behind={**_BEHIND, "base": base})
     assert bodies[1]["output"]["title"] == f"Behind {base}: update the branch"
-    assert len(bodies[1]["external_id"]) <= pc.EXTERNAL_ID_CAP
+    assert [json.loads(b["external_id"])["base"] for b in bodies] == ["7bfe48f6"] * 3
+    assert all(len(b["external_id"]) <= pc.EXTERNAL_ID_CAP for b in bodies)
 
 
 @pytest.mark.parametrize("raw", ["", "not json", json.dumps({**_BEHIND, "tip": ""})])

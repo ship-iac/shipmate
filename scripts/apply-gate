@@ -22,6 +22,7 @@ unlike a queued run's nullable started_at, which could otherwise sort a newer
 queued duplicate below an older completed run).
 """
 
+import hashlib
 import json
 import os
 import posixpath
@@ -439,6 +440,38 @@ def plan_actions(check_run_lines, app_id):
     carries no decodable record is absent. Read beside `plan_records`, whose tuple every
     reader unpacks."""
     return {name: record.get("action") for name, record in _newest_records(check_run_lines, app_id)}
+
+
+def base_digest(ref):
+    """The record's `base`: the first 8 lowercase hex characters of the sha256 of base branch
+    name `ref` in UTF-8. The one encoding: pending-checks writes it and every apply reader
+    compares the live base's with it. The ref itself stays out of the record, whose size it would
+    make unbounded."""
+    return hashlib.sha256(ref.encode()).hexdigest()[:8]
+
+
+def base_reason(base, base_ref):
+    """The refusal clause for a record whose `base` (`plan_bases`) is not live base branch
+    `base_ref`'s digest, None when it is: no base recorded, or another base branch's. A pushed
+    commit plans against the live base, so both name that remedy."""
+    if base is None:
+        return "its plan records no base branch; push a commit to re-plan"
+    if base != base_digest(base_ref):
+        return f"planned against a base branch other than {base_ref}; push a commit to re-plan"
+    return None
+
+
+def plan_bases(check_run_lines, app_id):
+    """Map each App-authored apply check name to the `base` its newest record holds when that is
+    8 lowercase hex characters (`base_digest`'s form), else None. A name whose newest check
+    carries no decodable record is absent. Read beside `plan_records`, whose tuple every reader
+    unpacks."""
+    out = {}
+    for name, record in _newest_records(check_run_lines, app_id):
+        base = record.get("base")
+        ok = isinstance(base, str) and re.fullmatch(r"[0-9a-f]{8}", base) is not None
+        out[name] = base if ok else None
+    return out
 
 
 def _newest_records(check_run_lines, app_id):
