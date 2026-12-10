@@ -23,6 +23,7 @@ from _loader import (
     run_step,
     step_by,
     write_python3_shim,
+    write_stub,
 )
 
 LIVEHEAD = "Check whether the live head needs a plan"
@@ -141,7 +142,7 @@ elif [ "$2" = "--paginate" ]; then
   printf '%s' "$FAKE_RUNS"
   exit "$FAKE_RUNS_RC"
 elif [[ "$2" =~ ^repos/[^/]+/[^/]+/pulls/[0-9]+$ ]]; then
-  printf '{"head": {"sha": "%s"}, "draft": %s, "state": "%s"}\\n' \
+  printf '{"head": {"sha": "%s"}, "draft": %s, "state": "%s", "base": {"ref": "main"}}\\n' \
     "$FAKE_HEAD" "$FAKE_DRAFT" "$FAKE_STATE"
 elif [[ "$*" == *status* ]]; then
   echo '{"state": "failure", "statuses": [{"state": "failure", "context": "shipmate / gate"}]}'
@@ -290,15 +291,21 @@ def test_a_live_head_without_a_live_autoplan_is_planned_on_demand(tmp_path, runs
             id="succeeded",
         ),
         pytest.param(
-            ("in_progress", None), [], "which has an autoplan run 7 in progress", id="in-progress"
+            ("in_progress", None),
+            [JOBS_READ],
+            "which has an autoplan run 7 in progress",
+            id="in-progress",
         ),
-        pytest.param(("queued", None), [], "which has an autoplan run 7 in progress", id="queued"),
+        pytest.param(
+            ("queued", None), [JOBS_READ], "which has an autoplan run 7 in progress", id="queued"
+        ),
     ],
 )
 def test_a_live_head_with_a_live_or_planned_autoplan_is_not_planned(tmp_path, run, reads, log):
     """A duplicate plan would write newer plan records under a waiting auto apply. The
-    succeeded run's jobs are the zero-cell capture: its `shipmate / plan / detect` succeeded.
-    Mutation: never block a completed run -- succeeded dispatches."""
+    jobs are the zero-cell capture: its `shipmate / plan / detect` succeeded, so a live run
+    routed to the plan path. Mutations: never block a completed run -- succeeded dispatches; block a
+    live run only when its jobs cannot be read -- in-progress dispatches."""
     stdout, stderr, calls, outputs = _run(tmp_path, runs=(run,))
     assert (calls, outputs, stdout) == ([PULL_READ, RUNS_LIST, *reads], {}, "")
     assert stderr.splitlines() == [f"pull request #42 moved to {LIVE}, {log}; nothing dispatched"]
@@ -444,3 +451,109 @@ def test_a_dispatch_that_may_have_started_a_run_warns_to_check_the_actions_tab(t
             "started; check the Actions tab before commenting shipmate plan on pull request #42"
         )
     ]
+
+
+UPSERT = "Write the plan comment"
+#: The plan comment step's notices on a pull request now targeting `release`, not `main`: with
+#: no publish hold written, and with one.
+RETARGETED = (
+    "::notice::pull request #42 now targets release, not main; this run writes no comment, apply "
+    "check or gate on it"
+)
+RETARGETED_HELD = (
+    "::notice::pull request #42 now targets release, not main; this run writes no comment or "
+    "apply check on it, and its publish hold stays there until the base-change plan run replaces "
+    "it"
+)
+NO_BASE = (
+    "::error::this run has no base branch to compare with pull request #42's, so no plan comment "
+    "was written; re-plan this pull request (comment shipmate plan or push)"
+)
+
+
+def _run_upsert(tmp_path, mode, base_ref="main", held="true"):
+    """Run `Write the plan comment` in `mode` with its parsed `env:`, `upsert-comment` stubbed to
+    record its arguments in `upsert-calls` and print `retargeted` with the live base `release`
+    on its last stderr line, as the real script does; `held` is the hold step's `held`. Return
+    (process, step outputs)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_python3_shim(bin_dir)
+    real = bin_dir / "python3-real"
+    (bin_dir / "python3").rename(real)
+    write_stub(
+        bin_dir,
+        "python3",
+        'if [[ "$1" == */upsert-comment ]]; then\n'
+        f'  printf "%s\\n" "${{@:2}}" -- >> "{(tmp_path / "upsert-calls").as_posix()}"\n'
+        "  printf retargeted\n"
+        "  echo release >&2\n"
+        "  exit 0\n"
+        "fi\n"
+        f'exec "{real.as_posix()}" "$@"',
+    )
+    (bin_dir / "gh").write_text(_GH, encoding="utf-8", newline="\n")
+    (bin_dir / "gh").chmod(0o755)
+    (tmp_path / "comment.md").write_text("<!-- shipmate:summary -->\n", encoding="utf-8")
+    (tmp_path / "check-runs.jsonl").write_text("", encoding="utf-8")
+    out = tmp_path / "out"
+    out.write_text("", encoding="utf-8")
+    env = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
+    env |= {
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "CALLS": str(tmp_path / "calls"),
+        "GITHUB_ACTION_PATH": str(ACTIONS / "summary"),
+        "GITHUB_OUTPUT": str(out),
+        "GITHUB_REPOSITORY": "acme/demo",
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_RUN_ID": "999",
+        "GITHUB_RUN_NUMBER": "7",
+    }
+    expressions = {
+        "${{ steps.token.outputs.token }}": "main-token",
+        "${{ inputs.pr-number }}": "42",
+        "${{ inputs.on-demand }}": "false",
+        "${{ inputs.head-sha }}": HEAD_SHA,
+        "${{ inputs.base-ref }}": base_ref,
+        "${{ steps.gate.outputs.comment_mode }}": mode,
+        "${{ steps.doctor.outputs.warned }}": "false",
+        "${{ steps.build.outputs.unmanaged }}": "false",
+        "${{ steps.build.outputs.lost }}": "false",
+        "${{ steps.hold.outputs.held }}": held,
+        "${{ steps.gate.outputs.reason }}": "the reason",
+        "${{ steps.build.outputs.missing }}": "[]",
+        "${{ inputs.behind }}": "",
+    }
+    proc = run_step(
+        tmp_path, step_by("summary", name=UPSERT)["run"], env | _step_env(UPSERT, expressions)
+    )
+    return proc, github_outputs(out)
+
+
+@bash_only
+@pytest.mark.parametrize(("held", "notice"), [("true", RETARGETED_HELD), ("", RETARGETED)])
+@pytest.mark.parametrize("mode", ["post", "held"])
+def test_a_retargeted_upsert_writes_its_result_and_the_notice(tmp_path, mode, held, notice):
+    """The step passes, so the job goes on to skip the publish steps on `result=retargeted`; the
+    held path does not call it `degraded`, and the live base line is not replayed. A run whose
+    hold step wrote a publish hold says the hold stays. Mutations: route `retargeted` to the
+    degraded warning on the held path -- `held` red; drop the `retargeted` arm on the main path
+    -- no notice; replay the whole stderr -- `release` on stderr; drop `BASE_REF` from the
+    step's `env:` -- exit 1; drop the `HELD` branch in `retargeted()` -- both `true` rows red."""
+    proc, outputs = _run_upsert(tmp_path, mode, held=held)
+    assert (proc.returncode, proc.stdout.splitlines(), proc.stderr) == (0, [notice], "")
+    assert outputs == {"result": "retargeted"}
+    args = ["42", "held.md" if mode == "held" else "comment.md", "--new", "--head", HEAD_SHA]
+    assert read_calls(tmp_path / "upsert-calls") == [[*args, "--base", "main"]]
+
+
+@bash_only
+@pytest.mark.parametrize("mode", ["post", "held"])
+def test_an_empty_base_ref_fails_the_step_before_any_write(tmp_path, mode):
+    """With no base to compare, a write cannot be judged current, so the job fails as on
+    `head-failed`. Mutation: accept an empty `BASE_REF` (drop the refusal) -- the stub runs and
+    records a call, and `result=retargeted` is written."""
+    proc, outputs = _run_upsert(tmp_path, mode, base_ref="")
+    assert (proc.returncode, proc.stdout.splitlines(), outputs) == (1, [NO_BASE], {})
+    assert not (tmp_path / "upsert-calls").exists()
+    assert not (tmp_path / "held.md").exists()

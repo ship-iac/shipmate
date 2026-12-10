@@ -148,7 +148,7 @@ def cells_for_env(env, paths, tags_by_stack):
     ]
 
 
-def with_plan_runs(cells, check_run_lines, app_id, *, pr_number):
+def with_plan_runs(cells, check_run_lines, app_id, *, pr_number, base_ref=None):
     """Each cell gains the plan run id and the plan-text digest ITS OWN check
     records in `check_run_lines`, so a cell recovered by a re-run plan job downloads
     from the run that re-planned it, and is bound to the plan text reviewed for it,
@@ -181,6 +181,12 @@ def with_plan_runs(cells, check_run_lines, app_id, *, pr_number):
     check, because its pull request comes from the merge's mapping to its pull
     request (`commits/{sha}/pulls`, else the branch's closed pull requests)
     rather than from a dispatch input.
+
+    With a `pr_number`, each cell's record must also name `base_ref`, the pull request's live
+    base branch (`apply-gate.plan_bases` against `apply-gate.base_digest`): a plan made before a
+    retarget, or one that records no base branch, refuses the whole run with a push remedy, since a
+    pushed commit plans against the live base; a `base_ref` of None refuses too. Deploy reads no
+    base.
 
     With at least one cell to apply, a run that published only part of its apply
     checks refuses last (`refuse_incomplete`): a cell recording it, or the head's
@@ -225,11 +231,29 @@ def with_plan_runs(cells, check_run_lines, app_id, *, pr_number):
             "request (push or comment `shipmate plan`), then apply again; if another open pull "
             "request shares this head commit, the newest plan decides which one may apply."
         )
+    if pr_number is not None:
+        refuse_other_base(rows, ag.plan_bases(check_run_lines, app_id), base_ref)
     if cells:
         refuse_incomplete(
             rows, records, ag.incomplete_runs(check_run_lines, app_id), merged=pr_number is None
         )
     return [{**c, "plan_run_id": run, "plan_sha256": digest} for c, _, run, digest, _ in rows]
+
+
+def refuse_other_base(rows, bases, base_ref):
+    """Refuse the whole run at the first of `with_plan_runs`' `rows` whose record's base
+    (`bases`, `apply-gate.plan_bases`) is not live base branch `base_ref`'s
+    (`apply-gate.base_reason`). A `base_ref` of None refuses before any row is read: the caller
+    read no base branch to check the records against."""
+    if base_ref is None:
+        raise SystemExit(
+            "::error::apply refused: no base branch was read for the pull request, so no plan "
+            "record can be checked against it"
+        )
+    for c, name, *_ in rows:
+        reason = ag.base_reason(bases.get(name), base_ref)
+        if reason:
+            raise SystemExit(f"::error::apply refused: {c['stack']} / {c['environment']}: {reason}")
 
 
 def _fact(published, counts, uncounted):
@@ -882,11 +906,11 @@ def refuse_pusher(repo, authorizer):
 
 
 def wait_mergeable(repo, pr_number, head):
-    """The pull request's base tip, after re-reading it until GitHub has computed `mergeable`
-    or `_MERGEABLE_READS` reads are spent, then refusing as `authorize.decide` does on its head
-    repository, draft and mergeable state. Every read refuses when the head moved: the new
-    head's autoplan decides its own apply. The base tip is the base branch's
-    (`apply-gate.base_tip`); one that cannot be read refuses."""
+    """`(base branch, base tip)` of the pull request, after re-reading it until GitHub has
+    computed `mergeable` or `_MERGEABLE_READS` reads are spent, then refusing as
+    `authorize.decide` does on its head repository, draft and mergeable state. Every read
+    refuses when the head moved: the new head's autoplan decides its own apply. The base tip is
+    the base branch's (`apply-gate.base_tip`); one that cannot be read refuses."""
     for i in range(_MERGEABLE_READS):
         if i:
             _sleep(_MERGEABLE_WAIT)
@@ -902,8 +926,7 @@ def wait_mergeable(repo, pr_number, head):
     reason = az._head_repo_reason(pr) or az._ready_reason(pr, retry=_AUTO_RETRY)
     if reason:
         raise SystemExit(f"::error::{reason}")
-    tip = _base_tip(repo, pr_number, "auto apply refused", f". {_AUTO_REMEDY}", pull=pr)
-    return tip[1]
+    return _base_tip(repo, pr_number, "auto apply refused", f". {_AUTO_REMEDY}", pull=pr)
 
 
 def overlap_cells(candidates, changed, behind=frozenset()):
@@ -953,14 +976,14 @@ def _read_base(repo, pr_number):
 
 
 def refuse_behind(repo, pr_number, selected, lines, app_id, stacks):
-    """The base tip of pull request `pr_number`, refusing the whole run when a cell of
+    """`(base branch, base tip)` of pull request `pr_number`, refusing the whole run when a cell of
     `selected`, the cells a bare or targeted apply would apply, is behind it (`behind_cells`,
     passed `stacks`, a collection of every stack path of the head).
     Before refusing it writes the report `{"behind": [{stack, environment}, ...], "base":
     <base branch>}`, which the apply result comment renders. With no selected cell it reads
-    nothing and returns ""."""
+    nothing and returns `("", "")`."""
     if not selected:
-        return ""
+        return "", ""
     base, tip = _read_base(repo, pr_number)
     behind = behind_cells(tip, selected, lines, app_id, stacks)
     if behind:
@@ -970,7 +993,7 @@ def refuse_behind(repo, pr_number, selected, lines, app_id, stacks):
             f"::error::apply refused: {len(behind)} cell(s) behind {base} ({cells}); update the "
             f"branch from {base} and push."
         )
-    return tip
+    return base, tip
 
 
 def bare_main(auto=False):
@@ -989,7 +1012,8 @@ def bare_main(auto=False):
     (`refuse_undetermined`). Then, after the run-graph read (a cycle refuses without waiting) and
     unless `auto`, it waits for the live `shipmate plan` runs of the pull request
     (`wait_for_plans`) before reading the head's checks, and refuses a runnable cell whose record
-    names a run it waited for (`refuse_replanned`).
+    names a run it waited for (`refuse_replanned`). A runnable cell whose record names a base
+    branch other than the one read with the base tip, or none, refuses (`with_plan_runs`).
 
     After `settle`, it refuses a run cell that runs after a pending cell `needs` puts on a
     later env-level (`waves.refuse_inversions`): a cell of an env `settle` skips is no root. A
@@ -1085,13 +1109,15 @@ def bare_main(auto=False):
     # Envs neither held nor excluded as targeted; a needs-skipped env's lock stays because a
     # waiting cell's remedy names it.
     candidates = [c for c in pending if c["environment"] not in stopped]
-    overlap, base_sha = [], ""
+    overlap, base_ref, base_sha = [], "", ""
     # One read: the wave re-check compares the base tip with the one this run checked.
     if auto and candidates:
-        base_sha = wait_mergeable(repo, pr_number, head)
+        base_ref, base_sha = wait_mergeable(repo, pr_number, head)
         overlap = behind_cells(base_sha, candidates, lines, app_id, tags_by_stack)
     elif not auto:
-        base_sha = refuse_behind(repo, pr_number, candidates, lines, app_id, tags_by_stack)
+        base_ref, base_sha = refuse_behind(
+            repo, pr_number, candidates, lines, app_id, tags_by_stack
+        )
     locked = locked_cells(repo, candidates, pr_number)
     # One cause per held cell: a locked or overlap cell is never also named attempted.
     taken = {(c["stack"], c["environment"]) for c in [*locked, *overlap]}
@@ -1116,7 +1142,9 @@ def bare_main(auto=False):
     # The plan runs attach to `runnable`, not `pending`: an excluded, held, waiting or locked
     # cell's check stays pending by design for a later apply, and that apply refuses on its own
     # over a record-less cell, so refusing here would strand the cells that CAN apply.
-    runnable = with_plan_runs(drop_waiting(run, waiting), lines, app_id, pr_number=pr_number)
+    runnable = with_plan_runs(
+        drop_waiting(run, waiting), lines, app_id, pr_number=pr_number, base_ref=base_ref
+    )
     refuse_replanned(runnable, waited)
     # A refusal over another check of an attempted cell wins over holding it.
     refuse_held(repo, lines, app_id, [*runnable, *attempted], runs)
@@ -1238,14 +1266,16 @@ def main():
 
     all_pending = pending_tuples(names, completed, wv.env_stacks(tag_map))
     pending = filter_pending(cells, completed)
-    base_sha = refuse_behind(repo, pr_number, pending, lines, app_id, tag_map)
+    base_ref, base_sha = refuse_behind(repo, pr_number, pending, lines, app_id, tag_map)
     locked = locked_cells(repo, pending, pr_number)
     run = drop_waiting(pending, locked)
     levels = wv.cell_levels(bm.ec.env_order(table), tag_map)
     waiting = wv.waiting_cells(run, all_pending, deps, tag_map, levels)
     # Locked and waiting cells drop before `with_plan_runs`: their checks stay pending for a later
     # apply, which refuses on its own over a record-less cell.
-    runnable = with_plan_runs(drop_waiting(run, waiting), lines, app_id, pr_number=pr_number)
+    runnable = with_plan_runs(
+        drop_waiting(run, waiting), lines, app_id, pr_number=pr_number, base_ref=base_ref
+    )
     refuse_replanned(runnable, waited)
     refuse_held(repo, lines, app_id, runnable)
     bm.refuse_workload_gaps(runnable, table)

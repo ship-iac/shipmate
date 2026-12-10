@@ -143,7 +143,8 @@ elif [ "$*" = "api --paginate $head/check-runs?filter=all&per_page=100 --jq $FAK
 then
   printf '%s' "$FAKE_REFRESH_CHECKS"
 elif [ "$*" = "api repos/acme/demo/pulls/7" ]; then
-  printf '{"head": {"sha": "%s"}, "draft": false, "state": "open"}\\n' "$FAKE_PULL_HEAD"
+  printf '{"head": {"sha": "%s"}, "draft": false, "state": "open", "base": {"ref": "main"}}\\n' \\
+    "$FAKE_PULL_HEAD"
   exit "$FAKE_PULL_RC"
 elif [ "$1 $2" = "api repos/acme/demo/statuses/$FAKE_SHA" ]; then
   echo '{}'
@@ -212,6 +213,8 @@ def _check_post(slug, cells):
                 # sha256 of b"plan\n", computed once off the tree.
                 "plan_sha256": "1b4025dc7b8d27cf38df85e77b20ed44a00851a2c28b338560560d85deded8e3",
                 "pr": "7",
+                # The first 8 hex of sha256(b"main"), computed once off the tree.
+                "base": "0d6e4079",
                 "cells": cells,
                 "action": "synchronize",
                 "title": "+? ~? -?",
@@ -292,6 +295,7 @@ def _run(
         "MODE": "post",
         "BEHIND": gate_behind,
         "PR": "7",
+        "BASE_REF": "main",
         "DOCTOR_WARNED": "false",
         "UNMANAGED": "false",
         "LOST": "false",
@@ -329,6 +333,7 @@ def _run(
         "${{ inputs.plan-result }}": plan_result,
         "${{ inputs.planned-cells }}": planned_cells,
         "${{ inputs.behind }}": behind,
+        "${{ inputs.base-ref }}": "main",
         "${{ steps.token.outputs.app-slug }}": "shipmate-test",
     }
     hold_env = {k: v for k, v in env.items() if not k.startswith("SHIPMATE_") and k != "GH_TOKEN"}
@@ -695,7 +700,8 @@ def _notice(error):
 
 NOT_SUPERSEDED = "${{ steps.hold.outputs.superseded != 'true' }}"
 NOT_MOVED = (
-    "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' }}"
+    "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
+    "steps.upsert.outputs.result != 'retargeted' }}"
 )
 #: Every step after the hold, by name (or `uses` for the unnamed one), to its whole `if:`.
 LATER_STEP_IFS = {
@@ -714,7 +720,8 @@ LATER_STEP_IFS = {
     GATE: NOT_MOVED,
     "Decide whether to re-run the superseded autoplan": (
         "${{ inputs.on-demand == 'true' && inputs.plan-result == 'success' && "
-        "steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' }}"
+        "steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
+        "steps.upsert.outputs.result != 'retargeted' }}"
     ),
     "Mint the autoplan re-run token": "${{ steps.rerundecide.outputs.run != '' }}",
     "Re-run the superseded autoplan's failed jobs": "${{ steps.rerundecide.outputs.run != '' }}",
@@ -964,7 +971,8 @@ _BEHIND_POST = [
             "head_sha": HEAD_SHA,
             "status": "queued",
             "external_id": (
-                '{"plan_run":"42","pr":"7","cells":1,"action":"synchronize","behind":true}'
+                '{"plan_run":"42","pr":"7","base":"0d6e4079","cells":1,"action":"synchronize",'
+                '"behind":true}'
             ),
             "output": {
                 "title": "Behind main: update the branch",
@@ -1080,6 +1088,31 @@ def test_the_gate_is_not_refreshed_over_a_behind_cell(tmp_path):
     done = _lines(_record(1, "a", RUN_ID, status="completed"))
     codes, calls, _, _ = _run(tmp_path, steps=(GATE,), refresh_checks=done, gate_behind="1")
     assert (codes, calls) == ([0], [USER_READ, STATUSES_LIST, _status_post("pending", "waiting")])
+
+
+@bash_only
+def test_the_final_gate_write_precedes_the_refresh(tmp_path):
+    """A pending gate with nothing queued: the pending write precedes the refresh's listing, so
+    it replaces this run's publish hold, a `retarget` job's included, before the refresh reads
+    the apply checks. Mutation: swap the `post` and `refresh` lines -- the refresh's listing
+    comes first, red."""
+    _write_bodies(tmp_path, "")
+    codes, calls, _, _ = _run(tmp_path, steps=(GATE,))
+    assert (codes, calls) == (
+        [0],
+        [
+            USER_READ,
+            STATUSES_LIST,
+            _status_post("pending", "waiting"),
+            [
+                "api",
+                (
+                    f"repos/acme/demo/commits/{HEAD_SHA}/check-runs"
+                    f"?filter=all&app_id={APP_ID}&per_page=100&page=1"
+                ),
+            ],
+        ],
+    )
 
 
 def test_the_gate_step_reads_the_behind_count():

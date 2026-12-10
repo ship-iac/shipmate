@@ -22,6 +22,7 @@ unlike a queued run's nullable started_at, which could otherwise sort a newer
 queued duplicate below an older completed run).
 """
 
+import hashlib
 import json
 import os
 import posixpath
@@ -42,6 +43,7 @@ from _shipmate import (
     plan_runs_since,
     retried,
     run_annotated,
+    sleep,
     status_text,
 )
 
@@ -440,6 +442,38 @@ def plan_actions(check_run_lines, app_id):
     return {name: record.get("action") for name, record in _newest_records(check_run_lines, app_id)}
 
 
+def base_digest(ref):
+    """The record's `base`: the first 8 lowercase hex characters of the sha256 of base branch
+    name `ref` in UTF-8. The one encoding: pending-checks writes it and every apply reader
+    compares the live base's with it. The ref itself stays out of the record, whose size it would
+    make unbounded."""
+    return hashlib.sha256(ref.encode()).hexdigest()[:8]
+
+
+def base_reason(base, base_ref):
+    """The refusal clause for a record whose `base` (`plan_bases`) is not live base branch
+    `base_ref`'s digest, None when it is: no base recorded, or another base branch's. A pushed
+    commit plans against the live base, so both name that remedy."""
+    if base is None:
+        return "its plan records no base branch; push a commit to re-plan"
+    if base != base_digest(base_ref):
+        return f"planned against a base branch other than {base_ref}; push a commit to re-plan"
+    return None
+
+
+def plan_bases(check_run_lines, app_id):
+    """Map each App-authored apply check name to the `base` its newest record holds when that is
+    8 lowercase hex characters (`base_digest`'s form), else None. A name whose newest check
+    carries no decodable record is absent. Read beside `plan_records`, whose tuple every reader
+    unpacks."""
+    out = {}
+    for name, record in _newest_records(check_run_lines, app_id):
+        base = record.get("base")
+        ok = isinstance(base, str) and re.fullmatch(r"[0-9a-f]{8}", base) is not None
+        out[name] = base if ok else None
+    return out
+
+
 def _newest_records(check_run_lines, app_id):
     """`(name, decoded record)` of each App-authored apply check whose newest run carries one."""
     for name, run in latest_by_name(app_runs(check_run_lines, app_id)).items():
@@ -568,47 +602,65 @@ def autoplan_runs(repo, head, *, run):
 
 
 def newest_autoplan(repo, head, *, run):
-    """The `autoplan_runs` entry with the greatest `id` that did not defer, or None when none
-    is listed. Walking down by id, a run is read past only when it is listed `completed` with
-    conclusion `success`, an older run is listed, and its jobs (`listed_jobs` counted, through
-    `run`), every one at the listed `run_attempt`, are `deferred`: it planned nothing and left
-    the head the older run's plan. Jobs at another attempt are not deferred, as a re-run turned
-    the run live. Retries and raises as `autoplan_runs` does, and raises `ValueError` on an
-    incomplete jobs listing or one `deferred` cannot read."""
+    """The `autoplan_runs` entry with the greatest `id` that routed to the plan path and did not
+    defer, or None when no such run is listed. Walking down by id, each run's jobs are read
+    (`_routed`), the last one included, until that answer: no run below it is read. A run whose
+    jobs read `plan_routed` False is stepped
+    past: an edit run (title or body) and a `closed` run (the release route). A run that reads
+    undetermined after its re-reads is the candidate, as any live run is. A run is read past as
+    deferred only when it is listed `completed` with conclusion `success`, an older run is
+    listed, and its jobs, every one at the listed `run_attempt`, are `deferred`: it planned
+    nothing and left the head the older run's plan. Jobs at another attempt are not deferred, as
+    a re-run turned the run live. When no older run routed, the oldest deferred run read past is
+    returned. Retries and raises as `autoplan_runs` does, and raises `ValueError` when the
+    jobs of a run listed `completed` `success` above the oldest cannot be read, or `deferred`
+    cannot read them; any other ended run whose jobs cannot be read stays the candidate."""
     return _walk(repo, autoplan_runs(repo, head, run=run), run)
 
 
 def _walk(repo, runs, run):
     runs = sorted(runs, key=lambda listed: listed["id"], reverse=True)
-    for listed in runs[:-1]:
-        if not _deferred_run(repo, listed, run):
+    passed = None
+    for listed in runs:
+        routed, jobs = _routed(repo, listed, run, older=listed is not runs[-1])
+        if routed is False:
+            continue
+        if listed is runs[-1] or not _deferred_run(listed, jobs):
             return listed
-    return runs[-1] if runs else None
+        passed = listed
+    return passed
 
 
 def auto_source(repo, head, *, run):
     """`(plan, authorizer)` of an auto apply of `head` from one `autoplan_runs` listing, each a
-    listed run object, or `(None, None)` when none is listed. With `T` the greatest id, the
-    authorizer is `T` and the plan is `newest_autoplan`'s walk over the older runs when `T` is a
-    ready-for-review run that deferred to that plan: an older run is listed, `T`'s `status` is a
-    str, `T` is `completed` `success` or not yet `completed`, its jobs at its listed
-    `run_attempt` are `deferred`, and the plan is a `completed` `success` run of `T`'s
-    `head_sha` with a lower id. Otherwise both are `T`. A run still running when read is the
-    deferring run still dispatching when its own auto apply reads it, and its jobs are not
-    cached; one that lists no job yet is not deferred, and one whose jobs listing is incomplete
-    raises.
+    listed run object, or `(None, None)` when no listed run routed to the plan path. Runs whose
+    jobs read `plan_routed` False (`_routed`; an edit or a `closed` run) are dropped first, so
+    neither the plan nor the authorizer is a run that did not route. With `T` the greatest
+    remaining id, the authorizer is `T` and the plan is `newest_autoplan`'s walk over the older
+    runs when `T` is a ready-for-review run that deferred to that plan: an older run is listed,
+    `T`'s `status` is a str, `T` is `completed` `success` or not yet `completed`, its jobs at
+    its listed `run_attempt` are `deferred`, and the plan is a `completed` `success` run of
+    `T`'s `head_sha` with a lower id. Otherwise both are `T`. A `T` that reads undetermined
+    after its re-reads takes the same path. A run still running when read is the deferring run
+    still dispatching when its own auto apply reads it, and its jobs are not cached; one that
+    lists no job yet is not deferred, and one whose jobs listing is incomplete raises.
     Retries and raises as `newest_autoplan` does."""
     runs = sorted(autoplan_runs(repo, head, run=run), key=lambda listed: listed["id"], reverse=True)
-    if not runs:
+    for top in runs:
+        routed, jobs = _routed(repo, top, run, older=top is not runs[-1])
+        if routed is not False:
+            break
+    else:
         return None, None
-    top, rest = runs[0], runs[1:]
+    rest = [listed for listed in runs if listed["id"] < top["id"]]
     status = top.get("status")
     live = isinstance(status, str) and status != "completed"
-    if not rest or not _deferred_run(repo, top, run, live=live):
+    if not rest or not _deferred_run(top, jobs, live=live):
         return top, top
     plan = _walk(repo, rest, run)
     if (
-        plan["head_sha"] != top["head_sha"]
+        plan is None
+        or plan["head_sha"] != top["head_sha"]
         or plan["id"] >= top["id"]
         or (plan.get("status"), plan.get("conclusion")) != ("completed", "success")
     ):
@@ -616,26 +668,77 @@ def auto_source(repo, head, *, run):
     return plan, top
 
 
-def _deferred_run(repo, listed, run, *, live=False):
+def _deferred_run(listed, jobs, *, live=False):
+    """Whether listed run `listed` deferred, from `jobs`, the listing `_routed` read for its
+    route in the same decision (a run reaches here only once it did not read False there, and
+    an undetermined live run's `jobs` may be None). Reads nothing itself; raises `ValueError`
+    when a run that may have deferred has no complete listing."""
     ended = (listed.get("status"), listed.get("conclusion")) == ("completed", "success")
     if not ended and not live:
         return False
-    # An ended attempt's jobs do not change, so one read per attempt serves the process.
+    # A live run that lists no job yet has not deferred; a short listing may hide `defer`.
+    if jobs == [] and not ended:
+        return False
+    if not jobs:
+        raise ValueError(f"the jobs of autoplan run {listed['id']} could not be listed")
+    # Jobs at another attempt are a lagging read or a re-run: not deferred, and read again.
+    if not all(j.get("run_attempt") == listed.get("run_attempt") for j in jobs):
+        return False
+    return deferred(jobs)
+
+
+#: Reads of a run whose route is not listed yet, `ROUTE_GAP` seconds apart. Edit and `closed`
+#: runs listed every route row within 5.6 s of their first listing (probed 2026-12-10); the
+#: reads span twice a 10 s bound.
+ROUTE_READS = 5
+ROUTE_GAP = 5
+
+
+def _routed(repo, listed, run, *, older=True):
+    """`(plan_routed, jobs)` of listed run `listed`: its jobs (`listed_jobs` counted, through
+    `run`) and whether they show it routed to the plan path. A run not listed `completed` is
+    live. A listing `plan_routed` reads undetermined, or an ended run's listing with neither a
+    `shipmate / plan` row nor a `CALLER_PREFIX` row, is read again, up to `ROUTE_READS` reads
+    `ROUTE_GAP` seconds apart: route rows appear over seconds, after the run is listed and even
+    after it ended. An ended run's empty listing (cancelled before any job) is read once and
+    reads True. Past the bound a live run stays None and an ended one True. A live run whose
+    jobs cannot be listed reads `(None, None)`. An ended one raises `ValueError` when it is
+    listed `completed` `success` and `older` (a run is listed below it), the runs whose jobs
+    every reader read before routes were read; any other reads `(True, None)`, a candidate,
+    as those readers returned it unread. An ended run's
+    listing, every job at the listed `run_attempt`, is read once per process, settled or past
+    the bound: its answer is then fixed."""
+    live = listed.get("status") != "completed"
     key = (repo, listed["id"], listed.get("run_attempt"))
-    if key not in deferred_runs:
+    if not live and key in deferred_runs:
+        return plan_routed(deferred_runs[key], live=False), deferred_runs[key]
+    jobs = None
+    for read in range(ROUTE_READS):
+        if read:
+            sleep(ROUTE_GAP)
         jobs = listed_jobs(repo, listed["id"], run, counted=True)
-        # A live run that lists no job yet has not deferred; a short listing may hide `defer`.
-        if jobs == [] and not ended:
-            return False
-        if not jobs:
-            raise ValueError(f"the jobs of autoplan run {listed['id']} could not be listed")
-        # Jobs at another attempt are a lagging read or a re-run: not deferred, and read again.
-        if not all(j.get("run_attempt") == listed.get("run_attempt") for j in jobs):
-            return False
-        if not ended:
-            return deferred(jobs)
-        deferred_runs[key] = deferred(jobs)
-    return deferred_runs[key]
+        if jobs is None and not live:
+            return _unlisted(listed, older)
+        if jobs is not None and not _unsettled(jobs, live):
+            break
+    if jobs is None:
+        return None, None
+    attempt = all(j.get("run_attempt") == listed.get("run_attempt") for j in jobs)
+    if not live and attempt:
+        deferred_runs[key] = jobs
+    return plan_routed(jobs, live=live), jobs
+
+
+def _unlisted(listed, older):
+    if older and listed.get("conclusion") == "success":
+        raise ValueError(f"the jobs of autoplan run {listed['id']} could not be listed")
+    return True, None
+
+
+def _unsettled(jobs, live):
+    return plan_routed(jobs, live=True) is None and (
+        live or (jobs and all(j.get("name") != ENTRY_JOB + " / plan" for j in jobs))
+    )
 
 
 #: Why a run whose jobs are `outside_entry` cannot be read, after the words naming them.
@@ -657,6 +760,30 @@ def outside_entry(jobs):
 def _refuse_outside_entry(jobs):
     if outside_entry(jobs):
         raise ValueError(f"the run's jobs {OUTSIDE_ENTRY}")
+
+
+def plan_routed(jobs, *, live):
+    """Whether a run routed to the plan path, from `jobs`, a complete, counted jobs listing
+    (`_shipmate.listed_jobs(..., counted=True)`). False when no job name starts with
+    `CALLER_PREFIX` and exactly one job is named `ENTRY_JOB + " / plan"`, `completed` with
+    conclusion `skipped`: an edit run (title or body) and a `closed` run (the release route)
+    list this. True when a job name starts with `CALLER_PREFIX`, the listing is
+    `outside_entry`, or the run has ended (`live` false) with any other shape, such as an empty
+    listing or a `shipmate / plan` row cancelled with its run: the run stays a candidate, and a
+    reader that goes on to `planned` or `deferred` refuses an `outside_entry` listing there.
+    None, undetermined, for a live run with any other shape: its route rows may not be listed
+    yet. Never raises, and reads no `run_attempt`: the route is the event's, the same on every
+    attempt."""
+    if outside_entry(jobs) or any(str(j.get("name")).startswith(CALLER_PREFIX) for j in jobs):
+        return True
+    rows = [
+        (j.get("status"), j.get("conclusion"))
+        for j in jobs
+        if j.get("name") == ENTRY_JOB + " / plan"
+    ]
+    if rows == [("completed", "skipped")]:
+        return False
+    return None if live else True
 
 
 def planned(jobs):

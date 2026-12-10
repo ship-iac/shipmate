@@ -5,6 +5,7 @@ Every gh call goes through a stub `run` keyed on the whole argv, which answers a
 """
 
 import json
+import pathlib
 
 import _shipmate
 import pytest
@@ -60,7 +61,16 @@ def run_read(rid):
 
 
 def happy_calls(rid=9):
-    return [AUTOPLANS, *DISPATCH, jobs_read(rid), artifacts_read(rid), run_read(rid)]
+    """Every read of a re-run of autoplan `rid`: its jobs are read once for its route
+    (`apply-gate._routed`) and once for the re-run bound."""
+    return [
+        AUTOPLANS,
+        jobs_read(rid),
+        *DISPATCH,
+        jobs_read(rid),
+        artifacts_read(rid),
+        run_read(rid),
+    ]
 
 
 def job(name, conclusion, attempt=1):
@@ -217,8 +227,38 @@ def test_a_deferred_newest_autoplan_yields_to_the_older_run(slept, monkeypatch, 
     assert (cli("decide"), capsys.readouterr(), calls, slept) == (
         0,
         ("9\n", ""),
-        [AUTOPLANS, jobs_read(12), *DISPATCH, jobs_read(9), artifacts_read(9), run_read(9)],
+        [
+            AUTOPLANS,
+            jobs_read(12),
+            jobs_read(9),
+            *DISPATCH,
+            jobs_read(9),
+            artifacts_read(9),
+            run_read(9),
+        ],
         [],
+    )
+
+
+def _edit_jobs():
+    """The jobs of edit run 48511812657, `fixtures/jobs-router-edit-48511812657.json` (provenance
+    in `test_apply_gate._ROUTES`)."""
+    path = pathlib.Path(__file__).parent / "fixtures" / "jobs-router-edit-48511812657.json"
+    return json.loads(path.read_text(encoding="utf-8"))["jobs"]
+
+
+def test_an_edit_run_above_the_autoplan_is_not_the_one_judged(slept, monkeypatch, capsys):
+    """Run 12 is a title edit that routed nowhere, so run 9 is re-run. Mutation: drop the
+    step-past from `_walk` (run 12 is judged and `did not plan`)."""
+    calls = stub(
+        monkeypatch,
+        autoplans=[autoplan(9), autoplan(12, conclusion="skipped")],
+        jobs={9: JOBS, 12: _edit_jobs()},
+    )
+    assert (cli("decide"), capsys.readouterr(), calls) == (
+        0,
+        ("9\n", ""),
+        [AUTOPLANS, jobs_read(12), *happy_calls()[1:]],
     )
 
 
@@ -244,13 +284,13 @@ def test_the_deferred_run_read_is_not_retried(slept, monkeypatch, capsys):
 
 
 def test_an_unfinished_newest_autoplan_is_not_re_run(slept, monkeypatch, capsys):
-    """Its jobs listing would be partial. Mutation: delete the status check -- the jobs are read
-    and the run id prints."""
+    """Its jobs listing would be partial; they are read once, for its route. Mutation: delete the
+    status check -- the jobs are read again and the run id prints."""
     calls = stub(monkeypatch, autoplans=[autoplan(status="in_progress", conclusion=None)])
     assert (cli("decide"), capsys.readouterr(), calls) == (
         0,
         ("", notice("autoplan run 9 is in progress")),
-        [AUTOPLANS],
+        [AUTOPLANS, jobs_read(9)],
     )
 
 
@@ -266,7 +306,7 @@ def test_another_live_plan_run_of_the_pull_request_blocks(slept, monkeypatch, ca
                 "shipmate plan run 30 of pull request #7 is queued, and a re-run would replace it"
             ),
         ),
-        [AUTOPLANS, *DISPATCH],
+        [AUTOPLANS, jobs_read(9), *DISPATCH],
     )
 
 
@@ -312,11 +352,11 @@ def test_an_incomplete_live_plan_listing_blocks(
     assert (cli("decide"), capsys.readouterr(), calls) == (
         0,
         ("", warning + _INCOMPLETE),
-        [AUTOPLANS, *DISPATCH],
+        [AUTOPLANS, jobs_read(9), *DISPATCH],
     )
 
 
-_UP_TO_JOBS = [AUTOPLANS, *DISPATCH, jobs_read(9)]
+_UP_TO_JOBS = [AUTOPLANS, jobs_read(9), *DISPATCH, jobs_read(9)]
 
 
 @pytest.mark.parametrize(
@@ -537,45 +577,73 @@ _TRANSIENT = "command failed (1): gh api x\nHTTP 502"
 _TRANSIENT_WARNING = "::warning::command failed (1): gh api x | HTTP 502\n"
 
 
+def test_row_4_s_failed_jobs_read_prints_its_notice(slept, monkeypatch, capsys):
+    """Run 9's route read and row 4's read both fail. Mutation: drop row 4's jobs read (the run
+    id prints)."""
+    calls = stub(monkeypatch)
+    inner, left = ra.run, [2]
+
+    def run(args):
+        if args == jobs_read(9) and left[0]:
+            left[0] -= 1
+            calls.append(args)
+            raise SystemExit(_TRANSIENT)
+        return inner(args)
+
+    monkeypatch.setattr(ra, "run", run)
+    assert (cli("decide"), capsys.readouterr(), calls) == (
+        0,
+        (
+            "",
+            _TRANSIENT_WARNING * 2
+            + notice("a read failed: the jobs of autoplan run 9 could not be listed"),
+        ),
+        [AUTOPLANS, jobs_read(9), *DISPATCH, jobs_read(9)],
+    )
+
+
 @pytest.mark.parametrize(
-    ("site", "stderr", "calls"),
+    ("site", "out", "stderr", "calls"),
     [
         pytest.param(
             AUTOPLANS,
+            "",
             notice("a read failed: command failed (1): gh api x | HTTP 502"),
             [AUTOPLANS],
             id="autoplans",
         ),
         pytest.param(
-            DISPATCH[0], _TRANSIENT_WARNING + _INCOMPLETE, [AUTOPLANS, *DISPATCH], id="live"
+            DISPATCH[0],
+            "",
+            _TRANSIENT_WARNING + _INCOMPLETE,
+            [AUTOPLANS, jobs_read(9), *DISPATCH],
+            id="live",
         ),
-        pytest.param(
-            jobs_read(9),
-            _TRANSIENT_WARNING
-            + notice("a read failed: the jobs of autoplan run 9 could not be listed"),
-            _UP_TO_JOBS,
-            id="jobs",
-        ),
+        pytest.param(jobs_read(9), "9\n", _TRANSIENT_WARNING, happy_calls(), id="route-jobs"),
         pytest.param(
             artifacts_read(9),
+            "",
             _TRANSIENT_WARNING + notice("the artifacts of autoplan run 9 could not be listed"),
             _UP_TO_ARTIFACTS,
             id="artifacts",
         ),
         pytest.param(
             run_read(9),
+            "",
             notice("a read failed: command failed (1): gh api x | HTTP 502"),
             [*_UP_TO_ARTIFACTS, run_read(9)],
             id="autoplan-run",
         ),
     ],
 )
-def test_decide_retries_no_read(slept, monkeypatch, capsys, site, stderr, calls):
-    """The summary holds the head's gate-writer group, so a read fails once into a notice.
-    Mutation: drop `with no_retries()` from `main` -- every case reads its site twice after a
-    sleep and prints the run id."""
+def test_decide_retries_no_read(slept, monkeypatch, capsys, site, out, stderr, calls):
+    """The summary holds the head's gate-writer group, so a read fails once into a notice. The
+    route read of lone run 9 failing leaves it the candidate, as the walk never read it before
+    routes were read, and row 4 reads its jobs again. Mutations: drop `with no_retries()` from
+    `main` -- every other case reads its site twice after a sleep and prints the run id; raise
+    on every ended run's failed read -- route-jobs prints a notice and no run id."""
     got = stub(monkeypatch, fail=[(site, SystemExit(_TRANSIENT))])
-    assert (cli("decide"), capsys.readouterr(), got, slept) == (0, ("", stderr), calls, [])
+    assert (cli("decide"), capsys.readouterr(), got, slept) == (0, (out, stderr), calls, [])
 
 
 def test_an_empty_head_sha_exits_1_before_any_call(slept, monkeypatch, capsys):

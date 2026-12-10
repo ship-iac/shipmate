@@ -83,8 +83,8 @@ its CI configuration.
 
 ## The plan path
 
-Opening, reopening, updating or marking ready a pull request that is not a
-draft, or a `shipmate plan` comment, plans the changed stacks, one cell per
+Opening, reopening, updating, retargeting or marking ready a pull request that
+is not a draft, or a `shipmate plan` comment, plans the changed stacks, one cell per
 stack × environment, and each cell is its own `shipmate / plan / <env> / <stack>`
 check. The shape is the same across repo layouts and across repositories.
 What differs per layout is which identity variables a cell's job environment

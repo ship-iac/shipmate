@@ -50,6 +50,7 @@ UNTRUSTED_PLAN_JOBS = ("facts", "draft", "detect", "plan")
 #: Every job in plan.yml that references the App key, hand-written.
 PLAN_KEY_HOLDERS = (
     "claim",
+    "retarget",
     "progress",
     "defer",
     "defer-auto",
@@ -219,6 +220,7 @@ ENGINE_BOUND_JOBS = {
     ("deploy.yml", "replan"),
     ("drift.yml", "issues"),
     ("plan.yml", "claim"),
+    ("plan.yml", "retarget"),
     ("plan.yml", "defer"),
     ("plan.yml", "defer-auto"),
     ("plan.yml", "summary"),

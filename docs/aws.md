@@ -264,7 +264,7 @@ A consumer calls two engine workflows, each with a `runs_on:` input:
 `entry.yml` requires it, and `drift.yml` defaults it to `ubuntu-26.04-arm`,
 the label both published fences pass. GitHub publishes no
 `ubuntu-latest`-style alias for arm64, so that label is pinned. The input sets the runner of every
-engine job but eighteen:
+engine job but nineteen:
 
 - `plan.yml`: `detect`, `plan` and `summary`.
 - `drift.yml`: `detect`, `drift` and `issues`.
@@ -277,8 +277,8 @@ engine job but eighteen:
 - `comment-ops.yml`: `ops`.
 - `release.yml`: `release`.
 
-The input does not reach eighteen jobs, which run on `ubuntu-slim` and run neither
-`tofu` nor `terramate`: `claim`, `facts`, `draft`, `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` in
+The input does not reach nineteen jobs, which run on `ubuntu-slim` and run neither
+`tofu` nor `terramate`: `claim`, `facts`, `draft`, `retarget`, `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` in
 `plan.yml`; `guard`,
 `queue` and `outcome` in `apply.yml`; `review`, `waiters` and `summary` in `apply-run.yml`; `summary` in `deploy.yml`;
 `complete` in `stage.yml`; and

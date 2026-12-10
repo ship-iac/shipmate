@@ -6,6 +6,7 @@ from typing import Any
 import pytest
 from _detect_fixtures import (
     APP_ID,
+    BASE_REFUSALS,
     HELD_CASES,
     HOLDER,
     PR_NUMBER,
@@ -87,6 +88,14 @@ def _listed(entry):
     return json.dumps(listed_autoplan(int(RUN), HEAD, **keys))
 
 
+def _listed_id(entry):
+    """The run id of `_listed(entry)`, or None for a line that is not a JSON object with one."""
+    try:
+        return json.loads(_listed(entry)).get("id")
+    except (ValueError, AttributeError):
+        return None
+
+
 def _answer(body):
     if isinstance(body, BaseException):
         raise body
@@ -104,9 +113,10 @@ def _github(
     checks, listing, permission, pulls, calls, argv, tip=BASE, plans=(), jobs=None, runs=()
 ):
     """A `gh api` double answering each read `_run_auto` documents by its path prefix, or by
-    its whole path from `runs`, `(path, body)` pairs; any other read, a single-run
-    `actions/runs/<id>` read among them, fails the test."""
-    jobs = jobs or {}
+    its whole path from `runs`, `(path, body)` pairs. Each run of `listing` has its jobs read
+    for its route, answered with `plan_jobs` unless `jobs` maps it. Any other read, a jobs read
+    of an unlisted run or a single-run `actions/runs/<id>` read among them, fails the test."""
+    jobs = {i: plan_jobs(i) for i in map(_listed_id, listing) if i is not None} | (jobs or {})
     exact = dict(runs)
     answers = [
         (
@@ -594,6 +604,15 @@ def test_a_fork_head_refuses(tmp_path, monkeypatch):
         "::error::this pull request's head is in `fork/r`; shipmate applies and unlocks only "
         "branches of this repository."
     )
+
+
+@pytest.mark.parametrize(("base", "refusal"), BASE_REFUSALS)
+def test_a_plan_made_against_another_base_branch_refuses(tmp_path, monkeypatch, base, refusal):
+    """The pull request's base is `main` (`PULL_OK`). Mutation: drop the base compare in
+    `with_plan_runs` -- dev-eu applies, red. Mutation: return `("", tip)` from `wait_mergeable`
+    -- other names no branch, red."""
+    code = _refusal(tmp_path, monkeypatch, checks=[_check("stacks/app", "dev-eu", base=base)])
+    assert code == f"::error::apply refused: stacks/app / dev-eu: {refusal}"
 
 
 def test_the_base_tip_is_the_branch_refs_not_the_pull_requests_base_sha(tmp_path, monkeypatch):

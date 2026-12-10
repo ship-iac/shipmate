@@ -460,6 +460,7 @@ def _run_main(
     runs=None,
     attempt="1",
     checks_total=None,
+    changed=frozenset(),
 ):
     """main() over the merged pull request's head, with every GitHub and Terramate call
     stubbed. Without `pull_reads`, `_merged_head` is stubbed rather than fed, so the only `gh api`
@@ -494,6 +495,9 @@ def _run_main(
 
     `checks` must carry distinct ids, as GitHub's do; `_listing_answer` serves them unchanged,
     under `checks_total`.
+
+    `changed`, a set of stacks or a double, answers `build-matrix.config_changed_stacks`, which
+    would otherwise reach real git.
 
     Returns the parsed GITHUB_OUTPUT."""
     out = tmp_path / "out.txt"
@@ -534,6 +538,8 @@ def _run_main(
         )
 
     _stub_merged_head(monkeypatch, pull_reads, (head, pr_number), _run)
+    compare = changed if callable(changed) else lambda head, merge, pr_number: set(changed)
+    monkeypatch.setattr(dd.bm, "config_changed_stacks", compare)
     # `compute_cells` returns (env->workloads map, rows, tree names, unmanaged stacks, reported
     # unmanaged stacks); a double returning fewer unpacks into the wrong names and fails somewhere
     # unrelated.
@@ -2936,3 +2942,100 @@ def test_main_keeps_a_chain_in_one_lane(tmp_path, monkeypatch):
         deps={"stacks/a": set(), "stacks/b": {"stacks/a"}},
     )
     assert [lane["keys"] for lane in json.loads(parsed["lanes"])] == [["L0-W0", "L0-W1"]]
+
+
+#: `refuse_merged_config`'s refusal of `stacks/app` and `stacks/web`, hand-written.
+_MERGED_REFUSAL = (
+    "::error::deploy aborted: stacks/app / dev-eu, stacks/web / dev-eu: the merged "
+    f"configuration differs from the reviewed head {HEAD} (the base changed these stacks). This "
+    "deploy applies nothing, so these other cells of this merge are not applied either: "
+    "stacks/db / dev-eu. " + _BEHIND_REMEDY
+)
+
+
+def test_main_skips_the_compare_with_no_cell(tmp_path, monkeypatch):
+    """A deploy with no cell runs no compare: no fetch, worktree or listing, and no refusal.
+
+    Mutation: drop the no-cell skip -- the compare runs, red."""
+
+    def compare(head, merge, pr_number):
+        raise AssertionError("compare ran")
+
+    parsed = _run_main(tmp_path, monkeypatch, cells=[], checks=[], changed=compare)
+    assert parsed["empty"] == "true"
+
+
+def _completed(check, **kw):
+    return {**check, "status": "completed", "conclusion": "success", **kw}
+
+
+def test_main_compares_the_merged_tree_before_the_check_listing(tmp_path, monkeypatch):
+    """The compare gets the head, the merge and the pull request number, and runs before the
+    check-run listing that `pending` is read from.
+
+    Mutation: call `config_changed_stacks` after `filter_pending` -- the listing already read,
+    red."""
+    urls, calls = [], []
+
+    def compare(head, merge, pr_number):
+        calls.append((head, merge, pr_number, list(urls)))
+        return set()
+
+    _run_main(
+        tmp_path,
+        monkeypatch,
+        cells=[_cell("stacks/app")],
+        checks=[_apply_check("stacks/app", cells=1)],
+        urls=urls,
+        changed=compare,
+    )
+    assert calls == [(HEAD, "merge123", "7", [])]
+
+
+def test_main_refuses_completed_and_pending_cells_whose_merged_config_differs(
+    tmp_path, monkeypatch
+):
+    """`stacks/app`'s check completed `success` before merge and `stacks/web`'s is pending,
+    both planned on the old base; the base also changed both stacks. The deploy refuses naming
+    both and the other pending cell, and writes no wave.
+
+    Mutation: drop the `refuse_merged_config` call -- no refusal, red.
+    Mutation: refuse over `pending` instead of `cells` -- `stacks/app` not named, red.
+    Mutation: always say "this stack" -- red."""
+    with pytest.raises(SystemExit) as exc:
+        _run_main(
+            tmp_path,
+            monkeypatch,
+            cells=[_cell("stacks/app"), _cell("stacks/web"), _cell("stacks/db")],
+            checks=[
+                _completed(_apply_check("stacks/app", cells=3, id=1)),
+                _apply_check("stacks/web", cells=3, id=2),
+                _apply_check("stacks/db", cells=3, id=3),
+            ],
+            changed={"stacks/app", "stacks/web"},
+        )
+    assert str(exc.value) == _MERGED_REFUSAL
+    assert github_outputs(tmp_path / "out.txt") == {
+        "head_sha": HEAD,
+        "pr_number": "7",
+        "push": '{"stacks": ["stacks/app", "stacks/db", "stacks/web"], "outside": true}',
+    }
+
+
+def test_main_refuses_a_legacy_completed_check_with_no_record(tmp_path, monkeypatch):
+    """A completed check carrying no plan-run record still refuses when its stack's merged
+    configuration differs.
+
+    Mutation: refuse over `pending` instead of `cells` -- no refusal, red."""
+    with pytest.raises(SystemExit) as exc:
+        _run_main(
+            tmp_path,
+            monkeypatch,
+            cells=[_cell("stacks/app")],
+            checks=[_completed(_apply_check("stacks/app", cells=1), external_id="")],
+            changed={"stacks/app"},
+        )
+    assert str(exc.value) == (
+        "::error::deploy aborted: stacks/app / dev-eu: the merged configuration differs from "
+        f"the reviewed head {HEAD} (the base changed this stack). " + _BEHIND_REMEDY
+    )

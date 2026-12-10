@@ -8,6 +8,7 @@ import types
 import pytest
 from _detect_fixtures import (
     APP_ID,
+    BASE_REFUSALS,
     BASE_TIP,
     GH_FAILED,
     HEAD,
@@ -123,7 +124,7 @@ def test_each_cell_carries_the_plan_run_and_digest_its_own_check_names():
     lines = _lines(
         _APP_CHECK, _apply_check("stacks/dns", plan_run="222", plan_sha256="b" * 64, cells=1)
     )
-    out = ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER)
+    out = ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert out == [
         {
             "stack": "stacks/app",
@@ -152,6 +153,7 @@ def test_a_cell_with_a_plan_run_but_no_digest_refuses_with_its_own_message():
             ),
             APP_ID,
             pr_number=PR_NUMBER,
+            base_ref="main",
         )
     assert str(exc_info.value) == (
         "::error::apply aborted: no plan-text digest recorded for shipmate / apply / dev-eu / "
@@ -169,7 +171,9 @@ def test_a_cell_whose_check_names_no_plan_run_refuses():
     # missing-run one: a cell with no check at all is not a cell whose digest went missing.
     # Mutation: raise the missing-digest refusal before the missing-run one -- red.
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS, _lines(_APP_CHECK), APP_ID, pr_number=PR_NUMBER)
+        ad.with_plan_runs(
+            _TWO_CELLS, _lines(_APP_CHECK), APP_ID, pr_number=PR_NUMBER, base_ref="main"
+        )
     assert str(exc_info.value) == (
         "::error::apply aborted: no plan run recorded for shipmate / apply / dev-eu / stacks/dns: "
         "the apply check names no plan run to apply from (post-merge, the cell may have no apply "
@@ -1065,7 +1069,7 @@ def test_a_record_for_another_or_no_pull_request_refuses_naming_each():
         _apply_check("stacks/dns", plan_run="42", pr=None, cells=2),
     )
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number="8")
+        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number="8", base_ref="main")
     assert str(exc_info.value) == foreign_message(
         "shipmate / apply / dev-eu / stacks/app (plan run 41, pull request #7), "
         "shipmate / apply / dev-eu / stacks/dns (plan run 42, records no pull request)"
@@ -1077,7 +1081,7 @@ def test_a_record_with_no_plan_run_refuses_before_its_pull_request_is_compared()
     one does. Mutation: raise the foreign-record refusal before the missing-run one -- red."""
     lines = _lines(_apply_check("stacks/app", plan_run=None, pr="7", cells=1))
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number="8")
+        ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number="8", base_ref="main")
     assert str(exc_info.value) == (
         "::error::apply aborted: no plan run recorded for shipmate / apply / dev-eu / stacks/app: "
         "the apply check names no plan run to apply from (post-merge, the cell may have no apply "
@@ -1101,6 +1105,46 @@ def test_no_pull_request_number_never_compares_a_record():
     ]
 
 
+@pytest.mark.parametrize(("base", "refusal"), BASE_REFUSALS)
+def test_a_plan_made_against_another_base_branch_refuses(base, refusal):
+    """`stacks/app` records the live base `main`'s digest, `stacks/dns` `base`. Mutation: drop the
+    base compare in `with_plan_runs` -- both rows apply, red. Mutation: read a missing base as a
+    match -- none, red."""
+    lines = _lines(
+        _apply_check("stacks/app", cells=2), _apply_check("stacks/dns", cells=2, base=base)
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
+    assert str(exc_info.value) == f"::error::apply refused: stacks/dns / dev-eu: {refusal}"
+
+
+def test_a_pull_request_with_no_base_ref_refuses():
+    """A pre-merge caller that read no base branch refuses rather than skip the check. Mutation:
+    drop the None refusal in `refuse_other_base` -- the digest of None raises an
+    `AttributeError`, red."""
+    lines = _lines(_apply_check("stacks/app", cells=1))
+    with pytest.raises(SystemExit) as exc_info:
+        ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number=PR_NUMBER)
+    assert str(exc_info.value) == (
+        "::error::apply refused: no base branch was read for the pull request, so no plan record "
+        "can be checked against it"
+    )
+
+
+def test_deploy_never_reads_a_base():
+    """Deploy passes no pull request and no base: a record with no base applies. Mutation: compare
+    the base whatever `pr_number` is -- red."""
+    lines = _lines(_apply_check("stacks/app", cells=1, base=None))
+    assert ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number=None) == [
+        {
+            "stack": "stacks/app",
+            "environment": "dev-eu",
+            "plan_run_id": "123456",
+            "plan_sha256": PLAN_SHA,
+        }
+    ]
+
+
 @pytest.mark.parametrize(("recorded", "dispatched"), [("18", "8"), ("1", "18"), ("7", "8")])
 def test_a_pull_request_number_is_compared_whole(recorded, dispatched):
     """One number a substring of the other still refuses. Mutations: `pr_number not in pr`
@@ -1111,6 +1155,7 @@ def test_a_pull_request_number_is_compared_whole(recorded, dispatched):
             _lines(_apply_check("stacks/app", pr=recorded, cells=1)),
             APP_ID,
             pr_number=dispatched,
+            base_ref="main",
         )
 
 
@@ -1125,7 +1170,7 @@ def test_a_run_that_published_part_of_its_checks_refuses():
     `all(...)` test in `refuse_incomplete`) -- red."""
     lines = _lines(_apply_check("stacks/app", plan_run="42", cells=2))
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number=PR_NUMBER)
+        ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert str(exc_info.value) == partial_message(
         f"plan run 42 published 1 apply check for 2 planned cells, holding back {_APP}",
         rerun=True,
@@ -1139,7 +1184,7 @@ def test_a_run_whose_records_declare_no_count_refuses():
     the `all(...)` test in `refuse_incomplete`) -- red."""
     lines = _lines(_apply_check("stacks/app", plan_run="42", cells=None))
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number=PR_NUMBER)
+        ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert str(exc_info.value) == partial_message(
         f"plan run 42 records no planned cell count on its apply checks, holding back {_APP}",
         rerun=False,
@@ -1156,7 +1201,7 @@ def test_a_run_whose_records_disagree_on_the_count_refuses():
         _apply_check("stacks/dns", plan_run="42", cells=4, id=2),
     )
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER)
+        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert str(exc_info.value) == partial_message(
         "plan run 42 records disagreeing planned cell counts (3, 4) on its apply checks, "
         f"holding back {_APP}, {_DNS}",
@@ -1175,7 +1220,7 @@ def test_a_run_with_one_uncounted_record_names_its_count_mismatch_too():
         _apply_check("stacks/dns", plan_run="42", cells=None, id=2),
     )
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER)
+        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert str(exc_info.value) == partial_message(
         "plan run 42 records no planned cell count on some of its apply checks and published "
         f"2 apply checks for 3 planned cells, holding back {_APP}, {_DNS}",
@@ -1192,7 +1237,7 @@ def test_a_run_with_one_uncounted_record_names_its_disagreeing_counts_too():
         _apply_check("stacks/c", plan_run="42", cells=None, id=3),
     )
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER)
+        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert str(exc_info.value) == partial_message(
         "plan run 42 records no planned cell count on some of its apply checks and records "
         f"disagreeing planned cell counts (3, 4) on its apply checks, holding back {_APP}, {_DNS}",
@@ -1210,7 +1255,7 @@ def test_a_run_with_one_uncounted_record_and_a_matching_count_names_only_the_unc
         _apply_check("stacks/dns", plan_run="42", cells=None, id=2),
     )
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER)
+        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert str(exc_info.value) == partial_message(
         "plan run 42 records no planned cell count on some of its apply checks, "
         f"holding back {_APP}, {_DNS}",
@@ -1229,7 +1274,7 @@ def test_two_incomplete_runs_are_named_in_the_plural():
         _apply_check("stacks/c", plan_run="42", cells=1, id=3),
     )
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER)
+        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert str(exc_info.value) == partial_message(
         f"plan run 41 published 1 apply check for 2 planned cells, holding back {_APP}; "
         f"plan run 42 published 2 apply checks for 1 planned cell, holding back {_DNS}",
@@ -1244,7 +1289,7 @@ def test_another_pull_requests_record_refuses_before_an_incomplete_run():
     the partial-run message speaks first, red."""
     lines = _lines(_apply_check("stacks/app", plan_run="42", pr="7", cells=2))
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number=PR_NUMBER)
+        ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert str(exc_info.value) == foreign_message(f"{_APP} (plan run 42, pull request #7)")
 
 
@@ -1262,7 +1307,7 @@ def test_a_same_head_re_plan_that_drops_a_cell_does_not_deadlock():
         _apply_check("stacks/dns", plan_run="42", cells=2, id=5),
     )
     cells = [*_TWO_CELLS, {"stack": "stacks/c", "environment": "dev-eu"}]
-    assert ad.with_plan_runs(cells, lines, APP_ID, pr_number=PR_NUMBER) == [
+    assert ad.with_plan_runs(cells, lines, APP_ID, pr_number=PR_NUMBER, base_ref="main") == [
         {
             "stack": "stacks/app",
             "environment": "dev-eu",
@@ -1290,7 +1335,7 @@ def test_a_missing_plan_run_refuses_before_an_incomplete_one():
     speaks first, red."""
     lines = _lines(_apply_check("stacks/dns", plan_run="42", cells=2))
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER)
+        ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert str(exc_info.value) == (
         f"::error::apply aborted: no plan run recorded for {_APP}: the apply check names no "
         "plan run to apply from (post-merge, the cell may have no apply check at all), so the "
@@ -1319,7 +1364,7 @@ def test_a_newer_incomplete_run_refuses_a_cell_of_an_older_complete_one():
         ),
     )
     with pytest.raises(SystemExit) as exc_info:
-        ad.with_plan_runs(_TWO_CELLS[1:], lines, APP_ID, pr_number=PR_NUMBER)
+        ad.with_plan_runs(_TWO_CELLS[1:], lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert str(exc_info.value) == partial_message(
         f"plan run 10 published 1 apply check for 2 planned cells, holding back {_DNS}",
         rerun=True,
@@ -1331,14 +1376,15 @@ def test_no_cell_to_apply_never_reads_the_counts():
     nothing refuses. Mutation: call `refuse_incomplete` with no cell to apply (drop
     `if cells:`) -- run 42 is the newest run and has no count, red."""
     lines = _lines(_check(name=_APP, external_id=_record("42", cells=None)))
-    assert ad.with_plan_runs([], lines, APP_ID, pr_number=PR_NUMBER) == []
+    assert ad.with_plan_runs([], lines, APP_ID, pr_number=PR_NUMBER, base_ref="main") == []
 
 
 def test_records_for_this_pull_request_pass():
     """Mutation: refuse unconditionally -- red."""
     lines = _lines(_apply_check("stacks/app", cells=2), _apply_check("stacks/dns", cells=2))
     assert [
-        c["stack"] for c in ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER)
+        c["stack"]
+        for c in ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     ] == ["stacks/app", "stacks/dns"]
 
 
@@ -1351,6 +1397,22 @@ def test_main_refuses_a_pending_cell_recorded_for_another_pull_request(monkeypat
     assert str(exc_info.value) == foreign_message(
         "shipmate / apply / dev-eu / stacks/app (plan run 123456, pull request #7)"
     )
+
+
+@pytest.mark.parametrize(("base", "refusal"), BASE_REFUSALS)
+def test_main_refuses_a_pending_cell_planned_against_another_base_branch(
+    monkeypatch, tmp_path, base, refusal
+):
+    """The pull request's base is `main` (`base_answers`). Mutation: drop `base_ref` from `main`'s
+    `with_plan_runs` call -- the missing-base refusal, both rows red. Mutation: return
+    `("", tip)` from `refuse_behind` -- other names no branch, red."""
+    _apply_env(monkeypatch, tmp_path)
+    _stub_apply(
+        monkeypatch, {"stacks/app": set()}, [_apply_check("stacks/app", cells=1, base=base)]
+    )
+    with pytest.raises(SystemExit) as exc_info:
+        ad.main()
+    assert str(exc_info.value) == f"::error::apply refused: stacks/app / dev-eu: {refusal}"
 
 
 def test_main_never_consults_an_applied_cells_record(monkeypatch, tmp_path):

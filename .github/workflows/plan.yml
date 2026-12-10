@@ -2,8 +2,8 @@ name: plan
 on:
   workflow_call:
     inputs:
-      # `detect`, the plan cells and `summary` take it; `claim`, `facts`, `draft`, `progress`,
-      # `defer`, `defer-auto`, `gate-hold` and `outcome` run on ubuntu-slim.
+      # `detect`, the plan cells and `summary` take it; `claim`, `facts`, `draft`, `retarget`,
+      # `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` run on ubuntu-slim.
       runs_on: { required: false, default: ubuntu-26.04-arm, type: string }
     secrets:
       # All `required: false`, for apply.yml's reason: `summary` binds `shipmate-engine` and the
@@ -80,6 +80,26 @@ jobs:
       - id: facts
         uses: $/actions/pr-facts
         with: { strict-draft: "true" }
+
+  # A base change holds the gate before anything plans: a publish hold, as `refresh` greens a plain
+  # `pending`, on the payload head so it lands before `summary`'s write. A failed write fails the
+  # run, which every reader of a `completed` `success` run then reads as not succeeded.
+  retarget:
+    if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'edited' && github.event.changes.base && toJSON(github.event.pull_request.draft) == 'false' && github.event.pull_request.head.repo.id == github.event.repository.id && github.run_attempt == '1' }}
+    runs-on: ubuntu-slim
+    environment: { name: shipmate-engine, deployment: false }
+    permissions: {}
+    concurrency:
+      group: shipmate-gate-${{ github.event.pull_request.head.sha }}
+      cancel-in-progress: false
+      queue: max
+    steps:
+      - uses: $/actions/gate-refresh
+        with:
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          app-id: ${{ vars.SHIPMATE_APP_ID }}
+          private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
+          mode: publishing
 
   # Shows a dispatched plan of a same-repository head as the `shipmate / plan run` check, whose
   # job checks attach to the dispatch ref. Display only: nothing waits for it, so it adds no hop
@@ -252,12 +272,12 @@ jobs:
           expected-head: ${{ needs.facts.outputs.head-sha }}
           encryption-key: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
 
-  # Holds the App key, as `claim`, `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` do.
-  # None checks anything out, so `pull_request_target` runs no consumer content here. Its own `if:`
-  # decides trust from `facts`, and a `detect` that succeeded must name `facts`' head and base
-  # branch; a failed `detect` publishes its red gate without that check.
+  # Holds the App key, as `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `gate-hold` and
+  # `outcome` do. None checks anything out, so `pull_request_target` runs no consumer content
+  # here. Its own `if:` decides trust from `facts`, and a `detect` that succeeded must name
+  # `facts`' head and base branch; a failed `detect` publishes its red gate without that check.
   summary:
-    needs: [facts, draft, defer, detect, plan]
+    needs: [facts, draft, defer, detect, plan, retarget]
     # The fork clause yields to no trigger; it alone guards App-key exposure over fork-authored
     # content. A draft is not skipped here: `detect` skips it, and gate-state writes the gate
     # pending with the reason, so the pull request says why nothing was planned.
@@ -320,6 +340,7 @@ jobs:
           pr-number: ${{ needs.facts.outputs.pr-number }}
           head-sha: ${{ needs.facts.outputs.head-sha }}
           head-ref: ${{ needs.facts.outputs.head-ref }}
+          base-ref: ${{ needs.facts.outputs.base-ref }}
           # A `draft` that ran and left no answer fails `detect`. The negated form, so an empty
           # `refusal` never falls through to the draft text.
           detect-result: ${{ !(needs.draft.result == 'skipped' || (needs.draft.result == 'success' && needs.draft.outputs.is_draft != '')) && 'failure' || needs.detect.result }}
@@ -370,7 +391,7 @@ jobs:
   # or `defer` sits beside a refused or skipped `detect`, so this job never holds the App key for
   # a fork. A head or base branch mismatch runs only the last two steps.
   gate-hold:
-    needs: [facts, detect, summary]
+    needs: [facts, detect, summary, retarget]
     if: ${{ !cancelled() && (needs.summary.result == 'cancelled' || needs.summary.result == 'failure' || (needs.summary.result == 'skipped' && needs.facts.result == 'success' && needs.detect.result == 'success' && !(needs.facts.outputs.head-sha != '' && needs.detect.outputs.head_sha == needs.facts.outputs.head-sha && needs.detect.outputs.base_ref == needs.facts.outputs.base-ref))) }}
     runs-on: ubuntu-slim
     environment: { name: shipmate-engine, deployment: false }

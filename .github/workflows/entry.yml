@@ -16,11 +16,11 @@ permissions: {}
 # default, so an omitted key passes as `|| ''`.
 jobs:
   plan:
-    if: (github.event_name == 'pull_request_target' && github.event.action != 'closed') || (github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'plan')
+    if: (github.event_name == 'pull_request_target' && github.event.action != 'closed' && (github.event.action != 'edited' || github.event.changes.base)) || (github.event_name == 'workflow_dispatch' && github.event.inputs.verb == 'plan')
     concurrency:
       group: plan-${{ github.event.pull_request.number || github.event.inputs.pr_number }}
       # A ready run, a dispatched plan and any re-run wait for the run in flight;
-      # a push, open or reopen run cancels it.
+      # a push, open, reopen or retarget run cancels it.
       cancel-in-progress: ${{ github.event_name == 'pull_request_target' && github.event.action != 'ready_for_review' && github.run_attempt == '1' }}
     uses: ./.github/workflows/plan.yml
     permissions: { contents: read, pull-requests: read, id-token: write }

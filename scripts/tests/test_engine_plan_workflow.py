@@ -53,6 +53,7 @@ def test_every_job_declares_its_own_permissions():
         "claim": {},
         "facts": {"pull-requests": "read"},
         "draft": {"pull-requests": "read"},
+        "retarget": {},
         "progress": {},
         "defer": {},
         "defer-auto": {},
@@ -222,7 +223,11 @@ def test_the_workflow_reads_the_event_payload_only_to_start_a_job():
     `draft`, `defer` and `detect` start, read through `toJSON` because GitHub's `==` reads a
     null flag equal to `false`; each started job reads its facts from `pr-facts`. `defer` also
     compares the head repository's id with this repository's, only to keep a fork out of
-    `shipmate-engine`.
+    `shipmate-engine`. `retarget` reads the same start facts, the trigger's `changes.base`, and
+    the payload's head SHA where `summary` reads `facts`': `needs` would delay the hold by
+    `facts`' run, and the hold must land before `summary`'s, as early as possible. It starts only
+    on `pull_request_target` and attempt 1, so the payload is present and is the event's; a hold
+    on a head a later push left is on a commit no merge reads.
 
     Mutations: `env: { PR: ${{ github.event.pull_request.number }} }` on the `detect` job;
     `github.event.inputs.ref` added to `claim`'s `with:` or to `outcome`'s.
@@ -235,6 +240,14 @@ def test_the_workflow_reads_the_event_payload_only_to_start_a_job():
         "claim": ["github.event.inputs.comment_id", "github.event.inputs.pr_number"],
         "facts": ["github.event.inputs.comment_id"],
         "draft": ["github.event.pull_request.draft"],
+        "retarget": [
+            "github.event.action",
+            "github.event.changes.base",
+            "github.event.pull_request.draft",
+            "github.event.pull_request.head.repo.id",
+            "github.event.pull_request.head.sha",
+            "github.event.repository.id",
+        ],
         "progress": [],
         "defer": [
             "github.event.action",
@@ -322,7 +335,7 @@ def test_detect_and_summary_wait_for_defer_and_draft():
         "draft": None,
         "defer": None,
         "detect": ["claim", "draft", "defer"],
-        "summary": ["facts", "draft", "defer", "detect", "plan"],
+        "summary": ["facts", "draft", "defer", "detect", "plan", "retarget"],
     }
 
 
@@ -434,6 +447,81 @@ def test_the_draft_job_is_wired_exactly():
             {"id": "facts", "uses": local_action("pr-facts"), "with": {"strict-draft": "true"}}
         ],
     }
+
+
+def test_the_retarget_job_is_wired_exactly():
+    """A base-branch change of a ready same-repository pull request writes this run's publish hold
+    on the payload head before anything plans, in the head's gate-writer queue, and has no
+    `needs`, so it starts beside `facts`. A failed write fails the run: no
+    `continue-on-error`, since it is a gate write. `summary` and `gate-hold` wait for it, and
+    their `!cancelled()` lead keeps a skipped or failed `retarget` from skipping them.
+
+    Mutations: drop the concurrency group; add `continue-on-error: true`; drop `mode:
+    publishing`; pass `head-sha: ${{ needs.facts.outputs.head-sha }}`; drop the
+    `changes.base` clause."""
+    assert workflow_jobs(WF)["retarget"] == {
+        "if": (
+            "${{ github.event_name == 'pull_request_target' && "
+            "github.event.action == 'edited' && github.event.changes.base && "
+            "toJSON(github.event.pull_request.draft) == 'false' && "
+            "github.event.pull_request.head.repo.id == github.event.repository.id && "
+            "github.run_attempt == '1' }}"
+        ),
+        "runs-on": "ubuntu-slim",
+        "environment": ENGINE_ENVIRONMENT,
+        "permissions": {},
+        "concurrency": {
+            "group": "shipmate-gate-${{ github.event.pull_request.head.sha }}",
+            "cancel-in-progress": False,
+            "queue": "max",
+        },
+        "steps": [
+            {
+                "uses": local_action("gate-refresh"),
+                "with": {
+                    "head-sha": "${{ github.event.pull_request.head.sha }}",
+                    "app-id": "${{ vars.SHIPMATE_APP_ID }}",
+                    "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
+                    "mode": "publishing",
+                },
+            }
+        ],
+    }
+
+
+#: A base-branch change of a ready same-repository pull request, on attempt 1.
+_RETARGET = {
+    "github.event_name": "pull_request_target",
+    "github.event.action": "edited",
+    "github.event.changes.base": {"ref": {"from": "main"}, "sha": {"from": "a" * 40}},
+    "github.event.pull_request.draft": False,
+    "github.event.pull_request.head.repo.id": 1,
+    "github.event.repository.id": 1,
+    "github.run_attempt": "1",
+}
+
+
+@pytest.mark.parametrize(
+    ("ctx", "expected"),
+    [
+        pytest.param(_RETARGET, True, id="base-change"),
+        pytest.param({**_RETARGET, "github.event.changes.base": None}, False, id="title-edit"),
+        pytest.param({**_RETARGET, "github.event.pull_request.draft": True}, False, id="draft"),
+        pytest.param({**_RETARGET, "github.event.pull_request.draft": None}, False, id="null"),
+        pytest.param({**_RETARGET, "github.event.pull_request.head.repo.id": 2}, False, id="fork"),
+        pytest.param({**_RETARGET, "github.run_attempt": "2"}, False, id="re-run"),
+        pytest.param({**_RETARGET, "github.event.action": "synchronize"}, False, id="push"),
+    ],
+)
+def test_retarget_starts_only_on_a_base_change_of_a_ready_same_repository_pull_request(
+    ctx, expected
+):
+    """`retarget`'s `if:`, evaluated with GitHub's loose `==`; truthiness, as GitHub reads it,
+    since a null `changes.base` ends the `&&` chain on that null. Mutations: drop the
+    `run_attempt` clause -- `re-run` red; drop the head repository id clause -- `fork` red;
+    compare `github.event.pull_request.draft == false` -- `null` red, because GitHub reads a
+    null flag equal to `false`; drop the `changes.base` clause -- `title-edit` red."""
+    assert bool(evaluate(workflow_jobs(WF)["retarget"]["if"], ctx)) is expected
 
 
 def test_plan_summary_and_gate_hold_carry_one_head_match():
@@ -700,3 +788,25 @@ def test_gate_hold_skips_beside_a_failed_facts():
         "needs.detect.outputs.base_ref": "main",
     }
     assert evaluate(workflow_jobs(WF)["gate-hold"]["if"], ctx) is False
+
+
+@pytest.mark.parametrize(
+    ("upsert", "replies"), [("created", False), ("moved", False), ("retargeted", True)]
+)
+def test_a_retargeted_commanded_plan_replies_that_it_posted_nothing(upsert, replies):
+    """Under an old fence nothing else re-plans a retargeted pull request, so the commenter hears
+    that the run posted no result; the log names the new base. Mutation: add
+    `&& needs.summary.outputs.upsert != 'retargeted'` to `outcome`'s `if:` -- the `retargeted`
+    row red."""
+    ctx = {
+        "cancelled()": False,
+        "github.repository": "acme/demo",
+        "github.event.inputs.comment_id": "11",
+        "needs.claim.outputs.state": "owned",
+        "needs.facts.result": "success",
+        "needs.facts.outputs.on-demand": "true",
+        "needs.facts.outputs.head-repo": "acme/demo",
+        "needs.summary.outputs.superseded": "",
+        "needs.summary.outputs.upsert": upsert,
+    }
+    assert bool(evaluate(workflow_jobs(WF)["outcome"]["if"], ctx)) is replies

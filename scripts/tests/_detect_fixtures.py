@@ -6,12 +6,26 @@ import re
 from typing import Any
 
 import _shipmate
+import pytest
 
 HEAD = "0" * 40
 APP_ID = "999"
 PLAN_SHA = "d" * 64
 #: The pull request every fixture record and every apply-detect run names.
 PR_NUMBER = "8"
+#: The record's `base` for base branch `main`: the first 8 hex of sha256(b"main"), computed once
+#: off the tree.
+BASE_DIGEST = "0d6e4079"
+#: `(base, refusal)` rows for a cell whose record names another base branch's digest, or no base,
+#: with the refusal clause each draws against live base branch `main`.
+BASE_REFUSALS = [
+    pytest.param(
+        "ffffffff",
+        "planned against a base branch other than main; push a commit to re-plan",
+        id="other",
+    ),
+    pytest.param(None, "its plan records no base branch; push a commit to re-plan", id="none"),
+]
 
 
 #: The argv `build-matrix.run_graph_deps` runs.
@@ -231,17 +245,26 @@ def check_run(**kw):
 
 
 def _record(
-    plan_run, plan_sha256=PLAN_SHA, pr=PR_NUMBER, *, cells, action="synchronize", draft=False
+    plan_run,
+    plan_sha256=PLAN_SHA,
+    pr=PR_NUMBER,
+    *,
+    cells,
+    action="synchronize",
+    draft=False,
+    base=BASE_DIGEST,
 ):
-    """An `external_id` record as pending-checks writes it for a push's autoplan.
-    `plan_sha256=None` omits the digest, `pr=None` the pull request, `cells=None` the run's
-    planned cell count, `action=None` the event action; `draft` writes `"draft": true` after
-    the action, as for a push onto a draft."""
+    """An `external_id` record as pending-checks writes it for a push's autoplan on base branch
+    `main`. `plan_sha256=None` omits the digest, `pr=None` the pull request, `base=None` the
+    base branch digest, `cells=None` the run's planned cell count, `action=None` the event
+    action; `draft` writes `"draft": true` after the action, as for a push onto a draft."""
     record = {"plan_run": plan_run}
     if plan_sha256 is not None:
         record["plan_sha256"] = plan_sha256
     if pr is not None:
         record["pr"] = pr
+    if base is not None:
+        record["base"] = base
     if cells is not None:
         record["cells"] = cells
     if action is not None:
@@ -261,6 +284,7 @@ def _apply_check(
     cells,
     action="synchronize",
     draft=False,
+    base=BASE_DIGEST,
     **kw,
 ):
     """A pending App-authored apply check carrying its plan-run record."""
@@ -268,7 +292,9 @@ def _apply_check(
         name=f"shipmate / apply / {env} / {stack}",
         status="queued",
         conclusion=None,
-        external_id=_record(plan_run, plan_sha256, pr, cells=cells, action=action, draft=draft),
+        external_id=_record(
+            plan_run, plan_sha256, pr, cells=cells, action=action, draft=draft, base=base
+        ),
         **kw,
     )
 

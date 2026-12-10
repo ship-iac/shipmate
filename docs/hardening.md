@@ -1179,10 +1179,11 @@ rather than conventions. The trusted `summary` job declines unless the head
 repository `facts` reported equals `github.repository`, and an absent or empty
 value is a refusal, not a pass: a job-level `if:`, so the job never starts, no
 deployment is created and the environment is never entered. And that job has no
-checkout, so even admitted it would run nothing the fork wrote. The other six
+checkout, so even admitted it would run nothing the fork wrote. The other seven
 jobs holding the key check nothing out either. `claim` runs only on a
 `workflow_dispatch` carrying a comment id, which a fork's pull request event never
-is. `progress` carries the head-repository clause in its own `if:` and runs
+is. `retarget`'s `if:` requires the head repository id to equal this
+repository's, so a fork's base change skips it, and it checks nothing out. `progress` carries the head-repository clause in its own `if:` and runs
 only on a `workflow_dispatch`. `defer` skips at job level on a payload whose
 head repository id is not this repository's, and its first step refuses a head repository other
 than this one before any step uses the key. `defer-auto` carries the

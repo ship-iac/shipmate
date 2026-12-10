@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Write the comment a body file names on a pull request: post a new one, or rewrite the newest.
 
-Usage: `upsert-comment PR BODYFILE (--new | --update-only) [--head SHA]`, with `gh` (`GH_TOKEN`)
-against `GITHUB_REPOSITORY`. A PR that is not a pull-request number exits 1 with `::error::`
-before the body file is read or any `gh` call, because it is bound into the API path; so does a
-`--head` that is not a 40-character lowercase hex SHA, a missing mode, and any other or
-repeated argument.
+Usage: `upsert-comment PR BODYFILE (--new | --update-only) [--head SHA [--base REF]]`, with `gh`
+(`GH_TOKEN`) against `GITHUB_REPOSITORY`. A PR that is not a pull-request number exits 1 with
+`::error::` before the body file is read or any `gh` call, because it is bound into the API path;
+so does a `--head` that is not a 40-character lowercase hex SHA, a missing mode, a `--base`
+without `--head`, and any other or repeated argument.
 
 The marker is BODYFILE's first line, which must be a whole `<!-- shipmate:<name> -->` with a
 1-40 letter lowercase name; anything else exits 1 with `::error::` before any `gh` call. A
@@ -39,7 +39,9 @@ quotes its first 200 characters.
 With `--head`, the pull request's current head is read after the listing, before the visibility
 read, any write and `skipped`, and nothing is written unless it is that SHA, so a run for an older
 head never writes over the newer head's comment, a run that writes nothing still reports a moved
-head, and a moved head costs no visibility read.
+head, and a moved head costs no visibility read. With `--base`, the same read's base branch must
+also be REF: a run planned against another base writes nothing over the comment of the pull
+request as it now merges. The head is compared first.
 
 Prints exactly one word and exits 0:
 
@@ -48,7 +50,9 @@ Prints exactly one word and exits 0:
 - `skipped`: `--update-only`, no visible marker comment, and with `--head` the head unmoved;
   nothing written.
 - `moved`: the pull request's head is not `--head`; nothing written.
-- `head-failed`: the head read failed or gave no head SHA; nothing written.
+- `retargeted`: the head is `--head` and the base branch is not `--base`; nothing written. The
+  live base branch is stderr's last line.
+- `head-failed`: the head read failed or gave no head SHA or base branch; nothing written.
 - `list-failed`: the listing failed on any page, or printed a line that is not an
   `{id, node_id, login, head}` object, so nothing was written. A POST here would leave the earlier
   marker comments visible beside it.
@@ -183,38 +187,49 @@ def _minimize_earlier(pr, visible, response):
 
 
 def _args(argv):
-    """(PR, BODYFILE, mode, head or None) from `argv`, or `::error::` usage; mode is `--new` or
-    `--update-only`."""
-    usage = "::error::usage: upsert-comment PR BODYFILE (--new | --update-only) [--head SHA]"
+    """(PR, BODYFILE, mode, head or None, base or None) from `argv`, or `::error::` usage; mode is
+    `--new` or `--update-only`."""
+    usage = (
+        "::error::usage: upsert-comment PR BODYFILE (--new | --update-only) "
+        "[--head SHA [--base REF]]"
+    )
     if len(argv) < 2:
         sys.exit(usage)
     pr, path, rest = argv[0], argv[1], argv[2:]
-    mode, head = None, None
+    mode, head, base = None, None, None
     while rest:
         if rest[0] in ("--new", "--update-only") and mode is None:
             mode, rest = rest[0], rest[1:]
         elif rest[0] == "--head" and head is None and len(rest) > 1:
             head, rest = rest[1], rest[2:]
+        elif rest[0] == "--base" and base is None and len(rest) > 1:
+            base, rest = rest[1], rest[2:]
         else:
             sys.exit(usage)
-    if mode is None:
+    if mode is None or (base is not None and head is None):
         sys.exit(usage)
     if head is not None and not is_head_sha(head):
         sys.exit(f"::error::--head must be a 40-char lowercase hex SHA (got: {head})")
-    return pr, path, mode, head
+    return pr, path, mode, head, base
 
 
-def _head_stop(repo, pr, head):
-    """None when `head` is None or still the pull request's head; else `moved`, or `head-failed`
-    with `pr_head`'s one-line error on stderr."""
+def _head_stop(repo, pr, head, base):
+    """None when `head` is None, or still the pull request's head on base branch `base` (any base
+    when `base` is None); else `moved`, `retargeted` with the live base on stderr, or
+    `head-failed` with `pr_head`'s one-line error on stderr."""
     if head is None:
         return None
     try:
-        current, _, _ = pr_head(repo, pr, run=run)
+        current, _, _, live_base = pr_head(repo, pr, run=run)
     except SystemExit as exc:
         print(exc.code, file=sys.stderr)
         return "head-failed"
-    return None if current == head else "moved"
+    if current != head:
+        return "moved"
+    if base is not None and live_base != base:
+        print(live_base, file=sys.stderr)
+        return "retargeted"
+    return None
 
 
 def _visible(found, pr):
@@ -246,7 +261,7 @@ def _write(repo, pr, path, cid):
 
 
 def main():
-    pr, path, mode, head = _args(sys.argv[1:])
+    pr, path, mode, head, base = _args(sys.argv[1:])
     # Bound into the API path.
     if not is_pr_number(pr):
         sys.exit(f"::error::PR must be a pull request number (got: {pr})")
@@ -261,7 +276,7 @@ def main():
         print(one_line(exc.code), file=sys.stderr)
         print("list-failed")
         return
-    stop = _head_stop(repo, pr, head)
+    stop = _head_stop(repo, pr, head, base)
     if stop:
         print(stop)
         return

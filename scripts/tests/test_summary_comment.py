@@ -1544,15 +1544,17 @@ def test_the_upsert_quiet_inputs_read_doctor_and_build():
 def test_the_upsert_step_maps_exactly_these_env_vars():
     """The held render reads the uncut reason and the cells with no plan summary;
     the held render's conflict line reads the behind report; the head comparison reads
-    `HEAD_SHA`; the moved-head notice reads `HELD`. Mutations: map `SHIPMATE_HOLD_REASON` to
-    `steps.gate.outputs.description` -- the cut text; drop `SHIPMATE_BEHIND` or bind it to
-    `steps.gate.outputs.behind` -- no conflict line; drop `HEAD_SHA` -- every write skips; drop
-    `HELD` -- the moved-head notice then claims no hold."""
+    `HEAD_SHA`, the base comparison `BASE_REF`; the moved-head notice reads `HELD`. Mutations:
+    map `SHIPMATE_HOLD_REASON` to `steps.gate.outputs.description` -- the cut text; drop
+    `SHIPMATE_BEHIND` or bind it to `steps.gate.outputs.behind` -- no conflict line; drop
+    `HEAD_SHA` -- every write skips; drop `BASE_REF` -- every `--head` write refuses; drop `HELD`
+    -- the moved-head notice then claims no hold."""
     assert step_by("summary", name="Write the plan comment")["env"] == {
         "GH_TOKEN": "${{ steps.token.outputs.token }}",
         "PR": "${{ inputs.pr-number }}",
         "ON_DEMAND": "${{ inputs.on-demand }}",
         "HEAD_SHA": "${{ inputs.head-sha }}",
+        "BASE_REF": "${{ inputs.base-ref }}",
         "MODE": "${{ steps.gate.outputs.comment_mode }}",
         "DOCTOR_WARNED": "${{ steps.doctor.outputs.warned }}",
         "UNMANAGED": "${{ steps.build.outputs.unmanaged }}",
@@ -3047,15 +3049,23 @@ _AUTO_CELLS = [(_cell(environment="dev"), "  + one"), (_cell(changed=False, stac
         (
             "edited",
             _auto(
-                "this plan was started by the `edited` event, not by a push or the "
+                "this plan was started by changing the pull request's base branch, not by a push "
+                "or the ready-for-review click"
+            ),
+        ),
+        (
+            "labeled",
+            _auto(
+                "this plan was started by the `labeled` event, not by a push or the "
                 "ready-for-review click"
             ),
         ),
     ],
-    ids=["reopened", "unreadable", "other"],
+    ids=["reopened", "unreadable", "edited", "other"],
 )
 def test_an_autoplan_not_started_by_a_push_says_why_no_auto_apply_follows(action, line):
-    """Mutation: swap the `reopened` and `""` reasons in auto-dispatch -- red."""
+    """Mutations: swap the `reopened` and `""` reasons in auto-dispatch -- red; drop the
+    `edited` entry (the fallback names `edited` as an event) -- red."""
     cells = [c for c, _ in _AUTO_CELLS]
     assert sc.auto_line(cells, ["dev"], {}, **_AUTOPLAN | {"action": action}) == line
 
@@ -3509,6 +3519,21 @@ def test_a_commanded_plan_names_every_listed_autoplan_s_red_checks_past_a_deferr
         HEAD + f"⚪ nothing planned {MAIN_AT}\n\n" + _superseded(1, 41) + "\n" + _superseded(1, 42)
     )
     assert calls == [_AUTOPLAN_ARGV]
+
+
+def test_an_edit_runs_route_rows_supersede_nothing(monkeypatch):
+    """Edit run 48511812657's jobs (`fixtures/jobs-router-edit-48511812657.json`, provenance in
+    `test_apply_gate._ROUTES`) carry Actions job URLs, but none is a plan check, and every one
+    is `skipped`, so none reads red even counted as one; `_superseded` lists no runs.
+    Mutations: drop the `CALLER_PREFIX` filter from `plan_jobs` -- red; drop `skipped` from
+    `_NOT_RED` -- red."""
+    path = pathlib.Path(__file__).parent / "fixtures" / "jobs-router-edit-48511812657.json"
+    rows = json.loads(path.read_text(encoding="utf-8"))["jobs"]
+    assert sc.plan_jobs(rows) == []
+    assert sc.superseded_lines([(48511812657, row) for row in rows], {48511812657}) == []
+    monkeypatch.setenv("SHIPMATE_ON_DEMAND", "true")
+    monkeypatch.setattr(sc, "_run", lambda args: pytest.fail(f"unexpected read: {args}"))
+    assert sc._superseded(rows) == []
 
 
 def test_a_transient_listing_failure_is_retried(tmp_path, monkeypatch):

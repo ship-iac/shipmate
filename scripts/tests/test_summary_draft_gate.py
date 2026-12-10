@@ -359,6 +359,7 @@ def _run_upsert(tmp_path, mode):
             "GH_TOKEN": "x",
             "PR": "7",
             "HEAD_SHA": HEAD_SHA,
+            "BASE_REF": "main",
             "MODE": mode,
             "DOCTOR_WARNED": "false",
             "UNMANAGED": "false",

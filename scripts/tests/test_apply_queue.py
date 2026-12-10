@@ -130,7 +130,7 @@ def gh(monkeypatch):
         return _next(listed if isinstance(listed, list) else [listed])
 
     def pr_head(repo, pr):
-        return rec.heads.pop(0), False, "open"
+        return rec.heads.pop(0), False, "open", "main"
 
     def run(argv):
         assert argv[:4] == ["gh", "api", "-X", "POST"]

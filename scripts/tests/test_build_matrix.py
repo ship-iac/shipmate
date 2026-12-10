@@ -3,6 +3,7 @@ import os
 import pathlib
 import subprocess
 import sys
+from types import SimpleNamespace
 
 import pytest
 from _detect_fixtures import answering_run_graph, run_graph_capture, spy_env_config
@@ -4892,3 +4893,309 @@ def test_a_stacks_commits_leave_out_its_nested_stacks(git_repo):
     tip = _commit({"infra/db/main.tf": "d2\n"}, "db only")
     stacks = ["infra", "infra/db"]
     assert bm._stack_commits(since, tip, "infra", stacks) == [(_short(own), "infra own")]
+
+
+#: `config_changed_stacks`' reviewed head, merge and the commit of the merge's tree on the head.
+_CMP_HEAD, _CMP_MERGE, _CMP_CHILD = "1" * 40, "2" * 40, "3" * 40
+_CMP_CAT = ["git", "cat-file", "-e", f"{_CMP_HEAD}^{{commit}}"]
+_CMP_FETCH = ["git", "fetch", "--quiet", "--no-tags", "origin", _CMP_HEAD]
+_CMP_FETCH_PULL = ["git", "fetch", "--quiet", "--no-tags", "origin", "refs/pull/7/head"]
+_CMP_FETCHED = ["git", "rev-parse", "FETCH_HEAD"]
+_CMP_COMMIT = [
+    *("git", "-c", "user.name=shipmate", "-c", "user.email=shipmate@invalid"),
+    *("-c", "commit.gpgsign=false", "commit-tree", f"{_CMP_MERGE}^{{tree}}"),
+    *("-p", _CMP_HEAD, "-m", "overlay"),
+]
+_CMP_DIFF = ["git", "diff", "-z", "--name-status", "--find-renames", _CMP_HEAD, _CMP_MERGE]
+_CMP_ADD_HEAD = ["git", "worktree", "add", "--quiet", "--detach", "/t/head", _CMP_HEAD]
+_CMP_ADD_CHILD = ["git", "worktree", "add", "--quiet", "--detach", "/t/merge", _CMP_CHILD]
+_CMP_LIST_HEAD = ["terramate", "-C", "/t/head", "list"]
+_CMP_LIST_CHILD = ["terramate", "-C", "/t/merge", "list"]
+_CMP_CHANGED = ["terramate", "-C", "/t/merge", "list", "--changed", "-B", _CMP_HEAD]
+_CMP_REMOVE = [
+    ["git", "worktree", "remove", "--force", "/t/head"],
+    ["git", "worktree", "remove", "--force", "/t/merge"],
+]
+#: The argv of a compare whose clone holds the head.
+_CMP_ARGV = [
+    _CMP_CAT,
+    _CMP_COMMIT,
+    _CMP_DIFF,
+    _CMP_ADD_HEAD,
+    _CMP_ADD_CHILD,
+    _CMP_LIST_HEAD,
+    _CMP_LIST_CHILD,
+    _CMP_CHANGED,
+    *_CMP_REMOVE,
+]
+#: `terramate list` of a head holding a nested stack `parent/child`. Captured raw from
+#: `terramate list` (0.17.1, 2026-12-10, not a TTY) in a scratch repository of that shape.
+_CMP_NESTED_HEAD = "parent\nparent/child\nstacks/a\nstacks/b\n"
+#: The same tree after the base deleted `parent/child`; composed from the listing above.
+_CMP_NESTED_MERGE = "parent\nstacks/a\nstacks/b\n"
+#: `terramate list --changed --git-change-base <head>` on the merged tree's commit, where the base
+#: deleted only `parent/child`. Captured raw (0.17.1, 2026-12-10, not a TTY).
+_CMP_NESTED_CHANGED = "parent\n"
+
+
+def _compare(monkeypatch, records, listings, fail=(), absent=(), fetched=_CMP_HEAD):
+    """`config_changed_stacks(_CMP_HEAD, _CMP_MERGE, "7")` over doubled `run`, `_run`,
+    `mkdtemp` and `rmtree`: `records`, `(status, path, new path)` tuples, answer the diff in
+    its `-z` form; `listings` maps a listing argv's tuple to its output. Each argv in `fail`
+    or `absent` fails as `run` fails; `_CMP_FETCHED` answers `fetched`. Returns
+    `(result or the SystemExit, argv list)`; `rmtree` calls join the list as `["rmtree", path]`."""
+    calls = []
+    trees = iter(["/t/head", "/t/merge"])
+
+    def answer(args, prefix):
+        calls.append(list(args))
+        if list(args) in [*fail, *absent]:
+            raise SystemExit(f"{prefix}command failed (1): {' '.join(args)}\nfatal: no")
+        if args == _CMP_COMMIT:
+            return _CMP_CHILD + "\n"
+        if args == _CMP_FETCHED:
+            return fetched + "\n"
+        if args == _CMP_DIFF:
+            return "".join(f"{s}\0{p}\0" + (f"{n}\0" if n else "") for s, p, n in records)
+        return listings.get(tuple(args), "")
+
+    monkeypatch.setattr(bm, "run", lambda args, env=None: answer(args, ""))
+    monkeypatch.setattr(bm, "_run", lambda args: answer(args, "::error::"))
+    monkeypatch.setattr(bm, "tempfile", SimpleNamespace(mkdtemp=lambda prefix: next(trees)))
+    rmtree = SimpleNamespace(rmtree=lambda tree, **_: calls.append(["rmtree", tree]))
+    monkeypatch.setattr(bm, "shutil", rmtree)
+    try:
+        return bm.config_changed_stacks(_CMP_HEAD, _CMP_MERGE, "7"), calls
+    except SystemExit as e:
+        return e, calls
+
+
+def _flat(head, merge, changed):
+    """`_compare`'s listings: `head` and `merge` all-stack outputs, `changed` the change one."""
+    return {
+        tuple(_CMP_LIST_HEAD): head,
+        tuple(_CMP_LIST_CHILD): merge,
+        tuple(_CMP_CHANGED): changed,
+    }
+
+
+def test_config_changed_stacks_makes_no_git_call_when_the_head_is_the_merge(monkeypatch):
+    """Mutation: drop the `head == merge` return -- a git call, red."""
+
+    def forbidden(*args, **kw):
+        raise AssertionError(args)
+
+    monkeypatch.setattr(bm, "run", forbidden)
+    monkeypatch.setattr(bm, "_run", forbidden)
+    assert bm.config_changed_stacks(_CMP_HEAD, _CMP_HEAD, "7") == set()
+
+
+def test_config_changed_stacks_holds_a_stack_an_ignore_change_trigger_hides(monkeypatch):
+    """The base added an `ignore-change` trigger for `stacks/a` and edited its `vars.tf`;
+    Terramate lists nothing (raw: 0.17.1, 2026-12-10, `terramate list --changed
+    --git-change-base <head>` on the merged tree's commit, not a TTY), and the stack's own file
+    differs. The diff records and the all-stack listings are composed. Pins the whole argv of a
+    compare whose clone holds the head.
+
+    Mutation: drop the own-files part -- `set()`, red."""
+    records = [
+        (
+            "A",
+            ".tmtriggers/stacks/a/ignore-change-20f86aeb-7e67-4bbb-8b02-15d47f2db836.tm.hcl",
+            None,
+        ),
+        ("M", "stacks/a/vars.tf", None),
+    ]
+    stacks = "stacks/a\nstacks/b\n"
+    assert _compare(monkeypatch, records, _flat(stacks, stacks, "")) == ({"stacks/a"}, _CMP_ARGV)
+
+
+def test_config_changed_stacks_holds_a_stack_a_file_was_renamed_out_of(monkeypatch):
+    """A file renamed out of `stacks/a` changes `stacks/a` even when Terramate lists nothing.
+    Composed records and listings.
+
+    Mutation: read only the new path of each record -- `set()`, red."""
+    records = [("R", "stacks/a/x.tf", "other/x.tf")]
+    stacks = "stacks/a\nstacks/b\n"
+    result, _ = _compare(monkeypatch, records, _flat(stacks, stacks, ""))
+    assert result == {"stacks/a"}
+
+
+def test_config_changed_stacks_drops_a_parent_listed_for_a_deleted_nested_stack(monkeypatch):
+    """The base deleted `parent/child` and nothing else; Terramate lists `parent` for it (raw
+    listings, see `_CMP_NESTED_HEAD`). Only the deleted stack, which the merge has no cell for,
+    is returned.
+
+    Mutation: drop the nested-deletion filter -- `parent` returned too, red."""
+    records = [("D", "parent/child/main.tf", None), ("D", "parent/child/stack.tm.hcl", None)]
+    listings = _flat(_CMP_NESTED_HEAD, _CMP_NESTED_MERGE, _CMP_NESTED_CHANGED)
+    result, _ = _compare(monkeypatch, records, listings)
+    assert result == {"parent/child"}
+
+
+def test_config_changed_stacks_keeps_a_parent_whose_module_changed_beside_a_nested_deletion(
+    monkeypatch,
+):
+    """As the nested deletion above, plus a change to `modules/m/main.tf`, which `parent`
+    sources: a diff path in no deleted stack keeps Terramate's `parent`. The diff records and
+    the change listing are composed.
+
+    Mutation: drop a hit when only its own diff paths lie in deleted stacks -- `parent`
+    dropped, red."""
+    records = [
+        ("D", "parent/child/main.tf", None),
+        ("D", "parent/child/stack.tm.hcl", None),
+        ("M", "modules/m/main.tf", None),
+    ]
+    listings = _flat(_CMP_NESTED_HEAD, _CMP_NESTED_MERGE, _CMP_NESTED_CHANGED)
+    result, _ = _compare(monkeypatch, records, listings)
+    assert result == {"parent", "parent/child"}
+
+
+def test_config_changed_stacks_keeps_a_parent_whose_module_in_another_stack_changed(monkeypatch):
+    """The base deleted `parent/child` and changed `stacks/t/modules/m/main.tf`, a module under
+    another stack that `parent` sources; Terramate lists `parent` and `stacks/t`. `parent`
+    is kept: the diff is more than the deletion. Composed records and listings.
+
+    Mutation: drop a hit when only its own diff paths lie in deleted stacks -- `parent`
+    dropped, red."""
+    records = [("D", "parent/child/main.tf", None), ("M", "stacks/t/modules/m/main.tf", None)]
+    listings = _flat("parent\nparent/child\nstacks/t\n", "parent\nstacks/t\n", "parent\nstacks/t\n")
+    result, _ = _compare(monkeypatch, records, listings)
+    assert result == {"parent", "parent/child", "stacks/t"}
+
+
+def test_config_changed_stacks_keeps_a_hit_beside_a_nested_deletion_with_no_path_of_its_own(
+    monkeypatch,
+):
+    """The nested deletion alone, and Terramate also lists `stacks/b`, which holds no diff
+    path: only a hit the deletion can explain is dropped. Composed `stacks/b` listing.
+
+    Mutation: drop every hit when the whole diff is the deletion -- `stacks/b` dropped, red."""
+    records = [("D", "parent/child/main.tf", None), ("D", "parent/child/stack.tm.hcl", None)]
+    listings = _flat(_CMP_NESTED_HEAD, _CMP_NESTED_MERGE, "parent\nstacks/b\n")
+    result, _ = _compare(monkeypatch, records, listings)
+    assert result == {"parent/child", "stacks/b"}
+
+
+def test_config_changed_stacks_keeps_a_listed_stack_with_no_diff_path_of_its_own(monkeypatch):
+    """Under a root stack, `stacks/a`, listed for a module it sources, holds no diff path and
+    is kept. Composed records and listings.
+
+    Mutation: drop every hit with no diff path under it -- `stacks/a` dropped, red."""
+    records = [("M", "modules/m/main.tf", None)]
+    stacks = ".\nstacks/a\n"
+    result, _ = _compare(monkeypatch, records, _flat(stacks, stacks, ".\nstacks/a\n"))
+    assert result == {".", "stacks/a"}
+
+
+def test_config_changed_stacks_fetches_a_head_the_clone_lacks_by_sha(monkeypatch):
+    """Mutation: fetch without the `cat-file` presence check -- no `cat-file` call, red."""
+    stacks = "stacks/a\n"
+    result, calls = _compare(monkeypatch, [], _flat(stacks, stacks, ""), absent=[_CMP_CAT])
+    assert (result, calls) == (set(), [_CMP_CAT, _CMP_FETCH, *_CMP_ARGV[1:]])
+
+
+def test_config_changed_stacks_fetches_the_pull_ref_when_the_sha_fetch_fails(monkeypatch):
+    """Mutation: drop the pull-ref fallback -- a fetch refusal, red."""
+    stacks = "stacks/a\n"
+    absent = [_CMP_CAT, _CMP_FETCH]
+    result, calls = _compare(monkeypatch, [], _flat(stacks, stacks, ""), absent=absent)
+    assert (result, calls) == (
+        set(),
+        [_CMP_CAT, _CMP_FETCH, _CMP_FETCH_PULL, _CMP_FETCHED, *_CMP_ARGV[1:]],
+    )
+
+
+def test_config_changed_stacks_refuses_a_failed_fetch_naming_the_step(monkeypatch):
+    """Both fetches fail: one `::error::` line names the step, and nothing is committed.
+
+    Mutation: return the empty set on a failed fetch -- no refusal, red."""
+    absent = [_CMP_CAT, _CMP_FETCH, _CMP_FETCH_PULL]
+    result, calls = _compare(monkeypatch, [], {}, absent=absent)
+    assert str(result) == (
+        "::error::the deploy could not compare the merged configuration with the reviewed head: "
+        f"fetch the reviewed head {_CMP_HEAD} failed (command failed (1): "
+        f"git fetch --quiet --no-tags origin refs/pull/7/head | fatal: no). Re-run this deploy."
+    )
+    assert calls == absent
+
+
+def test_config_changed_stacks_refuses_a_pull_ref_naming_another_commit(monkeypatch):
+    """Mutation: drop the `FETCH_HEAD` compare -- the compare runs on, red."""
+    absent = [_CMP_CAT, _CMP_FETCH]
+    result, calls = _compare(monkeypatch, [], {}, absent=absent, fetched="4" * 40)
+    assert str(result) == (
+        "::error::the deploy could not compare the merged configuration with the reviewed head: "
+        f"fetch the reviewed head {_CMP_HEAD} failed (refs/pull/7/head is {'4' * 40}, not "
+        f"{_CMP_HEAD}). Re-run this deploy."
+    )
+    assert calls == [*absent, _CMP_FETCH_PULL, _CMP_FETCHED]
+
+
+def test_config_changed_stacks_refuses_a_failed_listing_and_removes_both_worktrees(monkeypatch):
+    """Mutation: remove the worktrees only after the listings succeed -- no removal, red."""
+    stacks = "stacks/a\n"
+    result, calls = _compare(monkeypatch, [], _flat(stacks, stacks, ""), fail=[_CMP_CHANGED])
+    assert str(result) == (
+        "::error::the deploy could not compare the merged configuration with the reviewed head: "
+        "list the stacks the merged tree changes failed (command failed (1): "
+        f"terramate -C /t/merge list --changed -B {_CMP_HEAD} | fatal: no). Re-run this deploy."
+    )
+    assert calls == _CMP_ARGV
+
+
+def test_config_changed_stacks_removes_the_first_worktree_when_the_second_fails(monkeypatch):
+    """Mutation: never list the head's worktree for removal -- `/t/head` left, red."""
+    result, calls = _compare(monkeypatch, [], {}, fail=[_CMP_ADD_CHILD])
+    assert str(result) == (
+        "::error::the deploy could not compare the merged configuration with the reviewed head: "
+        f"check out the merged tree failed (command failed (1): {' '.join(_CMP_ADD_CHILD)} | "
+        "fatal: no). Re-run this deploy."
+    )
+    assert calls == [*_CMP_ARGV[:5], ["rmtree", "/t/merge"], _CMP_REMOVE[0]]
+
+
+def test_config_changed_stacks_keeps_a_parent_whose_surviving_grandchild_lost_a_file(monkeypatch):
+    """`parent/child` is deleted, `parent/child/grand` survives and a module file under it is
+    deleted: a path a surviving stack owns is not the nested deletion, so `parent` is kept.
+    Composed records and listings.
+
+    Mutation: judge the deletion by directory prefix, not ownership -- `parent` dropped, red."""
+    records = [
+        ("D", "parent/child/main.tf", None),
+        ("D", "parent/child/grand/modules/m/main.tf", None),
+    ]
+    listings = _flat(
+        "parent\nparent/child\nparent/child/grand\n",
+        "parent\nparent/child/grand\n",
+        "parent\nparent/child/grand\n",
+    )
+    result, _ = _compare(monkeypatch, records, listings)
+    assert result == {"parent", "parent/child", "parent/child/grand"}
+
+
+def test_config_changed_stacks_keeps_a_parent_when_a_removed_stack_keeps_changed_files(
+    monkeypatch,
+):
+    """The base removed `parent/child/stack.tm.hcl` and changed `parent/child/main.tf`, a
+    directory `parent` sources: a changed file is not a deletion, so `parent` is kept.
+    Composed records and listings.
+
+    Mutation: drop the `D` status check -- `parent` dropped, red."""
+    records = [("D", "parent/child/stack.tm.hcl", None), ("M", "parent/child/main.tf", None)]
+    listings = _flat(_CMP_NESTED_HEAD, _CMP_NESTED_MERGE, _CMP_NESTED_CHANGED)
+    result, _ = _compare(monkeypatch, records, listings)
+    assert result == {"parent", "parent/child"}
+
+
+def test_config_changed_stacks_drops_the_root_stack_listed_for_a_deleted_nested_stack(
+    monkeypatch,
+):
+    """The base deleted `child`, nested under the root stack `.`, and nothing else; Terramate
+    lists `.`. Composed records and listings.
+
+    Mutation: drop the root branch of the under-path test -- `.` returned, red."""
+    records = [("D", "child/main.tf", None), ("D", "child/stack.tm.hcl", None)]
+    result, _ = _compare(monkeypatch, records, _flat(".\nchild\n", ".\n", ".\n"))
+    assert result == {"child"}

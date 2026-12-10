@@ -778,11 +778,18 @@ _PULL_502 = "command failed (1): gh api repos/o/r/pulls/7\ngh: Bad Gateway (HTTP
 
 
 def test_pr_head_retries_a_transient_failure(sleeps):
-    """Mutation: read through `json.loads(run([...]))` directly -> the 502 raises."""
-    pull = {"head": {"sha": _SHA}, "draft": True, "state": "open"}
+    """One read answers the head and the base branch. Mutations: read through
+    `json.loads(run([...]))` directly -> the 502 raises; return `pull["head"]["ref"]` as the base
+    -> red."""
+    pull = {
+        "head": {"sha": _SHA, "ref": "feature"},
+        "draft": True,
+        "state": "open",
+        "base": {"ref": "main"},
+    }
     calls, run = _answering(json.dumps(pull), _PULL_502)
     assert (pr_head("o/r", 7, run), calls, sleeps) == (
-        (_SHA, True, "open"),
+        (_SHA, True, "open", "main"),
         [_PULL_ARGV, _PULL_ARGV],
         [2],
     )
@@ -798,6 +805,37 @@ def test_pr_head_raises_one_unannotated_line_after_three_failures(sleeps):
         [_PULL_ARGV] * 3,
         [2, 5],
     )
+
+
+@pytest.mark.parametrize(
+    ("base", "message"),
+    [
+        pytest.param(None, "pull request #7 has base ref None", id="null"),
+        pytest.param("", "pull request #7 has base ref ''", id="empty"),
+        pytest.param(["main"], "pull request #7 has base ref ['main']", id="list"),
+        pytest.param({}, "unreadable pull request #7: KeyError('ref')", id="no-ref"),
+    ],
+)
+def test_pr_head_refuses_a_base_ref_that_is_not_a_non_empty_string(base, message):
+    """A base the summary cannot compare is a failed read, never a match. Mutations: drop the
+    base check -- `null`, `empty` and `list` return; accept an empty string (`isinstance`
+    alone) -- `empty` returns; read `pull["base"].get("ref")` -- `no-ref` reads as `null`."""
+    pull = {"head": {"sha": _SHA}, "draft": False, "state": "open", "base": base}
+    if not isinstance(base, dict):
+        pull["base"] = {"ref": base}
+    calls, run = _answering(json.dumps(pull))
+    with pytest.raises(SystemExit) as exc:
+        pr_head("o/r", 7, run)
+    assert (exc.value.code, calls) == (message, [_PULL_ARGV])
+
+
+def test_pr_head_refuses_a_pull_with_no_base():
+    """Mutation: `pull.get("base", {}).get("ref", "main")` -- returns."""
+    pull = {"head": {"sha": _SHA}, "draft": False, "state": "open"}
+    calls, run = _answering(json.dumps(pull))
+    with pytest.raises(SystemExit) as exc:
+        pr_head("o/r", 7, run)
+    assert exc.value.code == "unreadable pull request #7: KeyError('base')"
 
 
 @pytest.mark.parametrize("sha", ["A" * 40, "a" * 39, "../x"])

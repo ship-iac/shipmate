@@ -352,7 +352,7 @@ RATE_LIMIT_WAIT = 60
 RATE_LIMIT_WAITS = 3
 #: The waits `rate_limit_wait` spent from that budget in this process.
 rate_limit_spent = {"waits": 0}
-#: `apply-gate`'s deferred verdict per `(repo, run id, run attempt)` of an ended autoplan run.
+#: `apply-gate`'s settled jobs listing per `(repo, run id, run attempt)` of an ended autoplan run.
 #: It lives here, the one module every loaded script shares, so each process reads once.
 deferred_runs = {}
 
@@ -1208,16 +1208,18 @@ def status_text(status):
 
 
 def pr_head(repo, pr, run=run):
-    """`(head SHA, draft, state)` of pull request `pr` from one `gh api repos/{repo}/pulls/{pr}`
-    read; `state` is GitHub's `open` or `closed`. A transient failure is retried (`retried`).
+    """`(head SHA, draft, state, base)` of pull request `pr` from one
+    `gh api repos/{repo}/pulls/{pr}` read; `state` is GitHub's `open` or `closed`, `base` the
+    base branch name. A transient failure is retried (`retried`).
 
     Raises `SystemExit` with one unannotated line when the read fails, its body is not a pull
-    request, the SHA is not 40 lowercase hex characters, `draft` is not a bool, or `state` is not
-    a string; each caller decides how to report it. `pr` is bound into the path: validate it
-    first."""
+    request, the SHA is not 40 lowercase hex characters, `draft` is not a bool, `state` is not
+    a string, or `base` is not a non-empty string; each caller decides how to report it. `pr` is
+    bound into the path: validate it first."""
     try:
         pull = gh_json(f"repos/{repo}/pulls/{pr}", run)
         sha, draft, state = pull["head"]["sha"], pull["draft"], pull["state"]
+        base = pull["base"]["ref"]
     except SystemExit as exc:
         raise SystemExit(one_line(exc.code)) from None
     except (ValueError, LookupError, TypeError) as exc:
@@ -1226,7 +1228,9 @@ def pr_head(repo, pr, run=run):
         raise SystemExit(one_line(f"pull request #{pr} has head SHA {sha!r} and draft {draft!r}"))
     if not isinstance(state, str):
         raise SystemExit(one_line(f"pull request #{pr} has state {state!r}"))
-    return sha, draft, state
+    if not isinstance(base, str) or not base:
+        raise SystemExit(one_line(f"pull request #{pr} has base ref {base!r}"))
+    return sha, draft, state, base
 
 
 def check_runs(

@@ -392,7 +392,8 @@ def fail_script(bin_dir, name, rc, stderr="", *, subcommand=None, stdout=""):
 #: A bash ``gh`` for ``run_with_gh_recorder``: it appends each call's argv to ``$CALLS``, one line
 #: per argument and ``--`` after each call, answers a ``--paginate`` listing with
 #: ``$FAKE_LISTING``, ``$FAKE_LIST_STDERR`` on stderr and exit ``$FAKE_LIST_RC``, a bare
-#: ``repos/<o>/<r>/pulls/<n>`` read with pull JSON of head ``$FAKE_HEAD``, open and not a draft,
+#: ``repos/<o>/<r>/pulls/<n>`` read with pull JSON of head ``$FAKE_HEAD``, base ``$FAKE_BASE``
+#: (``main`` when unset), open and not a draft,
 #: and exit ``$FAKE_HEAD_RC``, a ``graphql`` query with every ``ids[]=`` node not minimized, a
 #: ``graphql`` mutation with a minimized comment, and any other call with JSON authored by
 #: ``shipmate[bot]`` and ``$FAKE_WRITE_RC``, after printing ``$FAKE_WRITE_STDERR`` (empty when
@@ -405,7 +406,8 @@ if [ "$2" = "--paginate" ]; then
   exit "${FAKE_LIST_RC:-0}"
 fi
 if [ "$#" = 2 ] && [[ "$2" =~ ^repos/[^/]+/[^/]+/pulls/[0-9]+$ ]]; then
-  printf '{"head": {"sha": "%s"}, "draft": false, "state": "open"}\\n' "${FAKE_HEAD:-}"
+  printf '{"head": {"sha": "%s"}, "draft": false, "state": "open", "base": {"ref": "%s"}}\\n' \\
+    "${FAKE_HEAD:-}" "${FAKE_BASE:-main}"
   exit "${FAKE_HEAD_RC:-0}"
 fi
 if [ "$2" = graphql ] && [[ "$4" == query=mutation* ]]; then

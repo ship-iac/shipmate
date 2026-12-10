@@ -1050,6 +1050,34 @@ def test_draft_names_reads_only_a_newest_app_record_whose_draft_is_true():
     assert ag.draft_names(lines, "999") == {"shipmate / apply / sbx / a"}
 
 
+def test_base_digest_is_the_first_8_hex_of_the_refs_sha256():
+    """Hand-written: sha256(b"main") and sha256 of 255 `b`s, computed once off the tree.
+    Mutation: hash with another length (`[:7]`) -- red."""
+    assert ag.base_digest("main") == "0d6e4079"
+    assert ag.base_digest("b" * 255) == "7bfe48f6"
+
+
+def test_plan_bases_reads_only_an_8_hex_base():
+    """Mutation: return the record's `base` unchecked -- the uppercase, long and integer rows,
+    red. Mutation: drop the newest-per-name grouping -- `a` reads the older record's base, red."""
+    lines = [
+        _ext("shipmate / apply / dev / a", 2, _record(base="0d6e4079")),
+        _ext("shipmate / apply / dev / a", 1, _record(base="ffffffff")),
+        _ext("shipmate / apply / dev / upper", 3, _record(base="0D6E4079")),
+        _ext("shipmate / apply / dev / long", 4, _record(base="0d6e40790")),
+        _ext("shipmate / apply / dev / int", 5, _record(base=12345678)),
+        _ext("shipmate / apply / dev / none", 6, _record()),
+        _ext("shipmate / apply / dev / undecodable", 7, "not json"),
+    ]
+    assert ag.plan_bases(lines, "999") == {
+        "shipmate / apply / dev / a": "0d6e4079",
+        "shipmate / apply / dev / upper": None,
+        "shipmate / apply / dev / long": None,
+        "shipmate / apply / dev / int": None,
+        "shipmate / apply / dev / none": None,
+    }
+
+
 def test_plan_records_ignores_foreign_app_even_when_newest():
     """Mutation: iterate `parse_jsonl(check_run_lines)` instead of `app_runs(...)`."""
     ours = _ext(
@@ -1321,19 +1349,24 @@ _HEAD = "a" * 40
 
 
 def _newest(*lines):
+    """`newest_autoplan` over listing `lines`, each jobs read answered by the zero-cell plan
+    listing, and every argv it ran."""
     argv = []
 
     def run(args):
         argv.append(args)
-        return "\n".join(lines)
+        if args == autoplans_read("o/r", _HEAD):
+            return "\n".join(lines)
+        return _jobs_body("zero-cell-router")
 
     return ag.newest_autoplan("o/r", _HEAD, run=run), argv
 
 
 def test_newest_autoplan_returns_the_whole_listed_run_of_the_greatest_id():
-    """Lines from two pages, the greatest id neither first nor last. Mutation: `min` for `max`
-    (run 5). Mutation: return the id instead of the object. Mutation: list again in
-    `newest_autoplan` (the argv lists it twice). Mutation: drop `_walk`'s sort (run 5)."""
+    """Lines from two pages, the greatest id neither first nor last; run 12's jobs are read once.
+    Mutation: `min` for `max` (run 5). Mutation: return the id instead of the object. Mutation:
+    list again in `newest_autoplan` (the argv lists it twice). Mutation: drop `_walk`'s sort
+    (run 5)."""
     newest, argv = _newest(
         json.dumps(listed_autoplan(5, _HEAD)),
         json.dumps(listed_autoplan(12, _HEAD, event="x")),
@@ -1347,7 +1380,7 @@ def test_newest_autoplan_returns_the_whole_listed_run_of_the_greatest_id():
         "actor": {"login": "k3np"},
         "triggering_actor": {"login": "k3np"},
     }
-    assert argv == [autoplans_read("o/r", _HEAD)]
+    assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(12)]
 
 
 def test_autoplan_runs_returns_every_listed_run_in_listing_order():
@@ -1639,14 +1672,17 @@ def _jobs_argv(run_id):
 
 def _walk(rows, jobs=None):
     """`newest_autoplan` over listing `rows`, each jobs read of run id `k` answered by
-    `jobs[k]`, and every argv it ran."""
+    `jobs[k]` (raised when an exception), and every argv it ran."""
     argv = []
 
     def run(args):
         argv.append(args)
         if args == autoplans_read("o/r", _HEAD):
             return "".join(json.dumps(row) + "\n" for row in rows)
-        return (jobs or {})[int(args[2].split("/")[5])]
+        answer = (jobs or {})[int(args[2].split("/")[5])]
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
 
     return ag.newest_autoplan("o/r", _HEAD, run=run), argv
 
@@ -1656,12 +1692,15 @@ def _ended(run_id, conclusion="success", status="completed"):
 
 
 _EARLIER, _READY = _ended(5), _ended(9)
+#: The jobs of a run that planned.
+_PLANNED = _jobs_body("zero-cell-router")
 
 
 def test_newest_autoplan_reads_past_a_deferred_ready_run():
-    """The listing is in ascending id order. Mutation: drop the skip (return the newest run, R).
-    Mutation: drop `_walk`'s sort (run 5's jobs are read, unexpected)."""
-    newest, argv = _walk([_EARLIER, _READY], {9: _jobs_body("deferred")})
+    """The listing is in ascending id order; run 9's jobs, then run 5's, are read once each.
+    Mutation: drop the skip (return the newest run, R). Mutation: drop `_walk`'s sort (run 5
+    is read first and returns unread past)."""
+    newest, argv = _walk([_EARLIER, _READY], {9: _jobs_body("deferred"), 5: _PLANNED})
     assert newest == {
         "id": 5,
         "event": "pull_request_target",
@@ -1673,23 +1712,24 @@ def test_newest_autoplan_reads_past_a_deferred_ready_run():
         "conclusion": "success",
         "run_attempt": 1,
     }
-    assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(9)]
+    assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(9), _jobs_argv(5)]
 
 
-def test_newest_autoplan_returns_a_cancelled_ready_run_without_reading_its_jobs():
-    """Mutation: read jobs for any completed run (R's deferred jobs skip it, E returns)."""
+def test_newest_autoplan_returns_a_cancelled_ready_run_after_one_jobs_read():
+    """Its jobs are read once, for the route. Mutation: read past any completed run whose jobs
+    are deferred (run 5 returns)."""
     ready = _ended(9, conclusion="cancelled")
     newest, argv = _walk([_EARLIER, ready], {9: _jobs_body("deferred")})
-    assert (newest, argv) == (ready, [autoplans_read("o/r", _HEAD)])
+    assert (newest, argv) == (ready, [autoplans_read("o/r", _HEAD), _jobs_argv(9)])
 
 
 @pytest.mark.parametrize("status", ["queued", "in_progress"])
-def test_newest_autoplan_returns_a_live_ready_run_without_reading_its_jobs(status):
-    """Mutation: skip any run whose jobs show `shipmate / plan / defer` success, whatever its listed
-    state (R's deferred jobs skip it, E returns)."""
+def test_newest_autoplan_returns_a_live_ready_run_after_one_jobs_read(status):
+    """Its jobs are read once, for the route. Mutation: skip any run whose jobs show `shipmate /
+    plan / defer` success, whatever its listed state (run 5 returns)."""
     ready = _ended(9, conclusion=None, status=status)
     newest, argv = _walk([_EARLIER, ready], {9: _jobs_body("deferred")})
-    assert (newest, argv) == (ready, [autoplans_read("o/r", _HEAD)])
+    assert (newest, argv) == (ready, [autoplans_read("o/r", _HEAD), _jobs_argv(9)])
 
 
 @pytest.mark.parametrize(
@@ -1735,9 +1775,9 @@ def test_newest_autoplan_returns_a_ready_run_whose_jobs_carry_another_attempt():
 
 def test_newest_autoplan_reads_jobs_at_another_attempt_again():
     """Jobs at another attempt than the listing (a lagging read) are not cached: the next walk
-    reads them again and, now at the listed attempt, reads past the deferred run. Mutation:
-    cache the verdict whatever the jobs' attempt (the second walk returns run 9 unread)."""
-    argv, answers = [], [_jobs_body("deferred", run_attempt=2), _jobs_body("deferred")]
+    reads them again and, now at the listed attempt, reads past the deferred run to run 5.
+    Mutation: cache the listing whatever the jobs' attempt (the second walk returns run 9)."""
+    argv, answers = [], [_jobs_body("deferred", run_attempt=2), _jobs_body("deferred"), _PLANNED]
 
     def run(args):
         argv.append(args)
@@ -1747,7 +1787,7 @@ def test_newest_autoplan_reads_jobs_at_another_attempt_again():
 
     newest = [ag.newest_autoplan("o/r", _HEAD, run=run) for _ in range(2)]
     assert newest == [_READY, _EARLIER]
-    assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(9)] * 2
+    assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(9)] * 2 + [_jobs_argv(5)]
 
 
 def test_newest_autoplan_raises_value_error_on_an_incomplete_jobs_listing():
@@ -1769,14 +1809,15 @@ def test_newest_autoplan_returns_a_newest_run_that_did_not_defer_after_one_jobs_
 def test_newest_autoplan_reads_past_two_deferred_runs():
     """Mutation: skip at most one run (run 7 returns)."""
     deferred = _jobs_body("deferred")
-    newest, argv = _walk([_EARLIER, _READY, _ended(7)], {9: deferred, 7: deferred})
+    newest, argv = _walk([_EARLIER, _READY, _ended(7)], {9: deferred, 7: deferred, 5: _PLANNED})
     assert newest == _EARLIER
-    assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(9), _jobs_argv(7)]
+    assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(9), _jobs_argv(7), _jobs_argv(5)]
 
 
 def test_newest_autoplan_reads_an_ended_runs_jobs_once_per_process():
-    """Two walks of one listing read the listing twice and run 9's jobs once: a wave cell
-    re-reads the newest autoplan. Mutation: read the jobs on every call (the cache unread)."""
+    """Two walks of one listing read the listing twice and the jobs of runs 9 and 5 once each: a
+    wave cell re-reads the newest autoplan. Mutation: read the jobs on every call (the cache
+    unread)."""
     argv = []
 
     def run(args):
@@ -1787,14 +1828,64 @@ def test_newest_autoplan_reads_an_ended_runs_jobs_once_per_process():
 
     newest = [ag.newest_autoplan("o/r", _HEAD, run=run) for _ in range(2)]
     assert newest == [_EARLIER, _EARLIER]
-    assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(9), autoplans_read("o/r", _HEAD)]
+    assert argv == [
+        autoplans_read("o/r", _HEAD),
+        _jobs_argv(9),
+        _jobs_argv(5),
+        autoplans_read("o/r", _HEAD),
+    ]
 
 
-def test_newest_autoplan_returns_a_lone_completed_run_without_reading_its_jobs():
-    """A deferred run always has an earlier one. Mutation: drop the older-sibling condition (the
-    deferred jobs skip the only run and None returns)."""
+def test_newest_autoplan_returns_a_lone_completed_run_after_one_jobs_read():
+    """A deferred run always has an earlier one; the lone run's jobs are read for its route.
+    Mutation: return `runs[-1]` unread (the argv lacks its jobs read)."""
     newest, argv = _walk([_READY], {9: _jobs_body("deferred")})
-    assert (newest, argv) == (_READY, [autoplans_read("o/r", _HEAD)])
+    assert (newest, argv) == (_READY, [autoplans_read("o/r", _HEAD), _jobs_argv(9)])
+
+
+_NO_JOBS = json.dumps({"total_count": 0, "jobs": []})
+
+
+def test_newest_autoplan_returns_a_lone_ended_run_listing_no_job(sleeps):
+    """The last run is returned without a deferred check, so an empty listing does not raise,
+    and an ended empty listing costs one read. Mutations: drop `listed is runs[-1] or` from
+    `_walk` (`ValueError`); re-read an ended empty listing (five reads)."""
+    newest, argv = _walk([_READY], {9: _NO_JOBS})
+    assert (newest, argv, sleeps) == (_READY, [autoplans_read("o/r", _HEAD), _jobs_argv(9)], [])
+
+
+def test_newest_autoplan_never_reads_below_a_run_that_answers():
+    """Run 5's jobs read would fail, but newer run 48511710164 routed and did not defer. Mutation:
+    route-read every listed run before walking (run 5's read raises)."""
+    failed = SystemExit("command failed (1): gh api x\nHTTP 502")
+    jobs = {5: failed, **_TRIO_JOBS}
+    assert _walk([_EARLIER, _A], jobs) == (
+        _A,
+        [autoplans_read("o/r", _HEAD), _jobs_argv(48511710164)],
+    )
+    ag.deferred_runs.clear()
+    assert _source([_EARLIER, _A], jobs) == (
+        (48511710164, 48511710164),
+        [autoplans_read("o/r", _HEAD), _jobs_argv(48511710164)],
+    )
+
+
+def test_newest_autoplan_reads_an_ended_run_past_the_bound_once_per_process(sleeps):
+    """An ended run whose route never settled reads True after `ROUTE_READS` reads, and that
+    answer is fixed. Mutation: cache only a settled listing (the second walk reads 5 times
+    again)."""
+    argv = []
+
+    def run(args):
+        argv.append(args)
+        if args == autoplans_read("o/r", _HEAD):
+            return json.dumps(_READY) + "\n"
+        return _route_body("edit-first-read")
+
+    newest = [ag.newest_autoplan("o/r", _HEAD, run=run) for _ in range(2)]
+    listing = autoplans_read("o/r", _HEAD)
+    assert newest == [_READY, _READY]
+    assert argv == [listing, *[_jobs_argv(9)] * 5, listing]
 
 
 #: Push run 1000 by `k3np` and the ready-for-review run 1001 its clicker `octocat` started.
@@ -1821,7 +1912,10 @@ def _source(rows, jobs):
         argv.append(args)
         if args == autoplans_read("o/r", _HEAD):
             return "".join(json.dumps(row) + "\n" for row in rows)
-        return jobs[int(args[2].split("/")[5])]
+        answer = jobs[int(args[2].split("/")[5])]
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
 
     plan, authorizer = ag.auto_source("o/r", _HEAD, run=run)
     return (plan and plan["id"], authorizer and authorizer["id"]), argv
@@ -1843,55 +1937,68 @@ def _defer_running():
     return json.dumps(body)
 
 
+_BOTH, _TOP = [1001, 1000], [1001]
+
+
 @pytest.mark.parametrize(
-    ("rows", "jobs", "expected"),
+    ("rows", "jobs", "expected", "reads"),
     [
-        pytest.param([_CLICK, _PUSH], _jobs_body("deferred"), (1000, 1001), id="ended-deferred"),
-        pytest.param([_PUSH, _LIVE], deferred_in_progress_jobs(), (1000, 1001), id="dispatching"),
         pytest.param(
-            [_PUSH, _CLICK], deferred_auto_failed_jobs(), (1000, 1001), id="dispatch-failed"
+            [_CLICK, _PUSH], _jobs_body("deferred"), (1000, 1001), _BOTH, id="ended-deferred"
         ),
-        pytest.param([_PUSH, _LIVE], _defer_running(), (1001, 1001), id="defer-running"),
+        pytest.param(
+            [_PUSH, _LIVE], deferred_in_progress_jobs(), (1000, 1001), _BOTH, id="dispatching"
+        ),
+        pytest.param(
+            [_PUSH, _CLICK], deferred_auto_failed_jobs(), (1000, 1001), _BOTH, id="dispatch-failed"
+        ),
+        pytest.param([_PUSH, _LIVE], _defer_running(), (1001, 1001), _TOP, id="defer-running"),
         pytest.param(
             [_PUSH, {**_LIVE, "status": "queued"}],
             json.dumps({"total_count": 0, "jobs": []}),
             (1001, 1001),
+            [1001] * 5,
             id="queued-no-jobs",
         ),
-        pytest.param([_PUSH, _CLICK], _jobs_body("zero-cell-router"), (1001, 1001), id="planned"),
+        pytest.param([_PUSH, _CLICK], _PLANNED, (1001, 1001), _TOP, id="planned"),
         pytest.param(
             [{**_PUSH, "conclusion": "failure"}, _CLICK],
             _jobs_body("deferred"),
             (1001, 1001),
+            _BOTH,
             id="plan-failed",
         ),
         pytest.param(
             [{**_PUSH, "head_sha": "b" * 40}, _CLICK],
             _jobs_body("deferred"),
             (1001, 1001),
+            _BOTH,
             id="plan-of-another-head",
         ),
     ],
 )
-def test_auto_source_names_the_plan_and_the_run_that_authorizes_it(rows, jobs, expected):
-    """One listing, then run 1001's jobs once. Mutation: return `(plan, plan)` (every deferred row
-    names 1000 twice). Mutation: require `completed` before reading a run's jobs (dispatching
-    names 1001 twice). Mutation: make `deferred` require every other job `skipped` or `success`
+def test_auto_source_names_the_plan_and_the_run_that_authorizes_it(
+    rows, jobs, expected, reads, sleeps
+):
+    """One listing, then run 1001's jobs once, and run 1000's once when 1001 deferred; a live run
+    listing no job is read `ROUTE_READS` times (5). Mutation: return `(plan, plan)` (every deferred
+    row names 1000 twice). Mutation: pass `live=False` for a running `T` (dispatching names 1001
+    twice). Mutation: make `deferred` require every other job `skipped` or `success`
     (dispatch-failed names 1001 twice). Mutation: treat any in-progress run as deferred
-    (defer-running names 1000). Mutation: skip the jobs read and treat the run as deferred
-    (planned names 1000). Mutation: drop the plan-status check (plan-failed names 1000).
-    Mutation: drop the head check (plan-of-another-head names 1000). Mutation: raise on a live
-    run's empty jobs listing as on an ended one (queued-no-jobs raises `ValueError`). Mutation: call
-    `autoplan_runs` twice (the argv lists it twice)."""
-    assert _source(rows, {1001: jobs}) == (
+    (defer-running names 1000). Mutation: skip the jobs read and treat the run as deferred (planned
+    names 1000). Mutation: drop the plan-status check (plan-failed names 1000). Mutation: drop the
+    head check (plan-of-another-head names 1000). Mutation: raise on a live run's empty jobs listing
+    as on an ended one (queued-no-jobs raises `ValueError`). Mutation: call `autoplan_runs` twice
+    (the argv lists it twice)."""
+    assert _source(rows, {1001: jobs, 1000: _PLANNED}) == (
         expected,
-        [autoplans_read("o/r", _HEAD), _jobs_argv(1001)],
+        [autoplans_read("o/r", _HEAD), *map(_jobs_argv, reads)],
     )
 
 
-def test_auto_source_raises_on_a_live_runs_short_jobs_listing():
-    """A short listing may hide `defer`. Mutation: treat a live run's short listing as not
-    deferred (1001 names itself twice)."""
+def test_auto_source_raises_on_a_live_runs_short_jobs_listing(sleeps):
+    """A short listing may hide `defer`; it is read `ROUTE_READS` times first. Mutation: treat a
+    live run's short listing as not deferred (1001 names itself twice)."""
     with pytest.raises(ValueError, match="the jobs of autoplan run 1001 could not be listed"):
         _source([_PUSH, _LIVE], {1001: _short()})
 
@@ -1904,13 +2011,17 @@ def test_auto_source_of_an_empty_listing_is_none_twice():
 def test_a_failed_dispatch_leaves_the_ready_run_read_past_by_newest_autoplan():
     """Its job-level `continue-on-error` leaves the run `success`. Mutation: make `deferred`
     require every other job `skipped` or `success` (run 1001 returns)."""
-    newest, argv = _walk([_PUSH, _CLICK], {1001: deferred_auto_failed_jobs()})
-    assert (newest, argv) == (_PUSH, [autoplans_read("o/r", _HEAD), _jobs_argv(1001)])
+    newest, argv = _walk([_PUSH, _CLICK], {1001: deferred_auto_failed_jobs(), 1000: _PLANNED})
+    assert (newest, argv) == (
+        _PUSH,
+        [autoplans_read("o/r", _HEAD), _jobs_argv(1001), _jobs_argv(1000)],
+    )
 
 
 def test_auto_source_does_not_cache_a_running_runs_jobs():
-    """Two reads while run 1001 dispatches read its jobs twice: it may yet be re-run. Mutation:
-    cache the verdict of a run still running (the second read skips the jobs)."""
+    """Two reads while run 1001 dispatches read its jobs twice: it may yet be re-run. Ended run
+    1000's are read once. Mutation: cache the listing of a run still running (the second read
+    skips the jobs)."""
     argv = []
 
     def run(args):
@@ -1921,7 +2032,13 @@ def test_auto_source_does_not_cache_a_running_runs_jobs():
 
     sources = [ag.auto_source("o/r", _HEAD, run=run) for _ in range(2)]
     assert sources == [(_PUSH, _LIVE)] * 2
-    assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(1001)] * 2
+    assert argv == [
+        autoplans_read("o/r", _HEAD),
+        _jobs_argv(1001),
+        _jobs_argv(1000),
+        autoplans_read("o/r", _HEAD),
+        _jobs_argv(1001),
+    ]
 
 
 @pytest.mark.parametrize("name", ["shipmate / plan / defer", "shipmate / plan / detect"])
@@ -2146,3 +2263,327 @@ def test_a_fork_ready_click_neither_planned_nor_deferred():
     assert [(j["name"], j["status"], j["conclusion"]) for j in jobs] == _FORK_READY_CLICK
     assert ag.planned(jobs) is False
     assert ag.deferred(jobs) is False
+
+
+#: Raw jobs listings of `ship-iac/repo-example-stacks` runs, engine at 5612eb17, each saved
+#: unfiltered from `gh api --paginate repos/ship-iac/repo-example-stacks/actions/runs/<id>/jobs`.
+#: gh version at capture: unknown; captured 2026-12-10 via gh api --paginate. Keyed by what the
+#: run shows:
+_ROUTES = {
+    # 48511812657, a title edit: seven route rows `completed` `skipped`, at 09:11:23Z.
+    "edit": "router-edit-48511812657",
+    # 48511574029, a title edit, read 0.8 s after it was listed (09:09:12Z): two route rows,
+    # no `shipmate / plan` row yet, while the run already read `completed` `skipped`.
+    "edit-first-read": "router-edit-first-read-48511574029",
+    # The same run 5 s after it completed (09:09:27Z): all seven route rows.
+    "edit-settled": "router-edit-48511574029",
+    # 48513459892, a `closed` run 0.9 s after it was listed (09:20:13Z): `shipmate / release /
+    # release` `queued`, `shipmate / plan` `completed` `skipped`.
+    "closed-live": "router-closed-live-48513459892",
+    # The same run 5 s after it completed (09:20:32Z).
+    "closed": "router-closed-48513459892",
+    # 48511710164, a push autoplan that planned one cell (09:11:21Z).
+    "plan": "router-trio-plan-48511710164",
+    # 48511841960, a ready-for-review run that deferred to 48511710164 (09:11:25Z).
+    "deferred": "router-trio-deferred-48511841960",
+    # The same run 0.9 s after it was listed, waiting (09:10:46Z): `shipmate / plan / claim`,
+    # `draft` and `defer` `pending`.
+    "ready-waiting": "router-ready-waiting-48511841960",
+    # 48512314447, a push autoplan the base-change run cancelled mid-plan (09:15:23Z).
+    "retarget-cancelled": "router-retarget-cancelled-48512314447",
+    # 48513042069, a ready-for-review run cancelled while queued (09:20:00Z): `claim`, `draft`
+    # and `defer` `cancelled`, no `shipmate / plan` row.
+    "queued-cancelled": "router-queued-ready-cancelled-48513042069",
+}
+
+
+def _route(kind):
+    return _raw_jobs(_ROUTES[kind])
+
+
+def _route_body(kind):
+    return (_JOBS_DIR / f"jobs-{_ROUTES[kind]}.json").read_text(encoding="utf-8")
+
+
+#: A `shipmate / plan` row not yet `completed`: constructed, no capture lists one.
+_PLAN_ROW_QUEUED = [{"name": "shipmate / plan", "status": "queued", "conclusion": None}]
+
+
+@pytest.mark.parametrize(
+    ("jobs", "live", "expected"),
+    [
+        pytest.param(_route("edit"), False, False, id="edit"),
+        pytest.param(_route("edit"), True, False, id="edit-live"),
+        pytest.param(_route("edit-settled"), False, False, id="edit-settled"),
+        pytest.param(_route("closed"), False, False, id="closed"),
+        pytest.param(_route("closed-live"), True, False, id="closed-live"),
+        pytest.param(_route("plan"), False, True, id="plan"),
+        pytest.param(_route("deferred"), False, True, id="deferred"),
+        pytest.param(_route("ready-waiting"), True, True, id="ready-waiting"),
+        pytest.param(_route("retarget-cancelled"), False, True, id="retarget-cancelled"),
+        pytest.param(_route("queued-cancelled"), False, True, id="queued-cancelled"),
+        pytest.param(_route("edit-first-read"), True, None, id="first-read-live"),
+        pytest.param(_route("edit-first-read"), False, True, id="first-read-ended"),
+        pytest.param([], True, None, id="empty-live"),
+        pytest.param([], False, True, id="empty-ended"),
+        pytest.param(_PLAN_ROW_QUEUED, True, None, id="plan-row-queued-live"),
+        pytest.param(_PLAN_ROW_QUEUED, False, True, id="plan-row-queued-ended"),
+        pytest.param(_raw_jobs("zero-cell"), True, True, id="outside-entry-live"),
+    ],
+)
+def test_plan_routed_reads_each_listing(jobs, live, expected):
+    """Mutations: return True on a `shipmate / plan` row `completed` `skipped` (edit and closed
+    red); require every route row `completed` (closed-live red); return None for a live run in
+    place of True on a `CALLER_PREFIX` row (ready-waiting red); return False for an undecided
+    live listing (first-read-live and empty-live red); read a `shipmate / plan` row that is not
+    `completed` as skipped (plan-row-queued-live and -ended red); return None for an ended run
+    (first-read-ended, empty-ended red); raise on an ended shape other than the two
+    (empty-ended raises); raise on an `outside_entry` listing (outside-entry-live raises)."""
+    assert ag.plan_routed(jobs, live=live) is expected
+
+
+@pytest.mark.parametrize("kind", ["edit", "edit-settled", "closed"])
+def test_an_edit_or_closed_run_neither_planned_nor_deferred(kind):
+    """`gate-status` reads these through `planned` unchanged. Mutation: `planned` returns True
+    on no `detect` job (red)."""
+    assert (ag.planned(_route(kind)), ag.deferred(_route(kind))) == (False, False)
+
+
+def test_the_route_reads_span_twice_the_settle_time():
+    """Edit and `closed` runs listed every route row within 5.6 s of their first listing.
+    Mutation: `ROUTE_READS = 1` or `ROUTE_GAP = 2` (red)."""
+    assert (ag.ROUTE_READS, ag.ROUTE_GAP) == (5, 5)
+
+
+def _route_reads(listed, answers):
+    """`_routed` over run `listed`, each jobs read answered by the next of `answers` (raised when
+    an exception), and every argv it ran."""
+    argv = []
+
+    def run(args):
+        argv.append(args)
+        answer = answers.pop(0)
+        if isinstance(answer, BaseException):
+            raise answer
+        return answer
+
+    return ag._routed("o/r", listed, run), argv
+
+
+_LIVE_EDIT = listed_autoplan(
+    48511574029, _HEAD, status="in_progress", conclusion=None, run_attempt=1
+)
+_ENDED_EDIT = {**_LIVE_EDIT, "status": "completed", "conclusion": "skipped"}
+
+
+def test_routed_reads_a_live_run_again_until_its_route_settles(sleeps):
+    """Mutations: `ROUTE_READS = 1` (None after one read); read an undecided listing as decided
+    (None after one read); sleep before the first read (two sleeps)."""
+    routed, argv = _route_reads(
+        _LIVE_EDIT, [_route_body("edit-first-read"), _route_body("edit-settled")]
+    )
+    assert routed == (False, _route("edit-settled"))
+    assert argv == [_jobs_argv(48511574029)] * 2
+    assert sleeps == [ag.ROUTE_GAP]
+
+
+def test_routed_gives_up_undetermined_after_route_reads(sleeps):
+    """Mutations: read once more or once less (the argv differs); return False past the bound
+    (False)."""
+    routed, argv = _route_reads(_LIVE_EDIT, [_route_body("edit-first-read")] * 9)
+    assert routed == (None, _route("edit-first-read"))
+    assert argv == [_jobs_argv(48511574029)] * ag.ROUTE_READS
+    assert sleeps == [ag.ROUTE_GAP] * (ag.ROUTE_READS - 1)
+
+
+def test_routed_reads_a_live_run_that_cannot_be_listed_as_undetermined(sleeps):
+    """A live run's failed reads are read again and stay undetermined. Mutation: raise on a live
+    run's failed read as on an ended one (ValueError)."""
+    failed = SystemExit("::error::command failed (1): gh api")
+    routed, argv = _route_reads(_LIVE_EDIT, [failed] * ag.ROUTE_READS)
+    assert routed == (None, None)
+    assert len(argv) == ag.ROUTE_READS
+
+
+def test_routed_raises_on_an_ended_run_that_cannot_be_listed():
+    """A run listed `completed` `success` with an older run listed, whose jobs every reader
+    read before routes were read. Every reader maps the `ValueError` to a refusal or `UNREAD`.
+    Mutation: read every ended run's failed read as a candidate (returns, no raise)."""
+    failed = SystemExit("::error::command failed (1): gh api")
+    with pytest.raises(ValueError, match=r"^the jobs of autoplan run 48511574029 could not"):
+        _route_reads({**_ENDED_EDIT, "conclusion": "success"}, [failed])
+
+
+_FAILED_READ = SystemExit("command failed (1): gh api x\nHTTP 404")
+
+
+def test_newest_autoplan_keeps_an_oldest_run_whose_jobs_cannot_be_listed():
+    """Run 9 deferred; oldest run 5's failed read leaves it the answer, as on main, which
+    returned it unread. Mutation: raise on every ended run's failed read (`ValueError`)."""
+    newest, argv = _walk([_EARLIER, _READY], {9: _jobs_body("deferred"), 5: _FAILED_READ})
+    assert (newest, argv) == (
+        _EARLIER,
+        [autoplans_read("o/r", _HEAD), _jobs_argv(9), _jobs_argv(5)],
+    )
+
+
+def test_a_failed_top_run_whose_jobs_cannot_be_listed_stays_the_answer():
+    """Run 9 ended `failure`; main returned it unread from both readers. Mutation: raise on
+    every ended run's failed read (`ValueError`)."""
+    failed = _ended(9, conclusion="failure")
+    jobs = {9: _FAILED_READ, 5: _PLANNED}
+    top = [autoplans_read("o/r", _HEAD), _jobs_argv(9)]
+    assert _walk([_EARLIER, failed], jobs) == (failed, top)
+    assert _source([_EARLIER, failed], jobs) == ((9, 9), top)
+
+
+def test_routed_reads_an_ended_run_with_no_route_row_again(sleeps):
+    """An ended run listed two of its seven route rows for a few seconds. Mutation: decide an
+    ended run on its first listing (True after one read)."""
+    routed, argv = _route_reads(
+        _ENDED_EDIT, [_route_body("edit-first-read"), _route_body("edit-settled")]
+    )
+    assert routed == (False, _route("edit-settled"))
+    assert argv == [_jobs_argv(48511574029)] * 2
+    assert sleeps == [ag.ROUTE_GAP]
+
+
+def test_routed_reads_an_ended_run_once_per_process():
+    """Mutations: cache nothing (two reads); cache a live run's listing (see the live test)."""
+    argv = []
+
+    def run(args):
+        argv.append(args)
+        return _route_body("edit")
+
+    ended = {**_ENDED_EDIT, "id": 48511812657}
+    assert [ag._routed("o/r", ended, run)[0] for _ in range(2)] == [False, False]
+    assert argv == [_jobs_argv(48511812657)]
+
+
+def test_routed_reads_a_live_run_on_every_call():
+    """Mutation: cache a live run's listing (one read)."""
+    argv = []
+
+    def run(args):
+        argv.append(args)
+        return _route_body("ready-waiting")
+
+    ready = listed_autoplan(48511841960, _HEAD, status="pending", conclusion=None, run_attempt=1)
+    assert [ag._routed("o/r", ready, run)[0] for _ in range(2)] == [True, True]
+    assert argv == [_jobs_argv(48511841960)] * 2
+
+
+_A = listed_autoplan(48511710164, _HEAD, status="completed", conclusion="success", run_attempt=1)
+_E = listed_autoplan(48511812657, _HEAD, status="completed", conclusion="skipped", run_attempt=1)
+_R = listed_autoplan(48511841960, _HEAD, status="completed", conclusion="success", run_attempt=1)
+#: A live run whose jobs read `edit-first-read` on every read: undetermined, and an older plan.
+_U = _LIVE_EDIT
+_P = listed_autoplan(5, _HEAD, status="completed", conclusion="success", run_attempt=1)
+_TRIO_JOBS = {
+    5: _route_body("plan"),
+    48511710164: _route_body("plan"),
+    48511812657: _route_body("edit"),
+    48511841960: _route_body("deferred"),
+    48511574029: _route_body("edit-first-read"),
+}
+
+
+def test_newest_autoplan_steps_past_an_edit_run():
+    """Mutation: drop the step-past from `_walk` (E returns)."""
+    newest, argv = _walk([_A, _E], _TRIO_JOBS)
+    assert newest == _A
+    assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(48511812657), _jobs_argv(48511710164)]
+
+
+def test_newest_autoplan_reads_past_a_deferred_run_and_an_edit_run():
+    """Mutations: drop the step-past from `_walk` (E returns); stop at a deferred run (R
+    returns)."""
+    newest, argv = _walk([_A, _E, _R], _TRIO_JOBS)
+    assert newest == _A
+    assert argv == [
+        autoplans_read("o/r", _HEAD),
+        _jobs_argv(48511841960),
+        _jobs_argv(48511812657),
+        _jobs_argv(48511710164),
+    ]
+
+
+def test_newest_autoplan_of_a_lone_edit_run_is_none_after_one_read():
+    """Mutation: return `runs[-1]` unread (E returns, no jobs read)."""
+    assert _walk([_E], _TRIO_JOBS) == (
+        None,
+        [autoplans_read("o/r", _HEAD), _jobs_argv(48511812657)],
+    )
+
+
+def test_newest_autoplan_returns_an_undetermined_live_run(sleeps):
+    """Main's answer for a live run. Mutations: read an undetermined live listing as False (P
+    returns); raise `ValueError` on it (raises)."""
+    newest, argv = _walk([_P, _U], _TRIO_JOBS)
+    assert newest == _U
+    assert argv == [autoplans_read("o/r", _HEAD)] + [_jobs_argv(48511574029)] * ag.ROUTE_READS
+
+
+def test_newest_autoplan_keeps_an_ended_run_of_another_shape_a_candidate(sleeps):
+    """An ended run listing no job (cancelled before any job) stays the candidate after one read,
+    as on main. Mutations: raise on an ended shape other than the edit and `closed` ones
+    (raises); re-read an ended empty listing (five reads)."""
+    empty = json.dumps({"total_count": 0, "jobs": []})
+    cancelled = listed_autoplan(9, _HEAD, status="completed", conclusion="cancelled", run_attempt=1)
+    newest, argv = _walk([_P, cancelled], {9: empty, **_TRIO_JOBS})
+    assert newest == cancelled
+    assert argv == [autoplans_read("o/r", _HEAD), _jobs_argv(9)]
+
+
+def test_auto_source_drops_an_edit_run_before_choosing_the_top():
+    """Mutation: keep E as `T` (E names itself twice)."""
+    assert _source([_A, _E], _TRIO_JOBS) == (
+        (48511710164, 48511710164),
+        [autoplans_read("o/r", _HEAD), _jobs_argv(48511812657), _jobs_argv(48511710164)],
+    )
+
+
+def test_auto_source_names_the_plan_a_ready_run_deferred_to_past_an_edit_run():
+    """Mutations: keep E as `T` (E names itself twice); drop the step-past from `_walk` (E is
+    the plan, not `success`, so R names itself twice)."""
+    assert _source([_A, _E, _R], _TRIO_JOBS) == (
+        (48511710164, 48511841960),
+        [
+            autoplans_read("o/r", _HEAD),
+            _jobs_argv(48511841960),
+            _jobs_argv(48511812657),
+            _jobs_argv(48511710164),
+        ],
+    )
+
+
+def test_newest_autoplan_returns_a_deferred_run_over_only_edit_runs():
+    """No run below R routed, so the deferred run read past is the answer. Mutation: drop
+    `passed = listed` (None returns)."""
+    assert _walk([_E, _R], _TRIO_JOBS) == (
+        _R,
+        [autoplans_read("o/r", _HEAD), _jobs_argv(48511841960), _jobs_argv(48511812657)],
+    )
+
+
+def test_auto_source_of_a_deferred_run_over_only_edit_runs_names_it_twice():
+    """R deferred, but the only older run is an edit run, so no plan is left. Mutation: drop the
+    `plan is None` check (indexing None raises `TypeError`)."""
+    assert _source([_E, _R], _TRIO_JOBS) == (
+        (48511841960, 48511841960),
+        [autoplans_read("o/r", _HEAD), _jobs_argv(48511841960), _jobs_argv(48511812657)],
+    )
+
+
+def test_auto_source_of_only_edit_runs_is_none_twice():
+    """Mutation: return the last run unread when every run reads False (E names itself)."""
+    assert _source([_E], _TRIO_JOBS) == (
+        (None, None),
+        [autoplans_read("o/r", _HEAD), _jobs_argv(48511812657)],
+    )
+
+
+def test_auto_source_returns_an_undetermined_live_top_as_main_does(sleeps):
+    """Main (544525ab) answers `(U, U)` here too: an undetermined top takes today's path."""
+    assert _source([_P, _U], _TRIO_JOBS)[0] == (48511574029, 48511574029)

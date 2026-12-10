@@ -18,6 +18,13 @@ same way on 2026-12-07 after a re-run of that run's failed jobs.
 repo-example-workspaces captures instead: `gh api --paginate
 repos/ship-iac/repo-example-workspaces/actions/runs/<run id>/jobs`, unfiltered, 2026-12-08, engine
 45d6d4ba.
+
+The ten captures of 2026-12-10 (`edit-*`, `closed-*`, `trio-*`, `ready-waiting-*`,
+`retarget-cancelled-*`, `queued-ready-cancelled-*`) are repo-example-stacks `gh api --paginate
+repos/ship-iac/repo-example-stacks/actions/runs/<run id>/jobs`, unfiltered, engine 5612eb17
+(gh version at capture: unknown; captured 2026-12-10 via gh api --paginate); a
+`*-first-read-*` or `*-live-*` one was read within a second of the run's first listing.
+`test_apply_gate._ROUTES` describes each.
 """
 
 import json
@@ -42,9 +49,9 @@ def _jobs(kind):
 
 
 def test_every_capture_is_read():
-    """Fifteen captures: thirteen from repo-example-stacks and two from repo-example-workspaces.
-    Mutation: move `jobs-router-release-47722005990.json` away -- red."""
-    assert len(_CAPTURES) == 15
+    """Twenty-five captures: twenty-three from repo-example-stacks and two from
+    repo-example-workspaces. Mutation: move `jobs-router-release-47722005990.json` away -- red."""
+    assert len(_CAPTURES) == 25
 
 
 @pytest.mark.parametrize("name", _CAPTURES)

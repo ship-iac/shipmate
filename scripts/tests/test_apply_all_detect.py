@@ -5,6 +5,7 @@ import pathlib
 import pytest
 from _detect_fixtures import (
     APP_ID,
+    BASE_REFUSALS,
     BASE_TIP,
     HELD_CASES,
     MINIMAL_TABLE,
@@ -1090,6 +1091,64 @@ def test_main_emits_the_apply_all_detect_notice_named_by_the_held_remedy(
         )
     ]
     assert "apply-all-detect notice" in load_script("apply-comment")._HELD_REMEDY
+
+
+def _leftover(tmp_path, monkeypatch, **record):
+    """A bare apply over a head whose tree holds `stacks/app` and `stacks/dns`, with one pending
+    check: `stacks/dns`'s, left by an earlier plan of the head. Nothing computes a diff: a
+    `compute_cells` call raises."""
+
+    def no_diff(*a, **kw):
+        raise AssertionError("the bare form computed a diff")
+
+    monkeypatch.setattr(aad.bm, "compute_cells", no_diff)
+    return _run_main(
+        tmp_path,
+        monkeypatch,
+        envs=["dev-eu"],
+        decision="APPROVED",
+        tree={"dev-eu": ["stacks/app", "stacks/dns"]},
+        checks=[_apply_check("stacks/dns", "dev-eu", cells=1, **record)],
+    )
+
+
+def test_a_bare_apply_selects_a_pending_check_outside_the_current_diff(tmp_path, monkeypatch):
+    """The leftover case the base check exists for: the bare form selects a cell from the head's
+    pending checks alone, so a check planned before a retarget is still selected. Mutation: call
+    `bm.compute_cells()` in `bare_main` -- the stub raises, red."""
+    parsed = _leftover(tmp_path, monkeypatch)
+    assert [(c["stack"], c["environment"]) for c in wave_cells(parsed)] == [
+        ("stacks/dns", "dev-eu")
+    ]
+
+
+def test_a_leftover_check_planned_against_the_old_base_refuses(tmp_path, monkeypatch):
+    """After a retarget the leftover's record names the base it was planned against, so the bare
+    form refuses it rather than apply it over the new base. Mutation: drop the base compare in
+    `with_plan_runs` -- `stacks/dns` applies, red."""
+    with pytest.raises(SystemExit) as exc_info:
+        _leftover(tmp_path, monkeypatch, base="ffffffff")
+    assert str(exc_info.value) == (
+        "::error::apply refused: stacks/dns / dev-eu: planned against a base branch other than "
+        "main; push a commit to re-plan"
+    )
+
+
+@pytest.mark.parametrize(("base", "refusal"), BASE_REFUSALS)
+def test_main_refuses_a_runnable_cell_planned_against_another_base_branch(
+    tmp_path, monkeypatch, base, refusal
+):
+    """The pull request's base is `main` (`base_answers`). Mutation: drop `base_ref` from
+    `bare_main`'s `with_plan_runs` call -- the missing-base refusal, both rows red."""
+    with pytest.raises(SystemExit) as exc_info:
+        _run_main(
+            tmp_path,
+            monkeypatch,
+            envs=["dev-eu"],
+            decision="APPROVED",
+            checks=[_apply_check("stacks/app", "dev-eu", cells=1, base=base)],
+        )
+    assert str(exc_info.value) == f"::error::apply refused: stacks/app / dev-eu: {refusal}"
 
 
 def test_main_refuses_a_runnable_cell_recorded_for_another_pull_request(tmp_path, monkeypatch):
