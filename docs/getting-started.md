@@ -502,8 +502,7 @@ pull request keeps its plan against the old base until a push or `shipmate plan`
 
 The `shipmate` job passes a `runs_on:` input, `ubuntu-26.04-arm` in the fence,
 which sets the runner of every engine job except nineteen that run neither
-`terramate` nor `tofu` and stay on `ubuntu-slim`, and the stage `entry` jobs, which
-stay there unless one acquires a one-lane run's locks. The drift fence sets its own.
+`terramate` nor `tofu` and stay on `ubuntu-slim`. The drift fence sets its own.
 Set both to a label your account offers, such as `ubuntu-latest` for
 x64; one it does not leaves those jobs waiting for a runner that never
 arrives. [`aws.md`](aws.md) §Runner choice lists the jobs on each runner.
