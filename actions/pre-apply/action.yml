@@ -16,7 +16,7 @@ description: >-
   actions:read.
 inputs:
   pr-number:
-    description: The pull request that must hold the lock; with deploy true, the merged pull request, empty on a push.
+    description: The pull request that must hold the lock; with deploy true, the merged pull request, empty on a push. Empty refuses unless deploy is true.
     required: true
   env:
     description: Environment name, e.g. dev-eu.

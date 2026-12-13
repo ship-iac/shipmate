@@ -205,12 +205,14 @@ def test_apply_cancelled_is_failed_with_empty_reason(monkeypatch, tmp_path):
 
 
 def test_unrelated_step_failed_after_fingerprint_reads_as_generic_blocked(monkeypatch, tmp_path):
-    # An un-id'd step failing after fingerprint: every fail-safe up to it reads 'success' and
-    # every later one and the apply never ran, reading 'skipped'. The decision must not
-    # misattribute that to a later fail-safe.
+    """An un-id'd step failing after fingerprint: every fail-safe up to it reads 'success' and
+    every later one and the apply never ran, reading 'skipped'. The decision must not
+    misattribute that to a later fail-safe. Mutation: match a fail-safe on `!= "success"`
+    instead of `== "failure"` in `apply-cell-summary`."""
     cell = _run_compose(
         monkeypatch,
         tmp_path,
+        pre_apply="success",
         download="success",
         planned_head="success",
         decrypt="success",

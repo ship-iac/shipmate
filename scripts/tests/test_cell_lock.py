@@ -5485,10 +5485,19 @@ def test_lock_wait_remedy_names_the_evict_for_a_merged_or_closed_holder():
 
 def test_verify_deploy_checks_a_push_with_pull_request_zero(monkeypatch, tmp_path):
     """A push that merged no pull request passes an empty number. Mutation: drop the empty to
-    `0` rule in `main` (`env_pr_number` refuses the empty number before any read)."""
+    `0` rule in `_verify_cmd` (`env_pr_number` refuses the empty number before any read)."""
     gh = _locked_by(message(9, "dev", "stacks/auth"))
     env = {**DEPLOY, "SHIPMATE_PR_NUMBER": ""}
     assert _verify_refusal(monkeypatch, tmp_path, gh, env) == HELD_BY_9
+
+
+def test_verify_deploy_passes_a_push_on_a_cell_nobody_locks(monkeypatch, tmp_path):
+    """An unlocked push deploy passes on its first attempt after one lock read. Mutation: call
+    `env_pr_number()` after `_verify_deploy` when the number is empty (the push refuses)."""
+    gh = Gh().on(ref_read(AUTH_REF), "[]")
+    env = {**DEPLOY, "SHIPMATE_PR_NUMBER": ""}
+    assert _verify(monkeypatch, tmp_path, gh, env) == {}
+    assert gh.drained()
 
 
 def test_verify_deploy_refuses_an_unknown_holder(monkeypatch, tmp_path):
@@ -5549,6 +5558,15 @@ def test_verify_names_a_malformed_deploy_mode_before_an_empty_pull_request(monke
     env = {"SHIPMATE_DEPLOY": "True", "SHIPMATE_PR_NUMBER": ""}
     assert _verify_refusal(monkeypatch, tmp_path, Gh(), env) == (
         "::error::SHIPMATE_DEPLOY must be true or false (got: 'True')"
+    )
+
+
+def test_verify_refuses_an_empty_pull_request_outside_deploy_mode(monkeypatch, tmp_path):
+    """Only a deploy reads an empty number as pull request 0. Mutation: drop `deploy and` from
+    the `pr = 0 if ...` line (the empty number reaches the lock read, an unexpected call)."""
+    env = {"SHIPMATE_DEPLOY": "false", "SHIPMATE_PR_NUMBER": ""}
+    assert _verify_refusal(monkeypatch, tmp_path, Gh(), env) == (
+        "::error::SHIPMATE_PR_NUMBER must be a pull request number (got: '')"
     )
 
 

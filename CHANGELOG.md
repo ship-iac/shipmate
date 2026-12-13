@@ -8,6 +8,12 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [Unreleased]
+
+### Fixed
+
+- **Every apply cell runs the pre-apply check, whatever pull request number reaches it.** A cell outside a merge deploy that received an empty pull request number skipped the check and applied with no lock, pull request, base tip or plan record check; it now refuses at `Pre-apply check` with `SHIPMATE_PR_NUMBER must be a pull request number (got: '')`, and `apply-cell` refuses a skipped check. The published routes never send an empty number outside a merge deploy.
+
 ## [0.63.0] — 2026-12-13
 
 Tags `e476f01`.
