@@ -230,9 +230,9 @@ Neither half of a pair is ever named in workflow YAML: the logical env comes
 from Terramate stack tags at runtime, and detect adds the suffix when it stamps
 the cell's binding.
 
-Plan cells bind `<env>-plan` and `shipmate-engine`; applies bind `<env>-apply`
-(§Environment setup), which an environment sharing one bare `<env>` (below) does
-not have.
+Plan cells bind `<env>-plan` and apply cells `<env>-apply` (§Environment setup); an
+environment sharing one bare `<env>` (below) binds that on both. The engine jobs around
+the cells, such as the plan run's `summary`, bind `shipmate-engine`.
 
 `shipmate doctor` runs on every plan run and warns for each half of a
 pair that does not exist.

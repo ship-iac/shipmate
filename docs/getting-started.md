@@ -124,17 +124,22 @@ the `.gitignore` patterns it lacks; on a public repository, once the setup pull 
 the Actions event policy shipmate's events need; and `.github/workflows/shipmate.yml` from the fence
 below. It reads before it writes, so a second run changes nothing, and `--dry-run` writes nothing.
 [`setup-reference.md`](setup-reference.md) §What `scripts/onboard` writes and checks has each write.
+Continue only when its `SHIPMATE_ENCRYPTION_KEY` line reads `ok` or `set`: after `cannot check`
+nothing was set, and a `todo` key held on environments only needs the same value on every
+environment a cell binds.
 
 It ends with a checklist of what it does not set, each item `ok`, `todo` or `cannot check`. Before
 the first infrastructure pull request, resolve each of these that is not `ok`:
 `.github/shipmate-config.yml`, the App installation item,
-`custom deployment protection rules on shipmate-engine`, `stack tags`, and an `allowed actions` or
-`actions pinned…` item reporting Actions disabled for the repository. `unmanaged stacks` may keep
-naming stacks you leave out on purpose. `adoption pull request` and, on a public repository, the
-`todo Actions event policy` line are the next two steps. The other items harden the repository or
-add drift sweeps, and can follow ([`hardening.md`](hardening.md)). The checklist does not change the
-exit code; a `differs` line exits 2 and names its remedy ([`troubleshooting.md`](troubleshooting.md)
-§What `scripts/onboard` reports).
+`custom deployment protection rules on shipmate-engine`, `stack tags`, an `allowed actions` or
+`actions pinned…` item reporting Actions disabled for the repository, and an `allowed actions` item
+reporting `github_owned_allowed` off or a missing pattern, since an allowlist without what the fence
+uses stops the first plan at "Set up job". `unmanaged stacks` may keep naming stacks you leave out
+on purpose. `adoption pull request` and, on a public repository, the `todo Actions event policy`
+line are the next two steps. The other items harden the repository or add drift sweeps, and can
+follow ([`hardening.md`](hardening.md)). The checklist does not change the exit code; a `differs`
+line exits 2 and names its remedy ([`troubleshooting.md`](troubleshooting.md) §What
+`scripts/onboard` reports).
 
 ### The workflow file
 
@@ -282,5 +287,7 @@ the merge that would trigger it deadlocks. Post-merge deploys alone are
 therefore sufficient only for a repository that does *not* require the gate.
 
 When the latest plan run fails before it publishes, the gate can stay absent or keep an earlier
-result. Re-run it (comment `shipmate plan` or push) and wait for `success` on the latest commit
-([`branch-protection.md`](branch-protection.md) lists the gate states).
+result. Re-run it and wait for that new plan run to finish before reading the gate: after
+`shipmate plan` on the same commit, an earlier `success` can stand until the new run publishes,
+while a push gives a commit with no earlier result ([`branch-protection.md`](branch-protection.md)
+lists the gate states).
