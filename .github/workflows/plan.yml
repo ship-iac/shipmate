@@ -194,7 +194,7 @@ jobs:
       targeted_envs: ${{ steps.matrix.outputs.targeted_envs }}
       unmanaged: ${{ steps.matrix.outputs.unmanaged }}
       lost: ${{ steps.matrix.outputs.lost }}
-      refusal: ${{ steps.setup.outputs.refusal || steps.matrix.outputs.refusal || steps.checks.outputs.refusal }}
+      refusal: ${{ steps.facts.outputs.refusal || steps.setup.outputs.refusal || steps.matrix.outputs.refusal || steps.checks.outputs.refusal }}
       cells: ${{ steps.matrix.outputs.cells }}
       env_order: ${{ steps.matrix.outputs.env_order }}
       behind: ${{ steps.matrix.outputs.behind }}

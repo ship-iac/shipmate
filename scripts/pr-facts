@@ -100,7 +100,8 @@ def _facts(pr, on_demand):
 
 
 def from_api(number, repository):
-    """The facts for a dispatched plan, read from the API by number."""
+    """The facts for a dispatched plan, read from the API by number. A failed or unreadable read
+    refuses with its cause first."""
     if not is_pr_number(number):
         raise SystemExit(
             f"::error::the plan workflow's pr_number input must be a pull-request number "
@@ -112,7 +113,26 @@ def from_api(number, repository):
             "::error::GITHUB_REPOSITORY is unset, so this run cannot look up its own pull "
             "request. Re-run the workflow."
         )
-    return _facts(_gh_json(f"repos/{repository}/pulls/{number}"), "true")
+    try:
+        pr = _gh_json(f"repos/{repository}/pulls/{number}")
+    except SystemExit as exc:
+        # The diagnostic goes first: the gate description keeps only the first 140 characters.
+        command, _, rest = exit_text(exc).partition("\n")
+        cause = f"{one_line(rest)} ({command})" if rest else command
+    except ValueError:
+        cause = "the API answer is not JSON"
+    else:
+        if not isinstance(pr, dict):
+            cause = f"the API answer is a JSON {type(pr).__name__}, not an object"
+        else:
+            try:
+                return _facts(pr, "true")
+            except (LookupError, TypeError, AttributeError):
+                cause = "the API answer is not a pull request object"
+    raise SystemExit(
+        f"::error::could not read pull request #{number}: {one_line(cause)}; comment shipmate "
+        "plan to try again."
+    )
 
 
 def draft_now(repository, number, strict=False):
@@ -189,4 +209,4 @@ def main():
 
 
 if __name__ == "__main__":
-    run_annotated(main)
+    run_annotated(main, refusal_output=True)

@@ -289,9 +289,10 @@ def decide(
     `cell_count` or `pending` None, which `main` reads when `summary-comment` reported no
     count or flag, holds the gate: nobody knows what this run planned or left pending.
 
-    `refusal` is the first error of the `::error::` message `build-matrix` or `hcl-check` failed
-    with, on one line (`_detect_gap`). `missing` goes to `evidence_gap`. `stacked_hold`, when not
-    empty, is the `pending` description in place of the generic one.
+    `refusal` is the first error of the `::error::` message a `detect` step (`pr-facts`, `setup`,
+    `build-matrix` or `hcl-check`) failed with, on one line (`_detect_gap`). `missing` goes to
+    `evidence_gap`. `stacked_hold`, when not empty, is the `pending` description in place of the
+    generic one.
 
     `behind` (`evidence_gap`) above zero holds the gate `pending`, naming the count and `base`,
     the base branch, ahead of the changed cells' text, with mode `post`: an all-behind run has

@@ -12,11 +12,20 @@ rather than emitted as an empty fact.
 """
 
 import json
+import os
 import subprocess
 import sys
 
 import pytest
-from _loader import action_yaml, load_script
+from _loader import (
+    SCRIPTS,
+    action_yaml,
+    bash_only,
+    load_script,
+    run_step,
+    write_python3_shim,
+    write_stub,
+)
 
 pf = load_script("pr-facts")
 
@@ -250,10 +259,10 @@ def test_is_draft_is_the_string_the_guards_compare_against(draft, expected):
     assert isinstance(value, str)
 
 
-def test_the_actions_outputs_are_exactly_the_eight_step_outputs():
+def test_the_actions_outputs_are_exactly_the_nine_step_outputs():
     """Hand-written, whole-mapping: the action's kebab-case outputs and the script's snake_case
     GITHUB_OUTPUT keys are two spellings of one list, and a rename on either side leaves the
-    other reading an empty string."""
+    other reading an empty string. Mutation: delete the `refusal` output."""
     spec = action_yaml("pr-facts")
     assert {name: out["value"] for name, out in spec["outputs"].items()} == {
         "head-sha": "${{ steps.facts.outputs.head_sha }}",
@@ -264,7 +273,73 @@ def test_the_actions_outputs_are_exactly_the_eight_step_outputs():
         "pr-number": "${{ steps.facts.outputs.pr_number }}",
         "is-draft": "${{ steps.facts.outputs.is_draft }}",
         "on-demand": "${{ steps.facts.outputs.on_demand }}",
+        "refusal": "${{ steps.facts.outputs.refusal }}",
     }
+
+
+@bash_only
+def test_a_failed_api_read_writes_its_diagnostic_first_as_the_refusal(tmp_path):
+    """The gate description keeps the first 140 characters of the refusal, so gh's diagnostic
+    comes before the command. Mutations: drop `refusal_output=True` (the output file is empty);
+    put the command before the diagnostic; pass the cause through `command_data` (`%25`)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_python3_shim(bin_dir)
+    write_stub(bin_dir, "gh", "echo 'HTTP 502: 100% Bad Gateway' >&2\nexit 1")
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"inputs": {"pr_number": "42"}}), encoding="utf-8")
+    output = tmp_path / "output"
+    output.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GITHUB_EVENT_PATH": str(event),
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_REPOSITORY": "own/repo",
+        "PYTHON3_SHIM_NO_SLEEP": "1",
+        "SCRIPT": str(SCRIPTS / "pr-facts"),
+    }
+    proc = run_step(tmp_path, 'python3 "$SCRIPT"', env, timeout=60)
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert output.read_text(encoding="utf-8") == (
+        "refusal=could not read pull request #42: HTTP 502: 100% Bad Gateway (command failed "
+        "(1): gh api repos/own/repo/pulls/42); comment shipmate plan to try again.\n"
+    )
+
+
+def _not_json(path):
+    raise json.JSONDecodeError("Expecting value", "<html>", 0)
+
+
+_UNREADABLE = {
+    "not json": (_not_json, "the API answer is not JSON"),
+    "list": (_api([]), "the API answer is a JSON list, not an object"),
+    "nested list": (_api({"head": ["x"]}), "the API answer is not a pull request object"),
+}
+
+
+def _refusal(cause):
+    return f"::error::could not read pull request #42: {cause}; comment shipmate plan to try again."
+
+
+@pytest.mark.parametrize("case", list(_UNREADABLE))
+def test_an_unreadable_api_answer_is_refused_with_its_cause(monkeypatch, tmp_path, case):
+    """Mutations: drop the `ValueError` branch (a traceback); drop the `dict` check
+    (`AttributeError`); drop the guard around `_facts` (`AttributeError`)."""
+    gh, cause = _UNREADABLE[case]
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, {"inputs": {"pr_number": "42"}}, gh=gh)
+    assert str(exc.value) == _refusal(cause)
+
+
+def test_a_json_list_answer_is_refused_as_not_an_object(monkeypatch, tmp_path):
+    """The literal case beside the parametrization. Mutation: drop the `dict` check."""
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, {"inputs": {"pr_number": "42"}}, gh=lambda path: [])
+    assert str(exc.value) == (
+        "::error::could not read pull request #42: the API answer is a JSON list, not an object; "
+        "comment shipmate plan to try again."
+    )
 
 
 def test_the_actions_inputs_are_the_two_flags_and_reach_the_script_env():
