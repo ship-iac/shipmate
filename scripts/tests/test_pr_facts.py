@@ -200,11 +200,33 @@ def test_an_unset_repository_is_refused(monkeypatch):
 
 def test_a_deleted_fork_head_is_refused_as_such():
     """A null `head.repo` is the deleted-fork case: refused with that name, not passed on as an
-    empty head repository for the fork refusal to read."""
+    empty head repository for the fork refusal to read. Mutation: refuse a null `head.repo` as
+    a missing fact (the incomplete-read refusal names `head_repo`)."""
     pr = dict(_PAYLOAD_PR, head={"sha": "a" * 40, "repo": None})
     with pytest.raises(SystemExit) as exc:
         pf._facts(pr, "false")
-    assert "deleted fork" in str(exc.value)
+    assert str(exc.value) == (
+        "::error::this pull request's head repository no longer exists (a deleted fork), so "
+        "there is nothing to check the fork refusal against, and planning it would run code "
+        "from a repository that is gone. Close the pull request, or push the branch to this "
+        "repository and open it here."
+    )
+
+
+def test_a_head_without_a_repo_key_is_refused_as_an_incomplete_read():
+    """An absent `head.repo` is a partial object, not a deleted fork, so it gets the
+    incomplete-read refusal and not the deleted-fork remedy of closing a valid pull request.
+    Mutation: treat an absent `head.repo` as null (`head.get("repo") is None`), which refuses
+    it as a deleted fork."""
+    pr = dict(_PAYLOAD_PR, head={"sha": "a" * 40, "ref": "feat-a"})
+    with pytest.raises(SystemExit) as exc:
+        pf._facts(pr, "false")
+    assert str(exc.value) == (
+        "::error::this run's pull request is missing head_repo. Every pull request has them, so "
+        "the event payload was unreadable or the API answered a partial object. Nothing else "
+        "names the commit to plan: without it the checkout stays on the base, the matrix comes "
+        "out empty, and the gate greens with nothing queued to apply. Re-run the workflow."
+    )
 
 
 @pytest.mark.parametrize(

@@ -3792,8 +3792,10 @@ has that head:
 `this run did not state its head repository` comes only from a caller that
 passes `actions/build-matrix` no `head-repo`, not from engine `plan.yml`.
 `this pull request's head repository no longer exists (a deleted fork)` appears
-when the pull request that `actions/pr-facts` resolves has no head repository
-name, in whichever of `facts`, `draft` or `detect` read it.
+when the pull request that `actions/pr-facts` resolves has a null head
+repository, GitHub's answer for a deleted fork, in whichever of `facts`,
+`draft` or `detect` read it. An absent head repository is a partial read and
+refuses with `this run's pull request is missing head_repo` instead.
 
 `detect`'s first step, `actions/pr-facts`, refuses a fork before the checkout:
 engine `plan.yml` passes it `refuse-fork: "true"`, and it compares the head

@@ -78,9 +78,11 @@ def _facts(pr, on_demand):
         "is_draft": "true" if pr.get("draft") is True else "false",
         "on_demand": on_demand,
     }
-    if not facts["head_repo"]:
+    # GitHub answers `"repo": null` for a deleted fork; an absent key is a partial read.
+    if "repo" in head and head["repo"] is None:
         raise SystemExit(_DELETED_FORK)
-    missing = [key for key in ("head_sha", "base_sha", "base_ref", "pr_number") if not facts[key]]
+    required = ("head_sha", "head_repo", "base_sha", "base_ref", "pr_number")
+    missing = [key for key in required if not facts[key]]
     if missing:
         raise SystemExit(
             "::error::this run's pull request is missing " + ", ".join(missing) + ". Every "
