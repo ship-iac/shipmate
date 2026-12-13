@@ -1141,9 +1141,9 @@ permission changes.
 Another pull request's apply still reports ``🔒 locked by #<n>`` after #<n>
 merged or closed.
 
-- **The `shipmate / release` job failed.** Open the closing run of #<n>'s `shipmate.yml`
-  (`shipmate · closed pr=<n> ref= comment=`) and re-run it. A release whose App check listing of the
-  merged head is refused (`the check-run listing on <sha> is incomplete`, or
+- **The `shipmate / release` job failed.** Open the closing run of #<n>'s
+  `shipmate.yml` (`shipmate · closed pr=<n> ref= comment=`) and re-run it. A
+  release whose App check listing of the merged head is refused (`the check-run listing on <sha> is incomplete`, or
   `... holds a row that is not the shipmate App's or has no valid id, name, status or
   conclusion`) fails before any delete and keeps every lock; so does one that
   cannot read the pull request's state. A listing that runs past 50 pages refuses
@@ -3723,12 +3723,12 @@ the current head's, which carries its own apply checks.
 ### `may wait for an earlier apply run of this pull request; its apply runs could not all be listed`
 
 The list of this pull request's apply runs failed or came back malformed, or a
-dispatched run carries a title outside the grammar in `CONTRACT.md` §Check
-names, so this run cancelled nothing and cannot say what it waits behind. A
-warning in the `queue` job's log is one clue, not the whole answer: compare the
-titles of the live dispatched `shipmate.yml` runs with that grammar. If
-dispatched runs keep leaving it, `shipmate.yml`'s `run-name` is not the
-published one; re-pin it as §shipmate doctor says. The run still starts once the
+run the shipmate App dispatched carries a title outside the grammar in
+`CONTRACT.md` §Check names, so this run cancelled nothing and cannot say what it
+waits behind. A warning in the `queue` job's log is one clue, not the whole
+answer: compare the titles of the live `shipmate.yml` runs the App dispatched
+with that grammar. If the App's runs keep leaving it, `shipmate.yml`'s
+`run-name` is not the published one; re-pin it as §shipmate doctor says. The run still starts once the
 apply queue frees.
 Open the Actions tab and filter the runs whose title starts `shipmate · apply`
 or `shipmate · auto` (`CONTRACT.md` §Check names) to see the others.
