@@ -8,7 +8,9 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
-## [Unreleased]
+## [0.63.1] — 2026-12-13
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.63.1`; the fence is v0.63.0's. A `shipmate.yml` still on the v0.62.0 fence, whose `pull_request_target` types lack `edited`, runs as under 0.63.0: a base-branch change does not re-plan it and `shipmate doctor` reports it. The docs no longer describe a remedy for it; re-pin it with `--write-fence`.
 
 ### Fixed
 
