@@ -1445,14 +1445,22 @@ stacks <sha> changed by hand ``.
   checks stay as they were.
 - Remedy:
   - For an entry with no base repository, a re-run reads the same listing
-    unless GitHub changes it. Apply the stacks `<sha>` changed by hand, outside
-    shipmate. Once you have confirmed which pull request merged `<sha>` and its
-    reviewed change is applied with its state saved, complete each of its
-    pending apply checks with the shipmate App's token, as steps 1, 3 and 4 of
-    [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
-    do: wait until no shipmate run of the repository is unfinished, then
-    complete each check (`-f status=completed -f conclusion=success`). Once you know which pull
-    request merged `<sha>`, its cell locks stay as
+    unless GitHub changes it. Apply the merge by hand in this order:
+
+    1. Before applying, do step 1 of
+       [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand):
+       wait until no shipmate run of the repository is unfinished, and pause
+       pull request pushes, comments and re-runs, by people and by automation
+       such as Dependabot, until the checks below are completed.
+    2. Apply the stacks `<sha>` changed by hand, outside shipmate, and confirm
+       from each stack's state that the change is applied and its state saved.
+    3. Once you have confirmed which pull request merged `<sha>`, list the runs
+       again as step 1 says, then complete each of its pending apply checks
+       with the shipmate App's token, as steps 3 and 4 of that section do
+       (`-f status=completed -f conclusion=success`).
+    4. Resume pushes, comments and re-runs.
+
+    Once you know which pull request merged `<sha>`, its cell locks stay as
     [A cell stays locked after its pull request closed](#a-cell-stays-locked-after-its-pull-request-closed)
     says of a merged pull request whose apply check is still pending on its
     head: 'The lock stays until the merge deploy applies the cell; a failed
