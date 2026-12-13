@@ -3799,16 +3799,17 @@ _GRAPH_JOB = "  graph:\n    runs-on: ubuntu-latest\n    steps:\n"
 def test_an_alias_graph_costs_bounded_time_wherever_it_sits(monkeypatch, request, place):
     """A pull request author controls `shipmate.yml`. A graph under an unused key is never
     read; one at a fixed path a probe reads is never turned into text (`_scalar`), and the
-    fence comparison compares it with `==`, which stops at the published file's shape. Either
-    way every probe finishes in bounded time without degrading, and the unused key draws only
-    the fence comparison's finding.
+    fence comparison descends only into keys both files hold as mappings, names a key one file
+    lacks without reading its value, and compares other values with `!=`, which stops at the
+    published file's shape. Either way every probe finishes in bounded time without degrading,
+    and the unused key draws only the fence comparison's finding.
 
     Mutations: walk the whole document in `_workflow_doc` (a recursive leaf count before the
     return) -- `unused-key` takes about a minute; `str(value)` in place of `str(_scalar(value))`
     at one site -- its row runs past the bound: `_engine_calls` (`job-uses`), `_pin_findings`
-    (`job-uses`, `step-uses`), `_unsafe_checkout_warnings` (`unsafe-checkout`); compare
-    `str()` of the two masked documents in `_fence_findings` -- `job-if` and `job-name` run
-    past it. Run them under `timeout 120`."""
+    (`job-uses`, `step-uses`), `_unsafe_checkout_warnings` (`unsafe-checkout`); render each
+    differing path's file value with `str()` beside the path in `_fence_findings` --
+    `unused-key` and `job-if` run past it. Run them under `timeout 120`."""
     unused = request.node.callspec.id == "unused-key"
     text = place(_ALIAS_GRAPH + _SHIPMATE_WF)
     assert ("*a8" in text) != unused, "the row must place the graph at its path"
@@ -4751,16 +4752,12 @@ _NO_ENGINE_CALL_TEXT = (
     "`shipmate.yml` calls no engine workflow, so no pull request is planned and no comment is "
     f"answered. Take the published file with {_REPIN_REMEDY} (docs/getting-started.md)."
 )
-_GRANT = (
-    "permissions: { contents: read, checks: read, actions: read, issues: write, "
-    "pull-requests: write, id-token: write }"
-)
 
 
 def _fence_text(changed):
     return (
         "`shipmate.yml` differs from the fence `docs/getting-started.md` publishes at this "
-        f"engine commit: {changed}. Take the published file with {_REPIN_REMEDY}, which "
+        f"engine commit under {changed}. Take the published file with {_REPIN_REMEDY}, which "
         "overwrites every local edit, a custom runner included."
     )
 
@@ -4798,44 +4795,162 @@ def test_a_runs_on_that_is_not_a_label_is_reported(monkeypatch, runs_on):
     assert level == doctor.WARNING
 
 
-def test_one_changed_permission_is_one_warning_with_the_remedy(monkeypatch):
-    """The edit drops `checks: read`. Mutations: return [] on a difference -- red; reword the
-    remedy in `_fence_findings` -- red."""
-    text = _PUBLISHED_WF.replace("contents: read, checks: read,", "contents: read,", 1)
-    assert text != _PUBLISHED_WF
+def test_a_comment_edit_and_one_changed_permission_name_that_key_only(monkeypatch):
+    """Comments and quoting do not count; the dropped `checks: read` does. Mutations: quote the
+    text diff again -- red; return [] on a difference -- red; reword the remedy in
+    `_fence_findings` -- red."""
+    text = (
+        _PUBLISHED_WF.replace("    # Required:", "    # Edited:", 1)
+        .replace("branches: [main]", 'branches: ["main"]', 1)
+        .replace("contents: read, checks: read,", "contents: read,", 1)
+    )
+    assert text.count("# Edited:") == 1 and '["main"]' in text and "checks: read" not in text
     assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
-        (
-            doctor.WARNING,
-            _fence_text(f"- {_GRANT}; + {_GRANT.replace(' checks: read,', '')}"),
-        )
+        (doctor.WARNING, _fence_text("jobs.shipmate.permissions.checks"))
     ]
 
 
 def test_a_changed_top_level_key_is_reported(monkeypatch):
-    """The whole document is compared. Mutation: compare only `jobs` -- red."""
+    """The whole document is compared, down to the changed key. Mutations: compare only
+    `jobs` -- red; name a mapping both files hold without descending -- `permissions`, red."""
     text = _PUBLISHED_WF.replace("permissions: {}\n", "permissions: { contents: read }\n", 1)
     assert text != _PUBLISHED_WF
     assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
-        (doctor.WARNING, _fence_text("-permissions: {}; +permissions: { contents: read }"))
+        (doctor.WARNING, _fence_text("permissions.contents"))
     ]
 
 
-def test_the_diff_in_a_finding_is_escaped_for_the_report_and_the_run(monkeypatch):
-    """The file is pull-request text. Mutation: drop `_md_name` from the shown lines -- red."""
-    text = _PUBLISHED_WF + "env:\n  X: '::error::x | [a](b) @someone <b>'\n"
+def test_a_changed_trigger_list_names_its_own_path(monkeypatch):
+    """A list is compared whole. Mutations: name a non-mapping difference at its parent --
+    `on.issue_comment`, red; descend into lists by index -- `on.issue_comment.types.1`, red."""
+    text = _PUBLISHED_WF.replace("    types: [created]\n", "    types: [created, edited]\n", 1)
+    assert text.count("[created, edited]") == 1
+    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
+        (doctor.WARNING, _fence_text("on.issue_comment.types"))
+    ]
+
+
+def test_a_differing_key_in_a_finding_is_escaped_for_the_report_and_the_run(monkeypatch):
+    """The file is pull-request text: a key the fence lacks is the whole path. Mutations: drop
+    `_md_name` from the shown paths -- red; drop `_one_line` there -- red; drop the path from
+    the annotation -- red."""
+    text = _PUBLISHED_WF + '"::error::x | [a](b) @someone <b>": y\n' + "k" * 130 + ": y\n"
     [(level, finding)] = _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE)
-    shown = "+env:; + X: '::error::x | &#91;a&#93;(b) @<!-- -->someone &lt;b&gt;'"
+    shown = '"::error::x | &#91;a&#93;(b) @<!-- -->someone &lt;b&gt;", ' + "k" * 119 + "…"
     assert doctor._finding_row(level, finding) == (
         f"- {doctor._LEVEL_EMOJI[doctor.WARNING]} {_fence_text(shown)}"
     )
-    [line] = doctor.render_annotations([(level, finding)])
-    assert line.startswith("::warning title=shipmate doctor::`shipmate.yml` differs")
+    assert doctor.render_annotations([(level, finding)]) == [
+        f"::warning title=shipmate doctor::{_fence_text(shown)}"
+    ]
+
+
+def test_a_fence_finding_names_six_keys_and_how_many_more(monkeypatch):
+    """Mutations: drop the `[:_FENCE_DIFF_KEYS]` cap -- red; drop the `and N more` suffix --
+    red; count only the shown paths -- red."""
+    text = _PUBLISHED_WF + "".join(f"k{i}: x\n" for i in range(1, 8))
+    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
+        (doctor.WARNING, _fence_text("k1, k2, k3, k4, k5, k6 and 1 more"))
+    ]
+
+
+def test_a_fence_finding_with_exactly_six_keys_has_no_suffix(monkeypatch):
+    """Mutation: add the suffix when `rest >= 0` -- `and 0 more`, red."""
+    text = _PUBLISHED_WF + "".join(f"k{i}: x\n" for i in range(1, 7))
+    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
+        (doctor.WARNING, _fence_text("k1, k2, k3, k4, k5, k6"))
+    ]
+
+
+def test_a_fence_path_quotes_an_empty_dotted_or_spaced_key(monkeypatch):
+    """A dotted key cannot pass for a nested path. Mutations: join bare -- red; quote only an
+    empty segment -- red; quote every segment -- red."""
+    text = _PUBLISHED_WF.replace("contents: read, checks: read,", "contents: read,", 1)
+    text += '"jobs.shipmate.permissions.checks": x\n"": x\n"a b": x\n'
+    assert "checks: read" not in text
+    shown = 'jobs.shipmate.permissions.checks, "jobs.shipmate.permissions.checks", "", "a b"'
+    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
+        (doctor.WARNING, _fence_text(shown))
+    ]
+
+
+def test_a_fence_path_escapes_a_surrogate_key_so_the_report_prints(monkeypatch):
+    """A lone surrogate key shows as its JSON escape, and the report encodes as UTF-8.
+    Mutation: quote a segment as `f'"{s}"'` instead of `json.dumps` -- red."""
+    text = _PUBLISHED_WF + '"' + "\\" + 'uD800": x\n'
+    [(level, finding)] = _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE)
+    shown = '"&#92;ud800"'
+    assert (level, finding) == (doctor.WARNING, _fence_text(shown))
+    doctor._finding_row(level, finding).encode("utf-8")
+    "".join(doctor.render_annotations([(level, finding)])).encode("utf-8")
+
+
+def test_a_fence_path_tells_a_tab_key_from_a_space_key(monkeypatch):
+    """Mutation: quote a segment as `f'"{s}"'` instead of `json.dumps` -- red."""
+    text = _PUBLISHED_WF + '"a' + "\\" + 'tb": x\n"a b": x\n'
+    shown = '"a&#92;tb", "a b"'
+    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
+        (doctor.WARNING, _fence_text(shown))
+    ]
+
+
+def test_a_fence_path_quotes_a_key_holding_a_double_quote_comma_or_backslash(monkeypatch):
+    """The JSON escapes stay visible in the rendered row. Mutations: drop `"` from the
+    characters that force quoting -- red; drop `,` -- red; drop the `&#92;` replace -- red."""
+    text = _PUBLISHED_WF + "'a\"b': x\n'a,b': x\n'a\\ b': x\n"
+    shown = '"a&#92;"b", "a,b", "a&#92;&#92; b"'
+    [(level, finding)] = _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE)
+    assert (level, finding) == (doctor.WARNING, _fence_text(shown))
+    assert doctor._finding_row(level, finding) == (
+        f"- {doctor._LEVEL_EMOJI[doctor.WARNING]} {_fence_text(shown)}"
+    )
+
+
+def test_a_fence_path_names_an_integer_key_too_large_to_print(monkeypatch):
+    """Mutation: render a non-string key with plain `str()` -- the probe is skipped, red."""
+    text = _PUBLISHED_WF + "? 0x" + "f" * 5000 + "\n: x\n"
+    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
+        (doctor.WARNING, _fence_text("&lt;integer key&gt;"))
+    ]
+
+
+def test_a_missing_runner_is_reported(monkeypatch):
+    """The masked `runs_on` must not hide its removal. Mutation: compare a missing key through
+    a shared sentinel -- red."""
+    text = _PUBLISHED_WF.replace(
+        "    with:\n      runs_on: ubuntu-26.04-arm\n", "    with: {}\n", 1
+    )
+    assert "runs_on" not in text
+    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
+        (doctor.WARNING, _fence_text("jobs.shipmate.with.runs_on"))
+    ]
+
+
+def test_a_name_equal_to_the_job_id_masks_only_that_key(monkeypatch):
+    """Mutation: return [] whenever the entry job's `name` is `shipmate` -- red."""
+    text = _PUBLISHED_WF.replace("  shipmate:\n", "  shipmate:\n    name: shipmate\n", 1).replace(
+        "contents: read, checks: read,", "contents: read,", 1
+    )
+    assert text.count("    name: shipmate\n") == 1 and "checks: read" not in text
+    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
+        (doctor.WARNING, _fence_text("jobs.shipmate.permissions.checks"))
+    ]
+
+
+def test_a_name_equal_to_the_job_id_draws_no_fence_finding(monkeypatch):
+    """The job still displays as `shipmate`. Mutation: remove the name mask in `_masked` -- red."""
+    text = _SHIPMATE_WF.replace("  shipmate:\n", "  shipmate:\n    name: shipmate\n", 1)
+    assert text.count("    name: shipmate\n") == 1
+    assert _shipmate_yml(monkeypatch, text) == []
 
 
 def test_the_comparison_leaves_the_shared_parse_alone(monkeypatch):
     """The pin and drift probes read the same cached parse. Mutation: mask `uses` and
-    `runs_on` in place -- red."""
-    text = _SHIPMATE_WF.replace("runs_on: ubuntu-26.04-arm", "runs_on: ubuntu-latest", 1)
+    `runs_on`, or remove `name`, in place -- red."""
+    text = _SHIPMATE_WF.replace("runs_on: ubuntu-26.04-arm", "runs_on: ubuntu-latest", 1).replace(
+        "  shipmate:\n", "  shipmate:\n    name: shipmate\n", 1
+    )
+    assert text.count("    name: shipmate\n") == 1
     responses = _fork_responses({"shipmate.yml": text})
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
     ctx = _ctx()
@@ -4843,6 +4958,7 @@ def test_the_comparison_leaves_the_shared_parse_alone(monkeypatch):
     job = ctx["workflow_reads"][("shipmate.yml", _REF)][1]["jobs"]["shipmate"]
     assert job["uses"] == f"{_ENGINE_REPO}/.github/workflows/entry.yml@{_SHA}"
     assert job["with"] == {"runs_on": "ubuntu-latest"}
+    assert job["name"] == "shipmate"
 
 
 def test_a_stray_engine_job_is_a_shape_warning_and_skips_the_comparison(monkeypatch):

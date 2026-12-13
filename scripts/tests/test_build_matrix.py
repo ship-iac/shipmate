@@ -1632,22 +1632,54 @@ def test_a_sweep_writes_a_tree_list_at_the_limit(monkeypatch, tmp_path, capsys):
     assert "::warning::" not in capsys.readouterr().out
 
 
-def test_a_plan_never_writes_the_tree_list_as_null(monkeypatch, tmp_path):
-    """A plan's tree is its changed cells, capped by the matrix, and the plan summary reads the
-    list. Mutation: run the check outside a sweep."""
+def test_a_plan_refuses_a_cell_list_past_one_environment_variable(monkeypatch, tmp_path):
+    """The plan summary reads `cells` from one environment variable, which fails at exec past its
+    limit with no reason, so the plan refuses before any output is written.
+
+    Mutation: drop the plan refusal -- the list is written, red.
+    Mutation: measure the matrix JSON instead of the list -- the one-cell matrix passes, red.
+    Mutation: call `write_outputs` before the size check -- outputs are written, red."""
+    with pytest.raises(SystemExit) as exc:
+        _run_main(
+            monkeypatch,
+            tmp_path,
+            {
+                "GITHUB_EVENT_NAME": "pull_request",
+                "GITHUB_REPOSITORY": "acme/iac",
+                "SHIPMATE_HEAD_REPO": "acme/iac",
+            },
+            head_sha="cafe1234",
+            tree=_tree_of(120_001),
+        )
+    assert str(exc.value) == (
+        "::error::the plan's 2 cells make a cell list of 120001 bytes (> 120000), past what one "
+        "environment variable carries; split the change across pull requests."
+    )
+    assert (tmp_path / "out.txt").read_text(encoding="utf-8") == ""
+
+
+def test_a_plan_writes_a_cell_list_at_the_limit(monkeypatch, tmp_path):
+    """Mutation: `>=` in the plan branch only -- this case refuses, red."""
+    tree = _tree_of(120_000)
+    outputs, _ = _run_main(monkeypatch, tmp_path, _PLAN_ENV, head_sha="cafe1234", tree=tree)
+    assert json.loads(outputs["cells"]) == tree
+
+
+def test_a_plan_measures_the_list_without_held_cells(monkeypatch, tmp_path):
+    """`stacks/app` is behind the base, so it leaves the list, which then fits.
+
+    Mutation: measure the whole tree -- it refuses, red."""
     tree = _tree_of(120_001)
     outputs, _ = _run_main(
         monkeypatch,
         tmp_path,
-        {
-            "GITHUB_EVENT_NAME": "pull_request",
-            "GITHUB_REPOSITORY": "acme/iac",
-            "SHIPMATE_HEAD_REPO": "acme/iac",
-        },
+        {**_PLAN_ENV, "SHIPMATE_BASE_SHA": "b" * 40},
         head_sha="cafe1234",
         tree=tree,
+        overlap=lambda base_ref, candidates, stacks: {"stacks/app"},
+        merge_base=lambda base, retry=None: "s" * 40,
     )
-    assert json.loads(outputs["cells"]) == tree
+    assert json.loads(outputs["cells"]) == tree[1:]
 
 
 def test_rejects_stacks_that_slug_to_one_artifact_name():

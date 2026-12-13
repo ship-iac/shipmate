@@ -121,6 +121,35 @@ SELECTIONS = {
             f"[plan run]({URL}). {HINT}"
         ),
     ),
+    "plan retargeted": (
+        {
+            "verb": "plan",
+            "summary-result": "success",
+            "run-cancelled": "false",
+            "upsert": "retargeted",
+        },
+        (
+            "### shipmate plan\n\n"
+            "🔴 failed: the plan run posted no result: the pull request now targets another "
+            "base branch. A new plan appears when the base change's own run re-plans it; if "
+            "none appears, comment `shipmate plan`.\n\n"
+            f"[plan run]({URL}). {HINT}"
+        ),
+    ),
+    "summary cancelled over retargeted": (
+        {
+            "verb": "plan",
+            "summary-result": "cancelled",
+            "run-cancelled": "false",
+            "upsert": "retargeted",
+        },
+        (
+            "### shipmate plan\n\n"
+            f"🔴 failed: the plan run posted no result: its summary was cancelled "
+            "before it posted a result.\n\n"
+            f"[plan run]({URL}). {HINT}"
+        ),
+    ),
     "apply ended": (
         {
             "verb": "apply",
@@ -204,7 +233,9 @@ def test_each_case_posts_its_whole_body(tmp_path, case):
     summary-cancelled text; post with `github.token` in place of the minted token; drop
     `SHIPMATE_REPLY_LABEL` from the step (the footer reads `comment run`); read the label as a
     constant `comment run` in `reply-comment`; link the run in the verdict line as well as the
-    footer."""
+    footer; delete the retargeted `elif` (`plan retargeted` red); move it above the
+    summary-cancelled branch (`summary cancelled over retargeted` red); drop `UPSERT_RESULT`
+    from the step env (`plan retargeted` red)."""
     inputs, body = SELECTIONS[case]
     proc, calls, _ = _run(tmp_path, inputs)
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -221,6 +252,20 @@ def test_each_case_posts_its_whole_body(tmp_path, case):
     ]
     assert (tmp_path / "reply.md").read_text(encoding="utf-8") == body
     assert (tmp_path / "reply.md.token").read_text(encoding="utf-8") == TOKEN
+
+
+def test_the_upsert_input_is_optional_and_empty_by_default():
+    """`apply.yml` and `manifest-load.yml` pass no `upsert`; the step harness fills an omitted
+    input with `""` and never reads the manifest default, so only this pins it. Mutations: set
+    `default: retargeted`; set `required: true`."""
+    assert action_yaml(ACTION)["inputs"]["upsert"] == {
+        "description": (
+            "The plan run's `summary` `upsert` output; `retargeted` (the pull request now "
+            "targets another base branch) selects the retargeted reply. Empty for an apply run."
+        ),
+        "required": False,
+        "default": "",
+    }
 
 
 def test_the_steps_run_in_order():
@@ -296,6 +341,7 @@ def test_the_composite_mints_only_a_pull_request_write_token():
         "REVIEW_RESULT": "${{ inputs.review-result }}",
         "RUN_CANCELLED": "${{ inputs.run-cancelled }}",
         "SUMMARY_RESULT": "${{ inputs.summary-result }}",
+        "UPSERT_RESULT": "${{ inputs.upsert }}",
     }
     assert not [s for s in strings(action_yaml(ACTION)) if "github.token" in s]
 
@@ -418,9 +464,10 @@ def test_the_plan_outcome_job_is_wired_exactly():
 
     Mutations: drop the `superseded` clause; drop the `moved` clause; replace `!cancelled()` with
     `always()`; drop the fork clause's `head-repo == github.repository`; drop `summary-result`
-    from `with:`; pass `run-cancelled: 'true'`; add `plan` to `needs`; drop the claim clause
-    (a `taken` run of a comment would answer for the run that owns it); drop `claim` from
-    `needs`; bypass on `needs.claim.result == 'skipped'` instead of the empty `comment_id`.
+    from `with:`; drop `upsert` from `with:`; pass `run-cancelled: 'true'`; add `plan` to
+    `needs`; drop the claim clause (a `taken` run of a comment would answer for the run that
+    owns it); drop `claim` from `needs`; bypass on `needs.claim.result == 'skipped'` instead
+    of the empty `comment_id`.
 
     A failed `facts` still replies when the run owns its comment, on the dispatch's
     `pr_number`. Mutations: drop the `needs.facts.result == 'failure'` branch (no reply when
@@ -451,6 +498,7 @@ def test_the_plan_outcome_job_is_wired_exactly():
                         "${{ needs.facts.outputs.pr-number || github.event.inputs.pr_number }}"
                     ),
                     "summary-result": "${{ needs.summary.result }}",
+                    "upsert": "${{ needs.summary.outputs.upsert }}",
                     "run-cancelled": "false",
                     "app-id": "${{ vars.SHIPMATE_APP_ID }}",
                     "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",

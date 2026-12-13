@@ -13,7 +13,7 @@ inputs:
     description: '"true" fails the step, after every output is written, when the head repository is not this repository, with build-matrix''s fork refusal.'
     default: "false"
   strict-draft:
-    description: '"true" fails the step, writing no output, when the draft re-read fails or answers a non-boolean draft flag, instead of keeping the payload''s draft.'
+    description: '"true" fails the step, writing no fact output (only `refusal`), when the draft re-read fails or answers a non-boolean draft flag, instead of keeping the payload''s draft.'
     default: "false"
 outputs:
   head-sha:
@@ -40,6 +40,9 @@ outputs:
   on-demand:
     description: '"true" when a human named this plan (the workflow_dispatch leg), "false" for a pull-request event. Read by the summary job, where "true" mirrors the run''s per-cell checks onto the head, lets gate-state tell a requested plan from a draft autoplan, and posts the plan comment (`⚪ nothing planned`) when no cell was planned; and by the outcome job, which replies on "true" when the run ends without writing its plan comment (when this action fails, the outcome job replies only for a run that owns its comment).'
     value: ${{ steps.facts.outputs.on_demand }}
+  refusal:
+    description: The first error of the `::error::` message that failed the step (a refusal or a failed API read), without the prefix, its lines joined into one; empty when the step did not refuse. Set although the step fails. Plan `detect` reads it first for the gate description. It can name a branch, so a reader passes it through `env:`.
+    value: ${{ steps.facts.outputs.refusal }}
 runs:
   using: composite
   steps:

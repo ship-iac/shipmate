@@ -12,11 +12,20 @@ rather than emitted as an empty fact.
 """
 
 import json
+import os
 import subprocess
 import sys
 
 import pytest
-from _loader import action_yaml, load_script
+from _loader import (
+    SCRIPTS,
+    action_yaml,
+    bash_only,
+    load_script,
+    run_step,
+    write_python3_shim,
+    write_stub,
+)
 
 pf = load_script("pr-facts")
 
@@ -191,11 +200,33 @@ def test_an_unset_repository_is_refused(monkeypatch):
 
 def test_a_deleted_fork_head_is_refused_as_such():
     """A null `head.repo` is the deleted-fork case: refused with that name, not passed on as an
-    empty head repository for the fork refusal to read."""
+    empty head repository for the fork refusal to read. Mutation: refuse a null `head.repo` as
+    a missing fact (the incomplete-read refusal names `head_repo`)."""
     pr = dict(_PAYLOAD_PR, head={"sha": "a" * 40, "repo": None})
     with pytest.raises(SystemExit) as exc:
         pf._facts(pr, "false")
-    assert "deleted fork" in str(exc.value)
+    assert str(exc.value) == (
+        "::error::this pull request's head repository no longer exists (a deleted fork), so "
+        "there is nothing to check the fork refusal against, and planning it would run code "
+        "from a repository that is gone. Close the pull request, or push the branch to this "
+        "repository and open it here."
+    )
+
+
+def test_a_head_without_a_repo_key_is_refused_as_an_incomplete_read():
+    """An absent `head.repo` is a partial object, not a deleted fork, so it gets the
+    incomplete-read refusal and not the deleted-fork remedy of closing a valid pull request.
+    Mutation: treat an absent `head.repo` as null (`head.get("repo") is None`), which refuses
+    it as a deleted fork."""
+    pr = dict(_PAYLOAD_PR, head={"sha": "a" * 40, "ref": "feat-a"})
+    with pytest.raises(SystemExit) as exc:
+        pf._facts(pr, "false")
+    assert str(exc.value) == (
+        "::error::this run's pull request is missing head_repo. Every pull request has them, so "
+        "the event payload was unreadable or the API answered a partial object. Nothing else "
+        "names the commit to plan: without it the checkout stays on the base, the matrix comes "
+        "out empty, and the gate greens with nothing queued to apply. Re-run the workflow."
+    )
 
 
 @pytest.mark.parametrize(
@@ -250,10 +281,10 @@ def test_is_draft_is_the_string_the_guards_compare_against(draft, expected):
     assert isinstance(value, str)
 
 
-def test_the_actions_outputs_are_exactly_the_eight_step_outputs():
+def test_the_actions_outputs_are_exactly_the_nine_step_outputs():
     """Hand-written, whole-mapping: the action's kebab-case outputs and the script's snake_case
     GITHUB_OUTPUT keys are two spellings of one list, and a rename on either side leaves the
-    other reading an empty string."""
+    other reading an empty string. Mutation: delete the `refusal` output."""
     spec = action_yaml("pr-facts")
     assert {name: out["value"] for name, out in spec["outputs"].items()} == {
         "head-sha": "${{ steps.facts.outputs.head_sha }}",
@@ -264,7 +295,74 @@ def test_the_actions_outputs_are_exactly_the_eight_step_outputs():
         "pr-number": "${{ steps.facts.outputs.pr_number }}",
         "is-draft": "${{ steps.facts.outputs.is_draft }}",
         "on-demand": "${{ steps.facts.outputs.on_demand }}",
+        "refusal": "${{ steps.facts.outputs.refusal }}",
     }
+
+
+@bash_only
+def test_a_failed_api_read_writes_its_diagnostic_first_as_the_refusal(tmp_path):
+    """The gate description keeps the first 140 characters of the refusal, so gh's diagnostic
+    comes before the command. Mutations: drop `refusal_output=True` (the output file is empty);
+    put the command before the diagnostic; pass the cause through `command_data` (`%25`)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_python3_shim(bin_dir)
+    write_stub(bin_dir, "gh", "echo 'HTTP 502: 100% Bad Gateway' >&2\nexit 1")
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps({"inputs": {"pr_number": "42"}}), encoding="utf-8")
+    output = tmp_path / "output"
+    output.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GITHUB_EVENT_PATH": str(event),
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_REPOSITORY": "own/repo",
+        "PYTHON3_SHIM_NO_SLEEP": "1",
+        "SCRIPT": str(SCRIPTS / "pr-facts"),
+    }
+    proc = run_step(tmp_path, 'python3 "$SCRIPT"', env, timeout=60)
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert output.read_text(encoding="utf-8") == (
+        "refusal=could not read pull request #42: HTTP 502: 100% Bad Gateway (command failed "
+        "(1): gh api repos/own/repo/pulls/42); comment shipmate plan to try again.\n"
+    )
+
+
+def _not_json(path):
+    raise json.JSONDecodeError("Expecting value", "<html>", 0)
+
+
+_UNREADABLE = {
+    "not json": (_not_json, "the API answer is not JSON"),
+    "list": (_api([]), "the API answer is a JSON list, not an object"),
+    "nested list": (_api({"head": ["x"]}), "the API answer is not a pull request object"),
+}
+
+
+def _refusal(cause):
+    return f"::error::could not read pull request #42: {cause}; comment shipmate plan to try again."
+
+
+@pytest.mark.parametrize("case", list(_UNREADABLE))
+def test_an_unreadable_api_answer_is_refused_with_its_cause(monkeypatch, tmp_path, case):
+    """Mutations: drop the `ValueError` branch (`not json`: `JSONDecodeError` escapes uncaught);
+    drop the `dict` check (`list`: refused as not a pull request object); drop the guard around
+    `_facts` (`nested list`: `AttributeError` escapes uncaught)."""
+    gh, cause = _UNREADABLE[case]
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, {"inputs": {"pr_number": "42"}}, gh=gh)
+    assert str(exc.value) == _refusal(cause)
+
+
+def test_a_json_list_answer_is_refused_as_not_an_object(monkeypatch, tmp_path):
+    """The literal case beside the parametrization. Mutation: drop the `dict` check."""
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, {"inputs": {"pr_number": "42"}}, gh=lambda path: [])
+    assert str(exc.value) == (
+        "::error::could not read pull request #42: the API answer is a JSON list, not an object; "
+        "comment shipmate plan to try again."
+    )
 
 
 def test_the_actions_inputs_are_the_two_flags_and_reach_the_script_env():
@@ -332,15 +430,17 @@ def _fail(path):
         (_api(dict(_PAYLOAD_PR, draft=None)), "draft is None"),
         (_api(dict(_PAYLOAD_PR, draft="false")), "draft is 'false'"),
         (_api({}), "KeyError('draft')"),
+        (_api(dict(_PAYLOAD_PR, draft="100%")), "draft is '100%25'"),
     ],
-    ids=["failed", "null", "string", "missing"],
+    ids=["failed", "null", "string", "missing", "percent"],
 )
 def test_an_unreadable_draft_flag_keeps_the_payload_draft_and_warns(
     monkeypatch, tmp_path, capsys, gh, cause
 ):
     """The fresh read can only turn a skip into a plan: a failed read or a non-bool `draft`
-    keeps the payload's draft, with one warning naming the cause. Mutations: default to
-    `false` on failure; drop the warning."""
+    keeps the payload's draft, with one warning naming the cause, escaped as workflow-command
+    data. Mutations: default to `false` on failure; drop the warning; drop `command_data` from
+    the warning (`percent`)."""
     text, calls = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=gh)
     assert calls == [_PULLS_7]
     assert _facts_out(text)["is_draft"] == "true"
@@ -480,6 +580,46 @@ def test_strict_draft_refuses_an_unreadable_draft_flag_and_emits_nothing(
     )
     assert out.read_text(encoding="utf-8") == ""
     assert capsys.readouterr().err == ""
+
+
+@bash_only
+def test_strict_draft_escapes_its_refusal_once(tmp_path):
+    """Through the script entry: the annotation escapes the cause's `%` once and the `refusal`
+    output keeps it raw. Mutation: pass the cause through `command_data` in the strict refusal
+    (the annotation shows `%2525`)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_python3_shim(bin_dir)
+    write_stub(bin_dir, "gh", "echo 'HTTP 502: 100% Bad Gateway' >&2\nexit 1")
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps(_DRAFT_PAYLOAD), encoding="utf-8")
+    output = tmp_path / "output"
+    output.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GITHUB_EVENT_PATH": str(event),
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_REPOSITORY": "own/repo",
+        "PYTHON3_SHIM_NO_SLEEP": "1",
+        "SHIPMATE_STRICT_DRAFT": "true",
+        "SCRIPT": str(SCRIPTS / "pr-facts"),
+    }
+    proc = run_step(tmp_path, 'python3 "$SCRIPT"', env, timeout=60)
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    errors = [line for line in proc.stderr.splitlines() if line.startswith("::error::")]
+    assert errors == [
+        (
+            "::error::could not re-read whether pull request #7 is still a draft (command failed "
+            "(1): gh api repos/own/repo/pulls/7 | HTTP 502: 100%25 Bad Gateway), so this run "
+            "cannot tell whether to plan it; push again or comment shipmate plan."
+        )
+    ]
+    assert output.read_text(encoding="utf-8") == (
+        "refusal=could not re-read whether pull request #7 is still a draft (command failed "
+        "(1): gh api repos/own/repo/pulls/7 | HTTP 502: 100% Bad Gateway), so this run cannot "
+        "tell whether to plan it; push again or comment shipmate plan.\n"
+    )
 
 
 def test_strict_draft_plans_a_ready_re_read(monkeypatch, tmp_path):
