@@ -1777,24 +1777,33 @@ def _route_jobs(name):
 
 
 @pytest.mark.parametrize(
-    ("jobs", "blocks"),
+    ("jobs", "blocks", "reads", "slept"),
     [
-        pytest.param("router-edit-48511812657", False, id="edit"),
-        pytest.param("router-closed-live-48513459892", False, id="closed-live"),
-        pytest.param("router-edit-first-read-48511574029", True, id="no-route-row"),
-        pytest.param("router-ready-waiting-48511841960", True, id="ready-waiting"),
-        pytest.param(None, True, id="no-job"),
-        pytest.param(SystemExit("command failed (1): gh api x\nHTTP 404"), True, id="unread"),
+        pytest.param("router-edit-48511812657", False, 1, [], id="edit"),
+        pytest.param("router-closed-live-48513459892", False, 1, [], id="closed-live"),
+        pytest.param("router-ready-waiting-48511841960", True, 1, [], id="ready-waiting"),
+        pytest.param(
+            "router-edit-first-read-48511574029", True, 5, [5, 5, 5, 5], id="no-route-row"
+        ),
+        pytest.param(None, True, 5, [5, 5, 5, 5], id="no-job"),
+        pytest.param(
+            SystemExit("command failed (1): gh api x\nHTTP 404"),
+            True,
+            5,
+            [5, 5, 5, 5],
+            id="unread",
+        ),
     ],
 )
 def test_unfinished_reads_past_a_live_run_that_routed_nowhere(
-    in_process, monkeypatch, jobs, blocks
+    in_process, monkeypatch, jobs, blocks, reads, slept
 ):
-    """A live edit or `closed` run plans nothing; any other live listing blocks with no re-read
-    (`replan` polls), an empty or unreadable one included, which returns, not exits.
-    Mutations: block every live run again (edit and closed-live block); read an undetermined
-    listing as False (no-route-row and no-job pass); exit on an unreadable listing (unread
-    raises)."""
+    """A live edit or `closed` run plans nothing and a plan-routed one blocks, each on one read;
+    an undetermined listing, an empty or unreadable one included, is read 5 times 5 s apart and
+    blocks, which returns, not exits. Mutations: block every live run (edit and closed-live
+    block); read an undetermined listing as False (no-route-row, no-job and unread pass); one
+    read only (no-route-row, no-job and unread read once); exit on an unreadable listing
+    (unread raises)."""
     if jobs is None:
         body = json.dumps({"total_count": 0, "jobs": []})
     elif isinstance(jobs, str):
@@ -1803,8 +1812,31 @@ def test_unfinished_reads_past_a_live_run_that_routed_nowhere(
         body = jobs
     calls = _live_head(monkeypatch, jobs={12: body})
     reason = gs._unfinished([{"id": 12, "status": "in_progress"}])
-    assert reason == (", which has an autoplan run 12 in progress" if blocks else None)
-    assert calls == [_jobs_read(12)]
+    assert (reason, calls, in_process) == (
+        ", which has an autoplan run 12 in progress" if blocks else None,
+        [_jobs_read(12)] * reads,
+        slept,
+    )
+
+
+def test_replan_dispatches_when_a_second_read_shows_a_live_run_not_plan_routed(
+    in_process, monkeypatch, capsys
+):
+    """Live run 12 lists no route row on its first jobs read and an edit route on the second, so
+    the two reads come back to back before the live plan runs are read. Mutation: read run 12's
+    jobs once in `_unfinished` (nothing prints and the log names run 12 in progress)."""
+    first = _route_jobs("router-edit-first-read-48511574029")
+    edit = _route_jobs("router-edit-48511812657")
+    calls = _live_head(monkeypatch, runs=_row(12, "in_progress", None), jobs={12: [first, edit]})
+    assert _cli("replan", SHA, "7") == 0
+    relist = [_RUNS_READ, _jobs_read(12)]
+    assert (capsys.readouterr(), calls, in_process) == (
+        (f"{_LIVE}\n", ""),
+        _relisted(
+            [_RUNS_READ, _jobs_read(12), _jobs_read(12), *_DISPATCH_READS], relist, relist, relist
+        ),
+        [5, 5, 5, 5],
+    )
 
 
 @pytest.mark.parametrize("kind", ["router-edit-48511812657", "router-closed-48513459892"])

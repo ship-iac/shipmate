@@ -58,7 +58,8 @@ live head planned or is about to plan it; otherwise it prints nothing, with one 
 stderr when the head moved. It reads, stopping at the first run that blocks:
 
 1. the live head's autoplan runs (`apply-gate.autoplan_runs`): one not `completed` blocks
-   unless its jobs read `apply-gate.plan_routed` False (a live edit or `closed` run);
+   unless its jobs, read through `apply-gate._routed`, read `apply-gate.plan_routed` False (a
+   live edit or `closed` run); an undetermined listing is read again, up to 5 reads 5 s apart;
 2. the live `shipmate plan` runs of `<pr>`, any actor (`_shipmate.live_plan_runs`), other than
    this run (`GITHUB_RUN_ID`): one blocks;
 3. the jobs of each autoplan run `completed` with conclusion `success`: one that planned
@@ -69,7 +70,7 @@ stderr when the head moved. It reads, stopping at the first run that blocks:
 4. When nothing blocks, the autoplan runs are listed again every `REPLAN_POLL` seconds up to
    `REPLAN_WAIT`, since the push that moved the head can take seconds to list its autoplan.
    Each listing is judged whole as in 1 and 3: a re-run keeps its run id and can turn queued.
-   A run attempt's jobs are read once.
+   A completed run attempt's jobs are read once; a live run's are read on each listing.
 5. After the wait, the pull request is read again: a head that moved again, a closed pull
    request or a draft dispatches nothing. Then the live plan runs are read once more.
 
@@ -110,7 +111,6 @@ from _shipmate import (
     gh_json,
     is_pr_number,
     is_run_id,
-    listed_jobs,
     one_line,
     other_live_plan_run,
     pr_head,
@@ -528,15 +528,16 @@ def _autoplans(live):
 
 
 def _unfinished(runs):
-    """The block reason of the first run of `runs` not `completed` whose jobs do not read
-    `apply-gate.plan_routed` False: a live edit or `closed` run plans nothing. An undetermined or
-    unreadable listing blocks, as every live run did, and ends `replan` with nothing
-    dispatched."""
+    """The block reason of the first run of `runs` not `completed` whose route
+    `apply-gate._routed` does not read False: a live edit or `closed` run plans nothing.
+    `_routed` reads an undetermined or unreadable listing again, up to `ROUTE_READS` reads
+    `ROUTE_GAP` seconds apart; one still undetermined or unreadable blocks and ends `replan`
+    with nothing dispatched."""
     for r in runs:
         if r["status"] == "completed":
             continue
-        jobs = listed_jobs(_repo(), r["id"], run, counted=True)
-        if jobs is None or ag.plan_routed(jobs, live=True) is not False:
+        routed, _ = ag._routed(_repo(), r, run)
+        if routed is not False:
             return f", which has an autoplan run {r['id']} in progress"
     return None
 

@@ -4863,7 +4863,10 @@ it alone with `actions: write`, when the pull request is open, the live head is
 not a draft, and no run of the live head planned it or is about to. It reads,
 in this order, and stops at the first run that blocks:
 
-1. the live head's autoplan runs: one not `completed` blocks;
+1. the live head's autoplan runs: one not `completed` blocks, unless its jobs
+   show it skipped the `plan` route (a title or body edit, or a close). A
+   listing that does not show its route yet is read again, up to 5 reads 5 s
+   apart, and blocks if it still does not;
 2. the live `shipmate plan` runs of the pull request, by any actor, other than
    this run: one blocks. `entry.yml`'s `plan-<pr>` group runs one plan run of
    the pull request at a time, so while this run holds it, a listed plan run
@@ -4879,15 +4882,17 @@ in this order, and stops at the first run that blocks:
 4. When nothing blocks, the push that moved the head can still be seconds from
    listing its autoplan, so the autoplan runs are listed again every 5 s for
    15 s. Each listing is judged whole as in 1 and 3: a re-run keeps its run id
-   and can turn queued. A run attempt's jobs are read once, and kept only when
-   every job carries the listed attempt; jobs of another attempt (a re-run
-   between the two reads) are read again on the next listing, and on the last
-   one the run cannot be judged.
+   and can turn queued. A completed run attempt's jobs are read once, and kept
+   only when every job carries the listed attempt; jobs of another attempt (a
+   re-run between the two reads) are read again on the next listing, and on the
+   last one the run cannot be judged. A live run's route is read again on each
+   listing, whatever its attempt.
 5. After the wait the pull request is read again: a head that moved again, a
    closed pull request or a draft dispatches nothing. Then the live plan runs
    are read once more.
 
-So every dispatch waits 15 s. On a dispatch the run notices "pull request #<n>
+So every dispatch waits at least 15 s, and up to 20 s more for each live run
+whose route a listing does not show yet. On a dispatch the run notices "pull request #<n>
 moved to <sha>, which has no autoplan run that planned it or is in progress;
 dispatched shipmate plan (on demand, so no auto apply follows it)"; otherwise
 it logs "pull request #<n> is <state>; nothing dispatched", "pull request #<n>
