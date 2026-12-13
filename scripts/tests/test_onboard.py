@@ -1814,14 +1814,26 @@ PATTERN_LINES = (
             ),
         ),
         (b"!keep.txt\n" + PATTERN_LINES, ("ok", ".gitignore", "")),
+        (
+            b"\xef\xbb\xbf!testdata/plan.json\n",
+            (
+                "todo",
+                ".gitignore",
+                (
+                    "your .gitignore has ! exceptions; add these where they fit: *.otplan, "
+                    "fingerprint.txt, planned-head.txt, plan.txt, plan.json, cell.json, .terraform/"
+                ),
+            ),
+        ),
     ],
-    ids=["todo", "ok"],
+    ids=["todo", "ok", "bom"],
 )
 def test_a_gitignore_with_exceptions_gets_nothing_appended(tmp_path, old, verdict):
     """A pattern appended after a `!` line can re-ignore what that line un-ignores, so a file
     holding any `!` line is left byte-identical and the missing patterns are listed instead.
+    Git strips a leading UTF-8 BOM, so a first-line `!` behind one counts, and the BOM stays.
 
-    Mutation: append the missing patterns anyway.
+    Mutations, each proven: append the missing patterns anyway; scan without stripping the BOM.
     """
     assert gitignore_run(tmp_path, old) == old
     assert [verdict] == onboard.REPORT

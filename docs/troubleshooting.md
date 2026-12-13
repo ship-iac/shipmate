@@ -338,7 +338,7 @@ The verbs:
 | `deferred` | the gate ruleset is not created yet, because `.github/workflows/shipmate.yml` is not on the remote default branch, or the token cannot read it (a private repository answers 404 for both), and no pull request could produce `shipmate / gate`. Merge the pull request that adds the file, then run the script again. Not drift; it does not affect the exit code. |
 | `pin-only` | the file matches except for the engine pin. Not drift, and it does not affect the exit code — move every engine ref to this engine's release in one commit with `scripts/repin` ([`releasing.md`](releasing.md) § Re-pin a consumer). |
 | `would …` | `--dry-run`: the write that a real run would perform. |
-| `todo` | a step left to you: `SHIPMATE_ENCRYPTION_KEY` held only on environments, which it will not change but cannot confirm; `.gitignore` holding a `!` line, listing the missing patterns to place where they fit; or the Actions event policy it would create while the default branch's `shipmate.yml` is absent, unreadable or not the fence. Not drift; it does not affect the exit code. |
+| `todo` | a step left to you: `SHIPMATE_ENCRYPTION_KEY` held only on environments, which it will not change but cannot confirm; `.gitignore` holding a `!` line, listing the missing patterns to place where they fit; or the Actions event policy it would create while the default branch's `shipmate.yml` is absent, not the fence, or read but not decodable. A 403 on that read stops the run with exit 1 before any write. Not drift; it does not affect the exit code. |
 | `cannot check` | a read it needs failed or was incomplete, or a write could not be confirmed. The detail names the read and the manual step. Not drift; it does not affect the exit code. |
 | `differs` | it found something it will not change on your behalf. Every one exits the run 2. |
 
@@ -399,8 +399,11 @@ reported `ok Actions event policy`. On a public one:
   listed policy has no name; `differs` when a listed policy is named
   `Allow shipmate events` (it is disabled, on another path or restricts no
   event), since names are unique and onboard edits no policy; `todo` with the
-  manual step while the default branch's `shipmate.yml` is absent, unreadable
-  or not the fence (pins aside), in a dry run too; otherwise it creates
+  manual step while the default branch's `shipmate.yml` is absent, not the
+  fence (pins aside), or read but not decodable, in a dry run too (a 403 on that
+  read stops the run with exit 1 before any write; the policy allows the events
+  for that path on every branch, and onboard checks only the default branch's
+  copy); otherwise it creates
   `Allow shipmate events` with the settings in
   [`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository)
   once and reports `created` after reading it back by its id, or `cannot check`
@@ -1195,8 +1198,9 @@ merged or closed.
   (§A public repository's pull request gets no plan, comment or gate status). A
   merge is still released by the merge deploy's `summary` when the deploy
   mapped the merge to its pull request; a close without merge is not. Run
-  `scripts/onboard`, which creates the policy when its reads are conclusive and
-  the name is free, or create it by hand
+  `scripts/onboard`, which creates the policy when its reads are conclusive, no
+  policy matching `shipmate.yml` exists yet, the name is free and the default
+  branch holds `shipmate.yml` equal to the fence, or create it by hand
   ([`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository)),
   which GitHub documents as allowing the event, and evict the lock already
   left, as below.

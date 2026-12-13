@@ -690,8 +690,10 @@ gets no plan, comment or gate status).
 
 `scripts/onboard` creates this policy, named `Allow shipmate events`, only after
 conclusive reads show no policy restricting `shipmate.yml`'s events and no
-policy named `Allow shipmate events`, and once the default branch holds `shipmate.yml` equal to the fence, pins aside, because the policy lets the
-default branch's copy run on those events; otherwise it reports. By hand, in
+policy named `Allow shipmate events`, and once the default branch holds
+`shipmate.yml` equal to the fence, pins aside; otherwise it reports. The policy
+allows these events for `.github/workflows/shipmate.yml` on every branch, and
+onboard checks only the default branch's copy. By hand, in
 Settings → Actions → Policies:
 
 - target the workflow path `.github/workflows/shipmate.yml`, and exclude none;

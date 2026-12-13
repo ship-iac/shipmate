@@ -997,7 +997,10 @@ def _reconcile_gitignore(ctx):
         return
     try:
         old = path.read_bytes() if path.exists() else b""
-        lines = {line.removesuffix(b"\r") for line in old.split(b"\n")}
+        # Git strips a leading UTF-8 BOM before parsing, so a first-line `!` behind one counts.
+        lines = {
+            line.removesuffix(b"\r") for line in old.removeprefix(b"\xef\xbb\xbf").split(b"\n")
+        }
         missing = [p for p in GITIGNORE_PATTERNS if p.encode() not in lines]
         excepted = any(line.startswith(b"!") for line in lines)
         added = [] if excepted else missing
@@ -1222,7 +1225,8 @@ def _reconcile_event_policy(ctx):
     - No policy matches: `cannot check` for a listed policy without a name; `differs` for a
       listed policy named `EVENT_POLICY_NAME`; `todo` with the manual step while the default
       branch's `shipmate.yml` is not the published fence (`_default_shim_gap`), in a dry run
-      too; otherwise `would create` under --dry-run, or the POST.
+      too; otherwise `would create` under --dry-run, or the POST. That copy is read once,
+      before the first write: a merge during the run that changes it is not seen.
     - After the POST, `created` only when the policy read back by its id equals the fields
       sent. A refused or timed-out POST (it may have landed), an answer without a positive
       integer id, or a failed or different read-back is `cannot check`, never exit 1.
