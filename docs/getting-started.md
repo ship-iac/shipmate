@@ -43,9 +43,10 @@ does with that wiring.
   [`hardening.md`](hardening.md) §Plan prerequisites has the table.
 - **On a public repository, a repository Actions event policy allowing
   shipmate's events.** From 2026-12-02 GitHub blocks `pull_request_target` in a
-  public repository without one. `scripts/onboard` reports whether it is in
-  place but does not create it; §Allow shipmate's events on a public repository
-  has the settings.
+  public repository without one. `scripts/onboard` creates it only after
+  conclusive reads show no policy restricting `shipmate.yml`'s events and no
+  policy named `Allow shipmate events`; otherwise it reports; §Allow shipmate's
+  events on a public repository has the settings.
 - **Remote state you control, or a local backend materialized in the working
   tree.** AWS S3 is what [`aws.md`](aws.md) covers.
 - **A `.gitignore` covering what shipmate writes into your working tree:**
@@ -177,6 +178,10 @@ It writes:
   base64, when no secret or variable of that name exists in the repository, its
   organization or its environments (no copy is kept: §The workflow file);
 - the patterns of §Before you start that `.gitignore` lacks, appended;
+- on a public repository, the Actions event policy `Allow shipmate events`
+  (§Allow shipmate's events on a public repository), only after conclusive reads
+  show none restricting `shipmate.yml`'s events and the name free, read back
+  after the create;
 - `.github/workflows/shipmate.yml`, rendered from the fence on this page and
   pinned to the engine checkout's release.
 
@@ -197,9 +202,9 @@ yours: the table with the cloud role, region and env identity your layout
 injects, adding the repository to the App installation, an approving review
 before apply, a `CODEOWNERS` entry, a git-tracked `.terraform.lock.hcl` in each
 stack, the repository's Actions settings ([`hardening.md`](hardening.md) §10–12
-and 20 lists the rows it checks), on a public repository the Actions event
-policy that allows shipmate's events (§Allow shipmate's events on a public
-repository; it reads the policy and does not create it), and the pull request
+and 20 lists the rows it checks), on a public repository an Actions event
+policy onboard did not create: one that lacks one of shipmate's events, or a
+policy list or policy it cannot read or judge, and the pull request
 carrying the workflow file and `.gitignore`. Three items check the whole tree before a run does:
 `unmanaged stacks` names the stacks with no `env/*` tag and no `shipmate/local`
 tag, `stack tags` the workload and slug refusals a plan would raise and the
@@ -677,8 +682,10 @@ the deploy mapped the merge to its pull request
 ([`troubleshooting.md`](troubleshooting.md) §A public repository's pull request
 gets no plan, comment or gate status).
 
-Once `shipmate.yml` is committed, create the policy in Settings → Actions →
-Policies:
+`scripts/onboard` creates this policy, named `Allow shipmate events`, only after
+conclusive reads show no policy restricting `shipmate.yml`'s events and no
+policy named `Allow shipmate events`; otherwise it reports. By hand, in
+Settings → Actions → Policies:
 
 - target the workflow path `.github/workflows/shipmate.yml`, and exclude none;
 - set enforcement to active;
@@ -689,8 +696,8 @@ GitHub's documentation says such a policy allows the events. shipmate has not
 yet observed a run under the block with the policy in place.
 
 `scripts/onboard` reports whether the repository's own policies allow these
-events; it does not create the policy, and it does not read an organization or
-enterprise policy. To read the policy back, find its ID with
+events and creates the policy as above; it edits no existing policy and does not
+read an organization or enterprise policy. To read the policy back, find its ID with
 `gh api repos/OWNER/REPO/actions/policies`, then run:
 
 ```bash

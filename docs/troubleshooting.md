@@ -333,7 +333,7 @@ The verbs:
 | --- | --- |
 | `ok` | already as shipmate needs it; nothing was written. |
 | `create` / `update` / `set` / `delete` | the write it just performed. |
-| `created` | the workflow file it just wrote to `.github/workflows/`. |
+| `created` | the workflow file it just wrote to `.github/workflows/`, or the Actions event policy it created and read back. |
 | `appended` | the shipmate patterns it just appended to `.gitignore`, creating the file if absent. A pattern a `!` line negates is named and not appended. |
 | `deferred` | the gate ruleset is not created yet, because `.github/workflows/shipmate.yml` is not on the remote default branch, or the token cannot read it (a private repository answers 404 for both), and no pull request could produce `shipmate / gate`. Merge the pull request that adds the file, then run the script again. Not drift; it does not affect the exit code. |
 | `pin-only` | the file matches except for the engine pin. Not drift, and it does not affect the exit code — move every engine ref to this engine's release in one commit with `scripts/repin` ([`releasing.md`](releasing.md) § Re-pin a consumer). |
@@ -358,6 +358,7 @@ mandate. Each one names what to do.
 | `gate ruleset` — `shipmate / gate` is required under another `integration_id` | the gate is required, but not pinned to the shipmate App, so a status of that name from any other identity satisfies it. Set `integration_id` to `SHIPMATE_APP_ID`. |
 | `gate ruleset` — it does not require branches to be up to date (strict) | plans can go stale against the base before merge. Turn on "Require branches to be up to date before merging". |
 | `gate ruleset` — `shipmate / gate` is already required, but `.github/workflows/shipmate.yml` is not on `<branch>` yet | the gate is required while the workflow file is not on the default branch, or this token cannot read it and GitHub answered 404. `pull_request_target` runs the default branch's copy, so the pull request adding the file cannot produce the gate. Disable the gate rule until that pull request merges, or merge it through a bypass actor. |
+| `Actions event policy` — a policy named `Allow shipmate events` exists but does not allow … | names are unique per repository, so onboard cannot create its own. Set that policy as [`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository) describes, or delete it, and run again. |
 | `.gitignore` — a symlink or not a regular file | git does not read a symlinked `.gitignore`, so nothing is appended. Replace it with a regular file and run again. |
 | `SHIPMATE_ENCRYPTION_KEY` — a repository variable | every cell refuses it by name, and its value is readable by anyone who can see the repository. Delete it, and delete any `SHIPMATE_ENCRYPTION_KEY` secret holding the same value; then run onboard again, which sets a new key where none is left. |
 | `shipmate.yml` — the published fence, never pinned | the file holds the `@<engine-sha>` placeholder from the docs rather than a pin, which `scripts/repin` ([`releasing.md`](releasing.md) § Re-pin a consumer) cannot move. Delete the file and run the script again. |
@@ -384,28 +385,34 @@ the `CODEOWNERS` item is `todo` when the checkout has no `CODEOWNERS` file or th
 first one GitHub reads holds no line that is not blank or a `#` comment: no path
 then has a code owner, so that review holds no pull request.
 
-`a repository Actions event policy allows shipmate's events (public repository)`
-is `ok` on a private or internal repository without a read. On a public one it
-reads `repos/OWNER/REPO/actions/policies`, then each policy the list does not
-show as disabled, and considers the active policies carrying a
-`restrict_action_events` rule. A policy matches when
-its workflow path `include` names `.github/workflows/shipmate.yml` and its
-`exclude` does not. The item is:
+On a public repository, onboard reads `repos/OWNER/REPO/actions/policies`, then
+each policy the list does not show as disabled, and considers the active
+policies carrying a `restrict_action_events` rule. A policy matches when its
+workflow path `include` names `.github/workflows/shipmate.yml` and its
+`exclude` does not. A private or internal repository is read for nothing and
+reported `ok Actions event policy`. On a public one it reports `ok` when at least one
+policy matches and every match allows every `on:` event of the `shipmate.yml`
+fence. It creates `Allow shipmate events` with the settings in
+[`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository)
+only after conclusive reads show no policy restricting `shipmate.yml`'s events
+and no policy named `Allow shipmate events`, once, and reports `created` after
+reading it back by its id. A policy already holding that name is a `differs`
+line; a create it cannot confirm is `cannot check` with the steps. The
+checklist item `a repository Actions event policy allows shipmate's events
+(public repository)` appears only for the rest:
 
-- `ok` when at least one policy matches and every match allows every `on:` event
-  of the `shipmate.yml` fence in [`getting-started.md`](getting-started.md);
-- `todo` when none matches or a match lacks an event, naming the policy and the
-  events, with a link to
+- `todo` when a match lacks an event, naming the policy and the events, with a
+  link to
   [`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository);
-- `cannot check` when a read fails, when the list's `total_count` differs from
-  the number of policies it returned (onboard reads one page of 100), or when a
-  considered policy has a pattern in `include` or `exclude` (a path that is not
-  a non-empty run of letters, digits, `.`, `_`, `/` and `-`) or no `include`
-  entry,
-  because which workflows such a policy reaches is unprobed.
+- `cannot check` when a read fails, when the list or a policy is malformed,
+  when the list's `total_count` differs from the number of policies it returned
+  (onboard reads one page of 100), or when a considered policy has a pattern in
+  `include` or `exclude` (a path that is not a non-empty run of letters,
+  digits, `.`, `_`, `/` and `-`) or no `include` entry, because which
+  workflows such a policy reaches is unprobed.
 
 `ok` covers the repository's own policies only: onboard does not read an
-organization or enterprise policy. It creates no policy.
+organization or enterprise policy, and it edits no existing policy.
 
 Three items check the working tree's stacks and drift files the way a run
 would, so a run that would refuse or skip shows up before the pull request
@@ -1178,8 +1185,9 @@ merged or closed.
   because no repository Actions event policy allows `pull_request_target`
   (§A public repository's pull request gets no plan, comment or gate status). A
   merge is still released by the merge deploy's `summary` when the deploy
-  mapped the merge to its pull request; a close without merge is not. Create
-  the policy
+  mapped the merge to its pull request; a close without merge is not. Run
+  `scripts/onboard`, which creates the policy when its reads are conclusive and
+  the name is free, or create it by hand
   ([`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository)),
   which GitHub documents as allowing the event, and evict the lock already
   left, as below.
@@ -3456,10 +3464,11 @@ deploy's `summary` when the deploy mapped the merge to its pull request: the
 deploy runs on `push`, which the block does not touch. A drift sweep is
 unaffected: it runs on `schedule` and `workflow_dispatch`.
 
-Create the policy
-([`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository)).
-`scripts/onboard --app-id <id> --dry-run` reports whether the repository's own
-policies allow shipmate's events (§What `scripts/onboard` reports). GitHub's
+Run `scripts/onboard --app-id <id>`: it creates the policy only after conclusive
+reads show no policy restricting `shipmate.yml`'s events and no policy named
+`Allow shipmate events`; otherwise it reports what it found (§What
+`scripts/onboard` reports). Or create it by hand
+([`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository)). GitHub's
 documentation says such a policy allows the events; shipmate has not yet
 observed a run under the block with the policy in place.
 

@@ -16,7 +16,7 @@ import time
 
 import pytest
 from _loader import ENGINE, load_script, record_calls
-from _shipmate import load_workflow_text
+from _shipmate import GhTimeout, load_workflow_text
 
 onboard = load_script("onboard")
 ec = load_script("env-config")
@@ -32,15 +32,17 @@ class Raw:
 
 def make_gh(routes):
     """A fake `_run`: records every invocation, answers reads from `routes`,
-    returns "" for every write.
+    returns "" for every unrouted write.
 
     A read is `gh api <path>` with no `-X`, keyed by the path, or `gh secret list ...` /
     `gh variable list ...`, keyed by its whole command line; anything else is a write and
-    is only recorded. A `git` call is keyed by its whole command line and answered raw, ""
-    when unrouted: to `git ls-files` that is "nothing tracked", the `todo` direction. An
-    unrouted read raises `AssertionError`, deliberately NOT `SystemExit`:
-    `_gh_json_or_none` reads a `SystemExit` naming HTTP 404 as "absent", so a routing
-    mistake phrased that way would be swallowed into the absent branch and the test
+    is recorded and answered "", unless its whole command line is a route key: then it is
+    answered as a read is, so a write's answer or failure can be stubbed. A `git` call is
+    keyed by its whole command line and answered raw, "" when unrouted: to `git ls-files`
+    that is "nothing tracked", the `todo` direction. An unrouted read raises
+    `AssertionError`, deliberately NOT `SystemExit`: `_gh_json_or_none` reads a
+    `SystemExit` naming HTTP 404 as "absent", so a routing mistake phrased that way would
+    be swallowed into the absent branch and the test
     would pass while the implementation wrote against a read nobody stubbed.
 
     A route whose value is a `SystemExit` is a failed read; one whose message names
@@ -59,13 +61,12 @@ def make_gh(routes):
         calls.append(list(args))
         stdins.append(stdin)
         scrubbed.append(secrets)
-        if args[:2] == ["gh", "api"] and "-X" not in args:
-            key = args[2]
-        elif args[:3] in (["gh", "secret", "list"], ["gh", "variable", "list"]):
-            key = " ".join(args)
-        elif args[0] == "git":
+        if args[0] == "git":
             return routes.get(" ".join(args), "")
-        else:
+        api_read = args[:2] == ["gh", "api"] and "-X" not in args
+        key = args[2] if api_read else " ".join(args)
+        listed = args[:3] in (["gh", "secret", "list"], ["gh", "variable", "list"])
+        if not (api_read or listed or key in routes):
             return ""
         if key not in routes:
             raise AssertionError(f"unrouted read: {key}")
@@ -144,9 +145,8 @@ ACTIONS_READS = [
     ["gh", "api", ACTIONS],
     ["gh", "api", ACTIONS_WORKFLOW],
     ["gh", "api", SELECTED_ACTIONS],
-    ["gh", "api", POLICY_LIST],
-    ["gh", "api", f"{POLICIES}/12890"],
 ]
+POLICY_POST = "gh api -X POST repos/o/r/actions/policies --input -"
 WORKFLOW_PERMS_PUT = (
     "gh api -X PUT repos/o/r/actions/permissions/workflow "
     "-f default_workflow_permissions=read -F can_approve_pull_request_reviews=false"
@@ -191,6 +191,7 @@ def ctx(**over):
         "tagged": {"dev-eu": frozenset()},
         "tree_errors": [],
         "cells": [],
+        "event_policy_row": None,
     }
     base.update(over)
     return base
@@ -600,7 +601,8 @@ def test_main_calls_every_stage_in_order():
     delete `_reconcile_key(ctx)`; swap those two, which writes the key to an environment that
     does not exist yet; delete `_reconcile_envs(ctx)`; delete `_reconcile_variables(ctx)`;
     delete `_reconcile_ruleset(ctx)`; delete `_reconcile_shim(ctx)`; delete
-    `_reconcile_encryption_key(ctx)`; delete `_reconcile_gitignore(ctx)`; delete `_checklist(ctx)`;
+    `_reconcile_encryption_key(ctx)`; delete `_reconcile_gitignore(ctx)`; delete
+    `_reconcile_event_policy(ctx)`; delete `_checklist(ctx)`;
     `_repo_root()` back to `pathlib.Path.cwd()`; delete
     `_refuse_diverging_app_id(args.app_id, variables)`, which is the only guard against a
     ruleset pinned to an App the workflows do not use; delete `sys.exit(_exit_code())`;
@@ -637,6 +639,7 @@ def test_main_calls_every_stage_in_order():
         "_reconcile_shim(ctx)",
         "_reconcile_encryption_key(ctx)",
         "_reconcile_gitignore(ctx)",
+        "_reconcile_event_policy(ctx)",
         "_checklist(ctx)",
         "sys.exit(_exit_code())",
         "_exit_code()",
@@ -1155,10 +1158,11 @@ def test_a_read_failure_that_is_not_a_404_refuses(monkeypatch):
 def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp_path):
     """`test_dry_run_issues_no_write` pins `write` itself; it says nothing about whether
     a reconciler routes through it. This drives every reconciler over a repository shaped
-    so that all eight `write(...)` sites, the one `write_file(...)` site and the `.gitignore`
-    append are reached -- create, update, the branch-policy POST, the key, the destructive
-    repository-secret delete, the variable set, the ruleset POST, the absent workflow file,
-    the generated encryption key and the absent `.gitignore` -- and compares
+    so that all eight `write(...)` sites, the one `write_file(...)` site, the `.gitignore`
+    append and the event policy POST are reached -- create, update, the branch-policy POST,
+    the key, the destructive repository-secret delete, the variable set, the ruleset POST, the
+    absent workflow file, the generated encryption key, the absent `.gitignore` and the absent
+    event policy -- and compares
     the whole recorded call list against a hand-written constant of reads.
 
     The engine environment exists with a null policy (the update path) and a
@@ -1172,8 +1176,8 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
     `write_text` under `_DRY`, which puts a file in a checkout the operator was promised
     would not be touched; swap the key's two `_DRY` detail texts, so a dry run reads as
     done; drop `_reconcile_gitignore`'s `_DRY` check, which creates `.gitignore` in the
-    checkout. `_checklist` is driven here too: it writes nothing, so every `gh`
-    call it makes is a read in the list below.
+    checkout; call `_run` for the event policy POST under `_DRY`. `_checklist` is driven here
+    too: it writes nothing, so every `gh` call it makes is a read in the list below.
     """
     absent = SystemExit("gh: Not Found (HTTP 404)")
     fake = make_gh(
@@ -1187,6 +1191,7 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
             VARIABLE_LIST: [],
             RULES: [],
             **ACTIONS_OK_ROUTES,
+            POLICY_LIST: {"total_count": 0, "policies": []},
             **NO_KEY_ROUTES,
         }
     )
@@ -1200,6 +1205,7 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
     onboard._reconcile_shim(ctx(root=tmp_path, engine=ENGINE))
     onboard._reconcile_encryption_key(ctx())
     onboard._reconcile_gitignore(ctx(root=tmp_path))
+    onboard._reconcile_event_policy(ctx())
     onboard._checklist(ctx(root=tmp_path))
     assert list(tmp_path.iterdir()) == []
     assert fake.calls == [
@@ -1214,6 +1220,7 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
         ["gh", "api", KEY_SECRETS],
         ["gh", "api", ORG_SECRETS],
         ["gh", "api", ENV_LIST],
+        ["gh", "api", POLICY_LIST],
         *ACTIONS_READS,
     ]
     assert [verb for verb, _subject, _detail in onboard.REPORT] == [
@@ -1229,13 +1236,15 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
         "would create",
         "would set",
         "would append",
+        "would create",
     ]
-    assert onboard.REPORT[-1] == (
+    assert onboard.REPORT[-1] == ("would create", "Actions event policy", "Allow shipmate events")
+    assert onboard.REPORT[-2] == (
         "would append",
         ".gitignore",
         "*.otplan, fingerprint.txt, planned-head.txt, plan.txt, plan.json, cell.json, .terraform/",
     )
-    assert onboard.REPORT[-2] == (
+    assert onboard.REPORT[-3] == (
         "would set",
         ENCRYPTION_KEY,
         (
@@ -1329,6 +1338,8 @@ FRESH_ROUTES = {
         "can_approve_pull_request_reviews": True,
     },
     POLICY_LIST: {"total_count": 0, "policies": []},
+    POLICY_POST: {**onboard.EVENT_POLICY_BODY, "id": 31565},
+    f"{POLICIES}/31565": {**onboard.EVENT_POLICY_BODY, "id": 31565},
     **NO_KEY_ROUTES,
 }
 
@@ -2784,13 +2795,6 @@ todo          actions pinned to a full-length commit SHA (hardening.md row 20)
     with the exemptions in docs/hardening.md row 20.
     {SHA_PIN_PUT}
 
-todo          a repository Actions event policy allows shipmate's events (public repository)
-    No active policy restricts the events of `.github/workflows/shipmate.yml`.
-    From 2026-12-02 GitHub blocks `pull_request_target` in a public repository unless an
-    Actions event policy allows it. Create one in Settings > Actions > Policies
-    (docs/getting-started.md#allow-shipmates-events-on-a-public-repository).
-    Organization and enterprise policies are not read.
-
 todo          approving review before apply
     Required reviewers and `Prevent self-review` on dev-eu-apply
     (docs/getting-started.md §Environment setup).
@@ -2838,9 +2842,6 @@ cannot check  o/r in the App installation's repository selection
 ok            GITHUB_TOKEN read-only, Actions may not approve pull requests (hardening.md row 10)
 ok            allowed actions (hardening.md row 12)
 ok            actions pinned to a full-length commit SHA (hardening.md row 20)
-ok            a repository Actions event policy allows shipmate's events (public repository)
-    Organization and enterprise policies are not read.
-
 ok            approving review before apply
 cannot check  CODEOWNERS entry covering the IaC, workflows, shipmate-config.yml and CODEOWNERS
     `.github/CODEOWNERS` exists. Which paths it covers is GitHub's matching, not this run's.
@@ -2890,12 +2891,15 @@ def test_the_checklist_of_a_fresh_repository_in_a_dry_run(monkeypatch, tmp_path,
 
     The checkout holds no `.github/workflows/`, so the drift sweeps item asks for a file.
 
+    The event policy the run would create is reported, not listed.
+
     Mutations: delete `_drift_sweeps_item` from `_checklist`; append a `gate ruleset` todo item
     to it; revert `_adoption_item`'s closing two lines to the bare
-    `Then run this script again.`
+    `Then run this script again.`; append `_event_policy_item(ctx)[0]` to `_checklist`.
     """
     _fake, exit_ = run_main(monkeypatch, tmp_path, {}, ["--dry-run"])
     assert exit_.code == 0
+    assert ("would create", "Actions event policy", "Allow shipmate events") in onboard.REPORT
     assert checklist_of(capsys.readouterr().out) == FRESH_CHECKLIST
 
 
@@ -2930,6 +2934,7 @@ def test_the_checklist_of_a_configured_public_repository(monkeypatch, tmp_path, 
     }
     _fake, exit_ = run_main(monkeypatch, tmp_path, routes, [])
     assert exit_.code == 0
+    assert ("ok", "Actions event policy", UNREAD) in onboard.REPORT
     assert checklist_of(capsys.readouterr().out) == CONFIGURED_CHECKLIST
 
 
@@ -3525,7 +3530,7 @@ EVENT_ROW = "a repository Actions event policy allows shipmate's events (public 
 UNREAD = "Organization and enterprise policies are not read."
 EVENT_POLICY_TODO = [
     "From 2026-12-02 GitHub blocks `pull_request_target` in a public repository unless an",
-    "Actions event policy allows it. Create one in Settings > Actions > Policies",
+    "Actions event policy allows it. Add the missing events in Settings > Actions > Policies",
     "(docs/getting-started.md#allow-shipmates-events-on-a-public-repository).",
     UNREAD,
 ]
@@ -3554,7 +3559,7 @@ def _event_row(monkeypatch, *policies, **over):
     routes |= {f"{POLICIES}/{p['id']}": p for p in policies}
     fake = make_gh(routes)
     monkeypatch.setattr(onboard, "_run", fake)
-    return onboard._event_policy_item(ctx(**over)), fake
+    return onboard._event_policy_item(ctx(**over))[0], fake
 
 
 def test_a_private_repository_needs_no_event_policy_and_reads_none(monkeypatch):
@@ -3585,19 +3590,17 @@ def test_the_samples_policy_is_ok(monkeypatch):
         ),
         (
             [_policy(rules=[{"type": "restrict_action_events", "parameters": THREE_EVENTS}])],
-            ["Policy Allow shipmate events does not allow issue_comment."],
+            ["Policy Allow shipmate events does not allow issue_comment.", *EVENT_POLICY_TODO],
         ),
     ],
     ids=["none", "disabled", "excluded", "missing-event"],
 )
 def test_no_matching_policy_or_a_missing_event_is_todo(monkeypatch, policies, lines):
-    """Mutations, each proven: ignore `enforcement`; ignore `exclude`; accept a policy
-    allowing any one of the events."""
-    assert _event_row(monkeypatch, *policies)[0] == (
-        "todo",
-        EVENT_ROW,
-        [*lines, *EVENT_POLICY_TODO],
-    )
+    """No match is the bare row the reconciler creates on; a missing event carries the steps.
+
+    Mutations, each proven: ignore `enforcement`; ignore `exclude`; accept a policy
+    allowing any one of the events; restore `*EVENT_POLICY_TODO` in `NO_POLICY_ROW`."""
+    assert _event_row(monkeypatch, *policies)[0] == ("todo", EVENT_ROW, lines)
 
 
 def test_a_policy_listed_as_disabled_is_not_read(monkeypatch):
@@ -3605,7 +3608,7 @@ def test_a_policy_listed_as_disabled_is_not_read(monkeypatch):
     disabled policy's detail anyway."""
     row, fake = _event_row(monkeypatch, _policy(enforcement="disabled"))
     assert (row, fake.calls) == (
-        ("todo", EVENT_ROW, [*NO_MATCH, *EVENT_POLICY_TODO]),
+        ("todo", EVENT_ROW, NO_MATCH),
         [["gh", "api", POLICY_LIST]],
     )
 
@@ -3618,11 +3621,7 @@ def test_a_disabled_policy_listed_without_enforcement_is_judged_on_its_detail(mo
         f"{POLICIES}/12890": disabled,
     }
     monkeypatch.setattr(onboard, "_run", make_gh(routes))
-    assert onboard._event_policy_item(ctx()) == (
-        "todo",
-        EVENT_ROW,
-        [*NO_MATCH, *EVENT_POLICY_TODO],
-    )
+    assert onboard._event_policy_item(ctx())[0] == ("todo", EVENT_ROW, NO_MATCH)
 
 
 PATTERN = ["`repos/o/r/actions/policies/12890` names a workflow path pattern."]
@@ -3694,7 +3693,7 @@ def test_a_policy_list_longer_than_its_page_cannot_be_checked(monkeypatch):
         f"{POLICIES}/12890": SAMPLE_POLICY,
     }
     monkeypatch.setattr(onboard, "_run", make_gh(routes))
-    assert onboard._event_policy_item(ctx()) == (
+    assert onboard._event_policy_item(ctx())[0] == (
         "cannot check",
         EVENT_ROW,
         [f"`{POLICY_LIST}` lists 1 of 2 policies; onboard reads one page of 100."],
@@ -3705,7 +3704,7 @@ def test_a_forbidden_policy_read_cannot_be_checked(monkeypatch):
     """Mutation: return `todo` instead of `_unread` when the list read fails."""
     denied = SystemExit(f"command failed (1): gh api {POLICY_LIST}\n{GH_403}")
     monkeypatch.setattr(onboard, "_run", make_gh({POLICY_LIST: denied}))
-    assert onboard._event_policy_item(ctx()) == (
+    assert onboard._event_policy_item(ctx())[0] == (
         "cannot check",
         EVENT_ROW,
         [f"`{POLICY_LIST}` could not be read: {GH_403}"],
@@ -3776,11 +3775,264 @@ def test_a_failed_policy_read_cannot_be_checked(monkeypatch):
     denied = SystemExit(f"command failed (1): gh api {detail}\n{GH_403}")
     routes = {POLICY_LIST: {"total_count": 1, "policies": [_listed(SAMPLE_POLICY)]}, detail: denied}
     monkeypatch.setattr(onboard, "_run", make_gh(routes))
-    assert onboard._event_policy_item(ctx()) == (
+    assert onboard._event_policy_item(ctx())[0] == (
         "cannot check",
         EVENT_ROW,
         [f"`{detail}` could not be read: {GH_403}"],
     )
+
+
+CREATED = {**onboard.EVENT_POLICY_BODY, "id": 31565}
+CREATED_PATH = f"{POLICIES}/31565"
+POLICY_POST_ARGV = ["gh", "api", "-X", "POST", POLICIES, "--input", "-"]
+SUBJECT = "Actions event policy"
+HOW = "(docs/getting-started.md#allow-shipmates-events-on-a-public-repository)"
+NO_POLICIES = {POLICY_LIST: {"total_count": 0, "policies": []}}
+
+
+def _policy_routes(*policies):
+    """The list and detail routes of `policies`, each listed and readable at its own id."""
+    listed = {"total_count": len(policies), "policies": [_listed(p) for p in policies]}
+    return {POLICY_LIST: listed} | {f"{POLICIES}/{p['id']}": p for p in policies}
+
+
+def _reconcile_policy(monkeypatch, routes, **over):
+    """`_reconcile_event_policy` over `routes`, returning its ctx and the fake."""
+    fake = make_gh(routes)
+    monkeypatch.setattr(onboard, "_run", fake)
+    run_ctx = ctx(**over)
+    onboard._reconcile_event_policy(run_ctx)
+    return run_ctx, fake
+
+
+def _posts(fake):
+    return [c for c in fake.calls if "-X" in c]
+
+
+def test_no_matching_policy_creates_the_published_one_and_reads_it_back(monkeypatch):
+    """Mutation: report `created` straight after the POST, without the read-back."""
+    routes = {**NO_POLICIES, POLICY_POST: CREATED, CREATED_PATH: CREATED}
+    run_ctx, fake = _reconcile_policy(monkeypatch, routes)
+    assert fake.calls == [["gh", "api", POLICY_LIST], POLICY_POST_ARGV, ["gh", "api", CREATED_PATH]]
+    assert json.loads(fake.stdin[1]) == onboard.EVENT_POLICY_BODY
+    assert onboard.REPORT == [("created", SUBJECT, "Allow shipmate events (id 31565), read back")]
+    assert run_ctx["event_policy_row"] is None
+
+
+def test_a_policy_lacking_events_is_left_to_the_checklist(monkeypatch):
+    """Mutations, each proven: create on any `todo` row; restore "Create one" in
+    `EVENT_POLICY_TODO`."""
+    narrow = _policy(rules=[{"type": "restrict_action_events", "parameters": THREE_EVENTS}])
+    run_ctx, fake = _reconcile_policy(monkeypatch, _policy_routes(narrow))
+    assert _posts(fake) == []
+    assert onboard.REPORT == []
+    assert run_ctx["event_policy_row"] == (
+        "todo",
+        EVENT_ROW,
+        ["Policy Allow shipmate events does not allow issue_comment.", *EVENT_POLICY_TODO],
+    )
+
+
+NO_LIST = [f"`{POLICY_LIST}` answered no readable policy list."]
+MALFORMED = [f"`{POLICIES}/12890` answered a malformed policy."]
+OTHER_PATH = _policy(id=7, name="ci", conditions=_paths([".github/workflows/ci.yml"]))
+NO_RULES = {k: v for k, v in SAMPLE_POLICY.items() if k != "rules"}
+
+
+@pytest.mark.parametrize(
+    ("routes", "lines"),
+    [
+        (_policy_routes(_policy(conditions=_paths([".github/workflows/*.yml"]))), PATTERN),
+        (_policy_routes(_policy(conditions=_paths([]))), UNSCOPED),
+        (
+            {
+                **_policy_routes(SAMPLE_POLICY),
+                f"{POLICIES}/12890": SystemExit(f"command failed (1): gh api x\n{GH_403}"),
+            },
+            [f"`{POLICIES}/12890` could not be read: {GH_403}"],
+        ),
+        (
+            {
+                POLICY_LIST: {"total_count": 2, "policies": [_listed(SAMPLE_POLICY)]},
+                f"{POLICIES}/12890": SAMPLE_POLICY,
+            },
+            [f"`{POLICY_LIST}` lists 1 of 2 policies; onboard reads one page of 100."],
+        ),
+        (
+            {
+                POLICY_LIST: {"total_count": True, "policies": [_listed(OTHER_PATH)]},
+                f"{POLICIES}/7": OTHER_PATH,
+            },
+            NO_LIST,
+        ),
+        ({POLICY_LIST: {"total_count": 0, "policies": None}}, NO_LIST),
+        (
+            {POLICY_LIST: {"total_count": 1, "policies": [{"name": "x", "enforcement": "active"}]}},
+            NO_LIST,
+        ),
+        (
+            {
+                POLICY_LIST: {
+                    "total_count": 1,
+                    "policies": [{"id": 12890, "name": "x", "enforcement": None}],
+                },
+                f"{POLICIES}/12890": SAMPLE_POLICY,
+            },
+            NO_LIST,
+        ),
+        ({**_policy_routes(SAMPLE_POLICY), f"{POLICIES}/12890": NO_RULES}, MALFORMED),
+        ({**_policy_routes(SAMPLE_POLICY), f"{POLICIES}/12890": _policy(rules=[{}])}, MALFORMED),
+        ({**_policy_routes(SAMPLE_POLICY), f"{POLICIES}/12890": _policy(rules=[None])}, MALFORMED),
+    ],
+    ids=[
+        "pattern-include",
+        "empty-include",
+        "unread-detail",
+        "partial-list",
+        "bool-total",
+        "null-policies",
+        "entry-without-id",
+        "null-listed-enforcement",
+        "detail-without-rules",
+        "empty-rule",
+        "null-rule",
+    ],
+)
+def test_an_unjudgeable_policy_creates_nothing(monkeypatch, routes, lines):
+    """Anything the list or a detail leaves unknown is the checklist's `cannot check` row.
+
+    Mutations, each proven: create whenever the row is not `ok`; restore
+    `listed.get("policies") or []`; restore the `total != len(entries)` check alone; drop the
+    `id` check; drop the listed-`enforcement` check; drop the rule-shape check (`[{}]` reads
+    as no match and POSTs)."""
+    run_ctx, fake = _reconcile_policy(monkeypatch, routes)
+    assert _posts(fake) == []
+    assert onboard.REPORT == []
+    assert run_ctx["event_policy_row"] == ("cannot check", EVENT_ROW, lines)
+
+
+DIFFERS = (
+    "differs",
+    SUBJECT,
+    (
+        "a policy named Allow shipmate events exists but does not allow shipmate's events for "
+        ".github/workflows/shipmate.yml (disabled, or another path or events). Fix or delete it "
+        "in Settings > Actions > Policies, then run again"
+    ),
+)
+UNNAMED = (
+    "cannot check",
+    SUBJECT,
+    (
+        "the policy list names a policy without a name, so the name cannot be checked. Create "
+        f"it by hand {HOW}"
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("routes", "line", "code"),
+    [
+        (_policy_routes(_policy(enforcement="disabled")), DIFFERS, 2),
+        (_policy_routes(_policy(conditions=_paths([".github/workflows/ci.yml"]))), DIFFERS, 2),
+        (
+            {POLICY_LIST: {"total_count": 1, "policies": [{"id": 7, "enforcement": "disabled"}]}},
+            UNNAMED,
+            0,
+        ),
+    ],
+    ids=["disabled", "other-path", "unnamed"],
+)
+def test_a_listed_name_is_reported_not_created(monkeypatch, routes, line, code):
+    """Policy names are unique per repository, so a POST over a taken name cannot succeed.
+
+    Mutations, each proven: drop the name check; skip unnamed entries."""
+    run_ctx, fake = _reconcile_policy(monkeypatch, routes)
+    assert _posts(fake) == []
+    assert [line] == onboard.REPORT
+    assert run_ctx["event_policy_row"] is None
+    assert onboard._exit_code() == code
+
+
+def _unconfirmed(reason):
+    return (
+        f"the create could not be confirmed: {reason}. It may have made the policy: look for "
+        f"Allow shipmate events in gh api {POLICIES} before running again or creating it by "
+        f"hand {HOW}"
+    )
+
+
+def _unread_back(reason):
+    return (
+        f"policy 31565 was created but {reason}. Check it with gh api {CREATED_PATH}, or delete "
+        "it and run again"
+    )
+
+
+GH_422 = "gh: Validation Failed (HTTP 422)"
+GH_404 = "gh: Not Found (HTTP 404)"
+TIMED_OUT = f"gh did not answer within 30 s: {POLICY_POST}"
+NO_ID = "the answer has no positive integer id"
+OTHER_FIELDS = "reads back other fields"
+
+
+@pytest.mark.parametrize(
+    ("post", "back", "detail"),
+    [
+        (SystemExit(f"command failed (1): {POLICY_POST}\n{GH_422}"), None, _unconfirmed(GH_422)),
+        (SystemExit(f"command failed (1): {POLICY_POST}\n{GH_403}"), None, _unconfirmed(GH_403)),
+        (GhTimeout(TIMED_OUT), None, _unconfirmed(TIMED_OUT)),
+        (Raw("not json"), None, _unconfirmed("the answer is not JSON")),
+        (onboard.EVENT_POLICY_BODY, None, _unconfirmed(NO_ID)),
+        ({**CREATED, "id": 0}, None, _unconfirmed(NO_ID)),
+        ({**CREATED, "id": True}, None, _unconfirmed(NO_ID)),
+        (
+            CREATED,
+            SystemExit(f"command failed (1): gh api {CREATED_PATH}\n{GH_404}"),
+            _unread_back(f"could not be read: {GH_404}"),
+        ),
+        (CREATED, [CREATED], _unread_back(OTHER_FIELDS)),
+        (
+            CREATED,
+            {**CREATED, "rules": [{"type": "restrict_action_events", "parameters": THREE_EVENTS}]},
+            _unread_back(OTHER_FIELDS),
+        ),
+    ],
+    ids=[
+        "post-422",
+        "post-403",
+        "post-timeout",
+        "post-not-json",
+        "no-id",
+        "zero-id",
+        "bool-id",
+        "read-back-404",
+        "read-back-not-a-mapping",
+        "read-back-missing-event",
+    ],
+)
+def test_an_unconfirmed_create_cannot_be_checked(monkeypatch, sleeps, post, back, detail):
+    """A create is sent once and is `created` only when its read-back matches; anything else is
+    `cannot check` with exit 0, since a failed POST may still have landed.
+
+    Mutations, each proven: map 422 to `differs`; send the POST through `retried` (three
+    POSTs on the timeout); catch only `SystemExit`; `isinstance(id, int)`; drop the read-back;
+    drop the field comparison."""
+    routes = {**NO_POLICIES, POLICY_POST: post}
+    if back is not None:
+        routes[CREATED_PATH] = back
+    _run_ctx, fake = _reconcile_policy(monkeypatch, routes)
+    assert _posts(fake) == [POLICY_POST_ARGV]
+    assert [("cannot check", SUBJECT, detail)] == onboard.REPORT
+    assert onboard._exit_code() == 0
+
+
+def test_a_private_repository_reports_its_policy_ok(monkeypatch):
+    """Mutation: drop the `is_private` return, reading an unrouted list."""
+    run_ctx, fake = _reconcile_policy(monkeypatch, {}, is_private=True)
+    assert fake.calls == []
+    assert onboard.REPORT == [("ok", SUBJECT, "")]
+    assert run_ctx["event_policy_row"] is None
 
 
 def test_the_required_events_are_the_fences_on_events():

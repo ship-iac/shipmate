@@ -20,7 +20,8 @@ Flags:
   --dry-run       report `would <verb>` for every change and run no write.
 
 Exit codes: 0 nothing differs, 2 at least one item differs, 1 a refusal or a
-failed write. A `cannot check` or `todo` line leaves the code as it is.
+failed write. A `cannot check` or `todo` line leaves the code as it is. The Actions event
+policy create reports its failure that way instead of exiting 1.
 `argparse` also exits 2 on a usage error, so a wrapper branching on 2 must
 distinguish the two by output, or validate its own arguments first.
 
@@ -1033,10 +1034,23 @@ SHIPMATE_WORKFLOW = ".github/workflows/shipmate.yml"
 ORG_POLICIES_UNREAD = "Organization and enterprise policies are not read."
 EVENT_POLICY_TODO = [
     "From 2026-12-02 GitHub blocks `pull_request_target` in a public repository unless an",
-    "Actions event policy allows it. Create one in Settings > Actions > Policies",
+    "Actions event policy allows it. Add the missing events in Settings > Actions > Policies",
     "(docs/getting-started.md#allow-shipmates-events-on-a-public-repository).",
     ORG_POLICIES_UNREAD,
 ]
+EVENT_POLICY_ITEM = "a repository Actions event policy allows shipmate's events (public repository)"
+NO_POLICY_LINE = f"No active policy restricts the events of `{SHIPMATE_WORKFLOW}`."
+NO_POLICY_ROW = ("todo", EVENT_POLICY_ITEM, [NO_POLICY_LINE])
+EVENT_POLICY_NAME = "Allow shipmate events"
+EVENT_POLICY_BODY = {
+    "name": EVENT_POLICY_NAME,
+    "target": "actions",
+    "enforcement": "active",
+    "conditions": {"workflow_path": {"include": [SHIPMATE_WORKFLOW], "exclude": []}},
+    "rules": [
+        {"type": "restrict_action_events", "parameters": {"allowed_events": list(SHIPMATE_EVENTS)}}
+    ],
+}
 
 
 # GitHub's workflow path pattern syntax is unprobed, so only these characters read as literal.
@@ -1064,18 +1078,48 @@ def _policy_gap(policy):
     return [e for e in SHIPMATE_EVENTS if not all(e in a for a in allowed)]
 
 
+def _strings(value):
+    """True when `value` is a list of strings."""
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _well_formed_policy(policy):
+    """True when `policy` holds every field `_policy_gap` reads in the shape it reads them."""
+    if not isinstance(policy, dict) or not isinstance(policy.get("enforcement"), str):
+        return False
+    rules = policy.get("rules")
+    if not isinstance(rules, list) or not all(
+        isinstance(r, dict) and isinstance(r.get("type"), str) for r in rules
+    ):
+        return False
+    for rule in rules:
+        params = rule.get("parameters")
+        if rule.get("type") == "restrict_action_events" and not (
+            isinstance(params, dict) and _strings(params.get("allowed_events"))
+        ):
+            return False
+    conditions = policy.get("conditions", {})
+    paths = conditions.get("workflow_path", {}) if isinstance(conditions, dict) else None
+    return isinstance(paths, dict) and all(
+        _strings(paths.get(k, [])) for k in ("include", "exclude")
+    )
+
+
 def _policy_gaps(item, path, entries):
     """`(name, _policy_gap)` for each matching listed policy, or the `cannot check` row for
-    `item` when a policy cannot be read or judged. A list, because two policies may share a
-    name. An entry listed with an `enforcement` other than `active` is not read."""
+    `item` when a policy cannot be read, is malformed (`_well_formed_policy`) or cannot be
+    judged. A list, because two policies may share a name. An entry listed with an
+    `enforcement` other than `active` is not read."""
     gaps = []
     for entry in entries:
         if entry.get("enforcement", "active") != "active":
             continue
-        detail_path = f"{path}/{entry.get('id')}"
+        detail_path = f"{path}/{entry['id']}"
         policy, reason = _read_or_reason(detail_path)
         if policy is None:
             return _unread(item, detail_path, reason)
+        if not _well_formed_policy(policy):
+            return "cannot check", item, [f"`{detail_path}` answered a malformed policy."]
         gap = _policy_gap(policy)
         if isinstance(gap, str):
             return "cannot check", item, [f"`{detail_path}` {gap}."]
@@ -1085,36 +1129,160 @@ def _policy_gaps(item, path, entries):
 
 
 def _event_policy_item(ctx):
-    """`ok` on a private or internal repository without a read. On a public one, `ok` when
-    at least one repository policy matches (`_policy_gap`) and every match allows every
-    event in `SHIPMATE_EVENTS`; `cannot check` on a failed read, a list whose `total_count`
-    is not the number of policies it returned (one page of 100 is read), or a policy whose reach
+    """`(row, entries)`: `entries` the validated policy list, None when private or unread.
+
+    `row` is `ok` on a private or internal repository without a read. On a public one, `ok`
+    when at least one repository policy matches (`_policy_gap`) and every match allows every
+    event in `SHIPMATE_EVENTS`; `NO_POLICY_ROW` when none matches; `todo` naming each
+    match that lacks an event; `cannot check` on a failed read, a list that is not a mapping
+    with an int `total_count` and a `policies` list of mappings each with an int `id` and
+    a string `enforcement` when present, a `total_count` that is not the number of policies
+    returned (one page of 100 is read), or a policy that is malformed or whose reach
     `_policy_gap` cannot judge.
     """
-    item = "a repository Actions event policy allows shipmate's events (public repository)"
+    item = EVENT_POLICY_ITEM
     if ctx["is_private"]:
-        return "ok", item, []
+        return ("ok", item, []), None
     base = f"repos/{ctx['repo']}/actions/policies"
     path = f"{base}?per_page=100"
     listed, reason = _read_or_reason(path)
     if listed is None:
-        return _unread(item, path, reason)
-    entries = listed.get("policies") or []
-    total = listed.get("total_count")
+        return _unread(item, path, reason), None
+    entries = listed.get("policies") if isinstance(listed, dict) else None
+    total = listed.get("total_count") if isinstance(listed, dict) else None
+    if (
+        not isinstance(total, int)
+        or isinstance(total, bool)
+        or not isinstance(entries, list)
+        or not all(_listed_policy(e) for e in entries)
+    ):
+        return ("cannot check", item, [f"`{path}` answered no readable policy list."]), None
     if total != len(entries):
         line = f"`{path}` lists {len(entries)} of {total} policies; onboard reads one page of 100."
-        return "cannot check", item, [line]
+        return ("cannot check", item, [line]), None
     gaps = _policy_gaps(item, base, entries)
     if isinstance(gaps, tuple):
-        return gaps
+        return gaps, entries
     lines = [f"Policy {name} does not allow {', '.join(m)}." for name, m in gaps if m]
     if not gaps:
-        lines = [f"No active policy restricts the events of `{SHIPMATE_WORKFLOW}`."]
-    return (
+        return NO_POLICY_ROW, entries
+    row = (
         ("todo", item, [*lines, *EVENT_POLICY_TODO])
         if lines
         else ("ok", item, [ORG_POLICIES_UNREAD])
     )
+    return row, entries
+
+
+def _listed_policy(entry):
+    """True when a listed policy is a mapping with an int `id` and, when present, a string
+    `enforcement`: the fields `_policy_gaps` reads from the list."""
+    return (
+        isinstance(entry, dict)
+        and isinstance(entry.get("id"), int)
+        and not isinstance(entry.get("id"), bool)
+        and isinstance(entry.get("enforcement", ""), str)
+    )
+
+
+def _reconcile_event_policy(ctx):
+    """Create `EVENT_POLICY_BODY` once, never retried, when the validated list and details show
+    no matching policy and no policy holds its name; report `created` only after the policy
+    read back by its id equals the fields sent. Every other checklist outcome is left in
+    `ctx["event_policy_row"]` for `_checklist`. It never edits a policy.
+
+    A listed policy of that name is `differs`. A refused or timed-out POST (it may have
+    landed), an answer without a positive integer id, or a failed or different read-back is
+    `cannot check`, never exit 1.
+    """
+    row, entries = _event_policy_item(ctx)
+    ctx["event_policy_row"] = None
+    subject = "Actions event policy"
+    if row[0] == "ok":
+        report("ok", subject, " ".join(row[2]))
+        return
+    if row != NO_POLICY_ROW:
+        ctx["event_policy_row"] = row
+        return
+    how = "(docs/getting-started.md#allow-shipmates-events-on-a-public-repository)"
+    names = [e.get("name") for e in entries or []]
+    if not all(isinstance(n, str) and n for n in names):
+        report(
+            "cannot check",
+            subject,
+            "the policy list names a policy without a name, so the name cannot be checked. "
+            f"Create it by hand {how}",
+        )
+        return
+    if EVENT_POLICY_NAME in names:
+        report(
+            "differs",
+            subject,
+            f"a policy named {EVENT_POLICY_NAME} exists but does not allow shipmate's events for "
+            f"{SHIPMATE_WORKFLOW} (disabled, or another path or events). Fix or delete it in "
+            "Settings > Actions > Policies, then run again",
+        )
+        return
+    if _DRY:
+        report("would create", subject, EVENT_POLICY_NAME)
+        return
+    report(*_create_event_policy(f"repos/{ctx['repo']}/actions/policies", how))
+
+
+def _post_event_policy(path):
+    """`(id, None)` from one POST of `EVENT_POLICY_BODY` to `path`, or `(None, reason)`
+    when gh fails (any HTTP error or `GhTimeout`), the answer is not JSON, or it holds no
+    positive integer `id`. Sent once: a POST that timed out may have created the policy,
+    so a retry could create a second one or answer a 422 for the first."""
+    try:
+        answer = json.loads(
+            _run(
+                ["gh", "api", "-X", "POST", path, "--input", "-"],
+                stdin=json.dumps(EVENT_POLICY_BODY),
+            )
+        )
+    except SystemExit as e:
+        return None, _failure_reason(e)
+    except ValueError:
+        return None, "the answer is not JSON"
+    policy_id = answer.get("id") if isinstance(answer, dict) else None
+    if type(policy_id) is int and policy_id > 0:
+        return policy_id, None
+    return None, "the answer has no positive integer id"
+
+
+def _create_event_policy(path, how):
+    """`(verb, subject, detail)` for `report`: `created` once the policy `_post_event_policy`
+    created reads back by its id with the sent `enforcement`, `target`, `conditions` and
+    `rules`, else `cannot check` with the steps."""
+    subject = "Actions event policy"
+    policy_id, reason = _post_event_policy(path)
+    if reason is not None:
+        return (
+            "cannot check",
+            subject,
+            (
+                f"the create could not be confirmed: {reason}. It may have made the policy: "
+                f"look for {EVENT_POLICY_NAME} in gh api {path} before running again or "
+                f"creating it by hand {how}"
+            ),
+        )
+    back, unread = _read_or_reason(f"{path}/{policy_id}")
+    fields = ("enforcement", "target", "conditions", "rules")
+    if unread is not None:
+        reason = f"could not be read: {unread}"
+    elif not (isinstance(back, dict) and all(back.get(k) == EVENT_POLICY_BODY[k] for k in fields)):
+        reason = "reads back other fields"
+    if reason is not None:
+        return (
+            "cannot check",
+            subject,
+            (
+                f"policy {policy_id} was created but {reason}. Check it with gh api "
+                f"{path}/{policy_id}, or delete it and run again"
+            ),
+        )
+    return "created", subject, f"{EVENT_POLICY_NAME} (id {policy_id}), read back"
 
 
 def _token_item(path):
@@ -1581,7 +1749,8 @@ def _checklist(ctx):
     items.append(_app_item(ctx))
     items += _custom_rule_items(ctx)
     items += _actions_settings_items(ctx)
-    items.append(_event_policy_item(ctx))
+    if ctx["event_policy_row"] is not None:
+        items.append(ctx["event_policy_row"])
     if under_review:
         shared = [e for e in under_review if e in ctx["shared"]]
         items.append(_review_item(ctx, reviewed, shared))
@@ -1722,6 +1891,7 @@ def main(argv=None):
     _reconcile_shim(ctx)
     _reconcile_encryption_key(ctx)
     _reconcile_gitignore(ctx)
+    _reconcile_event_policy(ctx)
     _checklist(ctx)
 
     sys.exit(_exit_code())

@@ -49,6 +49,18 @@ def test_the_read_back_is_the_policy_shipmate_needs():
     assert _read_back() == READ_BACK
 
 
+def test_the_created_policy_is_the_published_read_back():
+    """What `scripts/onboard` creates is the policy this page publishes.
+
+    Mutation: set `EVENT_POLICY_BODY`'s `enforcement` to `evaluate`."""
+    body = load_script("onboard").EVENT_POLICY_BODY
+    assert {k: body[k] for k in ("enforcement", "conditions", "rules")} == READ_BACK
+    assert {k: v for k, v in body.items() if k not in READ_BACK} == {
+        "name": "Allow shipmate events",
+        "target": "actions",
+    }
+
+
 def test_the_read_back_allows_exactly_the_fences_on_events():
     """Mutations, each proven: `issue_comment` dropped from the read-back's
     `allowed_events`; `pull_request` added to it."""
