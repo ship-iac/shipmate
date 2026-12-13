@@ -447,10 +447,10 @@ NO_BASE_TAIL = (
             id="bool-number",
         ),
         pytest.param(
-            [{"number": 5, "base": {"repo": {"full_name": "o/r"}}}, "x"],
+            [{"number": 5, "base": {"repo": {"full_name": "o/r"}}}, {"number": "7"}],
             f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
             f"{MERGE_SHA}/pulls lists entry 2" + NO_BASE_TAIL,
-            id="not-an-object",
+            id="second-entry",
         ),
     ],
 )
@@ -459,13 +459,41 @@ def test_merged_head_refuses_an_entry_with_no_base_repository(monkeypatch, pulls
     drops, naming it `#<n>` or, with no integer number, `entry <i>` (1-based), before any read
     after the association. Mutations: skip entries that lack the field -- the merged listing
     is an unexpected call; call `_unreadable` without the remedy -- every case red;
-    `enumerate(pulls)` from 0 -- not-an-object red; `number is not None` for
+    `enumerate(pulls)` from 0 -- second-entry red; `number is not None` for
     `type(number) is int` -- string-number red; `isinstance(number, int)` for
     `type(number) is int` -- bool-number red."""
     reads(monkeypatch, {ASSOC_ARGV: [json.dumps(pulls)]})
     with pytest.raises(SystemExit) as exc:
         dd._merged_head("o/r", MERGE_SHA, "main")
     assert exc.value.code == refusal
+
+
+@pytest.mark.parametrize(
+    ("answer", "cause"),
+    [
+        pytest.param(
+            {"message": "x"},
+            f"commits/{MERGE_SHA}/pulls did not answer a list",
+            id="not-a-list",
+        ),
+        pytest.param(
+            [{"number": 5, "base": {"repo": {"full_name": "o/r"}}}, "x"],
+            f"commits/{MERGE_SHA}/pulls lists entry 2, which is not an object",
+            id="not-an-object",
+        ),
+    ],
+)
+def test_merged_head_refuses_a_malformed_association_answer(monkeypatch, answer, cause):
+    """A malformed association answer refuses with the transient remedy, before any read after
+    the association. Mutations: route an entry that is not an object to the by-hand remedy --
+    not-an-object red; drop the not-a-list check -- not-a-list red."""
+    reads(monkeypatch, {ASSOC_ARGV: [json.dumps(answer)]})
+    with pytest.raises(SystemExit) as exc:
+        dd._merged_head("o/r", MERGE_SHA, "main")
+    assert exc.value.code == (
+        f"::error::could not read which pull request merged {MERGE_SHA}: {cause}; the deploy "
+        "applies nothing. Re-run the deploy; a transient read succeeds"
+    )
 
 
 def test_merged_head_never_confirms_an_unmerged_candidate(monkeypatch, capsys):

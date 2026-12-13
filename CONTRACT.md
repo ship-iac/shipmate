@@ -3577,8 +3577,8 @@ merge commit, the merge deploy's `detect` refuses and applies nothing:
 deploy cannot tell whose reviewed plans to apply and applies nothing; a re-run
 reads the same. Open a pull request that changes the stacks whose apply checks
 are pending on their heads, comment shipmate unlock <env> --evict on it for each
-environment, then apply it``. When an entry of `commits/<sha>/pulls` has no
-base repository, it refuses with ``could not read which pull request merged
+environment, then apply it``. When an entry of `commits/<sha>/pulls` is an object
+with no base repository, it refuses with ``could not read which pull request merged
 <sha>: commits/<sha>/pulls lists #<n> with no base repository; the deploy applies
 nothing. A re-run reads the same listing unless GitHub changes it: apply the
 stacks <sha> changed by hand`` (`entry <i>` in place of `#<n>` for an entry

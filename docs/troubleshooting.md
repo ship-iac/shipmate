@@ -1425,8 +1425,8 @@ apply it ``.
 
 The deploy's `detect` job refuses with `` could not read which pull request
 merged <sha>: <cause>; the deploy applies nothing. Re-run the deploy; a
-transient read succeeds `` or, for an association entry with no base
-repository, `` could not read which pull request merged <sha>:
+transient read succeeds `` or, for an association entry, an object, with no
+base repository, `` could not read which pull request merged <sha>:
 commits/<sha>/pulls lists #<n> with no base repository; the deploy applies
 nothing. A re-run reads the same listing unless GitHub changes it: apply the
 stacks <sha> changed by hand ``.
@@ -1435,16 +1435,19 @@ stacks <sha> changed by hand ``.
   of the candidates the association lists (`could not read the merge state of
   pull request(s) #<a>, #<b> (<cause>)`), the read of the 100 most recently
   updated merged pull requests into the branch (`could not read the merged pull
-  requests into <branch> (<cause>)`), or an association entry with no base
-  repository (`commits/<sha>/pulls lists #<n> with no base repository`, or
-  `entry <i>` for an entry with no integer number). `#<n>` is what the listing
+  requests into <branch> (<cause>)`), an association answer that is not a list
+  (`commits/<sha>/pulls did not answer a list`), an association entry that is
+  not an object (`commits/<sha>/pulls lists entry <i>, which is not an object`),
+  or an association entry, an object, with no base repository
+  (`commits/<sha>/pulls lists #<n> with no base repository`, or `entry <i>` for
+  an entry with no integer number). `#<n>` is what the listing
   names, not a confirmed merge. The inner cause is a failed call, an `errors` answer, or a missing pull request.
 - Effect: The deploy applies nothing, writes no gate and releases no cell
   lock: its `summary` job fails with `detect produced no head SHA; deploy
   cannot gate`. The merged head's `shipmate / gate` and its pending apply
   checks stay as they were.
 - Remedy:
-  - For an entry with no base repository, a re-run reads the same listing
+  - For an entry, an object, with no base repository, a re-run reads the same listing
     unless GitHub changes it. Apply the merge by hand in this order:
 
     1. Before applying, do step 1 of
