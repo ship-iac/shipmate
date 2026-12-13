@@ -8,6 +8,12 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [Unreleased]
+
+### Changed — BREAKING
+
+- **The published `shipmate.yml` fence titles every run on one line and declares the optional dispatch inputs as `{}`.** Every run is titled `shipmate · <word> pr=<pr> ref=<ref> comment=<comment>`: dispatched runs keep their titles, and any other run's word is GitHub's event action or name, such as `synchronize`, `edited`, `closed`, `created` or `push`, in place of `plan`, `edit`, `release`, `comment` and `deploy`. `environment`, `ref`, `pr_number` and `comment_id` carry no `description`, `required` or `default`, so the Actions tab's "Run workflow" form shows them without descriptions, and the fence keeps four comment lines besides the pin's. `shipmate doctor` compares the `run-name` as one string, so it now reports spacing it accepted before (`CONTRACT.md` §Check names, `docs/getting-started.md` §The workflow file, `docs/troubleshooting.md` §shipmate doctor). Re-pin with `python <engine>/scripts/repin <consumer> <tag> --write-fence`, which overwrites `shipmate.yml` with the fence; review the Git diff, restore any local edit it replaced, such as a `runs_on` label or a secret mapping, and commit the result as one pull request that changes no stack. A file whose push trigger is not one plain branch gets the new pins but not the fence: reconcile it by hand from the diff the script prints.
+
 ## [0.63.1] — 2026-12-13
 
 Tags `cb285e5`.
