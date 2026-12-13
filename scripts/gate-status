@@ -58,7 +58,10 @@ live head planned or is about to plan it; otherwise it prints nothing, with one 
 stderr when the head moved. It reads, stopping at the first run that blocks:
 
 1. the live head's autoplan runs (`apply-gate.autoplan_runs`): one not `completed` blocks
-   unless its jobs read `apply-gate.plan_routed` False (a live edit or `closed` run);
+   unless its jobs, read through `apply-gate._routed`, read `apply-gate.plan_routed` False (a
+   live edit or `closed` run); an undetermined listing is read again, up to 5 reads 5 s apart.
+   The route reads of one replan end `ROUTE_DEADLINE` seconds after the first, after which a
+   live run whose route is not shown blocks. A run read False is not read again;
 2. the live `shipmate plan` runs of `<pr>`, any actor (`_shipmate.live_plan_runs`), other than
    this run (`GITHUB_RUN_ID`): one blocks;
 3. the jobs of each autoplan run `completed` with conclusion `success`: one that planned
@@ -69,7 +72,8 @@ stderr when the head moved. It reads, stopping at the first run that blocks:
 4. When nothing blocks, the autoplan runs are listed again every `REPLAN_POLL` seconds up to
    `REPLAN_WAIT`, since the push that moved the head can take seconds to list its autoplan.
    Each listing is judged whole as in 1 and 3: a re-run keeps its run id and can turn queued.
-   A run attempt's jobs are read once.
+   A completed run attempt's jobs are read once, as are a live run's once read False; any
+   other live run's are read on each listing.
 5. After the wait, the pull request is read again: a head that moved again, a closed pull
    request or a draft dispatches nothing. Then the live plan runs are read once more.
 
@@ -105,12 +109,13 @@ from _shipmate import (
     app_check_runs,
     attempt_jobs,
     check_runs,
+    clock,
     current_run_url,
     exit_text,
+    gh_deadline,
     gh_json,
     is_pr_number,
     is_run_id,
-    listed_jobs,
     one_line,
     other_live_plan_run,
     pr_head,
@@ -146,6 +151,10 @@ NEWER = 4
 #: five trials each on a sample repository in November 2026.
 REPLAN_WAIT = 15
 REPLAN_POLL = 5
+#: Seconds the route reads of one `replan` decision may take: `GH_TIMEOUT`, so a first jobs
+#: call that stalls still runs to its own timeout but no retry or re-read follows it, while a
+#: healthy re-read chain sleeps 4 x `ROUTE_GAP` = 20 s.
+ROUTE_DEADLINE = 120
 #: How often, and how many seconds apart, `refresh` reads again a hold this run or an older
 #: one wrote: a statuses read right after a write returned the write before it in 8 of 40
 #: probes, and in 5 of 30 in a second run, where each lag was one read and converged within 0.97 s.
@@ -527,17 +536,26 @@ def _autoplans(live):
     return sorted(runs, key=lambda r: r["id"])
 
 
-def _unfinished(runs):
-    """The block reason of the first run of `runs` not `completed` whose jobs do not read
-    `apply-gate.plan_routed` False: a live edit or `closed` run plans nothing. An undetermined or
-    unreadable listing blocks, as every live run did, and ends `replan` with nothing
-    dispatched."""
+def _unfinished(runs, by, skipped):
+    """The block reason of the first run of `runs` not `completed` whose route
+    `apply-gate._routed` does not read False: a live edit or `closed` run plans nothing.
+    A run read False joins `skipped`, the run ids one replan keeps, and is neither read
+    again nor blocked at `by`: its route is the event's (`apply-gate.plan_routed`).
+    `_routed` reads an undetermined or unreadable listing again, up to `ROUTE_READS` reads
+    `ROUTE_GAP` seconds apart; one still undetermined or unreadable blocks and ends `replan`
+    with nothing dispatched. The route reads end at `by`, a `clock` reading that one replan
+    sets `ROUTE_DEADLINE` seconds after its first: a live run whose route is not shown by
+    then blocks."""
     for r in runs:
-        if r["status"] == "completed":
+        if r["status"] == "completed" or r["id"] in skipped:
             continue
-        jobs = listed_jobs(_repo(), r["id"], run, counted=True)
-        if jobs is None or ag.plan_routed(jobs, live=True) is not False:
+        if clock() >= by:
             return f", which has an autoplan run {r['id']} in progress"
+        with gh_deadline(by - clock()):
+            routed, _ = ag._routed(_repo(), r, run)
+        if routed is not False:
+            return f", which has an autoplan run {r['id']} in progress"
+        skipped.add(r["id"])
     return None
 
 
@@ -621,13 +639,20 @@ def _replan(sha, pr):
         print(stop, file=sys.stderr)
         return
     runs, evidence, polls = _autoplans(live), {}, REPLAN_WAIT // REPLAN_POLL
-    reason = _unfinished(runs) or _dispatched(pr) or _succeeded(runs, evidence, polls == 0)
+    routes_by, skipped = clock() + ROUTE_DEADLINE, set()
+    reason = (
+        _unfinished(runs, routes_by, skipped)
+        or _dispatched(pr)
+        or _succeeded(runs, evidence, polls == 0)
+    )
     for poll in range(polls):
         if reason:
             break
         sleep(REPLAN_POLL)
         runs = _autoplans(live)
-        reason = _unfinished(runs) or _succeeded(runs, evidence, poll == polls - 1)
+        reason = _unfinished(runs, routes_by, skipped) or _succeeded(
+            runs, evidence, poll == polls - 1
+        )
     if not reason and (changed := _changed(pr, live)):
         print(changed, file=sys.stderr)
         return

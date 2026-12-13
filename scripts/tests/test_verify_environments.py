@@ -471,7 +471,7 @@ _LEVEL = {
     "L0-W1": [{"stack": "b", "environment": "prod", "env_binding": "prod-apply"}],
 }
 _NO_STAGE_MAP = (
-    "::error::the wave matrices hold no stage, so no cell could be checked; this is a "
+    "::error::the wave matrices hold no stage, so no environment could be checked; this is a "
     "malformed hand-off rather than an empty run; refusing to apply."
 )
 
@@ -489,6 +489,15 @@ _NO_STAGE_MAP = (
         ),
         ("{}", "", _NO_STAGE_MAP),
         (
+            "{",
+            "",
+            (
+                "::error::the wave matrices did not parse as JSON (Expecting property name "
+                "enclosed in double quotes: line 1 column 2 (char 1)), so no environment could be "
+                "checked; refusing to apply."
+            ),
+        ),
+        (
             json.dumps(_LEVEL),
             "L0-W9",
             (
@@ -505,13 +514,14 @@ _NO_STAGE_MAP = (
             ),
         ),
     ],
-    ids=["empty", "no-stage", "absent-stage", "empty-stage"],
+    ids=["empty", "no-stage", "bad-json", "absent-stage", "empty-stage"],
 )
 def test_a_stage_map_without_the_calling_stage_refuses(monkeypatch, raw, stage, refusal):
     """`empty` is a control: the exactly-one refusal fires before `selected_stage`. Mutations:
     drop `selected_stage`'s `{}` refusal -- `no-stage` refuses as a run with no cell, red; test
     `stage in waves` alone -- `empty-stage` passes, red; read no `SHIPMATE_STAGE` -- both stage
-    cases pass, red."""
+    cases pass, red; drop `subject="environment"` at the `selected_stage` call -- `no-stage` and
+    `bad-json` say no cell, red."""
     with pytest.raises(SystemExit) as exc:
         _selected(monkeypatch, raw, stage)
     assert str(exc.value) == refusal

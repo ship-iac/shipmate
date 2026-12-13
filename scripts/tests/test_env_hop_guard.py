@@ -22,6 +22,7 @@ SOURCES = [
 ]
 UNLOCK_SOURCES = [r"steps\.d\.outputs\.cells(?![\w-])", r"needs\.detect\.outputs\.cells(?![\w-])"]
 _ONE_FIELD = re.compile(r"fromJSON\(\s*inputs\.cell\s*\)\.[\w-]+", re.IGNORECASE)
+_BRACKET = re.compile(r"\[\s*(['\"])([\w-]+)\1\s*\]")
 
 #: Job-level calls that carry rows between jobs; none reaches a step's environment.
 FULL_ROW_READS = {
@@ -48,7 +49,8 @@ FULL_ROW_READS = {
 def _reads_full_rows(value, sources):
     # GHA expressions ignore case, so the patterns do too.
     # The whole value, not each `${{ }}`: a `format()` string's `}}` ends a non-greedy match early.
-    text = _ONE_FIELD.sub("", str(value))
+    # GHA reads a['b'] as a.b; normalize first so _ONE_FIELD sees bracketed reads too.
+    text = _ONE_FIELD.sub("", _BRACKET.sub(r".\2", str(value)))
     return any(re.search(source, text, re.IGNORECASE) for source in sources)
 
 
@@ -105,11 +107,13 @@ def test_only_job_level_calls_read_full_rows():
         ("env", {"X": "${{ inputs.level_waves }}"}, ("env.X", "${{ inputs.level_waves }}")),
         ("with", {"cell": "${{ inputs.cell }}"}, ("with.cell", "${{ inputs.cell }}")),
         ("env", {"X": "${{ Inputs.Level_Waves }}"}, ("env.X", "${{ Inputs.Level_Waves }}")),
+        ("env", {"X": "${{ inputs['level_waves'] }}"}, ("env.X", "${{ inputs['level_waves'] }}")),
+        ("env", {"X": '${{ inputs["level_waves"] }}'}, ("env.X", '${{ inputs["level_waves"] }}')),
     ],
 )
 def test_a_step_reading_full_rows_is_collected(key, block, expected):
     """Mutations: empty `SOURCES`, every case goes red; drop `re.IGNORECASE` from the search,
-    the mixed-case one goes red."""
+    the mixed-case one goes red; drop the `_BRACKET` normalization, both bracketed ones go red."""
     spec = {"jobs": {"j": {"steps": [{"id": "s", key: block}]}}}
     assert collect("x.yml", spec) == {("x.yml", "j", "s", expected[0]): expected[1]}
 
@@ -126,5 +130,13 @@ def test_one_field_of_the_cell_ignores_case():
     """Mutation: drop `re.IGNORECASE` from `_ONE_FIELD`; red."""
     assert (
         collect("x.yml", {"jobs": {"j": {"with": {"s": "${{ FromJSON(Inputs.Cell).slug }}"}}}})
+        == {}
+    )
+
+
+def test_one_bracketed_field_of_the_cell_is_one_field():
+    """Mutation: apply `_BRACKET` after `_ONE_FIELD.sub`; red."""
+    assert (
+        collect("x.yml", {"jobs": {"j": {"with": {"s": "${{ fromJSON(inputs['cell']).slug }}"}}}})
         == {}
     )

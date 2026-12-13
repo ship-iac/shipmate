@@ -31,6 +31,7 @@ import sys
 import urllib.parse
 
 from _shipmate import (
+    _past_deadline,
     decoded,
     deferred_runs,
     gh_json,
@@ -701,7 +702,9 @@ def _routed(repo, listed, run, *, older=True):
     `shipmate / plan` row nor a `CALLER_PREFIX` row, is read again, up to `ROUTE_READS` reads
     `ROUTE_GAP` seconds apart: route rows appear over seconds, after the run is listed and even
     after it ended. An ended run's empty listing (cancelled before any job) is read once and
-    reads True. Past the bound a live run stays None and an ended one True. A live run whose
+    reads True. Past the bound a live run stays None and an ended one True; a re-read whose
+    `ROUTE_GAP` sleep would end past the ambient deadline (`_shipmate.gh_deadline`) is not made,
+    and the reads end there as at the bound. A live run whose
     jobs cannot be listed reads `(None, None)`. An ended one raises `ValueError` when it is
     listed `completed` `success` and `older` (a run is listed below it), the runs whose jobs
     every reader read before routes were read; any other reads `(True, None)`, a candidate,
@@ -713,14 +716,15 @@ def _routed(repo, listed, run, *, older=True):
     if not live and key in deferred_runs:
         return plan_routed(deferred_runs[key], live=False), deferred_runs[key]
     jobs = None
-    for read in range(ROUTE_READS):
-        if read:
-            sleep(ROUTE_GAP)
+    for read in range(1, ROUTE_READS + 1):
         jobs = listed_jobs(repo, listed["id"], run, counted=True)
         if jobs is None and not live:
             return _unlisted(listed, older)
         if jobs is not None and not _unsettled(jobs, live):
             break
+        if read == ROUTE_READS or _past_deadline(ROUTE_GAP):
+            break
+        sleep(ROUTE_GAP)
     if jobs is None:
         return None, None
     attempt = all(j.get("run_attempt") == listed.get("run_attempt") for j in jobs)

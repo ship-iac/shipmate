@@ -13,6 +13,7 @@ argv of every call it accepts.
 import json
 import os
 import pathlib
+import subprocess
 
 import _shipmate
 import pytest
@@ -1777,24 +1778,33 @@ def _route_jobs(name):
 
 
 @pytest.mark.parametrize(
-    ("jobs", "blocks"),
+    ("jobs", "blocks", "reads", "slept"),
     [
-        pytest.param("router-edit-48511812657", False, id="edit"),
-        pytest.param("router-closed-live-48513459892", False, id="closed-live"),
-        pytest.param("router-edit-first-read-48511574029", True, id="no-route-row"),
-        pytest.param("router-ready-waiting-48511841960", True, id="ready-waiting"),
-        pytest.param(None, True, id="no-job"),
-        pytest.param(SystemExit("command failed (1): gh api x\nHTTP 404"), True, id="unread"),
+        pytest.param("router-edit-48511812657", False, 1, [], id="edit"),
+        pytest.param("router-closed-live-48513459892", False, 1, [], id="closed-live"),
+        pytest.param("router-ready-waiting-48511841960", True, 1, [], id="ready-waiting"),
+        pytest.param(
+            "router-edit-first-read-48511574029", True, 5, [5, 5, 5, 5], id="no-route-row"
+        ),
+        pytest.param(None, True, 5, [5, 5, 5, 5], id="no-job"),
+        pytest.param(
+            SystemExit("command failed (1): gh api x\nHTTP 404"),
+            True,
+            5,
+            [5, 5, 5, 5],
+            id="unread",
+        ),
     ],
 )
 def test_unfinished_reads_past_a_live_run_that_routed_nowhere(
-    in_process, monkeypatch, jobs, blocks
+    in_process, monkeypatch, jobs, blocks, reads, slept
 ):
-    """A live edit or `closed` run plans nothing; any other live listing blocks with no re-read
-    (`replan` polls), an empty or unreadable one included, which returns, not exits.
-    Mutations: block every live run again (edit and closed-live block); read an undetermined
-    listing as False (no-route-row and no-job pass); exit on an unreadable listing (unread
-    raises)."""
+    """A live edit or `closed` run plans nothing and a plan-routed one blocks, each on one read;
+    an undetermined listing, an empty or unreadable one included, is read 5 times 5 s apart and
+    blocks, which returns, not exits. Mutations: block every live run (edit and closed-live
+    block); read an undetermined listing as False (no-route-row, no-job and unread pass); one
+    read only (no-route-row, no-job and unread read once); exit on an unreadable listing
+    (unread raises)."""
     if jobs is None:
         body = json.dumps({"total_count": 0, "jobs": []})
     elif isinstance(jobs, str):
@@ -1802,9 +1812,78 @@ def test_unfinished_reads_past_a_live_run_that_routed_nowhere(
     else:
         body = jobs
     calls = _live_head(monkeypatch, jobs={12: body})
-    reason = gs._unfinished([{"id": 12, "status": "in_progress"}])
-    assert reason == (", which has an autoplan run 12 in progress" if blocks else None)
-    assert calls == [_jobs_read(12)]
+    reason = gs._unfinished(
+        [{"id": 12, "status": "in_progress"}], gs.clock() + gs.ROUTE_DEADLINE, set()
+    )
+    assert (reason, calls, in_process) == (
+        ", which has an autoplan run 12 in progress" if blocks else None,
+        [_jobs_read(12)] * reads,
+        slept,
+    )
+
+
+def test_replan_dispatches_when_a_second_read_shows_a_live_run_not_plan_routed(
+    in_process, monkeypatch, capsys
+):
+    """Live run 12 lists no route row on its first jobs read and an edit route on the second, so
+    the two reads come back to back before the live plan runs are read. Mutation: read run 12's
+    jobs once in `_unfinished` (nothing prints and the log names run 12 in progress)."""
+    first = _route_jobs("router-edit-first-read-48511574029")
+    edit = _route_jobs("router-edit-48511812657")
+    calls = _live_head(monkeypatch, runs=_row(12, "in_progress", None), jobs={12: [first, edit]})
+    assert _cli("replan", SHA, "7") == 0
+    assert (capsys.readouterr(), calls, in_process) == (
+        (f"{_LIVE}\n", ""),
+        _relisted([_RUNS_READ, _jobs_read(12), _jobs_read(12), *_DISPATCH_READS]),
+        [5, 5, 5, 5],
+    )
+
+
+def test_replan_ends_a_stalled_jobs_read_of_a_live_run_at_the_route_deadline(
+    in_process, monkeypatch, capsys
+):
+    """Live run 12's jobs read stalls to whatever timeout the real `_shipmate.run` gives it, the
+    clock advancing by that timeout and by each sleep. The one jobs call ends at the 120 s route
+    deadline with no retry and no re-read, and the run blocks. Mutations: drop the `gh_deadline`
+    wrap in `_unfinished` (the call is retried and re-read, each attempt given 120 s); drop
+    `_routed`'s deadline skip (four more `not sent` reads and sleeps [5, 5, 5, 5])."""
+    now, timeouts, slept = [0], [], []
+    monkeypatch.setattr(_shipmate, "_clock", lambda: now[0])
+
+    def sleep(seconds):
+        slept.append(seconds)
+        now[0] += seconds
+
+    answers = {
+        json.dumps(_shipmate.api_argv(_PULL_READ)): _pull(),
+        json.dumps(_shipmate.api_argv(_RUNS_READ)): _row(12, "in_progress", None),
+    }
+
+    def child(args, capture_output=False, input=None, env=None, timeout=None):
+        if "/jobs?" in args[2]:
+            assert timeout is not None
+            timeouts.append(timeout)
+            now[0] += timeout
+            raise subprocess.TimeoutExpired(args, timeout)
+        return subprocess.CompletedProcess(args, 0, answers[json.dumps(args)].encode(), b"")
+
+    monkeypatch.setattr(_shipmate, "_sleep", sleep)
+    monkeypatch.setattr(subprocess, "run", child)
+    assert _cli("replan", SHA, "7") == 0
+    assert (capsys.readouterr(), now[0], timeouts, slept) == (
+        (
+            "",
+            (
+                "::warning::gh did not answer within 120 s: gh api "
+                "repos/acme/demo/actions/runs/12/jobs?filter=latest&per_page=100&page=1\n"
+                f"pull request #7 moved to {_LIVE}, which has an autoplan run 12 in progress; "
+                "nothing dispatched\n"
+            ),
+        ),
+        120,
+        [120],
+        [],
+    )
 
 
 @pytest.mark.parametrize("kind", ["router-edit-48511812657", "router-closed-48513459892"])
@@ -1821,15 +1900,45 @@ def test_succeeded_reads_an_ended_edit_or_closed_run_as_planning_nothing(
 def test_replan_prints_a_moved_head_whose_only_live_autoplan_is_an_edit_run(
     in_process, monkeypatch, capsys
 ):
-    """Edit run 12 is live on every listing and read each time. Mutation: block every live run
-    again (the log names run 12 and nothing prints)."""
+    """Edit run 12 is live on every listing and its jobs are read on the first only. Mutation:
+    block every live run again (the log names run 12 and nothing prints)."""
     edit = _route_jobs("router-edit-48511812657")
     calls = _live_head(monkeypatch, runs=_row(12, "in_progress", None), jobs={12: edit})
     assert _cli("replan", SHA, "7") == 0
-    relist = [_RUNS_READ, _jobs_read(12)]
     assert (capsys.readouterr(), calls, in_process) == (
         (f"{_LIVE}\n", ""),
-        _relisted([*relist, *_DISPATCH_READS], relist, relist, relist),
+        _relisted([_RUNS_READ, _jobs_read(12), *_DISPATCH_READS]),
+        [5, 5, 5],
+    )
+
+
+def test_replan_keeps_live_edit_runs_read_once_past_the_route_deadline(
+    in_process, monkeypatch, capsys
+):
+    """Live edit runs 12 and 14 read False on the first listing; the clock moves 120 s per
+    sleep, so the route deadline is spent from the first re-list on. Neither run is read again
+    or blocks, and the replan dispatches. Mutations: do not add a run read False to `skipped`,
+    or do not consult it -- the log names run 12 in progress and nothing prints; skip only the
+    deadline check for a run in `skipped` and read it again -- the calls differ."""
+    edit = _route_jobs("router-edit-48511812657")
+    monkeypatch.setattr(_shipmate, "_clock", lambda: 120 * len(in_process))
+    runs = _row(12, "in_progress", None) + _row(14, "in_progress", None)
+    calls = _live_head(monkeypatch, runs=runs, jobs={12: edit, 14: edit})
+    assert _cli("replan", SHA, "7") == 0
+    assert (capsys.readouterr(), calls, in_process) == (
+        (f"{_LIVE}\n", ""),
+        [
+            _PULL_READ,
+            _RUNS_READ,
+            _jobs_read(12),
+            _jobs_read(14),
+            *_DISPATCH_READS,
+            _RUNS_READ,
+            _RUNS_READ,
+            _RUNS_READ,
+            _PULL_READ,
+            *_DISPATCH_READS,
+        ],
         [5, 5, 5],
     )
 

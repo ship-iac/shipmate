@@ -1431,22 +1431,58 @@ apply it ``.
 
 The deploy's `detect` job refuses with `` could not read which pull request
 merged <sha>: <cause>; the deploy applies nothing. Re-run the deploy; a
-transient read succeeds ``.
+transient read succeeds `` or, for an association entry, an object, with no
+base repository, `` could not read which pull request merged <sha>:
+commits/<sha>/pulls lists #<n> with no base repository; the deploy applies
+nothing. A re-run reads the same listing unless GitHub changes it: apply the
+stacks <sha> changed by hand ``.
 
 - Cause: `<cause>` names the read that failed or answered malformed: the read
   of the candidates the association lists (`could not read the merge state of
   pull request(s) #<a>, #<b> (<cause>)`), the read of the 100 most recently
   updated merged pull requests into the branch (`could not read the merged pull
-  requests into <branch> (<cause>)`), or an association entry with no base
-  repository (`an entry of commits/<sha>/pulls names no base repository`). The
-  inner cause is a failed call, an `errors` answer, or a missing pull request.
+  requests into <branch> (<cause>)`), an association answer that is not a list
+  (`commits/<sha>/pulls did not answer a list`), an association entry that is
+  not an object (`commits/<sha>/pulls lists entry <i>, which is not an object`),
+  or an association entry, an object, with no base repository
+  (`commits/<sha>/pulls lists #<n> with no base repository`, or `entry <i>` for
+  an entry with no integer number). `#<n>` is what the listing
+  names, not a confirmed merge. The inner cause is a failed call, an `errors` answer, or a missing pull request.
 - Effect: The deploy applies nothing, writes no gate and releases no cell
   lock: its `summary` job fails with `detect produced no head SHA; deploy
   cannot gate`. The merged head's `shipmate / gate` and its pending apply
   checks stay as they were.
-- Remedy: Re-run the deploy; a transient read succeeds. When the same cause
-  repeats on a re-run, follow the remedy of §`<sha> is the merge commit of more
-  than one pull request ...` above.
+- Remedy:
+  - For an entry, an object, with no base repository, a re-run reads the same listing
+    unless GitHub changes it. Apply the merge by hand in this order:
+
+    1. Before applying, do step 1 of
+       [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand):
+       wait until no shipmate run of the repository is unfinished, and pause
+       merges and pushes to the default branch and pull request pushes,
+       comments and re-runs, by people and by automation such as Dependabot,
+       until the checks below are completed.
+    2. Apply the stacks `<sha>` changed by hand, outside shipmate, and confirm
+       from each stack's state that the change is applied and its state saved.
+    3. Once you have confirmed which pull request merged `<sha>`, list the runs
+       again as step 1 says, then complete the pending apply check of each
+       stack and environment you confirmed in step 2, and no other, with the
+       shipmate App's token, as steps 3 and 4 of that section do
+       (`-f status=completed -f conclusion=success`). A check left pending
+       stays in the deploy queue.
+    4. Resume merges, pushes, comments and re-runs.
+
+    Once you know which pull request merged `<sha>`, its cell locks stay as
+    [A cell stays locked after its pull request closed](#a-cell-stays-locked-after-its-pull-request-closed)
+    says of a merged pull request whose apply check is still pending on its
+    head: 'The lock stays until the merge deploy applies the cell; a failed
+    deploy keeps it.' This deploy never applies the cell, so those locks
+    release as that section closes: `shipmate unlock <env> --evict` from a
+    pull request that changes the cell and still has to apply it releases a
+    lock once its holder's runs have ended.
+  - For every other cause: Re-run the deploy; a transient read succeeds. When
+    the same cause repeats on a re-run, follow the remedy of §`<sha> is the
+    merge commit of more than one pull request ...` above.
 
 The same read in `shipmate unlock <env> --evict` shows as `could not tell
 whether #<h> has merged: could not read the merge state ...` in its `🔴

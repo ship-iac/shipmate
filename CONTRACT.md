@@ -3578,11 +3578,17 @@ merge commit, the merge deploy's `detect` refuses and applies nothing:
 deploy cannot tell whose reviewed plans to apply and applies nothing; a re-run
 reads the same. Open a pull request that changes the stacks whose apply checks
 are pending on their heads, comment shipmate unlock <env> --evict on it for each
-environment, then apply it``. When a read of which pull request merged it fails
-or answers malformed, it refuses with ``could not read which pull request merged
-<sha>: <cause>; the deploy applies nothing. Re-run the deploy; a transient read
-succeeds``; a cause that repeats on a re-run takes the first refusal's remedy.
-Either refusal writes no gate and releases no cell lock
+environment, then apply it``. When an entry of `commits/<sha>/pulls` is an object
+with no base repository, it refuses with ``could not read which pull request merged
+<sha>: commits/<sha>/pulls lists #<n> with no base repository; the deploy applies
+nothing. A re-run reads the same listing unless GitHub changes it: apply the
+stacks <sha> changed by hand`` (`entry <i>` in place of `#<n>` for an entry
+with no integer number). When any other read of which pull request merged it
+fails or answers malformed, it refuses with ``could not read which pull request
+merged <sha>: <cause>; the deploy applies nothing. Re-run the deploy; a transient
+read succeeds``; a cause that repeats on a re-run takes the remedy of the
+merge-commit-of-more-than-one-pull-request refusal above. Each refusal writes no
+gate and releases no cell lock
 ([`docs/troubleshooting.md`](docs/troubleshooting.md) §`<sha> is the merge commit
 of more than one pull request ...`, §`could not read which pull request merged
 <sha>: ...`).
@@ -4878,7 +4884,10 @@ it alone with `actions: write`, when the pull request is open, the live head is
 not a draft, and no run of the live head planned it or is about to. It reads,
 in this order, and stops at the first run that blocks:
 
-1. the live head's autoplan runs: one not `completed` blocks;
+1. the live head's autoplan runs: one not `completed` blocks, unless its jobs
+   show it skipped the `plan` route (a title or body edit, or a close). A
+   listing that does not show its route yet is read again, up to 5 reads 5 s
+   apart, and blocks if it still does not;
 2. the live `shipmate plan` runs of the pull request, by any actor, other than
    this run: one blocks. `entry.yml`'s `plan-<pr>` group runs one plan run of
    the pull request at a time, so while this run holds it, a listed plan run
@@ -4894,15 +4903,21 @@ in this order, and stops at the first run that blocks:
 4. When nothing blocks, the push that moved the head can still be seconds from
    listing its autoplan, so the autoplan runs are listed again every 5 s for
    15 s. Each listing is judged whole as in 1 and 3: a re-run keeps its run id
-   and can turn queued. A run attempt's jobs are read once, and kept only when
-   every job carries the listed attempt; jobs of another attempt (a re-run
-   between the two reads) are read again on the next listing, and on the last
-   one the run cannot be judged.
+   and can turn queued. A completed run attempt's jobs are read once, and kept
+   only when every job carries the listed attempt; jobs of another attempt (a
+   re-run between the two reads) are read again on the next listing, and on the
+   last one the run cannot be judged. A live run whose jobs showed it skipped
+   the `plan` route is not read again: its route is the same on every attempt.
+   Any other live run's route is read again on each listing, whatever its
+   attempt.
 5. After the wait the pull request is read again: a head that moved again, a
    closed pull request or a draft dispatches nothing. Then the live plan runs
    are read once more.
 
-So every dispatch waits 15 s. On a dispatch the run notices "pull request #<n>
+So every dispatch waits at least 15 s, and up to 20 s more for each live run
+whose route a listing does not show yet. The route reads of one decision end
+120 s after the first: a live run whose route they have not shown by then
+blocks. On a dispatch the run notices "pull request #<n>
 moved to <sha>, which has no autoplan run that planned it or is in progress;
 dispatched shipmate plan (on demand, so no auto apply follows it)"; otherwise
 it logs "pull request #<n> is <state>; nothing dispatched", "pull request #<n>
@@ -5136,11 +5151,10 @@ branch from <base> and push.``, shows when a bare or targeted `detect` refused
 cells behind the base (§`apply_mode: auto`, Behind the base, bare and
 targeted): it names each as `<stack> / <env>` comma-separated and the base
 branch, from the report that refusal wrote, with or without a refusal text. The error fence shows when `detect` or the lock step (§Cell locks, Acquisition) failed with an
-`::error::` (whatever its cause, a failed tool or API call included): its first error on one
+`::error::` (whatever its cause, a failed tool or API call included), or when a stage's `entry` apply-check snapshot step refused with its `refusal` output on a one-lane run, or on a run of several lanes when no lane that finishes later ends without a refusal: its first error on one
 line, followed, when a failed lock acquisition left a cell lock, by each lock left and the
 remedy (§Cell locks, Acquisition), in a plain code fence, cut at 4,000 characters and fenced longer than any
-backtick run in it. A failed `detect` skips the lock step, so at most one of them
-names an error. A job that failed without an `::error::` renders no fence.
+backtick run in it. The fence shows one error: a failed `detect` skips the lock step and the stages, a failed lock step skips the stages, and of several refused stages one shows. A job that failed without an `::error::` renders no fence.
 
 - **Header.** `### shipmate apply <env>` for a targeted run, `### shipmate
   apply` for a bare or `auto` one; the environment headings and the footer lines name the
