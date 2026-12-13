@@ -84,6 +84,17 @@ GATE = dr.GATE
 REPORT = []
 _DRY = False
 ENCRYPTION_KEY = "SHIPMATE_ENCRYPTION_KEY"
+#: What shipmate writes into a working tree, in the order of docs/getting-started.md §Before you
+#: start. None matches `.terraform.lock.hcl`, which stays tracked.
+GITIGNORE_PATTERNS = (
+    "*.otplan",
+    "fingerprint.txt",
+    "planned-head.txt",
+    "plan.txt",
+    "plan.json",
+    "cell.json",
+    ".terraform/",
+)
 
 _VERSION_RE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 _APP_ID_RE = re.compile(r"[0-9]+")
@@ -961,6 +972,47 @@ def _settle_encryption_key(found, held, reason):
         )
 
 
+def _reconcile_gitignore(ctx):
+    """Append each `GITIGNORE_PATTERNS` line the checkout's `.gitignore` lacks, creating the
+    file when absent. A pattern whose `!<pattern>` line is present is the consumer's and is
+    skipped. Existing bytes are never rewritten; a symlink or other non-regular file is refused,
+    since git does not read it.
+
+    Appended lines take CRLF when the file already holds one, else LF. A failed append raises
+    `SystemExit` (exit 1).
+    """
+    path = ctx["root"] / ".gitignore"
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        report(
+            "differs",
+            ".gitignore",
+            "a symlink or not a regular file, which git does not read; replace it with a "
+            "regular file and run again",
+        )
+        return
+    old = path.read_bytes() if path.exists() else b""
+    lines = {line.removesuffix(b"\r") for line in old.split(b"\n")}
+    missing = [p for p in GITIGNORE_PATTERNS if p.encode() not in lines]
+    negated = [p for p in missing if b"!" + p.encode() in lines]
+    added = [p for p in missing if p not in negated]
+    note = f"{', '.join(negated)} negated there, not appended" if negated else ""
+    if not added:
+        report("ok", ".gitignore", note)
+        return
+    detail = ", ".join(added) + (f"; {note}" if note else "")
+    if _DRY:
+        report("would append", ".gitignore", detail)
+        return
+    eol = b"\r\n" if b"\r\n" in old else b"\n"
+    lead = eol if old and not old.endswith(b"\n") else b""
+    try:
+        with path.open("ab") as f:
+            f.write(lead + b"".join(p.encode() + eol for p in added))
+    except OSError as e:
+        raise SystemExit(f".gitignore could not be appended: {e}") from e
+    report("appended", ".gitignore", detail)
+
+
 def _actions_settings_items(ctx):
     """`docs/hardening.md` rows 10, 12 and 20, judged from the repository's Actions settings.
 
@@ -1357,9 +1409,9 @@ def _adoption_item(ctx):
         "todo",
         item,
         [
-            f"{verb} the workflow file and the table together,",
-            "in a pull request that changes no stack. The table is read from the default",
-            "branch, so the first plan needs it merged.",
+            f"{verb} the workflow file, `.gitignore` and the",
+            "table together, in a pull request that changes no stack. The table is read",
+            "from the default branch, so the first plan needs it merged.",
             "Once it merges, run this script again: that run creates or checks the gate",
             "ruleset.",
         ],
@@ -1671,6 +1723,7 @@ def main(argv=None):
     _reconcile_ruleset(ctx)
     _reconcile_shim(ctx)
     _reconcile_encryption_key(ctx)
+    _reconcile_gitignore(ctx)
     _checklist(ctx)
 
     sys.exit(_exit_code())

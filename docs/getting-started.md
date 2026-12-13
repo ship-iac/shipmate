@@ -53,6 +53,8 @@ does with that wiring.
   `cell.json`, `.terraform/`, and a local backend's state path. Left
   untracked, they show up as something to commit, and a `terramate run` of
   your own that omits `--no-recursive` refuses on them (`git-untracked`).
+  `scripts/onboard` appends each of these patterns the file lacks, except one a
+  `!` line negates; add the state path yourself.
   [`../CONTRACT.md`](../CONTRACT.md) §Terramate safeguards states the rule.
 - **Each stack's `.terraform.lock.hcl` committed.** It pins provider versions,
   and without it every cell downloads its providers. Write it with `tofu init -backend=false`,
@@ -174,6 +176,7 @@ It writes:
 - `SHIPMATE_ENCRYPTION_KEY` as a repository secret, a random 32-byte value in
   base64, when no secret or variable of that name exists in the repository, its
   organization or its environments (no copy is kept: §The workflow file);
+- the patterns of §Before you start that `.gitignore` lacks, appended;
 - `.github/workflows/shipmate.yml`, rendered from the fence on this page and
   pinned to the engine checkout's release.
 
@@ -197,7 +200,7 @@ stack, the repository's Actions settings ([`hardening.md`](hardening.md) §10–
 and 20 lists the rows it checks), on a public repository the Actions event
 policy that allows shipmate's events (§Allow shipmate's events on a public
 repository; it reads the policy and does not create it), and the pull request
-carrying the workflow file. Three items check the whole tree before a run does:
+carrying the workflow file and `.gitignore`. Three items check the whole tree before a run does:
 `unmanaged stacks` names the stacks with no `env/*` tag and no `shipmate/local`
 tag, `stack tags` the workload and slug refusals a plan would raise and the
 workload tags that disagree with the table, and `drift sweeps` the cells no
@@ -360,7 +363,7 @@ scope, the shadowing rule and what a changed value does to a pending apply.
 **The table has to be on the default branch before your first plan run.** The
 engine reads it from the default branch, so a pull request that only adds the
 table is refused by the branch it is compared against. Put it in the same
-pull request as the workflow file. That pull request must change no stack:
+pull request as the workflow file and `.gitignore`. That pull request must change no stack:
 its merge pushes to the default branch and runs `deploy`, and a changed stack
 there has no plan run to apply from, so that deploy fails. The pull request
 merges normally, because no ruleset requires `shipmate / gate`

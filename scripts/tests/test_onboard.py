@@ -9,6 +9,7 @@ import ast
 import base64
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -599,7 +600,7 @@ def test_main_calls_every_stage_in_order():
     delete `_reconcile_key(ctx)`; swap those two, which writes the key to an environment that
     does not exist yet; delete `_reconcile_envs(ctx)`; delete `_reconcile_variables(ctx)`;
     delete `_reconcile_ruleset(ctx)`; delete `_reconcile_shim(ctx)`; delete
-    `_reconcile_encryption_key(ctx)`; delete `_checklist(ctx)`;
+    `_reconcile_encryption_key(ctx)`; delete `_reconcile_gitignore(ctx)`; delete `_checklist(ctx)`;
     `_repo_root()` back to `pathlib.Path.cwd()`; delete
     `_refuse_diverging_app_id(args.app_id, variables)`, which is the only guard against a
     ruleset pinned to an App the workflows do not use; delete `sys.exit(_exit_code())`;
@@ -635,6 +636,7 @@ def test_main_calls_every_stage_in_order():
         "_reconcile_ruleset(ctx)",
         "_reconcile_shim(ctx)",
         "_reconcile_encryption_key(ctx)",
+        "_reconcile_gitignore(ctx)",
         "_checklist(ctx)",
         "sys.exit(_exit_code())",
         "_exit_code()",
@@ -1153,10 +1155,10 @@ def test_a_read_failure_that_is_not_a_404_refuses(monkeypatch):
 def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp_path):
     """`test_dry_run_issues_no_write` pins `write` itself; it says nothing about whether
     a reconciler routes through it. This drives every reconciler over a repository shaped
-    so that all eight `write(...)` sites and the one `write_file(...)` site are reached --
-    create, update, the branch-policy POST, the key, the destructive repository-secret
-    delete, the variable set, the ruleset POST, the absent workflow file and the generated
-    encryption key -- and compares
+    so that all eight `write(...)` sites, the one `write_file(...)` site and the `.gitignore`
+    append are reached -- create, update, the branch-policy POST, the key, the destructive
+    repository-secret delete, the variable set, the ruleset POST, the absent workflow file,
+    the generated encryption key and the absent `.gitignore` -- and compares
     the whole recorded call list against a hand-written constant of reads.
 
     The engine environment exists with a null policy (the update path) and a
@@ -1169,7 +1171,8 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
     `_run(...)`, which appears in the call list below; and make `write_file` fall through to
     `write_text` under `_DRY`, which puts a file in a checkout the operator was promised
     would not be touched; swap the key's two `_DRY` detail texts, so a dry run reads as
-    done. `_checklist` is driven here too: it writes nothing, so every `gh`
+    done; drop `_reconcile_gitignore`'s `_DRY` check, which creates `.gitignore` in the
+    checkout. `_checklist` is driven here too: it writes nothing, so every `gh`
     call it makes is a read in the list below.
     """
     absent = SystemExit("gh: Not Found (HTTP 404)")
@@ -1196,6 +1199,7 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
     onboard._reconcile_ruleset(ctx(shim_on_default=True))
     onboard._reconcile_shim(ctx(root=tmp_path, engine=ENGINE))
     onboard._reconcile_encryption_key(ctx())
+    onboard._reconcile_gitignore(ctx(root=tmp_path))
     onboard._checklist(ctx(root=tmp_path))
     assert list(tmp_path.iterdir()) == []
     assert fake.calls == [
@@ -1224,8 +1228,14 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
         "would create",
         "would create",
         "would set",
+        "would append",
     ]
     assert onboard.REPORT[-1] == (
+        "would append",
+        ".gitignore",
+        "*.otplan, fingerprint.txt, planned-head.txt, plan.txt, plan.json, cell.json, .terraform/",
+    )
+    assert onboard.REPORT[-2] == (
         "would set",
         ENCRYPTION_KEY,
         (
@@ -1624,7 +1634,7 @@ def test_a_python_below_the_floor_refuses_before_any_read(monkeypatch):
     )
 
 
-def test_a_whole_run_writes_one_file_and_no_configuration(monkeypatch, tmp_path):
+def test_a_whole_run_writes_two_files_and_no_configuration(monkeypatch, tmp_path):
     """`onboard` moves no pin -- `_reconcile_shim` reports `pin-only` and leaves it, and that
     status never reaches `_exit_code`. A `.github/shipmate-config.yml` written here could therefore
     hand a repository still pinned to an older engine a file that engine refuses, silently,
@@ -1635,14 +1645,225 @@ def test_a_whole_run_writes_one_file_and_no_configuration(monkeypatch, tmp_path)
     rather than the absence of one name: a write added under any other name reddens here.
     `key.pem` is this harness's own input, not something the run created. The drift file is
     the consumer's to name, so `shipmate.yml` is the only workflow file a run writes.
+    `.gitignore` is the other file: shipmate's own patterns, which no engine pin can refuse.
 
     Mutations: write a `.github/shipmate-config.yml` from `_checklist`; render the `shipmate drift`
-    fence to `.github/workflows/shipmate-drift.yml` from `main`.
+    fence to `.github/workflows/shipmate-drift.yml` from `main`; remove `_reconcile_gitignore`
+    from `main`.
     """
     run_main(monkeypatch, tmp_path, {}, [])
     assert sorted(
         p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*") if p.is_file()
-    ) == [".github/workflows/shipmate.yml", "key.pem"]
+    ) == [".github/workflows/shipmate.yml", ".gitignore", "key.pem"]
+
+
+ALL_PATTERNS = (
+    "*.otplan",
+    "fingerprint.txt",
+    "planned-head.txt",
+    "plan.txt",
+    "plan.json",
+    "cell.json",
+    ".terraform/",
+)
+GITIGNORE_DIFFERS = (
+    "differs",
+    ".gitignore",
+    (
+        "a symlink or not a regular file, which git does not read; replace it with a regular "
+        "file and run again"
+    ),
+)
+
+
+def gitignore_run(root, old):
+    """`_reconcile_gitignore` over `root`, whose `.gitignore` holds `old` (absent when None);
+    returns the file's bytes afterwards, None when it is still absent."""
+    path = root / ".gitignore"
+    if old is not None:
+        path.write_bytes(old)
+    onboard._reconcile_gitignore(ctx(root=root))
+    return path.read_bytes() if path.exists() else None
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (
+            b"node_modules/\n*.otplan\nplan.txt\ncell.json\n.terraform/\n",
+            (
+                b"node_modules/\n*.otplan\nplan.txt\ncell.json\n.terraform/\n"
+                b"fingerprint.txt\nplanned-head.txt\nplan.json\n"
+            ),
+        ),
+        (
+            b"node_modules/\n*.otplan\nplan.txt\ncell.json\n.terraform/",
+            (
+                b"node_modules/\n*.otplan\nplan.txt\ncell.json\n.terraform/\n"
+                b"fingerprint.txt\nplanned-head.txt\nplan.json\n"
+            ),
+        ),
+        (
+            b"node_modules/\r\n*.otplan\r\nplan.txt\r\ncell.json\r\n.terraform/\r\n",
+            (
+                b"node_modules/\r\n*.otplan\r\nplan.txt\r\ncell.json\r\n.terraform/\r\n"
+                b"fingerprint.txt\r\nplanned-head.txt\r\nplan.json\r\n"
+            ),
+        ),
+        (
+            None,
+            (
+                b"*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\nplan.json\ncell.json\n"
+                b".terraform/\n"
+            ),
+        ),
+    ],
+    ids=["lf", "lf-no-final-newline", "crlf", "absent"],
+)
+def test_gitignore_gets_only_its_missing_lines(tmp_path, old, new):
+    """Only the missing patterns are appended, in the file's own line ending, after a line
+    ending the file's last line lacked. The resulting bytes are compared whole.
+
+    Mutations: skip the line ending a file without a final newline needs; always append LF.
+    """
+    assert gitignore_run(tmp_path, old) == new
+    added = ", ".join(ALL_PATTERNS)
+    detail = added if old is None else "fingerprint.txt, planned-head.txt, plan.json"
+    assert [("appended", ".gitignore", detail)] == onboard.REPORT
+
+
+def test_gitignore_is_only_ever_appended(monkeypatch, tmp_path):
+    """The consumer's bytes are never rewritten: of every `Path.open`, exactly one can write,
+    and it appends; no whole-file write happens.
+
+    Mutation: write `old + suffix` with `path.write_bytes`, a byte-identical result.
+    """
+    opens, whole = [], []
+    real_open = pathlib.Path.open
+
+    def spy_open(self, mode="r", *args, **kwargs):
+        opens.append(mode)
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(pathlib.Path, "open", spy_open)
+    monkeypatch.setattr(pathlib.Path, "write_bytes", lambda self, data: whole.append(self))
+    monkeypatch.setattr(pathlib.Path, "write_text", lambda self, *a, **k: whole.append(self))
+    (tmp_path / ".gitignore").write_bytes(b"node_modules/\n")
+    whole.clear()
+    onboard._reconcile_gitignore(ctx(root=tmp_path))
+    assert [m for m in opens if set(m) & set("wax+")] == ["ab"]
+    assert whole == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "verdict"),
+    [
+        (
+            b"!plan.json\n",
+            (
+                b"!plan.json\n*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\ncell.json\n"
+                b".terraform/\n"
+            ),
+            (
+                "appended",
+                ".gitignore",
+                (
+                    "*.otplan, fingerprint.txt, planned-head.txt, plan.txt, cell.json, "
+                    ".terraform/; plan.json negated there, not appended"
+                ),
+            ),
+        ),
+        (
+            (
+                b"*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\n!plan.json\ncell.json\n"
+                b".terraform/\n"
+            ),
+            None,
+            ("ok", ".gitignore", "plan.json negated there, not appended"),
+        ),
+    ],
+    ids=["appended", "ok"],
+)
+def test_a_negated_pattern_is_left_out(tmp_path, old, new, verdict):
+    """A `!plan.json` line is the consumer's decision: `plan.json` is not appended, and the
+    detail names it.
+
+    Mutation: ignore `!` lines, so `plan.json` is appended.
+    """
+    assert gitignore_run(tmp_path, old) == (new or old)
+    assert [verdict] == onboard.REPORT
+
+
+@pytest.mark.parametrize("dry", [False, True], ids=["real", "dry-run"])
+@pytest.mark.parametrize("kind", ["symlink", "directory"])
+def test_a_symlinked_or_irregular_gitignore_is_refused(monkeypatch, tmp_path, kind, dry):
+    """git does not read a symlinked `.gitignore`, so appending through one would report a
+    fix git never sees. A symlink, even to a file holding every pattern, and a directory are
+    `differs` in both modes, with neither the path nor its target opened or read.
+
+    Mutations: drop the `is_symlink()` check (the symlink case reads through and reports
+    `ok`); drop the non-regular check (the directory case raises).
+    """
+    path = tmp_path / ".gitignore"
+    target = tmp_path / "real"
+    held = b"".join(p.encode() + b"\n" for p in ALL_PATTERNS)
+    target.write_bytes(held)
+    if kind == "symlink":
+        try:
+            path.symlink_to(target)
+        except OSError:
+            pytest.skip("this platform cannot create a symlink")
+    else:
+        path.mkdir()
+    touched = []
+    real_open, real_read = pathlib.Path.open, pathlib.Path.read_bytes
+
+    def spy_open(self, *args, **kwargs):
+        touched.append(self)
+        return real_open(self, *args, **kwargs)
+
+    def spy_read(self):
+        touched.append(self)
+        return real_read(self)
+
+    monkeypatch.setattr(pathlib.Path, "open", spy_open)
+    monkeypatch.setattr(pathlib.Path, "read_bytes", spy_read)
+    monkeypatch.setattr(onboard, "_DRY", dry)
+    onboard._reconcile_gitignore(ctx(root=tmp_path))
+    assert onboard.REPORT == [GITIGNORE_DIFFERS]
+    assert touched == []
+    assert target.read_bytes() == held
+
+
+def test_a_dry_run_and_a_second_run_leave_gitignore_byte_identical(monkeypatch, tmp_path):
+    """A dry run writes nothing, and a second real run over a CRLF file finds every pattern
+    the first appended, so the file converges.
+
+    Mutations: drop the `_DRY` check; keep the trailing `\\r` when comparing lines.
+    """
+    old = b"node_modules/\r\n*.otplan\r\n"
+    monkeypatch.setattr(onboard, "_DRY", True)
+    assert gitignore_run(tmp_path, old) == old
+    assert [verb for verb, _subject, _detail in onboard.REPORT] == ["would append"]
+    monkeypatch.setattr(onboard, "_DRY", False)
+    onboard.REPORT.clear()
+    first = gitignore_run(tmp_path, None)
+    second = gitignore_run(tmp_path, None)
+    assert second == first
+    assert onboard.REPORT[-1] == ("ok", ".gitignore", "")
+
+
+def test_the_gitignore_patterns_are_the_documented_ones():
+    """The constant and the getting-started §Before you start `.gitignore` bullet name the
+    same patterns in the same order, both compared against a hand-written tuple.
+
+    Mutations: add `.terraform*` to the constant; drop `cell.json` from the bullet.
+    """
+    assert onboard.GITIGNORE_PATTERNS == ALL_PATTERNS
+    head = "**A `.gitignore` covering what shipmate writes into your working tree:**"
+    start = PAGE.index(head) + len(head)
+    bullet = PAGE[start : PAGE.index("and a local backend's state path", start)]
+    assert tuple(re.findall(r"`([^`]+)`", bullet)) == ALL_PATTERNS
 
 
 KEY = "SHIPMATE_APP_PRIVATE_KEY"
@@ -2566,9 +2787,9 @@ todo          drift sweeps
     pin as `shipmate.yml`. Without one, no stack is checked for drift (docs/drift.md).
 
 todo          adoption pull request
-    Re-run without --dry-run, then commit the workflow file and the table together,
-    in a pull request that changes no stack. The table is read from the default
-    branch, so the first plan needs it merged.
+    Re-run without --dry-run, then commit the workflow file, `.gitignore` and the
+    table together, in a pull request that changes no stack. The table is read
+    from the default branch, so the first plan needs it merged.
     Once it merges, run this script again: that run creates or checks the gate
     ruleset.
 """
