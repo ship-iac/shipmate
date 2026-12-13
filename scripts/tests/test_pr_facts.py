@@ -324,8 +324,9 @@ def _refusal(cause):
 
 @pytest.mark.parametrize("case", list(_UNREADABLE))
 def test_an_unreadable_api_answer_is_refused_with_its_cause(monkeypatch, tmp_path, case):
-    """Mutations: drop the `ValueError` branch (a traceback); drop the `dict` check
-    (`AttributeError`); drop the guard around `_facts` (`AttributeError`)."""
+    """Mutations: drop the `ValueError` branch (`not json`: `JSONDecodeError` escapes uncaught);
+    drop the `dict` check (`list`: refused as not a pull request object); drop the guard around
+    `_facts` (`nested list`: `AttributeError` escapes uncaught)."""
     gh, cause = _UNREADABLE[case]
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, {"inputs": {"pr_number": "42"}}, gh=gh)
