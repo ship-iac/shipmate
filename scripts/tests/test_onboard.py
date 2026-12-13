@@ -3883,7 +3883,21 @@ NO_RULES = {k: v for k, v in SAMPLE_POLICY.items() if k != "rules"}
         ),
         ({POLICY_LIST: {"total_count": 0, "policies": None}}, NO_LIST),
         (
-            {POLICY_LIST: {"total_count": 1, "policies": [{"name": "x", "enforcement": "active"}]}},
+            {
+                POLICY_LIST: {
+                    "total_count": 1,
+                    "policies": [{"name": "x", "enforcement": "disabled"}],
+                }
+            },
+            NO_LIST,
+        ),
+        (
+            {
+                POLICY_LIST: {
+                    "total_count": 1,
+                    "policies": [{"id": 0, "name": "x", "enforcement": "disabled"}],
+                }
+            },
             NO_LIST,
         ),
         (
@@ -3924,6 +3938,7 @@ NO_RULES = {k: v for k, v in SAMPLE_POLICY.items() if k != "rules"}
         "bool-total",
         "null-policies",
         "entry-without-id",
+        "entry-zero-id",
         "null-listed-enforcement",
         "detail-without-rules",
         "empty-rule",
@@ -3937,9 +3952,10 @@ def test_an_unjudgeable_policy_creates_nothing(monkeypatch, routes, lines):
 
     Mutations, each proven: create whenever the row is not `ok`; restore
     `listed.get("policies") or []`; restore the `total != len(entries)` check alone; drop the
-    `id` check; drop the listed-`enforcement` check; drop the rule-shape check (`[{}]` reads
-    as no match and POSTs); drop the `allowed_events` list-of-strings check; return `True` for
-    any `conditions` shape (a string `include` reads as a substring match)."""
+    `id` check; drop its `> 0`; drop the listed-`enforcement` check; drop the rule-shape
+    check (`[{}]` reads as no match and POSTs); drop the `allowed_events` list-of-strings
+    check; return `True` for any `conditions` shape (a string `include` reads as a substring
+    match)."""
     run_ctx, fake = _reconcile_policy(monkeypatch, routes)
     assert _posts(fake) == []
     assert onboard.REPORT == []

@@ -1135,7 +1135,7 @@ def _event_policy_item(ctx):
     when at least one repository policy matches (`_policy_gap`) and every match allows every
     event in `SHIPMATE_EVENTS`; `NO_POLICY_ROW` when none matches; `todo` naming each
     match that lacks an event; `cannot check` on a failed read, a list that is not a mapping
-    with an int `total_count` and a `policies` list of mappings each with an int `id` and
+    with an int `total_count` and a `policies` list of mappings each with a positive int `id` and
     a string `enforcement` when present, a `total_count` that is not the number of policies
     returned (one page of 100 is read), or a policy that is malformed or whose reach
     `_policy_gap` cannot judge.
@@ -1175,12 +1175,12 @@ def _event_policy_item(ctx):
 
 
 def _listed_policy(entry):
-    """True when a listed policy is a mapping with an int `id` and, when present, a string
-    `enforcement`: the fields `_policy_gaps` reads from the list."""
+    """True when a listed policy is a mapping with a positive int `id` and, when present, a
+    string `enforcement`: the fields `_policy_gaps` reads from the list."""
     return (
         isinstance(entry, dict)
-        and isinstance(entry.get("id"), int)
-        and not isinstance(entry.get("id"), bool)
+        and type(entry.get("id")) is int
+        and entry["id"] > 0
         and isinstance(entry.get("enforcement", ""), str)
     )
 
