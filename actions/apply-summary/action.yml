@@ -21,7 +21,7 @@ inputs:
     required: false
     default: ""
   lock-refusal:
-    description: "The lock job's `refusal` output or else, on a one-lane run whose lock job skipped, the first stage's `entry` refusal through `waves`: the first error of the `::error::` message that failed that job (the review-decision match or lock handoff, lock-acquire, verify-environments or apply-snapshot, whatever its cause, a failed API call included) on one line, followed by each cell lock left and the remedy when lock-acquire left one; empty when it raised none. Non-empty, the comment shows it in a code fence under the verdict line, as it does detect-refusal; empty leaves the comment unchanged."
+    description: "The lock job's `refusal` output, or else the `entry` refusal through `waves`: on a one-lane run, whose lock job skips, the first stage's lock handoff, lock-acquire or verify-environments refusal; on any run, a stage's apply-snapshot `refusal` output, which only its snapshot step writes (a failed App-key check or token mint in that action writes none). It is the first error of the `::error::` message that failed that job (the review-decision match or lock handoff, lock-acquire, verify-environments or apply-snapshot, whatever its cause, a failed API call included) on one line, followed by each cell lock left and the remedy when lock-acquire left one; empty when it raised none. Non-empty, the comment shows it in a code fence under the verdict line, as it does detect-refusal; empty leaves the comment unchanged."
     required: false
     default: ""
   refused-by-rule:

@@ -5132,11 +5132,10 @@ branch from <base> and push.``, shows when a bare or targeted `detect` refused
 cells behind the base (§`apply_mode: auto`, Behind the base, bare and
 targeted): it names each as `<stack> / <env>` comma-separated and the base
 branch, from the report that refusal wrote, with or without a refusal text. The error fence shows when `detect` or the lock step (§Cell locks, Acquisition) failed with an
-`::error::` (whatever its cause, a failed tool or API call included): its first error on one
+`::error::` (whatever its cause, a failed tool or API call included), or when a stage's apply-check snapshot step refused with its `refusal` output: its first error on one
 line, followed, when a failed lock acquisition left a cell lock, by each lock left and the
 remedy (§Cell locks, Acquisition), in a plain code fence, cut at 4,000 characters and fenced longer than any
-backtick run in it. A failed `detect` skips the lock step, so at most one of them
-names an error. A job that failed without an `::error::` renders no fence.
+backtick run in it. The fence shows one error: a failed `detect` skips the lock step and the stages, a failed lock step skips the stages, and of several refused stages one shows. A job that failed without an `::error::` renders no fence.
 
 - **Header.** `### shipmate apply <env>` for a targeted run, `### shipmate
   apply` for a bare or `auto` one; the environment headings and the footer lines name the

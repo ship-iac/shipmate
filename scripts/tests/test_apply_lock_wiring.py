@@ -372,6 +372,8 @@ def test_the_handoff_is_never_empty(lock_in_entry, cells, decision):
 
 _HANDOFF = json.dumps({"cells": tlh.CELLS, "review": "APPROVED", "detect": "APPROVED"})
 _VERIFY_REFUSAL = "the environment dev-eu-apply does not exist"
+_ACQUIRE_REFUSAL = "dev-eu is not an environment name"
+_SNAP_REFUSAL = f"could not list the check runs on {'a' * 40}; the step log names the cause"
 
 
 def _entry_refusal(lock, **refusals):
@@ -457,11 +459,23 @@ def test_an_acquiring_entrys_rule_refusal_reaches_the_summary():
 
 
 def test_a_non_acquiring_entrys_own_step_refusals_stay_out():
-    """A `lock-job` stage's verify refusal is not a lock refusal: the `lock` job wrote that one.
-    Mutation: drop the `startsWith(inputs.lock, '{')` gate from the acquire, verify and snapshot
-    refusals -- red."""
+    """A non-acquiring stage's acquire and verify refusals are not lock refusals.
+    Mutations: move `steps.verify.outputs.refusal` out of the `startsWith(inputs.lock, '{')`
+    guard -- red; move `steps.acquire.outputs.refusal` out of it -- red."""
     assert _entry_refusal("lock-job", verify=_VERIFY_REFUSAL) == ""
     assert _entry_refusal("", verify=_VERIFY_REFUSAL) == ""
+    assert _entry_refusal("lock-job", acquire=_ACQUIRE_REFUSAL) == ""
+    assert _entry_refusal("", acquire=_ACQUIRE_REFUSAL) == ""
+
+
+def test_a_later_stages_snapshot_refusal_reaches_the_summary():
+    """A later stage's `snap` refusal reaches `entry_refusal`, whatever its `lock`.
+    Mutation: put `steps.snap.outputs.refusal` back under the `startsWith(inputs.lock, '{')`
+    guard -- red."""
+    assert _entry_refusal("", snap=_SNAP_REFUSAL) == _SNAP_REFUSAL
+    assert _entry_refusal("lock-job", snap=_SNAP_REFUSAL) == _SNAP_REFUSAL
+    assert _entry_refusal(_HANDOFF, snap=_SNAP_REFUSAL) == _SNAP_REFUSAL
+    assert _summary_lock_refusal(_entry_refusal("", snap=_SNAP_REFUSAL)) == _SNAP_REFUSAL
 
 
 @bash_only

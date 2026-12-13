@@ -239,8 +239,8 @@ _ONE_STAGE = "${{ !inputs.first && inputs.key || '' }}"
 #: included, pre-flights, snapshots and releases itself. `releasing` overrides `mark`'s `refused`
 #: just before the release, which selects `key` from the raw `by_wave` by exact name: an
 #: expression lookup folds case. Every stage's `entry` takes the consumer's runner. A first stage
-#: handed a JSON `lock` acquires the run's locks before the guard, and only it, or a refused
-#: handoff, writes `refusal`.
+#: handed a JSON `lock` acquires the run's locks before the guard; a refused handoff, that stage's
+#: acquire and verify refusals, and any stage's snapshot refusal write `refusal`.
 STAGE_ENTRY = {
     "runs-on": "${{ inputs.runs_on }}",
     "timeout-minutes": 30,
@@ -250,8 +250,8 @@ STAGE_ENTRY = {
         "phase": "${{ steps.releasing.outputs.phase || steps.mark.outputs.phase }}",
         "by_wave": "${{ steps.snap.outputs.by_wave }}",
         "refusal": "${{ steps.handoff.outputs.refusal || startsWith(inputs.lock, '{')"
-        " && (steps.acquire.outputs.refusal || steps.verify.outputs.refusal"
-        " || steps.snap.outputs.refusal) || '' }}",
+        " && (steps.acquire.outputs.refusal || steps.verify.outputs.refusal)"
+        " || steps.snap.outputs.refusal || '' }}",
         "refused_by_rule": "${{ steps.acquire.outputs.refused_by_rule }}",
     },
     "steps": [

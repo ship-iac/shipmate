@@ -58,9 +58,9 @@ jobs:
     outputs:
       phase: ${{ steps.releasing.outputs.phase || steps.mark.outputs.phase }}
       by_wave: ${{ steps.snap.outputs.by_wave }}
-      # Only an acquiring entry or a refused handoff writes it: a run's lock refusal has one
-      # producer, that entry, the one entry whose handoff refused, or the `lock` job.
-      refusal: ${{ steps.handoff.outputs.refusal || startsWith(inputs.lock, '{') && (steps.acquire.outputs.refusal || steps.verify.outputs.refusal || steps.snap.outputs.refusal) || '' }}
+      # A refused handoff or snapshot in any entry; acquire and verify refusals only in an acquiring
+      # entry (test_a_non_acquiring_entrys_own_step_refusals_stay_out).
+      refusal: ${{ steps.handoff.outputs.refusal || startsWith(inputs.lock, '{') && (steps.acquire.outputs.refusal || steps.verify.outputs.refusal) || steps.snap.outputs.refusal || '' }}
       refused_by_rule: ${{ steps.acquire.outputs.refused_by_rule }}
     steps:
       - id: mark
