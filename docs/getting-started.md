@@ -124,17 +124,17 @@ the `.gitignore` patterns it lacks; on a public repository, once the setup pull 
 the Actions event policy shipmate's events need; and `.github/workflows/shipmate.yml` from the fence
 below. It reads before it writes, so a second run changes nothing, and `--dry-run` writes nothing.
 [`setup-reference.md`](setup-reference.md) §What `scripts/onboard` writes and checks has each write.
-Continue only when its `SHIPMATE_ENCRYPTION_KEY` line reads `ok` or `set`: after `cannot check`
-nothing was set, and a `todo` key held on environments only needs the same value on every
-environment a cell binds.
+Continue when its `SHIPMATE_ENCRYPTION_KEY` line reads `ok` or `set`. After `cannot check`
+nothing was set. After a `todo` key held on environments only, continue once the same value is on
+every environment a cell binds.
 
 It ends with a checklist of what it does not set, each item `ok`, `todo` or `cannot check`. Before
 the first infrastructure pull request, resolve each of these that is not `ok`:
 `.github/shipmate-config.yml`, the App installation item,
 `custom deployment protection rules on shipmate-engine`, `stack tags`, an `allowed actions` or
 `actions pinned…` item reporting Actions disabled for the repository, and an `allowed actions` item
-reporting `github_owned_allowed` off or a missing pattern, since an allowlist without what the fence
-uses stops the first plan at "Set up job". `unmanaged stacks` may keep naming stacks you leave out
+reporting `local_only`, `github_owned_allowed` off or a missing pattern, since a mode or allowlist
+that excludes what the fence uses stops the first plan at "Set up job". `unmanaged stacks` may keep naming stacks you leave out
 on purpose. `adoption pull request` and, on a public repository, the `todo Actions event policy`
 line are the next two steps. The other items harden the repository or add drift sweeps, and can
 follow ([`hardening.md`](hardening.md)). The checklist does not change the exit code; a `differs`
@@ -271,9 +271,10 @@ pending with the draft reason. Mark the pull request ready, or comment
 
 Comment `shipmate apply`. It applies the reviewed plans, completes the apply checks and turns the
 gate green; where an environment has required reviewers, approve its deployment when the apply
-waits. An approving review is needed only when a ruleset requires one, which onboard's gate-only
-ruleset does not; [`branch-protection.md`](branch-protection.md) §Reproducible ruleset adds that
-rule. A refused comment names the requirement that failed ([`../CONTRACT.md`](../CONTRACT.md)
+waits. A bare `shipmate apply` skips an environment with `apply_mode: targeted`; apply it with
+`shipmate apply <env>` ([`../CONTRACT.md`](../CONTRACT.md) §Comment-ops). An approving review is
+needed only when a ruleset requires one, which onboard's gate-only ruleset does not;
+[`branch-protection.md`](branch-protection.md) §Reproducible ruleset adds that rule. A refused comment names the requirement that failed ([`../CONTRACT.md`](../CONTRACT.md)
 §Comment-ops).
 
 Merge once `shipmate / gate` is `success` on the latest commit. The merge's `deploy` applies
