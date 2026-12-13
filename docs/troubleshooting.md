@@ -167,9 +167,14 @@ combining fourteen live probes.
     [`getting-started.md`](getting-started.md) publishes at the engine commit
     doctor runs from, rendered for the repository's default branch. The two are
     compared parsed, so comments, quoting and key order do not count, and the
-    `shipmate` job's `uses:` and a non-empty `runs_on` are left out, so a
-    custom runner label is not reported. The finding quotes up to six changed
-    lines. The comparison runs only while every engine ref in the file is that
+    `shipmate` job's `uses:`, a non-empty string `runs_on` and a
+    `name: shipmate` are left out, so a custom runner label is not reported.
+    The finding names up to six key paths that were added, removed or
+    changed, such as `jobs.shipmate.permissions.checks`, and how many more; a
+    key that is empty, or holds a space, a dot, a double quote, a comma or
+    anything outside printable ASCII, is shown in double quotes with JSON
+    escapes, and an integer too large to print shows as `<integer key>`.
+    The comparison runs only while every engine ref in the file is that
     commit; a file pinned elsewhere, such as on a re-pin pull request or at
     `@main`, gets a note naming its pin instead, as does a fence that cannot
     be read. A shape or drift-call finding skips it. `--write-fence` replaces
