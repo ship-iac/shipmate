@@ -3709,10 +3709,11 @@ The drift sweep is not in that file. Each drift workflow file holds one job,
 
 **The consumer job's id is a contract literal.** The job is `shipmate`, with no
 `name:` other than `name: shipmate`, and `entry.yml`'s jobs carry no `name:` and
-display as their job id; a drift file's `drift` job carries `name: sweep`. GitHub names a called
-workflow's check runs `<caller job> / <callee job>`, so only a consumer job
-displayed as `shipmate` produces `shipmate / plan / <env> / <stack>` plan cells
-and the `shipmate / plan / summary`, `shipmate / plan / facts` and
+display as their job id; a drift file's `drift` job carries `name: sweep`.
+GitHub names a called workflow's check runs `<caller job> / <callee job>`, so
+only a consumer job displayed as `shipmate` produces
+`shipmate / plan / <env> / <stack>` plan cells and the
+`shipmate / plan / summary`, `shipmate / plan / facts` and
 `shipmate / plan / detect` names beside them. `scripts/summary-comment` resolves
 each cell line's `plan` link by that exact name, and the engine's readers of a
 run's jobs select by it. A job displayed as anything else names every engine job

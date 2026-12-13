@@ -3801,9 +3801,8 @@ def test_an_alias_graph_costs_bounded_time_wherever_it_sits(monkeypatch, request
     read; one at a fixed path a probe reads is never turned into text (`_scalar`), and the
     fence comparison descends only into keys both files hold as mappings, names a key one file
     lacks without reading its value, and compares other values with `!=`, which stops at the
-    published file's shape. Either
-    way every probe finishes in bounded time without degrading, and the unused key draws only
-    the fence comparison's finding.
+    published file's shape. Either way every probe finishes in bounded time without degrading,
+    and the unused key draws only the fence comparison's finding.
 
     Mutations: walk the whole document in `_workflow_doc` (a recursive leaf count before the
     return) -- `unused-key` takes about a minute; `str(value)` in place of `str(_scalar(value))`
@@ -4852,6 +4851,14 @@ def test_a_fence_finding_names_six_keys_and_how_many_more(monkeypatch):
     text = _PUBLISHED_WF + "".join(f"k{i}: x\n" for i in range(1, 8))
     assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
         (doctor.WARNING, _fence_text("k1, k2, k3, k4, k5, k6 and 1 more"))
+    ]
+
+
+def test_a_fence_finding_with_exactly_six_keys_has_no_suffix(monkeypatch):
+    """Mutation: add the suffix when `rest >= 0` -- `and 0 more`, red."""
+    text = _PUBLISHED_WF + "".join(f"k{i}: x\n" for i in range(1, 7))
+    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
+        (doctor.WARNING, _fence_text("k1, k2, k3, k4, k5, k6"))
     ]
 
 
