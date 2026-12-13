@@ -293,37 +293,6 @@ def test_three_transient_failures_are_undetermined(calls, monkeypatch, capsys):
     assert err.endswith("\n" + _warned(BAD_GATEWAY))
 
 
-#: A POST killed at its timeout: GitHub may have started the run.
-TIMEOUT = _shipmate.GhTimeout("gh did not answer within 120 s: gh api x")
-UNKNOWN = _warned("dispatch outcome unknown; the run may have started: " + TIMEOUT.code)
-#: `TIMEOUT` as its retry notice, hand-written.
-TIMED_OUT = "::notice::gh did not answer within 120 s: gh api x\n"
-
-
-def test_a_timed_out_dispatch_with_no_listed_run_is_not_resent(calls, monkeypatch, capsys):
-    """A timed-out POST may have started a run even when none is listed yet. Mutation: let it
-    resend (no `GhTimeout` branch in `attempt`) -> a second POST answers, exit 0."""
-    answering(monkeypatch, calls, [TIMEOUT, ANSWER], [""])
-    assert (post(capsys), calls) == ((db.UNDETERMINED, "", TIMED_OUT + UNKNOWN), [SENT, LIST])
-
-
-def test_a_timed_out_dispatch_whose_run_is_listed_may_have_started(calls, monkeypatch, capsys):
-    """The timeout reaches the log though the warning does not print. Mutations: skip the lookup
-    after a timeout -> exit 4 over a listed run; drop its `note_retry` -> stderr is empty."""
-    answering(monkeypatch, calls, [TIMEOUT, ANSWER], [row(T0)])
-    assert (post(capsys), calls) == ((db.MAY_HAVE_STARTED, "", TIMED_OUT), [SENT, LIST])
-
-
-@pytest.mark.parametrize(("listed", "want"), [(row(T0), 3), ("", 4)])
-def test_a_final_attempt_that_times_out_is_looked_up(calls, monkeypatch, capsys, listed, want):
-    """`retried` makes its final call outside its loop, so the lookup runs in the attempt.
-    Mutation: run the timeout lookup only from `before_retry` -> the listed run exits 4."""
-    answering(monkeypatch, calls, [SystemExit(BAD_GATEWAY)] * 2 + [TIMEOUT], ["", "", listed])
-    code, _, err = post(capsys)
-    assert (code, calls) == (want, [SENT, SLEPT_2, LIST, SENT, SLEPT_5, LIST, SENT, LIST])
-    assert err.endswith(UNKNOWN) == (want == 4)
-
-
 def test_a_4xx_after_a_transient_failure_is_undetermined(calls, monkeypatch, capsys):
     """A later 4xx proves nothing about the earlier 502. Mutation: classify only the final
     exception -> exit 1."""
@@ -461,6 +430,111 @@ def run_row(title, actor=f"{SLUG}[bot]", event="workflow_dispatch", created_at=T
 #: The listings and sleeps of a window in which nothing matches: the first read 2 s after the
 #: failed attempt, then one each second until 10 s after it.
 WINDOW = [SLEPT_2, PAGE_1] + [SLEPT_1, PAGE_1] * 8
+
+
+# A timed-out attempt is never resent.
+
+#: A POST killed at its timeout: GitHub may have started the run.
+TIMEOUT = _shipmate.GhTimeout("gh did not answer within 120 s: gh api x")
+UNKNOWN = _warned("dispatch outcome unknown; the run may have started: " + TIMEOUT.code)
+#: `TIMEOUT` as its retry notice, hand-written.
+TIMED_OUT = "::notice::gh did not answer within 120 s: gh api x\n"
+
+
+#: An apply's lookup window after a timed-out attempt in which nothing matches: read at once,
+#: then once each second until 10 s after the timeout.
+TIMEOUT_WINDOW = [PAGE_1] + [SLEPT_1, PAGE_1] * 10
+#: A 502's retry notice, hand-written.
+RETRYING = "::notice::command failed (1): gh api x%0Agh: Bad Gateway (HTTP 502)\n"
+
+
+def test_a_timed_out_dispatch_with_no_listed_run_is_not_resent(calls, monkeypatch, capsys):
+    """A timed-out POST may have started a run even when none is listed yet. Mutation: let it
+    resend (no `GhTimeout` branch in `attempt`) -> a second POST answers, exit 0."""
+    sent = command(monkeypatch, calls, "apply")
+    answering(monkeypatch, calls, [TIMEOUT, ANSWER], [""] * 11)
+    assert (post(capsys), calls) == (
+        (db.UNDETERMINED, "", TIMED_OUT + UNKNOWN),
+        [sent, *TIMEOUT_WINDOW],
+    )
+
+
+def test_a_timed_out_dispatch_whose_run_is_listed_may_have_started(calls, monkeypatch, capsys):
+    """The timeout reaches the log though the warning does not print. Mutations: skip the lookup
+    after a timeout -> exit 4 over a listed run; drop its `note_retry` -> stderr is empty."""
+    sent = command(monkeypatch, calls, "apply")
+    answering(monkeypatch, calls, [TIMEOUT, ANSWER], [run_row(COMMANDS["apply"][2])])
+    assert (post(capsys), calls) == ((db.MAY_HAVE_STARTED, "", TIMED_OUT), [sent, PAGE_1])
+
+
+#: The second 502's window: read 5 s after it, then once each second until 10 s after it.
+SECOND_WINDOW = [SLEPT_5, PAGE_1] + [SLEPT_1, PAGE_1] * 5
+
+
+@pytest.mark.parametrize(
+    ("listed", "want", "lookup", "err"),
+    [
+        (
+            [run_row(COMMANDS["apply"][2])],
+            3,
+            [PAGE_1],
+            RETRYING * 2 + TIMED_OUT,
+        ),
+        ([""] * 11, 4, TIMEOUT_WINDOW, RETRYING * 2 + TIMED_OUT + UNKNOWN),
+    ],
+)
+def test_a_final_attempt_that_times_out_is_looked_up(
+    calls, monkeypatch, capsys, listed, want, lookup, err
+):
+    """`retried` makes its final call outside its loop, so the lookup runs in the attempt.
+    Mutation: run the timeout lookup only from `before_retry` -> the listed run exits 4."""
+    sent = command(monkeypatch, calls, "apply")
+    answering(monkeypatch, calls, [SystemExit(BAD_GATEWAY)] * 2 + [TIMEOUT], [""] * 15 + listed)
+    assert (post(capsys), calls) == (
+        (want, "", err),
+        [sent, *WINDOW, sent, *SECOND_WINDOW, sent, *lookup],
+    )
+
+
+#: Another dispatch's run, created after `t0`.
+LATER = row("2026-11-07T11:59:58Z")
+
+
+@pytest.mark.parametrize(
+    ("posts", "listings", "log", "err"),
+    [
+        ([TIMEOUT], [LATER], [SENT], TIMED_OUT + UNKNOWN),
+        (
+            [SystemExit(BAD_GATEWAY), TIMEOUT],
+            ["", LATER],
+            [SENT, SLEPT_2, LIST, SENT],
+            RETRYING + TIMED_OUT + UNKNOWN,
+        ),
+        (
+            [SystemExit(BAD_GATEWAY), SystemExit(BAD_GATEWAY), TIMEOUT],
+            ["", "", LATER],
+            [SENT, SLEPT_2, LIST, SENT, SLEPT_5, LIST, SENT],
+            RETRYING * 2 + TIMED_OUT + UNKNOWN,
+        ),
+    ],
+    ids=["first", "after-one-502", "final"],
+)
+def test_a_timed_out_auto_dispatch_lists_nothing_and_is_undetermined(
+    calls, monkeypatch, capsys, posts, listings, log, err
+):
+    """An auto window reaches from `t0`, a whole timeout back, with no upper bound, so another
+    dispatch's run would read as this one's. Mutation: call `before_retry()` for `auto` too
+    -> `LATER` is listed and the dispatch exits 3."""
+    answering(monkeypatch, calls, posts, listings)
+    assert (post(capsys), calls) == ((db.UNDETERMINED, "", err), log)
+
+
+def test_a_timed_out_comment_less_plan_is_looked_up_at_once(calls, monkeypatch, capsys):
+    """A comment-less plan is not `auto`: its own titled run is looked for at once. Mutation:
+    look up only when `COMMENT_ID` is set -> exit 4 with no listing."""
+    sent = comment_less_plan(monkeypatch, calls)
+    answering(monkeypatch, calls, [TIMEOUT, ANSWER], [run_row(PLAN_TITLE)])
+    assert (post(capsys), calls) == ((db.MAY_HAVE_STARTED, "", TIMED_OUT), [sent, PAGE_1])
 
 
 def test_a_lost_unlock_response_followed_by_its_listed_run_posts_once(calls, monkeypatch, capsys):

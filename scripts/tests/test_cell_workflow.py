@@ -245,12 +245,11 @@ def test_the_apply_job_refuses_the_app_key_first():
 
 
 def test_a_refused_key_skips_the_apply_step():
-    """The refusal fails, so `Pre-apply check`, whose `if:` carries no status function, is
-    skipped rather than failed, and `Apply the cell` does not run. Mutations: prefix the
-    pre-apply `if:` with `always() &&`; `!= 'success'` for `== 'failure'` in the apply step's
-    `if:`."""
+    """`Pre-apply check` has no `if:`, so GitHub's implicit `success()` skips it after the
+    refusal fails, and `Apply the cell` does not run. Mutations: add `if: ${{ always() }}` to
+    `Pre-apply check`; `== 'skipped'` for `== 'failure'` in the apply step's `if:`."""
     steps = {s.get("name"): s for s in workflow_jobs("cell.yml")["apply"]["steps"]}
-    assert not re.search(r"always\(\)|failure\(\)|cancelled\(\)", steps["Pre-apply check"]["if"])
+    assert "if" not in steps["Pre-apply check"]
     py = (
         steps["Apply the cell"]["if"]
         .removeprefix("${{")

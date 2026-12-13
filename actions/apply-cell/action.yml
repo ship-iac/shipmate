@@ -32,7 +32,7 @@ inputs:
     required: false
     default: ""
   pre-apply-outcome:
-    description: The outcome of the apply job's pre-apply check (pre-apply), which runs before the cloud credentials. Anything but success or skipped refuses the apply, an empty value included.
+    description: The outcome of the apply job's pre-apply check (pre-apply), which runs on every apply before the cloud credentials. Anything but success refuses the apply, skipped and an empty value included.
     required: true
   pre-apply-refusal:
     description: The pre-apply check's refusal, which becomes the cell's blocked reason. Empty falls back to a reason that names no cause.
@@ -77,7 +77,7 @@ runs:
         STACK: ${{ inputs.stack }}
         OUTCOME: ${{ inputs.pre-apply-outcome }}
       run: |
-        if [ "$OUTCOME" != success ] && [ "$OUTCOME" != skipped ]; then
+        if [ "$OUTCOME" != success ]; then
           echo "::error::apply aborted for $ENV/$STACK: the pre-apply check did not pass (outcome: '$OUTCOME'); the job's Pre-apply check step names why"
           exit 1
         fi

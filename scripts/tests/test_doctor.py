@@ -2792,6 +2792,36 @@ def test_a_spent_download_budget_skips_the_runs_left_with_one_warning(
     )
 
 
+@pytest.mark.parametrize(
+    ("cost", "downloads", "left"),
+    [
+        (596, {_download_argv("1281"): 480}, "1290, 1300, 1310"),
+        (595, {_download_argv("1281"): 480, _download_argv("1290"): 5}, "1300, 1310"),
+    ],
+)
+def test_a_download_budget_with_under_min_retry_call_left_starts_no_download(
+    monkeypatch, tmp_path, capsys, cost, downloads, left
+):
+    """A download started with under `MIN_RETRY_CALL` seconds of `DOWNLOAD_BUDGET` left would be
+    cut short and blamed on its run, so 4 s left skips 1290 and 5 s left still downloads it.
+    Mutations: test only `clock() >= end` -- the 4 s case downloads 1290; compare with `<=` --
+    the 5 s case skips 1290."""
+    now, timeouts = [0], {}
+    monkeypatch.setattr(_shipmate, "_clock", lambda: now[0])
+    extra = [
+        (f"shipmate / apply / dev-eu / stacks/x{r}", c, json.dumps({"plan_run": r, "pr": "8"}))
+        for r, c in (("1300", 30), ("1310", 31))
+    ]
+    _download_cells(monkeypatch, tmp_path, extra=extra, timeouts=timeouts, now=now, cost=cost)
+    assert {k: v for k, v in timeouts.items() if k[:3] == ("gh", "run", "download")} == downloads
+    assert _warnings(capsys) == [
+        (
+            "::warning::the download budget ran out before the cell summaries of plan run(s) "
+            f"{left}; doctor's environment probes may be incomplete"
+        )
+    ]
+
+
 def test_a_run_whose_summaries_cannot_be_downloaded_is_a_warning_not_a_failure(
     monkeypatch, tmp_path, capsys
 ):
