@@ -1735,10 +1735,10 @@ A `save` job whose `Save the cell's state` step succeeded saved the state;
 this section does not apply, whatever its `Complete this cell's apply check`
 step did:
 
-- A failed check write logs `failed to write apply check <id>`, flags the
-  check for the stage's `complete` job and the job succeeds, so its lane's
-  later stages run and `complete` writes the check `success`. When that check
-  stays pending, see
+- A failed check read or write, or a check read that answers no check object,
+  logs `failed to write apply check <id>`, flags the check for the stage's
+  `complete` job and the job succeeds, so its lane's later stages run and
+  `complete` writes the check `success`. When that check stays pending, see
   [An apply check never completes after a successful apply](#an-apply-check-never-completes-after-a-successful-apply).
 - Any other failure of that step (a missing key, a failed pull request read, a
   refused decision, a failed token) fails the job and the stage, its lane's
