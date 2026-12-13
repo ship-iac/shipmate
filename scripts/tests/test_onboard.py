@@ -1733,11 +1733,15 @@ def test_gitignore_gets_only_its_missing_lines(tmp_path, old, new):
 
 
 def test_gitignore_is_only_ever_appended(monkeypatch, tmp_path):
-    """The consumer's bytes are never rewritten: of every `Path.open`, exactly one can write,
-    and it appends; no whole-file write happens.
+    """The consumer's bytes are never rewritten: over an existing file, of every `Path.open`,
+    exactly one can write, and it appends; no whole-file write happens; the bytes are the old
+    ones plus the patterns.
 
-    Mutation: write `old + suffix` with `path.write_bytes`, a byte-identical result.
+    Mutations: write `old + suffix` with `path.write_bytes`, a byte-identical result; the
+    same only when the file already has content.
     """
+    path = tmp_path / ".gitignore"
+    path.write_bytes(b"node_modules/\n")
     opens, whole = [], []
     real_open = pathlib.Path.open
 
@@ -1748,11 +1752,34 @@ def test_gitignore_is_only_ever_appended(monkeypatch, tmp_path):
     monkeypatch.setattr(pathlib.Path, "open", spy_open)
     monkeypatch.setattr(pathlib.Path, "write_bytes", lambda self, data: whole.append(self))
     monkeypatch.setattr(pathlib.Path, "write_text", lambda self, *a, **k: whole.append(self))
-    (tmp_path / ".gitignore").write_bytes(b"node_modules/\n")
-    whole.clear()
     onboard._reconcile_gitignore(ctx(root=tmp_path))
     assert [m for m in opens if set(m) & set("wax+")] == ["ab"]
     assert whole == []
+    assert path.read_bytes() == (
+        b"node_modules/\n*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\nplan.json\n"
+        b"cell.json\n.terraform/\n"
+    )
+
+
+def test_an_unreadable_gitignore_fails_with_a_reason(monkeypatch, tmp_path):
+    """A read failure ends the run as a failed append does: exit 1 with one line naming the
+    cause, not a traceback, and nothing reported for `.gitignore`.
+
+    Mutation: move the `read_bytes` call out of the `try`, so the `PermissionError` escapes.
+    """
+    (tmp_path / ".gitignore").write_bytes(b"node_modules/\n")
+
+    def refuse(self):
+        raise PermissionError(13, "Permission denied", str(self))
+
+    monkeypatch.setattr(pathlib.Path, "read_bytes", refuse)
+    with pytest.raises(SystemExit) as excinfo:
+        onboard._reconcile_gitignore(ctx(root=tmp_path))
+    assert str(excinfo.value) == (
+        f".gitignore could not be appended: [Errno 13] Permission denied: "
+        f"'{tmp_path / '.gitignore'}'"
+    )
+    assert onboard.REPORT == []
 
 
 @pytest.mark.parametrize(

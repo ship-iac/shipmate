@@ -978,8 +978,8 @@ def _reconcile_gitignore(ctx):
     skipped. Existing bytes are never rewritten; a symlink or other non-regular file is refused,
     since git does not read it.
 
-    Appended lines take CRLF when the file already holds one, else LF. A failed append raises
-    `SystemExit` (exit 1).
+    Appended lines take CRLF when the file already holds one, else LF. A failed read or append
+    raises `SystemExit` (exit 1).
     """
     path = ctx["root"] / ".gitignore"
     if path.is_symlink() or (path.exists() and not path.is_file()):
@@ -990,27 +990,25 @@ def _reconcile_gitignore(ctx):
             "regular file and run again",
         )
         return
-    old = path.read_bytes() if path.exists() else b""
-    lines = {line.removesuffix(b"\r") for line in old.split(b"\n")}
-    missing = [p for p in GITIGNORE_PATTERNS if p.encode() not in lines]
-    negated = [p for p in missing if b"!" + p.encode() in lines]
-    added = [p for p in missing if p not in negated]
-    note = f"{', '.join(negated)} negated there, not appended" if negated else ""
-    if not added:
-        report("ok", ".gitignore", note)
-        return
-    detail = ", ".join(added) + (f"; {note}" if note else "")
-    if _DRY:
-        report("would append", ".gitignore", detail)
-        return
-    eol = b"\r\n" if b"\r\n" in old else b"\n"
-    lead = eol if old and not old.endswith(b"\n") else b""
     try:
-        with path.open("ab") as f:
-            f.write(lead + b"".join(p.encode() + eol for p in added))
+        old = path.read_bytes() if path.exists() else b""
+        lines = {line.removesuffix(b"\r") for line in old.split(b"\n")}
+        missing = [p for p in GITIGNORE_PATTERNS if p.encode() not in lines]
+        negated = [p for p in missing if b"!" + p.encode() in lines]
+        added = [p for p in missing if p not in negated]
+        if added and not _DRY:
+            eol = b"\r\n" if b"\r\n" in old else b"\n"
+            lead = eol if old and not old.endswith(b"\n") else b""
+            with path.open("ab") as f:
+                f.write(lead + b"".join(p.encode() + eol for p in added))
     except OSError as e:
         raise SystemExit(f".gitignore could not be appended: {e}") from e
-    report("appended", ".gitignore", detail)
+    note = f"{', '.join(negated)} negated there, not appended" if negated else ""
+    detail = ", ".join(added) + (f"; {note}" if note else "")
+    if not added:
+        report("ok", ".gitignore", note)
+    else:
+        report("would append" if _DRY else "appended", ".gitignore", detail)
 
 
 def _actions_settings_items(ctx):
