@@ -155,7 +155,7 @@ SEND_DELAYS = (2, 5, 10, 20, 30)
 MIN_SEND = 10
 #: Seconds of a fence's budget its close-state read leaves to the deletes after it: a first delete
 #: needs over READBACK + MIN_SEND; 30 s more starts a 256-cell sixth CHUNK (4-5 s each) with 15 s
-#: over MIN_SEND. fence_open gets at least CLEANUP_DEADLINE, so the read keeps 20 s.
+#: before the READBACK reserve. fence_open gets at least CLEANUP_DEADLINE, so the read keeps 20 s.
 DELETE_RESERVE = READBACK + MIN_SEND + 30
 PR_STATE = (
     "query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) "

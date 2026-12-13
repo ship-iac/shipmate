@@ -1618,7 +1618,8 @@ def test_a_slow_close_state_read_leaves_the_deletes_their_reserve(clock, write, 
     `DELETE_RESERVE` before the cleanup deadline (420), whenever they start, and DNS's delete
     still gets its 40 s. Mutations: drop the reserve (one shared deadline) -- the delete is not
     sent and DNS is not released; give the read a fixed 320 s window from its start -- the
-    write-at-its-cap reads run to 420 and DNS is not released."""
+    write-at-its-cap reads run to 420 and DNS is not released; change a term of `DELETE_RESERVE`
+    (`+ 30` to `+ 29`) -- the reads end at 321."""
     gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
     gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), APPLIED)
     gh.on(dels((DNS_REF, NEW)), APPLIED)
