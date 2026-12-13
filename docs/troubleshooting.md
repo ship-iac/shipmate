@@ -2204,12 +2204,12 @@ in a fork is refused earlier still, at `detect` ("Fork pull request
 refused", below). A dispatched plan whose `detect` succeeded on a head or base
 branch other than the one `facts` resolved writes no gate either: the head moved
 or the pull request was retargeted between the two reads. The push that moved
-the head plans the new head, and the base change's own `edited` run plans the
-new base; under a fence without `edited`, comment `shipmate plan`
-(`CONTRACT.md` §Post-plan topology). On a public
-repository where no Actions event policy allows `pull_request_target`, the
-autoplan starts no job and writes no gate either (§A public repository's pull
-request gets no plan, comment or gate status).
+the head plans the new head. When the base change's own `edited` run re-plans
+the pull request, it plans the new base; if no new plan appears, comment
+`shipmate plan` (`CONTRACT.md` §Post-plan topology). On a public repository
+where no Actions event policy allows `pull_request_target`, the autoplan starts
+no job and writes no gate either (§A public repository's pull request gets no
+plan, comment or gate status).
 
 **The gate is pending with the draft reason.** The description reads "the pull
 request was a draft when this run started, so nothing was planned; comment
@@ -3218,9 +3218,7 @@ The cell's apply check records the base branch its plan was made against, and
 the pull request targets another one: it was retargeted after that plan. A
 base-change plan run re-plans the cells it finds changed; the check of a cell
 outside that set keeps its old record and stays open. Push a commit to re-plan
-the head against the current base, review the plan, then apply again. Under a
-fence whose `pull_request_target` types do not list `edited`, no run re-plans
-a retargeted pull request until you push (§shipmate doctor).
+the head against the current base, review the plan, then apply again.
 
 ### `apply refused: <stack> / <env>: its plan records no base branch`
 

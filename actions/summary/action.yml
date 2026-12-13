@@ -523,7 +523,7 @@ runs:
         moved="::notice::pull request #$PR has moved past $HEAD_SHA; its plan comment was not written"
         retargeted() {
           if [ "$HELD" = "true" ]; then
-            echo "::notice::pull request #$PR now targets $1, not $BASE_REF; this run writes no comment or apply check on it, and its publish hold stays there until the base-change plan run replaces it"
+            echo "::notice::pull request #$PR now targets $1, not $BASE_REF; this run writes no comment or apply check on it, and its publish hold stays there until the next plan run replaces it; if the base change's own run does not re-plan the pull request, comment shipmate plan"
           else
             echo "::notice::pull request #$PR now targets $1, not $BASE_REF; this run writes no comment, apply check or gate on it"
           fi

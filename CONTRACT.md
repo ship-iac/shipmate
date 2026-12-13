@@ -4424,14 +4424,14 @@ against: on another base branch the run writes nothing
 (`retargeted`), with the notice "pull request #<n> now targets <base>, not
 <planned base>; this run writes no comment, apply check or gate on it", or,
 when the run already wrote its publish hold, "...; this run writes no comment or
-apply check on it, and its publish hold stays there until the base-change plan
-run replaces it". Under a fence that lists `edited`, the base change's own run
-replaces that hold. A run reaches `retargeted` when its fence does not list
-`edited`, or when a base change arrives with no `edited` run; then the hold stays
-until a push or `shipmate plan` re-plans the pull request; a failed read warns
-("could not read the head of pull request #<n> (<why>); this run goes on for
-<sha>") and the run goes on. Each of these reads narrows the window to the
-seconds between it and the gate write; none closes it.
+apply check on it, and its publish hold stays there until the next plan run
+replaces it; if the base change's own run does not re-plan the pull request,
+comment shipmate plan". The base change's own `edited` run replaces that hold
+when it re-plans the pull request. When a base change arrives with no `edited`
+run, the hold stays until a push or `shipmate plan` re-plans the pull request; a
+failed read warns ("could not read the head of pull request #<n> (<why>); this
+run goes on for <sha>") and the run goes on. Each of these reads narrows the
+window to the seconds between it and the gate write; none closes it.
 
 Where the zero *does* mean no stacks changed, the run posts no new comment: it
 rewrites the newest visible plan comment with the no-changes body, because a
