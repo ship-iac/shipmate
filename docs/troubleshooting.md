@@ -828,6 +828,7 @@ merge it through a bypass actor.
 | `stage <key> holds <n> cells (> 256); split the change.` | one stage, the cells of one stack wave across the environments of one env-level, holds more cells than one matrix runs. Split the change so fewer of those cells change in one pull request |
 | `lane <k> env-level L<i> holds <n> cells whose env projection is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.` | the lane's env projection for that env-level, its stage map cut to the fields the steps read, reaches its steps in one environment variable, which Linux refuses past 128 KiB. Split the change across pull requests so fewer cells of that env-level change together |
 | `the run's <n> cells make a lock handoff of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.` | detect refused before any cell ran: an apply run's `lock` job reads the run's cell list, and a one-lane run's first stage the cells with the review decisions, from one environment variable, so detect measures that handoff on every apply run. Split the change across pull requests so fewer cells apply in one run |
+| `the plan's <n> cells make a cell list of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.` | detect refused before any cell planned: the plan summary reads the planned cells' names from one environment variable, which Linux refuses past 128 KiB, so detect measures that list on every plan with a margin under that limit. Split the change across pull requests so fewer cells plan in one run |
 | `the snapshot of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so this step writes no snapshot.` | the stage's apply-check ids reach the steps that release and complete its checks, each cell's `save` among them, in one environment variable, so the stage refused before any of its cells applied. The snapshot holds every unfinished apply check of each cell on the pull request's head, its older plan runs' included, so many re-plans of one head grow it. Before merge, push a new commit: the pull request is planned on a fresh head whose checks are its own. A merge deploy reads the merged head's checks, and no in-band remedy exists for it |
 | `the unlock queue of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so no lock was probed; release these locks out of band; see the state-lock section of docs/troubleshooting.md.` | `shipmate unlock <env>` reads its queue, the env's cells with a pending apply check, from one environment variable, so it probed no cell. Release each held lock by hand, as §A state lock is held says for a cell outside the queue |
 | `the apply spans <n> lanes (> 256), one per set of cells that order against each other; split the change.` | detect refused before any cell ran. Cells that order against each other share a lane, and one run holds at most 256 lanes. Split the change across pull requests |
@@ -1737,10 +1738,10 @@ A `save` job whose `Save the cell's state` step succeeded saved the state;
 this section does not apply, whatever its `Complete this cell's apply check`
 step did:
 
-- A failed check write logs `failed to write apply check <id>`, flags the
-  check for the stage's `complete` job and the job succeeds, so its lane's
-  later stages run and `complete` writes the check `success`. When that check
-  stays pending, see
+- A failed check read or write, or a check read that answers no check object,
+  logs `failed to write apply check <id>`, flags the check for the stage's
+  `complete` job and the job succeeds, so its lane's later stages run and
+  `complete` writes the check `success`. When that check stays pending, see
   [An apply check never completes after a successful apply](#an-apply-check-never-completes-after-a-successful-apply).
 - Any other failure of that step (a missing key, a failed pull request read, a
   refused decision, a failed token) fails the job and the stage, its lane's
@@ -2207,12 +2208,12 @@ in a fork is refused earlier still, at `detect` ("Fork pull request
 refused", below). A dispatched plan whose `detect` succeeded on a head or base
 branch other than the one `facts` resolved writes no gate either: the head moved
 or the pull request was retargeted between the two reads. The push that moved
-the head plans the new head, and the base change's own `edited` run plans the
-new base; under a fence without `edited`, comment `shipmate plan`
-(`CONTRACT.md` §Post-plan topology). On a public
-repository where no Actions event policy allows `pull_request_target`, the
-autoplan starts no job and writes no gate either (§A public repository's pull
-request gets no plan, comment or gate status).
+the head plans the new head. When the base change's own `edited` run re-plans
+the pull request, it plans the new base; if no new plan appears, comment
+`shipmate plan` (`CONTRACT.md` §Post-plan topology). On a public repository
+where no Actions event policy allows `pull_request_target`, the autoplan starts
+no job and writes no gate either (§A public repository's pull request gets no
+plan, comment or gate status).
 
 **The gate is pending with the draft reason.** The description reads "the pull
 request was a draft when this run started, so nothing was planned; comment
@@ -3222,9 +3223,7 @@ The cell's apply check records the base branch its plan was made against, and
 the pull request targets another one: it was retargeted after that plan. A
 base-change plan run re-plans the cells it finds changed; the check of a cell
 outside that set keeps its old record and stays open. Push a commit to re-plan
-the head against the current base, review the plan, then apply again. Under a
-fence whose `pull_request_target` types do not list `edited`, no run re-plans
-a retargeted pull request until you push (§shipmate doctor).
+the head against the current base, review the plan, then apply again.
 
 ### `apply refused: <stack> / <env>: its plan records no base branch`
 
@@ -3796,8 +3795,10 @@ has that head:
 `this run did not state its head repository` comes only from a caller that
 passes `actions/build-matrix` no `head-repo`, not from engine `plan.yml`.
 `this pull request's head repository no longer exists (a deleted fork)` appears
-when the pull request that `actions/pr-facts` resolves has no head repository
-name, in whichever of `facts`, `draft` or `detect` read it.
+when the pull request that `actions/pr-facts` resolves has a null head
+repository, GitHub's answer for a deleted fork, in whichever of `facts`,
+`draft` or `detect` read it. An absent head repository is a partial read and
+refuses with `this run's pull request is missing head_repo` instead.
 
 `detect`'s first step, `actions/pr-facts`, refuses a fork before the checkout:
 engine `plan.yml` passes it `refuse-fork: "true"`, and it compares the head

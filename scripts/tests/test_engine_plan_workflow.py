@@ -794,8 +794,8 @@ def test_gate_hold_skips_beside_a_failed_facts():
     ("upsert", "replies"), [("created", False), ("moved", False), ("retargeted", True)]
 )
 def test_a_retargeted_commanded_plan_replies_that_it_posted_nothing(upsert, replies):
-    """Under an old fence nothing else re-plans a retargeted pull request, so the commenter hears
-    that the run posted no result; the log names the new base. Mutation: add
+    """A commanded plan that found the pull request on another base branch wrote nothing, so the
+    commenter hears why from the retargeted reply; the log names the new base. Mutation: add
     `&& needs.summary.outputs.upsert != 'retargeted'` to `outcome`'s `if:` -- the `retargeted`
     row red."""
     ctx = {

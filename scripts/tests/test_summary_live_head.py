@@ -469,8 +469,8 @@ RETARGETED = (
 )
 RETARGETED_HELD = (
     "::notice::pull request #42 now targets release, not main; this run writes no comment or "
-    "apply check on it, and its publish hold stays there until the base-change plan run replaces "
-    "it"
+    "apply check on it, and its publish hold stays there until the next plan run replaces it; if "
+    "the base change's own run does not re-plan the pull request, comment shipmate plan"
 )
 NO_BASE = (
     "::error::this run has no base branch to compare with pull request #42's, so no plan comment "
@@ -546,7 +546,8 @@ def test_a_retargeted_upsert_writes_its_result_and_the_notice(tmp_path, mode, he
     hold step wrote a publish hold says the hold stays. Mutations: route `retargeted` to the
     degraded warning on the held path -- `held` red; drop the `retargeted` arm on the main path
     -- no notice; replay the whole stderr -- `release` on stderr; drop `BASE_REF` from the
-    step's `env:` -- exit 1; drop the `HELD` branch in `retargeted()` -- both `true` rows red."""
+    step's `env:` -- exit 1; drop the `HELD` branch in `retargeted()` -- both `true` rows red; end
+    the held notice at "until the base-change plan run replaces it" -- both `true` rows red."""
     proc, outputs = _run_upsert(tmp_path, mode, held=held)
     assert (proc.returncode, proc.stdout.splitlines(), proc.stderr) == (0, [notice], "")
     assert outputs == {"result": "retargeted"}

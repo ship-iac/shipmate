@@ -21,6 +21,10 @@ inputs:
   run-cancelled:
     description: "`true` when the run itself was cancelled. Computed by the caller from its jobs' results: in a job that starts after a run cancel, a step-level `cancelled()` is false."
     required: true
+  upsert:
+    description: The plan run's `summary` `upsert` output; `retargeted` (the pull request now targets another base branch) selects the retargeted reply. Empty for an apply run.
+    required: false
+    default: ""
   app-id:
     description: shipmate App id (a repo/org variable, not a secret).
     required: true
@@ -59,6 +63,7 @@ runs:
         REVIEW_RESULT: ${{ inputs.review-result }}
         RUN_CANCELLED: ${{ inputs.run-cancelled }}
         SUMMARY_RESULT: ${{ inputs.summary-result }}
+        UPSERT_RESULT: ${{ inputs.upsert }}
       run: |
         run="the $SHIPMATE_REPLY_VERB run"
         if [ "$REVIEW_RESULT" = failure ]; then
@@ -68,6 +73,8 @@ runs:
         elif [ "$SUMMARY_RESULT" = cancelled ]; then
           outcome=failed text="$run posted no result: its summary was cancelled before it posted a result."
           if [ "$SHIPMATE_REPLY_VERB" = apply ]; then text+=" Its cells' results are on their apply checks."; fi
+        elif [ "$UPSERT_RESULT" = retargeted ]; then
+          outcome=failed text="$run posted no result: the pull request now targets another base branch. A new plan appears when the base change's own run re-plans it; if none appears, comment \`shipmate plan\`."
         else
           outcome=failed text="$run ended before it posted a result; the reason is in that run's log."
         fi

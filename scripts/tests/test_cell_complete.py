@@ -269,8 +269,8 @@ def test_the_action_outputs_only_the_write_steps_flag():
         "unwritten": {
             "description": (
                 "`shipmate-check-write-failed` when a check read or write failed after the "
-                "decision; the action then succeeds and the stage's `complete` writes the check. "
-                "Empty otherwise."
+                "decision, or a check read answered no check object; the action then succeeds and "
+                "the stage's `complete` writes the check. Empty otherwise."
             ),
             "value": "${{ steps.write.outputs.unwritten }}",
         }
