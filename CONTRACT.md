@@ -4903,7 +4903,9 @@ in this order, and stops at the first run that blocks:
    are read once more.
 
 So every dispatch waits at least 15 s, and up to 20 s more for each live run
-whose route a listing does not show yet. On a dispatch the run notices "pull request #<n>
+whose route a listing does not show yet. The route reads of one decision end
+120 s after the first: a live run whose route they have not shown by then
+blocks. On a dispatch the run notices "pull request #<n>
 moved to <sha>, which has no autoplan run that planned it or is in progress;
 dispatched shipmate plan (on demand, so no auto apply follows it)"; otherwise
 it logs "pull request #<n> is <state>; nothing dispatched", "pull request #<n>

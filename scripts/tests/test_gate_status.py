@@ -13,6 +13,7 @@ argv of every call it accepts.
 import json
 import os
 import pathlib
+import subprocess
 
 import _shipmate
 import pytest
@@ -1811,7 +1812,7 @@ def test_unfinished_reads_past_a_live_run_that_routed_nowhere(
     else:
         body = jobs
     calls = _live_head(monkeypatch, jobs={12: body})
-    reason = gs._unfinished([{"id": 12, "status": "in_progress"}])
+    reason = gs._unfinished([{"id": 12, "status": "in_progress"}], gs.clock() + gs.ROUTE_DEADLINE)
     assert (reason, calls, in_process) == (
         ", which has an autoplan run 12 in progress" if blocks else None,
         [_jobs_read(12)] * reads,
@@ -1836,6 +1837,53 @@ def test_replan_dispatches_when_a_second_read_shows_a_live_run_not_plan_routed(
             [_RUNS_READ, _jobs_read(12), _jobs_read(12), *_DISPATCH_READS], relist, relist, relist
         ),
         [5, 5, 5, 5],
+    )
+
+
+def test_replan_ends_a_stalled_jobs_read_of_a_live_run_at_the_route_deadline(
+    in_process, monkeypatch, capsys
+):
+    """Live run 12's jobs read stalls to whatever timeout the real `_shipmate.run` gives it, the
+    clock advancing by that timeout and by each sleep. The one jobs call ends at the 120 s route
+    deadline with no retry and no re-read, and the run blocks. Mutations: drop the `gh_deadline`
+    wrap in `_unfinished` (the call is retried and re-read, each attempt given 120 s); drop
+    `_routed`'s deadline skip (four more `not sent` reads and sleeps [5, 5, 5, 5])."""
+    now, timeouts, slept = [0], [], []
+    monkeypatch.setattr(_shipmate, "_clock", lambda: now[0])
+
+    def sleep(seconds):
+        slept.append(seconds)
+        now[0] += seconds
+
+    answers = {
+        json.dumps(_shipmate.api_argv(_PULL_READ)): _pull(),
+        json.dumps(_shipmate.api_argv(_RUNS_READ)): _row(12, "in_progress", None),
+    }
+
+    def child(args, capture_output=False, input=None, env=None, timeout=None):
+        if "/jobs?" in args[2]:
+            assert timeout is not None
+            timeouts.append(timeout)
+            now[0] += timeout
+            raise subprocess.TimeoutExpired(args, timeout)
+        return subprocess.CompletedProcess(args, 0, answers[json.dumps(args)].encode(), b"")
+
+    monkeypatch.setattr(_shipmate, "_sleep", sleep)
+    monkeypatch.setattr(subprocess, "run", child)
+    assert _cli("replan", SHA, "7") == 0
+    assert (capsys.readouterr(), now[0], timeouts, slept) == (
+        (
+            "",
+            (
+                "::warning::gh did not answer within 120 s: gh api "
+                "repos/acme/demo/actions/runs/12/jobs?filter=latest&per_page=100&page=1\n"
+                f"pull request #7 moved to {_LIVE}, which has an autoplan run 12 in progress; "
+                "nothing dispatched\n"
+            ),
+        ),
+        120,
+        [120],
+        [],
     )
 
 
