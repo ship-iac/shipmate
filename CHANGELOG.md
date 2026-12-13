@@ -8,6 +8,12 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [Unreleased]
+
+### Fixed
+
+- **A cell's `save` whose check read answers no check object hands the check to its stage's `complete` instead of failing, and a `complete` that repairs cells' checks reports them in two notices.** The `save` succeeds and sets `unwritten`, as for a check write that fails, so its lane's later stages run. A repairing `complete` prints one notice naming the checks it left as they are and one naming those whose write failed but may already be written, instead of one notice per check. An invalid `repair` input of `actions/apply-complete` refuses before the jobs listing (`CONTRACT.md` §Apply check lifecycle).
+
 ## [0.63.0] — 2026-12-13
 
 Tags `e476f01`.
