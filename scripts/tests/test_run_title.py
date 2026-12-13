@@ -44,10 +44,10 @@ def test_a_dispatched_title_parses_into_every_slot(title, parsed):
 @pytest.mark.parametrize(
     "title",
     [
-        "shipmate · release",
-        "shipmate · plan",
-        "shipmate · comment",
-        "shipmate · deploy",
+        "shipmate · synchronize pr=7 ref= comment=",
+        "shipmate · edited pr=7 ref= comment=",
+        "shipmate · created pr=7 ref= comment=",
+        "shipmate · push pr= ref= comment=",
         f"shipmate · apply pr=0422 ref={_SHA} comment=",
         f"shipmate · apply pr=0 ref={_SHA} comment=",
         f"shipmate · apply pr=422 ref={_SHA} comment=1\n",
@@ -65,6 +65,7 @@ def test_a_dispatched_title_parses_into_every_slot(title, parsed):
         f"shipmate · plan pr=422 ref={_SHA} comment=",
         f"shipmate · unlock pr=422 ref={_SHA} comment=",
         f"shipmate · drift pr=422 ref={_SHA} comment=",
+        f"shipmate · synchronize pr=422 ref={_SHA} comment=6867046611",
         f"shipmate  · apply pr=422 ref={_SHA} comment=",
         f" shipmate · apply pr=422 ref={_SHA} comment=",
         f"shipmate · apply pr=422 ref={_SHA} comment= ",
@@ -75,8 +76,8 @@ def test_a_dispatched_title_parses_into_every_slot(title, parsed):
     ],
 )
 def test_a_title_outside_the_grammar_does_not_parse(title):
-    """Leading zero, trailing newline, non-ASCII digits, swapped slots, an `auto` comment, a
-    `plan` ref, an `unlock` number and malformed spacing.
+    """Event-titled runs, leading zero, trailing newline, non-ASCII digits, swapped slots, an
+    `auto` comment, a `plan` ref, an `unlock` number and malformed spacing.
 
     Mutations: `re.search` for `fullmatch` -- red (trailing newline, leading space); `\\d` for
     `[0-9]` in the comment id -- red (non-ASCII digit); drop the `auto` comment check -- red."""

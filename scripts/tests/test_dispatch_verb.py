@@ -142,13 +142,15 @@ def test_apply_body_carries_the_environment_when_it_is_set():
 
 
 def test_unlock_body_is_the_verb_the_ref_the_environment_and_the_comment():
-    """An unlock body is exactly {verb, ref, environment, comment_id} — no pr_number. Releasing a
-    stranded lock applies no plan and comments on no pull request, so nothing on that path reads
-    one, and `pr_number` is `required: false` on `shipmate.yml` precisely so this body is legal.
-    `comment_id` is where the unlock run marks the command started.
+    """An unlock body is exactly {verb, ref, environment, comment_id}, with no pr_number. Releasing
+    a stranded lock applies no plan, and the unlock result finds its pull request from
+    `comment_id`, so the body needs none, and `pr_number` is optional on `shipmate.yml`.
+    `comment_id` names the command comment: the unlock run reacts on it, and its result reads
+    that comment to find the pull request and posts its reply there as a new comment
+    (`unlock.yml`'s `unlock-rocket` step, `scripts/unlock-result` `pr_of`).
 
-    Mutations: add `pr_number` to the unlock branch; drop `verb`, and the dispatched run
-    matches no job's `if:` and unlocks nothing while reporting success; add
+    Mutations: add `pr_number` to the unlock branch; drop `verb`, which GitHub answers with HTTP
+    422 `Required input 'verb' not provided`; add
     `return_run_details`; drop the `comment_id` key.
     """
     assert _build_dispatch_body("unlock", environment="dev-eu") == {

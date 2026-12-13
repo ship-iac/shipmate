@@ -3990,6 +3990,7 @@ def test_a_dispatch_trigger_without_pr_number_is_reported_on_its_own():
 
 
 _WF_NO_COMMENT_ID = _SHIPMATE_WF.replace("      comment_id: {}\n", "", 1)
+assert _WF_NO_COMMENT_ID != _SHIPMATE_WF
 _NO_COMMENT_ID_TEXT = (
     "`shipmate.yml`'s `workflow_dispatch` trigger declares no `comment_id` input. "
     "`actions/dispatch` sends one body per verb, and GitHub refuses a body naming an input "

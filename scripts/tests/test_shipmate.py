@@ -1459,9 +1459,10 @@ def _since(rows, pr="7", since=_SINCE, argv=None):
 def test_plan_runs_since_lists_every_status_and_actor_of_this_pull_requests_plans():
     """The read is one per-workflow `workflow_dispatch` listing from `since`, `>=` encoded.
     Rows: 9 another pull request whose number starts with 7; 3 an unparsed plan of #7 with a
-    ref; 4 an unparsed apply title; 6 an unparsed plan of #8; 2 a human's completed plan.
-    Mutations: drop the `created=` filter (the argv differs); ignore prefix-matching unparsed
-    titles (3 drops); count every unparsed title (4 and 6 join); match the prefix without its
+    ref; 4 an unparsed apply title; 6 an unparsed plan of #8; 2 a human's completed plan; 7 an
+    event-titled run of #7. Mutations: drop the `created=` filter (the argv differs); ignore
+    prefix-matching unparsed titles (3 drops); count every unparsed title (4, 6, 7 and 9 join);
+    widen the prefix to `plan|synchronize` (7 joins); match the prefix without its
     trailing space (`plan pr=7` matches 9's `plan pr=70 ref=x`); drop the pull request filter
     (5 of #8 joins); keep only live runs (2 drops); sort by listing order (8 before 2)."""
     rows = [
@@ -1472,6 +1473,7 @@ def test_plan_runs_since_lists_every_status_and_actor_of_this_pull_requests_plan
         _dispatched(6, "shipmate · plan pr=8 ref=x comment="),
         _dispatched(8, "shipmate · plan pr=7 ref= comment=11", status="in_progress"),
         _dispatched(2, "shipmate · plan pr=7 ref= comment=", login="octocat"),
+        _dispatched(7, "shipmate · synchronize pr=7 ref= comment="),
     ]
     (runs, complete), argv = _since(rows)
     assert ([r["id"] for r in runs], complete) == ([2, 3, 8], True)

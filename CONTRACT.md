@@ -92,26 +92,31 @@ one by an invisible character is never satisfied, so every pull request is
 unmergeable while the status itself renders green.
 
 The middot is reserved for `shipmate.yml`'s `run-name`, a run title GitHub
-renders and no check or ruleset matches on. A dispatched run is titled
-`shipmate · <verb> pr=<pr_number> ref=<ref> comment=<comment_id>`: `pr` and
-`comment` are the dispatch inputs as sent (the engine sends a decimal number or
-nothing), `ref` is the dispatched head (40 lowercase hex, or empty), and an input
-the dispatch omits renders empty (`pr=`). The title is built from dispatch
-inputs, so it identifies a run only when the App dispatched it: anyone who can
-dispatch the workflow chooses the inputs. The engine reads a title only for a
-`workflow_dispatch` run whose `actor` is the App's `<slug>[bot]`: `apply.yml`'s
-`queue` job lists a pull request's apply runs by it to cancel the stale ones and
-name the one a run waits behind, and `apply-run.yml`'s `waiters` lists them to
-tell the runs waiting behind its run (§Comment-ops, "One apply run
-per pull request"), and `scripts/dispatch-body` looks for a comment's run by it before
-it retries a dispatch (§Comment-ops). `shipmate doctor` reports a `run-name`
-that differs from the published one outside its quoted literals. A run of any
-other event is titled `shipmate · plan`, `shipmate · release`,
-`shipmate · comment` or `shipmate · deploy`, except a `pull_request_target`
-`edited` run that changes no base branch (a title or body edit), titled
-`shipmate · edit`: every `entry.yml` route skips it. That file's own `name:` is plain
-`shipmate`. The published drift fence sets no `run-name`, so a sweep's run is
-titled by the file's own `name:` (`shipmate drift` in the published fence).
+renders and no check or ruleset matches on. The published `run-name` titles
+every run `shipmate · <word> pr=<pr> ref=<ref> comment=<comment>`. A dispatched
+run's `<word>` is the `verb` input, and `pr`, `ref` and `comment` are the
+`pr_number`, `ref` and `comment_id` inputs as sent; an input the dispatch omits
+renders empty (`pr=`). The grammar of a dispatched title, per verb: `apply` and
+`auto` carry a decimal pull request number and a 40-lowercase-hex `ref`; `plan`
+a number and an empty `ref`; `unlock` a `ref` and an empty `pr`; `comment` is
+empty or a comment id, and always empty for `auto`. Any other run's `<word>` is
+GitHub's event action, such as `synchronize`, `closed` or `created`, or the
+event name when the event has none (`push`); its `pr` is the pull request's or
+issue's number, empty for a push, and its `ref` and `comment` are empty. A
+base-branch change and a title or body edit are both titled `edited`:
+`entry.yml` routes by the event, not the title, and every route skips the title
+or body edit. The title is built from dispatch inputs, so anyone who can
+dispatch the workflow chooses it, and a title alone does not prove who
+dispatched the run. shipmate may not identify a dispatched run whose title
+leaves this grammar. Then an apply run may not cancel a stale apply run of the
+pull request and may say it may wait for an earlier one without naming it;
+`shipmate unlock <env> --evict` may refuse while such a run is live; a commented
+dispatch whose answer was lost may start its command twice; and a
+`shipmate plan` run may go uncounted where the engine checks for a newer or live
+plan. `shipmate doctor` reports a `run-name` that is not the published one,
+compared as one string. That file's own `name:` is plain `shipmate`. The
+published drift fence sets no `run-name`, so a sweep's run is titled by the
+file's own `name:` (`shipmate drift` in the published fence).
 
 The gate is a commit status rather than a check-run deliberately: a check-run
 is bound to a check-suite, and an imperatively-created one attaches to an
@@ -3798,7 +3803,7 @@ itself, for apply exactly as for plan.
 - A base-branch change (`pull_request_target` `edited` with a base change) of a
   pull request that is not a draft holds the gate (`retarget`, below) and plans
   the head against the new base as a push does. Any other `edited` run, a title
-  or body edit, is titled `shipmate · edit` and runs no job.
+  or body edit, runs no job.
 - A draft's autoplan plans nothing (below).
 - A `ready_for_review` run plans the head unless `defer` (below) ends it.
 - A dispatched `shipmate plan`, an `on-demand` run, plans the head, a draft's

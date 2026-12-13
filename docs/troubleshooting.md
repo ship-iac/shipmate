@@ -148,14 +148,13 @@ combining fourteen live probes.
     when the base changed writes nothing and leaves any publish hold it wrote. The
     finding names what each missing type loses, and any extra type, which
     starts a plan the fence never routes.
-  - Whether its `run-name` is the fence's, compared with whitespace collapsed
-    outside quoted literals: inside `format`'s string a space is part of the
-    title. Without it shipmate cannot identify its runs by their titles: an
-    apply run cancels no stale one and replies that it may wait behind another
-    without naming it, `shipmate unlock <env> --evict` refuses while a run with
-    such a title is live, and a commented dispatch whose response was lost is
-    retried, which may start the command twice. Re-pin the file with
-    `python <engine>/scripts/repin <consumer> <tag> --write-fence`.
+  - Whether its `run-name` is the fence's, compared as one string: outside
+    `${{ }}` every character, spaces included, is title text. A dispatched run
+    titled outside the grammar in `CONTRACT.md` §Check names may not be
+    identified, with the consequences that section lists. Re-pin the file with
+    `python <engine>/scripts/repin <consumer> <tag> --write-fence`, then review
+    the Git diff and restore any local edit it replaced; if the script declines to
+    write the file, reconcile it with the fence by hand.
   - Whether it calls the engine's `drift.yml`. A drift job in `shipmate.yml`
     runs on that file's triggers, and its jobs are listed outside the
     `shipmate` entry job, so every `auto` apply and every reader of a plan
@@ -177,7 +176,7 @@ combining fourteen live probes.
     The comparison runs only while every engine ref in the file is that
     commit; a file pinned elsewhere, such as on a re-pin pull request or at
     `@main`, gets a note naming its pin instead, as does a fence that cannot
-    be read. A shape or drift-call finding skips it. `--write-fence` replaces
+    be read. A finding of any check above skips it. `--write-fence` replaces
     every local edit, a custom runner included.
 - **Whether `.github/shipmate-config.yml` at the commit under examination is valid.**
   Read through the API at that commit, never from the default branch and never
@@ -1143,7 +1142,7 @@ Another pull request's apply still reports ``🔒 locked by #<n>`` after #<n>
 merged or closed.
 
 - **The `shipmate / release` job failed.** Open the closing run of #<n>'s `shipmate.yml`
-  (`shipmate · release`) and re-run it. A release whose App check listing of the
+  (`shipmate · closed pr=<n> ref= comment=`) and re-run it. A release whose App check listing of the
   merged head is refused (`the check-run listing on <sha> is incomplete`, or
   `... holds a row that is not the shipmate App's or has no valid id, name, status or
   conclusion`) fails before any delete and keeps every lock; so does one that
@@ -3724,12 +3723,13 @@ the current head's, which carries its own apply checks.
 ### `may wait for an earlier apply run of this pull request; its apply runs could not all be listed`
 
 The list of this pull request's apply runs failed or came back malformed, or a
-run the shipmate App dispatched carries a title outside the grammar in
-`CONTRACT.md` §Check names, so this run cancelled nothing and cannot say what it
-waits behind; the `queue` job's log has the warning. When it happens on every
-apply, `shipmate.yml`'s `run-name` is not the published one: re-pin it with
-`python <engine>/scripts/repin <consumer> <tag> --write-fence`, after reading the
-diff it prints. The run still starts once the apply queue frees.
+dispatched run carries a title outside the grammar in `CONTRACT.md` §Check
+names, so this run cancelled nothing and cannot say what it waits behind. A
+warning in the `queue` job's log is one clue, not the whole answer: compare the
+titles of the live dispatched `shipmate.yml` runs with that grammar. If
+dispatched runs keep leaving it, `shipmate.yml`'s `run-name` is not the
+published one; re-pin it as §shipmate doctor says. The run still starts once the
+apply queue frees.
 Open the Actions tab and filter the runs whose title starts `shipmate · apply`
 or `shipmate · auto` (`CONTRACT.md` §Check names) to see the others.
 

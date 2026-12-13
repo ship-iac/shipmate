@@ -477,8 +477,8 @@ repository that has no `.github/workflows/shipmate.yml`; `actions/dispatch`
 dispatches that one filename for every verb, `entry.yml` choosing the job by the
 `verb` input it sends; and `shipmate doctor` keys its `shipmate.yml` probe, which
 checks the one-job shape, dispatch wiring, trigger types, the `run-name`, a drift
-job and, while the file pins the engine commit doctor runs from, the whole file
-against this fence, on it. A
+job and, while the file pins the engine commit doctor runs from and none of the
+other checks finds anything, the whole file against this fence, on it. A
 file under another name is reached by nothing. A drift file's name matters to
 nothing: nothing dispatches it, and doctor finds a drift file by its call of
 `drift.yml`.
@@ -497,7 +497,7 @@ Which trigger reaches which `entry.yml` job, and which engine workflow it calls:
 
 An `edited` pull request plans only when its base branch changed: that run holds
 the gate, then plans the head against the new base. A title or body edit runs no
-job and is titled `shipmate · edit`.
+job.
 
 The `shipmate` job passes a `runs_on:` input, `ubuntu-26.04-arm` in the fence,
 which sets the runner of every engine job except nineteen that run neither
@@ -590,20 +590,20 @@ job-level block replaces the workflow default rather than intersecting it, so
 what the job declares is what `entry.yml` is capped at, and a job that loses its
 block gets nothing.
 
-**`verb` is the one required input, and every other is optional with an explicit
-default.** One schema serves four verbs, and GitHub reads an empty value for a
-`required: true` input as not provided, answering HTTP 422 before the run starts
-— so requiring `pr_number` would refuse every `unlock`, whose dispatch body does
-not carry one. No human
-fills a form here either — `actions/dispatch` mints an App token and sends a body
-the engine builds — so `required: true` protects no real caller.
+**`verb` is the one required input; every other is declared `{}`.** One schema
+serves four verbs, and GitHub reads an empty value for a `required: true` input
+as not provided, answering HTTP 422 before the run starts, so requiring
+`pr_number` would refuse every `unlock`, whose dispatch body does not carry one.
+An input declared `{}` is optional and reads empty when a dispatch omits it. No
+human fills a form here either: `actions/dispatch` mints an App token and sends
+a body the engine builds, so `required: true` protects no real caller.
 
 The engine is the validator, and it is the only layer with enough context to be
 one: `actions/pr-facts` refuses a dispatched plan with no number, naming it, and
 `apply-detect` and `unlock-detect` run `validate_head_sha` and `validate_env`. It
 knows which values are legitimately empty, and its errors are annotations on the
-run naming the actual value. Keep new inputs optional for the same reason — `required` is the
-default a new input drifts back to, and it reopens this exactly.
+run naming the actual value. Declare a new input `{}` for the same reason: a
+`required: true` one reopens this exactly.
 
 `id-token: write` is there for the cells' cloud credentials: `entry.yml` grants
 it to every job whose callee runs one — every job but `comment` and `release`,
