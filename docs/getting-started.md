@@ -45,7 +45,8 @@ does with that wiring.
   shipmate's events.** From 2026-12-02 GitHub blocks `pull_request_target` in a
   public repository without one. `scripts/onboard` creates it only after
   conclusive reads show no policy restricting `shipmate.yml`'s events and no
-  policy named `Allow shipmate events`; otherwise it reports; §Allow shipmate's
+  policy named `Allow shipmate events`, and while this run does not report
+  `shipmate.yml` as `differs`; otherwise it reports; §Allow shipmate's
   events on a public repository has the settings.
 - **Remote state you control, or a local backend materialized in the working
   tree.** AWS S3 is what [`aws.md`](aws.md) covers.
@@ -175,13 +176,13 @@ It writes:
   merging it to create the ruleset; until you do, `shipmate doctor` reports that
   no active ruleset requires `shipmate / gate`;
 - `SHIPMATE_ENCRYPTION_KEY` as a repository secret, a random 32-byte value in
-  base64, when no secret or variable of that name exists in the repository, its
-  organization or its environments (no copy is kept: §The workflow file);
+  base64, when no repository variable and no repository, organization or
+  environment secret of that name exists (no copy is kept: §The workflow file);
 - the patterns of §Before you start that `.gitignore` lacks, appended;
 - on a public repository, the Actions event policy `Allow shipmate events`
   (§Allow shipmate's events on a public repository), only after conclusive reads
-  show none restricting `shipmate.yml`'s events and the name free, read back
-  after the create;
+  show none restricting `shipmate.yml`'s events and the name free, and while
+  `shipmate.yml` is not `differs`, read back after the create;
 - `.github/workflows/shipmate.yml`, rendered from the fence on this page and
   pinned to the engine checkout's release.
 
@@ -221,7 +222,8 @@ cover the IaC, the workflows, `/.github/shipmate-config.yml` and
 file's `tags` query cannot be read, or a stack carrying two `workload/*` tags or
 two stack paths that slug alike leave no whole tree to cover; an
 Actions-settings item whose read failed; and the event policy item, when a
-policy read fails, the policy list or a policy is malformed, the policy list spans
+policy read fails, the policy list or a policy is malformed or holds an
+enforcement other than `active` or `disabled`, the policy list spans
 more than one page, or a policy names a workflow path pattern or no workflow path
 ([`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports).
 
@@ -684,7 +686,8 @@ gets no plan, comment or gate status).
 
 `scripts/onboard` creates this policy, named `Allow shipmate events`, only after
 conclusive reads show no policy restricting `shipmate.yml`'s events and no
-policy named `Allow shipmate events`; otherwise it reports. By hand, in
+policy named `Allow shipmate events`, and while this run does not report `shipmate.yml` as `differs`, because the policy lets that
+file's events run; otherwise it reports. By hand, in
 Settings → Actions → Policies:
 
 - target the workflow path `.github/workflows/shipmate.yml`, and exclude none;

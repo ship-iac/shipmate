@@ -181,6 +181,7 @@ def ctx(**over):
         "is_private": False,
         "in_organization": True,
         "shim_on_default": False,
+        "shim_differs": False,
         "engine_secrets": set(),
         "repo_secrets": set(),
         "table": None,
@@ -1819,14 +1820,31 @@ def test_an_unreadable_gitignore_fails_with_a_reason(monkeypatch, tmp_path):
             None,
             ("ok", ".gitignore", "plan.json negated there, not appended"),
         ),
+        (
+            b"!testdata/plan.json\n",
+            (
+                b"!testdata/plan.json\n*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\n"
+                b"cell.json\n.terraform/\n"
+            ),
+            (
+                "appended",
+                ".gitignore",
+                (
+                    "*.otplan, fingerprint.txt, planned-head.txt, plan.txt, cell.json, "
+                    ".terraform/; plan.json negated there, not appended"
+                ),
+            ),
+        ),
     ],
-    ids=["appended", "ok"],
+    ids=["appended", "ok", "path-specific"],
 )
 def test_a_negated_pattern_is_left_out(tmp_path, old, new, verdict):
-    """A `!plan.json` line is the consumer's decision: `plan.json` is not appended, and the
-    detail names it.
+    """A `!` line naming `plan.json` as its last path component is the consumer's decision:
+    `plan.json` is not appended, and the detail names it. Appending it after
+    `!testdata/plan.json` would ignore that file again.
 
-    Mutation: ignore `!` lines, so `plan.json` is appended.
+    Mutations, each proven: ignore `!` lines, so `plan.json` is appended; match the exact
+    `!plan.json` line only, so the path-specific case appends it.
     """
     assert gitignore_run(tmp_path, old) == (new or old)
     assert [verdict] == onboard.REPORT
@@ -3929,6 +3947,14 @@ NO_RULES = {k: v for k, v in SAMPLE_POLICY.items() if k != "rules"}
             ),
             MALFORMED,
         ),
+        (_policy_routes(_policy(enforcement="evaluate")), NO_LIST),
+        (
+            {
+                POLICY_LIST: {"total_count": 1, "policies": [{"id": 12890, "name": "x"}]},
+                f"{POLICIES}/12890": _policy(enforcement="evaluate"),
+            },
+            MALFORMED,
+        ),
     ],
     ids=[
         "pattern-include",
@@ -3945,6 +3971,8 @@ NO_RULES = {k: v for k, v in SAMPLE_POLICY.items() if k != "rules"}
         "null-rule",
         "string-include",
         "string-allowed-events",
+        "listed-evaluate",
+        "detail-evaluate",
     ],
 )
 def test_an_unjudgeable_policy_creates_nothing(monkeypatch, routes, lines):
@@ -3955,7 +3983,8 @@ def test_an_unjudgeable_policy_creates_nothing(monkeypatch, routes, lines):
     `id` check; drop its `> 0`; drop the listed-`enforcement` check; drop the rule-shape
     check (`[{}]` reads as no match and POSTs); drop the `allowed_events` list-of-strings
     check; return `True` for any `conditions` shape (a string `include` reads as a substring
-    match)."""
+    match); accept any string `enforcement` in the list, then in the detail (`evaluate` reads
+    as not active: the listed case reports `differs`, the detail case POSTs)."""
     run_ctx, fake = _reconcile_policy(monkeypatch, routes)
     assert _posts(fake) == []
     assert onboard.REPORT == []
@@ -4076,6 +4105,32 @@ def test_an_unconfirmed_create_cannot_be_checked(monkeypatch, sleeps, post, back
     assert _posts(fake) == [POLICY_POST_ARGV]
     assert [("cannot check", SUBJECT, detail)] == onboard.REPORT
     assert onboard._exit_code() == 0
+
+
+@pytest.mark.parametrize("dry", [False, True], ids=["real", "dry-run"])
+def test_a_differing_workflow_file_holds_the_policy_create_back(monkeypatch, tmp_path, dry):
+    """The policy lets `shipmate.yml`'s events run, so a file this run found `differs` gets
+    the manual step instead of a create, in a dry run too; the exit code stays the file's.
+
+    Mutations, each proven: drop the `shim_differs` gate in `_reconcile_event_policy`; drop
+    the `ctx["shim_differs"] = True` in `_reconcile_shim`'s differs-beyond-its-pin branch."""
+    workflows = tmp_path / ".github" / "workflows"
+    workflows.mkdir(parents=True)
+    (workflows / "shipmate.yml").write_text("name: other\n", encoding="utf-8", newline="\n")
+    fake, exit_ = run_main(monkeypatch, tmp_path, {}, ["--dry-run"] if dry else [])
+    assert POLICY_POST_ARGV not in fake.calls
+    assert [r for r in onboard.REPORT if r[1] == SUBJECT] == [
+        (
+            "todo",
+            SUBJECT,
+            (
+                "not created, because .github/workflows/shipmate.yml differs from the published "
+                "fence and the policy would let its events run. Reconcile the file, then run "
+                f"again, or create the policy by hand {HOW}"
+            ),
+        )
+    ]
+    assert exit_.code == 2
 
 
 def test_a_private_repository_reports_its_policy_ok(monkeypatch):

@@ -702,7 +702,8 @@ def shim_diff(fence_text, shim_text, name):
 
 
 def _reconcile_shim(ctx):
-    """Write the consumer workflow file, reporting anything already there.
+    """Write the consumer workflow file, reporting anything already there. A `differs` verdict
+    sets `ctx["shim_differs"]`, which holds back `_reconcile_event_policy`'s create.
 
     `pin-only` is not drift: moving a pin is the re-pin procedure in docs/releasing.md, so
     it does not reach `_exit_code`.
@@ -725,8 +726,10 @@ def _reconcile_shim(ctx):
             "move every engine ref in one commit with scripts/repin (docs/releasing.md)",
         )
     elif "<engine-sha>" in current:
+        ctx["shim_differs"] = True
         report("differs", filename, "the published fence, never pinned: delete it and run again")
     else:
+        ctx["shim_differs"] = True
         report(
             "differs",
             filename,
@@ -975,8 +978,9 @@ def _settle_encryption_key(found, held, reason):
 
 def _reconcile_gitignore(ctx):
     """Append each `GITIGNORE_PATTERNS` line the checkout's `.gitignore` lacks, creating the
-    file when absent. A pattern whose `!<pattern>` line is present is the consumer's and is
-    skipped. Existing bytes are never rewritten; a symlink or other non-regular file is refused,
+    file when absent. A pattern that a `!` line names as its last path component
+    (`!plan.json`, `!/plan.json`, `!testdata/plan.json`) is the consumer's and is skipped.
+    Existing bytes are never rewritten; a symlink or other non-regular file is refused,
     since git does not read it.
 
     Appended lines take CRLF when the file already holds one, else LF. A failed read or append
@@ -995,7 +999,12 @@ def _reconcile_gitignore(ctx):
         old = path.read_bytes() if path.exists() else b""
         lines = {line.removesuffix(b"\r") for line in old.split(b"\n")}
         missing = [p for p in GITIGNORE_PATTERNS if p.encode() not in lines]
-        negated = [p for p in missing if b"!" + p.encode() in lines]
+        negations = [line[1:] for line in lines if line.startswith(b"!")]
+        negated = [
+            p
+            for p in missing
+            if any(n == p.encode() or n.endswith(b"/" + p.encode()) for n in negations)
+        ]
         added = [p for p in missing if p not in negated]
         if added and not _DRY:
             eol = b"\r\n" if b"\r\n" in old else b"\n"
@@ -1042,6 +1051,8 @@ EVENT_POLICY_ITEM = "a repository Actions event policy allows shipmate's events 
 NO_POLICY_LINE = f"No active policy restricts the events of `{SHIPMATE_WORKFLOW}`."
 NO_POLICY_ROW = ("todo", EVENT_POLICY_ITEM, [NO_POLICY_LINE])
 EVENT_POLICY_NAME = "Allow shipmate events"
+#: The enforcement values a policy is judged under; another (`evaluate`) is `cannot check`.
+JUDGED_ENFORCEMENT = ("active", "disabled")
 EVENT_POLICY_BODY = {
     "name": EVENT_POLICY_NAME,
     "target": "actions",
@@ -1084,8 +1095,9 @@ def _strings(value):
 
 
 def _well_formed_policy(policy):
-    """True when `policy` holds every field `_policy_gap` reads in the shape it reads them."""
-    if not isinstance(policy, dict) or not isinstance(policy.get("enforcement"), str):
+    """True when `policy` holds every field `_policy_gap` reads in the shape it reads them, its
+    `enforcement` one of `JUDGED_ENFORCEMENT`."""
+    if not isinstance(policy, dict) or policy.get("enforcement") not in JUDGED_ENFORCEMENT:
         return False
     rules = policy.get("rules")
     if not isinstance(rules, list) or not all(
@@ -1135,10 +1147,10 @@ def _event_policy_item(ctx):
     when at least one repository policy matches (`_policy_gap`) and every match allows every
     event in `SHIPMATE_EVENTS`; `NO_POLICY_ROW` when none matches; `todo` naming each
     match that lacks an event; `cannot check` on a failed read, a list that is not a mapping
-    with an int `total_count` and a `policies` list of mappings each with a positive int `id` and
-    a string `enforcement` when present, a `total_count` that is not the number of policies
-    returned (one page of 100 is read), or a policy that is malformed or whose reach
-    `_policy_gap` cannot judge.
+    with an int `total_count` and a `policies` list of mappings each with a positive int
+    `id` and an `enforcement`, when present, in `JUDGED_ENFORCEMENT`, a `total_count`
+    that is not the number of policies returned (one page of 100 is read), or a policy that
+    is malformed or whose reach `_policy_gap` cannot judge.
     """
     item = EVENT_POLICY_ITEM
     if ctx["is_private"]:
@@ -1175,13 +1187,13 @@ def _event_policy_item(ctx):
 
 
 def _listed_policy(entry):
-    """True when a listed policy is a mapping with a positive int `id` and, when present, a
-    string `enforcement`: the fields `_policy_gaps` reads from the list."""
+    """True when a listed policy is a mapping with a positive int `id` and, when present, an
+    `enforcement` in `JUDGED_ENFORCEMENT`: the fields `_policy_gaps` reads from the list."""
     return (
         isinstance(entry, dict)
         and type(entry.get("id")) is int
         and entry["id"] > 0
-        and isinstance(entry.get("enforcement", ""), str)
+        and entry.get("enforcement", "active") in JUDGED_ENFORCEMENT
     )
 
 
@@ -1191,9 +1203,10 @@ def _reconcile_event_policy(ctx):
     read back by its id equals the fields sent. Every other checklist outcome is left in
     `ctx["event_policy_row"]` for `_checklist`. It never edits a policy.
 
-    A listed policy of that name is `differs`. A refused or timed-out POST (it may have
-    landed), an answer without a positive integer id, or a failed or different read-back is
-    `cannot check`, never exit 1.
+    A `shipmate.yml` that `_reconcile_shim` found `differs` holds the create back as a
+    `todo` line, in a dry run too. A listed policy of that name is `differs`. A refused or
+    timed-out POST (it may have landed), an answer without a positive integer id, or a
+    failed or different read-back is `cannot check`, never exit 1.
     """
     row, entries = _event_policy_item(ctx)
     ctx["event_policy_row"] = None
@@ -1221,6 +1234,15 @@ def _reconcile_event_policy(ctx):
             f"a policy named {EVENT_POLICY_NAME} exists but does not allow shipmate's events for "
             f"{SHIPMATE_WORKFLOW} (disabled, or another path or events). Fix or delete it in "
             "Settings > Actions > Policies, then run again",
+        )
+        return
+    if ctx["shim_differs"]:
+        report(
+            "todo",
+            subject,
+            f"not created, because {SHIPMATE_WORKFLOW} differs from the published fence and the "
+            f"policy would let its events run. Reconcile the file, then run again, or create the "
+            f"policy by hand {how}",
         )
         return
     if _DRY:
@@ -1861,6 +1883,7 @@ def main(argv=None):
         "in_organization": in_organization,
         # Read before the first write: a token without Contents read answers 403 here.
         "shim_on_default": _shim_on_default(repo, default_branch),
+        "shim_differs": False,
         "apply_envs": {},
         "review_count": 0,
         "code_owner_review": False,
