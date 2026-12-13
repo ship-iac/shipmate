@@ -682,24 +682,25 @@ def stack_slug(stack):
 OUTPUT_CAP = 500_000
 
 
-def selected_stage(raw, key, stage):
+def selected_stage(raw, key, stage, *, subject="cell"):
     """The stage map `raw` parses to when `key` is empty, else `{key: map[key]}`. The one parse
     and narrowing for a stage's pre-flight and snapshot.
 
     Refuses, first failure first: `raw` that does not parse; anything but a non-empty JSON object;
     a non-empty `stage`, the calling stage, that the map lacks or whose list is empty; a `key` the
-    map lacks. Stages other than `stage` may be empty."""
+    map lacks. Stages other than `stage` may be empty. `subject` names what the parse and empty-map
+    refusals say could not be checked."""
     try:
         waves = json.loads(raw)
     except ValueError as exc:
         raise SystemExit(
-            f"::error::the wave matrices did not parse as JSON ({exc}), so no cell could be "
+            f"::error::the wave matrices did not parse as JSON ({exc}), so no {subject} could be "
             "checked; refusing to apply."
         ) from exc
     if not (isinstance(waves, dict) and waves):
         raise SystemExit(
-            "::error::the wave matrices hold no stage, so no cell could be checked; this is a "
-            "malformed hand-off rather than an empty run; refusing to apply."
+            f"::error::the wave matrices hold no stage, so no {subject} could be checked; this is "
+            "a malformed hand-off rather than an empty run; refusing to apply."
         )
     if stage and not waves.get(stage):
         raise SystemExit(

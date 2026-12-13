@@ -81,7 +81,7 @@ def selected_bindings():
     if raw_bindings:
         return given_bindings(raw_bindings)
     key, stage = os.environ.get("SHIPMATE_STAGE_KEY", ""), os.environ.get("SHIPMATE_STAGE", "")
-    return required_bindings(selected_stage(raw_waves, key, stage))
+    return required_bindings(selected_stage(raw_waves, key, stage, subject="environment"))
 
 
 def existing_names(listing):
