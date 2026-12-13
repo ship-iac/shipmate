@@ -1839,7 +1839,8 @@ connection, a truncated body) may have started a run, since GitHub can start
 one and still answer 502, so it gets up to two more attempts. Before each retry
 `scripts/dispatch-body` lists `shipmate.yml`'s runs; what stops the retry
 depends on the dispatch. An attempt whose `gh` call did not answer within 120 s
-has its run looked for the same way at once and is never sent again:
+is never sent again; a comment's dispatch and a comment-less `plan` have their
+run looked for the same way at once:
 
 - A comment's dispatch and a comment-less `plan` stop at a `workflow_dispatch`
   run whose `actor` is the App's `<slug>[bot]` and whose title (§Check names)
@@ -1855,7 +1856,10 @@ has its run looked for the same way at once and is never sent again:
   after five seconds before its first attempt, whatever its title, since nothing
   marks such a run as this dispatch's. A concurrent dispatch of another command
   landing in that window stops the retry too; a wrong stop costs a comment, a
-  wrong retry a double start.
+  wrong retry a double start. A timed-out `auto` dispatch looks for no run and
+  ends undetermined: its window reaches back to five seconds before the first
+  attempt, more than the whole 120 s, so another dispatch's run would read as
+  its own.
 
 A failed comment dispatch posts one of three replies:
 
@@ -3286,7 +3290,8 @@ a failed dispatch. The dispatch retries under the `auto` rule
 (§Comment-ops); one that may have started a run warns and
 posts ``auto apply may have started: the dispatch answered with an error; check
 the Actions tab before commenting `shipmate apply` `` instead, a `⚪` notice
-when the listing found a run and `🔴 failed:` when the outcome is undetermined.
+when the listing found a run and `🔴 failed:` when the outcome is undetermined,
+which a timed-out dispatch always is.
 A run that cannot
 decide (`detect`'s `auto_envs` output missing or malformed, a cell summary
 unparseable) warns and posts no reply. Neither changes the gate.

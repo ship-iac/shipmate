@@ -1,15 +1,14 @@
-"""Each pre-merge apply cell runs the pre-apply check, read-only and on every attempt: its pull
-request still holds the cell's lock and is open at the applied head, the base tip is the one
-detect read, the cell's newest plan record still names the stage row's plan run and digest,
-and, under the auto form, the plan run detect bound is still the head's newest autoplan. A stage
-can wait hours on an environment approval, and "Re-run failed jobs" re-runs a failed stage
-without its `detect` and `lock` jobs. The check follows only the App-key refusal in `cell.yml`'s
-`apply`, before the cloud credentials. The merge deploy passes the merged pull request (empty on
-a push) with `deploy` true and the job's check run id, and the check then refuses only a lock
-another pull request holds or, on a re-run, a cell an earlier attempt may have applied without
-saving its state. Its failure skips every step but apply-cell, which runs only to refuse, so the
-cell reports a blocked reason: the check's own refusal. The reads use the `apply` job's
-GITHUB_TOKEN.
+"""Each pre-merge apply cell runs the pre-apply check, read-only, on every apply and every attempt:
+its pull request still holds the cell's lock and is open at the applied head, the base tip is the
+one detect read, the cell's newest plan record still names the stage row's plan run and digest, and,
+under the auto form, the plan run detect bound is still the head's newest autoplan. A stage can wait
+hours on an environment approval, and "Re-run failed jobs" re-runs a failed stage without its
+`detect` and `lock` jobs. The check follows only the App-key refusal in `cell.yml`'s `apply`, before
+the cloud credentials. The merge deploy passes the merged pull request (empty on a push) with
+`deploy` true and the job's check run id, and the check then refuses only a lock another pull
+request holds or, on a re-run, a cell an earlier attempt may have applied without saving its state.
+Its failure skips every step but apply-cell, which runs only to refuse, so the cell reports a
+blocked reason: the check's own refusal. The reads use the `apply` job's GITHUB_TOKEN.
 
 Whole parsed values against hand-written constants: the check's step, the cell steps that read
 its outcome, the cell's and `stage.yml`'s `cell` job's permissions, apply-cell's refusing step and
@@ -43,7 +42,6 @@ VERIFY_STEP = {
 WAVE_VERIFY = {
     "name": "Pre-apply check",
     "id": "pre-apply",
-    "if": "${{ inputs.pr_number != '' || inputs.deploy }}",
     "uses": "$/actions/pre-apply",
     "with": {
         "pr-number": "${{ inputs.pr_number }}",
@@ -82,9 +80,10 @@ PERMISSIONS = {
 
 
 def test_the_cell_checks_first_and_refuses_through_apply_cell():
-    """Mutations: drop `|| inputs.deploy` from the `if:` (deploy waves run no check); add
-    `&& github.run_attempt > 1` (first attempts skip the check); invert to
-    `inputs.pr_number == ''`; drop `deploy:` from `with:` (deploy cells run the pull request
+    """Mutations: restore `if: ${{ inputs.pr_number != '' || inputs.deploy }}` (an empty-number
+    command skips the check and reaches checkout, setup and the credentials step before
+    apply-cell refuses); add `if: ${{ github.run_attempt > 1 }}` (first attempts skip the
+    check); drop `deploy:` from `with:` (deploy cells run the pull request
     check); move the step after the credentials step; pass
     `inputs.provenance_run` as `base-sha`; drop `plan-run-id` from `with:` (every pre-merge
     cell refuses as missing its plan run); drop `job-id` from `with:` (every re-run deploy cell
@@ -159,9 +158,10 @@ def test_pre_apply_exposes_the_checks_refusal():
     )
 
 
-def test_apply_cell_refuses_unless_the_pre_apply_check_passed_or_was_skipped():
-    """Mutations: refuse only on `failure` (an empty, dropped input proceeds); drop
-    `exit 1`; let `cancelled` through."""
+def test_apply_cell_refuses_unless_the_pre_apply_check_passed():
+    """The whole condition refuses `skipped`, `cancelled`, `failure` and an empty value.
+    Mutations: accept `skipped` again (`&& [ "$OUTCOME" != skipped ]`); refuse only on
+    `failure` (`= failure`: an empty, dropped input proceeds); drop `exit 1`."""
     assert step_by("apply-cell", id="pre-apply") == {
         "name": "Refuse a cell whose pre-apply check did not pass",
         "id": "pre-apply",
@@ -172,7 +172,7 @@ def test_apply_cell_refuses_unless_the_pre_apply_check_passed_or_was_skipped():
             "OUTCOME": "${{ inputs.pre-apply-outcome }}",
         },
         "run": (
-            'if [ "$OUTCOME" != success ] && [ "$OUTCOME" != skipped ]; then\n'
+            'if [ "$OUTCOME" != success ]; then\n'
             '  echo "::error::apply aborted for $ENV/$STACK: the pre-apply check did not pass '
             "(outcome: '$OUTCOME'); the job's Pre-apply check step names why\"\n"
             "  exit 1\n"
