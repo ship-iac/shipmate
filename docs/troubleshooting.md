@@ -1448,14 +1448,18 @@ stacks <sha> changed by hand ``.
     unless GitHub changes it. Apply the stacks `<sha>` changed by hand, outside
     shipmate. Once you have confirmed which pull request merged `<sha>` and its
     reviewed change is applied with its state saved, complete each of its
-    pending apply checks with the shipmate App's token, as steps 3 and 4 of
+    pending apply checks with the shipmate App's token, as steps 1, 3 and 4 of
     [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
-    do (`-f status=completed -f conclusion=success`). Once you know which pull
+    do: wait until no shipmate run of the repository is unfinished, then
+    complete each check (`-f status=completed -f conclusion=success`). Once you know which pull
     request merged `<sha>`, its cell locks stay as
     [A cell stays locked after its pull request closed](#a-cell-stays-locked-after-its-pull-request-closed)
     says of a merged pull request whose apply check is still pending on its
     head: 'The lock stays until the merge deploy applies the cell; a failed
-    deploy keeps it.'
+    deploy keeps it.' This deploy never applies the cell, so those locks
+    release as that section closes: `shipmate unlock <env> --evict` from a
+    pull request that changes the cell and still has to apply it releases a
+    lock once its holder's runs have ended.
   - For every other cause: Re-run the deploy; a transient read succeeds. When
     the same cause repeats on a re-run, follow the remedy of §`<sha> is the
     merge commit of more than one pull request ...` above.
