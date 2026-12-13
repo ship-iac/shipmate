@@ -2,13 +2,13 @@
 every `§` cite naming either page, names a heading of that page.
 
 Pinned: each `<page>.md#<anchor>` link in `SOURCES` and each in-page `](#anchor)` link of
-either page names an anchor of that page; each `<page>.md §<heading>` cite in `SOURCES`
-starts with a whole heading of that page, or quotes one exactly; no heading of either page
-begins another, so a cite resolves to one heading.
+either page names an anchor of that page, a Markdown link's path resolving to that page; each
+`<page>.md §<heading>` cite in `SOURCES` starts with a whole heading of that page, or quotes one
+exactly; no heading of either page begins another, so a cite resolves to one heading.
 
 Threat model: accidental regression -- a heading renamed, moved or reworded while a cite to it
-stays. A link to a missing anchor still opens the page, at its top, and a cite is prose, so
-nothing else fails.
+stays, or a link's path changed so it no longer reaches its page. A link to a missing anchor
+still opens the page, at its top, and a cite is prose, so nothing else fails.
 
 Out of reach: a page cite with no `§` and no anchor; a bare in-page `§X` cite; the second cite
 of a `§A → §B` chain; an unquoted cite extending a surviving heading, which resolves to it
@@ -74,7 +74,9 @@ def _rel(path):
 
 def _links():
     """(source, page, fragment) for every link to either page; a Markdown destination is
-    parsed whole, so a malformed fragment does not resolve through its valid prefix."""
+    parsed whole, so a malformed fragment does not resolve through its valid prefix. Its path
+    resolves against the source file, and one that names a page's file but reaches another
+    path keeps the whole destination as its page, which names no page."""
     links = set()
     for path in SOURCES:
         text = path.read_text(encoding="utf-8")
@@ -83,8 +85,9 @@ def _links():
             continue
         for dest in MD_LINK.findall(text):
             target, _, frag = dest.partition("#")
-            page = target.rpartition("/")[2] or (path.name if path in PAGES.values() else "")
-            if frag and page in PAGES:
+            resolved = (path.parent / target).resolve() if target else path.resolve()
+            if frag and resolved.name in PAGES:
+                page = resolved.name if resolved == PAGES[resolved.name].resolve() else dest
                 links.add((_rel(path), page, frag))
     return links
 
@@ -122,9 +125,10 @@ def test_every_anchor_link_names_a_heading():
     `setup-reference.md`, which `troubleshooting.md` and `scripts/onboard` link; append `.x`,
     and separately `'x`, to the fragment of a `troubleshooting.md` link to it; rename
     `## Untagged stacks and declared environments`, which §Arriving from another TACO links
-    in-page."""
+    in-page; prefix `docs/` to the path of a `troubleshooting.md` link to the event-policy
+    heading, which resolves to `docs/docs/setup-reference.md`."""
     anchors = {page: _anchors(path.read_text(encoding="utf-8")) for page, path in PAGES.items()}
-    assert {link for link in _links() if link[2] not in anchors[link[1]]} == set()
+    assert {link for link in _links() if link[2] not in anchors.get(link[1], ())} == set()
 
 
 def test_every_section_cite_names_a_heading():
