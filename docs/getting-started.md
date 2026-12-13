@@ -45,8 +45,9 @@ does with that wiring.
   shipmate's events.** From 2026-12-02 GitHub blocks `pull_request_target` in a
   public repository without one. `scripts/onboard` creates it only after
   conclusive reads show no policy restricting `shipmate.yml`'s events and no
-  policy named `Allow shipmate events`, and while this run does not report
-  `shipmate.yml` as `differs`; otherwise it reports; §Allow shipmate's
+  policy named `Allow shipmate events`, and once the default branch holds
+  `shipmate.yml` equal to the fence, pins aside, so a first run reports it as a
+  `todo` until the setup pull request merges; otherwise it reports; §Allow shipmate's
   events on a public repository has the settings.
 - **Remote state you control, or a local backend materialized in the working
   tree.** AWS S3 is what [`aws.md`](aws.md) covers.
@@ -55,8 +56,9 @@ does with that wiring.
   `cell.json`, `.terraform/`, and a local backend's state path. Left
   untracked, they show up as something to commit, and a `terramate run` of
   your own that omits `--no-recursive` refuses on them (`git-untracked`).
-  `scripts/onboard` appends each of these patterns the file lacks, except one a
-  `!` line negates; add the state path yourself.
+  `scripts/onboard` appends each of these patterns the file lacks; a file holding
+  any `!` line gets nothing appended, and the missing patterns come back as a
+  `todo` to place yourself. Add the state path yourself.
   [`../CONTRACT.md`](../CONTRACT.md) §Terramate safeguards states the rule.
 - **Each stack's `.terraform.lock.hcl` committed.** It pins provider versions,
   and without it every cell downloads its providers. Write it with `tofu init -backend=false`,
@@ -178,11 +180,13 @@ It writes:
 - `SHIPMATE_ENCRYPTION_KEY` as a repository secret, a random 32-byte value in
   base64, when no repository variable and no repository, organization or
   environment secret of that name exists (no copy is kept: §The workflow file);
-- the patterns of §Before you start that `.gitignore` lacks, appended;
+- the patterns of §Before you start that `.gitignore` lacks, appended, unless
+  it holds a `!` line;
 - on a public repository, the Actions event policy `Allow shipmate events`
   (§Allow shipmate's events on a public repository), only after conclusive reads
-  show none restricting `shipmate.yml`'s events and the name free, and while
-  `shipmate.yml` is not `differs`, read back after the create;
+  show none restricting `shipmate.yml`'s events and the name free, and once
+  the default branch holds
+  `shipmate.yml` equal to the fence, pins aside, read back after the create;
 - `.github/workflows/shipmate.yml`, rendered from the fence on this page and
   pinned to the engine checkout's release.
 
@@ -686,8 +690,8 @@ gets no plan, comment or gate status).
 
 `scripts/onboard` creates this policy, named `Allow shipmate events`, only after
 conclusive reads show no policy restricting `shipmate.yml`'s events and no
-policy named `Allow shipmate events`, and while this run does not report `shipmate.yml` as `differs`, because the policy lets that
-file's events run; otherwise it reports. By hand, in
+policy named `Allow shipmate events`, and once the default branch holds `shipmate.yml` equal to the fence, pins aside, because the policy lets the
+default branch's copy run on those events; otherwise it reports. By hand, in
 Settings → Actions → Policies:
 
 - target the workflow path `.github/workflows/shipmate.yml`, and exclude none;

@@ -181,7 +181,7 @@ def ctx(**over):
         "is_private": False,
         "in_organization": True,
         "shim_on_default": False,
-        "shim_differs": False,
+        "default_shim": None,
         "engine_secrets": set(),
         "repo_secrets": set(),
         "table": None,
@@ -476,7 +476,7 @@ def test_a_branch_with_a_slash_is_accepted_and_quoted_in_every_api_path(monkeypa
     or a query value must be escaped; GitHub decodes both spellings.
 
     Mutations: drop `safe=""` from the `_gate_entry` quote; drop it from the
-    `_shim_on_default` quote.
+    `_default_shim` quote.
     """
     _facts_with_branch(monkeypatch, "release/1.x")
     assert onboard._repo_facts() == ("o/r", "release/1.x", False, None)
@@ -485,7 +485,7 @@ def test_a_branch_with_a_slash_is_accepted_and_quoted_in_every_api_path(monkeypa
     fake = make_gh({rules: [], shim: {"type": "file"}})
     monkeypatch.setattr(onboard, "_run", fake)
     assert onboard._gate_entry(ctx(default_branch="release/1.x")) == (None, None, 0, False)
-    assert onboard._shim_on_default("o/r", "release/1.x") is True
+    assert onboard._default_shim("o/r", "release/1.x") == {"type": "file"}
     assert fake.calls == [["gh", "api", rules], ["gh", "api", shim]]
 
 
@@ -628,7 +628,7 @@ def test_main_calls_every_stage_in_order():
         "_variables()",
         "_refuse_diverging_app_id(args.app_id, variables)",
         "_resolve_shared(root, repo, variables)",
-        "_shim_on_default(repo, default_branch)",
+        "_default_shim(repo, default_branch)",
         "_engine_secrets(repo)",
         "_repo_secrets()",
         "_refuse_missing_key(ctx)",
@@ -1206,7 +1206,7 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
     onboard._reconcile_shim(ctx(root=tmp_path, engine=ENGINE))
     onboard._reconcile_encryption_key(ctx())
     onboard._reconcile_gitignore(ctx(root=tmp_path))
-    onboard._reconcile_event_policy(ctx())
+    onboard._reconcile_event_policy(ctx(engine=ENGINE, default_shim=ON_DEFAULT))
     onboard._checklist(ctx(root=tmp_path))
     assert list(tmp_path.iterdir()) == []
     assert fake.calls == [
@@ -1794,59 +1794,36 @@ def test_an_unreadable_gitignore_fails_with_a_reason(monkeypatch, tmp_path):
     assert onboard.REPORT == []
 
 
+PATTERN_LINES = (
+    b"*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\nplan.json\ncell.json\n.terraform/\n"
+)
+
+
 @pytest.mark.parametrize(
-    ("old", "new", "verdict"),
+    ("old", "verdict"),
     [
-        (
-            b"!plan.json\n",
-            (
-                b"!plan.json\n*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\ncell.json\n"
-                b".terraform/\n"
-            ),
-            (
-                "appended",
-                ".gitignore",
-                (
-                    "*.otplan, fingerprint.txt, planned-head.txt, plan.txt, cell.json, "
-                    ".terraform/; plan.json negated there, not appended"
-                ),
-            ),
-        ),
-        (
-            (
-                b"*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\n!plan.json\ncell.json\n"
-                b".terraform/\n"
-            ),
-            None,
-            ("ok", ".gitignore", "plan.json negated there, not appended"),
-        ),
         (
             b"!testdata/plan.json\n",
             (
-                b"!testdata/plan.json\n*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\n"
-                b"cell.json\n.terraform/\n"
-            ),
-            (
-                "appended",
+                "todo",
                 ".gitignore",
                 (
-                    "*.otplan, fingerprint.txt, planned-head.txt, plan.txt, cell.json, "
-                    ".terraform/; plan.json negated there, not appended"
+                    "your .gitignore has ! exceptions; add these where they fit: *.otplan, "
+                    "fingerprint.txt, planned-head.txt, plan.txt, plan.json, cell.json, .terraform/"
                 ),
             ),
         ),
+        (b"!keep.txt\n" + PATTERN_LINES, ("ok", ".gitignore", "")),
     ],
-    ids=["appended", "ok", "path-specific"],
+    ids=["todo", "ok"],
 )
-def test_a_negated_pattern_is_left_out(tmp_path, old, new, verdict):
-    """A `!` line naming `plan.json` as its last path component is the consumer's decision:
-    `plan.json` is not appended, and the detail names it. Appending it after
-    `!testdata/plan.json` would ignore that file again.
+def test_a_gitignore_with_exceptions_gets_nothing_appended(tmp_path, old, verdict):
+    """A pattern appended after a `!` line can re-ignore what that line un-ignores, so a file
+    holding any `!` line is left byte-identical and the missing patterns are listed instead.
 
-    Mutations, each proven: ignore `!` lines, so `plan.json` is appended; match the exact
-    `!plan.json` line only, so the path-specific case appends it.
+    Mutation: append the missing patterns anyway.
     """
-    assert gitignore_run(tmp_path, old) == (new or old)
+    assert gitignore_run(tmp_path, old) == old
     assert [verdict] == onboard.REPORT
 
 
@@ -2909,7 +2886,8 @@ def test_the_checklist_of_a_fresh_repository_in_a_dry_run(monkeypatch, tmp_path,
 
     The checkout holds no `.github/workflows/`, so the drift sweeps item asks for a file.
 
-    The event policy the run would create is reported, not listed.
+    `shipmate.yml` is not on the default branch yet, so the event policy is a `todo` line,
+    not a create, and not listed.
 
     Mutations: delete `_drift_sweeps_item` from `_checklist`; append a `gate ruleset` todo item
     to it; revert `_adoption_item`'s closing two lines to the bare
@@ -2917,7 +2895,7 @@ def test_the_checklist_of_a_fresh_repository_in_a_dry_run(monkeypatch, tmp_path,
     """
     _fake, exit_ = run_main(monkeypatch, tmp_path, {}, ["--dry-run"])
     assert exit_.code == 0
-    assert ("would create", "Actions event policy", "Allow shipmate events") in onboard.REPORT
+    assert _held_back(".github/workflows/shipmate.yml is not on main") in onboard.REPORT
     assert checklist_of(capsys.readouterr().out) == FRESH_CHECKLIST
 
 
@@ -3831,10 +3809,11 @@ def _policy_routes(*policies):
 
 
 def _reconcile_policy(monkeypatch, routes, **over):
-    """`_reconcile_event_policy` over `routes`, returning its ctx and the fake."""
+    """`_reconcile_event_policy` over `routes`, with the published fence on the default branch
+    unless `over` says otherwise, returning its ctx and the fake."""
     fake = make_gh(routes)
     monkeypatch.setattr(onboard, "_run", fake)
-    run_ctx = ctx(**over)
+    run_ctx = ctx(**{"engine": ENGINE, "default_shim": ON_DEFAULT, **over})
     onboard._reconcile_event_policy(run_ctx)
     return run_ctx, fake
 
@@ -3869,6 +3848,7 @@ def test_a_policy_lacking_events_is_left_to_the_checklist(monkeypatch):
 
 NO_LIST = [f"`{POLICY_LIST}` answered no readable policy list."]
 MALFORMED = [f"`{POLICIES}/12890` answered a malformed policy."]
+UNJUDGED = "a policy has enforcement 'evaluate', which onboard does not judge."
 OTHER_PATH = _policy(id=7, name="ci", conditions=_paths([".github/workflows/ci.yml"]))
 NO_RULES = {k: v for k, v in SAMPLE_POLICY.items() if k != "rules"}
 
@@ -3947,13 +3927,16 @@ NO_RULES = {k: v for k, v in SAMPLE_POLICY.items() if k != "rules"}
             ),
             MALFORMED,
         ),
-        (_policy_routes(_policy(enforcement="evaluate")), NO_LIST),
+        (
+            _policy_routes(_policy(enforcement="evaluate")),
+            [f"`{POLICY_LIST}`: {UNJUDGED}"],
+        ),
         (
             {
                 POLICY_LIST: {"total_count": 1, "policies": [{"id": 12890, "name": "x"}]},
                 f"{POLICIES}/12890": _policy(enforcement="evaluate"),
             },
-            MALFORMED,
+            [f"`{POLICIES}/12890`: {UNJUDGED}"],
         ),
     ],
     ids=[
@@ -4107,30 +4090,88 @@ def test_an_unconfirmed_create_cannot_be_checked(monkeypatch, sleeps, post, back
     assert onboard._exit_code() == 0
 
 
-@pytest.mark.parametrize("dry", [False, True], ids=["real", "dry-run"])
-def test_a_differing_workflow_file_holds_the_policy_create_back(monkeypatch, tmp_path, dry):
-    """The policy lets `shipmate.yml`'s events run, so a file this run found `differs` gets
-    the manual step instead of a create, in a dry run too; the exit code stays the file's.
+def _contents(text):
+    """A contents API answer for a file holding `text`."""
+    return {
+        "type": "file",
+        "encoding": "base64",
+        "content": base64.b64encode(text.encode()).decode(),
+    }
 
-    Mutations, each proven: drop the `shim_differs` gate in `_reconcile_event_policy`; drop
-    the `ctx["shim_differs"] = True` in `_reconcile_shim`'s differs-beyond-its-pin branch."""
-    workflows = tmp_path / ".github" / "workflows"
-    workflows.mkdir(parents=True)
-    (workflows / "shipmate.yml").write_text("name: other\n", encoding="utf-8", newline="\n")
-    fake, exit_ = run_main(monkeypatch, tmp_path, {}, ["--dry-run"] if dry else [])
-    assert POLICY_POST_ARGV not in fake.calls
-    assert [r for r in onboard.REPORT if r[1] == SUBJECT] == [
+
+#: The published fence as the default branch would hold it, at this run's pin and at another.
+ON_DEFAULT = _contents(onboard._render(PAGE, "a" * 40, "v0.26.0", "main"))
+OLD_PIN_ON_DEFAULT = _contents(onboard._render(PAGE, "b" * 40, "v0.25.0", "main"))
+
+
+def _held_back(reason):
+    return (
+        "todo",
+        SUBJECT,
         (
-            "todo",
-            SUBJECT,
-            (
-                "not created, because .github/workflows/shipmate.yml differs from the published "
-                "fence and the policy would let its events run. Reconcile the file, then run "
-                f"again, or create the policy by hand {HOW}"
-            ),
-        )
+            f"not created, because {reason}, and the policy lets that file's events run. Create "
+            f"it by hand {HOW}, or run onboard again once shipmate.yml matching the fence is on "
+            "main"
+        ),
+    )
+
+
+ON_MAIN = ".github/workflows/shipmate.yml on main"
+
+
+@pytest.mark.parametrize("dry", [False, True], ids=["real", "dry-run"])
+@pytest.mark.parametrize(
+    ("default_shim", "line"),
+    [
+        (None, _held_back(".github/workflows/shipmate.yml is not on main")),
+        (_contents("name: other\n"), _held_back(f"{ON_MAIN} differs from the published fence")),
+        (
+            {"type": "file", "encoding": "none", "content": ""},
+            _held_back(f"{ON_MAIN} could not be read"),
+        ),
+        ({**ON_DEFAULT, "content": "////"}, _held_back(f"{ON_MAIN} could not be read")),
+        ({"type": "dir"}, _held_back(f"{ON_MAIN} could not be read")),
+    ],
+    ids=["absent", "different", "too-large", "not-utf8", "not-a-file"],
+)
+def test_the_policy_waits_for_the_published_file_on_the_default_branch(
+    monkeypatch, default_shim, line, dry
+):
+    """The policy lets the default branch's `shipmate.yml` events run, so a copy there that is
+    absent, unreadable or not the fence gets the manual step instead of a create, in a dry run
+    too, with exit 0.
+
+    Mutation: drop the `_default_shim_gap` gate in `_reconcile_event_policy`."""
+    monkeypatch.setattr(onboard, "_DRY", dry)
+    _run_ctx, fake = _reconcile_policy(monkeypatch, NO_POLICIES, default_shim=default_shim)
+    assert _posts(fake) == []
+    assert [line] == onboard.REPORT
+    assert onboard._exit_code() == 0
+
+
+@pytest.mark.parametrize(
+    "default_shim", [ON_DEFAULT, OLD_PIN_ON_DEFAULT], ids=["pinned", "old-pin"]
+)
+def test_the_published_file_on_the_default_branch_lets_the_policy_be_created(
+    monkeypatch, default_shim
+):
+    """A default-branch copy equal to the fence, pins aside, is the file `_reconcile_shim`
+    calls `ok` or `pin-only`.
+
+    Mutation: compare without `_depin`, so the old-pin copy is held back."""
+    routes = {**NO_POLICIES, POLICY_POST: CREATED, CREATED_PATH: CREATED}
+    _run_ctx, fake = _reconcile_policy(monkeypatch, routes, default_shim=default_shim)
+    assert _posts(fake) == [POLICY_POST_ARGV]
+    assert onboard.REPORT == [("created", SUBJECT, "Allow shipmate events (id 31565), read back")]
+
+
+def test_main_hands_the_default_branch_file_to_the_policy(monkeypatch, tmp_path):
+    """Mutation: store None as `ctx["default_shim"]` in `main`, so the run holds back."""
+    routes = {REMOTE_SHIM: ON_DEFAULT}
+    run_main(monkeypatch, tmp_path, routes, [])
+    assert [r for r in onboard.REPORT if r[1] == SUBJECT] == [
+        ("created", SUBJECT, "Allow shipmate events (id 31565), read back")
     ]
-    assert exit_.code == 2
 
 
 def test_a_private_repository_reports_its_policy_ok(monkeypatch):

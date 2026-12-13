@@ -334,11 +334,11 @@ The verbs:
 | `ok` | already as shipmate needs it; nothing was written. |
 | `create` / `update` / `set` / `delete` | the write it just performed. |
 | `created` | the workflow file it just wrote to `.github/workflows/`, or the Actions event policy it created and read back. |
-| `appended` | the shipmate patterns it just appended to `.gitignore`, creating the file if absent. A pattern a `!` line negates is named and not appended. |
+| `appended` | the shipmate patterns it just appended to `.gitignore`, creating the file if absent. A file holding any `!` line gets nothing appended (`todo`). |
 | `deferred` | the gate ruleset is not created yet, because `.github/workflows/shipmate.yml` is not on the remote default branch, or the token cannot read it (a private repository answers 404 for both), and no pull request could produce `shipmate / gate`. Merge the pull request that adds the file, then run the script again. Not drift; it does not affect the exit code. |
 | `pin-only` | the file matches except for the engine pin. Not drift, and it does not affect the exit code — move every engine ref to this engine's release in one commit with `scripts/repin` ([`releasing.md`](releasing.md) § Re-pin a consumer). |
 | `would …` | `--dry-run`: the write that a real run would perform. |
-| `todo` | a step left to you: `SHIPMATE_ENCRYPTION_KEY` held only on environments, which it will not change but cannot confirm, or the Actions event policy it did not create because `shipmate.yml` differs. Not drift; it does not affect the exit code. |
+| `todo` | a step left to you: `SHIPMATE_ENCRYPTION_KEY` held only on environments, which it will not change but cannot confirm; `.gitignore` holding a `!` line, listing the missing patterns to place where they fit; or the Actions event policy it would create while the default branch's `shipmate.yml` is absent, unreadable or not the fence. Not drift; it does not affect the exit code. |
 | `cannot check` | a read it needs failed or was incomplete, or a write could not be confirmed. The detail names the read and the manual step. Not drift; it does not affect the exit code. |
 | `differs` | it found something it will not change on your behalf. Every one exits the run 2. |
 
@@ -390,20 +390,23 @@ each policy the list does not show as disabled, and considers the active
 policies carrying a `restrict_action_events` rule. A policy matches when its
 workflow path `include` names `.github/workflows/shipmate.yml` and its
 `exclude` does not. A private or internal repository is read for nothing and
-reported `ok Actions event policy`. On a public one it reports `ok` when at least one
-policy matches and every match allows every `on:` event of the `shipmate.yml`
-fence. It creates `Allow shipmate events` with the settings in
-[`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository)
-only after conclusive reads show no policy restricting `shipmate.yml`'s events
-and no policy named `Allow shipmate events`, once, and reports `created` after
-reading it back by its id. While this run reports `shipmate.yml` as `differs`
-it creates nothing and prints a `todo Actions event policy` line with the manual
-step, in a dry run too. A policy already holding that name and matching no
-`shipmate.yml` event restriction (disabled, or on another path) is a `differs`
-line; one that matches but lacks an event is the checklist `todo` below. A
-listed policy without a name, or a create it cannot confirm, is
-`cannot check` with the steps. The
-checklist item `a repository Actions event policy allows shipmate's events
+reported `ok Actions event policy`. On a public one:
+
+- `ok Actions event policy` when at least one policy matches and every match
+  allows every `on:` event of the `shipmate.yml` fence, whatever the policy is
+  named.
+- When no policy matches and every read is conclusive: `cannot check` when a
+  listed policy has no name; `differs` when a listed policy is named
+  `Allow shipmate events` (it is disabled, on another path or restricts no
+  event), since names are unique and onboard edits no policy; `todo` with the
+  manual step while the default branch's `shipmate.yml` is absent, unreadable
+  or not the fence (pins aside), in a dry run too; otherwise it creates
+  `Allow shipmate events` with the settings in
+  [`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository)
+  once and reports `created` after reading it back by its id, or `cannot check`
+  with the steps when it cannot confirm the create.
+
+The checklist item `a repository Actions event policy allows shipmate's events
 (public repository)` appears only for the rest:
 
 - `todo` when a match lacks an event, naming the policy and the events, with a
@@ -3472,7 +3475,7 @@ unaffected: it runs on `schedule` and `workflow_dispatch`.
 
 Run `scripts/onboard --app-id <id>`: it creates the policy only after conclusive
 reads show no policy restricting `shipmate.yml`'s events and no policy named
-`Allow shipmate events`, and while this run does not report `shipmate.yml` as `differs`; otherwise it reports what it found (§What
+`Allow shipmate events`, and once the default branch holds `shipmate.yml` equal to the fence, pins aside; otherwise it reports what it found (§What
 `scripts/onboard` reports). Or create it by hand
 ([`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository)). GitHub's
 documentation says such a policy allows the events; shipmate has not yet
