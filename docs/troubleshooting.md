@@ -397,7 +397,8 @@ fence. It creates `Allow shipmate events` with the settings in
 only after conclusive reads show no policy restricting `shipmate.yml`'s events
 and no policy named `Allow shipmate events`, once, and reports `created` after
 reading it back by its id. A policy already holding that name is a `differs`
-line; a create it cannot confirm is `cannot check` with the steps. The
+line; a listed policy without a name, or a create it cannot confirm, is
+`cannot check` with the steps. The
 checklist item `a repository Actions event policy allows shipmate's events
 (public repository)` appears only for the rest:
 

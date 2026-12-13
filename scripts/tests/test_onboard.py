@@ -2903,6 +2903,22 @@ def test_the_checklist_of_a_fresh_repository_in_a_dry_run(monkeypatch, tmp_path,
     assert checklist_of(capsys.readouterr().out) == FRESH_CHECKLIST
 
 
+def test_a_policy_the_run_did_not_create_is_listed(monkeypatch, tmp_path, capsys):
+    """A row the reconciler leaves in `ctx["event_policy_row"]` reaches the printed checklist.
+
+    Mutation: delete the `items.append(ctx["event_policy_row"])` in `_checklist`."""
+    narrow = _policy(rules=[{"type": "restrict_action_events", "parameters": THREE_EVENTS}])
+    routes = {
+        POLICY_LIST: {"total_count": 1, "policies": [_listed(narrow)]},
+        f"{POLICIES}/12890": narrow,
+    }
+    run_main(monkeypatch, tmp_path, routes, ["--dry-run"])
+    assert checklist_items(checklist_of(capsys.readouterr().out))[EVENT_ROW] == (
+        "todo",
+        ["Policy Allow shipmate events does not allow issue_comment.", *EVENT_POLICY_TODO],
+    )
+
+
 def test_the_checklist_of_a_configured_public_repository(monkeypatch, tmp_path, capsys):
     """Driven through `main`, so the reviewer verdict rests on the `dev-eu-apply` read that
     `_reconcile_env` recorded, not on a hand-filled `apply_envs`.
@@ -3883,6 +3899,22 @@ NO_RULES = {k: v for k, v in SAMPLE_POLICY.items() if k != "rules"}
         ({**_policy_routes(SAMPLE_POLICY), f"{POLICIES}/12890": NO_RULES}, MALFORMED),
         ({**_policy_routes(SAMPLE_POLICY), f"{POLICIES}/12890": _policy(rules=[{}])}, MALFORMED),
         ({**_policy_routes(SAMPLE_POLICY), f"{POLICIES}/12890": _policy(rules=[None])}, MALFORMED),
+        (
+            _policy_routes(
+                _policy(conditions={"workflow_path": {"include": ".github/workflows/shipmate.yml"}})
+            ),
+            MALFORMED,
+        ),
+        (
+            _policy_routes(
+                _policy(
+                    rules=[
+                        {"type": "restrict_action_events", "parameters": {"allowed_events": "push"}}
+                    ]
+                )
+            ),
+            MALFORMED,
+        ),
     ],
     ids=[
         "pattern-include",
@@ -3896,6 +3928,8 @@ NO_RULES = {k: v for k, v in SAMPLE_POLICY.items() if k != "rules"}
         "detail-without-rules",
         "empty-rule",
         "null-rule",
+        "string-include",
+        "string-allowed-events",
     ],
 )
 def test_an_unjudgeable_policy_creates_nothing(monkeypatch, routes, lines):
@@ -3904,7 +3938,8 @@ def test_an_unjudgeable_policy_creates_nothing(monkeypatch, routes, lines):
     Mutations, each proven: create whenever the row is not `ok`; restore
     `listed.get("policies") or []`; restore the `total != len(entries)` check alone; drop the
     `id` check; drop the listed-`enforcement` check; drop the rule-shape check (`[{}]` reads
-    as no match and POSTs)."""
+    as no match and POSTs); drop the `allowed_events` list-of-strings check; return `True` for
+    any `conditions` shape (a string `include` reads as a substring match)."""
     run_ctx, fake = _reconcile_policy(monkeypatch, routes)
     assert _posts(fake) == []
     assert onboard.REPORT == []
@@ -4018,7 +4053,7 @@ def test_an_unconfirmed_create_cannot_be_checked(monkeypatch, sleeps, post, back
     Mutations, each proven: map 422 to `differs`; send the POST through `retried` (three
     POSTs on the timeout); catch only `SystemExit`; `isinstance(id, int)`; drop the read-back;
     drop the field comparison."""
-    routes = {**NO_POLICIES, POLICY_POST: post}
+    routes = {**NO_POLICIES, POLICY_POST: post, f"{POLICIES}/True": ABSENT}
     if back is not None:
         routes[CREATED_PATH] = back
     _run_ctx, fake = _reconcile_policy(monkeypatch, routes)

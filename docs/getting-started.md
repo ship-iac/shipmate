@@ -221,8 +221,8 @@ cover the IaC, the workflows, `/.github/shipmate-config.yml` and
 file's `tags` query cannot be read, or a stack carrying two `workload/*` tags or
 two stack paths that slug alike leave no whole tree to cover; an
 Actions-settings item whose read failed; and the event policy item, when a
-policy read fails, the policy list spans more than one page, or a policy names a
-workflow path pattern or no workflow path
+policy read fails, the policy list or a policy is malformed, the policy list spans
+more than one page, or a policy names a workflow path pattern or no workflow path
 ([`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports).
 
 The checklist reads the working tree: stack tags, `.github/shipmate-config.yml` and

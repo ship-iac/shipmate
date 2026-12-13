@@ -20,8 +20,8 @@ Flags:
   --dry-run       report `would <verb>` for every change and run no write.
 
 Exit codes: 0 nothing differs, 2 at least one item differs, 1 a refusal or a
-failed write. A `cannot check` or `todo` line leaves the code as it is. The Actions event
-policy create reports its failure that way instead of exiting 1.
+failed write. A `cannot check` or `todo` line leaves the code as it is. The Actions
+event policy create reports its failure that way instead of exiting 1.
 `argparse` also exits 2 on a usage error, so a wrapper branching on 2 must
 distinguish the two by output, or validate its own arguments first.
 
