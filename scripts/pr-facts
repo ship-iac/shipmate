@@ -153,7 +153,7 @@ def draft_now(repository, number, strict=False):
     if strict:
         raise SystemExit(
             f"::error::could not re-read whether pull request #{number} is still a draft "
-            f"({command_data(one_line(cause))}), so this run cannot tell whether to plan it; "
+            f"({one_line(cause)}), so this run cannot tell whether to plan it; "
             "push again or comment shipmate plan."
         )
     print(

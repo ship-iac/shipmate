@@ -430,15 +430,17 @@ def _fail(path):
         (_api(dict(_PAYLOAD_PR, draft=None)), "draft is None"),
         (_api(dict(_PAYLOAD_PR, draft="false")), "draft is 'false'"),
         (_api({}), "KeyError('draft')"),
+        (_api(dict(_PAYLOAD_PR, draft="100%")), "draft is '100%25'"),
     ],
-    ids=["failed", "null", "string", "missing"],
+    ids=["failed", "null", "string", "missing", "percent"],
 )
 def test_an_unreadable_draft_flag_keeps_the_payload_draft_and_warns(
     monkeypatch, tmp_path, capsys, gh, cause
 ):
     """The fresh read can only turn a skip into a plan: a failed read or a non-bool `draft`
-    keeps the payload's draft, with one warning naming the cause. Mutations: default to
-    `false` on failure; drop the warning."""
+    keeps the payload's draft, with one warning naming the cause, escaped as workflow-command
+    data. Mutations: default to `false` on failure; drop the warning; drop `command_data` from
+    the warning (`percent`)."""
     text, calls = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=gh)
     assert calls == [_PULLS_7]
     assert _facts_out(text)["is_draft"] == "true"
@@ -578,6 +580,46 @@ def test_strict_draft_refuses_an_unreadable_draft_flag_and_emits_nothing(
     )
     assert out.read_text(encoding="utf-8") == ""
     assert capsys.readouterr().err == ""
+
+
+@bash_only
+def test_strict_draft_escapes_its_refusal_once(tmp_path):
+    """Through the script entry: the annotation escapes the cause's `%` once and the `refusal`
+    output keeps it raw. Mutation: pass the cause through `command_data` in the strict refusal
+    (the annotation shows `%2525`)."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_python3_shim(bin_dir)
+    write_stub(bin_dir, "gh", "echo 'HTTP 502: 100% Bad Gateway' >&2\nexit 1")
+    event = tmp_path / "event.json"
+    event.write_text(json.dumps(_DRAFT_PAYLOAD), encoding="utf-8")
+    output = tmp_path / "output"
+    output.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "GITHUB_EVENT_PATH": str(event),
+        "GITHUB_OUTPUT": str(output),
+        "GITHUB_REPOSITORY": "own/repo",
+        "PYTHON3_SHIM_NO_SLEEP": "1",
+        "SHIPMATE_STRICT_DRAFT": "true",
+        "SCRIPT": str(SCRIPTS / "pr-facts"),
+    }
+    proc = run_step(tmp_path, 'python3 "$SCRIPT"', env, timeout=60)
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    errors = [line for line in proc.stderr.splitlines() if line.startswith("::error::")]
+    assert errors == [
+        (
+            "::error::could not re-read whether pull request #7 is still a draft (command failed "
+            "(1): gh api repos/own/repo/pulls/7 | HTTP 502: 100%25 Bad Gateway), so this run "
+            "cannot tell whether to plan it; push again or comment shipmate plan."
+        )
+    ]
+    assert output.read_text(encoding="utf-8") == (
+        "refusal=could not re-read whether pull request #7 is still a draft (command failed "
+        "(1): gh api repos/own/repo/pulls/7 | HTTP 502: 100% Bad Gateway), so this run cannot "
+        "tell whether to plan it; push again or comment shipmate plan.\n"
+    )
 
 
 def test_strict_draft_plans_a_ready_re_read(monkeypatch, tmp_path):
