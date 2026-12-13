@@ -66,13 +66,15 @@ REMEDY = (
 @pytest.fixture
 def one_send(monkeypatch):
     """A clock fixed at 0, the write deadline at 1 s, cleanup's 0.5 s past it, a 0.5 s
-    read-back reserve and a 0.1 s `MIN_SEND`: each chunk is sent once, and one whose refs read
-    back at their source is refused before its first wait (2 s)."""
+    read-back reserve, a 0.1 s `MIN_SEND` and a 0.7 s `DELETE_RESERVE` (above both, below the
+    fence's 1.5 s): each chunk is sent once, and one whose refs read back at their source is
+    refused before its first wait (2 s)."""
     monkeypatch.setattr(_shipmate, "_clock", lambda: 0)
     monkeypatch.setattr(cl, "WRITE_DEADLINE", 1)
     monkeypatch.setattr(cl, "CLEANUP_DEADLINE", 0.5)
     monkeypatch.setattr(cl, "READBACK", 0.5)
     monkeypatch.setattr(cl, "MIN_SEND", 0.1)
+    monkeypatch.setattr(cl, "DELETE_RESERVE", 0.7)
 
 
 @pytest.fixture
@@ -1604,6 +1606,42 @@ def test_an_unreadable_state_after_success_keeps_reentered_locks_and_releases_cr
     assert gh.drained()
 
 
+@pytest.mark.parametrize(
+    ("write", "reads", "sleeps"),
+    [
+        pytest.param(120, [120, 78], [2], id="write-at-its-cap"),
+        pytest.param(0, [120, 120, 73], [2, 5], id="write-at-once"),
+    ],
+)
+def test_a_slow_close_state_read_leaves_the_deletes_their_reserve(clock, write, reads, sleeps):
+    """AUTH re-entered and DNS created, then every state read times out: the reads end at 320,
+    `DELETE_RESERVE` before the cleanup deadline (420), whenever they start, and DNS's delete
+    still gets its 40 s. Mutations: drop the reserve (one shared deadline) -- the delete is not
+    sent and DNS is not released; give the read a fixed 320 s window from its start -- the
+    write-at-its-cap reads run to 420 and DNS is not released."""
+    gh = acquire_gh(AUTH, DNS, held=[(AUTH, OLD, PR)])
+    gh.on(batch(reenter(AUTH_REF, OLD), create(DNS_REF)), APPLIED)
+    gh.on(dels((DNS_REF, NEW)), APPLIED)
+    timed_run, limits = timed(gh, clock, {5: write})
+
+    def run(argv, stdin=None):
+        if argv != PR_STATE_READ:
+            return timed_run(argv, stdin)
+        limit = _shipmate.gh_timeout(argv)
+        limits.append(limit)
+        clock.now += limit
+        raise _shipmate.GhTimeout(f"gh did not answer within {limit} s: gh api graphql")
+
+    with pytest.raises(SystemExit) as exc:
+        cl.acquire(REPO, [AUTH, DNS], PR, ACQ, run=run)
+    assert (limits[6:], clock.sleeps, clock.now) == ([*reads, 40], sleeps, 320)
+    assert exc.value.code == (
+        f"::error::the state of pull request #7 could not be read (gh did not answer within "
+        f"{reads[-1]} s: gh api graphql); the cell locks it re-entered are kept; {DNS_REF} released"
+    )
+    assert (gh.drained(), cl.DELETE_RESERVE) == (True, 100)
+
+
 def _reenter_then_refuse(state):
     """One call re-entering AUTH (OLD) and creating DNS, refused: DNS reads as #12's, AUTH at
     its source. DNS's cleanup delete reads #12's lock and is dropped."""
@@ -1788,6 +1826,7 @@ def test_a_merged_close_deletes_the_creates_before_a_check_read_that_spends_the_
     now = [0]
     monkeypatch.setattr(_shipmate, "_clock", lambda: now[0])
     monkeypatch.setattr(cl, "MIN_SEND", 0)
+    monkeypatch.setattr(cl, "DELETE_RESERVE", 61)
     gh = Gh().on(PR_STATE_READ, MERGED_11).on(REPO_ID_READ, REPO_ID)
     gh.on(dels((EDGE_REF, NEW)), APPLIED)
     gh.on(MERGED_CHECKS, _checks(_apply("stacks/dns", "completed", "success")))
