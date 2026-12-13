@@ -19,9 +19,14 @@ Flags:
                   refuses before its first write.
   --dry-run       report `would <verb>` for every change and run no write.
 
-Exit codes: 0 clean, 2 at least one item differs, 1 a refusal or a failed
-write. `argparse` also exits 2 on a usage error, so a wrapper branching on 2
-must distinguish the two by output, or validate its own arguments first.
+Exit codes: 0 nothing differs, 2 at least one item differs, 1 a refusal or a
+failed write. A `cannot check` or `todo` line leaves the code as it is. The Actions
+event policy create reports its failure that way instead of exiting 1.
+`argparse` also exits 2 on a usage error, so a wrapper branching on 2 must
+distinguish the two by output, or validate its own arguments first.
+
+Run one onboard at a time per repository: two runs between the encryption-key
+reads and `gh secret set` can each set a key, the later one winning.
 
 Environments are derived, never passed in: the union of the repository's own
 Terramate env/* tags and the `environments` entries of the checkout's
@@ -40,6 +45,7 @@ sweep that run refuses. Each is a checklist item; none changes the exit code.
 """
 
 import argparse
+import base64
 import contextlib
 import difflib
 import importlib.util
@@ -51,6 +57,7 @@ import shlex
 import sys
 import textwrap
 import urllib.parse
+from secrets import token_bytes
 
 from _shipmate import (
     APP_ID_VAR,
@@ -77,6 +84,18 @@ dr = _load("doctor")
 GATE = dr.GATE
 REPORT = []
 _DRY = False
+ENCRYPTION_KEY = "SHIPMATE_ENCRYPTION_KEY"
+#: What shipmate writes into a working tree, in the order of docs/getting-started.md §Before you
+#: start. None matches `.terraform.lock.hcl`, which stays tracked.
+GITIGNORE_PATTERNS = (
+    "*.otplan",
+    "fingerprint.txt",
+    "planned-head.txt",
+    "plan.txt",
+    "plan.json",
+    "cell.json",
+    ".terraform/",
+)
 
 _VERSION_RE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 _APP_ID_RE = re.compile(r"[0-9]+")
@@ -159,7 +178,15 @@ def _repo_root():
 
 def _repo_facts():
     facts = json.loads(
-        _run(["gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef,isPrivate"])
+        _run(
+            [
+                "gh",
+                "repo",
+                "view",
+                "--json",
+                "nameWithOwner,defaultBranchRef,isPrivate,isInOrganization",
+            ]
+        )
     )
     slug = facts.get("nameWithOwner") or ""
     branch = (facts.get("defaultBranchRef") or {}).get("name") or ""
@@ -176,7 +203,7 @@ def _repo_facts():
             "file's `push: branches:` filter, so this script does not onboard it. Follow "
             "docs/getting-started.md by hand and edit `branches:` to match the branch."
         )
-    return slug, branch, bool(facts.get("isPrivate"))
+    return slug, branch, bool(facts.get("isPrivate")), facts.get("isInOrganization")
 
 
 def _engine_pin(engine):
@@ -523,17 +550,15 @@ def _post_failure(e):
     return None
 
 
-def _shim_on_default(repo, branch):
-    """True when `.github/workflows/shipmate.yml` is on the remote default branch.
+def _default_shim(repo, branch):
+    """The contents answer for `.github/workflows/shipmate.yml` on the remote default branch,
+    or None when it is absent.
 
     A 404 reads as absent: the file is not there, or the token cannot see it. A 403 stops
     the run, which is why `main` reads this before the first write.
     """
     ref = urllib.parse.quote(branch, safe="")
-    return (
-        _gh_json_or_none(f"repos/{repo}/contents/.github/workflows/shipmate.yml?ref={ref}")
-        is not None
-    )
+    return _gh_json_or_none(f"repos/{repo}/contents/.github/workflows/shipmate.yml?ref={ref}")
 
 
 def _reconcile_ruleset(ctx):
@@ -674,6 +699,12 @@ def shim_diff(fence_text, shim_text, name):
     return diff if diff.endswith("\n") or not diff else diff + "\n"
 
 
+def _published_shim(ctx):
+    """The workflow file this run writes: the engine checkout's fence, rendered by `_render`."""
+    page = (pathlib.Path(ctx["engine"]) / "docs" / "getting-started.md").read_text(encoding="utf-8")
+    return _render(page, ctx["sha"], ctx["version"], ctx["default_branch"])
+
+
 def _reconcile_shim(ctx):
     """Write the consumer workflow file, reporting anything already there.
 
@@ -682,8 +713,7 @@ def _reconcile_shim(ctx):
     """
     filename = "shipmate.yml"
     path = pathlib.Path(ctx["root"]) / ".github" / "workflows" / filename
-    page = (pathlib.Path(ctx["engine"]) / "docs" / "getting-started.md").read_text(encoding="utf-8")
-    text = _render(page, ctx["sha"], ctx["version"], ctx["default_branch"])
+    text = _published_shim(ctx)
     if not path.is_file():
         write_file(path, text, filename)
         return
@@ -709,20 +739,6 @@ def _reconcile_shim(ctx):
         # The predicate indents a blank context line (" \n") too; the default skips it.
         diff = textwrap.indent(shim_diff(text, current, filename), "    ", lambda _line: True)
         print(diff, end="")
-
-
-def _encryption_key_item(ctx):
-    item = "SHIPMATE_ENCRYPTION_KEY repository secret"
-    if "SHIPMATE_ENCRYPTION_KEY" in ctx["repo_secrets"]:
-        return "ok", item, []
-    return (
-        "todo",
-        item,
-        [
-            "gh secret set SHIPMATE_ENCRYPTION_KEY",
-            "An organization secret of that name is not visible to this read.",
-        ],
-    )
 
 
 def _table_item(ctx):
@@ -806,19 +822,26 @@ def _custom_rule_items(ctx):
 
 
 def _read_or_reason(path):
-    """`(parsed gh api <path>, None)`, or `(None, reason)` when the read fails for any reason.
+    """`(parsed gh api <path>, None)`, or `(None, reason)` when the read fails for any reason,
+    an answer that is not JSON included.
 
     `_run` raises `command failed (N): <argv>` followed by gh's scrubbed stderr, where gh
     prints its error first and hints after. `reason` is that first stderr line, or the
-    `command failed` line when gh printed nothing. Only for a checklist row that degrades to
-    `cannot check`. A reconciler that writes uses `_gh_json_or_none`, which treats only a
-    404 as absent.
+    `command failed` line when gh printed nothing (`_failure_reason`). For a checklist row,
+    and for a reconciler that writes only when every read it needs succeeded; both degrade to
+    `cannot check`. A reconciler that writes on absence uses `_gh_json_or_none`, which treats
+    only a 404 as absent.
     """
     try:
         return _gh_json(path), None
-    except SystemExit as e:
-        lines = [ln for ln in str(e).splitlines() if ln.strip()]
-        return None, (lines[1:] or lines or [""])[0]
+    except (SystemExit, ValueError) as e:
+        return None, _failure_reason(e)
+
+
+def _failure_reason(exc):
+    """The first stderr line of a `_run` failure, or its first line when gh printed nothing."""
+    lines = [ln for ln in str(exc).splitlines() if ln.strip()]
+    return (lines[1:] or lines or [""])[0]
 
 
 #: Rows 12 and 20 while Actions are off: what re-enabling resets is unprobed, so no command.
@@ -830,6 +853,174 @@ ACTIONS_DISABLED = [
 
 def _unread(item, path, reason):
     return "cannot check", item, [f"`{path}` could not be read: {reason}"]
+
+
+def _listed_names(path, key):
+    """`(names, None)` from one `gh api <path>` page (`?per_page=100`) listing `key` rows, or
+    `(None, reason)` when the read fails or the answer is not a mapping whose `key` is a list of
+    mappings with non-empty distinct string `name`s and whose `total_count` is an int equal
+    to their number. A listing longer than one page reads as incomplete."""
+    data, reason = _read_or_reason(path)
+    if reason is not None:
+        return None, f"`{path}` could not be read: {reason}"
+    rows = data.get(key) if isinstance(data, dict) else None
+    total = data.get("total_count") if isinstance(data, dict) else None
+    names = [r.get("name") for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    if (
+        not isinstance(rows, list)
+        or len(names) != len(rows)
+        or not isinstance(total, int)
+        or isinstance(total, bool)
+        or total != len(rows)
+        or not all(isinstance(n, str) and n for n in names)
+        or len(set(names)) != len(names)
+    ):
+        return None, f"`{path}` answered no complete list"
+    return names, None
+
+
+def _reconcile_encryption_key(ctx):
+    """Set a generated `SHIPMATE_ENCRYPTION_KEY` repository secret when every placement read
+    is complete and none holds one; otherwise report where it is, or why it cannot tell.
+
+    Placements, read in order and stopping at the first read that fails or is malformed:
+    repository variables (a variable is `differs`: every cell refuses it), repository
+    secrets, organization secrets (only when the repository belongs to an organization), and
+    each listed environment's secrets. Each read is one page of 100, so a repository with
+    more secrets, variables or environments than that is `cannot check`. A repository or
+    organization secret is `ok`; a key held on environments only is `todo`, because onboard
+    cannot compare their values. The generated value reaches only the write's stdin and its
+    scrub list. Two runs between these reads and `gh secret set` can each set a key, the
+    later one winning, so run one at a time.
+    """
+    repo = ctx["repo"]
+    owner = ctx["in_organization"]
+    found, held = [], None
+    names, reason = _listed_names(f"repos/{repo}/actions/variables?per_page=100", "variables")
+    if names is not None and ENCRYPTION_KEY in {n.upper() for n in names}:
+        report(
+            "differs",
+            ENCRYPTION_KEY,
+            "a repository variable, which every cell refuses, so its value is public. Delete "
+            f"it, and if a {ENCRYPTION_KEY} secret holds that value, delete that secret too (a "
+            "new key re-plans open pull requests). Then run again: onboard sets a new key where "
+            "none is left",
+        )
+        return
+    if reason is None:
+        names, reason = _listed_names(f"repos/{repo}/actions/secrets?per_page=100", "secrets")
+        found += ["repository secret"] if names and ENCRYPTION_KEY in names else []
+    if reason is None and not isinstance(owner, bool):
+        reason = "gh repo view gave no isInOrganization"
+    if reason is None and owner:
+        path = f"repos/{repo}/actions/organization-secrets?per_page=100"
+        names, reason = _listed_names(path, "secrets")
+        found += ["organization secret"] if names and ENCRYPTION_KEY in names else []
+    if reason is None:
+        held, reason = _key_environments(repo)
+    _settle_encryption_key(found, held, reason)
+
+
+def _key_environments(repo):
+    """`(sorted names of the listed environments holding the key, None)`, or
+    `(None, reason)` when the environment list or one environment's secrets cannot be read."""
+    envs, reason = _listed_names(f"repos/{repo}/environments?per_page=100", "environments")
+    held = []
+    for env in envs or []:
+        quoted = urllib.parse.quote(env, safe="")
+        names, reason = _listed_names(
+            f"repos/{repo}/environments/{quoted}/secrets?per_page=100", "secrets"
+        )
+        if names is None:
+            break
+        if ENCRYPTION_KEY in names:
+            held.append(env)
+    return (None, reason) if reason is not None else (sorted(held), None)
+
+
+def _settle_encryption_key(found, held, reason):
+    """Report the key's verdict from the placements `_reconcile_encryption_key` read, or set a
+    generated key when every read completed and none holds one. `found` lists the repository
+    and organization placements holding it; `held` the environments, None when unread."""
+    on = ", ".join(held or [])
+    if found:
+        note = f"; the environment secret on {on} wins for jobs that bind it" if on else ""
+        report("ok", ENCRYPTION_KEY, found[0] + note)
+    elif reason is not None:
+        report(
+            "cannot check",
+            ENCRYPTION_KEY,
+            f"{reason}. Nothing was set; run again once the read succeeds",
+        )
+    elif held:
+        report(
+            "todo",
+            ENCRYPTION_KEY,
+            f"environment secret on {on} only. Every environment a cell binds needs the same "
+            "value, which onboard cannot compare",
+        )
+    else:
+        value = base64.b64encode(token_bytes(32)).decode()
+        write(
+            "set",
+            ENCRYPTION_KEY,
+            ["gh", "secret", "set", ENCRYPTION_KEY],
+            stdin=value,
+            detail=(
+                "a generated repository secret; no copy would exist"
+                if _DRY
+                else "generated as a repository secret; no copy exists"
+            )
+            + " (docs/getting-started.md §The workflow file)",
+            secrets=(value,),
+        )
+
+
+def _reconcile_gitignore(ctx):
+    """Append each `GITIGNORE_PATTERNS` line the checkout's `.gitignore` lacks, creating the
+    file when absent. A file holding any `!` line gets nothing appended: a pattern after an
+    exception can re-ignore what it un-ignores, so the missing patterns are a `todo` to place
+    by hand. Existing bytes are never rewritten; a symlink or other non-regular file is
+    refused, since git does not read it.
+
+    Appended lines take CRLF when the file already holds one, else LF. A failed read or append
+    raises `SystemExit` (exit 1).
+    """
+    path = ctx["root"] / ".gitignore"
+    if path.is_symlink() or (path.exists() and not path.is_file()):
+        report(
+            "differs",
+            ".gitignore",
+            "a symlink or not a regular file, which git does not read; replace it with a "
+            "regular file and run again",
+        )
+        return
+    try:
+        old = path.read_bytes() if path.exists() else b""
+        # Git strips a leading UTF-8 BOM before parsing, so a first-line `!` behind one counts.
+        lines = {
+            line.removesuffix(b"\r") for line in old.removeprefix(b"\xef\xbb\xbf").split(b"\n")
+        }
+        missing = [p for p in GITIGNORE_PATTERNS if p.encode() not in lines]
+        excepted = any(line.startswith(b"!") for line in lines)
+        added = [] if excepted else missing
+        if added and not _DRY:
+            eol = b"\r\n" if b"\r\n" in old else b"\n"
+            lead = eol if old and not old.endswith(b"\n") else b""
+            with path.open("ab") as f:
+                f.write(lead + b"".join(p.encode() + eol for p in added))
+    except OSError as e:
+        raise SystemExit(f".gitignore could not be appended: {e}") from e
+    if not missing:
+        report("ok", ".gitignore")
+    elif excepted:
+        report(
+            "todo",
+            ".gitignore",
+            f"your .gitignore has ! exceptions; add these where they fit: {', '.join(missing)}",
+        )
+    else:
+        report("would append" if _DRY else "appended", ".gitignore", ", ".join(added))
 
 
 def _actions_settings_items(ctx):
@@ -854,10 +1045,25 @@ SHIPMATE_WORKFLOW = ".github/workflows/shipmate.yml"
 ORG_POLICIES_UNREAD = "Organization and enterprise policies are not read."
 EVENT_POLICY_TODO = [
     "From 2026-12-02 GitHub blocks `pull_request_target` in a public repository unless an",
-    "Actions event policy allows it. Create one in Settings > Actions > Policies",
+    "Actions event policy allows it. Add the missing events in Settings > Actions > Policies",
     "(docs/getting-started.md#allow-shipmates-events-on-a-public-repository).",
     ORG_POLICIES_UNREAD,
 ]
+EVENT_POLICY_ITEM = "a repository Actions event policy allows shipmate's events (public repository)"
+NO_POLICY_LINE = f"No active policy restricts the events of `{SHIPMATE_WORKFLOW}`."
+NO_POLICY_ROW = ("todo", EVENT_POLICY_ITEM, [NO_POLICY_LINE])
+EVENT_POLICY_NAME = "Allow shipmate events"
+#: The enforcement values a policy is judged under; another (`evaluate`) is `cannot check`.
+JUDGED_ENFORCEMENT = ("active", "disabled")
+EVENT_POLICY_BODY = {
+    "name": EVENT_POLICY_NAME,
+    "target": "actions",
+    "enforcement": "active",
+    "conditions": {"workflow_path": {"include": [SHIPMATE_WORKFLOW], "exclude": []}},
+    "rules": [
+        {"type": "restrict_action_events", "parameters": {"allowed_events": list(SHIPMATE_EVENTS)}}
+    ],
+}
 
 
 # GitHub's workflow path pattern syntax is unprobed, so only these characters read as literal.
@@ -885,18 +1091,56 @@ def _policy_gap(policy):
     return [e for e in SHIPMATE_EVENTS if not all(e in a for a in allowed)]
 
 
+def _strings(value):
+    """True when `value` is a list of strings."""
+    return isinstance(value, list) and all(isinstance(v, str) for v in value)
+
+
+def _well_formed_policy(policy):
+    """True when `policy` holds every field `_policy_gap` reads in the shape it reads them."""
+    if not isinstance(policy, dict) or not isinstance(policy.get("enforcement"), str):
+        return False
+    rules = policy.get("rules")
+    if not isinstance(rules, list) or not all(
+        isinstance(r, dict) and isinstance(r.get("type"), str) for r in rules
+    ):
+        return False
+    for rule in rules:
+        params = rule.get("parameters")
+        if rule.get("type") == "restrict_action_events" and not (
+            isinstance(params, dict) and _strings(params.get("allowed_events"))
+        ):
+            return False
+    conditions = policy.get("conditions", {})
+    paths = conditions.get("workflow_path", {}) if isinstance(conditions, dict) else None
+    return isinstance(paths, dict) and all(
+        _strings(paths.get(k, [])) for k in ("include", "exclude")
+    )
+
+
+def _unjudged(path, enforcement):
+    """The `cannot check` line for a policy at `path` whose `enforcement` is not in
+    `JUDGED_ENFORCEMENT`."""
+    return f"`{path}`: a policy has enforcement {enforcement!r}, which onboard does not judge."
+
+
 def _policy_gaps(item, path, entries):
     """`(name, _policy_gap)` for each matching listed policy, or the `cannot check` row for
-    `item` when a policy cannot be read or judged. A list, because two policies may share a
-    name. An entry listed with an `enforcement` other than `active` is not read."""
+    `item` when a policy cannot be read, is malformed (`_well_formed_policy`) or cannot be
+    judged. A list, because two policies may share a name. An entry listed with an
+    `enforcement` other than `active` is not read."""
     gaps = []
     for entry in entries:
         if entry.get("enforcement", "active") != "active":
             continue
-        detail_path = f"{path}/{entry.get('id')}"
+        detail_path = f"{path}/{entry['id']}"
         policy, reason = _read_or_reason(detail_path)
         if policy is None:
             return _unread(item, detail_path, reason)
+        if not _well_formed_policy(policy):
+            return "cannot check", item, [f"`{detail_path}` answered a malformed policy."]
+        if policy["enforcement"] not in JUDGED_ENFORCEMENT:
+            return "cannot check", item, [_unjudged(detail_path, policy["enforcement"])]
         gap = _policy_gap(policy)
         if isinstance(gap, str):
             return "cannot check", item, [f"`{detail_path}` {gap}."]
@@ -906,36 +1150,208 @@ def _policy_gaps(item, path, entries):
 
 
 def _event_policy_item(ctx):
-    """`ok` on a private or internal repository without a read. On a public one, `ok` when
-    at least one repository policy matches (`_policy_gap`) and every match allows every
-    event in `SHIPMATE_EVENTS`; `cannot check` on a failed read, a list whose `total_count`
-    is not the number of policies it returned (one page of 100 is read), or a policy whose reach
+    """`(row, entries)`: `entries` the validated policy list, None when private or unread.
+
+    `row` is `ok` on a private or internal repository without a read. On a public one, `ok`
+    when at least one repository policy matches (`_policy_gap`) and every match allows every
+    event in `SHIPMATE_EVENTS`; `NO_POLICY_ROW` when none matches; `todo` naming each
+    match that lacks an event; `cannot check` on a failed read, a list that is not a mapping
+    with an int `total_count` and a `policies` list of mappings each with a positive int
+    `id` and a string `enforcement` when present, a listed or read `enforcement` outside
+    `JUDGED_ENFORCEMENT` (`_unjudged`), a `total_count` that is not the number of policies
+    returned (one page of 100 is read), or a policy that is malformed or whose reach
     `_policy_gap` cannot judge.
     """
-    item = "a repository Actions event policy allows shipmate's events (public repository)"
+    item = EVENT_POLICY_ITEM
     if ctx["is_private"]:
-        return "ok", item, []
+        return ("ok", item, []), None
     base = f"repos/{ctx['repo']}/actions/policies"
     path = f"{base}?per_page=100"
     listed, reason = _read_or_reason(path)
     if listed is None:
-        return _unread(item, path, reason)
-    entries = listed.get("policies") or []
-    total = listed.get("total_count")
+        return _unread(item, path, reason), None
+    entries = listed.get("policies") if isinstance(listed, dict) else None
+    total = listed.get("total_count") if isinstance(listed, dict) else None
+    if (
+        not isinstance(total, int)
+        or isinstance(total, bool)
+        or not isinstance(entries, list)
+        or not all(_listed_policy(e) for e in entries)
+    ):
+        return ("cannot check", item, [f"`{path}` answered no readable policy list."]), None
+    unjudged = [
+        e["enforcement"]
+        for e in entries
+        if e.get("enforcement", "active") not in JUDGED_ENFORCEMENT
+    ]
+    if unjudged:
+        return ("cannot check", item, [_unjudged(path, unjudged[0])]), None
     if total != len(entries):
         line = f"`{path}` lists {len(entries)} of {total} policies; onboard reads one page of 100."
-        return "cannot check", item, [line]
+        return ("cannot check", item, [line]), None
     gaps = _policy_gaps(item, base, entries)
     if isinstance(gaps, tuple):
-        return gaps
+        return gaps, entries
     lines = [f"Policy {name} does not allow {', '.join(m)}." for name, m in gaps if m]
     if not gaps:
-        lines = [f"No active policy restricts the events of `{SHIPMATE_WORKFLOW}`."]
-    return (
+        return NO_POLICY_ROW, entries
+    row = (
         ("todo", item, [*lines, *EVENT_POLICY_TODO])
         if lines
         else ("ok", item, [ORG_POLICIES_UNREAD])
     )
+    return row, entries
+
+
+def _listed_policy(entry):
+    """True when a listed policy is a mapping with a positive int `id` and, when present, a
+    string `enforcement`: the fields `_policy_gaps` reads from the list."""
+    return (
+        isinstance(entry, dict)
+        and type(entry.get("id")) is int
+        and entry["id"] > 0
+        and isinstance(entry.get("enforcement", ""), str)
+    )
+
+
+def _reconcile_event_policy(ctx):
+    """Create `EVENT_POLICY_BODY` once, never retried, or report why not. It never edits a
+    policy.
+
+    - `ok`: a private or internal repository, or at least one policy matches (`_policy_gap`)
+      and every match allows every event in `SHIPMATE_EVENTS`.
+    - No line, the checklist row left in `ctx["event_policy_row"]`: a match lacks an event
+      (`todo`), or a read, the list or a policy cannot be judged (`cannot check`).
+    - No policy matches: `cannot check` for a listed policy without a name; `differs` for a
+      listed policy named `EVENT_POLICY_NAME`; `todo` with the manual step while the default
+      branch's `shipmate.yml` is not the published fence (`_default_shim_gap`), in a dry run
+      too; otherwise `would create` under --dry-run, or the POST. That copy is read once,
+      before the first write: a merge during the run that changes it is not seen.
+    - After the POST, `created` only when the policy read back by its id equals the fields
+      sent. A refused or timed-out POST (it may have landed), an answer without a positive
+      integer id, or a failed or different read-back is `cannot check`, never exit 1.
+    """
+    row, entries = _event_policy_item(ctx)
+    ctx["event_policy_row"] = None
+    subject = "Actions event policy"
+    if row[0] == "ok":
+        report("ok", subject, " ".join(row[2]))
+        return
+    if row != NO_POLICY_ROW:
+        ctx["event_policy_row"] = row
+        return
+    how = "(docs/getting-started.md#allow-shipmates-events-on-a-public-repository)"
+    names = [e.get("name") for e in entries or []]
+    if not all(isinstance(n, str) and n for n in names):
+        report(
+            "cannot check",
+            subject,
+            "the policy list names a policy without a name, so the name cannot be checked. "
+            f"Create it by hand {how}",
+        )
+        return
+    if EVENT_POLICY_NAME in names:
+        report(
+            "differs",
+            subject,
+            f"a policy named {EVENT_POLICY_NAME} exists but does not allow shipmate's events for "
+            f"{SHIPMATE_WORKFLOW} (disabled, or another path or events). Fix or delete it in "
+            "Settings > Actions > Policies, then run again",
+        )
+        return
+    gap = _default_shim_gap(ctx)
+    if gap is not None:
+        report(
+            "todo",
+            subject,
+            f"not created, because {gap}, and the policy lets that file's events run. Create "
+            f"it by hand {how}, or run onboard again once shipmate.yml matching the fence is on "
+            f"{ctx['default_branch']}",
+        )
+        return
+    if _DRY:
+        report("would create", subject, EVENT_POLICY_NAME)
+        return
+    report(*_create_event_policy(f"repos/{ctx['repo']}/actions/policies", how))
+
+
+def _default_shim_gap(ctx):
+    """Why the default branch's `shipmate.yml` is not the published fence, or None when it
+    is, pins aside, as `_reconcile_shim` judges a local file `ok` or `pin-only`: absent,
+    unreadable (`ctx["default_shim"]` not a base64 contents answer of UTF-8 text), or
+    different."""
+    where = f"{SHIPMATE_WORKFLOW} on {ctx['default_branch']}"
+    answer = ctx["default_shim"]
+    if answer is None:
+        return f"{SHIPMATE_WORKFLOW} is not on {ctx['default_branch']}"
+    content = answer.get("content") if isinstance(answer, dict) else None
+    if not isinstance(content, str) or answer.get("encoding") != "base64":
+        return f"{where} could not be read"
+    try:
+        text = base64.b64decode(content).decode("utf-8").replace("\r\n", "\n")
+    except ValueError:
+        return f"{where} could not be read"
+    if _depin(text) != _depin(_published_shim(ctx)):
+        return f"{where} differs from the published fence"
+    return None
+
+
+def _post_event_policy(path):
+    """`(id, None)` from one POST of `EVENT_POLICY_BODY` to `path`, or `(None, reason)`
+    when gh fails (any HTTP error or `GhTimeout`), the answer is not JSON, or it holds no
+    positive integer `id`. Sent once: a POST that timed out may have created the policy,
+    so a retry could create a second one or answer a 422 for the first."""
+    try:
+        answer = json.loads(
+            _run(
+                ["gh", "api", "-X", "POST", path, "--input", "-"],
+                stdin=json.dumps(EVENT_POLICY_BODY),
+            )
+        )
+    except SystemExit as e:
+        return None, _failure_reason(e)
+    except ValueError:
+        return None, "the answer is not JSON"
+    policy_id = answer.get("id") if isinstance(answer, dict) else None
+    if type(policy_id) is int and policy_id > 0:
+        return policy_id, None
+    return None, "the answer has no positive integer id"
+
+
+def _create_event_policy(path, how):
+    """`(verb, subject, detail)` for `report`: `created` once the policy `_post_event_policy`
+    created reads back by its id with the sent `enforcement`, `target`, `conditions` and
+    `rules`, else `cannot check` with the steps."""
+    subject = "Actions event policy"
+    policy_id, reason = _post_event_policy(path)
+    if reason is not None:
+        return (
+            "cannot check",
+            subject,
+            (
+                f"the create could not be confirmed: {reason}. It may have made the policy: "
+                f"look for {EVENT_POLICY_NAME} in gh api {path} before running again or "
+                f"creating it by hand {how}"
+            ),
+        )
+    back, unread = _read_or_reason(f"{path}/{policy_id}")
+    fields = ("enforcement", "target", "conditions", "rules")
+    # GitHub echoes the sent fields unchanged on both API versions, so any difference means
+    # this is not the policy this run sent.
+    if unread is not None:
+        reason = f"could not be read: {unread}"
+    elif not (isinstance(back, dict) and all(back.get(k) == EVENT_POLICY_BODY[k] for k in fields)):
+        reason = "reads back other fields"
+    if reason is not None:
+        return (
+            "cannot check",
+            subject,
+            (
+                f"policy {policy_id} was created but {reason}. Check it with gh api "
+                f"{path}/{policy_id}, or delete it and run again"
+            ),
+        )
+    return "created", subject, f"{EVENT_POLICY_NAME} (id {policy_id}), read back"
 
 
 def _token_item(path):
@@ -1228,9 +1644,9 @@ def _adoption_item(ctx):
         "todo",
         item,
         [
-            f"{verb} the workflow file and the table together,",
-            "in a pull request that changes no stack. The table is read from the default",
-            "branch, so the first plan needs it merged.",
+            f"{verb} the workflow file, `.gitignore` and the",
+            "table together, in a pull request that changes no stack. The table is read",
+            "from the default branch, so the first plan needs it merged.",
             "Once it merges, run this script again: that run creates or checks the gate",
             "ruleset.",
         ],
@@ -1398,11 +1814,12 @@ def _checklist(ctx):
     exempt = ec.exempt_envs(ctx["table"] or {})
     under_review = [e for e in ctx["envs"] if e not in ctx["unresolved"] and e not in exempt]
     reviewed = [ec.env_names(e, False)["apply"] for e in under_review if e not in ctx["shared"]]
-    items = [_encryption_key_item(ctx), _table_item(ctx)]
+    items = [_table_item(ctx)]
     items.append(_app_item(ctx))
     items += _custom_rule_items(ctx)
     items += _actions_settings_items(ctx)
-    items.append(_event_policy_item(ctx))
+    if ctx["event_policy_row"] is not None:
+        items.append(ctx["event_policy_row"])
     if under_review:
         shared = [e for e in under_review if e in ctx["shared"]]
         items.append(_review_item(ctx, reviewed, shared))
@@ -1483,7 +1900,7 @@ def main(argv=None):
     engine = pathlib.Path(__file__).resolve().parents[1]
     sha, version = _engine_pin(engine)
     root = _repo_root()
-    repo, default_branch, is_private = _repo_facts()
+    repo, default_branch, is_private, in_organization = _repo_facts()
     stacks_by_env, tags_by_stack = _env_membership()
     variables = _variables()
     _refuse_diverging_app_id(args.app_id, variables)
@@ -1494,6 +1911,8 @@ def main(argv=None):
     # Names arrive checked (tags by `build-matrix.env_membership`, table keys by
     # `env-config.validate_structure`): they become API path segments and `gh --env` arguments.
     envs = sorted(set(stacks_by_env) | set((table or {}).get("environments", {})))
+    # Read before the first write: a token without Contents read answers 403 here.
+    default_shim = _default_shim(repo, default_branch)
     ctx = {
         "repo": repo,
         "default_branch": default_branch,
@@ -1510,8 +1929,9 @@ def main(argv=None):
         "sha": sha,
         "version": version,
         "is_private": is_private,
-        # Read before the first write: a token without Contents read answers 403 here.
-        "shim_on_default": _shim_on_default(repo, default_branch),
+        "in_organization": in_organization,
+        "shim_on_default": default_shim is not None,
+        "default_shim": default_shim,
         "apply_envs": {},
         "review_count": 0,
         "code_owner_review": False,
@@ -1540,6 +1960,9 @@ def main(argv=None):
     _reconcile_variables(ctx)
     _reconcile_ruleset(ctx)
     _reconcile_shim(ctx)
+    _reconcile_encryption_key(ctx)
+    _reconcile_gitignore(ctx)
+    _reconcile_event_policy(ctx)
     _checklist(ctx)
 
     sys.exit(_exit_code())

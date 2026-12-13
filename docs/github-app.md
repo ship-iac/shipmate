@@ -515,11 +515,11 @@ repository from `gh` and the environments from the working directory, so a `cd`
 that leaked would reconcile the previous repository a second time. `$KEY` is
 absolute for the same reason.
 
-Read the output, not the exit codes. A run exits 0 when everything matched or was
-created, and 2 when something differs and it was left alone — but `argparse` also
-exits 2 on a usage error, so a loop branching on 2 cannot tell a drifted
-repository from a mistyped flag. Add `--dry-run` for a first pass that reports
-what every repository would get and writes nothing.
+Read the output, not the exit codes. A run exits 0 when nothing differs (a
+`cannot check` or `todo` line included), and 2 when something differs and it was
+left alone — but `argparse` also exits 2 on a usage error, so a loop branching
+on 2 cannot tell a drifted repository from a mistyped flag. Add `--dry-run` for
+a first pass that reports what every repository would get and writes nothing.
 
 Each run ends with the checklist of what it does not set, each item marked `ok`,
 `todo` or `cannot check` from what the run read.

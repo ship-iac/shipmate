@@ -43,9 +43,12 @@ does with that wiring.
   [`hardening.md`](hardening.md) §Plan prerequisites has the table.
 - **On a public repository, a repository Actions event policy allowing
   shipmate's events.** From 2026-12-02 GitHub blocks `pull_request_target` in a
-  public repository without one. `scripts/onboard` reports whether it is in
-  place but does not create it; §Allow shipmate's events on a public repository
-  has the settings.
+  public repository without one. `scripts/onboard` creates it only after
+  conclusive reads show no policy restricting `shipmate.yml`'s events and no
+  policy named `Allow shipmate events`, and once the default branch holds
+  `shipmate.yml` equal to the fence, pins aside, so a first run reports it as a
+  `todo` until the setup pull request merges; otherwise it reports; §Allow shipmate's
+  events on a public repository has the settings.
 - **Remote state you control, or a local backend materialized in the working
   tree.** AWS S3 is what [`aws.md`](aws.md) covers.
 - **A `.gitignore` covering what shipmate writes into your working tree:**
@@ -53,6 +56,9 @@ does with that wiring.
   `cell.json`, `.terraform/`, and a local backend's state path. Left
   untracked, they show up as something to commit, and a `terramate run` of
   your own that omits `--no-recursive` refuses on them (`git-untracked`).
+  `scripts/onboard` appends each of these patterns the file lacks; a file holding
+  any `!` line gets nothing appended, and the missing patterns come back as a
+  `todo` to place yourself. Add the state path yourself.
   [`../CONTRACT.md`](../CONTRACT.md) §Terramate safeguards states the rule.
 - **Each stack's `.terraform.lock.hcl` committed.** It pins provider versions,
   and without it every cell downloads its providers. Write it with `tofu init -backend=false`,
@@ -171,6 +177,16 @@ It writes:
   normally because no ruleset requires the gate yet. Run the script again after
   merging it to create the ruleset; until you do, `shipmate doctor` reports that
   no active ruleset requires `shipmate / gate`;
+- `SHIPMATE_ENCRYPTION_KEY` as a repository secret, a random 32-byte value in
+  base64, when no repository variable and no repository, organization or
+  environment secret of that name exists (no copy is kept: §The workflow file);
+- the patterns of §Before you start that `.gitignore` lacks, appended, unless
+  it holds a `!` line;
+- on a public repository, the Actions event policy `Allow shipmate events`
+  (§Allow shipmate's events on a public repository), only after conclusive reads
+  show none restricting `shipmate.yml`'s events and the name free, and once
+  the default branch holds
+  `shipmate.yml` equal to the fence, pins aside, read back after the create;
 - `.github/workflows/shipmate.yml`, rendered from the fence on this page and
   pinned to the engine checkout's release.
 
@@ -187,32 +203,32 @@ default branch. So does a run without `--key` while
 `shipmate-engine` holds no `SHIPMATE_APP_PRIVATE_KEY`. `--dry-run` reports every change and performs no write.
 
 It then prints a checklist of what it does not set, because those values are
-yours: `SHIPMATE_ENCRYPTION_KEY`, the table with the cloud role, region and env
-identity your layout injects, adding the repository to the App installation, an
-approving review before apply, a `CODEOWNERS` entry, a git-tracked
-`.terraform.lock.hcl` in each stack, the repository's Actions settings
-([`hardening.md`](hardening.md) §10–12 and 20 lists the rows it checks), on a
-public repository the Actions event policy that allows shipmate's events (§Allow
-shipmate's events on a public repository; it reads the policy and does not
-create it), and the pull request carrying the workflow file. Three items check the whole tree
-before a run does: `unmanaged stacks` names the stacks with no `env/*` tag and
-no `shipmate/local` tag, `stack tags` the workload and slug refusals a plan
-would raise and the workload tags that disagree with the table, and
-`drift sweeps` the cells no drift file sweeps. A stack carrying both
-`shipmate/local` and an `env/*` tag, or an `env/<name>` tag no environment can
-take, prints no item: the script stops with the plan's refusal before the
-checklist. It
-marks each item `ok`, `todo` or `cannot check` from what the run read, and only
-a `todo` prints what to do. The items that can be `cannot check` are: the App
-installation, which only an App JWT can read; the custom deployment protection
-rules on `shipmate-engine`, when they cannot be listed; once a `CODEOWNERS` file
-exists, whether its entries cover the IaC, the workflows,
-`/.github/shipmate-config.yml` and `/.github/CODEOWNERS`, which is GitHub's
-matching; `drift sweeps`, when a drift file's `tags` query cannot be read, or a
-stack carrying two `workload/*` tags or two stack paths that slug alike leave no
-whole tree to cover; an Actions-settings item whose read failed; and the event
-policy item, when a policy read fails, the policy list spans more than one page,
-or a policy names a workflow path pattern or no workflow path
+yours: the table with the cloud role, region and env identity your layout
+injects, adding the repository to the App installation, an approving review
+before apply, a `CODEOWNERS` entry, a git-tracked `.terraform.lock.hcl` in each
+stack, the repository's Actions settings ([`hardening.md`](hardening.md) §10–12
+and 20 lists the rows it checks), on a public repository an Actions event
+policy onboard did not create: one that lacks one of shipmate's events, or a
+policy list or policy it cannot read or judge, and the pull request
+carrying the workflow file and `.gitignore`. Three items check the whole tree before a run does:
+`unmanaged stacks` names the stacks with no `env/*` tag and no `shipmate/local`
+tag, `stack tags` the workload and slug refusals a plan would raise and the
+workload tags that disagree with the table, and `drift sweeps` the cells no
+drift file sweeps. A stack carrying both `shipmate/local` and an `env/*` tag, or
+an `env/<name>` tag no environment can take, prints no item: the script stops
+with the plan's refusal before the checklist. It marks each item `ok`, `todo` or
+`cannot check` from what the run read, and only a `todo` prints what to do. The
+items that can be `cannot check` are: the App installation, which only an App
+JWT can read; the custom deployment protection rules on `shipmate-engine`, when
+they cannot be listed; once a `CODEOWNERS` file exists, whether its entries
+cover the IaC, the workflows, `/.github/shipmate-config.yml` and
+`/.github/CODEOWNERS`, which is GitHub's matching; `drift sweeps`, when a drift
+file's `tags` query cannot be read, or a stack carrying two `workload/*` tags or
+two stack paths that slug alike leave no whole tree to cover; an
+Actions-settings item whose read failed; and the event policy item, when a
+policy read fails, the policy list or a policy is malformed or holds an
+enforcement other than `active` or `disabled`, the policy list spans
+more than one page, or a policy names a workflow path pattern or no workflow path
 ([`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports).
 
 The checklist reads the working tree: stack tags, `.github/shipmate-config.yml` and
@@ -358,7 +374,7 @@ scope, the shadowing rule and what a changed value does to a pending apply.
 **The table has to be on the default branch before your first plan run.** The
 engine reads it from the default branch, so a pull request that only adds the
 table is refused by the branch it is compared against. Put it in the same
-pull request as the workflow file. That pull request must change no stack:
+pull request as the workflow file and `.gitignore`. That pull request must change no stack:
 its merge pushes to the default branch and runs `deploy`, and a changed stack
 there has no plan run to apply from, so that deploy fails. The pull request
 merges normally, because no ruleset requires `shipmate / gate`
@@ -626,12 +642,25 @@ page's S3 example owns its state, and the engine's state steps are skipped
 ([`../CONTRACT.md`](../CONTRACT.md) §State backend).
 
 `SHIPMATE_ENCRYPTION_KEY` is required: it encrypts every plan artifact and a
-local backend's cached state, and a cell without it refuses. Generate it with
-`openssl rand -base64 32`: use a random value, not a human passphrase, because
-anyone who can read the repository's Actions runs can download the ciphertext
-([`hardening.md`](hardening.md) §What none of this fixes). Set it as a
-repository or organization secret, or as the same value on both `<env>-plan`
-and `<env>-apply`. An environment secret reaches only a job that binds that
+local backend's cached state, and a cell without it refuses. `scripts/onboard`
+generates one and sets it as a repository secret when it finds the key in no
+placement. That key has no copy, because GitHub never returns a secret's value:
+moving it later to an organization or environment placement means a new key,
+which makes every open pull request re-plan and loses a local backend's cached
+state ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption,
+"Rotation"). To keep a copy, set it yourself before running onboard: generate it
+with `openssl rand -base64 32`, a random value rather than a human passphrase,
+because anyone who can read the repository's Actions runs can download the
+ciphertext ([`hardening.md`](hardening.md) §What none of this fixes). onboard
+first reads, in order, the repository's variables and its repository,
+organization and environment secrets, stopping at the first read that fails or
+is incomplete: a repository or organization secret found before that reports
+`ok`; otherwise the failed read reports `cannot check` and nothing is set. A key
+held only on environments reports `todo`: every environment a cell binds needs
+the same value, which onboard cannot compare. Run one onboard at a time: two
+runs can each set a key, the later one winning. Set it as a repository or
+organization secret, or as the same value on both `<env>-plan` and
+`<env>-apply`. An environment secret reaches only a job that binds that
 environment, and a plan cell binds its own plan environment, so these placements
 fail ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption):
 
@@ -659,8 +688,13 @@ the deploy mapped the merge to its pull request
 ([`troubleshooting.md`](troubleshooting.md) §A public repository's pull request
 gets no plan, comment or gate status).
 
-Once `shipmate.yml` is committed, create the policy in Settings → Actions →
-Policies:
+`scripts/onboard` creates this policy, named `Allow shipmate events`, only after
+conclusive reads show no policy restricting `shipmate.yml`'s events and no
+policy named `Allow shipmate events`, and once the default branch holds
+`shipmate.yml` equal to the fence, pins aside; otherwise it reports. The policy
+allows these events for `.github/workflows/shipmate.yml` on every branch, and
+onboard checks only the default branch's copy. By hand, in
+Settings → Actions → Policies:
 
 - target the workflow path `.github/workflows/shipmate.yml`, and exclude none;
 - set enforcement to active;
@@ -671,8 +705,8 @@ GitHub's documentation says such a policy allows the events. shipmate has not
 yet observed a run under the block with the policy in place.
 
 `scripts/onboard` reports whether the repository's own policies allow these
-events; it does not create the policy, and it does not read an organization or
-enterprise policy. To read the policy back, find its ID with
+events and creates the policy as above; it edits no existing policy and does not
+read an organization or enterprise policy. To read the policy back, find its ID with
 `gh api repos/OWNER/REPO/actions/policies`, then run:
 
 ```bash
