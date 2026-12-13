@@ -1223,6 +1223,7 @@ def _select(
         "CALLS": (tmp_path / "gh-calls").as_posix(),
         "FAKE_LIST_STDERR": list_stderr,
         "SHIPMATE_ENTRY_PHASE": "",
+        "SHIPMATE_REPAIR": "false",
         **(extra_env or {}),
     }
     proc = run_step(tmp_path, SLEEP_STUB + _loop_body(), env, timeout=120)
@@ -1600,14 +1601,16 @@ def test_the_write_step_writes_the_plan(tmp_path):
 
 
 @bash_only
-def test_the_listing_step_refuses_an_empty_repair_flag_before_listing(tmp_path):
-    """Mutation: drop the `env_flag` call from `list_jobs` -> the listing is read and the plan
-    written."""
+@pytest.mark.parametrize("repair", ["", "yes", "true\n::error::x"])
+def test_the_listing_step_refuses_an_empty_repair_flag_before_listing(tmp_path, repair):
+    """The value never reaches the log: it is an input, and a raw echo could start a workflow
+    command. Mutations: move the check below the retry loop -> attempts above 0; echo the value
+    to stderr -> stderr differs; echo it to stdout -> stdout not empty."""
     proc, plan, attempts, _ = _select(
-        tmp_path, [_all_success("dns", "app", "web")], extra_env={"SHIPMATE_REPAIR": ""}
+        tmp_path, [_all_success("dns", "app", "web")], extra_env={"SHIPMATE_REPAIR": repair}
     )
     assert (proc.returncode, attempts, plan) == (1, 0, {})
-    assert "::error::SHIPMATE_REPAIR must be true or false (got: '')" in proc.stderr.splitlines()
+    assert (proc.stdout, proc.stderr) == ("", "::error::the repair input must be true or false\n")
 
 
 #: A bash `gh`: every call is recorded in `$CALLS`; a PATCH answers `{}`, a read of

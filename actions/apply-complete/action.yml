@@ -50,6 +50,10 @@ runs:
       # never degrades to no data: that would silently strand every applied check pending.
       run: |
         set -euo pipefail
+        if [ "$SHIPMATE_REPAIR" != true ] && [ "$SHIPMATE_REPAIR" != false ]; then
+          echo "::error::the repair input must be true or false" >&2
+          exit 1
+        fi
         : > "$RUNNER_TEMP/rows.jsonl"
         : > "$RUNNER_TEMP/stranded.txt"
         ok=""
