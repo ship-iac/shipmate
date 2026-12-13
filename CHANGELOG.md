@@ -8,7 +8,9 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
-## [Unreleased]
+## [0.64.0] — 2026-12-14
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.64.0 --write-fence`: the fence changes (Changed — BREAKING below). Then run `scripts/onboard` again to set what it now sets.
 
 ### Changed — BREAKING
 
