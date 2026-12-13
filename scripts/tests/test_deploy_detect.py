@@ -455,7 +455,7 @@ NO_BASE_TAIL = (
     ],
 )
 def test_merged_head_refuses_an_entry_with_no_base_repository(monkeypatch, pulls, refusal):
-    """An entry whose base repository cannot be read refuses with a by-hand remedy, never
+    """An object entry whose base repository cannot be read refuses with a by-hand remedy, never
     drops, naming it `#<n>` or, with no integer number, `entry <i>` (1-based), before any read
     after the association. Mutations: skip entries that lack the field -- the merged listing
     is an unexpected call; call `_unreadable` without the remedy -- every case red;
