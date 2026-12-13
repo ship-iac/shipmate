@@ -11,7 +11,9 @@ stays. A link to a missing anchor still opens the page, at its top, and a cite i
 nothing else fails.
 
 Out of reach: a page cite with no `§` and no anchor; a bare in-page `§X` cite; the second cite
-of a `§A → §B` chain. `CHANGELOG.md` is not a source: its released sections cite old headings.
+of a `§A → §B` chain; an unquoted cite extending a surviving heading, which resolves to it
+(`§Environments for this tier` → `Environments`). `CHANGELOG.md` is not a source: its released
+sections cite old headings.
 """
 
 import re
@@ -34,8 +36,9 @@ SOURCES = [
     *sorted((ENGINE / "actions").glob("*/action.yml")),
 ]
 MD_LINK = re.compile(r"\]\(([^)\s]+)\)")
-STRING_LINK = re.compile(r"(getting-started|setup-reference)\.md#([^)\s\"'`]+)")
-CITE = re.compile(r"(getting-started|setup-reference)\.md(?:#[^)\s\"'`]*)?[`)]*\s*§")
+_PAGE = "|".join(re.escape(name.removesuffix(".md")) for name in PAGES)
+STRING_LINK = re.compile(rf"({_PAGE})\.md#([^)\s\"'`]+)")
+CITE = re.compile(rf"({_PAGE})\.md(?:#[^)\s\"'`]*)?[`)]*\s*§")
 EVENT_POLICY = "allow-shipmates-events-on-a-public-repository"
 
 
@@ -137,8 +140,8 @@ def test_every_section_cite_names_a_heading():
 def test_the_known_cites_are_collected():
     """The guards above pass over no link or cite at all; these are ones they exist for.
 
-    Mutations, each red: drop `actions/` from `SOURCES`; drop `setup-reference` from the page
-    alternation of `STRING_LINK` and `CITE`; drop `scripts/onboard` from `SOURCES`.
+    Mutations, each red: drop `actions/` from `SOURCES`; drop `setup-reference.md` from `PAGES`;
+    drop `scripts/onboard` from `SOURCES`.
     """
     headings = {page: _headings(path.read_text(encoding="utf-8")) for page, path in PAGES.items()}
     cited = {(src, page, _heading_of(rest, headings[page])) for src, page, rest in _cites()}
