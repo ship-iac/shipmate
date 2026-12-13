@@ -38,10 +38,10 @@ refuses, also before any read.
   `ubuntu-slim`'s 15 minutes: about 2 minutes of listing retries, one read and one write per
   check at about 1.7 a second, one annotation read per failed cell, and the 3-minute rate
   budget. A call that hangs costs about 367 s (three 120 s timeouts and the sleeps).
-- Soft (`SHIPMATE_SOFT_WRITE` `true`): a failed read or write of an entry prints the same
-  `::error::failed to write apply check <id>` text, writes the step output
-  `unwritten=shipmate-check-write-failed` (`UNWRITTEN`), attempts no later entry and exits 0.
-  Any other failure, a failing `GITHUB_OUTPUT` write included, exits 1 without the flag.
+- Soft (`SHIPMATE_SOFT_WRITE` `true`): a failed read or write of an entry, or a read answering
+  no check object, prints the same `::error::failed to write apply check <id>` text, writes the
+  step output `unwritten=shipmate-check-write-failed` (`UNWRITTEN`), attempts no later entry and
+  exits 0. Any other failure, a failing `GITHUB_OUTPUT` write included, exits 1 without the flag.
 - Repair (`SHIPMATE_REPAIR` `true`): every entry reads its check, and only a check `in_progress`
   with this run's page as `details_url` is written (`_open_here`); any other prints a notice
   and is left as it is. Before each PATCH retry the check is read again: no longer eligible
@@ -205,9 +205,16 @@ def _read(path, entry, run_url, careful):
     if not careful:
         return read(path), True
     try:
-        return _open_here(path, run_url) if run_url else (_get(path), True)
+        if run_url:
+            return _open_here(path, run_url)
+        check = _get(path)
+    except ValueError:
+        check = None
     except SystemExit as exc:
         raise _failure(entry["id"], exc.code, True) from None
+    if not isinstance(check, dict):
+        raise _failure(entry["id"], f"gh api {path} answered no check object", True)
+    return check, True
 
 
 def _still_open(path, entry, run_url):

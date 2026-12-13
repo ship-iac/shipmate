@@ -208,13 +208,14 @@ cut at 120 characters, or `Failed` alone when there is none or it cannot be
 read.
 
 A cell's state counts as saved when its `save` job's `Save the cell's state`
-step succeeded, whatever the job's conclusion. A `save` job whose check write
-fails after that step logs `failed to write apply check <id>` and still
-succeeds: its lane's later stages run, and the stage's `complete` writes the
-cell's check `success`. A `complete` that fails fails the stage, so its lane's
-later stages do not start, and the check stays `in_progress` (**Failed
-completion**); the apply result comment then shows the cell applied and
-`not recorded`, and its `not recorded:` note says to re-plan. A `save` job
+step succeeded, whatever the job's conclusion. A `save` job whose check read or
+write fails after that step, or whose check read answers no check object, logs
+`failed to write apply check <id>` and still succeeds: its lane's later stages
+run, and the stage's `complete` writes the cell's check `success`. A
+`complete` that fails fails the stage, so its lane's later stages do not
+start, and the check stays `in_progress` (**Failed completion**); the apply
+result comment then shows the cell applied and `not recorded`, and its
+`not recorded:` note says to re-plan. A `save` job
 that fails after that step for another reason (a missing key, a failed pull
 request read, a refused decision, a failed token) saved the state: its stage
 fails, so its lane's later stages do not start, and the stage's `complete`

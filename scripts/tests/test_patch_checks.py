@@ -655,6 +655,25 @@ def test_a_soft_failed_read_flags_and_stops(monkeypatch, capsys, soft):
     )
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [b"<html>bad gateway</html>", [_check()], None],
+    ids=["not-json", "not-an-object", "null"],
+)
+def test_a_soft_unreadable_check_flags_and_stops(monkeypatch, capsys, soft, answer):
+    """Mutations: catch only `SystemExit` around the read -> not-json escapes as `ValueError`;
+    drop the object test -> not-an-object and null raise `AttributeError` in `_body`."""
+    recorded, _, reads, out = soft
+    reads[_path(11)] = answer
+    _main(monkeypatch, [_entry(11, title=None), _entry(12)])
+    assert out.read_text(encoding="utf-8") == _UNWRITTEN_LINE
+    assert recorded == []
+    assert capsys.readouterr() == (
+        "",
+        f"::error::failed to write apply check 11%0Agh api {_path(11)} answered no check object\n",
+    )
+
+
 @pytest.mark.parametrize("case", ["pull-request-read", "deploy-flag"])
 def test_a_soft_refusal_before_the_writes_fails_without_the_flag(monkeypatch, soft, case):
     """Mutation: wrap the whole of `write` in the soft catch -> `main` returns, flagged."""
