@@ -1206,10 +1206,10 @@ archive download gets no retry. A call with no time left is not started:
   `ops` job time to post the report. On a head with many cells a call can run
   past its bound; doctor then degrades with
   `the cell summaries of plan run <run> could not be downloaded; doctor's
-  environment probes may be incomplete`, and once the 600 s are spent it skips
-  the runs left with one warning, `the download budget ran out before the cell
-  summaries of plan run(s) <runs>; doctor's environment probes may be
-  incomplete`, and reports the rest. Comment
+  environment probes may be incomplete`, and once fewer than 5 s of the 600 s
+  are left it skips the runs left with one warning, `the download budget ran
+  out before the cell summaries of plan run(s) <runs>; doctor's environment
+  probes may be incomplete`, and reports the rest. Comment
   `shipmate doctor` again; a repeat timeout on the same head is the call's
   limit, not a fault.
 
@@ -2835,7 +2835,8 @@ file or trigger it points at the fence in
 Actions tab before commenting `shipmate apply` `` means the dispatch failed with
 a server or network error, or did not answer in time, and an `auto` run may have started (`CONTRACT.md`
 §Comment-ops). It is a `⚪` notice when a `shipmate.yml` run started since the
-dispatch, and `🔴 failed:` when the engine cannot tell. Find a run whose title
+dispatch, and `🔴 failed:` when the engine cannot tell, which a dispatch that did not
+answer in time always is. Find a run whose title
 starts `shipmate · auto` (`CONTRACT.md` §Check names), created at the plan run's
 time, in the Actions tab: if one runs, wait for its apply result comment; if
 none does, comment `shipmate apply`.
