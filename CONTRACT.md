@@ -37,7 +37,8 @@ job calls `plan.yml`, so the check is `shipmate / plan / <env> / <stack>`; the
 same rule makes the engine plan workflow's summary job report as
 `shipmate / plan / summary`.
 
-That job id is a contract element a consumer must match, with no `name:`.
+That job id is a contract element a consumer must match, with no `name:` other
+than `name: shipmate`, under which the job still displays as `shipmate`.
 `shipmate doctor` reports a file without a `shipmate` job calling `entry.yml`.
 Under any other name the readers that decide whether a run planned or deferred
 refuse as cannot-tell (§Post-plan topology), so no auto apply proceeds.
@@ -3706,9 +3707,9 @@ The drift sweep is not in that file. Each drift workflow file holds one job,
 `drift`, with no `if:`, calling engine `drift.yml` from the file's own
 `schedule` and `workflow_dispatch` triggers (`docs/drift.md`).
 
-**The consumer job's id is a contract literal.** The job is `shipmate` with no
-`name:`, and `entry.yml`'s jobs carry no `name:` and display as their job id;
-a drift file's `drift` job carries `name: sweep`. GitHub names a called
+**The consumer job's id is a contract literal.** The job is `shipmate`, with no
+`name:` other than `name: shipmate`, and `entry.yml`'s jobs carry no `name:` and
+display as their job id; a drift file's `drift` job carries `name: sweep`. GitHub names a called
 workflow's check runs `<caller job> / <callee job>`, so only a consumer job
 displayed as `shipmate` produces `shipmate / plan / <env> / <stack>` plan cells
 and the `shipmate / plan / summary`, `shipmate / plan / facts` and
@@ -3723,7 +3724,9 @@ the head itself, and the summary's check of a moved head dispatches no plan;
 a dispatched plan's check mirror and the `shipmate / plan run` check's recheck of the summary job match no job, and every `plan` link falls back to
 the workflow-run page. `shipmate doctor` reports a
 file with no `shipmate` job calling `entry.yml`, and, while the file pins the
-engine commit doctor runs from, any difference from the published fence.
+engine commit doctor runs from, any difference from the published fence other
+than the `shipmate` job's `uses:`, a non-empty string `runs_on` and a
+`name: shipmate` on that job.
 
 **Adopting this topology takes one ungatable pull request.** A
 `pull_request_target` run uses the workflow file on the default branch. On the

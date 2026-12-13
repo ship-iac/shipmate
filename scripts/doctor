@@ -1663,7 +1663,7 @@ SHIPMATE_YML_NO_ENGINE_CALL = (
 _MASK = object()
 #: The engine checkout this script runs from, whose `docs/getting-started.md` holds the fence.
 _ENGINE_TREE = pathlib.Path(__file__).resolve().parents[1]
-_FENCE_DIFF_LINES = 6
+_FENCE_DIFF_KEYS = 6
 
 
 def _engine_workflow_calls(doc, engine):
@@ -1725,7 +1725,8 @@ def _shape_findings(doc, name, engine):
 
 def _masked(doc):
     """`doc` with `jobs.shipmate`'s whole `uses` and a non-empty string `with.runs_on`
-    replaced, copying only that path: the parse is shared with the other probes."""
+    replaced, and a `name` equal to the job id removed, copying only that path: the parse is
+    shared with the other probes."""
     job = _mapping(_mapping(doc.get("jobs")).get(_ENTRY_JOB))
     if not job:
         return doc
@@ -1733,18 +1734,44 @@ def _masked(doc):
     runs_on = _mapping(job.get("with")).get("runs_on")
     if isinstance(runs_on, str) and runs_on:
         job["with"] = {**job["with"], "runs_on": _MASK}
+    if job.get("name") == _ENTRY_JOB:
+        del job["name"]
     return {**doc, "jobs": {**doc["jobs"], _ENTRY_JOB: job}}
+
+
+def _differing_paths(fence, doc, path=()):
+    """The key paths, as tuples, under which `doc` differs from `fence`: fence keys in fence
+    order, then keys only `doc` has in `doc` order. Two mappings are compared key by key, a
+    key one side lacks is its own path, and anything else is compared whole with `!=`, so
+    no value only one side holds is walked."""
+    if not (isinstance(fence, dict) and isinstance(doc, dict)):
+        return [path] if fence != doc else []
+    out = []
+    for k in [*fence, *(k for k in doc if k not in fence)]:
+        if k in fence and k in doc:
+            out += _differing_paths(fence[k], doc[k], (*path, k))
+        else:
+            out.append((*path, k))
+    return out
+
+
+def _fence_path(path):
+    """`path` dot-joined for the fence finding, a segment that is empty or holds a `.` or
+    whitespace in double quotes."""
+    return ".".join(f'"{s}"' if "." in s or s.split() != [s] else s for s in map(str, path))
 
 
 def _fence_skipped(name, why):
     return (NOTICE, f"`{name}` was not compared with the published fence: {why}.")
 
 
-def _fence_findings(text, doc, name, ctx):
+def _fence_findings(doc, name, ctx):
     """One WARNING when `doc` differs from the fence this engine commit publishes, rendered
     for the repository's default branch, compared parsed and whole: comments, quoting and key
     order do not count. The `shipmate` job's `uses` (slug case and forks vary;
-    `_shape_findings` checks the target) and a non-empty string `runs_on` are masked.
+    `_shape_findings` checks the target), a non-empty string `runs_on` and a `name` equal to the
+    job id are masked. The WARNING names up to `_FENCE_DIFF_KEYS` key paths that differ
+    (`_fence_path`) and how many more.
 
     Only a file pinning every engine ref at `ctx["engine_sha"]` is compared, so a re-pin pull
     request is never diffed across two engine versions; anything else, or a fence that cannot
@@ -1773,22 +1800,18 @@ def _fence_findings(text, doc, name, ctx):
     except (OSError, SystemExit, YAMLError) as e:
         why = f"the published fence could not be read ({_one_line(str(e), 120)})"
         return [_fence_skipped(name, why)]
-    if _masked(doc) == _masked(_mapping(published)):
+    paths = _differing_paths(_masked(_mapping(published)), _masked(doc))
+    if not paths:
         return []
-    changed = [
-        _one_line(line, 120)
-        for line in onboard.shim_diff(fence, text, name).splitlines()
-        if line[:1] in "+-" and not line.startswith(("+++", "---"))
-    ]
-    shown = sc._md_name("; ".join(changed[:_FENCE_DIFF_LINES]))
-    rest = len(changed) - _FENCE_DIFF_LINES
+    shown = sc._md_name(", ".join(_one_line(_fence_path(p), 120) for p in paths[:_FENCE_DIFF_KEYS]))
+    rest = len(paths) - _FENCE_DIFF_KEYS
     more = f" and {rest} more" if rest > 0 else ""
     return [
         (
             WARNING,
             _Rendered(
                 f"`{name}` differs from the fence `docs/getting-started.md` publishes at this "
-                f"engine commit: {shown}{more}. Take the published file with {_REPIN}, which "
+                f"engine commit under {shown}{more}. Take the published file with {_REPIN}, which "
                 "overwrites every local edit, a custom runner included."
             ),
         )
@@ -1800,7 +1823,7 @@ def _shipmate_yml_warnings(ctx):
     findings over the consumer's `shipmate.yml` alone, in that order, from one read at the
     commit under examination (`_contents_ref`): a pull request that fixes the file must not
     still be reported for the old state. A shape, wiring or drift-call finding skips the
-    fence comparison: its diff would report the same difference again, and its remedy would
+    fence comparison: its key paths would report the same difference again, and its remedy would
     contradict the drift move.
 
     `shipmate.yml` is the file `actions/dispatch` targets for every verb and the one whose
@@ -1837,7 +1860,7 @@ def _shipmate_yml_warnings(ctx):
         *shape,
         *wiring,
         *drift,
-        *([] if shape or wiring or drift else _fence_findings(text, doc, name, ctx)),
+        *([] if shape or wiring or drift else _fence_findings(doc, name, ctx)),
     ]
 
 
