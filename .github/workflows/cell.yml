@@ -74,7 +74,6 @@ jobs:
       # step's name and `Apply the cell`'s (PRE_APPLY_STEP, APPLY_STEP): keep them in step.
       - name: Pre-apply check
         id: pre-apply
-        if: ${{ inputs.pr_number != '' || inputs.deploy }}
         uses: $/actions/pre-apply
         with:
           pr-number: ${{ inputs.pr_number }}
