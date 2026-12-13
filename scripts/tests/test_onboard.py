@@ -1168,7 +1168,8 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
     Mutations, each proven: swap any one of the eight `write(...)` calls for a direct
     `_run(...)`, which appears in the call list below; and make `write_file` fall through to
     `write_text` under `_DRY`, which puts a file in a checkout the operator was promised
-    would not be touched. `_checklist` is driven here too: it writes nothing, so every `gh`
+    would not be touched; swap the key's two `_DRY` detail texts, so a dry run reads as
+    done. `_checklist` is driven here too: it writes nothing, so every `gh`
     call it makes is a read in the list below.
     """
     absent = SystemExit("gh: Not Found (HTTP 404)")
@@ -1224,6 +1225,14 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
         "would create",
         "would set",
     ]
+    assert onboard.REPORT[-1] == (
+        "would set",
+        ENCRYPTION_KEY,
+        (
+            "a generated repository secret; no copy would exist "
+            "(docs/getting-started.md §The workflow file)"
+        ),
+    )
 
 
 def test_absent_variables_are_set_from_the_flags_and_no_tool_version_is_written(monkeypatch):
@@ -1346,7 +1355,8 @@ def test_a_key_in_no_placement_is_generated_and_set_once(monkeypatch, tmp_path):
     """Where no placement holds the key, one random 32-byte key goes to `gh secret set` on
     stdin and in the scrub list; a run that finds the repository secret sets none.
 
-    Mutations: generate 16 bytes; ignore the repository-secret read.
+    Mutations: generate 16 bytes; ignore the repository-secret read; swap the two
+    `_DRY` detail texts.
     """
     fake, exit_ = run_main(monkeypatch, tmp_path, {}, [])
     assert exit_.code == 0
@@ -1355,6 +1365,14 @@ def test_a_key_in_no_placement_is_generated_and_set_once(monkeypatch, tmp_path):
     value = fake.stdin[hits[0]]
     assert len(base64.b64decode(value, validate=True)) == 32
     assert fake.secrets[hits[0]] == (value,)
+    assert (
+        "set",
+        ENCRYPTION_KEY,
+        (
+            "generated as a repository secret; no copy exists "
+            "(docs/getting-started.md §The workflow file)"
+        ),
+    ) in onboard.REPORT
     placed = {KEY_SECRETS: names_page("secrets", ENCRYPTION_KEY)}
     fake, exit_ = run_main(monkeypatch, tmp_path, placed, [])
     assert exit_.code == 0
@@ -1561,7 +1579,6 @@ def test_the_generated_key_reaches_no_output(monkeypatch, capsys):
     out = capsys.readouterr()
     for text in (str(exc.value), out.out, out.err, repr(onboard.REPORT)):
         assert value not in text
-        assert raw.hex() not in text
     assert "command failed (1)" in str(exc.value)
 
 

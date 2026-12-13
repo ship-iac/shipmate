@@ -191,30 +191,30 @@ default branch. So does a run without `--key` while
 
 It then prints a checklist of what it does not set, because those values are
 yours: the table with the cloud role, region and env identity your layout
-injects, adding the repository to the App installation, an approving review before apply, a `CODEOWNERS` entry, a git-tracked
-`.terraform.lock.hcl` in each stack, the repository's Actions settings
-([`hardening.md`](hardening.md) §10–12 and 20 lists the rows it checks), on a
-public repository the Actions event policy that allows shipmate's events (§Allow
-shipmate's events on a public repository; it reads the policy and does not
-create it), and the pull request carrying the workflow file. Three items check the whole tree
-before a run does: `unmanaged stacks` names the stacks with no `env/*` tag and
-no `shipmate/local` tag, `stack tags` the workload and slug refusals a plan
-would raise and the workload tags that disagree with the table, and
-`drift sweeps` the cells no drift file sweeps. A stack carrying both
-`shipmate/local` and an `env/*` tag, or an `env/<name>` tag no environment can
-take, prints no item: the script stops with the plan's refusal before the
-checklist. It
-marks each item `ok`, `todo` or `cannot check` from what the run read, and only
-a `todo` prints what to do. The items that can be `cannot check` are: the App
-installation, which only an App JWT can read; the custom deployment protection
-rules on `shipmate-engine`, when they cannot be listed; once a `CODEOWNERS` file
-exists, whether its entries cover the IaC, the workflows,
-`/.github/shipmate-config.yml` and `/.github/CODEOWNERS`, which is GitHub's
-matching; `drift sweeps`, when a drift file's `tags` query cannot be read, or a
-stack carrying two `workload/*` tags or two stack paths that slug alike leave no
-whole tree to cover; an Actions-settings item whose read failed; and the event
-policy item, when a policy read fails, the policy list spans more than one page,
-or a policy names a workflow path pattern or no workflow path
+injects, adding the repository to the App installation, an approving review
+before apply, a `CODEOWNERS` entry, a git-tracked `.terraform.lock.hcl` in each
+stack, the repository's Actions settings ([`hardening.md`](hardening.md) §10–12
+and 20 lists the rows it checks), on a public repository the Actions event
+policy that allows shipmate's events (§Allow shipmate's events on a public
+repository; it reads the policy and does not create it), and the pull request
+carrying the workflow file. Three items check the whole tree before a run does:
+`unmanaged stacks` names the stacks with no `env/*` tag and no `shipmate/local`
+tag, `stack tags` the workload and slug refusals a plan would raise and the
+workload tags that disagree with the table, and `drift sweeps` the cells no
+drift file sweeps. A stack carrying both `shipmate/local` and an `env/*` tag, or
+an `env/<name>` tag no environment can take, prints no item: the script stops
+with the plan's refusal before the checklist. It marks each item `ok`, `todo` or
+`cannot check` from what the run read, and only a `todo` prints what to do. The
+items that can be `cannot check` are: the App installation, which only an App
+JWT can read; the custom deployment protection rules on `shipmate-engine`, when
+they cannot be listed; once a `CODEOWNERS` file exists, whether its entries
+cover the IaC, the workflows, `/.github/shipmate-config.yml` and
+`/.github/CODEOWNERS`, which is GitHub's matching; `drift sweeps`, when a drift
+file's `tags` query cannot be read, or a stack carrying two `workload/*` tags or
+two stack paths that slug alike leave no whole tree to cover; an
+Actions-settings item whose read failed; and the event policy item, when a
+policy read fails, the policy list spans more than one page, or a policy names a
+workflow path pattern or no workflow path
 ([`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports).
 
 The checklist reads the working tree: stack tags, `.github/shipmate-config.yml` and
@@ -633,20 +633,20 @@ generates one and sets it as a repository secret when it finds the key in no
 placement. That key has no copy, because GitHub never returns a secret's value:
 moving it later to an organization or environment placement means a new key,
 which makes every open pull request re-plan and loses a local backend's cached
-state ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption, "Rotation").
-To keep a copy, set it yourself before running onboard: generate it with
-`openssl rand -base64 32`, a random value rather than a human passphrase, because
-anyone who can read the repository's Actions runs can download the ciphertext
-([`hardening.md`](hardening.md) §What none of this fixes). onboard first reads,
-in order, the repository's variables and its repository, organization and
-environment secrets, stopping at the first read its token cannot make: a
-repository or organization secret found before that reports `ok`; otherwise the
-failed read reports `cannot check` and nothing is set. A key held only on
-environments reports `todo`: every environment a cell binds needs the same value,
-which onboard cannot compare. Run one onboard at a time: two runs can each set a
-key, the later one winning. Set it as a
-repository or organization secret, or as the same value on both `<env>-plan`
-and `<env>-apply`. An environment secret reaches only a job that binds that
+state ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption,
+"Rotation"). To keep a copy, set it yourself before running onboard: generate it
+with `openssl rand -base64 32`, a random value rather than a human passphrase,
+because anyone who can read the repository's Actions runs can download the
+ciphertext ([`hardening.md`](hardening.md) §What none of this fixes). onboard
+first reads, in order, the repository's variables and its repository,
+organization and environment secrets, stopping at the first read that fails or
+is incomplete: a repository or organization secret found before that reports
+`ok`; otherwise the failed read reports `cannot check` and nothing is set. A key
+held only on environments reports `todo`: every environment a cell binds needs
+the same value, which onboard cannot compare. Run one onboard at a time: two
+runs can each set a key, the later one winning. Set it as a repository or
+organization secret, or as the same value on both `<env>-plan` and
+`<env>-apply`. An environment secret reaches only a job that binds that
 environment, and a plan cell binds its own plan environment, so these placements
 fail ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption):
 

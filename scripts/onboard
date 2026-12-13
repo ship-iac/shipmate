@@ -19,13 +19,13 @@ Flags:
                   refuses before its first write.
   --dry-run       report `would <verb>` for every change and run no write.
 
-Exit codes: 0 nothing differs, 2 at least one item differs, 1 a refusal or a failed
-write. A `cannot check` or `todo` line leaves the code as it is. `argparse` also
-exits 2 on a usage error, so a wrapper branching on 2 must distinguish the two by
-output, or validate its own arguments first.
+Exit codes: 0 nothing differs, 2 at least one item differs, 1 a refusal or a
+failed write. A `cannot check` or `todo` line leaves the code as it is.
+`argparse` also exits 2 on a usage error, so a wrapper branching on 2 must
+distinguish the two by output, or validate its own arguments first.
 
-Run one onboard at a time per repository: two runs between the encryption-key reads
-and `gh secret set` can each set a key, the later one winning.
+Run one onboard at a time per repository: two runs between the encryption-key
+reads and `gh secret set` can each set a key, the later one winning.
 
 Environments are derived, never passed in: the union of the repository's own
 Terramate env/* tags and the `environments` entries of the checkout's
@@ -951,8 +951,12 @@ def _settle_encryption_key(found, held, reason):
             ENCRYPTION_KEY,
             ["gh", "secret", "set", ENCRYPTION_KEY],
             stdin=value,
-            detail="generated as a repository secret; no copy exists "
-            "(docs/getting-started.md §The workflow file)",
+            detail=(
+                "a generated repository secret; no copy would exist"
+                if _DRY
+                else "generated as a repository secret; no copy exists"
+            )
+            + " (docs/getting-started.md §The workflow file)",
             secrets=(value,),
         )
 
