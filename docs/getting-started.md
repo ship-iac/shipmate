@@ -1,8 +1,9 @@
 # Getting started
 
-This page wires shipmate into one repository, in four ordered tiers, using AWS as
-the worked example. [`concepts.md`](concepts.md) explains what the engine then
-does with that wiring.
+This page takes a repository of Terramate stacks to its first applied pull request, on AWS, in the
+order each step needs the one before. [`setup-reference.md`](setup-reference.md) has the settings
+behind each step; [`concepts.md`](concepts.md) explains what the engine does with the wiring, and
+[`hardening.md`](hardening.md) the settings that bound who can make it act.
 
 ## Before you start
 
@@ -10,20 +11,25 @@ does with that wiring.
   `env/<name>`.** The tag is how a stack declares its environment membership —
   no environment name ever appears in workflow YAML. Tag grammar:
   [`../CONTRACT.md`](../CONTRACT.md) §Tag grammar.
+  A stack without the tag stays unmanaged until a pull request tags it
+  ([`setup-reference.md`](setup-reference.md) §Untagged stacks and declared environments).
+- **Python 3.12 or later with PyYAML, `terramate` on `PATH`, and a shipmate checkout on release tag
+  `v0.64.0` or later**, for `scripts/onboard`.
 - **Nothing to set for the Terramate and OpenTofu versions.** Every job installs
   the defaults in [`../VERSIONS`](../VERSIONS) at the engine commit your workflow
   file pins. To run other versions, such as the ones you run locally, name them
   under `tools` in `.github/shipmate-config.yml` and merge it
   ([`../CONTRACT.md`](../CONTRACT.md) §Environment table). A version other than
   the default is untested by that engine release.
-- **`gh` authenticated with admin on the repository.** Every tier creates
-  environments, variables or rulesets.
+- **`gh` authenticated with admin on the repository.** `scripts/onboard` creates
+  environments, variables, secrets and rulesets.
 - **A GitHub plan that carries the controls you intend to use.** On a private
   repository, environment required reviewers and wait timers need GitHub
   Enterprise, and rulesets and environments need Pro, Team or Enterprise.
   [`hardening.md`](hardening.md) §Plan prerequisites has the table.
 - **Remote state you control, or a local backend materialized in the working
   tree.** AWS S3 is what [`aws.md`](aws.md) covers.
+  For AWS, the OIDC provider and the plan and apply roles of [`aws.md`](aws.md) §GitHub OIDC.
 - **Each stack's `.terraform.lock.hcl` committed.** It pins provider versions,
   and without it every cell downloads its providers. Write it with `tofu init -backend=false`,
   then `tofu providers lock -platform=linux_amd64`, in each stack (no backend credentials
@@ -34,76 +40,16 @@ does with that wiring.
   [`../CONTRACT.md`](../CONTRACT.md) §Terramate safeguards, "Lock files and the provider
   cache", has the conditions and the reasoning.
 
-## Required — plan
+## Register and install the App
 
-This tier gets you a plan per changed stack × environment on every pull request,
-and — because the engine plan workflow's `summary` job creates them — the pending
-`shipmate / apply / <env> / <stack>` checks and the `shipmate / gate` commit status that
-branch protection will require.
+Register the App with `scripts/register-app` from the shipmate checkout and install it on this
+repository ([`github-app.md`](github-app.md) steps 1 and 4). Give `--out` an absolute path in a
+directory only you can read, outside both checkouts. Note the id in the `App created: id=…` line it
+prints: that id is `--app-id` and the key file is `--key` in the next step, which places the key on
+`shipmate-engine`. Without the App a plan run cannot mint a token, so it posts no `shipmate / gate`
+status and no apply checks.
 
-**This tier is not usable alone.** The `summary` job mints a GitHub App
-installation token, so without the App it cannot mint one: no gate status and no
-apply checks at all, and the run goes red.
-
-Register and install the App first. [`github-app.md`](github-app.md) is the
-one-time runbook. It is a prerequisite of this tier, not an optional extra.
-
-### Quick path
-
-`scripts/onboard` reconciles every tier on this page in one command. Run it
-from inside the consumer checkout, with `gh` authenticated against that
-repository, `terramate` on `PATH`, and an engine checkout sitting on a `vX.Y.Z`
-release tag:
-
-```bash
-python <engine-checkout>/scripts/onboard \
-  --app-id <app-id> --key shipmate-app.private-key.pem
-```
-
-Use `python3` where the platform has no `python` (macOS, Debian and Ubuntu
-ship none by default).
-
-`--key` is needed until the App key is on `shipmate-engine`; a later run can
-leave it off.
-
-It reads before it writes and creates or updates only what differs, so a second
-run over a configured repository changes nothing. What it will not touch — an
-environment carrying a protection it did not set, a ruleset it did not create —
-it reports as a `differs` line and exits 2
-([`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports).
-Some disagreements are not reported but refused, before the first write and
-with exit 1 rather than a `differs` line. A `SHIPMATE_APP_ID` repository variable
-that differs from `--app-id` stops the run, because `--app-id` also pins the gate
-ruleset to an App and a ruleset pinned to one the workflows do not use blocks the
-default branch. So does a run without `--key` while
-`shipmate-engine` holds no `SHIPMATE_APP_PRIVATE_KEY`. `--dry-run` reports every change and performs no write.
-
-Three items check the whole tree before a run does:
-`unmanaged stacks` names the stacks with no `env/*` tag and no `shipmate/local`
-tag, `stack tags` the workload and slug refusals a plan would raise and the
-workload tags that disagree with the table, and `drift sweeps` the cells no
-drift file sweeps. A stack carrying both `shipmate/local` and an `env/*` tag, or
-an `env/<name>` tag no environment can take, prints no item: the script stops
-with the plan's refusal before the checklist. It marks each item `ok`, `todo` or
-`cannot check` from what the run read, and only a `todo` prints what to do. The
-items that can be `cannot check` are: the App installation, which only an App
-JWT can read; the custom deployment protection rules on `shipmate-engine`, when
-they cannot be listed; once a `CODEOWNERS` file exists, whether its entries
-cover the IaC, the workflows, `/.github/shipmate-config.yml` and
-`/.github/CODEOWNERS`, which is GitHub's matching; `drift sweeps`, when a drift
-file's `tags` query cannot be read, or a stack carrying two `workload/*` tags or
-two stack paths that slug alike leave no whole tree to cover; an
-Actions-settings item whose read failed; and the event policy item, when a
-policy read fails, the policy list or a policy is malformed or holds an
-enforcement other than `active` or `disabled`, the policy list spans
-more than one page, or a policy names a workflow path pattern or no workflow path
-([`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports).
-
-Branch, commit, push and pull request are yours: the script writes files and
-stops. The tier sections below are the spec it implements — read them to know
-what you are getting, and to configure a repository by hand instead.
-
-### The table
+## Write the table
 
 Use `layout: tf_vars` when one stack configuration is deployed once per environment,
 its state path built from `${var.env}` and `${var.region}`
@@ -111,13 +57,9 @@ its state path built from `${var.env}` and `${var.region}`
 repositories already laid out by OpenTofu workspace or by one directory per
 environment and region.
 
-Under `tf_vars`, a stack tagged into an environment with no entry, or with an entry that has
-no region, is refused; under `workspace` or `folder` an `env/<name>` stack tag alone
-makes an environment.
-
 ```yaml
 # .github/shipmate-config.yml
-layout: tf_vars
+layout: tf_vars   # or workspace, or folder
 
 identities:
   dev:
@@ -131,6 +73,14 @@ environments:
     identity: dev
 ```
 
+`tf_vars` derives `TF_VAR_env` and `TF_VAR_region` from each environment's key and region,
+`workspace` derives `TF_WORKSPACE`, and `folder` derives nothing, its leaves fixing environment and
+region by path.
+
+Under `tf_vars`, a stack tagged into an environment with no entry, or with an entry that has
+no region, is refused; under `workspace` or `folder` an `env/<name>` stack tag alone
+makes an environment.
+
 Give the plan and apply paths separate roles: the plan path is reachable from
 any branch ([`hardening.md`](hardening.md) §7–9).
 [`../CONTRACT.md`](../CONTRACT.md) §Environment table has the schema,
@@ -138,25 +88,61 @@ including identities, per-workload roles, `workloads` and the order in which
 to add one, and [`aws.md`](aws.md) §"The environment table" has a
 per-workload example.
 
-**The table has to be on the default branch before your first plan run.** The
-engine reads it from the default branch, so a pull request that only adds the
-table is refused by the branch it is compared against. Put it in the same
-pull request as the workflow file and `.gitignore`. That pull request must change no stack:
-its merge pushes to the default branch and runs `deploy`, and a changed stack
-there has no plan run to apply from, so that deploy fails. The pull request
-merges normally, because no ruleset requires `shipmate / gate`
-yet. Re-run `scripts/onboard` after merging to create the gate ruleset; until
-then `shipmate doctor` reports that no active ruleset requires the gate.
+Replace the example account and role ARNs with the plan and apply roles of [`aws.md`](aws.md)
+§GitHub OIDC, and give each environment the name your stacks' `env/<name>` tags carry.
+
+`scripts/onboard` creates a GitHub Environment for every environment this file declares, so write it
+before the next step. [`setup-reference.md`](setup-reference.md) §The environment table describes
+the table, and [`../CONTRACT.md`](../CONTRACT.md) §Keys lists every key.
+
+## Run onboard
+
+onboard generates `SHIPMATE_ENCRYPTION_KEY` when complete reads find none, and no copy of it is kept
+anywhere. Moving that key later is a rotation: every open pull request needs a fresh plan, because
+its plans no longer decrypt, and a local backend's cached state becomes unreadable. To keep a copy,
+set the secret yourself before this step ([`setup-reference.md`](setup-reference.md) §The encryption
+key).
+
+`scripts/onboard` performs this page's repository setup in one command. Run it
+from inside the consumer checkout, with `gh` authenticated against that
+repository, `terramate` on `PATH`, and an engine checkout sitting on a `vX.Y.Z`
+release tag:
+
+```bash
+python <engine-checkout>/scripts/onboard \
+  --app-id <app-id> --key <absolute path to the key file>
+```
+
+Use `python3` where the platform has no `python` (macOS, Debian and Ubuntu
+ship none by default).
+
+`--key` is needed until the App key is on `shipmate-engine`; a later run can
+leave it off.
+
+It writes, for every environment the table declares or a stack tags, a GitHub Environment pair;
+`shipmate-engine` with the App key; the `SHIPMATE_APP_ID` variable; that `SHIPMATE_ENCRYPTION_KEY`;
+the `.gitignore` patterns it lacks; on a public repository, once the setup pull request has merged,
+the Actions event policy shipmate's events need; and `.github/workflows/shipmate.yml` from the fence
+below. It reads before it writes, so a second run changes nothing, and `--dry-run` writes nothing.
+[`setup-reference.md`](setup-reference.md) §What `scripts/onboard` writes and checks has each write.
+
+It ends with a checklist of what it does not set, each item `ok`, `todo` or `cannot check`. Before
+the first infrastructure pull request, resolve each of these that is not `ok`:
+`.github/shipmate-config.yml`, the App installation item,
+`custom deployment protection rules on shipmate-engine`, `stack tags`, and an `allowed actions` or
+`actions pinned…` item reporting Actions disabled for the repository. `unmanaged stacks` may keep
+naming stacks you leave out on purpose. `adoption pull request` and, on a public repository, the
+`todo Actions event policy` line are the next two steps. The other items harden the repository or
+add drift sweeps, and can follow ([`hardening.md`](hardening.md)). The checklist does not change the
+exit code; a `differs` line exits 2 and names its remedy ([`troubleshooting.md`](troubleshooting.md)
+§What `scripts/onboard` reports).
 
 ### The workflow file
 
 A repository holds `shipmate.yml` and one drift file per sweep, from the two
 fences below. `scripts/onboard` writes `shipmate.yml`, pinned; you save each
 drift file yourself, under any name in `.github/workflows/`, and pin it.
-
-A draft pull request's autoplan plans nothing, and `shipmate / gate` goes
-pending with the draft reason. Mark the pull request ready, or comment
-`shipmate plan`, which plans a draft; applies still refuse a draft.
+[`setup-reference.md`](setup-reference.md) §How `shipmate.yml` reaches the engine explains the file.
 
 The `shipmate` job passes a `runs_on:` input, `ubuntu-26.04-arm` in the fence,
 which sets the runner of every engine job except nineteen that run neither
@@ -206,7 +192,9 @@ jobs:
 On a repository whose default branch is not `main`, change `branches: [main]`
 to that branch; `scripts/onboard` writes the file that way.
 
-Save the drift sweep from this second fence under any file name in
+The drift sweep is optional: each scheduled run plans every cell it covers, with
+the runner time and provider API calls [`drift.md`](drift.md) §What it costs
+counts. To add one, save it from this second fence under any file name in
 `.github/workflows/`, with `@<engine-sha>  # see the latest release` replaced by
 `@<sha> # vX.Y.Z`, as `shipmate.yml`'s pin reads. Each sweep is its own file;
 [`drift.md`](drift.md) §Scoping a sweep covers splitting the cells across
@@ -235,30 +223,65 @@ jobs:
       runs_on: ubuntu-26.04-arm
 ```
 
+## Merge the setup pull request
+
+Commit `.github/workflows/shipmate.yml`, `.github/shipmate-config.yml` and `.gitignore` on a branch
+and open a pull request that changes no stack; branch, commit, push and pull request are yours. The
+pull request runs no shipmate job, because `pull_request_target` runs the base branch's workflow,
+which has no `shipmate.yml` yet, and it merges normally, because no ruleset requires
+`shipmate / gate` yet. Its merge pushes to the default branch and runs `deploy`, so a changed stack
+in it would have no plan run to apply from, and that deploy would fail. The engine reads the table
+from the default branch, so the first plan needs this merge.
+
+## Create the gate ruleset
+
+Run the same `scripts/onboard` command again, without `--key`. With `shipmate.yml` on the default
+branch it creates the `shipmate-gate` ruleset: `shipmate / gate` required on the default branch,
+pinned to the App's `integration_id` so a status of that name from any other identity does not
+count. On a public repository the same run creates the `Allow shipmate events` policy; until the
+policy exists, every autoplan and `release` run ends `startup_failure` with zero jobs
+([`setup-reference.md`](setup-reference.md) §Allow shipmate's events on a public repository).
+Continue only when the run's `gate ruleset` and `Actions event policy` lines read `ok`, `create` or
+`created`, and the checklist item
+`a repository Actions event policy allows shipmate's events (public repository)` is `ok` or absent.
+For any other line (`differs`, `todo` or `cannot check`), follow
+[`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports and, for the policy, the
+manual step in [`setup-reference.md`](setup-reference.md) §Allow shipmate's events on a public
+repository: a workflow file that differs from the fence, such as a changed `runs_on`, gets no policy
+created. Until the ruleset exists, `shipmate doctor` reports that no active ruleset requires the
+gate. The ruleset carries that one rule; to add the `pull_request`, `non_fast_forward` and
+`deletion` rules, follow [`branch-protection.md`](branch-protection.md) §Reproducible ruleset, and
+leave `pull_request` out when another ruleset already carries one.
+
+## Open your first infrastructure pull request
+
+Change a tagged stack on a branch of this repository so that its plan shows a change, and open a
+pull request against the default branch. A cell whose plan has no change gets a completed `neutral`
+apply check instead. Each changed stack × environment gets a `shipmate / plan / <env> / <stack>`
+check and a pending `shipmate / apply / <env> / <stack>` check, the pull request gets a plan
+comment, and `shipmate / gate` goes pending.
+
+A draft pull request's autoplan plans nothing, and `shipmate / gate` goes
+pending with the draft reason. Mark the pull request ready, or comment
+`shipmate plan`, which plans a draft; applies still refuse a draft.
+
+Comment `shipmate apply`. It applies the reviewed plans, completes the apply checks and turns the
+gate green; where an environment has required reviewers, approve its deployment when the apply
+waits. An approving review is needed only when a ruleset requires one, which onboard's gate-only
+ruleset does not; [`branch-protection.md`](branch-protection.md) §Reproducible ruleset adds that
+rule. A refused comment names the requirement that failed ([`../CONTRACT.md`](../CONTRACT.md)
+§Comment-ops).
+
+Merge once `shipmate / gate` is `success` on the latest commit. The merge's `deploy` applies
+nothing, since no apply check is still pending.
+
 **The two are coupled.** If you require `shipmate / gate` as a
-branch-protection check — tier 3 — then applies have to happen pre-merge, because
+branch-protection check, then applies have to happen pre-merge, because
 the gate stays non-green while any `shipmate / apply / <env> / <stack>` check is pending. A
 repository that only ever reaches the `deploy` job can never green the gate, so
 the merge that would trigger it deadlocks. Post-merge deploys alone are
 therefore sufficient only for a repository that does *not* require the gate.
 
-## Required — enforce the gate
-
-Require the status check `shipmate / gate` (verbatim) on the default branch, and
-only that check. It is a commit status, not a check-run — a
-`required_status_checks` entry matches a commit status by `context` exactly as it
-matches a check-run. The ruleset must also pin `integration_id` to the shipmate
-App's numeric id (`SHIPMATE_APP_ID`), so that a status of that name posted by any
-other identity does not satisfy the rule.
-
-[`branch-protection.md`](branch-protection.md) has the pasteable ruleset and the
-gate's state table. Configure it from there, after the pull request adding
-`.github/workflows/shipmate.yml` merges: a ruleset created earlier blocks that
-pull request, which cannot produce the gate.
-`scripts/onboard` creates a `shipmate-gate` ruleset carrying that one rule; the
-`pull_request`, `non_fast_forward` and `deletion` rules on that page stay a
-choice you make, so that a repository already carrying a `pull_request` rule
-does not end up with a conflicting second one. To add them, follow
-[`branch-protection.md`](branch-protection.md) §Reproducible ruleset, and leave
-the `pull_request` rule out of the body when another ruleset already carries
-one.
+When the latest plan run fails before it publishes, the gate can stay absent or keep an earlier
+result. Re-run it (comment `shipmate plan` or push) and wait for `success` on the latest commit
+([`branch-protection.md`](branch-protection.md) lists the gate states).

@@ -38,7 +38,7 @@ and what it deliberately does not claim.
 | Page | What it is |
 | --- | --- |
 | [`docs/README.md`](docs/README.md) | The docs index |
-| [`docs/getting-started.md`](docs/getting-started.md) | Wire shipmate into one repository, in four ordered tiers |
+| [`docs/getting-started.md`](docs/getting-started.md) | One page from a Terramate repository to its first applied pull request |
 | [`docs/setup-reference.md`](docs/setup-reference.md) | The settings behind the happy path |
 | [`scripts/onboard`](scripts/onboard) | Hand-run reconciler: one command for the per-repository setup in `docs/getting-started.md` |
 | [`docs/aws.md`](docs/aws.md) | S3 backend, GitHub OIDC roles, the environment table's identities |

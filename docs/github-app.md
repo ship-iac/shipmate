@@ -1,8 +1,8 @@
 # GitHub App setup (one-time)
 
-A prerequisite of [`getting-started.md`](getting-started.md#required--plan)
-§Required — plan, not an optional extra: without the App that tier cannot mint a
-token, so no gate status and no apply checks.
+A prerequisite of [`getting-started.md`](getting-started.md#register-and-install-the-app)
+§Register and install the App, not an optional extra: without the App a plan run cannot
+mint a token, so no gate status and no apply checks.
 
 shipmate's comment-ops path (`shipmate apply <env>` in a PR comment) needs a
 private GitHub App to mint a short-lived `workflow_dispatch` token. A dispatch
@@ -142,7 +142,7 @@ rules pass, before checkout. Create it once in
 your repository, with a deployment branch policy naming exactly the default
 branch — or run
 `scripts/onboard`, which creates it, scopes it, and does §6 as well
-([`getting-started.md`](getting-started.md) §Quick path):
+([`getting-started.md`](getting-started.md) §Run onboard):
 
 ```bash
 REPO=<owner>/<repo>

@@ -2775,7 +2775,7 @@ FRESH_CHECKLIST = f"""
 Still yours, each item marked from what this run read:
 
 todo          `.github/shipmate-config.yml`
-    Add one: copy the example in docs/getting-started.md §The table.
+    Add one: copy the example in docs/getting-started.md §Write the table.
 
 cannot check  o/r in the App installation's repository selection
     Reading `repos/o/r/installation` needs an App JWT, which this run
