@@ -8,7 +8,7 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
-## [0.63.0] — 2026-12-12
+## [0.63.0] — 2026-12-13
 
 Tags `e476f01`.
 
