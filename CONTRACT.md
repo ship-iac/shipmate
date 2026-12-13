@@ -4897,8 +4897,10 @@ in this order, and stops at the first run that blocks:
    and can turn queued. A completed run attempt's jobs are read once, and kept
    only when every job carries the listed attempt; jobs of another attempt (a
    re-run between the two reads) are read again on the next listing, and on the
-   last one the run cannot be judged. A live run's route is read again on each
-   listing, whatever its attempt.
+   last one the run cannot be judged. A live run whose jobs showed it skipped
+   the `plan` route is not read again: its route is the same on every attempt.
+   Any other live run's route is read again on each listing, whatever its
+   attempt.
 5. After the wait the pull request is read again: a head that moved again, a
    closed pull request or a draft dispatches nothing. Then the live plan runs
    are read once more.

@@ -1812,7 +1812,9 @@ def test_unfinished_reads_past_a_live_run_that_routed_nowhere(
     else:
         body = jobs
     calls = _live_head(monkeypatch, jobs={12: body})
-    reason = gs._unfinished([{"id": 12, "status": "in_progress"}], gs.clock() + gs.ROUTE_DEADLINE)
+    reason = gs._unfinished(
+        [{"id": 12, "status": "in_progress"}], gs.clock() + gs.ROUTE_DEADLINE, set()
+    )
     assert (reason, calls, in_process) == (
         ", which has an autoplan run 12 in progress" if blocks else None,
         [_jobs_read(12)] * reads,
@@ -1830,12 +1832,9 @@ def test_replan_dispatches_when_a_second_read_shows_a_live_run_not_plan_routed(
     edit = _route_jobs("router-edit-48511812657")
     calls = _live_head(monkeypatch, runs=_row(12, "in_progress", None), jobs={12: [first, edit]})
     assert _cli("replan", SHA, "7") == 0
-    relist = [_RUNS_READ, _jobs_read(12)]
     assert (capsys.readouterr(), calls, in_process) == (
         (f"{_LIVE}\n", ""),
-        _relisted(
-            [_RUNS_READ, _jobs_read(12), _jobs_read(12), *_DISPATCH_READS], relist, relist, relist
-        ),
+        _relisted([_RUNS_READ, _jobs_read(12), _jobs_read(12), *_DISPATCH_READS]),
         [5, 5, 5, 5],
     )
 
@@ -1901,15 +1900,45 @@ def test_succeeded_reads_an_ended_edit_or_closed_run_as_planning_nothing(
 def test_replan_prints_a_moved_head_whose_only_live_autoplan_is_an_edit_run(
     in_process, monkeypatch, capsys
 ):
-    """Edit run 12 is live on every listing and read each time. Mutation: block every live run
-    again (the log names run 12 and nothing prints)."""
+    """Edit run 12 is live on every listing and its jobs are read on the first only. Mutation:
+    block every live run again (the log names run 12 and nothing prints)."""
     edit = _route_jobs("router-edit-48511812657")
     calls = _live_head(monkeypatch, runs=_row(12, "in_progress", None), jobs={12: edit})
     assert _cli("replan", SHA, "7") == 0
-    relist = [_RUNS_READ, _jobs_read(12)]
     assert (capsys.readouterr(), calls, in_process) == (
         (f"{_LIVE}\n", ""),
-        _relisted([*relist, *_DISPATCH_READS], relist, relist, relist),
+        _relisted([_RUNS_READ, _jobs_read(12), *_DISPATCH_READS]),
+        [5, 5, 5],
+    )
+
+
+def test_replan_keeps_live_edit_runs_read_once_past_the_route_deadline(
+    in_process, monkeypatch, capsys
+):
+    """Live edit runs 12 and 14 read False on the first listing; the clock moves 120 s per
+    sleep, so the route deadline is spent from the first re-list on. Neither run is read again
+    or blocks, and the replan dispatches. Mutations: do not add a run read False to `skipped`,
+    or do not consult it -- the log names run 12 in progress and nothing prints; skip only the
+    deadline check for a run in `skipped` and read it again -- the calls differ."""
+    edit = _route_jobs("router-edit-48511812657")
+    monkeypatch.setattr(_shipmate, "_clock", lambda: 120 * len(in_process))
+    runs = _row(12, "in_progress", None) + _row(14, "in_progress", None)
+    calls = _live_head(monkeypatch, runs=runs, jobs={12: edit, 14: edit})
+    assert _cli("replan", SHA, "7") == 0
+    assert (capsys.readouterr(), calls, in_process) == (
+        (f"{_LIVE}\n", ""),
+        [
+            _PULL_READ,
+            _RUNS_READ,
+            _jobs_read(12),
+            _jobs_read(14),
+            *_DISPATCH_READS,
+            _RUNS_READ,
+            _RUNS_READ,
+            _RUNS_READ,
+            _PULL_READ,
+            *_DISPATCH_READS,
+        ],
         [5, 5, 5],
     )
 
