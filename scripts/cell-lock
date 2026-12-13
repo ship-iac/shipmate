@@ -153,6 +153,10 @@ SEND_DELAYS = (2, 5, 10, 20, 30)
 #: Seconds a send must have before the read-back reserve: one started with less can be killed in
 #: flight, leaving its outcome unsure, where one not sent is known not sent.
 MIN_SEND = 10
+#: Seconds of a fence's budget its close-state read leaves to the deletes after it: a first delete
+#: needs over READBACK + MIN_SEND; 30 s more starts a 256-cell sixth CHUNK (4-5 s each) with 15 s
+#: before the READBACK reserve. fence_open gets at least CLEANUP_DEADLINE, so the read keeps 20 s.
+DELETE_RESERVE = READBACK + MIN_SEND + 30
 PR_STATE = (
     "query($owner: String!, $name: String!, $pr: Int!) { repository(owner: $owner, name: $name) "
     "{ pullRequest(number: $pr) { state headRefOid timelineItems(itemTypes: [CLOSED_EVENT], "
@@ -970,13 +974,15 @@ def fence_open(
     every lock in `acquired` but, once merged, each re-entry `_merge_kept` keeps. An unreadable
     state deletes only `created`: deleting a re-entered lock on a guess frees a cell `pr` may still
     hold. On a merge with a re-entry the creates are deleted before `_merge_kept` reads the checks.
-    Deletes run until `deadline` (a `clock` reading); the refusal names the refs they released and,
+    Deletes run until `deadline` (a `clock` reading); the state read ends `DELETE_RESERVE` before
+    it, so a slow read leaves the deletes their time; the refusal names the refs they released and,
     separately, each lock left with the remedy (`_left`), which `unfreed`, when given, also gets
     (`_deleted`)."""
     if not acquired:
         return
     try:
-        closed, state, head = _closed(repo, pr, acquired, run)
+        with gh_deadline(deadline - DELETE_RESERVE - clock()):
+            closed, state, head = _closed(repo, pr, acquired, run)
     except SystemExit as exc:
         head = f"{exc.code}; the cell locks it re-entered are kept"
         cleaned = _deleted(repo, created, head, run, deadline, left=_left(pr), unfreed=unfreed)
