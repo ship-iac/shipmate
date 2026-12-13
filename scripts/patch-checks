@@ -47,11 +47,11 @@ refuses, also before any read.
   Before each PATCH retry the check is read again: no longer eligible stops the retries; the
   check counts as possibly written when the re-read matches the entry's status, conclusion and
   link, else as left. After the loop one notice names the checks left and one those that may
-  already be written. A failed or malformed read, or a failed write, prints
-  the same error text and the loop goes on; at the end `::error::failed to write apply checks
-  <id>, <id>`, exit 1. An id's read, PATCH and each re-read can hang, about 367 s apiece, so one
-  unresponsive id can reach `ubuntu-slim`'s 15-minute cap: the job then fails and the remaining
-  checks stay open.
+  already be written, each printed only when it names a check. A failed or malformed read, or a
+  failed write, prints the same error text and the loop goes on; at the end `::error::failed to
+  write apply checks <id>, <id>`, exit 1. An id's read, PATCH and each re-read can hang, about
+  367 s apiece, so one unresponsive id can reach `ubuntu-slim`'s 15-minute cap: the job then
+  fails and the remaining checks stay open.
 """
 
 import functools

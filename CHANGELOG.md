@@ -12,7 +12,7 @@ section below names the SHA the release tags.
 
 ### Fixed
 
-- **A cell's `save` whose check read answers no check object hands the check to its stage's `complete` instead of failing, and a `complete` that repairs cells' checks reports them in two notices.** The `save` succeeds and sets `unwritten`, as for a check write that fails, so its lane's later stages run. A repairing `complete` prints one notice naming the checks it left as they are and one naming those whose write failed but may already be written, instead of one notice per check. An invalid `repair` input of `actions/apply-complete` refuses before the jobs listing (`CONTRACT.md` §Apply check lifecycle).
+- **A cell's `save` whose check read answers no check object hands the check to its stage's `complete` instead of failing, and a `complete` that repairs cells' checks reports them in at most two notices.** The `save` succeeds and sets `unwritten`, as for a check write that fails, so its lane's later stages run (`CONTRACT.md` §Apply check lifecycle). A repairing `complete` prints one notice naming the checks it left as they are and one naming those whose write failed but may already be written, each only when it names a check, instead of one notice per check. An invalid `repair` input of `actions/apply-complete` refuses with `the repair input must be true or false`, without the value.
 
 ## [0.63.0] — 2026-12-13
 

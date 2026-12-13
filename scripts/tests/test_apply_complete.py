@@ -1602,7 +1602,7 @@ def test_the_write_step_writes_the_plan(tmp_path):
 
 @bash_only
 @pytest.mark.parametrize("repair", ["", "yes", "true\n::error::x"])
-def test_the_listing_step_refuses_an_empty_repair_flag_before_listing(tmp_path, repair):
+def test_the_listing_step_refuses_an_invalid_repair_flag_before_listing(tmp_path, repair):
     """The value never reaches the log: it is an input, and a raw echo could start a workflow
     command. Mutations: move the check below the retry loop -> attempts above 0; echo the value
     to stderr -> stderr differs; echo it to stdout -> stdout not empty."""
