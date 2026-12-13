@@ -1237,14 +1237,22 @@ def changed_tools(raw, sweep: bool):
 
 
 def tree_list(tree, held, sweep):
-    """The `cells` output: the names of `tree`'s cells outside `held`, or `null`, with a warning,
-    on a sweep whose list is over `waves.CELLS_ENV_LIMIT` UTF-8 bytes. drift-issues reads the list
-    from one environment variable, which fails at exec past its limit; `null` makes it skip only
-    the removed-cell close."""
-    names = json.dumps([t for t in tree if (t["stack"], t["environment"]) not in held])
-    size = wv.oversized(names, wv.CELLS_ENV_LIMIT) if sweep else None
+    """The `cells` output: the names of `tree`'s cells outside `held`. Its readers take it from
+    one environment variable, which fails at exec past its limit, so a list over
+    `waves.CELLS_ENV_LIMIT` UTF-8 bytes is written as `null`, with a warning, on a sweep
+    (drift-issues then skips only the removed-cell close), and refuses on a plan (the plan summary
+    reads it)."""
+    kept = [t for t in tree if (t["stack"], t["environment"]) not in held]
+    names = json.dumps(kept)
+    size = wv.oversized(names, wv.CELLS_ENV_LIMIT)
     if size is None:
         return names
+    if not sweep:
+        raise SystemExit(
+            f"::error::the plan's {len(kept)} cells make a cell list of {size} bytes "
+            f"(> {wv.CELLS_ENV_LIMIT}), past what one environment variable carries; split the "
+            "change across pull requests."
+        )
     print(
         f"::warning::the scanned tree's cell list is {size} bytes (> {wv.CELLS_ENV_LIMIT}), "
         "past what one environment variable carries, so drift-issues closes no Issue of a cell "

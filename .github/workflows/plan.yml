@@ -194,7 +194,7 @@ jobs:
       targeted_envs: ${{ steps.matrix.outputs.targeted_envs }}
       unmanaged: ${{ steps.matrix.outputs.unmanaged }}
       lost: ${{ steps.matrix.outputs.lost }}
-      refusal: ${{ steps.setup.outputs.refusal || steps.matrix.outputs.refusal || steps.checks.outputs.refusal }}
+      refusal: ${{ steps.facts.outputs.refusal || steps.setup.outputs.refusal || steps.matrix.outputs.refusal || steps.checks.outputs.refusal }}
       cells: ${{ steps.matrix.outputs.cells }}
       env_order: ${{ steps.matrix.outputs.env_order }}
       behind: ${{ steps.matrix.outputs.behind }}
@@ -458,6 +458,7 @@ jobs:
           verb: plan
           pr-number: ${{ needs.facts.outputs.pr-number || github.event.inputs.pr_number }}
           summary-result: ${{ needs.summary.result }}
+          upsert: ${{ needs.summary.outputs.upsert }}
           run-cancelled: "false"
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}

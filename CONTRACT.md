@@ -3919,7 +3919,7 @@ writes nothing. The plan comment is left as it is.
   table's `auto` environments, or the run was superseded before it built its comment. `defer` reads them.
   A run that sees its pull request on another base branch (`retargeted`)
   writes no comment, apply check or final gate, leaves any publish hold it
-  already wrote for the base-change run to replace, and dispatches no plan.
+  already wrote until the next plan run replaces it, and dispatches no plan.
   A run that sees its pull request moved past its head writes no comment, apply
   check or final gate on it, leaving any publish hold it already wrote, and
   re-plans the live head when the pull request is open and not a draft and no
@@ -4183,6 +4183,11 @@ App key and why a pull request's own code cannot reach it.
   with narrower queries (§Tag grammar). A targeted `shipmate apply <env>`
   is not a way past it: the ceiling is enforced in the plan fan-out, so a run
   that trips it produces no reviewed plan artifact for any apply path to use.
+- A plan whose cell list, the planned cells' names the plan `summary` reads from
+  one environment variable, is more than 120,000 UTF-8 bytes refuses at `detect`
+  before any cell starts:
+  `::error::the plan's <n> cells make a cell list of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`
+  Splitting cannot help when one atomic edit changes the cells, as above.
 - Plans fan out flat: all applicable plan units for a pull request run with no
   ordering dependency between them, up to `max_parallel` at a time
   (§Environment table).
@@ -4430,14 +4435,14 @@ against: on another base branch the run writes nothing
 (`retargeted`), with the notice "pull request #<n> now targets <base>, not
 <planned base>; this run writes no comment, apply check or gate on it", or,
 when the run already wrote its publish hold, "...; this run writes no comment or
-apply check on it, and its publish hold stays there until the base-change plan
-run replaces it". Under a fence that lists `edited`, the base change's own run
-replaces that hold. A run reaches `retargeted` when its fence does not list
-`edited`, or when a base change arrives with no `edited` run; then the hold stays
-until a push or `shipmate plan` re-plans the pull request; a failed read warns
-("could not read the head of pull request #<n> (<why>); this run goes on for
-<sha>") and the run goes on. Each of these reads narrows the window to the
-seconds between it and the gate write; none closes it.
+apply check on it, and its publish hold stays there until the next plan run
+replaces it; if the base change's own run does not re-plan the pull request,
+comment shipmate plan". The base change's own `edited` run replaces that hold
+when it re-plans the pull request. When a base change arrives with no `edited`
+run, the hold stays until a push or `shipmate plan` re-plans the pull request; a
+failed read warns ("could not read the head of pull request #<n> (<why>); this
+run goes on for <sha>") and the run goes on. Each of these reads narrows the
+window to the seconds between it and the gate write; none closes it.
 
 Where the zero *does* mean no stacks changed, the run posts no new comment: it
 rewrites the newest visible plan comment with the no-changes body, because a
@@ -5506,14 +5511,16 @@ where `<url>` links the run that posts the reply and `<verb>` is `apply` or
 - cancelled: ``🔴 failed: the apply run was cancelled before it posted a result.``
 - summary cancelled: ``🔴 failed: the <verb> run posted no result: its summary was cancelled before it posted a result.``,
   followed for `apply` by `` Its cells' results are on their apply checks.``
+- retargeted: ``🔴 failed: the plan run posted no result: the pull request now targets another base branch. A new plan appears when the base change's own run re-plans it; if none appears, comment `shipmate plan`.``
 - ended before a result: ``🔴 failed: the <verb> run ended before it posted a result; the reason is in that run's log.``
 
 **Apply.** `outcome` sits in `apply.yml`, outside the pull request's apply
 queue (§Comment-ops, "One apply run per pull request"), and reads the inner run
 only through `apply-run.yml`'s outputs: the ownership `review` records,
 `review_result`, `unbound`, `posted`, `summary_result` and `run_cancelled`,
-which it passes as the `run-cancelled` input. `plan.yml` passes `actions/outcome-reply` the verb, the pull request and
-the `summary` result, with `run-cancelled` fixed to `false`; `apply.yml` also
+which it passes as the `run-cancelled` input. `plan.yml` passes
+`actions/outcome-reply` the verb, the pull request, the `summary` result and
+its `upsert` output, with `run-cancelled` fixed to `false`; `apply.yml` also
 passes `review-result`, `environment` and `run-cancelled`. An output
 that did not arrive reads empty: every one when the call was cancelled while it
 waited in the queue, and a job's own when that job never ran. A call that
@@ -5573,15 +5580,13 @@ cancelled on a head that did not move replies as below. The reply is:
 - summary cancelled when `summary` ended `cancelled` and the run was not
   cancelled, for example at a full gate-writer queue for the head, and
   `gate-hold` holds the gate;
+- otherwise retargeted when `summary` found the pull request on another base
+  branch (`upsert` is `retargeted`) and wrote nothing;
 - otherwise ended before a result. That covers a `summary` that failed before
   or at its comment write, and a plan cell that ended `cancelled` without a run
   cancel (a job timeout): its `summary` holds the gate and writes no comment.
   It also covers a `summary` skipped because `detect` succeeded on a head or
-  base branch other than the one `facts` resolved, and a `summary` that found
-  the pull request on another base branch (`retargeted`) and wrote nothing.
-  Under a fence whose `pull_request_target` types list `edited`, the base
-  change's own run re-plans the pull request; under one that does not, comment
-  `shipmate plan`.
+  base branch other than the one `facts` resolved.
 
 A commanded plan whose `facts` job failed after its claim owned the comment
 gets the ended text, posted to the dispatch's `pr_number`, which `claim`

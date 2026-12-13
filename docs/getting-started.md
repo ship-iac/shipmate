@@ -497,8 +497,7 @@ Which trigger reaches which `entry.yml` job, and which engine workflow it calls:
 
 An `edited` pull request plans only when its base branch changed: that run holds
 the gate, then plans the head against the new base. A title or body edit runs no
-job and is titled `shipmate · edit`. Without `edited` in the types, a retargeted
-pull request keeps its plan against the old base until a push or `shipmate plan`.
+job and is titled `shipmate · edit`.
 
 The `shipmate` job passes a `runs_on:` input, `ubuntu-26.04-arm` in the fence,
 which sets the runner of every engine job except nineteen that run neither

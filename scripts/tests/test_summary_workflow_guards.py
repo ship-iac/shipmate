@@ -121,8 +121,8 @@ EXPECTED_DETECT_OUTPUTS = {
     "unmanaged": "${{ steps.matrix.outputs.unmanaged }}",
     "lost": "${{ steps.matrix.outputs.lost }}",
     "refusal": (
-        "${{ steps.setup.outputs.refusal || steps.matrix.outputs.refusal"
-        " || steps.checks.outputs.refusal }}"
+        "${{ steps.facts.outputs.refusal || steps.setup.outputs.refusal"
+        " || steps.matrix.outputs.refusal || steps.checks.outputs.refusal }}"
     ),
     "cells": "${{ steps.matrix.outputs.cells }}",
     "env_order": "${{ steps.matrix.outputs.env_order }}",
@@ -248,6 +248,10 @@ def test_the_workflow_passes_exactly_these_values_to_the_summary_action():
     Mutation: swap the operands of `detect`'s `refusal` output -> its expression differs.
     Mutation: drop `steps.setup.outputs.refusal ||` from `detect`'s `refusal` output -> a
     setup refusal reaches the gate as the generic text.
+    Mutation: drop `steps.facts.outputs.refusal ||` from `detect`'s `refusal` output -> a failed
+    pull-request read reaches the gate as `change detection did not succeed`.
+    Mutation: move `steps.facts.outputs.refusal` after `steps.setup.outputs.refusal` -> its
+    expression differs.
     Mutation: drop the `planned-cell-names:` line -> no cell with no plan summary is ever named.
     Mutation: drop the `env-order:` line -> the comment orders environments by name.
     Mutation: drop the `command-hints:` line, `detect`'s `command_hints` output or the action's

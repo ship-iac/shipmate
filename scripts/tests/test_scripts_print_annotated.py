@@ -109,6 +109,7 @@ BLOCKS = {
     "plan-classify": "if __name__ == '__main__':\n    run_annotated(main, sys.argv)",
     "plan-crypt": "if __name__ == '__main__':\n    run_annotated(main, sys.argv)",
     "plan-cell-summary": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",
+    "pr-facts": "if __name__ == '__main__':\n    run_annotated(main, refusal_output=True)",
     "reply-comment": "if __name__ == '__main__':\n    run_annotated(main, usage='reply-comment')",
     "rerun-autoplan": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",
     "tofu-error": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",
