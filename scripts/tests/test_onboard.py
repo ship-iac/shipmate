@@ -6,6 +6,7 @@ hostile edit to this repository, which is reviewed on every pull request.
 """
 
 import ast
+import base64
 import json
 import pathlib
 import subprocess
@@ -19,6 +20,13 @@ from _shipmate import load_workflow_text
 onboard = load_script("onboard")
 ec = load_script("env-config")
 PAGE = (ENGINE / "docs" / "getting-started.md").read_text(encoding="utf-8")
+
+
+class Raw:
+    """A route answer `make_gh` returns as `text`, unencoded: a read that is not JSON."""
+
+    def __init__(self, text):
+        self.text = text
 
 
 def make_gh(routes):
@@ -63,6 +71,8 @@ def make_gh(routes):
         answer = routes[key]
         if isinstance(answer, SystemExit):
             raise answer
+        if isinstance(answer, Raw):
+            return answer.text
         return json.dumps(answer)
 
     _run.calls = calls  # ty: ignore[unresolved-attribute]
@@ -168,6 +178,7 @@ def ctx(**over):
         "sha": "a" * 40,
         "version": "v0.26.0",
         "is_private": False,
+        "in_organization": True,
         "shim_on_default": False,
         "engine_secrets": set(),
         "repo_secrets": set(),
@@ -287,8 +298,8 @@ def test_only_the_exact_verb_differs_sets_exit_code_2():
     """The report verbs are an open set -- each reconciler names its own -- so the
     predicate is an equality on one string.
 
-    Mutation: `verb == "differs"` to `"differs" in verb`, or to `verb != "differs"`;
-    either reddens on the second case below.
+    Mutations: `verb == "differs"` to `"differs" in verb`, or to `verb != "differs"`;
+    either reddens on the second case below, as does counting `todo` too.
     """
     onboard.REPORT.extend([("differs", "a", ""), ("would create", "b", ""), ("pin-only", "c", "")])
     assert onboard._exit_code() == 2
@@ -299,6 +310,9 @@ def test_only_the_exact_verb_differs_sets_exit_code_2():
             ("would create", "b", ""),
             ("pin-only", "c", ""),
             ("no-differs-found", "d", ""),
+            ("cannot check", "e", ""),
+            ("todo", "f", ""),
+            ("set", "g", ""),
         ]
     )
     assert onboard._exit_code() == 0
@@ -353,6 +367,15 @@ def test_repo_facts_refuses_a_missing_default_branch(monkeypatch):
     assert "default branch" in str(e.value)
 
 
+FACTS_ARGV = [
+    "gh",
+    "repo",
+    "view",
+    "--json",
+    "nameWithOwner,defaultBranchRef,isPrivate,isInOrganization",
+]
+
+
 def test_repo_facts_reports_a_private_repository_and_asks_gh_for_the_field(monkeypatch):
     """`is_private` decides what the reviewer checklist item tells the operator, and nothing
     else reads `_repo_facts`'s third element -- every other test either refuses before the
@@ -364,20 +387,41 @@ def test_repo_facts_reports_a_private_repository_and_asks_gh_for_the_field(monke
     A recording lambda, not `make_gh`: `gh repo view` matches neither of its read branches, so it
     falls through to the write branch and returns "", which `json.loads` rejects.
 
-    Mutations: `facts.get("is_private")`, which reds the tuple; drop `isPrivate` from the `--json`
-    argument, which reds the argv alone.
+    Mutations: `facts.get("is_private")`, which reds the tuple; drop `isPrivate` or
+    `isInOrganization` from the `--json` argument, which reds the argv alone.
     """
     seen = []
 
     def fake(args, secrets=(), stdin=None):
         seen.append(list(args))
         return json.dumps(
-            {"nameWithOwner": "o/r", "defaultBranchRef": {"name": "main"}, "isPrivate": True}
+            {
+                "nameWithOwner": "o/r",
+                "defaultBranchRef": {"name": "main"},
+                "isPrivate": True,
+                "isInOrganization": False,
+            }
         )
 
     monkeypatch.setattr(onboard, "_run", fake)
-    assert onboard._repo_facts() == ("o/r", "main", True)
-    assert seen == [["gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef,isPrivate"]]
+    assert onboard._repo_facts() == ("o/r", "main", True, False)
+    assert seen == [FACTS_ARGV]
+
+
+def test_repo_facts_keeps_an_unknown_owner_type(monkeypatch):
+    """An answer without `isInOrganization` leaves the owner type unknown, which the
+    encryption-key reconciler reads as `cannot check` rather than as user-owned.
+
+    Mutation: `bool(facts.get("isInOrganization"))`.
+    """
+    monkeypatch.setattr(
+        onboard,
+        "_run",
+        lambda args, secrets=(), stdin=None: json.dumps(
+            {"nameWithOwner": "o/r", "defaultBranchRef": {"name": "main"}, "isPrivate": True}
+        ),
+    )
+    assert onboard._repo_facts() == ("o/r", "main", True, None)
 
 
 def test_repo_facts_refuses_an_unusable_slug(monkeypatch):
@@ -432,7 +476,7 @@ def test_a_branch_with_a_slash_is_accepted_and_quoted_in_every_api_path(monkeypa
     `_shim_on_default` quote.
     """
     _facts_with_branch(monkeypatch, "release/1.x")
-    assert onboard._repo_facts() == ("o/r", "release/1.x", False)
+    assert onboard._repo_facts() == ("o/r", "release/1.x", False, None)
     rules = "repos/o/r/rules/branches/release%2F1.x?per_page=100"
     shim = "repos/o/r/contents/.github/workflows/shipmate.yml?ref=release%2F1.x"
     fake = make_gh({rules: [], shim: {"type": "file"}})
@@ -554,7 +598,8 @@ def test_main_calls_every_stage_in_order():
     Mutations, each proven: delete `_reconcile_env(ctx, ENGINE_ENV, "apply", ENGINE_ENV)`;
     delete `_reconcile_key(ctx)`; swap those two, which writes the key to an environment that
     does not exist yet; delete `_reconcile_envs(ctx)`; delete `_reconcile_variables(ctx)`;
-    delete `_reconcile_ruleset(ctx)`; delete `_reconcile_shim(ctx)`; delete `_checklist(ctx)`;
+    delete `_reconcile_ruleset(ctx)`; delete `_reconcile_shim(ctx)`; delete
+    `_reconcile_encryption_key(ctx)`; delete `_checklist(ctx)`;
     `_repo_root()` back to `pathlib.Path.cwd()`; delete
     `_refuse_diverging_app_id(args.app_id, variables)`, which is the only guard against a
     ruleset pinned to an App the workflows do not use; delete `sys.exit(_exit_code())`;
@@ -589,6 +634,7 @@ def test_main_calls_every_stage_in_order():
         "_reconcile_variables(ctx)",
         "_reconcile_ruleset(ctx)",
         "_reconcile_shim(ctx)",
+        "_reconcile_encryption_key(ctx)",
         "_checklist(ctx)",
         "sys.exit(_exit_code())",
         "_exit_code()",
@@ -1107,9 +1153,10 @@ def test_a_read_failure_that_is_not_a_404_refuses(monkeypatch):
 def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp_path):
     """`test_dry_run_issues_no_write` pins `write` itself; it says nothing about whether
     a reconciler routes through it. This drives every reconciler over a repository shaped
-    so that all seven `write(...)` sites and the one `write_file(...)` site are reached --
+    so that all eight `write(...)` sites and the one `write_file(...)` site are reached --
     create, update, the branch-policy POST, the key, the destructive repository-secret
-    delete, the variable set, the ruleset POST and the absent workflow file -- and compares
+    delete, the variable set, the ruleset POST, the absent workflow file and the generated
+    encryption key -- and compares
     the whole recorded call list against a hand-written constant of reads.
 
     The engine environment exists with a null policy (the update path) and a
@@ -1118,7 +1165,7 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
     remote default branch holds one (`shim_on_default`), or the ruleset POST would be
     deferred rather than reached.
 
-    Mutations, each proven: swap any one of the seven `write(...)` calls for a direct
+    Mutations, each proven: swap any one of the eight `write(...)` calls for a direct
     `_run(...)`, which appears in the call list below; and make `write_file` fall through to
     `write_text` under `_DRY`, which puts a file in a checkout the operator was promised
     would not be touched. `_checklist` is driven here too: it writes nothing, so every `gh`
@@ -1136,6 +1183,7 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
             VARIABLE_LIST: [],
             RULES: [],
             **ACTIONS_OK_ROUTES,
+            **NO_KEY_ROUTES,
         }
     )
     monkeypatch.setattr(onboard, "_run", fake)
@@ -1146,6 +1194,7 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
     onboard._reconcile_variables(ctx())
     onboard._reconcile_ruleset(ctx(shim_on_default=True))
     onboard._reconcile_shim(ctx(root=tmp_path, engine=ENGINE))
+    onboard._reconcile_encryption_key(ctx())
     onboard._checklist(ctx(root=tmp_path))
     assert list(tmp_path.iterdir()) == []
     assert fake.calls == [
@@ -1156,6 +1205,10 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
         ["gh", "api", "repos/o/r/environments/dev-eu-apply"],
         ["gh", "api", "repos/o/r/environments/dev-eu-apply/deployment-branch-policies"],
         ["gh", "api", RULES],
+        ["gh", "api", KEY_VARIABLES],
+        ["gh", "api", KEY_SECRETS],
+        ["gh", "api", ORG_SECRETS],
+        ["gh", "api", ENV_LIST],
         *ACTIONS_READS,
     ]
     assert [verb for verb, _subject, _detail in onboard.REPORT] == [
@@ -1169,6 +1222,7 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
         "would set",
         "would create",
         "would create",
+        "would set",
     ]
 
 
@@ -1206,6 +1260,31 @@ def test_variable_names_are_matched_uppercased(monkeypatch):
     assert onboard.REPORT == [("ok", "SHIPMATE_APP_ID", "1")]
 
 
+KEY_VARIABLES = "repos/o/r/actions/variables?per_page=100"
+KEY_SECRETS = "repos/o/r/actions/secrets?per_page=100"
+ORG_SECRETS = "repos/o/r/actions/organization-secrets?per_page=100"
+ENV_LIST = "repos/o/r/environments?per_page=100"
+
+
+def env_secrets(env):
+    return f"repos/o/r/environments/{env}/secrets?per_page=100"
+
+
+def names_page(key, *names):
+    """One complete listing page of `key` rows, as GitHub answers it."""
+    return {"total_count": len(names), key: [{"name": n} for n in names]}
+
+
+#: Every encryption-key placement read, each answering an empty list.
+NO_KEY_ROUTES = {
+    KEY_VARIABLES: names_page("variables"),
+    KEY_SECRETS: names_page("secrets"),
+    ORG_SECRETS: names_page("secrets"),
+    ENV_LIST: names_page("environments"),
+}
+ENCRYPTION_KEY = "SHIPMATE_ENCRYPTION_KEY"
+KEY_SET = ["gh", "secret", "set", ENCRYPTION_KEY]
+
 ORG_VARS = "repos/o/r/actions/organization-variables"
 ORG_VARS_READ = ["gh", "api", ORG_VARS, "--paginate", "--slurp"]
 ABSENT = SystemExit("gh: Not Found (HTTP 404)")
@@ -1231,6 +1310,7 @@ FRESH_ROUTES = {
         "can_approve_pull_request_reviews": True,
     },
     POLICY_LIST: {"total_count": 0, "policies": []},
+    **NO_KEY_ROUTES,
 }
 
 
@@ -1251,7 +1331,7 @@ def run_main(monkeypatch, tmp_path, extra_routes, argv, key=True, membership=ONE
     monkeypatch.setattr(onboard, "_run", fake)
     monkeypatch.setattr(onboard, "_engine_pin", lambda engine: ("a" * 40, "v0.26.0"))
     monkeypatch.setattr(onboard, "_repo_root", lambda: tmp_path)
-    monkeypatch.setattr(onboard, "_repo_facts", lambda: ("o/r", "main", False))
+    monkeypatch.setattr(onboard, "_repo_facts", lambda: ("o/r", "main", False, True))
     if membership is not None:
         monkeypatch.setattr(onboard, "_env_membership", lambda: membership)
     monkeypatch.chdir(tmp_path)
@@ -1260,6 +1340,229 @@ def run_main(monkeypatch, tmp_path, extra_routes, argv, key=True, membership=ONE
     with pytest.raises(SystemExit) as excinfo:
         onboard.main(["--app-id", "1", *(["--key", str(pem)] if key else []), *argv])
     return fake, excinfo.value
+
+
+def test_a_key_in_no_placement_is_generated_and_set_once(monkeypatch, tmp_path):
+    """Where no placement holds the key, one random 32-byte key goes to `gh secret set` on
+    stdin and in the scrub list; a run that finds the repository secret sets none.
+
+    Mutations: generate 16 bytes; ignore the repository-secret read.
+    """
+    fake, exit_ = run_main(monkeypatch, tmp_path, {}, [])
+    assert exit_.code == 0
+    hits = [i for i, c in enumerate(fake.calls) if c == KEY_SET]
+    assert len(hits) == 1
+    value = fake.stdin[hits[0]]
+    assert len(base64.b64decode(value, validate=True)) == 32
+    assert fake.secrets[hits[0]] == (value,)
+    placed = {KEY_SECRETS: names_page("secrets", ENCRYPTION_KEY)}
+    fake, exit_ = run_main(monkeypatch, tmp_path, placed, [])
+    assert exit_.code == 0
+    assert KEY_SET not in fake.calls
+
+
+def key_run(monkeypatch, routes, **over):
+    """`_reconcile_encryption_key` over `NO_KEY_ROUTES` plus `routes`, returning the fake."""
+    fake = make_gh({**NO_KEY_ROUTES, **routes})
+    monkeypatch.setattr(onboard, "_run", fake)
+    onboard._reconcile_encryption_key(ctx(**over))
+    return fake
+
+
+FORBIDDEN = SystemExit("command failed (1): gh api x\ngh: Resource not accessible (HTTP 403)")
+
+
+@pytest.mark.parametrize(
+    ("routes", "over", "line"),
+    [
+        ({KEY_SECRETS: names_page("secrets", ENCRYPTION_KEY)}, {}, ("ok", "repository secret")),
+        (
+            {KEY_SECRETS: names_page("secrets", ENCRYPTION_KEY), ORG_SECRETS: FORBIDDEN},
+            {},
+            ("ok", "repository secret"),
+        ),
+        ({ORG_SECRETS: names_page("secrets", ENCRYPTION_KEY)}, {}, ("ok", "organization secret")),
+        (
+            {
+                KEY_SECRETS: names_page("secrets", ENCRYPTION_KEY),
+                ENV_LIST: names_page("environments", "prod-apply", "dev-eu-plan", "ci"),
+                env_secrets("prod-apply"): names_page("secrets", ENCRYPTION_KEY),
+                env_secrets("dev-eu-plan"): names_page("secrets", "OTHER", ENCRYPTION_KEY),
+                env_secrets("ci"): names_page("secrets"),
+            },
+            {},
+            (
+                "ok",
+                (
+                    "repository secret; the environment secret on dev-eu-plan, prod-apply wins "
+                    "for jobs that bind it"
+                ),
+            ),
+        ),
+        (
+            {
+                ENV_LIST: names_page("environments", "staging-plan"),
+                env_secrets("staging-plan"): names_page("secrets", ENCRYPTION_KEY),
+                env_secrets("dev-eu"): names_page("secrets"),
+            },
+            {"envs": ["dev-eu"]},
+            (
+                "todo",
+                (
+                    "environment secret on staging-plan only. Every environment a cell binds "
+                    "needs the same value, which onboard cannot compare"
+                ),
+            ),
+        ),
+        (
+            {KEY_VARIABLES: names_page("variables", "shipmate_encryption_key")},
+            {},
+            (
+                "differs",
+                (
+                    "a repository variable, which every cell refuses, so its value is public. "
+                    "Delete it, and if a SHIPMATE_ENCRYPTION_KEY secret holds that value, delete "
+                    "that secret too (a new key re-plans open pull requests). Then run again: "
+                    "onboard sets a new key where none is left"
+                ),
+            ),
+        ),
+    ],
+    ids=["repository", "repository-org-403", "organization", "beside-env", "env-only", "variable"],
+)
+def test_each_placement_is_reported_and_writes_no_key(monkeypatch, routes, over, line):
+    """Each placement found is reported where it is, and nothing is set.
+
+    Mutations: drop the organization read; read environment secrets for `ctx["envs"]` instead
+    of the listed environments; report an environment-only key `ok`; rank an unknown read
+    above a found repository secret.
+    """
+    fake = key_run(monkeypatch, routes, **over)
+    assert list(onboard.REPORT) == [(line[0], ENCRYPTION_KEY, line[1])]
+    assert KEY_SET not in fake.calls
+
+
+@pytest.mark.parametrize(
+    ("routes", "over", "reason"),
+    [
+        (
+            {ORG_SECRETS: FORBIDDEN},
+            {},
+            f"`{ORG_SECRETS}` could not be read: gh: Resource not accessible (HTTP 403)",
+        ),
+        (
+            {KEY_SECRETS: {"total_count": 2, "secrets": [{"name": "A"}]}},
+            {},
+            f"`{KEY_SECRETS}` answered no complete list",
+        ),
+        (
+            {KEY_SECRETS: {"total_count": True, "secrets": [{"name": "A"}]}},
+            {},
+            f"`{KEY_SECRETS}` answered no complete list",
+        ),
+        (
+            {KEY_SECRETS: {"total_count": 2, "secrets": [{"name": "A"}, {"name": "A"}]}},
+            {},
+            f"`{KEY_SECRETS}` answered no complete list",
+        ),
+        (
+            {KEY_SECRETS: {"total_count": 1, "secrets": [{"name": ""}]}},
+            {},
+            f"`{KEY_SECRETS}` answered no complete list",
+        ),
+        (
+            {
+                ENV_LIST: names_page("environments", "dev-eu-plan"),
+                env_secrets("dev-eu-plan"): {"secrets": []},
+            },
+            {},
+            f"`{env_secrets('dev-eu-plan')}` answered no complete list",
+        ),
+        ({ENV_LIST: []}, {}, f"`{ENV_LIST}` answered no complete list"),
+        (
+            {KEY_VARIABLES: Raw("not json")},
+            {},
+            f"`{KEY_VARIABLES}` could not be read: Expecting value: line 1 column 1 (char 0)",
+        ),
+        ({}, {"in_organization": None}, "gh repo view gave no isInOrganization"),
+    ],
+    ids=[
+        "org-403",
+        "count-above-rows",
+        "count-bool",
+        "duplicate-name",
+        "empty-name",
+        "env-secrets-no-count",
+        "env-list-not-mapping",
+        "variables-not-json",
+        "owner-unknown",
+    ],
+)
+def test_an_incomplete_placement_read_sets_nothing(monkeypatch, routes, over, reason):
+    """A read that fails or answers no complete list leaves the key unknown: `cannot check`,
+    naming the read, and nothing set.
+
+    Mutations: `_listed_names` returns an empty list on failure; `isinstance(total, int)`
+    alone; drop the distinct-name check; delete the non-`bool` owner guard, so `None` takes
+    the user-owned path and sets the key.
+    """
+    fake = key_run(monkeypatch, routes, **over)
+    assert list(onboard.REPORT) == [
+        (
+            "cannot check",
+            ENCRYPTION_KEY,
+            f"{reason}. Nothing was set; run again once the read succeeds",
+        )
+    ]
+    assert KEY_SET not in fake.calls
+
+
+def test_a_user_owned_repository_reads_no_organization_secrets(monkeypatch):
+    """GitHub answers 422 to the organization-secrets read on a user-owned repository, so a
+    user-owned one skips it and sets the key.
+
+    Mutation: read organization secrets regardless, which hits the 422 route below.
+    """
+    unprocessable = SystemExit("command failed (1): gh api x\ngh: Unprocessable (HTTP 422)")
+    fake = key_run(monkeypatch, {ORG_SECRETS: unprocessable}, in_organization=False)
+    assert fake.calls == [
+        ["gh", "api", KEY_VARIABLES],
+        ["gh", "api", KEY_SECRETS],
+        ["gh", "api", ENV_LIST],
+        KEY_SET,
+    ]
+
+
+def test_the_generated_key_reaches_no_output(monkeypatch, capsys):
+    """A failed `gh secret set` that echoes its stdin leaks the key through neither the raised
+    message, the output nor `REPORT`: the set goes through the real `_shipmate.run`, whose
+    scrub list the write must fill.
+
+    Mutation: pass no `secrets=` at the key's `write`.
+    """
+    raw = bytes(range(32))
+    value = base64.b64encode(raw).decode()
+    monkeypatch.setattr(onboard, "token_bytes", lambda n: raw[:n])
+    reads = make_gh(NO_KEY_ROUTES)
+    real = onboard._run
+
+    def dispatch(args, secrets=(), stdin=None):
+        if args[:3] == ["gh", "secret", "set"]:
+            return real(args, secrets=secrets, stdin=stdin)
+        return reads(args, secrets, stdin)
+
+    def echo(args, **kwargs):
+        return subprocess.CompletedProcess(args, 1, b"", kwargs["input"])
+
+    monkeypatch.setattr(onboard, "_run", dispatch)
+    monkeypatch.setattr(subprocess, "run", echo)
+    with pytest.raises(SystemExit) as exc:
+        onboard._reconcile_encryption_key(ctx())
+    out = capsys.readouterr()
+    for text in (str(exc.value), out.out, out.err, repr(onboard.REPORT)):
+        assert value not in text
+        assert raw.hex() not in text
+    assert "command failed (1)" in str(exc.value)
 
 
 def test_a_python_without_pyyaml_refuses_before_any_read(monkeypatch):
@@ -1348,7 +1651,11 @@ def test_a_run_without_key_reuses_the_placed_key(monkeypatch, tmp_path):
     fake, exit_ = run_main(
         monkeypatch,
         tmp_path,
-        {**_CONFORMING_ENGINE, ENGINE_SECRETS: {"total_count": 1, "secrets": [{"name": KEY}]}},
+        {
+            **_CONFORMING_ENGINE,
+            ENGINE_SECRETS: {"total_count": 1, "secrets": [{"name": KEY}]},
+            KEY_SECRETS: names_page("secrets", ENCRYPTION_KEY),
+        },
         [],
         key=False,
     )
@@ -2181,10 +2488,6 @@ def test_a_file_still_carrying_the_docs_placeholder_is_not_reported_pin_only(tmp
 FRESH_CHECKLIST = f"""
 Still yours, each item marked from what this run read:
 
-todo          SHIPMATE_ENCRYPTION_KEY repository secret
-    gh secret set SHIPMATE_ENCRYPTION_KEY
-    An organization secret of that name is not visible to this read.
-
 todo          `.github/shipmate-config.yml`
     Add one: copy the example in docs/getting-started.md §The table.
 
@@ -2259,7 +2562,6 @@ todo          adoption pull request
 CONFIGURED_CHECKLIST = """
 Still yours, each item marked from what this run read:
 
-ok            SHIPMATE_ENCRYPTION_KEY repository secret
 ok            `.github/shipmate-config.yml`
 cannot check  o/r in the App installation's repository selection
     Reading `repos/o/r/installation` needs an App JWT, which this run
@@ -2323,9 +2625,9 @@ def test_the_checklist_of_a_fresh_repository_in_a_dry_run(monkeypatch, tmp_path,
 
     The checkout holds no `.github/workflows/`, so the drift sweeps item asks for a file.
 
-    Mutations: delete the encryption key item from `_checklist`; delete `_drift_sweeps_item`
-    from it; append a `gate ruleset` todo item to it; revert `_adoption_item`'s closing
-    two lines to the bare `Then run this script again.`
+    Mutations: delete `_drift_sweeps_item` from `_checklist`; append a `gate ruleset` todo item
+    to it; revert `_adoption_item`'s closing two lines to the bare
+    `Then run this script again.`
     """
     _fake, exit_ = run_main(monkeypatch, tmp_path, {}, ["--dry-run"])
     assert exit_.code == 0
@@ -2352,7 +2654,7 @@ def test_the_checklist_of_a_configured_public_repository(monkeypatch, tmp_path, 
         ENGINE_POLICIES: MAIN_POLICY,
         ENGINE_SECRETS: {"secrets": [{"name": KEY}]},
         ENGINE_RULES: NO_CUSTOM_RULES,
-        REPO_KEY_LIST: [{"name": "SHIPMATE_ENCRYPTION_KEY"}],
+        KEY_SECRETS: names_page("secrets", ENCRYPTION_KEY),
         "repos/o/r/environments/dev-eu-plan": {"deployment_branch_policy": None},
         "repos/o/r/environments/dev-eu-apply": REVIEWED_APPLY,
         "repos/o/r/environments/dev-eu-apply/deployment-branch-policies": MAIN_POLICY,
@@ -2371,8 +2673,9 @@ def test_todo_items_leave_the_exit_code_at_0(monkeypatch, tmp_path, capsys):
     consumer's to do, so a wrapper branching on 2 would fail every first run.
 
     Mutation, proven: record each checklist verdict in `REPORT` and count `todo` in
-    `_exit_code`. Counting `todo` alone cannot redden: the checklist writes nothing to
-    `REPORT`, which is what keeps it out of the exit code.
+    `_exit_code`. Counting `todo` alone cannot redden here: the checklist writes nothing to
+    `REPORT`, and this run's reconcilers report no `todo`;
+    `test_only_the_exact_verb_differs_sets_exit_code_2` pins a reported one.
     """
     _fake, exit_ = run_main(monkeypatch, tmp_path, {}, ["--dry-run"])
     assert "\ntodo  " in capsys.readouterr().out
@@ -2453,21 +2756,6 @@ def test_the_checklist_reports_an_enabled_custom_rule(monkeypatch, tmp_path, cap
     run_main(monkeypatch, tmp_path, {**routes, ENGINE_RULES: rules}, ["--dry-run"])
     items = checklist_items(checklist_of(capsys.readouterr().out))
     assert items["custom deployment protection rules on shipmate-engine"][0] == "todo"
-
-
-def test_the_encryption_key_is_read_from_the_repository_secrets():
-    """Mutations: read `engine_secrets` for it; put `(optional)` back in the item label."""
-    item = "SHIPMATE_ENCRYPTION_KEY repository secret"
-    placed = ctx(repo_secrets={"SHIPMATE_ENCRYPTION_KEY"})
-    assert onboard._encryption_key_item(placed) == ("ok", item, [])
-    assert onboard._encryption_key_item(ctx()) == (
-        "todo",
-        item,
-        [
-            "gh secret set SHIPMATE_ENCRYPTION_KEY",
-            "An organization secret of that name is not visible to this read.",
-        ],
-    )
 
 
 def test_a_table_failing_tf_vars_coverage_is_todo_naming_the_refusal():

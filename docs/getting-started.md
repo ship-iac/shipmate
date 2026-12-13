@@ -171,6 +171,9 @@ It writes:
   normally because no ruleset requires the gate yet. Run the script again after
   merging it to create the ruleset; until you do, `shipmate doctor` reports that
   no active ruleset requires `shipmate / gate`;
+- `SHIPMATE_ENCRYPTION_KEY` as a repository secret, a random 32-byte value in
+  base64, when no secret or variable of that name exists in the repository, its
+  organization or its environments (no copy is kept: §The workflow file);
 - `.github/workflows/shipmate.yml`, rendered from the fence on this page and
   pinned to the engine checkout's release.
 
@@ -187,9 +190,8 @@ default branch. So does a run without `--key` while
 `shipmate-engine` holds no `SHIPMATE_APP_PRIVATE_KEY`. `--dry-run` reports every change and performs no write.
 
 It then prints a checklist of what it does not set, because those values are
-yours: `SHIPMATE_ENCRYPTION_KEY`, the table with the cloud role, region and env
-identity your layout injects, adding the repository to the App installation, an
-approving review before apply, a `CODEOWNERS` entry, a git-tracked
+yours: the table with the cloud role, region and env identity your layout
+injects, adding the repository to the App installation, an approving review before apply, a `CODEOWNERS` entry, a git-tracked
 `.terraform.lock.hcl` in each stack, the repository's Actions settings
 ([`hardening.md`](hardening.md) §10–12 and 20 lists the rows it checks), on a
 public repository the Actions event policy that allows shipmate's events (§Allow
@@ -626,10 +628,23 @@ page's S3 example owns its state, and the engine's state steps are skipped
 ([`../CONTRACT.md`](../CONTRACT.md) §State backend).
 
 `SHIPMATE_ENCRYPTION_KEY` is required: it encrypts every plan artifact and a
-local backend's cached state, and a cell without it refuses. Generate it with
-`openssl rand -base64 32`: use a random value, not a human passphrase, because
+local backend's cached state, and a cell without it refuses. `scripts/onboard`
+generates one and sets it as a repository secret when it finds the key in no
+placement. That key has no copy, because GitHub never returns a secret's value:
+moving it later to an organization or environment placement means a new key,
+which makes every open pull request re-plan and loses a local backend's cached
+state ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption, "Rotation").
+To keep a copy, set it yourself before running onboard: generate it with
+`openssl rand -base64 32`, a random value rather than a human passphrase, because
 anyone who can read the repository's Actions runs can download the ciphertext
-([`hardening.md`](hardening.md) §What none of this fixes). Set it as a
+([`hardening.md`](hardening.md) §What none of this fixes). onboard first reads,
+in order, the repository's variables and its repository, organization and
+environment secrets, stopping at the first read its token cannot make: a
+repository or organization secret found before that reports `ok`; otherwise the
+failed read reports `cannot check` and nothing is set. A key held only on
+environments reports `todo`: every environment a cell binds needs the same value,
+which onboard cannot compare. Run one onboard at a time: two runs can each set a
+key, the later one winning. Set it as a
 repository or organization secret, or as the same value on both `<env>-plan`
 and `<env>-apply`. An environment secret reaches only a job that binds that
 environment, and a plan cell binds its own plan environment, so these placements

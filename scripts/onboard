@@ -19,9 +19,13 @@ Flags:
                   refuses before its first write.
   --dry-run       report `would <verb>` for every change and run no write.
 
-Exit codes: 0 clean, 2 at least one item differs, 1 a refusal or a failed
-write. `argparse` also exits 2 on a usage error, so a wrapper branching on 2
-must distinguish the two by output, or validate its own arguments first.
+Exit codes: 0 nothing differs, 2 at least one item differs, 1 a refusal or a failed
+write. A `cannot check` or `todo` line leaves the code as it is. `argparse` also
+exits 2 on a usage error, so a wrapper branching on 2 must distinguish the two by
+output, or validate its own arguments first.
+
+Run one onboard at a time per repository: two runs between the encryption-key reads
+and `gh secret set` can each set a key, the later one winning.
 
 Environments are derived, never passed in: the union of the repository's own
 Terramate env/* tags and the `environments` entries of the checkout's
@@ -40,6 +44,7 @@ sweep that run refuses. Each is a checklist item; none changes the exit code.
 """
 
 import argparse
+import base64
 import contextlib
 import difflib
 import importlib.util
@@ -51,6 +56,7 @@ import shlex
 import sys
 import textwrap
 import urllib.parse
+from secrets import token_bytes
 
 from _shipmate import (
     APP_ID_VAR,
@@ -77,6 +83,7 @@ dr = _load("doctor")
 GATE = dr.GATE
 REPORT = []
 _DRY = False
+ENCRYPTION_KEY = "SHIPMATE_ENCRYPTION_KEY"
 
 _VERSION_RE = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
 _APP_ID_RE = re.compile(r"[0-9]+")
@@ -159,7 +166,15 @@ def _repo_root():
 
 def _repo_facts():
     facts = json.loads(
-        _run(["gh", "repo", "view", "--json", "nameWithOwner,defaultBranchRef,isPrivate"])
+        _run(
+            [
+                "gh",
+                "repo",
+                "view",
+                "--json",
+                "nameWithOwner,defaultBranchRef,isPrivate,isInOrganization",
+            ]
+        )
     )
     slug = facts.get("nameWithOwner") or ""
     branch = (facts.get("defaultBranchRef") or {}).get("name") or ""
@@ -176,7 +191,7 @@ def _repo_facts():
             "file's `push: branches:` filter, so this script does not onboard it. Follow "
             "docs/getting-started.md by hand and edit `branches:` to match the branch."
         )
-    return slug, branch, bool(facts.get("isPrivate"))
+    return slug, branch, bool(facts.get("isPrivate")), facts.get("isInOrganization")
 
 
 def _engine_pin(engine):
@@ -711,20 +726,6 @@ def _reconcile_shim(ctx):
         print(diff, end="")
 
 
-def _encryption_key_item(ctx):
-    item = "SHIPMATE_ENCRYPTION_KEY repository secret"
-    if "SHIPMATE_ENCRYPTION_KEY" in ctx["repo_secrets"]:
-        return "ok", item, []
-    return (
-        "todo",
-        item,
-        [
-            "gh secret set SHIPMATE_ENCRYPTION_KEY",
-            "An organization secret of that name is not visible to this read.",
-        ],
-    )
-
-
 def _table_item(ctx):
     item = f"`{ec.CONFIG_PATH}`"
     if ctx["table"] is None:
@@ -806,19 +807,26 @@ def _custom_rule_items(ctx):
 
 
 def _read_or_reason(path):
-    """`(parsed gh api <path>, None)`, or `(None, reason)` when the read fails for any reason.
+    """`(parsed gh api <path>, None)`, or `(None, reason)` when the read fails for any reason,
+    an answer that is not JSON included.
 
     `_run` raises `command failed (N): <argv>` followed by gh's scrubbed stderr, where gh
     prints its error first and hints after. `reason` is that first stderr line, or the
-    `command failed` line when gh printed nothing. Only for a checklist row that degrades to
-    `cannot check`. A reconciler that writes uses `_gh_json_or_none`, which treats only a
-    404 as absent.
+    `command failed` line when gh printed nothing (`_failure_reason`). For a checklist row,
+    and for a reconciler that writes only when every read it needs succeeded; both degrade to
+    `cannot check`. A reconciler that writes on absence uses `_gh_json_or_none`, which treats
+    only a 404 as absent.
     """
     try:
         return _gh_json(path), None
-    except SystemExit as e:
-        lines = [ln for ln in str(e).splitlines() if ln.strip()]
-        return None, (lines[1:] or lines or [""])[0]
+    except (SystemExit, ValueError) as e:
+        return None, _failure_reason(e)
+
+
+def _failure_reason(exc):
+    """The first stderr line of a `_run` failure, or its first line when gh printed nothing."""
+    lines = [ln for ln in str(exc).splitlines() if ln.strip()]
+    return (lines[1:] or lines or [""])[0]
 
 
 #: Rows 12 and 20 while Actions are off: what re-enabling resets is unprobed, so no command.
@@ -830,6 +838,123 @@ ACTIONS_DISABLED = [
 
 def _unread(item, path, reason):
     return "cannot check", item, [f"`{path}` could not be read: {reason}"]
+
+
+def _listed_names(path, key):
+    """`(names, None)` from one `gh api <path>` page (`?per_page=100`) listing `key` rows, or
+    `(None, reason)` when the read fails or the answer is not a mapping whose `key` is a list of
+    mappings with non-empty distinct string `name`s and whose `total_count` is an int equal
+    to their number. A listing longer than one page reads as incomplete."""
+    data, reason = _read_or_reason(path)
+    if reason is not None:
+        return None, f"`{path}` could not be read: {reason}"
+    rows = data.get(key) if isinstance(data, dict) else None
+    total = data.get("total_count") if isinstance(data, dict) else None
+    names = [r.get("name") for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
+    if (
+        not isinstance(rows, list)
+        or len(names) != len(rows)
+        or not isinstance(total, int)
+        or isinstance(total, bool)
+        or total != len(rows)
+        or not all(isinstance(n, str) and n for n in names)
+        or len(set(names)) != len(names)
+    ):
+        return None, f"`{path}` answered no complete list"
+    return names, None
+
+
+def _reconcile_encryption_key(ctx):
+    """Set a generated `SHIPMATE_ENCRYPTION_KEY` repository secret when every placement read
+    is complete and none holds one; otherwise report where it is, or why it cannot tell.
+
+    Placements, read in order and stopping at the first read that fails or is malformed:
+    repository variables (a variable is `differs`: every cell refuses it), repository
+    secrets, organization secrets (only when the repository belongs to an organization), and
+    each listed environment's secrets. Each read is one page of 100, so a repository with
+    more secrets, variables or environments than that is `cannot check`. A repository or
+    organization secret is `ok`; a key held on environments only is `todo`, because onboard
+    cannot compare their values. The generated value reaches only the write's stdin and its
+    scrub list. Two runs between these reads and `gh secret set` can each set a key, the
+    later one winning, so run one at a time.
+    """
+    repo = ctx["repo"]
+    owner = ctx["in_organization"]
+    found, held = [], None
+    names, reason = _listed_names(f"repos/{repo}/actions/variables?per_page=100", "variables")
+    if names is not None and ENCRYPTION_KEY in {n.upper() for n in names}:
+        report(
+            "differs",
+            ENCRYPTION_KEY,
+            "a repository variable, which every cell refuses, so its value is public. Delete "
+            f"it, and if a {ENCRYPTION_KEY} secret holds that value, delete that secret too (a "
+            "new key re-plans open pull requests). Then run again: onboard sets a new key where "
+            "none is left",
+        )
+        return
+    if reason is None:
+        names, reason = _listed_names(f"repos/{repo}/actions/secrets?per_page=100", "secrets")
+        found += ["repository secret"] if names and ENCRYPTION_KEY in names else []
+    if reason is None and not isinstance(owner, bool):
+        reason = "gh repo view gave no isInOrganization"
+    if reason is None and owner:
+        path = f"repos/{repo}/actions/organization-secrets?per_page=100"
+        names, reason = _listed_names(path, "secrets")
+        found += ["organization secret"] if names and ENCRYPTION_KEY in names else []
+    if reason is None:
+        held, reason = _key_environments(repo)
+    _settle_encryption_key(found, held, reason)
+
+
+def _key_environments(repo):
+    """`(sorted names of the listed environments holding the key, None)`, or
+    `(None, reason)` when the environment list or one environment's secrets cannot be read."""
+    envs, reason = _listed_names(f"repos/{repo}/environments?per_page=100", "environments")
+    held = []
+    for env in envs or []:
+        quoted = urllib.parse.quote(env, safe="")
+        names, reason = _listed_names(
+            f"repos/{repo}/environments/{quoted}/secrets?per_page=100", "secrets"
+        )
+        if names is None:
+            break
+        if ENCRYPTION_KEY in names:
+            held.append(env)
+    return (None, reason) if reason is not None else (sorted(held), None)
+
+
+def _settle_encryption_key(found, held, reason):
+    """Report the key's verdict from the placements `_reconcile_encryption_key` read, or set a
+    generated key when every read completed and none holds one. `found` lists the repository
+    and organization placements holding it; `held` the environments, None when unread."""
+    on = ", ".join(held or [])
+    if found:
+        note = f"; the environment secret on {on} wins for jobs that bind it" if on else ""
+        report("ok", ENCRYPTION_KEY, found[0] + note)
+    elif reason is not None:
+        report(
+            "cannot check",
+            ENCRYPTION_KEY,
+            f"{reason}. Nothing was set; run again once the read succeeds",
+        )
+    elif held:
+        report(
+            "todo",
+            ENCRYPTION_KEY,
+            f"environment secret on {on} only. Every environment a cell binds needs the same "
+            "value, which onboard cannot compare",
+        )
+    else:
+        value = base64.b64encode(token_bytes(32)).decode()
+        write(
+            "set",
+            ENCRYPTION_KEY,
+            ["gh", "secret", "set", ENCRYPTION_KEY],
+            stdin=value,
+            detail="generated as a repository secret; no copy exists "
+            "(docs/getting-started.md §The workflow file)",
+            secrets=(value,),
+        )
 
 
 def _actions_settings_items(ctx):
@@ -1398,7 +1523,7 @@ def _checklist(ctx):
     exempt = ec.exempt_envs(ctx["table"] or {})
     under_review = [e for e in ctx["envs"] if e not in ctx["unresolved"] and e not in exempt]
     reviewed = [ec.env_names(e, False)["apply"] for e in under_review if e not in ctx["shared"]]
-    items = [_encryption_key_item(ctx), _table_item(ctx)]
+    items = [_table_item(ctx)]
     items.append(_app_item(ctx))
     items += _custom_rule_items(ctx)
     items += _actions_settings_items(ctx)
@@ -1483,7 +1608,7 @@ def main(argv=None):
     engine = pathlib.Path(__file__).resolve().parents[1]
     sha, version = _engine_pin(engine)
     root = _repo_root()
-    repo, default_branch, is_private = _repo_facts()
+    repo, default_branch, is_private, in_organization = _repo_facts()
     stacks_by_env, tags_by_stack = _env_membership()
     variables = _variables()
     _refuse_diverging_app_id(args.app_id, variables)
@@ -1510,6 +1635,7 @@ def main(argv=None):
         "sha": sha,
         "version": version,
         "is_private": is_private,
+        "in_organization": in_organization,
         # Read before the first write: a token without Contents read answers 403 here.
         "shim_on_default": _shim_on_default(repo, default_branch),
         "apply_envs": {},
@@ -1540,6 +1666,7 @@ def main(argv=None):
     _reconcile_variables(ctx)
     _reconcile_ruleset(ctx)
     _reconcile_shim(ctx)
+    _reconcile_encryption_key(ctx)
     _checklist(ctx)
 
     sys.exit(_exit_code())
