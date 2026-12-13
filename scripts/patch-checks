@@ -234,7 +234,12 @@ def _read(path, entry, run_url, careful):
         check = None
     except SystemExit as exc:
         raise _failure(entry["id"], exc.code, True) from None
-    if not isinstance(check, dict):
+    if not (
+        isinstance(check, dict)
+        and isinstance(check.get("status"), str)
+        and isinstance(check.get("output"), (dict, type(None)))
+        and isinstance(check.get("external_id"), (str, type(None)))
+    ):
         raise _failure(entry["id"], f"gh api {path} answered no check object", True)
     return check, True
 

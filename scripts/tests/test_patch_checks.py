@@ -749,12 +749,29 @@ def test_a_soft_failed_read_flags_and_stops(monkeypatch, capsys, soft):
 
 @pytest.mark.parametrize(
     "answer",
-    [b"<html>bad gateway</html>", [_check()], None],
-    ids=["not-json", "not-an-object", "null"],
+    [
+        b"<html>bad gateway</html>",
+        [_check()],
+        None,
+        {},
+        {**_check(), "output": "x"},
+        {**_check(), "external_id": 1},
+    ],
+    ids=[
+        "not-json",
+        "not-an-object",
+        "null",
+        "empty-object",
+        "non-object-output",
+        "non-string-external-id",
+    ],
 )
 def test_a_soft_unreadable_check_flags_and_stops(monkeypatch, capsys, soft, answer):
     """Mutations: catch only `SystemExit` around the read -> not-json escapes as `ValueError`;
-    drop the object test -> not-an-object and null raise `AttributeError` in `_body`."""
+    drop the object test -> not-an-object and null raise `AttributeError` in `_body`; drop the
+    `status` test -> empty-object is PATCHed; drop the `output` test -> non-object-output raises
+    `AttributeError`; drop the `external_id` test -> non-string-external-id raises
+    `TypeError`."""
     recorded, _, reads, out = soft
     reads[_path(11)] = answer
     _main(monkeypatch, [_entry(11, title=None), _entry(12)])
