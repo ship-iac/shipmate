@@ -3913,7 +3913,7 @@ writes nothing. The plan comment is left as it is.
   table's `auto` environments, or the run was superseded before it built its comment. `defer` reads them.
   A run that sees its pull request on another base branch (`retargeted`)
   writes no comment, apply check or final gate, leaves any publish hold it
-  already wrote for the base-change run to replace, and dispatches no plan.
+  already wrote until the next plan run replaces it, and dispatches no plan.
   A run that sees its pull request moved past its head writes no comment, apply
   check or final gate on it, leaving any publish hold it already wrote, and
   re-plans the live head when the pull request is open and not a draft and no
