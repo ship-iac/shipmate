@@ -438,8 +438,24 @@ def _patched(recorded):
     return [a[4].rsplit("/", 1)[1] for a, _ in recorded]
 
 
-def _left(cid):
-    return f"::notice::apply check {cid} is not in progress under this run; left as it is"
+_JOB_URL = f"{_RUN_URL}/job/5"
+
+
+def _left(*cids):
+    return "::notice::apply checks not in progress under this run, left as they are: " + ", ".join(
+        map(str, cids)
+    )
+
+
+def _maybe(*cids):
+    return (
+        "::notice::apply checks that may already be written (a write failed, then a re-read "
+        "found the check no longer in progress under this run): " + ", ".join(map(str, cids))
+    )
+
+
+def _retry(cid):
+    return f"::notice::command failed (1): {_patch_call(cid)}%0A{_BAD_GATEWAY}"
 
 
 def _failed(cid, call, cause):
@@ -463,7 +479,8 @@ def test_repair_writes_only_checks_in_progress_under_this_run(monkeypatch, capsy
     """1 is completed under this run's page, 2 is `in_progress` under another run's, 3 is
     `in_progress` under this run's. An untitled entry still reads its check, once. Mutations:
     drop the `in_progress` test -> 1 is written; drop the owner comparison -> 2 is written; skip
-    every entry -> 3 is not written; read only titled entries -> 1 and 2 are written unread."""
+    every entry -> 3 is not written; read only titled entries -> 1 and 2 are written unread;
+    print a notice per check -> two notice lines."""
     recorded, _, reads = repair
     reads[_path(1)] = _open(status="completed")
     reads[_path(2)] = _open(_OTHER_URL)
@@ -475,7 +492,7 @@ def test_repair_writes_only_checks_in_progress_under_this_run(monkeypatch, capsy
         **_SUCCESS,
         "output": {"title": _PLAN_TITLE, "summary": _SUMMARY},
     }
-    assert capsys.readouterr() == ("3\n", f"{_left(1)}\n{_left(2)}\n")
+    assert capsys.readouterr() == ("3\n", f"{_left(1, 2)}\n")
 
 
 def test_repair_writes_every_kind_of_entry(monkeypatch, repair):
@@ -549,12 +566,12 @@ def test_repair_counts_a_malformed_read_as_a_failed_id(monkeypatch, repair, answ
     assert _patched(recorded) == ["1", "3"]
 
 
-@pytest.mark.parametrize(
-    "now", [_open(status="completed"), _open(_OTHER_URL)], ids=["completed", "other-run"]
-)
-def test_repair_rereads_before_a_patch_retry(monkeypatch, capsys, repair, now):
-    """The PATCH may have landed and reported failure, or another run took the check. Mutation:
-    pass no `before_retry` -> a second PATCH."""
+_JOB_SUCCESS = {**_SUCCESS, "details_url": _JOB_URL}
+
+
+def _reread(monkeypatch, capsys, repair, entry, now):
+    """Repair `entry` 1, read open here, whose first PATCH fails transiently and whose re-read
+    answers `now`; return the ids PATCHed and the captured `(stdout, stderr)`."""
     recorded, fail, reads = repair
     reads[_path(1)] = _open()
     fail["1"] = _BAD_GATEWAY
@@ -563,10 +580,85 @@ def test_repair_rereads_before_a_patch_retry(monkeypatch, capsys, repair, now):
         reads[_path(1)] = now
 
     monkeypatch.setattr(_shipmate, "_sleep", change)
-    _main(monkeypatch, [_entry(1)])
-    assert _patched(recorded) == ["1"]
-    out, err = capsys.readouterr()
-    assert (out, err.splitlines()[-1]) == ("", _left(1))
+    _main(monkeypatch, [entry])
+    return _patched(recorded), capsys.readouterr()
+
+
+@pytest.mark.parametrize(
+    ("entry", "now", "notice"),
+    [
+        (_entry(1, _JOB_SUCCESS), {**_open(_JOB_URL, "completed"), **_SUCCESS}, _maybe(1)),
+        (_entry(1, {"status": "queued"}), _open(status="queued"), _maybe(1)),
+        (_entry(1), _open(_OTHER_URL), _left(1)),
+    ],
+    ids=["completed", "queued", "other-run"],
+)
+def test_repair_rereads_before_a_patch_retry(monkeypatch, capsys, repair, entry, now, notice):
+    """The PATCH may have landed and reported failure, or another run took the check. A body
+    with no `details_url` matches on status alone. Mutations: pass no `before_retry` -> a second
+    PATCH; print the per-check "not in progress under this run; left as it is" notice for every
+    case -> each stderr differs."""
+    patched, captured = _reread(monkeypatch, capsys, repair, entry, now)
+    assert (patched, captured) == (["1"], ("", f"{_retry(1)}\n{notice}\n"))
+
+
+def test_repair_held_entry_taken_by_another_run_is_left(monkeypatch, capsys, repair):
+    """A held entry targets `in_progress` under this run, so a re-read not open here is left,
+    even `in_progress` under another run. Mutation: compare `status` alone -> 1 may already be
+    written."""
+    held = {"status": "in_progress", "details_url": _RUN_URL}
+    entry = _entry(1, held, title="State not saved", held=True)
+    patched, captured = _reread(monkeypatch, capsys, repair, entry, _open(_OTHER_URL))
+    assert (patched, captured) == (["1"], ("", f"{_retry(1)}\n{_left(1)}\n"))
+
+
+def test_repair_success_completed_with_another_link_is_left(monkeypatch, capsys, repair):
+    """Another job completed the check. Mutation: drop `details_url` from the comparison -> 1
+    may already be written."""
+    now = {**_open(f"{_RUN_URL}/job/6", "completed"), **_SUCCESS}
+    patched, captured = _reread(monkeypatch, capsys, repair, _entry(1, _JOB_SUCCESS), now)
+    assert (patched, captured) == (["1"], ("", f"{_retry(1)}\n{_left(1)}\n"))
+
+
+def test_repair_success_completed_with_another_conclusion_is_left(monkeypatch, capsys, repair):
+    """Mutation: drop `conclusion` from the comparison -> 1 may already be written."""
+    now = {**_open(_JOB_URL, "completed"), "conclusion": "failure"}
+    patched, captured = _reread(monkeypatch, capsys, repair, _entry(1, _JOB_SUCCESS), now)
+    assert (patched, captured) == (["1"], ("", f"{_retry(1)}\n{_left(1)}\n"))
+
+
+def test_repair_prints_one_notice_for_every_check_left(monkeypatch, capsys, repair):
+    """Mutation: print a notice per check -> five lines."""
+    recorded, _, reads = repair
+    for cid in range(1, 6):
+        reads[_path(cid)] = _open(_OTHER_URL)
+    _main(monkeypatch, [_entry(cid) for cid in range(1, 6)])
+    assert (recorded, capsys.readouterr()) == ([], ("", f"{_left(1, 2, 3, 4, 5)}\n"))
+
+
+def test_repair_notices_precede_the_failure(monkeypatch, capsys, repair):
+    """A deploy, so no pre-merge notice: 1 is left, 2 may already be written, 3 fails.
+    Mutation: print the summary notices after the raise -> they vanish."""
+    recorded, fail, reads = repair
+    monkeypatch.setenv("SHIPMATE_DEPLOY", "true")
+    reads[_path(1)] = _open(_OTHER_URL)
+    reads[_path(2)] = _open()
+    reads[_path(3)] = _open()
+    fail["2"] = _BAD_GATEWAY
+    fail["3"] = _INVALID
+
+    def change(_delay):
+        reads[_path(2)] = {**_open(_JOB_URL, "completed"), **_SUCCESS}
+
+    monkeypatch.setattr(_shipmate, "_sleep", change)
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, [_entry(1), _entry(2, _JOB_SUCCESS), _entry(3)])
+    assert exc.value.code == "::error::failed to write apply checks 3"
+    assert _patched(recorded) == ["2", "3"]
+    assert capsys.readouterr() == (
+        "",
+        f"{_retry(2)}\n{_failed(3, _patch_call(3), _INVALID)}\n{_left(1)}\n{_maybe(2)}\n",
+    )
 
 
 @pytest.mark.parametrize(
