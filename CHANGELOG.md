@@ -10,6 +10,8 @@ section below names the SHA the release tags.
 
 ## [0.63.0] — 2026-12-12
 
+Tags `e476f01`.
+
 Re-pin with `python <engine>/scripts/repin <consumer> v0.63.0 --write-fence`, after reading the diff it prints: the fence gains the `pull_request_target` type `edited` and the `run-name` clause `edit`, and `shipmate doctor` reports a file without them. A file that keeps the v0.62.0 fence still runs; a base-branch change then does not re-plan. After the re-pin, an apply refuses a plan recorded before it (`its plan records no base branch; push a commit to re-plan`): push a commit to each open pull request to re-plan it. The merge deploy reads no record base, so merging such a pull request is unaffected.
 
 ### Changed
