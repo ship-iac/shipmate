@@ -523,7 +523,7 @@ a first pass that reports what every repository would get and writes nothing.
 
 Each run ends with the checklist of what it does not set, each item marked `ok`,
 `todo` or `cannot check` from what the run read.
-[`getting-started.md`](getting-started.md) §Quick path lists the items.
+[`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports lists the items.
 
 Then confirm, per repository, that no repository-level
 `SHIPMATE_APP_PRIVATE_KEY` survived — `shipmate doctor` cannot check this for

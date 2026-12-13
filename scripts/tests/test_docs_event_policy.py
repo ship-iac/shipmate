@@ -1,9 +1,9 @@
-"""The event policy read-back `docs/getting-started.md` publishes is the policy shipmate
+"""The event policy read-back `docs/setup-reference.md` publishes is the policy shipmate
 needs.
 
 Threat model: accidental regression -- an edited read-back, or a new `on:` event in the
-`shipmate` fence the policy does not allow, which GitHub would then block in a public
-repository.
+`shipmate` fence of `docs/getting-started.md` the policy does not allow, which GitHub would
+then block in a public repository.
 """
 
 import json
@@ -12,8 +12,9 @@ import re
 from _loader import ENGINE, load_script
 from _shipmate import load_workflow_text
 
-PAGE = (ENGINE / "docs" / "getting-started.md").read_text(encoding="utf-8")
-HEADING = "#### Allow shipmate's events on a public repository\n"
+FENCE_PAGE = (ENGINE / "docs" / "getting-started.md").read_text(encoding="utf-8")
+POLICY_PAGE = (ENGINE / "docs" / "setup-reference.md").read_text(encoding="utf-8")
+HEADING = "## Allow shipmate's events on a public repository\n"
 #: The samples' policy as `gh api .../actions/policies/<id> --jq '{enforcement, conditions,
 #: rules}'` printed it, hand-written.
 READ_BACK = {
@@ -36,7 +37,7 @@ READ_BACK = {
 
 
 def _read_back():
-    section = PAGE.split(HEADING, 1)[1].split("\n## ", 1)[0]
+    section = POLICY_PAGE.split(HEADING, 1)[1].split("\n## ", 1)[0]
     fences = re.findall(r"^```json\n(.*?)^```$", section, re.M | re.S)
     assert len(fences) == 1
     return json.loads(fences[0])
@@ -50,7 +51,7 @@ def test_the_read_back_is_the_policy_shipmate_needs():
 
 
 def test_the_created_policy_is_the_published_read_back():
-    """What `scripts/onboard` creates is the policy this page publishes.
+    """What `scripts/onboard` creates is the policy `docs/setup-reference.md` publishes.
 
     Mutation: set `EVENT_POLICY_BODY`'s `enforcement` to `evaluate`."""
     body = load_script("onboard").EVENT_POLICY_BODY
@@ -64,6 +65,6 @@ def test_the_created_policy_is_the_published_read_back():
 def test_the_read_back_allows_exactly_the_fences_on_events():
     """Mutations, each proven: `issue_comment` dropped from the read-back's
     `allowed_events`; `pull_request` added to it."""
-    fence = load_workflow_text(load_script("onboard")._fence(PAGE, "shipmate"))
+    fence = load_workflow_text(load_script("onboard")._fence(FENCE_PAGE, "shipmate"))
     allowed = _read_back()["rules"][0]["parameters"]["allowed_events"]
     assert sorted(allowed) == sorted(fence["on"])

@@ -113,7 +113,7 @@ one of the three paths that compute the table warnings, with `unlock` and a
 bare `shipmate apply`; plan, deploy and a targeted apply do not. It warns that
 the environment table declares an environment no stack tags — a leftover entry,
 a typo in a key, or an entry declared ahead of the pull request that tags its
-first stack ([`getting-started.md`](getting-started.md) §Before you start); for
+first stack ([`setup-reference.md`](setup-reference.md) §Untagged stacks and declared environments); for
 that last cause the warning is expected until that pull request merges. It reports a `needs` predecessor matching no tag the same
 way: it is inert, and the warning names what it therefore fails to do. It also
 names a workload an environment's `workloads` lists and no stack in that

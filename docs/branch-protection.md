@@ -79,7 +79,7 @@ id=$(gh api repos/<owner>/<repo>/rulesets \
 
 Write the body outside the checkout. An untracked file left there shows up as
 something to commit and trips `git-untracked`
-([`getting-started.md`](getting-started.md) §Before you start):
+([`setup-reference.md`](setup-reference.md) §Working-tree files):
 
 ```bash
 ruleset="${TMPDIR:-/tmp}/ruleset.json"
@@ -200,9 +200,9 @@ from another identity neither holds the gate nor hides a hold.
 
 `shipmate doctor`'s report and its authorization are in `troubleshooting.md`.
 
-**Environment setup.** `getting-started.md` holds the environment settings:
-§Required — plan → §Environments for this tier has the `<env>-plan` environments
-and `shipmate-engine`, and §Required — apply → §Environment setup has the
+**Environment setup.** [`setup-reference.md`](setup-reference.md) §Environments
+has the `<env>-plan` environments and `shipmate-engine`;
+[`setup-reference.md`](setup-reference.md) §Environment setup has the
 `<env>-apply` environments.
 
 ## Review policy for `shipmate apply`
@@ -233,7 +233,7 @@ fails closed rather than proceeding unreviewed.)
   ruleset requirement is repository-wide, so `review: false` on an
   environment's entry in `.github/shipmate-config.yml` lets `shipmate apply` apply
   that environment without an approving review while the merge still needs one
-  ([`getting-started.md`](getting-started.md) §"Applying chosen environments
+  ([`setup-reference.md`](setup-reference.md) §"Applying chosen environments
   without an approving review"). What it exempts and what still blocks an apply
   is in `../CONTRACT.md` §Comment-ops, and what it costs against the
   deployment-side gate in `hardening.md` §3–5.
@@ -241,8 +241,7 @@ fails closed rather than proceeding unreviewed.)
   policy to set, per environment (production only, every apply environment, or
   anything between; `hardening.md` #6 states the trade-off). Configure it with
   required reviewers on the `<env>-apply` GitHub Environment, not in the ruleset
-  (`getting-started.md` §Required — apply → §Environment setup has those
-  settings). This gates both pre-merge `shipmate apply <env>` and the
+  (`setup-reference.md` §Environment setup has those settings). This gates both pre-merge `shipmate apply <env>` and the
   post-merge `deploy` job's apply, since both run against the apply environment. An
   env holding `split: false` cannot be gated this way (`hardening.md` §6).
   - Deployment approvals differ from PR reviews: a reviewer can approve

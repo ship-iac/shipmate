@@ -53,7 +53,7 @@ _KEY_MSG = (
     "also suppresses the value this job's environment binding would otherwise supply, "
     "so pass the secret by name instead; (2) the caller left SHIPMATE_APP_PRIVATE_KEY "
     "out of its secrets block; (3) this job binds no environment, or binds one that "
-    "holds no secret of that name. See docs/getting-started.md."
+    "holds no secret of that name. See docs/setup-reference.md §Why the jobs name their secrets."
 )
 _APP_MSG = (
     "SHIPMATE_APP_ID is unset. Set it as a repository or organization variable "

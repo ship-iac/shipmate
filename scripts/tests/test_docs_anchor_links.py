@@ -1,68 +1,192 @@
-"""Every `getting-started.md#<anchor>` link in the docs and in `scripts/onboard` names a
-heading of `docs/getting-started.md`.
+"""Every link to a heading of `docs/getting-started.md` or `docs/setup-reference.md`, and
+every `§` cite naming either page, names a heading of that page.
 
-Threat model: accidental regression -- a heading renamed or reworded while a link to it
-stays. A link to a missing anchor still opens the page, at its top, so nothing else fails.
+Pinned: each `<page>.md#<anchor>` link in `SOURCES` and each in-page `](#anchor)` link of
+either page names an anchor of that page; each `<page>.md §<heading>` cite in `SOURCES`
+starts with a whole heading of that page, or quotes one exactly; no heading of either page
+begins another, so a cite resolves to one heading.
+
+Threat model: accidental regression -- a heading renamed, moved or reworded while a cite to it
+stays. A link to a missing anchor still opens the page, at its top, and a cite is prose, so
+nothing else fails.
+
+Out of reach: a page cite with no `§` and no anchor; a bare in-page `§X` cite; the second cite
+of a `§A → §B` chain. `CHANGELOG.md` is not a source: its released sections cite old headings.
 """
 
 import re
 
 from _loader import ENGINE
 
-PAGE = ENGINE / "docs" / "getting-started.md"
+DOCS = ENGINE / "docs"
+PAGES = {name: DOCS / name for name in ("getting-started.md", "setup-reference.md")}
 SOURCES = [
-    *sorted((ENGINE / "docs").glob("*.md")),
+    *sorted(DOCS.glob("*.md")),
     ENGINE / "README.md",
     ENGINE / "CONTRACT.md",
-    ENGINE / "scripts" / "onboard",
+    *sorted(
+        path
+        for path in (ENGINE / "scripts").rglob("*")
+        if path.is_file()
+        and path.relative_to(ENGINE / "scripts").parts[0] != "tests"
+        and "__pycache__" not in path.parts
+    ),
+    *sorted((ENGINE / "actions").glob("*/action.yml")),
 ]
-LINK = re.compile(r"getting-started\.md#([\w-]+)")
+MD_LINK = re.compile(r"\]\(([^)\s]+)\)")
+STRING_LINK = re.compile(r"(getting-started|setup-reference)\.md#([^)\s\"'`]+)")
+CITE = re.compile(r"(getting-started|setup-reference)\.md(?:#[^)\s\"'`]*)?[`)]*\s*§")
 EVENT_POLICY = "allow-shipmates-events-on-a-public-repository"
 
 
-def _anchors(text):
-    """GitHub's heading anchors: lowercased, punctuation other than `-` and `_` dropped,
-    each space a hyphen, `-1`, `-2` appended to repeats. Lines inside fenced code blocks
-    are not headings."""
-    anchors, seen, fenced = set(), {}, False
+def _headings(text) -> list[str]:
+    """Each heading's raw text, in page order. Lines inside fenced code blocks are not
+    headings."""
+    headings, fenced = [], False
     for line in text.splitlines():
         if line.lstrip().startswith("```"):
             fenced = not fenced
             continue
         m = re.match(r"#{1,6}\s+(.*?)\s*$", line)
-        if fenced or not m:
-            continue
-        slug = re.sub(r"[^\w\- ]", "", m.group(1).lower()).replace(" ", "-")
+        if m and not fenced:
+            headings.append(m.group(1))
+    return headings
+
+
+def _anchors(text):
+    """GitHub's heading anchors: lowercased, punctuation other than `-` and `_` dropped,
+    each space a hyphen, `-1`, `-2` appended to repeats."""
+    anchors, seen = set(), {}
+    for heading in _headings(text):
+        slug = re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
         n = seen.get(slug, 0)
         seen[slug] = n + 1
         anchors.add(f"{slug}-{n}" if n else slug)
     return anchors
 
 
+def _rel(path):
+    return path.relative_to(ENGINE).as_posix()
+
+
 def _links():
-    return {
-        (path.relative_to(ENGINE).as_posix(), anchor)
-        for path in SOURCES
-        for anchor in LINK.findall(path.read_text(encoding="utf-8"))
-    }
+    """(source, page, fragment) for every link to either page; a Markdown destination is
+    parsed whole, so a malformed fragment does not resolve through its valid prefix."""
+    links = set()
+    for path in SOURCES:
+        text = path.read_text(encoding="utf-8")
+        if path.suffix != ".md":
+            links |= {(_rel(path), f"{page}.md", frag) for page, frag in STRING_LINK.findall(text)}
+            continue
+        for dest in MD_LINK.findall(text):
+            target, _, frag = dest.partition("#")
+            page = target.rpartition("/")[2] or (path.name if path in PAGES.values() else "")
+            if frag and page in PAGES:
+                links.add((_rel(path), page, frag))
+    return links
 
 
-def test_every_getting_started_anchor_link_names_a_heading():
-    """Mutation: rename `#### Allow shipmate's events on a public repository` in
-    `getting-started.md`, which `troubleshooting.md` and `scripts/onboard` link."""
-    anchors = _anchors(PAGE.read_text(encoding="utf-8"))
-    assert {link for link in _links() if link[1] not in anchors} == set()
+def _cites() -> set[tuple[str, str, str]]:
+    """(source, page, text after `§`) for every `§` cite naming either page, read from each
+    source's whitespace-collapsed text."""
+    cites = set()
+    for path in SOURCES:
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        for m in CITE.finditer(text):
+            cites.add((_rel(path), f"{m.group(1)}.md", text[m.end() : m.end() + 200]))
+    return cites
 
 
-def test_the_event_policy_links_are_collected():
-    """The guard above passes over no link at all; these are the links it exists for.
+def _heading_of(rest, headings):
+    """The heading `rest` cites: the quoted text when it equals a heading, else the heading
+    `rest` starts with, followed by its end or a character other than a letter, digit or `_`."""
+    if rest.startswith('"'):
+        quoted = rest[1:].partition('"')[0]
+        return quoted if quoted in headings else None
+    for heading in headings:
+        after = rest[len(heading) : len(heading) + 1]
+        if rest.startswith(heading) and not (after.isalnum() or after == "_"):
+            return heading
+    return None
 
-    Mutation: drop `scripts/onboard` from `SOURCES`.
+
+def _resolves(rest: str, headings: list[str]) -> bool:
+    return _heading_of(rest, headings) is not None
+
+
+def test_every_anchor_link_names_a_heading():
+    """Mutations, each red: rename `## Allow shipmate's events on a public repository` in
+    `setup-reference.md`, which `troubleshooting.md` and `scripts/onboard` link; append `.x`,
+    and separately `'x`, to the fragment of a `troubleshooting.md` link to it; rename
+    `## Untagged stacks and declared environments`, which §Arriving from another TACO links
+    in-page."""
+    anchors = {page: _anchors(path.read_text(encoding="utf-8")) for page, path in PAGES.items()}
+    assert {link for link in _links() if link[2] not in anchors[link[1]]} == set()
+
+
+def test_every_section_cite_names_a_heading():
+    """Mutations, each red: `scripts/onboard`'s `docs/setup-reference.md §Environment setup`
+    changed to `§Environment settings`; "an " dropped from the quoted heading of
+    `troubleshooting.md`'s `setup-reference.md` §"Applying chosen environments without an
+    approving review"; `drift.md`'s `getting-started.md` §The workflow file cite pointed at
+    `setup-reference.md`."""
+    headings = {page: _headings(path.read_text(encoding="utf-8")) for page, path in PAGES.items()}
+    assert {c for c in _cites() if not _resolves(c[2], headings[c[1]])} == set()
+
+
+def test_the_known_cites_are_collected():
+    """The guards above pass over no link or cite at all; these are ones they exist for.
+
+    Mutations, each red: drop `actions/` from `SOURCES`; drop `setup-reference` from the page
+    alternation of `STRING_LINK` and `CITE`; drop `scripts/onboard` from `SOURCES`.
     """
+    headings = {page: _headings(path.read_text(encoding="utf-8")) for page, path in PAGES.items()}
+    cited = {(src, page, _heading_of(rest, headings[page])) for src, page, rest in _cites()}
     assert {
-        ("docs/troubleshooting.md", EVENT_POLICY),
-        ("scripts/onboard", EVENT_POLICY),
+        ("docs/troubleshooting.md", "setup-reference.md", EVENT_POLICY),
+        ("scripts/onboard", "setup-reference.md", EVENT_POLICY),
     } <= _links()
+    assert {
+        ("scripts/onboard", "setup-reference.md", "Environment setup"),
+        (
+            "actions/verify-app-key/action.yml",
+            "setup-reference.md",
+            "Why the jobs name their secrets",
+        ),
+        ("docs/drift.md", "getting-started.md", "The workflow file"),
+        (
+            "docs/troubleshooting.md",
+            "setup-reference.md",
+            "Applying chosen environments without an approving review",
+        ),
+    } <= cited
+
+
+def test_a_cite_resolves_only_to_a_whole_heading():
+    """Mutations, each red: drop the boundary check from `_heading_of`; drop `_` from its
+    boundary class; compare quoted text by prefix."""
+    headings = ["Run onboard", "Other"]
+    assert _resolves("Run onboard). x", headings)
+    assert not _resolves("Run onboarding", headings)
+    assert not _resolves("Run onboard_x", headings)
+    assert _resolves('"Run onboard" has it', headings)
+    assert not _resolves('"Run onb" has it', headings)
+    assert not _resolves("Missing heading", headings)
+
+
+def test_no_heading_prefixes_another_on_the_same_page():
+    """A heading that begins another heading of its page makes a cite of the longer one
+    resolve to the shorter. Mutation: add `## Environment setup extra` to
+    `setup-reference.md`."""
+    headings = {page: _headings(path.read_text(encoding="utf-8")) for page, path in PAGES.items()}
+    clashes = {
+        (page, short, long)
+        for page, hs in headings.items()
+        for short in hs
+        for long in hs
+        if long != short and _heading_of(long, [short])
+    }
+    assert clashes == set()
 
 
 def test_anchors_follow_githubs_slug_rule_outside_fences():
