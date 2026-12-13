@@ -4177,6 +4177,11 @@ App key and why a pull request's own code cannot reach it.
   with narrower queries (§Tag grammar). A targeted `shipmate apply <env>`
   is not a way past it: the ceiling is enforced in the plan fan-out, so a run
   that trips it produces no reviewed plan artifact for any apply path to use.
+- A plan whose cell list, the planned cells' names the plan `summary` reads from
+  one environment variable, is more than 120,000 UTF-8 bytes refuses at `detect`
+  before any cell starts:
+  `::error::the plan's <n> cells make a cell list of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`
+  Splitting cannot help when one atomic edit changes the cells, as above.
 - Plans fan out flat: all applicable plan units for a pull request run with no
   ordering dependency between them, up to `max_parallel` at a time
   (§Environment table).
