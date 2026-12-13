@@ -364,7 +364,7 @@ the other:
   and from nothing else.** It is a flag on the environment's entry in
   `.github/shipmate-config.yml` on the default branch, and the ruleset still
   requires the review before the merge. What it exempts and what still decides
-  is in `CONTRACT.md` §Comment-ops; the recipe is in `docs/getting-started.md`.
+  is in `CONTRACT.md` §Comment-ops; the recipe is in `setup-reference.md` §"Applying chosen environments without an approving review".
 - **Environment `required_reviewers` on `<env>-apply` (§6) gates the
   deployment.** A human other than the author releases the environment's
   secrets and lets the apply proceed. It is unforgeable by a holder of the App

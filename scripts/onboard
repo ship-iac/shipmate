@@ -85,8 +85,9 @@ GATE = dr.GATE
 REPORT = []
 _DRY = False
 ENCRYPTION_KEY = "SHIPMATE_ENCRYPTION_KEY"
-#: What shipmate writes into a working tree, in the order of docs/getting-started.md §Before you
-#: start. None matches `.terraform.lock.hcl`, which stays tracked.
+#: What shipmate writes into a working tree, in the order of
+#: docs/setup-reference.md §Working-tree files. None matches `.terraform.lock.hcl`, which
+#: stays tracked.
 GITIGNORE_PATTERNS = (
     "*.otplan",
     "fingerprint.txt",
@@ -200,8 +201,9 @@ def _repo_facts():
     if not _BRANCH_RE.fullmatch(branch):
         raise SystemExit(
             f"the default branch {branch!r} cannot be written unquoted into the workflow "
-            "file's `push: branches:` filter, so this script does not onboard it. Follow "
-            "docs/getting-started.md by hand and edit `branches:` to match the branch."
+            "file's `push: branches:` filter, so this script does not onboard it. Configure it "
+            "by hand from docs/setup-reference.md, taking the workflow file from "
+            "docs/getting-started.md §The workflow file, and edit `branches:` to match the branch."
         )
     return slug, branch, bool(facts.get("isPrivate")), facts.get("isInOrganization")
 
@@ -747,7 +749,7 @@ def _table_item(ctx):
         return (
             "todo",
             item,
-            ["Add one: copy the example in docs/getting-started.md §The table."],
+            ["Add one: copy the example in docs/getting-started.md §Write the table."],
         )
     try:
         ec.validate(ctx["table"], ctx["envs"])
@@ -971,7 +973,7 @@ def _settle_encryption_key(found, held, reason):
                 if _DRY
                 else "generated as a repository secret; no copy exists"
             )
-            + " (docs/getting-started.md §The workflow file)",
+            + " (docs/setup-reference.md §The encryption key)",
             secrets=(value,),
         )
 
@@ -1046,7 +1048,7 @@ ORG_POLICIES_UNREAD = "Organization and enterprise policies are not read."
 EVENT_POLICY_TODO = [
     "From 2026-12-02 GitHub blocks `pull_request_target` in a public repository unless an",
     "Actions event policy allows it. Add the missing events in Settings > Actions > Policies",
-    "(docs/getting-started.md#allow-shipmates-events-on-a-public-repository).",
+    "(docs/setup-reference.md#allow-shipmates-events-on-a-public-repository).",
     ORG_POLICIES_UNREAD,
 ]
 EVENT_POLICY_ITEM = "a repository Actions event policy allows shipmate's events (public repository)"
@@ -1240,7 +1242,7 @@ def _reconcile_event_policy(ctx):
     if row != NO_POLICY_ROW:
         ctx["event_policy_row"] = row
         return
-    how = "(docs/getting-started.md#allow-shipmates-events-on-a-public-repository)"
+    how = "(docs/setup-reference.md#allow-shipmates-events-on-a-public-repository)"
     names = [e.get("name") for e in entries or []]
     if not all(isinstance(n, str) and n for n in names):
         report(
@@ -1494,10 +1496,10 @@ def _review_item(ctx, names, shared=()):
     if missing:
         lines.append(f"Required reviewers and `Prevent self-review` on {', '.join(missing)}")
         if not ctx["is_private"]:
-            lines.append("(docs/getting-started.md §Environment setup).")
+            lines.append("(docs/setup-reference.md §Environment setup).")
         else:
             lines += [
-                "(docs/getting-started.md §Environment setup). On a private repository below",
+                "(docs/setup-reference.md §Environment setup). On a private repository below",
                 "Enterprise, GitHub refuses required reviewers, so the apply gate is then an",
                 "approving-review `pull_request` rule on the default branch, which this script",
                 "does not create (docs/branch-protection.md §Reproducible ruleset).",

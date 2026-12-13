@@ -358,7 +358,7 @@ mandate. Each one names what to do.
 | `gate ruleset` — `shipmate / gate` is required under another `integration_id` | the gate is required, but not pinned to the shipmate App, so a status of that name from any other identity satisfies it. Set `integration_id` to `SHIPMATE_APP_ID`. |
 | `gate ruleset` — it does not require branches to be up to date (strict) | plans can go stale against the base before merge. Turn on "Require branches to be up to date before merging". |
 | `gate ruleset` — `shipmate / gate` is already required, but `.github/workflows/shipmate.yml` is not on `<branch>` yet | the gate is required while the workflow file is not on the default branch, or this token cannot read it and GitHub answered 404. `pull_request_target` runs the default branch's copy, so the pull request adding the file cannot produce the gate. Disable the gate rule until that pull request merges, or merge it through a bypass actor. |
-| `Actions event policy` — a policy named `Allow shipmate events` exists but does not allow … | names are unique per repository, so onboard cannot create its own. Set that policy as [`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository) describes, or delete it, and run again. |
+| `Actions event policy` — a policy named `Allow shipmate events` exists but does not allow … | names are unique per repository, so onboard cannot create its own. Set that policy as [`setup-reference.md`](setup-reference.md#allow-shipmates-events-on-a-public-repository) describes, or delete it, and run again. |
 | `.gitignore` — a symlink or not a regular file | git does not read a symlinked `.gitignore`, so nothing is appended. Replace it with a regular file and run again. |
 | `SHIPMATE_ENCRYPTION_KEY` — a repository variable | every cell refuses it by name, and its value is readable by anyone who can see the repository. Delete it, and delete any `SHIPMATE_ENCRYPTION_KEY` secret holding the same value; then run onboard again, which sets a new key where none is left. |
 | `shipmate.yml` — the published fence, never pinned | the file holds the `@<engine-sha>` placeholder from the docs rather than a pin, which `scripts/repin` ([`releasing.md`](releasing.md) § Re-pin a consumer) cannot move. Delete the file and run the script again. |
@@ -405,7 +405,7 @@ reported `ok Actions event policy`. On a public one:
   for that path on every branch, and onboard checks only the default branch's
   copy); otherwise it creates
   `Allow shipmate events` with the settings in
-  [`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository)
+  [`setup-reference.md`](setup-reference.md#allow-shipmates-events-on-a-public-repository)
   once and reports `created` after reading it back by its id, or `cannot check`
   with the steps when it cannot confirm the create.
 
@@ -414,7 +414,7 @@ The checklist item `a repository Actions event policy allows shipmate's events
 
 - `todo` when a match lacks an event, naming the policy and the events, with a
   link to
-  [`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository);
+  [`setup-reference.md`](setup-reference.md#allow-shipmates-events-on-a-public-repository);
 - `cannot check` when a read fails, when the list or a policy is malformed or
   holds an `enforcement` other than `active` or `disabled` (`evaluate`),
   when the list's `total_count` differs from the number of policies it returned
@@ -1201,7 +1201,7 @@ merged or closed.
   `scripts/onboard`, which creates the policy when its reads are conclusive, no
   policy matching `shipmate.yml` exists yet, the name is free and the default
   branch holds `shipmate.yml` equal to the fence, or create it by hand
-  ([`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository)),
+  ([`setup-reference.md`](setup-reference.md#allow-shipmates-events-on-a-public-repository)),
   which GitHub documents as allowing the event, and evict the lock already
   left, as below.
 
@@ -1601,7 +1601,7 @@ same value on both `<env>-plan` and `<env>-apply`, and map it by name in the
 `secrets:` block of `shipmate.yml`'s `shipmate` job and of each drift file's
 `drift` job. A secret on `shipmate-engine` or on one half of a
 split environment alone reaches the wrong cells
-([`getting-started.md`](getting-started.md) lists each placement).
+([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption lists each placement).
 
 ### `reviewed plan artifact ... could not be downloaded`
 
@@ -2470,7 +2470,7 @@ tree: `review: false` on `environments.dev-eu2` for `dev-eu` is accepted and
 names `dev-eu2` as an entry no stack tags
 ([`../CONTRACT.md`](../CONTRACT.md) §What the diagnostics can and cannot see).
 See
-[`getting-started.md`](getting-started.md) §"Applying chosen environments without
+[`setup-reference.md`](setup-reference.md) §"Applying chosen environments without
 an approving review".
 
 **The run failed with an `environments.<env>.review` or `environments.<name> is not an
@@ -2910,8 +2910,7 @@ none does, comment `shipmate apply`.
 
 When the first recurs, check the App's `actions: write` permission and reconcile
 `shipmate.yml` against the fence in [`getting-started.md`](getting-started.md)
-§The workflow file, which offers `auto` as a `verb` option and holds the `auto`
-job.
+§The workflow file, which offers `auto` as a `verb` option.
 
 ### A merge did not re-plan an open pull request
 
@@ -3481,7 +3480,7 @@ Run `scripts/onboard --app-id <id>`: it creates the policy only after conclusive
 reads show no policy restricting `shipmate.yml`'s events and no policy named
 `Allow shipmate events`, and once the default branch holds `shipmate.yml` equal to the fence, pins aside; otherwise it reports what it found (§What
 `scripts/onboard` reports). Or create it by hand
-([`getting-started.md`](getting-started.md#allow-shipmates-events-on-a-public-repository)). GitHub's
+([`setup-reference.md`](setup-reference.md#allow-shipmates-events-on-a-public-repository)). GitHub's
 documentation says such a policy allows the events; shipmate has not yet
 observed a run under the block with the policy in place.
 

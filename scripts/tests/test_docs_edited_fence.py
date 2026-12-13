@@ -54,20 +54,6 @@ PINNED = {
         ),
     ),
     (
-        "docs/getting-started.md",
-        (
-            "| `pull_request_target` other than `closed`, and `edited` only with a base change, or "
-            "`verb: plan` | `plan` | `plan.yml` |"
-        ),
-    ),
-    (
-        "docs/getting-started.md",
-        (
-            "An `edited` pull request plans only when its base branch changed: that run holds the "
-            "gate, then plans the head against the new base."
-        ),
-    ),
-    (
         "docs/troubleshooting.md",
         (
             "- Whether its `pull_request_target` types are exactly the fence's `opened`, "
@@ -119,8 +105,8 @@ def test_every_doc_sentence_naming_edited_is_pinned():
     `edited`, comment `shipmate plan`"; restore its sentence "Under a fence whose
     `pull_request_target` types do not list `edited`, no run re-plans a retargeted pull request
     until you push"; restore the `CONTRACT.md` clause "A run reaches `retargeted` when its fence
-    does not list `edited` ..."; restore the `docs/getting-started.md` sentence "Without
-    `edited` in the types, a retargeted pull request keeps its plan ..."; add "A fence missing
+    does not list `edited` ..."; add "Without `edited` in the types, a retargeted pull request
+    keeps its plan." to `CONTRACT.md`; add "A fence missing
     `edited` needs a manual re-plan after a base change." to `docs/troubleshooting.md`."""
     paths = [ENGINE / "CONTRACT.md", *sorted((ENGINE / "docs").rglob("*.md"))]
     found = {

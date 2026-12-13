@@ -466,8 +466,9 @@ def test_repo_facts_refuses_a_branch_the_trigger_cannot_carry_unquoted(monkeypat
         onboard._repo_facts()
     assert str(e.value) == (
         f"the default branch {branch!r} cannot be written unquoted into the workflow file's "
-        "`push: branches:` filter, so this script does not onboard it. Follow "
-        "docs/getting-started.md by hand and edit `branches:` to match the branch."
+        "`push: branches:` filter, so this script does not onboard it. Configure it by hand from "
+        "docs/setup-reference.md, taking the workflow file from "
+        "docs/getting-started.md §The workflow file, and edit `branches:` to match the branch."
     )
 
 
@@ -1250,7 +1251,7 @@ def test_dry_run_reaches_every_write_path_and_issues_only_reads(monkeypatch, tmp
         ENCRYPTION_KEY,
         (
             "a generated repository secret; no copy would exist "
-            "(docs/getting-started.md §The workflow file)"
+            "(docs/setup-reference.md §The encryption key)"
         ),
     )
 
@@ -1392,7 +1393,7 @@ def test_a_key_in_no_placement_is_generated_and_set_once(monkeypatch, tmp_path):
         ENCRYPTION_KEY,
         (
             "generated as a repository secret; no copy exists "
-            "(docs/getting-started.md §The workflow file)"
+            "(docs/setup-reference.md §The encryption key)"
         ),
     ) in onboard.REPORT
     placed = {KEY_SECRETS: names_page("secrets", ENCRYPTION_KEY)}
@@ -1899,16 +1900,18 @@ def test_a_dry_run_and_a_second_run_leave_gitignore_byte_identical(monkeypatch, 
 
 
 def test_the_gitignore_patterns_are_the_documented_ones():
-    """The constant and the getting-started §Before you start `.gitignore` bullet name the
-    same patterns in the same order, both compared against a hand-written tuple.
+    """The constant and the `docs/setup-reference.md` §Working-tree files `.gitignore`
+    paragraph name the same patterns in the same order, both compared against a hand-written
+    tuple.
 
-    Mutations: add `.terraform*` to the constant; drop `cell.json` from the bullet.
+    Mutations: add `.terraform*` to the constant; drop `cell.json` from the paragraph.
     """
     assert onboard.GITIGNORE_PATTERNS == ALL_PATTERNS
+    page = (ENGINE / "docs" / "setup-reference.md").read_text(encoding="utf-8")
     head = "**A `.gitignore` covering what shipmate writes into your working tree:**"
-    start = PAGE.index(head) + len(head)
-    bullet = PAGE[start : PAGE.index("and a local backend's state path", start)]
-    assert tuple(re.findall(r"`([^`]+)`", bullet)) == ALL_PATTERNS
+    start = page.index(head) + len(head)
+    paragraph = page[start : page.index("and a local backend's state path", start)]
+    assert tuple(re.findall(r"`([^`]+)`", paragraph)) == ALL_PATTERNS
 
 
 KEY = "SHIPMATE_APP_PRIVATE_KEY"
@@ -2772,7 +2775,7 @@ FRESH_CHECKLIST = f"""
 Still yours, each item marked from what this run read:
 
 todo          `.github/shipmate-config.yml`
-    Add one: copy the example in docs/getting-started.md §The table.
+    Add one: copy the example in docs/getting-started.md §Write the table.
 
 cannot check  o/r in the App installation's repository selection
     Reading `repos/o/r/installation` needs an App JWT, which this run
@@ -2804,7 +2807,7 @@ todo          actions pinned to a full-length commit SHA (hardening.md row 20)
 
 todo          approving review before apply
     Required reviewers and `Prevent self-review` on dev-eu-apply
-    (docs/getting-started.md §Environment setup).
+    (docs/setup-reference.md §Environment setup).
 
 todo          CODEOWNERS entry covering the IaC, workflows, shipmate-config.yml and CODEOWNERS
     Add one in `.github/CODEOWNERS`.
@@ -3085,7 +3088,7 @@ def test_a_private_repository_with_an_approving_review_rule_is_ok():
         item,
         [
             "Required reviewers and `Prevent self-review` on dev-eu-apply",
-            "(docs/getting-started.md §Environment setup). On a private repository below",
+            "(docs/setup-reference.md §Environment setup). On a private repository below",
             "Enterprise, GitHub refuses required reviewers, so the apply gate is then an",
             "approving-review `pull_request` rule on the default branch, which this script",
             "does not create (docs/branch-protection.md §Reproducible ruleset).",
@@ -3545,7 +3548,7 @@ def test_the_checklist_skips_an_environment_the_reconciler_left_alone(
         "todo",
         [
             "Required reviewers and `Prevent self-review` on dev-eu-apply",
-            "(docs/getting-started.md §Environment setup).",
+            "(docs/setup-reference.md §Environment setup).",
         ],
     )
 
@@ -3555,7 +3558,7 @@ UNREAD = "Organization and enterprise policies are not read."
 EVENT_POLICY_TODO = [
     "From 2026-12-02 GitHub blocks `pull_request_target` in a public repository unless an",
     "Actions event policy allows it. Add the missing events in Settings > Actions > Policies",
-    "(docs/getting-started.md#allow-shipmates-events-on-a-public-repository).",
+    "(docs/setup-reference.md#allow-shipmates-events-on-a-public-repository).",
     UNREAD,
 ]
 NO_MATCH = ["No active policy restricts the events of `.github/workflows/shipmate.yml`."]
@@ -3810,7 +3813,7 @@ CREATED = {**onboard.EVENT_POLICY_BODY, "id": 31565}
 CREATED_PATH = f"{POLICIES}/31565"
 POLICY_POST_ARGV = ["gh", "api", "-X", "POST", POLICIES, "--input", "-"]
 SUBJECT = "Actions event policy"
-HOW = "(docs/getting-started.md#allow-shipmates-events-on-a-public-repository)"
+HOW = "(docs/setup-reference.md#allow-shipmates-events-on-a-public-repository)"
 NO_POLICIES = {POLICY_LIST: {"total_count": 0, "policies": []}}
 
 

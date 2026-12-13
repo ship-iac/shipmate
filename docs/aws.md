@@ -227,7 +227,7 @@ side, reading `<env>-apply` (or the bare `<env>` under `split: false`), and
 `plan.yml`'s `plan` job and `drift.yml`'s `drift` job on the plan side, reading
 `<env>-plan` (or that same bare `<env>`). A consumer job's only obligation is
 `id-token: write` on itself (see
-[`getting-started.md`](getting-started.md) §Required — plan).
+[`setup-reference.md`](setup-reference.md) §Permissions and dispatch inputs).
 
 The plan-side role is the identity's `aws.plan`. A shared environment resolves
 `aws.apply` on both paths instead, so plan-time branch code holds the apply role

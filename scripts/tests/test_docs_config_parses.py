@@ -74,8 +74,9 @@ def test_each_page_holds_its_config_fences():
     assert found == {
         "CONTRACT.md": 3,
         "docs/aws.md": 2,
-        "docs/getting-started.md": 3,
+        "docs/getting-started.md": 1,
         "docs/hardening.md": 2,
+        "docs/setup-reference.md": 2,
     }
 
 
@@ -133,3 +134,13 @@ def test_config_fence_is_a_configuration_a_consumer_could_merge(page, line, body
             f"{str(exc).removeprefix('::error::')} Publish complete files only -- a fragment "
             "is not something a consumer can merge."
         )
+
+
+@pytest.mark.parametrize("layout", ("tf_vars", "workspace", "folder"))
+def test_the_getting_started_table_holds_under_each_layout(layout):
+    """The getting-started fence offers every layout on its `layout:` line, so it must hold
+    under each. Mutations, each red: `folder` replaced by `stacks` in the tuple -- not a layout;
+    `region` dropped from the fence's `dev-eu` -- refused under every layout."""
+    (body,) = [body for page, _, body in _FENCES if page.name == "getting-started.md"]
+    body = re.sub(r"(?m)^layout:.*$", f"layout: {layout}", body)
+    ec.validate_structure(ec.parse_table(body, {}))
