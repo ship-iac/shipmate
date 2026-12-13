@@ -45,9 +45,9 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
 Register the App with `scripts/register-app` from the shipmate checkout and install it on this
 repository ([`github-app.md`](github-app.md) steps 1 and 4). Give `--out` an absolute path in a
 directory only you can read, outside both checkouts. Note the id in the `App created: id=…` line it
-prints: that id is `--app-id` and the key file is `--key` in the next step, which places the key on
-`shipmate-engine`. Without the App a plan run cannot mint a token, so it posts no `shipmate / gate`
-status and no apply checks.
+prints: that id is `--app-id` and the key file is `--key` in [§Run onboard](#run-onboard), which
+places the key on `shipmate-engine`. Without the App a plan run cannot mint a token, so it posts no
+`shipmate / gate` status and no apply checks.
 
 ## Write the table
 
@@ -97,16 +97,15 @@ the table, and [`../CONTRACT.md`](../CONTRACT.md) §Keys lists every key.
 
 ## Run onboard
 
-onboard generates `SHIPMATE_ENCRYPTION_KEY` when complete reads find none, and no copy of it is kept
-anywhere. Moving that key later is a rotation: every open pull request needs a fresh plan, because
-its plans no longer decrypt, and a local backend's cached state becomes unreadable. To keep a copy,
-set the secret yourself before this step ([`setup-reference.md`](setup-reference.md) §The encryption
-key).
+`scripts/onboard` generates `SHIPMATE_ENCRYPTION_KEY` when complete reads find none, and no copy of
+it is kept anywhere. Moving that key later is a rotation: every open pull request needs a fresh
+plan, because its plans no longer decrypt, and a local backend's cached state becomes unreadable. To
+keep a copy, set the secret yourself before this step ([`setup-reference.md`](setup-reference.md)
+§The encryption key).
 
 `scripts/onboard` performs this page's repository setup in one command. Run it
 from inside the consumer checkout, with `gh` authenticated against that
-repository, `terramate` on `PATH`, and an engine checkout sitting on a `vX.Y.Z`
-release tag:
+repository and the shipmate checkout §Before you start names:
 
 ```bash
 python <engine-checkout>/scripts/onboard \
@@ -256,10 +255,10 @@ leave `pull_request` out when another ruleset already carries one.
 ## Open your first infrastructure pull request
 
 Change a tagged stack on a branch of this repository so that its plan shows a change, and open a
-pull request against the default branch. A cell whose plan has no change gets a completed `neutral`
-apply check instead. Each changed stack × environment gets a `shipmate / plan / <env> / <stack>`
-check and a pending `shipmate / apply / <env> / <stack>` check, the pull request gets a plan
-comment, and `shipmate / gate` goes pending.
+pull request against the default branch. Each changed stack × environment gets a
+`shipmate / plan / <env> / <stack>` check and a pending `shipmate / apply / <env> / <stack>` check,
+the pull request gets a plan comment, and `shipmate / gate` goes pending. A cell whose plan has no
+change gets a completed `neutral` apply check instead.
 
 A draft pull request's autoplan plans nothing, and `shipmate / gate` goes
 pending with the draft reason. Mark the pull request ready, or comment
@@ -275,7 +274,7 @@ rule. A refused comment names the requirement that failed ([`../CONTRACT.md`](..
 Merge once `shipmate / gate` is `success` on the latest commit. The merge's `deploy` applies
 nothing, since no apply check is still pending.
 
-**The two are coupled.** If you require `shipmate / gate` as a
+**Pre-merge applies and the gate are coupled.** If you require `shipmate / gate` as a
 branch-protection check, then applies have to happen pre-merge, because
 the gate stays non-green while any `shipmate / apply / <env> / <stack>` check is pending. A
 repository that only ever reaches the `deploy` job can never green the gate, so
