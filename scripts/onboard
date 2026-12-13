@@ -857,26 +857,42 @@ def _unread(item, path, reason):
     return "cannot check", item, [f"`{path}` could not be read: {reason}"]
 
 
-def _listed_names(path, key):
-    """`(names, None)` from one `gh api <path>` page (`?per_page=100`) listing `key` rows, or
-    `(None, reason)` when the read fails or the answer is not a mapping whose `key` is a list of
-    mappings with non-empty distinct string `name`s and whose `total_count` is an int equal
-    to their number. A listing longer than one page reads as incomplete."""
-    data, reason = _read_or_reason(path)
-    if reason is not None:
-        return None, f"`{path}` could not be read: {reason}"
+def _page_names(data, key):
+    """`(names, total_count)` of one listing page, or `(None, None)` unless it is a mapping
+    whose `key` is a list of mappings with non-empty string `name`s and whose `total_count`
+    is an int (not a bool)."""
     rows = data.get(key) if isinstance(data, dict) else None
     total = data.get("total_count") if isinstance(data, dict) else None
-    names = [r.get("name") for r in rows if isinstance(r, dict)] if isinstance(rows, list) else []
-    if (
-        not isinstance(rows, list)
-        or len(names) != len(rows)
-        or not isinstance(total, int)
-        or isinstance(total, bool)
-        or total != len(rows)
-        or not all(isinstance(n, str) and n for n in names)
-        or len(set(names)) != len(names)
-    ):
+    if not isinstance(rows, list) or not isinstance(total, int) or isinstance(total, bool):
+        return None, None
+    names = [r.get("name") if isinstance(r, dict) else None for r in rows]
+    if not all(isinstance(n, str) and n for n in names):
+        return None, None
+    return names, total
+
+
+def _listed_names(path, key):
+    """`(names, None)` from every page of `gh api <path>` listing `key` rows, or
+    `(None, reason)`.
+
+    `path` carries its `per_page`; each later page adds `&page=<n>`, read until the rows
+    reach `total_count`. Every page must pass `_page_names` with the first page's
+    `total_count`, and the names must be distinct. A failed read is `could not be read`;
+    any other gap, such as a page that adds no rows before the total or a total that changes
+    between pages, is `answered no complete list`."""
+    names, total, page = [], None, 1
+    while total is None or len(names) < total:
+        page_path = path if page == 1 else f"{path}&page={page}"
+        data, reason = _read_or_reason(page_path)
+        if reason is not None:
+            return None, f"`{page_path}` could not be read: {reason}"
+        rows, count = _page_names(data, key)
+        if rows is None or (total is not None and count != total):
+            return None, f"`{page_path}` answered no complete list"
+        names, total, page = names + rows, count, page + 1
+        if len(names) > total or (not rows and len(names) < total):
+            return None, f"`{page_path}` answered no complete list"
+    if len(set(names)) != len(names):
         return None, f"`{path}` answered no complete list"
     return names, None
 
@@ -888,8 +904,8 @@ def _reconcile_encryption_key(ctx):
     Placements, read in order and stopping at the first read that fails or is malformed:
     repository variables (a variable is `differs`: every cell refuses it), repository
     secrets, organization secrets (only when the repository belongs to an organization), and
-    each listed environment's secrets. Each read is one page of 100, so a repository with
-    more secrets, variables or environments than that is `cannot check`. A repository or
+    each listed environment's secrets. Each list is read to its `total_count` across pages
+    (`_listed_names`); an incomplete one is `cannot check`. A repository or
     organization secret is `ok`; a key held on environments only is `todo`, because onboard
     cannot compare their values. The generated value reaches only the write's stdin and its
     scrub list. Two runs between these reads and `gh secret set` can each set a key, the
@@ -898,7 +914,7 @@ def _reconcile_encryption_key(ctx):
     repo = ctx["repo"]
     owner = ctx["in_organization"]
     found, held = [], None
-    names, reason = _listed_names(f"repos/{repo}/actions/variables?per_page=100", "variables")
+    names, reason = _listed_names(f"repos/{repo}/actions/variables?per_page=30", "variables")
     if names is not None and ENCRYPTION_KEY in {n.upper() for n in names}:
         report(
             "differs",
