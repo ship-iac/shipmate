@@ -314,29 +314,22 @@ def test_the_documented_wrapper_grants_no_permissions_at_the_top_level():
     )
 
 
-def _dispatch_inputs(doc):
-    """(input name, spec) per `workflow_dispatch` input in a fence."""
-    on = doc.get("on") if isinstance(doc, dict) else None
-    wd = on.get("workflow_dispatch") if isinstance(on, dict) else None
-    for name, spec in ((wd.get("inputs") if isinstance(wd, dict) else None) or {}).items():
-        yield name, spec if isinstance(spec, dict) else {}
-
-
 def test_the_documented_wrapper_inputs_are_exactly_these():
-    """The whole vector of documented `workflow_dispatch` inputs -- requiredness, default,
-    type and the choice list included.
+    """The whole vector of documented `workflow_dispatch` inputs, each input's raw mapping:
+    requiredness, type and the choice list included.
 
-    An input a dispatch body may send empty is optional with a default. The one documented
-    wrapper is dispatched only by the engine (`actions/dispatch`, and the autoplan for `auto`),
-    from a body it builds and no human fills, so `required: true` protects no caller there.
-    What it does do is turn a value the engine sent empty on purpose into an HTTP 422 before
-    the workflow starts: GitHub reads an empty value for a required `workflow_dispatch` input
-    as "not provided". Every
-    `shipmate unlock` dispatch failed that way while the wrapper still declared the plan-run
-    input the engine has since retired, because unlock applies no plan and so carried no run id.
-    The engine validates instead, where the verb is known. `verb` is the one required input: one
-    schema serves four verbs, every body the engine sends carries a verb, and a run with
-    none has no job to route to.
+    An input a dispatch body may send empty is declared `{}`: optional, and empty when omitted.
+    The raw mapping is compared, not a spec mapper's reading of it, because a mapper reads `{}`
+    and null alike. The one documented wrapper is dispatched only by the engine
+    (`actions/dispatch`, and the autoplan for `auto`), from a body it builds and no human fills,
+    so `required: true` protects no caller there. What it does do is turn a value the engine
+    sent empty on purpose into an HTTP 422 before the workflow starts: GitHub reads an empty
+    value for a required `workflow_dispatch` input as not provided. Every `shipmate unlock`
+    dispatch failed that way while the wrapper still declared the plan-run input the engine has
+    since retired, because unlock applies no plan and so carried no run id. The engine validates
+    instead, where the verb is known. `verb` is the one required input: one schema serves four
+    verbs, every body the engine sends carries a verb, and a run with none has no job to route
+    to.
 
     Keyed by the fence's own workflow `name:` as well as the page, so that a second documented
     wrapper cannot swap requiredness with this one and sort to the same vector.
@@ -350,43 +343,42 @@ def test_the_documented_wrapper_inputs_are_exactly_these():
     predicate is also satisfied by a selector that finds nothing, and a per-input assertion
     cannot see an input that was deleted. Adding an input here is a deliberate edit that must
     state its shape, which is the point, because `required` is what a new input drifts to.
+    `verb`'s `required` is also checked by identity, since `==` takes `1` for `True`.
 
     Out of reach: a fence showing an input block as a fragment, with no `on:` above it. Such a
     fence is illustrative; the copyable wrapper in `getting-started.md` is what consumers paste,
     and it is what this pins.
 
-    Mutations: drop `unlock` from the fence's `options:` list; drop `auto` from it; swap `verb`
-    to `required: false`.
+    Mutations: `environment:` with no value (null); `required: false` re-added to `ref`;
+    `unlock` dropped from `options`; `verb` swapped to `required: false`; `verb`'s
+    `required: 1`.
     """
-    found = sorted(
-        (page.relative_to(ENGINE).as_posix(), doc.get("name"), name, *shape)
+    found = [
+        (page.relative_to(ENGINE).as_posix(), doc["name"], wd["inputs"])
         for page, _, body in _FENCES
         for doc in [load_workflow_text(body)]
-        for name, spec in _dispatch_inputs(doc)
-        for shape in [
-            (
-                spec.get("required"),
-                spec.get("default"),
-                spec.get("type"),
-                tuple(spec.get("options") or ()),
-            )
-        ]
-    )
+        for wd in [(doc.get("on") or {}).get("workflow_dispatch")]
+        if isinstance(wd, dict) and "inputs" in wd
+    ]
     assert found == [
-        ("docs/getting-started.md", "shipmate", "comment_id", False, "", None, ()),
-        ("docs/getting-started.md", "shipmate", "environment", False, "", None, ()),
-        ("docs/getting-started.md", "shipmate", "pr_number", False, "", None, ()),
-        ("docs/getting-started.md", "shipmate", "ref", False, "", None, ()),
         (
             "docs/getting-started.md",
             "shipmate",
-            "verb",
-            True,
-            None,
-            "choice",
-            ("plan", "apply", "unlock", "auto"),
-        ),
+            {
+                "verb": {
+                    "description": "What to run (plan, apply, unlock or auto)",
+                    "type": "choice",
+                    "options": ["plan", "apply", "unlock", "auto"],
+                    "required": True,
+                },
+                "environment": {},
+                "ref": {},
+                "pr_number": {},
+                "comment_id": {},
+            },
+        )
     ], f"documented workflow_dispatch inputs changed: {found}"
+    assert found[0][2]["verb"]["required"] is True
 
 
 def test_each_page_holds_its_fences():

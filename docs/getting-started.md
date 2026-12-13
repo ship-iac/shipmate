@@ -477,8 +477,8 @@ repository that has no `.github/workflows/shipmate.yml`; `actions/dispatch`
 dispatches that one filename for every verb, `entry.yml` choosing the job by the
 `verb` input it sends; and `shipmate doctor` keys its `shipmate.yml` probe, which
 checks the one-job shape, dispatch wiring, trigger types, the `run-name`, a drift
-job and, while the file pins the engine commit doctor runs from, the whole file
-against this fence, on it. A
+job and, while the file pins the engine commit doctor runs from and none of the
+other checks finds anything, the whole file against this fence, on it. A
 file under another name is reached by nothing. A drift file's name matters to
 nothing: nothing dispatches it, and doctor finds a drift file by its call of
 `drift.yml`.
@@ -497,7 +497,7 @@ Which trigger reaches which `entry.yml` job, and which engine workflow it calls:
 
 An `edited` pull request plans only when its base branch changed: that run holds
 the gate, then plans the head against the new base. A title or body edit runs no
-job and is titled `shipmate · edit`.
+job.
 
 The `shipmate` job passes a `runs_on:` input, `ubuntu-26.04-arm` in the fence,
 which sets the runner of every engine job except nineteen that run neither
@@ -508,15 +508,7 @@ arrives. [`aws.md`](aws.md) §Runner choice lists the jobs on each runner.
 
 ```yaml
 name: shipmate
-run-name: >-
-  ${{ github.event_name == 'workflow_dispatch'
-  && format('shipmate · {0} pr={1} ref={2} comment={3}', inputs.verb, inputs.pr_number, inputs.ref, inputs.comment_id)
-  || format('shipmate · {0}', github.event_name == 'pull_request_target'
-  && github.event.action == 'closed' && 'release'
-  || github.event_name == 'pull_request_target' && github.event.action == 'edited'
-  && !github.event.changes.base && 'edit'
-  || github.event_name == 'pull_request_target' && 'plan'
-  || github.event_name == 'issue_comment' && 'comment' || 'deploy') }}
+run-name: shipmate · ${{ inputs.verb || github.event.action || github.event_name }} pr=${{ inputs.pr_number || github.event.pull_request.number || github.event.issue.number }} ref=${{ inputs.ref }} comment=${{ inputs.comment_id }}
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited, ready_for_review, closed]
@@ -526,31 +518,15 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      # Only verb is required: one schema serves four verbs, and GitHub answers 422 to an
-      # empty required input. The engine refuses a plan with no number, an apply with no ref
-      # or no comment id.
       verb:
         description: What to run (plan, apply, unlock or auto)
         type: choice
         options: [plan, apply, unlock, auto]
         required: true
-      environment:
-        description: "Target environment (apply and unlock; empty apply = every environment without apply_mode: targeted)"
-        required: false
-        default: ''
-      ref:
-        description: PR head SHA (apply, unlock and auto)
-        required: false
-        default: ''
-      pr_number:
-        description: Pull request number (plan, apply and auto)
-        required: false
-        default: ''
-      comment_id:
-        description: Command comment id (plan, apply and unlock)
-        required: false
-        default: ''
-# Deny by default: the job grants its own permissions, so if it loses its block it gets none.
+      environment: {}
+      ref: {}
+      pr_number: {}
+      comment_id: {}
 permissions: {}
 jobs:
   # Load-bearing id: every engine check name starts with it (`shipmate / plan / <env> / <stack>`).
@@ -564,8 +540,6 @@ jobs:
       # Keep even without a repository secret: it passes the `<env>-plan` / `<env>-apply`
       # environment's envelope through. Delete it and nothing arrives.
       SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
-    # Runner for engine jobs but those on ubuntu-slim (docs/aws.md §Runner choice);
-    # ubuntu-latest for x64.
     with:
       runs_on: ubuntu-26.04-arm
 ```
@@ -616,20 +590,20 @@ job-level block replaces the workflow default rather than intersecting it, so
 what the job declares is what `entry.yml` is capped at, and a job that loses its
 block gets nothing.
 
-**`verb` is the one required input, and every other is optional with an explicit
-default.** One schema serves four verbs, and GitHub reads an empty value for a
-`required: true` input as not provided, answering HTTP 422 before the run starts
-— so requiring `pr_number` would refuse every `unlock`, whose dispatch body does
-not carry one. No human
-fills a form here either — `actions/dispatch` mints an App token and sends a body
-the engine builds — so `required: true` protects no real caller.
+**`verb` is the one required input; every other is declared `{}`.** One schema
+serves four verbs, and GitHub reads an empty value for a `required: true` input
+as not provided, answering HTTP 422 before the run starts, so requiring
+`pr_number` would refuse every `unlock`, whose dispatch body does not carry one.
+An input declared `{}` is optional and reads empty when a dispatch omits it. No
+human fills a form here either: `actions/dispatch` mints an App token and sends
+a body the engine builds, so `required: true` protects no real caller.
 
 The engine is the validator, and it is the only layer with enough context to be
 one: `actions/pr-facts` refuses a dispatched plan with no number, naming it, and
 `apply-detect` and `unlock-detect` run `validate_head_sha` and `validate_env`. It
 knows which values are legitimately empty, and its errors are annotations on the
-run naming the actual value. Keep new inputs optional for the same reason — `required` is the
-default a new input drifts back to, and it reopens this exactly.
+run naming the actual value. Declare a new input `{}` for the same reason: a
+`required: true` one reopens this exactly.
 
 `id-token: write` is there for the cells' cloud credentials: `entry.yml` grants
 it to every job whose callee runs one — every job but `comment` and `release`,

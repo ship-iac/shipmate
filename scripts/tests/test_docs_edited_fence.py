@@ -18,10 +18,8 @@ PINNED = {
     (
         "CONTRACT.md",
         (
-            "A run of any other event is titled `shipmate · plan`, `shipmate · release`, "
-            "`shipmate · comment` or `shipmate · deploy`, except a `pull_request_target` `edited` "
-            "run that changes no base branch (a title or body edit), titled `shipmate · edit`: "
-            "every `entry.yml` route skips it."
+            "A base-branch change and a title or body edit are both titled `edited`: `entry.yml` "
+            "routes by the event, not the title, and every route skips the title or body edit."
         ),
     ),
     (
@@ -41,10 +39,7 @@ PINNED = {
     ),
     (
         "CONTRACT.md",
-        (
-            "Any other `edited` run, a title or body edit, is titled `shipmate · edit` and runs no "
-            "job."
-        ),
+        "Any other `edited` run, a title or body edit, runs no job.",
     ),
     (
         "CONTRACT.md",

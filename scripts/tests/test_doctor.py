@@ -3656,7 +3656,7 @@ def test_fork_trigger_probe_is_registered(monkeypatch):
 _UNPARSEABLE_WF = _SHIPMATE_WF.replace("  shipmate:\n", "  shipmate:\n    on: [ unbalanced\n", 1)
 _UNPARSEABLE_TEXT = (
     "`shipmate.yml` could not be parsed as YAML (expected ',' or ']', but got ':' "
-    "(line 50, column 9)): doctor skipped its checks."
+    "(line 26, column 9)): doctor skipped its checks."
 )
 
 
@@ -3907,24 +3907,16 @@ _WF_NO_TRIGGER = (
 )
 # A `with:` line forwarding the number is a `pr_number:` outside the `on:` block, so a
 # whole-file search for the key is satisfied by a file that declares no such input.
-_WF_NO_PR_NUMBER = _SHIPMATE_WF.replace(
-    "      pr_number:\n"
-    "        description: Pull request number (plan, apply and auto)\n"
-    "        required: false\n"
-    "        default: ''\n",
-    "",
-).replace(
+_WF_NO_PR_NUMBER = _SHIPMATE_WF.replace("      pr_number: {}\n", "", 1)
+assert _WF_NO_PR_NUMBER != _SHIPMATE_WF
+assert "    with:\n" in _WF_NO_PR_NUMBER
+_WF_NO_PR_NUMBER = _WF_NO_PR_NUMBER.replace(
     "    with:\n",
     "    with:\n      pr_number: ${{ github.event.inputs.pr_number }}\n",
     1,
 )
-_WF_REQUIRED_REF = _SHIPMATE_WF.replace(
-    "      ref:\n        description: PR head SHA (apply, unlock and auto)\n"
-    "        required: false\n",
-    "      ref:\n        description: PR head SHA (apply, unlock and auto)\n"
-    "        required: true\n",
-    1,
-)
+_WF_REQUIRED_REF = _SHIPMATE_WF.replace("      ref: {}\n", "      ref: { required: true }\n", 1)
+assert _WF_REQUIRED_REF != _SHIPMATE_WF
 # A consumer input of its own, above `verb` and required -- which refuses every commented verb
 # with HTTP 422, since no dispatch body carries a value for it.
 _WF_REQUIRED_TAGS = _SHIPMATE_WF.replace(
@@ -3962,16 +3954,16 @@ _NO_PR_NUMBER_TEXT = (
 _REQUIRED_REF_TEXT = (
     "`shipmate.yml` declares the `ref` input `required: true`, but at least one dispatch body "
     "leaves it empty, and GitHub reads an omitted or empty value for a required input as not "
-    "provided: `Required input not provided`, HTTP 422 and no run, so one required input "
-    "refuses a whole verb. `verb` is the only required one; give the rest `required: false` "
-    "and `default: ''` (docs/getting-started.md)."
+    "provided: it answers HTTP 422 naming the input and creates no run, so one required input "
+    "refuses a whole verb. `verb` is the only required one; declare the rest without "
+    "`required` (docs/getting-started.md)."
 )
 _REQUIRED_TAGS_TEXT = (
     "`shipmate.yml` declares the `tags` input `required: true`, but at least one dispatch body "
     "leaves it empty, and GitHub reads an omitted or empty value for a required input as not "
-    "provided: `Required input not provided`, HTTP 422 and no run, so one required input "
-    "refuses a whole verb. `verb` is the only required one; give the rest `required: false` "
-    "and `default: ''` (docs/getting-started.md)."
+    "provided: it answers HTTP 422 naming the input and creates no run, so one required input "
+    "refuses a whole verb. `verb` is the only required one; declare the rest without "
+    "`required` (docs/getting-started.md)."
 )
 _SHORT_OPTIONS_TEXT = (
     "`shipmate.yml`'s `verb` input does not offer `[plan, apply, unlock, auto]`, which is "
@@ -3997,13 +3989,8 @@ def test_a_dispatch_trigger_without_pr_number_is_reported_on_its_own():
     assert _NO_PR_NUMBER_TEXT != _NO_TRIGGER_TEXT
 
 
-_WF_NO_COMMENT_ID = _SHIPMATE_WF.replace(
-    "      comment_id:\n"
-    "        description: Command comment id (plan, apply and unlock)\n"
-    "        required: false\n"
-    "        default: ''\n",
-    "",
-)
+_WF_NO_COMMENT_ID = _SHIPMATE_WF.replace("      comment_id: {}\n", "", 1)
+assert _WF_NO_COMMENT_ID != _SHIPMATE_WF
 _NO_COMMENT_ID_TEXT = (
     "`shipmate.yml`'s `workflow_dispatch` trigger declares no `comment_id` input. "
     "`actions/dispatch` sends one body per verb, and GitHub refuses a body naming an input "
@@ -4048,23 +4035,23 @@ def test_the_dispatch_probe_reports_a_required_input_the_consumer_declared():
 
 
 @pytest.mark.parametrize(
-    ("required", "expected"),
+    ("line", "expected"),
     [
-        ("true", [(doctor.WARNING, _REQUIRED_REF_TEXT)]),
-        ("false", []),
-        ('"false"', []),
+        ("      ref: { required: true }\n", [(doctor.WARNING, _REQUIRED_REF_TEXT)]),
+        ("      ref: { required: false }\n", []),
+        ('      ref: { required: "false" }\n', []),
+        ("      ref: {}\n", []),
+        ("      ref:\n", []),
     ],
-    ids=["bool-true", "bool-false", "string-false"],
+    ids=["bool-true", "bool-false", "string-false", "empty", "null"],
 )
-def test_only_a_boolean_true_makes_an_input_required(required, expected):
-    """Mutation: read `required` by truthiness (`bool(...)` for `is True`) -- the string
-    `"false"` is reported required."""
-    ref = (
-        "      ref:\n        description: PR head SHA (apply, unlock and auto)\n"
-        "        required: false\n"
-    )
+def test_only_a_boolean_true_makes_an_input_required(line, expected):
+    """Mutations: read `spec["required"]` without `_mapping` -- `empty` and `null` raise; drop
+    the requiredness check -- `bool-true`, red; `bool(...)` for `is True` -- `string-false`
+    reported required."""
+    ref = "      ref: {}\n"
     assert ref in _SHIPMATE_WF
-    text = _SHIPMATE_WF.replace(ref, ref.replace("false", required), 1)
+    text = _SHIPMATE_WF.replace(ref, line, 1)
     assert doctor._dispatch_wiring_finding(_doc(text), "shipmate.yml") == expected
 
 
@@ -7561,38 +7548,37 @@ def test_a_wiring_finding_skips_the_fence_comparison(monkeypatch):
     assert _shipmate_yml(monkeypatch, _WF_NO_CLOSED) == [(doctor.WARNING, _NO_CLOSED_TEXT)]
 
 
-# The run-name finding, hand-written and whole.
-_RUN_NAME_TEXT = (
-    "`shipmate.yml`'s `run-name` is not the published one, so shipmate cannot identify its runs "
-    "by their titles. The apply queue cancels no apply run waiting at an older head, and an "
-    "apply run replies that it may wait behind another without naming it. An `--evict` "
-    "unlock refuses while a run with such a title is live. A commented dispatch whose "
-    "response was lost is retried, which may start the command twice. Re-pin the file with the "
-    "engine's `scripts/repin` and its `--write-fence` flag, after reading the diff it prints "
-    "(docs/getting-started.md)."
+def test_a_run_name_finding_skips_the_fence_comparison(monkeypatch):
+    """The fence's diff would report the changed `run-name` again. Mutation: drop `wiring` from
+    the skip condition in `_shipmate_yml_warnings` -- a second finding, red."""
+    text = _PUBLISHED_WF.replace(_PUBLISHED_WF_RUN_NAME_LINE, _UNPUBLISHED_RUN_NAME, 1)
+    assert text != _PUBLISHED_WF
+    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
+        (doctor.WARNING, _OTHER_RUN_NAME_TEXT)
+    ]
+
+
+# The run-name findings, hand-written and whole.
+_NO_RUN_NAME_TEXT = (
+    "`shipmate.yml` sets no `run-name`, so shipmate may fail to identify a dispatched run by its "
+    "title; `CONTRACT.md` §Check names says what then degrades. Re-pin the file with the "
+    "engine's `scripts/repin` and its `--write-fence` flag, then review the Git diff and "
+    "restore any local edit it replaced; if it declines to write the file, take the fence by "
+    "hand (docs/getting-started.md)."
 )
-#: The `run-name` the published fence carried before dispatched runs were titled with their
-#: pull request, head and comment.
-_OLD_RUN_NAME = (
-    "run-name: >-\n"
-    "  shipmate · ${{ github.event_name == 'pull_request_target'\n"
-    "  && github.event.action == 'closed' && 'release'\n"
-    "  || github.event_name == 'pull_request_target' && 'plan'\n"
-    "  || github.event_name == 'issue_comment' && 'comment'\n"
-    "  || github.event_name == 'push' && 'deploy'\n"
-    "  || inputs.verb }}\n"
+_OTHER_RUN_NAME_TEXT = (
+    "`shipmate.yml`'s `run-name` is not the published one, so shipmate may fail to identify a "
+    "dispatched run by its title; `CONTRACT.md` §Check names says what then degrades. Re-pin "
+    "the file with the engine's `scripts/repin` and its `--write-fence` flag, then review the "
+    "Git diff and restore any local edit it replaced; if it declines to write the file, take the "
+    "fence by hand (docs/getting-started.md)."
 )
-#: The `run-name` the published fence carried before an edit was titled apart from a plan.
-_UNSPLIT_RUN_NAME = (
-    "run-name: >-\n"
-    "  ${{ github.event_name == 'workflow_dispatch'\n"
-    "  && format('shipmate · {0} pr={1} ref={2} comment={3}', inputs.verb, inputs.pr_number,"
-    " inputs.ref, inputs.comment_id)\n"
-    "  || format('shipmate · {0}', github.event_name == 'pull_request_target'\n"
-    "  && github.event.action == 'closed' && 'release'\n"
-    "  || github.event_name == 'pull_request_target' && 'plan'\n"
-    "  || github.event_name == 'issue_comment' && 'comment' || 'deploy') }}\n"
+#: A `run-name` other than the published one.
+_UNPUBLISHED_RUN_NAME = "run-name: shipmate\n"
+_PUBLISHED_WF_RUN_NAME_LINE = next(
+    line + "\n" for line in _PUBLISHED_WF.splitlines() if line.startswith("run-name:")
 )
+_FULL_SHA = "0123456789abcdef0123456789abcdef01234567"
 
 
 def _with_run_name(block):
@@ -7601,78 +7587,127 @@ def _with_run_name(block):
     return _SHIPMATE_WF[:start] + block + _SHIPMATE_WF[end:]
 
 
+def _render_title(template, ctx):
+    """`template` as GitHub renders a `run-name`: each `${{ }}` evaluated over `ctx`, null as
+    empty text."""
+
+    def one(match):
+        value = evaluate(match.group(0), ctx)
+        return "" if value is None else str(value)
+
+    return re.sub(r"\$\{\{.*?\}\}", one, template)
+
+
+def test_the_published_run_name_is_this_expression():
+    """Mutations: restore the earlier ternary in both the fence and `RUN_NAME` -- red; change
+    `comment=` to `comments=` in the fence alone -- red."""
+    assert doctor.RUN_NAME == (
+        "shipmate · ${{ inputs.verb || github.event.action || github.event_name }} "
+        "pr=${{ inputs.pr_number || github.event.pull_request.number "
+        "|| github.event.issue.number }} ref=${{ inputs.ref }} comment=${{ inputs.comment_id }}"
+    )
+    assert load_workflow_text(_documented_workflow_file())["run-name"] == doctor.RUN_NAME
+
+
 def test_the_published_run_name_draws_no_finding():
-    """The fence consumers paste. Mutations: change `comment={3}` to `comment={2}` in
-    `RUN_NAME` -- red; collapse whitespace inside literals too (`" ".join(value.split())`) --
-    green here, red in the literal test."""
+    """The fence consumers paste. Mutation: change `ref=` to `refs=` in `RUN_NAME` -- red."""
     doc = load_workflow_text(_documented_workflow_file())
     assert doctor._run_name_finding(doc, "shipmate.yml") == []
 
 
-@pytest.mark.parametrize("block", [_OLD_RUN_NAME, _UNSPLIT_RUN_NAME])
-def test_the_old_run_name_is_reported(block):
-    """Mutations: compare only that a `run-name` is present -- red; restore the unsplit
-    `RUN_NAME` -- its row, red."""
-    doc = _doc(_with_run_name(block))
-    assert doctor._run_name_finding(doc, "shipmate.yml") == [(doctor.WARNING, _RUN_NAME_TEXT)]
+def _event(name, action=None, pr=None, issue=None, **inputs):
+    return {
+        "github.event_name": name,
+        "github.event.action": action,
+        "github.event.pull_request.number": pr,
+        "github.event.issue.number": issue,
+        **{f"inputs.{k}": inputs.get(k) for k in ("verb", "pr_number", "ref", "comment_id")},
+    }
+
+
+def _dispatch(verb, pr_number="", ref="", comment_id=""):
+    return _event(
+        "workflow_dispatch", verb=verb, pr_number=pr_number, ref=ref, comment_id=comment_id
+    )
 
 
 @pytest.mark.parametrize(
-    ("base", "title"), [(None, "shipmate · edit"), ({"ref": {"from": "main"}}, "shipmate · plan")]
+    ("ctx", "title"),
+    [
+        (_dispatch("plan", "182", "", "12345"), "shipmate · plan pr=182 ref= comment=12345"),
+        (
+            _dispatch("apply", "182", _FULL_SHA, "12345"),
+            f"shipmate · apply pr=182 ref={_FULL_SHA} comment=12345",
+        ),
+        (
+            _dispatch("unlock", "", _FULL_SHA, "12345"),
+            f"shipmate · unlock pr= ref={_FULL_SHA} comment=12345",
+        ),
+        (
+            _dispatch("auto", "182", _FULL_SHA, ""),
+            f"shipmate · auto pr=182 ref={_FULL_SHA} comment=",
+        ),
+        *[
+            (
+                _event("pull_request_target", action, pr=182),
+                f"shipmate · {action} pr=182 ref= comment=",
+            )
+            for action in (
+                "opened",
+                "synchronize",
+                "reopened",
+                "edited",
+                "ready_for_review",
+                "closed",
+            )
+        ],
+        (_event("issue_comment", "created", issue=182), "shipmate · created pr=182 ref= comment="),
+        (_event("push"), "shipmate · push pr= ref= comment="),
+    ],
+    ids=[
+        "plan",
+        "apply",
+        "unlock",
+        "auto",
+        "opened",
+        "synchronize",
+        "reopened",
+        "edited",
+        "ready_for_review",
+        "closed",
+        "issue_comment",
+        "push",
+    ],
 )
-def test_the_published_run_name_titles_an_edit_apart_from_a_base_change(base, title):
-    """A title or body edit starts a run no route takes; a base change starts a plan. Mutation:
-    delete the `'edit'` clause from the fence -- the bare edit titled `plan`, red."""
+def test_the_published_run_name_titles_each_event_and_verb(ctx, title):
+    """The fence's `run-name` rendered, whole, for every verb and every event the fence takes.
+    Mutations: drop `github.event.action` from the fence's first term -- the
+    `pull_request_target` rows read `pull_request_target`, red; drop
+    `github.event.issue.number` -- the `created` row reads `pr=`, red."""
     run_name = load_workflow_text(_documented_workflow_file())["run-name"]
-    ctx = {
-        "github.event_name": "pull_request_target",
-        "github.event.action": "edited",
-        "github.event.changes.base": base,
-        "inputs.verb": "",
-        "inputs.pr_number": "",
-        "inputs.ref": "",
-        "inputs.comment_id": "",
-    }
-    assert evaluate(run_name, ctx) == title
+    assert _render_title(run_name, ctx) == title
+
+
+def test_an_unpublished_run_name_is_reported():
+    """Mutation: compare only that a `run-name` is present -- red."""
+    doc = _doc(_with_run_name(_UNPUBLISHED_RUN_NAME))
+    assert doctor._run_name_finding(doc, "shipmate.yml") == [(doctor.WARNING, _OTHER_RUN_NAME_TEXT)]
 
 
 def test_a_missing_run_name_is_reported():
-    """Mutation: return `[]` when `run-name` is absent -- red."""
+    """Mutation: drop the `found is None` branch -- the other message returns, red."""
     doc = _doc(_with_run_name(""))
-    assert doctor._run_name_finding(doc, "shipmate.yml") == [(doctor.WARNING, _RUN_NAME_TEXT)]
+    assert doctor._run_name_finding(doc, "shipmate.yml") == [(doctor.WARNING, _NO_RUN_NAME_TEXT)]
 
 
-def test_a_second_space_inside_the_title_literal_is_reported():
-    """Inside `format`'s string a space is part of the title. Mutation: normalise with
-    `" ".join(value.split())` (collapses every whitespace run) -- red."""
-    text = _SHIPMATE_WF.replace("pr={1} ref={2}", "pr={1}  ref={2}", 1)
-    assert text != _SHIPMATE_WF
+def test_a_doubled_space_in_the_title_text_is_reported():
+    """Outside `${{ }}` a space is title text. Mutation: compare through
+    `" ".join(found.split()) == " ".join(RUN_NAME.split())` -- red."""
+    assert _SHIPMATE_WF.count(" ref=${{") == 1
+    text = _SHIPMATE_WF.replace(" ref=${{", "  ref=${{", 1)
     assert doctor._run_name_finding(_doc(text), "shipmate.yml") == [
-        (doctor.WARNING, _RUN_NAME_TEXT)
+        (doctor.WARNING, _OTHER_RUN_NAME_TEXT)
     ]
-
-
-def test_a_refolded_run_name_draws_no_finding():
-    """The same expression on other lines, as a quoted scalar with extra spaces between
-    operators. Mutation: compare without normalising (`found == RUN_NAME`) -- red."""
-    block = (
-        "run-name: \"${{   github.event_name == 'workflow_dispatch' &&\n"
-        "  format('shipmate · {0} pr={1} ref={2} comment={3}',   inputs.verb, inputs.pr_number,"
-        " inputs.ref, inputs.comment_id)\n"
-        "  || format('shipmate · {0}', github.event_name == 'pull_request_target' &&\n"
-        "  github.event.action == 'closed' && 'release' || github.event_name ==\n"
-        "  'pull_request_target' &&   github.event.action == 'edited'\n"
-        "  && !github.event.changes.base && 'edit' || github.event_name ==\n"
-        "  'pull_request_target' && 'plan' || github.event_name == 'issue_comment' &&\n"
-        "  'comment' || 'deploy') }}\"\n"
-    )
-    doc = _doc(_with_run_name(block))
-    assert doctor._run_name_finding(doc, "shipmate.yml") == []
-
-
-def test_normalize_expr_keeps_whitespace_inside_a_literal_with_an_escaped_quote():
-    """Mutation: substitute whitespace in every part, literals included -- red."""
-    assert doctor._normalize_expr("a  'it''s  x'  b") == "a 'it''s  x' b"
 
 
 def test_the_shipmate_yml_probe_reports_the_run_name_with_and_without_the_engine_repo(
@@ -7683,12 +7718,12 @@ def test_the_shipmate_yml_probe_reports_the_run_name_with_and_without_the_engine
     Mutations: drop `_run_name_finding` from `wiring`, which both branches return -- red;
     return the no-engine notice alone -- red. The fence comparison, which reports the same
     edit, is stubbed out."""
-    responses = _fork_responses({"shipmate.yml": _with_run_name(_OLD_RUN_NAME)})
+    responses = _fork_responses({"shipmate.yml": _with_run_name(_UNPUBLISHED_RUN_NAME)})
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
     monkeypatch.setattr(doctor, "_fence_findings", lambda *_: [])
-    assert doctor._shipmate_yml_warnings(_ctx()) == [(doctor.WARNING, _RUN_NAME_TEXT)]
+    assert doctor._shipmate_yml_warnings(_ctx()) == [(doctor.WARNING, _OTHER_RUN_NAME_TEXT)]
     assert doctor._shipmate_yml_warnings(_ctx(engine_repo="")) == [
-        (doctor.WARNING, _RUN_NAME_TEXT),
+        (doctor.WARNING, _OTHER_RUN_NAME_TEXT),
         (doctor.NOTICE, _SHIPMATE_YML_NO_ENGINE_TEXT),
     ]
 

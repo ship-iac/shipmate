@@ -125,8 +125,8 @@ def body() -> dict:
         # dispatcher states decides what is planned.
         inputs = {"verb": verb, "pr_number": os.environ["PR_NUMBER"]}
     elif verb == "unlock":
-        # Releasing a stranded lock applies no plan and comments on no pull request, so
-        # nothing on that path reads a pull-request number.
+        # Releasing a stranded lock applies no plan, and the unlock result finds its pull
+        # request from `comment_id`, so the body carries no pull-request number.
         inputs = {
             "verb": verb,
             "ref": os.environ["REF"],
