@@ -1409,7 +1409,7 @@ _fork_trigger_warnings.parses_yaml = True
 
 #: Every input `scripts/dispatch-body` can name. An input the file does not declare is
 #: `Unexpected inputs provided` (HTTP 422, no run); one it declares `required: true` that a body
-#: omits is `Required input not provided` (HTTP 422, no run) — which is why every input the
+#: omits is `Required input '<name>' not provided` (HTTP 422, no run) — which is why every input the
 #: file declares beside `verb`, a consumer's own included, must be optional.
 _DISPATCH_INPUTS = ("verb", "environment", "ref", "pr_number", "comment_id")
 #: Every verb the engine dispatches (`auto` from the autoplan, the rest from `actions/dispatch`),
@@ -1473,10 +1473,9 @@ def _dispatch_input_findings(inputs, name):
                 (
                     f"`{name}` declares the {_and_list(required)} input `required: true`, but at "
                     "least one dispatch body leaves it empty, and GitHub reads an omitted or empty "
-                    "value for a required input as not provided: `Required input not provided`, "
-                    "HTTP 422 and no run, so one required input refuses a whole verb. `verb` is "
-                    "the "
-                    "only required one; give the rest `required: false` and `default: ''` "
+                    "value for a required input as not provided: it answers HTTP 422 naming the "
+                    "input and creates no run, so one required input refuses a whole verb. `verb` "
+                    "is the only required one; declare the rest without `required` "
                     "(docs/getting-started.md)."
                 ),
             )
@@ -1502,7 +1501,7 @@ def _dispatch_wiring_finding(doc, name):
     refusals. Each ends in a dispatch-time HTTP 422 with no run created, and they
     are told apart by the message GitHub answers with: `Workflow does not have
     'workflow_dispatch' trigger` and `Unexpected inputs provided` are the pair
-    `scripts/dispatch-body` recognises, while `Required input not provided` is GitHub's
+    `scripts/dispatch-body` recognises, while `Required input '<name>' not provided` is GitHub's
     answer to the requiredness finding and nothing downstream reads it. A wrong
     `options:` list is refused the same way, one verb at a time, and offers a verb
     no job's `if:` selects when it carries an extra.
@@ -1577,54 +1576,31 @@ def _pr_target_types_finding(doc, name):
 #: The middle dot of a run title, built with `chr`: no shipped string carries one literally
 #: (test_no_em_dash_emitted).
 _DOT = chr(0xB7)
-#: The `run-name` `docs/getting-started.md` publishes, folded onto one line.
+#: The `run-name` `docs/getting-started.md` publishes.
 RUN_NAME = (
-    "${{ github.event_name == 'workflow_dispatch' "
-    f"&& format('shipmate {_DOT} {{0}} pr={{1}} ref={{2}} comment={{3}}', inputs.verb, "
-    "inputs.pr_number, inputs.ref, inputs.comment_id) "
-    f"|| format('shipmate {_DOT} {{0}}', github.event_name == 'pull_request_target' "
-    "&& github.event.action == 'closed' && 'release' "
-    "|| github.event_name == 'pull_request_target' && github.event.action == 'edited' "
-    "&& !github.event.changes.base && 'edit' "
-    "|| github.event_name == 'pull_request_target' && 'plan' "
-    "|| github.event_name == 'issue_comment' && 'comment' || 'deploy') }}"
+    f"shipmate {_DOT} "
+    "${{ inputs.verb || github.event.action || github.event_name }} "
+    "pr=${{ inputs.pr_number || github.event.pull_request.number || github.event.issue.number }} "
+    "ref=${{ inputs.ref }} comment=${{ inputs.comment_id }}"
 )
-#: A single-quoted expression literal. An escaped quote (`''`) splits one literal into two
-#: adjacent ones, which leaves the same text outside them.
-_QUOTED = re.compile(r"('[^']*')")
-
-
-def _normalize_expr(value):
-    """`value` with each run of whitespace outside a single-quoted literal collapsed to one
-    space and both ends stripped. A literal is kept byte for byte: inside `format`'s string it
-    is part of the run title."""
-    parts = _QUOTED.split(value)
-    return "".join(p if i % 2 else re.sub(r"\s+", " ", p) for i, p in enumerate(parts)).strip()
+_RUN_NAME_REMEDY = (
+    "so shipmate may fail to identify a dispatched run by its title; `CONTRACT.md` §Check names "
+    "says what then degrades. Re-pin the file with the engine's `scripts/repin` and its "
+    "`--write-fence` flag, then review the Git diff and restore any local edit it replaced; if it "
+    "declines to write the file, take the fence by hand (docs/getting-started.md)."
+)
 
 
 def _run_name_finding(doc, name):
-    """One finding when the file's `run-name` is missing or is not `RUN_NAME` once
-    `_normalize_expr`ed: `scripts/apply-queue` (both its modes), the `cell-lock` evict
-    live-run check and `scripts/dispatch-body`'s retry identify runs by the title it
-    renders."""
+    """One finding when the file's `run-name` is missing or is not `RUN_NAME`, compared whole:
+    outside `${{ }}` every character, spaces included, is title text. The engine's title readers
+    (`CONTRACT.md` §Check names) identify dispatched runs by the title it renders."""
     found = doc.get("run-name")
-    if isinstance(found, str) and _normalize_expr(found) == _normalize_expr(RUN_NAME):
+    if found == RUN_NAME:
         return []
-    return [
-        (
-            WARNING,
-            (
-                f"`{name}`'s `run-name` is not the published one, so shipmate cannot identify "
-                "its runs by their titles. The apply queue cancels no apply run waiting at an "
-                "older head, and an apply run replies that it may wait behind another without "
-                "naming it. An `--evict` unlock refuses while a run with such a "
-                "title is live. A commented dispatch whose response was lost is retried, which "
-                "may start the command twice. Re-pin the file with the engine's `scripts/repin` "
-                "and its `--write-fence` flag, after reading the diff it prints "
-                "(docs/getting-started.md)."
-            ),
-        )
-    ]
+    if found is None:
+        return [(WARNING, f"`{name}` sets no `run-name`, {_RUN_NAME_REMEDY}")]
+    return [(WARNING, f"`{name}`'s `run-name` is not the published one, {_RUN_NAME_REMEDY}")]
 
 
 _SHIPMATE_YML = f"{_WORKFLOWS_DIR}/shipmate.yml"

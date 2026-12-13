@@ -508,15 +508,7 @@ arrives. [`aws.md`](aws.md) §Runner choice lists the jobs on each runner.
 
 ```yaml
 name: shipmate
-run-name: >-
-  ${{ github.event_name == 'workflow_dispatch'
-  && format('shipmate · {0} pr={1} ref={2} comment={3}', inputs.verb, inputs.pr_number, inputs.ref, inputs.comment_id)
-  || format('shipmate · {0}', github.event_name == 'pull_request_target'
-  && github.event.action == 'closed' && 'release'
-  || github.event_name == 'pull_request_target' && github.event.action == 'edited'
-  && !github.event.changes.base && 'edit'
-  || github.event_name == 'pull_request_target' && 'plan'
-  || github.event_name == 'issue_comment' && 'comment' || 'deploy') }}
+run-name: shipmate · ${{ inputs.verb || github.event.action || github.event_name }} pr=${{ inputs.pr_number || github.event.pull_request.number || github.event.issue.number }} ref=${{ inputs.ref }} comment=${{ inputs.comment_id }}
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited, ready_for_review, closed]
@@ -526,31 +518,15 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      # Only verb is required: one schema serves four verbs, and GitHub answers 422 to an
-      # empty required input. The engine refuses a plan with no number, an apply with no ref
-      # or no comment id.
       verb:
         description: What to run (plan, apply, unlock or auto)
         type: choice
         options: [plan, apply, unlock, auto]
         required: true
-      environment:
-        description: "Target environment (apply and unlock; empty apply = every environment without apply_mode: targeted)"
-        required: false
-        default: ''
-      ref:
-        description: PR head SHA (apply, unlock and auto)
-        required: false
-        default: ''
-      pr_number:
-        description: Pull request number (plan, apply and auto)
-        required: false
-        default: ''
-      comment_id:
-        description: Command comment id (plan, apply and unlock)
-        required: false
-        default: ''
-# Deny by default: the job grants its own permissions, so if it loses its block it gets none.
+      environment: {}
+      ref: {}
+      pr_number: {}
+      comment_id: {}
 permissions: {}
 jobs:
   # Load-bearing id: every engine check name starts with it (`shipmate / plan / <env> / <stack>`).
@@ -564,8 +540,6 @@ jobs:
       # Keep even without a repository secret: it passes the `<env>-plan` / `<env>-apply`
       # environment's envelope through. Delete it and nothing arrives.
       SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
-    # Runner for engine jobs but those on ubuntu-slim (docs/aws.md §Runner choice);
-    # ubuntu-latest for x64.
     with:
       runs_on: ubuntu-26.04-arm
 ```
