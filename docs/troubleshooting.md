@@ -171,9 +171,9 @@ combining fourteen live probes.
     `name: shipmate` are left out, so a custom runner label is not reported.
     The finding names up to six key paths that were added, removed or
     changed, such as `jobs.shipmate.permissions.checks`, and how many more; a
-    key that is empty or holds anything but printable ASCII other than a dot,
-    a double quote or a comma is shown in double quotes with JSON escapes, and
-    an integer too large to print shows as `<integer key>`.
+    key that is empty, or holds a space, a dot, a double quote, a comma or
+    anything outside printable ASCII, is shown in double quotes with JSON
+    escapes, and an integer too large to print shows as `<integer key>`.
     The comparison runs only while every engine ref in the file is that
     commit; a file pinned elsewhere, such as on a re-pin pull request or at
     `@main`, gets a note naming its pin instead, as does a fence that cannot

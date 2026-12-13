@@ -4879,7 +4879,7 @@ def test_a_fence_path_escapes_a_surrogate_key_so_the_report_prints(monkeypatch):
     Mutation: quote a segment as `f'"{s}"'` instead of `json.dumps` -- red."""
     text = _PUBLISHED_WF + '"' + "\\" + 'uD800": x\n'
     [(level, finding)] = _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE)
-    shown = '"' + "\\" + 'ud800"'
+    shown = '"&#92;ud800"'
     assert (level, finding) == (doctor.WARNING, _fence_text(shown))
     doctor._finding_row(level, finding).encode("utf-8")
     "".join(doctor.render_annotations([(level, finding)])).encode("utf-8")
@@ -4888,19 +4888,22 @@ def test_a_fence_path_escapes_a_surrogate_key_so_the_report_prints(monkeypatch):
 def test_a_fence_path_tells_a_tab_key_from_a_space_key(monkeypatch):
     """Mutation: quote a segment as `f'"{s}"'` instead of `json.dumps` -- red."""
     text = _PUBLISHED_WF + '"a' + "\\" + 'tb": x\n"a b": x\n'
-    shown = '"a' + "\\" + 'tb", "a b"'
+    shown = '"a&#92;tb", "a b"'
     assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
         (doctor.WARNING, _fence_text(shown))
     ]
 
 
-def test_a_fence_path_quotes_a_key_holding_a_double_quote_or_a_comma(monkeypatch):
-    """Mutations: drop `"` from the characters that force quoting -- red; drop `,` -- red."""
-    text = _PUBLISHED_WF + "'a\"b': x\n'a,b': x\n"
-    shown = '"a' + "\\" + '"b", "a,b"'
-    assert _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE) == [
-        (doctor.WARNING, _fence_text(shown))
-    ]
+def test_a_fence_path_quotes_a_key_holding_a_double_quote_comma_or_backslash(monkeypatch):
+    """The JSON escapes stay visible in the rendered row. Mutations: drop `"` from the
+    characters that force quoting -- red; drop `,` -- red; drop the `&#92;` replace -- red."""
+    text = _PUBLISHED_WF + "'a\"b': x\n'a,b': x\n'a\\ b': x\n"
+    shown = '"a&#92;"b", "a,b", "a&#92;&#92; b"'
+    [(level, finding)] = _shipmate_yml(monkeypatch, text, engine_repo=_PUBLISHED_ENGINE)
+    assert (level, finding) == (doctor.WARNING, _fence_text(shown))
+    assert doctor._finding_row(level, finding) == (
+        f"- {doctor._LEVEL_EMOJI[doctor.WARNING]} {_fence_text(shown)}"
+    )
 
 
 def test_a_fence_path_names_an_integer_key_too_large_to_print(monkeypatch):

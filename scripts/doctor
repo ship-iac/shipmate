@@ -1756,9 +1756,9 @@ def _differing_paths(fence, doc, path=()):
 
 
 def _fence_path(path):
-    """`path` dot-joined for the fence finding. A segment shows bare only when it is non-empty
-    printable ASCII without `.`, `"` or `,`, else as a JSON string; an integer key too large
-    to print shows as `<integer key>`."""
+    """`path` dot-joined for the fence finding. A segment that is empty, or holds a space, a
+    `.`, a `"`, a `,` or anything outside printable ASCII, shows as a JSON string; an integer
+    key too large to print shows as `<integer key>`."""
     return ".".join(map(_fence_segment, path))
 
 
@@ -1815,6 +1815,9 @@ def _fence_findings(doc, name, ctx):
     if not paths:
         return []
     shown = sc._md_name(", ".join(_one_line(_fence_path(p), 120) for p in paths[:_FENCE_DIFF_KEYS]))
+    # Markdown reads a backslash before punctuation as an escape, hiding the JSON escapes. The
+    # entity goes in after `_md_name`, which would rewrite its `&`.
+    shown = shown.replace("\\", "&#92;")
     rest = len(paths) - _FENCE_DIFF_KEYS
     more = f" and {rest} more" if rest > 0 else ""
     return [
