@@ -8,6 +8,12 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [Unreleased]
+
+### Fixed
+
+- **A retargeted commanded plan says why it posted nothing, and plan `detect` names more causes.** A `shipmate plan` that finds the pull request on another base branch replies that a new plan appears when the base change's own run re-plans it, and to comment `shipmate plan` if none appears. The docs no longer describe a `shipmate.yml` whose `pull_request_target` types lack `edited`; `shipmate doctor` still reports one. A pull-request read that fails in `detect` alone puts its cause in `shipmate / gate`, and `detect` refuses a plan whose cell list is over 120,000 bytes with `the plan's <n> cells make a cell list of <m> bytes (> 120000), ...; split the change across pull requests.` (`CONTRACT.md` §Comment-ops, §Fan-out).
+
 ## [0.63.0] — 2026-12-13
 
 Tags `e476f01`.
