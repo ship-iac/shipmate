@@ -1290,7 +1290,7 @@ def test_variable_names_are_matched_uppercased(monkeypatch):
     assert onboard.REPORT == [("ok", "SHIPMATE_APP_ID", "1")]
 
 
-KEY_VARIABLES = "repos/o/r/actions/variables?per_page=100"
+KEY_VARIABLES = "repos/o/r/actions/variables?per_page=30"
 KEY_SECRETS = "repos/o/r/actions/secrets?per_page=100"
 ORG_SECRETS = "repos/o/r/actions/organization-secrets?per_page=100"
 ENV_LIST = "repos/o/r/environments?per_page=100"
@@ -1483,6 +1483,26 @@ def test_each_placement_is_reported_and_writes_no_key(monkeypatch, routes, over,
     assert KEY_SET not in fake.calls
 
 
+def test_a_variable_on_the_second_page_is_found(monkeypatch):
+    """GitHub lists at most 30 variables a page, so a key variable past the first page is
+    still the `differs` line.
+
+    Mutation: read the first page only, so the 45-variable list is `cannot check`."""
+    first = [f"V{i}" for i in range(30)]
+    second = [f"V{i}" for i in range(30, 44)] + [ENCRYPTION_KEY]
+    routes = {
+        KEY_VARIABLES: {"total_count": 45, "variables": [{"name": n} for n in first]},
+        f"{KEY_VARIABLES}&page=2": {"total_count": 45, "variables": [{"name": n} for n in second]},
+    }
+    fake = key_run(monkeypatch, routes)
+    assert [verb for verb, _subject, _detail in onboard.REPORT] == ["differs"]
+    assert fake.calls[:2] == [
+        ["gh", "api", KEY_VARIABLES],
+        ["gh", "api", f"{KEY_VARIABLES}&page=2"],
+    ]
+    assert KEY_SET not in fake.calls
+
+
 @pytest.mark.parametrize(
     ("routes", "over", "reason"),
     [
@@ -1492,9 +1512,20 @@ def test_each_placement_is_reported_and_writes_no_key(monkeypatch, routes, over,
             f"`{ORG_SECRETS}` could not be read: gh: Resource not accessible (HTTP 403)",
         ),
         (
-            {KEY_SECRETS: {"total_count": 2, "secrets": [{"name": "A"}]}},
+            {
+                KEY_SECRETS: {"total_count": 2, "secrets": [{"name": "A"}]},
+                f"{KEY_SECRETS}&page=2": {"total_count": 2, "secrets": []},
+            },
             {},
-            f"`{KEY_SECRETS}` answered no complete list",
+            f"`{KEY_SECRETS}&page=2` answered no complete list",
+        ),
+        (
+            {
+                KEY_SECRETS: {"total_count": 2, "secrets": [{"name": "A"}]},
+                f"{KEY_SECRETS}&page=2": {"total_count": 3, "secrets": [{"name": "B"}]},
+            },
+            {},
+            f"`{KEY_SECRETS}&page=2` answered no complete list",
         ),
         (
             {KEY_SECRETS: {"total_count": True, "secrets": [{"name": "A"}]}},
@@ -1529,7 +1560,8 @@ def test_each_placement_is_reported_and_writes_no_key(monkeypatch, routes, over,
     ],
     ids=[
         "org-403",
-        "count-above-rows",
+        "short-second-page",
+        "total-changes",
         "count-bool",
         "duplicate-name",
         "empty-name",
@@ -1544,8 +1576,9 @@ def test_an_incomplete_placement_read_sets_nothing(monkeypatch, routes, over, re
     naming the read, and nothing set.
 
     Mutations: `_listed_names` returns an empty list on failure; `isinstance(total, int)`
-    alone; drop the distinct-name check; delete the non-`bool` owner guard, so `None` takes
-    the user-owned path and sets the key.
+    alone; drop the distinct-name check; accept a page that adds no rows; drop the check that
+    every page answers the first page's `total_count`; delete the non-`bool` owner guard, so
+    `None` takes the user-owned path and sets the key.
     """
     fake = key_run(monkeypatch, routes, **over)
     assert list(onboard.REPORT) == [
