@@ -29,7 +29,8 @@ started a run: GitHub can start it and still answer 502. Before each retry it li
 - `auto`: one page of 100 `workflow_dispatch` runs, newest first; any created since `t0` stops
   the retry. No title is read, because nothing marks such a run as this dispatch's. A
   concurrent dispatch landing in the window therefore stops the retry too; a wrong stop costs a
-  comment, a wrong retry a double start.
+  comment, a wrong retry a double start. A timed-out `auto` attempt is not listed for: its
+  window, from `t0` with no upper bound, spans at least the whole timeout.
 
 Exit codes:
 
@@ -44,8 +45,9 @@ Exit codes:
                         (`auto`); not retried
     4 UNDETERMINED      the attempts ended on transient failures, a later attempt failed after a
                         transient one, the listing failed or was malformed, or an attempt timed
-                        out (`GhTimeout`) and no run is listed. A timed-out attempt is listed for
-                        at once, the same way, and never resent
+                        out (`GhTimeout`) and, for a dispatch other than `auto`, no run is
+                        listed. A timed-out attempt is never resent; one other than `auto` is
+                        listed for at once, the same way
 
 When the attempts fail (1 or 4), the final failure's message goes to stderr as one escaped
 `::warning::` line. When 4 follows a failed or malformed listing, that message is the listing's
@@ -313,7 +315,11 @@ def main():
             # The lookup runs here, not in before_retry: retried's final call is outside its loop.
             failed_at.append(_now())
             note_retry(e)
-            before_retry()
+            # Not for auto: its t0 sits 5 s before the first attempt, over a whole timeout
+            # ago, and its listing has no upper bound, so any dispatch since then would read as this
+            # one's run.
+            if os.environ["VERB"] != "auto":
+                before_retry()
             warn(f"dispatch outcome unknown; the run may have started: {e.code}")
             raise SystemExit(UNDETERMINED) from None
         except SystemExit:

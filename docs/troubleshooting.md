@@ -2835,7 +2835,8 @@ file or trigger it points at the fence in
 Actions tab before commenting `shipmate apply` `` means the dispatch failed with
 a server or network error, or did not answer in time, and an `auto` run may have started (`CONTRACT.md`
 §Comment-ops). It is a `⚪` notice when a `shipmate.yml` run started since the
-dispatch, and `🔴 failed:` when the engine cannot tell. Find a run whose title
+dispatch, and `🔴 failed:` when the engine cannot tell, which a dispatch that did not
+answer in time always is. Find a run whose title
 starts `shipmate · auto` (`CONTRACT.md` §Check names), created at the plan run's
 time, in the Actions tab: if one runs, wait for its apply result comment; if
 none does, comment `shipmate apply`.
