@@ -8,6 +8,12 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [Unreleased]
+
+### Fixed
+
+- **A moved head's re-plan reads a live autoplan run again before it blocks, and three refusals name their cause.** `replan` reads a live run whose route is not listed yet up to 5 times, 5 s apart, as the auto-apply readers do, so a title-edit run listed before its route no longer leaves the live head unplanned. A later stage's snapshot refusal shows in the apply result comment's error fence. The merge deploy's refusal of a `commits/<sha>/pulls` entry with no base repository names the entry and says to apply the merge by hand instead of re-running. `verify-environments` says no environment could be checked for a malformed stage map (`CONTRACT.md` §Plan comment, §Apply result comment; `docs/troubleshooting.md` §`could not read which pull request merged <sha>: ...`).
+
 ## [0.63.0] — 2026-12-13
 
 Tags `e476f01`.
