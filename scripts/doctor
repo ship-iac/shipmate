@@ -1756,9 +1756,20 @@ def _differing_paths(fence, doc, path=()):
 
 
 def _fence_path(path):
-    """`path` dot-joined for the fence finding, a segment that is empty or holds a `.` or
-    whitespace in double quotes."""
-    return ".".join(f'"{s}"' if "." in s or s.split() != [s] else s for s in map(str, path))
+    """`path` dot-joined for the fence finding. A segment shows bare only when it is non-empty
+    printable ASCII without `.`, `"` or `,`, else as a JSON string; an integer key too large
+    to print shows as `<integer key>`."""
+    return ".".join(map(_fence_segment, path))
+
+
+def _fence_segment(key):
+    if not isinstance(key, str):
+        try:
+            key = str(key)
+        except ValueError:
+            return "<integer key>"
+    bare = key and all("!" <= c <= "~" and c not in '.",' for c in key)
+    return key if bare else json.dumps(key, ensure_ascii=True)
 
 
 def _fence_skipped(name, why):
