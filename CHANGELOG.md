@@ -10,7 +10,9 @@ section below names the SHA the release tags.
 
 ## [0.64.0] — 2026-12-14
 
-Re-pin with `python <engine>/scripts/repin <consumer> v0.64.0 --write-fence`: the fence changes (Changed — BREAKING below). Then run `scripts/onboard` again to set what it now sets.
+Tags `5d74795`.
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.64.0 --write-fence`: the fence changes (Changed — BREAKING below). Run `scripts/onboard` again for what it now sets (Added below). On a public repository it creates the event policy only once the new fence is on the default branch, so run it after the re-pin merges.
 
 ### Changed — BREAKING
 
