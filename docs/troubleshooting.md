@@ -1500,8 +1500,9 @@ The post-merge run's `detect` names every cell the merge left unapplied: each
 changed cell with no apply check, and each App apply check on the merged head
 that is not done, including checks of stacks the merge did not change and of
 cells planned behind the base. The run applies nothing, writes no gate, and
-replies on the merged pull request. The merged pull request keeps its cell
-locks on these cells.
+replies on the merged pull request. The merged pull request keeps its lock on
+each listed cell whose apply check on its head is still pending (not done); a
+listed cell with no apply check keeps no lock.
 
 1. Open a pull request from the default branch that changes every listed stack
    (any edit `terramate list --changed` marks, such as a comment line).
@@ -1520,21 +1521,26 @@ Release a listed cell's lock by hand only when no new plan can release it:
 - the stack no longer exists, or no longer carries that environment's tag, so
   no pull request can plan the cell.
 
-1. Check the state:
+1. Wait until no apply or auto run of the merged pull request is in progress.
+   When one of its cells ran its apply and did not save its state, follow
+   [`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
+   first.
+2. Check the state:
    - No change found: confirm from the stack's state that the merged change is
      applied.
    - Stack deleted or untagged: confirm the stack's state for that environment
      reflects what the merge meant: its resources destroyed, or kept on
      purpose.
-2. Compute the lock ref: `refs/shipmate/locks/<env>/<key>`, where `<key>` is
-   the SHA-256 of the stack path (`printf '%s' '<stack>' | sha256sum | cut -d' ' -f1`).
-3. Read its holder: `git fetch origin <ref>`, then `oid=$(git rev-parse
+3. Compute the lock ref: `refs/shipmate/locks/<env>/<key>`, where `<key>` is
+   the SHA-256 of the stack path. Run `read -r stack`, paste the path and press
+   Enter, then `printf '%s' "$stack" | sha256sum | cut -d' ' -f1`.
+4. Read its holder: `git fetch origin <ref>`, then `oid=$(git rev-parse
    FETCH_HEAD)` and `git log -1 --format=%B "$oid"`, which prints the lock
    record; continue only when its `pr` is the merged pull request.
-4. Delete exactly that lock from a clone, with write access:
+5. Delete exactly that lock from a clone, with write access:
    `git push origin --force-with-lease=<ref>:"$oid" :<ref>`, with the same
-   `$oid` step 3 read. Git refuses the delete when the ref changed since step 3
-   (another pull request took the lock); start again from step 3.
+   `$oid` step 4 read. Git refuses the delete when the ref changed since step 4
+   (another pull request took the lock); start again from step 4.
 
 ### The encryption key is missing: `SHIPMATE_ENCRYPTION_KEY is not set or is empty`, `SHIPMATE_ENCRYPTION_KEY is empty`
 

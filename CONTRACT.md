@@ -3044,9 +3044,10 @@ result comment gives it the refusal, less its `apply aborted for` prefix, as the
 blocked reason, or `could not confirm the pull request still allows this apply (see
 the job log)` when no refusal arrived.
 
-**The post-merge run reads no lock.** The merged pull request keeps its locks
-on the cells it left unapplied, and the recovery pull request's `shipmate
-unlock <env> --evict` releases them
+**The post-merge run reads no lock.** Of the cells the merge left unapplied, the
+merged pull request keeps its lock on each whose apply check is still pending
+on its head; a cell with no apply check keeps none (Lifecycle, `merge`). The
+recovery pull request's `shipmate unlock <env> --evict` releases those locks
 ([`docs/troubleshooting.md`](docs/troubleshooting.md) §post-merge refused: not
 applied before this merge).
 `--evict` is environment-wide: in `<env>` it deletes every other pull request's
