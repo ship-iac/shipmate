@@ -531,7 +531,8 @@ def test_the_apply_outcome_ends_a_check_summary_left_open(posted, summary_result
 def test_the_plan_outcome_job_is_wired_exactly():
     """`!cancelled()`: a push's autoplan cancels a dispatched plan and answers it.
 
-    Mutations: drop the `superseded` clause; drop the `moved` clause; replace `!cancelled()` with
+    Mutations: drop the `superseded` clause; drop the `moved` clause; drop the `closed` clause (a
+    closed pull request would get an ended reply); replace `!cancelled()` with
     `always()`; drop the fork clause's `head-repo == github.repository`; drop `summary-result`
     from `with:`; drop `upsert` from `with:`; pass `run-cancelled: 'true'`; add `plan` to
     `needs`; drop the claim clause (a `taken` run of a comment would answer for the run that
@@ -551,7 +552,8 @@ def test_the_plan_outcome_job_is_wired_exactly():
             "needs.facts.outputs.head-repo == github.repository && "
             "needs.summary.outputs.superseded != 'true' && "
             "needs.summary.outputs.upsert != 'created' && "
-            "needs.summary.outputs.upsert != 'moved') || "
+            "needs.summary.outputs.upsert != 'moved' && "
+            "needs.summary.outputs.upsert != 'closed') || "
             "(needs.facts.result == 'failure' && needs.claim.outputs.state == 'owned')) && "
             "(needs.claim.outputs.state == 'owned' || github.event.inputs.comment_id == '') }}"
         ),

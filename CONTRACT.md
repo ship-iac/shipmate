@@ -5537,10 +5537,11 @@ replaced while it waits in `plan-<pr>`, by a later arrival such as an autoplan
 re-run (§Post-plan topology, `summary`), ends cancelled and posts nothing
 either; comment `shipmate plan` again. It runs only on an
 on-demand run, under `summary`'s fork clause, when `summary` did not output
-`superseded` as `true` and its comment write printed neither `created` nor
-`moved`. A superseded run posts nothing, and neither does a run whose pull
+`superseded` as `true` and its comment write printed none of `created`,
+`moved` and `closed`. A superseded run posts nothing, and neither does a run whose pull
 request moved past its head, one whose plan job was cancelled included: the
-live head is replanned instead (§Plan comment). A run whose plan job was
+live head is replanned instead (§Plan comment). A run that found the pull
+request no longer open (`upsert` is `closed`) posts nothing either. A run whose plan job was
 cancelled on a head that did not move replies as below. The reply is:
 
 - summary cancelled when `summary` ended `cancelled` and the run was not
@@ -5549,8 +5550,7 @@ cancelled on a head that did not move replies as below. The reply is:
 - otherwise retargeted when `summary` found the pull request on another base
   branch (`upsert` is `retargeted`) and wrote nothing;
 - otherwise ended before a result. That covers a `summary` that failed before
-  or at its comment write, one that found the pull request no longer open
-  (`upsert` is `closed`), and a plan cell that ended `cancelled` without a run
+  or at its comment write, and a plan cell that ended `cancelled` without a run
   cancel (a job timeout): its `summary` holds the gate and writes no comment.
   It also covers a `summary` skipped because `detect` succeeded on a head or
   base branch other than the one `facts` resolved.
