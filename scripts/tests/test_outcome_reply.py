@@ -174,6 +174,31 @@ SELECTIONS = {
             f"[plan run]({URL}). {HINT}"
         ),
     ),
+    # `run-cancelled: true` pins the refusal branch above the run-cancelled one; deploy.yml
+    # passes `false`.
+    "post-merge refused": (
+        {
+            "verb": "post-merge",
+            "summary-result": "",
+            "run-cancelled": "true",
+            "refusal": "post-merge refused: stacks/app has no apply",
+        },
+        (
+            "### shipmate post-merge\n\n"
+            "🔴 failed: the post-merge run stopped; its reason:\n\n"
+            "```\npost-merge refused: stacks/app has no apply\n```\n\n"
+            f"[post-merge run]({URL}). {HINT}"
+        ),
+    ),
+    "post-merge ended": (
+        {"verb": "post-merge", "summary-result": "", "run-cancelled": "false", "refusal": ""},
+        (
+            "### shipmate post-merge\n\n"
+            "🔴 failed: the post-merge run ended before it posted a result; the reason is in "
+            "that run's log.\n\n"
+            f"[post-merge run]({URL}). {HINT}"
+        ),
+    ),
 }
 
 _GH = """\
@@ -235,7 +260,10 @@ def test_each_case_posts_its_whole_body(tmp_path, case):
     constant `comment run` in `reply-comment`; link the run in the verdict line as well as the
     footer; delete the retargeted `elif` (`plan retargeted` red); move it above the
     summary-cancelled branch (`summary cancelled over retargeted` red); drop `UPSERT_RESULT`
-    from the step env (`plan retargeted` red)."""
+    from the step env (`plan retargeted` red); drop `SHIPMATE_REPLY_REASON` from the step env
+    (`post-merge refused` red); move the refusal branch below the run-cancelled branch
+    (`post-merge refused` red); reply only when `refusal` is non-empty (`post-merge ended`
+    red)."""
     inputs, body = SELECTIONS[case]
     proc, calls, _ = _run(tmp_path, inputs)
     assert proc.returncode == 0, proc.stdout + proc.stderr
@@ -252,6 +280,44 @@ def test_each_case_posts_its_whole_body(tmp_path, case):
     ]
     assert (tmp_path / "reply.md").read_text(encoding="utf-8") == body
     assert (tmp_path / "reply.md.token").read_text(encoding="utf-8") == TOKEN
+
+
+@bash_only
+def test_a_cut_refusal_says_it_was_cut(tmp_path):
+    """Mutation: drop `SHIPMATE_REPLY_REASON_CUT` from the step env."""
+    inputs, _ = SELECTIONS["post-merge refused"]
+    proc, _, _ = _run(tmp_path, {**inputs, "refusal-cut": "true"})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert (tmp_path / "reply.md").read_text(encoding="utf-8") == (
+        "### shipmate post-merge\n\n"
+        "🔴 failed: the post-merge run stopped; its reason:\n\n"
+        "```\npost-merge refused: stacks/app has no apply\n```\n"
+        "The reason was cut at 4,000 characters; the run's annotation holds the whole of it."
+        f"\n\n[post-merge run]({URL}). {HINT}"
+    )
+
+
+def test_the_refusal_inputs_are_optional_and_empty_by_default():
+    """`apply.yml` and `plan.yml` pass neither; the step harness fills an omitted input with `""`,
+    so only this pins the manifest. Mutations: set `required: true` on `refusal`; set
+    `default: "true"` on `refusal-cut`."""
+    inputs = action_yaml(ACTION)["inputs"]
+    assert (inputs["refusal"], inputs["refusal-cut"]) == (
+        {
+            "description": (
+                "The failed step's refusal text, posted in a fence. Empty for a plan or apply run."
+            ),
+            "required": False,
+            "default": "",
+        },
+        {
+            "description": (
+                "`true` when `refusal` was cut at 4,000 characters; the reply then says so."
+            ),
+            "required": False,
+            "default": "",
+        },
+    )
 
 
 def test_the_upsert_input_is_optional_and_empty_by_default():
@@ -342,6 +408,8 @@ def test_the_composite_mints_only_a_pull_request_write_token():
         "RUN_CANCELLED": "${{ inputs.run-cancelled }}",
         "SUMMARY_RESULT": "${{ inputs.summary-result }}",
         "UPSERT_RESULT": "${{ inputs.upsert }}",
+        "SHIPMATE_REPLY_REASON": "${{ inputs.refusal }}",
+        "SHIPMATE_REPLY_REASON_CUT": "${{ inputs.refusal-cut }}",
     }
     assert not [s for s in strings(action_yaml(ACTION)) if "github.token" in s]
 

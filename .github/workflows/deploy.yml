@@ -74,12 +74,26 @@ jobs:
     if: always()
     runs-on: ubuntu-slim
     timeout-minutes: 15
-    # The lock release mints an App token. Same environment as stage.yml's `complete` job:
-    # deployment branch policy restricts it to the default branch, which is also this
-    # workflow's own trigger, so it never blocks the real run.
+    # The reply and the lock release mint an App token. Same environment as stage.yml's
+    # `complete` job: deployment branch policy restricts it to the default branch, which is also
+    # this workflow's own trigger, so it never blocks the real run.
     environment: { name: shipmate-engine, deployment: false }
     permissions: {}
     steps:
+      # Display-only, may degrade: outcome-reply warns on a failed post, and no gate reads the
+      # reply. The refusal text is branch-controlled; it reaches the script only through `env:`.
+      - name: Reply on the merged pull request
+        if: ${{ !cancelled() && needs.detect.result == 'failure' && needs.detect.outputs.pr_number != '' }}
+        uses: $/actions/outcome-reply
+        with:
+          verb: post-merge
+          pr-number: ${{ needs.detect.outputs.pr_number }}
+          refusal: ${{ needs.detect.outputs.refusal }}
+          refusal-cut: ${{ needs.detect.outputs.refusal_cut }}
+          summary-result: ""
+          run-cancelled: "false"
+          app-id: ${{ vars.SHIPMATE_APP_ID }}
+          private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
       # A failed release fails the job; a re-run retries it. A cell whose apply check is still
       # pending keeps its lock.
       - name: Release the merged pull request's cell locks

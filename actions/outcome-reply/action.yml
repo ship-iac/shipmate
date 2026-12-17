@@ -1,8 +1,8 @@
 name: shipmate outcome-reply
-description: Post one 🔴 reply on the pull request when a dispatched plan or apply run ended without posting its result. The calling job decides that no result was posted; this action picks the reason from its inputs. Mints a shipmate App installation token with pull-requests write. A reply that cannot be posted only warns.
+description: Post one 🔴 reply on the pull request when a dispatched plan or apply run ended without posting its result, or when a post-merge run refused. The calling job decides that no result was posted; this action picks the reason from its inputs. Mints a shipmate App installation token with pull-requests write. A reply that cannot be posted only warns.
 inputs:
   verb:
-    description: The command the run answers, `plan` or `apply` (an auto apply passes `apply`). Names the reply header and the run in its text.
+    description: The command the run answers, `plan`, `apply` or `post-merge` (an auto apply passes `apply`). Names the reply header and the run in its text.
     required: true
   environment:
     description: The targeted apply's environment, shown in the reply header. Empty for a plan or a bare apply.
@@ -16,13 +16,22 @@ inputs:
     required: false
     default: ""
   summary-result:
-    description: "The run's `summary` result; `cancelled` while `run-cancelled` is not `true` means the summary was cancelled before it posted, for example at a full gate-writer queue for the head. Empty when an apply run's summary never ran."
+    description: "The run's `summary` result; `cancelled` while `run-cancelled` is not `true` means the summary was cancelled before it posted, for example at a full gate-writer queue for the head. Empty when an apply run's summary never ran, and for a post-merge run."
     required: true
   run-cancelled:
     description: "`true` when the run itself was cancelled. Computed by the caller from its jobs' results: in a job that starts after a run cancel, a step-level `cancelled()` is false."
     required: true
   upsert:
     description: The plan run's `summary` `upsert` output; `retargeted` (the pull request now targets another base branch) selects the retargeted reply. Empty for an apply run.
+    required: false
+    default: ""
+  refusal:
+    description: >-
+      The failed step's refusal text, posted in a fence. Empty for a plan or apply run.
+    required: false
+    default: ""
+  refusal-cut:
+    description: "`true` when `refusal` was cut at 4,000 characters; the reply then says so."
     required: false
     default: ""
   app-id:
@@ -64,9 +73,13 @@ runs:
         RUN_CANCELLED: ${{ inputs.run-cancelled }}
         SUMMARY_RESULT: ${{ inputs.summary-result }}
         UPSERT_RESULT: ${{ inputs.upsert }}
+        SHIPMATE_REPLY_REASON: ${{ inputs.refusal }}
+        SHIPMATE_REPLY_REASON_CUT: ${{ inputs.refusal-cut }}
       run: |
         run="the $SHIPMATE_REPLY_VERB run"
-        if [ "$REVIEW_RESULT" = failure ]; then
+        if [ -n "$SHIPMATE_REPLY_REASON" ]; then
+          outcome=failed text="$run stopped; its reason:"
+        elif [ "$REVIEW_RESULT" = failure ]; then
           outcome=refused text="its review check stopped $run before any cell applied; the reason is in that run's log."
         elif [ "$RUN_CANCELLED" = true ]; then
           outcome=failed text="$run was cancelled before it posted a result."

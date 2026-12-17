@@ -54,6 +54,7 @@ def test_release_workflow_releases_the_closed_pull_requests_locks():
 
 
 SUMMARY_STEP_NAMES = [
+    "Reply on the merged pull request",
     "Release the merged pull request's cell locks",
 ]
 
@@ -70,8 +71,9 @@ DEPLOY_RELEASE_STEP = {
 }
 
 
-def test_deploy_summary_releases_after_any_detect_result():
-    """Mutations: the release step's `if:` to `success()`; restore `release-pending`."""
+def test_deploy_summary_releases_after_any_detect_or_reply_result():
+    """Mutations: the release step's `if:` to `success()`; restore `release-pending`; swap the
+    two steps."""
     steps = workflow_jobs("deploy.yml")["summary"]["steps"]
     assert [s["name"] for s in steps] == SUMMARY_STEP_NAMES
     assert steps[-1] == DEPLOY_RELEASE_STEP

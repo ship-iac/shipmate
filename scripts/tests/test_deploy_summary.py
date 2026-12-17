@@ -19,6 +19,24 @@ EXPECTED_SUMMARY = {
     "permissions": {},
     "steps": [
         {
+            "name": "Reply on the merged pull request",
+            "if": (
+                "${{ !cancelled() && needs.detect.result == 'failure' && "
+                "needs.detect.outputs.pr_number != '' }}"
+            ),
+            "uses": "$/actions/outcome-reply",
+            "with": {
+                "verb": "post-merge",
+                "pr-number": "${{ needs.detect.outputs.pr_number }}",
+                "refusal": "${{ needs.detect.outputs.refusal }}",
+                "refusal-cut": "${{ needs.detect.outputs.refusal_cut }}",
+                "summary-result": "",
+                "run-cancelled": "false",
+                "app-id": "${{ vars.SHIPMATE_APP_ID }}",
+                "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
+            },
+        },
+        {
             "name": "Release the merged pull request's cell locks",
             "if": "${{ !cancelled() && needs.detect.outputs.pr_number != '' }}",
             "uses": "$/actions/lock-release",
@@ -62,8 +80,12 @@ def test_the_post_merge_run_runs_no_waves():
 
 
 def test_the_summary_writes_no_gate():
-    """Mutations: restore the `gate-refresh` step; restore the `shipmate-gate-` concurrency
-    group."""
+    """The reply runs only on a failed `detect` that named a pull request, whatever the attempt;
+    each step's `if:` holds `!cancelled()`, so each runs after the other's failure.
+
+    Mutations: restore the `gate-refresh` step; restore the `shipmate-gate-` concurrency group;
+    drop `!cancelled()` from the reply `if:`; drop its `pr_number != ''` clause; `success()` in
+    place of `needs.detect.result == 'failure'`; add `&& github.run_attempt == 1`."""
     assert workflow_jobs("deploy.yml")["summary"] == EXPECTED_SUMMARY
 
 

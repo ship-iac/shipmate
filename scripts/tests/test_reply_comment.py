@@ -6,7 +6,7 @@ import sys
 
 import pytest
 from _loader import SCRIPTS, load_script
-from _shipmate import run_annotated
+from _shipmate import REASON_CAP, run_annotated
 
 rc = load_script("reply-comment")
 
@@ -69,6 +69,50 @@ def test_a_label_that_names_no_run_is_the_comment_run(value, want):
     """A dispatched run's caller builds `<verb> run`; an empty verb leaves ` run`. Mutations: test
     `value` for empty only (` run` is a label); drop `.strip()`."""
     assert rc.label(value) == want
+
+
+_POST_MERGE_FOOTER = _FOOTER.replace("[comment run]", "[post-merge run]")
+_CUT = "The reason was cut at 4,000 characters; the run's annotation holds the whole of it."
+
+
+def test_a_reason_posts_in_a_fence_after_the_verdict():
+    """The reason names a branch-controlled stack path holding a run of three backticks, so the
+    fence takes four. Mutations: append the reason unfenced; fence it with a fixed three
+    backticks."""
+    reason = "post-merge refused: stacks/a```b has no apply"
+    assert rc.body(
+        "post-merge",
+        "",
+        "failed",
+        "the post-merge run stopped; its reason:",
+        _RUN_URL,
+        "post-merge run",
+        reason,
+    ) == (
+        "### shipmate post-merge\n\n"
+        "🔴 failed: the post-merge run stopped; its reason:\n\n"
+        "````\npost-merge refused: stacks/a```b has no apply\n````\n\n"
+        f"{_POST_MERGE_FOOTER}"
+    )
+
+
+def test_an_empty_reason_leaves_the_body_unchanged():
+    """Mutation: emit an empty fence when the reason is empty."""
+    assert rc.body("doctor", "", "failed", "no token", _RUN_URL, reason="", cut=True) == (
+        f"### shipmate doctor\n\n🔴 failed: no token\n\n{_FOOTER}"
+    )
+
+
+@pytest.mark.parametrize(("cut", "tail"), [(False, ""), (True, f"\n{_CUT}")], ids=["uncut", "cut"])
+def test_a_cut_reason_says_it_was_cut(cut, tail):
+    """A reason of exactly `REASON_CAP` characters gets the cut line only when its producer
+    marked it cut. Mutations: infer the cut from `len(reason) == REASON_CAP` (`uncut` red); drop
+    the line (`cut` red)."""
+    reason = "x" * REASON_CAP
+    assert rc.body("post-merge", "", "failed", "v", _RUN_URL, "post-merge run", reason, cut) == (
+        f"### shipmate post-merge\n\n🔴 failed: v\n\n```\n{reason}\n```{tail}\n\n"
+        f"{_POST_MERGE_FOOTER}"
+    )
 
 
 def test_an_empty_verb_drops_the_env_from_the_header():
