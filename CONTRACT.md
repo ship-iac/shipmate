@@ -3994,8 +3994,8 @@ App key and why a pull request's own code cannot reach it.
   Self-hosted runners must preinstall these.
 - `plan.yml`, `drift.yml`, `apply.yml`, `deploy.yml`, `unlock.yml`,
   `comment-ops.yml` and `release.yml` take a `runs_on` input, default `ubuntu-26.04-arm`;
-  `apply.yml` passes it to `apply-run.yml`, and `apply-run.yml` and `deploy.yml`
-  pass it through `waves.yml` and `lane.yml` to `stage.yml`, where it is required. It sets the runner of
+  `apply.yml` passes it to `apply-run.yml`, and `apply-run.yml`
+  passes it through `waves.yml` and `lane.yml` to `stage.yml`, where it is required. It sets the runner of
   every engine job but nineteen, which run on
   `ubuntu-slim` whatever `runs_on` the caller passes: `plan.yml`'s `claim`, `facts`, `draft`, `retarget`, `progress`,
   `defer`, `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters` and `summary`, `deploy.yml`'s `summary`,

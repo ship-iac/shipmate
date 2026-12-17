@@ -2718,7 +2718,7 @@ check records. Each check records the pull request its plan run planned; two
 open pull requests can share one head commit, and only the newest plan on that
 commit decides which of them may apply. Re-plan on this pull request (push, or
 comment `shipmate plan`), then comment the apply again. A cell whose check
-already completed is not compared. The post-merge deploy does not read the
+already completed is not compared. The post-merge run does not read the
 record's pull request.
 
 ### An `apply_mode: auto` environment did not apply after its autoplan

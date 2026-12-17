@@ -999,7 +999,7 @@ included, because it compares the policy names against the default branch alone.
 The documented file's `shipmate` job passes three secrets by name to `entry.yml`,
 whose jobs pass on `SHIPMATE_APP_PRIVATE_KEY`, `SHIPMATE_ENCRYPTION_KEY` wherever the callee
 writes or reads an encrypted plan artifact or encrypted local state (its `plan`,
-`apply` and `auto` jobs; `deploy` passes only the App key, `unlock` neither engine secret), and
+`apply` and `auto` jobs; `deploy` passes no `SHIPMATE_ENCRYPTION_KEY`, `unlock` neither engine secret), and
 `SHIPMATE_SECRETS` on every job whose callee runs a cell. Each drift file is a
 workflow of its own: its `drift` job passes the three secrets to `drift.yml`
 itself. Nothing
