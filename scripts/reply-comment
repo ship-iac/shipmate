@@ -57,7 +57,7 @@ def started_text(verb, run_id):
 
 
 #: Follows a reason its producer cut at `REASON_CAP` characters.
-CUT_LINE = "The reason was cut at 4,000 characters; the run's annotation holds the whole of it."
+CUT_LINE = "The reason was cut at 4,000 characters; the run's log holds the whole of it."
 
 #: The footer label of a reply posted by the comment-handling run.
 DEFAULT_LABEL = "comment run"

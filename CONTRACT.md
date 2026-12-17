@@ -377,7 +377,7 @@ request, the run's `summary` replies on the merged pull request under
 `### shipmate post-merge`: ``🔴 failed: the post-merge run stopped; its
 reason:``, then the refusal in a fence. A refusal over 4,000 characters is cut
 there, and the line
-``The reason was cut at 4,000 characters; the run's annotation holds the whole of it.``
+``The reason was cut at 4,000 characters; the run's log holds the whole of it.``
 follows the fence. A failure with no refusal text replies
 ``🔴 failed: the post-merge run ended before it posted a result; the reason is in that run's log.``
 The run writes no `shipmate / gate`, so a green post-merge run proves no
@@ -5468,7 +5468,7 @@ where `<url>` links the run that posts the reply and `<verb>` is `apply`,
 other input: the verdict line reads
 ``🔴 failed: the post-merge run stopped; its reason:``, the refusal follows
 in a fence, then, when it was cut, the line
-``The reason was cut at 4,000 characters; the run's annotation holds the whole of it.``,
+``The reason was cut at 4,000 characters; the run's log holds the whole of it.``,
 and the footer reads ``[post-merge run](<url>). Comment `shipmate help` for the available commands.``
 (§Apply check lifecycle, After a merge). Otherwise
 the verdict line is one of:

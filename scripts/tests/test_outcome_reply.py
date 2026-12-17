@@ -293,7 +293,7 @@ def test_a_cut_refusal_says_it_was_cut(tmp_path):
         "### shipmate post-merge\n\n"
         "🔴 failed: the post-merge run stopped; its reason:\n\n"
         "```\npost-merge refused: stacks/app has no apply\n```\n"
-        "The reason was cut at 4,000 characters; the run's annotation holds the whole of it."
+        "The reason was cut at 4,000 characters; the run's log holds the whole of it."
         f"\n\n[post-merge run]({URL}). {HINT}"
     )
 

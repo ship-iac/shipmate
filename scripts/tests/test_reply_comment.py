@@ -72,7 +72,7 @@ def test_a_label_that_names_no_run_is_the_comment_run(value, want):
 
 
 _POST_MERGE_FOOTER = _FOOTER.replace("[comment run]", "[post-merge run]")
-_CUT = "The reason was cut at 4,000 characters; the run's annotation holds the whole of it."
+_CUT = "The reason was cut at 4,000 characters; the run's log holds the whole of it."
 
 
 def test_a_reason_posts_in_a_fence_after_the_verdict():
