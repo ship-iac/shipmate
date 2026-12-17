@@ -341,11 +341,12 @@ def test_no_engine_action_downloads_an_artifact():
     assert downloads == []
 
 
-#: Hand-written: a superseded run, or a moved or retargeted upsert, writes no apply check and no
-#: gate.
+#: Hand-written: a superseded run, or a moved, retargeted or closed upsert, writes no apply check
+#: and no gate.
 NOT_MOVED = (
     "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
-    "steps.upsert.outputs.result != 'retargeted' }}"
+    "steps.upsert.outputs.result != 'retargeted' && "
+    "steps.upsert.outputs.result != 'closed' }}"
 )
 
 
@@ -365,8 +366,9 @@ EXPECTED_ACTION_OUTPUTS = {
             "What `Write the plan comment` did: upsert-comment's one word, `moved` when a "
             "`draft` or `hold` run finds the pull request moved past its head, or `failed` when "
             "the held render or write failed. `retargeted` means the pull request's base branch "
-            "is no longer `base-ref`, so this run wrote no comment, apply check or gate. Empty "
-            "when the step skipped or exited before writing."
+            "is no longer `base-ref`, and `closed` that the pull request is no longer open (closed "
+            "or merged); either way this run wrote no comment, apply check or gate. Empty when the "
+            "step skipped or exited before writing."
         ),
         "value": "${{ steps.upsert.outputs.result }}",
     },
@@ -392,7 +394,7 @@ EXPECTED_ACTION_OUTPUTS = {
         "description": (
             "The `shipmate / plan run` check's conclusion, decided last whatever failed before "
             "it, first match wins: `neutral` when superseded (`superseded` true, or `upsert` "
-            "`moved` or `retargeted`); `failure` when the comment mode holds (`held` or "
+            "`moved`, `retargeted` or `closed`); `failure` when the comment mode holds (`held` or "
             "`hold`); `success` when the final gate step succeeded; `neutral` otherwise, never "
             "`success`. `plan.yml` reads it only in a `summary` job that is succeeding; a failed "
             "publication step fails that job, and `gate-hold` ends the check `failure`."
@@ -454,7 +456,8 @@ PUBLISH_IFS = {
     "Decide whether to re-run the superseded autoplan": (
         "${{ inputs.on-demand == 'true' && inputs.plan-result == 'success' && "
         "steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
-        "steps.upsert.outputs.result != 'retargeted' }}"
+        "steps.upsert.outputs.result != 'retargeted' && "
+        "steps.upsert.outputs.result != 'closed' }}"
     ),
     "Decide whether to dispatch an auto apply": NOT_MOVED,
 }
@@ -467,6 +470,13 @@ def test_every_reader_of_the_upsert_result_is_pinned_whole():
     any `if:` without its `retargeted` clause; add `retargeted` to `livehead`'s -- red."""
     ifs = {n: step_by("summary", name=n)["if"] for n in [*PUBLISH_IFS, LIVEHEAD]}
     assert ifs == {**PUBLISH_IFS, LIVEHEAD: LIVEHEAD_IF}
+
+
+def test_every_upsert_reader_stops_on_closed():
+    """A pull request closed or merged before the run's head read gets no apply check, gate,
+    re-run or auto apply. Mutation: drop the `closed` clause from any one step's `if:` -- that
+    step red."""
+    assert {n: _step_runs(n, "closed") for n in PUBLISH_IFS} == dict.fromkeys(PUBLISH_IFS, False)
 
 
 def _step_runs(name, result):
