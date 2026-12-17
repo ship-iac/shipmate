@@ -5,7 +5,7 @@ on:
       runs_on: { required: false, default: ubuntu-26.04-arm, type: string }
     secrets:
       # Reaches `summary` and `replan`. An empty key fails `Verify the App key arrived` in
-      # `summary`; the re-plan only warns.
+      # `summary` only when the commit merged a pull request (`pr_number` set); the re-plan warns.
       SHIPMATE_APP_PRIVATE_KEY: { required: false }
       SHIPMATE_SECRETS: { required: false }
 jobs:

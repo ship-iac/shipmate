@@ -51,7 +51,7 @@ runs:
   using: composite
   steps:
     - uses: $/actions/python-yaml
-    - name: Detect pending applies and order into waves
+    - name: Detect cells the merge left unapplied
       id: detect
       shell: bash
       env:
