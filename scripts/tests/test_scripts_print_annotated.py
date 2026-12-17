@@ -94,6 +94,7 @@ BLOCKS = {
     "claim": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",
     "cell-lock": "if __name__ == '__main__':\n    run_annotated(main, refusal_output=True)",
     "create-checks": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",
+    "deploy-detect": "if __name__ == '__main__':\n    run_annotated(main, refusal_output=True)",
     "dispatch-body": "if __name__ == '__main__':\n    run_annotated(main, usage='dispatch-body')",
     "lock-handoff": "if __name__ == '__main__':\n    run_annotated(main, refusal_output=True)",
     "gate-status": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",

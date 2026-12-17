@@ -473,8 +473,8 @@ def _compare_step(step, call, *args):
     except SystemExit as e:
         why = one_line(exit_text(e))
         raise SystemExit(
-            "::error::the deploy could not compare the merged configuration with the reviewed "
-            f"head: {step} failed ({why}). Re-run this deploy."
+            "::error::the post-merge run could not compare the merged configuration with the "
+            f"reviewed head: {step} failed ({why}). Re-run the post-merge run."
         ) from None
 
 

@@ -20,7 +20,6 @@ import pytest
 import test_apply_all_detect as taad
 import test_apply_detect as tad
 import test_build_matrix as tbm
-import test_deploy_detect as tdd
 import test_row_stamp_guard as trs
 import test_unlock_detect as tud
 from _detect_fixtures import PLAN_SHA, _apply_check, check_run, first_stage
@@ -109,36 +108,6 @@ def test_the_drift_matrix_refuses_over_the_stamped_cells(monkeypatch, tmp_path):
                     "workload": "",
                     **_PLAN,
                     "slug": "stacks-app",
-                }
-            ],
-            trs._TABLE,
-        )
-    ]
-
-
-def test_the_deploy_refuses_over_the_pending_cells_only(monkeypatch, tmp_path):
-    """Call site 3: `deploy-detect` main(). stacks/dns was applied pre-merge.
-
-    Mutation: pass `cells` instead of `pending` -- stacks/dns is recorded too."""
-    calls = _spy(monkeypatch, tdd.dd.bm)
-    tdd._run_main(
-        tmp_path,
-        monkeypatch,
-        cells=[tdd._cell("stacks/app"), tdd._cell("stacks/dns")],
-        checks=[_apply_check("stacks/app", cells=1), _done("stacks/dns", id=2)],
-        table=trs._TABLE,
-    )
-    assert calls == [
-        (
-            [
-                {
-                    "stack": "stacks/app",
-                    "environment": "dev-eu",
-                    "workload": "",
-                    **_APPLY,
-                    "slug": "stacks-app",
-                    "plan_run_id": "123456",
-                    "plan_sha256": PLAN_SHA,
                 }
             ],
             trs._TABLE,
@@ -256,28 +225,6 @@ def test_the_bare_apply_refuses_over_the_runnable_cells_only(monkeypatch, tmp_pa
             },
         )
     ]
-
-
-@pytest.mark.parametrize("pending", [True, False], ids=["pending", "completed"])
-def test_the_deploy_refuses_an_outside_tag_only_on_a_pending_cell(monkeypatch, tmp_path, pending):
-    """Mutation: pass `cells` instead of `pending` -- the completed case refuses."""
-    check = _apply_check("stacks/app", cells=1) if pending else _done("stacks/app")
-
-    def run():
-        return tdd._run_main(
-            tmp_path,
-            monkeypatch,
-            cells=[{"stack": "stacks/app", "environment": "dev-eu", "workload": "app"}],
-            checks=[check],
-            table=_GAP,
-        )
-
-    if pending:
-        with pytest.raises(SystemExit) as exc:
-            run()
-        assert exc.value.code == _GAP_ERROR
-    else:
-        assert first_stage(run()) == []
 
 
 @pytest.mark.parametrize("pending", [True, False], ids=["pending", "completed"])

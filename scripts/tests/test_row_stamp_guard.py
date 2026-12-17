@@ -24,7 +24,6 @@ import json
 import test_apply_all_detect as taad
 import test_apply_detect as tad
 import test_build_matrix as tbm
-import test_deploy_detect as tdd
 import test_unlock_detect as tud
 from _detect_fixtures import PLAN_SHA, _apply_check, first_stage
 from _loader import SCRIPTS, github_outputs
@@ -34,7 +33,7 @@ from _loader import SCRIPTS, github_outputs
 #: reddens that test rather than going unstamped and unnoticed.
 _PRODUCERS = {
     "build-matrix": ("main",),
-    "deploy-detect": ("main",),
+    "deploy-detect": (),
     "apply-detect": ("main", "bare_main"),
     "unlock-detect": ("main",),
 }
@@ -120,33 +119,6 @@ def test_the_drift_matrix_resolves_the_plan_tier(monkeypatch, tmp_path):
             "workload": "",
             **_table("plan"),
             "slug": "stacks-app",
-        }
-    ]
-
-
-def test_the_deploy_rows_resolve_the_apply_tier(monkeypatch, tmp_path):
-    """Call site 3: `deploy-detect` main(), which reaches the builder through `compute_cells`
-    and so is invisible to a search for `full_tree`.
-
-    Mutations: pass `"plan"` at that call site, and every post-merge apply runs with the
-    read-only role; drop the `stamp_rows` wrapper from it.
-    """
-    parsed = tdd._run_main(
-        tmp_path,
-        monkeypatch,
-        cells=[tdd._cell("stacks/app")],
-        checks=[_apply_check("stacks/app", cells=1)],
-        table=_TABLE,
-    )
-    assert first_stage(parsed) == [
-        {
-            "stack": "stacks/app",
-            "environment": "dev-eu",
-            "workload": "",
-            **_table("apply"),
-            "slug": "stacks-app",
-            "plan_run_id": "123456",
-            "plan_sha256": PLAN_SHA,
         }
     ]
 

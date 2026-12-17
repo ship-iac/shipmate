@@ -5146,9 +5146,11 @@ def test_config_changed_stacks_refuses_a_failed_fetch_naming_the_step(monkeypatc
     absent = [_CMP_CAT, _CMP_FETCH, _CMP_FETCH_PULL]
     result, calls = _compare(monkeypatch, [], {}, absent=absent)
     assert str(result) == (
-        "::error::the deploy could not compare the merged configuration with the reviewed head: "
+        "::error::the post-merge run could not compare the merged configuration with the "
+        "reviewed head: "
         f"fetch the reviewed head {_CMP_HEAD} failed (command failed (1): "
-        f"git fetch --quiet --no-tags origin refs/pull/7/head | fatal: no). Re-run this deploy."
+        "git fetch --quiet --no-tags origin refs/pull/7/head | fatal: no). Re-run the post-merge "
+        "run."
     )
     assert calls == absent
 
@@ -5158,9 +5160,10 @@ def test_config_changed_stacks_refuses_a_pull_ref_naming_another_commit(monkeypa
     absent = [_CMP_CAT, _CMP_FETCH]
     result, calls = _compare(monkeypatch, [], {}, absent=absent, fetched="4" * 40)
     assert str(result) == (
-        "::error::the deploy could not compare the merged configuration with the reviewed head: "
+        "::error::the post-merge run could not compare the merged configuration with the "
+        "reviewed head: "
         f"fetch the reviewed head {_CMP_HEAD} failed (refs/pull/7/head is {'4' * 40}, not "
-        f"{_CMP_HEAD}). Re-run this deploy."
+        f"{_CMP_HEAD}). Re-run the post-merge run."
     )
     assert calls == [*absent, _CMP_FETCH_PULL, _CMP_FETCHED]
 
@@ -5170,9 +5173,11 @@ def test_config_changed_stacks_refuses_a_failed_listing_and_removes_both_worktre
     stacks = "stacks/a\n"
     result, calls = _compare(monkeypatch, [], _flat(stacks, stacks, ""), fail=[_CMP_CHANGED])
     assert str(result) == (
-        "::error::the deploy could not compare the merged configuration with the reviewed head: "
+        "::error::the post-merge run could not compare the merged configuration with the "
+        "reviewed head: "
         "list the stacks the merged tree changes failed (command failed (1): "
-        f"terramate -C /t/merge list --changed -B {_CMP_HEAD} | fatal: no). Re-run this deploy."
+        f"terramate -C /t/merge list --changed -B {_CMP_HEAD} | fatal: no). Re-run the "
+        "post-merge run."
     )
     assert calls == _CMP_ARGV
 
@@ -5181,9 +5186,10 @@ def test_config_changed_stacks_removes_the_first_worktree_when_the_second_fails(
     """Mutation: never list the head's worktree for removal -- `/t/head` left, red."""
     result, calls = _compare(monkeypatch, [], {}, fail=[_CMP_ADD_CHILD])
     assert str(result) == (
-        "::error::the deploy could not compare the merged configuration with the reviewed head: "
+        "::error::the post-merge run could not compare the merged configuration with the "
+        "reviewed head: "
         f"check out the merged tree failed (command failed (1): {' '.join(_CMP_ADD_CHILD)} | "
-        "fatal: no). Re-run this deploy."
+        "fatal: no). Re-run the post-merge run."
     )
     assert calls == [*_CMP_ARGV[:5], ["rmtree", "/t/merge"], _CMP_REMOVE[0]]
 

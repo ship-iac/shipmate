@@ -506,8 +506,9 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
     characters, so a failed command keeps the stderr cause under its first line. An exit whose
     `refusal` attribute is a non-empty string writes that instead, joined the same way, so a CR
     or LF in it cannot split `GITHUB_OUTPUT`. A `Refused` also writes `refused_by_rule=true` in
-    the same call. Both are written after the annotations, so a failing write cannot cost them.
-    This is the one writer of those outputs.
+    the same call, and a text longer than `REASON_CAP` writes `refusal_cut=true` there too. All
+    are written after the annotations, so a failing write cannot cost them. This is the one
+    writer of those outputs.
     """
     try:
         if usage is not None and sys.argv[1:]:
@@ -522,9 +523,11 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
             # A `GITHUB_OUTPUT` line written before the step fails still reaches the job outputs.
             override = getattr(exc, "refusal", None)
             lines = override.splitlines() if isinstance(override, str) and override else errors[0]
-            reason = refusal_text(lines)[:REASON_CAP]
+            reason = refusal_text(lines)
             marks = {"refused_by_rule": True} if isinstance(exc, Refused) else {}
-            write_outputs(refusal=reason, **marks)
+            if len(reason) > REASON_CAP:
+                marks["refusal_cut"] = True
+            write_outputs(refusal=reason[:REASON_CAP], **marks)
         raise SystemExit(1) from None
 
 
