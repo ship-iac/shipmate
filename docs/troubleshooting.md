@@ -63,8 +63,8 @@ combining fourteen live probes.
   run binds from; when that copy cannot be read or is invalid, these environment
   probes are skipped with a note. A shared environment carrying approval rules warns that they stall the plan
   cells and every drift sweep covering it; its missing approval rules are a note. An apply or shared environment with
-  no deployment branch policy warns, because every apply, unlock and deploy
-  binding it refuses.
+  no deployment branch policy warns, because every apply and unlock binding it
+  refuses.
 - **The secrets a plan environment holds, names only.** The API never returns a
   value. A plan cell runs branch code with whatever that environment releases
   and control 8 forbids protecting it, so the finding is a note giving the count
@@ -475,8 +475,9 @@ this page for its text. The lock step is the `lock` job, or on a run of one lane
 no `lock` job, the `entry` of its first stage (`.../waves / lane 0 of 1 / L<i>-W<w> / entry`,
 step `Acquire the cell locks`); the texts are the same from either. A lock step failure that
 left a cell lock adds each lock left and the remedy after it.
-The post-merge deploy posts no apply comment, so a deploy's `detect` error is
-only in that run's `detect` annotation.
+A post-merge run's `detect` refusal is also replied on the merged pull request,
+in a fence under `🔴 failed` (cut at 4,000 characters with a line saying so); a
+direct push or an unmapped merge replies nowhere.
 
 ### `Saved plan is stale`, or `does not match the reviewed plan's fingerprint`
 
@@ -628,7 +629,7 @@ accepted.
 
 ### `apply aborted: plan run`
 
-The apply, or the post-merge deploy, stopped at `detect` before any cell job
+The apply stopped at `detect` before any cell job
 started. The apply checks the plan run it names published do not match the cells
 it planned. Three causes produce this:
 
@@ -658,10 +659,6 @@ over-count.
 Otherwise, or if the refusal remains, push a commit to the pull request: the new
 head's plan run plans and publishes every cell afresh, and the apply proceeds
 once it completes.
-
-The post-merge deploy's message says the pull request has merged and names one
-remedy: open a new pull request touching these stacks; it plans and applies
-them.
 
 A `shipmate plan` comment re-plans the same head and may not clear this. If the
 re-plan no longer plans a cell of the partial run, that cell's newest apply check
@@ -725,12 +722,12 @@ stack.
 
 ### `this apply would bind GitHub Environment(s) that do not exist`
 
-An apply run, merge deploy or unlock run stopped in an environment pre-flight,
+An apply run or unlock run stopped in an environment pre-flight,
 before any cell bound it:
 
 - In an apply run of more than one lane, `lock` verifies the environments of the
   first populated env-level, across every lane.
-- In an apply run and a merge deploy, the `entry` of each lane's first stage of
+- In an apply run, the `entry` of each lane's first stage of
   an env-level, lane 0's first level included, verifies that whole lane-level.
 - The `entry` of each later stage of the same env-level verifies its own stage
   key.
@@ -854,7 +851,7 @@ merge it through a bypass actor.
 | `lane <k> env-level L<i> holds <n> cells whose env projection is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.` | the lane's env projection for that env-level, its stage map cut to the fields the steps read, reaches its steps in one environment variable, which Linux refuses past 128 KiB. Split the change across pull requests so fewer cells of that env-level change together |
 | `the run's <n> cells make a lock handoff of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.` | detect refused before any cell ran: an apply run's `lock` job reads the run's cell list, and a one-lane run's first stage the cells with the review decisions, from one environment variable, so detect measures that handoff on every apply run. Split the change across pull requests so fewer cells apply in one run |
 | `the plan's <n> cells make a cell list of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.` | detect refused before any cell planned: the plan summary reads the planned cells' names from one environment variable, which Linux refuses past 128 KiB, so detect measures that list on every plan with a margin under that limit. Split the change across pull requests so fewer cells plan in one run |
-| `the snapshot of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so this step writes no snapshot.` | the stage's apply-check ids reach the steps that release and complete its checks, each cell's `save` among them, in one environment variable, so the stage refused before any of its cells applied. The snapshot holds every unfinished apply check of each cell on the pull request's head, its older plan runs' included, so many re-plans of one head grow it. Before merge, push a new commit: the pull request is planned on a fresh head whose checks are its own. A merge deploy reads the merged head's checks, and no in-band remedy exists for it |
+| `the snapshot of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so this step writes no snapshot.` | the stage's apply-check ids reach the steps that release and complete its checks, each cell's `save` among them, in one environment variable, so the stage refused before any of its cells applied. The snapshot holds every unfinished apply check of each cell on the pull request's head, its older plan runs' included, so many re-plans of one head grow it. Before merge, push a new commit: the pull request is planned on a fresh head whose checks are its own. |
 | `the unlock queue of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so no lock was probed; release these locks out of band; see the state-lock section of docs/troubleshooting.md.` | `shipmate unlock <env>` reads its queue, the env's cells with a pending apply check, from one environment variable, so it probed no cell. Release each held lock by hand, as §A state lock is held says for a cell outside the queue |
 | `the apply spans <n> lanes (> 256), one per set of cells that order against each other; split the change.` | detect refused before any cell ran. Cells that order against each other share a lane, and one run holds at most 256 lanes. Split the change across pull requests |
 | `the outputs for <n> cells total <m> characters (> 500000), past what a job's outputs carry; split the change.` | detect's outputs carry every cell's row, more than one job's outputs pass on. Split the change across pull requests |
@@ -1137,18 +1134,16 @@ lock, when the merged head's App check listing is refused:
 `the check-run listing on <sha> is incomplete` (the warning above it names the
 cause: a failed read, a count it is still short of, more than 50 pages, a
 repeated row, or a row with no id), or `the check-run listing on <sha> holds a row that is not the
-shipmate App's or has no valid id, name, status or conclusion`. A deploy whose `detect`
-refused over another pull request's lock lists no check and cannot fail this way.
+shipmate App's or has no valid id, name, status or conclusion`.
 A `SHIPMATE_APP_ID` that is not a decimal id refuses the same way before any
 read, with `SHIPMATE_APP_ID must be the shipmate App's decimal id (got:
 <value>); see docs/github-app.md`.
 
 The merged pull request still holds those locks, and other pull requests' applies
 leave the cells pending. For a failed read or a count still short, re-run the
-deploy's failed jobs. Each run releases every
-lock the merged pull request holds whose cell has no pending apply check, and
-every one after a `detect` that refused over another pull request's lock, so a
-re-run releases what the failed one owed, whatever else it re-applies.
+post-merge run's failed jobs. Each run releases every
+lock the merged pull request holds whose cell has no pending apply check, so a
+re-run releases what the failed one owed.
 When the warning says the listing runs past 50 pages (more than 4,999 App
 check runs on the merged head), every re-run refuses the same way, because the
 merged head does not change. Comment `shipmate unlock <env> --evict`
@@ -1180,14 +1175,11 @@ merged or closed.
   is still released by the merge deploy's `summary` when the deploy mapped the
   merge to its pull request; a close without merge is not.
 - **#<n> merged and the cell's apply check is still pending on its head.** The
-  lock stays until the merge deploy applies the cell; a failed deploy keeps it
-  (§The deploy's `summary` failed releasing cell locks). Re-run the deploy; when
-  its release refused a check listing past 50 pages, that section's `--evict`
-  recovery applies instead. A
-  deploy refused over another pull request's lock releases it instead, when the
-  deploy mapped the merge to its pull request, with every other lock #<n> holds (§A merge deploy refused: `deploy refused: <n>
-  pending cell(s) are locked by another pull request`). A merge into a
-  branch no deploy runs on leaves the check pending, and the lock with it.
+  lock stays: the post-merge run applies nothing. Release it through
+  [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge),
+  or by that section's by-hand path when the new plan finds no change for the
+  cell. A merge into a branch no post-merge run runs on leaves the check
+  pending, and the lock with it.
 - **#<n> was closed without merging, then reopened, and the lock is newer than
   the close.** The release keeps a lock taken after the close while #<n> is
   open again. An apply that took the lock after the close refuses and deletes
@@ -1272,11 +1264,10 @@ each stop leaves:
   every lock stays held. Stopped during the deletes, deletes of earlier chunks
   may have landed and the rest stay held. Re-run it (§A cell stays locked after
   its pull request closed), or evict.
-- **Deploy `summary`.** Stopped in `Complete gate on the merged PR head SHA`,
-  whether the gate was written is unknown: a status can land before the stop.
-  Stopped in `Release the merged pull request's cell locks`, the gate was
-  written, earlier deletes may have landed and the rest stay held. Re-run the
-  deploy's failed jobs.
+- **Post-merge `summary`.** Stopped in `Reply on the merged pull request`,
+  whether the reply posted is unknown. Stopped in `Release the merged pull
+  request's cell locks`, earlier deletes may have landed and the rest stay
+  held. Re-run the post-merge run's failed jobs.
 - **Comment-ops `ops` (`--evict`).** Stopped in its reads before the deletes,
   nothing was deleted. Stopped during the deletes, the locks it deleted are
   gone and their holders are not told. Either way no reply is posted; comment
@@ -1308,8 +1299,8 @@ branch has none.
 - Effect: Nothing is released, no holder is told, and the comment-handling run
   fails. The other holders' locks in `<env>` stay too: the whole command
   refuses.
-- Remedy: Retarget #<h> to the default branch and merge it first, so its
-  deploy applies its cells and releases its locks, or close it, so its
+- Remedy: Retarget #<h> to the default branch, apply it and merge it first,
+  so its post-merge run releases its locks, or close it, so its
   `release` job deletes them. #<h> carries the commits of its chain, so the
   pull requests the chain names need no retarget of their own. Then re-plan
   this pull request and apply it. Commenting the command again refuses the same
@@ -1376,14 +1367,14 @@ run <url> has not started`. Past 4,000 characters the reply keeps the header and
 fit, then `and <n> more line(s); the run log names every one`; the run log has
 every line.
 
-- Cause: A run of the repository's `shipmate.yml` that may still apply a
-  holder's cells has not ended: an `apply` or `auto` run of #<h>, by anyone and
+- Cause: A run of the repository's `shipmate.yml` that the check counts as a
+  holder's has not ended: an `apply` or `auto` run of #<h>, by anyone and
   in any environment (a run title names no environment), a `workflow_dispatch`
   run whose title is not a shipmate run title, which could be #<h>'s, or the
-  merge deploy of #<h> once it merged, until its `summary` job has completed,
+  post-merge run of #<h> once it merged, until its `summary` job has completed,
   no job but a `warm` leg is unfinished, and every job is listed from the run's
-  current attempt. Evicting under it would let that run
-  apply, or save state, over this pull request's plan.
+  current attempt. Evicting under a live `apply` or `auto` run would let that
+  run apply, or save state, over this pull request's plan.
   A `could not` line, or the merge commit line, means a read the check needs
   failed or answered malformed, or a listing ran past ten pages.
 - Effect: Nothing is released and no holder is told.
@@ -1397,12 +1388,12 @@ few seconds, one that changes status between its listings, or one a page shift
 skips (another run leaving the listed status between two page reads) may be
 missed.
 
-### `could not map <sha> to the pull request that merged it (commits/<sha>/pulls listed <listed>, and none of the 100 most recently updated merged pull requests into <branch> has it as its merge commit); deploying it as a push to <branch>`
+### `could not map <sha> to the pull request that merged it (commits/<sha>/pulls listed <listed>, and none of the 100 most recently updated merged pull requests into <branch> has it as its merge commit); reading it as a push to <branch>`
 
-The deploy's `detect` job warns this when neither read maps the merge commit to
-the pull request that merged it. `<listed>` reads `none`, or the pull requests
-the association lists, such as `#<n>, #<m>`; one of another repository reads
-`<owner>/<repo>#<n>`.
+The post-merge run's `detect` job warns this when neither read maps the merge
+commit to the pull request that merged it. `<listed>` reads `none`, or the pull
+requests the association lists, such as `#<n>, #<m>`; one of another repository
+reads `<owner>/<repo>#<n>`.
 
 - Cause: `commits/<sha>/pulls` lists no pull request that merged `<sha>`, and
   none of the 100 most recently updated merged pull requests into `<branch>`
@@ -1410,57 +1401,50 @@ the association lists, such as `#<n>, #<m>`; one of another repository reads
   association had not caught up after three reads, and the merge is older than
   those 100. A direct push warns the same way, including one by an actor the
   branch ruleset lets bypass it, of a commit an open or an earlier merged pull
-  request contains: deploying a listed pull request's plans would apply more
-  than, or other than, what the branch holds, so the deploy maps none of them.
-- Effect: The deploy runs as a push to `<branch>`: it maps no pull request, so
-  it releases no cell lock and writes its gate on the merge commit. A pending
-  cell the merged pull request locked refuses with `deploy refused: ... locked
-  by another pull request` naming `#<merged>`; without such a lock, a pending
-  cell refuses with `apply aborted: no plan run recorded`.
-- Remedy: For a merge commit, re-run the deploy once `gh api
+  request contains: a listed pull request's apply checks describe more than, or
+  other than, what the branch holds, so the run maps none of them.
+- Effect: The run reads `<sha>` as a push to `<branch>`: it maps no pull
+  request, reads no apply check, releases no cell lock and replies nowhere. A
+  push that changed a managed stack refuses with ``post-merge refused: push
+  <sha> changed <stack> / <env>, ... with no pull request, so nothing was
+  planned or applied for it; open a pull request that changes these stacks.``;
+  one that changed none is green.
+- Remedy: For a merge commit, re-run the post-merge run once `gh api
   repos/<owner>/<repo>/commits/<sha>/pulls` lists the pull request. If it never
-  does, or the commit was a direct push, open a pull request that changes the
-  unapplied stacks, comment `shipmate unlock <env> --evict` on it for each
-  environment the refusal names (the text after the last ` / ` of each
-  `<stack> / <env>` cell, and the segment after `shipmate / apply / ` of each
-  `shipmate / apply / <env> / <stack>` check). The eviction
-  releases every pull request's lock on those pending cells, so wait for any
-  pull request still open that holds one to merge or close, and for the apply,
-  auto and deploy runs of each pull request holding one to end, first, then
-  apply it.
+  does, or the commit was a direct push, follow
+  [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
+  for the stacks the refusal names.
 
-### `<sha> is the merge commit of more than one pull request (#<a>, #<b>), so the deploy cannot tell whose reviewed plans to apply and applies nothing`
+### `<sha> is the merge commit of more than one pull request (#<a>, #<b>), so the post-merge run cannot tell whose apply checks to read`
 
-The deploy's `detect` job refuses with, on one line, `` <sha> is the merge
-commit of more than one pull request (#<a>, #<b>), so the deploy cannot tell
-whose reviewed plans to apply and applies nothing; a re-run reads the same. Open
-a pull request that changes the stacks whose apply checks are pending on their
-heads, comment shipmate unlock <env> --evict on it for each environment, then
-apply it ``.
+The post-merge run's `detect` job refuses with, on one line, `` <sha> is the
+merge commit of more than one pull request (#<a>, #<b>), so the post-merge run
+cannot tell whose apply checks to read; a re-run reads the same. Open a pull
+request that changes the stacks whose apply checks are pending on their heads,
+comment shipmate unlock <env> --evict on it for each environment, then apply it
+``.
 
 - Cause: GitHub records each listed pull request as merged with `<sha>` as its
-  merge commit, so the deploy cannot tell whose reviewed plans to apply. A
-  re-run reads the same answer.
-- Effect: The deploy applies nothing, writes no gate and releases no cell
-  lock: its `summary` job fails with `detect produced no head SHA; deploy
-  cannot gate`. The merged head's `shipmate / gate` and its pending apply
-  checks stay as they were.
-- Remedy: Wait for the refused deploy run to end. Open a pull request that
-  changes every stack whose `shipmate / apply / <env> / <stack>` check is
-  pending on a listed pull request's head, comment `shipmate unlock <env>
-  --evict` on it for each environment those checks name, then apply it, waiting
-  first for the holders and runs the remedy of §`could not map <sha> to the pull
-  request that merged it ...` names.
+  merge commit, so the run cannot tell whose apply checks to read. A re-run
+  reads the same answer.
+- Effect: The post-merge run fails at `detect`, writes no gate, releases no
+  cell lock and replies nowhere. The apply checks on the listed pull requests'
+  heads stay as they were.
+- Remedy: Wait for the refused run to end. Open a pull request that changes
+  every stack whose `shipmate / apply / <env> / <stack>` check is not done on a
+  listed pull request's head, then follow steps 2 to 4 of
+  [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge),
+  for each environment those checks name.
 
-### `could not read which pull request merged <sha>: <cause>; the deploy applies nothing`
+### `could not read which pull request merged <sha>: <cause>; the post-merge run reads no apply check`
 
-The deploy's `detect` job refuses with `` could not read which pull request
-merged <sha>: <cause>; the deploy applies nothing. Re-run the deploy; a
-transient read succeeds `` or, for an association entry, an object, with no
-base repository, `` could not read which pull request merged <sha>:
-commits/<sha>/pulls lists #<n> with no base repository; the deploy applies
-nothing. A re-run reads the same listing unless GitHub changes it: apply the
-stacks <sha> changed by hand ``.
+The post-merge run's `detect` job refuses with `` could not read which pull
+request merged <sha>: <cause>; the post-merge run reads no apply check. Re-run
+the post-merge run; a transient read succeeds `` or, for an association entry,
+an object, with no base repository, `` could not read which pull request merged
+<sha>: commits/<sha>/pulls lists #<n> with no base repository; the post-merge
+run reads no apply check. A re-run reads the same listing unless GitHub changes
+it: apply the stacks <sha> changed by hand ``.
 
 - Cause: `<cause>` names the read that failed or answered malformed: the read
   of the candidates the association lists (`could not read the merge state of
@@ -1473,10 +1457,9 @@ stacks <sha> changed by hand ``.
   (`commits/<sha>/pulls lists #<n> with no base repository`, or `entry <i>` for
   an entry with no integer number). `#<n>` is what the listing
   names, not a confirmed merge. The inner cause is a failed call, an `errors` answer, or a missing pull request.
-- Effect: The deploy applies nothing, writes no gate and releases no cell
-  lock: its `summary` job fails with `detect produced no head SHA; deploy
-  cannot gate`. The merged head's `shipmate / gate` and its pending apply
-  checks stay as they were.
+- Effect: The post-merge run fails at `detect`, writes no gate, releases no
+  cell lock and replies nowhere. The merged head's apply checks stay as they
+  were.
 - Remedy:
   - For an entry, an object, with no base repository, a re-run reads the same listing
     unless GitHub changes it. Apply the merge by hand in this order:
@@ -1493,96 +1476,65 @@ stacks <sha> changed by hand ``.
        again as step 1 says, then complete the pending apply check of each
        stack and environment you confirmed in step 2, and no other, with the
        shipmate App's token, as steps 3 and 4 of that section do
-       (`-f status=completed -f conclusion=success`). A check left pending
-       stays in the deploy queue.
+       (`-f status=completed -f conclusion=success`).
     4. Resume merges, pushes, comments and re-runs.
 
-    Once you know which pull request merged `<sha>`, its cell locks stay as
-    [A cell stays locked after its pull request closed](#a-cell-stays-locked-after-its-pull-request-closed)
-    says of a merged pull request whose apply check is still pending on its
-    head: 'The lock stays until the merge deploy applies the cell; a failed
-    deploy keeps it.' This deploy never applies the cell, so those locks
-    release as that section closes: `shipmate unlock <env> --evict` from a
-    pull request that changes the cell and still has to apply it releases a
-    lock once its holder's runs have ended.
-  - For every other cause: Re-run the deploy; a transient read succeeds. When
-    the same cause repeats on a re-run, follow the remedy of §`<sha> is the
-    merge commit of more than one pull request ...` above.
+    Once you know which pull request merged `<sha>`, its cell locks stay: this
+    run released none. Release them as
+    [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
+    says: `shipmate unlock <env> --evict` from a pull request that changes the
+    cell and still has to apply it, or by hand for a cell no new plan can
+    release.
+  - For every other cause: Re-run the post-merge run; a transient read
+    succeeds. When the same cause repeats on a re-run, follow the remedy of
+    §`<sha> is the merge commit of more than one pull request ...` above.
 
 The same read in `shipmate unlock <env> --evict` shows as `could not tell
 whether #<h> has merged: could not read the merge state ...` in its `🔴
 failed:` reply; comment the eviction again (§`shipmate unlock <env> --evict`
 failed: `a holder's run may still apply`).
 
-### A merge deploy refused: `deploy refused: <n> pending cell(s) are locked by another pull request`
+### post-merge refused: not applied before this merge
 
-The deploy's `detect` annotation reads, on one line, `` deploy refused: <n>
-pending cell(s) are locked by another pull request: <stack> / <env> (locked by
-<who>), .... None of this deploy's <m> pending cell(s) were applied: <stack> /
-<env>, .... Open a pull request that changes these stacks. Comment `shipmate
-unlock <env> --evict` on it to release the locks <who> hold(s); applying it
-after that may overwrite what <who> applied to <env>. The eviction releases only
-locks on the new pull request's pending cells in <env>, any holder's, so wait
-for any holder still open to merge or close, and for the apply, auto and deploy runs of
-<known holders> to end, first. ... Then apply it. ``, with one `Comment`
-sentence pair per environment, sorted, naming that environment's holders
-ascending, then an unknown holder.
+The post-merge run's `detect` names every cell the merge left unapplied: each
+changed cell with no apply check, and each App apply check on the merged head
+that is not done, including checks of stacks the merge did not change and of
+cells planned behind the base. The run applies nothing, writes no gate, and
+replies on the merged pull request. The merged pull request keeps its cell
+locks on these cells.
 
-Another pull request, or an unknown holder, locks one of the merge's pending
-cells ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), so the deploy applies
-nothing. When the deploy mapped the merge to its pull request, its lock release
-still runs and releases every lock the merged pull request holds, pending cells'
-included; a merge it could not map runs no lock release (see §`could not map
-<sha> to the pull request that merged it ...`). When the deploy mapped the merge
-to its pull request, the merged head's `shipmate / gate` turns to `failure`;
-otherwise the gate is written on the merge commit. The apply checks stay
-pending.
-
-1. Open a pull request that changes every stack the message lists as not
-   applied (any edit `terramate list --changed` marks, such as a comment line).
-2. Wait for each holder the message names that is still open to merge or
-   close: its merge deploy or close releases its locks. Evicting an open holder
-   lets the new pull request's apply overwrite what that holder applied. Once a
-   holder has merged, update the new pull request's branch from the base and
-   push, so its plan starts from what the holder applied.
+1. Open a pull request from the default branch that changes every listed stack
+   (any edit `terramate list --changed` marks, such as a comment line).
+2. Wait for any other pull request holding a lock on a listed cell to merge or
+   close, and for its apply and auto runs to end.
 3. Once the new pull request has planned, comment `shipmate unlock <env>
    --evict` on it, with write access, for each environment the message names.
-   In `<env>` it deletes every other pull request's lock, an unknown holder's
-   included, on the cells whose apply check is pending on its head (failed and
-   cancelled included), so it also releases the locks a merged pull request
-   kept on those cells. It refuses with a `🔴 refused:` reply,
-   releasing nothing, when a holder is stacked on the new pull request at any
-   depth (§`shipmate unlock <env> --evict` is refused: `#<h> is stacked on this
-   pull request`), and fails while a holder's apply or deploy run may still
-   apply (§`shipmate unlock <env> --evict` failed: `a holder's run may still
-   apply`): wait for the runs it links to end, then comment again.
-4. Its cells are applied before merge under a required gate (`shipmate apply`,
-   and `shipmate apply <env>` for a `targeted` environment), or by its deploy
-   otherwise. Merge it.
+4. Apply it (`shipmate apply`, and `shipmate apply <env>` for a `targeted`
+   environment), then merge it.
 
-### A deploy cell refused: `its cell lock is held by`
+Release a listed cell's lock by hand only when no new plan can release it:
 
-A merge deploy's cell fails at `Pre-apply check` with `` apply aborted for
-`<env>` / `<stack>`: its cell lock is held by <who>, not by this deploy's pull
-request. Open a pull request that changes this stack. Comment `shipmate unlock
-<env> --evict` on it to release the locks <who> holds; applying it after that
-may overwrite what <who> applied to <env>. The eviction releases only locks on
-the new pull request's pending cells in <env>, any holder's, so wait for any
-holder still open to merge or close, and for the apply, auto and deploy runs of <who>
-to end, first. Then apply it ``. The run wait names known holders only: with an
-unknown holder alone it is left out.
+- the new pull request's plan finds no change for the cell (someone applied it
+  outside shipmate), so its apply check completes at once and step 3 has no
+  pending cell to release; or
+- the stack no longer exists, or no longer carries that environment's tag, so
+  no pull request can plan the cell.
 
-Another pull request, or an unknown holder, took the cell's lock after this
-deploy's `detect` read the locks. The cell assumes no cloud role and its apply
-check stays pending; the stages before it have applied, and its lane's later
-stages do not start, as after any failed cell. Follow the steps in §A
-merge deploy refused: `deploy refused: <n> pending cell(s) are locked by another
-pull request`, with this stack and every other stack whose cell did not apply.
-The merged pull request keeps its locks on the cells that did not apply, other
-than the refused one; step 3's eviction releases those as well.
-
-`` could not confirm which pull request holds its cell lock (<why>); re-run the
-failed deploy jobs `` is a failed lock read: re-run the deploy's failed jobs.
+1. Check the state:
+   - No change found: confirm from the stack's state that the merged change is
+     applied.
+   - Stack deleted or untagged: confirm the stack's state for that environment
+     reflects what the merge meant: its resources destroyed, or kept on
+     purpose.
+2. Compute the lock ref: `refs/shipmate/locks/<env>/<key>`, where `<key>` is
+   the SHA-256 of the stack path (`printf '%s' '<stack>' | sha256sum`).
+3. Read its holder: `git fetch origin <ref>`, then `oid=$(git rev-parse
+   FETCH_HEAD)` and `git log -1 --format=%B "$oid"`, which prints the lock
+   record; continue only when its `pr` is the merged pull request.
+4. Delete exactly that lock from a clone, with write access:
+   `git push origin --force-with-lease=<ref>:"$oid" :<ref>`, with the same
+   `$oid` step 3 read. Git refuses the delete when the ref changed since step 3
+   (another pull request took the lock); start again from step 3.
 
 ### The encryption key is missing: `SHIPMATE_ENCRYPTION_KEY is not set or is empty`, `SHIPMATE_ENCRYPTION_KEY is empty`
 
@@ -1624,7 +1576,6 @@ error refuses at once. The reviewed plan stays in its plan run, so
 
 | Path | `<remedy>` |
 | --- | --- |
-| merge deploy | `re-run the deploy` |
 | `auto` apply | ``comment `shipmate apply` `` |
 | comment apply | ``comment the same `shipmate apply` command`` |
 
@@ -1642,7 +1593,7 @@ When the step fails without a refusal, for example on an unexpected error in the
 download script such as a file move failing, the cell's
 blocked reason reads `the reviewed plan could not be downloaded; see the job log.
 The reviewed plan is kept: <remedy>` wherever that cell's result is published, and
-the job log holds the cause. A merge deploy posts no apply result comment, and a
+the job log holds the cause. A
 cancelled step shows the generic earlier-step reason instead.
 
 ### `reviewed plan artifact ... does not hold the files a plan uploads`, or `... which this checkout already has`
@@ -1753,8 +1704,7 @@ Delete the secret where it is:
 `gh secret delete SHIPMATE_APP_PRIVATE_KEY --env <binding> --repo <owner>/<repo>`,
 or without `--env` for a repository secret, or with `--org <org>` for an
 organization secret. Keep the key only on `shipmate-engine`
-(`docs/github-app.md` §5–6), then apply again: comment `shipmate apply`, or
-re-run the merge deploy.
+(`docs/github-app.md` §5–6), then apply again: comment `shipmate apply`.
 
 ### `The apply step ran and its state was not saved`
 
@@ -1818,16 +1768,15 @@ artifact `state.<env>.<stack-slug>.<attempt>` until the repository's artifact
 retention expires it.
 
 The cell's apply check is held: `in_progress`, titled `State not saved`, linked
-to the run page. While it is held, a `shipmate apply` comment of the same head,
-that head's merge deploy and a re-run of the deploy refuse the cell. A check
-holds only its own head: after a push, an apply of the new head, another pull
-request's apply and a merge deploy of a later head do not see it, and apply the
-cell over the state from before the lost apply. Return or complete it as in
+to the run page. While it is held, a `shipmate apply` comment of the same head
+refuses the cell, and after the merge of that head the post-merge run refuses
+it. A check holds only its own head: after a push, an apply of the new head and
+another pull request's apply do not see it, and apply the cell over the state
+from before the lost apply. Return or complete it as in
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
 only when the steps below say so; nothing else clears it. An apply run, a
 cancelled one included, posts an apply comment whose `state not saved:` note
-names the cell and links its `save` job's log. The merge deploy posts no
-comment: the held check and the `save` job log are the signal.
+names the cell and links its `save` job's log.
 
 Unless step 1 finds the entry, the cache still holds the stack's entry from
 before the apply, or none on its first apply. What the apply did exists, and OpenTofu does not track it. A first
@@ -1865,23 +1814,21 @@ re-plan and reconcile against the provider:
    [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
    before applying or merging.
    After the merge, a new pull request's plan completes only its own head's
-   check. The merged head's check stays pending, and nothing reads it again:
-   a later deploy takes only the pending checks of its own merge's pull
-   request. Never re-run that deploy, which reads it. When nothing is printed,
-   continue.
-2. Never re-run the job or its workflow run, the deploy included. Once the held
-   check is returned to `queued`, a `shipmate apply` comment, bare or for the
-   cell's environment, and a merge of the pull request, whose deploy takes the
-   pending check, apply the plan the cell's pending apply check holds, which is the reviewed plan until a re-plan
+   check. The merged head's check stays open, and the post-merge run refuses
+   it: once the state is repaired, recover the cell as
+   [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
+   says. When nothing is printed, continue.
+2. Never re-run the job or its workflow run. Once the held check is returned to
+   `queued`, a `shipmate apply` comment, bare or for the cell's environment,
+   applies the plan the cell's pending apply check holds, which is the reviewed plan until a re-plan
    replaces it. Steps 1 and 4 decide whether a re-plan is safe to apply or
-   merge. After the merge, the merged head's check stays pending (step 1) and
-   its deploy is never re-run. The reviewed plan was made against the state
+   merge. After the merge, the merged head's check stays open (step 1). The reviewed plan was made against the state
    the cache restores, so OpenTofu applies it with no stale-plan refusal and
    creates a second set of what the lost apply created. Every other plan of
    this stack in this environment, on any pull request, repeats the lost apply
    as well (step 4): apply or merge none of them except the import and forget
    plans of steps 5 and 6, which are applied the ordinary way, with
-   `shipmate apply` or by the merge deploy. The stack's plans in other
+   `shipmate apply`. The stack's plans in other
    environments are unaffected.
 3. List what the lost apply did from its `Apply the stored plan` step log:
    `Creation complete ... [id=...]` and `Destruction complete` lines. The
@@ -2216,8 +2163,8 @@ the cause: the backend, credentials or the configuration.
 ### `Provider cache entry not saved`
 
 A merge deploy's `warm` leg saved the provider cache entry it names, and two
-exact-key lookups after the save found none. The deploy, its cells and the gate
-are unaffected; cells whose lock the entry serves download their providers
+exact-key lookups after the save found none. The run and the gate are
+unaffected; cells whose lock the entry serves download their providers
 until an entry exists ([`../CONTRACT.md`](../CONTRACT.md) §Terramate
 safeguards, "Lock files and the provider cache").
 
@@ -2332,9 +2279,8 @@ trusted summary job actually read, and the job writes a hold when they disagree 
 either direction, when the plan job failed or was skipped with cells planned,
 when `detect` did not succeed, or when the planned count was not reported at
 all. A run whose cell count is zero for any of those reasons must not claim
-nothing changed: `deploy-detect`'s work queue *is* the pending apply checks, so
-a green gate over cells nobody accounted for merges reviewed stacks that then
-never apply. The summary job also holds the gate `pending` while it publishes
+nothing changed: nothing applies after a merge, so a green gate over cells
+nobody accounted for merges reviewed stacks that then never apply. The summary job also holds the gate `pending` while it publishes
 the apply checks, reading "Plan run <id> holds this while it publishes; if that
 run has ended, re-plan (comment shipmate plan or push)". When the run ends
 before its final gate write, that hold turns `failure`: "its plan job was
@@ -2523,8 +2469,8 @@ stack ordering cycle through stacks/app, stacks/dns: a stack ordered after itsel
 ```
 
 The `after` and `before` entries of the named stacks form a loop, or one stack
-is `after` itself, so no stack on it can run first. The plan, every apply form
-and the merge deploy read the whole tree's run-graph and refuse before any cell
+is `after` itself, so no stack on it can run first. The plan and every apply
+form read the whole tree's run-graph and refuse before any cell
 runs, so the loop need not touch the pull request's own stacks, and a plan with
 no cell to plan refuses too.
 
@@ -2533,22 +2479,10 @@ no cell to plan refuses too.
 
 A loop can still reach the default branch, for example when two pull requests
 each add one half of it (each head plans without a cycle, and the second merge
-closes it). The deploy of that merge then refuses, applies nothing, and points
-to this entry; when the merge left cells pending, the annotation lists them
-after `pending on this merge:`. The loop now lives on the
-default branch, so a re-run refuses again, every later deploy refuses until a
-fix lands, and every plan whose head carries the loop refuses.
-
-1. Open a pull request that removes one `after` or `before` entry on the loop
-   and changes the stack of every cell any refused deploy named after
-   `pending on this merge:` (any edit `terramate list --changed` marks).
-2. Its cells are applied before merge under a required gate (`shipmate apply`,
-   and `shipmate apply <env>` for a `targeted` environment), or by its deploy
-   otherwise. Merge it.
-
-A refused deploy's apply checks are never read again. Its gate and `detect`
-annotation read as under
-[A deploy refused an apply check on a stack that lost its env tag](#a-deploy-refused-an-apply-check-on-a-stack-that-lost-its-env-tag).
+closes it). The loop then lives on the default branch, and every plan whose
+head carries it refuses until a fix lands. Open a pull request that removes one
+`after` or `before` entry on the loop, apply it (`shipmate apply`, and
+`shipmate apply <env>` for a `targeted` environment), and merge it.
 
 A drift sweep does not refuse a cycle: its cells on the loop fail at init.
 
@@ -2564,10 +2498,9 @@ Env-levels apply in order, so `after` cannot be met. Drop or reverse a `needs` e
 
 A stack is `after` a stack in another environment, and `needs` puts that other
 environment on a later env-level, so no order meets both. The plan, a bare
-`shipmate apply` or the merge deploy refused before anything applied; a plan
+`shipmate apply` refused before anything applied; a plan
 refusal holds the gate with the message, flattened and cut to 140 characters, as
-its description, and a deploy
-refusal turns the merged head's gate to `failure`. Each `- ` line names one
+its description. Each `- ` line names one
 inverted pair and the `needs` chain that sets the later level.
 
 1. Pick the order you want. Remove or reverse the `needs` entry in the named
@@ -2578,14 +2511,6 @@ inverted pair and the `needs` chain that sets the later level.
    cell and is not refused.
 3. On a refused plan, re-plan the original pull request (push, or comment
    `shipmate plan`). On a refused bare apply, comment `shipmate apply` again.
-
-A refused deploy appends the cells of the merge it left pending. After a
-`needs` fix merges, re-run the refused deploy: it reads `needs` from the
-default branch and applies them. For a fix to tags or `after`, open a new pull
-request that makes it and changes every listed stack; its cells are applied
-before merge under a required gate (`shipmate apply`, and `shipmate apply
-<env>` for a `targeted` environment), or by its deploy otherwise. A re-run
-reads tags and `after` from the merged commit and refuses again.
 
 A targeted `shipmate apply <env>` never refuses this: it does not order by
 `needs`, and a cell whose upstream is pending in another environment waits
@@ -2607,9 +2532,7 @@ the refused stage is released, so its checks stay pending.
 | `the run attempt's jobs could not be listed`, or `the run attempt's jobs do not list job <id>` | the jobs listing failed or lagged for 2 minutes |
 
 Read the named cell's job log, fix the cause, then comment `shipmate apply`
-again. A merge deploy posts no apply result comment: re-run the deploy, which
-starts from the checks still open ([`../CONTRACT.md`](../CONTRACT.md) §Apply
-check lifecycle, Re-runs).
+again.
 
 ### An apply comment line says a cell waits on another cell
 
@@ -2739,7 +2662,9 @@ instead follows §`The apply step ran and its state was not saved`.
 The same step refuses, also before any wave:
 
 - **`Pull request #<n> is MERGED, not OPEN`** (or `CLOSED`). A merged pull
-  request's plans apply through the merge deploy, not through `shipmate apply`.
+  request's plans no longer apply: recover its unapplied cells as
+  [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
+  says.
 - **`Pull request #<n> is a draft`.** It was converted to a draft after the
   comment. Mark it ready for review, then comment the apply again.
 - **`Pull request #<n> comes from a fork`.** See
@@ -2954,7 +2879,7 @@ may have put behind.
 Comment `shipmate plan` on the pull request: its plan marks each cell the base
 changed behind. Until a plan runs, a cell the pull request already applied is
 not re-checked, since an apply checks only cells with a pending apply check, and
-a merge over it is applied by neither deploy (`CONTRACT.md` §Plan comment); the
+no run applies it after a merge (`CONTRACT.md` §Plan comment); the
 drift sweep reports that state.
 
 ### `apply refused: pr_number is not a pull request number (1 to 10 digits, no leading zero)`
@@ -3307,16 +3232,16 @@ Comment `shipmate apply` again.
 Every pre-merge apply cell, on every apply form, runs a read-only pre-apply check
 before its cloud credentials ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks):
 a "Re-run failed jobs" skips `detect`, and a wave can wait hours on an
-environment approval. A merge deploy's cell runs only its lock check: §A deploy
-cell refused: `its cell lock is held by`. The refused cell assumes no cloud role, its apply check
+environment approval. The refused cell assumes no cloud role, its apply check
 stays pending, and the apply result comment gives it the refusal as its blocked
 reason. On every form it refuses when:
 
 - `pull request #<pr> no longer holds its cell lock (<why>)`: §A cell is
   `locked by #<n>`.
 - `pull request #<pr> is <state>; nothing applies`: the pull request closed or
-  merged since `detect`. A merged pull request's cells apply through the merge
-  deploy.
+  merged since `detect`. Recover a merged pull request's unapplied cells as
+  [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
+  says.
 - `pull request #<pr> is at <sha>, not at <head>, the head this apply was
   requested for`: a push landed since `detect`. Wait for the new head's plan,
   then comment `shipmate apply`. Under `auto`, the new head's autoplan
@@ -3353,8 +3278,7 @@ reason. On every form it refuses when:
 - `an apply is never re-run (run attempt '<n>')`: an apply run's failed jobs
   were re-run ("Re-run failed jobs"). A re-run's `entry` jobs write no apply
   check and its completion jobs write only successes and held checks, since a later run may have
-  completed those checks already. Comment `shipmate apply`. A merge deploy's
-  re-run is allowed. "Re-run all jobs" reaches this check only when no earlier
+  completed those checks already. Comment `shipmate apply`. "Re-run all jobs" reaches this check only when no earlier
   attempt reacted and the claim can pass: the claim failed on its key, its token
   mint or a transient write before its reaction landed, or the run was cancelled
   before `review` claimed. The re-run's claim then owns the comment, and the cell
@@ -3945,10 +3869,9 @@ checks with the status and title they had. An `entry` that loses its runner at
 any step is the exception: the stage's `complete` writes `Not run` as the
 fallback for each cell with no other evidence (an earlier `success` or a hold
 takes precedence), on a first attempt of a pre-merge apply run whose pull
-request has not merged, or in a merge deploy. A pre-merge apply run that is a
+request has not merged. A pre-merge apply run that is a
 re-run, or whose pull request reads merged, writes only `success` and held
-entries, so a check this or an earlier attempt released stays `in_progress`; a
-merge deploy still writes `Not run`. A `complete` whose snapshot refuses writes
+entries, so a check this or an earlier attempt released stays `in_progress`. A `complete` whose snapshot refuses writes
 nothing, so the checks stay as they were. For a check left `in_progress` this way,
 follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
@@ -3986,9 +3909,8 @@ such as `check` included: GitHub skips a job output that contains a secret's
 value, and the `save` job logs
 `Skip output 'unwritten' since it may contain secret`, so the flag that runs
 `complete` is lost. The check stays
-`in_progress`, the lane's later stages still apply, the gate stays pending, and
-a merge deploy writes its gate `failure`
-(`deploy incomplete: <n> of <count> bound apply checks not done`). Change the
+`in_progress`, the lane's later stages still apply, and the gate stays
+pending. Change the
 secret or masked value so `shipmate-check-write-failed` does not contain it,
 then:
 
@@ -3996,9 +3918,8 @@ then:
   and gets a newer `neutral` "no changes" check, which the gate counts as done.
   A later `shipmate apply` leaves the cell out and applies any other pending
   cell.
-- Merged pull request: do not re-run the deploy: it does not refuse the cell as
-  held, so it would apply its reviewed plan a second time, or be refused as
-  stale. Complete the check by
+- Merged pull request: the post-merge run refuses the cell as not applied.
+  Complete the check by
   [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand),
   since the change is applied and its state saved.
 
@@ -4023,7 +3944,7 @@ wait.
 
 - The writes that wait: completing an apply check, creating one in the plan
   `summary`, and every gate write (`post`, `hold`, `publishing`, `end`,
-  `refresh`, `deploy`), and every cell lock write, which reads its refs back
+  `refresh`), and every cell lock write, which reads its refs back
   after the wait. Other API calls do not wait.
 - The process shares three waits across all its writes; an acquisition's
   cleanup may spend one more. With no wait left, the next rate-limited write
@@ -4035,10 +3956,8 @@ wait.
 - Before retrying, the plan `summary`'s apply-check creation and final gate
   write read the gate again and stop without writing when a newer plan run
   holds it; a `refresh` stops when any hold stands.
-- `hold`, `publishing`, `end` and `deploy` re-post after a wait with no
-  re-check: a hold can overwrite a newer run's gate (a re-plan clears it), and a
-  deploy verdict can overwrite a hold on the merged head, where the gate no
-  longer gates a merge.
+- `hold`, `publishing` and `end` re-post after a wait with no re-check: a hold
+  can overwrite a newer run's gate (a re-plan clears it).
 
 ### `could not refresh the gate of <sha>`
 
@@ -4057,8 +3976,7 @@ A refresh lists the head's check runs that the shipmate App created
 (`app_id=<SHIPMATE_APP_ID>`), counted, and refuses rather than judge a listing
 that may hide an open apply check. It then writes nothing and prints
 `the check-run listing on <sha> is incomplete`: a warning here, and an error
-that fails the step on an apply run's gate refresh. A deploy's `summary` writes
-`failure` instead ([A deploy wrote its gate `failure`](#a-deploy-wrote-its-gate-failure)).
+that fails the step on an apply run's gate refresh.
 The line before it names the cause:
 
 - `<listing> advertised [<counts>] entries and returned <n>`: the listing was
@@ -4090,10 +4008,10 @@ docs/github-app.md` and lists nothing. Set the variable to the App's id
 
 ### A snapshot or deploy `detect` refused the check-run listing
 
-A merge deploy's `detect`, and the snapshot step of `lock`, of a stage's
+The post-merge run's `detect`, and the snapshot step of `lock`, of a stage's
 `entry` and of its `complete`, read the head's App check runs and refuse the
-listings a gate refresh refuses: `lock`, `entry` and `detect` before their
-cells apply, `complete` with no write. `detect` fails with
+listings a gate refresh refuses: `lock` and `entry` before their cells apply,
+`complete` with no write. `detect` fails with
 `the check-run listing on <sha> is incomplete`, or `the check-run listing on
 <sha> holds a row that is not the shipmate App's or has no valid id, name,
 status or conclusion`. A snapshot step fails with `could not list the
@@ -4105,77 +4023,50 @@ those two lines. The causes are those under
   row: re-run the failed job.
 - Past 50 pages on an open pull request's head: push a commit to plan a new
   head.
-- Past 50 pages on a merged head: every re-run of the deploy refuses, because
-  the merged head does not change, and the merged pull request's cells stay
-  unapplied. Open a new pull request that changes those stacks. Once it has
-  planned them, comment `shipmate unlock <env> --evict` on it, once for each
-  environment of a held cell, to release the merged pull request's locks, as in
-  [The deploy's `summary` failed releasing cell locks](#the-deploys-summary-failed-releasing-cell-locks).
-  The new pull request then applies those stacks on its own head.
+- Past 50 pages on a merged head: every re-run of the post-merge run refuses,
+  because the merged head does not change, and the merged pull request's cells
+  stay as they are. Follow
+  [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
+  for every stack the merged pull request changed.
 
-A snapshot step or a merge deploy's `detect` also refuses, before any cell
-applies, a pending cell with no apply check it can bind:
+A snapshot step also refuses, before any cell applies, a cell with no apply
+check it can bind:
 
 ```text
 no App-authored apply check named '<name>' that is not yet completed and records plan run <run> with its plan-text digest on the head SHA before apply; this cell would apply with nothing to complete afterwards, stranding its check pending. Re-plan.
 ```
 
-On an open pull request, re-plan as the message says. On a merged head a
-re-plan cannot apply, and every re-run of the deploy refuses: follow the
-past-50-pages step for a merged head above.
+Re-plan as the message says.
 
 A `complete` that refuses writes nothing, and a `complete` stopped at its
 `ubuntu-slim` runner's 15-minute cap may not finish its writes: either can
 leave its stage's checks `in_progress`: follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
 
-### A deploy refused a cell planned behind the base
+### A post-merge run refused a cell whose merged configuration differs from its reviewed head
 
 The annotation reads:
 
 ```text
-deploy aborted: <stack> / <env>: each was planned behind the base, so no reviewed
-plan exists for it. This deploy applies nothing, so these other cells of this merge
-are not applied either: <other stack> / <env>. Open a new pull request that changes
+post-merge refused: <stack> / <env>: the merged configuration differs from the reviewed
+head <sha> (the base changed this stack). These other cells of this merge were not
+applied before it either: <other stack> / <env>. Open a new pull request that changes
 every listed stack (any edit that `terramate list --changed` marks, such as a comment
 line). It plans the current default branch for all of them, this merged change
-included, and its cells are applied before merge under a required gate (`shipmate
-apply`, and `shipmate apply <env>` for a `targeted` environment), or by its deploy
-otherwise. Re-running this deploy checks out the same commit and refuses again. This
-deploy's apply checks are never read again and stay open on the merged pull request.
-```
-
-The message is one line; it is wrapped here. The merged pull request's plan
-found that the base had changed these stacks after its branch left them, so it
-planned nothing for them and published a behind apply check instead. The pull
-request merged without being updated from the base, so no reviewed plan of these
-cells exists. Open the pull request the message describes, review its plan, and
-apply it. The merged pull request keeps its cell locks on these cells; the new
-pull request's `shipmate unlock <env> --evict` releases them.
-
-### A deploy refused a cell whose merged configuration differs from its reviewed head
-
-The annotation reads:
-
-```text
-deploy aborted: <stack> / <env>: the merged configuration differs from the reviewed
-head <sha> (the base changed this stack). This deploy applies nothing, so these other
-cells of this merge are not applied either: <other stack> / <env>. Open a new pull
-request that changes every listed stack (any edit that `terramate list --changed`
-marks, such as a comment line). It plans the current default branch for all of them,
-this merged change included, and its cells are applied before merge under a required
-gate (`shipmate apply`, and `shipmate apply <env>` for a `targeted` environment), or
-by its deploy otherwise. Re-running this deploy checks out the same commit and refuses
-again. This deploy's apply checks are never read again and stay open on the merged
-pull request.
+included. Once it has planned, comment `shipmate unlock <env> --evict` on it for each
+environment where this merged pull request still holds a lock on a listed cell, then
+apply its cells before merging it (`shipmate apply`, and `shipmate apply <env>` for a
+`targeted` environment). Re-running this post-merge run reads the apply checks again
+and refuses while any listed cell stays unapplied. This merge's apply checks stay open
+on the merged pull request.
 ```
 
 The message is one line; it is wrapped here. With more than one stack it reads
 `(the base changed these stacks)`. The base branch changed these stacks after
 the reviewed head was planned, and the pull request merged without being updated
 from it, so neither the reviewed plan nor an apply made before the merge matches
-the merged configuration. Open the pull request the message describes, review its
-plan, and apply it.
+the merged configuration. A cell is listed whether its apply check is done or
+not. Open the pull request the message describes, review its plan, and apply it.
 
 A listed stack with no file of its own changed by the merge can be a false
 refusal: the base deleted a stack nested under it, and the merge diff is more
@@ -4185,60 +4076,64 @@ outside the deleted one changed, its own files did not change; a module or
 global it reads from outside its directory may still have. The remedy is the
 same.
 
-``the deploy could not compare the merged configuration with the reviewed head:
-<step> failed (<why>). Re-run this deploy.`` is a failed git fetch, commit, diff,
-checkout or Terramate listing. Re-run the deploy.
+``the post-merge run could not compare the merged configuration with the
+reviewed head: <step> failed (<why>). Re-run the post-merge run.`` is a failed
+git fetch, commit, diff, checkout or Terramate listing. Re-run the post-merge
+run.
 
-### A deploy refused an apply check on a stack that lost its env tag
+### A post-merge run refused an apply check on a stack that lost its env tag
 
 The annotation reads:
 
 ```text
-deploy aborted: shipmate / apply / <env> / <stack>: the stack of each lost its env/* tag
-after this pull request was planned, so its reviewed change was not applied. This deploy
-applies nothing, so these other cells of this merge are not applied either:
-<other stack> / <env>. Open a new pull request that retags each stranded stack and
-changes every other listed stack (any edit that `terramate list --changed` marks, such
-as a comment line). It plans the current default branch for all of them, this merged
-change included, and its cells are applied before merge under a required gate
-(`shipmate apply`, and `shipmate apply <env>` for a `targeted` environment), or by its
-deploy otherwise. If an untag was deliberate, apply that stranded
-change by hand instead of retagging; the pull request still changes every listed stack,
-and with none listed no pull request is needed. Re-running this deploy checks out the
-same commit and refuses again. This deploy's apply checks are never read again and stay
-open on the merged pull request.
+post-merge refused: shipmate / apply / <env> / <stack>: the stack of each lost its env/*
+tag after this pull request was planned, so its reviewed change was not applied. These
+other cells of this merge were not applied before it either: <other stack> / <env>. Open
+a new pull request that retags each stranded stack and changes every other listed stack
+(any edit that `terramate list --changed` marks, such as a comment line). It plans the
+current default branch for all of them, this merged change included. Once it has
+planned, comment `shipmate unlock <env> --evict` on it for each environment where this
+merged pull request still holds a lock on a listed cell, then apply its cells before
+merging it (`shipmate apply`, and `shipmate apply <env>` for a `targeted` environment).
+If an untag was deliberate, apply that stranded change by hand instead of retagging; the
+pull request still changes every listed stack, and with none listed no pull request is
+needed. Re-running this post-merge run reads the apply checks again and refuses while
+any listed cell stays unapplied. This merge's apply checks stay open on the merged pull
+request.
 ```
 
-The message is one line; it is wrapped here. The not-applied-either sentence is
-present only when the merge has other cells to apply. The merged pull request
+The message is one line; it is wrapped here. The these-other-cells sentence is
+present only when the merge left other cells unapplied. The merged pull request
 changed a stack, and another pull request removed that stack's `env/*` tag, or
 one of them, and merged first. The merged change reached the default branch,
-but no cell of this deploy carries it. The refusal makes the stranded change
-visible instead of skipping it with a notice on a path no operator watches, and
-because it applies nothing, every other cell of the merge stays unapplied too.
-The list names every such cell, with an apply check or without.
+but no cell of the merge carries it. The refusal makes the stranded change
+visible instead of skipping it with a notice on a path no operator watches.
+The list names every cell the merge left unapplied, with an apply check or
+without.
 
 1. Open a new pull request that retags each stranded stack and changes every
    other listed stack, for example with a comment line.
 2. Review its plan: it plans the current default branch, this merged change
    included.
-3. Its cells are applied before merge under a required gate (`shipmate apply`,
-   and `shipmate apply <env>` for a `targeted` environment), or by its deploy
-   otherwise. Merge it.
+3. Once it has planned, comment `shipmate unlock <env> --evict` on it for each
+   environment where the merged pull request still holds a lock on a listed
+   cell.
+4. Apply its cells (`shipmate apply`, and `shipmate apply <env>` for a
+   `targeted` environment), then merge it.
 
 If the untag was deliberate ([`../CONTRACT.md`](../CONTRACT.md) §Taking a stack out
 of CI), do not retag. Apply the stranded change by hand, then open a pull
-request that changes every listed stack; its cells are applied as in step 3.
-When the message lists no other cell and no stranded stack needs a retag, no
-pull request is needed.
+request that changes every listed stack; its cells are applied as in steps 3
+and 4. When the message lists no other cell and no stranded stack needs a
+retag, no pull request is needed.
 
-The refused deploy's apply checks stay open on the merged pull request and are
-never read again; its `summary` turns the merged head's `shipmate / gate` to
-`failure` ("deploy stopped at detect (failure), nothing applied; see the run"). Do
-not re-run the refused deploy: it checks out the same commit and refuses again.
+The merge's apply checks stay open on the merged pull request. Re-running the
+post-merge run reads them again and refuses while any listed cell stays
+unapplied.
 
-The same gate description appears for any `detect` failure after it named the
-head. Read the `detect` job's `::error::` annotation. A refusal states its
+For any other `detect` failure after it mapped the merge, read the `detect`
+job's `::error::` annotation, which the reply on the merged pull request
+quotes too. A refusal states its
 cause: search this page for its text. A `command failed` annotation names the
 command that failed (`gh api`, `terramate`, `git`) and carries its stderr. The
 engine's Python scripts retry a transient failure (a 5xx, a dropped connection,
@@ -4248,111 +4143,57 @@ dispatch and an apply check; each retry is logged as a notice naming the command
 and gh's first stderr line. A retry notice naming the same command above a
 `command failed` annotation in the step log means that call was retried; none
 means it was a single attempt. For a `command failed` annotation only, re-run
-the deploy once, and if it fails the same way, that stderr is the cause. When no
+the post-merge run once, and if it fails the same way, that stderr is the cause. When no
 annotation but `Process completed with exit code` names the cause, read the
 failed step's log: a traceback or a failed checkout or setup step shows there.
 
-A gate reading `deploy gate got no detect result; see the run` means the deploy
-workflow passed no `detect` result to its `summary`; the engine's `deploy.yml`
-always passes one.
+### A post-merge run refused an apply check another run holds in progress
 
-### A deploy wrote its gate `failure`
-
-After `detect` succeeds, the deploy's `summary` writes `success` only when
-every apply check `detect` bound reads completed `success` or `neutral` on
-the merged head, matched by id: `all <n> bound apply check(s) done`, or
-`nothing pending to apply` when `detect` bound none. It writes `failure`
-otherwise:
-
-- `deploy gate got no waves result; see the run`: the deploy workflow passed
-  no `waves` job result to its `summary`; the engine's `deploy.yml` always
-  passes one. Re-run the deploy.
-- `deploy gate got no readable apply check ids from detect; see the run`: the
-  bound apply check ids, or their count, did not arrive from `detect`; the
-  engine's `deploy.yml` always passes them.
-- `deploy incomplete: its waves ended <result>; see the run`: the `waves` job
-  ended `failure` or `cancelled`, so a cell failed or was cancelled; no apply
-  check is read. Read the run's failed cells, then re-run the deploy's failed
-  jobs.
-- `deploy applied nothing: its waves were skipped with <n> apply check(s)
-  bound; see the run`: `detect` bound apply checks and the `waves` job was
-  skipped. Re-run the deploy.
-- `deploy incomplete: <n> of <count> bound apply checks not done; see the
-  run`: after one more read 3 s later, `<n>` bound checks are absent from the
-  head or not completed `success` or `neutral`. The `summary` log line
-  `bound apply checks not done: ...` names each, as `<id> absent` or
-  `<id> <name> <status>/<conclusion>`. The usual cause is lag: the listing did
-  not show a cell's `save` write yet. Re-run the deploy's `summary` job. If
-  it names the same ids, re-run the whole deploy, so `detect` binds those
-  checks again and its stages apply them: a stage or lane matrix that listed no
-  job row leaves its checks untouched while `waves` succeeds. A consumer secret
-  or `::add-mask::` value that `shipmate-check-write-failed` contains also
-  leaves an applied cell's check `in_progress` ([An apply check never completes after a successful apply](#an-apply-check-never-completes-after-a-successful-apply)).
-  A cell that applied but whose check was not written follows
-  [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
-  instead of a deploy re-run, which would apply its reviewed plan a second time
-  or be refused as stale.
-- `deploy gate could not read the apply checks; see the run`: the head's App
-  check listing could not be read whole. A warning in the `summary` log names
-  the cause, one of those under
-  [`could not refresh the gate of <sha>`](#could-not-refresh-the-gate-of-sha).
-  Re-run the deploy's `summary` job; past 50 pages on the merged head, see
-  [A snapshot or deploy `detect` refused the check-run listing](#a-snapshot-or-deploy-detect-refused-the-check-run-listing).
-
-The `summary` leaves the merged head's gate as it was when its gate step gets
-no head SHA, App id or App key, when its gate write fails, when the job stops at
-its 15-minute timeout ([A lock job timed out](#a-lock-job-timed-out)), when it
-is cancelled in a full `shipmate-gate-<sha>` queue or with its run, or when its
-runner is lost.
-
-### A merge deploy refused an apply check another run holds in progress
-
-The annotation starts `deploy refused:` and names, per cause, the cells with
-an apply check `in_progress` under a run other than this deploy, the newest or an
-older one under a newer re-plan check. It ends
-naming every other pending cell of the merge, which the refused deploy does not
-apply either. A stage's `entry` job flips a cell's check to `in_progress` with a link to its run, and that
+The annotation starts `post-merge refused:` and names, per cause, the cells
+with an apply check `in_progress` under another run, the newest or an older one
+under a newer re-plan check. It ends naming every other cell the merge left
+unapplied. A stage's `entry` job flips a cell's check to `in_progress` with a link to its run, and that
 run's completion writes it again. A gate-bypassing merge while
 that run is live, or a run that ended before its completion wrote the check,
-leaves the check `in_progress` on the merged head. The deploy reads the linked
-run before it applies the cell: a live run may still apply it, and an ended one
-may have applied it without saving its state (`CONTRACT.md` §Apply check
-lifecycle, In-progress checks).
+leaves the check `in_progress` on the merged head. The post-merge run reads the
+linked run: a live run may still apply the cell, and an ended one may have
+applied it without saving its state (`CONTRACT.md` §Apply check lifecycle,
+In-progress checks).
 
 | The annotation says | Do |
 | --- | --- |
-| `are held in progress by run <id>, which is still running` | Once run `<id>` ends, re-run this deploy. A cell whose check that run left in progress deploys if the run never applied it and is refused otherwise, with the row's text for how the run ended (may not be saved, saved, or could not be read). If the run's page shows it ended and the deploy still refuses with this text, follow [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). |
-| `were left in progress by run <id>, which ended after their apply may have started, so their state may not be saved` | Run `<id>` lists no job of the cell under the names this engine reads, or an `apply` job of the cell in it does not show that it never applied (the job ended with no steps, a non-success conclusion and no runner: `runner_id` 0 or null in `gh api --paginate 'repos/<repo>/actions/runs/<id>/jobs?filter=all'`, every attempt of the run, not counting re-run copies; or `Apply the cell` `skipped`; or a failed `Pre-apply check`), and no `save` job of the cell saved its state, so it may have changed infrastructure that no saved state records. A held check (`State not saved`) reads this way too. Read that run's cell `apply` and `save` job logs. When the apply ran and its state was not saved, follow [The apply step ran and its state was not saved](#the-apply-step-ran-and-its-state-was-not-saved) before applying the stack again. When the cell refused before applying, the state is intact: return each of those checks to `queued`, or complete each when the change is applied and its state saved, as in [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). When the apply ran without saving its state on a local backend and a merged head, leave that head's check alone and apply the stack through a new pull request touching it, as [The apply step ran and its state was not saved](#the-apply-step-ran-and-its-state-was-not-saved) says; never return the check and re-run the deploy. |
-| `were left in progress by run <id>, which may have applied them and saved any state their apply left` | Run `<id>` ended without completing the check; its `save` job saved any state the apply left, and it may have applied the cell. Find out whether the change was applied. When it was, complete each such check; otherwise return it to `queued`; both as in [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand), then re-run this deploy. |
-| `may have been applied by an earlier attempt of this deploy, run <id>, without saving their state` | An earlier attempt of this deploy may have applied the cell, and its state is not known saved. A cell re-run on its own refuses whatever its check shows, with ``run attempt <n> of this deploy may have applied this cell without saving its state``. A re-run that runs `detect` again refuses the same way while those cells' apply checks are pending, and skips them once completed. Follow [The apply step ran and its state was not saved](#the-apply-step-ran-and-its-state-was-not-saved), and apply the stack through a new pull request touching it. |
-| `run <id> could not be read completely` | The run or its jobs listing could not be read completely; a warning above the annotation names the cause. Re-run this deploy. If it fails the same way, follow [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). |
-| `this deploy, run <id>, could not read its own jobs completely` | A re-run of this deploy could not list its own jobs completely, so it cannot tell whether an earlier attempt applied a cell; a warning above the annotation names the cause. Re-run this deploy. If it keeps failing, read its earlier attempts' cell `apply` and `save` job logs, follow [The apply step ran and its state was not saved](#the-apply-step-ran-and-its-state-was-not-saved) for a cell whose apply ran without saving its state, complete each check whose change is applied and state saved as in [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand), and apply the rest through a new pull request touching their stacks. |
-| `apply check <check id> is in progress with no run named` | The check's details link is not exactly a run page of this repository, `<server>/<owner>/<repo>/actions/runs/<id>`, so the deploy cannot tell which run holds the cell or whether that run applied it. A renamed or transferred repository is one way a link stops matching. Follow [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). |
+| `are held in progress by run <id>, which is still running` | Once run `<id>` ends, re-run the post-merge run, which reads the checks again. If the run's page shows it ended and the post-merge run still refuses with this text, follow [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). |
+| `were left in progress by run <id>, which ended after their apply may have started, so their state may not be saved` | Run `<id>` lists no job of the cell under the names this engine reads, or an `apply` job of the cell in it does not show that it never applied (the job ended with no steps, a non-success conclusion and no runner: `runner_id` 0 or null in `gh api --paginate 'repos/<repo>/actions/runs/<id>/jobs?filter=all'`, every attempt of the run, not counting re-run copies; or `Apply the cell` `skipped`; or a failed `Pre-apply check`), and no `save` job of the cell saved its state, so it may have changed infrastructure that no saved state records. A held check (`State not saved`) reads this way too. Read that run's cell `apply` and `save` job logs. When the apply ran and its state was not saved, follow [The apply step ran and its state was not saved](#the-apply-step-ran-and-its-state-was-not-saved) before applying the stack again. When the cell refused before applying, the state is intact: return each of those checks to `queued`, or complete each when the change is applied and its state saved, as in [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). After a merge, recover a cell still not applied as [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge) says. |
+| `were left in progress by run <id>, which may have applied them and saved any state their apply left` | Run `<id>` ended without completing the check; its `save` job saved any state the apply left, and it may have applied the cell. Find out whether the change was applied. When it was, complete each such check; otherwise return it to `queued`; both as in [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand), then re-run the post-merge run, which names each cell still not applied. |
+| `run <id> could not be read completely` | The run or its jobs listing could not be read completely; a warning above the annotation names the cause. Re-run the post-merge run. If it fails the same way, follow [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). |
+| `apply check <check id> is in progress with no run named` | The check's details link is not exactly a run page of this repository, `<server>/<owner>/<repo>/actions/runs/<id>`, so the post-merge run cannot tell which run holds the cell or whether that run applied it. A renamed or transferred repository is one way a link stops matching. Follow [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). |
 
-A cell whose holding run ended without applying it is not refused: every
-`apply` job of the cell, in every attempt and not counting re-run copies, ended
-with no steps and a conclusion other than `success` and was never assigned to a runner (`runner_id` 0 or null on each of those jobs in `gh api --paginate 'repos/<repo>/actions/runs/<id>/jobs?filter=all'`), shows `Apply the cell`
+A cell whose holding run ended without applying it draws no sentence here:
+every `apply` job of the cell, in every attempt and not counting re-run copies,
+ended with no steps and a conclusion other than `success` and was never assigned to a runner (`runner_id` 0 or null on each of those jobs in `gh api --paginate 'repos/<repo>/actions/runs/<id>/jobs?filter=all'`), shows `Apply the cell`
 `skipped`, or shows a failed `Pre-apply check`, after which `apply-cell` only
-refuses. The deploy
-queues the cell and prints ``::warning::<stack> / <env>: run <id> ended before
-applying this cell and left its apply check in progress; this deploy queues
-it``. A later refusal of the same deploy can still stop it. When the run lists
-no job of the cell under the names this engine reads, the deploy refuses with
-the `which ended after their apply may have started` row's text, since it
-cannot tell whether the cell applied.
+refuses. The cell stays among those the merge left unapplied, with no
+warning, and a later refusal names it:
+[`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
+when nothing else refuses first. When the run lists no job of the cell under
+the names this engine reads, the post-merge run refuses with the
+`which ended after their apply may have started` row's text, since it cannot
+tell whether the cell applied.
 
 ### An apply refused an apply check another run holds in progress
 
 A `shipmate apply` reads the App apply checks of the cells it would apply (an
-`auto` run also those it holds as attempted) the same way a merge deploy reads
-those of every pending cell, and refuses the whole run with `apply refused:`
-and the sentences of §A merge deploy refused an apply check another run holds
-in progress, ending ``re-run `shipmate apply` `` where the deploy's end
-`re-run this deploy`. Two differ: a live run ends
+`auto` run also those it holds as attempted) the same way the post-merge run
+reads those of the cells the merge left unapplied, and refuses the whole run
+with `apply refused:` and the sentences of §A post-merge run refused an apply
+check another run holds in progress, ending ``re-run `shipmate apply` `` where
+the post-merge run's end `re-run this post-merge run, which reports each cell
+still not applied`. Two differ: a live run ends
 ``Wait for it to end, then re-run `shipmate apply`.``, and an ended run that may
 have applied the cell without saving its state reads
 ``<cells> may have been applied by run <id> without saving their state; follow docs/troubleshooting.md section The apply step ran and its state was not saved, then return or complete each check as in docs/troubleshooting.md section Return an in-progress apply check by hand.``
-Follow the same table, with `shipmate apply` in place of a deploy re-run. A
+Follow the same table, with `shipmate apply` in place of a post-merge re-run:
+before a merge, a returned check applies on the next `shipmate apply`. A
 cell whose holding run ended without applying it applies on a bare or targeted
 `shipmate apply`; an `auto` run holds it instead when that check is the cell's
 newest and the run would otherwise apply it, and under a newer autoplan
@@ -4380,8 +4221,8 @@ instead.
    Cancel or delete a listed run that awaits approval; it may not end for
    days. Continue when the command prints nothing, and run it again right
    before step 4. The engine cannot hold off new runs for you: a shipmate run
-   that starts after your last listing, until the re-run deploy has applied the
-   cell, can apply it beside that deploy. Pull request pushes by people or by
+   that starts after your last listing, until the apply of step 5 has applied
+   the cell, can apply it beside that apply. Pull request pushes by people or by
    automation such as Dependabot, comments and re-runs start one, so pause them
    for that time.
 2. Find out whether the cell's change was applied: read the stack's state and
@@ -4391,8 +4232,8 @@ instead.
    GitHub's flow signs a JWT with the App's private key and calls
    `POST /app/installations/<installation id>/access_tokens`.
 4. With that token as `GH_TOKEN`, take each of the cell's apply checks that is
-   `in_progress` on the head, and either return it to `queued`, so the re-run
-   deploy applies the cell:
+   `in_progress` on the head, and either return it to `queued`, so the next
+   apply applies the cell:
 
    ```bash
    gh api -X PATCH repos/<owner>/<repo>/check-runs/<check id> -f status=queued
@@ -4407,43 +4248,11 @@ instead.
    ```
 
    A newer check of the cell that a re-plan queued stays `queued`, and the
-   re-run deploy applies the cell from it. When the change is already applied
+   next apply applies the cell from it. When the change is already applied
    and its state saved, complete that newer check the same way too; when the
    cell should be applied again, leave it queued.
-5. Start the apply again: re-run the deploy that refused, or, before the merge,
-   comment `shipmate apply`. After an apply that ran without saving its state
-   on a local backend and a merged head, do neither: apply the stack through a
-   new pull request ([The apply step ran and its state was not saved](#the-apply-step-ran-and-its-state-was-not-saved)). A deploy that refused because an earlier attempt
-   of its own run may have applied unsaved refuses on every re-run that runs `detect`
-   while those cells' apply checks are pending, and a cell re-run on its own
-   refuses whatever its check shows; apply that stack through a new pull
-   request touching it instead. For a deploy that could not read its own jobs
-   completely, returning a check to `queued` does not help.
-
-### The post-merge deploy was dropped as superseded
-
-A pull request merged, the `deploy` job for that merge was cancelled before it
-started, and its stacks are still pending.
-
-There is no server-side queue behind the merge deploy: `entry.yml`'s `deploy` job
-declares a `concurrency` group (`group: deploy-main`), and GitHub drops the older
-*pending* job whenever a second merge lands while the first is still queued. The
-stacks stay pending and visible, which is the recoverable state: re-run that
-deploy. `deploy-detect` rebuilds its work queue from the
-apply checks that are still pending, so a re-run is idempotent — anything
-already applied is skipped.
-
-A long hold on that group makes the drop more likely. Every merge deploy whose
-`detect` passes runs `warm`, one leg per distinct provider lock, at most
-`max_parallel` legs at once, each up to its 15-minute timeout, and the deploy run holds the
-group until `warm` ends, even with no cells to apply. `replan` holds it too, after
-`summary`, while it dispatches plans of the open pull requests the merge may put
-behind; it begins no dispatch once its 10-minute budget is spent, and its
-15-minute timeout caps the job.
-
-A deploy whose `summary` job was cancelled, for example at a full gate-writer
-queue for the head, leaves the merged head's gate at its last write before the
-cancel.
-Re-run that deploy the same way, unless one of its cells' apply checks is
-titled `State not saved`: the re-run refuses and applies nothing. Follow
-§`The apply step ran and its state was not saved` first.
+5. Before the merge, comment `shipmate apply` to start the apply again. After
+   the merge, a returned check stays open and the post-merge run refuses it:
+   recover the cell as
+   [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
+   says.
