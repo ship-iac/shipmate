@@ -1,5 +1,5 @@
 name: shipmate outcome-reply
-description: Post one 🔴 reply on the pull request when a dispatched plan or apply run ended without posting its result, or when a post-merge run refused. The calling job decides that no result was posted; this action picks the reason from its inputs. Mints a shipmate App installation token with pull-requests write. A reply that cannot be posted only warns.
+description: Post one 🔴 reply on the pull request for a dispatched plan or apply run that ended without posting its result, or for a post-merge run that refused. The calling job decides when to reply; this action picks the reason from its inputs. Mints a shipmate App installation token with pull-requests write. A reply that cannot be posted only warns.
 inputs:
   verb:
     description: The command the run answers, `plan`, `apply` or `post-merge` (an auto apply passes `apply`). Names the reply header and the run in its text.

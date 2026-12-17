@@ -174,11 +174,12 @@ SELECTIONS = {
             f"[plan run]({URL}). {HINT}"
         ),
     ),
-    # `run-cancelled: true` pins the refusal branch above the run-cancelled one; deploy.yml
-    # passes `false`.
+    # `review-result: failure` and `run-cancelled: true` pin the refusal branch above both;
+    # deploy.yml passes neither.
     "post-merge refused": (
         {
             "verb": "post-merge",
+            "review-result": "failure",
             "summary-result": "",
             "run-cancelled": "true",
             "refusal": "post-merge refused: stacks/app has no apply",
@@ -261,9 +262,9 @@ def test_each_case_posts_its_whole_body(tmp_path, case):
     footer; delete the retargeted `elif` (`plan retargeted` red); move it above the
     summary-cancelled branch (`summary cancelled over retargeted` red); drop `UPSERT_RESULT`
     from the step env (`plan retargeted` red); drop `SHIPMATE_REPLY_REASON` from the step env
-    (`post-merge refused` red); move the refusal branch below the run-cancelled branch
-    (`post-merge refused` red); reply only when `refusal` is non-empty (`post-merge ended`
-    red)."""
+    (`post-merge refused` red); move the refusal branch below the run-cancelled branch, or
+    below the review-failure branch (`post-merge refused` red each); reply only when `refusal`
+    is non-empty (`post-merge ended` red)."""
     inputs, body = SELECTIONS[case]
     proc, calls, _ = _run(tmp_path, inputs)
     assert proc.returncode == 0, proc.stdout + proc.stderr
