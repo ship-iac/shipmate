@@ -31,8 +31,7 @@ is enforced entirely by GitHub branch protection requiring one aggregate check:
 
 `shipmate / gate` is written on the PR head commit by `scripts/gate-status`,
 through `actions/summary` (the plan run) and `actions/gate-refresh` (the
-pre-merge refresh, the post-merge deploy, and `plan.yml`'s `retarget` and
-`gate-hold`), and resolves to:
+pre-merge refresh, and `plan.yml`'s `retarget` and `gate-hold`), and resolves to:
 
 | State | gate | Merge |
 |-------|-----------|-------|
@@ -241,8 +240,8 @@ fails closed rather than proceeding unreviewed.)
   policy to set, per environment (production only, every apply environment, or
   anything between; `hardening.md` #6 states the trade-off). Configure it with
   required reviewers on the `<env>-apply` GitHub Environment, not in the ruleset
-  (`setup-reference.md` §Environment setup has those settings). This gates both pre-merge `shipmate apply <env>` and the
-  post-merge `deploy` job's apply, since both run against the apply environment. An
+  (`setup-reference.md` §Environment setup has those settings). This gates every `shipmate apply`, which runs against the apply environment;
+  nothing applies after the merge. An
   env holding `split: false` cannot be gated this way (`hardening.md` §6).
   - Deployment approvals differ from PR reviews: a reviewer can approve
     their own deployment by default, so a sole maintainer still gets a

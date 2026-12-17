@@ -198,11 +198,9 @@ a broken one:
   apply reaches it without an approving review on the pull request;
 - production's entry holding `apply_mode: targeted`, so before the merge
   a bare `shipmate apply` skips it and only the targeted `shipmate apply <env>`
-  reaches it — the setting constrains that path only. The post-merge deploy
-  applies every cell whose apply check is still pending, `targeted` environments
-  included (CONTRACT.md §Comment-ops), and the control it relies on there is
-  exactly row 6: with row 6 unavailable, a production cell left pending at merge
-  applies on the push to the default branch with no approval of any kind;
+  reaches it — the setting constrains that path only. Nothing applies after the
+  merge: a production cell left pending at merge stays unapplied, and the
+  post-merge run refuses it (CONTRACT.md §Comment-ops);
 - row 17's deployment branch policy naming the default branch on every
   `<env>-apply`;
 - rows 7–9's read/write credential split, which is then the only App-unforgeable
@@ -1001,7 +999,7 @@ included, because it compares the policy names against the default branch alone.
 The documented file's `shipmate` job passes three secrets by name to `entry.yml`,
 whose jobs pass on `SHIPMATE_APP_PRIVATE_KEY`, `SHIPMATE_ENCRYPTION_KEY` wherever the callee
 writes or reads an encrypted plan artifact or encrypted local state (its `plan`,
-`deploy`, `apply` and `auto` jobs; `unlock` passes neither engine secret), and
+`apply` and `auto` jobs; `deploy` passes only the App key, `unlock` neither engine secret), and
 `SHIPMATE_SECRETS` on every job whose callee runs a cell. Each drift file is a
 workflow of its own: its `drift` job passes the three secrets to `drift.yml`
 itself. Nothing
@@ -1280,8 +1278,7 @@ for exactly the exposure control 1 exists to limit.
 ## What pull-request code holds
 
 Three engine jobs run code from a branch: `plan.yml`'s `plan` and each apply
-cell's `apply` job in `cell.yml`, on every apply path including the post-merge
-deploy, check out the pull request's head; `unlock.yml`'s `unlock` checks out the ref it
+cell's `apply` job in `cell.yml`, on every apply path, check out the pull request's head; `unlock.yml`'s `unlock` checks out the ref it
 was dispatched with, a pull request's head when commented. Each is a matrix of
 cells, and each cell binds one GitHub Environment, the bound environment:
 `<env>-plan` for a plan cell, `<env>-apply` for an apply or unlock cell, or the
@@ -1331,10 +1328,8 @@ holds that environment, and a bare comment refuses outright when the decision
 admits no environment (`CONTRACT.md` §Comment-ops). Any other value, or none,
 fails every apply form before it reads a check. An `apply_mode: auto`
 environment, which must hold `review: false`, applies from the push's autoplan
-with no command (§1). The post-merge deploy reads no review decision: once the
-pull request merges, every cell whose apply check is still pending applies, so
-there the merge stands in for the pull-request condition; the bound
-environment's required reviewers still gate each cell.
+with no command (§1). The post-merge run reads no review decision and applies
+nothing.
 
 Three properties of these jobs bound what that code reaches:
 

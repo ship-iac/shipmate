@@ -20,10 +20,9 @@ stack out of CI). Tag a stack you keep out on purpose `shipmate/local`, and
 no notice or checklist item names it. `scripts/onboard` provisions every environment the table
 declares and every one a stack tags. So declare an environment in the table
 and run `scripts/onboard` before the first pull request tagging a stack into
-it merges. Otherwise that merge's deploy refuses, because the `<env>-apply` it
-binds does not exist; or, for a `split: false` entry, it applies in the bare
-`<env>` the pull request's plan auto-created, without the default-branch
-policy `scripts/onboard` sets. Until a stack tags it, `scripts/onboard` names
+it applies. Otherwise that apply refuses, because the `<env>-apply` it binds
+does not exist or, for a `split: false` entry, because the bare `<env>` the
+pull request's plan auto-created has no deployment branch policy. Until a stack tags it, `scripts/onboard` names
 it on its `.github/shipmate-config.yml` checklist item, and every whole-tree run (the
 drift sweep, `shipmate unlock`, a bare `shipmate apply`) warns that the table
 declares an environment no stack tags; that warning is expected.
@@ -45,11 +44,11 @@ tool's config as a *lower bound* on the real graph, not as the graph: one
 migration that audited the OpenTofu code instead of porting the config went from
 6 declared edges to 105, and from 2 dependency levels to 6.
 
-Four detect jobs report the shape as a `::notice::` line — stack count, `after`
+Three detect jobs report the shape as a `::notice::` line — stack count, `after`
 edge count, dependency levels, and how many stacks would apply concurrently. A reader
 who knows the repository can judge that last number immediately; nobody else
-can. Exactly four print it: the detect jobs of a dispatched `shipmate apply <env>`,
-of a bare `shipmate apply`, of the `auto` apply, and of the post-merge deploy, so
+can. Exactly three print it: the detect jobs of a dispatched `shipmate apply <env>`,
+of a bare `shipmate apply` and of the `auto` apply, so
 it arrives after the plan review that would have been the place to fix the graph.
 A plan run does not print it — seeing no such line there says nothing about the
 graph. Before that point the equivalent is
@@ -192,14 +191,14 @@ environment reviewers are the GitHub Environment's required reviewers, a differe
 control. `—` means the key has no effect there. `split` and `review` default to on;
 writing `false` gives something up. `apply_mode` is the one enum.
 
-| Key (default) | Holds back | Bare `shipmate apply` | `shipmate apply <env>` | Merge deploy | Review | Gives up |
-| --- | --- | --- | --- | --- | --- | --- |
-| `review: false` (`true`) | — | On `REVIEW_REQUIRED`, applies it and holds the environments under review | Authorized on `REVIEW_REQUIRED` | — | Approving review not required; `CHANGES_REQUESTED` still holds or refuses; an unknown or absent decision fails the run. Environment reviewers untouched. At 0 required approving reviews it changes nothing: an environment under review is then held only where a code-owner review is required | The approving review before a pre-merge apply |
-| `apply_mode: targeted` (`bare`) | The environment from a bare apply | Skips it: its checks and the gate stay pending | — | Applies it: environment reviewers are this path's control, and a shared environment has none | — | A bare apply does not complete the pull request: the gate stays pending until `shipmate apply <env>` names it |
-| `apply_mode: auto` (`bare`) | — | Applies it | — | — | Requires `review: false` on the entry. The autoplan applies it with no comment, authorized by the write access of the pusher or of whoever marked the pull request ready. Environment reviewers untouched | The comment before a pre-merge apply |
-| `split: false` (`true`) | — | Binds the bare `<env>` | Binds the bare `<env>` | Binds the bare `<env>` | Environment reviewers would stall its plans and drift sweeps too | The reviewer gate and the plan/apply OIDC subject split |
-| `needs: [<env>]` (none) | Its applies, until the earlier env-levels complete (bare apply and deploy) | Env-levels in order; a failure skips the later levels | One env-level, not ordered by `needs`; `needs` still picks which upstream cells a cell waits on | Env-levels in order; a failure skips the later levels | — | Later levels wait for every earlier one |
-| `after = [...]` (none) | A cell, until its upstream cells apply | Stack waves; a cell after a pending cell not applying in the run waits | Stack waves; a cell after a pending cell of another environment, or after a cell another pull request locks, waits | Stack waves | — | A dependent that reads its upstream's change takes two pull requests: plans do not follow `after` |
+| Key (default) | Holds back | Bare `shipmate apply` | `shipmate apply <env>` | Review | Gives up |
+| --- | --- | --- | --- | --- | --- |
+| `review: false` (`true`) | — | On `REVIEW_REQUIRED`, applies it and holds the environments under review | Authorized on `REVIEW_REQUIRED` | Approving review not required; `CHANGES_REQUESTED` still holds or refuses; an unknown or absent decision fails the run. Environment reviewers untouched. At 0 required approving reviews it changes nothing: an environment under review is then held only where a code-owner review is required | The approving review before a pre-merge apply |
+| `apply_mode: targeted` (`bare`) | The environment from a bare apply | Skips it: its checks and the gate stay pending | — | — | A bare apply does not complete the pull request: the gate stays pending until `shipmate apply <env>` names it |
+| `apply_mode: auto` (`bare`) | — | Applies it | — | Requires `review: false` on the entry. The autoplan applies it with no comment, authorized by the write access of the pusher or of whoever marked the pull request ready. Environment reviewers untouched | The comment before a pre-merge apply |
+| `split: false` (`true`) | — | Binds the bare `<env>` | Binds the bare `<env>` | Environment reviewers would stall its plans and drift sweeps too | The reviewer gate and the plan/apply OIDC subject split |
+| `needs: [<env>]` (none) | Its applies, until the earlier env-levels complete (bare apply) | Env-levels in order; a failure skips the later levels | One env-level, not ordered by `needs`; `needs` still picks which upstream cells a cell waits on | — | Later levels wait for every earlier one |
+| `after = [...]` (none) | A cell, until its upstream cells apply | Stack waves; a cell after a pending cell not applying in the run waits | Stack waves; a cell after a pending cell of another environment, or after a cell another pull request locks, waits | — | A dependent that reads its upstream's change takes two pull requests: plans do not follow `after` |
 
 On a bare apply, an environment held for review, left out as `targeted`, holding a
 waiting cell, or holding a cell another pull request locks skips the environments
@@ -217,8 +216,7 @@ cell whose stack the base changed or whose apply check is a behind record
 Sources: [`../CONTRACT.md`](../CONTRACT.md) §Comment-ops for `review` and `apply_mode`,
 §Env model for `split`, §Env apply order for `needs` and the waiting cells, §Fan-out for
 `after`'s waves. The four table keys are read from the default branch
-(§Environment table, §Env model), so a pull request cannot change its own; a deploy
-re-run reads `after` from the merged commit (§Env apply order). §"Applying chosen
+(§Environment table, §Env model), so a pull request cannot change its own. §"Applying chosen
 environments without an approving review" has the `review` setup.
 
 ## Environments
@@ -323,8 +321,8 @@ Settings → Environments → `<name>` (or the API):
   nor `prod-apply`). A bare `shipmate apply` then skips it. While
   `shipmate / gate` is a required check, it is only ever reached via the
   targeted `shipmate apply prod`, which pauses for the environment reviewer;
-  without that check, a cell left pending at merge applies post-merge, because
-  the `deploy` job holds no environment back.
+  without that check, a cell left pending at merge stays unapplied, and the
+  post-merge run refuses it.
 
 ## How `shipmate.yml` reaches the engine
 
@@ -341,8 +339,7 @@ drift file's `drift`, need `<env>-plan`, `shipmate-engine` and the App key and
 nothing else (`release` needs no `<env>-plan`). `release` runs when a pull
 request closes, merged or not, and releases the cell locks its applies took.
 `deploy` runs from the start too: on every push to the default branch it applies
-the merged pull request's cells still pending, in the `<env>-apply` of
-§Environment setup (a shared env's bare `<env>`), then dispatches `shipmate plan`
+nothing and refuses when the merge left a cell unapplied, then dispatches `shipmate plan`
 for each open pull request the push may have put behind. The other three,
 `apply`, `auto` and `unlock`, need the environments and secrets of
 §Environment setup.
@@ -570,10 +567,9 @@ a state lock reads no plan artifact and mints no App token, so it declares neith
 engine secret, and mapping a secret the callee does not declare is a load-time
 rejection with no job and no log, so `entry.yml` passes it that one secret.
 
-The `deploy` job applies, on push to the default branch, every reviewed plan
-whose apply check is still pending — so it no-ops when everything was applied
-pre-merge. The run's job path reads
-`shipmate / deploy / waves / lane <k> of <n> / L<i>-W<w> / <env> / <stack> / apply`.
+The `deploy` job, on push to the default branch, applies nothing: it refuses
+when the merge left a cell unapplied, and succeeds when everything was applied
+before the merge.
 
 ## Why the jobs name their secrets
 
@@ -742,15 +738,15 @@ Properties that fall out of the existing gate semantics:
   base and push before commenting `shipmate apply`.
 - **The post-merge deploy still runs.** GitHub performs the auto-merge as the
   user who armed it (not `GITHUB_TOKEN`), so the resulting push event triggers
-  the `deploy` job normally — which no-ops idempotently when everything was
-  applied pre-merge.
+  the `deploy` job normally — which applies nothing and succeeds when
+  everything was applied before the merge.
 - **Any merge method works.** Squash merges are fine: `deploy-detect` maps the
   merge commit back to the PR head SHA through GitHub's API, not the commit
   graph. It reads the commit→PR association (`commits/<sha>/pulls`) for
   candidates and takes the merged one whose merge commit (GraphQL
   `mergeCommit`) is the pushed commit; when none is, it takes the one among the
   100 most recently updated merged pull requests into the branch whose merge
-  commit is the pushed commit. The deploy applies nothing when two pull requests
+  commit is the pushed commit. The post-merge run refuses when two pull requests
   have the pushed commit as their merge commit, or when it cannot read their
   merge state ([`troubleshooting.md`](troubleshooting.md) §`<sha> is the merge
   commit of more than one pull request` and §`could not read which pull request

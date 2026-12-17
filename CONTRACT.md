@@ -5466,8 +5466,11 @@ verdict line, a blank line, and the footer
 where `<url>` links the run that posts the reply and `<verb>` is `apply`,
 `plan` or `post-merge`. A refusal passed to it takes precedence over every
 other input: the verdict line reads
-``🔴 failed: the post-merge run stopped; its reason:``, and the refusal follows
-in a fence before the footer (§Apply check lifecycle, After a merge). Otherwise
+``🔴 failed: the post-merge run stopped; its reason:``, the refusal follows
+in a fence, then, when it was cut, the line
+``The reason was cut at 4,000 characters; the run's annotation holds the whole of it.``,
+and the footer reads ``[post-merge run](<url>). Comment `shipmate help` for the available commands.``
+(§Apply check lifecycle, After a merge). Otherwise
 the verdict line is one of:
 
 - refused: ``🔴 refused: its review check stopped the apply run before any cell applied; the reason is in that run's log.``

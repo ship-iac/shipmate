@@ -1527,7 +1527,7 @@ Release a listed cell's lock by hand only when no new plan can release it:
      reflects what the merge meant: its resources destroyed, or kept on
      purpose.
 2. Compute the lock ref: `refs/shipmate/locks/<env>/<key>`, where `<key>` is
-   the SHA-256 of the stack path (`printf '%s' '<stack>' | sha256sum`).
+   the SHA-256 of the stack path (`printf '%s' '<stack>' | sha256sum | cut -d' ' -f1`).
 3. Read its holder: `git fetch origin <ref>`, then `oid=$(git rev-parse
    FETCH_HEAD)` and `git log -1 --format=%B "$oid"`, which prints the lock
    record; continue only when its `pr` is the merged pull request.
@@ -1822,7 +1822,7 @@ re-plan and reconcile against the provider:
    `queued`, a `shipmate apply` comment, bare or for the cell's environment,
    applies the plan the cell's pending apply check holds, which is the reviewed plan until a re-plan
    replaces it. Steps 1 and 4 decide whether a re-plan is safe to apply or
-   merge. After the merge, the merged head's check stays open (step 1). The reviewed plan was made against the state
+   merge. The reviewed plan was made against the state
    the cache restores, so OpenTofu applies it with no stale-plan refusal and
    creates a second set of what the lost apply created. Every other plan of
    this stack in this environment, on any pull request, repeats the lost apply
