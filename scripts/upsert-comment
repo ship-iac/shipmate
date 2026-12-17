@@ -48,8 +48,8 @@ Prints exactly one word and exits 0:
 
 - `updated`: a marker comment was PATCHed (only with `--update-only`).
 - `created`: the body was POSTed.
-- `skipped`: `--update-only`, no visible marker comment, and with `--head` the head unmoved;
-  nothing written.
+- `skipped`: `--update-only`, no visible marker comment, and with `--head` the head unmoved and
+  the pull request open; nothing written.
 - `moved`: the pull request's head is not `--head`; nothing written.
 - `closed`: the head is `--head` and the pull request is not open (closed or merged); nothing
   written.

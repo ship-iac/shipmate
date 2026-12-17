@@ -522,7 +522,13 @@ runs:
         # request is closed or merged. `--base`: a retargeted pull request prints `retargeted`,
         # with the live base on its last stderr line.
         moved="::notice::pull request #$PR has moved past $HEAD_SHA; its plan comment was not written"
-        closed="::notice::pull request #$PR is no longer open; this run writes no comment, apply check or gate on it"
+        closed() {
+          if [ "$HELD" = "true" ]; then
+            echo "::notice::pull request #$PR is no longer open; this run writes no comment or apply check on it, and its publish hold stays there"
+          else
+            echo "::notice::pull request #$PR is no longer open; this run writes no comment, apply check or gate on it"
+          fi
+        }
         retargeted() {
           if [ "$HELD" = "true" ]; then
             echo "::notice::pull request #$PR now targets $1, not $BASE_REF; this run writes no comment or apply check on it, and its publish hold stays there until the next plan run replaces it; if the base change's own run does not re-plan the pull request, comment shipmate plan"
@@ -549,7 +555,7 @@ runs:
           if [ "$result" = moved ]; then
             echo "$moved"
           elif [ "$result" = closed ]; then
-            echo "$closed"
+            closed
           elif [ "$result" = retargeted ]; then
             retargeted "$(tail -n 1 held.err)"
           elif [ "$result" != created ]; then
@@ -581,7 +587,7 @@ runs:
         elif [ "$result" = "moved" ]; then
           echo "$moved"
         elif [ "$result" = "closed" ]; then
-          echo "$closed"
+          closed
         elif [ "$result" = "retargeted" ]; then
           retargeted "$(tail -n 1 upsert.err)"
         elif [ "$result" = "skipped" ]; then

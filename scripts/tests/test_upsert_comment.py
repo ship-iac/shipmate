@@ -1208,18 +1208,34 @@ _CLOSED = (
     "::notice::pull request #7 is no longer open; this run writes no comment, apply check or "
     "gate on it\n"
 )
+_CLOSED_HOLD_STAYS = (
+    "::notice::pull request #7 is no longer open; this run writes no comment or apply check on "
+    "it, and its publish hold stays there\n"
+)
 
 
 @bash_only
-@pytest.mark.parametrize("mode", ["held", "post", "nothing-changed"])
-def test_summary_writes_nothing_on_a_closed_pull_request(tmp_path, mode):
-    """`result=closed` skips `Create apply checks` and `Create/refresh gate`. Mutations: drop the
-    `closed` branch from the held path -- the degraded warning; from the main path -- no
-    notice."""
-    proc, calls = _run_summary(tmp_path, mode, warned="true", env={"FAKE_STATE": "closed"})
+@pytest.mark.parametrize(
+    ("mode", "held", "stdout"),
+    [
+        pytest.param("held", "", _CLOSED, id="held"),
+        pytest.param("post", "", _CLOSED, id="post"),
+        pytest.param("nothing-changed", "", _CLOSED, id="nothing-changed"),
+        pytest.param("held", "true", _CLOSED_HOLD_STAYS, id="held-with-publish-hold"),
+        pytest.param("post", "true", _CLOSED_HOLD_STAYS, id="post-with-publish-hold"),
+    ],
+)
+def test_summary_writes_nothing_on_a_closed_pull_request(tmp_path, mode, held, stdout):
+    """`result=closed` skips `Create apply checks` and `Create/refresh gate`; a publish hold this
+    run wrote stays, and the notice says so. Mutations: drop the `closed` branch from the held
+    path -- the degraded warning; from the main path -- no notice; print the unheld text under
+    `HELD=true` -- the publish-hold rows red."""
+    proc, calls = _run_summary(
+        tmp_path, mode, warned="true", env={"FAKE_STATE": "closed", "HELD": held}
+    )
     assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
         0,
-        _CLOSED,
+        stdout,
         "",
         [_LIST, _PULLS],
     )
