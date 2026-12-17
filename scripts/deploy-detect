@@ -2,8 +2,8 @@
 """deploy.yml detect: merge commit -> PR head SHA -> the cells the merge left unapplied.
 
 The post-merge run applies nothing: cells are applied before merge, and this run reports a
-merge that left one unapplied. A green run proves no apply; it reads the apply checks once, and
-nothing it reads certifies the infrastructure.
+merge that left one unapplied. A green run does not prove the merged configuration applied: it
+reads the apply checks once, and nothing it reads certifies the infrastructure.
 
 The refusal set holds each `{stack, environment}`, deduplicated and sorted by `<stack> / <env>`,
 of:
@@ -499,7 +499,7 @@ def main():
     head, pr_number = _merged_head(repo, merge_sha, branch)
     validate_head_sha(
         head,
-        "the deploy's head SHA (the merged pull request's head from "
+        "the post-merge run's head SHA (the merged pull request's head from "
         f"commits/{merge_sha}/pulls or the merged pull requests into {branch}, else GITHUB_SHA)",
     )
     # Before any refusal past head validation, so a refused run's summary can name the merged

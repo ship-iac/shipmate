@@ -895,7 +895,7 @@ def test_main_refuses_a_malformed_merged_head_before_any_api_read(tmp_path, monk
             head="1/../../x",
         )
     assert str(exc_info.value) == (
-        "::error::the deploy's head SHA (the merged pull request's head from "
+        "::error::the post-merge run's head SHA (the merged pull request's head from "
         "commits/merge123/pulls or the merged pull requests into main, else GITHUB_SHA) must be "
         "a 40-char lowercase hex SHA (got: '1/../../x')"
     )
@@ -1373,10 +1373,10 @@ def test_a_deploy_reads_the_tag_metadata_once(tmp_path, monkeypatch):
 
 
 def test_the_earliest_refusal_still_writes_the_head_sha(tmp_path, monkeypatch):
-    """The summary writes the gate's failure on the head, and releases the pull request's locks,
-    only if detect named them. Mutation: move the `head_sha` write to just before
-    `refuse_stranded_checks` -- the file holds only `push`. Mutation: drop `pr_number` from
-    it."""
+    """The summary replies on the merged pull request and releases its locks only if detect
+    named its head and number (`head_sha`, `pr_number`). Mutation: move the `head_sha` write
+    to just before `refuse_stranded_checks` -- the file holds only `push`. Mutation: drop
+    `pr_number` from it."""
     with pytest.raises(SystemExit) as exc:
         _run_main(
             tmp_path,
@@ -1420,8 +1420,8 @@ _REMEDY = (
 def test_main_refuses_a_pending_apply_check_on_an_unmanaged_stack(tmp_path, monkeypatch):
     """A pull request changed `stacks/gone`, which lost its `env/*` tags on the default branch
     before this merge: the scan builds it no cell, so its pending reviewed apply check would
-    stay pending with nothing applied. The completed check on the same stack is not named, and
-    the managed stack's pending check is not either.
+    stay pending with nothing applied. The completed check on the same stack is not named; the
+    managed stack's open check is not named as stranded, but as another unapplied cell.
 
     Mutation: drop the `refuse_stranded_checks` call from `main` -- the unapplied text, red.
     Mutation: drop the not-applied-either sentence -- the `stacks/app` cell goes unnamed."""
@@ -2745,8 +2745,9 @@ def test_every_refusal_of_a_mapped_merge_writes_refusal_and_pr_number(
     """Through `run_annotated(main, refusal_output=True)`, each refusal after the mapping leaves
     the pull request number and the whole first error for the reply, and no success output.
 
-    Mutation: drop `refusal_output=True` and write `refusal` inside `refuse_unapplied` alone --
-    every other case red.
+    Mutation: drop `refusal_output=True` from the harness's `run_annotated` call and write
+    `refusal` inside `refuse_unapplied` alone -- every other case red. The script's own entry
+    point is pinned by `test_scripts_print_annotated.BLOCKS`.
     Mutation: write `pr_number` after the check listing -- the listing case red."""
     with pytest.raises(SystemExit) as exc:
         _run_main(tmp_path, monkeypatch, annotated=True, **kw)
