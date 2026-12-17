@@ -116,7 +116,8 @@ _RD_STEP = {
             '  echo "unbound=true" >> "$GITHUB_OUTPUT"',
             (
                 '  refuse "Pull request #$PR_NUMBER is $state, not OPEN; nothing applies. '
-                "A merged pull request's plans apply through the merge deploy.\""
+                "A merged pull request's plans no longer apply: follow docs/troubleshooting.md "
+                'section post-merge refused: not applied before this merge."'
             ),
             "fi",
             'if [[ "$draft" != false ]]; then',
@@ -405,14 +406,15 @@ def test_a_bare_null_pull_request_refuses(tmp_path):
 @_needs_jq
 @pytest.mark.parametrize("state", ["CLOSED", "MERGED"])
 def test_a_pull_request_that_is_not_open_refuses(tmp_path, state):
-    """A pull request merged between the comment and the dispatch is the deploy's to apply.
+    """A pull request merged between the comment and the dispatch applies nothing.
 
     Writes `unbound`, so `outcome` posts no reply for it.
 
     Mutations: delete the `"$state" != OPEN` check; drop its `unbound=true` write."""
     said = (
         f"Pull request #7 is {state}, not OPEN; nothing applies. A merged pull "
-        "request's plans apply through the merge deploy."
+        "request's plans no longer apply: follow docs/troubleshooting.md section "
+        "post-merge refused: not applied before this merge."
     )
     assert _run_rd(tmp_path, {**_OPEN, "state": state}) == (
         1,
