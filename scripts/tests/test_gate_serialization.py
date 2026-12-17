@@ -1,7 +1,7 @@
 """The gate-writing jobs queue per head, and a cancelled plan summary leaves a hold.
 
 Threat model: accidental interleaving of engine jobs on one head -- a pre-merge apply's gate
-refresh, a same-head re-plan's summary, a summary re-run, a post-merge deploy. Each `summary` job
+refresh, a same-head re-plan's summary, a summary re-run. Each `summary` job
 runs in the group `shipmate-gate-<head sha>` with `cancel-in-progress: false` and `queue: max`: a
 job-level group in a called workflow is shared across runs and across called workflows, up to 100
 arrivals wait in it, and an arrival at a full queue is cancelled. GitHub rejects `queue: max`
@@ -32,11 +32,6 @@ EXPECTED = {
     },
     "apply-run.yml": {
         "group": "shipmate-gate-${{ inputs.ref || github.run_id }}",
-        "cancel-in-progress": False,
-        "queue": "max",
-    },
-    "deploy.yml": {
-        "group": "shipmate-gate-${{ needs.detect.outputs.head_sha || github.run_id }}",
         "cancel-in-progress": False,
         "queue": "max",
     },

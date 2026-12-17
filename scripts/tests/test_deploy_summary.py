@@ -1,41 +1,23 @@
-"""deploy.yml's `summary` job writes the post-merge gate through `actions/gate-refresh`.
+"""deploy.yml, the post-merge run, starts no apply job and writes no gate.
 
-The verdict over the job results and the apply checks `detect` bound is `gate-status deploy`,
-whose cases live in `test_gate_status.py`. This guard pins the wiring that feeds it: a dropped
-`mode` turns the step into a refusal, and a `waves-result` that joins every job result, or a
-dropped `deploy-count`, writes a verdict over the wrong input.
+Threat model: an accidental regression in this reviewed, SHA-pinned file that restores an apply
+(a `waves` call, an `id-token` grant) or a gate write (the `gate-refresh` step, the
+`shipmate-gate-` group). The jobs, `detect`'s grant, `summary` and `replan` are each compared
+whole against a hand-written constant.
 """
 
 from _loader import ENGINE_ENVIRONMENT, workflow_jobs
 
-#: The whole job, hand-written: a value read back from the workflow passes whatever it says.
+#: The whole `summary` job, hand-written: a value read back from the workflow passes whatever it
+#: says.
 EXPECTED_SUMMARY = {
-    "needs": ["detect", "waves"],
+    "needs": ["detect"],
     "if": "always()",
     "runs-on": "ubuntu-slim",
     "timeout-minutes": 15,
-    "concurrency": {
-        "group": "shipmate-gate-${{ needs.detect.outputs.head_sha || github.run_id }}",
-        "cancel-in-progress": False,
-        "queue": "max",
-    },
     "environment": ENGINE_ENVIRONMENT,
     "permissions": {},
     "steps": [
-        {
-            "name": "Complete gate on the merged PR head SHA",
-            "uses": "$/actions/gate-refresh",
-            "with": {
-                "head-sha": "${{ needs.detect.outputs.head_sha }}",
-                "app-id": "${{ vars.SHIPMATE_APP_ID }}",
-                "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
-                "mode": "deploy",
-                "detect-result": "${{ needs.detect.result }}",
-                "waves-result": "${{ needs.waves.result }}",
-                "deploy-expected": "${{ needs.detect.outputs.expected }}",
-                "deploy-count": "${{ needs.detect.outputs.expected_count }}",
-            },
-        },
         {
             "name": "Release the merged pull request's cell locks",
             "if": "${{ !cancelled() && needs.detect.outputs.pr_number != '' }}",
@@ -44,7 +26,6 @@ EXPECTED_SUMMARY = {
                 "pr-number": "${{ needs.detect.outputs.pr_number }}",
                 "head-sha": "${{ needs.detect.outputs.head_sha }}",
                 "merged": "true",
-                "release-pending": "${{ needs.detect.outputs.refused_locked == 'true' }}",
                 "app-id": "${{ vars.SHIPMATE_APP_ID }}",
                 "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
             },
@@ -75,11 +56,25 @@ EXPECTED_REPLAN = {
 }
 
 
-def test_the_deploy_gate_step_hands_gate_refresh_every_result():
-    """Mutations: drop `mode`, `detect-result` or `deploy-count`; pass
-    `join(needs.*.result, ',')` as `waves-result`; add back a mint step;
-    `head_sha` -> `head-sha`; drop `queue: max`."""
+def test_the_post_merge_run_runs_no_waves():
+    """Mutation: restore the `waves` job."""
+    assert list(workflow_jobs("deploy.yml")) == ["detect", "warm", "summary", "replan"]
+
+
+def test_the_summary_writes_no_gate():
+    """Mutations: restore the `gate-refresh` step; restore the `shipmate-gate-` concurrency
+    group."""
     assert workflow_jobs("deploy.yml")["summary"] == EXPECTED_SUMMARY
+
+
+def test_the_detect_job_grants_exactly_this():
+    """Mutations: drop `checks: read`; add `checks: write`."""
+    assert workflow_jobs("deploy.yml")["detect"]["permissions"] == {
+        "contents": "read",
+        "checks": "read",
+        "actions": "read",
+        "pull-requests": "read",
+    }
 
 
 def test_the_re_plan_job_never_fails_the_deploy_and_grants_nothing():

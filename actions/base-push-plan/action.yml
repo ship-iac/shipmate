@@ -46,8 +46,8 @@ runs:
       run: |
         set -euo pipefail
         # 10 minutes, selection included: this display-only work holds `entry.yml`'s `deploy-main`
-        # concurrency group, and a longer hold makes a second merge drop a pending deploy more
-        # likely. It bounds when a dispatch may begin, not the step.
+        # concurrency group, and a longer hold delays the next merge's post-merge run, which waits
+        # in the queue. It bounds when a dispatch may begin, not the step.
         budget=600
         start=$(date +%s)
         # Display-only: every failure warns and the step exits 0. A failed dispatch continues to

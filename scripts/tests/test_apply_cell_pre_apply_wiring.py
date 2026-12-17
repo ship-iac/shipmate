@@ -192,14 +192,12 @@ def test_apply_cell_hands_the_refusal_to_the_cell_summary():
 
 def test_every_stage_call_grants_what_the_cell_requests():
     """A reusable workflow cannot exceed its caller's permissions, so a call missing one the
-    cell requests fails at load. The `waves` calls' `with:` blocks, the deploy's passing the
-    merged pull request with `deploy` true among them, are pinned whole by
+    cell requests fails at load. The `waves` call's `with:` block is pinned whole by
     `test_no_stage_call_passes_a_cap`. Mutation: drop `pull-requests: read` from
-    `apply-run.yml`'s, then `deploy.yml`'s, `waves` permissions; from `waves.yml`'s `lane`; from
-    `lane.yml`'s `stage`."""
+    `apply-run.yml`'s `waves` permissions; from `waves.yml`'s `lane`; from `lane.yml`'s
+    `stage`."""
     calls = [
         ("apply-run.yml", "waves"),
-        ("deploy.yml", "waves"),
         ("waves.yml", "lane"),
         ("lane.yml", "stage"),
     ]

@@ -6,9 +6,8 @@ every caller of `lane.yml` and `waves.yml` above it, must grant at least that, a
 route everything its callee's jobs request. Otherwise GitHub fails the run at
 workflow-resolution time, and every run that route reaches breaks before a single job runs.
 
-The ceiling of the apply path is the grant `entry.yml` gives its `apply`, `auto` and `deploy` jobs,
-narrower than the consumer's one `shipmate` job grants: a hop that requests more start-fails
-every apply.
+The ceiling of the apply path is the grant `entry.yml` gives its `apply` and `auto` jobs, narrower
+than the consumer's one `shipmate` job grants: a hop that requests more start-fails every apply.
 
 Source-derived, not a hardcoded list of caller sites. Per callee, it reads the union of every
 job's `permissions:` inside it and checks it against each caller found by scanning
@@ -84,7 +83,7 @@ EXPECTED_CALLERS = {
     "apply.yml": {("entry.yml", "apply"), ("entry.yml", "auto")},
     "unlock.yml": {("entry.yml", "unlock")},
     "apply-run.yml": {("apply.yml", "run")},
-    "waves.yml": {("apply-run.yml", "waves"), ("deploy.yml", "waves")},
+    "waves.yml": {("apply-run.yml", "waves")},
     "lane.yml": {("waves.yml", "lane")},
     "stage.yml": {("lane.yml", "stage")},
     "cell.yml": {("stage.yml", "cell")},
@@ -95,7 +94,7 @@ EXPECTED_CALLERS = {
 def test_each_callee_has_exactly_its_callers(callee):
     """Otherwise test_every_caller_grants_at_least_the_callees_permission_union would pass
     vacuously over an empty list. Mutations: point `apply.yml`'s `run` at `./.github/workflows/
-    apply-run.yaml` -- red; point `deploy.yml`'s `waves` at `./.github/workflows/waves.yaml`."""
+    apply-run.yaml` -- red; point `deploy.yml` back at `waves.yml`."""
     got = {(wf, job_id) for wf, job_id, _ in _callers(callee)}
     assert got == EXPECTED_CALLERS[callee], f"{callee} callers are {sorted(got)}"
 
@@ -121,7 +120,7 @@ def test_every_caller_grants_at_least_the_callees_permission_union(callee):
             )
 
 
-#: `entry.yml`'s grant on every job that calls `apply.yml` or `deploy.yml`, hand-written: not the
+#: `entry.yml`'s grant on every job that calls `apply.yml`, hand-written: not the
 #: consumer's wider block, so an apply-path job asking `pull-requests: write` stays red.
 GRANT = {
     "contents": "read",
@@ -135,10 +134,8 @@ GRANT = {
 HOPS = [
     ("entry.yml", "apply"),
     ("entry.yml", "auto"),
-    ("entry.yml", "deploy"),
     ("apply.yml", "run"),
     ("apply-run.yml", "waves"),
-    ("deploy.yml", "waves"),
     ("waves.yml", "lane"),
     ("lane.yml", "stage"),
     ("stage.yml", "cell"),
@@ -146,11 +143,10 @@ HOPS = [
 
 
 def _entry_apply_calls():
-    """(job id, callee, permissions) per `entry.yml` job that calls `apply.yml` or
-    `deploy.yml`."""
+    """(job id, callee, permissions) per `entry.yml` job that calls `apply.yml`."""
     for name, job in workflow_yaml("entry.yml")["jobs"].items():
         callee = job["uses"].removeprefix("./.github/workflows/")
-        if callee in ("apply.yml", "deploy.yml"):
+        if callee == "apply.yml":
             yield name, callee, job.get("permissions")
 
 
@@ -159,7 +155,6 @@ def test_the_entry_apply_path_grant_is_exactly_this():
     assert sorted(_entry_apply_calls()) == [
         ("apply", "apply.yml", GRANT),
         ("auto", "apply.yml", GRANT),
-        ("deploy", "deploy.yml", GRANT),
     ]
 
 
@@ -172,7 +167,7 @@ def test_every_hop_grants_exactly_the_apply_path_grant():
 
 @pytest.mark.parametrize(
     "workflow",
-    ["apply.yml", "apply-run.yml", "deploy.yml", "waves.yml", "lane.yml", "stage.yml", "cell.yml"],
+    ["apply.yml", "apply-run.yml", "waves.yml", "lane.yml", "stage.yml", "cell.yml"],
 )
 def test_no_job_on_the_apply_path_requests_more_than_the_apply_path_grant(workflow):
     """Mutations: `checks: write` on `stage.yml`'s `entry`; `issues: read` on `lane.yml`'s

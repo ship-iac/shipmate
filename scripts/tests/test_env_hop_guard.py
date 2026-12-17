@@ -27,7 +27,6 @@ _BRACKET = re.compile(r"\[\s*(['\"])([\w-]+)\1\s*\]")
 #: Job-level calls that carry rows between jobs; none reaches a step's environment.
 FULL_ROW_READS = {
     ("apply-run.yml", "waves", "job", "with.levels"): "${{ needs.detect.outputs.levels }}",
-    ("deploy.yml", "waves", "job", "with.levels"): "${{ needs.detect.outputs.levels }}",
     ("waves.yml", "lane", "job", "with.levels"): "${{ inputs.levels }}",
     ("lane.yml", "stage", "job", "with.level_waves"): (
         "${{ fromJSON(inputs.levels)[matrix.level] }}"

@@ -108,22 +108,17 @@ _APPLY_DETECT_OUTPUTS = {
     "decision": "${{ steps.pr.outputs.decision }}",
 }
 
-#: The whole `outputs:` of `deploy.yml`'s `detect`. `tools` is the version pair every stage's
-#: cells install; dropped, each cell's `versions` reads '' and refuses.
+#: The whole `outputs:` of `deploy.yml`'s `detect`. `tools` is the version pair the `warm` rows
+#: install; dropped, each row's `versions` reads '' and refuses.
 _DEPLOY_DETECT_OUTPUTS = {
-    "levels": "${{ steps.d.outputs.levels }}",
-    "projections": "${{ steps.d.outputs.projections }}",
-    "lanes": "${{ steps.d.outputs.lanes }}",
-    "empty": "${{ steps.d.outputs.empty }}",
     "head_sha": "${{ steps.d.outputs.head_sha }}",
     "pr_number": "${{ steps.d.outputs.pr_number }}",
-    "refused_locked": "${{ steps.d.outputs.refused_locked }}",
+    "refusal": "${{ steps.d.outputs.refusal }}",
+    "refusal_cut": "${{ steps.d.outputs.refusal_cut }}",
     "tools": "${{ steps.setup.outputs.tools }}",
     "warm": "${{ steps.d.outputs.warm }}",
     "max_parallel": "${{ steps.d.outputs.max_parallel }}",
     "push": "${{ steps.d.outputs.push }}",
-    "expected": "${{ steps.d.outputs.expected }}",
-    "expected_count": "${{ steps.d.outputs.expected_count }}",
 }
 
 #: Every (workflow, job, step) that carries `toJSON(vars)`: five detect steps, four cell steps,
@@ -244,10 +239,8 @@ def test_the_apply_detect_job_outputs_exactly_these_expressions():
 
 
 def test_the_deploy_detect_job_outputs_exactly_these_expressions():
-    """Mutations: delete `tools`, so every cell refuses; read it from `steps.d`; delete `lanes`,
-    so `waves` dies at fromJSON; delete
-    `push`, so `replan` re-plans no open pull request; delete `empty`, so `waves` runs over no
-    stage and dies at fromJSON."""
+    """Mutations: delete `refusal`, so the reply names no cell; delete `refusal_cut`, so a cut
+    refusal reads whole."""
     assert workflow_yaml("deploy.yml")["jobs"]["detect"]["outputs"] == _DEPLOY_DETECT_OUTPUTS
 
 
