@@ -1,8 +1,9 @@
 """Guards what the workflows and actions hand the detect scripts.
 
-- Each apply-side detect action hands its script exactly the names it reads. The whole `env:`
-  block against a hand-written constant, so a renamed or dropped binding cannot hide behind a
-  present input. `build-matrix`'s block is pinned by
+- Each apply-side detect action hands its script exactly the names it reads. The whole script
+  step against a hand-written constant, its `id` beside its `env:` and `run:`, so a renamed or
+  dropped binding cannot hide behind a present input, and a renamed step id cannot empty the
+  action's `steps.<id>.outputs` reads. `build-matrix`'s block is pinned by
   `test_build_matrix.py::test_build_matrix_action_hands_the_script_the_names_it_reads`.
 - Every detect action, `comment-ops` and `summary` declares `github-vars`, and every detect call
   site passes it `toJSON(vars)`, so `env-config` can resolve a `{vars: NAME}` reference in
@@ -141,29 +142,42 @@ _VARS_HOLDERS = {
 }
 
 
+#: Each detect script step but its `env:`, whose `id` the action's outputs read. `apply-detect`'s
+#: script routes an empty environment to the bare form itself; test_apply_detect's route test
+#: pins that.
+_SCRIPT_STEP = {
+    "apply-detect": {
+        "name": "Detect",
+        "id": "d",
+        "shell": "bash",
+        "run": 'exec python3 "$GITHUB_ACTION_PATH/../../scripts/apply-detect"',
+    },
+    "deploy-detect": {
+        "name": "Detect cells the merge left unapplied",
+        "id": "detect",
+        "shell": "bash",
+        "run": 'python3 "$GITHUB_ACTION_PATH/../../scripts/deploy-detect"',
+    },
+    "unlock-detect": {
+        "name": "Detect",
+        "id": "d",
+        "shell": "bash",
+        "run": 'exec python3 "$GITHUB_ACTION_PATH/../../scripts/unlock-detect"',
+    },
+}
+
+
 @pytest.mark.parametrize("action", sorted(_SCRIPT_ENV))
 def test_every_apply_side_detect_action_hands_its_script_exactly_these_names(action):
     """Mutation: delete `SHIPMATE_REVIEW_DECISION` from `apply-detect`'s script step.
     Mutation: delete `SHIPMATE_PR_NUMBER` from it. Mutation: delete `SHIPMATE_AUTO` from it.
-    Mutation: read `SHIPMATE_REPORT_PATH` from anything but the `report-path` input."""
+    Mutation: read `SHIPMATE_REPORT_PATH` from anything but the `report-path` input.
+    Mutation: rename `deploy-detect`'s script step id `detect` to `d`, so its outputs read ''.
+    Mutation: restore the `if [ -z "$SHIPMATE_ENV" ]` branch to `apply-detect`'s `run:`."""
     doc = action_yaml(action)
     steps = [s for s in doc["runs"]["steps"] if "/../../scripts/" in str(s.get("run", ""))]
     assert len(steps) == 1, f"{action}: expected one script step, got {len(steps)}"
-    assert steps[0]["env"] == _SCRIPT_ENV[action]
-
-
-#: The whole `run:` of `apply-detect`'s script step. The script routes an empty environment
-#: to the bare form itself; test_apply_detect's route test pins that.
-_APPLY_DETECT_RUN = 'exec python3 "$GITHUB_ACTION_PATH/../../scripts/apply-detect"'
-
-
-def _script_step(action):
-    return next(s for s in action_yaml(action)["runs"]["steps"] if s.get("id") == "d")
-
-
-def test_the_apply_detect_step_runs_exactly_this_script():
-    """Mutation: restore the `if [ -z "$SHIPMATE_ENV" ]` branch to a second script."""
-    assert _script_step("apply-detect")["run"] == _APPLY_DETECT_RUN
+    assert steps[0] == {**_SCRIPT_STEP[action], "env": _SCRIPT_ENV[action]}
 
 
 @pytest.mark.parametrize("action", _TABLE_READERS)
