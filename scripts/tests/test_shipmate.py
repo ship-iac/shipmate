@@ -1313,6 +1313,24 @@ def test_run_annotated_cuts_the_refusal_output_at_the_reason_cap(monkeypatch, tm
 
 
 @pytest.mark.parametrize(
+    ("length", "logged"),
+    [(4000, ""), (4001, "whole refusal: " + "x" * 3999 + " y\n")],
+    ids=["at the cap", "one past"],
+)
+def test_a_cut_refusal_is_logged_whole_on_one_plain_line_first(
+    monkeypatch, tmp_path, capsys, length, logged
+):
+    """The runner cuts an `::error::` line at 4,096 UTF-16 units in the log too, so a refusal past
+    `REASON_CAP` is printed whole once, on one line that is no workflow command, before its
+    annotation; one at the cap is not. Mutations: drop the plain print -- the second, red; print
+    the reason with its line ends -- the second, red; print it after the annotation -- red."""
+    main = _raising("::error::" + "x" * (length - 2) + "\n y")
+    _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)
+    annotation = "::error::" + "x" * (length - 2) + "%0A y\n"
+    assert capsys.readouterr().err == logged + annotation
+
+
+@pytest.mark.parametrize(
     ("length", "written"),
     [
         (4000, b"refusal=" + b"x" * 4000 + b"\n"),

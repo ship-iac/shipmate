@@ -477,7 +477,7 @@ step `Acquire the cell locks`); the texts are the same from either. A lock step 
 left a cell lock adds each lock left and the remedy after it.
 A post-merge run's `detect` refusal is also replied on the merged pull request,
 in a fence under `🔴 failed` (cut at 4,000 characters with a line saying so; the
-`detect` step's log holds the whole text); a direct push or an unmapped merge replies nowhere.
+`detect` step's log holds the whole text on its `whole refusal:` line); a direct push or an unmapped merge replies nowhere.
 
 ### `Saved plan is stale`, or `does not match the reviewed plan's fingerprint`
 
