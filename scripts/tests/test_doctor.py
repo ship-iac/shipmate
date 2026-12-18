@@ -937,6 +937,40 @@ def test_another_403_on_the_rules_read_still_degrades_and_logs_the_body(monkeypa
     ]
 
 
+#: The rules read's failure as `_branch_rules` re-raises it for the synthetic 403 stderr.
+_RULES_FAILURE_403 = (
+    f"::error::command failed (1): gh api {_RULES_PATH}\n"
+    "gh: Resource not accessible by integration (HTTP 403)"
+)
+
+
+def test_a_json_escaped_surrogate_is_logged_escaped_and_the_failure_kept(monkeypatch, capsys):
+    """A synthetic body whose `message` is the JSON escape of a lone surrogate: valid UTF-8 on the
+    wire, unencodable once decoded. Mutation: `ensure_ascii=False` in `_logged_body` -> red (the
+    surrogate reaches stderr, the write fails and nothing is logged)."""
+    stderr = b"gh: Resource not accessible by integration (HTTP 403)\n"
+    _route_rules_read(monkeypatch, (1, b'{"message":"\\ud800","status":"403"}', stderr), {})
+    with pytest.raises(SystemExit) as exc:
+        doctor._branch_rules(_ctx())
+    assert str(exc.value) == _RULES_FAILURE_403
+    assert capsys.readouterr().err == 'rules read body: {"message":"\\ud800","status":"403"}\n'
+
+
+def test_a_failing_body_log_keeps_the_rules_read_failure(monkeypatch):
+    """Mutation: drop the `contextlib.suppress` around the body log -> the log's OSError
+    replaces the read's SystemExit."""
+    stderr = b"gh: Resource not accessible by integration (HTTP 403)\n"
+    _route_rules_read(monkeypatch, (1, _OTHER_403_BODY.encode(), stderr), {})
+
+    def broken(e, label=""):
+        raise OSError("stderr closed")
+
+    monkeypatch.setattr(doctor.ec, "log_failure", broken)
+    with pytest.raises(SystemExit) as exc:
+        doctor._branch_rules(_ctx())
+    assert str(exc.value) == _RULES_FAILURE_403
+
+
 @pytest.mark.parametrize(
     "body",
     [b"not json", b'["message"]', b'{"errors":["detail"]}'],

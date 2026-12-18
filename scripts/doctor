@@ -224,8 +224,10 @@ def _branch_rules(ctx):
     except SystemExit as e:
         if no_rulesets_on_plan(e):
             return _NO_RULESETS
-        if fresh and (shown := _logged_body(getattr(e, "body", ""))):
-            ec.log_failure(SystemExit(shown), "rules read body")
+        # The log only helps diagnose; a failure in it must not replace the read's failure.
+        with contextlib.suppress(Exception):
+            if fresh and (shown := _logged_body(getattr(e, "body", ""))):
+                ec.log_failure(SystemExit(shown), "rules read body")
         raise
 
 
@@ -234,8 +236,9 @@ _LOGGED_BODY_FIELDS = ("message", "status", "documentation_url")
 
 
 def _logged_body(body):
-    """`body`'s `_LOGGED_BODY_FIELDS`, in body order, as compact JSON; "" unless `body` is a JSON
-    object holding at least one of them."""
+    """`body`'s `_LOGGED_BODY_FIELDS`, in body order, as compact ASCII-escaped JSON; "" unless
+    `body` is a JSON object holding at least one of them. ASCII keeps a JSON-escaped lone
+    surrogate (`\\ud800`) escaped, which a UTF-8 stderr cannot encode."""
     try:
         parsed = json.loads(body)
     except (ValueError, RecursionError):
@@ -243,7 +246,7 @@ def _logged_body(body):
     if not isinstance(parsed, dict):
         return ""
     kept = {k: v for k, v in parsed.items() if k in _LOGGED_BODY_FIELDS}
-    return json.dumps(kept, separators=(",", ":"), ensure_ascii=False) if kept else ""
+    return json.dumps(kept, separators=(",", ":")) if kept else ""
 
 
 def _gate_rule_warnings(ctx):

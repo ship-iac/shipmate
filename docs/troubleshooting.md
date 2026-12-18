@@ -20,10 +20,11 @@ combining fourteen live probes.
   to the shipmate App, or is not strict. On a plan without rulesets (a private
   repository on GitHub Free) it is one notice that merge enforcement is
   unavailable on this plan, and the review-rule probe reports nothing. When the
-  rules read fails with any other answer and GitHub returned a body of at most
-  4,096 bytes, the step log holds a `rules read body:` line with that answer's
-  `message`, `status` and `documentation_url` fields, those present, once per
-  run. An answer that is not a JSON object, or holds none of them, logs no line.
+  rules read fails with any other answer, the step log holds one
+  `rules read body:` line per run only if GitHub returned a body of valid UTF-8
+  of at most 4,096 bytes that is a JSON object holding at least one of
+  `message`, `status` and `documentation_url`. The line holds those of the three
+  that are present, as ASCII-escaped JSON.
 - **Whether the default branch's `pull_request` rule requires code-owner review
   (`hardening.md` #3–5).** An approval count alone is not reported as sufficient,
   because the shipmate App can submit an approving review. Only a CODEOWNERS
@@ -239,10 +240,10 @@ an API error, and always exits 0, so a probe failure never fails the plan run.
 One such failure is the App token lacking read access to `rules/branches` or
 `environments` — both token mints that drive doctor also request Actions read,
 which the environment reads need on some configurations. One endpoint failure
-can name more than one probe: a `rules/branches` failure degrades both the
-gate-rule and the review-rule probe, because the two report from one shared
-read independently, so neither is silenced by the other's failure. GitHub's answer for a
-plan without rulesets is the exception: it is one notice and degrades neither.
+can name more than one probe: the gate-rule and the review-rule probe report
+from the same shared `rules/branches` read, so one failure of that read
+degrades both. GitHub's answer for a plan without rulesets is the exception: it
+is one notice and degrades neither.
 The drift-file probe's "could not verify" finding is a note, because its worst
 finding is a note.
 
