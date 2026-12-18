@@ -17,7 +17,7 @@ identity is derived automatically from the App name once it's registered, so
 an App named `shipmate-acme` comments as `shipmate-acme[bot]`.
 
 This is a runbook, not a tutorial: run the commands in order. Steps 1–4 are
-once per GitHub org: register the App and install it, selecting the repositories
+once per owning organization or personal account: register the App and install it, selecting the repositories
 it may act on. Steps 5–6 onboard one repository, and are written for the
 repository you are setting up now. `scripts/onboard` performs both, plus the rest
 of that repository's setup. Onboarding several at once is that script in a
@@ -29,8 +29,8 @@ loop — see the appendix.
   account (`gh auth status`).
 - HTTPS to `api.github.com`: the manifest conversion is a plain POST through the environment's
   proxy (`HTTPS_PROXY`) and Python's CA store, not `gh`'s host or CA settings.
-- Admin rights on the org that will own the App or, for a repository of a personal account, as
-  that account.
+- Admin rights on the org that will own the App; for a repository of a personal account, sign in
+  as that account.
 - This repo checked out locally (`app/manifest.json` is read by the steps below).
 
 ## 1. Register the App
@@ -41,8 +41,8 @@ does the whole leg:
 
 ```bash
 python scripts/register-app \
-  --name shipmate-<your-org> \
-  --repo <your-org>/<your-repo> \
+  --name shipmate-<owner> \
+  --repo <owner>/<your-repo> \
   --out shipmate-app.private-key.pem
 ```
 
@@ -71,7 +71,7 @@ and `--name` overrides it. Later sections' App-settings URLs
 accordingly.
 
 The knock-on is already handled: the bot identity is derived from the App name,
-so a renamed App comments as `shipmate-<your-org>[bot]` rather than
+so a renamed App comments as `shipmate-<owner>[bot]` rather than
 `shipmate[bot]`, and no lookup names a hardcoded login. Among them: the plan
 and doctor comments are looked up by their marker plus a `Bot` comment author,
 and the gate read takes the App's slug from its token mint, reads the bot user
@@ -120,10 +120,10 @@ installations page: App settings (`.../settings/apps/shipmate`) → Display
 information → Upload a logo. Purely cosmetic — everything above works
 without it.
 
-## 4. Install the App in your organization
+## 4. Install the App
 
-Registration and installation are separate. One installation per organization
-covers every repository that runs shipmate's comment-ops and dispatch:
+Registration and installation are separate. One installation per organization or
+personal account covers every repository that runs shipmate's comment-ops and dispatch:
 
 ```
 https://github.com/organizations/<org>/settings/apps/shipmate/installations
@@ -323,8 +323,8 @@ as above, and step 5 runs in every consumer repository.
 - No webhook events (`default_events: []`, `hook_attributes.active: false`) —
   comment-ops is triggered by `on: issue_comment` in the consumer repo's own
   workflow, not by the App receiving a webhook.
-- Not public (`public: false`) — this App is installed only on repos your org
-  controls.
+- Not public (`public: false`) — this App is installed only on repos the owning
+  account controls.
 
 ## Re-approve after permission changes
 
