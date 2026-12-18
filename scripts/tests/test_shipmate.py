@@ -416,10 +416,9 @@ def test_a_body_with_an_invalid_utf8_byte_is_not_kept(monkeypatch):
     lenient decode still parses and matches. Mutation: decode with `"replace"` -> a body is kept
     and the failure is classified as the plan answer."""
     rc, out, err = _captured("rules")
-    assert b"docs.github.com" in out
-    failure = _failure(
-        monkeypatch, (rc, out.replace(b"docs.github.com", b"docs.github\xffcom"), err)
-    )
+    mangled = out.replace(b"docs.github.com", b"docs.github\xffcom", 1)
+    assert mangled != out
+    failure = _failure(monkeypatch, (rc, mangled, err))
     assert not hasattr(failure, "body")
     assert str(failure) == RULES_FAILURE
     assert no_rulesets_on_plan(failure) is False
