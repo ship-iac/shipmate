@@ -24,7 +24,6 @@ from _shipmate import (
     command_data,
     command_property,
     create_retried,
-    deploy_lock_remedy,
     event_action,
     event_payload,
     evict_release,
@@ -1485,25 +1484,10 @@ def test_the_go_transport_errors_are_transient(stderr, transient):
     assert is_transient(exc) is transient
 
 
-def test_the_lock_remedy_has_one_eviction_sentence_per_environment_in_order():
-    """Mutations: iterate `by_env.items()` unsorted -- prod comes first; name every environment's
-    holders in each run wait -- red."""
-    assert deploy_lock_remedy([(9, "prod"), (7, "dev")], "these stacks") == (
-        "Open a pull request that changes these stacks. Comment `shipmate unlock dev --evict` on "
-        "it to release the locks #7 holds; applying it after that may overwrite what #7 applied "
-        "to dev. The eviction releases only locks on the new pull request's pending cells in dev, "
-        "any holder's, so wait for any holder still open to merge or close, and for the apply, "
-        "auto and deploy runs of #7 to end, first. Comment `shipmate unlock prod --evict` on it "
-        "to release the locks #9 holds; applying it after that may overwrite what #9 applied to "
-        "prod. The eviction releases only locks on the new pull request's pending cells in prod, "
-        "any holder's, so wait for any holder still open to merge or close, and for the apply, "
-        "auto and deploy runs of #9 to end, first. Then apply it"
-    )
-
-
 def test_known_holders_names_the_known_ones_ascending_and_evict_release_appends_the_unknown():
-    """`evict_release` and both run waits name holders through `known_holders`. Mutations: drop
-    its `sorted` -- red; keep the unknown holder (`if h is not None` dropped) -- red."""
+    """`evict_release` and the summary comment's run wait name holders through
+    `known_holders`. Mutations: drop its `sorted` -- red; keep the unknown holder (`if h is not
+    None` dropped) -- red."""
     assert known_holders([12, None, 5, 12]) == ["#5", "#12"]
     assert evict_release([12, None, 5], "dev", "it") == (
         "release the locks #5, #12 and an unknown holder hold; applying it after that may "

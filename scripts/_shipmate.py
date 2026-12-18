@@ -813,6 +813,9 @@ def known_holders(holders):
     return [lock_who(h) for h in sorted(h for h in set(holders) if h is not None)]
 
 
+# Threat model: the refusal never offers eviction without its consequence. Eviction is
+# environment-wide and the holder's state is unread, so no sentence branches on it; the order
+# of recovery steps lives in docs/troubleshooting.md.
 def evict_release(holders, env_name: str, subject: str) -> str:
     """`release the locks <who> hold(s); applying <subject> after that may overwrite what <who>
     applied to <env_name>`, naming `holders` known ascending, then an unknown one (None)."""
@@ -825,35 +828,6 @@ def evict_release(holders, env_name: str, subject: str) -> str:
         f"release the locks {who} {hold}; applying {subject} after that may overwrite what "
         f"{applied} applied to {env_name}"
     )
-
-
-# Threat model: the refusal never offers eviction without its consequence. Eviction is
-# environment-wide and the holder's state is unread, so no sentence branches on it; the order
-# of recovery steps lives in docs/troubleshooting.md.
-def deploy_lock_remedy(holders, stacks: str) -> str:
-    """What frees the cell locks `holders`, `(holder, env)` pairs (holder None: unknown), that
-    refuse a merge deploy, with no final period: a new pull request changing `stacks`, one
-    eviction sentence per environment (`evict_release`), each naming the wait for its known
-    holders' apply, auto and deploy runs (`known_holders`), then its apply."""
-    by_env = {}
-    for holder, env in holders:
-        by_env.setdefault(env, []).append(holder)
-
-    def wait(hs):
-        known = known_holders(hs)
-        return (
-            f", and for the apply, auto and deploy runs of {joined_names(known)} to end,"
-            if known
-            else ""
-        )
-
-    steps = " ".join(
-        f"Comment `shipmate unlock {env} --evict` on it to {evict_release(hs, env, 'it')}. The "
-        f"eviction releases only locks on the new pull request's pending cells in {env}, any "
-        f"holder's, so wait for any holder still open to merge or close{wait(hs)} first."
-        for env, hs in sorted(by_env.items())
-    )
-    return f"Open a pull request that changes {stacks}. {steps} Then apply it"
 
 
 def event_payload(path):
