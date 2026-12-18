@@ -3044,11 +3044,14 @@ result comment gives it the refusal, less its `apply aborted for` prefix, as the
 blocked reason, or `could not confirm the pull request still allows this apply (see
 the job log)` when no refusal arrived.
 
-**The post-merge run reads no lock.** A release that reads the merged head's
-checks keeps only the merged pull request's locks on cells whose apply check is
-still pending on that head, so a cell the merge left with no apply check keeps
-no lock; a release whose check listing fails keeps every lock (Lifecycle,
-`merge`). The recovery pull request's `shipmate unlock <env> --evict` releases those locks
+**The post-merge run's `detect` reads no lock;** its `summary` lists the merged
+pull request's locks to release them. A release that lists the merged head's
+checks and deletes without failure keeps only the merged pull request's locks
+on cells whose apply check is still pending on that head, so a cell the merge
+left with no apply check keeps no lock. A release whose check listing fails
+sends no delete and fails `summary`. A delete it cannot confirm fails `summary`
+too (the write may still have landed); a re-run reconciles the refs that remain
+(Lifecycle, `merge`). The recovery pull request's `shipmate unlock <env> --evict` releases those locks
 ([`docs/troubleshooting.md`](docs/troubleshooting.md) §post-merge refused: not
 applied before this merge).
 `--evict` is environment-wide: in `<env>` it deletes every other pull request's
