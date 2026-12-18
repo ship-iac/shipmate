@@ -1289,8 +1289,9 @@ is exactly the kind of difference worth not having.
 The refusal in `detect` is loud (a red step) rather than a quiet empty matrix,
 because, where a rule requires the gate, a fork pull request could not merge
 either way: with the `summary` job declined, no `shipmate / gate` status is
-ever written and the required check never appears. A green "nothing to plan" would leave an outside contributor
-waiting on a gate that structurally cannot arrive. Comment-ops has nothing to
+ever written and the required check never appears. A green "nothing to plan"
+would leave an outside contributor waiting on a gate that structurally cannot
+arrive. Comment-ops has nothing to
 dispatch either — no gate, no reviewed plan to point `shipmate apply` at.
 
 So the fork model is safe but not self-service: a maintainer must bring the

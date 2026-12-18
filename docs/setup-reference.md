@@ -347,7 +347,8 @@ Four kinds of engine job, `entry.yml`'s `plan`, `release` and `comment` and each
 drift file's `drift`, need `<env>-plan`, `shipmate-engine` and the App key and
 nothing else (`release` needs no `<env>-plan`). `release` runs when a pull
 request closes, merged or not, and releases the cell locks its applies took.
-`post-merge` runs from the start too: on every push to the default branch it applies
+`post-merge` runs from the start too: on every push to the default branch that
+starts a workflow ([`concepts.md`](concepts.md) §Apply before merge) it applies
 nothing and refuses when the merge left a cell unapplied, then tries to dispatch `shipmate plan`
 for each open pull request the push may have put behind. The other three,
 `apply`, `auto` and `unlock`, need the environments and secrets of

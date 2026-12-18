@@ -155,9 +155,11 @@ Free has no rulesets and runs without merge enforcement
 
 A push to the default branch starts the post-merge run, except a push made with
 `GITHUB_TOKEN` or whose commit message skips CI, for which GitHub starts no
-workflow and no report follows. The run tries to re-plan the open pull requests
-the push may have put behind, and reports, best effort, what a merge the gate
-did not hold left behind: it fails with
+workflow and no report follows. A merge made with `GITHUB_TOKEN` starts neither
+the post-merge run nor the `release` run, so it releases no cell lock;
+`shipmate unlock <env> --evict` from another pull request releases them. The run tries to
+re-plan the open pull requests the push may have put behind, and reports, best
+effort, what a merge the gate did not hold left behind: it fails with
 `post-merge refused:` when a changed cell has no apply check or an apply check
 on the merged head is not done, one still in progress included, and tries to
 reply on the merged pull request. A green post-merge run does not prove the
@@ -166,8 +168,8 @@ that changed a managed stack, such as a direct push, it refuses with no reply,
 and a re-run retries the lookup. [`CONTRACT.md`](../CONTRACT.md) §Apply check
 lifecycle, "After a merge", has the outcomes.
 
-The merged pull request keeps its locks on cells whose apply check is still
-open. [`troubleshooting.md`](troubleshooting.md) §post-merge refused: not
+The merged pull request keeps its locks on cells whose apply check is not
+done. [`troubleshooting.md`](troubleshooting.md) §post-merge refused: not
 applied before this merge has the recovery. A drift sweep that selects those
 cells can report the difference.
 
@@ -180,7 +182,7 @@ shipmate does not support these flows:
 
 ## Apply and drift
 
-shipmate follows a serverless plan→store→review→apply model: the reviewed plan
+shipmate follows a serverless plan→store→review→apply model: the saved plan
 is stored and applied verbatim, with no server or database. An apply, by comment
 (or, for an `apply_mode: auto` environment, by the autoplan), downloads the
 saved `.otplan`, verifies it against the commit and the variables it was
@@ -194,9 +196,10 @@ The apply runs of one pull request also run one at a time: a later one waits
 for the earlier one to end.
 
 A cell one open pull request applied is locked to it until it merges or closes
-(a merge keeps the locks on cells whose apply check is still open, §Apply
-before merge), so a second pull request's re-plan cannot roll that apply back: its apply leaves
-the cell pending and names the holder, and its plan comment marks the cell.
+(a merge keeps the locks on cells whose apply check is not done, §Apply before
+merge), so a second pull request's re-plan cannot roll that apply back: its
+apply leaves the cell pending and names the holder, and its plan comment marks
+the cell.
 The lock is a git ref per cell, with no server behind it
 ([`CONTRACT.md`](../CONTRACT.md) §Cell locks).
 
