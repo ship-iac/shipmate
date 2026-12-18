@@ -506,10 +506,11 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
     characters, so a failed command keeps the stderr cause under its first line. An exit whose
     `refusal` attribute is a non-empty string writes that instead, joined the same way, so a CR
     or LF in it cannot split `GITHUB_OUTPUT`. A `Refused` also writes `refused_by_rule=true` in
-    the same call, and a text longer than `REASON_CAP` writes `refusal_cut=true` there too and
-    prints the whole text first as one plain `whole refusal: ` log line. All are written after
-    the annotations, so a failing write cannot cost them. This is the one writer of those
-    outputs.
+    the same call, and a text longer than `REASON_CAP` writes `refusal_cut=true` there too. A
+    text longer than `REASON_CAP`, or whose first annotation's message passes the runner's 4,096
+    UTF-16 units, prints whole first as one plain `whole refusal: ` log line, with `##[` broken.
+    All are written after the annotations, so a failing write cannot cost them. This is the one
+    writer of those outputs.
     """
     try:
         if usage is not None and sys.argv[1:]:
@@ -523,10 +524,12 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
             override = getattr(exc, "refusal", None)
             own = isinstance(override, str) and override
             reason = refusal_text(override.splitlines() if own else split_errors(code)[0])
-            if len(reason) > REASON_CAP:
-                # The runner cuts an `::error::` line at 4,096 UTF-16 units in the log too; the
-                # prefix keeps this one-line copy from reading as a workflow command.
-                sys.stderr.write(f"whole refusal: {reason}\n")
+            message = "\n".join(split_errors(code)[0]).rstrip("\n")
+            # The runner cuts an annotation's decoded message at 4,096 UTF-16 units, and parses
+            # `##[` anywhere in a plain line; the prefix keeps `::` inert, a zero-width space `##[`.
+            if len(reason) > REASON_CAP or len(message.encode("utf-16-le")) // 2 > 4096:
+                inert = reason.replace("##[", "#\u200b#[")
+                sys.stderr.write(f"whole refusal: {inert}\n")
         print_annotated(code)
         if refusal_output:
             # A `GITHUB_OUTPUT` line written before the step fails still reaches the job outputs.

@@ -1346,6 +1346,47 @@ def test_a_refusal_longer_than_the_cap_is_marked_cut(monkeypatch, tmp_path, leng
     assert _refusal_output(monkeypatch, tmp_path, main, refusal_output=True) == (1, written)
 
 
+def test_a_plain_refusal_copy_breaks_every_legacy_command_marker(monkeypatch, tmp_path, capsys):
+    """The runner parses a legacy `##[` command anywhere in a plain line, so the `whole refusal:`
+    copy of a branch-controlled reason holds none: a zero-width space splits every `##[`,
+    including one inside `###[` and two back to back. Mutation: print `reason` unchanged -- red."""
+    reason = "##[warning]x ###[ ##[##[ " + "y" * 4000
+    _refusal_output(monkeypatch, tmp_path, _raising("::error::" + reason), refusal_output=True)
+    assert capsys.readouterr().err == (
+        "whole refusal: #\u200b#[warning]x ##\u200b#[ #\u200b#[#\u200b#[ " + "y" * 4000 + "\n"
+        "::error::##[warning]x ###[ ##[##[ " + "y" * 4000 + "\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("message", "logged", "written"),
+    [
+        ("😀" * 2048, "", "refusal=" + "😀" * 2048 + "\n"),
+        (
+            "x" + "😀" * 2048,
+            "whole refusal: x" + "😀" * 2048 + "\n",
+            "refusal=x" + "😀" * 2048 + "\n",
+        ),
+        ("%" * 1400, "", "refusal=" + "%" * 1400 + "\n"),
+    ],
+    ids=["4,096 units", "4,097 units", "escaped past, unescaped under"],
+)
+def test_an_annotation_past_the_runners_cut_is_logged_whole(
+    monkeypatch, tmp_path, capsys, message, logged, written
+):
+    """The runner cuts an annotation's decoded message at 4,096 UTF-16 units, so a refusal under
+    `REASON_CAP` characters whose first message passes that is printed whole first, without the
+    `refusal_cut` mark; one at 4,096 units is not, nor one only its escaping takes past.
+    Mutations: count `len(message)` in place of UTF-16 units -- the 4,097 case, red; count the
+    escaped line, prefix and `command_data` -- the `%` case, red; compare `>=` -- the 4,096 case,
+    red; mark `refusal_cut` on either trigger -- the 4,097 case, red."""
+    main = _raising("::error::" + message)
+    out = _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)
+    assert out == (1, written.encode())
+    annotation = "::error::" + message.replace("%", "%25") + "\n"
+    assert capsys.readouterr().err == logged + annotation
+
+
 @pytest.mark.parametrize("code", [1, "plain"])
 def test_run_annotated_writes_no_refusal_output_for_another_exit(monkeypatch, tmp_path, code):
     """A crash or a non-refusal exit leaves the comment as it is without a refusal. Mutation:
