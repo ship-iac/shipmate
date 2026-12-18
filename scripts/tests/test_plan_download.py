@@ -73,7 +73,6 @@ class Cell:
             "ART": ART,
             "ENV": "dev-eu",
             "STACK": STACK,
-            "DEPLOY": "false",
             "AUTO": "false",
             "GITHUB_SERVER_URL": "https://ghe.example.com",
             "GITHUB_API_URL": "https://ghe.example.com/api/v3",
@@ -434,9 +433,8 @@ def test_a_listing_404_keeps_the_plan(cell):
     )
 
 
-def test_an_unrecognised_403_keeps_the_plan_and_names_the_deploy_remedy(cell, monkeypatch):
+def test_an_unrecognised_403_keeps_the_plan(cell):
     """Mutation: classify an unrecognised error as transient -- red."""
-    monkeypatch.setenv("DEPLOY", "true")
     cell.outcomes = [
         fail(b"error downloading x: HTTP 403: Resource not accessible by integration\n")
     ]
@@ -446,7 +444,6 @@ def test_an_unrecognised_403_keeps_the_plan_and_names_the_deploy_remedy(cell, mo
         kept(
             1,
             "error downloading x: HTTP 403: Resource not accessible by integration",
-            "re-run the deploy",
         )
     )
 
@@ -677,11 +674,9 @@ def test_an_upper_case_scheme_loses_its_query(cell):
 
 
 def test_remedy_by_path():
-    """Mutation: swap the deploy and auto branches -- red."""
-    assert pd.remedy(True, False) == "re-run the deploy"
-    assert pd.remedy(False, True) == "comment `shipmate apply`"
-    assert pd.remedy(False, False) == "comment the same `shipmate apply` command"
-    assert pd.remedy(True, True) == "re-run the deploy"
+    """Mutation: swap the auto and pre-merge returns -- red."""
+    assert pd.remedy(True) == "comment `shipmate apply`"
+    assert pd.remedy(False) == "comment the same `shipmate apply` command"
 
 
 def test_signed_url_queries_never_print(cell):
@@ -753,7 +748,6 @@ def test_the_entry_point_exits_1_and_writes_one_refusal(tmp_path):
         "ART": ART,
         "ENV": "dev-eu",
         "STACK": STACK,
-        "DEPLOY": "false",
         "AUTO": "true",
         "GITHUB_SERVER_URL": "https://github.com",
         "GITHUB_REPOSITORY": "acme/demo",

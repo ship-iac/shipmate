@@ -47,13 +47,12 @@ def _lock(cells=CELLS, review="APPROVED", detect="APPROVED", **extra):
     return json.dumps({"cells": cells, "review": review, "detect": detect, **extra})
 
 
-def _run(tmp_path, lock, *, deploy="false", n="0", counts="[2, 1]"):
+def _run(tmp_path, lock, *, n="0", counts="[2, 1]"):
     out = tmp_path / "github_output"
     out.write_text("", encoding="utf-8")
     env = {
         **os.environ,
         "SHIPMATE_LOCK": lock,
-        "SHIPMATE_DEPLOY": deploy,
         "SHIPMATE_STAGE_N": n,
         "SHIPMATE_STAGE_COUNTS": counts,
         "GITHUB_OUTPUT": str(out),
@@ -79,13 +78,6 @@ def _assert_passes(tmp_path, lock, expected_outputs, **kw):
     assert (r.returncode, r.stdout, r.stderr, outputs) == (0, "", "", expected_outputs)
 
 
-@pytest.mark.parametrize("lock", ["", "lock-job", _lock()])
-def test_a_deploy_run_passes_whatever_the_handoff(tmp_path, lock):
-    """A deploy run has no `lock` input and acquires nowhere here. Mutation: drop the deploy
-    rule (the empty case refuses)."""
-    _assert_passes(tmp_path, lock, {}, deploy="true")
-
-
 def test_a_later_stage_with_no_handoff_passes(tmp_path):
     """Mutation: drop the `n > 0` rule (the empty handoff refuses at stage 1)."""
     _assert_passes(tmp_path, "", {}, n="1")
@@ -99,8 +91,9 @@ def test_a_later_stage_with_a_handoff_refuses_as_miswired(tmp_path, lock):
 
 
 def test_a_first_stage_with_no_handoff_refuses(tmp_path):
-    """Fail closed: a handoff that did not arrive never releases a cell. Mutation: treat an
-    empty `lock` as a pass."""
+    """Fail closed: a handoff that did not arrive never releases a cell; no rule passes an empty
+    first stage. Mutations: treat an empty `lock` as a pass; return early when `lock` is empty
+    and `n` is `0`."""
     _assert_refuses(tmp_path, "", NO_HANDOFF)
 
 

@@ -155,7 +155,6 @@ def test_the_cell_checks_first_and_refuses_through_apply_cell():
             "encryption-key": "${{ secrets.SHIPMATE_ENCRYPTION_KEY }}",
             "pre-apply-outcome": "${{ steps.pre-apply.outcome }}",
             "pre-apply-refusal": "${{ steps.pre-apply.outputs.refusal }}",
-            "deploy": "${{ inputs.deploy }}",
             "auto": "${{ inputs.auto }}",
         },
     )

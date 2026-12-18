@@ -2,9 +2,9 @@
 """Download a cell's reviewed plan artifact into the working directory, retrying a failure a later
 attempt can outlast, and refuse with the remedy the failure's cause needs.
 
-Environment: `RUN_ID` (the plan run), `ART` (the artifact name), `ENV`, `STACK`, `DEPLOY` and
-`AUTO` (`"true"` is true; `DEPLOY` wins), `GH_TOKEN`, `GITHUB_SERVER_URL`, `GITHUB_API_URL`,
-`GITHUB_REPOSITORY`, `RUNNER_TEMP`, `GITHUB_OUTPUT`.
+Environment: `RUN_ID` (the plan run), `ART` (the artifact name), `ENV`, `STACK`, `AUTO`
+(`"true"` is true), `GH_TOKEN`, `GITHUB_SERVER_URL`, `GITHUB_API_URL`, `GITHUB_REPOSITORY`,
+`RUNNER_TEMP`, `GITHUB_OUTPUT`.
 
 A failed attempt's gh text is `classify`'d, and printed with its URL queries removed
 (`strip_urls`): an absent artifact refuses at once with the re-plan remedy; a throttled or
@@ -168,10 +168,8 @@ def attempt(argv, env, left):
     return stderr if stderr.strip() else f"gh exited {done.returncode} with no message"
 
 
-def remedy(deploy, auto):
-    """The kept-plan remedy for the path that started the apply; `deploy` wins over `auto`."""
-    if deploy:
-        return "re-run the deploy"
+def remedy(auto):
+    """The kept-plan remedy for the path that started the apply."""
     if auto:
         return "comment `shipmate apply`"
     return "comment the same `shipmate apply` command"
@@ -275,7 +273,7 @@ def _refusal(kind, text, n, art, run_id):
     gh = "; ".join(_lines(text))[:GH_TEXT_CAP]
     if kind == "absent":
         return f"{source} is missing or expired ({gh}). {REPLAN}"
-    kept = remedy(os.environ.get("DEPLOY") == "true", os.environ.get("AUTO") == "true")
+    kept = remedy(os.environ.get("AUTO") == "true")
     return (
         f"{source} could not be downloaded after {n} attempt(s): {gh}. "
         f"The reviewed plan is kept: {kept}."

@@ -5,9 +5,6 @@ inputs:
     description: The stage's lock handoff. `lock-job` when the run's `lock` job holds the locks; a JSON object `{cells, review, detect}` when this stage acquires them; empty on every stage but a lane's first.
     required: false
     default: ""
-  deploy:
-    description: The string `true` on a deploy run, which takes no lock handoff and always passes.
-    required: true
   n:
     description: The stage's position in its lane, from 0.
     required: true
@@ -29,7 +26,6 @@ runs:
       shell: bash
       env:
         SHIPMATE_LOCK: ${{ inputs.lock }}
-        SHIPMATE_DEPLOY: ${{ inputs.deploy }}
         SHIPMATE_STAGE_N: ${{ inputs.n }}
         SHIPMATE_STAGE_COUNTS: ${{ inputs.counts }}
       run: python3 "$GITHUB_ACTION_PATH/../../scripts/lock-handoff"

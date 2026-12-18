@@ -70,7 +70,6 @@ jobs:
         uses: $/actions/lock-handoff
         with:
           lock: ${{ inputs.lock }}
-          deploy: ${{ inputs.deploy }}
           n: ${{ inputs.n }}
           counts: ${{ inputs.counts }}
       # A re-run attempt takes no lock: pre-apply refuses every cell of an attempt above 1.

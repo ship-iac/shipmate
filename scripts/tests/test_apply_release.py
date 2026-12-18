@@ -261,7 +261,6 @@ STAGE_ENTRY = {
             "uses": "$/actions/lock-handoff",
             "with": {
                 "lock": "${{ inputs.lock }}",
-                "deploy": "${{ inputs.deploy }}",
                 "n": "${{ inputs.n }}",
                 "counts": "${{ inputs.counts }}",
             },
@@ -333,5 +332,5 @@ def test_a_stages_entry_guards_preflights_and_releases_by_exact_name():
     `if: ${{ inputs.by_wave == '' }}` on the snapshot step; move `handoff` before `mark`; drop
     the `run_attempt` clause from `acquire`; drop `cells` from `acquire`; `runs-on: ubuntu-slim`;
     omit `steps.handoff.outputs.refusal` or `steps.verify.outputs.refusal` from `refusal`; drop its
-    `startsWith(inputs.lock, '{')` gate; `deploy: ${{ inputs.deploy == true }}` on `handoff`."""
+    `startsWith(inputs.lock, '{')` gate."""
     assert workflow_jobs("stage.yml")["entry"] == STAGE_ENTRY

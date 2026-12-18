@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """Decide whether an apply stage's `entry` acquires the cell locks before it releases its cells.
 
-Reads `SHIPMATE_LOCK` (the stage's `lock` input), `SHIPMATE_DEPLOY` (`true` on a deploy run),
-`SHIPMATE_STAGE_N` (the stage's decimal position in its lane) and `SHIPMATE_STAGE_COUNTS` (a
-JSON list of each stage's cell count). Rules, first match wins:
+Reads `SHIPMATE_LOCK` (the stage's `lock` input), `SHIPMATE_STAGE_N` (the stage's decimal
+position in its lane) and `SHIPMATE_STAGE_COUNTS` (a JSON list of each stage's cell count).
+Rules, first match wins:
 
 | Case | Result |
 | --- | --- |
-| a deploy run | pass |
 | `n` > 0, `lock` empty | pass |
 | `n` > 0, `lock` set | refuse: a lane passes `lock` to its first stage only |
 | `lock` empty | refuse: no handoff arrived |
@@ -68,8 +67,6 @@ def _is_cell(cell):
 
 def main():
     lock = os.environ.get("SHIPMATE_LOCK", "")
-    if os.environ.get("SHIPMATE_DEPLOY", "") == "true":
-        return
     n = os.environ.get("SHIPMATE_STAGE_N", "")
     if not re.fullmatch(r"[0-9]+", n):
         refuse(f"the stage position '{n}' is not a decimal number, so no cell is locked; {DEFECT}")

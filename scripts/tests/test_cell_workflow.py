@@ -266,13 +266,10 @@ def test_a_refused_key_skips_the_apply_step():
 
 def test_the_cell_passes_its_path_to_apply_cell():
     """The download refusal names the remedy of the path that started the apply.
-    Mutation: pass `${{ inputs.auto }}` as `deploy`."""
+    Mutation: pass `${{ inputs.by_wave }}` as `auto`."""
     steps = {s.get("name"): s for s in workflow_jobs("cell.yml")["apply"]["steps"]}
     given = steps["Apply the cell"]["with"]
-    assert {k: given[k] for k in ("deploy", "auto")} == {
-        "deploy": "${{ inputs.deploy }}",
-        "auto": "${{ inputs.auto }}",
-    }
+    assert given["auto"] == "${{ inputs.auto }}"
 
 
 def test_the_apply_job_outputs_its_cells_state_and_its_job_id():

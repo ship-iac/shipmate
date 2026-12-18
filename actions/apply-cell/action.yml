@@ -38,10 +38,6 @@ inputs:
     description: The pre-apply check's refusal, which becomes the cell's blocked reason. Empty falls back to a reason that names no cause.
     required: false
     default: ""
-  deploy:
-    description: "`true` when a merge deploy runs this apply; a download refusal that keeps the reviewed plan then names re-running the deploy. Wins over `auto`."
-    required: false
-    default: "false"
   auto:
     description: "`true` when an `auto` apply runs this apply; a download refusal that keeps the reviewed plan then names commenting `shipmate apply`."
     required: false
@@ -100,7 +96,6 @@ runs:
         ART: plan.${{ inputs.env }}.${{ steps.ids.outputs.slug }}
         ENV: ${{ inputs.env }}
         STACK: ${{ inputs.stack }}
-        DEPLOY: ${{ inputs.deploy }}
         AUTO: ${{ inputs.auto }}
       run: python3 "$GITHUB_ACTION_PATH/../../scripts/plan-download"
 
@@ -285,7 +280,6 @@ runs:
         PRE_APPLY_REFUSAL: ${{ inputs.pre-apply-refusal }}
         DOWNLOAD_OUTCOME: ${{ steps.download.outcome }}
         DOWNLOAD_REFUSAL: ${{ steps.download.outputs.refusal }}
-        DEPLOY: ${{ inputs.deploy }}
         AUTO: ${{ inputs.auto }}
         PLANNED_HEAD_OUTCOME: ${{ steps.planned-head.outcome }}
         DECRYPT_OUTCOME: ${{ steps.decrypt.outcome }}
