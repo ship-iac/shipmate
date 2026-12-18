@@ -735,7 +735,7 @@ def test_a_held_cell_is_named_linked_to_its_save_job_and_holds_the_retry():
 _HELD_SENTENCES = (
     "Their apply step may have run and their state is not known saved. Never re-run these "
     "cells' jobs or their workflow run. While their apply checks are held, a `shipmate apply` "
-    "of this head and the merge deploy refuse them; once a check is returned by hand, an apply "
+    "of this head refuses them; once a check is returned by hand, an apply "
     "applies its reviewed plan again against the state from before the apply. Before applying "
     "or merging any plan of a named stack in the environment named beside it, on any pull "
     "request, follow docs/troubleshooting.md section "

@@ -257,12 +257,6 @@ def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
     return p.stdout.decode("utf-8", "replace") if text else p.stdout
 
 
-class StackCycle(SystemExit):
-    """`waves.stack_levels`' refusal of a Terramate stack ordering cycle: a `SystemExit`, typed
-    so `deploy-detect` can append the cells it leaves pending. Homed here so every module that
-    loads `waves` raises and catches one class."""
-
-
 class Refused(SystemExit):
     """A refusal by rule (a behind cell, a missing review, another holder's cell lock), told
     apart from a failed setup, tool or API call. Its code is the `::error::` string."""
@@ -982,9 +976,10 @@ LIVE_RUN_STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
 #: GitHub's page size cap; a listing longer than `_MAX_PAGES` pages counts as incomplete.
 _PAGE = 100
 _MAX_PAGES = 10
-#: Worst attempt: 2 x 256 cell jobs + 2 x 256 stage jobs + 257 warm legs + 9 fixed (deploy.yml's 3,
-#: the consumer's 6 other jobs) = 1,290. `filter=all` lists every attempt, so 78 pages (at most
-#: 7,799 jobs: 77 full pages and a short one) cover 6 attempts (7,740); more reads as unreadable.
+#: Worst apply-run attempt, from the workflow files' job lists: 2 x 256 cell jobs + 2 x 256 stage
+#: jobs + 8 fixed apply jobs + the consumer's 6 other route jobs = 1,038. `filter=all` lists every
+#: attempt, so 78 pages (at most 7,799 jobs) cover 7 attempts (7,266); more reads as unreadable.
+#: The same bound covers the all-attempt holder read and the `state-save` read.
 JOB_PAGES = 78
 #: Pages a `--paginate` call's timeout covers: that of the longest listing, the jobs listing.
 PAGINATE_PAGES = JOB_PAGES

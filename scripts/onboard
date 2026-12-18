@@ -1924,8 +1924,9 @@ def main(argv=None):
     _refuse_diverging_app_id(args.app_id, variables)
     table, shared = _resolve_shared(root, repo, variables)
     # Table entries no stack tags yet are provisioned too, so the first pull request tagging a
-    # stack into one finds its environments in place: otherwise its deploy refuses, or, for a
-    # `split: false` entry, applies in the bare environment its plan auto-created.
+    # stack into one finds its environments in place: otherwise `verify-environments`, the apply's
+    # environment preflight, refuses it; a `split: false` entry's bare binding must already exist
+    # with a deployment branch policy.
     # Names arrive checked (tags by `build-matrix.env_membership`, table keys by
     # `env-config.validate_structure`): they become API path segments and `gh --env` arguments.
     envs = sorted(set(stacks_by_env) | set((table or {}).get("environments", {})))

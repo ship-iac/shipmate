@@ -204,8 +204,10 @@ def test_the_release_summary_heads_with_the_cell_line_whole(tmp_path):
         "Released lock `0123abcd-4567-89ef-0123-456789abcdef`.\n"
         "\n"
         "Releasing a lock is not recovery: the run that held it may have left\n"
-        "the environment part-changed. Re-run the deploy for this cell, and\n"
-        "re-plan first if its plan is now stale.\n"
+        "the environment part-changed. Inspect this cell's state first. On an open\n"
+        "pull request, apply it again (`shipmate apply`, or `shipmate apply <env>`\n"
+        "for a targeted environment), re-planning first if its plan is now stale;\n"
+        "for a merged pull request, open a new pull request that changes the stack.\n"
     )
 
 

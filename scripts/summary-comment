@@ -449,8 +449,9 @@ def stacked_lines(cells, locks, stacked, default_branch, unknown=_NONE, blocked=
     unknown_held = _stacked_held(cells, locks, unknown, default_branch)
     return [
         f"🔒 #{h} is stacked on this pull request{stacked_through(stacked[h])} and holds "
-        f"{held.count(h)} of its changed cell(s); merging this pull request first makes its "
-        f"deploy refuse. Retarget #{h} to {_md_name(default_branch)} and merge it first."
+        f"{held.count(h)} of its changed cell(s). Retarget #{h} to {_md_name(default_branch)}, "
+        "apply it and merge it first, or close it. Then re-plan this pull request. If the lock "
+        f"remains, use `shipmate unlock <env> --evict` once #{h}'s apply and auto runs have ended."
         for h in sorted(set(held))
     ] + [
         f"🔒 could not tell whether #{h} is stacked on this pull request "

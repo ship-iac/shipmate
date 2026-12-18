@@ -52,8 +52,8 @@ runs:
         : > "$RUNNER_TEMP/stranded.txt"
         ok=""
         # ~2 minutes, not the ~30s a lag needs: exhausting it fails the stage, and the
-        # fail-fast stage matrix then starts no later stage of its lane, halting a multi-region deploy
-        # over infrastructure that already applied.
+        # fail-fast stage matrix then starts no later stage of its lane, halting the lane's later
+        # stages over infrastructure that already applied.
         delays=(2 3 5 10 10 10 10 10 10 10 10 10 10)
         attempts=$(( ${#delays[@]} + 1 ))
         # The listing lags behind a finished cell job, and an undecided cell is not one that did

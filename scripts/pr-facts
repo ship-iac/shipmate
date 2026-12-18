@@ -55,10 +55,10 @@ def _facts(pr, on_demand):
     empty, which is the direction that greens a gate over a pull request nobody
     planned.
 
-    `state` is checked here, on both legs: planning a closed pull request would
-    author fresh pending apply checks on a head the deploy path has already been
-    through, and `deploy-detect`'s work queue IS the pending apply checks -- a
-    re-run of that deploy would apply them again.
+    `state` is checked here, on both legs: publishing apply checks for a closed
+    pull request leaves work that cannot be applied through it while it stays
+    closed (`cell-lock verify` refuses every cell of a pull request that is not
+    open).
 
     `head_ref` alone is optional: it only decides whether a lock holder is stacked on this pull
     request, which the plan comment reports, so an absent one is emitted empty.
@@ -95,8 +95,7 @@ def _facts(pr, on_demand):
     if state != "open":
         raise SystemExit(
             f"::error::pull request #{facts['pr_number']} is {state or 'in an unknown state'}, "
-            "not open, so there is nothing to plan. Planning a closed pull request would queue "
-            "apply checks on a head the deploy path has already been through."
+            "not open. Only open pull requests can be planned."
         )
     return facts
 

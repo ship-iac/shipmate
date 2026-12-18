@@ -2704,13 +2704,15 @@ def test_the_stacked_lines_name_each_stacked_holder_once_lowest_first():
     assert sc.stacked_lines(cells, locks, stacked, "main", unknown, blocked) == [
         (
             "🔒 #5 is stacked on this pull request through #4, #2 and holds 1 of its changed "
-            "cell(s); merging this pull request first makes its deploy refuse. Retarget #5 to "
-            "main and merge it first."
+            "cell(s). Retarget #5 to main, apply it and merge it first, or close it. Then "
+            "re-plan this pull request. If the lock remains, use `shipmate unlock <env> --evict` "
+            "once #5's apply and auto runs have ended."
         ),
         (
-            "🔒 #7 is stacked on this pull request and holds 2 of its changed cell(s); merging "
-            "this pull request first makes its deploy refuse. Retarget #7 to main and merge it "
-            "first."
+            "🔒 #7 is stacked on this pull request and holds 2 of its changed cell(s). Retarget "
+            "#7 to main, apply it and merge it first, or close it. Then re-plan this pull "
+            "request. If the lock remains, use `shipmate unlock <env> --evict` once #7's apply "
+            "and auto runs have ended."
         ),
         (
             "🔒 could not tell whether #7 is stacked on this pull request (ignored: #7 is "
@@ -2785,8 +2787,10 @@ def _stacked_hold_output(text):
 
 _STACKED_LOCK_BODY = (
     HEAD + f"🟡 1 of 1 cells change {MAIN_AT}\n\n"
-    "🔒 #12 is stacked on this pull request and holds 1 of its changed cell(s); merging this "
-    "pull request first makes its deploy refuse. Retarget #12 to main and merge it first.\n\n"
+    "🔒 #12 is stacked on this pull request and holds 1 of its changed cell(s). Retarget #12 "
+    "to main, apply it and merge it first, or close it. Then re-plan this pull request. If the "
+    "lock remains, use `shipmate unlock <env> --evict` once #12's apply and auto runs have "
+    "ended.\n\n"
     "#### dev-eu: 1 cell, 1 changed\n\n"
     f"<details><summary>{_bare_app('https://gh/o/r/actions/runs/1')} 🔒 locked by #12, stacked "
     "on this pull request</summary>\n\n```diff\n"

@@ -1072,8 +1072,8 @@ def head_checkout_error(head_sha, sweep: bool):
     default -- `pull_request_target` the base branch, `workflow_dispatch` the
     dispatch ref -- so a checkout that does not name the head plans a stranger,
     diffs it against the base, comes out with an empty matrix, skips the plan
-    job and greens the gate with no pending apply checks, leaving the post-merge
-    deploy an empty queue.
+    job and greens the gate with no pending apply checks, so the merge leaves the
+    reviewed stacks unapplied.
 
     REFUSES BY DEFAULT. A caller with no pull request at all (a drift sweep)
     says so with `sweep`; anything else that omits `head-sha` is

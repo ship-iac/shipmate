@@ -8,9 +8,8 @@ Two numbers describe one plan run and the gate greens only when they agree:
 `planned_cells` is how many cells `detect` planned, and `cell_count` is how many
 cell summaries this job actually parsed. A shortfall means a download or a parse
 did not produce the evidence the gate would be greening over, and incomplete
-evidence must never green the gate: `deploy-detect`'s work queue IS the pending
-apply checks, so a green gate over missing cells merges reviewed stacks that are
-then never applied.
+evidence must never green the gate: nothing applies after the merge, so a green
+gate over missing cells merges reviewed stacks that are never applied.
 
 One case runs before both numbers: an autoplan of a draft pull request skips
 `detect`, so there is no count to compare. `decide` writes that run `pending`

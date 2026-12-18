@@ -8,7 +8,7 @@ keeps a cell's stage key.
 
 Env-levels come from each environment's `needs` in `.github/shipmate-config.yml`:
 the envs that must fully apply before it, collected by `env-config.env_order`
-into env -> predecessors and topologically sorted into levels. A deploy applies
+into env -> predecessors and topologically sorted into levels. A bare apply applies
 level 0 fully, then level 1, etc. Unlisted envs are level 0; no `needs` anywhere
 -> {} -> all level 0. A stack-wave spans every environment of its env-level. Cells
 order across environments by `upstream`'s walk over the `after` edges and env tags.
@@ -28,8 +28,6 @@ constants.
 import json
 import re
 from graphlib import CycleError, TopologicalSorter
-
-from _shipmate import StackCycle
 
 #: GitHub's matrix cap: the lane matrix holds one row per lane, a lane's stage matrix one per
 #: stage, a stage's cell matrix one per cell.
@@ -93,7 +91,7 @@ def stack_levels(deps):
         return levels(deps)
     except CycleError as e:
         stacks = ", ".join(sorted(set(e.args[1])))
-        raise StackCycle(
+        raise SystemExit(
             f"::error::stack ordering cycle through {stacks}: a stack ordered after itself, "
             "directly or through other stacks, has no first wave. Remove one `after` or "
             "`before` entry on that loop in the stack configuration."
