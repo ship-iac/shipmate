@@ -204,13 +204,14 @@ posture rather than a broken one:
   merge");
 - row 17's deployment branch policy naming the default branch on every
   `<env>-apply`;
-- rows 7–9's read/write credential split, which is then the only App-unforgeable
-  control on this page still standing.
+- rows 7–9's read/write credential split, which with a required code-owner
+  review (rows 3–5) are then the only App-unforgeable controls on this page
+  still standing.
 
 Read that list for what it does not contain: no apply-time human approval at
-all. Repository permissions decide who can comment `shipmate apply`, and
-`review` requires an approving review on the pull request before an apply. A
-holder of the App private key can supply that review, unless a rule requires a
+all. Write access decides whose `shipmate apply` runs, and `review` requires the
+approving review the ruleset (row 4) asks for before an apply. A holder of the
+App private key can supply that review, unless a rule requires a
 code-owner review and a `CODEOWNERS` entry covers the changed paths (rows 3–5).
 `apply_mode: targeted` decides which command reaches an environment, row 17
 which ref can bind it, and rows 7–9 which credentials a job gets. §6 is written
