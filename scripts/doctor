@@ -213,8 +213,9 @@ _NO_RULESETS = object()
 def _branch_rules(ctx):
     """The default branch's `rules/branches` read through `_read_once`, or `_NO_RULESETS` when
     it failed with GitHub's no-rulesets answer for this plan (`no_rulesets_on_plan`). Any other
-    failure is re-raised unchanged; one that kept a body (`kept_error_body`) first writes it to
-    the step log, once per run, since the degrade note carries gh's stderr only."""
+    failure is re-raised unchanged; one that kept a body (`kept_error_body`) first writes its
+    `_logged_body` to the step log, once per run, since the degrade note carries gh's stderr
+    only."""
     path = f"repos/{ctx['repo']}/rules/branches/{ctx['default_branch']}?per_page=100"
     fresh = path not in ctx.get("gh_reads", {})
     try:
@@ -223,9 +224,26 @@ def _branch_rules(ctx):
     except SystemExit as e:
         if no_rulesets_on_plan(e):
             return _NO_RULESETS
-        if fresh and getattr(e, "body", ""):
-            ec.log_failure(SystemExit(e.body), "rules read body")
+        if fresh and (shown := _logged_body(getattr(e, "body", ""))):
+            ec.log_failure(SystemExit(shown), "rules read body")
         raise
+
+
+#: The fields of a failed rules read's body that reach the step log; any other field is dropped.
+_LOGGED_BODY_FIELDS = ("message", "status", "documentation_url")
+
+
+def _logged_body(body):
+    """`body`'s `_LOGGED_BODY_FIELDS`, in body order, as compact JSON; "" unless `body` is a JSON
+    object holding at least one of them."""
+    try:
+        parsed = json.loads(body)
+    except (ValueError, RecursionError):
+        return ""
+    if not isinstance(parsed, dict):
+        return ""
+    kept = {k: v for k, v in parsed.items() if k in _LOGGED_BODY_FIELDS}
+    return json.dumps(kept, separators=(",", ":"), ensure_ascii=False) if kept else ""
 
 
 def _gate_rule_warnings(ctx):
@@ -378,13 +396,14 @@ def _codeowners_warnings(ctx):
     A sibling of `_review_rule_warnings`, not part of it: a failed `CODEOWNERS` read
     degrades this probe alone instead of replacing every review-rule finding. Only a 404
     moves on to the next path; any other failure is this probe's degrade. An unreadable
-    ruleset is silent here: the review-rule probe already degrades on that read."""
+    ruleset is silent here: the review-rule probe already degrades on that read. A plan that
+    offers no rulesets is reported by the gate probe alone."""
     branch = ctx["default_branch"]
     try:
-        rules = _read_once(ctx, f"repos/{ctx['repo']}/rules/branches/{branch}?per_page=100")
+        rules = _branch_rules(ctx)
     except (Exception, SystemExit):  # noqa: BLE001 - reported by `_review_rule_warnings`
         return []
-    if not code_owner_review(rules):
+    if rules is _NO_RULESETS or not code_owner_review(rules):
         return []
 
     def read(path):

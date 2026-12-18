@@ -1,6 +1,5 @@
 import ast
 import base64
-import functools
 import json
 import os
 import pathlib
@@ -806,10 +805,12 @@ _NO_MERGE_ENFORCEMENT = (
     "a review before a merge to `main`. Every writer is trusted with the App key and each "
     "environment's apply privileges (docs/hardening.md §Plan prerequisites)."
 )
-#: A 403 body that is not the plan answer: a token without the permission. Synthetic.
+#: A 403 body that is not the plan answer: a token without the permission, plus a field the
+#: log drops. Synthetic.
 _OTHER_403_BODY = (
-    '{"message":"Resource not accessible by integration","documentation_url":'
-    '"https://docs.github.com/rest/repos/rules#get-rules-for-a-branch","status":"403"}'
+    '{"message":"Resource not accessible by integration","errors":["detail"],'
+    '"documentation_url":"https://docs.github.com/rest/repos/rules#get-rules-for-a-branch",'
+    '"status":"403"}'
 )
 
 
@@ -821,21 +822,20 @@ def _free_private_rules():
 
 
 def _route_rules_read(monkeypatch, answer, others):
-    """Send the rules read through the real `gh_json` (no retry) and `_shipmate._run` over a
-    `subprocess.run` answering `answer`, an (exit, stdout, stderr) triple; serve every other
-    path from `others`. Returns the argv list `subprocess.run` was called with."""
+    """Fake `gh` at the process level, so every read goes through doctor's production
+    `_gh_json` and `_shipmate.run`: `subprocess.run` answers the rules read with `answer`, an
+    (exit, stdout, stderr) triple, and every other `gh api <path>` with `others[path]` as JSON.
+    Returns the rules-read argvs `subprocess.run` was called with."""
     seen = []
 
     def fake_run(args, **kwargs):
-        seen.append(args)
-        assert args == _RULES_ARGV
-        return subprocess.CompletedProcess(args, answer[0], answer[1], answer[2])
+        if args == _RULES_ARGV:
+            seen.append(args)
+            return subprocess.CompletedProcess(args, *answer)
+        assert args[:2] == ["gh", "api"]
+        return subprocess.CompletedProcess(args, 0, json.dumps(others[args[2]]).encode(), b"")
 
     monkeypatch.setattr(subprocess, "run", fake_run)
-    real = functools.partial(_shipmate.gh_json, retry=False)
-    monkeypatch.setattr(
-        doctor, "_gh_json", lambda path: real(path) if path == _RULES_PATH else others[path]
-    )
     return seen
 
 
@@ -859,7 +859,19 @@ def test_a_plan_without_rulesets_is_one_notice(monkeypatch):
     """The raw capture's 403 reaches both rule probes as one NOTICE from the gate probe.
     Mutations, each red: drop the sentinel branch from `_gate_rule_warnings`; drop it from
     `_review_rule_warnings`; level WARNING; read outside `kept_error_body` in
-    `_branch_rules` (no body, both probes degrade)."""
+    `_branch_rules` (no body, both probes degrade); drop the `failure.body = e.body` copy in
+    `_shipmate._run` (likewise)."""
+    _route_rules_read(monkeypatch, _free_private_rules(), _all_environments())
+    assert doctor.warnings_and_count(_ctx()) == ([(doctor.NOTICE, _NO_MERGE_ENFORCEMENT)], 0)
+
+
+def test_the_notice_holds_when_the_codeowners_probe_reads_the_rules_first(monkeypatch):
+    """The CODEOWNERS probe first, so its read fills the per-run cache the rule probes reuse.
+    Mutation: read through `_read_once` in `_codeowners_warnings` instead of `_branch_rules` --
+    the cached failure carries no body, and both rule probes degrade."""
+    probes = (doctor._codeowners_warnings, doctor._gate_rule_warnings)
+    rest = tuple(p for p in doctor.PROBES if p not in probes)
+    monkeypatch.setattr(doctor, "PROBES", probes + rest)
     _route_rules_read(monkeypatch, _free_private_rules(), _all_environments())
     assert doctor.warnings_and_count(_ctx()) == ([(doctor.NOTICE, _NO_MERGE_ENFORCEMENT)], 0)
 
@@ -904,9 +916,10 @@ def test_a_null_rules_body_still_degrades_all_three_probes(monkeypatch):
 
 def test_another_403_on_the_rules_read_still_degrades_and_logs_the_body(monkeypatch, capsys):
     """A 403 whose body is not the plan answer (synthetic body and stderr) degrades both rule
-    probes and writes the body to the step log once. Mutations: return the sentinel on any
-    `SystemExit` -- the notice replaces the degrades; drop the body log -- stderr lacks it;
-    log on every call, not only the one that read -- it is logged twice."""
+    probes and writes the body's allowlisted fields to the step log once. Mutations: return the
+    sentinel on any `SystemExit` -- the notice replaces the degrades; drop the body log --
+    stderr lacks it; log on every call, not only the one that read -- it is logged twice; log
+    `e.body` whole -- the `errors` field appears."""
     stderr = b"gh: Resource not accessible by integration (HTTP 403)\n"
     answer = (1, _OTHER_403_BODY.encode(), stderr)
     _route_rules_read(monkeypatch, answer, _all_environments())
@@ -915,7 +928,29 @@ def test_another_403_on_the_rules_read_still_degrades_and_logs_the_body(monkeypa
         0,
     )
     logged = [ln for ln in capsys.readouterr().err.splitlines() if ln.startswith("rules read body")]
-    assert logged == [f"rules read body: {_OTHER_403_BODY}"]
+    assert logged == [
+        (
+            'rules read body: {"message":"Resource not accessible by integration",'
+            '"documentation_url":"https://docs.github.com/rest/repos/rules#get-rules-for-a-branch",'
+            '"status":"403"}'
+        )
+    ]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"not json", b'["message"]', b'{"errors":["detail"]}'],
+    ids=["not-json", "list", "no-allowlisted-field"],
+)
+def test_a_rules_body_without_an_allowlisted_field_logs_nothing(monkeypatch, capsys, body):
+    """Synthetic bodies. Mutation: log `e.body` whole whenever one is kept -- every case reds."""
+    stderr = b"gh: Resource not accessible by integration (HTTP 403)\n"
+    _route_rules_read(monkeypatch, (1, body, stderr), _all_environments())
+    assert doctor.warnings_and_count(_ctx()) == (
+        [_skipped("gate rule"), _skipped("review rule")],
+        0,
+    )
+    assert "rules read body" not in capsys.readouterr().err
 
 
 def test_no_merge_enforcement_text():

@@ -21,8 +21,9 @@ combining fourteen live probes.
   repository on GitHub Free) it is one notice that merge enforcement is
   unavailable on this plan, and the review-rule probe reports nothing. When the
   rules read fails with any other answer and GitHub returned a body of at most
-  4,096 bytes, the step log holds a `rules read body:` line with GitHub's answer,
-  once per run.
+  4,096 bytes, the step log holds a `rules read body:` line with that answer's
+  `message`, `status` and `documentation_url` fields, those present, once per
+  run. An answer that is not a JSON object, or holds none of them, logs no line.
 - **Whether the default branch's `pull_request` rule requires code-owner review
   (`hardening.md` #3–5).** An approval count alone is not reported as sufficient,
   because the shipmate App can submit an approving review. Only a CODEOWNERS
@@ -239,8 +240,8 @@ One such failure is the App token lacking read access to `rules/branches` or
 `environments` — both token mints that drive doctor also request Actions read,
 which the environment reads need on some configurations. One endpoint failure
 can name more than one probe: a `rules/branches` failure degrades both the
-gate-rule and the review-rule probe, because the two read it independently on
-purpose, so neither is silenced by the other's failure. GitHub's answer for a
+gate-rule and the review-rule probe, because the two report from one shared
+read independently, so neither is silenced by the other's failure. GitHub's answer for a
 plan without rulesets is the exception: it is one notice and degrades neither.
 The drift-file probe's "could not verify" finding is a note, because its worst
 finding is a note.
