@@ -160,7 +160,7 @@ def _write(monkeypatch, capsys, entries):
 RESTORED = {**SUCCESS, "output": {"title": "+1 ~0 -0", "summary": "plan"}}
 
 
-@pytest.mark.parametrize("attempt", ["2", "1"], ids=["re-run", "no-pull-request"])
+@pytest.mark.parametrize("attempt", ["2", "1"], ids=["re-run", "first-attempt"])
 def test_the_entries_complete_each_check_with_its_record_title_on_every_path(
     monkeypatch, capsys, patch, attempt
 ):

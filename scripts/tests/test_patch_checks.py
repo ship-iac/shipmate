@@ -30,8 +30,8 @@ def _check(record_title=_PLAN_TITLE, title=_PLAN_TITLE):
 
 @pytest.fixture
 def calls(monkeypatch):
-    """`patch-checks` in this process with every retry sleep skipped, on attempt 1 of a
-    first attempt of an apply run. Returns `(recorded, fail, reads)`: `recorded` holds
+    """`patch-checks` in this process with every retry sleep skipped, on the first attempt
+    of an apply run. Returns `(recorded, fail, reads)`: `recorded` holds
     each PATCH's `(args, stdin)`, `fail` maps an id to the stderr its PATCH fails with, and
     `reads` maps a GET path to its JSON (a string is the stderr the GET fails with, bytes the
     raw text it answers), each GET appended to `reads["calls"]`. A PATCH updates the check
