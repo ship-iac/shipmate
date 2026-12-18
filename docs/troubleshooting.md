@@ -1507,8 +1507,8 @@ replies on the merged pull request. A lock release that lists the merged
 head's apply checks and whose deletes are confirmed keeps only the merged pull
 request's locks on cells whose apply check there is still pending (not done),
 so a listed cell with no apply check keeps no lock. A release whose check
-listing fails sends no delete; a delete it cannot confirm fails `summary`; a
-re-run reconciles the refs that remain
+listing fails sends no delete and fails `summary`; a delete it cannot confirm
+fails `summary` too; a re-run reconciles the refs that remain
 ([The deploy's `summary` failed releasing cell locks](#the-deploys-summary-failed-releasing-cell-locks)).
 
 1. Open a pull request from the default branch that changes every listed stack

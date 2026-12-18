@@ -1348,12 +1348,13 @@ def test_a_refusal_longer_than_the_cap_is_marked_cut(monkeypatch, tmp_path, leng
 
 def test_a_plain_refusal_copy_breaks_every_legacy_command_marker(monkeypatch, tmp_path, capsys):
     """The runner parses a legacy `##[` command anywhere in a plain line, so the `whole refusal:`
-    copy of a branch-controlled reason holds none: a zero-width space splits every `##[`,
-    including one inside `###[` and two back to back. Mutation: print `reason` unchanged -- red."""
+    copy of a branch-controlled reason holds none: a visible space splits every `##[` (a
+    zero-width one may be ignored by the runner's culture-sensitive search), including one inside
+    `###[` and two back to back. Mutation: print `reason` unchanged -- red."""
     reason = "##[warning]x ###[ ##[##[ " + "y" * 4000
     _refusal_output(monkeypatch, tmp_path, _raising("::error::" + reason), refusal_output=True)
     assert capsys.readouterr().err == (
-        "whole refusal: #\u200b#[warning]x ##\u200b#[ #\u200b#[#\u200b#[ " + "y" * 4000 + "\n"
+        "whole refusal: # #[warning]x ## #[ # #[# #[ " + "y" * 4000 + "\n"
         "::error::##[warning]x ###[ ##[##[ " + "y" * 4000 + "\n"
     )
 

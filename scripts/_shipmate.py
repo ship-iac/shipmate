@@ -526,9 +526,9 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
             reason = refusal_text(override.splitlines() if own else split_errors(code)[0])
             message = "\n".join(split_errors(code)[0]).rstrip("\n")
             # The runner cuts an annotation's decoded message at 4,096 UTF-16 units, and parses
-            # `##[` anywhere in a plain line; the prefix keeps `::` inert, a zero-width space `##[`.
+            # `##[` anywhere in a plain line; the prefix keeps `::` inert, and `# #[` breaks `##[`.
             if len(reason) > REASON_CAP or len(message.encode("utf-16-le")) // 2 > 4096:
-                inert = reason.replace("##[", "#\u200b#[")
+                inert = reason.replace("##[", "# #[")
                 sys.stderr.write(f"whole refusal: {inert}\n")
         print_annotated(code)
         if refusal_output:
