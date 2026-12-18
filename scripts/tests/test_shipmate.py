@@ -13,6 +13,7 @@ import io
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import time
@@ -1515,11 +1516,11 @@ def test_run_annotated_cuts_the_refusal_output_at_the_reason_cap(monkeypatch, tm
     [(4000, ""), (4001, "x" * 3999 + " y")],
     ids=["at the cap", "one past"],
 )
-def test_a_cut_refusal_is_logged_whole_on_one_plain_line_first(
+def test_a_cut_refusal_is_logged_whole_in_a_stop_block_first(
     monkeypatch, tmp_path, capsys, whole_block, length, logged
 ):
     """The runner cuts an `::error::` line at 4,096 UTF-16 units in the log too, so a refusal past
-    `REASON_CAP` is printed whole once, on one line that is no workflow command, before its
+    `REASON_CAP` is printed whole once, on one line inside a stop-commands block, before its
     annotation; one at the cap is not. Mutations: drop the plain print -- the second, red; print
     the reason with its line ends -- the second, red; print it after the annotation -- red."""
     main = _raising("::error::" + "x" * (length - 2) + "\n y")
@@ -1545,13 +1546,13 @@ def test_a_refusal_longer_than_the_cap_is_marked_cut(monkeypatch, tmp_path, leng
 
 
 def test_a_plain_refusal_copy_runs_no_command_between_stop_and_resume(
-    monkeypatch, tmp_path, capsys, whole_block
+    monkeypatch, tmp_path, capsys, stop_mark
 ):
     """The runner parses `##[` anywhere in a plain line and `::` at its start, so the
     `whole refusal:` copy of a branch-controlled reason is written unchanged between
-    `::stop-commands::<token>` and `::<token>::`, the token `secrets.token_hex(16)`.
-    Mutations: drop the stop line -- red; write a fixed token in place of
-    `secrets.token_hex(16)` -- red."""
+    `::stop-commands::<token>` and `::<token>::`, one token drawn from `_stop_token` per block.
+    Mutations: drop the stop line -- red; write a fixed token in place of `_stop_token()` --
+    red."""
     reason = "##[warning]x ###[ ##[##[ ::error::y " + "y" * 4000
     _refusal_output(monkeypatch, tmp_path, _raising("::error::" + reason), refusal_output=True)
     assert capsys.readouterr().err == (
@@ -1560,6 +1561,76 @@ def test_a_plain_refusal_copy_runs_no_command_between_stop_and_resume(
         "::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"
         "::error::##[warning]x ###[ ##[##[ ::error::y " + "y" * 4000 + "\n"
     )
+    assert len(stop_mark) == 1
+
+
+def test_each_stop_token_is_fresh_random_hex():
+    """A guessable token lets branch-controlled text resume commands inside the block.
+    Mutation: return a fixed token -- red."""
+    first, second = _shipmate._stop_token(), _shipmate._stop_token()
+    assert first != second
+    assert re.fullmatch("[0-9a-f]{32}", first)
+
+
+def test_a_stopped_line_holding_a_runner_group_marker_is_omitted(capsys, stop_mark):
+    """The runner inserts a backslash into `##[start-action` and `##[end-action` before it masks,
+    so a line holding either is replaced whole; other lines stay. Mutations: drop either marker
+    from `_GROUP_MARKERS` -- red; write the line unchanged -- red."""
+    _shipmate.write_stopped("a\nx ##[start-action y\nb\n##[end-action\n", "gone")
+    assert capsys.readouterr().err == (
+        "::stop-commands::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f\n"
+        "a\ngone\nb\ngone\n"
+        "::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"
+    )
+
+
+class _Stream:
+    """A stream recording `(name, call, text)` in the shared `events`; `fail` raises on a write
+    of that text."""
+
+    def __init__(self, name, events, fail=None):
+        self.name, self.events, self.fail = name, events, fail
+
+    def write(self, text):
+        self.events.append((self.name, "write", text))
+        if text == self.fail:
+            raise OSError("broken pipe")
+
+    def flush(self):
+        self.events.append((self.name, "flush", None))
+
+
+def test_write_stopped_flushes_both_streams_then_the_opener_before_the_body(monkeypatch, stop_mark):
+    """Buffered output written earlier must not land inside the block, and the opener must
+    reach the runner before the body. Mutations: drop the `sys.stdout` flush; drop the flush
+    after the opener; write the opener with the body -- each red."""
+    events = []
+    monkeypatch.setattr(sys, "stdout", _Stream("out", events))
+    monkeypatch.setattr(sys, "stderr", _Stream("err", events))
+    _shipmate.write_stopped("a\n", "gone")
+    assert events == [
+        ("out", "flush", None),
+        ("err", "flush", None),
+        ("err", "write", "::stop-commands::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f\n"),
+        ("err", "flush", None),
+        ("err", "write", "a\n"),
+        ("err", "write", "::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"),
+        ("err", "flush", None),
+    ]
+
+
+def test_write_stopped_resumes_commands_when_the_body_write_raises(monkeypatch, stop_mark):
+    """Commands stay stopped for the rest of the step unless the resume marker is written.
+    Mutation: write the resume marker outside `finally` -- red."""
+    events = []
+    monkeypatch.setattr(sys, "stdout", _Stream("out", events))
+    monkeypatch.setattr(sys, "stderr", _Stream("err", events, fail="a\n"))
+    with pytest.raises(OSError):
+        _shipmate.write_stopped("a\n", "gone")
+    assert events[-2:] == [
+        ("err", "write", "::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"),
+        ("err", "flush", None),
+    ]
 
 
 def test_a_secret_holding_a_legacy_marker_stays_whole_in_the_plain_refusal_copy(

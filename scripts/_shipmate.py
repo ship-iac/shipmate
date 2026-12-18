@@ -545,6 +545,43 @@ def refusal_text(lines):
     return " ".join(filter(None, map(str.strip, lines)))
 
 
+#: Markers the runner reads as a step's log group. It inserts a backslash into each before it
+#: masks, so a registered secret holding one would not match its mask (actions/runner v2.337.0
+#: `OutputManager.cs`, read in the source, not probed live).
+_GROUP_MARKERS = ("##[start-action", "##[end-action")
+
+
+def _stop_token():
+    """A fresh random token for `::stop-commands::`."""
+    return secrets.token_hex(16)
+
+
+def write_stopped(body, omitted):
+    """Write `body` to stderr between `::stop-commands::<token>` and `::<token>::`, the token
+    from `_stop_token`, so no workflow command in it runs.
+
+    Probed on ubuntu-latest, 2026-12-18: inside the block neither `##[` nor `::` commands run on
+    stdout or stderr, a registered secret holding `##[` prints as `***`, and commands resume
+    after `::<token>::`. Each line (`splitlines`) holding one of `_GROUP_MARKERS` is replaced by
+    the line `omitted`. Both streams are flushed before the opener, and the opener is flushed
+    before the body. The resume marker is written even when the body write raises."""
+    sys.stdout.flush()
+    sys.stderr.flush()
+    token = _stop_token()
+    sys.stderr.write(f"::stop-commands::{token}\n")
+    sys.stderr.flush()
+    try:
+        sys.stderr.write(
+            "".join(
+                f"{omitted}\n" if any(m in line for m in _GROUP_MARKERS) else line
+                for line in body.splitlines(keepends=True)
+            )
+        )
+    finally:
+        sys.stderr.write(f"::{token}::\n")
+        sys.stderr.flush()
+
+
 def _log_whole(errors, reason, own):
     """`run_annotated`'s plain `whole refusal: ` lines for `errors` and the `refusal` text
     `reason`, `own` when it is the exit's `refusal` attribute."""
@@ -557,12 +594,10 @@ def _log_whole(errors, reason, own):
     )
     if cut or max(units) > 4096:
         texts = ([reason] if own and cut else []) + list(map(refusal_text, errors))
-        lines = "".join(f"whole refusal: {text}\n" for text in texts)
-        # Probed on ubuntu-latest, 2026-12-18: inside the block neither `##[` nor `::` commands
-        # run on stdout or stderr, a registered secret holding `##[` prints as `***`, and
-        # commands resume after `::<token>::`. A rewrite of `##[` would unmask such a secret.
-        token = secrets.token_hex(16)
-        sys.stderr.write(f"::stop-commands::{token}\n{lines}::{token}::\n")
+        write_stopped(
+            "".join(f"whole refusal: {text}\n" for text in texts),
+            "whole refusal: (line omitted: it holds a runner group marker)",
+        )
 
 
 def run_annotated(main, *args, refusal_output=False, usage=None):
@@ -580,10 +615,10 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
     the same call, and a text longer than `REASON_CAP` writes `refusal_cut=true` there too. When
     that text passes `REASON_CAP`, or any annotation's message passes the runner's 4,096 UTF-16
     units, each annotation prints whole first as one plain `whole refusal: ` log line, joined as
-    the `refusal` output joins and unchanged, after a cut `refusal` attribute's own line, all
-    between `::stop-commands::<token>` and `::<token>::` with a fresh random token per call.
-    All are written after the annotations, so a failing write cannot cost them. This is the one
-    writer of those outputs.
+    the `refusal` output joins, after a cut `refusal` attribute's own line, all through
+    `write_stopped`, before the annotations. The `GITHUB_OUTPUT` writes come after the
+    annotations, so a failing output write cannot cost them. This is the one writer of those
+    outputs.
     """
     try:
         if usage is not None and sys.argv[1:]:
