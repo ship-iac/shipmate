@@ -1174,7 +1174,7 @@ merged or closed.
   `closed`; `shipmate doctor` warns that the `pull_request_target` types are not the
   published ones. A merge
   is still released by the post-merge run's `summary` when that run mapped the
-  merge to its pull request: it releases every lock but those of cells whose apply
+  merge to its pull request: it tries to release every lock but those of cells whose apply
   check is still pending on the head. A close without merge is not released.
 - **#<n> merged and the cell's apply check is still pending on its head.** The
   lock stays: the post-merge run applies nothing. Release it through
@@ -1191,8 +1191,9 @@ merged or closed.
   because no repository Actions event policy allows `pull_request_target`
   (§A public repository's pull request gets no plan, comment or gate status). A
   merge is still released by the post-merge run's `summary` when that run
-  mapped the merge to its pull request, except the locks of cells whose apply
-  check is still pending on the head; a close without merge is not. Run
+  mapped the merge to its pull request and the release succeeded, except the
+  locks of cells whose apply check is still pending on the head; a close without
+  merge is not. Run
   `scripts/onboard`, which creates the policy when its reads are conclusive, no
   policy matching `shipmate.yml` exists yet, the name is free and the default
   branch holds `shipmate.yml` equal to the fence, or create it by hand
@@ -3409,8 +3410,8 @@ private or internal repository is unaffected.
 The `release` run of a closed pull request is blocked the same way, so a pull
 request closed without merging keeps its cell locks (§A cell stays locked after
 its pull request closed). A merged one's locks are still released by the
-post-merge run's `summary` when that run mapped the merge to its pull request,
-except the locks of cells whose apply check is still pending on its head: the
+post-merge run's `summary` when that run mapped the merge to its pull request and
+the release succeeded, except the locks of cells whose apply check is still pending on its head: the
 post-merge run starts on `push`, which the block does not touch. A drift sweep is
 unaffected: it runs on `schedule` and `workflow_dispatch`.
 
