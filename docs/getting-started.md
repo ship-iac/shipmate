@@ -14,7 +14,8 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
   A stack without the tag stays unmanaged until a pull request tags it
   ([`setup-reference.md`](setup-reference.md) §Untagged stacks and declared environments).
 - **Python 3.12 or later with PyYAML, `terramate` on `PATH`, and a shipmate checkout on release tag
-  `v0.64.0` or later**, for `scripts/onboard`.
+  `v0.64.0` or later**, for `scripts/onboard`. A private repository on GitHub Free needs
+  `v0.65.0` or later.
 - **Nothing to set for the Terramate and OpenTofu versions.** Every job installs
   the defaults in [`../VERSIONS`](../VERSIONS) at the engine commit your workflow
   file pins. To run other versions, such as the ones you run locally, name them
