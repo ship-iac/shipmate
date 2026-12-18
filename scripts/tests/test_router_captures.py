@@ -35,7 +35,6 @@ from _loader import load_script
 
 ag = load_script("apply-gate")
 aq = load_script("apply-queue")
-cl = load_script("cell-lock")
 gs = load_script("gate-status")
 
 _FIXTURES = pathlib.Path(__file__).parent / "fixtures"
@@ -104,24 +103,6 @@ def test_apply_queue_reads_an_ended_apply_run(kind, call, cells):
     assert {j["name"]: aq._cell_part(j) for j in jobs if aq._cell_part(j)} == parts
     assert {aq._lane(j) for j in jobs} - {None} == ({(0, 1)} if cells else set())
     assert (aq.idle(jobs), aq.holds(jobs)) == (False, False)
-
-
-@pytest.mark.parametrize(
-    ("kind", "deploying"),
-    [
-        ("deploy-empty-47722006096", False),
-        ("deploy-merge-47725573116", False),
-        ("deploy-second-47726650756", False),
-        ("deploy-waiting-47726650756", True),
-    ],
-)
-def test_deploying(kind, deploying):
-    """No raw capture has an unfinished `warm` leg or a router-shaped deploy cell job; those
-    cases rest on the synthetic `test_evict_proceeds_past_a_deploy_run_only_warming` and
-    `test_evict_refuses_a_deploy_run_with_a_job_besides_warm_unfinished` in
-    `test_cell_lock.py`. Mutation: `_deploying` reads the pre-entry prefix `deploy / ` -- the
-    three ended rows red."""
-    assert cl._deploying(_jobs(kind), 1) is deploying
 
 
 def test_summary_completed():

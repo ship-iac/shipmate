@@ -794,13 +794,11 @@ def stacked_through(chain) -> str:
 
 def lock_wait_remedy(who: str, env: str) -> str:
     """What frees a cell lock `who` (`lock_who`'s text for a known holder) holds in `env`, with no
-    final period: a holder that merged or closed and kept its lock, as a refused deploy does, is
-    evicted once its apply, auto and deploy runs have ended (the eviction refuses while one is
-    live)."""
+    final period: a holder that merged or closed and kept its lock is evicted once its apply
+    and auto runs have ended (the eviction refuses while one is live)."""
     return (
         f"wait for {who} to merge or close, then re-plan. If {who} has already merged or closed, "
-        f"comment `shipmate unlock {env} --evict` once {who}'s apply, auto and deploy runs have "
-        "ended"
+        f"comment `shipmate unlock {env} --evict` once {who}'s apply and auto runs have ended"
     )
 
 
@@ -1250,24 +1248,6 @@ def holder_dispatch_runs(repo, holders, run=None):
         elif parsed["verb"] in ("apply", "auto") and int(parsed["pr"]) in holders:
             runs.append({"id": r["id"], "verb": parsed["verb"], "holder": int(parsed["pr"])})
     return runs, complete
-
-
-def live_push_runs(repo, sha, run=None):
-    """`(runs, complete)`: `(id, run_attempt)` of each `push` run of `SHIPMATE_WORKFLOW` on
-    commit `sha` not listed `completed`, ascending, every page. `complete` is false, and `runs`
-    empty, when a page fails or is malformed, a run fails `_listed_run`, or a live run's
-    `run_attempt` is not an int. A page shift can skip a run, as in `_live_dispatch_runs`."""
-    listed = _pages(
-        f"repos/{repo}/actions/workflows/{SHIPMATE_WORKFLOW}/runs?event=push&head_sha={sha}",
-        "workflow_runs",
-        run,
-    )
-    if listed is None or not all(map(_listed_run, listed)):
-        return [], False
-    live = [r for r in listed if r.get("status") != "completed"]
-    if not all(type(r.get("run_attempt")) is int for r in live):
-        return [], False
-    return sorted({(r["id"], r["run_attempt"]) for r in live}), True
 
 
 def listed_jobs(repo, run_id, run=None, *, counted=False, job_filter="latest", attempt=None):

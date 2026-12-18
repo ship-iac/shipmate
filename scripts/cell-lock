@@ -108,12 +108,10 @@ from _shipmate import (
     is_rate_limited,
     is_run_id,
     listed_jobs,
-    live_push_runs,
     lock_wait_remedy,
     lock_who,
     note_retry,
     one_line,
-    pull_merges,
     rate_limit_wait,
     refusal_text,
     retried,
@@ -1117,11 +1115,10 @@ def _errors(first, rest):
 
 def _refuse_live_runs(repo, env, holders, run):
     """Refuse while a run of `SHIPMATE_WORKFLOW` may still apply a cell of one of `holders`: a live
-    `apply` or `auto` run titled for one, a live dispatch run whose title does not parse, or a
-    live deploy run of a merged holder's merge commit (`_deploy_runs`, after the dispatch
-    listings). A failed or incomplete read refuses too; every line found is kept, so the
-    refusal names them all, under one header (`_refusal`, which keeps the reply under
-    `REASON_CAP`). A point-in-time check: a run started after its read is not seen."""
+    `apply` or `auto` run titled for one, or a live dispatch run whose title does not parse. A
+    failed or incomplete read refuses too; every line found is kept, so the refusal names them
+    all, under one header (`_refusal`, which keeps the reply under `REASON_CAP`). A
+    point-in-time check: a run started after its read is not seen."""
     found, complete = holder_dispatch_runs(repo, holders, run)
     lines = [] if complete else [f"could not list the live runs of {SHIPMATE_WORKFLOW}"]
     lines += [
@@ -1131,73 +1128,12 @@ def _refuse_live_runs(repo, env, holders, run):
         + current_run_url(str(r["id"]))
         for r in found
     ]
-    for holder in sorted(holders):
-        lines += _deploy_runs(repo, holder, run)
     if lines:
         header = (
             f"no cell lock in {env} was released: a holder's run may still apply, or the check "
             "could not tell. Wait for each run below to end, then comment again."
         )
         raise SystemExit(_refusal([header, *lines], "line(s)"))
-
-
-def _deploy_runs(repo, holder, run):
-    """The refusal lines for `holder`'s merge deploy, its merge state read fresh (`pull_merges`):
-    one per live deploy run of its merge commit that `_deploying` reads from its jobs, none
-    while it is unmerged, and one when the read fails, the merge commit is not a sha, or a runs
-    or jobs listing is incomplete."""
-    try:
-        _, merged, _, sha = pull_merges(repo, [holder], run)[holder]
-    except READ_ERRORS as exc:
-        return [f"could not tell whether #{holder} has merged: {_why(exc)}"]
-    if not merged:
-        return []
-    if not is_head_sha(sha):
-        return [
-            f"#{holder} merged, but its merge commit reads {sha!r}, so its deploy run is unknown"
-        ]
-    runs, complete = live_push_runs(repo, sha, run)
-    if not complete:
-        return [f"could not list the deploy runs of #{holder}'s merge commit {sha}"]
-    lines = (_deploy_line(repo, holder, i, attempt, run) for i, attempt in runs)
-    return [line for line in lines if line]
-
-
-def _deploy_line(repo, holder, run_id, attempt, run):
-    """The refusal line for `holder`'s live deploy run `run_id` on `attempt`, from its jobs, or
-    None once only `warm` legs remain (`_deploying`). The jobs are listed counted: a listing
-    short of its `total_count` may hide a job still applying, so it refuses as unlisted."""
-    url = current_run_url(str(run_id))
-    jobs = listed_jobs(repo, run_id, run, counted=True)
-    if jobs is None:
-        return f"could not list the jobs of #{holder}'s deploy run {url}"
-    if not jobs:
-        return f"#{holder}'s deploy run {url} has not started"
-    return f"#{holder}'s deploy run is live: {url}" if _deploying(jobs, attempt) else None
-
-
-#: `entry.yml`'s job that calls `deploy.yml`.
-DEPLOY_JOB = "deploy"
-
-
-def _deploying(jobs, attempt):
-    """Whether a deploy run on `attempt` listing `jobs` may still apply: until the `summary`
-    of the entry job's `deploy` call, which runs after every env-level, has ended
-    (`apply-gate.ended`); while any job of the run but a `warm` leg of that call has not; and
-    while a job is listed from another attempt (a re-run whose jobs are not all listed yet).
-    `warm` applies nothing, and a job blocked on `needs` may not be listed yet. A run that
-    names no job so, such as one created before the entry point, has no ended `summary` and
-    stays live."""
-    prefix = f"{ag.ENTRY_JOB} / {DEPLOY_JOB} / "
-    return (
-        not any(j["name"] == prefix + "summary" and ag.ended(j) for j in jobs)
-        or any(j.get("run_attempt") != attempt for j in jobs)
-        or any(not ag.ended(j) for j in jobs if not _warm(j["name"], prefix))
-    )
-
-
-def _warm(name, prefix):
-    return name == prefix + "warm" or name.startswith(prefix + "warm / ")
 
 
 def evict_stacks(names, env):

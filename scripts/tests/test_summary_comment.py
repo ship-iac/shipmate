@@ -460,19 +460,19 @@ def _with_evict(*lines):
 
 
 _EVICT_12 = (
-    "Once the apply, auto and deploy runs of #12 have ended, comment `shipmate unlock dev-eu "
+    "Once the apply and auto runs of #12 have ended, comment `shipmate unlock dev-eu "
     "--evict` to "
     "release the locks #12 holds; applying this pull "
     "request after that may overwrite what #12 applied to dev-eu."
 )
 _EVICT_12_UNKNOWN = (
-    "Once the apply, auto and deploy runs of #12 have ended, comment `shipmate unlock dev-eu "
+    "Once the apply and auto runs of #12 have ended, comment `shipmate unlock dev-eu "
     "--evict` to "
     "release the locks #12 and an unknown holder "
     "hold; applying this pull request after that may overwrite what they applied to dev-eu."
 )
 _EVICT_PROD_3 = (
-    "Once the apply, auto and deploy runs of #3 have ended, comment `shipmate unlock prod --evict` "
+    "Once the apply and auto runs of #3 have ended, comment `shipmate unlock prod --evict` "
     "to "
     "release the locks #3 holds; applying this pull "
     "request after that may overwrite what #3 applied to prod."
@@ -510,13 +510,13 @@ def test_the_evict_line_names_two_and_three_holders_ascending():
     """Mutations: `sorted(..., reverse=True)` over the known holders -- red; join every name
     with `, ` (no ` and `) -- red; `holds` and the holder's name for every count -- red."""
     assert sc.commands({"dev-eu": [9, 5, 9]}) == _with_evict(
-        "Once the apply, auto and deploy runs of #5 and #9 have ended, comment `shipmate unlock "
+        "Once the apply and auto runs of #5 and #9 have ended, comment `shipmate unlock "
         "dev-eu "
         "--evict` to release the locks #5 and #9 hold; applying "
         "this pull request after that may overwrite what they applied to dev-eu."
     )
     assert sc.commands({"dev-eu": [9, 5, 12]}) == _with_evict(
-        "Once the apply, auto and deploy runs of #5, #9 and #12 have ended, comment `shipmate "
+        "Once the apply and auto runs of #5, #9 and #12 have ended, comment `shipmate "
         "unlock "
         "dev-eu --evict` to release the locks #5, #9 and #12 hold; "
         "applying this pull request after that may overwrite what they applied to dev-eu."
@@ -538,7 +538,7 @@ def test_the_evict_line_renders_the_environment_through_md_name_outside_the_code
     """Mutation: render `{env}` instead of `{_md_name(env)}` after `applied to` -- the `@`
     mentions, red."""
     assert sc.commands({"dev@eu": [5]}) == _with_evict(
-        "Once the apply, auto and deploy runs of #5 have ended, comment `shipmate unlock dev@eu "
+        "Once the apply and auto runs of #5 have ended, comment `shipmate unlock dev@eu "
         "--evict` "
         "to release the locks #5 holds; applying this "
         "pull request after that may overwrite what #5 applied to dev@<!-- -->eu."
@@ -708,7 +708,7 @@ def test_a_locked_cell_in_a_targeted_environment_gets_both_paragraphs():
     assert _section(_LOCK_CELLS, targeted=["dev-eu"], locks=locks) == (
         "<details><summary>shipmate commands</summary>\n\n"
         "Comment `shipmate apply dev-eu` to apply dev-eu.\n\n"
-        "Once the apply, auto and deploy runs of #3 and #12 have ended, comment `shipmate unlock "
+        "Once the apply and auto runs of #3 and #12 have ended, comment `shipmate unlock "
         "dev-eu "
         "--evict` to release the locks #3 and #12 hold; applying "
         "this pull request after that may overwrite what they applied to dev-eu.\n\n"
@@ -2743,7 +2743,7 @@ def test_an_unknown_holder_offers_the_eviction_only_where_nothing_blocks_it():
         ),
         (
             "🔒 could not tell whether #12 is stacked on this pull request (HTTP 404); re-plan "
-            "or try the eviction once its apply, auto and deploy runs have ended"
+            "or try the eviction once its apply and auto runs have ended"
         ),
     ]
 
@@ -2939,10 +2939,10 @@ def test_main_offers_eviction_past_a_failed_read(tmp_path, monkeypatch, capsys, 
     _run_main(tmp_path, monkeypatch, [_cell()])
     assert (tmp_path / "comment.md").read_text(encoding="utf-8") == _UNKNOWN_LOCK_BODY.replace(
         "(gh: @<!-- -->x | HTTP 502); the eviction is blocked by #12",
-        "(HTTP 502); re-plan or try the eviction once its apply, auto and deploy runs have ended",
+        "(HTTP 502); re-plan or try the eviction once its apply and auto runs have ended",
     ).replace(
         "Comment `shipmate help`",
-        "Once the apply, auto and deploy runs of #12 have ended, comment `shipmate unlock "
+        "Once the apply and auto runs of #12 have ended, comment `shipmate unlock "
         "dev-eu --evict` to release the locks #12 holds; applying this pull request after that "
         "may overwrite what #12 applied to dev-eu.\n\n"
         "Comment `shipmate help`",
