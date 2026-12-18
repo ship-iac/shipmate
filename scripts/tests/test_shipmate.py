@@ -1656,8 +1656,21 @@ def test_write_stopped_resumes_on_a_fresh_line_when_the_body_write_raises(monkey
     ]
 
 
+
+def test_write_stopped_resumes_on_a_fresh_line_when_the_opener_write_raises(monkeypatch, stop_mark):
+    """A failed opener write may have reached the runner in part. Mutation: write the opener
+    before the `try` -- red."""
+    events = _streams(monkeypatch, fail="::stop-commands::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f\n")
+    with pytest.raises(OSError):
+        _shipmate.write_stopped("a\n")
+    assert events[-2:] == [
+        ("err", "write", "\n::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"),
+        ("err", "flush", None),
+    ]
+
+
 def test_a_failed_whole_refusal_copy_still_prints_the_annotations(monkeypatch, tmp_path, stop_mark):
-    """The gate reads the annotations; the copy before them is best effort. Mutation: drop the
+    """The annotations carry the refusal; the copy before them is best effort. Mutation: drop the
     suppression around `write_stopped` in `_log_whole` -- red."""
     body = "whole refusal: " + "z" * 4097 + "\n"
     events = _streams(monkeypatch, fail=body)

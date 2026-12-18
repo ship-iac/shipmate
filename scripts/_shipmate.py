@@ -586,7 +586,7 @@ def _log_whole(errors, reason, own):
     )
     if cut or max(units) > 4096:
         texts = ([reason] if own and cut else []) + list(map(refusal_text, errors))
-        # The copy may degrade; the annotations after it, which the gate reads, must not.
+        # The copy may degrade; the annotations after it, the refusal's diagnostics, must not.
         with contextlib.suppress(OSError, ValueError):
             write_stopped("".join(f"whole refusal: {text}\n" for text in texts))
 
@@ -607,9 +607,9 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
     that text passes `REASON_CAP`, or any annotation's message passes the runner's 4,096 UTF-16
     units, each annotation prints whole first as one plain `whole refusal: ` log line, joined as
     the `refusal` output joins, after a cut `refusal` attribute's own line, all through
-    `write_stopped`, before the annotations. The `GITHUB_OUTPUT` writes come after the
-    annotations, so a failing output write cannot cost them. This is the one writer of those
-    outputs.
+    `write_stopped`, before the annotations; a failed copy is skipped. The `GITHUB_OUTPUT`
+    writes come after the annotations, so a failing output write cannot cost them. This is the
+    one writer of those outputs.
     """
     try:
         if usage is not None and sys.argv[1:]:
