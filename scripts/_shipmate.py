@@ -195,10 +195,10 @@ _keep_body = False
 @contextlib.contextmanager
 def kept_error_body():
     """While the block runs, a failed `run` sets the exception's `body` to the child's stdout
-    (GitHub's error body for `gh api`) when it is at most `ERROR_BODY_CAP` bytes, decoded and
-    scrubbed of `secrets` as stderr is; a larger stdout sets no `body`. `run` never prints the
-    body and its message is unchanged. The previous state is restored on exit, an exception
-    included."""
+    (GitHub's error body for `gh api`) when it is at most `ERROR_BODY_CAP` bytes of valid UTF-8,
+    decoded and scrubbed of `secrets` as stderr is; a larger or undecodable stdout sets no
+    `body`. `run` never prints the body and its message is unchanged. The previous state is
+    restored on exit, an exception included."""
     global _keep_body
     outer, _keep_body = _keep_body, True
     try:
@@ -301,10 +301,13 @@ def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
             + (f"\n{scrub(stderr, secrets)}" if stderr else "")
         )
         # `body` is an ad hoc attribute readers probe with getattr; SystemExit declares none.
+        # Strict: a replaced byte could turn a body that differs from GitHub's into one that
+        # `no_rulesets_on_plan` accepts.
         if _keep_body and len(p.stdout) <= ERROR_BODY_CAP:
-            failure.body = scrub(  # ty: ignore[missing-attribute]
-                p.stdout.decode("utf-8", "replace"), secrets
-            )
+            with contextlib.suppress(UnicodeDecodeError):
+                failure.body = scrub(  # ty: ignore[missing-attribute]
+                    p.stdout.decode("utf-8"), secrets
+                )
         raise failure
     return p.stdout.decode("utf-8", "replace") if text else p.stdout
 

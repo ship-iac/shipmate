@@ -411,6 +411,20 @@ def test_a_kept_body_is_scrubbed(monkeypatch):
     assert failure.body == '{"message":"bad ***"}'
 
 
+def test_a_body_with_an_invalid_utf8_byte_is_not_kept(monkeypatch):
+    """The captured plan answer with one byte of its `documentation_url` replaced by 0xFF, so a
+    lenient decode still parses and matches. Mutation: decode with `"replace"` -> a body is kept
+    and the failure is classified as the plan answer."""
+    rc, out, err = _captured("rules")
+    assert b"docs.github.com" in out
+    failure = _failure(
+        monkeypatch, (rc, out.replace(b"docs.github.com", b"docs.github\xffcom"), err)
+    )
+    assert not hasattr(failure, "body")
+    assert str(failure) == RULES_FAILURE
+    assert no_rulesets_on_plan(failure) is False
+
+
 def test_an_oversized_body_is_not_kept(monkeypatch):
     """Synthetic bodies of two-byte characters, so bytes and characters differ. Mutation: compare
     the decoded length (the oversized case reds). Mutation: `<` for `<=` (the exact case reds)."""
