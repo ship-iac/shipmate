@@ -148,7 +148,7 @@ def test_a_pre_merge_re_run_writes_only_its_successes(monkeypatch, calls, capsys
     assert ([a for a, _ in recorded], reads["calls"]) == ([_argv("1")], [])
     assert capsys.readouterr() == (
         "1\n",
-        "::notice::run attempt 2 of a pre-merge apply writes only its successes and held checks\n",
+        "::notice::run attempt 2 of an apply run writes only its successes and held checks\n",
     )
 
 

@@ -15,9 +15,9 @@ entry.
 
 The job's `if:` guards an empty matrix, which fails at strategy evaluation. It is a degrade job: no
 job needs it and the gate never reads it, so `continue-on-error` keeps its failure off the run's
-conclusion, the cells and the lock release. The deploy run waits for it, so it holds the deploy
-concurrency group while its legs run, at most `max_parallel` legs at once, each up to the 15-minute
-timeout.
+conclusion, the cells and the lock release. The post-merge run waits for it, so it holds the
+post-merge concurrency group while its legs run, at most `max_parallel` legs at once, each up to the
+15-minute timeout.
 
 Threat model: accidental regression of an engine file that is SHA-pinned and reviewed. The job and
 the action's steps are compared whole against hand-written constants.
@@ -76,7 +76,7 @@ def test_warm_is_a_degrade_matrix_over_detects_rows():
     assert workflow_jobs("post-merge.yml").get("warm") == EXPECTED_WARM
 
 
-def test_no_deploy_job_needs_warm():
+def test_no_post_merge_job_needs_warm():
     """A job needing `warm` would skip on a failed `warm`, or tie its own run to OpenTofu.
 
     Mutation: add `warm` to `summary`'s `needs`."""

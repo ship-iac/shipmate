@@ -1,5 +1,5 @@
 """The provider plugin cache is restored per stack from a committed lock file and saved by drift
-cells and by the merge deploy's `warm` legs.
+cells and by the post-merge run's `warm` legs.
 
 `actions/cell-init` holds the restore and the `tofu init` every plan, drift and apply cell runs, and
 each cell calls it as one step with `id: init`. It restores the entry keyed on the provider

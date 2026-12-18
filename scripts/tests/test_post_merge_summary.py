@@ -99,10 +99,10 @@ def test_the_detect_job_grants_exactly_this():
     }
 
 
-def test_the_re_plan_job_never_fails_the_deploy_and_grants_nothing():
+def test_the_re_plan_job_never_fails_the_post_merge_run_and_grants_nothing():
     """Display-only: it runs after `summary` whatever `detect` and `summary` concluded, and
     `continue-on-error` keeps its failure off the run's conclusion. A permission the caller's
-    `deploy` job does not grant would startup-fail every consumer, and the App mint carries what
+    `post-merge` job does not grant would startup-fail every consumer, and the App mint carries what
     it needs. Mutations: drop `continue-on-error`; `if: always()`; drop `summary` from `needs`;
     add `actions: write` to `permissions`; `runs-on: ubuntu-slim`; `timeout-minutes: 5`."""
     assert workflow_jobs("post-merge.yml")["replan"] == EXPECTED_REPLAN

@@ -735,10 +735,10 @@ def test_a_held_row_holds_each_check_in_progress_linked_to_the_run_page(run_env)
     ids=["run-page", "job-page"],
 )
 def test_the_holder_reader_names_the_run_from_the_held_link(run_env, link, cause):
-    """The deploy reads the holding run from the link: it strips the run-page prefix and needs a
-    run id, so a job link reads `unknown`. Pins the reader's parse of both links; the held write's
-    link is pinned whole above. Mutation: link the `save` job -> the held write reads
-    `unknown`."""
+    """The apply and post-merge detects read the holding run from the link: the reader strips the
+    run-page prefix and needs a run id, so a job link reads `unknown`. Pins the reader's parse of
+    both links; the held write's link is pinned whole above. Mutation: link the `save` job -> the
+    held write reads `unknown`."""
     entry = apply_complete.writes(held(APP, [5]), "acme/demo")[0]
     assert entry["body"]["details_url"] == HELD_URL
     check = {"id": 5, "details_url": link}
@@ -1106,7 +1106,7 @@ def _case_arms(body):
 
 def test_the_retry_arm_sleeps_and_only_the_fallthrough_arm_leaves_the_loop():
     # Pinning the digits alone is satisfiable by swapping the two arms' bodies, which turns
-    # "ask me again" into an instant deploy-halting failure.
+    # "ask me again" into an instant apply-halting failure.
     arms = _case_arms(_loop_body())
     retry = arms[f"{apply_complete.UNRESOLVED_EXIT}"]
     assert "sleep" in retry

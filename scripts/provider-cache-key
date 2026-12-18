@@ -2,9 +2,10 @@
 """Write the provider cache entry name for the stack at ``$STACK`` to ``$GITHUB_OUTPUT``.
 
 The one builder of the name every provider cache restore and save uses: cell-init's
-``Provider cache key`` step, which plan-cell, drift-cell and apply-cell call, and the merge
-deploy's ``warm`` legs. Writes ``entry=tofu-providers-v2-<RUNNER_OS>-<RUNNER_ARCH>-<digest>``,
-the OS and architecture of the runner it runs on. The digest is the SHA-256 of the lock file's
+``Provider cache key`` step, which plan-cell, drift-cell and apply-cell call, and the
+post-merge run's ``warm`` legs. Writes
+``entry=tofu-providers-v2-<RUNNER_OS>-<RUNNER_ARCH>-<digest>``, the OS and architecture of the
+runner it runs on. The digest is the SHA-256 of the lock file's
 ``<address> <version>`` pairs, one per line, sorted. Constraint strings and hash lines stay out:
 one address at one version is one package, so two stacks naming it share a cache entry, and
 every reader still verifies the package against its own lock.

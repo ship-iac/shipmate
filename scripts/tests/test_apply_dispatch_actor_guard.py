@@ -16,7 +16,7 @@ empty strings, and the fan-out jobs' `!= 'true'` guards read empty as "not empty
 on it. Inside `apply-run.yml`, keying `summary` on `review` keeps a genuine `detect` failure
 reported while an unauthorised dispatch never reaches it.
 
-A guard on `post-merge.yml`'s `detect` would break every post-merge deploy, where `github.actor` is
+A guard on `post-merge.yml`'s `detect` would break every post-merge run, where `github.actor` is
 the human who merged. That workflow must stay guard-free.
 
 Every assertion below is on the whole parsed expression or string, not a substring. The substring
@@ -395,7 +395,7 @@ def test_every_fan_out_job_needs_every_job_that_runs_before_detect():
             )
 
 
-def test_deploy_detect_carries_no_bot_actor_guard():
+def test_post_merge_detect_carries_no_bot_actor_guard():
     jobs = workflow_jobs("post-merge.yml")
     assert GUARD_JOB not in jobs, (
         "post-merge.yml must not carry the dispatch guard -- it runs on `push`, "

@@ -4,8 +4,7 @@
 consults the gate -- `scripts/authorize` reads `reviewDecision`. So a partial plan download holds
 the gate, the parsed cells apply anyway, and every apply check reads done. Without this guard
 `gate-refresh` then greens `shipmate / gate`, and the pull request merges with planned stacks that
-were never applied and never would be: `post-merge-detect`'s work queue is the pending apply checks,
-and stacks whose summaries were never read have no check at all.
+were never applied and never would be: the post-merge run applies nothing.
 
 Invariant: the only exit from a hold is a fresh plan run.
 

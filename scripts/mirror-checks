@@ -51,7 +51,7 @@ def bodies(lines, suite_id, head_sha):
     """One POST body per completed `shipmate / plan / ` check-run of `suite_id` other than
     `shipmate / plan / progress`, aimed at `head_sha`. Both conditions: a completed check named
     outside that namespace is one of `entry.yml`'s six skipped route jobs
-    (`shipmate / <route>`: release, comment, deploy, apply, auto, unlock), not a cell.
+    (`shipmate / <route>`: release, comment, post-merge, apply, auto, unlock), not a cell.
 
     An empty or non-decimal `suite_id` is refused rather than treated as "match
     everything": a run whose suite could not be identified would otherwise

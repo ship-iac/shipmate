@@ -111,7 +111,7 @@ _APPLY_DETECT_OUTPUTS = {
 
 #: The whole `outputs:` of `post-merge.yml`'s `detect`. `tools` is the version pair the `warm` rows
 #: install; dropped, each row's `versions` reads '' and refuses.
-_DEPLOY_DETECT_OUTPUTS = {
+_POST_MERGE_DETECT_OUTPUTS = {
     "head_sha": "${{ steps.d.outputs.head_sha }}",
     "pr_number": "${{ steps.d.outputs.pr_number }}",
     "refusal": "${{ steps.d.outputs.refusal }}",
@@ -123,7 +123,7 @@ _DEPLOY_DETECT_OUTPUTS = {
 }
 
 #: Every (workflow, job, step) that carries `toJSON(vars)`: five detect steps, four cell steps,
-#: the deploy `warm` step, the `comment-ops` step, the plan `summary` step and the plan
+#: the post-merge `warm` step, the `comment-ops` step, the plan `summary` step and the plan
 #: `defer-auto` step.
 _VARS_HOLDERS = {
     ("plan.yml", "detect", "$/actions/build-matrix"),
@@ -210,7 +210,7 @@ def test_the_detect_step_is_exactly_this_step(workflow, uses):
     assert steps[0] == _DETECT_STEPS[(workflow, uses)]
 
 
-def test_the_deploy_detect_checkout_takes_the_full_history():
+def test_the_post_merge_detect_checkout_takes_the_full_history():
     """`post-merge-detect` diffs against the previous default-branch tip, which a one-commit
     checkout does not hold. `blob:none` keeps that history and fetches file contents on demand.
     PyYAML gives the int 0, not "0".
@@ -253,10 +253,12 @@ def test_the_apply_detect_job_outputs_exactly_these_expressions():
     assert workflow_yaml("apply-run.yml")["jobs"]["detect"]["outputs"] == _APPLY_DETECT_OUTPUTS
 
 
-def test_the_deploy_detect_job_outputs_exactly_these_expressions():
+def test_the_post_merge_detect_job_outputs_exactly_these_expressions():
     """Mutations: delete `refusal`, so the reply names no cell; delete `refusal_cut`, so a cut
     refusal reads whole."""
-    assert workflow_yaml("post-merge.yml")["jobs"]["detect"]["outputs"] == _DEPLOY_DETECT_OUTPUTS
+    assert (
+        workflow_yaml("post-merge.yml")["jobs"]["detect"]["outputs"] == _POST_MERGE_DETECT_OUTPUTS
+    )
 
 
 def test_only_the_listed_steps_carry_the_variables():

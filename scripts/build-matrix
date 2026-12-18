@@ -226,7 +226,7 @@ def select_cells(full, tags_by_stack, query, all_stacks):
 
     The first half of the sweep chain, shared by `compute_cells` and onboard's drift-sweep
     item; `check_cells` is the second. A refusal that needs no table belongs in here; it runs
-    on every plan, drift and deploy detect and on onboard's drift-sweep item, not only on
+    on every plan, drift and post-merge detect and on onboard's drift-sweep item, not only on
     sweeps."""
     return cap_cells(filter_cells(full, tags_by_stack, query), all_stacks)
 

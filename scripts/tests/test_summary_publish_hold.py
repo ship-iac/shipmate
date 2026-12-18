@@ -2,12 +2,12 @@
 publishes any.
 
 `gate-refresh` greens an absent gate or a final `pending` one once every published apply check is
-complete, and `post-merge-detect`'s queue holds only published checks. A summary job that dies
-between its first apply-check POST and `Create/refresh gate` would therefore let an apply of the
-published cells green the gate and merge the unpublished ones. `Hold the gate while apply checks
-publish` writes this run's `pending` publish hold first (`gate-status publishing`), which
-`gate-refresh` refuses to green. When the plan job was cancelled after that hold, `Create/refresh
-gate` writes no final gate and turns the publish hold `failure` (`gate-status end`).
+complete. A summary job that dies between its first apply-check POST and `Create/refresh gate` would
+therefore let an apply of the published cells green the gate and merge the unpublished ones. `Hold
+the gate while apply checks publish` writes this run's `pending` publish hold first (`gate-status
+publishing`), which `gate-refresh` refuses to green. When the plan job was cancelled after that
+hold, `Create/refresh gate` writes no final gate and turns the publish hold `failure` (`gate-status
+end`).
 
 First it reads the pull request (`gate-status moved`): on a head the pull request has left it
 writes nothing and sets `superseded` and `moved`; a failed read warns and continues the publish on

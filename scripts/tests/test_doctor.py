@@ -7093,7 +7093,7 @@ _MAX_PARALLEL_UNSET = (
     doctor.NOTICE,
     (
         "`max_parallel`: not set, so each plan and drift sweep runs at most 10 cell jobs at once, "
-        "and each merge deploy at most 10 `warm` legs."
+        "and each post-merge run at most 10 `warm` legs."
     ),
 )
 
@@ -7135,7 +7135,7 @@ def test_a_set_max_parallel_is_read_back():
         doctor.NOTICE,
         (
             "`max_parallel: 5`: each plan and drift sweep runs at most 5 cell jobs at once, "
-            "and each merge deploy at most 5 `warm` legs."
+            "and each post-merge run at most 5 `warm` legs."
         ),
     )
 

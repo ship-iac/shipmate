@@ -182,7 +182,8 @@ def test_level_of_reads_a_cell_row_and_a_row_directly_under_the_level():
 )
 def test_level_of_and_stage_prefix_read_the_stage_from_the_jobs_suffix(name, level, prefix):
     """A cell, an `entry` of either caller, a caller named like a stage, the old `L<n>` shape,
-    which reads no stage, and the entry job's `apply` and `deploy` calls. Mutations: `level_of`
+    which reads no stage, and the entry job's `apply` call and the previous engine's `deploy` call,
+    a prefix the readers accept. Mutations: `level_of`
     scans for the first stage-shaped segment -- the `L3-W1` caller reads as the stage;
     `stage_prefix` returns `level` whole."""
     jobs = [{"id": 1, "name": name}]

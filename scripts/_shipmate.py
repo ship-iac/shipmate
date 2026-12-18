@@ -975,7 +975,7 @@ def parse_run_title(title):
     return {"verb": verb, "pr": pr, "ref": ref, "comment": comment}
 
 
-#: The consumer's workflow every comment dispatch targets and every merge deploy runs in.
+#: The consumer's workflow every comment dispatch targets and every post-merge run runs in.
 SHIPMATE_WORKFLOW = "shipmate.yml"
 #: What a failed or malformed API read raises: `gh_json`'s refusal, then a missing or mistyped
 #: field of its answer.

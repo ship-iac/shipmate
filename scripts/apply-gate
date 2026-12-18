@@ -82,8 +82,8 @@ def check_name(stack, env):
     """The apply check's name, `shipmate / apply / <env> / <stack>`; `parse_check_name` inverts it.
     The format changes only in a breaking release: after a merge, an open check's name is the
     only record of an env its stack lost, and a check written in another format is not read.
-    `stack` is the stack path, so every reader builds the name forward from the path, a
-    deploy that knows only the path included."""
+    `stack` is the stack path, so every reader builds the name forward from the path, the
+    post-merge run, which knows only the path, included."""
     return f"{APPLY_PREFIX}{env} / {stack}"
 
 

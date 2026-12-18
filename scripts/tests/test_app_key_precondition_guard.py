@@ -23,9 +23,9 @@ two halves need opposite techniques, and using either alone leaves a hole:
 rather than skipped. All four of its mints are `continue-on-error: true`, each paired with a
 fallback that posts the diagnosis as a pull request comment. Aborting the action first would
 replace a visible answer with a red run and a log annotation, and would take `shipmate help`,
-which needs no App token at all, down with it. The other is `base-push-plan`, the merge deploy's
+which needs no App token at all, down with it. The other is `base-push-plan`, the post-merge run's
 display-only re-plan of open pull requests: its mint is `continue-on-error: true`, its next step
-warns on an empty token, and an aborting check would fail the deploy's `summary` job over a
+warns on an empty token, and an aborting check would fail the post-merge run's `replan` job over a
 step that must never fail it.
 
 `plan-defer` carries the call, `continue-on-error: true`: it decides only whether a ready run
@@ -261,10 +261,10 @@ def test_comment_ops_answers_instead_of_aborting():
     )
 
 
-def test_the_deploy_re_plan_never_aborts_on_the_key():
-    """`base-push-plan` must not gain the precondition, which would fail the deploy's `summary`
-    job; its mint degrades instead (`test_base_push_plan.py` pins the mint and the empty-token
-    warning). Mutation: open the action with the `verify-app-key` call -- red."""
+def test_the_post_merge_re_plan_never_aborts_on_the_key():
+    """`base-push-plan` must not gain the precondition, which would fail the post-merge run's
+    `replan` job; its mint degrades instead (`test_base_push_plan.py` pins the mint and the
+    empty-token warning). Mutation: open the action with the `verify-app-key` call -- red."""
     steps = action_yaml("base-push-plan")["runs"]["steps"]
     assert [s.get("uses") for s in steps if "verify-app-key" in (s.get("uses") or "")] == []
     assert [s.get("name") for s in steps if s.get("name") == _NAME] == []

@@ -1,4 +1,4 @@
-"""The plan and drift matrices and the merge deploy's `warm` matrix run at most `max_parallel`
+"""The plan and drift matrices and the post-merge run's `warm` matrix run at most `max_parallel`
 jobs at once; apply cells and unlock do not.
 
 Only jobs binding `<env>-apply` are exempt: its reviewers and wait timer would fire again for

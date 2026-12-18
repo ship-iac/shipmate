@@ -59,7 +59,7 @@ SUMMARY_STEP_NAMES = [
     "Release the merged pull request's cell locks",
 ]
 
-DEPLOY_RELEASE_STEP = {
+POST_MERGE_RELEASE_STEP = {
     "name": "Release the merged pull request's cell locks",
     "if": "${{ !cancelled() && needs.detect.outputs.pr_number != '' }}",
     "uses": "$/actions/lock-release",
@@ -72,15 +72,15 @@ DEPLOY_RELEASE_STEP = {
 }
 
 
-def test_deploy_summary_releases_after_any_detect_or_reply_result():
+def test_post_merge_summary_releases_after_any_detect_or_reply_result():
     """Mutations: the release step's `if:` to `success()`; swap the two steps."""
     steps = workflow_jobs("post-merge.yml")["summary"]["steps"]
     assert [s["name"] for s in steps] == SUMMARY_STEP_NAMES
-    assert steps[-1] == DEPLOY_RELEASE_STEP
+    assert steps[-1] == POST_MERGE_RELEASE_STEP
 
 
 #: The `post-merge-detect` action's whole `outputs` map.
-DEPLOY_DETECT_ACTION_OUTPUTS = {
+POST_MERGE_DETECT_ACTION_OUTPUTS = {
     "head_sha": {
         "description": "PR head SHA for the merged commit.",
         "value": "${{ steps.detect.outputs.head_sha }}",
@@ -133,13 +133,13 @@ DEPLOY_DETECT_ACTION_OUTPUTS = {
 }
 
 
-def test_deploy_detect_action_hands_every_output_to_the_job():
+def test_post_merge_detect_action_hands_every_output_to_the_job():
     """Mutations: read the action's `refusal` from `steps.detect.outputs.refusl`; reword
     `refusal_cut`'s description."""
-    assert action_yaml("post-merge-detect")["outputs"] == DEPLOY_DETECT_ACTION_OUTPUTS
+    assert action_yaml("post-merge-detect")["outputs"] == POST_MERGE_DETECT_ACTION_OUTPUTS
 
 
-def test_deploy_detect_hands_the_pull_request_number_to_the_summary():
+def test_post_merge_detect_hands_the_pull_request_number_to_the_summary():
     """Mutations: drop `pr_number` from `detect`'s job outputs; from the action's outputs."""
     assert workflow_jobs("post-merge.yml")["detect"]["outputs"]["pr_number"] == (
         "${{ steps.d.outputs.pr_number }}"
@@ -149,7 +149,7 @@ def test_deploy_detect_hands_the_pull_request_number_to_the_summary():
     )
 
 
-def test_deploy_detect_hands_the_refusal_to_the_summary():
+def test_post_merge_detect_hands_the_refusal_to_the_summary():
     """Mutations: read the action's `refusal` from `steps.d`; drop `refusal` from `detect`'s job
     outputs."""
     assert workflow_jobs("post-merge.yml")["detect"]["outputs"]["refusal"] == (
@@ -160,7 +160,7 @@ def test_deploy_detect_hands_the_refusal_to_the_summary():
     )
 
 
-def test_deploy_detect_hands_the_push_stacks_to_the_summary():
+def test_post_merge_detect_hands_the_push_stacks_to_the_summary():
     """Mutation: read the action's `push` from `steps.d` -- red."""
     assert action_yaml("post-merge-detect")["outputs"]["push"]["value"] == (
         "${{ steps.detect.outputs.push }}"

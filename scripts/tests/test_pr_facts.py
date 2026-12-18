@@ -185,9 +185,7 @@ def test_a_number_that_is_not_a_pull_request_number_is_refused_before_the_api_ca
 def test_a_pull_request_that_is_not_open_is_refused(monkeypatch, state):
     """Apply checks published for a closed pull request leave work that cannot be applied through
     it while it stays closed: `cell-lock verify` refuses every cell of a pull request that is not
-    open. Mutation: restore the old text after "not open", ", so there is nothing to plan.
-    Planning a closed pull request would queue apply checks on a head the deploy path has already
-    been through." -- red."""
+    open. Mutation: reword "Only open pull requests can be planned." in `pr-facts` -- red."""
     monkeypatch.setattr(pf, "_gh_json", _api(dict(_API_PR, state=state)))
     with pytest.raises(SystemExit) as exc:
         pf.from_api("42", "own/repo")

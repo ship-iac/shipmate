@@ -1357,7 +1357,7 @@ def _fork_trigger_warnings(ctx):
     access.
 
     The consumer's `shipmate.yml` is on this trigger by design and stays exempt. Its one job
-    calls `entry.yml`, whose comment, deploy, apply, auto and unlock jobs' `if:` expressions
+    calls `entry.yml`, whose comment, post-merge, apply, auto and unlock jobs' `if:` expressions
     are false under `pull_request_target`, so those jobs do not run, and a job that does not
     run binds no environment and is handed no token. Its `plan` and `release` jobs do run,
     and bind `shipmate-engine` only in engine jobs that check out no pull request content:
@@ -1997,7 +1997,7 @@ def _config_defaults(table):
 
     No absence here is invalid, so no validator can report any of them. `needs` and
     `apply_mode` decide what a comment can do, and `max_parallel` how many plan and drift cell
-    jobs, and merge deploy `warm` legs, run at once.
+    jobs, and post-merge run `warm` legs, run at once.
     An `apply_mode: targeted` set on no entry applies every environment, including the one a
     consumer meant to hold back. This is the last moment before the merge at which
     reading them costs nothing.
@@ -2040,7 +2040,7 @@ def _config_defaults(table):
             NOTICE,
             (
                 f"{cap_head} each plan and drift sweep runs at most {cap} cell jobs at once, "
-                f"and each merge deploy at most {cap} `warm` legs."
+                f"and each post-merge run at most {cap} `warm` legs."
             ),
         ),
     ]
@@ -2473,7 +2473,7 @@ def latest_check_ids(lines, app_id=""):
     no annotations, so the newest completed check of the name is the one with findings.
 
     Carries `entry.yml`'s skipped route jobs too, named `shipmate / <route>` — they are
-    `github-actions`-authored, so six rows per report (release, comment, deploy, apply,
+    `github-actions`-authored, so six rows per report (release, comment, post-merge, apply,
     auto, unlock) cost an annotation fetch that returns nothing."""
     newest = {}
     for line in lines:

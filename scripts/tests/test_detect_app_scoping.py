@@ -16,7 +16,7 @@ forbidden one. They catch an accidental regression of the call line; the
 forged-check tests are what pin the behaviour.
 
 A forged same-name check counted as done drops that stack from the wave matrix
-and the deploy reports success, so it needs a guard that fails on the edit
+and the post-merge run reports success, so it needs a guard that fails on the edit
 rather than on the next merge.
 """
 
