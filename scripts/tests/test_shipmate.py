@@ -1656,7 +1656,6 @@ def test_write_stopped_resumes_on_a_fresh_line_when_the_body_write_raises(monkey
     ]
 
 
-
 def test_write_stopped_resumes_on_a_fresh_line_when_the_opener_write_raises(monkeypatch, stop_mark):
     """A failed opener write may have reached the runner in part. Mutation: write the opener
     before the `try` -- red."""
