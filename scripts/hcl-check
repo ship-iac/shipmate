@@ -4,8 +4,7 @@
 Runs `terramate fmt --check`, then `terramate generate --detailed-exit-code`, always both, from
 the checkout root. Each command's raw stdout and stderr go to stderr first, the stream the
 annotations use, in a `::group::<command>` with workflow commands stopped by a random token, so
-a branch-controlled file name cannot run one and no annotation lands inside the stopped window;
-a line holding a runner group marker is omitted (`_shipmate.write_stopped`).
+a branch-controlled file name cannot run one and no annotation lands inside the stopped window.
 Each file `fmt` lists (exit 1, every stdout line an existing file relative to the cwd), and
 each file `generate` reports stale, gets an `::error file=<path>::` annotation naming its
 remedy; then each failing command gets one `::error::` summary naming the remedy and the first
@@ -94,7 +93,7 @@ def _generate(code, out):
 def _echo(argv, out, err):
     sys.stderr.write(f"::group::{' '.join(argv)}\n")
     raw = "".join(t if t.endswith("\n") else t + "\n" for t in (out, err) if t)
-    write_stopped(raw, "(line omitted: it holds a runner group marker)")
+    write_stopped(raw)
     sys.stderr.write("::endgroup::\n")
     sys.stderr.flush()
 

@@ -13,7 +13,6 @@ import io
 import json
 import os
 import pathlib
-import re
 import subprocess
 import sys
 import time
@@ -1564,32 +1563,27 @@ def test_a_plain_refusal_copy_runs_no_command_between_stop_and_resume(
     assert len(stop_mark) == 1
 
 
-def test_each_stop_token_is_fresh_random_hex():
-    """A guessable token lets branch-controlled text resume commands inside the block.
-    Mutation: return a fixed token -- red."""
-    first, second = _shipmate._stop_token(), _shipmate._stop_token()
-    assert first != second
-    assert re.fullmatch("[0-9a-f]{32}", first)
+def test_each_stop_token_is_drawn_from_token_hex(monkeypatch):
+    """A guessable token lets branch-controlled text resume commands inside the block, so each
+    token is what `secrets.token_hex(16)` returned for that call. Mutation: return a fixed or
+    counted token -- red."""
+    drawn = []
 
+    def token_hex(n):
+        drawn.append(f"{n}-{len(drawn)}")
+        return drawn[-1]
 
-def test_a_stopped_line_holding_a_runner_group_marker_is_omitted(capsys, stop_mark):
-    """The runner inserts a backslash into `##[start-action` and `##[end-action` before it masks,
-    so a line holding either is replaced whole; other lines stay. Mutations: drop either marker
-    from `_GROUP_MARKERS` -- red; write the line unchanged -- red."""
-    _shipmate.write_stopped("a\nx ##[start-action y\nb\n##[end-action\n", "gone")
-    assert capsys.readouterr().err == (
-        "::stop-commands::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f\n"
-        "a\ngone\nb\ngone\n"
-        "::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"
-    )
+    monkeypatch.setattr("_shipmate.secrets.token_hex", token_hex)
+    assert [_shipmate._stop_token(), _shipmate._stop_token()] == ["16-0", "16-1"]
+    assert drawn == ["16-0", "16-1"]
 
 
 class _Stream:
     """A stream recording `(name, call, text)` in the shared `events`; `fail` raises on a write
-    of that text."""
+    of that text, `fail_flush` on every flush."""
 
-    def __init__(self, name, events, fail=None):
-        self.name, self.events, self.fail = name, events, fail
+    def __init__(self, name, events, fail=None, fail_flush=False):
+        self.name, self.events, self.fail, self.fail_flush = name, events, fail, fail_flush
 
     def write(self, text):
         self.events.append((self.name, "write", text))
@@ -1598,16 +1592,23 @@ class _Stream:
 
     def flush(self):
         self.events.append((self.name, "flush", None))
+        if self.fail_flush:
+            raise OSError("broken pipe")
+
+
+def _streams(monkeypatch, fail=None, fail_flush=False):
+    events = []
+    monkeypatch.setattr(sys, "stdout", _Stream("out", events, fail_flush=fail_flush))
+    monkeypatch.setattr(sys, "stderr", _Stream("err", events, fail=fail))
+    return events
 
 
 def test_write_stopped_flushes_both_streams_then_the_opener_before_the_body(monkeypatch, stop_mark):
     """Buffered output written earlier must not land inside the block, and the opener must
     reach the runner before the body. Mutations: drop the `sys.stdout` flush; drop the flush
     after the opener; write the opener with the body -- each red."""
-    events = []
-    monkeypatch.setattr(sys, "stdout", _Stream("out", events))
-    monkeypatch.setattr(sys, "stderr", _Stream("err", events))
-    _shipmate.write_stopped("a\n", "gone")
+    events = _streams(monkeypatch)
+    _shipmate.write_stopped("a\n")
     assert events == [
         ("out", "flush", None),
         ("err", "flush", None),
@@ -1617,18 +1618,53 @@ def test_write_stopped_flushes_both_streams_then_the_opener_before_the_body(monk
         ("err", "write", "::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"),
         ("err", "flush", None),
     ]
+    assert len(stop_mark) == 1
 
 
-def test_write_stopped_resumes_commands_when_the_body_write_raises(monkeypatch, stop_mark):
-    """Commands stay stopped for the rest of the step unless the resume marker is written.
-    Mutation: write the resume marker outside `finally` -- red."""
-    events = []
-    monkeypatch.setattr(sys, "stdout", _Stream("out", events))
-    monkeypatch.setattr(sys, "stderr", _Stream("err", events, fail="a\n"))
-    with pytest.raises(OSError):
-        _shipmate.write_stopped("a\n", "gone")
-    assert events[-2:] == [
+def test_write_stopped_writes_the_block_when_a_pre_flush_raises(monkeypatch, stop_mark):
+    """A stdout that cannot flush does not cost the block. Mutation: flush `sys.stdout` outside
+    the suppression -- red."""
+    events = _streams(monkeypatch, fail_flush=True)
+    _shipmate.write_stopped("a\n")
+    assert [e for e in events if e[1] == "write"] == [
+        ("err", "write", "::stop-commands::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f\n"),
+        ("err", "write", "a\n"),
         ("err", "write", "::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"),
+    ]
+
+
+def test_write_stopped_resumes_on_its_own_line_after_a_body_with_no_line_end(capsys, stop_mark):
+    """The runner reads `::<token>::` only at a line start. Mutation: write the resume marker
+    without the newline -- red."""
+    _shipmate.write_stopped("a")
+    assert capsys.readouterr().err == (
+        "::stop-commands::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f\na\n"
+        "::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"
+    )
+
+
+def test_write_stopped_resumes_on_a_fresh_line_when_the_body_write_raises(monkeypatch, stop_mark):
+    """Commands stay stopped for the rest of the step unless the resume marker starts a line,
+    and a failed write may have left part of a line. Mutations: write the resume marker outside
+    `finally`; mark the body ended before writing it -- each red."""
+    events = _streams(monkeypatch, fail="a\n")
+    with pytest.raises(OSError):
+        _shipmate.write_stopped("a\n")
+    assert events[-2:] == [
+        ("err", "write", "\n::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"),
+        ("err", "flush", None),
+    ]
+
+
+def test_a_failed_whole_refusal_copy_still_prints_the_annotations(monkeypatch, tmp_path, stop_mark):
+    """The gate reads the annotations; the copy before them is best effort. Mutation: drop the
+    suppression around `write_stopped` in `_log_whole` -- red."""
+    body = "whole refusal: " + "z" * 4097 + "\n"
+    events = _streams(monkeypatch, fail=body)
+    main = _raising("::error::" + "z" * 4097)
+    assert _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)[0] == 1
+    assert events[-2:] == [
+        ("err", "write", "::error::" + "z" * 4097 + "\n"),
         ("err", "flush", None),
     ]
 

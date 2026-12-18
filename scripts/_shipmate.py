@@ -545,40 +545,32 @@ def refusal_text(lines):
     return " ".join(filter(None, map(str.strip, lines)))
 
 
-#: Markers the runner reads as a step's log group. It inserts a backslash into each before it
-#: masks, so a registered secret holding one would not match its mask (actions/runner v2.337.0
-#: `OutputManager.cs`, read in the source, not probed live).
-_GROUP_MARKERS = ("##[start-action", "##[end-action")
-
-
 def _stop_token():
     """A fresh random token for `::stop-commands::`."""
     return secrets.token_hex(16)
 
 
-def write_stopped(body, omitted):
-    """Write `body` to stderr between `::stop-commands::<token>` and `::<token>::`, the token
-    from `_stop_token`, so no workflow command in it runs.
+def write_stopped(body):
+    """Write `body`, which callers end with a newline, to stderr between `::stop-commands::<token>`
+    and `::<token>::`, the token from `_stop_token`, so no workflow command in it runs.
 
     Probed on ubuntu-latest, 2026-12-18: inside the block neither `##[` nor `::` commands run on
     stdout or stderr, a registered secret holding `##[` prints as `***`, and commands resume
-    after `::<token>::`. Each line (`splitlines`) holding one of `_GROUP_MARKERS` is replaced by
-    the line `omitted`. Both streams are flushed before the opener, and the opener is flushed
-    before the body. The resume marker is written even when the body write raises."""
-    sys.stdout.flush()
-    sys.stderr.flush()
+    after `::<token>::`. Both streams are flushed first, best effort, and the opener is flushed
+    before the body. The resume marker is written even when a write raises, after a newline
+    unless the body was written whole and ends with one, so it always starts a line."""
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(OSError, ValueError):
+            stream.flush()
     token = _stop_token()
-    sys.stderr.write(f"::stop-commands::{token}\n")
-    sys.stderr.flush()
+    ended = False
     try:
-        sys.stderr.write(
-            "".join(
-                f"{omitted}\n" if any(m in line for m in _GROUP_MARKERS) else line
-                for line in body.splitlines(keepends=True)
-            )
-        )
+        sys.stderr.write(f"::stop-commands::{token}\n")
+        sys.stderr.flush()
+        sys.stderr.write(body)
+        ended = not body or body.endswith("\n")
     finally:
-        sys.stderr.write(f"::{token}::\n")
+        sys.stderr.write(("" if ended else "\n") + f"::{token}::\n")
         sys.stderr.flush()
 
 
@@ -594,10 +586,9 @@ def _log_whole(errors, reason, own):
     )
     if cut or max(units) > 4096:
         texts = ([reason] if own and cut else []) + list(map(refusal_text, errors))
-        write_stopped(
-            "".join(f"whole refusal: {text}\n" for text in texts),
-            "whole refusal: (line omitted: it holds a runner group marker)",
-        )
+        # The copy may degrade; the annotations after it, which the gate reads, must not.
+        with contextlib.suppress(OSError, ValueError):
+            write_stopped("".join(f"whole refusal: {text}\n" for text in texts))
 
 
 def run_annotated(main, *args, refusal_output=False, usage=None):

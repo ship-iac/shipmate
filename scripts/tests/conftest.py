@@ -52,19 +52,12 @@ def stop_mark(monkeypatch):
 @pytest.fixture
 def whole_block(stop_mark):
     """Returns `texts` as the stderr block of `whole refusal:` lines `_shipmate._log_whole`
-    writes, under `stop_mark`. At teardown the token was drawn once per block built."""
-    built = []
-
-    def block(*texts):
-        built.append(texts)
-        return (
-            f"::stop-commands::{STOP_MARK}\n"
-            + "".join(f"whole refusal: {text}\n" for text in texts)
-            + f"::{STOP_MARK}::\n"
-        )
-
-    yield block
-    assert len(stop_mark) == len(built)
+    writes, under `stop_mark`."""
+    return lambda *texts: (
+        f"::stop-commands::{STOP_MARK}\n"
+        + "".join(f"whole refusal: {text}\n" for text in texts)
+        + f"::{STOP_MARK}::\n"
+    )
 
 
 def pytest_configure(config):
