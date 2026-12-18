@@ -530,10 +530,10 @@ def test_main_refuses_a_cell_whose_check_records_no_plan_run(tmp_path, monkeypat
         )
     assert str(exc_info.value) == (
         "::error::apply aborted: no plan run recorded for shipmate / apply / dev-us / stacks/app: "
-        "the apply check names no plan run to apply from (post-merge, the cell may have no apply "
-        "check at all), so the apply is refused. Re-plan these stacks on their pull request, "
-        "then apply again; if that pull request has already merged, a new pull request "
-        "touching them plans and applies them afresh."
+        "the apply check names no plan run to apply from, "
+        "so the apply is refused. Re-plan these stacks on their pull request, then apply "
+        "again; if that pull request has already merged, a new pull request touching them "
+        "plans and applies them afresh."
     )
 
 

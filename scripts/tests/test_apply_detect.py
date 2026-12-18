@@ -176,10 +176,10 @@ def test_a_cell_whose_check_names_no_plan_run_refuses():
         )
     assert str(exc_info.value) == (
         "::error::apply aborted: no plan run recorded for shipmate / apply / dev-eu / stacks/dns: "
-        "the apply check names no plan run to apply from (post-merge, the cell may have no apply "
-        "check at all), so the apply is refused. Re-plan these stacks on their pull request, "
-        "then apply again; if that pull request has already merged, a new pull request "
-        "touching them plans and applies them afresh."
+        "the apply check names no plan run to apply from, "
+        "so the apply is refused. Re-plan these stacks on their pull request, then apply "
+        "again; if that pull request has already merged, a new pull request touching them "
+        "plans and applies them afresh."
     )
 
 
@@ -1084,25 +1084,11 @@ def test_a_record_with_no_plan_run_refuses_before_its_pull_request_is_compared()
         ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number="8", base_ref="main")
     assert str(exc_info.value) == (
         "::error::apply aborted: no plan run recorded for shipmate / apply / dev-eu / stacks/app: "
-        "the apply check names no plan run to apply from (post-merge, the cell may have no apply "
-        "check at all), so the apply is refused. Re-plan these stacks on their pull request, "
-        "then apply again; if that pull request has already merged, a new pull request "
-        "touching them plans and applies them afresh."
+        "the apply check names no plan run to apply from, "
+        "so the apply is refused. Re-plan these stacks on their pull request, then apply "
+        "again; if that pull request has already merged, a new pull request touching them "
+        "plans and applies them afresh."
     )
-
-
-def test_no_pull_request_number_never_compares_a_record():
-    """Deploy's call: post-merge the head comes from the merge's pull request, so a record naming
-    PR 7 applies. Mutation: drop `pr_number is not None and` -- red."""
-    lines = _lines(_apply_check("stacks/app", pr="7", cells=1))
-    assert ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number=None) == [
-        {
-            "stack": "stacks/app",
-            "environment": "dev-eu",
-            "plan_run_id": "123456",
-            "plan_sha256": PLAN_SHA,
-        }
-    ]
 
 
 @pytest.mark.parametrize(("base", "refusal"), BASE_REFUSALS)
@@ -1129,20 +1115,6 @@ def test_a_pull_request_with_no_base_ref_refuses():
         "::error::apply refused: no base branch was read for the pull request, so no plan record "
         "can be checked against it"
     )
-
-
-def test_deploy_never_reads_a_base():
-    """Deploy passes no pull request and no base: a record with no base applies. Mutation: compare
-    the base whatever `pr_number` is -- red."""
-    lines = _lines(_apply_check("stacks/app", cells=1, base=None))
-    assert ad.with_plan_runs(_TWO_CELLS[:1], lines, APP_ID, pr_number=None) == [
-        {
-            "stack": "stacks/app",
-            "environment": "dev-eu",
-            "plan_run_id": "123456",
-            "plan_sha256": PLAN_SHA,
-        }
-    ]
 
 
 @pytest.mark.parametrize(("recorded", "dispatched"), [("18", "8"), ("1", "18"), ("7", "8")])
@@ -1338,10 +1310,9 @@ def test_a_missing_plan_run_refuses_before_an_incomplete_one():
         ad.with_plan_runs(_TWO_CELLS, lines, APP_ID, pr_number=PR_NUMBER, base_ref="main")
     assert str(exc_info.value) == (
         f"::error::apply aborted: no plan run recorded for {_APP}: the apply check names no "
-        "plan run to apply from (post-merge, the cell may have no apply check at all), so the "
-        "apply is refused. Re-plan these stacks on their pull request, then apply again; if "
-        "that pull request has already merged, a new pull request touching them plans and "
-        "applies them afresh."
+        "plan run to apply from, so the apply is refused. Re-plan these stacks on their pull "
+        "request, then apply again; if that pull request has already merged, a new pull "
+        "request touching them plans and applies them afresh."
     )
 
 
