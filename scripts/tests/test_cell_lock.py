@@ -3944,6 +3944,27 @@ def test_evict_refuses_a_holders_live_apply_or_auto_run_and_an_unparseable_dispa
     assert _refused(monkeypatch, tmp_path, gh) == refusal
 
 
+def test_evict_refuses_a_holders_live_apply_run_and_an_unparseable_dispatch_run_together(
+    monkeypatch, tmp_path
+):
+    """A holder's live `apply` run and an unparseable dispatch run in one listing both reach the
+    refusal, in ascending run id order, and nothing is deleted (the double queues no delete).
+    Mutation: drop the unparseable runs whenever a known holder's run is listed -- red."""
+    gh = _evict_auth()
+    for status in STATUSES:
+        if status != "waiting":
+            gh.on(dispatch_listing(status), NO_RUNS)
+    rows = [
+        _dispatched(31, f"shipmate · apply pr=12 ref={OLD} comment=5", "waiting"),
+        _dispatched(32, "nightly"),
+    ]
+    gh.on(dispatch_listing("waiting"), json.dumps({"workflow_runs": rows}))
+    assert _refused(monkeypatch, tmp_path, gh) == (
+        f"{_LIVE}\n#12 has a live `apply` run: {_URL}/31\n"
+        f"a live run whose title is not a shipmate title may be a holder's: {_URL}/32"
+    )
+
+
 def test_a_live_run_refusal_past_the_cap_keeps_the_header_and_the_lines_that_fit(
     monkeypatch, tmp_path, capsys
 ):
