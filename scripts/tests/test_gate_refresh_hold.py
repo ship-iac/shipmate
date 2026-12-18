@@ -66,10 +66,6 @@ def _run_step(
     *,
     gate="",
     mode="",
-    detect_result="",
-    waves_result="",
-    deploy_expected="",
-    deploy_count="",
     hold_description="",
     end_description="",
 ):
@@ -84,10 +80,6 @@ def _run_step(
             "SHIPMATE_APP_ID": "7",
             "SHIPMATE_APP_SLUG": "shipmate-test",
             "MODE": mode,
-            "DETECT_RESULT": detect_result,
-            "WAVES_RESULT": waves_result,
-            "DEPLOY_EXPECTED": deploy_expected,
-            "DEPLOY_COUNT": deploy_count,
             "HOLD_DESCRIPTION": hold_description,
             "END_DESCRIPTION": end_description,
             "GITHUB_REPOSITORY": "acme/demo",
@@ -164,15 +156,8 @@ def test_an_end_description_ends_only_this_runs_publish_hold(tmp_path, gate, pos
 @bash_only
 @pytest.mark.parametrize(
     "other",
-    [
-        {"hold_description": "re-plan"},
-        {"mode": "deploy"},
-        {"detect_result": "success"},
-        {"waves_result": "success"},
-        {"deploy_expected": "[1]"},
-        {"deploy_count": "1"},
-    ],
-    ids=["hold", "mode", "detect", "waves", "expected", "count"],
+    [{"hold_description": "re-plan"}, {"mode": "publishing"}],
+    ids=["hold", "mode"],
 )
 def test_an_end_description_with_another_mode_is_refused(tmp_path, other):
     """Mutation: drop the `end-description` exclusivity check -> the end runs, the step passes."""
@@ -184,84 +169,22 @@ def test_an_end_description_with_another_mode_is_refused(tmp_path, other):
     )
     assert (proc.returncode, proc.stdout, posted) == (
         1,
-        (
-            "::error::end-description cannot be set with hold-description, mode, detect-result, "
-            "waves-result, deploy-expected or deploy-count\n"
-        ),
-        [],
-    )
-
-
-#: Every deploy input, for a bound id the listing shows done.
-_DEPLOY = {
-    "mode": "deploy",
-    "detect_result": "success",
-    "waves_result": "success",
-    "deploy_expected": "[1]",
-    "deploy_count": "1",
-}
-
-
-@bash_only
-def test_mode_deploy_writes_the_verdict_over_the_bound_checks(tmp_path):
-    """Mutation: drop `"$DEPLOY_COUNT"` from the `deploy` call -> the usage refusal, no POST."""
-    proc, posted = _run_step(tmp_path, **_DEPLOY)
-    assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert posted == [_status_argv("success", "all 1 bound apply check(s) done")]
-
-
-@bash_only
-@pytest.mark.parametrize(
-    ("missing", "description"),
-    [
-        (("detect_result",), "deploy gate got no detect result; see the run"),
-        (("waves_result",), "deploy gate got no waves result; see the run"),
-        (("detect_result", "waves_result"), "deploy gate got no detect result; see the run"),
-        (
-            ("deploy_expected",),
-            "deploy gate got no readable apply check ids from detect; see the run",
-        ),
-        (("deploy_count",), "deploy gate got no readable apply check ids from detect; see the run"),
-        (
-            ("detect_result", "waves_result", "deploy_expected", "deploy_count"),
-            "deploy gate got no detect result; see the run",
-        ),
-    ],
-    ids=["detect", "waves", "detect-and-waves", "expected", "count", "all"],
-)
-def test_mode_deploy_with_a_missing_input_writes_failure(tmp_path, missing, description):
-    """`mode: deploy` selects the verdict, never `refresh`, whatever input is empty. Mutation:
-    select the verdict on non-empty deploy inputs instead of `MODE` -> `all` refuses as an
-    unknown mode."""
-    proc, posted = _run_step(tmp_path, **(_DEPLOY | dict.fromkeys(missing, "")))
-    assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert posted == [_status_argv("failure", description)]
-
-
-@bash_only
-@pytest.mark.parametrize(
-    "given", ["detect_result", "waves_result", "deploy_expected", "deploy_count"]
-)
-def test_a_deploy_input_without_mode_deploy_is_refused(tmp_path, given):
-    """Mutation: drop that refusal -> a refresh greens the head."""
-    proc, posted = _run_step(tmp_path, **{given: _DEPLOY[given]})
-    assert (proc.returncode, proc.stdout, posted) == (
-        1,
-        (
-            "::error::detect-result, waves-result, deploy-expected and deploy-count are read only "
-            "with mode: deploy\n"
-        ),
+        ("::error::end-description cannot be set with hold-description or mode\n"),
         [],
     )
 
 
 @bash_only
-def test_a_mode_other_than_deploy_or_publishing_is_refused(tmp_path):
-    """Mutation: drop that refusal -> a refresh greens the head."""
-    proc, posted = _run_step(tmp_path, mode="Deploy")
-    assert (proc.returncode, proc.stdout, posted) == (
+@pytest.mark.parametrize("mode", ["deploy", "Publishing"])
+def test_a_mode_other_than_publishing_is_refused(tmp_path, mode):
+    """`deploy`, the retired post-merge verdict, refuses like any unknown mode and calls no
+    `gate-status`. Mutations: drop that refusal -> a refresh runs; restore a `mode = deploy`
+    branch calling `gate-status deploy` -> `deploy` calls it."""
+    proc, calls = _run_publishing(tmp_path, mode=mode)
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
         1,
-        "::error::mode must be deploy, publishing or empty\n",
+        "::error::mode must be publishing or empty\n",
+        "",
         [],
     )
 
@@ -281,15 +204,7 @@ NEWER = (
 )
 
 #: Every mode input of the step, as `_run_publishing` keyword names.
-_MODE_INPUTS = (
-    "mode",
-    "detect_result",
-    "waves_result",
-    "deploy_expected",
-    "deploy_count",
-    "hold_description",
-    "end_description",
-)
+_MODE_INPUTS = ("mode", "hold_description", "end_description")
 
 
 def _run_publishing(tmp_path, *, newer_rc=0, newer_stderr="", **other):
@@ -358,54 +273,30 @@ def test_mode_publishing_fails_on_a_failed_newer_run_read(tmp_path):
 @pytest.mark.parametrize(
     ("other", "refusal"),
     [
-        (
-            {"hold_description": "re-plan"},
-            (
-                "hold-description cannot be set with mode, detect-result, waves-result, "
-                "deploy-expected or deploy-count"
-            ),
-        ),
+        ({"hold_description": "re-plan"}, "hold-description cannot be set with mode"),
         (
             {"end_description": "re-plan"},
-            (
-                "end-description cannot be set with hold-description, mode, detect-result, "
-                "waves-result, deploy-expected or deploy-count"
-            ),
-        ),
-        *(
-            (
-                {given: _DEPLOY[given]},
-                (
-                    "detect-result, waves-result, deploy-expected and deploy-count are read only "
-                    "with mode: deploy"
-                ),
-            )
-            for given in ("detect_result", "waves_result", "deploy_expected", "deploy_count")
+            "end-description cannot be set with hold-description or mode",
         ),
     ],
-    ids=["hold", "end", "detect", "waves", "expected", "count"],
+    ids=["hold", "end"],
 )
 def test_mode_publishing_with_another_input_is_refused(tmp_path, other, refusal):
-    """Mutation: test the `publishing` branch before the deploy-input refusal -- the deploy
-    cases write the publish hold."""
+    """Mutation: test the `publishing` branch before the `end-description` branch -- both cases
+    write the publish hold."""
     proc, calls = _run_publishing(tmp_path, **other)
     assert (proc.returncode, proc.stdout, calls) == (1, f"::error::{refusal}\n", [])
 
 
 @bash_only
-@pytest.mark.parametrize(
-    "other", ["mode", "detect_result", "waves_result", "deploy_expected", "deploy_count"]
-)
-def test_two_modes_at_once_are_refused(tmp_path, other):
-    """Mutations: drop the two-modes check, or test only `-n "$MODE"` in it -> the hold is written
-    and the step passes."""
-    proc, posted = _run_step(tmp_path, hold_description="re-plan", **{other: _DEPLOY[other]})
-    assert proc.returncode == 1
-    assert proc.stdout == (
-        "::error::hold-description cannot be set with mode, detect-result, waves-result, "
-        "deploy-expected or deploy-count\n"
+def test_two_modes_at_once_are_refused(tmp_path):
+    """Mutation: drop the two-modes check -> the hold is written and the step passes."""
+    proc, posted = _run_step(tmp_path, hold_description="re-plan", mode="publishing")
+    assert (proc.returncode, proc.stdout, posted) == (
+        1,
+        "::error::hold-description cannot be set with mode\n",
+        [],
     )
-    assert posted == []
 
 
 #: The whole `inputs` map, hand-written.
@@ -426,45 +317,10 @@ EXPECTED_INPUTS = {
     },
     "mode": {
         "description": (
-            "`deploy` writes a deploy run's post-merge verdict instead of a refresh; `publishing` "
-            "writes this run's `pending` publish hold unless a newer plan run holds the gate, and "
-            "then writes nothing. Neither may be set with hold-description or end-description, nor "
-            "`publishing` with a deploy input; any other non-empty value refuses. Empty: "
-            "hold-description or end-description selects the write, else a refresh."
-        ),
-        "required": False,
-        "default": "",
-    },
-    "detect-result": {
-        "description": (
-            "Read only with `mode: deploy`: the deploy run's `detect` job result. A value other "
-            "than `success`, empty included, writes `failure`: detect stopped, so nothing applied."
-        ),
-        "required": False,
-        "default": "",
-    },
-    "waves-result": {
-        "description": (
-            "Read only with `mode: deploy`: the deploy run's `waves` job result. A value that is "
-            "not a job result, `failure` or `cancelled` writes `failure`, and so does `skipped` "
-            "with apply checks bound."
-        ),
-        "required": False,
-        "default": "",
-    },
-    "deploy-expected": {
-        "description": (
-            "Read only with `mode: deploy`: the JSON list of apply check ids detect bound. The "
-            "verdict is `success` only when each is completed `success` or `neutral` on the head; "
-            "an unreadable list or listing writes `failure`."
-        ),
-        "required": False,
-        "default": "",
-    },
-    "deploy-count": {
-        "description": (
-            "Read only with `mode: deploy`: the number of ids in deploy-expected, in decimal; any "
-            "other value writes `failure`."
+            "`publishing` writes this run's `pending` publish hold unless a newer plan run holds "
+            "the gate, and then writes nothing. It may not be set with hold-description or "
+            "end-description; any other non-empty value refuses. Empty: hold-description or "
+            "end-description selects the write, else a refresh."
         ),
         "required": False,
         "default": "",
@@ -490,7 +346,6 @@ EXPECTED_INPUTS = {
 
 
 def test_gate_refresh_declares_these_whole_inputs():
-    """Mutations, each run: default `mode` to `deploy`; keep `deploy-results`; drop
-    `waves-result`, `deploy-expected` or `deploy-count`; mark one `required: true`; drop
-    `publishing` from the `mode` description."""
+    """Mutations, each run: default `mode` to `publishing`; re-add `deploy-count`; mark one
+    `required: true`; drop `publishing` from the `mode` description."""
     assert action_yaml("gate-refresh")["inputs"] == EXPECTED_INPUTS

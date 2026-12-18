@@ -22,7 +22,6 @@ import pytest
 from _loader import evaluate, load_script, local_action, workflow_jobs, workflow_yaml
 
 ag = load_script("apply-gate")
-gs = load_script("gate-status")
 
 CELL_WITH = {
     "cell": "${{ toJSON(matrix) }}",
@@ -398,18 +397,10 @@ _FLAG_LOST_CHECK = {
 
 def test_a_lost_flag_leaves_the_cells_check_open_to_the_gates():
     """A flag GitHub dropped (masked as a secret's value) reads empty: `complete` does not repair,
-    so the cell's check stays `in_progress` under this run, and both the apply gate and the deploy
-    verdict read it not done rather than green. Mutation: count `in_progress` as done in
-    `apply-gate._is_done`."""
+    so the cell's check stays `in_progress` under this run, and the apply gate reads it not done
+    rather than green. Mutation: count `in_progress` as done in `apply-gate._is_done`."""
     (step,) = [
         s for s in workflow_jobs("stage.yml")["complete"]["steps"] if "repair" in s.get("with", {})
     ]
     repair = evaluate(step["with"]["repair"], {"needs.cell.outputs.unwritten": ""})
-    verdict = gs.deploy_verdict(
-        "success", "success", "[1]", "1", lambda: [_FLAG_LOST_CHECK], lambda _s: None
-    )
-    assert (repair, ag.done_names([_FLAG_LOST_CHECK]), verdict) == (
-        False,
-        set(),
-        ("failure", "deploy incomplete: 1 of 1 bound apply checks not done; see the run"),
-    )
+    assert (repair, ag.done_names([_FLAG_LOST_CHECK])) == (False, set())

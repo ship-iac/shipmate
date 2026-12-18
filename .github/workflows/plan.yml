@@ -288,7 +288,7 @@ jobs:
       needs.detect.outputs.head_sha == needs.facts.outputs.head-sha &&
       needs.detect.outputs.base_ref == needs.facts.outputs.base-ref)) }}
     runs-on: ${{ inputs.runs_on }}
-    # One gate writer per head at a time, across the plan, apply and deploy runs; up to 100 wait.
+    # One gate writer per head at a time, across the plan and apply runs; up to 100 wait.
     # An arrival at a full queue is cancelled, and `gate-hold` then holds the gate.
     concurrency:
       group: shipmate-gate-${{ needs.facts.outputs.head-sha || github.run_id }}

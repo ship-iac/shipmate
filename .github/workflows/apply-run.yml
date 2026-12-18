@@ -329,7 +329,7 @@ jobs:
     # `review`: a `detect` failure after a bound review gets both, like a failed or cancelled apply.
     if: ${{ always() && needs.review.result == 'success' && needs.review.outputs.admitted == 'true' }}
     runs-on: ubuntu-slim
-    # One gate writer per head at a time, across the plan, apply and deploy runs.
+    # One gate writer per head at a time, across the plan and apply runs.
     concurrency:
       group: shipmate-gate-${{ inputs.ref || github.run_id }}
       cancel-in-progress: false
