@@ -16,6 +16,7 @@ import math
 import os
 import pathlib
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -548,16 +549,20 @@ def _log_whole(errors, reason, own):
     """`run_annotated`'s plain `whole refusal: ` lines for `errors` and the `refusal` text
     `reason`, `own` when it is the exit's `refusal` attribute."""
     cut = len(reason) > REASON_CAP
-    # The runner cuts an annotation's decoded message at 4,096 UTF-16 units, and parses `##[`
-    # anywhere in a plain line; the prefix keeps `::` inert, and `# #[` breaks `##[`.
+    # The runner cuts an annotation's decoded message at 4,096 UTF-16 units.
     # Measures the message as `print_annotated` joins it; keep the two joins byte-identical. A
     # lone surrogate counts one unit instead of raising before the annotations print.
     units = (
         len("\n".join(e).rstrip("\n").encode("utf-16-le", "surrogatepass")) // 2 for e in errors
     )
     if cut or max(units) > 4096:
-        for text in ([reason] if own and cut else []) + list(map(refusal_text, errors)):
-            sys.stderr.write(f"whole refusal: {text.replace('##[', '# #[')}\n")
+        texts = ([reason] if own and cut else []) + list(map(refusal_text, errors))
+        lines = "".join(f"whole refusal: {text}\n" for text in texts)
+        # Probed on ubuntu-latest, 2026-12-18: inside the block neither `##[` nor `::` commands
+        # run on stdout or stderr, a registered secret holding `##[` prints as `***`, and
+        # commands resume after `::<token>::`. A rewrite of `##[` would unmask such a secret.
+        token = secrets.token_hex(16)
+        sys.stderr.write(f"::stop-commands::{token}\n{lines}::{token}::\n")
 
 
 def run_annotated(main, *args, refusal_output=False, usage=None):
@@ -575,7 +580,8 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
     the same call, and a text longer than `REASON_CAP` writes `refusal_cut=true` there too. When
     that text passes `REASON_CAP`, or any annotation's message passes the runner's 4,096 UTF-16
     units, each annotation prints whole first as one plain `whole refusal: ` log line, joined as
-    the `refusal` output joins and with `##[` broken, after a cut `refusal` attribute's own line.
+    the `refusal` output joins and unchanged, after a cut `refusal` attribute's own line, all
+    between `::stop-commands::<token>` and `::<token>::` with a fresh random token per call.
     All are written after the annotations, so a failing write cannot cost them. This is the one
     writer of those outputs.
     """

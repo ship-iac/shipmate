@@ -1,7 +1,8 @@
 """Suite-wide hooks: the `bash_only` marker, whose bash probe runs only when a marked test does,
 a `_shipmate._sleep` that fails any test reaching a retry without patching it, a fresh
 rate-limit wait budget and deferred-run cache per test, a per-test path for `apply-detect`'s
-report, and a `sleeps` fixture recording the delays of a patched `_shipmate._sleep`."""
+report, a `sleeps` fixture recording the delays of a patched `_shipmate._sleep`, and a
+`whole_block` fixture pinning the stop-commands token of `whole refusal:` lines."""
 
 import _shipmate
 import pytest
@@ -34,6 +35,22 @@ def sleeps(monkeypatch):
     slept = []
     monkeypatch.setattr("_shipmate._sleep", slept.append)
     return slept
+
+
+#: The stop-commands token `whole_block` pins, hand-written.
+STOP_MARK = "5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f"
+
+
+@pytest.fixture
+def whole_block(monkeypatch):
+    """Pins `secrets.token_hex(16)` to `STOP_MARK`; returns `texts` as the stderr block of
+    `whole refusal:` lines `_shipmate._log_whole` writes."""
+    monkeypatch.setattr("_shipmate.secrets.token_hex", {16: STOP_MARK}.__getitem__)
+    return lambda *texts: (
+        f"::stop-commands::{STOP_MARK}\n"
+        + "".join(f"whole refusal: {text}\n" for text in texts)
+        + f"::{STOP_MARK}::\n"
+    )
 
 
 def pytest_configure(config):

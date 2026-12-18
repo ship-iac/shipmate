@@ -3784,7 +3784,9 @@ def test_evict_refusal_past_the_cap_keeps_whole_sentences_and_logs_every_holder(
     assert gh.drained()
 
 
-def test_evict_refusal_cuts_a_lone_sentence_past_the_cap(monkeypatch, tmp_path, capsys):
+def test_evict_refusal_cuts_a_lone_sentence_past_the_cap(
+    monkeypatch, tmp_path, capsys, whole_block
+):
     """#12's read fails with a 5,000-character cause: the reply keeps the sentence cut to
     3,970 characters, `...` and the tail, 4,000 in all, and the log has it whole: the runner
     cuts its 5,060-character annotation, so a `whole refusal:` line carries it. Mutation:
@@ -3810,8 +3812,8 @@ def test_evict_refusal_cuts_a_lone_sentence_past_the_cap(monkeypatch, tmp_path, 
     )
     assert len(refusal) == 4000
     assert capsys.readouterr().err == (
-        f"whole refusal: {refusal}\nwhole refusal: {sentence}\n"
-        f"::error::{_shipmate.command_data(chr(10).join([refusal[:3973], refusal[3974:]]))}\n"
+        whole_block(refusal, sentence)
+        + f"::error::{_shipmate.command_data(chr(10).join([refusal[:3973], refusal[3974:]]))}\n"
         f"::error::{sentence}\n"
     )
 
