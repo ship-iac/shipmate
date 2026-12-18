@@ -13,7 +13,9 @@ import re
 import subprocess
 import sys
 import time
+from unittest import mock
 
+import _shipmate
 import pytest
 from _loader import ENGINE, load_script, record_calls
 from _shipmate import GhTimeout, load_workflow_text
@@ -28,6 +30,29 @@ class Raw:
 
     def __init__(self, text):
         self.text = text
+
+
+class Captured:
+    """A route answer `make_gh` sends through the real `_shipmate.run`, over a `subprocess.run`
+    answering `(exit, stdout bytes, stderr bytes)`: a failure carries what `run` itself sets,
+    the `body` too inside `kept_error_body`."""
+
+    def __init__(self, rc, out, err):
+        self.answer = (rc, out, err)
+
+    def run(self, args, secrets, stdin):
+        def child(argv, **_kwargs):
+            return subprocess.CompletedProcess(argv, *self.answer)
+
+        with mock.patch.object(subprocess, "run", child):
+            return _shipmate.run(args, secrets=secrets, stdin=stdin)
+
+
+def captured(name):
+    """The raw `gh-<name>` capture under `fixtures/` as a `Captured` answer."""
+    base = pathlib.Path(__file__).parent / "fixtures" / f"gh-{name}"
+    rc, out, err = (base.with_suffix(f".{e}") for e in ("exit", "stdout", "stderr"))
+    return Captured(int(rc.read_text()), out.read_bytes(), err.read_bytes())
 
 
 def make_gh(routes):
@@ -47,7 +72,7 @@ def make_gh(routes):
 
     A route whose value is a `SystemExit` is a failed read; one whose message names
     HTTP 404 is the absent case, any other is a real failure the caller must not
-    mistake for absence.
+    mistake for absence. A `Captured` value is answered by the real `_shipmate.run`.
 
     `_run.stdin` and `_run.secrets` are the per-call stdin and scrub list, positionally
     parallel to `_run.calls`, so a body can be parsed and compared rather than matched as
@@ -75,6 +100,8 @@ def make_gh(routes):
             raise answer
         if isinstance(answer, Raw):
             return answer.text
+        if isinstance(answer, Captured):
+            return answer.run(args, secrets, stdin)
         return json.dumps(answer)
 
     _run.calls = calls  # ty: ignore[unresolved-attribute]
@@ -188,6 +215,7 @@ def ctx(**over):
         "apply_envs": {},
         "review_count": 0,
         "code_owner_review": False,
+        "merge_enforcement": True,
         "tags_by_stack": {},
         "tagged": {"dev-eu": frozenset()},
         "tree_errors": [],
@@ -1350,20 +1378,28 @@ FRESH_ROUTES = {
 ONE_STACK = ({"dev-eu": ["stacks/app"]}, {"stacks/app": ["env/dev-eu"]})
 
 
-def run_main(monkeypatch, tmp_path, extra_routes, argv, key=True, membership=ONE_STACK):
+def run_main(
+    monkeypatch,
+    tmp_path,
+    extra_routes,
+    argv,
+    key=True,
+    membership=ONE_STACK,
+    facts=("o/r", "main", False, True),
+):
     """Drive `main()` over `FRESH_ROUTES` plus `extra_routes`, returning (fake, SystemExit).
 
     Only the reads `main` does before its first reconciler are stubbed -- the git, terramate
     and `gh repo view` reads, each with its own test. Everything below them runs for real
     against the fake, which is what makes the order of the reads and writes observable.
-    `key=False` passes no `--key`; `membership=None` leaves `_env_membership` real. The run
-    starts in `tmp_path`, the checkout root.
+    `key=False` passes no `--key`; `membership=None` leaves `_env_membership` real; `facts` is
+    what `_repo_facts` answers. The run starts in `tmp_path`, the checkout root.
     """
     fake = make_gh({**FRESH_ROUTES, **extra_routes})
     monkeypatch.setattr(onboard, "_run", fake)
     monkeypatch.setattr(onboard, "_engine_pin", lambda engine: ("a" * 40, "v0.26.0"))
     monkeypatch.setattr(onboard, "_repo_root", lambda: tmp_path)
-    monkeypatch.setattr(onboard, "_repo_facts", lambda: ("o/r", "main", False, True))
+    monkeypatch.setattr(onboard, "_repo_facts", lambda: facts)
     if membership is not None:
         monkeypatch.setattr(onboard, "_env_membership", lambda: membership)
     monkeypatch.chdir(tmp_path)
@@ -2429,11 +2465,10 @@ def test_a_gate_without_strict_is_reported(monkeypatch):
 
 @pytest.mark.parametrize("status", ["HTTP 403", "HTTP 404"])
 def test_ruleset_post_forbidden_is_reported_with_the_plan_sentence(monkeypatch, status):
-    """Rulesets need a paid plan or a public repository. Which status a repository
-    without that plan answers the POST with is not established -- 403 and 404 are both
-    plausible and neither was observed here -- so both are tolerated, and each is driven
-    below rather than reasoned about. Every other setting is reconciled by then, so it
-    is a report line, not a crash the operator has to re-run past.
+    """Rulesets need a paid plan or a public repository. A plan without rulesets answers 403
+    with GitHub's upgrade body, pinned by its own test; this one pins every other 403 and
+    404, each driven below rather than reasoned about. Every other setting is reconciled by
+    then, so it is a report line, not a crash the operator has to re-run past.
 
     Mutations: drop the `except SystemExit` arm, so the failure propagates and the run
     dies with no report line; or drop either half of the 403/404 test, which reddens
@@ -2510,6 +2545,113 @@ def test_an_unrecognised_ruleset_post_failure_propagates(monkeypatch):
     with pytest.raises(SystemExit) as e:
         onboard._reconcile_ruleset(ctx(shim_on_default=True))
     assert "HTTP 500" in str(e.value)
+
+
+#: `doctor.no_merge_enforcement("main")`, whole and hand-written.
+NO_MERGE_ENFORCEMENT = (
+    "merge enforcement is unavailable on this plan: GitHub answers rulesets and branch "
+    "protection on this repository with HTTP 403 `Upgrade to GitHub Pro or make this "
+    "repository public to enable this feature.`, so nothing can require `shipmate / gate` or "
+    "a review before a merge to `main`. Every writer is trusted with the App key and each "
+    "environment's apply privileges (docs/hardening.md §Plan prerequisites)."
+)
+UNAVAILABLE = ("unavailable", "gate ruleset", NO_MERGE_ENFORCEMENT)
+RULESET_POST = "gh api -X POST repos/o/r/rulesets --input -"
+
+
+@pytest.mark.parametrize("shim_on_default", [True, False], ids=["shim-on-default", "no-shim"])
+def test_a_plan_without_rulesets_reports_unavailable(monkeypatch, shim_on_default):
+    """The raw capture's 403 on the rules read is `unavailable`, with or without the workflow
+    file on the default branch: no POST, no `deferred`, exit 0.
+
+    Mutations, each red: re-raise instead of returning None in `_gate_entry`; report
+    `differs` in `_no_enforcement` (`REPORT` and exit); report `deferred` and return when the
+    shim is not on the default branch, before `_gate_entry` (the no-shim case).
+    """
+    fake = make_gh({RULES: captured("rules-free-private")})
+    monkeypatch.setattr(onboard, "_run", fake)
+    c = ctx(shim_on_default=shim_on_default)
+    onboard._reconcile_ruleset(c)
+    assert onboard.REPORT == [UNAVAILABLE]
+    assert fake.calls == [["gh", "api", RULES]]
+    assert c["merge_enforcement"] is False
+    assert onboard._exit_code() == 0
+
+
+#: A 403 body that is not the plan answer: a token without the permission. Synthetic.
+_INTEGRATION_403 = (
+    b'{"message":"Resource not accessible by integration","documentation_url":'
+    b'"https://docs.github.com/rest/repos/rules#get-rules-for-a-branch","status":"403"}'
+)
+
+
+@pytest.mark.parametrize(
+    ("answer", "raised", "message"),
+    [
+        pytest.param(
+            Captured(
+                1, _INTEGRATION_403, b"gh: Resource not accessible by integration (HTTP 403)\n"
+            ),
+            SystemExit,
+            f"command failed (1): gh api {RULES}\n"
+            "gh: Resource not accessible by integration (HTTP 403)",
+            id="integration-403",
+        ),
+        pytest.param(
+            Captured(
+                1,
+                b'{"message":"Not Found","documentation_url":"https://docs.github.com/rest",'
+                b'"status":"404"}',
+                b"gh: Not Found (HTTP 404)\n",
+            ),
+            SystemExit,
+            f"command failed (1): gh api {RULES}\ngh: Not Found (HTTP 404)",
+            id="404",
+        ),
+        pytest.param(
+            Captured(1, b"", b"gh: HTTP 502: Bad Gateway\n"),
+            SystemExit,
+            f"command failed (1): gh api {RULES}\ngh: HTTP 502: Bad Gateway",
+            id="502",
+        ),
+        pytest.param(
+            Captured(0, b"null", b""), TypeError, "'NoneType' object is not iterable", id="null"
+        ),
+    ],
+)
+def test_another_failure_of_the_rules_read_still_stops_onboard(
+    monkeypatch, answer, raised, message
+):
+    """Every rules-read failure but the plan answer propagates with its own message and
+    reports nothing; a successful read answering `null` still fails in `gate_check`. The
+    bodies and stderr are synthetic.
+
+    Mutation: return None from `_gate_entry` on any `SystemExit` -- the three failure cases
+    report `unavailable` instead of raising.
+    """
+    monkeypatch.setattr(_shipmate, "_sleep", lambda _s: None)
+    monkeypatch.setattr(onboard, "_run", make_gh({RULES: answer}))
+    with pytest.raises(raised) as e:
+        onboard._reconcile_ruleset(ctx(shim_on_default=True))
+    assert type(e.value) is raised
+    assert str(e.value) == message
+    assert onboard.REPORT == []
+
+
+def test_a_ruleset_post_answering_the_plan_answer_reports_unavailable(monkeypatch):
+    """The rules read answers `[]`, then the POST answers with the raw `rulesets` GET capture
+    (synthetic for a POST: no write was captured): the same `unavailable` line, exit 0.
+
+    Mutation: test `_post_failure` before `no_rulesets_on_plan` in `_create_ruleset` --
+    `differs` with the plan-tier sentence, exit 2.
+    """
+    fake = make_gh({RULES: [], RULESET_POST: captured("rulesets-free-private")})
+    monkeypatch.setattr(onboard, "_run", fake)
+    c = ctx(shim_on_default=True)
+    onboard._reconcile_ruleset(c)
+    assert onboard.REPORT == [UNAVAILABLE]
+    assert c["merge_enforcement"] is False
+    assert onboard._exit_code() == 0
 
 
 #: Owner-agnostic, like the docs guard's selector: one keyed on one owner silently stops
@@ -3011,6 +3153,223 @@ def test_todo_items_leave_the_exit_code_at_0(monkeypatch, tmp_path, capsys):
     assert "\ntodo  " in capsys.readouterr().out
     assert [v for v, _s, _d in onboard.REPORT if v == "differs"] == []
     assert exit_.code == 0
+
+
+#: The checklist items of `ctx(root=tmp_path)` over `ACTIONS_OK_ROUTES`, in order, with merge
+#: enforcement; without it the review and `CODEOWNERS` items are gone.
+_ITEMS_WITH_ENFORCEMENT = [
+    "`.github/shipmate-config.yml`",
+    "o/r in the App installation's repository selection",
+    "GITHUB_TOKEN read-only, Actions may not approve pull requests (hardening.md row 10)",
+    "allowed actions (hardening.md row 12)",
+    "actions pinned to a full-length commit SHA (hardening.md row 20)",
+    "approving review before apply",
+    "CODEOWNERS entry covering the IaC, workflows, shipmate-config.yml and CODEOWNERS",
+    "Provider lock files",
+    "unmanaged stacks",
+    "stack tags",
+    "drift sweeps",
+    "adoption pull request",
+]
+_ITEMS_WITHOUT_ENFORCEMENT = [
+    "`.github/shipmate-config.yml`",
+    "o/r in the App installation's repository selection",
+    "GITHUB_TOKEN read-only, Actions may not approve pull requests (hardening.md row 10)",
+    "allowed actions (hardening.md row 12)",
+    "actions pinned to a full-length commit SHA (hardening.md row 20)",
+    "Provider lock files",
+    "unmanaged stacks",
+    "stack tags",
+    "drift sweeps",
+    "adoption pull request",
+]
+
+
+@pytest.mark.parametrize(
+    ("enforced", "expected"),
+    [(True, _ITEMS_WITH_ENFORCEMENT), (False, _ITEMS_WITHOUT_ENFORCEMENT)],
+    ids=["enforced", "unavailable"],
+)
+def test_the_review_and_codeowners_items_are_left_out_without_merge_enforcement(
+    monkeypatch, tmp_path, capsys, enforced, expected
+):
+    """`dev-eu` is under review and unreviewed, so with merge enforcement both items are
+    listed; on a plan without rulesets neither can be met, so neither is.
+
+    Mutations, each red in the unavailable case: drop the `merge_enforcement` condition on
+    `_review_item`; drop it on `_codeowners_item`.
+    """
+    monkeypatch.setattr(onboard, "_run", make_gh(ACTIONS_OK_ROUTES))
+    onboard._checklist(ctx(root=tmp_path, merge_enforcement=enforced))
+    assert list(checklist_items(capsys.readouterr().out)) == expected
+
+
+_ADOPTION_LEAD = [
+    "Commit the workflow file, `.gitignore` and the",
+    "table together, in a pull request that changes no stack. The table is read",
+    "from the default branch, so the first plan needs it merged.",
+]
+
+
+@pytest.mark.parametrize(
+    ("enforced", "tail"),
+    [
+        (
+            True,
+            [
+                "Once it merges, run this script again: that run creates or checks the gate",
+                "ruleset.",
+            ],
+        ),
+        (False, ["Once it merges, run this script again to check the setup."]),
+    ],
+    ids=["enforced", "unavailable"],
+)
+def test_the_adoption_item_promises_a_ruleset_only_with_merge_enforcement(enforced, tail):
+    """Mutation: keep the ruleset sentence for both values -- the unavailable case reds."""
+    assert onboard._adoption_item(ctx(merge_enforcement=enforced)) == (
+        "todo",
+        "adoption pull request",
+        [*_ADOPTION_LEAD, *tail],
+    )
+
+
+#: Hand-written: `main`'s checklist on a fresh private repository of a plan without rulesets,
+#: not a dry run. No review or `CODEOWNERS` item, and the adoption item promises no ruleset.
+FREE_PRIVATE_CHECKLIST = f"""
+Still yours, each item marked from what this run read:
+
+todo          `.github/shipmate-config.yml`
+    Add one: copy the example in docs/getting-started.md §Write the table.
+
+cannot check  o/r in the App installation's repository selection
+    Reading `repos/o/r/installation` needs an App JWT, which this run
+    does not hold. Check it, or add the repository, at
+    https://github.com/organizations/o/settings/installations
+    under the App's `Configure` button, in `Repository access`.
+    The add-repository endpoint accepts PAT-classic tokens only, so it stays a UI step.
+
+todo          GITHUB_TOKEN read-only, Actions may not approve pull requests (hardening.md row 10)
+    Workflows without their own `permissions:` block then get a read-only `GITHUB_TOKEN`.
+    {WORKFLOW_PERMS_PUT}
+
+todo          allowed actions (hardening.md row 12)
+    `allowed_actions` is `all`, not `selected`.
+    The list below holds only what shipmate needs. For each other third-party action
+    this repository's own workflows use, add `-f 'patterns_allowed[]=<pattern>'`, or
+    those workflows fail at "Set up job" too: this run cannot read the current list
+    while the mode is not `selected`, so it cannot add them.
+    Run the second command straight after the first: switching from `all`, the list
+    was observed empty until the second call, so a shipmate run in between stops at
+    "Set up job".
+    {MODE_PUT}
+    {LIST_PUT}
+
+todo          actions pinned to a full-length commit SHA (hardening.md row 20)
+    With this on, GitHub refuses a `uses:` not pinned to a full-length commit SHA,
+    with the exemptions in docs/hardening.md row 20.
+    {SHA_PIN_PUT}
+
+todo          Provider lock files
+    1 of 1 stack(s) have no git-tracked `.terraform.lock.hcl`,
+    so the provider cache serves none of them. Remove any `.gitignore` entry for the
+    file first, since git refuses to add an ignored path:
+      stacks/app
+    In each, run `tofu init -backend=false`, then
+    `tofu providers lock -platform=linux_amd64`, and commit the file.
+
+ok            unmanaged stacks
+ok            stack tags
+todo          drift sweeps
+    Add one workflow file per drift sweep from the `shipmate drift` fence in
+    docs/getting-started.md, under any name in `.github/workflows/`, with the same
+    pin as `shipmate.yml`. Without one, no stack is checked for drift (docs/drift.md).
+
+todo          adoption pull request
+    Commit the workflow file, `.gitignore` and the
+    table together, in a pull request that changes no stack. The table is read
+    from the default branch, so the first plan needs it merged.
+    Once it merges, run this script again to check the setup.
+"""
+#: `GITIGNORE_PATTERNS`, hand-written one per line.
+FREE_PRIVATE_GITIGNORE = (
+    b"*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\nplan.json\ncell.json\n.terraform/\n"
+)
+SHIM_FILE = pathlib.Path(".github", "workflows", "shipmate.yml")
+
+
+@pytest.mark.parametrize("in_organization", [True, False], ids=["organization", "personal"])
+def test_onboard_completes_on_a_plan_without_rulesets(
+    monkeypatch, tmp_path, capsys, in_organization
+):
+    """A private repository whose rules read answers the raw plan capture: the `unavailable`
+    line, then every later reconciler acts and the run exits 0.
+
+    Mutations, each red: re-raise in `_gate_entry` (exit 1); replace the encryption-key
+    `write` with a bare `report` (`KEY_SET`); skip the `.gitignore` append while keeping its
+    report (the `.gitignore` bytes); make `write_file` report without writing (the shim bytes);
+    read organization secrets whatever `owner` is (the personal case).
+    """
+    routes = {RULES: captured("rules-free-private")}
+    facts = ("o/r", "main", True, in_organization)
+    fake, exit_ = run_main(monkeypatch, tmp_path, routes, [], facts=facts)
+    assert exit_.code == 0
+    assert UNAVAILABLE in onboard.REPORT
+    hits = [i for i, c in enumerate(fake.calls) if c == KEY_SET]
+    assert len(hits) == 1
+    assert len(base64.b64decode(fake.stdin[hits[0]], validate=True)) == 32
+    assert (tmp_path / SHIM_FILE).read_bytes() == onboard._render(
+        PAGE, "a" * 40, "v0.26.0", "main"
+    ).encode("utf-8")
+    assert (tmp_path / ".gitignore").read_bytes() == FREE_PRIVATE_GITIGNORE
+    assert (["gh", "api", ORG_SECRETS] in fake.calls) is in_organization
+    assert checklist_of(capsys.readouterr().out) == FREE_PRIVATE_CHECKLIST
+
+
+#: The remote state a first run on a plan without rulesets leaves behind.
+FREE_PRIVATE_PERSISTED = {
+    RULES: captured("rules-free-private"),
+    ENGINE_PATH: {"deployment_branch_policy": CUSTOM_POLICY},
+    ENGINE_POLICIES: MAIN_POLICY,
+    ENGINE_SECRETS: {"secrets": [{"name": "SHIPMATE_APP_PRIVATE_KEY"}]},
+    ENGINE_RULES: NO_CUSTOM_RULES,
+    "repos/o/r/environments/dev-eu-plan": {"deployment_branch_policy": None},
+    "repos/o/r/environments/dev-eu-apply": {"deployment_branch_policy": CUSTOM_POLICY},
+    "repos/o/r/environments/dev-eu-apply/deployment-branch-policies": MAIN_POLICY,
+    VARIABLE_LIST: [{"name": "SHIPMATE_APP_ID", "value": "1"}],
+    KEY_SECRETS: names_page("secrets", ENCRYPTION_KEY),
+    REMOTE_SHIM: {"name": "shipmate.yml"},
+}
+
+
+def _writes(calls):
+    """The recorded calls that write: a `gh api -X`, `gh secret set|delete`, `gh variable set`."""
+    return [
+        c
+        for c in calls
+        if (c[:2] == ["gh", "api"] and "-X" in c)
+        or c[:3] in (["gh", "secret", "set"], ["gh", "secret", "delete"], ["gh", "variable", "set"])
+    ]
+
+
+def test_a_second_run_on_a_plan_without_rulesets_writes_nothing(monkeypatch, tmp_path):
+    """Over the state the first run left, the second writes no API call and no file.
+
+    Mutation: drop the `found` check in `_settle_encryption_key`, so a key is always set --
+    red.
+    """
+    facts = ("o/r", "main", True, True)
+    first = {RULES: captured("rules-free-private")}
+    _fake, exit_ = run_main(monkeypatch, tmp_path, first, [], facts=facts)
+    assert exit_.code == 0
+    files = [tmp_path / SHIM_FILE, tmp_path / ".gitignore"]
+    before = [(f.read_bytes(), f.stat().st_mtime_ns) for f in files]
+    onboard.REPORT.clear()
+    fake, exit_ = run_main(monkeypatch, tmp_path, FREE_PRIVATE_PERSISTED, [], facts=facts)
+    assert exit_.code == 0
+    assert UNAVAILABLE in onboard.REPORT
+    assert _writes(fake.calls) == []
+    assert [(f.read_bytes(), f.stat().st_mtime_ns) for f in files] == before
 
 
 def _custom_rule(rule_id, slug, enabled):

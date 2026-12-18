@@ -20,8 +20,8 @@ Flags:
   --dry-run       report `would <verb>` for every change and run no write.
 
 Exit codes: 0 nothing differs, 2 at least one item differs, 1 a refusal or a
-failed write. A `cannot check` or `todo` line leaves the code as it is. The Actions
-event policy create reports its failure that way instead of exiting 1.
+failed write. A `cannot check`, `todo` or `unavailable` line leaves the code as it is.
+The Actions event policy create reports its failure that way instead of exiting 1.
 `argparse` also exits 2 on a usage error, so a wrapper branching on 2 must
 distinguish the two by output, or validate its own arguments first.
 
@@ -69,7 +69,9 @@ from _shipmate import (
     first_codeowners,
     gate_check,
     gh_json,
+    kept_error_body,
     load_workflow_text,
+    no_rulesets_on_plan,
     review_count,
     utf8_output,
     yaml_error_text,
@@ -526,20 +528,26 @@ _PLAN_TIER = (
 
 def _gate_entry(ctx):
     """(the `shipmate / gate` status-check entry, its rule parameters, the review count,
-    whether code-owner review is required), the first two None when no rule requires the gate.
+    whether code-owner review is required), the first two None when no rule requires the gate;
+    None when the plan offers no rulesets.
 
     The effective rules across every ruleset, read the way `doctor`'s gate probe reads
-    them -- including the assumption, inherited from it and not verified here, that this
-    endpoint answers `[]` rather than 404 when the branch carries no rule. If that is
-    wrong, a repository with no ruleset crashes here instead of reaching the report
-    `_reconcile_ruleset` writes for one that cannot have rulesets at all.
+    them: a branch with no rule answers `[]`. A plan without rulesets answers 403 with
+    GitHub's upgrade body (`no_rulesets_on_plan`, read 2026-12-18); that answer alone
+    returns None, and every other failure re-raises unchanged.
 
     The review count is the highest `required_approving_review_count` over every
     `pull_request` rule in the same response, 0 when none; code-owner review is on when any
     of them sets `require_code_owner_review`.
     """
     branch = urllib.parse.quote(ctx["default_branch"], safe="")
-    rules = _gh_json(f"repos/{ctx['repo']}/rules/branches/{branch}?per_page=100")
+    try:
+        with kept_error_body():
+            rules = _gh_json(f"repos/{ctx['repo']}/rules/branches/{branch}?per_page=100")
+    except SystemExit as e:
+        if no_rulesets_on_plan(e):
+            return None
+        raise
     return (*gate_check(rules, GATE), review_count(rules), code_owner_review(rules))
 
 
@@ -550,6 +558,34 @@ def _post_failure(e):
     if "HTTP 403" in str(e) or "HTTP 404" in str(e):
         return _PLAN_TIER
     return None
+
+
+def _no_enforcement(ctx, subject):
+    """Report that the plan offers no rulesets, so nothing enforces a merge."""
+    ctx["merge_enforcement"] = False
+    report("unavailable", subject, dr.no_merge_enforcement(ctx["default_branch"]))
+
+
+def _create_ruleset(ctx, subject):
+    """POST the gate ruleset. A plan without rulesets is `unavailable`; a 403, 404 or 422
+    `_post_failure` recognises is `differs`; any other failure propagates."""
+    try:
+        with kept_error_body():
+            write(
+                "create",
+                subject,
+                ["gh", "api", "-X", "POST", f"repos/{ctx['repo']}/rulesets", "--input", "-"],
+                stdin=json.dumps(_ruleset_body(ctx)),
+                detail=GATE,
+            )
+    except SystemExit as e:
+        if no_rulesets_on_plan(e):
+            _no_enforcement(ctx, subject)
+            return
+        detail = _post_failure(e)
+        if detail is None:
+            raise
+        report("differs", subject, detail)
 
 
 def _default_shim(repo, branch):
@@ -574,9 +610,16 @@ def _reconcile_ruleset(ctx):
     `pull_request_target` runs that branch's copy, so before it lands no pull request can
     produce the gate, and the one adding the file could not merge. A missing ruleset is
     deferred; one already required is reported.
+
+    On a plan without rulesets the line is `unavailable`, whether or not the workflow file
+    is on the default branch, and `ctx["merge_enforcement"]` turns False.
     """
     subject = "gate ruleset"
-    chk, params, ctx["review_count"], ctx["code_owner_review"] = _gate_entry(ctx)
+    entry = _gate_entry(ctx)
+    if entry is None:
+        _no_enforcement(ctx, subject)
+        return
+    chk, params, ctx["review_count"], ctx["code_owner_review"] = entry
     app_id = int(ctx["app_id"])
     branch = ctx["default_branch"]
     if chk is None and not ctx["shim_on_default"]:
@@ -598,19 +641,7 @@ def _reconcile_ruleset(ctx):
             "merges, or merge it through a bypass actor.",
         )
     elif chk is None:
-        try:
-            write(
-                "create",
-                subject,
-                ["gh", "api", "-X", "POST", f"repos/{ctx['repo']}/rulesets", "--input", "-"],
-                stdin=json.dumps(_ruleset_body(ctx)),
-                detail=GATE,
-            )
-        except SystemExit as e:
-            detail = _post_failure(e)
-            if detail is None:
-                raise
-            report("differs", subject, detail)
+        _create_ruleset(ctx, subject)
     elif chk.get("integration_id") != app_id:
         report(
             "differs",
@@ -1658,6 +1689,11 @@ def _adoption_item(ctx):
     if ctx["shim_on_default"]:
         return "ok", item, []
     verb = "Re-run without --dry-run, then commit" if _DRY else "Commit"
+    again = (
+        ["Once it merges, run this script again: that run creates or checks the gate", "ruleset."]
+        if ctx["merge_enforcement"]
+        else ["Once it merges, run this script again to check the setup."]
+    )
     return (
         "todo",
         item,
@@ -1665,8 +1701,7 @@ def _adoption_item(ctx):
             f"{verb} the workflow file, `.gitignore` and the",
             "table together, in a pull request that changes no stack. The table is read",
             "from the default branch, so the first plan needs it merged.",
-            "Once it merges, run this script again: that run creates or checks the gate",
-            "ruleset.",
+            *again,
         ],
     )
 
@@ -1838,11 +1873,13 @@ def _checklist(ctx):
     items += _actions_settings_items(ctx)
     if ctx["event_policy_row"] is not None:
         items.append(ctx["event_policy_row"])
-    if under_review:
+    # Both items ask for what a plan without rulesets refuses: a review rule, code owners.
+    if under_review and ctx["merge_enforcement"]:
         shared = [e for e in under_review if e in ctx["shared"]]
         items.append(_review_item(ctx, reviewed, shared))
+    if ctx["merge_enforcement"]:
+        items.append(_codeowners_item(ctx))
     items += [
-        _codeowners_item(ctx),
         _lock_files_item(ctx),
         _unmanaged_item(ctx),
         _stack_tags_item(ctx),
@@ -1954,6 +1991,7 @@ def main(argv=None):
         "apply_envs": {},
         "review_count": 0,
         "code_owner_review": False,
+        "merge_enforcement": True,
         "tags_by_stack": tags_by_stack,
         "tagged": bm.tagged_workloads(stacks_by_env, tags_by_stack),
         "tree_errors": [],
