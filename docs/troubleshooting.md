@@ -1500,9 +1500,11 @@ The post-merge run's `detect` names every cell the merge left unapplied: each
 changed cell with no apply check, and each App apply check on the merged head
 that is not done, including checks of stacks the merge did not change and of
 cells planned behind the base. The run applies nothing, writes no gate, and
-replies on the merged pull request. The merged pull request keeps its lock on
-each listed cell whose apply check on its head is still pending (not done); a
-listed cell with no apply check keeps no lock.
+replies on the merged pull request. A lock release that reads the merged
+head's apply checks keeps only the merged pull request's locks on cells whose
+apply check there is still pending (not done), so a listed cell with no apply
+check keeps no lock; a release whose check listing fails keeps every lock
+([The deploy's `summary` failed releasing cell locks](#the-deploys-summary-failed-releasing-cell-locks)).
 
 1. Open a pull request from the default branch that changes every listed stack
    (any edit `terramate list --changed` marks, such as a comment line).
@@ -1521,8 +1523,10 @@ Release a listed cell's lock by hand only when no new plan can release it:
 - the stack no longer exists, or no longer carries that environment's tag, so
   no pull request can plan the cell.
 
-1. Wait until no apply or auto run of the merged pull request is in progress.
-   When one of its cells ran its apply and did not save its state, follow
+1. Wait until every apply and auto run of the merged pull request has
+   completed: a queued run, or one waiting for an environment approval, can
+   still apply. When any of its cells may have run its apply and its save is
+   not confirmed, follow
    [`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
    first.
 2. Check the state:
