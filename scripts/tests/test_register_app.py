@@ -120,9 +120,34 @@ def test_an_app_created_under_another_account_is_refused_before_any_write(monkey
 
     assert str(exc.value) == (
         "the App was created under Org, not alice, the owner of --repo; no key was written. "
-        "Delete it in Org's App settings, sign the browser in as alice, and run again."
+        "Delete it in Org's App settings, then run again to register from alice's App "
+        "settings, with the browser signed in as alice for a personal account or as an owner "
+        "of the alice organization."
     )
     assert calls == [("convert", "c123")]
+    assert not out.exists()
+
+
+def test_an_app_whose_answer_names_no_owner_is_refused_before_any_write(monkeypatch, tmp_path):
+    """Mutation: drop the no-owner branch -> red on the message, which names `` for the owner."""
+    out = tmp_path / "key.pem"
+    calls = _stub_run(monkeypatch)
+    monkeypatch.setattr(
+        ra, "_convert", lambda code: {"id": 42, "pem": "K", "slug": "shipmate-acme"}
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        ra.main(
+            ["--name", "shipmate-acme", "--repo", "org/repo", "--out", str(out), "--code", "c123"]
+        )
+
+    assert str(exc.value) == (
+        "GitHub's answer named no owner for App shipmate-acme; no key was written. Delete the "
+        "App in the settings of the account the browser was signed in as, then run again to "
+        "register from org's App settings, with the browser signed in as org for a personal "
+        "account or as an owner of the org organization."
+    )
+    assert calls == []
     assert not out.exists()
 
 

@@ -60,10 +60,13 @@ account the App is registered under, and the whole value is the repository
 `SHIPMATE_APP_ID` is written to. The command reads the owner's account type
 before it opens the browser. For a personal account the browser must be signed
 in as that account. After the conversion it compares the App's owner with the
-`--repo` owner, ignoring case, and refuses a mismatch before it writes the key
-or the variable: delete that App in its owner's App settings, sign the browser
-in as the `--repo` owner, and run again. Any other account type is refused:
-register the App by hand in that account's settings.
+`--repo` owner, ignoring case, and refuses a mismatch, or an answer that names
+no owner, before it writes the key or the variable. Delete that App in the
+settings of the account the browser was signed in as, then run again to
+register from the `--repo` owner's App settings: signed in as that account for
+a personal account, or as an owner of the organization for an organization. Any
+other account type is refused: register the App by hand in that account's
+settings.
 
 **Edit the name.** GitHub App names are unique across all of GitHub, and
 `ship-iac` already holds `shipmate`, so a verbatim paste is rejected with "Name
