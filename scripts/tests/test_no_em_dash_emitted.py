@@ -107,7 +107,7 @@ def test_the_scan_reaches_every_tree():
     scripts = {p.relative_to(ENGINE).as_posix() for p in _python_sources(SCRIPTS)}
     yamls = {p.relative_to(ENGINE).as_posix() for p in _yaml_files()}
     assert {"scripts/build-matrix", "scripts/_shipmate.py"} <= scripts, sorted(scripts)[:10]
-    assert {"actions/apply-cell/action.yml", ".github/workflows/deploy.yml"} <= yamls
+    assert {"actions/apply-cell/action.yml", ".github/workflows/post-merge.yml"} <= yamls
 
 
 def test_a_non_python_file_under_scripts_fails_the_scan(tmp_path):

@@ -1,4 +1,4 @@
-name: shipmate deploy-detect
+name: shipmate post-merge-detect
 description: Map a merge commit to its PR and refuse when the merge left any cell unapplied. Reads the job's GITHUB_TOKEN, which needs contents, checks, pull-requests and actions read.
 inputs:
   base-sha:
@@ -59,4 +59,4 @@ runs:
         SHIPMATE_BASE_SHA: ${{ inputs.base-sha }}
         SHIPMATE_APP_ID: ${{ inputs.app-id }}
         SHIPMATE_GITHUB_VARS: ${{ inputs.github-vars }}
-      run: python3 "$GITHUB_ACTION_PATH/../../scripts/deploy-detect"
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/post-merge-detect"

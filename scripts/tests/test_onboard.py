@@ -2606,7 +2606,7 @@ def _plan_shim(tmp_path):
 
 def test_the_rendered_push_trigger_names_the_default_branch():
     """The fence says `branches: [main]`, and on a repository whose default branch is
-    anything else `deploy` never fires. The whole text is compared, so the substitution
+    anything else the post-merge run never fires. The whole text is compared, so the substitution
     can touch nothing but that one line.
 
     Mutation: drop the substitution from `_render`.

@@ -53,7 +53,7 @@ Commits: Conventional Commits, subject imperative and at most 72 characters, sco
 ## Testing model
 
 `scripts/tests/` holds the unit tests for the helper scripts. The sample repos
-are the end-to-end harness — a real plan → apply → deploy cycle cannot run from
+are the end-to-end harness — a real plan → apply → merge cycle cannot run from
 this repository alone.
 
 Two traps when driving a sample repo:

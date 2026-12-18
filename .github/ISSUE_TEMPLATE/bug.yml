@@ -47,7 +47,7 @@ body:
       options:
         - plan
         - apply
-        - deploy
+        - post-merge
         - drift
         - comment-ops
     validations:

@@ -10,7 +10,7 @@ description: >-
   write, pull-requests read and checks read.
 inputs:
   push:
-    description: deploy-detect's `push` output; empty or malformed re-plans nothing.
+    description: post-merge-detect's `push` output; empty or malformed re-plans nothing.
     required: true
   app-id:
     description: shipmate App id (repo/org variable).
@@ -45,7 +45,7 @@ runs:
         DISPATCH_REF: ${{ github.event.repository.default_branch }}
       run: |
         set -euo pipefail
-        # 10 minutes, selection included: this display-only work holds `entry.yml`'s `deploy-main`
+        # 10 minutes, selection included: this display-only work holds `entry.yml`'s `post-merge-main`
         # concurrency group, and a longer hold delays the next merge's post-merge run, which waits
         # in the queue. It bounds when a dispatch may begin, not the step.
         budget=600

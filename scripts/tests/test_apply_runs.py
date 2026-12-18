@@ -105,7 +105,7 @@ def test_another_dispatcher_is_listed_not_by_app_and_other_titles_are_ignored():
         _apply(4, pr="70"),
         _run(5, "shipmate · plan pr=7 ref= comment=11"),
         _run(6, f"shipmate · unlock pr= ref={_SHA} comment=11"),
-        _run(8, "shipmate · deploy", event="push"),
+        _run(8, "shipmate · push pr= ref= comment=", event="push"),
     ]
     got = _call({_listing("queued"): {"workflow_runs": runs}})
     assert got == ([_row(1, by_app=False), _row(2, by_app=False), _row(3, by_app=False)], True)

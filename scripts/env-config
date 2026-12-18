@@ -369,7 +369,7 @@ _RESERVED_WORKLOADS = ("vars", "role", "region")
 #: Everything the file may declare at its top level.
 _TOP_KEYS = ("layout", "identities", "environments", "max_parallel", "command_hints", "tools")
 
-#: The jobs one plan, drift or deploy `warm` matrix runs at once when the table sets no
+#: The jobs one plan, drift or post-merge `warm` matrix runs at once when the table sets no
 #: `max_parallel`. Apply waves and unlock are not capped.
 DEFAULT_MAX_PARALLEL = 10
 
@@ -496,7 +496,7 @@ def env_binding(env, shared, path):
 
 
 def max_parallel(table):
-    """The most jobs one plan, drift or deploy `warm` matrix runs at once: the table's
+    """The most jobs one plan, drift or post-merge `warm` matrix runs at once: the table's
     `max_parallel`, else `DEFAULT_MAX_PARALLEL`. A malformed value refuses here too, with
     `validate_structure`'s message, so an unvalidated table can never yield 0, which GitHub
     runs unbounded."""

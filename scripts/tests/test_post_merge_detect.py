@@ -17,7 +17,7 @@ from _detect_fixtures import (
 from _detect_fixtures import check_run as _check
 from _loader import github_outputs, load_script, workflow_jobs
 
-dd = load_script("deploy-detect")
+dd = load_script("post-merge-detect")
 ac = load_script("apply-complete")
 snap = load_script("apply-snapshot")
 pc = load_script("patch-checks")
@@ -817,7 +817,7 @@ def _run_main(
 
     monkeypatch.setattr(dd.bm, "all_tags", all_tags)
     # The check-run listing is fetched through apply-detect's own `_run`, and the tree walk
-    # through deploy-detect's build-matrix. Both are stubbed so a `gh api` call from either
+    # through post-merge-detect's build-matrix. Both are stubbed so a `gh api` call from either
     # module lands in `urls`.
     monkeypatch.setattr(dd.ad, "_run", _run)
     monkeypatch.setattr(dd.bm, "_run", _run)
@@ -986,7 +986,7 @@ def test_a_push_with_no_pull_request_and_no_managed_stack_is_green(tmp_path, mon
             "::notice::1 changed stack(s) carry neither an env/* tag nor shipmate/local and are "
             "not managed by shipmate: stacks/gone"
         ),
-        f"::notice title=deploy-detect::base= head={HEAD} cells=0 open=0 unapplied=0",
+        f"::notice title=post-merge-detect::base= head={HEAD} cells=0 open=0 unapplied=0",
     ]
 
 
@@ -1208,7 +1208,7 @@ def test_main_notice_reports_the_no_op_evidence(tmp_path, monkeypatch, capsys):
         ],
     )
     assert capsys.readouterr().out.splitlines() == [
-        f"::notice title=deploy-detect::base= head={HEAD} cells=2 open=0 unapplied=0"
+        f"::notice title=post-merge-detect::base= head={HEAD} cells=2 open=0 unapplied=0"
     ]
 
 
@@ -1248,7 +1248,7 @@ def test_a_forged_completed_check_does_not_mark_a_cell_applied(tmp_path, monkeyp
     assert github_outputs(tmp_path / "out.txt") == HEAD_ONLY
 
 
-def test_an_unattributed_newer_check_refuses_the_deploy(tmp_path, monkeypatch):
+def test_an_unattributed_newer_check_refuses_the_post_merge_run(tmp_path, monkeypatch):
     """A newer pending row of the cell's name with no `app` behind an older `success` refuses
     the run and writes no success output: dropped, it would leave the older `success` the newest.
 
@@ -1267,7 +1267,7 @@ def test_an_unattributed_newer_check_refuses_the_deploy(tmp_path, monkeypatch):
     assert github_outputs(tmp_path / "out.txt") == HEAD_ONLY
 
 
-def test_a_short_listing_refuses_the_deploy(tmp_path, monkeypatch):
+def test_a_short_listing_refuses_the_post_merge_run(tmp_path, monkeypatch):
     """A listing that returns fewer rows than its `total_count` refuses and writes no success
     output:
     the omitted row can be the newer pending check behind an older `success`.
@@ -1346,7 +1346,7 @@ def test_main_unpacks_the_real_compute_cells_return(tmp_path, monkeypatch):
     assert str(exc.value) == APP_UNAPPLIED
 
 
-def test_deploy_passes_no_workload_map(tmp_path, monkeypatch):
+def test_the_post_merge_run_passes_no_workload_map(tmp_path, monkeypatch):
     """The merge's changed stacks are no whole-tree scan. Mutation: keep `compute_cells`'
     workload map and pass it to `env_config` -- the spy records `{"dev-eu": frozenset()}`."""
     seen = spy_env_config(monkeypatch, dd.bm)
@@ -1359,7 +1359,7 @@ def test_deploy_passes_no_workload_map(tmp_path, monkeypatch):
     assert seen == [None]
 
 
-def test_a_deploy_reads_the_tag_metadata_once(tmp_path, monkeypatch):
+def test_a_post_merge_run_reads_the_tag_metadata_once(tmp_path, monkeypatch):
     """The real `compute_cells` scans the merge, and `warm` reads the same map.
 
     Mutation: call `compute_cells` in `main` without `tag_map` -- two reads."""
@@ -1709,7 +1709,7 @@ def test_warm_past_the_matrix_limit_keeps_256_and_warns(tmp_path, monkeypatch, c
 
 
 def test_no_lock_naming_a_provider_leaves_one_tools_only_row(tmp_path, monkeypatch, capsys):
-    """A deploy still saves the OpenTofu release entry. Mutation: return `rows` alone."""
+    """The post-merge run still saves the OpenTofu release entry. Mutation: return `rows` alone."""
     _tree(tmp_path, monkeypatch, {"a": "# no provider block\n"})
     assert dd.warm_rows({"a": ["env/dev"]}, _TF_VARS_TABLE) == [{"stack": "", "tf_vars": {}}]
     assert capsys.readouterr().err == ""
@@ -1941,7 +1941,8 @@ TWO_CELLS_HEAD = {
 TWO_UNAPPLIED = _unapplied("stacks/app / dev-eu, stacks/web / dev-eu", "`dev-eu`")
 
 
-#: The cell's job names in a deploy, `<level> / <env> / <stack> / <part>`.
+#: A cell's job names in the previous engine's merge deploy, `<level> / <env> / <stack> /
+#: <part>`, which a holder run of that engine still carries; the post-merge run runs no cell.
 APP_APPLY = "deploy / waves / L0-W0 / dev-eu / stacks/app / apply"
 APP_SAVE = "deploy / waves / L0-W0 / dev-eu / stacks/app / save"
 WEB_APPLY = "deploy / waves / L0-W0 / dev-eu / stacks/web / apply"
@@ -2003,7 +2004,7 @@ def _two_cells(tmp_path, monkeypatch, runs, check=None, urls=None, changed=froze
 
 
 @pytest.mark.parametrize("status", ["in_progress", "queued", "waiting"])
-def test_a_check_a_live_run_holds_refuses_the_deploy(tmp_path, monkeypatch, status):
+def test_a_check_a_live_run_holds_refuses_the_post_merge_run(tmp_path, monkeypatch, status):
     """Run 77 still runs, so its cell may be applying: the run refuses, naming the run, what a
     re-run after it ends does, and the other unapplied cell, and writes no success output.
 
@@ -2139,7 +2140,7 @@ def test_a_holder_that_never_applied_the_cell_lands_in_unapplied(
     the cell is named unapplied, with no warning.
 
     Mutation: restore the warning loop -- a `::warning::` line, red.
-    Mutation: refuse cause `deploy` in `refuse_in_flight` -- the held text, red."""
+    Mutation: refuse cause `never_applied` in `refuse_in_flight` -- the held text, red."""
     with pytest.raises(SystemExit) as exc:
         _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=_newest(jobs)))
     assert str(exc.value) == TWO_UNAPPLIED
@@ -2536,7 +2537,7 @@ def test_an_in_flight_cell_outside_the_diff_is_read(tmp_path, monkeypatch):
     )
 
 
-def test_the_cell_names_the_steps_the_deploy_reads():
+def test_the_cell_names_the_steps_the_post_merge_run_reads():
     """`holder_state` finds whether a cell applied in a jobs listing by these step names.
 
     Mutation: rename `cell.yml`'s `Apply the cell` step -- red.

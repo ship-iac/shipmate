@@ -32,7 +32,7 @@ _SCRIPT_ENV = {
         "SHIPMATE_GITHUB_VARS": "${{ inputs.github-vars }}",
         "SHIPMATE_REPORT_PATH": "${{ inputs.report-path }}",
     },
-    "deploy-detect": {
+    "post-merge-detect": {
         "GH_TOKEN": "${{ github.token }}",
         "SHIPMATE_BASE_SHA": "${{ inputs.base-sha }}",
         "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
@@ -52,7 +52,7 @@ _SCRIPT_ENV = {
 _TABLE_READERS = (
     "build-matrix",
     "apply-detect",
-    "deploy-detect",
+    "post-merge-detect",
     "unlock-detect",
     "comment-ops",
     "summary",
@@ -75,9 +75,9 @@ _DETECT_STEPS = {
             "report-path": "${{ steps.report.outputs.path }}",
         },
     },
-    ("deploy.yml", "$/actions/deploy-detect"): {
+    ("post-merge.yml", "$/actions/post-merge-detect"): {
         "id": "d",
-        "uses": "$/actions/deploy-detect",
+        "uses": "$/actions/post-merge-detect",
         "with": {
             "base-sha": "${{ github.event.before }}",
             "app-id": "${{ vars.SHIPMATE_APP_ID }}",
@@ -109,9 +109,9 @@ _APPLY_DETECT_OUTPUTS = {
     "decision": "${{ steps.pr.outputs.decision }}",
 }
 
-#: The whole `outputs:` of `deploy.yml`'s `detect`. `tools` is the version pair the `warm` rows
+#: The whole `outputs:` of `post-merge.yml`'s `detect`. `tools` is the version pair the `warm` rows
 #: install; dropped, each row's `versions` reads '' and refuses.
-_DEPLOY_DETECT_OUTPUTS = {
+_POST_MERGE_DETECT_OUTPUTS = {
     "head_sha": "${{ steps.d.outputs.head_sha }}",
     "pr_number": "${{ steps.d.outputs.pr_number }}",
     "refusal": "${{ steps.d.outputs.refusal }}",
@@ -123,18 +123,18 @@ _DEPLOY_DETECT_OUTPUTS = {
 }
 
 #: Every (workflow, job, step) that carries `toJSON(vars)`: five detect steps, four cell steps,
-#: the deploy `warm` step, the `comment-ops` step, the plan `summary` step and the plan
+#: the post-merge `warm` step, the `comment-ops` step, the plan `summary` step and the plan
 #: `defer-auto` step.
 _VARS_HOLDERS = {
     ("plan.yml", "detect", "$/actions/build-matrix"),
     ("drift.yml", "detect", "$/actions/build-matrix"),
     ("apply-run.yml", "detect", "$/actions/apply-detect"),
     ("unlock.yml", "detect", "$/actions/unlock-detect"),
-    ("deploy.yml", "detect", "$/actions/deploy-detect"),
+    ("post-merge.yml", "detect", "$/actions/post-merge-detect"),
     ("plan.yml", "plan", "$/actions/plan-cell"),
     ("drift.yml", "drift", "$/actions/drift-cell"),
     ("unlock.yml", "unlock", "$/actions/unlock-cell"),
-    ("deploy.yml", "warm", "$/actions/warm"),
+    ("post-merge.yml", "warm", "$/actions/warm"),
     ("cell.yml", "apply", "$/actions/apply-cell"),
     ("comment-ops.yml", "ops", "$/actions/comment-ops"),
     ("plan.yml", "summary", "$/actions/summary"),
@@ -152,11 +152,11 @@ _SCRIPT_STEP = {
         "shell": "bash",
         "run": 'exec python3 "$GITHUB_ACTION_PATH/../../scripts/apply-detect"',
     },
-    "deploy-detect": {
+    "post-merge-detect": {
         "name": "Detect cells the merge left unapplied",
         "id": "detect",
         "shell": "bash",
-        "run": 'python3 "$GITHUB_ACTION_PATH/../../scripts/deploy-detect"',
+        "run": 'python3 "$GITHUB_ACTION_PATH/../../scripts/post-merge-detect"',
     },
     "unlock-detect": {
         "name": "Detect",
@@ -172,7 +172,7 @@ def test_every_apply_side_detect_action_hands_its_script_exactly_these_names(act
     """Mutation: delete `SHIPMATE_REVIEW_DECISION` from `apply-detect`'s script step.
     Mutation: delete `SHIPMATE_PR_NUMBER` from it. Mutation: delete `SHIPMATE_AUTO` from it.
     Mutation: read `SHIPMATE_REPORT_PATH` from anything but the `report-path` input.
-    Mutation: rename `deploy-detect`'s script step id `detect` to `d`, so its outputs read ''.
+    Mutation: rename `post-merge-detect`'s script step id `detect` to `d`, so its outputs read ''.
     Mutation: restore the `if [ -z "$SHIPMATE_ENV" ]` branch to `apply-detect`'s `run:`."""
     doc = action_yaml(action)
     steps = [s for s in doc["runs"]["steps"] if "/../../scripts/" in str(s.get("run", ""))]
@@ -197,7 +197,7 @@ def test_every_table_reader_declares_the_variables_input(action):
 
 @pytest.mark.parametrize(("workflow", "uses"), sorted(_DETECT_STEPS))
 def test_the_detect_step_is_exactly_this_step(workflow, uses):
-    """Mutation: delete the `github-vars:` line from `deploy.yml`'s detect step.
+    """Mutation: delete the `github-vars:` line from `post-merge.yml`'s detect step.
     Mutation: give `apply-run.yml`'s detect step an `if: ${{ inputs.environment != '' }}`.
     Mutation: delete `review-decision` from `apply-run.yml`'s detect step.
     Mutation: delete `pr-number` from `apply-run.yml`'s detect step.
@@ -210,15 +210,16 @@ def test_the_detect_step_is_exactly_this_step(workflow, uses):
     assert steps[0] == _DETECT_STEPS[(workflow, uses)]
 
 
-def test_the_deploy_detect_checkout_takes_the_full_history():
-    """`deploy-detect` diffs against the previous default-branch tip, which a one-commit
+def test_the_post_merge_detect_checkout_takes_the_full_history():
+    """`post-merge-detect` diffs against the previous default-branch tip, which a one-commit
     checkout does not hold. `blob:none` keeps that history and fetches file contents on demand.
     PyYAML gives the int 0, not "0".
 
-    Mutation: delete `fetch-depth` from `deploy.yml`'s detect checkout.
-    Mutation: delete `filter` from `deploy.yml`'s detect checkout.
+    Mutation: delete `fetch-depth` from `post-merge.yml`'s detect checkout.
+    Mutation: delete `filter` from `post-merge.yml`'s detect checkout.
     """
-    got = [s.get("with") for s in checkouts(workflow_yaml("deploy.yml")["jobs"]["detect"]["steps"])]
+    steps = workflow_yaml("post-merge.yml")["jobs"]["detect"]["steps"]
+    got = [s.get("with") for s in checkouts(steps)]
     assert got == [{"fetch-depth": 0, "filter": "blob:none"}]
 
 
@@ -252,10 +253,12 @@ def test_the_apply_detect_job_outputs_exactly_these_expressions():
     assert workflow_yaml("apply-run.yml")["jobs"]["detect"]["outputs"] == _APPLY_DETECT_OUTPUTS
 
 
-def test_the_deploy_detect_job_outputs_exactly_these_expressions():
+def test_the_post_merge_detect_job_outputs_exactly_these_expressions():
     """Mutations: delete `refusal`, so the reply names no cell; delete `refusal_cut`, so a cut
     refusal reads whole."""
-    assert workflow_yaml("deploy.yml")["jobs"]["detect"]["outputs"] == _DEPLOY_DETECT_OUTPUTS
+    assert (
+        workflow_yaml("post-merge.yml")["jobs"]["detect"]["outputs"] == _POST_MERGE_DETECT_OUTPUTS
+    )
 
 
 def test_only_the_listed_steps_carry_the_variables():

@@ -77,7 +77,7 @@ ENGINE_CALL_SECRETS = {
     "apply-run.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     # Runs no cell: `warm` takes the consumer envelope and initializes no backend, so no
     # encryption key.
-    "deploy.yml": _APP_KEY_AND_SECRETS,
+    "post-merge.yml": _APP_KEY_AND_SECRETS,
     "waves.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "lane.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "stage.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,

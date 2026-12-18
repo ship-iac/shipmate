@@ -226,7 +226,7 @@ def select_cells(full, tags_by_stack, query, all_stacks):
 
     The first half of the sweep chain, shared by `compute_cells` and onboard's drift-sweep
     item; `check_cells` is the second. A refusal that needs no table belongs in here; it runs
-    on every plan, drift and deploy detect and on onboard's drift-sweep item, not only on
+    on every plan, drift and post-merge detect and on onboard's drift-sweep item, not only on
     sweeps."""
     return cap_cells(filter_cells(full, tags_by_stack, query), all_stacks)
 
@@ -734,7 +734,7 @@ def reported_unmanaged(tags_by_stack):
     """Sorted `unmanaged_stacks` not carrying `LOCAL_TAG`: the stacks the unmanaged notice in
     `env_membership`, the plan's `unmanaged` output and lost-tag warning in `main`, and
     onboard's unmanaged stacks item name. Local stacks stay in `unmanaged_stacks`, the scan
-    set `deploy-detect` refuses stranded apply checks over."""
+    set `post-merge-detect` refuses stranded apply checks over."""
     return [s for s in unmanaged_stacks(tags_by_stack) if LOCAL_TAG not in tags_by_stack[s]]
 
 
@@ -800,7 +800,7 @@ def warn_lost_env_tags(all_stacks, base, unmanaged, tree):
     environment, or `None` when skipped: an untagged stack is never among them, so the plan
     comment names no stack twice.
 
-    Plan detect only: deploy-detect's base is the push's `before`, which would warn about the
+    Plan detect only: post-merge-detect's base is the push's `before`, which would warn about the
     same removal again on the merge, and a drift sweep scans the whole tree with no base."""
     if all_stacks or not base or base == _ZERO_SHA:
         return None

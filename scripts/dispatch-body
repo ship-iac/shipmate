@@ -8,7 +8,7 @@ dispatch but `auto` reads. It takes no arguments.
 
 `COMMENT_ID` is the command comment's id, sent as `comment_id`. A commented `apply` or
 `unlock` must carry one, and `plan` may; an empty one on a `plan` is a comment-less plan (the
-plan summary's replan, the deploy's re-plan of open pull requests), whose body carries no
+plan summary's replan, the post-merge run's re-plan of open pull requests), whose body carries no
 `comment_id`. `auto` carries none. Any other combination, or a value that is not a comment id
 (`_shipmate._COMMENT_ID`), exits 1 before any request.
 
@@ -55,16 +55,16 @@ error; the dispatch's own failure is in the retry notices printed above it. A re
 request (an argument, an empty `SHIPMATE_APP_SLUG`, a missing or unexpected `COMMENT_ID`) exits
 1 with an `::error::`.
 
-Known ceilings: a run not listed yet when the listing is last read is not seen, so that attempt
-can be retried and start twice; a second commented `plan` or `apply` run loses its comment's
-claim and plans or applies nothing, a second comment-less `plan` plans the head again, and a
-second `unlock` finds no lock. Every comment-less plan of one pull request has the same title, so
-another one landing in the window (the summary's replan beside the deploy's re-plan) stops the
-retry too; either plans the pull request's head. A runner clock ahead of GitHub's by more than five
+Known ceilings: a run not listed yet when the listing is last read is not seen, so that attempt can
+be retried and start twice; a second commented `plan` or `apply` run loses its comment's claim and
+plans or applies nothing, a second comment-less `plan` plans the head again, and a second `unlock`
+finds no lock. Every comment-less plan of one pull request has the same title, so another one
+landing in the window (the summary's replan beside the post-merge run's re-plan) stops the retry
+too; either plans the pull request's head. A runner clock ahead of GitHub's by more than five
 seconds puts `t0` after a run that landed, for the dispatches bounded by `t0` (`auto` and a
-comment-less plan). A commented dispatch's title match takes no time bound, but its paging stops
-at the first page holding a run created before `t0`, so under that skew its run is missed too
-when a page before it holds a run created before `t0`.
+comment-less plan). A commented dispatch's title match takes no time bound, but its paging stops at
+the first page holding a run created before `t0`, so under that skew its run is missed too when a
+page before it holds a run created before `t0`.
 """
 
 import json

@@ -29,7 +29,7 @@ _EXPECTED = {
     "cell.yml": (_ABSENT, {"apply": "read", "save": "write"}),
     "ci.yml": (_ABSENT, {}),
     "comment-ops.yml": (_ABSENT, {}),
-    "deploy.yml": (_ABSENT, {}),
+    "post-merge.yml": (_ABSENT, {}),
     "drift.yml": (_ABSENT, {}),
     "entry.yml": (_ABSENT, {}),
     "lane.yml": (_ABSENT, {}),

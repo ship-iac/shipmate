@@ -2592,7 +2592,7 @@ def test_a_changed_cell_another_pull_request_holds_names_its_holder():
 
 def test_lock_who_names_a_holder_and_an_unknown_holder():
     """The one spelling every lock surface renders. Mutation: change either text in
-    `_shipmate.lock_who` -- red here, and in the plan, apply, evict and deploy pins."""
+    `_shipmate.lock_who` -- red here, and in the plan, apply and evict pins."""
     assert (_shipmate.lock_who(7), _shipmate.lock_who(None)) == ("#7", "an unknown holder")
 
 
@@ -2751,10 +2751,9 @@ def test_an_unknown_holder_offers_the_eviction_only_where_nothing_blocks_it():
 
 
 def test_three_hundred_cells_locked_by_a_stacked_holder_stay_under_the_hard_cap():
-    """The explanation renders once, not per cell. Mutation: put `, which is stacked on this pull
-    request; merging this pull request first makes its deploy refuse the cells #7 holds.
-    Retarget #7 to main and merge it first.` back on each cell line -- the cell lines alone pass
-    HARD_CAP and the build refuses, red."""
+    """The explanation renders once, not per cell. Mutation: append `. Retarget #7 to main, apply
+    it and merge it first, or close it. Then re-plan this pull request.` to each stacked cell line
+    in `_plan_line` -- the cell lines alone pass HARD_CAP and the build refuses, red."""
     cells = [(_cell(stack=f"stacks/{'s' * 40}{i:03}"), None) for i in range(300)]
     locks = {f"stacks/{'s' * 40}{i:03} / dev-eu": 7 for i in range(300)}
     body = sc.build_comment(

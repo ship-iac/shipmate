@@ -1,4 +1,4 @@
-name: deploy
+name: post-merge
 on:
   workflow_call:
     inputs:
@@ -30,7 +30,7 @@ jobs:
         uses: $/actions/setup
         with: { tofu: "false", cache-save: "true", resolve: "true" }
       - id: d
-        uses: $/actions/deploy-detect
+        uses: $/actions/post-merge-detect
         with:
           # The caller is `on: push` to the default branch; its event payload
           # (and so the previous main tip) is visible here.

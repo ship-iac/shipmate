@@ -31,7 +31,7 @@ cells, action, [draft: true,] behind: true}`: no digest, since no plan exists, a
 no apply restores.
 The record carries the base ref's 8-character digest, never the ref, whose length is unbounded.
 Apply refuses a cell whose record holds no digest or another base branch's.
-The check name uses the stack PATH so deploy-detect (which only has the path)
+The check name uses the stack PATH so post-merge-detect (which only has the path)
 reconstructs it exactly. A missing pending check is not a quiet degradation: the pre-apply snapshot
 refuses over it.
 

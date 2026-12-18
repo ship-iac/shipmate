@@ -130,7 +130,7 @@ require `shipmate / gate`; see [`branch-protection.md`](branch-protection.md).
 For who can make the engine act — push access is authority over it — and the
 settings that bound that, see [`hardening.md`](hardening.md).
 
-## Deploy and drift
+## Apply and drift
 
 shipmate follows a serverless plan→store→review→apply model: the reviewed plan
 is stored and applied verbatim, with no server or database. An apply, before
@@ -138,7 +138,7 @@ the merge by comment (or, for an `apply_mode: auto` environment, by the
 autoplan), downloads the reviewed `.otplan`,
 verifies it against the commit and the variables it was planned with, and
 applies that exact plan. It never re-plans: a plan that state has moved under
-is refused rather than refreshed. After the merge, the `deploy` job applies
+is refused rather than refreshed. After the merge, the `post-merge` job applies
 nothing: it refuses when the merge left a cell unapplied. Applies run in waves along the
 Terramate `after` DAG, across environments as well as inside one
 ([`CONTRACT.md`](../CONTRACT.md) §Fan-out, §Env apply order), and a
@@ -167,6 +167,6 @@ cells assume the identity's `aws.plan` role, or its `aws.apply` in a shared
 environment, while running branch-authored code —
 bounded by that role's trust policy and nothing in the engine. See
 [`CONTRACT.md`](../CONTRACT.md) §State backend and §AWS OIDC for the semantics,
-including why every `entry.yml` job but `comment`, `release` and `deploy` grants
+including why every `entry.yml` job but `comment`, `release` and `post-merge` grants
 `id-token: write`, and
 [`hardening.md`](hardening.md) §7–9 for the exposure.

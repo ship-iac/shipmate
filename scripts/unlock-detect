@@ -11,7 +11,7 @@ supplies the cells because a check-run name carries no workload.
 Unlike the apply path it needs no plan run at all: a lock outlives the run
 that stranded it, those plan artifacts may be long expired, and unlock
 consumes no plan. The pending apply checks ARE the queue, the same authority
-deploy-detect uses.
+post-merge-detect uses.
 
 `all_stacks=True` lists the whole tree, where the targeted apply path takes
 only its workset: unlock must reach a cell whose plan artifacts expired long

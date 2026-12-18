@@ -94,9 +94,9 @@ def test_the_progress_job_is_not_mirrored():
 
 def test_only_the_engine_cell_checks_are_mirrored():
     """A dispatched plan's suite holds the callee's cell checks AND the skipped route jobs of
-    `entry.yml`. Only the first belong on the pull-request head: a grey
-    `apply` or `deploy` there says an apply was skipped for this commit, which is not
-    what happened and not what the reviewer is being asked to read.
+    `entry.yml`. Only the first belong on the pull-request head: a grey `apply` there says an
+    apply was skipped for this commit, and a grey `post-merge` names a run that happens only on
+    the default branch; neither is what the reviewer is asked to read.
 
     Mutation: drop the prefix filter from `bodies`, and the five skipped router rows below are
     mirrored too.
@@ -104,7 +104,7 @@ def test_only_the_engine_cell_checks_are_mirrored():
     lines = _lines(
         _check("shipmate / plan / dev-eu / stacks/network"),
         _check("shipmate / comment", conclusion="skipped"),
-        _check("shipmate / deploy", conclusion="skipped"),
+        _check("shipmate / post-merge", conclusion="skipped"),
         _check("shipmate / apply", conclusion="skipped"),
         _check("shipmate / unlock", conclusion="skipped"),
         _check("shipmate / release", conclusion="skipped"),

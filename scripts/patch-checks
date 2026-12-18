@@ -146,13 +146,13 @@ def _open_here(path, run_url):
     return check, check["status"] == "in_progress" and check["details_url"] == run_url
 
 
-def _pre_merge(plan):
+def _for_attempt(plan):
     """`plan` as an apply run writes it: a re-run keeps only its `success` and held entries (the
     module docstring)."""
     attempt = os.environ["GITHUB_RUN_ATTEMPT"]
     if attempt != "1":
         print(
-            f"::notice::run attempt {attempt} of a pre-merge apply writes only its successes "
+            f"::notice::run attempt {attempt} of an apply run writes only its successes "
             "and held checks",
             file=sys.stderr,
         )
@@ -167,7 +167,7 @@ def write(plan):
     soft = env_flag("SHIPMATE_SOFT_WRITE")
     if repair and soft:
         raise SystemExit("::error::SHIPMATE_REPAIR and SHIPMATE_SOFT_WRITE cannot both be true")
-    plan = _pre_merge(plan)
+    plan = _for_attempt(plan)
     run_url = current_run_url() if repair else None
     failed = []
     named = {outcome: [] for outcome in _NOTICES}

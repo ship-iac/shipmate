@@ -1,4 +1,4 @@
-"""deploy.yml, the post-merge run, starts no apply job and writes no gate.
+"""post-merge.yml, the post-merge run, starts no apply job and writes no gate.
 
 Threat model: an accidental regression in this reviewed, SHA-pinned file that restores an apply
 (a `waves` call, an `id-token` grant) or a gate write (the `gate-refresh` step, the
@@ -76,7 +76,7 @@ EXPECTED_REPLAN = {
 
 def test_the_post_merge_run_runs_no_waves():
     """Mutation: restore the `waves` job."""
-    assert list(workflow_jobs("deploy.yml")) == ["detect", "warm", "summary", "replan"]
+    assert list(workflow_jobs("post-merge.yml")) == ["detect", "warm", "summary", "replan"]
 
 
 def test_the_summary_writes_no_gate():
@@ -86,12 +86,12 @@ def test_the_summary_writes_no_gate():
     Mutations: restore the `gate-refresh` step; restore the `shipmate-gate-` concurrency group;
     drop `!cancelled()` from the reply `if:`; drop its `pr_number != ''` clause; `success()` in
     place of `needs.detect.result == 'failure'`; add `&& github.run_attempt == 1`."""
-    assert workflow_jobs("deploy.yml")["summary"] == EXPECTED_SUMMARY
+    assert workflow_jobs("post-merge.yml")["summary"] == EXPECTED_SUMMARY
 
 
 def test_the_detect_job_grants_exactly_this():
     """Mutations: drop `checks: read`; add `checks: write`."""
-    assert workflow_jobs("deploy.yml")["detect"]["permissions"] == {
+    assert workflow_jobs("post-merge.yml")["detect"]["permissions"] == {
         "contents": "read",
         "checks": "read",
         "actions": "read",
@@ -99,10 +99,10 @@ def test_the_detect_job_grants_exactly_this():
     }
 
 
-def test_the_re_plan_job_never_fails_the_deploy_and_grants_nothing():
+def test_the_re_plan_job_never_fails_the_post_merge_run_and_grants_nothing():
     """Display-only: it runs after `summary` whatever `detect` and `summary` concluded, and
     `continue-on-error` keeps its failure off the run's conclusion. A permission the caller's
-    `deploy` job does not grant would startup-fail every consumer, and the App mint carries what
+    `post-merge` job does not grant would startup-fail every consumer, and the App mint carries what
     it needs. Mutations: drop `continue-on-error`; `if: always()`; drop `summary` from `needs`;
     add `actions: write` to `permissions`; `runs-on: ubuntu-slim`; `timeout-minutes: 5`."""
-    assert workflow_jobs("deploy.yml")["replan"] == EXPECTED_REPLAN
+    assert workflow_jobs("post-merge.yml")["replan"] == EXPECTED_REPLAN

@@ -110,7 +110,7 @@ refuses it. See
 
 **Every sweep is also where a stale table entry surfaces.** The drift path is
 one of the three paths that compute the table warnings, with `unlock` and a
-bare `shipmate apply`; plan, deploy and a targeted apply do not. It warns that
+bare `shipmate apply`; plan, post-merge and a targeted apply do not. It warns that
 the environment table declares an environment no stack tags — a leftover entry,
 a typo in a key, or an entry declared ahead of the pull request that tags its
 first stack ([`setup-reference.md`](setup-reference.md) §Untagged stacks and declared environments); for
@@ -139,7 +139,7 @@ Each sweep runs at most `max_parallel` cells at once (10 unless the environment
 table sets it, [`../CONTRACT.md`](../CONTRACT.md) §Environment table), so a
 large sweep takes longer instead of starting every cell together. The cap is per
 sweep: drift files whose sweeps run together each take up to `max_parallel`,
-and so do a pull request's plan and a merge deploy's `warm` legs beside them,
+and so do a pull request's plan and a post-merge run's `warm` legs beside them,
 so stagger the drift files' crons.
 
 Splitting does not lift the tree's own ceiling. Every sweep hands drift-issues

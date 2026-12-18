@@ -1,6 +1,7 @@
-"""deploy.yml's `warm` job saves the provider cache entry of every distinct lock on the merged tree.
+"""post-merge.yml's `warm` job saves the provider cache entry of every distinct lock on the merged
+tree.
 
-`detect` outputs `warm`, one managed stack per distinct lock digest (`deploy-detect`'s
+`detect` outputs `warm`, one managed stack per distinct lock digest (`post-merge-detect`'s
 `warm_cells`), or one tools-only row with an empty `stack` when there is none, and `warm` runs one
 leg per row, at most `max_parallel` at once (it binds no `<env>-apply` environment), on the cells'
 runner, because the entry name carries the runner's OS and architecture. A leg installs the tools
@@ -14,9 +15,9 @@ entry.
 
 The job's `if:` guards an empty matrix, which fails at strategy evaluation. It is a degrade job: no
 job needs it and the gate never reads it, so `continue-on-error` keeps its failure off the run's
-conclusion, the cells and the lock release. The deploy run waits for it, so it holds the deploy
-concurrency group while its legs run, at most `max_parallel` legs at once, each up to the 15-minute
-timeout.
+conclusion, the cells and the lock release. The post-merge run waits for it, so it holds the
+post-merge concurrency group while its legs run, at most `max_parallel` legs at once, each up to the
+15-minute timeout.
 
 Threat model: accidental regression of an engine file that is SHA-pinned and reviewed. The job and
 the action's steps are compared whole against hand-written constants.
@@ -72,16 +73,16 @@ def test_warm_is_a_degrade_matrix_over_detects_rows():
     `max-parallel`; drop `fail-fast: false`; drop `continue-on-error`; `runs-on: ubuntu-slim`;
     `permissions: {}`; drop the checkout's `ref:`; add `tofu: "false"` to its setup step; drop
     `cache-save: "true"` from its setup step; drop `consumer-secrets` from its warm step."""
-    assert workflow_jobs("deploy.yml").get("warm") == EXPECTED_WARM
+    assert workflow_jobs("post-merge.yml").get("warm") == EXPECTED_WARM
 
 
-def test_no_deploy_job_needs_warm():
+def test_no_post_merge_job_needs_warm():
     """A job needing `warm` would skip on a failed `warm`, or tie its own run to OpenTofu.
 
     Mutation: add `warm` to `summary`'s `needs`."""
     needing = [
         name
-        for name, job in workflow_jobs("deploy.yml").items()
+        for name, job in workflow_jobs("post-merge.yml").items()
         if "warm" in ([job["needs"]] if isinstance(job.get("needs"), str) else job.get("needs", []))
     ]
     assert needing == []

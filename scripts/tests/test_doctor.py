@@ -3380,7 +3380,7 @@ _FORK_WARNED = [
         ["allow-unsafe-pr-checkout"],
         id="unsafe_pr_checkout_as_an_expression_is_warned",
     ),
-    # Flow style is not exotic authoring: the engine's own `.github/workflows/deploy.yml`
+    # Flow style is not exotic authoring: the engine's own `.github/workflows/post-merge.yml`
     # writes `with: { fetch-depth: 0 }`. Missing it is fail-open on the outermost
     # guard of the plan path.
     pytest.param(
@@ -7093,7 +7093,7 @@ _MAX_PARALLEL_UNSET = (
     doctor.NOTICE,
     (
         "`max_parallel`: not set, so each plan and drift sweep runs at most 10 cell jobs at once, "
-        "and each merge deploy at most 10 `warm` legs."
+        "and each post-merge run at most 10 `warm` legs."
     ),
 )
 
@@ -7135,7 +7135,7 @@ def test_a_set_max_parallel_is_read_back():
         doctor.NOTICE,
         (
             "`max_parallel: 5`: each plan and drift sweep runs at most 5 cell jobs at once, "
-            "and each merge deploy at most 5 `warm` legs."
+            "and each post-merge run at most 5 `warm` legs."
         ),
     )
 

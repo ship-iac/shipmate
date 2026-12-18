@@ -542,7 +542,7 @@ def test_the_local_and_env_refusal_follows_check_names(monkeypatch):
 
 
 def test_compute_cells_keeps_local_stacks_in_the_scan_set(monkeypatch):
-    """The fourth element is the scan set `deploy-detect` refuses stranded checks over; the
+    """The fourth element is the scan set `post-merge-detect` refuses stranded checks over; the
     fifth is `reported_unmanaged`. Mutations: drop local stacks from `unmanaged_stacks` itself
     -- `a` leaves the fourth element; return `unmanaged_stacks` as the fifth -- `a` appears."""
     tree = {k: v for k, v in _LOCAL_TREE.items() if k != "c"}
@@ -1084,8 +1084,8 @@ def _assert_cycle_refusal(exc, capsys, tmp_path, stacks):
 def test_run_graph_deps_refuses_a_cycle(monkeypatch, shape, stacks):
     """The fixtures are the raw Terramate 0.17.1 captures `test_waves.py` documents
     (`terramate experimental run-graph --label stack.dir` to a file, not a TTY). `offcycle`
-    refuses although `c` is on no loop: the read covers the whole tree. The apply and deploy
-    detect tests pin that those detects reach this function.
+    refuses although `c` is on no loop: the read covers the whole tree. The apply detect tests
+    pin that it reaches this function.
 
     Mutation: drop the `stack_levels` call from `run_graph_deps` (every shape returns)."""
     monkeypatch.setattr(bm, "_run", answering_run_graph(lambda args: "", run_graph_capture(shape)))

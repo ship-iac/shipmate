@@ -1,10 +1,14 @@
-"""Every link to a heading of `docs/getting-started.md` or `docs/setup-reference.md`, and
-every `§` cite naming either page, names a heading of that page.
+"""Every link to a heading of `docs/getting-started.md`, `docs/setup-reference.md` or
+`docs/troubleshooting.md` (`LINK_PAGES`), and every `§` cite naming one of the first two
+(`PAGES`), names a heading of that page.
 
-Pinned: each `<page>.md#<anchor>` link in `SOURCES` and each in-page `](#anchor)` link of
-either page names an anchor of that page, a Markdown link's path resolving to that page; each
-`<page>.md §<heading>` cite in `SOURCES` starts with a whole heading of that page, or quotes one
-exactly; no heading of either page begins another, so a cite resolves to one heading.
+Pinned: each `<page>.md#<anchor>` link in `SOURCES` to a `LINK_PAGES` page, and each in-page
+`](#anchor)` link of a `LINK_PAGES` page, names an anchor of that page; a Markdown link's path
+resolves to that page, and a non-Markdown source's link is matched as text (`STRING_LINK`).
+Each `<page>.md §<heading>` cite in `SOURCES` naming a `PAGES` page starts with a whole
+heading of that page, or quotes one exactly; no heading of either begins another, so a cite
+resolves to one heading. A `§` cite of `troubleshooting.md` is not checked (`CITE` reads
+`PAGES` only).
 
 Threat model: accidental regression -- a heading renamed, moved or reworded while a cite to it
 stays, or a link's path changed so it no longer reaches its page. A link to a missing anchor
@@ -22,6 +26,7 @@ from _loader import ENGINE
 
 DOCS = ENGINE / "docs"
 PAGES = {name: DOCS / name for name in ("getting-started.md", "setup-reference.md")}
+LINK_PAGES = {**PAGES, "troubleshooting.md": DOCS / "troubleshooting.md"}
 SOURCES = [
     *sorted(DOCS.glob("*.md")),
     ENGINE / "README.md",
@@ -37,7 +42,8 @@ SOURCES = [
 ]
 MD_LINK = re.compile(r"\]\(([^)\s]+)\)")
 _PAGE = "|".join(re.escape(name.removesuffix(".md")) for name in PAGES)
-STRING_LINK = re.compile(rf"({_PAGE})\.md#([^)\s\"'`]+)")
+_LINK_PAGE = "|".join(re.escape(name.removesuffix(".md")) for name in LINK_PAGES)
+STRING_LINK = re.compile(rf"({_LINK_PAGE})\.md#([^)\s\"'`]+)")
 CITE = re.compile(rf"({_PAGE})\.md(?:#[^)\s\"'`]*)?[`)]*\s*§")
 EVENT_POLICY = "allow-shipmates-events-on-a-public-repository"
 
@@ -73,7 +79,7 @@ def _rel(path):
 
 
 def _links():
-    """(source, page, fragment) for every link to either page; a Markdown destination is
+    """(source, page, fragment) for every link to a `LINK_PAGES` page; a Markdown destination is
     parsed whole, so a malformed fragment does not resolve through its valid prefix. Its path
     resolves against the source file, and one that names a page's file but reaches another
     path keeps the whole destination as its page, which names no page."""
@@ -86,8 +92,8 @@ def _links():
         for dest in MD_LINK.findall(text):
             target, _, frag = dest.partition("#")
             resolved = (path.parent / target).resolve() if target else path.resolve()
-            if frag and resolved.name in PAGES:
-                page = resolved.name if resolved == PAGES[resolved.name].resolve() else dest
+            if frag and resolved.name in LINK_PAGES:
+                page = resolved.name if resolved == LINK_PAGES[resolved.name].resolve() else dest
                 links.add((_rel(path), page, frag))
     return links
 
@@ -126,9 +132,23 @@ def test_every_anchor_link_names_a_heading():
     and separately `'x`, to the fragment of a `troubleshooting.md` link to it; rename
     `## Untagged stacks and declared environments`, which §Arriving from another TACO links
     in-page; prefix `docs/` to the path of a `troubleshooting.md` link to the event-policy
-    heading, which resolves to `docs/docs/setup-reference.md`."""
-    anchors = {page: _anchors(path.read_text(encoding="utf-8")) for page, path in PAGES.items()}
+    heading, which resolves to `docs/docs/setup-reference.md`; point a `troubleshooting.md`
+    in-page link to its lock-release heading back at that heading's previous slug; rename its
+    check-run listing refusal heading without its in-page link."""
+    anchors = {
+        page: _anchors(path.read_text(encoding="utf-8")) for page, path in LINK_PAGES.items()
+    }
     assert {link for link in _links() if link[2] not in anchors.get(link[1], ())} == set()
+
+
+def test_troubleshooting_is_link_checked():
+    """`test_every_anchor_link_names_a_heading` passes over a page it does not collect.
+    Mutation, red: drop `troubleshooting.md` from `LINK_PAGES`."""
+    assert (
+        "docs/troubleshooting.md",
+        "troubleshooting.md",
+        "the-post-merge-runs-summary-failed-releasing-cell-locks",
+    ) in _links()
 
 
 def test_every_section_cite_names_a_heading():

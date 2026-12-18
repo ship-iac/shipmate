@@ -486,8 +486,8 @@ def test_the_report_is_downloaded_by_exact_name_where_the_render_reads_it():
 
 
 def test_the_detect_refusal_input_is_optional_and_empty_by_default():
-    """`deploy.yml` posts no apply comment and passes no refusal, and an empty value renders the
-    comment unchanged. Mutation: set the input `required: true` -- red."""
+    """`cell.yml`'s one-cell reply passes no refusal, and an empty value renders the comment
+    unchanged. Mutation: set the input `required: true` -- red."""
     assert action_yaml("apply-summary")["inputs"]["detect-refusal"] == {
         "description": (
             "detect's `refusal` output, apply-pr-read's, setup's or else apply-detect's: the first "
@@ -503,7 +503,8 @@ def test_the_detect_refusal_input_is_optional_and_empty_by_default():
 
 
 def test_the_lock_inputs_are_optional_with_empty_defaults():
-    """`deploy.yml` posts no apply comment; an empty value renders no lock line and no fence.
+    """`cell.yml`'s one-cell reply passes no lock input; an empty value renders no lock line and no
+    fence.
     Mutation: set `lock-refusal` `required: true` -- red.
     Mutation: set `refused-by-rule` `required: true` -- red.
     Mutation: default `auto` to `"true"` -- red."""

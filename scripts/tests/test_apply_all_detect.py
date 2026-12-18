@@ -178,8 +178,7 @@ def test_membership_is_read_over_the_whole_tree_with_no_other_keyword(tmp_path, 
 def test_reuses_single_sourced_helpers():
     """The `is not None` lines pin only that the bare form's helpers still exist under these
     names; the behavioural bare_main() tests above pin that it calls them. Stage bucketing
-    lives in waves, shared with deploy-detect, so this module never
-    loads deploy-detect.
+    lives in waves; this module never loads post-merge-detect.
 
     Mutation: add a module-level `dd = None` to apply-detect -- the `dd` line reddens."""
     assert aad.paths_with_checks is not None
@@ -944,7 +943,7 @@ def test_main_loads_the_environment_table_exactly_once(tmp_path, monkeypatch):
 
 
 def test_main_emits_the_dag_shape_notice(tmp_path, monkeypatch, capsys):
-    """A bare apply runs every env not `targeted` at once, so it needs the line as much as a deploy.
+    """A bare apply runs every env not `targeted` at once, so it needs the line.
 
     Mutation: delete `bare_main`'s DAG-shape notice print -- the line is missing.
     """

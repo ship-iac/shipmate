@@ -81,7 +81,7 @@ def test_every_cell_job_binds_the_resolved_environment():
 #: environment would hold each leg for a reviewer. `lane` calls `lane.yml`, `stage` calls
 #: `stage.yml` and `cell` calls `cell.yml`, whose `apply` binds.
 UNBOUND_MATRIX = {
-    ("deploy.yml", "warm"),
+    ("post-merge.yml", "warm"),
     ("waves.yml", "lane"),
     ("lane.yml", "stage"),
     ("stage.yml", "cell"),
@@ -89,7 +89,7 @@ UNBOUND_MATRIX = {
 
 
 def test_the_unbound_matrix_jobs_bind_no_environment():
-    """Mutations: add `environment: ${{ matrix.env_binding }}` to `deploy.yml`'s `warm`, then to
+    """Mutations: add `environment: ${{ matrix.env_binding }}` to `post-merge.yml`'s `warm`, then to
     `stage.yml`'s `cell`, then to `waves.yml`'s `lane`, then to `lane.yml`'s `stage`."""
     for workflow, job_id in sorted(UNBOUND_MATRIX):
         assert "environment" not in workflow_jobs(workflow)[job_id]

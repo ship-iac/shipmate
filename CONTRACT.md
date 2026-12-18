@@ -46,7 +46,7 @@ refuse as cannot-tell (§Post-plan topology), so no auto apply proceeds.
 `entry.yml` gates each of its jobs on the event (§Post-plan topology), so every
 run also carries one two-segment check-run per `entry.yml` job that did not
 run, `shipmate / <job>` — `shipmate / release`, `shipmate / comment`,
-`shipmate / deploy`, `shipmate / apply`, `shipmate / auto`,
+`shipmate / post-merge`, `shipmate / apply`, `shipmate / auto`,
 `shipmate / unlock` on a plan run — with conclusion `skipped`. They are display
 artefacts of the routing, and nothing depends on them: `shipmate / gate` is
 the required check.
@@ -310,7 +310,7 @@ with `` could not list the check runs on <sha>; the step log names the cause ``;
 or has no valid id, name, status or conclusion ``. Re-run the job. Past 50
 pages every re-run refuses on the same head: while the pull request is open,
 push a commit to plan a new head; on a merged head, follow
-[`docs/troubleshooting.md`](docs/troubleshooting.md) §A snapshot or deploy
+[`docs/troubleshooting.md`](docs/troubleshooting.md) §A snapshot or post-merge
 `detect` refused the check-run listing.
 
 **In-progress checks.** The post-merge run reads every App apply check of its
@@ -436,7 +436,7 @@ result comment posted and `summary` did not end `success`, without one (§Outcom
 reply). The name is outside `shipmate / apply / `, so no apply-check reader selects it. It
 is not a commit status, never writes or holds `shipmate / gate`, and is not a
 required check. It is display only: nothing reads it to decide, and a failed
-write fails no job. The merge deploy writes none.
+write fails no job. The post-merge run writes none.
 
 | Case | Check |
 | --- | --- |
@@ -706,8 +706,8 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
   `issues` job, `release.yml`'s `release` job, and the apply path (`apply.yml`'s
   `queue` and `outcome` (`guard` holds none), `apply-run.yml`'s `review`, `waiters`, `lock` and `summary`, `stage.yml`'s `entry`
-  and `complete`, `cell.yml`'s `save`,
-  `deploy.yml`'s `summary` and `replan`). No consumer file names it: the consumer's `shipmate.yml`
+  and `complete`, `cell.yml`'s `save`), and
+  `post-merge.yml`'s `summary` and `replan`. No consumer file names it: the consumer's `shipmate.yml`
   and each drift workflow file pass the key by name and bind no environment of
   their own. Each of those
   engine jobs runs at a ref the environment's default-branch policy admits —
@@ -917,7 +917,7 @@ that pull request's plans ran on the old version. `shipmate doctor` lists each
 tool's version and its source as the default branch decides them
 (`docs/troubleshooting.md` §shipmate doctor).
 
-**`max_parallel` caps the plan and drift matrices and the merge deploy's
+**`max_parallel` caps the plan and drift matrices and the post-merge run's
 `warm` matrix.** It is a whole number from 1 to 256, and 10 when absent: each
 plan matrix, drift sweep and `warm` matrix runs at most that many jobs at once, and the rest queue, so a plan or sweep over the cap
 takes longer, in batches. The cap is per matrix per run. 10 is half of the 20
@@ -1243,7 +1243,7 @@ no stack tags is unused and warns.
 The unused-entry warning, and its sibling naming a listed workload that no stack
 in its environment tags, are computed over every stack's environment membership
 on the sweep paths only: every drift sweep, `unlock`, and a bare
-`shipmate apply`. The plan, deploy and targeted-apply paths read every stack's
+`shipmate apply`. The plan, post-merge and targeted-apply paths read every stack's
 tags too, but build membership over a changed set or a workset, compute neither
 warning, and stay silent.
 
@@ -1424,8 +1424,8 @@ the apply-match fingerprint by construction — it hashes only non-empty
 or not.** GitHub caps a called workflow's permissions at each `uses:` boundary,
 so the consumer's `shipmate` job and each drift file's `drift` job grant it, and
 so do `entry.yml`'s `plan`, `apply`, `auto` and `unlock` jobs;
-its `comment`, `release` and `deploy` jobs do not, because no job in engine
-`comment-ops.yml`, `release.yml` or `deploy.yml` requests it. This applies to a consumer that
+its `comment`, `release` and `post-merge` jobs do not, because no job in engine
+`comment-ops.yml`, `release.yml` or `post-merge.yml` requests it. This applies to a consumer that
 uses no cloud credentials whatsoever: without the grant the run fails at
 workflow-resolution time, the same failure mode `stage.yml` already
 documents for its `checks: read` requirement. The grant belongs on the calling
@@ -1436,7 +1436,7 @@ omits `id-token` takes nothing away from a job that declares it.
 **No calling job of an apply caps the cache mode.** A cell's `save` job
 declares `cache-mode: write`, and a caller's `cache-mode: read` caps every job
 it calls. So neither the consumer's `shipmate.yml`, on its `shipmate` job or at
-its workflow level, nor `entry.yml`'s `apply`, `auto` and `deploy` jobs
+its workflow level, nor `entry.yml`'s `apply`, `auto` and `post-merge` jobs
 declare `cache-mode: read`.
 
 ## Tag grammar
@@ -1472,7 +1472,7 @@ table's own keys and each `needs` item are held to that charset, to the
 uppercase name is refused rather than left to match nothing. An `env/<name>` tag
 takes an environment-table name (lowercase letters, digits, `-`, `_`, no
 `-plan`/`-apply` suffix, not `shipmate-engine`). A run whose scan includes
-a stack carrying any other `env/*` tag refuses: plan and deploy scan the changed
+a stack carrying any other `env/*` tag refuses: plan and post-merge scan the changed
 stacks; drift, a bare `shipmate apply`, an `auto` apply and `scripts/onboard`
 the whole tree. A run whose scan includes a stack carrying both `shipmate/local`
 and an `env/*` tag refuses too, naming every such stack:
@@ -1484,11 +1484,11 @@ and an `env/*` tag refuses too, naming every such stack:
 A targeted `shipmate apply` and `shipmate unlock` check only the environment
 they act on, and never refuse a local stack's `env/*` tag.
 
-A stack with no `env/*` tag is unmanaged: plan, deploy, apply and drift skip it.
+A stack with no `env/*` tag is unmanaged: plan, post-merge, apply and drift skip it.
 An unmanaged stack carrying `shipmate/local` is local: no notice, count, plan
 comment line, lost-tag warning or `scripts/onboard` item below names or counts
-it. Every other unmanaged stack is reported: plan, deploy and drift print a
-notice counting the ones they scanned (the changed set on plan and deploy, the
+it. Every other unmanaged stack is reported: plan, post-merge and drift print a
+notice counting the ones they scanned (the changed set on plan and post-merge, the
 whole tree on drift) and naming the first ten, then `, and M more`. A bare
 `shipmate apply`, an `auto` apply, `shipmate unlock` and `scripts/onboard` print
 it too, over the whole tree, and `scripts/onboard` also lists these stacks on its
@@ -1557,7 +1557,7 @@ whose `env_binding` names no GitHub Environment, and the refusal of a
 
 To keep a stack out for good, remove every `env/*` tag from it and add
 `shipmate/local` in the same pull request. No plan comment, notice or warning
-names it, and merging deploys nothing for it. That pull request's head plans
+names it, and merging applies nothing for it. That pull request's head plans
 no cell for the stack, so its own post-merge run reads no apply check for it. Another
 pull request that planned the stack under its `env/*` tag before the move
 merged holds an apply check on it; when that check is still open, that pull
@@ -1567,7 +1567,7 @@ To take a stack out for a while:
 
 1. Remove every `env/*` tag from the stack in a pull request. Its plan comment
    names the stack as unmanaged, its plan run warns that the stack lost its last
-   `env/*` tag, and merging deploys nothing for it.
+   `env/*` tag, and merging applies nothing for it.
 2. Work on the stack by hand.
 3. Retag the stack in a later pull request to bring it back, or delete it.
 
@@ -1740,7 +1740,7 @@ warns.
 
 A dispatch from a comment carries the comment's id as `comment_id`, and a
 commented `plan` or `apply` run claims its comment. An autoplan, a
-comment-less plan (the plan `summary`'s replan, the merge deploy's re-plan of
+comment-less plan (the plan `summary`'s replan, the post-merge run's re-plan of
 open pull requests) and an `auto` run carry no comment: the claim is skipped and
 the run proceeds. `apply.yml` refuses a run without `auto` that carries no
 `comment_id`, on any event. The claim posts the App's 🚀 on the comment once,
@@ -1836,7 +1836,7 @@ run looked for the same way at once:
   `unlock` no pull request and this ref. A comment-less plan's title carries no
   comment id and is shared by every comment-less plan of the pull request, so
   its run must also be created at or after five seconds before the first
-  attempt, and the plan `summary`'s replan and the merge deploy's re-plan
+  attempt, and the plan `summary`'s replan and the post-merge run's re-plan
   landing in one window stop each other's retries; either plans the head.
   Without the App's slug no run can be told to be this dispatch's, so the
   dispatch is refused before it is sent.
@@ -2837,7 +2837,7 @@ the 300 s after that, and its cleanup and close check within the 120 s after
 the writes' end. A release's and an eviction's deletes end within 300 s of the
 first of them. Their reads before the deletes have no phase budget: each call
 has its own 120 s, and the job its `timeout-minutes` (30 minutes for the
-`release` and comment-ops `ops` jobs; the merge deploy's `summary` sets 15, the
+`release` and comment-ops `ops` jobs; the post-merge run's `summary` sets 15, the
 `ubuntu-slim` runner's own cap, explicitly).
 Within the write and delete phases, the last 60 s stay reserved for the
 read-back after the last send: no throttle wait ends in them, and no send
@@ -2868,7 +2868,7 @@ call that fails itself adds its own error after gh's.
 | `shipmate apply`, bare or targeted | `apply-run.yml` `detect` | Refuses the whole run first when a cell it would apply is behind the base (§`apply_mode: auto`, Behind the base, bare and targeted). Reads the locks of the pending cells' environments; a bare apply reads none in an environment held for review or excluded as targeted. A pending cell another pull request, or an unknown holder, locks stays pending and out of the waves, exactly like a waiting cell: the cells that run after it wait, and on a bare apply the environments `needs` orders after its environment are skipped (§Env apply order). The apply result comment names it on a locked line (§Apply result comment) |
 | the same run | the lock step: `apply-run.yml` `lock`, after `review` and `detect` and before the first stage; on a one-lane run, its first stage's `entry` (Acquisition, below) | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply. `lock` then runs the pre-flight of the first populated env-level in every lane and snapshots lane 0's first level, flipping no check (§Apply check lifecycle, First level); a one-lane run's first `entry` goes on to its own pre-flight, snapshot and release; each `entry` snapshots only its own lane-level (a lane's first stage of an env-level) or its own stage key (a later stage of the same env-level), never another lane, and can refuse its lane after another lane started applying. A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
 | merge | `entry.yml` `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `shipmate / apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the post-merge run refuses the cell, and the next pull request's `--evict` releases it. A listing of the head's App checks that is short of its count, cannot be read, or holds a row that is not the App's or has no valid id, name, status or conclusion keeps every lock and refuses, with `` the check-run listing on <sha> is incomplete `` or `` the check-run listing on <sha> holds a row that is not the shipmate App's or has no valid id, name, status or conclusion ``. A listing past 50 pages (more than 4,999 App check runs) refuses every re-run on the same merged head; `shipmate unlock <env> --evict` (§Comment-ops) releases those locks, once for each environment of a held cell, from a pull request that planned the held cells: each needs a pending apply check on its head whose plan is not behind its base, and the eviction refuses while a run of the merged pull request that may still apply is live |
-| post-merge run | `deploy.yml` `summary` | Deletes every lock the merged pull request holds whose cell has no pending apply check, whether or not `detect` refused. A cell the merge left unapplied keeps its lock through its open check. A check listing that fails as on merge keeps every lock and refuses |
+| post-merge run | `post-merge.yml` `summary` | Deletes every lock the merged pull request holds whose cell has no pending apply check, whether or not `detect` refused. A cell the merge left unapplied keeps its lock through its open check. A check listing that fails as on merge keeps every lock and refuses |
 | close without merge | `entry.yml` `release` job (`release.yml`) | Lists the pull request's locks, then reads its state. Still closed, it deletes every one of them; merged since, it applies the merge rule: every one but those whose `shipmate / apply / <env> / <stack>` check is still pending on the head it merged at; reopened since, only those whose commit is no newer than the close. A state that cannot be read, a merged head that is not a commit SHA included, refuses and deletes none, and so does a merged head's check listing that fails as on merge |
 | `shipmate unlock <env> --evict` | comment-ops `ops` | Deletes the other pull requests' locks on this pull request's cells in `<env>` whose apply check is pending on its head and is no behind record, a cell this pull request cannot apply; refuses, deleting none and naming every such holder in the run log (the reply may summarise past 4,000 characters), when a holder is stacked on this pull request at any depth, its walk is cut short or it cannot be read, or while a run that may still apply a holder's cells is live or the runs cannot all be read (§Comment-ops). A listing of its head's checks that fails as on merge refuses before any lock is read |
 | plan | `plan.yml` `summary` | Ends each changed cell's plan comment line that another pull request locks with `🔒 locked by #<n>` (`🔒 locked by an unknown holder` for an unknown holder). When #<n> is stacked on this pull request, the marker goes on `, stacked on this pull request`, one line under the verdict per stacked holder names its chain and says to retarget it to <default branch> and merge it first, and a pending gate reads `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first`; a holder whose walk is cut short gets a `could not tell` line instead and leaves the gate alone (§Plan comment) |
@@ -3039,7 +3039,7 @@ holder's run that may still apply is live (§Comment-ops).
 **Release is reconciled, not queued.** On a merge, each run of the `release`
 job and of the post-merge run's `summary`, re-runs included, deletes each lock
 the merged pull request holds whose cell has no pending apply check. The
-post-merge run's release step runs whenever `deploy-detect` found the merged
+post-merge run's release step runs whenever `post-merge-detect` found the merged
 pull request, whether or not `detect` refused, so either job alone releases
 every such lock, although the run applies no cell. The `release` job alone handles a close
 without merge and a merge that starts no post-merge run. A post-merge run
@@ -3047,7 +3047,7 @@ cancelled or failed in its delete leaves a lock its re-run still releases.
 
 **Failure.** A lock read or write that fails refuses, in `apply-run.yml`'s
 `detect`, `apply-run.yml`'s `lock`, a one-lane run's acquiring `entry`, each apply cell,
-the `release` job, the deploy's release step (whose failure fails the deploy's
+the `release` job, the post-merge run's release step (whose failure fails the post-merge run's
 `summary`) and `--evict`. A holder's pull request read or a listing read its
 walk needs that fails refuses `--evict` before any delete, unless the pull
 request's head branch is the default branch, where no holder is read for
@@ -3074,7 +3074,7 @@ token also requests `actions: read` to list the live runs of the consumer's
 workflow (a subset of the App's `actions: write`, so no re-approval). Every lock write mints an App token with `contents: write`
 in a job bound to `shipmate-engine`: `apply-run.yml`'s `lock`, a one-lane run's
 acquiring `entry` in `stage.yml`, `release.yml`'s
-`release`, `deploy.yml`'s `summary` and `comment-ops.yml`'s `ops`.
+`release`, `post-merge.yml`'s `summary` and `comment-ops.yml`'s `ops`.
 The acquiring job also requests `checks: read`, to read the merged
 head's apply checks in its close check (a subset of the App's `checks: write`,
 so no re-approval). An
@@ -3611,7 +3611,7 @@ commit, passing each callee only the secrets it declares.
 | `pull_request_target` other than `closed`, and `edited` only with a base change, or `workflow_dispatch` with `verb: plan` | `plan` | `plan.yml` |
 | `pull_request_target` `closed` | `release` | `release.yml` |
 | `issue_comment` | `comment` | `comment-ops.yml` |
-| `push` | `deploy` | `deploy.yml` |
+| `push` | `post-merge` | `post-merge.yml` |
 | `workflow_dispatch` with `verb: apply` | `apply` | `apply.yml` |
 | `workflow_dispatch` with `verb: auto` | `auto` | `apply.yml` |
 | `workflow_dispatch` with `verb: unlock` | `unlock` | `unlock.yml` |
@@ -3959,7 +3959,7 @@ App key and why a pull request's own code cannot reach it.
   [included-software list](https://github.com/actions/runner-images/blob/066b3201a74f4551f70c221a71c49746d02c0864/images/ubuntu-slim/ubuntu-slim-Readme.md)
   names the GitHub CLI. The CLI is load-bearing: the default-branch probe in
   engine `drift.yml`'s `detect` job calls `gh api` before that job's `setup`
-  step, and several `ubuntu-slim` jobs on the plan, apply and deploy paths
+  step, and several `ubuntu-slim` jobs on the plan, apply and post-merge paths
   call `gh api`. Self-hosted runners must preinstall these tools.
 - A runner that runs `setup` must also provide `gpg`, `gpgconf` and a coreutils
   `base64`, GNU or uutils, which only `setup` and plan `detect`'s `tools` check
@@ -3970,13 +3970,13 @@ App key and why a pull request's own code cannot reach it.
   [`ubuntu-26.04-arm`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2604-Arm64-Readme.md) images name `gnupg2`
   (read 2026-10-31); `gpg`, `gpgconf` and `base64` on those runners are unmeasured.
   Self-hosted runners must preinstall these.
-- `plan.yml`, `drift.yml`, `apply.yml`, `deploy.yml`, `unlock.yml`,
+- `plan.yml`, `drift.yml`, `apply.yml`, `post-merge.yml`, `unlock.yml`,
   `comment-ops.yml` and `release.yml` take a `runs_on` input, default `ubuntu-26.04-arm`;
   `apply.yml` passes it to `apply-run.yml`, and `apply-run.yml`
   passes it through `waves.yml` and `lane.yml` to `stage.yml`, where it is required. It sets the runner of
   every engine job but nineteen, which run on
   `ubuntu-slim` whatever `runs_on` the caller passes: `plan.yml`'s `claim`, `facts`, `draft`, `retarget`, `progress`,
-  `defer`, `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters` and `summary`, `deploy.yml`'s `summary`,
+  `defer`, `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters` and `summary`, `post-merge.yml`'s `summary`,
   `stage.yml`'s `complete`, and `unlock.yml`'s
   `guard` and `result`. `docs/aws.md` §Runner choice lists the jobs per workflow.
   A `runs_on` label the account lacks leaves the jobs that take `runs_on` waiting
@@ -4052,7 +4052,7 @@ App key and why a pull request's own code cannot reach it.
   warns `Tool cache entry failed verification`, naming those files, the
   entry's key and its `gh cache delete` command; the entry stays, so every later job downloads
   again until it is deleted. A job with `tofu: "false"` restores and saves no
-  OpenTofu entry. Only a merge deploy's `detect` job (Terramate), its `warm`
+  OpenTofu entry. Only a post-merge run's `detect` job (Terramate), its `warm`
   job (both tools) and a drift run's cells (both tools) save an entry, after a
   restore that missed and only after the tool installed; a failed save does not
   fail the job. They save in the default branch's cache scope, which every run
@@ -4061,16 +4061,16 @@ App key and why a pull request's own code cannot reach it.
   every job that needs it downloads and verifies the release files. Parallel
   legs of one `warm` job or drift run that miss the same key each save; one
   stores the entry and the others log `Unable to reserve cache` without an
-  annotation. Each leg of a deploy run's
+  annotation. Each leg of a post-merge run's
   `warm` job (§Terramate safeguards, "Lock files and the provider cache")
-  installs OpenTofu at the versions its `detect` resolved, so a merge deploy
-  saves the entry for the deploy runner's operating system and architecture,
+  installs OpenTofu at the versions its `detect` resolved, so a post-merge run
+  saves the entry for its runner's operating system and architecture,
   which the key carries, and a plan cell on another runner type still misses.
   When no managed stack commits a lock naming a provider, or the list of locks
   cannot be built, `warm` runs one tools-only leg that installs the tools and
-  nothing more. `warm` runs on every merge deploy that `detect` accepts, at
+  nothing more. `warm` runs on every post-merge run that `detect` accepts, at
   most `max_parallel` legs at once, each up to its 15-minute timeout, and the
-  deploy run waits for it, so it can hold the deploy concurrency group for
+  post-merge run waits for it, so it can hold the post-merge concurrency group for
   longer than one timeout; no job, the gate, the cells or the lock release
   read it, and its failure shows on that job only. An entry is keyed on its path, which
   lives under `RUNNER_TEMP`: a job on a runner image whose `RUNNER_TEMP`
@@ -4231,7 +4231,7 @@ paths that slug to the same value still collide by construction and fail loud
 in `build-matrix`, at matrix construction — before any artifact exists, so the
 plan run refuses up front rather than an apply discovering the clash afterwards
 (rename so the path→`-` slug is unique). Every path that builds a matrix
-carries it: the plan and deploy paths over their changed set, the drift path
+carries it: the plan and post-merge paths over their changed set, the drift path
 over the whole tree, and `shipmate unlock` over the target environment.
 
 The name spans the plan and apply paths:
@@ -4859,12 +4859,12 @@ Actions tab before commenting it; neither fails anything: this run's head is
 not the pull request's, so nothing it writes or fails to write gates the
 merge.
 
-**Re-plan after a merge.** The merge deploy's `replan` job runs
+**Re-plan after a merge.** The post-merge run's `replan` job runs
 `actions/base-push-plan` after `summary`, whatever `detect` and `summary`
 concluded (`!cancelled()`), on every run attempt. It binds `shipmate-engine`,
 takes the consumer's `runs_on` runner, requests no `GITHUB_TOKEN` permission,
 and is `continue-on-error`, as `warm` is, so a failed `replan` job stays off the
-run's conclusion. It holds `entry.yml`'s `deploy-main` concurrency group
+run's conclusion. It holds `entry.yml`'s `post-merge-main` concurrency group
 while it runs, so it begins no dispatch once
 10 minutes have passed since its dispatch step started (after the token mint),
 selection included: before each pull request it reads the clock, and once the
@@ -4879,7 +4879,7 @@ token with `actions: write`, `pull-requests: read` and `checks: read`, lists the
 open pull requests into the default branch, and dispatches a comment-less
 `shipmate plan` for each one that is not a draft, carries an App apply check in
 any state, and has a check naming a stack the push changed, or any check when
-the push changed a path outside every stack. `deploy-detect`'s `push` output
+the push changed a path outside every stack. `post-merge-detect`'s `push` output
 carries the changed stacks (module dependents included) and that `outside` flag,
 which is also true when the previous tip is unknown or the stack list passes 64
 KiB. The new plan marks each cell the push changed behind (Behind cells, above),
@@ -5016,7 +5016,7 @@ with none it names no plan run and is refused (§Comment-ops, "undiverged").
 ## Apply result comment
 
 Every apply run — targeted `shipmate apply <env>`, bare `shipmate apply` and an
-`auto` apply, all through `apply.yml`; the post-merge run, `deploy.yml`,
+`auto` apply, all through `apply.yml`; the post-merge run, `post-merge.yml`,
 posts none and replies only when it refuses (§Outcome reply) — posts a fresh PR comment via
 `actions/apply-summary` (Who posts, below). Unlike the plan comment above, it
 carries no marker and nothing minimizes it: every run's comment is new and stays visible, so a
@@ -5595,7 +5595,7 @@ Two open pull requests can share one head commit, so the apply check's
 binds the plan to its pull request as well: the targeted and the bare apply
 refuse, at detect, a cell they would apply whose record names another pull
 request than the dispatch, or none, and the remedy is a re-plan on that pull
-request. The post-merge deploy does not compare it.
+request. The post-merge run does not compare it.
 
 A third record binds the plan *text* to the plan that executes. The trusted
 `summary` job takes `sha256` over the **whole** `plan.txt` it downloaded —
@@ -6041,7 +6041,7 @@ The cache is `TF_PLUGIN_CACHE_DIR`, set by `actions/setup`:
   are not in the key: stacks whose locks name the same providers at the same
   versions share one entry, and each still verifies the packages against its
   own lock. A lock with no `provider` block restores nothing.
-- `drift-cell` and a merge deploy's `warm` job save it; `plan-cell` and
+- `drift-cell` and a post-merge run's `warm` job save it; `plan-cell` and
   `apply-cell` never do. A plan run,
   from an autoplan or a command, an unlock run and an apply cell hold the
   default branch's cache scope while they run the pull request's HCL, so
@@ -6050,7 +6050,7 @@ The cache is `TF_PLUGIN_CACHE_DIR`, set by `actions/setup`:
   `cache-mode: read`, and their token cannot save an entry whatever the cell's
   HCL runs. A drift cell saves after a restore that missed, and only when
   `init` left a file in the cache; a failed save does not fail the cell.
-- Every merge deploy's `warm` job saves the entry of each distinct lock on the
+- Every post-merge run's `warm` job saves the entry of each distinct lock on the
   merged commit, up to 256 distinct locks, so no cell needs to have run for an
   entry to exist. Its `detect` picks one stack per distinct digest among every
   managed stack, changed or not (a stack with an `env/*` tag and no
@@ -6069,9 +6069,9 @@ The cache is `TF_PLUGIN_CACHE_DIR`, set by `actions/setup`:
   A hit, including when another job saved the entry first, adds no warning of
   `warm`'s own (`actions/cache/save` may log its own message on that race); a
   miss, looked up twice, warns `Provider cache entry not saved`, naming the
-  key. A leg runs per distinct lock on every merge deploy whose `detect`
+  key. A leg runs per distinct lock on every post-merge run whose `detect`
   passes, including one with no cells; a refused `detect` runs no `warm`. It
-  is a degrade job: a failed leg never fails the deploy, and a list that
+  is a degrade job: a failed leg never fails the post-merge run, and a list that
   cannot be built warns `no provider cache warm-up: <cause>` in `detect` and
   falls back to the tools-only leg.
 - An entry is keyed on its path, which lives under `RUNNER_TEMP`: a cell on a
@@ -6208,7 +6208,7 @@ calls once, passing every stage; it runs the lanes side by side through
 env-level, then wave order (see Fan-out).
 
 The engine ships the post-merge run as the reusable workflow
-`.github/workflows/deploy.yml` (deploy-detect, which applies nothing → a
+`.github/workflows/post-merge.yml` (post-merge-detect, which applies nothing → a
 reply on the merged pull request when it refused + cell lock release →
 re-plan of the open pull requests the merge may put behind (§Plan comment);
 beside them, `warm` saves the provider cache entry of each distinct lock and
@@ -6225,14 +6225,14 @@ as `.github/workflows/unlock.yml` (guard → single-env detect → one flat unlo
 matrix; it takes `environment`, `ref` and `runs_on` only, and declares `SHIPMATE_SECRETS`
 and no engine secret). A
 consuming repo reaches all three through `shipmate.yml`'s one `shipmate` job,
-whose `entry.yml` routes them: its `deploy` job (on
+whose `entry.yml` routes them: its `post-merge` job (on
 `push` to the default branch; passes secrets and one input, `runs_on`), its `apply` job (dispatched
 `apply`, with or without an `environment`), its `auto` job (dispatched `auto`
 by a plan run; passes `auto: true`, `ref` and `pr_number`) and its `unlock` job
 (dispatched `unlock`; a `secrets:` block naming
 `SHIPMATE_SECRETS` alone). The `apply`, `auto` and `unlock` jobs grant
 `id-token: write` (§AWS OIDC), the
-`deploy`, `apply` and `auto` jobs grant `pull-requests: read`, and the `unlock`
+`post-merge`, `apply` and `auto` jobs grant `pull-requests: read`, and the `unlock`
 job grants `pull-requests: write`, which `unlock.yml`'s `guard` requests for the
 🚀 reaction and its `result` job for the unlock result reply. The `shipmate` job's
 `permissions:` grants the union of these; with fewer, the run fails at startup.

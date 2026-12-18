@@ -1,4 +1,4 @@
-"""The plan and drift matrices and the merge deploy's `warm` matrix run at most `max_parallel`
+"""The plan and drift matrices and the post-merge run's `warm` matrix run at most `max_parallel`
 jobs at once; apply cells and unlock do not.
 
 Only jobs binding `<env>-apply` are exempt: its reviewers and wait timer would fire again for
@@ -50,7 +50,7 @@ EXPECTED_STRATEGIES = {
         "fail-fast": False,
         "matrix": {"include": "${{ fromJSON(inputs.level_waves)[inputs.key] }}"},
     },
-    ("deploy.yml", "warm"): {
+    ("post-merge.yml", "warm"): {
         "fail-fast": False,
         "max-parallel": _FROM_DETECT,
         "matrix": {"include": "${{ fromJSON(needs.detect.outputs.warm) }}"},
@@ -187,7 +187,7 @@ EXPECTED_DETECT_OUTPUT = {
     "drift.yml": "${{ steps.m.outputs.max_parallel }}",
     "unlock.yml": None,
     "apply-run.yml": None,
-    "deploy.yml": "${{ steps.d.outputs.max_parallel }}",
+    "post-merge.yml": "${{ steps.d.outputs.max_parallel }}",
 }
 
 
@@ -203,7 +203,7 @@ def test_every_matrix_job_carries_exactly_this_strategy():
 
     Mutations: add `max-parallel` to `unlock` or to `stage.yml`'s `cell`; remove it from `plan`;
     write `drift`'s as `${{ needs.detect.outputs.max_parallel }}` with no `fromJSON`; drop it from
-    `deploy.yml`'s `warm`; add a matrix
+    `post-merge.yml`'s `warm`; add a matrix
     job to `unlock.yml`; add a `foo.yaml` holding a matrix job; `max-parallel: 2` or
     `fail-fast: false` on `lane.yml`'s `stage`; `fail-fast: true` on `waves.yml`'s `lane`."""
     found = {

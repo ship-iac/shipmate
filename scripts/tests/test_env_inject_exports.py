@@ -376,7 +376,7 @@ def test_every_declared_engine_secret_is_refused_as_a_variable():
     derivation that finds no workflow reds rather than passing as an empty subset.
 
     Mutations: drop `SHIPMATE_ENCRYPTION_KEY` from `_NEVER_VARIABLES`; point the derivation
-    at an empty directory; re-add `SHIPMATE_SLACK_WEBHOOK: { required: false }` to `deploy.yml`.
+    at an empty directory; re-add `SHIPMATE_SLACK_WEBHOOK: { required: false }` to `post-merge.yml`.
     """
     engine_secrets = {
         "SHIPMATE_APP_PRIVATE_KEY",

@@ -271,7 +271,7 @@ engine job but nineteen:
 - `apply-run.yml`: `detect`, each apply cell's `apply` and
   `save` jobs in `cell.yml`, which `stage.yml` calls with the
   `runs_on` it passes through `waves.yml` and `lane.yml` (`apply.yml` passes it to `apply-run.yml`), `lock`, and every stage's `entry` in `stage.yml`.
-- `deploy.yml`: `detect`, `warm` and `replan`.
+- `post-merge.yml`: `detect`, `warm` and `replan`.
 - `unlock.yml`: `detect` and `unlock`.
 - `comment-ops.yml`: `ops`.
 - `release.yml`: `release`.
@@ -279,12 +279,12 @@ engine job but nineteen:
 The input does not reach nineteen jobs, which run on `ubuntu-slim` and run neither
 `tofu` nor `terramate`: `claim`, `facts`, `draft`, `retarget`, `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` in
 `plan.yml`; `guard`,
-`queue` and `outcome` in `apply.yml`; `review`, `waiters` and `summary` in `apply-run.yml`; `summary` in `deploy.yml`;
+`queue` and `outcome` in `apply.yml`; `review`, `waiters` and `summary` in `apply-run.yml`; `summary` in `post-merge.yml`;
 `complete` in `stage.yml`; and
 `guard` and `result` in `unlock.yml`.
 
 `issues` in `drift.yml`, `lock` in `apply-run.yml`,
-`release` in `release.yml` and `replan` in `deploy.yml` run neither tool too, yet stay on the `runs_on` runner because an `ubuntu-slim`
+`release` in `release.yml` and `replan` in `post-merge.yml` run neither tool too, yet stay on the `runs_on` runner because an `ubuntu-slim`
 job stops at 15 minutes and their work is not fixed: that of `issues` grows with
 the sweep's drifted cells and with the repository's open drift Issues, that of
 `lock` with the cells the apply runs, that of `release` with the cells the
@@ -323,7 +323,7 @@ their cells download only `hashicorp/random`. An AWS repository's
 cells pull `hashicorp/aws`. The provider cache serves a stack once its
 `.terraform.lock.hcl` is committed ([`../CONTRACT.md`](../CONTRACT.md)
 §Terramate safeguards, "Lock files and the provider cache") and a drift
-cell or a merge deploy's `warm` job has saved an entry for the same
+cell or a post-merge run's `warm` job has saved an entry for the same
 provider addresses and versions; plan cells never save. Without a committed lock, every `init -reconfigure`
 downloads the provider again. Before setting `runs_on:` to `ubuntu-slim`,
 weigh two costs: the provider download, and the PyYAML install with `apt-get`

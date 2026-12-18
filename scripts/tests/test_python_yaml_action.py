@@ -141,7 +141,7 @@ def test_the_troubleshooting_entry_quotes_the_warning_and_the_refusal(monkeypatc
 
 
 @pytest.mark.parametrize(
-    "action", ["build-matrix", "apply-detect", "deploy-detect", "unlock-detect"]
+    "action", ["build-matrix", "apply-detect", "post-merge-detect", "unlock-detect"]
 )
 def test_the_detect_actions_install_first(action):
     """Mutation: delete the step from one action."""
@@ -192,7 +192,7 @@ def test_exactly_the_actions_that_parse_yaml_install_it():
     assert callers == {
         "build-matrix",
         "apply-detect",
-        "deploy-detect",
+        "post-merge-detect",
         "unlock-detect",
         "summary",
         "auto-dispatch",

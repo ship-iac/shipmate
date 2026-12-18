@@ -1,7 +1,7 @@
-"""`scripts/base-push-plan` selects the open pull requests a push to the default branch may have
-put behind, and `actions/base-push-plan` dispatches `shipmate plan` for each. The notify is
-display-only: it can neither fail the deploy nor dispatch a plan into a pull request with a live
-App apply run."""
+"""`scripts/base-push-plan` selects the open pull requests a push to the default branch may have put
+behind, and `actions/base-push-plan` dispatches `shipmate plan` for each. The notify is
+display-only: it can neither fail the post-merge run nor dispatch a plan into a pull request with a
+live App apply run."""
 
 import json
 import os
@@ -281,7 +281,7 @@ def test_an_empty_or_malformed_push_selects_nothing_and_reads_nothing(monkeypatc
     )
     assert (printed, reads) == ([], [])
     assert err == (
-        "::warning::deploy detect did not report the changed stacks, so no open pull request "
+        "::warning::post-merge detect did not report the changed stacks, so no open pull request "
         "was re-planned after this push\n"
     )
 
@@ -414,10 +414,10 @@ def test_a_failed_dispatch_warns_and_the_next_pull_request_is_still_dispatched(t
 
 @bash_only
 def test_a_failed_dispatchs_errors_are_downgraded_to_warnings(tmp_path):
-    """The re-plan never fails the deploy, so `dispatch-body`'s `::error::` lines reach the log
-    as warnings, an indented one too: the runner trims leading whitespace before it parses a
-    command. Mutations: `cat dispatch.err >&2` in place of the downgrade -- both lines stay
-    errors; drop `[[:space:]]*` from the pattern -- the indented one stays an error."""
+    """The re-plan never fails the post-merge run, so `dispatch-body`'s `::error::` lines reach the
+    log as warnings, an indented one too: the runner trims leading whitespace before it parses a
+    command. Mutations: `cat dispatch.err >&2` in place of the downgrade -- both lines stay errors;
+    drop `[[:space:]]*` from the pattern -- the indented one stays an error."""
     code, _, err, _ = _step(
         tmp_path,
         FAKE_PRS="1\n",

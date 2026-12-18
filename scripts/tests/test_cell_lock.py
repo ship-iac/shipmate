@@ -4781,7 +4781,7 @@ def test_verify_refuses_without_its_base_plan_run_or_digest_before_any_read(
 def test_verify_refuses_a_commanded_cell_whose_base_moved(monkeypatch, tmp_path):
     """A bare or targeted wave waited on its approval while a base merge, whatever it changed,
     landed: the cell refuses. Also the shape of a lock this run acquired after another pull
-    request's deploy released it: that deploy's merge moved the base.
+    request's post-merge run released it: that run's merge moved the base.
 
     Mutation: keep the tip comparison `auto`-only -- the cell passes, red."""
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip(OTHER))
