@@ -62,10 +62,10 @@ EXPECTED_JOBS = {
         },
         "with": {"runs_on": RUNS_ON},
     },
-    "deploy": {
+    "post-merge": {
         "if": "github.event_name == 'push'",
-        "concurrency": {"group": "deploy-main", "cancel-in-progress": False, "queue": "max"},
-        "uses": "./.github/workflows/deploy.yml",
+        "concurrency": {"group": "post-merge-main", "cancel-in-progress": False, "queue": "max"},
+        "uses": "./.github/workflows/post-merge.yml",
         "permissions": {
             "contents": "read",
             "checks": "read",
@@ -122,7 +122,7 @@ def _callee(job):
 def test_every_route_is_pinned_whole():
     """Mutations: delete the `unlock` route; drop `auto: true`; swap `unlock`'s `environment`
     for `pr_number`; add `name: plan` to `plan`; widen `release` to `contents: read`; drop
-    `SHIPMATE_SECRETS` from `deploy`; drop `deploy`'s `queue: max`; restore its
+    `SHIPMATE_SECRETS` from `post-merge`; drop `post-merge`'s `queue: max`; restore its
     `id-token: write`."""
     jobs = workflow_yaml("entry.yml")["jobs"]
     expected = {

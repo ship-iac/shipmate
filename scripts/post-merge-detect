@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""deploy.yml detect: merge commit -> PR head SHA -> the cells the merge left unapplied.
+"""post-merge.yml detect: merge commit -> PR head SHA -> the cells the merge left unapplied.
 
 The post-merge run applies nothing: cells are applied before merge, and this run reports a
 merge that left one unapplied. A green run does not prove the merged configuration applied: it
@@ -412,7 +412,7 @@ TOOLS_ROW = {"stack": "", "tf_vars": {}}
 
 def warm_cells(tag_map, table):
     """One `{stack, tf_vars}` row per distinct provider lock digest (`provider-cache-key`'s)
-    over every managed stack of `tag_map`, changed or not, for `deploy.yml`'s `warm` matrix: a
+    over every managed stack of `tag_map`, changed or not, for `post-merge.yml`'s `warm` matrix: a
     stack with an `env/*` tag and no `LOCAL_TAG`, so one a cell can run. A stack whose lock
     yields no digest is left out. Each digest's row is its first stack in path order, with the
     `tf_vars` `table` resolves for that stack's first environment by name. Past the matrix
@@ -536,7 +536,7 @@ def main():
         refuse_stranded_checks(tree, scanned, open_names, unapplied)
         refuse_unapplied(unapplied)
     print(
-        f"::notice title=deploy-detect::base={before} head={head} cells={len(cells)} "
+        f"::notice title=post-merge-detect::base={before} head={head} cells={len(cells)} "
         f"open={len(open_names)} unapplied={len(unapplied)}"
     )
     write_outputs(max_parallel=bm.ec.max_parallel(table), warm=warm_output(tag_map, table))

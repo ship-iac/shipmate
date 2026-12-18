@@ -9,7 +9,7 @@ from _loader import load_script
 
 ad = load_script("apply-detect")
 bm = load_script("build-matrix")
-dd = load_script("deploy-detect")
+dd = load_script("post-merge-detect")
 di = load_script("drift-issues")
 doctor = load_script("doctor")
 ec = load_script("env-config")
@@ -23,14 +23,14 @@ def test_every_gh_json_holder_holds_the_shipmate_definition():
     Mutation: give `pr-facts` a local `def _gh_json(path)` -- `pr-facts._gh_json` turns False.
     Mutation: give `onboard` its own `def gh_json` -- `onboard.gh_json` turns False."""
     holders = {
-        "deploy-detect._gh_json": dd._gh_json,
+        "post-merge-detect._gh_json": dd._gh_json,
         "env-config.gh_json": ec.gh_json,
         "mirror-checks.gh_json": mc.gh_json,
         "onboard.gh_json": ob.gh_json,
         "pr-facts._gh_json": pf._gh_json,
     }
     assert {name: obj is _shipmate.gh_json for name, obj in holders.items()} == {
-        "deploy-detect._gh_json": True,
+        "post-merge-detect._gh_json": True,
         "env-config.gh_json": True,
         "mirror-checks.gh_json": True,
         "onboard.gh_json": True,

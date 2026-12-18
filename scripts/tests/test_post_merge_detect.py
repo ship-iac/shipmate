@@ -17,7 +17,7 @@ from _detect_fixtures import (
 from _detect_fixtures import check_run as _check
 from _loader import github_outputs, load_script, workflow_jobs
 
-dd = load_script("deploy-detect")
+dd = load_script("post-merge-detect")
 ac = load_script("apply-complete")
 snap = load_script("apply-snapshot")
 pc = load_script("patch-checks")
@@ -817,7 +817,7 @@ def _run_main(
 
     monkeypatch.setattr(dd.bm, "all_tags", all_tags)
     # The check-run listing is fetched through apply-detect's own `_run`, and the tree walk
-    # through deploy-detect's build-matrix. Both are stubbed so a `gh api` call from either
+    # through post-merge-detect's build-matrix. Both are stubbed so a `gh api` call from either
     # module lands in `urls`.
     monkeypatch.setattr(dd.ad, "_run", _run)
     monkeypatch.setattr(dd.bm, "_run", _run)
@@ -986,7 +986,7 @@ def test_a_push_with_no_pull_request_and_no_managed_stack_is_green(tmp_path, mon
             "::notice::1 changed stack(s) carry neither an env/* tag nor shipmate/local and are "
             "not managed by shipmate: stacks/gone"
         ),
-        f"::notice title=deploy-detect::base= head={HEAD} cells=0 open=0 unapplied=0",
+        f"::notice title=post-merge-detect::base= head={HEAD} cells=0 open=0 unapplied=0",
     ]
 
 
@@ -1208,7 +1208,7 @@ def test_main_notice_reports_the_no_op_evidence(tmp_path, monkeypatch, capsys):
         ],
     )
     assert capsys.readouterr().out.splitlines() == [
-        f"::notice title=deploy-detect::base= head={HEAD} cells=2 open=0 unapplied=0"
+        f"::notice title=post-merge-detect::base= head={HEAD} cells=2 open=0 unapplied=0"
     ]
 
 

@@ -3,7 +3,7 @@
 line: `actions/base-push-plan` dispatches `shipmate plan` for each, so a cell the push changed
 shows as behind on the pull request's plan before anyone comments.
 
-Env: `SHIPMATE_PUSH` (`deploy-detect`'s `push`), `SHIPMATE_DEFAULT_BRANCH`, `SHIPMATE_APP_ID`,
+Env: `SHIPMATE_PUSH` (`post-merge-detect`'s `push`), `SHIPMATE_DEFAULT_BRANCH`, `SHIPMATE_APP_ID`,
 `SHIPMATE_APP_SLUG`, `GITHUB_REPOSITORY`, `GH_TOKEN`.
 
 A candidate is an open pull request into the default branch, not a draft, whose head carries an

@@ -50,13 +50,13 @@ jobs:
       SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
     with:
       runs_on: ${{ inputs.runs_on }}
-  deploy:
+  post-merge:
     if: github.event_name == 'push'
     concurrency:
-      group: deploy-main
+      group: post-merge-main
       cancel-in-progress: false
       queue: max
-    uses: ./.github/workflows/deploy.yml
+    uses: ./.github/workflows/post-merge.yml
     permissions: { contents: read, checks: read, pull-requests: read, actions: read }
     secrets:
       SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}

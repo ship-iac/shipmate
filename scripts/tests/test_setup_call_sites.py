@@ -9,12 +9,12 @@ nothing.
 
 Each step, `uses:` aside, is asserted whole against a hand-written table: `id: setup` and `resolve:
 "true"` at the five detect jobs, whose `tools` output reads that id; `versions` at every cell, from
-its detect job's output (`cell.yml` from its `tools` input, which `apply-run.yml` and `deploy.yml`
-fill through `waves.yml`, `lane.yml` and `stage.yml`) and at `deploy.yml`'s `warm` job, which
-installs OpenTofu to fill the provider cache; `tofu: "false"` at the detect jobs, which never run
-OpenTofu; `cache-save: "true"` at `deploy.yml`'s two sites and `drift.yml`'s `drift` site, the jobs
-that save the release files and run the default branch's merged code; and `if: false` on the
-manifest-load parse probe.
+its detect job's output (`cell.yml` from its `tools` input, which `apply-run.yml` and
+`post-merge.yml` fill through `waves.yml`, `lane.yml` and `stage.yml`) and at `post-merge.yml`'s
+`warm` job, which installs OpenTofu to fill the provider cache; `tofu: "false"` at the detect jobs,
+which never run OpenTofu; `cache-save: "true"` at `post-merge.yml`'s two sites and `drift.yml`'s
+`drift` site, the jobs that save the release files and run the default branch's merged code; and
+`if: false` on the manifest-load parse probe.
 """
 
 from _loader import WORKFLOWS, local_action, workflow_yaml
@@ -46,7 +46,7 @@ _FROM_DETECT = "${{ needs.detect.outputs.tools }}"
 EXPECTED_STEPS = {
     "apply-run.yml": [_DETECT],
     "cell.yml": [{"with": {"versions": "${{ inputs.tools }}"}}],
-    "deploy.yml": [
+    "post-merge.yml": [
         {"id": "setup", "with": {"tofu": "false", "cache-save": "true", "resolve": "true"}},
         {"with": {"cache-save": "true", "versions": _FROM_DETECT}},
     ],
@@ -62,10 +62,10 @@ def test_setup_call_sites_resolve_once_and_pass_only_the_switches():
     """Mutations: drop `tofu` from plan.yml's detect site; add `tofu: "false"` to drift.yml's
     cell site; add `tofu-version: x` to apply-run.yml's detect site; delete drift.yml's cell
     site; rename plan.yml's detect site `id: setup` to `id: tools`; drop `cache-save: "true"` from
-    deploy.yml's warm site; add `cache-save: "true"` to apply-run.yml's detect site; add
+    post-merge.yml's warm site; add `cache-save: "true"` to apply-run.yml's detect site; add
     `cache-save: "true"` to drift.yml's detect site; add `cache-save: "false"` to plan.yml's cell
     site; add `resolve: "true"` to plan.yml's cell site; set `cell.yml`'s `versions` to `""`; drop
-    `resolve` from deploy.yml's detect site; add `tofu: "false"` to deploy.yml's warm site.
+    `resolve` from post-merge.yml's detect site; add `tofu: "false"` to post-merge.yml's warm site.
     """
     got = {
         name: [{k: v for k, v in s.items() if k != "uses"} for s in steps]

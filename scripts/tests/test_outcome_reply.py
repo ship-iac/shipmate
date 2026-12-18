@@ -175,7 +175,7 @@ SELECTIONS = {
         ),
     ),
     # `review-result: failure` and `run-cancelled: true` pin the refusal branch above both;
-    # deploy.yml passes neither.
+    # post-merge.yml passes neither.
     "post-merge refused": (
         {
             "verb": "post-merge",

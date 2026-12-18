@@ -200,7 +200,7 @@ LOCAL_ACTIONS = {
     "cell-init",
     "claim",
     "comment-ops",
-    "deploy-detect",
+    "post-merge-detect",
     "dispatch",
     "drift-cell",
     "drift-issues",

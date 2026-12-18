@@ -178,8 +178,8 @@ def test_membership_is_read_over_the_whole_tree_with_no_other_keyword(tmp_path, 
 def test_reuses_single_sourced_helpers():
     """The `is not None` lines pin only that the bare form's helpers still exist under these
     names; the behavioural bare_main() tests above pin that it calls them. Stage bucketing
-    lives in waves, shared with deploy-detect, so this module never
-    loads deploy-detect.
+    lives in waves, shared with post-merge-detect, so this module never
+    loads post-merge-detect.
 
     Mutation: add a module-level `dd = None` to apply-detect -- the `dd` line reddens."""
     assert aad.paths_with_checks is not None

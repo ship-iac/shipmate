@@ -26,7 +26,7 @@ CALLEES = {
     "plan.yml": re.compile(r"/plan\.yml(?:@|$)"),
     "release.yml": re.compile(r"/release\.yml(?:@|$)"),
     "comment-ops.yml": re.compile(r"/comment-ops\.yml(?:@|$)"),
-    "deploy.yml": re.compile(r"/deploy\.yml(?:@|$)"),
+    "post-merge.yml": re.compile(r"/post-merge\.yml(?:@|$)"),
     "apply.yml": re.compile(r"/apply\.yml(?:@|$)"),
     "unlock.yml": re.compile(r"/unlock\.yml(?:@|$)"),
     "apply-run.yml": re.compile(r"/apply-run\.yml(?:@|$)"),
@@ -79,7 +79,7 @@ EXPECTED_CALLERS = {
     "plan.yml": {("entry.yml", "plan")},
     "release.yml": {("entry.yml", "release")},
     "comment-ops.yml": {("entry.yml", "comment")},
-    "deploy.yml": {("entry.yml", "deploy")},
+    "post-merge.yml": {("entry.yml", "post-merge")},
     "apply.yml": {("entry.yml", "apply"), ("entry.yml", "auto")},
     "unlock.yml": {("entry.yml", "unlock")},
     "apply-run.yml": {("apply.yml", "run")},
@@ -94,9 +94,16 @@ EXPECTED_CALLERS = {
 def test_each_callee_has_exactly_its_callers(callee):
     """Otherwise test_every_caller_grants_at_least_the_callees_permission_union would pass
     vacuously over an empty list. Mutations: point `apply.yml`'s `run` at `./.github/workflows/
-    apply-run.yaml` -- red; point `deploy.yml` back at `waves.yml`."""
+    apply-run.yaml` -- red; point `post-merge.yml` back at `waves.yml`."""
     got = {(wf, job_id) for wf, job_id, _ in _callers(callee)}
     assert got == EXPECTED_CALLERS[callee], f"{callee} callers are {sorted(got)}"
+
+
+def test_the_post_merge_callee_is_registered():
+    """A literal case beside the registry parametrization. Mutation: delete the `post-merge.yml`
+    entry from `CALLEES` and `EXPECTED_CALLERS` -- red."""
+    got = {(wf, job_id) for wf, job_id, _ in _callers("post-merge.yml")}
+    assert got == {("entry.yml", "post-merge")}
 
 
 @pytest.mark.parametrize("callee", sorted(CALLEES))

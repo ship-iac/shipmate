@@ -47,8 +47,8 @@ def test_the_gate_literal_is_defined_once():
 
 def test_no_run_block_names_the_gate():
     """Every gate read and write goes through `scripts/gate-status`, so no shell body spells the
-    context. Mutations: re-inline deploy.yml's status write; a `select(.context == "shipmate /
-    gate")` read in a summary step."""
+    context. Mutation: a `select(.context == "shipmate / gate")` read in `post-merge.yml`'s
+    summary step."""
     offenders = [where for where, step in engine_steps() if GATE in (step.get("run") or "")]
     assert offenders == []
 
@@ -289,10 +289,16 @@ def test_credentialed_action_steps_thread_app_credentials():
 
 
 DETECT_ACTIONS = (
-    "actions/deploy-detect",
+    "actions/post-merge-detect",
     "actions/apply-detect",
     "actions/unlock-detect",
 )
+
+
+def test_detect_actions_exist():
+    """A missing entry would match no step and drop its call sites from the app-id check.
+    Mutation: point the `post-merge-detect` entry at a missing action directory -- red."""
+    assert [a for a in DETECT_ACTIONS if not (ENGINE / a / "action.yml").is_file()] == []
 
 
 def _detect_step_offenses(wf_name, job_name, job):

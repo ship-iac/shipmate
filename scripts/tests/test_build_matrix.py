@@ -542,7 +542,7 @@ def test_the_local_and_env_refusal_follows_check_names(monkeypatch):
 
 
 def test_compute_cells_keeps_local_stacks_in_the_scan_set(monkeypatch):
-    """The fourth element is the scan set `deploy-detect` refuses stranded checks over; the
+    """The fourth element is the scan set `post-merge-detect` refuses stranded checks over; the
     fifth is `reported_unmanaged`. Mutations: drop local stacks from `unmanaged_stacks` itself
     -- `a` leaves the fourth element; return `unmanaged_stacks` as the fifth -- `a` appears."""
     tree = {k: v for k, v in _LOCAL_TREE.items() if k != "c"}

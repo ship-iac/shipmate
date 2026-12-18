@@ -33,7 +33,7 @@ from _loader import SCRIPTS, github_outputs
 #: reddens that test rather than going unstamped and unnoticed.
 _PRODUCERS = {
     "build-matrix": ("main",),
-    "deploy-detect": (),
+    "post-merge-detect": (),
     "apply-detect": ("main", "bare_main"),
     "unlock-detect": ("main",),
 }

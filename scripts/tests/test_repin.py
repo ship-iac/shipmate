@@ -31,10 +31,10 @@ jobs:
   apply:
     uses: {WF}/apply.yml@<engine-sha>  # see the latest release
   deploy:
-    uses: {WF}/deploy.yml@<engine-sha>  # see the latest release
+    uses: {WF}/post-merge.yml@<engine-sha>  # see the latest release
 ```
 """
-CALLEES = ("plan.yml", "apply.yml", "deploy.yml", "unlock.yml", "drift.yml")
+CALLEES = ("plan.yml", "apply.yml", "post-merge.yml", "unlock.yml", "drift.yml")
 
 
 def _git(cwd, *args):
@@ -109,7 +109,7 @@ jobs:
     uses: {WF}/apply.yml@{OLD}
     # v0.40.0 note
   deploy:
-    uses: "{WF}/deploy.yml@{OLD}" # v0.1.0
+    uses: "{WF}/post-merge.yml@{OLD}" # v0.1.0
   unlock:
     uses: {WF}/unlock.yml@{OLD}  # v0.2.0
 """.encode()
@@ -151,8 +151,8 @@ def test_every_pin_is_rewritten_in_place_keeping_its_line_endings(
         f"     uses: {WF}/apply.yml@<pin>\n"
         "+    # v0.40.0 note\n"
         "   deploy:\n"
-        f"-    uses: {WF}/deploy.yml@<pin>\n"
-        f'+    uses: "{WF}/deploy.yml@<pin>" # v1.2.3\n'
+        f"-    uses: {WF}/post-merge.yml@<pin>\n"
+        f'+    uses: "{WF}/post-merge.yml@<pin>" # v1.2.3\n'
         "+  unlock:\n"
         f"+    uses: {WF}/unlock.yml@<pin>\n"
     )
@@ -169,7 +169,7 @@ jobs:
     uses: {WF}/apply.yml@{sha} # v1.2.3
     # v0.40.0 note
   deploy:
-    uses: "{WF}/deploy.yml@{sha}" # v1.2.3
+    uses: "{WF}/post-merge.yml@{sha}" # v1.2.3
   unlock:
     uses: {WF}/unlock.yml@{sha} # v1.2.3
 """.encode(),
@@ -365,7 +365,7 @@ def _fence_shim(branch, label, sep):
         "  apply:",
         f"    uses: {WF}/apply.yml@{label}",
         "  deploy:",
-        f"    uses: {WF}/deploy.yml@{label}",
+        f"    uses: {WF}/post-merge.yml@{label}",
     ]
     return "".join(line + sep for line in lines).encode()
 
@@ -425,7 +425,7 @@ def test_a_shim_with_an_extra_line_prints_its_diff_and_exits_2(
             "name: shipmate\non:\n  push:\n    branches: [main]\njobs:\n  plan:\n"
             f"    uses: {WF}/plan.yml@{sha} # v1.2.3\n    with: {{x: 1}}\n  apply:\n"
             f"    uses: {WF}/apply.yml@{sha} # v1.2.3\n  deploy:\n"
-            f"    uses: {WF}/deploy.yml@{sha} # v1.2.3\n"
+            f"    uses: {WF}/post-merge.yml@{sha} # v1.2.3\n"
         ).encode()
     }
 
@@ -444,8 +444,8 @@ def test_a_shim_without_a_final_newline_ends_the_diff_on_one(engine, tmp_path, m
         "   apply:\n"
         f"     uses: {WF}/apply.yml@<pin>\n"
         "   deploy:\n"
-        f"-    uses: {WF}/deploy.yml@<pin>\n"
-        f"+    uses: {WF}/deploy.yml@<pin>\n"
+        f"-    uses: {WF}/post-merge.yml@<pin>\n"
+        f"+    uses: {WF}/post-merge.yml@<pin>\n"
     )
 
 
@@ -879,7 +879,7 @@ def test_write_fence_reads_only_the_push_trigger(engine, tmp_path, monkeypatch, 
         "name: shipmate\non:\n  push: {branches: [release/*]}\n  pull_request:\n"
         f"    branches: [develop]\njobs:\n  plan:\n    uses: {WF}/plan.yml@{sha} # v1.2.3\n"
         f"  apply:\n    uses: {WF}/apply.yml@{sha} # v1.2.3\n"
-        f"  deploy:\n    uses: {WF}/deploy.yml@{sha} # v1.2.3\n"
+        f"  deploy:\n    uses: {WF}/post-merge.yml@{sha} # v1.2.3\n"
     ).encode()
     wf = consumer(tmp_path, {"shipmate.yml": shim})
     assert run(monkeypatch, str(tmp_path / "consumer"), TAG, "--write-fence") == 2

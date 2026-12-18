@@ -35,7 +35,7 @@ EXPECTED_INPUTS = {
     "apply-run.yml": {"workflow_call": ["auto", "environment", "pr_number", "ref", "runs_on"]},
     "ci.yml": {},
     "comment-ops.yml": {"workflow_call": ["runs_on"]},
-    "deploy.yml": {"workflow_call": ["runs_on"]},
+    "post-merge.yml": {"workflow_call": ["runs_on"]},
     "drift.yml": {"workflow_call": ["runs_on", "tags"]},
     "entry.yml": {"workflow_call": ["runs_on"]},
     "lane.yml": {
