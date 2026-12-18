@@ -1,6 +1,6 @@
-"""Every link to a heading of `docs/getting-started.md`, `docs/setup-reference.md` or
-`docs/troubleshooting.md`, and every `§` cite naming either of the first two, names a heading
-of that page.
+"""Every link to a heading of `docs/getting-started.md` or `docs/setup-reference.md`, every
+in-page link of `docs/troubleshooting.md`, and every `§` cite naming either of the first two,
+names a heading of that page.
 
 Pinned: each `<page>.md#<anchor>` link in `SOURCES` and each in-page `](#anchor)` link of
 the first two pages names an anchor of that page, a Markdown link's path resolving to that
