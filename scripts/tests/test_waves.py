@@ -558,7 +558,7 @@ def _chain(depth):
 
 
 def test_stage_outputs_refuses_a_cyclic_stack_graph():
-    """deploy-detect and both apply-detect forms sort the stack graph only here.
+    """Both apply-detect forms sort the stack graph only here.
 
     Mutation: `levels` for `stack_levels` in `stage_outputs` -- a raw `CycleError`
     escapes instead of the `SystemExit`."""

@@ -448,7 +448,7 @@ jobs:
   # replies on the dispatch's `pr_number`, which `claim` validated before it reacted.
   outcome:
     needs: [claim, facts, summary]
-    if: ${{ !cancelled() && ((needs.facts.outputs.on-demand == 'true' && needs.facts.outputs.head-repo != '' && needs.facts.outputs.head-repo == github.repository && needs.summary.outputs.superseded != 'true' && needs.summary.outputs.upsert != 'created' && needs.summary.outputs.upsert != 'moved') || (needs.facts.result == 'failure' && needs.claim.outputs.state == 'owned')) && (needs.claim.outputs.state == 'owned' || github.event.inputs.comment_id == '') }}
+    if: ${{ !cancelled() && ((needs.facts.outputs.on-demand == 'true' && needs.facts.outputs.head-repo != '' && needs.facts.outputs.head-repo == github.repository && needs.summary.outputs.superseded != 'true' && needs.summary.outputs.upsert != 'created' && needs.summary.outputs.upsert != 'moved' && needs.summary.outputs.upsert != 'closed') || (needs.facts.result == 'failure' && needs.claim.outputs.state == 'owned')) && (needs.claim.outputs.state == 'owned' || github.event.inputs.comment_id == '') }}
     runs-on: ubuntu-slim
     environment: { name: shipmate-engine, deployment: false }
     permissions: {}

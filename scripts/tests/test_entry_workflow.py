@@ -64,9 +64,14 @@ EXPECTED_JOBS = {
     },
     "deploy": {
         "if": "github.event_name == 'push'",
-        "concurrency": {"group": "deploy-main", "cancel-in-progress": False},
+        "concurrency": {"group": "deploy-main", "cancel-in-progress": False, "queue": "max"},
         "uses": "./.github/workflows/deploy.yml",
-        "permissions": APPLY_GRANT,
+        "permissions": {
+            "contents": "read",
+            "checks": "read",
+            "pull-requests": "read",
+            "actions": "read",
+        },
         "with": {"runs_on": RUNS_ON},
     },
     "apply": {
@@ -117,7 +122,8 @@ def _callee(job):
 def test_every_route_is_pinned_whole():
     """Mutations: delete the `unlock` route; drop `auto: true`; swap `unlock`'s `environment`
     for `pr_number`; add `name: plan` to `plan`; widen `release` to `contents: read`; drop
-    `SHIPMATE_SECRETS` from `deploy`."""
+    `SHIPMATE_SECRETS` from `deploy`; drop `deploy`'s `queue: max`; restore its
+    `id-token: write`."""
     jobs = workflow_yaml("entry.yml")["jobs"]
     expected = {
         job_id: {**job, "secrets": ENGINE_CALL_SECRETS[_callee(job)]}

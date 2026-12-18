@@ -233,8 +233,8 @@ Commit `.github/workflows/shipmate.yml`, `.github/shipmate-config.yml` and `.git
 and open a pull request that changes no stack; branch, commit, push and pull request are yours. The
 pull request runs no shipmate job, because `pull_request_target` runs the base branch's workflow,
 which has no `shipmate.yml` yet, and it merges normally, because no ruleset requires
-`shipmate / gate` yet. Its merge pushes to the default branch and runs `deploy`, so a changed stack
-in it would have no plan run to apply from, and that deploy would fail. The engine reads the table
+`shipmate / gate` yet. Its merge pushes to the default branch and runs the post-merge run, which
+refuses a changed stack that was never planned or applied. The engine reads the table
 from the default branch, so the first plan needs this merge.
 
 ## Create the gate ruleset
@@ -277,15 +277,13 @@ needed only when a ruleset requires one, which onboard's gate-only ruleset does 
 [`branch-protection.md`](branch-protection.md) §Reproducible ruleset adds that rule. A refused comment names the requirement that failed ([`../CONTRACT.md`](../CONTRACT.md)
 §Comment-ops).
 
-Merge once `shipmate / gate` is `success` on the latest commit. The merge's `deploy` applies
-nothing, since no apply check is still pending.
+Merge once `shipmate / gate` is `success` on the latest commit. The post-merge run applies
+nothing; it refuses when the merge left a cell unapplied.
 
-**Pre-merge applies and the gate are coupled.** If you require `shipmate / gate` as a
-branch-protection check, then applies have to happen pre-merge, because
-the gate stays non-green while any `shipmate / apply / <env> / <stack>` check is pending. A
-repository that only ever reaches the `deploy` job can never green the gate, so
-the merge that would trigger it deadlocks. Post-merge deploys alone are
-therefore sufficient only for a repository that does *not* require the gate.
+**Applies happen before the merge.** Nothing applies after a merge, and the gate stays
+non-green while any `shipmate / apply / <env> / <stack>` check is pending, so require
+`shipmate / gate` as a branch-protection check: a merge without it can land unapplied cells,
+which the post-merge run then reports.
 
 When the latest plan run fails before it publishes, the gate can stay absent or keep an earlier
 result. Re-run it and wait for that new plan run to finish before reading the gate: after

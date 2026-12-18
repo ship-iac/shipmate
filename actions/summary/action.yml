@@ -164,9 +164,9 @@ outputs:
     description: >-
       What `Write the plan comment` did: upsert-comment's one word, `moved` when a `draft` or
       `hold` run finds the pull request moved past its head, or `failed` when the held render or
-      write failed. `retargeted` means the pull request's base branch is no longer `base-ref`, so
-      this run wrote no comment, apply check or gate. Empty when the step skipped or exited before
-      writing.
+      write failed. `retargeted` means the pull request's base branch is no longer `base-ref`, and
+      `closed` that the pull request is no longer open (closed or merged); either way this run
+      wrote no comment, apply check or gate. Empty when the step skipped or exited before writing.
     value: ${{ steps.upsert.outputs.result }}
   superseded:
     description: >-
@@ -184,8 +184,8 @@ outputs:
   run-conclusion:
     description: >-
       The `shipmate / plan run` check's conclusion, decided last whatever failed before it, first
-      match wins: `neutral` when superseded (`superseded` true, or `upsert` `moved` or
-      `retargeted`); `failure`
+      match wins: `neutral` when superseded (`superseded` true, or `upsert` `moved`, `retargeted`
+      or `closed`); `failure`
       when the comment mode holds (`held` or `hold`); `success` when the final gate step
       succeeded; `neutral` otherwise, never `success`. `plan.yml` reads it only in a `summary` job
       that is succeeding; a failed publication step fails that job, and `gate-hold` ends the check
@@ -518,9 +518,17 @@ runs:
         fi
         degraded="::warning::the plan comment does not say why the gate is held; the gate description says it"
         # `--head`: a re-run of an old run would post over a newer head's comment and minimize
-        # it; upsert-comment then writes nothing and prints `moved`. `--base`: a retargeted pull
-        # request prints `retargeted`, with the live base on its last stderr line.
+        # it; upsert-comment then writes nothing and prints `moved`, or `closed` when the pull
+        # request is closed or merged. `--base`: a retargeted pull request prints `retargeted`,
+        # with the live base on its last stderr line.
         moved="::notice::pull request #$PR has moved past $HEAD_SHA; its plan comment was not written"
+        closed() {
+          if [ "$HELD" = "true" ]; then
+            echo "::notice::pull request #$PR is no longer open; this run writes no comment or apply check on it, and its publish hold stays there"
+          else
+            echo "::notice::pull request #$PR is no longer open; this run writes no comment, apply check or gate on it"
+          fi
+        }
         retargeted() {
           if [ "$HELD" = "true" ]; then
             echo "::notice::pull request #$PR now targets $1, not $BASE_REF; this run writes no comment or apply check on it, and its publish hold stays there until the next plan run replaces it; if the base change's own run does not re-plan the pull request, comment shipmate plan"
@@ -529,7 +537,7 @@ runs:
           fi
         }
         # Degrades: on a failed upsert `Create/refresh gate` still writes the gate, and a red gate
-        # over a stale comment greens nothing; on `moved` or `retargeted` that step is skipped. A
+        # over a stale comment greens nothing; on `moved`, `closed` or `retargeted` it is skipped. A
         # failed render writes no comment.
         if [ "$MODE" = "held" ]; then
           result=failed
@@ -546,6 +554,8 @@ runs:
           echo "result=$result" >> "$GITHUB_OUTPUT"
           if [ "$result" = moved ]; then
             echo "$moved"
+          elif [ "$result" = closed ]; then
+            closed
           elif [ "$result" = retargeted ]; then
             retargeted "$(tail -n 1 held.err)"
           elif [ "$result" != created ]; then
@@ -576,6 +586,8 @@ runs:
           exit 1
         elif [ "$result" = "moved" ]; then
           echo "$moved"
+        elif [ "$result" = "closed" ]; then
+          closed
         elif [ "$result" = "retargeted" ]; then
           retargeted "$(tail -n 1 upsert.err)"
         elif [ "$result" = "skipped" ]; then
@@ -583,7 +595,7 @@ runs:
         fi
 
     - name: Create apply checks (pending / no-changes)
-      if: ${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && steps.upsert.outputs.result != 'retargeted' }}
+      if: ${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && steps.upsert.outputs.result != 'retargeted' && steps.upsert.outputs.result != 'closed' }}
       shell: bash
       env:
         GH_TOKEN: ${{ steps.token.outputs.token }}
@@ -603,7 +615,7 @@ runs:
 
     - name: Create/refresh gate
       id: final
-      if: ${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && steps.upsert.outputs.result != 'retargeted' }}
+      if: ${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && steps.upsert.outputs.result != 'retargeted' && steps.upsert.outputs.result != 'closed' }}
       shell: bash
       env:
         GH_TOKEN: ${{ steps.token.outputs.token }}
@@ -670,7 +682,7 @@ runs:
       # After `Create/refresh gate`, with no `always()`: a failed publish or gate write ends the
       # job first. The engine slug and sha come from the calling step's env: a composite cannot
       # read `job`.
-      if: ${{ inputs.on-demand == 'true' && inputs.plan-result == 'success' && steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && steps.upsert.outputs.result != 'retargeted' }}
+      if: ${{ inputs.on-demand == 'true' && inputs.plan-result == 'success' && steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && steps.upsert.outputs.result != 'retargeted' && steps.upsert.outputs.result != 'closed' }}
       id: rerundecide
       shell: bash
       env:
@@ -786,8 +798,9 @@ runs:
     - name: Decide whether to dispatch an auto apply
       # After `Create/refresh gate`, with no `always()`: a failed publish or gate write ends the
       # job first. A `moved` upsert means the pull request left this head; the live-head step
-      # decides whether that head gets a plan. A `retargeted` one leaves it to the next plan run.
-      if: ${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && steps.upsert.outputs.result != 'retargeted' }}
+      # decides whether that head gets a plan. A `retargeted` one leaves it to the next plan run;
+      # a `closed` one gets none.
+      if: ${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && steps.upsert.outputs.result != 'retargeted' && steps.upsert.outputs.result != 'closed' }}
       id: autodecide
       shell: bash
       env:
@@ -844,7 +857,7 @@ runs:
         set -euo pipefail
         # Never `success` by default: a run whose final gate step did not succeed published nothing.
         run_superseded=false
-        if [ "$SUPERSEDED" = true ] || [ "$UPSERT" = moved ] || [ "$UPSERT" = retargeted ]; then
+        if [ "$SUPERSEDED" = true ] || [ "$UPSERT" = moved ] || [ "$UPSERT" = retargeted ] || [ "$UPSERT" = closed ]; then
           conclusion=neutral
           run_superseded=true
         elif [ "$MODE" = held ] || [ "$MODE" = hold ]; then

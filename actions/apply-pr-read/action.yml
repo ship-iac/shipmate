@@ -58,9 +58,13 @@ runs:
           refuse "Pull request #$PR_NUMBER does not exist in this repository; nothing applies."
         fi
         IFS=$'\t' read -r state draft cross head rd <<< "$pr"
+        if [[ "$state" == MERGED ]]; then
+          echo "unbound=true" >> "$GITHUB_OUTPUT"
+          refuse "Pull request #$PR_NUMBER is MERGED, not OPEN; nothing applies. A merged pull request's plans no longer apply: follow docs/troubleshooting.md section post-merge refused: not applied before this merge."
+        fi
         if [[ "$state" != OPEN ]]; then
           echo "unbound=true" >> "$GITHUB_OUTPUT"
-          refuse "Pull request #$PR_NUMBER is $state, not OPEN; nothing applies. A merged pull request's plans apply through the merge deploy."
+          refuse "Pull request #$PR_NUMBER is $state, not OPEN; nothing applies."
         fi
         if [[ "$draft" != false ]]; then
           refuse "Pull request #$PR_NUMBER is a draft; nothing applies. Mark it ready for review first."

@@ -24,6 +24,7 @@ from _shipmate import (
     command_data,
     command_property,
     create_retried,
+    deploy_lock_remedy,
     event_action,
     event_payload,
     evict_release,
@@ -1307,8 +1308,42 @@ def test_run_annotated_cuts_the_refusal_output_at_the_reason_cap(monkeypatch, tm
     main = _raising("::error::" + "x" * 3998 + "\nyz tail")
     assert _refusal_output(monkeypatch, tmp_path, main, refusal_output=True) == (
         1,
-        b"refusal=" + b"x" * 3998 + b" y\n",
+        b"refusal=" + b"x" * 3998 + b" y\nrefusal_cut=true\n",
     )
+
+
+@pytest.mark.parametrize(
+    ("length", "logged"),
+    [(4000, ""), (4001, "whole refusal: " + "x" * 3999 + " y\n")],
+    ids=["at the cap", "one past"],
+)
+def test_a_cut_refusal_is_logged_whole_on_one_plain_line_first(
+    monkeypatch, tmp_path, capsys, length, logged
+):
+    """The runner cuts an `::error::` line at 4,096 UTF-16 units in the log too, so a refusal past
+    `REASON_CAP` is printed whole once, on one line that is no workflow command, before its
+    annotation; one at the cap is not. Mutations: drop the plain print -- the second, red; print
+    the reason with its line ends -- the second, red; print it after the annotation -- red."""
+    main = _raising("::error::" + "x" * (length - 2) + "\n y")
+    _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)
+    annotation = "::error::" + "x" * (length - 2) + "%0A y\n"
+    assert capsys.readouterr().err == logged + annotation
+
+
+@pytest.mark.parametrize(
+    ("length", "written"),
+    [
+        (4000, b"refusal=" + b"x" * 4000 + b"\n"),
+        (4001, b"refusal=" + b"x" * 4000 + b"\nrefusal_cut=true\n"),
+    ],
+    ids=["at the cap", "one past"],
+)
+def test_a_refusal_longer_than_the_cap_is_marked_cut(monkeypatch, tmp_path, length, written):
+    """A text of exactly `REASON_CAP` characters is whole and unmarked; one character more is
+    cut and marked in the same write. Mutations: compare `>=` in place of `>` -- the first gains
+    the mark, red; drop the mark -- the second loses it, red."""
+    main = _raising("::error::" + "x" * length)
+    assert _refusal_output(monkeypatch, tmp_path, main, refusal_output=True) == (1, written)
 
 
 @pytest.mark.parametrize("code", [1, "plain"])
@@ -1406,6 +1441,22 @@ def test_the_go_transport_errors_are_transient(stderr, transient):
     exceeded`, `GOAWAY` -> its row; drop the `$` anchor -> `eof-mid-line`."""
     exc = SystemExit(f"::error::command failed (1): gh api x\n{stderr}")
     assert is_transient(exc) is transient
+
+
+def test_the_lock_remedy_has_one_eviction_sentence_per_environment_in_order():
+    """Mutations: iterate `by_env.items()` unsorted -- prod comes first; name every environment's
+    holders in each run wait -- red."""
+    assert deploy_lock_remedy([(9, "prod"), (7, "dev")], "these stacks") == (
+        "Open a pull request that changes these stacks. Comment `shipmate unlock dev --evict` on "
+        "it to release the locks #7 holds; applying it after that may overwrite what #7 applied "
+        "to dev. The eviction releases only locks on the new pull request's pending cells in dev, "
+        "any holder's, so wait for any holder still open to merge or close, and for the apply, "
+        "auto and deploy runs of #7 to end, first. Comment `shipmate unlock prod --evict` on it "
+        "to release the locks #9 holds; applying it after that may overwrite what #9 applied to "
+        "prod. The eviction releases only locks on the new pull request's pending cells in prod, "
+        "any holder's, so wait for any holder still open to merge or close, and for the apply, "
+        "auto and deploy runs of #9 to end, first. Then apply it"
+    )
 
 
 def test_known_holders_names_the_known_ones_ascending_and_evict_release_appends_the_unknown():

@@ -161,7 +161,8 @@ def test_summary_installs_directly_before_doctor_and_its_gate_step_skips_when_su
     gate = steps[names.index("Create/refresh gate")]
     assert gate["if"] == (
         "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
-        "steps.upsert.outputs.result != 'retargeted' }}"
+        "steps.upsert.outputs.result != 'retargeted' && "
+        "steps.upsert.outputs.result != 'closed' }}"
     )
 
 

@@ -204,7 +204,8 @@ def test_the_summary_decides_and_calls_the_dispatch_composite_exactly():
     assert decide["id"] == "autodecide"
     assert decide["if"] == (
         "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
-        "steps.upsert.outputs.result != 'retargeted' }}"
+        "steps.upsert.outputs.result != 'retargeted' && "
+        "steps.upsert.outputs.result != 'closed' }}"
     )
     assert decide["env"] == {
         "GH_TOKEN": "${{ steps.token.outputs.token }}",

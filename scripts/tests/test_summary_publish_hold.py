@@ -719,7 +719,8 @@ def _notice(error):
 NOT_SUPERSEDED = "${{ steps.hold.outputs.superseded != 'true' }}"
 NOT_MOVED = (
     "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
-    "steps.upsert.outputs.result != 'retargeted' }}"
+    "steps.upsert.outputs.result != 'retargeted' && "
+    "steps.upsert.outputs.result != 'closed' }}"
 )
 #: Every step after the hold, by name (or `uses` for the unnamed one), to its whole `if:`.
 LATER_STEP_IFS = {
@@ -739,7 +740,8 @@ LATER_STEP_IFS = {
     "Decide whether to re-run the superseded autoplan": (
         "${{ inputs.on-demand == 'true' && inputs.plan-result == 'success' && "
         "steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
-        "steps.upsert.outputs.result != 'retargeted' }}"
+        "steps.upsert.outputs.result != 'retargeted' && "
+        "steps.upsert.outputs.result != 'closed' }}"
     ),
     "Mint the autoplan re-run token": "${{ steps.rerundecide.outputs.run != '' }}",
     "Re-run the superseded autoplan's failed jobs": "${{ steps.rerundecide.outputs.run != '' }}",

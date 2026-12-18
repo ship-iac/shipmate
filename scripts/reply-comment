@@ -15,6 +15,9 @@ through this script, so each carries the shared header and footer from `summary-
 - `SHIPMATE_REPLY_RUN_ID`: read for `started` only, the `workflow_run_id` of the dispatch
   answer, unchecked but cut to 21 characters by the caller. When it is 1 to 20 digits the
   notice links that run (`started_text`); otherwise it says where the run is listed.
+- `SHIPMATE_REPLY_REASON`: a failed step's refusal text, branch-controlled. Non-empty, it posts
+  in a fence on its own paragraph after the verdict line (`summary-comment.reason_fence`).
+- `SHIPMATE_REPLY_REASON_CUT`: exactly `true` adds `CUT_LINE` after the reason's fence.
 
 The body is POSTed with `gh` (`GH_TOKEN`) as a comment on pull request `PR_NUMBER` of
 `GITHUB_REPOSITORY`; gh's response is discarded and nothing is printed. Any argument exits 1 with
@@ -53,6 +56,9 @@ def started_text(verb, run_id):
     return f"started the {sc._md_escape(verb)} run; it is listed in this repository's Actions tab"
 
 
+#: Follows a reason its producer cut at `REASON_CAP` characters.
+CUT_LINE = "The reason was cut at 4,000 characters; the run's log holds the whole of it."
+
 #: The footer label of a reply posted by the comment-handling run.
 DEFAULT_LABEL = "comment run"
 
@@ -63,11 +69,15 @@ def label(value):
     return DEFAULT_LABEL if value.strip() in ("", "run") else value
 
 
-def body(verb, env, outcome, text, run_url, label=DEFAULT_LABEL):
-    """The whole comment body for `outcome`, which must be a key of `VERDICTS`; the footer links
+def body(verb, env, outcome, text, run_url, label=DEFAULT_LABEL, reason="", cut=False):
+    """The whole comment body for `outcome`, which must be a key of `VERDICTS`; a non-empty
+    `reason` follows the verdict in a fence, then `CUT_LINE` when `cut`; the footer links
     `run_url` as `label`."""
     foot = sc.footer(run_url, hint=outcome in ("refused", "failed"), label=label)
-    return f"{sc.header(verb, env)}\n\n{VERDICTS[outcome]}{text}\n\n{foot}"
+    parts = [sc.header(verb, env), f"{VERDICTS[outcome]}{text}"]
+    if reason:
+        parts.append(sc.reason_fence(reason) + (f"\n{CUT_LINE}" if cut else ""))
+    return "\n\n".join([*parts, foot])
 
 
 def post(pr, text):
@@ -101,6 +111,8 @@ def main():
         verdict,
         current_run_url(),
         label(os.environ.get("SHIPMATE_REPLY_LABEL", "")),
+        os.environ.get("SHIPMATE_REPLY_REASON", ""),
+        os.environ.get("SHIPMATE_REPLY_REASON_CUT", "") == "true",
     )
     try:
         post(pr, text)

@@ -2,9 +2,8 @@
 
 Threat model: accidental regression in the wiring. A dropped `environment` leaves the mint with no
 App key; a checkout puts branch content beside the key; a `success()` `if:` keeps every lock of a
-deploy whose level failed, the cells that applied included; a release ahead of the gate write
-delays the gate behind it; a dropped `SHIPMATE_*` variable refuses every release. Each site is
-compared whole against a hand-written constant.
+merge whose post-merge run refused, the applied cells' included; a dropped `SHIPMATE_*` variable
+refuses every release. Each site is compared whole against a hand-written constant.
 """
 
 from _loader import ENGINE_ENVIRONMENT, action_steps, action_yaml, workflow_jobs, workflow_yaml
@@ -55,7 +54,7 @@ def test_release_workflow_releases_the_closed_pull_requests_locks():
 
 
 SUMMARY_STEP_NAMES = [
-    "Complete gate on the merged PR head SHA",
+    "Reply on the merged pull request",
     "Release the merged pull request's cell locks",
 ]
 
@@ -67,15 +66,14 @@ DEPLOY_RELEASE_STEP = {
         "pr-number": "${{ needs.detect.outputs.pr_number }}",
         "head-sha": "${{ needs.detect.outputs.head_sha }}",
         "merged": "true",
-        "release-pending": "${{ needs.detect.outputs.refused_locked == 'true' }}",
         **_APP,
     },
 }
 
 
-def test_deploy_summary_releases_last_after_any_level_result():
-    """Mutations: move the release step first; its `if:` to `success()`; `!=` in the
-    `release-pending` expression."""
+def test_deploy_summary_releases_after_any_detect_or_reply_result():
+    """Mutations: the release step's `if:` to `success()`; restore `release-pending`; swap the
+    two steps."""
     steps = workflow_jobs("deploy.yml")["summary"]["steps"]
     assert [s["name"] for s in steps] == SUMMARY_STEP_NAMES
     assert steps[-1] == DEPLOY_RELEASE_STEP
@@ -83,37 +81,6 @@ def test_deploy_summary_releases_last_after_any_level_result():
 
 #: The `deploy-detect` action's whole `outputs` map.
 DEPLOY_DETECT_ACTION_OUTPUTS = {
-    "levels": {
-        "description": (
-            "JSON list, one element per populated (lane, env-level) pair, lane-major, so "
-            "element 0 is lane 0's first level; each element is a JSON string of that "
-            'pair\'s `{"L<i>-W<w>": [cell row, ...]}` stage map.'
-        ),
-        "value": "${{ steps.detect.outputs.levels }}",
-    },
-    "projections": {
-        "description": (
-            "JSON list parallel to `levels`: each element is the JSON string of the same "
-            "pair's stage map with each cell row cut to `stack`, `environment`, "
-            "`plan_run_id`, `plan_sha256` and `env_binding`, the fields the pre-flight and "
-            "snapshot steps read."
-        ),
-        "value": "${{ steps.detect.outputs.projections }}",
-    },
-    "lanes": {
-        "description": (
-            "JSON list of `{lane, of, stages, keys, counts}`, one per lane: its position, "
-            "the lane count, its `{key, n, level, first}` stages in run order (`n` its "
-            "position in the lane, `level` its index into `levels`, `first` whether it is "
-            "the first stage of its env-level in the lane), and its stage keys and cell "
-            "counts in run order."
-        ),
-        "value": "${{ steps.detect.outputs.lanes }}",
-    },
-    "empty": {
-        "description": "'true' when no stage has a cell.",
-        "value": "${{ steps.detect.outputs.empty }}",
-    },
     "head_sha": {
         "description": "PR head SHA for the merged commit.",
         "value": "${{ steps.detect.outputs.head_sha }}",
@@ -123,6 +90,22 @@ DEPLOY_DETECT_ACTION_OUTPUTS = {
             "Number of the pull request the commit merged; empty for a push that merged none."
         ),
         "value": "${{ steps.detect.outputs.pr_number }}",
+    },
+    "refusal": {
+        "description": (
+            "The first error of the `::error::` message that failed the step, without the "
+            "prefix, on one line, cut at 4,000 characters; empty when the step raised none. "
+            "Set although the step fails. Branch-controlled text (it names stack paths), so a "
+            "reader passes it through `env:`."
+        ),
+        "value": "${{ steps.detect.outputs.refusal }}",
+    },
+    "refusal_cut": {
+        "description": (
+            "`true` when `refusal` was cut at 4,000 characters; empty otherwise. Set although "
+            "the step fails."
+        ),
+        "value": "${{ steps.detect.outputs.refusal_cut }}",
     },
     "warm": {
         "description": (
@@ -147,31 +130,12 @@ DEPLOY_DETECT_ACTION_OUTPUTS = {
         ),
         "value": "${{ steps.detect.outputs.push }}",
     },
-    "expected": {
-        "description": (
-            "Compact JSON list of the apply check ids this deploy completes, ascending; "
-            "`[]` when nothing is pending."
-        ),
-        "value": "${{ steps.detect.outputs.expected }}",
-    },
-    "expected_count": {
-        "description": "The number of ids in `expected`, in decimal.",
-        "value": "${{ steps.detect.outputs.expected_count }}",
-    },
-    "refused_locked": {
-        "description": (
-            "`true` when detect refused because another pull request holds a lock on a "
-            "pending cell; empty otherwise."
-        ),
-        "value": "${{ steps.detect.outputs.refused_locked }}",
-    },
 }
 
 
 def test_deploy_detect_action_hands_every_output_to_the_job():
-    """Mutations: read the action's `expected` from `steps.detect.outputs.expectd` -- red; its
-    `expected_count` from `steps.detect.outputs.expected_cnt` -- red; reword `expected`'s
-    description -- red."""
+    """Mutations: read the action's `refusal` from `steps.detect.outputs.refusl`; reword
+    `refusal_cut`'s description."""
     assert action_yaml("deploy-detect")["outputs"] == DEPLOY_DETECT_ACTION_OUTPUTS
 
 
@@ -185,20 +149,14 @@ def test_deploy_detect_hands_the_pull_request_number_to_the_summary():
     )
 
 
-def test_deploy_detect_hands_the_lock_refusal_to_the_summary():
-    """Mutations: drop `refused_locked` from `detect`'s job outputs; from the action's outputs."""
-    assert workflow_jobs("deploy.yml")["detect"]["outputs"]["refused_locked"] == (
-        "${{ steps.d.outputs.refused_locked }}"
+def test_deploy_detect_hands_the_refusal_to_the_summary():
+    """Mutations: read the action's `refusal` from `steps.d`; drop `refusal` from `detect`'s job
+    outputs."""
+    assert workflow_jobs("deploy.yml")["detect"]["outputs"]["refusal"] == (
+        "${{ steps.d.outputs.refusal }}"
     )
-    assert action_yaml("deploy-detect")["outputs"]["refused_locked"]["value"] == (
-        "${{ steps.detect.outputs.refused_locked }}"
-    )
-
-
-def test_deploy_detect_hands_the_env_projection_to_the_waves():
-    """Mutation: point the action's `projections` at `steps.detect.outputs.levels` -- red."""
-    assert action_yaml("deploy-detect")["outputs"]["projections"]["value"] == (
-        "${{ steps.detect.outputs.projections }}"
+    assert action_yaml("deploy-detect")["outputs"]["refusal"]["value"] == (
+        "${{ steps.detect.outputs.refusal }}"
     )
 
 

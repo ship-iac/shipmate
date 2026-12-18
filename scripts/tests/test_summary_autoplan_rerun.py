@@ -35,7 +35,8 @@ def test_the_decision_runs_only_for_a_successful_on_demand_plan_that_wrote_its_g
         (
             "${{ inputs.on-demand == 'true' && inputs.plan-result == 'success' && "
             "steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
-            "steps.upsert.outputs.result != 'retargeted' }}"
+            "steps.upsert.outputs.result != 'retargeted' && "
+            "steps.upsert.outputs.result != 'closed' }}"
         ),
         {
             "GH_TOKEN": "${{ steps.token.outputs.token }}",

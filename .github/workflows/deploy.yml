@@ -4,13 +4,8 @@ on:
     inputs:
       runs_on: { required: false, default: ubuntu-26.04-arm, type: string }
     secrets:
-      # Consumers pass this by name: `vars` reach a called workflow automatically, secrets do not,
-      # and no environment supplies it (the waves bind the env's apply environment). Without it
-      # every cell refuses at its decrypt.
-      SHIPMATE_ENCRYPTION_KEY: { required: false }
-      # Reaches `summary`, `replan` and, via `waves`, each stage's `entry`, `complete` and
-      # `save`. An empty key first fails `Verify the App key arrived` in the first `entry`, or in
-      # `summary` with no cells; the re-plan only warns. A cell's `apply` refuses a non-empty one.
+      # Reaches `summary` and `replan`. An empty key fails `Verify the App key arrived` in
+      # `summary` only when the commit merged a pull request (`pr_number` set); the re-plan warns.
       SHIPMATE_APP_PRIVATE_KEY: { required: false }
       SHIPMATE_SECRETS: { required: false }
 jobs:
@@ -18,19 +13,14 @@ jobs:
     runs-on: ${{ inputs.runs_on }}
     permissions: { contents: read, checks: read, actions: read, pull-requests: read }
     outputs:
-      levels: ${{ steps.d.outputs.levels }}
-      projections: ${{ steps.d.outputs.projections }}
-      lanes: ${{ steps.d.outputs.lanes }}
-      empty: ${{ steps.d.outputs.empty }}
       head_sha: ${{ steps.d.outputs.head_sha }}
       pr_number: ${{ steps.d.outputs.pr_number }}
-      refused_locked: ${{ steps.d.outputs.refused_locked }}
+      refusal: ${{ steps.d.outputs.refusal }}
+      refusal_cut: ${{ steps.d.outputs.refusal_cut }}
       tools: ${{ steps.setup.outputs.tools }}
       warm: ${{ steps.d.outputs.warm }}
       max_parallel: ${{ steps.d.outputs.max_parallel }}
       push: ${{ steps.d.outputs.push }}
-      expected: ${{ steps.d.outputs.expected }}
-      expected_count: ${{ steps.d.outputs.expected_count }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         # Full history to diff against the previous default-branch tip; file contents are fetched
@@ -79,60 +69,33 @@ jobs:
           github-vars: ${{ toJSON(vars) }}
           consumer-secrets: ${{ secrets.SHIPMATE_SECRETS }}
 
-  # No `name:`, matching `apply-run.yml`'s `waves`, so cell job names keep one shape.
-  waves:
-    needs: [detect]
-    if: ${{ !failure() && !cancelled() && needs.detect.outputs.empty != 'true' && !contains(join(needs.*.result, ','), 'cancelled') }}
-    uses: ./.github/workflows/waves.yml
-    permissions: { contents: read, checks: read, actions: read, pull-requests: read, id-token: write }
-    with:
-      lanes: ${{ needs.detect.outputs.lanes }}
-      levels: ${{ needs.detect.outputs.levels }}
-      projections: ${{ needs.detect.outputs.projections }}
-      head_sha: ${{ needs.detect.outputs.head_sha }}
-      runs_on: ${{ inputs.runs_on }}
-      tools: ${{ needs.detect.outputs.tools }}
-      pr_number: ${{ needs.detect.outputs.pr_number }}
-      deploy: true
-    # Named, never inherit: see the `waves` job in apply-run.yml.
-    secrets:
-      # Declare a new secret in waves.yml, lane.yml and stage.yml first: see the `waves` job in
-      # apply-run.yml.
-      SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
-      SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
-      SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
-
   summary:
-    needs: [detect, waves]
+    needs: [detect]
     if: always()
     runs-on: ubuntu-slim
     timeout-minutes: 15
-    # One gate writer per head at a time, across the plan, apply and deploy runs; the run-id
-    # fallback keeps a failed detect's empty head SHA out of a shared group.
-    concurrency:
-      group: shipmate-gate-${{ needs.detect.outputs.head_sha || github.run_id }}
-      cancel-in-progress: false
-      queue: max
-    # The gate write goes through a minted App token, not GITHUB_TOKEN. Same environment as
-    # stage.yml's `complete` job: deployment branch policy restricts it to the default
-    # branch, which is also this workflow's own trigger, so it never blocks the real run.
+    # The reply and the lock release mint an App token. Same environment as stage.yml's
+    # `complete` job: deployment branch policy restricts it to the default branch, which is also
+    # this workflow's own trigger, so it never blocks the real run.
     environment: { name: shipmate-engine, deployment: false }
     permissions: {}
     steps:
-      - name: Complete gate on the merged PR head SHA
-        uses: $/actions/gate-refresh
+      # Display-only, may degrade: outcome-reply warns on a failed post, and no gate reads the
+      # reply. The refusal text is branch-controlled; it reaches the script only through `env:`.
+      - name: Reply on the merged pull request
+        if: ${{ !cancelled() && needs.detect.result == 'failure' && needs.detect.outputs.pr_number != '' }}
+        uses: $/actions/outcome-reply
         with:
-          head-sha: ${{ needs.detect.outputs.head_sha }}
+          verb: post-merge
+          pr-number: ${{ needs.detect.outputs.pr_number }}
+          refusal: ${{ needs.detect.outputs.refusal }}
+          refusal-cut: ${{ needs.detect.outputs.refusal_cut }}
+          summary-result: ""
+          run-cancelled: "false"
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
-          mode: deploy
-          detect-result: ${{ needs.detect.result }}
-          waves-result: ${{ needs.waves.result }}
-          deploy-expected: ${{ needs.detect.outputs.expected }}
-          deploy-count: ${{ needs.detect.outputs.expected_count }}
-      # Runs after a failed or skipped stage too: a failed cell keeps its lock through its pending
-      # check and the cells that applied release theirs, but a detect refused over another pull
-      # request's lock applied nothing, so all go. A failure fails the job; a re-run retries it.
+      # A failed release fails the job; a re-run retries it. A cell whose apply check is still
+      # pending keeps its lock.
       - name: Release the merged pull request's cell locks
         if: ${{ !cancelled() && needs.detect.outputs.pr_number != '' }}
         uses: $/actions/lock-release
@@ -140,7 +103,6 @@ jobs:
           pr-number: ${{ needs.detect.outputs.pr_number }}
           head-sha: ${{ needs.detect.outputs.head_sha }}
           merged: "true"
-          release-pending: ${{ needs.detect.outputs.refused_locked == 'true' }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 

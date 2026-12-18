@@ -26,8 +26,8 @@ from _loader import SCRIPTS
 
 DETECTS = ("apply-detect", "deploy-detect")
 
-# The App-scoped predicate, and the unscoped one that ignores authorship entirely.
-_SCOPED_CALL = "app_done_names("
+# Each detect's App-scoped predicate, and the unscoped one that ignores authorship entirely.
+_SCOPED_CALL = {"apply-detect": "app_done_names(", "deploy-detect": "pending_names("}
 _UNSCOPED_CALL = r"\bag\.done_names\("
 
 
@@ -36,12 +36,14 @@ def _source(name):
 
 
 def test_the_detects_reach_completed_applies_through_the_scoped_predicate():
-    """Mutation: replace `ad.ag.app_done_names(lines, app_id)` in deploy-detect's main() with
-    `ad.ag.done_names(ad.ag.parse_jsonl(lines))` -- deploy-detect no longer carries the call.
-    apply-detect calls it from both `main` and `bare_main`, so one replacement there leaves the
-    substring present; its two call sites are pinned by the forged-check tests named above."""
+    """Mutation: replace `ad.cl.pending_names(lines, app_id)` in deploy-detect's main() with
+    `set(ad.ag.latest_by_name(ad.ag.parse_jsonl(lines))) - ad.ag.done_names(ad.ag.parse_jsonl(
+    lines))` -- deploy-detect no longer carries the call. apply-detect calls `app_done_names`
+    from both `main` and `bare_main`, so one replacement there leaves the substring present;
+    its two call sites are pinned by the forged-check tests named above."""
     for name in DETECTS:
-        assert _SCOPED_CALL in _source(name), f"{name} no longer calls app_done_names"
+        call = _SCOPED_CALL[name]
+        assert call in _source(name), f"{name} no longer calls {call}"
 
 
 def test_no_detect_calls_the_unscoped_predicate():

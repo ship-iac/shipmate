@@ -84,12 +84,17 @@ def _fake_graphql(
 _NOTICE = "::notice::command failed (1): gh api%0AHTTP 502\n"
 
 
-def _fake_head(head, fails, base="main"):
+#: `_upsert`'s `state` that leaves the key out of the pull request read.
+_NO_STATE = object()
+
+
+def _fake_head(head, fails, base="main", state="open"):
     if fails:
         raise SystemExit("command failed (1): gh api\nHTTP 502\r::add-mask::x\r\n")
-    return json.dumps(
-        {"head": {"sha": head}, "draft": False, "state": "open", "base": {"ref": base}}
-    )
+    pull = {"head": {"sha": head}, "draft": False, "state": state, "base": {"ref": base}}
+    if state is _NO_STATE:
+        del pull["state"]
+    return json.dumps(pull)
 
 
 def _upsert(
@@ -104,13 +109,14 @@ def _upsert(
     head=_HEAD,
     head_fails=False,
     base="main",
+    state="open",
     post_response='{"id": 99, "body": "response", "user": {"login": "shipmate[bot]"}}',
     **graphql,
 ):
     """Run `main` in-process against a fake API; return (exit code, `run` calls). The pull
-    request's head reads as `head` on base branch `base`, or fails with a gh error holding a CR
-    and a command. A POST
-    or PATCH answers `post_response`; `graphql` goes to `_fake_graphql`."""
+    request's head reads as `head` on base branch `base` in `state` (`_NO_STATE` leaves it out),
+    or fails with a gh error holding a CR and a command. A POST or PATCH answers `post_response`;
+    `graphql` goes to `_fake_graphql`."""
     body = tmp_path / "comment.md"
     body.write_text(f"{first_line}\n### shipmate plan\n", encoding="utf-8")
     calls = []
@@ -118,7 +124,7 @@ def _upsert(
     def fake_run(args):
         calls.append(args)
         if args[2].startswith("repos/o/r/pulls/"):
-            return _fake_head(head, head_fails, base)
+            return _fake_head(head, head_fails, base, state)
         if args[2] == "--paginate":
             if list_fails:
                 raise SystemExit("command failed (1): gh api\nHTTP 502")
@@ -273,6 +279,51 @@ def test_a_moved_head_on_a_changed_base_prints_moved(monkeypatch, tmp_path, caps
     )
     assert (code, calls) == (0, [LIST_ARGV, PULLS_ARGV])
     assert capsys.readouterr() == ("moved\n", "")
+
+
+@pytest.mark.parametrize("flag", ["--new", "--update-only"])
+def test_a_closed_pull_request_prints_closed_and_writes_nothing(
+    monkeypatch, tmp_path, capsys, flag
+):
+    """The head matches and the pull request is closed or merged: no visibility read and no
+    write. Mutation: drop the state compare in `_head_stop` -- `created` or `updated`."""
+    listing = [] if flag == "--new" else [_head(5, SUMMARY)]
+    code, calls = _upsert(
+        monkeypatch, tmp_path, listing, flag, "--head", _HEAD, "--base", "main", state="closed"
+    )
+    assert (code, calls) == (0, [LIST_ARGV, PULLS_ARGV])
+    assert capsys.readouterr() == ("closed\n", "")
+
+
+def test_a_moved_closed_pull_request_prints_moved(monkeypatch, tmp_path, capsys):
+    """The head is compared before the state. Mutation: compare the state before the head --
+    `closed`."""
+    code, calls = _upsert(
+        monkeypatch, tmp_path, [], "--new", "--head", "d" * 40, "--base", "main", state="closed"
+    )
+    assert (code, calls) == (0, [LIST_ARGV, PULLS_ARGV])
+    assert capsys.readouterr() == ("moved\n", "")
+
+
+@pytest.mark.parametrize("state", ["merged", ""])
+def test_an_unexpected_state_prints_closed(monkeypatch, tmp_path, capsys, state):
+    """Only `open` publishes. Mutation: compare `state == "closed"` instead of `!= "open"` --
+    `created`."""
+    code, calls = _upsert(
+        monkeypatch, tmp_path, [], "--new", "--head", _HEAD, "--base", "main", state=state
+    )
+    assert (code, calls) == (0, [LIST_ARGV, PULLS_ARGV])
+    assert capsys.readouterr() == ("closed\n", "")
+
+
+def test_a_pull_request_with_no_state_prints_head_failed(monkeypatch, tmp_path, capsys):
+    """A read with no state is a failed read. Mutation: catch the raise in `_head_stop` and read
+    the state as `open` -- `created`."""
+    code, calls = _upsert(
+        monkeypatch, tmp_path, [], "--new", "--head", _HEAD, "--base", "main", state=_NO_STATE
+    )
+    assert (code, calls) == (0, [LIST_ARGV, PULLS_ARGV])
+    assert capsys.readouterr().out == "head-failed\n"
 
 
 def test_a_failed_head_read_with_a_base_prints_head_failed(monkeypatch, tmp_path, capsys, sleeps):
@@ -1151,6 +1202,44 @@ def test_summary_writes_nothing_on_a_retargeted_pull_request(tmp_path, mode):
         [_LIST, _PULLS],
     )
     assert (tmp_path / "github_output").read_text(encoding="utf-8") == "result=retargeted\n"
+
+
+_CLOSED = (
+    "::notice::pull request #7 is no longer open; this run writes no comment, apply check or "
+    "gate on it\n"
+)
+_CLOSED_HOLD_STAYS = (
+    "::notice::pull request #7 is no longer open; this run writes no comment or apply check on "
+    "it, and its publish hold stays there\n"
+)
+
+
+@bash_only
+@pytest.mark.parametrize(
+    ("mode", "held", "stdout"),
+    [
+        pytest.param("held", "", _CLOSED, id="held"),
+        pytest.param("post", "", _CLOSED, id="post"),
+        pytest.param("nothing-changed", "", _CLOSED, id="nothing-changed"),
+        pytest.param("held", "true", _CLOSED_HOLD_STAYS, id="held-with-publish-hold"),
+        pytest.param("post", "true", _CLOSED_HOLD_STAYS, id="post-with-publish-hold"),
+    ],
+)
+def test_summary_writes_nothing_on_a_closed_pull_request(tmp_path, mode, held, stdout):
+    """`result=closed` skips `Create apply checks` and `Create/refresh gate`; a publish hold this
+    run wrote stays, and the notice says so. Mutations: drop the `closed` branch from the held
+    path -- the degraded warning; from the main path -- no notice; print the unheld text under
+    `HELD=true` -- the publish-hold rows red."""
+    proc, calls = _run_summary(
+        tmp_path, mode, warned="true", env={"FAKE_STATE": "closed", "HELD": held}
+    )
+    assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
+        0,
+        stdout,
+        "",
+        [_LIST, _PULLS],
+    )
+    assert (tmp_path / "github_output").read_text(encoding="utf-8") == "result=closed\n"
 
 
 #: upsert-comment's one-line stderr for a failed head read; the stub prints no gh stderr.

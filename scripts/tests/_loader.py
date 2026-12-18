@@ -54,6 +54,7 @@ _APP_KEY_AND_ENCRYPTION_KEY = {
     "SHIPMATE_ENCRYPTION_KEY": "${{ secrets.SHIPMATE_ENCRYPTION_KEY }}",
 }
 _APP_KEY_ENCRYPTION_KEY_AND_SECRETS = {**_APP_KEY_AND_ENCRYPTION_KEY, **_CONSUMER_SECRETS}
+_APP_KEY_AND_SECRETS = {**_APP_KEY, **_CONSUMER_SECRETS}
 
 #: The whole `secrets:` block every caller of an engine reusable workflow must write, keyed by
 #: callee file name. Hand-written, never derived from the callee's own declarations: a guard that
@@ -74,7 +75,9 @@ ENGINE_CALL_SECRETS = {
     "comment-ops.yml": _APP_KEY,
     "apply.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "apply-run.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
-    "deploy.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
+    # Runs no cell: `warm` takes the consumer envelope and initializes no backend, so no
+    # encryption key.
+    "deploy.yml": _APP_KEY_AND_SECRETS,
     "waves.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "lane.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "stage.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
@@ -398,8 +401,9 @@ def fail_script(bin_dir, name, rc, stderr="", *, subcommand=None, stdout=""):
 #: per argument and ``--`` after each call, answers a ``--paginate`` listing with
 #: ``$FAKE_LISTING``, ``$FAKE_LIST_STDERR`` on stderr and exit ``$FAKE_LIST_RC``, a
 #: ``repos/<o>/<r>/pulls/<n>`` read carrying only ``API_VERSION_ARGS`` with pull JSON of head
-#: ``$FAKE_HEAD``, base ``$FAKE_BASE`` (``main`` when unset), open and not a draft,
-#: and exit ``$FAKE_HEAD_RC``, a ``graphql`` query with every ``ids[]=`` node not minimized, a
+#: ``$FAKE_HEAD``, base ``$FAKE_BASE`` (``main`` when unset), state ``$FAKE_STATE`` (``open``
+#: when unset), not a draft, and exit ``$FAKE_HEAD_RC``, a ``graphql`` query with every
+#: ``ids[]=`` node not minimized, a
 #: ``graphql`` mutation with a minimized comment, and any other call with JSON authored by
 #: ``shipmate[bot]`` and ``$FAKE_WRITE_RC``, after printing ``$FAKE_WRITE_STDERR`` (empty when
 #: unset) to stderr.
@@ -415,8 +419,8 @@ if [ "$#" = 4 ] && [[ "$2" =~ ^repos/[^/]+/[^/]+/pulls/[0-9]+$ ]] \\
   && [ "$3 $4" = """
     + shlex.quote(" ".join(API_VERSION_ARGS))
     + """ ]; then
-  printf '{"head": {"sha": "%s"}, "draft": false, "state": "open", "base": {"ref": "%s"}}\\n' \\
-    "${FAKE_HEAD:-}" "${FAKE_BASE:-main}"
+  printf '{"head": {"sha": "%s"}, "draft": false, "state": "%s", "base": {"ref": "%s"}}\\n' \\
+    "${FAKE_HEAD:-}" "${FAKE_STATE:-open}" "${FAKE_BASE:-main}"
   exit "${FAKE_HEAD_RC:-0}"
 fi
 if [ "$2" = graphql ] && [[ "$4" == query=mutation* ]]; then
