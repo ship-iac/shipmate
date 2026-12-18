@@ -1406,8 +1406,10 @@ reads `<owner>/<repo>#<n>`.
 - Effect: The run reads `<sha>` as a push to `<branch>`: it maps no pull
   request, reads no apply check, releases no cell lock and replies nowhere. A
   push that changed a managed stack refuses with ``post-merge refused: push
-  <sha> changed <stack> / <env>, ... with no pull request, so nothing was
-  planned or applied for it; open a pull request that changes these stacks.``;
+  <sha> changed <stack> / <env>, ..., and no pull request that merged it was
+  found (the warning above names the lookup). Re-run this post-merge run to
+  retry the lookup; if it again finds none, nothing was planned or applied for
+  this push: open a pull request that changes these stacks.``;
   one that changed none is green.
 - Remedy: For a merge commit, re-run the post-merge run once `gh api
   repos/<owner>/<repo>/commits/<sha>/pulls` lists the pull request. If it never

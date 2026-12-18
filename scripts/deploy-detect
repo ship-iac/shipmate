@@ -398,8 +398,10 @@ def refuse_push(merge_sha, cells):
         return
     names = ", ".join(sorted(map(_name, cells)))
     raise SystemExit(
-        f"::error::post-merge refused: push {merge_sha} changed {names} with no pull request, so "
-        "nothing was planned or applied for it; open a pull request that changes these stacks."
+        f"::error::post-merge refused: push {merge_sha} changed {names}, and no pull request that "
+        "merged it was found (the warning above names the lookup). Re-run this post-merge run to "
+        "retry the lookup; if it again finds none, nothing was planned or applied for this push: "
+        "open a pull request that changes these stacks."
     )
 
 

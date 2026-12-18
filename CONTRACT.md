@@ -369,7 +369,7 @@ each of their environments once, in backticks.
 
 A push that merged no pull request reads no apply check. When it changed a
 managed stack it refuses with
-``post-merge refused: push <sha> changed <cells> with no pull request, so nothing was planned or applied for it; open a pull request that changes these stacks.``;
+``post-merge refused: push <sha> changed <cells>, and no pull request that merged it was found (the warning above names the lookup). Re-run this post-merge run to retry the lookup; if it again finds none, nothing was planned or applied for this push: open a pull request that changes these stacks.``;
 otherwise it succeeds.
 
 On every attempt whose `detect` fails after it mapped the merge to its pull

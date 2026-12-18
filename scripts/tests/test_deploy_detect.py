@@ -906,8 +906,10 @@ def test_main_refuses_a_malformed_merged_head_before_any_api_read(tmp_path, monk
 _NO_PULL = {f"repos/acme/iac/commits/{HEAD}/pulls": "[]", "base=main": EMPTY}
 #: `refuse_push`'s refusal of `stacks/app / dev-eu` changed by push `HEAD`, hand-written.
 _PUSH_REFUSAL = (
-    f"::error::post-merge refused: push {HEAD} changed stacks/app / dev-eu with no pull request, "
-    "so nothing was planned or applied for it; open a pull request that changes these stacks."
+    f"::error::post-merge refused: push {HEAD} changed stacks/app / dev-eu, and no pull request "
+    "that merged it was found (the warning above names the lookup). Re-run this post-merge run "
+    "to retry the lookup; if it again finds none, nothing was planned or applied for this push: "
+    "open a pull request that changes these stacks."
 )
 
 
