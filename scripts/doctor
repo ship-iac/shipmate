@@ -223,7 +223,7 @@ def _branch_rules(ctx):
     except SystemExit as e:
         if no_rulesets_on_plan(e):
             return _NO_RULESETS
-        if fresh and hasattr(e, "body"):
+        if fresh and getattr(e, "body", ""):
             ec.log_failure(SystemExit(e.body), "rules read body")
         raise
 
