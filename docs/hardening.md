@@ -194,8 +194,8 @@ row 6 — the one row that is unforgeable at apply time.
 **What is left when row 6 is unavailable.** On Pro or Team, it is a coherent
 posture rather than a broken one:
 
-- production's entry in `.github/shipmate-config.yml` without `review: false`, so no
-  apply reaches it without an approving review on the pull request;
+- production's entry in `.github/shipmate-config.yml` without `review: false`, so an
+  apply to it needs the approving review the ruleset (row 4) asks for;
 - production's entry holding `apply_mode: targeted`, so a bare `shipmate apply`
   skips it and only the targeted `shipmate apply <env>` reaches it; it decides
   which command reaches the environment, never who may run it. The merge starts
@@ -204,9 +204,9 @@ posture rather than a broken one:
   merge");
 - row 17's deployment branch policy naming the default branch on every
   `<env>-apply`;
-- rows 7–9's read/write credential split, which with a required code-owner
-  review (rows 3–5) are then the only App-unforgeable controls on this page
-  still standing.
+- rows 7–9's read/write credential split. It and a required code-owner review
+  (rows 3–5) are then the only App-unforgeable controls on this page still
+  standing.
 
 Read that list for what it does not contain: no apply-time human approval at
 all. Write access decides whose `shipmate apply` runs, and `review` requires the
