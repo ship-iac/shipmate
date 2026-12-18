@@ -999,7 +999,7 @@ included, because it compares the policy names against the default branch alone.
 The documented file's `shipmate` job passes three secrets by name to `entry.yml`,
 whose jobs pass on `SHIPMATE_APP_PRIVATE_KEY`, `SHIPMATE_ENCRYPTION_KEY` wherever the callee
 writes or reads an encrypted plan artifact or encrypted local state (its `plan`,
-`apply` and `auto` jobs; `deploy` passes no `SHIPMATE_ENCRYPTION_KEY`, `unlock` neither engine secret), and
+`apply` and `auto` jobs; `post-merge` passes no `SHIPMATE_ENCRYPTION_KEY`, `unlock` neither engine secret), and
 `SHIPMATE_SECRETS` on every job whose callee runs a cell. Each drift file is a
 workflow of its own: its `drift` job passes the three secrets to `drift.yml`
 itself. Nothing
@@ -1222,7 +1222,7 @@ that `runs_on`. Everything the guards
 decide on — the head SHA, the head repository, the draft flag — is then derived
 from that number by `actions/pr-facts`, which asks the API for the pull request.
 That derivation is deliberate: the fork refusal keys on the head repository, so
-a caller holding `actions: write` — comment-ops and the merge deploy's re-plan of
+a caller holding `actions: write` — comment-ops and the post-merge run's re-plan of
 open pull requests mint an App token to dispatch,
 and any workflow file may grant itself that scope — must not be able to *state*
 one. A number
@@ -1439,7 +1439,7 @@ The engine's own fork handling does not change: a fork's pull request starts `fa
   unverified release file. `actions/cache` restores an entry with `tar -P`,
   though, so a crafted tool or provider entry can write files outside its cache
   directory, which nothing verifies. Only jobs running the default branch's
-  merged code write tool and provider entries (a merge deploy's `detect` and
+  merged code write tool and provider entries (a post-merge run's `detect` and
   `warm` jobs and drift cells), so a crafted entry takes a merge or write
   access to the default branch.
   `setup` replaces a restored release directory or file that is a symlink,

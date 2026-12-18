@@ -876,7 +876,7 @@ The fix in every case is the same: write the top-level settings at column 1.
 **Three settings refuse nothing when they are absent.** `needs`, `apply_mode`
 and `max_parallel` are optional and take tolerant defaults — no ordering, no
 exclusions, and at most 10 cell jobs at once per plan and drift sweep, and 10
-`warm` legs per merge deploy. A file
+`warm` legs per post-merge run. A file
 that sets `apply_mode: targeted` on no entry is structurally valid, and a bare
 `shipmate apply` then applies every environment, production included. Nothing
 warns. `shipmate doctor` echoes all three on every report for exactly this reason,
@@ -1078,7 +1078,7 @@ targets something other than a commit. Every read of its environment's locks
 refuses with ``the cell lock ref <ref> targets a <type>, not a commit; someone
 with write access must delete it: git push origin :<ref>``: applies to that
 environment, `shipmate unlock <env> --evict` there, every pull request's
-`release` job and every merge deploy's lock release fail (both read every
+`release` job and every post-merge run's lock release fail (both read every
 environment's locks), and a plan with a cell in that environment marks no
 locked cell at all. `--evict` cannot delete it. Run the command the error names from a clone, with write access.
 
@@ -1118,9 +1118,9 @@ Acquisition). The refusal ends ``this is an engine defect, so this stage does no
 Report it with the log of this run's failed `entry`.``: the engine's own jobs
 write the handoff, so commenting `shipmate apply` again repeats the refusal.
 
-### The deploy's `summary` failed releasing cell locks
+### The post-merge run's `summary` failed releasing cell locks
 
-The merge deploy's `summary` job fails at `Release the merged pull request's cell
+The post-merge run's `summary` job fails at `Release the merged pull request's cell
 locks`, with `could not release <n> cell lock(s): <reason>` followed by
 `<ref> of <cell> at <sha> was not released` for each lock left, that line ending
 `: <reason>` when its reason differs from the first, or with a failed App token
@@ -1167,13 +1167,13 @@ merged or closed.
   `... holds a row that is not the shipmate App's or has no valid id, name, status or
   conclusion`) fails before any delete and keeps every lock; so does one that
   cannot read the pull request's state. A listing that runs past 50 pages refuses
-  every re-run: release the locks with `--evict` as in [The deploy's `summary`
-  failed releasing cell locks](#the-deploys-summary-failed-releasing-cell-locks).
+  every re-run: release the locks with `--evict` as in [The post-merge run's `summary`
+  failed releasing cell locks](#the-post-merge-runs-summary-failed-releasing-cell-locks).
   A job stopped at its timeout is §A lock job timed out.
 - **#<n>'s close started no run.** The file's `pull_request_target` types lack
   `closed`; `shipmate doctor` warns that the `pull_request_target` types are not the
   published ones. A merge
-  is still released by the merge deploy's `summary` when the deploy mapped the
+  is still released by the post-merge run's `summary` when that run mapped the
   merge to its pull request; a close without merge is not.
 - **#<n> merged and the cell's apply check is still pending on its head.** The
   lock stays: the post-merge run applies nothing. Release it through
@@ -1189,7 +1189,7 @@ merged or closed.
   without merging.** Its `shipmate.yml` run ended `startup_failure` with no job,
   because no repository Actions event policy allows `pull_request_target`
   (§A public repository's pull request gets no plan, comment or gate status). A
-  merge is still released by the merge deploy's `summary` when the deploy
+  merge is still released by the post-merge run's `summary` when that run
   mapped the merge to its pull request; a close without merge is not. Run
   `scripts/onboard`, which creates the policy when its reads are conclusive, no
   policy matching `shipmate.yml` exists yet, the name is free and the default
@@ -1241,11 +1241,11 @@ archive download gets no retry. A call with no time left is not started:
 
 A job that writes cell locks stops at its `timeout-minutes`: the `lock` job,
 an acquiring stage `entry`, the `release` job and the comment-ops `ops` job
-at 30 minutes. The merge deploy's `summary` sets `timeout-minutes: 15`, which
+at 30 minutes. The post-merge run's `summary` sets `timeout-minutes: 15`, which
 states its `ubuntu-slim` runner's own 15-minute cap explicitly. The running step
 ends `cancelled`; a later step runs only when its `if:` uses `always()` or
 `cancelled()`, and one under `!cancelled()` or `failure()` skips. No later step
-of these jobs uses `always()` or `cancelled()`: the deploy's `Release the merged
+of these jobs uses `always()` or `cancelled()`: the post-merge run's `Release the merged
 pull request's cell locks` (`!cancelled()`) and the comment-ops evict replies
 (`!cancelled()`, `failure()`) do not run. Locks the job created stay held. What
 each stop leaves:
@@ -1505,7 +1505,7 @@ request's locks on cells whose apply check there is still pending (not done),
 so a listed cell with no apply check keeps no lock. A release whose check
 listing fails sends no delete and fails `summary`; a delete it cannot confirm
 fails `summary` too; a re-run reconciles the refs that remain
-([The deploy's `summary` failed releasing cell locks](#the-deploys-summary-failed-releasing-cell-locks)).
+([The post-merge run's `summary` failed releasing cell locks](#the-post-merge-runs-summary-failed-releasing-cell-locks)).
 
 1. Open a pull request from the default branch that changes every listed stack
    (any edit `terramate list --changed` marks, such as a comment line).
@@ -2031,7 +2031,7 @@ job's log.
 |---|---|
 | "<tool> is not installed on the runner." | The runner lacks `curl`, `openssl`, `base64` or `sha256sum`, which every verify and install step checks, or `gpg` or `gpgconf`, which the OpenTofu step also checks. Install it on the runner image. |
 | "curl exited 2 on an option it does not know; shipmate needs curl 7.71 or later (CONTRACT.md §Runner prerequisites)." | The runner's curl is older than 7.71 and rejects `--retry-all-errors`. A re-run cannot help: upgrade curl on the runner image. |
-| "<base>/<file> answered HTTP <code> from <answering-url> (curl exit <rc>)." | `404`: no release of that version exists; check `tools` in `.github/shipmate-config.yml` on the default branch. Plan `detect` refuses such a version in the pull request that sets it, so here that pull request merged despite the refusal, or upstream removed the release. For Terramate, every job fails, the plan of the pull request that fixes `tools` included, so that pull request cannot pass the gate either: disable the gate rule until it merges, or merge it through a bypass actor. For OpenTofu, only the cells and a merge deploy's `warm` job fail, because `detect` installs no OpenTofu: a pull request that plans cells fails, and the pull request that fixes `tools` and changes no stack passes. `warm` runs on every merge deploy whose `detect` passes (a refused `detect` runs no `warm`): one leg per distinct lock naming a provider that a managed stack (an `env/*` tag, no `shipmate/local`) commits, else one tools-only leg; a `no provider cache warm-up` warning in `detect` means the list of locks fell back to that tools-only leg. The deploy run waits for it, but no job, the gate, the cells or the lock release read it, and its failure shows on that job only. Any other `<code>` is the failed download's own status, `000` meaning no response arrived: re-run the failed job. |
+| "<base>/<file> answered HTTP <code> from <answering-url> (curl exit <rc>)." | `404`: no release of that version exists; check `tools` in `.github/shipmate-config.yml` on the default branch. Plan `detect` refuses such a version in the pull request that sets it, so here that pull request merged despite the refusal, or upstream removed the release. For Terramate, every job fails, the plan of the pull request that fixes `tools` included, so that pull request cannot pass the gate either: disable the gate rule until it merges, or merge it through a bypass actor. For OpenTofu, only the cells and a post-merge run's `warm` job fail, because `detect` installs no OpenTofu: a pull request that plans cells fails, and the pull request that fixes `tools` and changes no stack passes. `warm` runs on every post-merge run whose `detect` passes (a refused `detect` runs no `warm`): one leg per distinct lock naming a provider that a managed stack (an `env/*` tag, no `shipmate/local`) commits, else one tools-only leg; a `no provider cache warm-up` warning in `detect` means the list of locks fell back to that tools-only leg. The post-merge run waits for it, but no job, the gate, the cells or the lock release read it, and its failure shows on that job only. Any other `<code>` is the failed download's own status, `000` meaning no response arrived: re-run the failed job. |
 | "<base>/checksums.txt.sig is not base64." | The signature download is not a signature, such as an HTML page a proxy or rate limit served with HTTP 200. Re-run the failed job. |
 | "the signature on checksums.txt did not verify against the committed Terramate key (openssl exit <rc>)." | The checksum file is not the one Terramate signed, or a key other than the committed one signed it. |
 | "mktemp could not create a gpg keyring directory." | The runner could not create a temporary directory. Re-run the failed job. |
@@ -2145,7 +2145,7 @@ the warning names the first of them. The entry is corrupt, stale or was altered
 
 1. Run the `gh cache delete` command the warning prints. The key starts
    `shipmate-tools-v2-`.
-2. Re-run the job only if it failed. The next merge deploy or drift run saves
+2. Re-run the job only if it failed. The next post-merge run or drift run saves
    a fresh entry.
 
 ### `Failed to install provider`: `existing cached package ... does not match the content of the downloaded package`
@@ -2169,11 +2169,11 @@ the cause: the backend, credentials or the configuration.
    It starts `tofu-providers-v2-`.
 2. Delete the entry: `gh cache delete <key> --repo <owner>/<repo>`.
 3. Re-run the failed jobs. The cells download their providers, and the next
-   drift cell or merge deploy `warm` leg saves a fresh entry.
+   drift cell or post-merge run `warm` leg saves a fresh entry.
 
 ### `Provider cache entry not saved`
 
-A merge deploy's `warm` leg saved the provider cache entry it names, and two
+A post-merge run's `warm` leg saved the provider cache entry it names, and two
 exact-key lookups after the save found none. The run and the gate are
 unaffected; cells whose lock the entry serves download their providers
 until an entry exists ([`../CONTRACT.md`](../CONTRACT.md) §Terramate
@@ -2184,7 +2184,7 @@ safeguards, "Lock files and the provider cache").
 2. Check whether the entry exists now: `gh cache list --key <key> --repo
    <owner>/<repo>`. A lookup can miss an entry saved moments before; if it is
    listed, nothing more is needed.
-3. Otherwise re-run the `warm` leg, or wait for the next merge deploy, whose
+3. Otherwise re-run the `warm` leg, or wait for the next post-merge run, whose
    `warm` saves the entry.
 
 ### `detect failed: <n> file(s) not formatted`, or `<n> generated file(s) stale`
@@ -2850,23 +2850,23 @@ When the first recurs, check the App's `actions: write` permission and reconcile
 
 ### A merge did not re-plan an open pull request
 
-After a merge, the deploy's `replan` job dispatches `shipmate plan` for each
+After a merge, the post-merge run's `replan` job dispatches `shipmate plan` for each
 open pull request the push may have put behind (`CONTRACT.md` §Plan comment,
 Re-plan after a merge). It is display-only: nothing it skips or fails holds a
-gate, and its failure leaves the deploy run green. Its `Re-plan the open pull
+gate, and its failure leaves the post-merge run green. Its `Re-plan the open pull
 requests this push may put behind` step logs why a pull request got no plan:
 
 | Line | Cause |
 | --- | --- |
 | `pull request #<n> was not re-planned: its <verb> run <id> is live, and a plan now would republish the apply checks it applies from` | That pull request was applying. A plan now would replace the checks the run completes. |
 | `the live shipmate.yml run listing is incomplete, so no open pull request was re-planned after this push` | A page of the live run listing failed, or an App run's title does not parse, so a live apply could not be ruled out. |
-| `deploy detect did not report the changed stacks, so no open pull request was re-planned after this push` | `detect` failed or refused before it read the changed stacks, or its `git diff` failed (`the push's changed paths could not be read` in its log). |
+| `post-merge detect did not report the changed stacks, so no open pull request was re-planned after this push` | `detect` failed or refused before it read the changed stacks, or its `git diff` failed (`the push's changed paths could not be read` in its log). |
 | `the App id or slug is empty, so no open pull request was re-planned after this push` | `SHIPMATE_APP_ID` is unset, or the token mint returned no slug. |
 | `the re-plan token mint failed, so no open pull request was re-planned after this push` | The App mint (`actions: write`, `pull-requests: read`, `checks: read`) failed; see the mint step's error. |
 | `could not select the open pull requests to re-plan, so none was re-planned after this push` | The open pull requests could not be listed; the line above it names the failure. |
 | `pull request #<n> was not re-planned: <failure>` | Its head's check runs could not be read. |
 | `the plan dispatch for pull request #<n> failed; comment shipmate plan on it to check it against the base` | The dispatch failed with no run started. |
-| `not re-planned: the re-plan budget of 10 minutes is spent; comment shipmate plan on #<n>, ...` | 10 minutes passed since the dispatch step started (after the token mint), selection included, so no further dispatch began; the named pull requests were not reached. The budget shortens the run's hold on `entry.yml`'s `deploy-main` concurrency group. It bounds when a dispatch may begin, not the hold: the job's 15-minute timeout caps its runtime once it starts, and time queued for a runner is not counted. |
+| `not re-planned: the re-plan budget of 10 minutes is spent; comment shipmate plan on #<n>, ...` | 10 minutes passed since the dispatch step started (after the token mint), selection included, so no further dispatch began; the named pull requests were not reached. The budget shortens the run's hold on `entry.yml`'s `post-merge-main` concurrency group. It bounds when a dispatch may begin, not the hold: the job's 15-minute timeout caps its runtime once it starts, and time queued for a runner is not counted. |
 | `the plan dispatch for pull request #<n> answered with an error, so a plan may have started; check the Actions tab` | The dispatch failed with a server or network error, or did not answer in time. Look for a run titled `shipmate · plan pr=<n>` before commenting. |
 
 A draft, a pull request with no App apply check, and one whose checks name no
@@ -2881,7 +2881,7 @@ after the listing, or changes status between its queries, can get a plan
 dispatched into it; that apply leaves the new plan's apply checks pending, so
 the gate stays pending until the pull request applies again.
 
-A failed `replan` job stays off the deploy run's conclusion, as a failed `warm`
+A failed `replan` job stays off the post-merge run's conclusion, as a failed `warm`
 job does. Its 15-minute timeout caps its runtime once it starts; queued time is
 not counted. When it stops the job, the pull requests it had not reached get no
 plan and no warning. Comment `shipmate plan` on any open pull request the merge
@@ -3406,9 +3406,9 @@ private or internal repository is unaffected.
 
 The `release` run of a closed pull request is blocked the same way, so a pull
 request closed without merging keeps its cell locks (§A cell stays locked after
-its pull request closed). A merged one's locks are still released by the merge
-deploy's `summary` when the deploy mapped the merge to its pull request: the
-deploy runs on `push`, which the block does not touch. A drift sweep is
+its pull request closed). A merged one's locks are still released by the
+post-merge run's `summary` when that run mapped the merge to its pull request: the
+post-merge run starts on `push`, which the block does not touch. A drift sweep is
 unaffected: it runs on `schedule` and `workflow_dispatch`.
 
 Run `scripts/onboard --app-id <id>`: it creates the policy only after conclusive
@@ -3825,7 +3825,7 @@ Nothing was dispatched. As for a plan, push the branch to this repository
 All twenty-two jobs that bind `shipmate-engine` fail before any step runs: `plan.yml`
 `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome`, `comment-ops.yml` `ops`, `apply.yml` `queue` and `outcome`,
 `apply-run.yml` `review`, `waiters`, `lock` and `summary`, `stage.yml` `entry`
-and `complete`, `cell.yml` `save`, `deploy.yml` `summary` and `replan`,
+and `complete`, `cell.yml` `save`, `post-merge.yml` `summary` and `replan`,
 `drift.yml` `issues` and `release.yml` `release`. No `shipmate / gate` status,
 plan, doctor or apply comment, or comment reply is written, and no cell lock is released.
 
@@ -4001,7 +4001,7 @@ The line before it names the cause:
 - `<listing> runs past 50 pages`: 5,000 or more App check runs on the head.
   Re-running refuses again on the same head: while the pull request is open,
   push a commit, so a new head is planned with its own checks. On a merged
-  head, see [A snapshot or deploy `detect` refused the check-run listing](#a-snapshot-or-deploy-detect-refused-the-check-run-listing).
+  head, see [A snapshot or post-merge `detect` refused the check-run listing](#a-snapshot-or-post-merge-detect-refused-the-check-run-listing).
 
 A listing whose rows all arrived can still refuse, with `the check-run listing
 on <sha> holds a row that is not the shipmate App's or has no valid id, name, status or
@@ -4015,7 +4015,7 @@ A refresh with a `SHIPMATE_APP_ID` that is not a decimal id prints only
 docs/github-app.md` and lists nothing. Set the variable to the App's id
 ([`github-app.md`](github-app.md)), then re-run the job.
 
-### A snapshot or deploy `detect` refused the check-run listing
+### A snapshot or post-merge `detect` refused the check-run listing
 
 The post-merge run's `detect`, and the snapshot step of `lock`, of a stage's
 `entry` and of its `complete`, read the head's App check runs and refuse the

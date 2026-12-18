@@ -338,7 +338,7 @@ Four kinds of engine job, `entry.yml`'s `plan`, `release` and `comment` and each
 drift file's `drift`, need `<env>-plan`, `shipmate-engine` and the App key and
 nothing else (`release` needs no `<env>-plan`). `release` runs when a pull
 request closes, merged or not, and releases the cell locks its applies took.
-`deploy` runs from the start too: on every push to the default branch it applies
+`post-merge` runs from the start too: on every push to the default branch it applies
 nothing and refuses when the merge left a cell unapplied, then dispatches `shipmate plan`
 for each open pull request the push may have put behind. The other three,
 `apply`, `auto` and `unlock`, need the environments and secrets of
@@ -567,7 +567,7 @@ a state lock reads no plan artifact and mints no App token, so it declares neith
 engine secret, and mapping a secret the callee does not declare is a load-time
 rejection with no job and no log, so `entry.yml` passes it that one secret.
 
-The `deploy` job, on push to the default branch, applies nothing: it refuses
+The `post-merge` job, on push to the default branch, applies nothing: it refuses
 when the merge left a cell unapplied, and succeeds when everything was applied
 before the merge.
 
@@ -736,11 +736,11 @@ Properties that fall out of the existing gate semantics:
   was made without main's change
   ([`branch-protection.md`](branch-protection.md)). Update the branch from the
   base and push before commenting `shipmate apply`.
-- **The post-merge deploy still runs.** GitHub performs the auto-merge as the
+- **The post-merge run still runs.** GitHub performs the auto-merge as the
   user who armed it (not `GITHUB_TOKEN`), so the resulting push event triggers
-  the `deploy` job normally — which applies nothing and succeeds when
+  the `post-merge` job normally — which applies nothing and succeeds when
   everything was applied before the merge.
-- **Any merge method works.** Squash merges are fine: `deploy-detect` maps the
+- **Any merge method works.** Squash merges are fine: `post-merge-detect` maps the
   merge commit back to the PR head SHA through GitHub's API, not the commit
   graph. It reads the commit→PR association (`commits/<sha>/pulls`) for
   candidates and takes the merged one whose merge commit (GraphQL

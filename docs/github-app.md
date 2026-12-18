@@ -340,7 +340,7 @@ every plan run writing apply checks or a `shipmate / gate` status. An App or
 installation without `contents: write` still runs plans, but every mint that
 writes a cell lock fails: every `shipmate apply` refuses at its `lock` job, or on
 a one-lane run at its first stage's `entry`, and
-the `release` job, the deploy's lock release and `shipmate unlock <env> --evict`
+the `release` job, the post-merge run's lock release and `shipmate unlock <env> --evict`
 fail. `--evict`'s mint also requests `actions: read`, to list the lock holders'
 live runs; the manifest's `actions: write` covers it.
 
@@ -405,7 +405,7 @@ actual work here:
   It reads the key from this environment, which resolves in the *calling*
   repository, so the caller passes the secret by name and holds nothing itself
   (that is also what makes a consumer in another organization work). The apply and
-  deploy paths reach the key the same way: a `workflow_dispatch` on the default
+  post-merge paths reach the key the same way: a `workflow_dispatch` on the default
   branch, which comment-ops sends and any workflow's own `GITHUB_TOKEN` can also
   send, or `push` to the default branch. Either way the run executes only the
   default branch's workflow code, and `apply-run.yml`'s `review` job binds an apply
