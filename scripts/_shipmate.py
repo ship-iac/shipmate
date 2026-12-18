@@ -494,7 +494,11 @@ def _log_whole(errors, reason, own):
     cut = len(reason) > REASON_CAP
     # The runner cuts an annotation's decoded message at 4,096 UTF-16 units, and parses `##[`
     # anywhere in a plain line; the prefix keeps `::` inert, and `# #[` breaks `##[`.
-    units = (len("\n".join(e).rstrip("\n").encode("utf-16-le")) // 2 for e in errors)
+    # Measures the message as `print_annotated` joins it; keep the two joins byte-identical. A
+    # lone surrogate counts one unit instead of raising before the annotations print.
+    units = (
+        len("\n".join(e).rstrip("\n").encode("utf-16-le", "surrogatepass")) // 2 for e in errors
+    )
     if cut or max(units) > 4096:
         for text in ([reason] if own and cut else []) + list(map(refusal_text, errors)):
             sys.stderr.write(f"whole refusal: {text.replace('##[', '# #[')}\n")

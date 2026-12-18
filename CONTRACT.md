@@ -1688,9 +1688,9 @@ run whose title does not parse, since it may be the holder's. A listed run
 whose status is not `completed` counts as live; `workflow_dispatch` runs are
 read with one listing per live status (`requested`, `pending`, `queued`,
 `waiting`, `in_progress`). A listing that fails or answers malformed, or a runs
-listing past ten pages, refuses too. The refusal collects every line found under ``no cell
+listing past ten pages, refuses too. The refusal collects every cause found under ``no cell
 lock in <env> was released: a holder's run may still apply, or the check could
-not tell. Wait for each run below to end, then comment again.``, one per cause:
+not tell. Wait for each run below to end, then comment again.``:
 ``#<h> has a live `<verb>` run: <url>``, `a live run whose title is not a
 shipmate title may be a holder's: <url>` or
 `could not list the live runs of shipmate.yml`, fenced in the `🔴 failed:` reply above, joined by spaces. Past 4,000 characters the reply keeps the

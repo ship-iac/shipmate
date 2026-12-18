@@ -1409,6 +1409,14 @@ def test_a_later_annotation_past_the_runners_cut_logs_every_annotation_whole(
     )
 
 
+def test_a_lone_surrogate_in_a_later_annotation_is_measured_not_raised_on(capsys):
+    """A lone surrogate counts as one UTF-16 unit, so measuring it raises nothing before the
+    annotations print, and a short message logs no `whole refusal:` line. Mutation: drop
+    `surrogatepass` -- red."""
+    _shipmate._log_whole([["short"], ["\ud800"]], "short", False)
+    assert capsys.readouterr().err == ""
+
+
 def test_a_refusal_attribute_does_not_replace_the_cut_annotation_in_the_log(
     monkeypatch, tmp_path, capsys
 ):

@@ -477,7 +477,7 @@ step `Acquire the cell locks`); the texts are the same from either. A lock step 
 left a cell lock adds each lock left and the remedy after it.
 A post-merge run's `detect` refusal is also replied on the merged pull request,
 in a fence under `🔴 failed` (cut at 4,000 characters with a line saying so). The
-reply points at the run's log: whenever the reply or the annotation is cut, the
+reply points at the run's log: whenever the reply or any annotation is cut, the
 `detect` step's log holds the whole text, each `##[` broken as `# #[`, on its `whole refusal:` lines. A direct push or an unmapped merge replies nowhere.
 
 ### `Saved plan is stale`, or `does not match the reviewed plan's fingerprint`
