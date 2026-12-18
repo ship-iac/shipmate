@@ -147,7 +147,8 @@ shipmate applies a pull request's changes before it merges:
 
 The merge starts no apply. Where the GitHub plan offers rulesets, a strict
 ruleset that requires `shipmate / gate` holds every merge it applies to until
-the gate is `success` on the latest commit; a bypass actor's merge is not held
+the branch is up to date and the gate is `success` on its head; a bypass
+actor's merge is not held
 ([`branch-protection.md`](branch-protection.md)). A private repository on GitHub
 Free has no rulesets and runs without merge enforcement
 ([`hardening.md`](hardening.md) §Plan prerequisites).
