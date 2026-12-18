@@ -4,8 +4,12 @@ This page is the settings shipmate needs to enforce apply-before-merge.
 `docs/hardening.md` is its companion: who can make the engine act at all, and
 the settings that bound that.
 
-shipmate does no gating in workflow logic. The apply-before-merge guarantee
-is enforced entirely by GitHub branch protection requiring one aggregate check:
+shipmate does no gating in workflow logic. Where the GitHub plan offers
+rulesets (a public repository, or a private one on Pro, Team or Enterprise),
+GitHub branch protection enforces the apply-before-merge guarantee by requiring
+one aggregate check. A private repository on GitHub Free has neither rulesets
+nor branch protection, so nothing enforces it there (§Note: free-tier private
+repos). The settings:
 
 - **Require the status check `shipmate / gate` (verbatim), and only that check.**
   The per-unit `shipmate / plan / <env> / <stack>` (plan) and
@@ -17,21 +21,25 @@ is enforced entirely by GitHub branch protection requiring one aggregate check:
   against the pull request's branch tip, not against a merge commit, so a
   plan can describe a base the branch has not seen. Strict protection makes a
   pull request current with the base before it can merge. It gates merging
-  and nothing else. It does not gate the pre-merge apply path. Plan detect diffs
+  and nothing else. It does not gate the apply path. Plan detect diffs
   from the merge base, so a stale branch plans only the stacks its own commits
   change. A changed stack that main also changed since the branch left it, or
   every changed stack when the merge of main into the branch conflicts, is not
   planned: it is behind, its apply check reads `Behind <base>: update the
-  branch`, the gate stays `pending`, and every pre-merge apply refuses or holds
+  branch`, the gate stays `pending`, and every apply refuses or holds
   it, since its plan was made without main's change. Update the branch from the
   base and push to plan it. The behind check and its `pending` hold need
   `detect` to succeed: after a failed `detect` the gate is `failure`, no behind
   cell gets an apply check, and, when the merge of the base conflicts, the held
   plan comment states the conflict once.
 
+A merge the gate did not hold, by a bypass actor or where no ruleset requires
+the gate, starts no apply; [`concepts.md`](concepts.md) §Apply before merge says
+what it leaves.
+
 `shipmate / gate` is written on the PR head commit by `scripts/gate-status`,
-through `actions/summary` (the plan run) and `actions/gate-refresh` (the
-pre-merge refresh, and `plan.yml`'s `retarget` and `gate-hold`), and resolves to:
+through `actions/summary` (the plan run) and `actions/gate-refresh` (an
+apply's refresh, and `plan.yml`'s `retarget` and `gate-hold`), and resolves to:
 
 | State | gate | Merge |
 |-------|-----------|-------|
@@ -272,7 +280,8 @@ This is a GitHub configuration constraint, not a shipmate one. `actions/summary`
 still emits the correct `shipmate / gate` state in every case — `pending` while
 apply checks are outstanding, `failure` (naming the cell that "has no plan summary") when a plan
 cell fails, and `success` when nothing is left to apply. shipmate's responsibility —
-producing a correct, stable, single required status — holds regardless of plan.
+producing a correct, stable, single status to require where the plan allows it —
+holds regardless of plan.
 The ruleset above enforces it once the repo is public or on a paid plan.
 
 On a free-tier private repo `scripts/onboard` reports `unavailable gate ruleset`,

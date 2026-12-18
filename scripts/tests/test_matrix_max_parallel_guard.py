@@ -85,7 +85,7 @@ _REPLY = (
     "toJSON(needs.detect.outputs.report_artifact), toJSON(inputs.auto)) || '' }}"
 )
 
-#: Each caller's whole `waves` `with:`. The pre-merge apply passes its pull request and its lock
+#: Each caller's whole `waves` `with:`. The apply run passes its pull request and its lock
 #: handoff, and no snapshot: every lane's first stage takes its own.
 EXPECTED_WAVES_WITH = {
     "apply-run.yml": {

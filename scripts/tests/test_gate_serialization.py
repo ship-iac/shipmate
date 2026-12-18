@@ -1,6 +1,6 @@
 """The gate-writing jobs queue per head, and a cancelled plan summary leaves a hold.
 
-Threat model: accidental interleaving of engine jobs on one head -- a pre-merge apply's gate
+Threat model: accidental interleaving of engine jobs on one head -- an apply's gate
 refresh, a same-head re-plan's summary, a summary re-run. Each `summary` job
 runs in the group `shipmate-gate-<head sha>` with `cancel-in-progress: false` and `queue: max`: a
 job-level group in a called workflow is shared across runs and across called workflows, up to 100

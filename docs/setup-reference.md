@@ -199,9 +199,9 @@ writing `false` gives something up. `apply_mode` is the one enum.
 
 | Key (default) | Holds back | Bare `shipmate apply` | `shipmate apply <env>` | Review | Gives up |
 | --- | --- | --- | --- | --- | --- |
-| `review: false` (`true`) | — | On `REVIEW_REQUIRED`, applies it and holds the environments under review | Authorized on `REVIEW_REQUIRED` | Approving review not required; `CHANGES_REQUESTED` still holds or refuses; an unknown or absent decision fails the run. Environment reviewers untouched. At 0 required approving reviews it changes nothing: an environment under review is then held only where a code-owner review is required | The approving review before a pre-merge apply |
+| `review: false` (`true`) | — | On `REVIEW_REQUIRED`, applies it and holds the environments under review | Authorized on `REVIEW_REQUIRED` | Approving review not required; `CHANGES_REQUESTED` still holds or refuses; an unknown or absent decision fails the run. Environment reviewers untouched. At 0 required approving reviews it changes nothing: an environment under review is then held only where a code-owner review is required | The approving review before an apply |
 | `apply_mode: targeted` (`bare`) | The environment from a bare apply | Skips it: its checks and the gate stay pending | — | — | A bare apply does not complete the pull request: the gate stays pending until `shipmate apply <env>` names it |
-| `apply_mode: auto` (`bare`) | — | Applies it | — | Requires `review: false` on the entry. The autoplan applies it with no comment, authorized by the write access of the pusher or of whoever marked the pull request ready. Environment reviewers untouched | The comment before a pre-merge apply |
+| `apply_mode: auto` (`bare`) | — | Applies it | — | Requires `review: false` on the entry. The autoplan applies it with no comment, authorized by the write access of the pusher or of whoever marked the pull request ready. Environment reviewers untouched | The comment before an apply |
 | `split: false` (`true`) | — | Binds the bare `<env>` | Binds the bare `<env>` | Environment reviewers would stall its plans and drift sweeps too | The reviewer gate and the plan/apply OIDC subject split |
 | `needs: [<env>]` (none) | Its applies, until the earlier env-levels complete (bare apply) | Env-levels in order; a failure skips the later levels | One env-level, not ordered by `needs`; `needs` still picks which upstream cells a cell waits on | — | Later levels wait for every earlier one |
 | `after = [...]` (none) | A cell, until its upstream cells apply | Stack waves; a cell after a pending cell not applying in the run waits | Stack waves; a cell after a pending cell of another environment, or after a cell another pull request locks, waits | — | A dependent that reads its upstream's change takes two pull requests: plans do not follow `after` |
@@ -347,8 +347,9 @@ Four kinds of engine job, `entry.yml`'s `plan`, `release` and `comment` and each
 drift file's `drift`, need `<env>-plan`, `shipmate-engine` and the App key and
 nothing else (`release` needs no `<env>-plan`). `release` runs when a pull
 request closes, merged or not, and releases the cell locks its applies took.
-`post-merge` runs from the start too: on every push to the default branch it applies
-nothing and refuses when the merge left a cell unapplied, then dispatches `shipmate plan`
+`post-merge` runs from the start too: on every push to the default branch that
+starts a workflow ([`concepts.md`](concepts.md) §Apply before merge) it applies
+nothing and refuses when the merge left a cell unapplied, then tries to dispatch `shipmate plan`
 for each open pull request the push may have put behind. The other three,
 `apply`, `auto` and `unlock`, need the environments and secrets of
 §Environment setup.
@@ -396,11 +397,12 @@ the gate and plans.
 **The `permissions:` block on the `shipmate` job is not optional.** A called
 workflow's permissions are capped at the `uses:` boundary, so the block has to
 grant every scope any engine job requests, on any event. Grant less and the run
-dies at startup — no job, no log, no annotation and no `shipmate / gate`. That
-is fail-closed, since nothing merges without the gate, but nothing on the run
-page says why. Copy the block whole rather than trimming it. It is the ceiling of
-every event, `pull_request_target` included; each `entry.yml` job narrows its
-own grant to what its callee requests ([`hardening.md`](hardening.md)).
+dies at startup — no job, no log, no annotation and no `shipmate / gate`. Where
+a ruleset requires the gate, that is fail-closed, since nothing then merges
+without it, but nothing on the run page says why. Copy the block whole rather
+than trimming it. It is the ceiling of every event, `pull_request_target`
+included; each `entry.yml` job narrows its own grant to what its callee requests
+([`hardening.md`](hardening.md)).
 
 The top-level `permissions: {}` is a floor, not a grant the job inherits. A
 job-level block replaces the workflow default rather than intersecting it, so
@@ -576,11 +578,18 @@ a state lock reads no plan artifact and mints no App token, so it declares neith
 engine secret, and mapping a secret the callee does not declare is a load-time
 rejection with no job and no log, so `entry.yml` passes it that one secret.
 
-The `post-merge` job, on push to the default branch, applies nothing: it refuses
-when the merge left a cell unapplied. It succeeds only when every changed cell has an apply check and none on
-the merged head is undone when `detect` reads it, its `detect` job refuses nothing else (such as a
-merged configuration that differs from the reviewed head), and its `summary`
-job releases the merged pull request's cell locks.
+The `post-merge` job, on a push to the default branch, applies nothing and writes no gate. When
+`detect` maps the push to a merged pull request, the job succeeds only when:
+
+- every changed cell has an apply check, and none on the merged head is undone when `detect`
+  reads it;
+- its `detect` job refuses nothing else, such as a merged configuration that differs from the
+  reviewed head;
+- its `summary` job releases the merged pull request's cell locks.
+
+When no merged pull request matches the push, it reads no apply check and releases no lock: it
+succeeds when the push changed no managed stack, and otherwise refuses naming the changed cells,
+and a re-run retries the lookup ([`concepts.md`](concepts.md) §Apply before merge).
 
 ## Why the jobs name their secrets
 
@@ -712,18 +721,20 @@ and what masking does and does not cover.
 
 ## Recipe: automerge after apply
 
-Because the merge gate is the single `shipmate / gate` check, GitHub's
+Where a ruleset requires `shipmate / gate`
+([`getting-started.md`](getting-started.md) §Create the gate ruleset), GitHub's
 native auto-merge composes with shipmate for free — no engine configuration,
-no extra workflow. Once auto-merge is armed on a PR, finishing the applies is
-the last green check, so the PR merges itself:
+no extra workflow. Once auto-merge is armed on a PR, GitHub merges it once the
+gate and any other merge requirement are met:
 
 1. **One-time repo setting:** allow auto-merge —
    `gh repo edit <owner>/<repo> --enable-auto-merge` (or Settings → General →
    "Allow auto-merge").
 2. **Per PR:** review and approve, arm auto-merge
    (`gh pr merge <n> --auto --merge`, or the "Enable auto-merge" button), then
-   comment `shipmate apply`. When every environment's applies complete,
-   `shipmate / gate` flips to `success` and GitHub merges the PR.
+   comment `shipmate apply`. GitHub merges the PR once `shipmate / gate`
+   reports `success` and any other merge requirement is met; finishing the
+   applies alone does not merge it.
 
 Properties that fall out of the existing gate semantics:
 
@@ -748,10 +759,9 @@ Properties that fall out of the existing gate semantics:
   ([`branch-protection.md`](branch-protection.md)). Update the branch from the
   base and push before commenting `shipmate apply`.
 - **The post-merge run still runs.** GitHub performs the auto-merge as the
-  user who armed it (not `GITHUB_TOKEN`), so the resulting push event triggers
-  the `post-merge` job normally — which applies nothing. It succeeds only when
-  every changed cell has an apply check and none on the merged head is undone when `detect` reads it, `detect` refuses nothing else, and
-  `summary` releases the merged pull request's cell locks.
+  user who armed it (not `GITHUB_TOKEN`), so the resulting push starts the
+  `post-merge` job, which applies nothing and succeeds under the conditions in
+  §The apply jobs.
 - **Any merge method works.** Squash merges are fine: `post-merge-detect` maps the
   merge commit back to the PR head SHA through GitHub's API, not the commit
   graph. It reads the commit→PR association (`commits/<sha>/pulls`) for

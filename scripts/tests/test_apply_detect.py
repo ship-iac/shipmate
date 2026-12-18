@@ -1105,7 +1105,7 @@ def test_a_plan_made_against_another_base_branch_refuses(base, refusal):
 
 
 def test_a_pull_request_with_no_base_ref_refuses():
-    """A pre-merge caller that read no base branch refuses rather than skip the check. Mutation:
+    """A caller that read no base branch refuses rather than skip the check. Mutation:
     drop the None refusal in `refuse_other_base` -- the digest of None raises an
     `AttributeError`, red."""
     lines = _lines(_apply_check("stacks/app", cells=1))

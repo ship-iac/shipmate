@@ -4281,7 +4281,7 @@ def test_base_changed_stacks_names_the_update_remedy_when_the_merge_base_fails(m
     )
 
 
-#: The engine pins every pre-merge `tools` case is judged against, whatever `VERSIONS` holds.
+#: The engine pins every `tools` case is judged against, whatever `VERSIONS` holds.
 _ENGINE_PINS = {
     "terramate": "0.17.1",
     "terramate_min": "0.17.1",

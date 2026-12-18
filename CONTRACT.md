@@ -73,6 +73,10 @@ Branch protection rules should require `shipmate / gate`, not the
 individual per-unit checks, so that the set of required checks does not
 need to be edited every time a stack or environment is added or removed.
 
+Wherever this document says the gate blocks or holds a merge, that holds where
+a ruleset or branch protection rule requires `shipmate / gate` ([`docs/concepts.md`](docs/concepts.md)
+§Apply before merge); on a private repository on GitHub Free nothing requires it.
+
 `shipmate / gate` is the only required check — it is matched by exact string
 in a repository ruleset. The plan checks' names come from the consumer job id
 and `entry.yml`'s job id rather than being written anywhere: the engine plan
@@ -139,7 +143,7 @@ gate"):
   published no queued apply check, found no behind cell, and every `shipmate / apply / <env> /
   <stack>` check on the PR head is already complete (an apply's refresh ran before that
   write);
-- the pre-merge apply path (`gate-refresh`, called from the apply
+- the apply path (`gate-refresh`, called from the apply
   workflow's summary job) once every `shipmate / apply / <env> / <stack>` check on
   the PR head is complete — a targeted `shipmate apply <env>` of only some
   environments leaves the gate pending.
@@ -240,7 +244,7 @@ masked value so `shipmate-check-write-failed` does not contain it, and recover
 by [`docs/troubleshooting.md`](docs/troubleshooting.md) §An apply
 check never completes after a successful apply.
 
-**Re-runs.** On a pre-merge apply run whose `GITHUB_RUN_ATTEMPT` is above 1,
+**Re-runs.** On a re-run of an apply or `auto` run (`GITHUB_RUN_ATTEMPT` above 1),
 each cell refuses:
 ``an apply is never re-run (run attempt '<n>'): comment `shipmate apply` ``.
 The re-run writes only `success` and held writes: a later run may have
@@ -284,7 +288,7 @@ acquires the locks (§Cell locks, Acquisition), then pre-flights and snapshots a
 first stage of each env-level, lane 0's first level included, pre-flights and
 snapshots that whole lane-level, the `entry` of each later stage of the same
 env-level pre-flights and snapshots its own stage key, and every stage releases
-itself; a pre-merge re-run flips nothing. An `entry` never reads another lane's checks, so a check record
+itself; a re-run of an apply flips nothing. An `entry` never reads another lane's checks, so a check record
 its snapshot refuses, such as a missing check of lane 1 or later, stops that
 lane only, possibly after another lane has started applying. A run that ends
 before a stage's `entry` job started, or a refusal that `entry` records, leaves
@@ -315,8 +319,8 @@ push a commit to plan a new head; on a merged head, follow
 
 **In-progress checks.** The post-merge run reads every App apply check of its
 refusal set (After a merge, below) that is `in_progress` under another run, and
-a pre-merge apply those of the cells it would apply (an `auto` run also those it holds as attempted), whether that check is the cell's newest or an older
-one under a newer re-plan check; a pre-merge apply reads only its pull
+an apply those of the cells it would apply (an `auto` run also those it holds as attempted), whether that check is the cell's newest or an older
+one under a newer re-plan check; an apply reads only its pull
 request's head. The check's details link
 names the holding run only when it is exactly
 `<server>/<owner>/<repo>/actions/runs/<id>` of this repository. A link to the
@@ -324,7 +328,7 @@ run's own page passes.
 A held check is `in_progress` under the run that held it, so an apply of its
 head and that head's post-merge run refuse the cell.
 
-| Holding run | Post-merge run | Pre-merge apply |
+| Holding run | Post-merge run | Apply |
 | --- | --- | --- |
 | still running, or a job of the cell has not ended and has no conclusion or still has a runner | refuses: ``<cells> are held in progress by run <id>, which is still running. Once it ends, re-run this post-merge run: it reads their apply checks again and names each cell still not applied.`` If the run's page shows it ended and the post-merge run still refuses with this text, follow [`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an in-progress apply check by hand | refuses: ``<cells> are held in progress by run <id>, which is still running. Wait for it to end, then re-run `shipmate apply`.`` |
 | ended, never applied the cell | names the cell as not applied before this merge (``post-merge refused: <cells>: not applied before this merge ...``, After a merge, below), with no warning | a bare or targeted apply applies the cell; an `auto` run holds it as attempted when that check is the cell's newest and the run would otherwise apply it, and under a newer autoplan re-plan check applies it like a bare apply (§`apply_mode: auto`, Attempted cells) |
@@ -336,7 +340,7 @@ head and that head's post-merge run refuse the cell.
 Each post-merge refusal starts `post-merge refused:`, applies nothing, and
 names every other cell the merge left unapplied
 ([`docs/troubleshooting.md`](docs/troubleshooting.md) §A post-merge run refused
-an apply check another run holds in progress). Each pre-merge refusal starts
+an apply check another run holds in progress). Each apply refusal starts
 `apply refused:` and applies nothing.
 
 **After a merge.** The post-merge run applies nothing: a cell is applied
@@ -2629,7 +2633,7 @@ boundary:
 - **The aggregate gate** (`shipmate / gate`) — read and written only by
   `scripts/gate-status`, under an App token, called by `actions/summary` in
   `plan.yml`'s `summary` job (the plan run's gate) and by `actions/gate-refresh`
-  in `apply-run.yml`'s `summary` job (the pre-merge refresh), `plan.yml`'s `retarget` job (the
+  in `apply-run.yml`'s `summary` job (an apply's refresh), `plan.yml`'s `retarget` job (the
   publish hold of a base-change run) and `plan.yml`'s `gate-hold` job (a
   hold, or the end of a publish hold). `scripts/gate-status` counts only the gate statuses the shipmate App's
   bot user `<slug>[bot]` created, taking `<slug>` from the calling step's App
@@ -2987,7 +2991,7 @@ merges or closes, or another pull request evicts them with
 
 **Every apply cell runs a pre-apply check.** "Re-run failed jobs" re-runs the failed
 stage jobs and neither `detect` nor the `lock` job, and a first attempt's stage can wait hours
-on an environment approval. So on every attempt each pre-merge apply cell first runs
+on an environment approval. So on every attempt each apply cell first runs
 the pre-apply check, read-only, as the second step of the cell's `apply` job, after
 the App-key refusal and before its checkout and cloud credentials. It refuses unless
 the pull request holds the cell's lock (an eviction, or a release after a close, takes
@@ -3507,7 +3511,7 @@ names the predecessor with its remedy by kind: `` `shipmate apply <pred>` `` for
 apply this run; see its line below` for one holding a locked, overlap, attempted
 or waiting cell, and `shipmate apply` otherwise (§Apply result comment).
 
-**Wave re-check.** Every pre-merge wave cell's pre-apply check (§Cell locks)
+**Wave re-check.** Every wave cell's pre-apply check (§Cell locks)
 refuses unless the run attempt is `1`, the base tip, read from the branch ref,
 is still the one `detect` read, and the cell's newest apply check still records
 the wave row's plan run and plan-text digest and is no behind record. Each
@@ -4945,7 +4949,7 @@ whether or not it downloaded a cell summary: a failed download leaves none over
 planned cells. The apply checks
 publish after the plan comment is written, so a plan comment that could
 not be listed or written ends the job with no apply check published, and a
-pre-merge `shipmate apply` refuses as it does over a partial plan. A summary job
+`shipmate apply` refuses as it does over a partial plan. A summary job
 that fails part way posts a plan comment only if its `Write the plan comment`
 step posted it before the failure. A run with no check to
 publish (held, draft, no cell planned, or every check already published by this
@@ -4963,8 +4967,9 @@ Each turns only this run's publish hold, and only while it is the newest gate.
 
 Two publish holds stay `pending` with no writer to end them: a cancelled plan
 run's, until the next plan run of the head replaces it, and the hold on a head
-the pull request moved past at the plan comment step. Both block the merge, and
-no refresh greens either.
+the pull request moved past at the plan comment step. Each blocks a merge of
+the commit it is on, where a ruleset requires the gate, and no refresh greens
+either.
 
 The job publishes only the apply checks its own run has not published yet,
 judged by the run id each App-authored check records. A re-run of the summary
@@ -5011,7 +5016,7 @@ cancelled, for which it writes no final gate: it turns this run's publish hold
 plan job skipped with no cell planned is the empty matrix and is not held.
 `gate-state` holds the one rule for both decisions. The head read and the
 newer-run refusal above run first, before any cell summary is read. Apply
-checks an earlier plan run of the same head published stay, and a pre-merge
+checks an earlier plan run of the same head published stay, and a
 `shipmate apply` applies those when that run published every one of its checks
 and the head's newest plan run did too (§Apply-match fingerprint); on a head
 with none it names no plan run and is refused (§Comment-ops, "undiverged").
@@ -5658,7 +5663,7 @@ leaves that cell's newest check on the incomplete run.
 One case leaves no record to read: a newer plan run of the same head that
 published no apply check at all, because its first publish failed or incomplete
 evidence withheld every check. The newest-run test then sees the older complete
-run, and a bare or targeted apply applies that run's cells before the merge,
+run, and a bare or targeted apply applies that run's cells,
 waiting first while the newer run is live (§Comment-ops, "One apply run per pull
 request"): the newer run's records name no cell, so none refuses;
 the gate holds and names the newer run, but no apply reads the gate. An `auto` apply

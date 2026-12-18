@@ -293,7 +293,7 @@ def _also(cells):
 def refuse_merged_config(cells, changed, unapplied, head):
     """Refuse when a cell of `cells`, the merge's cells whether their check is done or not, has
     its stack in `changed` (`build-matrix.config_changed_stacks`): the base changed that stack
-    after the plan of `head`, so neither the reviewed plan nor a pre-merge apply matches the
+    after the plan of `head`, so neither the reviewed plan nor its apply matches the
     merged configuration. Names every other cell of `unapplied`, the refusal set, and the new
     pull request that plans them all afresh."""
     hit = [c for c in cells if c["stack"] in changed]

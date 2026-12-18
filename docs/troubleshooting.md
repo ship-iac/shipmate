@@ -5,6 +5,10 @@ consumers actually meet. [`../CONTRACT.md`](../CONTRACT.md) is the source for
 the semantics behind them; `branch-protection.md` and `github-app.md` are the
 settings pages.
 
+Wherever this page says the gate blocks or holds a merge, that holds where a
+ruleset requires `shipmate / gate` ([`concepts.md`](concepts.md) §Apply before
+merge); on a private repository on GitHub Free nothing requires it.
+
 ## shipmate doctor
 
 `actions/summary` runs `scripts/doctor` on every plan run and emits its
@@ -304,8 +308,9 @@ repository, but no review or reviewed plan, unlike `shipmate apply`
 
 The report is an inventory of what is *not* configured: that no ruleset
 requires `shipmate / gate` on the default branch, that `<env>-apply` has no
-approval rule so pre-merge applies to it are unreviewed, and whether the App
-installation is missing permissions the manifest declares.
+approval rules (required reviewers or a wait timer), so applies to it wait for
+no reviewer or timer, and whether the App installation is missing permissions the
+manifest declares.
 
 **What the engine enforces.** `shipmate doctor` runs only for a commenter
 whose permission on the repository is `write` or `admin`, the same rule as
@@ -3253,7 +3258,7 @@ Comment `shipmate apply` again.
 
 ### An apply cell refused: ``apply aborted for `<env>` / `<stack>`: ...``
 
-Every pre-merge apply cell, on every apply form, runs a read-only pre-apply check
+Every apply cell, on every apply form, runs a read-only pre-apply check
 before its cloud credentials ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks):
 a "Re-run failed jobs" skips `detect`, and a wave can wait hours on an
 environment approval. The refused cell assumes no cloud role, its apply check
@@ -3518,7 +3523,7 @@ the same way; the plan comment names the pair on its own line. Tag the stack
 `env/<name>` to bring it under shipmate
 ([`../CONTRACT.md`](../CONTRACT.md) §Tag grammar).
 
-The same rule drops a stack whose change was applied before merge and then
+The same rule drops a stack whose change was applied and then
 reverted on the branch. The branch matches its merge base again, so no
 cell plans and the gate goes green, while state still holds what was applied.
 Closing the pull request leaves state ahead of the default branch until drift

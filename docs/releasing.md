@@ -79,7 +79,9 @@ permissive. An unquoted description containing a comma inside a `{ }` flow
 mapping splits — in flow context a comma is a separator — so PyYAML yields an
 extra key named for the tail of the sentence and accepts the file, while
 `GitHub.DistributedTask.ObjectTemplating` refuses it outright. `v0.16.0` shipped
-that and every apply and deploy job died in `Set up job`, before its first step.
+that in `actions/apply-detect`, and the `detect` job of every targeted
+`shipmate apply <env>` and `shipmate unlock`, the only jobs that loaded it, died
+in `Set up job`, before its first step.
 
 The workflow is one job with one step per action, each `if: false` and each
 `uses:` one action at the remote ref `ship-iac/shipmate/actions/<name>@main`.
@@ -212,11 +214,11 @@ The runbook's ordering is right — release first, samples after — but it also
 means the first time anything runs the new engine code for real is after the
 tag exists. For a feature whose whole surface is a live Actions path, the
 release is therefore always cut on unexercised code. `v0.16.0` was tagged with an
-action manifest GitHub could not parse (apply and deploy dead), a dispatch that
-could not reach the engine at all (empty `required: true` input, HTTP 422), and a
-parser blind to the ANSI colour OpenTofu emits on a runner. All three are
-boundary behaviours no unit test reaches, and each surfaced in the first minutes
-of live use — three patch releases.
+action manifest GitHub could not parse (targeted apply and unlock dead), a
+dispatch that could not reach the engine at all (empty `required: true` input,
+HTTP 422), and a parser blind to the ANSI colour OpenTofu emits on a runner. All
+three are boundary behaviours no unit test reaches, and each surfaced in the
+first minutes of live use — three patch releases.
 
 So before cutting the tag, run the thinnest live exercise of the new path, on
 the release commit, from `repo-example-stacks-aws`:
@@ -427,15 +429,12 @@ Run `python scripts/repin ../repo-example-stacks-aws vX.Y.Z` (§ Re-pin a consum
 ancestor check refuses a tag not reachable from `origin/main`, so it cannot re-pin a sample
 to a branch commit.
 
-**A re-pin pull request changes no stack and no `global.version`.** Bump
-`global.version` in its own pull request afterwards, whose plan runs the new engine. Under
-`pull_request_target` a plan run takes its workflow definition from the **base**
-branch, which still carries the old pin, so a re-pin pull request's own plan runs
-the *previous* engine, and a fail-closed check the new engine adds on data a plan
-writes refuses every cell it planned after the merge, on a head with no pull
-request left to push to. `v0.24.0` is the worked example: it refuses an apply
-whose plan carries no plan-text digest, and a version-bumping re-pin would have
-stranded eight cells that way.
+**A re-pin pull request changes no stack.** Bump `global.version` in a follow-up pull
+request. A re-pin-only pull request produces no apply checks, and its autoplan runs the
+previous engine, because `pull_request_target` takes the workflow from the base branch,
+which still carries the old pin; a comment's dispatch before the re-pin lands also runs
+the previous pin from the default branch. The follow-up's plan and apply exercise the new
+engine.
 
 The version line is `v0.x` while the action inputs, check names, and tag grammar
 are still declared unstable in `README.md`. `--generate-notes` diffs against the
