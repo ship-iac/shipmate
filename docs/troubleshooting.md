@@ -478,7 +478,7 @@ left a cell lock adds each lock left and the remedy after it.
 A post-merge run's `detect` refusal is also replied on the merged pull request,
 in a fence under `🔴 failed` (cut at 4,000 characters with a line saying so). The
 reply points at the run's log: whenever the reply or the annotation is cut, the
-`detect` step's log holds the whole text on its `whole refusal:` line. A direct push or an unmapped merge replies nowhere.
+`detect` step's log holds the whole text, each `##[` broken as `# #[`, on its `whole refusal:` lines. A direct push or an unmapped merge replies nowhere.
 
 ### `Saved plan is stale`, or `does not match the reviewed plan's fingerprint`
 
@@ -1357,12 +1357,12 @@ before any lock or pull request read, and releases nothing; comment again.
 The reply reads ``🔴 failed: could not evict the cell locks in `<env>`. This
 run's log has the error; comment again.``, with `` no cell lock in <env> was
 released: a holder's run may still apply, or the check could not tell. Wait for
-each run below to end, then comment again. `` fenced, followed by every line
-found, one per cause: ``#<h> has a live `<verb>` run: <url>``, `a live run whose title is not a
+each run below to end, then comment again. `` fenced, followed in the same fence
+by every cause found, each after a space: ``#<h> has a live `<verb>` run: <url>``, `a live run whose title is not a
 shipmate title may be a holder's: <url>` or
-`could not list the live runs of shipmate.yml`. Past 4,000 characters the reply keeps the header and the lines that
+`could not list the live runs of shipmate.yml`. Past 4,000 characters the reply keeps the header and the causes that
 fit, then `and <n> more line(s); the run log names every one`; the run log has
-every line.
+every cause.
 
 - Cause: A run of the repository's `shipmate.yml` that the check counts as a
   holder's has not ended: an `apply` or `auto` run of #<h>, by anyone and

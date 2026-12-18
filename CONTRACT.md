@@ -1693,7 +1693,7 @@ lock in <env> was released: a holder's run may still apply, or the check could
 not tell. Wait for each run below to end, then comment again.``, one per cause:
 ``#<h> has a live `<verb>` run: <url>``, `a live run whose title is not a
 shipmate title may be a holder's: <url>` or
-`could not list the live runs of shipmate.yml`, fenced in the `🔴 failed:` reply above. Past 4,000 characters the reply keeps the
+`could not list the live runs of shipmate.yml`, fenced in the `🔴 failed:` reply above, joined by spaces. Past 4,000 characters the reply keeps the
 header and the lines that fit and ends `and <n> more line(s); the run log names
 every one`. A run title carries no
 environment, so a holder's live apply run in any environment refuses the

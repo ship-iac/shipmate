@@ -1387,6 +1387,55 @@ def test_an_annotation_past_the_runners_cut_is_logged_whole(
     assert capsys.readouterr().err == logged + annotation
 
 
+def _raising_with_refusal(code, refusal):
+    def main():
+        exc = SystemExit(code)
+        exc.refusal = refusal
+        raise exc
+
+    return main
+
+
+def test_a_later_annotation_past_the_runners_cut_logs_every_annotation_whole(
+    monkeypatch, tmp_path, capsys
+):
+    """A short first annotation does not hide a second the runner cuts: every annotation is
+    logged whole, in order. Mutation: measure only the first annotation -- red."""
+    main = _raising("::error::short\n::error::" + "y" * 4097)
+    _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)
+    assert capsys.readouterr().err == (
+        "whole refusal: short\nwhole refusal: " + "y" * 4097 + "\n"
+        "::error::short\n::error::" + "y" * 4097 + "\n"
+    )
+
+
+def test_a_refusal_attribute_does_not_replace_the_cut_annotation_in_the_log(
+    monkeypatch, tmp_path, capsys
+):
+    """A `refusal` attribute shorter than the annotation is the output, while the log line holds
+    the annotation's whole text. Mutation: print `reason` in place of the annotations -- red."""
+    main = _raising_with_refusal("::error::" + "z" * 4097, "brief")
+    assert _refusal_output(monkeypatch, tmp_path, main, refusal_output=True) == (
+        1,
+        b"refusal=brief\n",
+    )
+    assert capsys.readouterr().err == (
+        "whole refusal: " + "z" * 4097 + "\n::error::" + "z" * 4097 + "\n"
+    )
+
+
+def test_a_refusal_attribute_past_the_cap_is_logged_whole_before_the_annotations(
+    monkeypatch, tmp_path, capsys
+):
+    """A `refusal` attribute past `REASON_CAP` is cut in the output, so its whole text gets its
+    own line before the annotation's. Mutation: drop the attribute's line -- red."""
+    main = _raising_with_refusal("::error::short", "o" * 4001)
+    _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)
+    assert capsys.readouterr().err == (
+        "whole refusal: " + "o" * 4001 + "\nwhole refusal: short\n::error::short\n"
+    )
+
+
 @pytest.mark.parametrize("code", [1, "plain"])
 def test_run_annotated_writes_no_refusal_output_for_another_exit(monkeypatch, tmp_path, code):
     """A crash or a non-refusal exit leaves the comment as it is without a refusal. Mutation:

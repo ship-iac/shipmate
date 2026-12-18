@@ -488,6 +488,18 @@ def refusal_text(lines):
     return " ".join(filter(None, map(str.strip, lines)))
 
 
+def _log_whole(errors, reason, own):
+    """`run_annotated`'s plain `whole refusal: ` lines for `errors` and the `refusal` text
+    `reason`, `own` when it is the exit's `refusal` attribute."""
+    cut = len(reason) > REASON_CAP
+    # The runner cuts an annotation's decoded message at 4,096 UTF-16 units, and parses `##[`
+    # anywhere in a plain line; the prefix keeps `::` inert, and `# #[` breaks `##[`.
+    units = (len("\n".join(e).rstrip("\n").encode("utf-16-le")) // 2 for e in errors)
+    if cut or max(units) > 4096:
+        for text in ([reason] if own and cut else []) + list(map(refusal_text, errors)):
+            sys.stderr.write(f"whole refusal: {text.replace('##[', '# #[')}\n")
+
+
 def run_annotated(main, *args, refusal_output=False, usage=None):
     """Call `main(*args)`; print an `::error::` exit through `print_annotated`, then exit 1.
 
@@ -500,9 +512,10 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
     characters, so a failed command keeps the stderr cause under its first line. An exit whose
     `refusal` attribute is a non-empty string writes that instead, joined the same way, so a CR
     or LF in it cannot split `GITHUB_OUTPUT`. A `Refused` also writes `refused_by_rule=true` in
-    the same call, and a text longer than `REASON_CAP` writes `refusal_cut=true` there too. A
-    text longer than `REASON_CAP`, or whose first annotation's message passes the runner's 4,096
-    UTF-16 units, prints whole first as one plain `whole refusal: ` log line, with `##[` broken.
+    the same call, and a text longer than `REASON_CAP` writes `refusal_cut=true` there too. When
+    that text passes `REASON_CAP`, or any annotation's message passes the runner's 4,096 UTF-16
+    units, each annotation prints whole first as one plain `whole refusal: ` log line, joined as
+    the `refusal` output joins and with `##[` broken, after a cut `refusal` attribute's own line.
     All are written after the annotations, so a failing write cannot cost them. This is the one
     writer of those outputs.
     """
@@ -517,13 +530,9 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
         if refusal_output:
             override = getattr(exc, "refusal", None)
             own = isinstance(override, str) and override
-            reason = refusal_text(override.splitlines() if own else split_errors(code)[0])
-            message = "\n".join(split_errors(code)[0]).rstrip("\n")
-            # The runner cuts an annotation's decoded message at 4,096 UTF-16 units, and parses
-            # `##[` anywhere in a plain line; the prefix keeps `::` inert, and `# #[` breaks `##[`.
-            if len(reason) > REASON_CAP or len(message.encode("utf-16-le")) // 2 > 4096:
-                inert = reason.replace("##[", "# #[")
-                sys.stderr.write(f"whole refusal: {inert}\n")
+            errors = split_errors(code)
+            reason = refusal_text(override.splitlines() if own else errors[0])
+            _log_whole(errors, reason, own)
         print_annotated(code)
         if refusal_output:
             # A `GITHUB_OUTPUT` line written before the step fails still reaches the job outputs.
