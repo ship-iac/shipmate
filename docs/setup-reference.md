@@ -397,10 +397,11 @@ the gate and plans.
 workflow's permissions are capped at the `uses:` boundary, so the block has to
 grant every scope any engine job requests, on any event. Grant less and the run
 dies at startup — no job, no log, no annotation and no `shipmate / gate`. Where
-a ruleset requires the gate that is fail-closed, since nothing then merges
-without it, but nothing on the run page says why. Copy the block whole rather than trimming it. It is the ceiling of
-every event, `pull_request_target` included; each `entry.yml` job narrows its
-own grant to what its callee requests ([`hardening.md`](hardening.md)).
+a ruleset requires the gate, that is fail-closed, since nothing then merges
+without it, but nothing on the run page says why. Copy the block whole rather
+than trimming it. It is the ceiling of every event, `pull_request_target`
+included; each `entry.yml` job narrows its own grant to what its callee requests
+([`hardening.md`](hardening.md)).
 
 The top-level `permissions: {}` is a floor, not a grant the job inherits. A
 job-level block replaces the workflow default rather than intersecting it, so
