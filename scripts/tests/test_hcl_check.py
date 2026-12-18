@@ -346,7 +346,7 @@ def test_each_commands_raw_output_is_echoed_in_a_group_with_workflow_commands_st
     and the runner reads stdout and stderr apart, so the echo shares the annotations' stream and
     closes before them. Mutations: drop the `::stop-commands::` line or its resume line; drop
     `err` from the echo; drop `::endgroup::`; write the echo to stdout -- each red."""
-    monkeypatch.setattr(hc.secrets, "token_hex", lambda n: f"tok{n}")
+    monkeypatch.setattr("_shipmate._stop_token", lambda: "tok16")
     report = b"- /stacks/app\n\t[~] ::warning::x.tf"
     code, captured, _ = _run(
         monkeypatch, tmp_path, capsys, (1, b"::warning::a.hcl\n", b""), (2, report, b"warn\n")

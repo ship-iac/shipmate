@@ -24,7 +24,6 @@ is harmless there.
 
 import posixpath
 import re
-import secrets
 import subprocess
 import sys
 from os.path import isfile
@@ -36,6 +35,7 @@ from _shipmate import (
     named,
     run_annotated,
     utf8_output,
+    write_stopped,
 )
 
 FMT = ["terramate", "fmt", "--check"]
@@ -91,11 +91,10 @@ def _generate(code, out):
 
 
 def _echo(argv, out, err):
-    token = secrets.token_hex(16)
+    sys.stderr.write(f"::group::{' '.join(argv)}\n")
     raw = "".join(t if t.endswith("\n") else t + "\n" for t in (out, err) if t)
-    sys.stderr.write(
-        f"::group::{' '.join(argv)}\n::stop-commands::{token}\n{raw}::{token}::\n::endgroup::\n"
-    )
+    write_stopped(raw)
+    sys.stderr.write("::endgroup::\n")
     sys.stderr.flush()
 
 

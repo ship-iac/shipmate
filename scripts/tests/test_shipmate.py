@@ -1512,20 +1512,20 @@ def test_run_annotated_cuts_the_refusal_output_at_the_reason_cap(monkeypatch, tm
 
 @pytest.mark.parametrize(
     ("length", "logged"),
-    [(4000, ""), (4001, "whole refusal: " + "x" * 3999 + " y\n")],
+    [(4000, ""), (4001, "x" * 3999 + " y")],
     ids=["at the cap", "one past"],
 )
-def test_a_cut_refusal_is_logged_whole_on_one_plain_line_first(
-    monkeypatch, tmp_path, capsys, length, logged
+def test_a_cut_refusal_is_logged_whole_in_a_stop_block_first(
+    monkeypatch, tmp_path, capsys, whole_block, length, logged
 ):
     """The runner cuts an `::error::` line at 4,096 UTF-16 units in the log too, so a refusal past
-    `REASON_CAP` is printed whole once, on one line that is no workflow command, before its
+    `REASON_CAP` is printed whole once, on one line inside a stop-commands block, before its
     annotation; one at the cap is not. Mutations: drop the plain print -- the second, red; print
     the reason with its line ends -- the second, red; print it after the annotation -- red."""
     main = _raising("::error::" + "x" * (length - 2) + "\n y")
     _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)
     annotation = "::error::" + "x" * (length - 2) + "%0A y\n"
-    assert capsys.readouterr().err == logged + annotation
+    assert capsys.readouterr().err == (logged and whole_block(logged)) + annotation
 
 
 @pytest.mark.parametrize(
@@ -1544,34 +1544,164 @@ def test_a_refusal_longer_than_the_cap_is_marked_cut(monkeypatch, tmp_path, leng
     assert _refusal_output(monkeypatch, tmp_path, main, refusal_output=True) == (1, written)
 
 
-def test_a_plain_refusal_copy_breaks_every_legacy_command_marker(monkeypatch, tmp_path, capsys):
-    """The runner parses a legacy `##[` command anywhere in a plain line, so the `whole refusal:`
-    copy of a branch-controlled reason holds none: a visible space splits every `##[` (a
-    zero-width one may be ignored by the runner's culture-sensitive search), including one inside
-    `###[` and two back to back. Mutation: print `reason` unchanged -- red."""
-    reason = "##[warning]x ###[ ##[##[ " + "y" * 4000
+def test_a_plain_refusal_copy_runs_no_command_between_stop_and_resume(
+    monkeypatch, tmp_path, capsys, stop_mark
+):
+    """The runner parses `##[` anywhere in a plain line and `::` at its start, so the
+    `whole refusal:` copy of a branch-controlled reason is written unchanged between
+    `::stop-commands::<token>` and `::<token>::`, one token drawn from `_stop_token` per block.
+    Mutations: drop the stop line -- red; write a fixed token in place of `_stop_token()` --
+    red."""
+    reason = "##[warning]x ###[ ##[##[ ::error::y " + "y" * 4000
     _refusal_output(monkeypatch, tmp_path, _raising("::error::" + reason), refusal_output=True)
     assert capsys.readouterr().err == (
-        "whole refusal: # #[warning]x ## #[ # #[# #[ " + "y" * 4000 + "\n"
-        "::error::##[warning]x ###[ ##[##[ " + "y" * 4000 + "\n"
+        "::stop-commands::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f\n"
+        "whole refusal: ##[warning]x ###[ ##[##[ ::error::y " + "y" * 4000 + "\n"
+        "::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"
+        "::error::##[warning]x ###[ ##[##[ ::error::y " + "y" * 4000 + "\n"
     )
+    assert len(stop_mark) == 1
+
+
+def test_each_stop_token_is_drawn_from_token_hex(monkeypatch):
+    """A guessable token lets branch-controlled text resume commands inside the block, so each
+    token is what `secrets.token_hex(16)` returned for that call. Mutation: return a fixed or
+    counted token -- red."""
+    drawn = []
+
+    def token_hex(n):
+        drawn.append(f"{n}-{len(drawn)}")
+        return drawn[-1]
+
+    monkeypatch.setattr("_shipmate.secrets.token_hex", token_hex)
+    assert [_shipmate._stop_token(), _shipmate._stop_token()] == ["16-0", "16-1"]
+    assert drawn == ["16-0", "16-1"]
+
+
+class _Stream:
+    """A stream recording `(name, call, text)` in the shared `events`; `fail` raises on a write
+    of that text, `fail_flush` on every flush."""
+
+    def __init__(self, name, events, fail=None, fail_flush=False):
+        self.name, self.events, self.fail, self.fail_flush = name, events, fail, fail_flush
+
+    def write(self, text):
+        self.events.append((self.name, "write", text))
+        if text == self.fail:
+            raise OSError("broken pipe")
+
+    def flush(self):
+        self.events.append((self.name, "flush", None))
+        if self.fail_flush:
+            raise OSError("broken pipe")
+
+
+def _streams(monkeypatch, fail=None, fail_flush=False):
+    events = []
+    monkeypatch.setattr(sys, "stdout", _Stream("out", events, fail_flush=fail_flush))
+    monkeypatch.setattr(sys, "stderr", _Stream("err", events, fail=fail))
+    return events
+
+
+def test_write_stopped_flushes_both_streams_then_the_opener_before_the_body(monkeypatch, stop_mark):
+    """Buffered output written earlier must not land inside the block, and the opener must
+    reach the runner before the body. Mutations: drop the `sys.stdout` flush; drop the flush
+    after the opener; write the opener with the body -- each red."""
+    events = _streams(monkeypatch)
+    _shipmate.write_stopped("a\n")
+    assert events == [
+        ("out", "flush", None),
+        ("err", "flush", None),
+        ("err", "write", "::stop-commands::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f\n"),
+        ("err", "flush", None),
+        ("err", "write", "a\n"),
+        ("err", "write", "::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"),
+        ("err", "flush", None),
+    ]
+    assert len(stop_mark) == 1
+
+
+def test_write_stopped_writes_the_block_when_a_pre_flush_raises(monkeypatch, stop_mark):
+    """A stdout that cannot flush does not cost the block. Mutation: flush `sys.stdout` outside
+    the suppression -- red."""
+    events = _streams(monkeypatch, fail_flush=True)
+    _shipmate.write_stopped("a\n")
+    assert [e for e in events if e[1] == "write"] == [
+        ("err", "write", "::stop-commands::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f\n"),
+        ("err", "write", "a\n"),
+        ("err", "write", "::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"),
+    ]
+
+
+def test_write_stopped_resumes_on_its_own_line_after_a_body_with_no_line_end(capsys, stop_mark):
+    """The runner reads `::<token>::` only at a line start. Mutation: write the resume marker
+    without the newline -- red."""
+    _shipmate.write_stopped("a")
+    assert capsys.readouterr().err == (
+        "::stop-commands::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f\na\n"
+        "::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"
+    )
+
+
+def test_write_stopped_resumes_on_a_fresh_line_when_the_body_write_raises(monkeypatch, stop_mark):
+    """Commands stay stopped for the rest of the step unless the resume marker starts a line,
+    and a failed write may have left part of a line. Mutations: write the resume marker outside
+    `finally`; mark the body ended before writing it -- each red."""
+    events = _streams(monkeypatch, fail="a\n")
+    with pytest.raises(OSError):
+        _shipmate.write_stopped("a\n")
+    assert events[-2:] == [
+        ("err", "write", "\n::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"),
+        ("err", "flush", None),
+    ]
+
+
+def test_write_stopped_resumes_on_a_fresh_line_when_the_opener_write_raises(monkeypatch, stop_mark):
+    """A failed opener write may have reached the runner in part. Mutation: write the opener
+    before the `try` -- red."""
+    events = _streams(monkeypatch, fail="::stop-commands::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f\n")
+    with pytest.raises(OSError):
+        _shipmate.write_stopped("a\n")
+    assert events[-2:] == [
+        ("err", "write", "\n::5f0c9a1e2b7d4c3a8e6f1b2d9c0a7e4f::\n"),
+        ("err", "flush", None),
+    ]
+
+
+def test_a_failed_whole_refusal_copy_still_prints_the_annotations(monkeypatch, tmp_path, stop_mark):
+    """The annotations carry the refusal; the copy before them is best effort. Mutation: drop the
+    suppression around `write_stopped` in `_log_whole` -- red."""
+    body = "whole refusal: " + "z" * 4097 + "\n"
+    events = _streams(monkeypatch, fail=body)
+    main = _raising("::error::" + "z" * 4097)
+    assert _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)[0] == 1
+    assert events[-2:] == [
+        ("err", "write", "::error::" + "z" * 4097 + "\n"),
+        ("err", "flush", None),
+    ]
+
+
+def test_a_secret_holding_a_legacy_marker_stays_whole_in_the_plain_refusal_copy(
+    capsys, whole_block
+):
+    """The runner masks a registered secret by its exact value, so a reason holding one, here
+    `abc##[xyz`, is logged unchanged inside the stop block. Mutation: rewrite `##[` as `# #[`
+    -- red."""
+    _shipmate._log_whole([["abc##[xyz " + "z" * 4097]], "abc##[xyz", False)
+    assert capsys.readouterr().err == whole_block("abc##[xyz " + "z" * 4097)
 
 
 @pytest.mark.parametrize(
     ("message", "logged", "written"),
     [
         ("😀" * 2048, "", "refusal=" + "😀" * 2048 + "\n"),
-        (
-            "x" + "😀" * 2048,
-            "whole refusal: x" + "😀" * 2048 + "\n",
-            "refusal=x" + "😀" * 2048 + "\n",
-        ),
+        ("x" + "😀" * 2048, "x" + "😀" * 2048, "refusal=x" + "😀" * 2048 + "\n"),
         ("%" * 1400, "", "refusal=" + "%" * 1400 + "\n"),
     ],
     ids=["4,096 units", "4,097 units", "escaped past, unescaped under"],
 )
 def test_an_annotation_past_the_runners_cut_is_logged_whole(
-    monkeypatch, tmp_path, capsys, message, logged, written
+    monkeypatch, tmp_path, capsys, whole_block, message, logged, written
 ):
     """The runner cuts an annotation's decoded message at 4,096 UTF-16 units, so a refusal under
     `REASON_CAP` characters whose first message passes that is printed whole first, without the
@@ -1583,7 +1713,7 @@ def test_an_annotation_past_the_runners_cut_is_logged_whole(
     out = _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)
     assert out == (1, written.encode())
     annotation = "::error::" + message.replace("%", "%25") + "\n"
-    assert capsys.readouterr().err == logged + annotation
+    assert capsys.readouterr().err == (logged and whole_block(logged)) + annotation
 
 
 def _raising_with_refusal(code, refusal):
@@ -1596,15 +1726,14 @@ def _raising_with_refusal(code, refusal):
 
 
 def test_a_later_annotation_past_the_runners_cut_logs_every_annotation_whole(
-    monkeypatch, tmp_path, capsys
+    monkeypatch, tmp_path, capsys, whole_block
 ):
     """A short first annotation does not hide a second the runner cuts: every annotation is
     logged whole, in order. Mutation: measure only the first annotation -- red."""
     main = _raising("::error::short\n::error::" + "y" * 4097)
     _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)
     assert capsys.readouterr().err == (
-        "whole refusal: short\nwhole refusal: " + "y" * 4097 + "\n"
-        "::error::short\n::error::" + "y" * 4097 + "\n"
+        whole_block("short", "y" * 4097) + "::error::short\n::error::" + "y" * 4097 + "\n"
     )
 
 
@@ -1617,7 +1746,7 @@ def test_a_lone_surrogate_in_a_later_annotation_is_measured_not_raised_on(capsys
 
 
 def test_a_refusal_attribute_does_not_replace_the_cut_annotation_in_the_log(
-    monkeypatch, tmp_path, capsys
+    monkeypatch, tmp_path, capsys, whole_block
 ):
     """A `refusal` attribute shorter than the annotation is the output, while the log line holds
     the annotation's whole text. Mutation: print `reason` in place of the annotations -- red."""
@@ -1626,21 +1755,17 @@ def test_a_refusal_attribute_does_not_replace_the_cut_annotation_in_the_log(
         1,
         b"refusal=brief\n",
     )
-    assert capsys.readouterr().err == (
-        "whole refusal: " + "z" * 4097 + "\n::error::" + "z" * 4097 + "\n"
-    )
+    assert capsys.readouterr().err == (whole_block("z" * 4097) + "::error::" + "z" * 4097 + "\n")
 
 
 def test_a_refusal_attribute_past_the_cap_is_logged_whole_before_the_annotations(
-    monkeypatch, tmp_path, capsys
+    monkeypatch, tmp_path, capsys, whole_block
 ):
     """A `refusal` attribute past `REASON_CAP` is cut in the output, so its whole text gets its
     own line before the annotation's. Mutation: drop the attribute's line -- red."""
     main = _raising_with_refusal("::error::short", "o" * 4001)
     _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)
-    assert capsys.readouterr().err == (
-        "whole refusal: " + "o" * 4001 + "\nwhole refusal: short\n::error::short\n"
-    )
+    assert capsys.readouterr().err == (whole_block("o" * 4001, "short") + "::error::short\n")
 
 
 @pytest.mark.parametrize("code", [1, "plain"])

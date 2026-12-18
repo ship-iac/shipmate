@@ -16,6 +16,7 @@ import math
 import os
 import pathlib
 import re
+import secrets
 import subprocess
 import sys
 import time
@@ -544,20 +545,50 @@ def refusal_text(lines):
     return " ".join(filter(None, map(str.strip, lines)))
 
 
+def _stop_token():
+    """A fresh random token for `::stop-commands::`."""
+    return secrets.token_hex(16)
+
+
+def write_stopped(body):
+    """Write `body`, which callers end with a newline, to stderr between `::stop-commands::<token>`
+    and `::<token>::`, the token from `_stop_token`, so no workflow command in it runs.
+
+    Probed on ubuntu-latest, 2026-12-18: inside the block neither `##[` nor `::` commands run on
+    stdout or stderr, a registered secret holding `##[` prints as `***`, and commands resume
+    after `::<token>::`. Both streams are flushed first, best effort, and the opener is flushed
+    before the body. The resume marker is written even when a write raises, after a newline
+    unless the body was written whole and ends with one, so it always starts a line."""
+    for stream in (sys.stdout, sys.stderr):
+        with contextlib.suppress(OSError, ValueError):
+            stream.flush()
+    token = _stop_token()
+    ended = False
+    try:
+        sys.stderr.write(f"::stop-commands::{token}\n")
+        sys.stderr.flush()
+        sys.stderr.write(body)
+        ended = not body or body.endswith("\n")
+    finally:
+        sys.stderr.write(("" if ended else "\n") + f"::{token}::\n")
+        sys.stderr.flush()
+
+
 def _log_whole(errors, reason, own):
     """`run_annotated`'s plain `whole refusal: ` lines for `errors` and the `refusal` text
     `reason`, `own` when it is the exit's `refusal` attribute."""
     cut = len(reason) > REASON_CAP
-    # The runner cuts an annotation's decoded message at 4,096 UTF-16 units, and parses `##[`
-    # anywhere in a plain line; the prefix keeps `::` inert, and `# #[` breaks `##[`.
+    # The runner cuts an annotation's decoded message at 4,096 UTF-16 units.
     # Measures the message as `print_annotated` joins it; keep the two joins byte-identical. A
     # lone surrogate counts one unit instead of raising before the annotations print.
     units = (
         len("\n".join(e).rstrip("\n").encode("utf-16-le", "surrogatepass")) // 2 for e in errors
     )
     if cut or max(units) > 4096:
-        for text in ([reason] if own and cut else []) + list(map(refusal_text, errors)):
-            sys.stderr.write(f"whole refusal: {text.replace('##[', '# #[')}\n")
+        texts = ([reason] if own and cut else []) + list(map(refusal_text, errors))
+        # The copy may degrade; the annotations after it, the refusal's diagnostics, must not.
+        with contextlib.suppress(OSError, ValueError):
+            write_stopped("".join(f"whole refusal: {text}\n" for text in texts))
 
 
 def run_annotated(main, *args, refusal_output=False, usage=None):
@@ -575,9 +606,10 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
     the same call, and a text longer than `REASON_CAP` writes `refusal_cut=true` there too. When
     that text passes `REASON_CAP`, or any annotation's message passes the runner's 4,096 UTF-16
     units, each annotation prints whole first as one plain `whole refusal: ` log line, joined as
-    the `refusal` output joins and with `##[` broken, after a cut `refusal` attribute's own line.
-    All are written after the annotations, so a failing write cannot cost them. This is the one
-    writer of those outputs.
+    the `refusal` output joins, after a cut `refusal` attribute's own line, all through
+    `write_stopped`, before the annotations; a failed copy is skipped. The `GITHUB_OUTPUT`
+    writes come after the annotations, so a failing output write cannot cost them. This is the
+    one writer of those outputs.
     """
     try:
         if usage is not None and sys.argv[1:]:
