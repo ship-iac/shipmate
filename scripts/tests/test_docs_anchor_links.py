@@ -1,12 +1,14 @@
-"""Every link to a heading of `docs/getting-started.md` or `docs/setup-reference.md`, every
-in-page link of `docs/troubleshooting.md`, and every `§` cite naming either of the first two,
-names a heading of that page.
+"""Every link to a heading of `docs/getting-started.md`, `docs/setup-reference.md` or
+`docs/troubleshooting.md` (`LINK_PAGES`), and every `§` cite naming one of the first two
+(`PAGES`), names a heading of that page.
 
-Pinned: each `<page>.md#<anchor>` link in `SOURCES` and each in-page `](#anchor)` link of
-the first two pages names an anchor of that page, a Markdown link's path resolving to that
-page; so does each in-page link of `troubleshooting.md`; each `<page>.md §<heading>` cite in
-`SOURCES` naming one of the first two starts with a whole heading of that page, or quotes one
-exactly; no heading of either begins another, so a cite resolves to one heading.
+Pinned: each `<page>.md#<anchor>` link in `SOURCES` to a `LINK_PAGES` page, and each in-page
+`](#anchor)` link of a `LINK_PAGES` page, names an anchor of that page; a Markdown link's path
+resolves to that page, and a non-Markdown source's link is matched as text (`STRING_LINK`).
+Each `<page>.md §<heading>` cite in `SOURCES` naming a `PAGES` page starts with a whole
+heading of that page, or quotes one exactly; no heading of either begins another, so a cite
+resolves to one heading. A `§` cite of `troubleshooting.md` is not checked (`CITE` reads
+`PAGES` only).
 
 Threat model: accidental regression -- a heading renamed, moved or reworded while a cite to it
 stays, or a link's path changed so it no longer reaches its page. A link to a missing anchor
