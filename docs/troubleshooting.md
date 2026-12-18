@@ -17,7 +17,14 @@ combining fourteen live probes.
 
 - **The `shipmate / gate` rule on the default branch is missing or mis-pinned.**
   No active ruleset requires it, or one does but does not pin `integration_id`
-  to the shipmate App, or is not strict.
+  to the shipmate App, or is not strict. On a plan without rulesets (a private
+  repository on GitHub Free) it is one notice that merge enforcement is
+  unavailable on this plan, and the review-rule probe reports nothing. When the
+  rules read fails with any other answer, the step log holds one
+  `rules read body:` line per run only if GitHub returned a body of valid UTF-8
+  of at most 4,096 bytes that is a JSON object holding at least one of
+  `message`, `status` and `documentation_url`. The line holds those of the three
+  that are present, as ASCII-escaped JSON.
 - **Whether the default branch's `pull_request` rule requires code-owner review
   (`hardening.md` #3–5).** An approval count alone is not reported as sufficient,
   because the shipmate App can submit an approving review. Only a CODEOWNERS
@@ -233,10 +240,12 @@ an API error, and always exits 0, so a probe failure never fails the plan run.
 One such failure is the App token lacking read access to `rules/branches` or
 `environments` — both token mints that drive doctor also request Actions read,
 which the environment reads need on some configurations. One endpoint failure
-can name more than one probe: a `rules/branches` failure degrades both the
-gate-rule and the review-rule probe, because the two read it independently on
-purpose, so neither is silenced by the other's failure. The drift-file probe's
-"could not verify" finding is a note, because its worst finding is a note.
+can name more than one probe: the gate-rule and the review-rule probe report
+from the same shared `rules/branches` read, so one failure of that read
+degrades both. GitHub's answer for a plan without rulesets is the exception: it
+is one notice and degrades neither.
+The drift-file probe's "could not verify" finding is a note, because its worst
+finding is a note.
 
 The engine-pin and fork-trigger probes degrade to a note instead. Both read
 `.github/workflows`, and that read legitimately fails on the pull request that
@@ -336,6 +345,7 @@ The verbs:
 | `created` | the workflow file it just wrote to `.github/workflows/`, or the Actions event policy it created and read back. |
 | `appended` | the shipmate patterns it just appended to `.gitignore`, creating the file if absent. A file holding any `!` line gets nothing appended (`todo`). |
 | `deferred` | the gate ruleset is not created yet, because `.github/workflows/shipmate.yml` is not on the remote default branch, or the token cannot read it (a private repository answers 404 for both), and no pull request could produce `shipmate / gate`. Merge the pull request that adds the file, then run the script again. Not drift; it does not affect the exit code. |
+| `unavailable` | GitHub answered the branch rules read or the ruleset create with HTTP 403 `Upgrade to GitHub Pro or make this repository public to enable this feature.`: this plan offers no rulesets, so the gate ruleset cannot exist and no merge is gated ([`hardening.md`](hardening.md) §Plan prerequisites). Not drift; it does not affect the exit code. |
 | `pin-only` | the file matches except for the engine pin. Not drift, and it does not affect the exit code — move every engine ref to this engine's release in one commit with `scripts/repin` ([`releasing.md`](releasing.md) § Re-pin a consumer). |
 | `would …` | `--dry-run`: the write that a real run would perform. |
 | `todo` | a step left to you: `SHIPMATE_ENCRYPTION_KEY` held only on environments, which it will not change but cannot confirm; `.gitignore` holding a `!` line, listing the missing patterns to place where they fit; or the Actions event policy it would create while the default branch's `shipmate.yml` is absent, not the fence, or read but not decodable. A 403 on that read stops the run with exit 1 before any write. Not drift; it does not affect the exit code. |
@@ -354,7 +364,7 @@ mandate. Each one names what to do.
 | `<env>` — GitHub Environment `<env>` (shared between plan and apply …) has protection rules | a shared bare `<env>` is bound by the plan cells and every drift sweep covering it as well as the applies, and GitHub offers no per-job filter, so a protection rule there stalls all three. To gate applies alone, split it into `<env>-plan` / `<env>-apply` and drop `split: false` from `environments.<env>`. |
 | `<env>` — the naming the engine does not bind is also present | the naming that `environments.<env>`'s `split` value does not select already exists: a bare `<env>` where the engine binds the `<env>-plan` / `<env>-apply` pair, or either half where it binds the bare `<env>`. Nothing binds the unused naming, so the run creates and changes nothing for that environment — including the naming it does bind, which is why it is reported rather than half-written. Delete the unused naming, or move the environment to the other one by setting or dropping `split: false` in its entry of the checkout's `.github/shipmate-config.yml`. |
 | `gate ruleset` — the rulesets POST was rejected (HTTP 422) | most likely the name is taken by a ruleset whose enforcement is `evaluate` or `disabled`, which the effective-rules read cannot see; 422 has other causes, so read `gh api repos/OWNER/REPO/rulesets` first. Set it to active, or delete it and run again. |
-| `gate ruleset` — rulesets need GitHub Pro, Team, Enterprise, or a public repository | the plan this repository is on has no rulesets. Configure the gate by hand from [`branch-protection.md`](branch-protection.md). |
+| `gate ruleset` — rulesets need GitHub Pro, Team, Enterprise, or a public repository | GitHub refused the ruleset create with a 403 or 404 whose body is not the plan answer of the `unavailable` line. The message names one possible cause; another is a token without admin on the repository ([`getting-started.md`](getting-started.md) prerequisites). Read `gh api repos/OWNER/REPO/rulesets` for GitHub's answer, then configure the gate by hand from [`branch-protection.md`](branch-protection.md). |
 | `gate ruleset` — `shipmate / gate` is required under another `integration_id` | the gate is required, but not pinned to the shipmate App, so a status of that name from any other identity satisfies it. Set `integration_id` to `SHIPMATE_APP_ID`. |
 | `gate ruleset` — it does not require branches to be up to date (strict) | plans can go stale against the base before merge. Turn on "Require branches to be up to date before merging". |
 | `gate ruleset` — `shipmate / gate` is already required, but `.github/workflows/shipmate.yml` is not on `<branch>` yet | the gate is required while the workflow file is not on the default branch, or this token cannot read it and GitHub answered 404. `pull_request_target` runs the default branch's copy, so the pull request adding the file cannot produce the gate. Disable the gate rule until that pull request merges, or merge it through a bypass actor. |

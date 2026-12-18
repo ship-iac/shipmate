@@ -1,7 +1,18 @@
+"""`scripts/_shipmate.py`: the shared runner, retries, deadlines and parsers.
+
+The `gh-rules-free-private` and `gh-rulesets-free-private` fixtures are raw captures of a
+private repository owned by an organization on GitHub Free: `gh api` with the
+`X-GitHub-Api-Version: 2026-03-10` header, `repos/<owner>/<repo>/rules/branches/main?per_page=100`
+and `repos/<owner>/<repo>/rulesets`, gh 2.107.0 with a user token, stdout and stderr redirected
+to separate files (no TTY), `<name>.exit` the exit status. No byte changed.
+"""
+
+import contextlib
 import inspect
 import io
 import json
 import os
+import pathlib
 import subprocess
 import sys
 import time
@@ -11,6 +22,9 @@ import _shipmate
 import pytest
 from _loader import API_VERSION_ARGS, ENGINE
 from _shipmate import (
+    ERROR_BODY_CAP,
+    NO_RULESETS_MESSAGE,
+    NO_RULESETS_STATUS,
     PLAN_CELL_KEYS,
     PLAN_CELL_SKEW,
     GhTimeout,
@@ -34,8 +48,10 @@ from _shipmate import (
     is_head_sha,
     is_pr_number,
     is_transient,
+    kept_error_body,
     known_holders,
     named,
+    no_rulesets_on_plan,
     plan_runs_since,
     pr_head,
     print_annotated,
@@ -340,6 +356,189 @@ def test_run_names_the_callers_argv_in_its_failure(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         run(["gh", "api", "repos/o/r/x"])
     assert str(exc.value) == "command failed (1): gh api repos/o/r/x\ngh: Not Found (HTTP 404)"
+
+
+FIXTURES = pathlib.Path(__file__).parent / "fixtures"
+RULES_ARGV = ["gh", "api", "repos/o/r/rules/branches/main?per_page=100"]
+RULES_FAILURE = (
+    "command failed (1): gh api repos/o/r/rules/branches/main?per_page=100\n"
+    "gh: Upgrade to GitHub Pro or make this repository public to enable this feature. (HTTP 403)"
+)
+
+
+def _captured(name):
+    """(exit, stdout, stderr) of the `gh-<name>-free-private` capture."""
+    rc, out, err = (FIXTURES / f"gh-{name}-free-private.{e}" for e in ("exit", "stdout", "stderr"))
+    return int(rc.read_text()), out.read_bytes(), err.read_bytes()
+
+
+def _failure(monkeypatch, answer, runner=run, *, keep=True):
+    """The exception `runner` raises for the rules read when `gh` answers `answer`, an
+    (exit, stdout, stderr) triple, inside `kept_error_body()` when `keep`."""
+    rc, out, err = answer
+    monkeypatch.setattr(
+        subprocess, "run", lambda args, **kwargs: subprocess.CompletedProcess(args, rc, out, err)
+    )
+    with kept_error_body() if keep else contextlib.nullcontext(), pytest.raises(SystemExit) as exc:
+        runner(RULES_ARGV)
+    return exc.value
+
+
+def test_a_failed_run_keeps_its_body_only_when_asked(monkeypatch):
+    """Mutation: keep the body unconditionally (the outside case reds). Mutation: do not restore
+    the state on exit (the after-block cases red). Mutation: restore it on a normal exit only
+    (the after-exception case reds)."""
+    rules = _captured("rules")
+    outside = _failure(monkeypatch, rules, keep=False)
+    assert not hasattr(outside, "body")
+    assert str(outside) == RULES_FAILURE
+    inside = _failure(monkeypatch, rules)
+    assert inside.body == rules[1].decode("utf-8")
+    assert str(inside) == RULES_FAILURE
+    with kept_error_body():
+        pass
+    assert not hasattr(_failure(monkeypatch, rules, keep=False), "body")
+    with pytest.raises(ZeroDivisionError), kept_error_body():
+        1 / 0  # noqa: B018
+    assert not hasattr(_failure(monkeypatch, rules, keep=False), "body")
+
+
+def test_a_kept_body_is_scrubbed(monkeypatch):
+    """Synthetic body. Mutation: keep the body unscrubbed."""
+    failure = _failure(
+        monkeypatch, (1, b'{"message":"bad tok-123"}', b""), lambda argv: run(argv, ["tok-123"])
+    )
+    assert failure.body == '{"message":"bad ***"}'
+
+
+def test_a_body_with_an_invalid_utf8_byte_is_not_kept(monkeypatch):
+    """The captured plan answer with one byte of its `documentation_url` replaced by 0xFF, so a
+    lenient decode still parses and matches. Mutation: decode with `"replace"` -> a body is kept
+    and the failure is classified as the plan answer."""
+    rc, out, err = _captured("rules")
+    mangled = out.replace(b"docs.github.com", b"docs.github\xffcom", 1)
+    assert mangled != out
+    failure = _failure(monkeypatch, (rc, mangled, err))
+    assert not hasattr(failure, "body")
+    assert str(failure) == RULES_FAILURE
+    assert no_rulesets_on_plan(failure) is False
+
+
+def test_an_oversized_body_is_not_kept(monkeypatch):
+    """Synthetic bodies of two-byte characters, so bytes and characters differ. Mutation: compare
+    the decoded length (the oversized case reds). Mutation: `<` for `<=` (the exact case reds)."""
+    exact = "é" * (ERROR_BODY_CAP // 2)
+    assert len(exact.encode("utf-8")) == ERROR_BODY_CAP
+    assert _failure(monkeypatch, (1, exact.encode("utf-8"), b"")).body == exact
+    over = _failure(monkeypatch, (1, (exact + "x").encode("utf-8"), b""))
+    assert not hasattr(over, "body")
+
+
+def test_the_shared_runner_keeps_the_body(monkeypatch):
+    """Mutation: drop the copy in `_run`."""
+    rules = _captured("rules")
+    failure = _failure(monkeypatch, rules, _run)
+    assert failure.body == rules[1].decode("utf-8")
+    assert str(failure) == f"::error::{RULES_FAILURE}"
+
+
+def test_the_no_rulesets_constants_are_the_raw_capture():
+    """Mutation: drop the trailing period of `feature.` in the constant."""
+    for name in ("rules", "rulesets"):
+        body = json.loads(_captured(name)[1])
+        assert (body["message"], body["status"]) == (NO_RULESETS_MESSAGE, NO_RULESETS_STATUS)
+
+
+@pytest.mark.parametrize("runner", [run, _run], ids=["run", "_run"])
+@pytest.mark.parametrize("name", ["rules", "rulesets"])
+def test_no_rulesets_on_plan_matches_the_captured_answers(monkeypatch, name, runner):
+    """Mutation: compare `status` with the int 403 (every case reds). Mutation: drop the copy in
+    `_run` (the `_run` cases red)."""
+    assert no_rulesets_on_plan(_failure(monkeypatch, _captured(name), runner)) is True
+
+
+def test_no_rulesets_on_plan_matches_the_rules_answer_through_the_shared_runner(monkeypatch):
+    """The literal case beside the parametrization. Mutation: drop the copy in `_run`."""
+    assert no_rulesets_on_plan(_failure(monkeypatch, _captured("rules"), _run)) is True
+
+
+def test_no_rulesets_on_plan_ignores_the_stderr(monkeypatch):
+    """The captured rules body with a synthetic 40-line stderr: the real `GH_DEBUG` stderr was
+    not kept. Mutation: classify on gh's stderr whole."""
+    _, out, _ = _captured("rules")
+    stderr = "".join(f"* synthetic debug line {i}\n" for i in range(40)).encode()
+    assert no_rulesets_on_plan(_failure(monkeypatch, (1, out, stderr))) is True
+
+
+def _body_failure(stdout):
+    return lambda monkeypatch: _failure(monkeypatch, (1, stdout, b"gh: (HTTP 403)\n"))
+
+
+def _recursion_failure(monkeypatch):
+    failure = _failure(monkeypatch, _captured("rules"))
+
+    def deep(text):
+        raise RecursionError
+
+    monkeypatch.setattr(_shipmate.json, "loads", deep)
+    return failure
+
+
+def _timeout_failure(monkeypatch):
+    def slow(args, **kwargs):
+        raise subprocess.TimeoutExpired(args, kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", slow)
+    with kept_error_body(), pytest.raises(GhTimeout) as exc:
+        run(RULES_ARGV)
+    return exc.value
+
+
+_PLAN = NO_RULESETS_MESSAGE.encode()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        pytest.param(
+            _body_failure(b'{"message":"Resource not accessible by integration","status":"403"}'),
+            id="another-403",
+        ),
+        pytest.param(_body_failure(b'{"message":"%s","status":"404"}' % _PLAN), id="404"),
+        pytest.param(
+            _body_failure(b'{"message":"%s Contact support.","status":"403"}' % _PLAN),
+            id="suffix",
+        ),
+        pytest.param(_body_failure(b"null"), id="null"),
+        pytest.param(_body_failure(b"[]"), id="list"),
+        pytest.param(_body_failure(b"not json"), id="not-json"),
+        pytest.param(_body_failure(b""), id="empty"),
+        pytest.param(_recursion_failure, id="recursion"),
+        pytest.param(_timeout_failure, id="timeout"),
+        pytest.param(lambda monkeypatch: SystemExit("x"), id="plain"),
+        pytest.param(
+            lambda monkeypatch: _failure(monkeypatch, _captured("rules"), keep=False),
+            id="outside",
+        ),
+    ],
+)
+def test_no_rulesets_on_plan_refuses_every_other_answer(monkeypatch, failure):
+    """Synthetic bodies and stderr. Mutation: compare `NO_RULESETS_MESSAGE in body["message"]`
+    (the suffix case reds). Mutation: drop the status compare (the 404 case reds). Mutation: drop
+    the `isinstance(body, dict)` guard (the list case raises). Mutation: catch only `ValueError`
+    (the recursion case raises). Mutation: catch only `RecursionError` (the not-json case
+    raises)."""
+    assert no_rulesets_on_plan(failure(monkeypatch)) is False
+
+
+def test_no_rulesets_on_plan_refuses_the_plan_message_with_more_text(monkeypatch):
+    """The literal case beside the parametrization, a synthetic body. Mutation: compare
+    `NO_RULESETS_MESSAGE in body["message"]`."""
+    body = (
+        b'{"message":"Upgrade to GitHub Pro or make this repository public to enable this'
+        b' feature. Contact support.","status":"403"}'
+    )
+    assert no_rulesets_on_plan(_failure(monkeypatch, (1, body, b""))) is False
 
 
 def _cell_refusal(tmp_path, cell, keys, skew):

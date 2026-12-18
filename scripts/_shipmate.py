@@ -68,6 +68,31 @@ def gate_check(rules, gate):
     return None, None
 
 
+#: GitHub's error body for a rulesets or branch-protection call on a plan without rulesets
+#: (a private repository on GitHub Free): its `message` and `status`, whole.
+NO_RULESETS_MESSAGE = "Upgrade to GitHub Pro or make this repository public to enable this feature."
+NO_RULESETS_STATUS = "403"
+
+
+def no_rulesets_on_plan(exc):
+    """True exactly when `exc` carries a `body` (`kept_error_body`) that is a JSON object whose
+    `status` is `NO_RULESETS_STATUS` and whose `message` is `NO_RULESETS_MESSAGE`, each whole.
+
+    The body is GitHub's own answer, read from gh's stdout, so it is authoritative where gh's
+    stderr rendering is not. The values are a raw capture of gh 2.107.0. Any other body, none,
+    or one the parser refuses answers False and never raises, so the caller keeps its original
+    failure; a changed GitHub message falls back to the caller's default path."""
+    try:
+        body = json.loads(getattr(exc, "body", ""))
+    except (ValueError, RecursionError):
+        return False
+    return (
+        isinstance(body, dict)
+        and body.get("status") == NO_RULESETS_STATUS
+        and body.get("message") == NO_RULESETS_MESSAGE
+    )
+
+
 def review_count(rules):
     """The highest `required_approving_review_count` over the `pull_request` rules, 0 if none."""
     pull = [r.get("parameters") or {} for r in rules if r.get("type") == "pull_request"]
@@ -161,6 +186,27 @@ def gh_deadline(seconds):
         _deadline = outer
 
 
+#: The most stdout bytes `kept_error_body` keeps on a failure.
+ERROR_BODY_CAP = 4096
+#: Whether a failed `run` keeps its stdout; `kept_error_body` sets it.
+_keep_body = False
+
+
+@contextlib.contextmanager
+def kept_error_body():
+    """While the block runs, a failed `run` sets the exception's `body` to the child's stdout
+    (GitHub's error body for `gh api`) when it is at most `ERROR_BODY_CAP` bytes of valid UTF-8,
+    decoded and scrubbed of `secrets` as stderr is; a larger or undecodable stdout sets no
+    `body`. `run` never prints the body and its message is unchanged. The previous state is
+    restored on exit, an exception included."""
+    global _keep_body
+    outer, _keep_body = _keep_body, True
+    try:
+        yield
+    finally:
+        _keep_body = outer
+
+
 def _past_deadline(wait):
     """Whether a wait of `wait` seconds from now would end after the ambient deadline."""
     return _deadline is not None and clock() + wait > _deadline
@@ -250,10 +296,19 @@ def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
     if p.returncode != 0:
         # gh's stderr is the only diagnosis a hand-run script gets.
         stderr = p.stderr.decode("utf-8", "replace").strip()
-        raise SystemExit(
+        failure = SystemExit(
             f"command failed ({p.returncode}): {command}"
             + (f"\n{scrub(stderr, secrets)}" if stderr else "")
         )
+        # `body` is an ad hoc attribute readers probe with getattr; SystemExit declares none.
+        # Strict: a replaced byte could turn a body that differs from GitHub's into one that
+        # `no_rulesets_on_plan` accepts.
+        if _keep_body and len(p.stdout) <= ERROR_BODY_CAP:
+            with contextlib.suppress(UnicodeDecodeError):
+                failure.body = scrub(  # ty: ignore[missing-attribute]
+                    p.stdout.decode("utf-8"), secrets
+                )
+        raise failure
     return p.stdout.decode("utf-8", "replace") if text else p.stdout
 
 
@@ -264,7 +319,7 @@ class Refused(SystemExit):
 
 def _run(args, stdin=None):
     """stdout of `args` through `run`, `stdin` passed on, its failure re-raised as an ::error::
-    annotation of the same type for a `GhTimeout`.
+    annotation of the same type for a `GhTimeout`, carrying the original's `body` when it has one.
     `run` stays unprefixed for the hand-run scripts that share it.
 
     Homed here because every CI script already imports this module, so reaching it takes no
@@ -272,10 +327,11 @@ def _run(args, stdin=None):
     """
     try:
         return run(args, stdin=stdin)
-    except GhTimeout as e:
-        raise GhTimeout(f"::error::{e}") from None
     except SystemExit as e:
-        raise SystemExit(f"::error::{e}") from None
+        failure = (GhTimeout if isinstance(e, GhTimeout) else SystemExit)(f"::error::{e}")
+        if hasattr(e, "body"):
+            failure.body = e.body  # ty: ignore[missing-attribute]
+        raise failure from None
 
 
 def run_stdout(args):

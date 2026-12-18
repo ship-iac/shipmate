@@ -25,7 +25,7 @@ def _stub_run(monkeypatch):
 
     def fake_convert(code):
         calls.append(("convert", code))
-        return {"id": 42, "pem": "PRIVATE_KEY", "slug": "shipmate-acme"}
+        return {"id": 42, "pem": "PRIVATE_KEY", "slug": "shipmate-acme", "owner": {"login": "Org"}}
 
     monkeypatch.setattr(ra, "_run", fake_run)
     monkeypatch.setattr(ra, "_convert", fake_convert)
@@ -104,6 +104,52 @@ def test_the_app_id_is_printed_before_the_key_is_written(monkeypatch, tmp_path, 
         )
 
     assert "App created: id=42 slug=shipmate-acme" in capsys.readouterr().out
+
+
+def test_an_app_created_under_another_account_is_refused_before_any_write(monkeypatch, tmp_path):
+    """Mutation: delete the owner check in `main` -> red, no refusal. Mutation: drop both
+    `.lower()` calls -> `test_main_writes_the_key_to_a_file_and_creates_no_repository_secret`
+    red, since its fake App's owner `Org` matches `org/repo` only case-insensitively."""
+    out = tmp_path / "key.pem"
+    calls = _stub_run(monkeypatch)
+
+    with pytest.raises(SystemExit) as exc:
+        ra.main(
+            ["--name", "shipmate-acme", "--repo", "alice/repo", "--out", str(out), "--code", "c123"]
+        )
+
+    assert str(exc.value) == (
+        "the App was created under Org, not alice, the owner of --repo; no key was written. "
+        "Delete it in Org's App settings, then run again to register from alice's App "
+        "settings, with the browser signed in as alice for a personal account or as an owner "
+        "of the alice organization."
+    )
+    assert calls == [("convert", "c123")]
+    assert not out.exists()
+
+
+def test_an_app_whose_answer_names_no_owner_is_refused_before_any_write(monkeypatch, tmp_path):
+    """Mutation: drop the no-owner branch -> red on the message, which names `` for the owner."""
+    out = tmp_path / "key.pem"
+    calls = _stub_run(monkeypatch)
+    monkeypatch.setattr(
+        ra, "_convert", lambda code: {"id": 42, "pem": "K", "slug": "shipmate-acme"}
+    )
+
+    with pytest.raises(SystemExit) as exc:
+        ra.main(
+            ["--name", "shipmate-acme", "--repo", "org/repo", "--out", str(out), "--code", "c123"]
+        )
+
+    assert str(exc.value) == (
+        "GitHub's answer named no owner for App shipmate-acme; no key was written. Delete the "
+        "App where it was registered (the organization or personal account whose App settings "
+        "created it), then run again to "
+        "register from org's App settings, with the browser signed in as org for a personal "
+        "account or as an owner of the org organization."
+    )
+    assert calls == []
+    assert not out.exists()
 
 
 @pytest.mark.parametrize(
@@ -335,8 +381,8 @@ def test_convert_failure_scrubs_the_code_out_of_the_url_and_answer(monkeypatch):
         "converting the manifest code failed: HTTP 404 from "
         "https://api.github.com/app-manifests/***/conversions\n"
         '{"message": "code *** not found"}\n'
-        "If the App was created anyway, this code is spent: delete the App in the org's "
-        "settings and register again."
+        "If the App was created anyway, this code is spent: delete the App in the owning "
+        "organization's or account's settings and register again."
     )
 
 
@@ -365,8 +411,8 @@ def test_convert_refuses_a_read_or_decode_failure_after_the_post(monkeypatch, ra
     assert str(exc.value) == (
         f"converting the manifest code failed: {why} from "
         "https://api.github.com/app-manifests/***/conversions\n"
-        "If the App was created anyway, this code is spent: delete the App in the org's "
-        "settings and register again."
+        "If the App was created anyway, this code is spent: delete the App in the owning "
+        "organization's or account's settings and register again."
     )
 
 
@@ -388,6 +434,138 @@ def test_convert_refuses_when_reading_the_error_body_fails(monkeypatch):
     assert str(exc.value) == (
         "converting the manifest code failed: HTTP 502 from "
         "https://api.github.com/app-manifests/***/conversions\n"
-        "If the App was created anyway, this code is spent: delete the App in the org's "
-        "settings and register again."
+        "If the App was created anyway, this code is spent: delete the App in the owning "
+        "organization's or account's settings and register again."
+    )
+
+
+ORG_SETTINGS = "https://github.com/organizations/acme/settings/apps/new"
+USER_SETTINGS = "https://github.com/settings/apps/new"
+
+
+def _owner_type(monkeypatch, answer):
+    """Record every `_run` argv; answer a `users/` read with `answer`."""
+    calls = []
+
+    def fake_run(args, secrets=(), stdin=None):
+        calls.append(args)
+        return answer if args[2].startswith("users/") else ""
+
+    monkeypatch.setattr(ra, "_run", fake_run)
+    return calls
+
+
+@pytest.mark.parametrize(
+    ("answer", "url"),
+    [("Organization\n", ORG_SETTINGS), ("User\n", USER_SETTINGS)],
+    ids=["organization", "user"],
+)
+def test_the_settings_url_follows_the_owner_type(monkeypatch, answer, url):
+    """The newline is gh's own output. Mutations, each red: return the organization URL for
+    every type (the user case); drop the `.strip()` (both cases)."""
+    calls = _owner_type(monkeypatch, answer)
+    assert ra._settings_url("acme") == url
+    assert calls == [["gh", "api", "users/acme", "--jq", ".type"]]
+
+
+@pytest.mark.parametrize(
+    ("answer", "shown"),
+    [("Bot\n", "'Bot'"), ("Enterprise\n", "'Enterprise'"), ("", "''")],
+    ids=["bot", "enterprise", "empty"],
+)
+def test_an_unsupported_owner_type_is_refused(monkeypatch, answer, shown):
+    """Synthetic answers. Mutation: fall back to the organization URL -> red."""
+    _owner_type(monkeypatch, answer)
+    with pytest.raises(SystemExit) as exc:
+        ra._settings_url("acme")
+    assert str(exc.value) == (
+        f"the owner of --repo, acme, has account type {shown}, which the App manifest flow "
+        "does not support. Register the App by hand in that account's settings "
+        "(docs/github-app.md)."
+    )
+
+
+def _record(monkeypatch, calls, name):
+    def record(*args):
+        calls.append((name, *args))
+        raise AssertionError(f"{name} reached")
+
+    monkeypatch.setattr(ra, name, record)
+
+
+def test_a_failed_owner_read_stops_before_the_browser(monkeypatch, tmp_path):
+    """A synthetic gh failure on the `users/` read propagates unchanged, before the browser,
+    the conversion, the key file and the variable. Mutation: catch the failure and fall back
+    to the organization URL -> red."""
+    out = tmp_path / "key.pem"
+    calls = []
+    failure = SystemExit("gh: Not Found (HTTP 404)")
+
+    def fake_run(args, secrets=(), stdin=None):
+        calls.append(args)
+        if args[2].startswith("users/"):
+            raise failure
+        return ""
+
+    monkeypatch.setattr(ra, "_run", fake_run)
+    for name in ("_capture_code", "_convert", "_write_key"):
+        _record(monkeypatch, calls, name)
+
+    with pytest.raises(SystemExit) as exc:
+        ra.main(["--name", "shipmate-acme", "--repo", "acme/repo", "--out", str(out)])
+
+    assert exc.value is failure
+    assert calls == [["gh", "api", "users/acme", "--jq", ".type"]]
+    assert not out.exists()
+
+
+def test_the_browser_form_posts_to_the_settings_url(monkeypatch):
+    """Mutation: hard-code the organization action in `_capture_code`, ignoring
+    `settings_url` -> red."""
+    actions = []
+    real_form = ra._manifest_form
+
+    def record_form(name, manifest, action):
+        actions.append(action)
+        return real_form(name, manifest, action)
+
+    monkeypatch.setattr(ra, "_manifest_form", record_form)
+    monkeypatch.setattr(ra.webbrowser, "open", lambda url: None)
+    monkeypatch.setattr(ra._Handler, "code", "c1")
+
+    assert ra._capture_code("n", USER_SETTINGS) == "c1"
+    assert actions == [f"https://github.com/settings/apps/new?state={ra._Handler.state}"]
+    form = real_form("n", {"name": "n"}, "https://example.test/new?state=s")
+    lines = form.splitlines()
+    assert lines.count('<form id="f" action="https://example.test/new?state=s" method="post">') == 1
+    assert sum(line.startswith("<form") for line in lines) == 1
+
+
+def test_a_given_code_reads_no_owner_type(monkeypatch, tmp_path):
+    """Mutation: call `_settings_url` unconditionally -> red on the unexpected lookup."""
+    calls = _owner_type(monkeypatch, "Organization\n")
+    monkeypatch.setattr(
+        ra, "_convert", lambda code: {"id": 42, "pem": "K", "slug": "s", "owner": {"login": "acme"}}
+    )
+
+    ra.main(
+        ["--name", "n", "--repo", "acme/repo", "--out", str(tmp_path / "k.pem"), "--code", "c1"]
+    )
+
+    assert [c for c in calls if c[2].startswith("users/")] == []
+
+
+def test_the_conversion_failure_names_either_owner_kind(monkeypatch):
+    """Mutation: restore "in the org's settings" -> red."""
+
+    class _Failing(_Answer):
+        def read(self):
+            raise TimeoutError("timed out")
+
+    monkeypatch.setattr(ra.urllib.request, "urlopen", lambda req, timeout: _Failing(b""))
+    with pytest.raises(SystemExit) as exc:
+        ra._convert("CODE123")
+    assert str(exc.value).endswith(
+        "\nIf the App was created anyway, this code is spent: delete the App in the owning "
+        "organization's or account's settings and register again."
     )

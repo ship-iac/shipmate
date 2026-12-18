@@ -106,12 +106,16 @@ It writes:
   apply refuses the environment with no policy at all;
   [`hardening.md`](hardening.md) rows 8 and 17, §7–9);
 - the `SHIPMATE_APP_ID` repository variable;
-- a `shipmate-gate` ruleset requiring `shipmate / gate` under the App, once
+- where the plan offers rulesets, a `shipmate-gate` ruleset requiring
+  `shipmate / gate` under the App, once
   `.github/workflows/shipmate.yml` is on the default branch. Until then it reports
   `deferred gate ruleset`: the first pull request, carrying that file, merges
   normally because no ruleset requires the gate yet. Run the script again after
   merging it to create the ruleset; until you do, `shipmate doctor` reports that
-  no active ruleset requires `shipmate / gate`;
+  no active ruleset requires `shipmate / gate`. On a plan without rulesets (a
+  private repository on GitHub Free) it reports `unavailable gate ruleset`
+  instead, before and after the workflow file lands, creates none, and
+  `shipmate doctor` reports a notice;
 - `SHIPMATE_ENCRYPTION_KEY` as a repository secret, a random 32-byte value in
   base64, when no repository variable and no repository, organization or
   environment secret of that name exists (no copy is kept: §The encryption key);
@@ -133,7 +137,9 @@ stack, the repository's Actions settings ([`hardening.md`](hardening.md) §10–
 and 20 lists the rows it checks), on a public repository an Actions event
 policy onboard did not create: one that lacks one of shipmate's events, or a
 policy list or policy it cannot read or judge, and the pull request
-carrying the workflow file and `.gitignore`.
+carrying the workflow file and `.gitignore`. On a plan without rulesets the
+approving-review and `CODEOWNERS` items are left out: neither can take effect
+there.
 [`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports defines each verb,
 each item's `todo` and `cannot check` cases, and the refusals.
 
@@ -310,7 +316,10 @@ Settings → Environments → `<name>` (or the API):
   reviewers and wait timers, so the apply gate is then an approving-review
   `pull_request` rule on the default branch, which `scripts/onboard` does not
   create ([`branch-protection.md`](branch-protection.md) §Reproducible
-  ruleset), and the set of people with write access. Teams commonly gate
+  ruleset), and the set of people with write access. On GitHub Free a private
+  repository cannot hold that rule either, so the set of people with write
+  access is the whole apply gate ([`hardening.md`](hardening.md) §Plan
+  prerequisites). Teams commonly gate
   production and leave dev self-service; the maximally-hardened position gates
   every apply environment where the plan allows it.
   [`hardening.md`](hardening.md) #6 states what each choice costs — shipmate

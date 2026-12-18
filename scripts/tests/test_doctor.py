@@ -2,7 +2,9 @@ import ast
 import base64
 import json
 import os
+import pathlib
 import re
+import subprocess
 import sys
 import time
 
@@ -791,6 +793,203 @@ def test_degrade_note_names_the_probe_and_drops_the_workflow_command_prefix(monk
     assert "command failed (1)" in text
     assert "::error::" not in text
     assert "gh api" not in text and "rules/branches" not in text
+
+
+_RULES_PATH = f"repos/{_REPO}/rules/branches/{_BRANCH}?per_page=100"
+_RULES_ARGV = ["gh", "api", _RULES_PATH, "-H", "X-GitHub-Api-Version: 2026-03-10"]
+#: `no_merge_enforcement("main")`, whole.
+_NO_MERGE_ENFORCEMENT = (
+    "merge enforcement is unavailable on this plan: GitHub answers rulesets and branch "
+    "protection on this repository with HTTP 403 `Upgrade to GitHub Pro or make this "
+    "repository public to enable this feature.`, so nothing can require `shipmate / gate` or "
+    "a review before a merge to `main`. Every writer is trusted with the App key and each "
+    "environment's apply privileges (docs/hardening.md §Plan prerequisites)."
+)
+#: A 403 body that is not the plan answer: a token without the permission, plus a field the
+#: log drops. Synthetic.
+_OTHER_403_BODY = (
+    '{"message":"Resource not accessible by integration","errors":["detail"],'
+    '"documentation_url":"https://docs.github.com/rest/repos/rules#get-rules-for-a-branch",'
+    '"status":"403"}'
+)
+
+
+def _free_private_rules():
+    """(exit, stdout, stderr) of the raw `gh-rules-free-private` capture."""
+    base = pathlib.Path(__file__).parent / "fixtures" / "gh-rules-free-private"
+    rc, out, err = (base.with_suffix(f".{e}") for e in ("exit", "stdout", "stderr"))
+    return int(rc.read_text()), out.read_bytes(), err.read_bytes()
+
+
+def _route_rules_read(monkeypatch, answer, others):
+    """Fake `gh` at the process level, so every read goes through doctor's production
+    `_gh_json` and `_shipmate.run`: `subprocess.run` answers the rules read with `answer`, an
+    (exit, stdout, stderr) triple, and every other `gh api <path>` with `others[path]` as JSON.
+    Returns the rules-read argvs `subprocess.run` was called with."""
+    seen = []
+
+    def fake_run(args, **kwargs):
+        if args == _RULES_ARGV:
+            seen.append(args)
+            return subprocess.CompletedProcess(args, *answer)
+        assert args[:2] == ["gh", "api"]
+        return subprocess.CompletedProcess(args, 0, json.dumps(others[args[2]]).encode(), b"")
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    return seen
+
+
+def _all_environments():
+    return {
+        f"repos/{_REPO}/environments?per_page=100": _environments(
+            "dev-eu-plan", "dev-eu-apply", "shipmate-engine"
+        ),
+        **_quiet_new_probes(),
+    }
+
+
+def _skipped(label, reason="command failed (1)"):
+    return (
+        doctor.WARNING,
+        f"doctor could not verify the {label} settings ({reason}): probe skipped.",
+    )
+
+
+def test_a_plan_without_rulesets_is_one_notice(monkeypatch):
+    """The raw capture's 403 reaches both rule probes as one NOTICE from the gate probe.
+    Mutations, each red: drop the sentinel branch from `_gate_rule_warnings`; drop it from
+    `_review_rule_warnings`; level WARNING; read outside `kept_error_body` in
+    `_branch_rules` (no body, both probes degrade); drop the `failure.body = e.body` copy in
+    `_shipmate._run` (likewise)."""
+    _route_rules_read(monkeypatch, _free_private_rules(), _all_environments())
+    assert doctor.warnings_and_count(_ctx()) == ([(doctor.NOTICE, _NO_MERGE_ENFORCEMENT)], 0)
+
+
+def test_the_notice_holds_when_the_codeowners_probe_reads_the_rules_first(monkeypatch):
+    """The CODEOWNERS probe first, so its read fills the per-run cache the rule probes reuse.
+    Mutation: read through `_read_once` in `_codeowners_warnings` instead of `_branch_rules` --
+    the cached failure carries no body, and both rule probes degrade."""
+    probes = (doctor._codeowners_warnings, doctor._gate_rule_warnings)
+    rest = tuple(p for p in doctor.PROBES if p not in probes)
+    monkeypatch.setattr(doctor, "PROBES", probes + rest)
+    _route_rules_read(monkeypatch, _free_private_rules(), _all_environments())
+    assert doctor.warnings_and_count(_ctx()) == ([(doctor.NOTICE, _NO_MERGE_ENFORCEMENT)], 0)
+
+
+def test_a_free_shaped_repository_gets_the_notice_and_keeps_the_environment_notice(monkeypatch):
+    """Free private: an apply environment with a branch policy and no required reviewers.
+    Mutation: read directly in `_branch_rules`, bypassing `_read_once` -- the rules path is
+    read more than once."""
+    others = _all_environments()
+    others[f"repos/{_REPO}/environments/dev-eu-apply"] = _env("dev-eu-apply", branch_policy=_SCOPED)
+    seen = _route_rules_read(monkeypatch, _free_private_rules(), others)
+    assert doctor.warnings_and_count(_ctx()) == (
+        [
+            (doctor.NOTICE, _NO_MERGE_ENFORCEMENT),
+            (
+                doctor.NOTICE,
+                (
+                    "GitHub Environment `dev-eu-apply` has no approval rules (required "
+                    "reviewers or a wait timer), so pre-merge applies to it are unreviewed."
+                ),
+            ),
+        ],
+        0,
+    )
+    assert seen == [_RULES_ARGV]
+
+
+def test_a_null_rules_body_still_degrades_all_three_probes(monkeypatch):
+    """A successful read answering `null` (synthetic) is not the plan answer.
+    Mutation: `None` as the sentinel, tested with `is None` -- a notice replaces the degrades."""
+    _route_rules_read(monkeypatch, (0, b"null", b""), _all_environments())
+    not_iterable = "'NoneType' object is not iterable"
+    assert doctor.warnings_and_count(_ctx()) == (
+        [
+            _skipped("gate rule", not_iterable),
+            _skipped("review rule", not_iterable),
+            _skipped("CODEOWNERS", not_iterable),
+        ],
+        0,
+    )
+
+
+def test_another_403_on_the_rules_read_still_degrades_and_logs_the_body(monkeypatch, capsys):
+    """A 403 whose body is not the plan answer (synthetic body and stderr) degrades both rule
+    probes and writes the body's allowlisted fields to the step log once. Mutations: return the
+    sentinel on any `SystemExit` -- the notice replaces the degrades; drop the body log --
+    stderr lacks it; log on every call, not only the one that read -- it is logged twice; log
+    `e.body` whole -- the `errors` field appears."""
+    stderr = b"gh: Resource not accessible by integration (HTTP 403)\n"
+    answer = (1, _OTHER_403_BODY.encode(), stderr)
+    _route_rules_read(monkeypatch, answer, _all_environments())
+    assert doctor.warnings_and_count(_ctx()) == (
+        [_skipped("gate rule"), _skipped("review rule")],
+        0,
+    )
+    logged = [ln for ln in capsys.readouterr().err.splitlines() if ln.startswith("rules read body")]
+    assert logged == [
+        (
+            'rules read body: {"message":"Resource not accessible by integration",'
+            '"documentation_url":"https://docs.github.com/rest/repos/rules#get-rules-for-a-branch",'
+            '"status":"403"}'
+        )
+    ]
+
+
+#: The rules read's failure as `_branch_rules` re-raises it for the synthetic 403 stderr.
+_RULES_FAILURE_403 = (
+    f"::error::command failed (1): gh api {_RULES_PATH}\n"
+    "gh: Resource not accessible by integration (HTTP 403)"
+)
+
+
+def test_a_json_escaped_surrogate_is_logged_escaped_and_the_failure_kept(monkeypatch, capsys):
+    """A synthetic body whose `message` is the JSON escape of a lone surrogate: valid UTF-8 on the
+    wire, unencodable once decoded. Mutation: `ensure_ascii=False` in `_logged_body` -> red (the
+    surrogate reaches stderr, the write fails and nothing is logged)."""
+    stderr = b"gh: Resource not accessible by integration (HTTP 403)\n"
+    _route_rules_read(monkeypatch, (1, b'{"message":"\\ud800","status":"403"}', stderr), {})
+    with pytest.raises(SystemExit) as exc:
+        doctor._branch_rules(_ctx())
+    assert str(exc.value) == _RULES_FAILURE_403
+    assert capsys.readouterr().err == 'rules read body: {"message":"\\ud800","status":"403"}\n'
+
+
+def test_a_failing_body_log_keeps_the_rules_read_failure(monkeypatch):
+    """Mutation: drop the `contextlib.suppress` around the body log -> the log's OSError
+    replaces the read's SystemExit."""
+    stderr = b"gh: Resource not accessible by integration (HTTP 403)\n"
+    _route_rules_read(monkeypatch, (1, _OTHER_403_BODY.encode(), stderr), {})
+
+    def broken(e, label=""):
+        raise OSError("stderr closed")
+
+    monkeypatch.setattr(doctor.ec, "log_failure", broken)
+    with pytest.raises(SystemExit) as exc:
+        doctor._branch_rules(_ctx())
+    assert str(exc.value) == _RULES_FAILURE_403
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"not json", b'["message"]', b'{"errors":["detail"]}'],
+    ids=["not-json", "list", "no-allowlisted-field"],
+)
+def test_a_rules_body_without_an_allowlisted_field_logs_nothing(monkeypatch, capsys, body):
+    """Synthetic bodies. Mutation: log `e.body` whole whenever one is kept -- every case reds."""
+    stderr = b"gh: Resource not accessible by integration (HTTP 403)\n"
+    _route_rules_read(monkeypatch, (1, body, stderr), _all_environments())
+    assert doctor.warnings_and_count(_ctx()) == (
+        [_skipped("gate rule"), _skipped("review rule")],
+        0,
+    )
+    assert "rules read body" not in capsys.readouterr().err
+
+
+def test_no_merge_enforcement_text():
+    """Mutation: change one word of the template."""
+    assert doctor.no_merge_enforcement("main") == _NO_MERGE_ENFORCEMENT
 
 
 def _protection(*envs, listed=None, table=CANONICAL):

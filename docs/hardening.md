@@ -156,16 +156,16 @@ both paths instead (CONTRACT.md §Env model). On such an environment:
 
 ### Plan prerequisites
 
-Rows 3–6, 16 and 17 are not configurable on every GitHub plan. Check them before
+Rows 3–6 and 21 are not configurable on every GitHub plan. Check them before
 you design a posture on one, because the checklist reads as if every row were
 always available and row 6 is the one a production posture usually rests on.
 Row 22's cells mean something else: whether the policy is needed at all.
 
 | Row | Public repository | Private repository |
 |---|---|---|
-| 3–5 (branch ruleset) | any plan | Pro / Team / Enterprise |
+| 3–5, 21 (branch ruleset) | any plan | Pro / Team / Enterprise |
 | 6 (required reviewers, wait timer) | any plan | Enterprise only |
-| 16, 17 (environments, deployment branch policies) | any plan | Pro / Team / Enterprise |
+| 16, 17 (environments, deployment branch policies) | any plan | any plan |
 | 22 (Actions event policy) | required from 2026-12-02, any plan | not needed |
 
 Row 2's push ruleset is plan-gated on its own axis — see §2. Row 22 turns on
@@ -177,8 +177,8 @@ repository only.
 On GitHub Free, Pro or Team, *"required reviewers are only available for public
 repositories"* and *"wait timers are only available for public repositories"*
 ([Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)).
-Creating one on a private repository is refused by the API (measured on Team; see
-§6 for what Free does):
+Creating one on a private repository is refused by the API (measured on Team, and
+on Free for an organization and a personal account; §6 has the wait timer):
 
 ```console
 $ gh api -X PUT repos/<org>/<repo>/environments/prod-apply --input reviewers.json
@@ -187,12 +187,12 @@ supports the required reviewers protection rule. (HTTP 422)
 ```
 
 Deployment branches and tags are a separate rule and *are* available on private
-repositories from Pro/Team up, so rows 16 and 17 hold where row 6 does not. A
+repositories on every plan, so rows 16 and 17 hold where row 6 does not. A
 private repository on Team can therefore carry every row on this page except
 row 6 — the one row that is unforgeable at apply time.
 
-**What is left when row 6 is unavailable.** It is a coherent posture rather than
-a broken one:
+**What is left when row 6 is unavailable.** On Pro or Team, it is a coherent
+posture rather than a broken one:
 
 - production's entry in `.github/shipmate-config.yml` without `review: false`, so no
   apply reaches it without an approving review on the pull request;
@@ -211,8 +211,31 @@ all. Every control in it is either upstream of the merge or satisfiable by a
 holder of the App private key — including the review requirement, which the App
 can supply as an approving review unless a `CODEOWNERS` entry covers the changed
 paths (rows 3–5). §6 is written as though the reviewer gate were always an
-option. On a private repository below Enterprise it is not, and the pull-request
+option. On a private repository on Pro or Team it is not, and the pull-request
 review plus the code-owner requirement is the whole gate.
+
+**A private repository on GitHub Free** (organization or personal account) runs
+shipmate without merge enforcement. GitHub answers rulesets and branch protection
+there with HTTP 403 `Upgrade to GitHub Pro or make this repository public to
+enable this feature.`, so rows 3–5 and 21 cannot be set, and row 6 is refused as
+on Pro and Team. Environments, environment secrets and deployment branch policies
+work, so rows 16 and 17 hold. shipmate still publishes `shipmate / gate` through
+its normal plan path; GitHub does not require it before a merge. `scripts/onboard`
+reports `unavailable gate ruleset` and `shipmate doctor` a notice. What that plan
+leaves:
+
+- Every writer is trusted with the App key and with each environment's apply
+  privileges.
+- A writer can merge, push to the default branch, and change the workflows, the
+  engine pin and `.github/shipmate-config.yml`.
+- No review can be required, before a merge or before an apply, so the list above
+  holds only its `apply_mode: targeted`, row 17 and rows 7–9 items.
+- A deployment branch policy restricts which ref can bind an environment, nothing
+  more.
+- A merge that left cells unapplied is reported, best effort, by the failed
+  post-merge run and its reply on the merged pull request, and by drift where a
+  drift sweep is configured (`CONTRACT.md` §Apply check lifecycle, "After a
+  merge"; [`drift.md`](drift.md)).
 
 ## 1. Write access
 
@@ -443,20 +466,15 @@ Two platform ceilings this control cannot be configured past:
   public repositories"* on GitHub Free, Pro and Team
   ([Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)),
   and the API refuses with `HTTP 422 ... Please ensure the billing plan supports
-  the required reviewers protection rule`. The refusal was measured on a
-  private repository in a Team-plan organization — there, a wait timer is
-  refused identically and a deployment branch policy creates fine. On Free the
-  refusal is unmeasured and an earlier observation had a private repository's
-  protection rules *ignored* rather than refused: environments exist, deployments
-  record, nothing errors, and the reviewer requirement does not apply.
-  Which of the two you hit does not change the posture — below Enterprise on a
-  private repository none of the protection in this section is in force — but it
-  does change what you see, so do not read a created-without-error rule as an
-  enforced one. See "Plan prerequisites" for what is left when this section is
+  the required reviewers protection rule`. The refusal was measured on private
+  repositories on Team and on Free, for an organization and a personal account,
+  with the same 422. A wait timer is refused identically on Team and on a Free
+  organization (not probed on a personal account), and a deployment branch
+  policy creates fine on all three. Below Enterprise on a private repository
+  none of the protection in this section is in force. See "Plan prerequisites" for what is left when this section is
   unavailable: a posture with no apply-time approval at all. Do not design
   production gating on this section without checking the plan first. Row 6
-  presupposes a public repository or Enterprise; rows 16 and 17 presuppose a
-  public repository or Pro/Team and above.
+  presupposes a public repository or Enterprise.
 
 **Which environments to gate is a policy decision, and it is yours.** The
 maximally-hardened position is a reviewer on every `<env>-apply` that holds a
@@ -1366,11 +1384,10 @@ access, as for the App key (row 14); `CONTRACT.md` §Plan artifact encryption,
 **A public repository allows `pull_request_target` for `shipmate.yml` alone
 (row 22).** From 2026-12-02 GitHub blocks that event in a public repository
 unless a repository Actions event policy allows it; a private or internal
-repository is unaffected. A private repository needs no policy, but below Pro
-or Team it cannot hold the environments shipmate needs ("Plan prerequisites"),
-so on Free a public repository with the policy is the only option (a
-repository-level policy on Free was observed in an organization-owned
-repository only). The policy
+repository is unaffected. A private repository needs no policy; on Free it holds
+the environments shipmate needs but no merge enforcement ("Plan prerequisites").
+A repository-level policy on Free was observed in an organization-owned
+repository only. The policy
 targets the workflow path `.github/workflows/shipmate.yml`, so the events are
 allowed for that file and never repository-wide. GitHub's documentation says
 the policy allows the events; shipmate has not yet observed a run under the
