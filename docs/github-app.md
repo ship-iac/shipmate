@@ -331,7 +331,8 @@ as above, and step 5 runs in every consumer repository.
 `app/manifest.json` is read once, when `scripts/register-app` creates the App.
 When a release adds a permission to its `default_permissions`, add the same
 permission in the registered App's settings (Permissions & events) and save.
-GitHub puts the wider grant in a pending request that an org owner must approve:
+GitHub puts the wider grant in a pending request that the owning account approves.
+For an organization, an org owner opens:
 
 ```
 https://github.com/organizations/<org>/settings/apps/shipmate/installations
