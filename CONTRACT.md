@@ -74,7 +74,7 @@ individual per-unit checks, so that the set of required checks does not
 need to be edited every time a stack or environment is added or removed.
 
 Wherever this document says the gate blocks or holds a merge, that holds where
-a ruleset requires `shipmate / gate` ([`docs/concepts.md`](docs/concepts.md)
+a ruleset or branch protection rule requires `shipmate / gate` ([`docs/concepts.md`](docs/concepts.md)
 §Apply before merge); on a private repository on GitHub Free nothing requires it.
 
 `shipmate / gate` is the only required check — it is matched by exact string

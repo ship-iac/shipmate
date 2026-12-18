@@ -674,7 +674,7 @@ def test_an_upper_case_scheme_loses_its_query(cell):
 
 
 def test_remedy_by_path():
-    """Mutation: swap the auto and pre-merge returns -- red."""
+    """Mutation: swap the auto and comment returns -- red."""
     assert pd.remedy(True) == "comment `shipmate apply`"
     assert pd.remedy(False) == "comment the same `shipmate apply` command"
 

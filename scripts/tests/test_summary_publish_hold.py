@@ -413,7 +413,7 @@ def test_publish_hold_fits_the_status_description_limit(tmp_path):
 @bash_only
 def test_a_failed_plan_job_holds_and_publishes_no_check(tmp_path):
     """Two cells summarized under a failed plan job: the hold is written and no apply check is
-    posted, so a pre-merge apply has nothing to apply. Mutation: skip the gap check in
+    posted, so an apply has nothing to apply. Mutation: skip the gap check in
     `pending-checks` (`gap = None`) -> both check-runs POSTs follow the hold."""
     _write_cells(tmp_path, "a", "b")
     codes, calls, _, _ = _run(tmp_path, plan_result="failure")

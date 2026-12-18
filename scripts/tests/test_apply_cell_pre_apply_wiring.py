@@ -1,4 +1,4 @@
-"""Each pre-merge apply cell runs the pre-apply check, read-only, on every apply and every attempt:
+"""Each apply cell runs the pre-apply check, read-only, on every apply and every attempt:
 its pull request still holds the cell's lock and is open at the applied head, the base tip is the
 one detect read, the cell's newest plan record still names the stage row's plan run and digest, and,
 under the auto form, the plan run detect bound is still the head's newest autoplan. A stage can wait
@@ -100,7 +100,7 @@ WAVE_VERIFY = {
 def test_pre_apply_runs_the_check_with_the_job_token():
     """Mutations: read the token from `secrets.GITHUB_TOKEN`; run `cell-lock marks`; drop
     `SHIPMATE_AUTO` (every auto cell refuses as a malformed mode); drop the step `id` (the
-    action's `refusal` output reads empty); drop `SHIPMATE_PLAN_SHA256` (every pre-merge cell
+    action's `refusal` output reads empty); drop `SHIPMATE_PLAN_SHA256` (every cell
     refuses as missing its digest). The inputs map is whole too. Mutation: re-declare a `deploy`
     input -- red."""
     found = (step_by("pre-apply", name="Pre-apply check"), action_yaml("pre-apply")["inputs"])
@@ -121,14 +121,14 @@ def test_the_cell_checks_first_and_refuses_through_apply_cell():
     command skips the check and reaches checkout, setup and the credentials step before
     apply-cell refuses); add `if: ${{ github.run_attempt > 1 }}` (first attempts skip the
     check); move the step after the credentials step; pass
-    `inputs.provenance_run` as `base-sha`; drop `plan-run-id` from `with:` (every pre-merge
+    `inputs.provenance_run` as `base-sha`; drop `plan-run-id` from `with:` (every
     cell refuses as missing its plan run); drop apply-cell's `if:` (a failed check skips
     apply-cell and the cell reports no blocked reason); drop its `!cancelled() &&`; pass
     `steps.pre-apply.conclusion`; drop the refusal input (the blocked reason names no cause);
     drop `slug:` from apply-cell's `with:`, or pass `inputs.stack` (the cell's artifacts and state
     key lose their name);
     drop `contents: read`, `pull-requests: read` or `checks: read` from `cell.yml`'s `apply`
-    permissions, or from `stage.yml`'s `cell`, which caps it (a read 403s and every pre-merge
+    permissions, or from `stage.yml`'s `cell`, which caps it (a read 403s and every
     cell refuses)."""
     apply = workflow_jobs("cell.yml")["apply"]
     steps = apply["steps"]

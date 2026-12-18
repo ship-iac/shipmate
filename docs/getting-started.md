@@ -246,9 +246,11 @@ from the default branch, so the first plan needs this merge.
 Run the same `scripts/onboard` command again, without `--key`. With `shipmate.yml` on the default
 branch it handles:
 
-- where the plan offers rulesets, the gate rule. It finds an active ruleset that already requires
-  `shipmate / gate`, strict and pinned to the App's `integration_id`, or creates the
-  `shipmate-gate` ruleset with that rule on the default branch. The pin means a status of that
+- where the plan offers rulesets, the gate rule. When no active ruleset requires
+  `shipmate / gate`, it creates the `shipmate-gate` ruleset on the default branch with that
+  rule, strict and pinned to the App's `integration_id`. A rule that requires the gate but is
+  not strict or names another `integration_id` reads `differs`, and you correct it by hand.
+  The pin means a status of that
   name from any other identity does not count; strict means a branch must be up to date with the
   default branch before it merges. This rule is what holds a merge until its cells are applied
   ([`concepts.md`](concepts.md) §Apply before merge);

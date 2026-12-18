@@ -97,8 +97,8 @@ def _run_step(tmp_path, *, record=None, observed=_PLANNED):
 @bash_only
 def test_an_absent_record_aborts_and_says_to_re_plan(tmp_path):
     # Whole message, written by hand: the two faults this pins against are a cause naming a past
-    # engine release, and a remedy that only exists pre-merge. A substring check on either half
-    # leaves the other free to regress.
+    # engine release, and a remedy that only exists before the merge. A substring check on either
+    # half leaves the other free to regress.
     r, _ = _run_step(tmp_path, record=None)
     assert r.returncode != 0, f"stdout={r.stdout!r} stderr={r.stderr!r}"
     out = r.stdout + r.stderr

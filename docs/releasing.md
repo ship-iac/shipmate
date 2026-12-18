@@ -79,7 +79,8 @@ permissive. An unquoted description containing a comma inside a `{ }` flow
 mapping splits — in flow context a comma is a separator — so PyYAML yields an
 extra key named for the tail of the sentence and accepts the file, while
 `GitHub.DistributedTask.ObjectTemplating` refuses it outright. `v0.16.0` shipped
-that and every apply and deploy job died in `Set up job`, before its first step.
+that and every apply job and the former merge-deploy job died in `Set up job`,
+before its first step.
 
 The workflow is one job with one step per action, each `if: false` and each
 `uses:` one action at the remote ref `ship-iac/shipmate/actions/<name>@main`.
@@ -212,9 +213,9 @@ The runbook's ordering is right — release first, samples after — but it also
 means the first time anything runs the new engine code for real is after the
 tag exists. For a feature whose whole surface is a live Actions path, the
 release is therefore always cut on unexercised code. `v0.16.0` was tagged with an
-action manifest GitHub could not parse (apply and deploy dead), a dispatch that
-could not reach the engine at all (empty `required: true` input, HTTP 422), and a
-parser blind to the ANSI colour OpenTofu emits on a runner. All three are
+action manifest GitHub could not parse (apply and the former merge-deploy job
+dead), a dispatch that could not reach the engine at all (empty `required: true`
+input, HTTP 422), and a parser blind to the ANSI colour OpenTofu emits on a runner. All three are
 boundary behaviours no unit test reaches, and each surfaced in the first minutes
 of live use — three patch releases.
 
@@ -426,6 +427,11 @@ reads as staleness.
 Run `python scripts/repin ../repo-example-stacks-aws vX.Y.Z` (§ Re-pin a consumer). Its
 ancestor check refuses a tag not reachable from `origin/main`, so it cannot re-pin a sample
 to a branch commit.
+
+**A re-pin pull request changes no stack.** Bump `global.version` in a follow-up pull
+request, whose plan and apply run the new engine. The re-pin pull request's own plan and
+apply run the previous engine: `pull_request_target` and the comment's dispatch both take
+the workflow from the default branch, which still carries the old pin.
 
 The version line is `v0.x` while the action inputs, check names, and tag grammar
 are still declared unstable in `README.md`. `--generate-notes` diffs against the

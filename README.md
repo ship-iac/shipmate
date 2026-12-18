@@ -13,7 +13,7 @@ PR comments) and the Terramate/OpenTofu CLIs. When the workflow run ends,
 shipmate's job ends with it.
 
 shipmate applies before merge. A `shipmate apply` comment, or the autoplan for
-an `apply_mode: auto` environment, applies a pull request's reviewed plans; the
+an `apply_mode: auto` environment, applies a pull request's saved plans; the
 merge starts no apply. Where the GitHub plan offers rulesets, a ruleset that
 requires `shipmate / gate` holds a merge until the gate is `success`.
 [`docs/concepts.md`](docs/concepts.md) §Apply before merge has the flow, what a

@@ -153,9 +153,11 @@ actor's merge is not held
 Free has no rulesets and runs without merge enforcement
 ([`hardening.md`](hardening.md) §Plan prerequisites).
 
-Every push to the default branch starts the post-merge run. It tries to re-plan
-the open pull requests the push may have put behind, and reports, best effort,
-what a merge the gate did not hold left behind: it fails with
+A push to the default branch starts the post-merge run, except a push made with
+`GITHUB_TOKEN` or whose commit message skips CI, for which GitHub starts no
+workflow and no report follows. The run tries to re-plan the open pull requests
+the push may have put behind, and reports, best effort, what a merge the gate
+did not hold left behind: it fails with
 `post-merge refused:` when a changed cell has no apply check or an apply check
 on the merged head is not done, one still in progress included, and tries to
 reply on the merged pull request. A green post-merge run does not prove the
@@ -181,7 +183,7 @@ shipmate does not support these flows:
 shipmate follows a serverless plan→store→review→apply model: the reviewed plan
 is stored and applied verbatim, with no server or database. An apply, by comment
 (or, for an `apply_mode: auto` environment, by the autoplan), downloads the
-reviewed `.otplan`, verifies it against the commit and the variables it was
+saved `.otplan`, verifies it against the commit and the variables it was
 planned with, and applies that exact plan. It never re-plans: a plan that state
 has moved under is refused rather than refreshed. Applies run in waves along the
 Terramate `after` DAG, across environments as well as inside one
@@ -191,8 +193,9 @@ concurrency group per stack × environment, so they never race on the same cell.
 The apply runs of one pull request also run one at a time: a later one waits
 for the earlier one to end.
 
-A cell one open pull request applied is locked to it until it merges or closes,
-so a second pull request's re-plan cannot roll that apply back: its apply leaves
+A cell one open pull request applied is locked to it until it merges or closes
+(a merge keeps the locks on cells whose apply check is still open, §Apply
+before merge), so a second pull request's re-plan cannot roll that apply back: its apply leaves
 the cell pending and names the holder, and its plan comment marks the cell.
 The lock is a git ref per cell, with no server behind it
 ([`CONTRACT.md`](../CONTRACT.md) §Cell locks).

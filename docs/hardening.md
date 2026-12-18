@@ -205,14 +205,15 @@ posture rather than a broken one:
 - row 17's deployment branch policy naming the default branch on every
   `<env>-apply`;
 - rows 7–9's read/write credential split. It and a required code-owner review
-  (rows 3–5) are then the only App-unforgeable controls on this page still
+  (row 4) are then the only App-unforgeable controls on this page still
   standing.
 
 Read that list for what it does not contain: no apply-time human approval at
 all. Write access decides whose `shipmate apply` runs, and `review` requires the
-approving review the ruleset (row 4) asks for before an apply. A holder of the
-App private key can supply that review, unless a rule requires a
-code-owner review and a `CODEOWNERS` entry covers the changed paths (rows 3–5).
+approving review the ruleset (row 4) asks for before an apply. Where one
+approving review satisfies that rule, a holder of the App private key can supply
+it, unless the rule requires a code-owner review and a `CODEOWNERS` entry covers
+the changed paths.
 `apply_mode: targeted` decides which command reaches an environment, row 17
 which ref can bind it, and rows 7–9 which credentials a job gets. §6 is written
 as though the reviewer gate were always an option. On a private repository on
@@ -488,9 +489,10 @@ accept unreviewed applies on low-blast-radius tiers to keep them self-service.
 shipmate does not choose for you; what it can do is state what a tier without a
 reviewer costs, so the choice is made with the price visible:
 
-- The apply to that environment is gated by nothing a holder of the App private
-  key cannot produce, unless a rule requires a code-owner review and a
-  `CODEOWNERS` entry covers the changed paths (rows 3–5). The App can submit an
+- Where one approving review satisfies the review rule (row 4), the apply to
+  that environment is gated by nothing a holder of the App private key cannot
+  produce, unless the rule requires a code-owner review and a `CODEOWNERS` entry
+  covers the changed paths. The App can submit an
   approving pull request review, but it cannot be listed in `CODEOWNERS` and
   cannot approve a protected deployment, so an environment approval is the one
   control a person gives at the apply itself.
@@ -1285,9 +1287,9 @@ permission can start the run at all — but a guard reaching one step less far
 is exactly the kind of difference worth not having.
 
 The refusal in `detect` is loud (a red step) rather than a quiet empty matrix,
-because a fork pull request could not merge either way: with the `summary` job
-declined, no `shipmate / gate` status is ever written and the required check
-never appears. A green "nothing to plan" would leave an outside contributor
+because, where a rule requires the gate, a fork pull request could not merge
+either way: with the `summary` job declined, no `shipmate / gate` status is
+ever written and the required check never appears. A green "nothing to plan" would leave an outside contributor
 waiting on a gate that structurally cannot arrive. Comment-ops has nothing to
 dispatch either — no gate, no reviewed plan to point `shipmate apply` at.
 

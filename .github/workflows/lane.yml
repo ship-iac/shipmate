@@ -15,7 +15,7 @@ on:
       tools: { required: true, type: string }
       # On apply, each cell refuses unless this pull request holds its lock.
       pr_number: { required: false, type: string, default: "" }
-      # `base_sha` is the base tip detect read, which every pre-merge pre-apply check compares;
+      # `base_sha` is the base tip detect read, which every pre-apply check compares;
       # `auto` marks an auto apply, whose check also compares `provenance_run`, detect's plan run.
       auto: { required: false, type: boolean, default: false }
       provenance_run: { required: false, type: string, default: "" }

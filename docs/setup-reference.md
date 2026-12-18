@@ -731,9 +731,9 @@ gate and any other merge requirement are met:
    "Allow auto-merge").
 2. **Per PR:** review and approve, arm auto-merge
    (`gh pr merge <n> --auto --merge`, or the "Enable auto-merge" button), then
-   comment `shipmate apply`. When every environment's applies complete,
-   `shipmate / gate` flips to `success`, and GitHub merges the PR once any other
-   merge requirement is met.
+   comment `shipmate apply`. GitHub merges the PR once `shipmate / gate`
+   reports `success` and any other merge requirement is met; finishing the
+   applies alone does not merge it.
 
 Properties that fall out of the existing gate semantics:
 

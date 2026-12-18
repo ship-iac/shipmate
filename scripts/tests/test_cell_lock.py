@@ -4765,7 +4765,7 @@ def test_verify_auto_refuses_without_its_plan_run_or_base_before_any_read(
 def test_verify_refuses_without_its_base_plan_run_or_digest_before_any_read(
     monkeypatch, tmp_path, form, env
 ):
-    """Every pre-merge form needs detect's base tip and the wave row's plan run and digest; the
+    """Every apply form needs detect's base tip and the wave row's plan run and digest; the
     auto form's own check refuses its empty base first.
 
     Mutation: skip the check when a value is empty (`if all((base, plan_run, digest)) and not
