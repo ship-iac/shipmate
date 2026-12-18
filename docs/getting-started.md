@@ -14,8 +14,7 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
   A stack without the tag stays unmanaged until a pull request tags it
   ([`setup-reference.md`](setup-reference.md) §Untagged stacks and declared environments).
 - **Python 3.12 or later with PyYAML, `terramate` on `PATH`, and a shipmate checkout on release tag
-  `v0.64.0` or later**, for `scripts/onboard`. A private repository on GitHub Free needs
-  `v0.65.0` or later.
+  `v0.65.0` or later**, for `scripts/onboard`.
 - **Nothing to set for the Terramate and OpenTofu versions.** Every job installs
   the defaults in [`../VERSIONS`](../VERSIONS) at the engine commit your workflow
   file pins. To run other versions, such as the ones you run locally, name them
@@ -245,27 +244,39 @@ from the default branch, so the first plan needs this merge.
 ## Create the gate ruleset
 
 Run the same `scripts/onboard` command again, without `--key`. With `shipmate.yml` on the default
-branch it creates, where the plan offers rulesets, the `shipmate-gate` ruleset: `shipmate / gate`
-required on the default branch, pinned to the App's `integration_id` so a status of that name from
-any other identity does not count. On a public repository the same run creates the
-`Allow shipmate events` policy; until the policy exists, every autoplan and `release` run ends
-`startup_failure` with zero jobs ([`setup-reference.md`](setup-reference.md) §Allow shipmate's
-events on a public repository).
-Continue only when the run's `gate ruleset` line reads `ok`, `create`, `created` or `unavailable`,
-its `Actions event policy` line reads `ok`, `create` or `created`, and the checklist item
-`a repository Actions event policy allows shipmate's events (public repository)` is `ok` or absent.
+branch it handles:
+
+- where the plan offers rulesets, the gate rule. It finds an active ruleset that already requires
+  `shipmate / gate`, strict and pinned to the App's `integration_id`, or creates the
+  `shipmate-gate` ruleset with that rule on the default branch. The pin means a status of that
+  name from any other identity does not count; strict means a branch must be up to date with the
+  default branch before it merges. This rule is what holds a merge until its cells are applied
+  ([`concepts.md`](concepts.md) §Apply before merge);
+- on a public repository, the `Allow shipmate events` policy. Until the policy exists, every
+  autoplan and `release` run ends `startup_failure` with zero jobs
+  ([`setup-reference.md`](setup-reference.md) §Allow shipmate's events on a public repository).
+
+Continue only when:
+
+- the run's `gate ruleset` line reads `ok`, `create`, `created` or `unavailable`;
+- its `Actions event policy` line reads `ok`, `create` or `created`;
+- the checklist item `a repository Actions event policy allows shipmate's events (public repository)` is `ok` or absent.
+
 For any other line (`differs`, `todo` or `cannot check`), follow
 [`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports and, for the policy, the
 manual step in [`setup-reference.md`](setup-reference.md) §Allow shipmate's events on a public
-repository: a workflow file that differs from the fence, such as a changed `runs_on`, gets no policy
-created. On a private repository on GitHub Free the `gate ruleset` line reads
-`unavailable gate ruleset`: GitHub offers no rulesets there, so no ruleset is created and no merge
-is gated; shipmate still publishes `shipmate / gate` through its normal plan path, and
-`shipmate doctor` reports a notice instead of the missing-ruleset warning. Where the plan offers
-rulesets, until the ruleset exists, `shipmate doctor` reports that no active ruleset requires the
-gate. Where the plan offers rulesets, the ruleset carries that one rule; to add the `pull_request`,
+repository: a workflow file that differs from the fence, such as a changed `runs_on`, gets no
+policy created.
+
+Where the plan offers rulesets, `shipmate doctor` reports that no active ruleset requires the gate
+until the rule exists, and onboard's ruleset carries that one rule: to add the `pull_request`,
 `non_fast_forward` and `deletion` rules, follow [`branch-protection.md`](branch-protection.md)
 §Reproducible ruleset, and leave `pull_request` out when another ruleset already carries one.
+
+On a private repository on GitHub Free the `gate ruleset` line reads `unavailable gate ruleset`:
+GitHub offers no rulesets there, so no ruleset is created and no merge is gated. shipmate still
+publishes `shipmate / gate` through its normal plan path, and `shipmate doctor` reports a notice
+instead of the missing-ruleset warning.
 
 ## Open your first infrastructure pull request
 
@@ -287,13 +298,11 @@ needed only when a ruleset requires one, which onboard's gate-only ruleset does 
 [`branch-protection.md`](branch-protection.md) §Reproducible ruleset adds that rule. A refused comment names the requirement that failed ([`../CONTRACT.md`](../CONTRACT.md)
 §Comment-ops).
 
-Merge once `shipmate / gate` is `success` on the latest commit. The post-merge run applies
-nothing; it refuses when the merge left a cell unapplied.
-
-**Applies happen before the merge.** Nothing applies after a merge, and the gate stays
-non-green while any `shipmate / apply / <env> / <stack>` check is pending, so require
-`shipmate / gate` as a branch-protection check: a merge without it can land unapplied cells,
-which the post-merge run then reports.
+Merge once `shipmate / gate` is `success` on the latest commit. The merge starts no apply, so apply
+every cell before it. The gate stays non-green while any `shipmate / apply / <env> / <stack>`
+check is pending. Where the gate rule requires it, the merge waits for the applies; without the
+rule, a merge can land unapplied cells, which the post-merge run then reports, best effort
+([`concepts.md`](concepts.md) §Apply before merge).
 
 When the latest plan run fails before it publishes, the gate can stay absent or keep an earlier
 result. Re-run it and wait for that new plan run to finish before reading the gate: after
