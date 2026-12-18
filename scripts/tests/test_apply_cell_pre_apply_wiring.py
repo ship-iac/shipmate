@@ -117,7 +117,7 @@ PERMISSIONS = {
 
 
 def test_the_cell_checks_first_and_refuses_through_apply_cell():
-    """Mutations: restore `if: ${{ inputs.pr_number != '' || inputs.deploy }}` (an empty-number
+    """Mutations: restore `if: ${{ inputs.pr_number != '' }}` (an empty-number
     command skips the check and reaches checkout, setup and the credentials step before
     apply-cell refuses); add `if: ${{ github.run_attempt > 1 }}` (first attempts skip the
     check); move the step after the credentials step; pass
