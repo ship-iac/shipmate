@@ -255,8 +255,8 @@ def main(argv=None):
     # the key, before the variable set, because a failing `gh` there would
     # otherwise lose a key that exists only in this process.
     print(f"App created: id={app_id} slug={app.get('slug')}")
-    # The browser's signed-in account owns the App, whatever `--repo` names; its key is
-    # discarded here, before it reaches `--out`.
+    # The App belongs to whichever account's settings registered it, whatever `--repo`
+    # names; on a mismatch its key is discarded here, before it reaches `--out`.
     created_by = (app.get("owner") or {}).get("login") or ""
     if created_by.lower() != owner.lower():
         again = (
