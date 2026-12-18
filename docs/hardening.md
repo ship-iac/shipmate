@@ -116,7 +116,7 @@ the file pins the engine commit doctor runs from. See
 | 3 | Required check `shipmate / gate` with `integration_id`, strict | Branch ruleset | A *third party* posting `shipmate / gate` under another identity: any token with `statuses: write` can post that context, and the pin keeps such a status from satisfying the required check. The engine ignores it on its own side (`scripts/gate-status` counts only the statuses the shipmate App's bot user created), so it neither holds the gate nor hides a hold |
 | 4 | ≥1 approving review, code-owner review, dismiss stale, require approval of most recent push | Branch ruleset | Self-merge; the code-owner review is unforgeable at merge time (an App cannot be a `CODEOWNERS` entry) *provided a `CODEOWNERS` entry actually covers the IaC paths* — the rule is a no-op for changed files with no owner — and the approval *count* never is |
 | 5 | Block force-push and deletion on the default branch | Branch ruleset | History rewrite after apply |
-| 6 | Required reviewers + "Prevent self-review" on the `<env>-apply` environments you decide to gate (§6 states the trade-off; the choice is yours) — on a private repository this rule needs Enterprise, see "Plan prerequisites" | Environment | Unforgeable at apply time — the last line of defense once a merge has happened, on each environment you apply it to |
+| 6 | Required reviewers + "Prevent self-review" on the `<env>-apply` environments you decide to gate (§6 states the trade-off; the choice is yours) — on a private repository this rule needs Enterprise, see "Plan prerequisites" | Environment | Unforgeable at apply time, on each environment you apply it to |
 | 7 | Cloud credentials scoped to the environment that needs them — the OIDC path's role named by the identity each environment's entry names in the environment table; any residual static key as an environment secret — never repo- or org-level | Environment table (role); Environment (secret) | Repo-wide exposure (for a secret, bounded *only* on an environment that also carries row 6; for the role the table's resolution rule is the scoping — see §7–9) |
 | 8 | Plan environments (`<env>-plan`; under `split: false` the bare `<env>`, which must hold the apply role instead — §7–9) hold read-only, blast-radius-free credentials, no approval rules, and no branch policy — except on a shared environment, which must carry one: it is row 17 doing real work, plan cells pass a default-branch policy at their base ref, and pull requests targeting another branch need that branch added (see below) — ideally no secret at all (`shipmate doctor` reports what it finds) | Environment | Plan-time code execution |
 | 9 | OIDC with an `environment:` claim condition instead of static keys | Cloud IdP | Long-lived credential theft — and, since every cell-running job (plan, drift, apply, unlock) mints OIDC tokens unconditionally, this claim condition is the only thing that decides which role any of them may assume (see §7–9). Under `split: false` it separates nothing: both tokens carry the same `environment:` claim |
@@ -196,23 +196,27 @@ posture rather than a broken one:
 
 - production's entry in `.github/shipmate-config.yml` without `review: false`, so no
   apply reaches it without an approving review on the pull request;
-- production's entry holding `apply_mode: targeted`, so before the merge
-  a bare `shipmate apply` skips it and only the targeted `shipmate apply <env>`
-  reaches it — the setting constrains that path only. Nothing applies after the
-  merge: a production cell left pending at merge stays unapplied, and the
-  post-merge run refuses it (CONTRACT.md §Comment-ops);
+- production's entry holding `apply_mode: targeted`, so a bare `shipmate apply`
+  skips it and only the targeted `shipmate apply <env>` reaches it; it decides
+  which command reaches the environment, never who may run it. The merge starts
+  no apply; the post-merge run reports a production cell whose apply check is
+  still open when it reads it (CONTRACT.md §Apply check lifecycle, "After a
+  merge");
 - row 17's deployment branch policy naming the default branch on every
   `<env>-apply`;
 - rows 7–9's read/write credential split, which is then the only App-unforgeable
   control on this page still standing.
 
 Read that list for what it does not contain: no apply-time human approval at
-all. Every control in it is either upstream of the merge or satisfiable by a
-holder of the App private key — including the review requirement, which the App
-can supply as an approving review unless a `CODEOWNERS` entry covers the changed
-paths (rows 3–5). §6 is written as though the reviewer gate were always an
-option. On a private repository on Pro or Team it is not, and the pull-request
-review plus the code-owner requirement is the whole gate.
+all. Repository permissions decide who can comment `shipmate apply`, and
+`review` requires an approving review on the pull request before an apply. A
+holder of the App private key can supply that review, unless a rule requires a
+code-owner review and a `CODEOWNERS` entry covers the changed paths (rows 3–5).
+`apply_mode: targeted` decides which command reaches an environment, row 17
+which ref can bind it, and rows 7–9 which credentials a job gets. §6 is written
+as though the reviewer gate were always an option. On a private repository on
+Pro or Team it is not, and the pull-request review plus the code-owner
+requirement is the whole gate.
 
 **A private repository on GitHub Free** (organization or personal account) runs
 shipmate without merge enforcement. GitHub answers rulesets and branch protection
@@ -433,7 +437,7 @@ entries cover, and it never fails a run, so that is a warning, not enforcement.
 widening ownership never applies to the pull request carrying the edit — it has to
 merge first, on its own.
 
-## 6. Environment reviewers — the gate that holds after a merge
+## 6. Environment reviewers — the gate on each apply
 
 **Check "Plan prerequisites" first.** On a private repository this rule requires
 Enterprise, and below it the API refuses to create one. Everything in this
@@ -484,8 +488,11 @@ shipmate does not choose for you; what it can do is state what a tier without a
 reviewer costs, so the choice is made with the price visible:
 
 - The apply to that environment is gated by nothing a holder of the App private
-  key cannot produce. Every other control on this page is either upstream of the
-  merge or forgeable with that key; this row is the only one that is not.
+  key cannot produce, unless a rule requires a code-owner review and a
+  `CODEOWNERS` entry covers the changed paths (rows 3–5). The App can submit an
+  approving pull request review, but it cannot be listed in `CODEOWNERS` and
+  cannot approve a protected deployment, so an environment approval is the one
+  control a person gives at the apply itself.
 - Control 7's scoping buys nothing there. An environment with no protection
   rules at all hands its secrets to any job that names it, from any branch, with
   no approval and no deployment — an unprotected `dev-eu-apply` is a repository
@@ -537,7 +544,7 @@ not a diff. Approving it means "I have read this pull request's plans", so the
 approval is only as good as that habit.
 
 A deployment branch policy on `<env>-apply`, scoped to the default branch,
-does not change *which code the engine applies* — the pre-merge apply is
+does not change *which code the engine applies* — an apply is
 always dispatched on the default branch and applies the pull request head
 passed as an input, which the `review` and `detect` jobs require to be the open pull
 request's current head, policy or not. It is a control on secret release. Without

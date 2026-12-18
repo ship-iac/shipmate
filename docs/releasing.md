@@ -427,16 +427,6 @@ Run `python scripts/repin ../repo-example-stacks-aws vX.Y.Z` (§ Re-pin a consum
 ancestor check refuses a tag not reachable from `origin/main`, so it cannot re-pin a sample
 to a branch commit.
 
-**A re-pin pull request changes no stack and no `global.version`.** Bump
-`global.version` in its own pull request afterwards, whose plan runs the new engine. Under
-`pull_request_target` a plan run takes its workflow definition from the **base**
-branch, which still carries the old pin, so a re-pin pull request's own plan runs
-the *previous* engine, and a fail-closed check the new engine adds on data a plan
-writes refuses every cell it planned after the merge, on a head with no pull
-request left to push to. `v0.24.0` is the worked example: it refuses an apply
-whose plan carries no plan-text digest, and a version-bumping re-pin would have
-stranded eight cells that way.
-
 The version line is `v0.x` while the action inputs, check names, and tag grammar
 are still declared unstable in `README.md`. `--generate-notes` diffs against the
 previous tag.
