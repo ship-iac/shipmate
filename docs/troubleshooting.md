@@ -1440,7 +1440,8 @@ the post-merge run; a transient read succeeds `` or, for an association entry,
 an object, with no base repository, `` could not read which pull request merged
 <sha>: commits/<sha>/pulls lists #<n> with no base repository; the post-merge
 run reads no apply check. A re-run reads the same listing unless GitHub changes
-it: apply the stacks <sha> changed by hand ``.
+it: open a new pull request that changes the stacks <sha> changed and apply it
+before merging it ``.
 
 - Cause: `<cause>` names the read that failed or answered malformed: the read
   of the candidates the association lists (`could not read the merge state of
@@ -1472,8 +1473,9 @@ it: apply the stacks <sha> changed by hand ``.
        merges and pushes to the default branch and pull request pushes,
        comments and re-runs, by people and by automation such as Dependabot,
        until the checks below are completed.
-    2. Apply the stacks `<sha>` changed by hand, outside shipmate, and confirm
-       from each stack's state that the change is applied and its state saved.
+    2. Apply by hand, outside shipmate, each stack `<sha>` changed that no new
+       plan can cover, and confirm from each stack's state that the change is
+       applied and its state saved.
     3. Once you have confirmed which pull request merged `<sha>`, list the runs
        again as step 1 says, then complete the pending apply check of each
        stack and environment you confirmed in step 2, and no other, with the

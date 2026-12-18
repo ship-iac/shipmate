@@ -402,7 +402,8 @@ def test_merged_head_drops_another_repositorys_candidate(monkeypatch, capsys):
 NO_BASE_TAIL = (
     " with no base repository; the post-merge run reads no apply check. A re-run reads the "
     "same listing "
-    f"unless GitHub changes it: apply the stacks {MERGE_SHA} changed by hand"
+    f"unless GitHub changes it: open a new pull request that changes the stacks {MERGE_SHA} "
+    "changed and apply it before merging it"
 )
 
 

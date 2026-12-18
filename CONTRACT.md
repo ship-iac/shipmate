@@ -3487,8 +3487,8 @@ are pending on their heads, comment shipmate unlock <env> --evict on it for each
 environment, then apply it``. When an entry of `commits/<sha>/pulls` is an object
 with no base repository, it refuses with ``could not read which pull request merged
 <sha>: commits/<sha>/pulls lists #<n> with no base repository; the post-merge
-run reads no apply check. A re-run reads the same listing unless GitHub changes it: apply the
-stacks <sha> changed by hand`` (`entry <i>` in place of `#<n>` for an entry
+run reads no apply check. A re-run reads the same listing unless GitHub changes it: open a new pull
+request that changes the stacks <sha> changed and apply it before merging it`` (`entry <i>` in place of `#<n>` for an entry
 with no integer number). When any other read of which pull request merged it
 fails or answers malformed, it refuses with ``could not read which pull request
 merged <sha>: <cause>; the post-merge run reads no apply check. Re-run the
