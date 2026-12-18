@@ -813,9 +813,8 @@ def known_holders(holders):
     return [lock_who(h) for h in sorted(h for h in set(holders) if h is not None)]
 
 
-# Threat model: the refusal never offers eviction without its consequence. Eviction is
-# environment-wide and the holder's state is unread, so no sentence branches on it; the order
-# of recovery steps lives in docs/troubleshooting.md.
+# Eviction is never offered without its consequence: it is environment-wide and the holder's
+# state is unread.
 def evict_release(holders, env_name: str, subject: str) -> str:
     """`release the locks <who> hold(s); applying <subject> after that may overwrite what <who>
     applied to <env_name>`, naming `holders` known ascending, then an unknown one (None)."""
