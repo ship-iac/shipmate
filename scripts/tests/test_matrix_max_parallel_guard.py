@@ -108,7 +108,6 @@ _CALL_PASS_THROUGH = {
     "auto": "${{ inputs.auto }}",
     "provenance_run": "${{ inputs.provenance_run }}",
     "base_sha": "${{ inputs.base_sha }}",
-    "deploy": "${{ inputs.deploy }}",
 }
 
 #: `waves.yml`'s whole `lane` `with:`.
@@ -142,7 +141,6 @@ _OPTIONAL = {
     "auto": {"required": False, "type": "boolean", "default": False},
     "provenance_run": {"required": False, "type": "string", "default": ""},
     "base_sha": {"required": False, "type": "string", "default": ""},
-    "deploy": {"required": False, "type": "boolean", "default": False},
     "lock": {"required": False, "type": "string", "default": ""},
     "reply": {"required": False, "type": "string", "default": ""},
 }
@@ -271,29 +269,20 @@ def test_no_stage_call_passes_a_cap():
     assert workflow_jobs("lane.yml")["stage"]["with"] == EXPECTED_STAGE_WITH
 
 
-_FORWARD = "${{ inputs.reply }}"
-#: Every job in every engine workflow calling a stage workflow: its callee and the `lock`,
-#: `deploy` and `reply` it passes (`None`: not passed). A pre-merge apply is not a deploy;
-#: `waves.yml` and `lane.yml` forward all three.
+#: Every job in every engine workflow calling a stage workflow: its callee and its whole `with:`.
 EXPECTED_STAGE_CALLERS = {
-    ("apply-run.yml", "waves"): ("waves.yml", _LOCK_HANDOFF, None, _REPLY),
-    ("waves.yml", "lane"): ("lane.yml", "${{ inputs.lock }}", "${{ inputs.deploy }}", _FORWARD),
-    ("lane.yml", "stage"): ("stage.yml", _LANE_LOCK, "${{ inputs.deploy }}", _FORWARD),
+    ("apply-run.yml", "waves"): ("waves.yml", EXPECTED_WAVES_WITH["apply-run.yml"]),
+    ("waves.yml", "lane"): ("lane.yml", EXPECTED_LANE_WITH),
+    ("lane.yml", "stage"): ("stage.yml", EXPECTED_STAGE_WITH),
 }
 
 
-def test_every_stage_workflow_call_passes_these_lock_and_deploy():
+def test_every_stage_workflow_call_passes_these_inputs():
     """Found by scanning every workflow, so a new caller of `waves`, `lane` or `stage` is red
-    until it is listed. Mutations: pass `deploy` in `apply-run.yml`'s call; drop `lock` from
-    `waves.yml`'s `lane` call; drop `reply` from `lane.yml`'s `stage` call."""
+    until it is listed. Mutation: pass `deploy` in `lane.yml`'s `stage` call."""
     callees = {f"./.github/workflows/{w}": w for w in ("waves.yml", "lane.yml", "stage.yml")}
     found = {
-        (path.name, job_id): (
-            callees[job["uses"]],
-            (job.get("with") or {}).get("lock"),
-            (job.get("with") or {}).get("deploy"),
-            (job.get("with") or {}).get("reply"),
-        )
+        (path.name, job_id): (callees[job["uses"]], job.get("with"))
         for path in _workflow_files()
         for job_id, job in workflow_jobs(path).items()
         if job.get("uses") in callees

@@ -15,7 +15,6 @@ on:
       auto: { required: false, type: boolean, default: false }
       provenance_run: { required: false, type: string, default: "" }
       base_sha: { required: false, type: string, default: "" }
-      deploy: { required: false, type: boolean, default: false }
       # This stage's snapshot by_wave (its env-level's, when the level's first stage snapshotted
       # it), unparsed: an expression lookup ignores case, so `save` finds this cell's
       # check ids by exact name.

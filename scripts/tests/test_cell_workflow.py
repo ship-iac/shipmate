@@ -8,7 +8,7 @@ row's environment or stack, which the concurrency group and the steps read, or a
 than the unparsed `by_wave`, or runs the cells after a refused or cancelled `entry`; (e) lets
 `save` write the check before its state step succeeded, or after an `apply` that did not
 succeed; (f) lets `save` post a result comment on a re-run attempt, before its check write
-succeeded, on a deploy, or outside `strict` mode, or lets `posted` read anything but that
+succeeded, or outside `strict` mode, or lets `posted` read anything but that
 post's own evidence; (g) fails `save` over a saved state at the check write, lets a refused
 decision green `save`, or loses the `unwritten` flag on its way to the stage's `complete`.
 Whole parsed values against hand-written constants; the reply payload and the reply steps' `if:`s
@@ -34,7 +34,6 @@ CELL_WITH = {
     "auto": "${{ inputs.auto }}",
     "provenance_run": "${{ inputs.provenance_run }}",
     "base_sha": "${{ inputs.base_sha }}",
-    "deploy": "${{ inputs.deploy }}",
     # Unparsed: an expression lookup ignores case, so `save` matches the check name exactly.
     "by_wave": "${{ needs.entry.outputs.by_wave }}",
     "reply": "${{ inputs.reply }}",
@@ -209,7 +208,7 @@ def test_the_save_job_is_whole():
     succeeded (no status function) and only when `apply` succeeded. Mutations: `if: success()`
     on the job; bind `${{ fromJSON(inputs.cell).env_binding }}`; add an `actions/checkout`
     step; read `state` from `needs.apply.outputs.digest`; `always() &&` on the write step's
-    `if:`; drop `deploy` from its `with:`; swap the state step and the check write. The reply
+    `if:`; swap the state step and the check write. The reply
     steps post only on a first attempt, in `strict` mode, from files under `$RUNNER_TEMP/reply`,
     never failing `save`: drop `github.run_attempt == '1'` from the post's `if:`; `strict: "false"`;
     `dir: .`; drop the post's `continue-on-error`; read `posted` from `steps.complete`. A failed
@@ -361,7 +360,7 @@ def _reply_steps_run(attempt="1", apply="success", complete="success", unwritten
     ],
 )
 def test_save_posts_only_a_first_attempts_completed_one_cell_reply(case, expected):
-    """An empty `reply` (a deploy, or a run of more than one cell) skips every step before any
+    """An empty `reply` (a run of more than one cell) skips every step before any
     `fromJSON`, which fails on `''`. Mutations: drop `inputs.reply != '' &&` from the report
     download's `if:` (`no-reply` red, `fromJSON('')` raises) or from the post's (`no-reply` red);
     drop `&& fromJSON(inputs.reply).report != ''` (`no-report` red); drop

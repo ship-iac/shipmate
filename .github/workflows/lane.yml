@@ -13,17 +13,14 @@ on:
       runs_on: { required: true, type: string }
       # The version pair the caller's detect job resolved; every cell installs exactly it.
       tools: { required: true, type: string }
-      # On apply, each cell refuses unless this pull request holds its lock. With `deploy` (the
-      # merge deploy) it is the merged pull request, empty on a push, and each cell refuses only
-      # a lock another pull request holds.
+      # On apply, each cell refuses unless this pull request holds its lock.
       pr_number: { required: false, type: string, default: "" }
       # `base_sha` is the base tip detect read, which every pre-merge pre-apply check compares;
       # `auto` marks an auto apply, whose check also compares `provenance_run`, detect's plan run.
       auto: { required: false, type: boolean, default: false }
       provenance_run: { required: false, type: string, default: "" }
       base_sha: { required: false, type: string, default: "" }
-      deploy: { required: false, type: boolean, default: false }
-      # `lock-job`, or the JSON handoff of a one-lane apply run; empty on a deploy.
+      # `lock-job`, or the JSON handoff of a one-lane apply run.
       lock: { required: false, type: string, default: "" }
       # A one-cell apply run's JSON reply payload; empty on any other run.
       reply: { required: false, type: string, default: "" }
@@ -69,7 +66,6 @@ jobs:
       auto: ${{ inputs.auto }}
       provenance_run: ${{ inputs.provenance_run }}
       base_sha: ${{ inputs.base_sha }}
-      deploy: ${{ inputs.deploy }}
       # The lane's first stage only: `lock-handoff` refuses it on any later one.
       lock: ${{ matrix.n == 0 && inputs.lock || '' }}
       reply: ${{ inputs.reply }}

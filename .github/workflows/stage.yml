@@ -20,7 +20,6 @@ on:
       auto: { required: false, type: boolean, default: false }
       provenance_run: { required: false, type: string, default: "" }
       base_sha: { required: false, type: string, default: "" }
-      deploy: { required: false, type: boolean, default: false }
       # A lane's first stage only: `lock-job`, or the JSON handoff whose locks its `entry` acquires.
       lock: { required: false, type: string, default: "" }
       # A one-cell apply run's JSON reply payload; empty on any other run.
@@ -145,7 +144,6 @@ jobs:
       auto: ${{ inputs.auto }}
       provenance_run: ${{ inputs.provenance_run }}
       base_sha: ${{ inputs.base_sha }}
-      deploy: ${{ inputs.deploy }}
       by_wave: ${{ needs.entry.outputs.by_wave }}
       reply: ${{ inputs.reply }}
     # Named, never `inherit`: see the `waves` job in apply-run.yml. Do not map the App key to
