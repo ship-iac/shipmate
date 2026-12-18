@@ -25,10 +25,12 @@ loop — see the appendix.
 
 ## Prerequisites
 
-- `gh` CLI, authenticated as an org owner (`gh auth status`).
+- `gh` CLI, authenticated as an org owner or, for a repository of a personal account, as that
+  account (`gh auth status`).
 - HTTPS to `api.github.com`: the manifest conversion is a plain POST through the environment's
   proxy (`HTTPS_PROXY`) and Python's CA store, not `gh`'s host or CA settings.
-- Admin rights on the org that will own the App.
+- Admin rights on the org that will own the App or, for a repository of a personal account, as
+  that account.
 - This repo checked out locally (`app/manifest.json` is read by the steps below).
 
 ## 1. Register the App
@@ -53,9 +55,12 @@ first, so the `code` never leaves the machine and there is nothing to copy.
 Confirm the registration in the GitHub UI when the browser lands on it; the
 terminal continues by itself. §2 covers what the command then stores.
 
-`--repo` does two jobs. Its owner half is the organization the App is
-registered under, and the whole value is the repository `SHIPMATE_APP_ID` is
-written to.
+`--repo` does two jobs. Its owner half is the organization or the personal
+account the App is registered under, and the whole value is the repository
+`SHIPMATE_APP_ID` is written to. The command reads the owner's account type
+before it opens the browser. For a personal account the browser must be signed
+in as that account. Any other account type is refused: register the App by hand
+in that account's settings.
 
 **Edit the name.** GitHub App names are unique across all of GitHub, and
 `ship-iac` already holds `shipmate`, so a verbatim paste is rejected with "Name
@@ -131,6 +136,10 @@ works and widens nothing the App can do — its permission set is the manifest's
 either way — but the selection is the record of which repositories are shipmate
 consumers, and the key is authority over every one of them (§Key-exposure
 boundary).
+
+For a personal account, install from the App's **Install App** page (App
+settings → Install App). `https://github.com/settings/installations` lists the
+installed Apps; a later selection edit is that App's **Configure** button there.
 
 ## 5. Create the `shipmate-engine` environment
 
@@ -329,7 +338,9 @@ https://github.com/organizations/<org>/settings/apps/shipmate/installations
 ```
 
 Open the installation, review the pending permission request, and Accept
-it. Until that happens, API calls using the new scopes (e.g. the App's
+it. For a personal account, the account itself approves the request from
+`https://github.com/settings/installations` → the App's **Configure**. Until
+that happens, API calls using the new scopes (e.g. the App's
 `statuses: write` gate POST) fail with a permission error even though the
 manifest and the installed App's token both look correct. The gap is the
 un-approved request, not a code or config bug. A mint that requests the new

@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """Register the shipmate GitHub App and store its credentials, in one command.
 
-    python scripts/register-app --name shipmate-<org> --repo <org>/<repo> \
+    python scripts/register-app --name shipmate-<owner> --repo <owner>/<repo> \
         --out shipmate-app.private-key.pem
 
 One-time dev/ops setup; docs/github-app.md §1-§2 is the runbook. Registration
 via a manifest is a browser POST, so this builds the self-submitting form from
 app/manifest.json, opens it, and receives GitHub's redirect on a loopback
 listener it started first -- the single-use code never leaves the machine.
+The form posts to the organization's or the personal account's App settings,
+by the --repo owner's account type, read with `gh` before the browser opens;
+any other type is refused.
 It then converts the code, stores the app id as a repository variable, and
 creates the private key at --out, which must not already exist. The file is
 mode 0600 where the platform has modes; on Windows it inherits the directory's
@@ -92,17 +95,24 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         pass  # The request line carries the single-use code.
 
 
-def _capture_code(name, org):
-    """Post the manifest from the browser and return the code GitHub redirects
-    with, caught on a loopback listener bound to a free port."""
-    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
-    manifest["name"] = name
+def _settings_url(owner):
+    """The App registration page for `owner`, by its account type; refuse any type but
+    `Organization` and `User`. A failed read raises `_run`'s `SystemExit` unchanged."""
+    kind = _run(["gh", "api", f"users/{owner}", "--jq", ".type"]).strip()
+    if kind == "Organization":
+        return f"https://github.com/organizations/{owner}/settings/apps/new"
+    if kind == "User":
+        return "https://github.com/settings/apps/new"
+    raise SystemExit(
+        f"the owner of --repo, {owner}, has account type {kind!r}, which the App manifest flow "
+        "does not support. Register the App by hand in that account's settings "
+        "(docs/github-app.md)."
+    )
 
-    _Handler.state = secrets.token_urlsafe(16)
-    server = http.server.HTTPServer(("127.0.0.1", 0), _Handler)
-    manifest["redirect_url"] = f"http://127.0.0.1:{server.server_port}/callback"
-    action = f"https://github.com/organizations/{org}/settings/apps/new?state={_Handler.state}"
-    form = f"""<!doctype html><meta charset=utf-8>
+
+def _manifest_form(name, manifest, action):
+    """The self-submitting HTML form that posts `manifest` to `action`."""
+    return f"""<!doctype html><meta charset=utf-8>
 <title>Register {name}</title>
 <form id="f" action="{action}" method="post">
 <input type="hidden" name="manifest" value='{json.dumps(manifest)}'>
@@ -111,6 +121,18 @@ def _capture_code(name, org):
 <button type="submit" form="f">Continue</button></p>
 <script>document.getElementById("f").submit()</script>
 """
+
+
+def _capture_code(name, settings_url):
+    """Post the manifest from the browser to `settings_url` and return the code GitHub
+    redirects with, caught on a loopback listener bound to a free port."""
+    manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
+    manifest["name"] = name
+
+    _Handler.state = secrets.token_urlsafe(16)
+    server = http.server.HTTPServer(("127.0.0.1", 0), _Handler)
+    manifest["redirect_url"] = f"http://127.0.0.1:{server.server_port}/callback"
+    form = _manifest_form(name, manifest, f"{settings_url}?state={_Handler.state}")
     fd, html = tempfile.mkstemp(prefix="shipmate-app-manifest-", suffix=".html")
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(form)
@@ -160,8 +182,8 @@ def _convert(code):
         message = (
             f"converting the manifest code failed: {why} from {url}"
             + (f"\n{body[:2000]}" if body else "")
-            + "\nIf the App was created anyway, this code is spent: delete the App in the org's "
-            "settings and register again."
+            + "\nIf the App was created anyway, this code is spent: delete the App in the owning "
+            "organization's or account's settings and register again."
         )
         raise SystemExit(scrub(message, (code,))) from None
 
@@ -209,7 +231,7 @@ def _write_key(path, pem):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Register the shipmate GitHub App.")
     ap.add_argument("--name", required=True, help="App name; unique across all of GitHub")
-    ap.add_argument("--repo", required=True, help="<org>/<repo> the app id is stored on")
+    ap.add_argument("--repo", required=True, help="<owner>/<repo> the app id is stored on")
     ap.add_argument("--out", required=True, help="path the private key is written to (mode 0600)")
     ap.add_argument("--code", help="skip the browser leg and convert this manifest code")
     args = ap.parse_args(argv)
@@ -220,10 +242,10 @@ def main(argv=None):
             "--name must be 1-34 characters of letters, digits, space, '.', '_' or '-', "
             f"starting alphanumeric: {args.name!r}"
         )
-    org = args.repo.split("/")[0]
+    owner = args.repo.split("/")[0]
 
     _validate_out(args.out)
-    code = args.code or _capture_code(args.name, org)
+    code = args.code or _capture_code(args.name, _settings_url(owner))
     if not _CODE_RE.fullmatch(code):
         # Never echoed: the code converts into a private key.
         raise SystemExit("the manifest code must be letters, digits, '_' or '-'; refusing it.")

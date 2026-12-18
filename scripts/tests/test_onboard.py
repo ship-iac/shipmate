@@ -3323,7 +3323,11 @@ def test_onboard_completes_on_a_plan_without_rulesets(
     ).encode("utf-8")
     assert (tmp_path / ".gitignore").read_bytes() == FREE_PRIVATE_GITIGNORE
     assert (["gh", "api", ORG_SECRETS] in fake.calls) is in_organization
-    assert checklist_of(capsys.readouterr().out) == FREE_PRIVATE_CHECKLIST
+    want = FREE_PRIVATE_CHECKLIST
+    if not in_organization:
+        assert want.count(ORG_INSTALLATIONS) == 1
+        want = want.replace(ORG_INSTALLATIONS, "https://github.com/settings/installations")
+    assert checklist_of(capsys.readouterr().out) == want
 
 
 #: The remote state a first run on a plan without rulesets leaves behind.
@@ -6154,3 +6158,56 @@ def test_an_unreadable_workflow_file_or_directory_is_cannot_check(tmp_path, monk
         monkeypatch.setattr(pathlib.Path, method, denied)
         assert onboard._drift_sweeps_item(context) == listed, method
         monkeypatch.undo()
+
+
+ORG_INSTALLATIONS = "https://github.com/organizations/o/settings/installations"
+APP_ITEM_JWT = "Reading `repos/o/r/installation` needs an App JWT, which this run"
+APP_ITEM_PAT = "The add-repository endpoint accepts PAT-classic tokens only, so it stays a UI step."
+
+
+@pytest.mark.parametrize(
+    ("in_organization", "lines"),
+    [
+        (
+            True,
+            [
+                APP_ITEM_JWT,
+                "does not hold. Check it, or add the repository, at",
+                ORG_INSTALLATIONS,
+                "under the App's `Configure` button, in `Repository access`.",
+                APP_ITEM_PAT,
+            ],
+        ),
+        (
+            False,
+            [
+                APP_ITEM_JWT,
+                "does not hold. Check it, or add the repository, at",
+                "https://github.com/settings/installations",
+                "under the App's `Configure` button, in `Repository access`.",
+                APP_ITEM_PAT,
+            ],
+        ),
+        (
+            None,
+            [
+                APP_ITEM_JWT,
+                (
+                    "does not hold. Check it, or add the repository, under the App's Configure "
+                    "button"
+                ),
+                "in the owning organization's or account's GitHub Apps settings.",
+                APP_ITEM_PAT,
+            ],
+        ),
+    ],
+    ids=["organization", "personal", "unknown"],
+)
+def test_the_installation_link_follows_the_owner(in_organization, lines):
+    """Mutations, each red: use the personal link whenever `in_organization` is falsy (the
+    unknown case); always print the organization link (the personal case)."""
+    assert onboard._app_item(ctx(in_organization=in_organization)) == (
+        "cannot check",
+        "o/r in the App installation's repository selection",
+        lines,
+    )

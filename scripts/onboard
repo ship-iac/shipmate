@@ -810,14 +810,29 @@ def _table_item(ctx):
 
 
 def _app_item(ctx):
+    if ctx["in_organization"] is None:
+        where = [
+            "does not hold. Check it, or add the repository, under the App's Configure button",
+            "in the owning organization's or account's GitHub Apps settings.",
+        ]
+    else:
+        owner = ctx["repo"].split("/")[0]
+        link = (
+            f"https://github.com/organizations/{owner}/settings/installations"
+            if ctx["in_organization"]
+            else "https://github.com/settings/installations"
+        )
+        where = [
+            "does not hold. Check it, or add the repository, at",
+            link,
+            "under the App's `Configure` button, in `Repository access`.",
+        ]
     return (
         "cannot check",
         f"{ctx['repo']} in the App installation's repository selection",
         [
             f"Reading `repos/{ctx['repo']}/installation` needs an App JWT, which this run",
-            "does not hold. Check it, or add the repository, at",
-            f"https://github.com/organizations/{ctx['repo'].split('/')[0]}/settings/installations",
-            "under the App's `Configure` button, in `Repository access`.",
+            *where,
             "The add-repository endpoint accepts PAT-classic tokens only, so it stays a UI step.",
         ],
     )
