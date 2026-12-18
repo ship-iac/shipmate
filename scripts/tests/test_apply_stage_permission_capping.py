@@ -94,7 +94,7 @@ EXPECTED_CALLERS = {
 def test_each_callee_has_exactly_its_callers(callee):
     """Otherwise test_every_caller_grants_at_least_the_callees_permission_union would pass
     vacuously over an empty list. Mutations: point `apply.yml`'s `run` at `./.github/workflows/
-    apply-run.yaml` -- red; point `post-merge.yml` back at `waves.yml`."""
+    apply-run.yaml` -- red; point `post-merge.yml` at `waves.yml`."""
     got = {(wf, job_id) for wf, job_id, _ in _callers(callee)}
     assert got == EXPECTED_CALLERS[callee], f"{callee} callers are {sorted(got)}"
 
