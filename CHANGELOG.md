@@ -17,7 +17,7 @@ section below names the SHA the release tags.
 
 ### Changed
 
-- **`shipmate unlock <env> --evict` no longer waits for a merged holder's post-merge run,** which applies nothing. It still refuses while a holder's `apply` or `auto` run, or an unparseable dispatch run, is live. Its refusal, the `🔒 locked by` remedy and the plan comment's eviction lines now name "apply and auto runs".
+- **`shipmate unlock <env> --evict` no longer waits for a merged holder's post-merge run,** which applies nothing. It still refuses while a holder's `apply` or `auto` run, or an unparseable dispatch run, is live. The lock refusal, the `🔒 locked by` remedy and the plan comment's eviction lines now name "apply and auto runs".
 - **An apply run whose pull request merged while it ran writes its own apply checks as on an open pull request:** its first-attempt failure and not-run writes proceed under the existing completion rules instead of being skipped. A re-run still writes only its successes and held checks.
 - **Texts that named the merge deploy no longer do,** among them the state-not-saved refusal, the closed pull request plan refusal, the stacked-holder line and the `shipmate unlock` state-lock summary.
 - **The post-merge run's refusal for a merge listing with no base repository now names a recovery pull request:** open a new pull request that changes the stacks the merge changed and apply it before merging it, instead of applying them by hand.
