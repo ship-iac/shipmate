@@ -15,9 +15,9 @@ required call, and a call spelled any other way than `ag.done_names(` escapes th
 forbidden one. They catch an accidental regression of the call line; the
 forged-check tests are what pin the behaviour.
 
-A forged same-name check counted as done drops that stack from the wave matrix
-and the post-merge run reports success, so it needs a guard that fails on the edit
-rather than on the next merge.
+A forged same-name check counted as done drops that stack from the apply's wave matrix,
+or from the post-merge run's refusal set so that run reports success, so it needs a guard
+that fails on the edit rather than on the next merge.
 """
 
 import re

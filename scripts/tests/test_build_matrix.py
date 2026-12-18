@@ -1084,8 +1084,8 @@ def _assert_cycle_refusal(exc, capsys, tmp_path, stacks):
 def test_run_graph_deps_refuses_a_cycle(monkeypatch, shape, stacks):
     """The fixtures are the raw Terramate 0.17.1 captures `test_waves.py` documents
     (`terramate experimental run-graph --label stack.dir` to a file, not a TTY). `offcycle`
-    refuses although `c` is on no loop: the read covers the whole tree. The apply and post-merge
-    detect tests pin that those detects reach this function.
+    refuses although `c` is on no loop: the read covers the whole tree. The apply detect tests
+    pin that it reaches this function.
 
     Mutation: drop the `stack_levels` call from `run_graph_deps` (every shape returns)."""
     monkeypatch.setattr(bm, "_run", answering_run_graph(lambda args: "", run_graph_capture(shape)))
