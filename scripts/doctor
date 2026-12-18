@@ -21,7 +21,8 @@ test_probe_count_is_stated_correctly_in_the_docs. Each probe's own docstring
 carries its rationale; do not restate it here.
 
 Probes:
-- gate ruleset: `shipmate / gate` required, pinned to the App, strict policy on.
+- gate ruleset: `shipmate / gate` required, pinned to the App, strict policy on, or a notice
+  that this plan offers no rulesets.
 - `pull_request` rule: code-owner review required (an approval count is not a
   substitute — the App can submit an approving review).
 - `CODEOWNERS`: while code-owner review is required, the default branch's file owns a path.
@@ -76,7 +77,9 @@ from _shipmate import (
     gh_json,
     is_head_sha,
     is_run_id,
+    kept_error_body,
     load_workflow_text,
+    no_rulesets_on_plan,
     review_count,
     run,
     run_annotated,
@@ -203,9 +206,33 @@ def _read_once(ctx, path):
     return value
 
 
+#: `_branch_rules`' answer for a plan that offers no rulesets; never a value a read can return.
+_NO_RULESETS = object()
+
+
+def _branch_rules(ctx):
+    """The default branch's `rules/branches` read through `_read_once`, or `_NO_RULESETS` when
+    it failed with GitHub's no-rulesets answer for this plan (`no_rulesets_on_plan`). Any other
+    failure is re-raised unchanged; one that kept a body (`kept_error_body`) first writes it to
+    the step log, once per run, since the degrade note carries gh's stderr only."""
+    path = f"repos/{ctx['repo']}/rules/branches/{ctx['default_branch']}?per_page=100"
+    fresh = path not in ctx.get("gh_reads", {})
+    try:
+        with kept_error_body():
+            return _read_once(ctx, path)
+    except SystemExit as e:
+        if no_rulesets_on_plan(e):
+            return _NO_RULESETS
+        if fresh and hasattr(e, "body"):
+            ec.log_failure(SystemExit(e.body), "rules read body")
+        raise
+
+
 def _gate_rule_warnings(ctx):
-    repo, default_branch = ctx["repo"], ctx["default_branch"]
-    rules = _read_once(ctx, f"repos/{repo}/rules/branches/{default_branch}?per_page=100")
+    default_branch = ctx["default_branch"]
+    rules = _branch_rules(ctx)
+    if rules is _NO_RULESETS:
+        return [(NOTICE, no_merge_enforcement(default_branch))]
     chk, params = gate_check(rules, GATE)
     if chk is None:
         return [
@@ -277,19 +304,13 @@ def _review_rule_warnings(ctx):
     reads as no rule), stated in the finding text rather than probed. And
     `require_code_owner_review` is a no-op for changed files no `CODEOWNERS`
     entry owns: `_codeowners_warnings` reports a file that owns nothing, and
-    which paths an entry owns is not checked."""
+    which paths an entry owns is not checked. A plan that offers no rulesets is reported by
+    the gate probe alone."""
     branch = ctx["default_branch"]
-    rules = _read_once(ctx, f"repos/{ctx['repo']}/rules/branches/{branch}?per_page=100")
-    found = readable = last_push = False
-    for rule in rules:
-        if rule.get("type") != "pull_request":
-            continue
-        found = True
-        params = rule.get("parameters") or {}
-        if not params:
-            continue
-        readable = True
-        last_push = last_push or bool(params.get("require_last_push_approval"))
+    rules = _branch_rules(ctx)
+    if rules is _NO_RULESETS:
+        return []
+    found, readable, last_push = _pull_request_flags(rules)
     code_owner = code_owner_review(rules)
     if not found:
         return [(WARNING, _REVIEW_RULE_ABSENT.format(branch=branch))]
@@ -305,6 +326,35 @@ def _review_rule_warnings(ctx):
 
 _review_rule_warnings.parses_yaml = True
 _review_rule_warnings.settings = True
+
+
+def _pull_request_flags(rules):
+    """`(found, readable, last_push)` over the `pull_request` rules in `rules`: any present,
+    any carrying parameters, any of those setting `require_last_push_approval`."""
+    found = readable = last_push = False
+    for rule in rules:
+        if rule.get("type") != "pull_request":
+            continue
+        found = True
+        params = rule.get("parameters") or {}
+        if not params:
+            continue
+        readable = True
+        last_push = last_push or bool(params.get("require_last_push_approval"))
+    return found, readable, last_push
+
+
+def no_merge_enforcement(branch):
+    """The finding for a plan that offers no rulesets: nothing can require the gate or a
+    review before a merge to `branch`."""
+    return (
+        "merge enforcement is unavailable on this plan: GitHub answers rulesets and branch "
+        "protection on this repository with HTTP 403 `Upgrade to GitHub Pro or make this "
+        "repository public to enable this feature.`, so nothing can require "
+        f"`{GATE}` or a review before a merge to `{branch}`. Every writer is trusted with the "
+        "App key and each environment's apply privileges (docs/hardening.md §Plan "
+        "prerequisites)."
+    )
 
 
 def no_code_owners(path, place, branch):

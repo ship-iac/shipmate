@@ -1,8 +1,11 @@
 import ast
 import base64
+import functools
 import json
 import os
+import pathlib
 import re
+import subprocess
 import sys
 import time
 
@@ -791,6 +794,133 @@ def test_degrade_note_names_the_probe_and_drops_the_workflow_command_prefix(monk
     assert "command failed (1)" in text
     assert "::error::" not in text
     assert "gh api" not in text and "rules/branches" not in text
+
+
+_RULES_PATH = f"repos/{_REPO}/rules/branches/{_BRANCH}?per_page=100"
+_RULES_ARGV = ["gh", "api", _RULES_PATH, "-H", "X-GitHub-Api-Version: 2026-03-10"]
+#: `no_merge_enforcement("main")`, whole.
+_NO_MERGE_ENFORCEMENT = (
+    "merge enforcement is unavailable on this plan: GitHub answers rulesets and branch "
+    "protection on this repository with HTTP 403 `Upgrade to GitHub Pro or make this "
+    "repository public to enable this feature.`, so nothing can require `shipmate / gate` or "
+    "a review before a merge to `main`. Every writer is trusted with the App key and each "
+    "environment's apply privileges (docs/hardening.md §Plan prerequisites)."
+)
+#: A 403 body that is not the plan answer: a token without the permission. Synthetic.
+_OTHER_403_BODY = (
+    '{"message":"Resource not accessible by integration","documentation_url":'
+    '"https://docs.github.com/rest/repos/rules#get-rules-for-a-branch","status":"403"}'
+)
+
+
+def _free_private_rules():
+    """(exit, stdout, stderr) of the raw `gh-rules-free-private` capture."""
+    base = pathlib.Path(__file__).parent / "fixtures" / "gh-rules-free-private"
+    rc, out, err = (base.with_suffix(f".{e}") for e in ("exit", "stdout", "stderr"))
+    return int(rc.read_text()), out.read_bytes(), err.read_bytes()
+
+
+def _route_rules_read(monkeypatch, answer, others):
+    """Send the rules read through the real `gh_json` (no retry) and `_shipmate._run` over a
+    `subprocess.run` answering `answer`, an (exit, stdout, stderr) triple; serve every other
+    path from `others`. Returns the argv list `subprocess.run` was called with."""
+    seen = []
+
+    def fake_run(args, **kwargs):
+        seen.append(args)
+        assert args == _RULES_ARGV
+        return subprocess.CompletedProcess(args, answer[0], answer[1], answer[2])
+
+    monkeypatch.setattr(subprocess, "run", fake_run)
+    real = functools.partial(_shipmate.gh_json, retry=False)
+    monkeypatch.setattr(
+        doctor, "_gh_json", lambda path: real(path) if path == _RULES_PATH else others[path]
+    )
+    return seen
+
+
+def _all_environments():
+    return {
+        f"repos/{_REPO}/environments?per_page=100": _environments(
+            "dev-eu-plan", "dev-eu-apply", "shipmate-engine"
+        ),
+        **_quiet_new_probes(),
+    }
+
+
+def _skipped(label, reason="command failed (1)"):
+    return (
+        doctor.WARNING,
+        f"doctor could not verify the {label} settings ({reason}): probe skipped.",
+    )
+
+
+def test_a_plan_without_rulesets_is_one_notice(monkeypatch):
+    """The raw capture's 403 reaches both rule probes as one NOTICE from the gate probe.
+    Mutations, each red: drop the sentinel branch from `_gate_rule_warnings`; drop it from
+    `_review_rule_warnings`; level WARNING; read outside `kept_error_body` in
+    `_branch_rules` (no body, both probes degrade)."""
+    _route_rules_read(monkeypatch, _free_private_rules(), _all_environments())
+    assert doctor.warnings_and_count(_ctx()) == ([(doctor.NOTICE, _NO_MERGE_ENFORCEMENT)], 0)
+
+
+def test_a_free_shaped_repository_gets_the_notice_and_keeps_the_environment_notice(monkeypatch):
+    """Free private: an apply environment with a branch policy and no required reviewers.
+    Mutation: read directly in `_branch_rules`, bypassing `_read_once` -- the rules path is
+    read more than once."""
+    others = _all_environments()
+    others[f"repos/{_REPO}/environments/dev-eu-apply"] = _env("dev-eu-apply", branch_policy=_SCOPED)
+    seen = _route_rules_read(monkeypatch, _free_private_rules(), others)
+    assert doctor.warnings_and_count(_ctx()) == (
+        [
+            (doctor.NOTICE, _NO_MERGE_ENFORCEMENT),
+            (
+                doctor.NOTICE,
+                (
+                    "GitHub Environment `dev-eu-apply` has no approval rules (required "
+                    "reviewers or a wait timer), so pre-merge applies to it are unreviewed."
+                ),
+            ),
+        ],
+        0,
+    )
+    assert seen == [_RULES_ARGV]
+
+
+def test_a_null_rules_body_still_degrades_all_three_probes(monkeypatch):
+    """A successful read answering `null` (synthetic) is not the plan answer.
+    Mutation: `None` as the sentinel, tested with `is None` -- a notice replaces the degrades."""
+    _route_rules_read(monkeypatch, (0, b"null", b""), _all_environments())
+    not_iterable = "'NoneType' object is not iterable"
+    assert doctor.warnings_and_count(_ctx()) == (
+        [
+            _skipped("gate rule", not_iterable),
+            _skipped("review rule", not_iterable),
+            _skipped("CODEOWNERS", not_iterable),
+        ],
+        0,
+    )
+
+
+def test_another_403_on_the_rules_read_still_degrades_and_logs_the_body(monkeypatch, capsys):
+    """A 403 whose body is not the plan answer (synthetic body and stderr) degrades both rule
+    probes and writes the body to the step log once. Mutations: return the sentinel on any
+    `SystemExit` -- the notice replaces the degrades; drop the body log -- stderr lacks it;
+    log on every call, not only the one that read -- it is logged twice."""
+    stderr = b"gh: Resource not accessible by integration (HTTP 403)\n"
+    answer = (1, _OTHER_403_BODY.encode(), stderr)
+    _route_rules_read(monkeypatch, answer, _all_environments())
+    assert doctor.warnings_and_count(_ctx()) == (
+        [_skipped("gate rule"), _skipped("review rule")],
+        0,
+    )
+    logged = [ln for ln in capsys.readouterr().err.splitlines() if ln.startswith("rules read body")]
+    assert logged == [f"rules read body: {_OTHER_403_BODY}"]
+
+
+def test_no_merge_enforcement_text():
+    """Mutation: change one word of the template."""
+    assert doctor.no_merge_enforcement("main") == _NO_MERGE_ENFORCEMENT
 
 
 def _protection(*envs, listed=None, table=CANONICAL):
