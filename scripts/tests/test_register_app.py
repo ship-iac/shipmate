@@ -143,7 +143,8 @@ def test_an_app_whose_answer_names_no_owner_is_refused_before_any_write(monkeypa
 
     assert str(exc.value) == (
         "GitHub's answer named no owner for App shipmate-acme; no key was written. Delete the "
-        "App in the settings of the account the browser was signed in as, then run again to "
+        "App where it was registered (the organization or personal account whose App settings "
+        "created it), then run again to "
         "register from org's App settings, with the browser signed in as org for a personal "
         "account or as an owner of the org organization."
     )

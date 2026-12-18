@@ -62,7 +62,8 @@ before it opens the browser. For a personal account the browser must be signed
 in as that account. After the conversion it compares the App's owner with the
 `--repo` owner, ignoring case, and refuses a mismatch, or an answer that names
 no owner, before it writes the key or the variable. Delete that App in the
-settings of the account the browser was signed in as, then run again to
+settings of the account the refusal names, or, when it names none, of the
+organization or personal account it was registered under, then run again to
 register from the `--repo` owner's App settings: signed in as that account for
 a personal account, or as an owner of the organization for an organization. Any
 other account type is refused: register the App by hand in that account's

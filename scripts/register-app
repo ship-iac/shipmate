@@ -266,8 +266,8 @@ def main(argv=None):
         if not created_by:
             raise SystemExit(
                 f"GitHub's answer named no owner for App {app.get('slug')}; no key was written. "
-                "Delete the App in the settings of the account the browser was signed in as, "
-                + again
+                "Delete the App where it was registered (the organization or personal account "
+                "whose App settings created it), " + again
             )
         raise SystemExit(
             f"the App was created under {created_by}, not {owner}, the owner of --repo; no key "
