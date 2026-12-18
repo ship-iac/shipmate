@@ -53,8 +53,8 @@ jobs:
     permissions: { actions: read, checks: read }
     environment: { name: shipmate-engine, deployment: false }
     # `refused` until the release starts (`complete` skips). Empty after a lost runner (`failure`:
-    # `complete` writes; `Not run` only on a pre-merge first attempt of an unmerged pull request,
-    # or in a merge deploy) or a cancel before `mark` (skips); outputs survive a cancel or timeout.
+    # `complete` writes; `Not run` only on a first attempt) or a cancel before `mark` (skips);
+    # outputs survive a cancel or timeout.
     outputs:
       phase: ${{ steps.releasing.outputs.phase || steps.mark.outputs.phase }}
       by_wave: ${{ steps.snap.outputs.by_wave }}
@@ -118,8 +118,6 @@ jobs:
           mode: release
           by-wave: ${{ steps.snap.outputs.by_wave }}
           key: ${{ inputs.key }}
-          deploy: ${{ inputs.deploy }}
-          pr-number: ${{ inputs.pr_number }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
@@ -186,8 +184,6 @@ jobs:
           wave-results: '{"${{ inputs.key }}": "${{ needs.cell.result }}"}'
           phase: ${{ needs.entry.outputs.phase }}
           job-id: ${{ job.check_run_id }}
-          deploy: ${{ inputs.deploy }}
-          pr-number: ${{ inputs.pr_number }}
           repair: ${{ needs.cell.outputs.unwritten == 'shipmate-check-write-failed' }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}

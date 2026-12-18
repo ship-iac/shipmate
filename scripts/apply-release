@@ -19,12 +19,10 @@ expected cell counts, or the stage whose cell matrix never expanded; exit 1.
 `{stage key: {check name: [check id, ...]}}`, to `in_progress`, selected by exact key, refusing a
 key the snapshot lacks. Each id gets one PATCH, one at a time, of exactly `{"status":
 "in_progress", "details_url": <this run's page>, "started_at": <the release, UTC, to the
-second>}` through `patch-checks`, which also writes nothing on a pre-merge re-run, nor on a
-pre-merge run whose pull request, `SHIPMATE_PR_NUMBER`, reads merged (one read, one notice; a
-merge deploy reads none). Never `output`: that would replace the check's plan text. A failed
-write or read fails the job, which skips the stage; its `complete` returns every check of it to
-`queued`, titled `Not run`, on a first attempt of a pre-merge run whose pull request has not
-merged, or in a merge deploy (`patch-checks`).
+second>}` through `patch-checks`, which also writes nothing on a re-run. Never `output`: that
+would replace the check's plan text. A failed write fails the job, which skips the stage; its
+`complete` returns every check of it to `queued`, titled `Not run`, on a first attempt
+(`patch-checks`).
 """
 
 import json

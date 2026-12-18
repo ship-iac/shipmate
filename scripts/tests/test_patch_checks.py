@@ -31,14 +31,13 @@ def _check(record_title=_PLAN_TITLE, title=_PLAN_TITLE):
 @pytest.fixture
 def calls(monkeypatch):
     """`patch-checks` in this process with every retry sleep skipped, on attempt 1 of a
-    pre-merge run with no pull request read. Returns `(recorded, fail, reads)`: `recorded` holds
+    first attempt of an apply run. Returns `(recorded, fail, reads)`: `recorded` holds
     each PATCH's `(args, stdin)`, `fail` maps an id to the stderr its PATCH fails with, and
     `reads` maps a GET path to its JSON (a string is the stderr the GET fails with, bytes the
     raw text it answers), each GET appended to `reads["calls"]`. A PATCH updates the check
     stored at its path, so a later GET sees it."""
     monkeypatch.setenv("GITHUB_REPOSITORY", _REPO)
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
-    monkeypatch.delenv("SHIPMATE_DEPLOY", raising=False)
     monkeypatch.delenv("SHIPMATE_PR_NUMBER", raising=False)
     monkeypatch.delenv("SHIPMATE_REPAIR", raising=False)
     monkeypatch.delenv("SHIPMATE_SOFT_WRITE", raising=False)
@@ -138,16 +137,12 @@ def test_a_failed_check_read_writes_nothing(monkeypatch, calls):
     assert recorded == []
 
 
-@pytest.mark.parametrize("deploy", [None, "false"])
-def test_a_pre_merge_re_run_writes_only_its_successes(monkeypatch, calls, capsys, deploy):
+def test_a_pre_merge_re_run_writes_only_its_successes(monkeypatch, calls, capsys):
     """A re-run of a completion job can complete a cell an earlier listing missed, but never
-    reopens a check, and reads no pull request. Mutations: drop the attempt check -> 2 is
-    written; return before any write on a re-run -> 1 is not written."""
+    reopens a check. Mutations: drop the attempt check -> 2 is written; return before any write
+    on a re-run -> 1 is not written."""
     recorded, _, reads = calls
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "31")
-    if deploy is not None:
-        monkeypatch.setenv("SHIPMATE_DEPLOY", deploy)
     reads[f"repos/{_REPO}/check-runs/2"] = _check()
     _main(monkeypatch, [_entry(1), _entry(2, {"status": "queued"}, title="Not run")])
     assert ([a for a, _ in recorded], reads["calls"]) == ([_argv("1")], [])
@@ -177,18 +172,6 @@ def test_a_pre_merge_re_run_writes_its_held_checks(monkeypatch, calls):
     assert json.loads(recorded[1][1]) == _HELD_OUTPUT
 
 
-def test_a_merged_pull_request_gets_its_held_writes(monkeypatch, calls):
-    """The merge deploy must refuse over a held check, and the result comment reads its title.
-    Mutation: drop the held exception in the merged branch -> 3 is not written."""
-    recorded, _, reads = calls
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "31")
-    reads[f"repos/{_REPO}/pulls/31"] = _pr(True)
-    reads[f"repos/{_REPO}/check-runs/3"] = _check()
-    _main(monkeypatch, [_entry(1), _held(3, held=True)])
-    assert [a for a, _ in recorded] == [_argv("1"), _argv("3")]
-    assert json.loads(recorded[1][1]) == _HELD_OUTPUT
-
-
 def test_a_held_entry_never_reopens_a_completed_check(monkeypatch, calls, capsys):
     """Mutation: exempt held entries from the completed-check skip -> 4 is written."""
     recorded, _, reads = calls
@@ -202,7 +185,7 @@ def test_a_held_entry_never_reopens_a_completed_check(monkeypatch, calls, capsys
 
 
 def test_a_completed_check_is_never_reopened(monkeypatch, calls, capsys):
-    """Another writer, such as a merge deploy after a gate-bypassing merge, completed it.
+    """Another writer completed it.
     Mutation: drop the completed check -> 4 is written `queued`."""
     recorded, _, reads = calls
     reads[f"repos/{_REPO}/check-runs/4"] = {**_check(), "status": "completed"}
@@ -230,75 +213,41 @@ def test_a_success_rewrites_a_completed_check(monkeypatch, calls):
     assert [a for a, _ in recorded] == [_argv("4")]
 
 
-@pytest.mark.parametrize("value", ["", "True", "1"])
-def test_a_deploy_flag_that_is_not_true_or_false_refuses_before_a_read(monkeypatch, calls, value):
-    """Mutation: compare `SHIPMATE_DEPLOY.lower() != "true"` -> each value runs as pre-merge."""
-    recorded, _, reads = calls
-    monkeypatch.setenv("SHIPMATE_DEPLOY", value)
-    with pytest.raises(SystemExit) as exc:
-        _main(monkeypatch, [_entry(1)])
-    assert exc.value.code == f"::error::SHIPMATE_DEPLOY must be true or false (got: {value!r})"
-    assert (recorded, reads["calls"]) == ([], [])
-
-
-def test_a_merge_deploy_re_run_still_writes(monkeypatch, calls):
-    """Mutation: apply the attempt check to the deploy too -> nothing is written."""
-    recorded, _, _ = calls
-    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
-    monkeypatch.setenv("SHIPMATE_DEPLOY", "true")
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "31")
-    _main(monkeypatch, [_entry(1)])
-    assert [a for a, _ in recorded] == [_argv("1")]
-
-
 def _pr(merged, state="closed"):
     return {"number": 31, "state": state, "merged": merged}
 
 
-def _pr_case(monkeypatch, calls, pr):
+def test_a_merged_pull_requests_first_attempt_writes_its_failure_entries(
+    monkeypatch, calls, capsys
+):
+    """Nothing else completes an apply run's checks after its merge, so a first attempt writes
+    its failure and `Not run` entries, in order, and reads no pull request. Mutation: restore
+    `if pr and _merged(repo): return [e for e in plan if _kept(e)]` -> 2 and 3 are not written."""
     recorded, _, reads = calls
     monkeypatch.setenv("SHIPMATE_PR_NUMBER", "31")
-    reads[f"repos/{_REPO}/pulls/31"] = pr
+    reads[f"repos/{_REPO}/pulls/31"] = _pr(True)
+    reads[f"repos/{_REPO}/check-runs/2"] = _check()
+    reads[f"repos/{_REPO}/check-runs/3"] = _check()
+    _main(
+        monkeypatch,
+        [
+            _entry(1),
+            _entry(2, {"status": "queued"}, title="Failed: boom"),
+            _entry(3, {"status": "queued"}, title="Not run"),
+        ],
+    )
+    assert [a for a, _ in recorded] == [_argv("1"), _argv("2"), _argv("3")]
+    assert reads["calls"] == [f"repos/{_REPO}/check-runs/2", f"repos/{_REPO}/check-runs/3"]
+    assert capsys.readouterr() == ("1\n2\n3\n", "")
+
+
+def test_a_first_attempt_writes_every_entry_and_reads_no_pull_request(monkeypatch, calls):
+    """Mutation: drop entries that do not succeed on a first attempt -> 2 is missing."""
+    recorded, _, reads = calls
     reads[f"repos/{_REPO}/check-runs/2"] = _check()
     _main(monkeypatch, [_entry(1), _entry(2, {"status": "queued"}, title="Not run")])
-    return [a for a, _ in recorded], reads["calls"]
-
-
-def test_a_merged_pull_request_gets_only_its_success_writes(monkeypatch, calls):
-    """The merge deploy owns the rest. Mutation: skip the pull request read -> 2 is written."""
-    patched, gets = _pr_case(monkeypatch, calls, _pr(True))
-    assert (patched, gets) == ([_argv("1")], [f"repos/{_REPO}/pulls/31"])
-
-
-@pytest.mark.parametrize("pr", [_pr(False), _pr(False, "open")], ids=["closed", "open"])
-def test_an_unmerged_pull_request_gets_every_write(monkeypatch, calls, pr):
-    """Mutation: drop success writes when the pull request is not open -> 2 is missing."""
-    patched, gets = _pr_case(monkeypatch, calls, pr)
-    assert patched == [_argv("1"), _argv("2")]
-    assert gets == [f"repos/{_REPO}/pulls/31", f"repos/{_REPO}/check-runs/2"]
-
-
-def test_a_failed_pull_request_read_writes_nothing_and_fails(monkeypatch, calls):
-    """Mutation: treat a failed read as not merged -> both are written."""
-    recorded, _, reads = calls
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "31")
-    reads[f"repos/{_REPO}/pulls/31"] = "gh: Not Found (HTTP 404)"
-    with pytest.raises(SystemExit) as exc:
-        _main(monkeypatch, [_entry(1)])
-    assert exc.value.code == (
-        "::error::command failed (1): gh api repos/acme/demo/pulls/31\ngh: Not Found (HTTP 404)"
-    )
-    assert recorded == []
-
-
-def test_a_deploy_never_reads_the_pull_request(monkeypatch, calls):
-    """Mutation: read the pull request whatever `SHIPMATE_DEPLOY` says -> a GET is made."""
-    recorded, _, reads = calls
-    monkeypatch.setenv("SHIPMATE_DEPLOY", "true")
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "31")
-    _main(monkeypatch, [_entry(1)])
-    assert reads["calls"] == []
-    assert [a for a, _ in recorded] == [_argv("1")]
+    assert [a for a, _ in recorded] == [_argv("1"), _argv("2")]
+    assert reads["calls"] == [f"repos/{_REPO}/check-runs/2"]
 
 
 def test_an_exhausted_write_fails(monkeypatch, capsys, calls):
@@ -372,51 +321,6 @@ def test_a_rate_limited_read_waits_60_s_and_writes(monkeypatch, capsys, calls):
     assert [json.loads(s) for _, s in recorded] == [
         {"status": "queued", "output": {"title": "Not run", "summary": _SUMMARY}}
     ]
-
-
-def test_a_malformed_pr_number_refuses_before_any_read_or_write(monkeypatch, calls):
-    """Mutation: read `pulls/{os.environ['SHIPMATE_PR_NUMBER']}` in `_merged` instead of
-    `env_pr_number()` -- red (the pull request is read)."""
-    recorded, _, reads = calls
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "012")
-    with pytest.raises(SystemExit) as exc:
-        _main(monkeypatch, [_entry(1)])
-    assert exc.value.code == (
-        "::error::SHIPMATE_PR_NUMBER must be a pull request number (got: '012')"
-    )
-    assert (recorded, reads["calls"]) == ([], [])
-
-
-def test_a_re_run_skips_the_pr_number_check(monkeypatch, calls, capsys):
-    """Mutation: check the number in `write` before the attempt test (`pr = env_pr_number() if
-    os.environ.get("SHIPMATE_PR_NUMBER") else ""`) -- red (the re-run refuses)."""
-    recorded, _, reads = calls
-    monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "2")
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "012")
-    reads[f"repos/{_REPO}/check-runs/2"] = _check()
-    _main(monkeypatch, [_entry(1), _entry(2, {"status": "queued"}, title="Not run")])
-    assert ([(a, json.loads(s)) for a, s in recorded], reads["calls"]) == (
-        [(_argv("1"), _SUCCESS)],
-        [],
-    )
-    assert capsys.readouterr() == (
-        "1\n",
-        "::notice::run attempt 2 of a pre-merge apply writes only its successes and held checks\n",
-    )
-
-
-def test_a_deploy_skips_the_pr_number_check(monkeypatch, calls, capsys):
-    """Mutation: check the number in `write` before `deploy_mode()` -- red (the deploy
-    refuses)."""
-    recorded, _, reads = calls
-    monkeypatch.setenv("SHIPMATE_DEPLOY", "true")
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "012")
-    _main(monkeypatch, [_entry(1)])
-    assert ([(a, json.loads(s)) for a, s in recorded], reads["calls"]) == (
-        [(_argv("1"), _SUCCESS)],
-        [],
-    )
-    assert capsys.readouterr() == ("1\n", "")
 
 
 _SERVER = "https://github.com"
@@ -637,10 +541,9 @@ def test_repair_prints_one_notice_for_every_check_left(monkeypatch, capsys, repa
 
 
 def test_repair_notices_precede_the_failure(monkeypatch, capsys, repair):
-    """A deploy, so no pre-merge notice: 1 is left, 2 may already be written, 3 fails.
+    """A first attempt, so no re-run notice: 1 is left, 2 may already be written, 3 fails.
     Mutation: print the summary notices after the raise -> they vanish."""
     recorded, fail, reads = repair
-    monkeypatch.setenv("SHIPMATE_DEPLOY", "true")
     reads[_path(1)] = _open(_OTHER_URL)
     reads[_path(2)] = _open()
     reads[_path(3)] = _open()
@@ -682,12 +585,10 @@ def test_repair_counts_a_failed_reread_before_a_retry_as_a_failed_id(monkeypatch
 
 
 def test_repair_and_soft_together_refuse_before_a_read(monkeypatch, calls):
-    """Mutation: drop the refusal -> the pull request is read and 1 is written."""
+    """Mutation: drop the refusal -> repair mode starts and raises `KeyError` on its run URL."""
     recorded, _, reads = calls
     monkeypatch.setenv("SHIPMATE_REPAIR", "true")
     monkeypatch.setenv("SHIPMATE_SOFT_WRITE", "true")
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "31")
-    reads[f"repos/{_REPO}/pulls/31"] = _pr(False)
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, [_entry(1)])
     assert exc.value.code == "::error::SHIPMATE_REPAIR and SHIPMATE_SOFT_WRITE cannot both be true"
@@ -702,8 +603,6 @@ def test_a_mode_flag_that_is_not_true_or_false_refuses_before_a_read(
     """Mutation: compare `.lower()` in `env_flag` -> `True` runs."""
     recorded, _, reads = calls
     monkeypatch.setenv(name, value)
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "31")
-    reads[f"repos/{_REPO}/pulls/31"] = _pr(False)
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, [_entry(1)])
     assert exc.value.code == f"::error::{name} must be true or false (got: {value!r})"
@@ -783,15 +682,10 @@ def test_a_soft_unreadable_check_flags_and_stops(monkeypatch, capsys, soft, answ
     )
 
 
-@pytest.mark.parametrize("case", ["pull-request-read", "deploy-flag"])
-def test_a_soft_refusal_before_the_writes_fails_without_the_flag(monkeypatch, soft, case):
+def test_a_soft_refusal_before_the_writes_fails_without_the_flag(monkeypatch, soft):
     """Mutation: wrap the whole of `write` in the soft catch -> `main` returns, flagged."""
-    recorded, _, reads, out = soft
-    if case == "deploy-flag":
-        monkeypatch.setenv("SHIPMATE_DEPLOY", "x")
-    else:
-        monkeypatch.setenv("SHIPMATE_PR_NUMBER", "31")
-        reads[f"repos/{_REPO}/pulls/31"] = "gh: Not Found (HTTP 404)"
+    recorded, _, _, out = soft
+    monkeypatch.setenv("SHIPMATE_REPAIR", "true")
     with pytest.raises(SystemExit):
         _main(monkeypatch, [_entry(11)])
     assert (out.read_text(encoding="utf-8"), recorded) == ("", [])

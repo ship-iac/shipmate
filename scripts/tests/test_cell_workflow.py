@@ -115,8 +115,6 @@ SAVE = {
                 "stack": "${{ inputs.stack }}",
                 "environment": "${{ inputs.environment }}",
                 "apply-job-id": "${{ needs.apply.outputs.job_id }}",
-                "deploy": "${{ inputs.deploy }}",
-                "pr-number": "${{ inputs.pr_number }}",
                 "app-id": "${{ vars.SHIPMATE_APP_ID }}",
                 "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
             },

@@ -13,16 +13,13 @@ environment. Stdout carries only the ids written, one per line as each is acknow
 step log only: nothing reads them. Every diagnostic goes to stderr.
 
 An entry that does not complete its check `success` is skipped when the check reads `completed`:
-another writer, such as a merge deploy after a gate-bypassing merge, completed it.
+another writer completed it.
 
-A pre-merge run (`SHIPMATE_DEPLOY` `false`; `deploy_mode` refuses any value but `true` and
-`false`) writes only its `completed`/`success` entries and its held entries (`held` true) on a
-re-run (`GITHUB_RUN_ATTEMPT` above 1): its cells refuse to apply, and a later run may have
+An apply run writes only its `completed`/`success` entries and its held entries (`held` true) on
+a re-run (`GITHUB_RUN_ATTEMPT` above 1): its cells refuse to apply, and a later run may have
 completed the same checks, but a re-run of a completion job can still complete a cell an earlier
-listing missed. With `SHIPMATE_PR_NUMBER` set, a first attempt refuses a malformed number, then
-reads that pull request once before any write; when it is merged, only those entries are
-written, since the merge deploy owns the rest. A held entry is written in both cases: it names a
-state loss the merge deploy must refuse over. A failed read writes nothing and fails.
+listing missed. A first attempt writes every entry, whether or not its pull request has merged
+since the run started.
 
 Fails closed, because the gate's work queue is the pending checks. An id fails when its read or
 write still fails: a permanent failure at once, a transient one once its retries are exhausted,
@@ -62,9 +59,7 @@ import sys
 from _shipmate import (
     current_run_url,
     decoded,
-    deploy_mode,
     env_flag,
-    env_pr_number,
     print_annotated,
     run,
     run_annotated,
@@ -151,27 +146,14 @@ def _open_here(path, run_url):
     return check, check["status"] == "in_progress" and check["details_url"] == run_url
 
 
-def _merged(repo):
-    return read(f"repos/{repo}/pulls/{env_pr_number()}").get("merged") is True
-
-
-def _pre_merge(plan, repo):
-    """`plan` as a pre-merge run writes it (the module docstring); a deploy writes it whole."""
-    if deploy_mode():
-        return plan
+def _pre_merge(plan):
+    """`plan` as an apply run writes it: a re-run keeps only its `success` and held entries (the
+    module docstring)."""
     attempt = os.environ["GITHUB_RUN_ATTEMPT"]
-    pr = os.environ.get("SHIPMATE_PR_NUMBER", "")
     if attempt != "1":
         print(
             f"::notice::run attempt {attempt} of a pre-merge apply writes only its successes "
             "and held checks",
-            file=sys.stderr,
-        )
-        return [e for e in plan if _kept(e)]
-    if pr and _merged(repo):
-        print(
-            f"::notice::pull request #{pr} is merged; its merge deploy owns every apply check "
-            "this run did not apply",
             file=sys.stderr,
         )
         return [e for e in plan if _kept(e)]
@@ -185,7 +167,7 @@ def write(plan):
     soft = env_flag("SHIPMATE_SOFT_WRITE")
     if repair and soft:
         raise SystemExit("::error::SHIPMATE_REPAIR and SHIPMATE_SOFT_WRITE cannot both be true")
-    plan = _pre_merge(plan, repo)
+    plan = _pre_merge(plan)
     run_url = current_run_url() if repair else None
     failed = []
     named = {outcome: [] for outcome in _NOTICES}

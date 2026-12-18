@@ -776,11 +776,6 @@ def env_flag(name):
     return value == "true"
 
 
-def deploy_mode():
-    """Whether `SHIPMATE_DEPLOY` is `true` (a merge deploy), read by `env_flag`."""
-    return env_flag("SHIPMATE_DEPLOY")
-
-
 def lock_who(holder: int | None) -> str:
     """Who holds a cell lock: `#<holder>`, or `an unknown holder` for None."""
     return f"#{holder}" if holder is not None else "an unknown holder"

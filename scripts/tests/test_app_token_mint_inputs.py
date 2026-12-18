@@ -195,13 +195,9 @@ _MINT_INPUTS = {
         "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
         "permission-pull-requests": "read",
     },
-    ("actions/apply-complete/action.yml", "token"): _composite(
-        checks="write", pull_requests="read"
-    ),
+    ("actions/apply-complete/action.yml", "token"): _composite(checks="write"),
     ("actions/apply-queue/action.yml", "token"): _composite(actions="write", pull_requests="write"),
-    ("actions/apply-release/action.yml", "token"): _composite(
-        checks="write", pull_requests="${{ inputs.deploy != 'true' && 'read' || '' }}"
-    ),
+    ("actions/apply-release/action.yml", "token"): _composite(checks="write"),
     ("actions/apply-run-check/action.yml", "token"): _composite(checks="write", actions="read"),
     ("actions/apply-snapshot/action.yml", "token"): _composite(checks="write"),
     ("actions/apply-summary/action.yml", "token"): _composite(checks="read", pull_requests="write"),
@@ -215,7 +211,7 @@ _MINT_INPUTS = {
     ("actions/base-push-plan/action.yml", "token"): _composite(
         actions="write", pull_requests="read", checks="read"
     ),
-    ("actions/cell-complete/action.yml", "token"): _composite(checks="write", pull_requests="read"),
+    ("actions/cell-complete/action.yml", "token"): _composite(checks="write"),
     ("actions/claim/action.yml", "token"): _composite(pull_requests="write", actions="read"),
     ("actions/comment-ops/action.yml", "doctortoken"): _composite(
         checks="read", contents="read", pull_requests="write", actions="read", environments="read"

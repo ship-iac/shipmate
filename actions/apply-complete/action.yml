@@ -13,12 +13,6 @@ inputs:
   phase:
     description: The stage `entry` job's `phase` output. `refused` writes nothing; `releasing` or empty writes the stage.
     default: ""
-  deploy:
-    description: "`true` on the merge deploy. Otherwise a re-run writes only its `success` and held entries, and a merged pull request gets only those."
-    required: true
-  pr-number:
-    description: The pull request the run applies; read before a pre-merge write.
-    required: true
   repair:
     description: "`true` when a cell's `save` could not write its check: write only the stage's checks still `in_progress` under this run, continue past a failed write and fail at the end. `false` writes as before. Any other value, empty included, refuses before any read."
     required: true
@@ -112,14 +106,11 @@ runs:
         client-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
         permission-checks: write
-        permission-pull-requests: read
 
     - name: Write the apply checks
       shell: bash
       env:
         GH_TOKEN: ${{ steps.token.outputs.token }}
-        SHIPMATE_DEPLOY: ${{ inputs.deploy }}
-        SHIPMATE_PR_NUMBER: ${{ inputs.pr-number }}
         SHIPMATE_REPAIR: ${{ inputs.repair }}
       # Fails closed: a stranded check blocks the gate, and a re-run cannot recover it because
       # the applied state has already advanced past the reviewed plan.
