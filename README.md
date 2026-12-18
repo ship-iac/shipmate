@@ -12,6 +12,13 @@ and writing state through GitHub's own primitives (Environments, caches, checks,
 PR comments) and the Terramate/OpenTofu CLIs. When the workflow run ends,
 shipmate's job ends with it.
 
+shipmate applies before merge. A `shipmate apply` comment, or the autoplan for
+an `apply_mode: auto` environment, applies a pull request's reviewed plans; the
+merge starts no apply. Where the GitHub plan offers rulesets, a ruleset that
+requires `shipmate / gate` holds a merge until the gate is `success`.
+[`docs/concepts.md`](docs/concepts.md) §Apply before merge has the flow, what a
+merge the gate did not hold leaves, and the flows shipmate does not support.
+
 Consuming repositories pin every shipmate reusable workflow by commit SHA, never by a tag
 or branch name: a commit SHA is immutable, so a consumer's workflow behavior
 cannot change underneath it without an explicit, reviewed bump. shipmate
@@ -46,7 +53,7 @@ and what it deliberately does not claim.
 | [`docs/branch-protection.md`](docs/branch-protection.md) | Require `shipmate / gate`; the reproducible ruleset |
 | [`docs/drift.md`](docs/drift.md) | Scheduled drift detection |
 | [`docs/troubleshooting.md`](docs/troubleshooting.md) | `shipmate doctor` and the failures consumers hit |
-| [`docs/concepts.md`](docs/concepts.md) | How it works: fan-out, checks, comment-ops, the env/tag model |
+| [`docs/concepts.md`](docs/concepts.md) | How it works: fan-out, checks, comment-ops, the env/tag model, apply before merge |
 | [`docs/hardening.md`](docs/hardening.md) | Who can make the engine act at all, and what none of it fixes |
 | [`docs/development.md`](docs/development.md) | Repo layout, toolchain, testing model (maintainers) |
 | [`docs/releasing.md`](docs/releasing.md) | Re-pinning a consumer; cutting a release: manifest load, publishing, smoking the live path (maintainers) |

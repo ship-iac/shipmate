@@ -16,7 +16,7 @@ In reading order.
 | [`branch-protection.md`](branch-protection.md) | Require `shipmate / gate`; the reproducible ruleset. |
 | [`drift.md`](drift.md) | Scheduled drift detection, scoping a sweep, and what it costs. |
 | [`troubleshooting.md`](troubleshooting.md) | `shipmate doctor`, who may ask for its report, and the failures consumers hit. |
-| [`concepts.md`](concepts.md) | How it works: fan-out, checks-first, comment-ops, the environment/tag model. |
+| [`concepts.md`](concepts.md) | How it works: fan-out, checks-first, comment-ops, the environment/tag model, apply before merge. |
 | [`hardening.md`](hardening.md) | Who can make the engine act at all, and what none of it fixes. |
 
 ## Maintainers

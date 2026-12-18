@@ -21,8 +21,8 @@ Every unit of work — a plan, an apply — surfaces as its own GitHub check
 with a predictable, parseable name (see `CONTRACT.md`). Checks are the
 primary UI: reviewers approve or block a pull request by looking at check
 status and check output, not by reading raw workflow logs. An aggregate
-check rolls up the fan-out into a single required status so branch
-protection rules stay simple even as the number of underlying units grows.
+status rolls up the fan-out into one status a branch ruleset can require, so
+the ruleset stays simple even as the number of underlying units grows.
 
 ## Comment-ops
 
@@ -116,8 +116,8 @@ in each changed cell's `shipmate / apply / <env> / <stack>` check, titled with t
 counts and cut to the check's 65,535-byte cap. The aggregate `gate` is a commit
 status, not a check-run: a status is commit-scoped, so it cannot be
 misattributed to a stale check-suite when a commit carries two plan runs
-(draft→ready, or a rapid re-push) — a check-run can, silently blocking the
-merge forever.
+(draft→ready, or a rapid re-push) — a check-run can, silently blocking
+forever a merge that requires it.
 
 [`CONTRACT.md`](../CONTRACT.md) §Post-plan topology describes the jobs of the
 plan workflow and the triggers that select it; [`github-app.md`](github-app.md)
@@ -125,21 +125,64 @@ plan workflow and the triggers that select it; [`github-app.md`](github-app.md)
 §Check names holds the check names; §Plan comment holds when a
 comment is written, and what it says when the gate is held.
 
-To make the gate enforce apply-before-merge, configure branch protection to
-require `shipmate / gate`; see [`branch-protection.md`](branch-protection.md).
 For who can make the engine act — push access is authority over it — and the
 settings that bound that, see [`hardening.md`](hardening.md).
+
+## Apply before merge
+
+shipmate applies a pull request's changes before it merges:
+
+1. A plan of the pull request publishes a `shipmate / apply / <env> / <stack>`
+   check per changed cell: pending when its plan has changes, completed
+   `neutral` when it has none.
+2. `shipmate apply` applies the pending cells; an `apply_mode: targeted`
+   environment, which a bare apply skips, needs `shipmate apply <env>`. An
+   `apply_mode: auto` environment can apply from the autoplan with no comment
+   ([`setup-reference.md`](setup-reference.md) §Applying an environment after a
+   push or ready click).
+3. `shipmate / gate` turns `success` once every apply check on the head is done
+   and no plan hold stands ([`branch-protection.md`](branch-protection.md) lists
+   the gate states).
+4. The pull request merges.
+
+The merge starts no apply. Where the GitHub plan offers rulesets, a strict
+ruleset that requires `shipmate / gate` holds every merge it applies to until
+the gate is `success` on the latest commit; a bypass actor's merge is not held
+([`branch-protection.md`](branch-protection.md)). A private repository on GitHub
+Free has no rulesets and runs without merge enforcement
+([`hardening.md`](hardening.md) §Plan prerequisites).
+
+Every push to the default branch starts the post-merge run. It tries to re-plan
+the open pull requests the push may have put behind, and reports, best effort,
+what a merge the gate did not hold left behind: it fails with
+`post-merge refused:` when a changed cell has no apply check or an apply check
+on the merged head is not done, one still in progress included, and tries to
+reply on the merged pull request. A green post-merge run does not prove the
+merged configuration was applied. When no merged pull request matches a push
+that changed a managed stack, such as a direct push, it refuses with no reply,
+and a re-run retries the lookup. [`CONTRACT.md`](../CONTRACT.md) §Apply check
+lifecycle, "After a merge", has the outcomes.
+
+The merged pull request keeps its locks on cells whose apply check is still
+open. [`troubleshooting.md`](troubleshooting.md) §post-merge refused: not
+applied before this merge has the recovery. A drift sweep that selects those
+cells can report the difference.
+
+shipmate does not support these flows:
+
+- applying after the merge;
+- a branch per environment;
+- an environment per pull request (per-pull-request ephemeral environments);
+- promoting a tag or release from one environment to the next.
 
 ## Apply and drift
 
 shipmate follows a serverless plan→store→review→apply model: the reviewed plan
-is stored and applied verbatim, with no server or database. An apply, before
-the merge by comment (or, for an `apply_mode: auto` environment, by the
-autoplan), downloads the reviewed `.otplan`,
-verifies it against the commit and the variables it was planned with, and
-applies that exact plan. It never re-plans: a plan that state has moved under
-is refused rather than refreshed. After the merge, the `post-merge` job applies
-nothing: it refuses when the merge left a cell unapplied. Applies run in waves along the
+is stored and applied verbatim, with no server or database. An apply, by comment
+(or, for an `apply_mode: auto` environment, by the autoplan), downloads the
+reviewed `.otplan`, verifies it against the commit and the variables it was
+planned with, and applies that exact plan. It never re-plans: a plan that state
+has moved under is refused rather than refreshed. Applies run in waves along the
 Terramate `after` DAG, across environments as well as inside one
 ([`CONTRACT.md`](../CONTRACT.md) §Fan-out, §Env apply order), and a
 comment-triggered apply and an `auto` apply share one
