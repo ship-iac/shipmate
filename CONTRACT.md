@@ -379,7 +379,7 @@ reason:``, then the refusal in a fence. A refusal over 4,000 characters is cut
 there, and the line
 ``The reason was cut at 4,000 characters; the run's log holds the whole of it.``
 follows the fence. A failure with no refusal text replies
-``🔴 failed: the post-merge run ended before it posted a result; the reason is in that run's log.``
+``🔴 failed: the post-merge run failed; its reason is in the run's log.``
 The run writes no `shipmate / gate`, so a green post-merge run proves no
 apply: it found no unapplied cell when it read the checks. Post-merge runs
 queue in one concurrency group, which holds up to 100 waiting runs; a run that
@@ -5481,6 +5481,7 @@ the verdict line is one of:
   followed for `apply` by `` Its cells' results are on their apply checks.``
 - retargeted: ``🔴 failed: the plan run posted no result: the pull request now targets another base branch. A new plan appears when the base change's own run re-plans it; if none appears, comment `shipmate plan`.``
 - ended before a result: ``🔴 failed: the <verb> run ended before it posted a result; the reason is in that run's log.``
+  for `plan` and `apply`; for `post-merge`, ``🔴 failed: the post-merge run failed; its reason is in the run's log.``
 
 **Apply.** `outcome` sits in `apply.yml`, outside the pull request's apply
 queue (§Comment-ops, "One apply run per pull request"), and reads the inner run

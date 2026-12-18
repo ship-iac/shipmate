@@ -191,12 +191,11 @@ SELECTIONS = {
             f"[post-merge run]({URL}). {HINT}"
         ),
     ),
-    "post-merge ended": (
+    "post-merge failed": (
         {"verb": "post-merge", "summary-result": "", "run-cancelled": "false", "refusal": ""},
         (
             "### shipmate post-merge\n\n"
-            "🔴 failed: the post-merge run ended before it posted a result; the reason is in "
-            "that run's log.\n\n"
+            "🔴 failed: the post-merge run failed; its reason is in the run's log.\n\n"
             f"[post-merge run]({URL}). {HINT}"
         ),
     ),
@@ -264,7 +263,8 @@ def test_each_case_posts_its_whole_body(tmp_path, case):
     from the step env (`plan retargeted` red); drop `SHIPMATE_REPLY_REASON` from the step env
     (`post-merge refused` red); move the refusal branch below the run-cancelled branch, or
     below the review-failure branch (`post-merge refused` red each); reply only when `refusal`
-    is non-empty (`post-merge ended` red)."""
+    is non-empty (`post-merge failed` red); delete the post-merge `elif` (`post-merge failed`
+    red); drop that `elif`'s verb test (`apply ended` and `plan ended` red)."""
     inputs, body = SELECTIONS[case]
     proc, calls, _ = _run(tmp_path, inputs)
     assert proc.returncode == 0, proc.stdout + proc.stderr
