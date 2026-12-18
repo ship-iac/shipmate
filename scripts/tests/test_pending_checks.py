@@ -448,7 +448,7 @@ def test_single_cell_downloaded_flat_still_yields_a_body(tmp_path):
     (`artifacts.length === 1 ? resolvedPath : join(resolvedPath, name)`). A one-cell plan
     therefore lands at `cells/cell.json`, and a glob insisting on the nested layout emits
     nothing: no pending apply check, so the pre-apply snapshot refuses with "nothing to complete
-    afterwards" and post-merge deploy-detect finds an empty work queue."""
+    afterwards"."""
     (tmp_path / "cell.json").write_text(
         json.dumps(
             {
