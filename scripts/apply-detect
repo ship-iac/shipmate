@@ -464,7 +464,7 @@ def holder_state(repo, cell, check, runs):
     read is unknown, so `ag.unsaved` names it; `ended` when `ag.unsaved` names an
     attempt or the run lists no job of the cell, so a job name it does not read never reads as
     never applied; `saved` when no attempt is unsaved and not every attempt is known not to
-    have applied; `deploy` when every attempt is known not to have applied."""
+    have applied; `never_applied` when every attempt is known not to have applied."""
     url, page = check.get("details_url") or "", current_run_url("")
     run_id = url.removeprefix(page) if url.startswith(page) else ""
     if not is_run_id(run_id):
@@ -481,7 +481,7 @@ def holder_state(repo, cell, check, runs):
     if not mine or ag.unsaved(jobs, stack, env):
         return "ended", run_id
     verdicts = ag.attempts(jobs, stack, env).values()
-    return ("deploy" if all(v["applied"] is False for v in verdicts) else "saved"), run_id
+    return ("never_applied" if all(v["applied"] is False for v in verdicts) else "saved"), run_id
 
 
 def attempted_cells(repo, candidates, lines, app_id, runs):
@@ -500,14 +500,15 @@ def attempted_cells(repo, candidates, lines, app_id, runs):
 def _attempted(repo, cell, check, own, runs):
     """Whether `check`, `cell`'s newest App apply check, was attempted and not applied:
     `in_progress` under another run that ended without applying the cell (`holder_state`
-    `deploy`, an apply run that released it and wrote no completion); `completed` `stale`, since
-    GitHub ends an incomplete check so after 14 days and a released check keeps the record title;
-    otherwise retitled, its output title differing from the non-empty title its record holds,
-    which only a successful apply restores. Any other `in_progress` holder is `refuse_held`'s."""
+    `never_applied`, an apply run that released it and wrote no completion); `completed`
+    `stale`, since GitHub ends an incomplete check so after 14 days and a released check keeps
+    the record title; otherwise retitled, its output title differing from the non-empty title
+    its record holds, which only a successful apply restores. Any other `in_progress` holder is
+    `refuse_held`'s."""
     if check["status"] == "in_progress":
         if check.get("details_url") == own:
             return False
-        return holder_state(repo, cell, check, runs)[0] == "deploy"
+        return holder_state(repo, cell, check, runs)[0] == "never_applied"
     if check["status"] == "completed" and check.get("conclusion") == "stale":
         return True
     title = (decoded(check) or {}).get("title")
@@ -541,12 +542,13 @@ def held_by_others(repo, lines, app_id, cells, runs=None):
 def refuse_held(repo, lines, app_id, cells, runs=None):
     """Refuse the whole apply when another run holds a check of one of `cells` and that run may
     still apply the cell, may have applied it, or cannot be read (`held_by_others`). It lets
-    through a cell whose holder ended without applying it (`deploy`): the bare and targeted forms
-    apply it, and the auto form has already held it (`attempted_cells`). Only this head's checks
-    are read, holder runs through the cache `runs` (`held_by_others`). A plain `SystemExit`, not
-    `Refused`: infrastructure and its saved state may disagree, which no rule explains."""
+    through a cell whose holder ended without applying it (`never_applied`): the bare and
+    targeted forms apply it, and the auto form has already held it (`attempted_cells`). Only
+    this head's checks are read, holder runs through the cache `runs` (`held_by_others`). A
+    plain `SystemExit`, not `Refused`: infrastructure and its saved state may disagree, which no
+    rule explains."""
     found = held_by_others(repo, lines, app_id, cells, runs)
-    held = {k: v for k, v in found.items() if k[0] != "deploy"}
+    held = {k: v for k, v in found.items() if k[0] != "never_applied"}
     if held:
         sentences = [_held_text(cause, ident, c) for (cause, ident), c in sorted(held.items())]
         raise SystemExit(f"::error::apply refused: {' '.join(sentences)}")
@@ -571,7 +573,7 @@ def _held_text(cause, ident, cells):
 
 def held_text(cause, ident, names, rerun):
     """The refusal's sentence for the cells `names` held for `cause` `saved`, `unknown` or
-    `unreadable` by run or check `ident`, which the apply and the deploy share; `rerun` is
+    `unreadable` by run or check `ident`, which the apply and the post-merge run share; `rerun` is
     the remedy's last step."""
     if cause == "saved":
         return (
@@ -1099,7 +1101,7 @@ def bare_main(auto=False):
     locked = locked_cells(repo, candidates, pr_number)
     # One cause per held cell: a locked or overlap cell is never also named attempted.
     taken = {(c["stack"], c["environment"]) for c in [*locked, *overlap]}
-    # One holder read per run: a second read could turn an unreadable holder into `deploy`.
+    # One holder read per run: a second read could turn an unreadable holder into `never_applied`.
     runs, attempted = {}, []
     if auto:
         # Only a cell `settle` would run can be attempted: a waiting cell keeps its wait cause.

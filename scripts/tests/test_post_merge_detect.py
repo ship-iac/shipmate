@@ -2139,7 +2139,7 @@ def test_a_holder_that_never_applied_the_cell_lands_in_unapplied(
     the cell is named unapplied, with no warning.
 
     Mutation: restore the warning loop -- a `::warning::` line, red.
-    Mutation: refuse cause `deploy` in `refuse_in_flight` -- the held text, red."""
+    Mutation: refuse cause `never_applied` in `refuse_in_flight` -- the held text, red."""
     with pytest.raises(SystemExit) as exc:
         _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=_newest(jobs)))
     assert str(exc.value) == TWO_UNAPPLIED

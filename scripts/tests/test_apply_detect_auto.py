@@ -1471,7 +1471,7 @@ def _rows():
     App apply check an auto run can read; `outcome` is `apply`, the cause it is held for, or the
     whole refusal."""
     live, live_runs, live_refusal = _holding("live", id=1)
-    deploy, deploy_runs, _ = _holding("ended never applied", id=1)
+    never, never_runs, _ = _holding("ended never applied", id=1)
     rows = {
         "fresh": ([_titled()], (), "apply"),
         "stale": (
@@ -1501,7 +1501,7 @@ def _rows():
             (),
             "apply",
         ),
-        "ended never applied": ([deploy], deploy_runs, "attempted"),
+        "ended never applied": ([never], never_runs, "attempted"),
         "retitled over live": (
             [live, _titled(shown="Failed: x", id=2)],
             live_runs,
@@ -1512,7 +1512,7 @@ def _rows():
             (),
             "apply",
         ),
-        "autoplan re-plan over never applied": ([deploy, _titled(id=2)], deploy_runs, "apply"),
+        "autoplan re-plan over never applied": ([never, _titled(id=2)], never_runs, "apply"),
         "dispatched re-plan": (
             [_titled(shown="Failed: x", id=1), _titled(plan_run="555", id=2)],
             (),
@@ -1678,10 +1678,10 @@ def test_a_cell_an_ended_run_released_and_never_applied_is_held_and_its_dependen
 )
 def test_only_an_ended_run_that_never_applied_the_cell_holds_it(monkeypatch, case, held):
     """`attempted_cells` over a newest check `in_progress` under run 77: only a run that ended
-    without applying the cell (`deploy`) holds it; every other holder leaves it to
+    without applying the cell (`never_applied`) holds it; every other holder leaves it to
     `refuse_held`, which refuses the run with the same text either way, so the pin is here.
 
-    Mutation: hold any `in_progress` newest check without testing for `deploy` -- every case
+    Mutation: hold any `in_progress` newest check without testing for `never_applied` -- every case
     but the last, red."""
     for k, v in {"GITHUB_REPOSITORY": "o/r", **RUN_ENV}.items():
         monkeypatch.setenv(k, v)
@@ -1707,10 +1707,10 @@ def test_a_retitled_cell_the_base_also_changed_is_held_once_as_overlap(tmp_path,
 def test_the_attempted_hold_and_the_holder_refusal_decide_on_one_holder_read(tmp_path, monkeypatch):
     """Run 77's first read fails and a later one reads it ended without applying the cell: both
     `attempted_cells` and `refuse_held` take the first answer, so the run refuses as unreadable
-    instead of applying a cell the hold never saw as `deploy`.
+    instead of applying a cell the hold never saw as `never_applied`.
 
     Mutation: give `refuse_held` its own holder-run cache in `bare_main` (drop its `runs`) --
-    the second read says `deploy` and the cell applies, red."""
+    the second read says `never_applied` and the cell applies, red."""
     check, runs, _ = _holding("ended never applied")
     real, reads = aad._holding_run, []
 

@@ -317,11 +317,11 @@ def refuse_in_flight(repo, lines, app_id, unapplied):
     have applied it without saving its state. The check's `details_url` names the holder only
     when it is exactly a run page of this repository.
 
-    `ad.holder_state` decides each holder. One that ended without applying the cell (`deploy`)
-    draws no sentence: the cell stays in the set for a later refusal. The refusal names every
-    other cell of the set."""
+    `ad.holder_state` decides each holder. One that ended without applying the cell
+    (`never_applied`) draws no sentence: the cell stays in the set for a later refusal. The
+    refusal names every other cell of the set."""
     found = ad.held_by_others(repo, lines, app_id, unapplied)
-    held = {k: v for k, v in found.items() if k[0] != "deploy"}
+    held = {k: v for k, v in found.items() if k[0] != "never_applied"}
     if not held:
         return
     sentences = [_held(cause, ident, cells) for (cause, ident), cells in sorted(held.items())]
