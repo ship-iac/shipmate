@@ -308,8 +308,8 @@ repository, but no review or reviewed plan, unlike `shipmate apply`
 
 The report is an inventory of what is *not* configured: that no ruleset
 requires `shipmate / gate` on the default branch, that `<env>-apply` has no
-approval rules (required reviewers or a wait timer), so applies to it need no
-environment approval, and whether the App installation is missing permissions the
+approval rules (required reviewers or a wait timer), so applies to it wait for
+no reviewer or timer, and whether the App installation is missing permissions the
 manifest declares.
 
 **What the engine enforces.** `shipmate doctor` runs only for a commenter

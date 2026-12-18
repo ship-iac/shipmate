@@ -433,8 +433,8 @@ to a branch commit.
 request. A re-pin-only pull request produces no apply checks, and its autoplan runs the
 previous engine, because `pull_request_target` takes the workflow from the base branch,
 which still carries the old pin; a comment's dispatch before the re-pin lands also runs
-the previous pin from the default branch. The follow-up's plan and apply are the first to
-run the new engine.
+the previous pin from the default branch. The follow-up's plan and apply exercise the new
+engine.
 
 The version line is `v0.x` while the action inputs, check names, and tag grammar
 are still declared unstable in `README.md`. `--generate-notes` diffs against the

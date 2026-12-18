@@ -649,7 +649,7 @@ def _env_shape_findings(name, env, data, role):
                 NOTICE,
                 (
                     f"GitHub Environment `{name}` has no approval rules (required reviewers "
-                    "or a wait timer), so applies to it need no environment approval."
+                    "or a wait timer), so applies to it wait for no reviewer or timer."
                 ),
             )
         )
@@ -691,7 +691,7 @@ def _env_shape_findings(name, env, data, role):
                 (
                     f"{_shared_intro(env)} has no "
                     "approval rules (required reviewers or a wait timer), so applies to it "
-                    "need no environment approval, and no reviewer gate is available while "
+                    "wait for no reviewer or timer, and no reviewer gate is available while "
                     "it is shared: a reviewer here would stall the plan cells and every drift "
                     f"sweep covering it. Split it into `{env}-plan` and `{env}-apply` if you need "
                     "one."
@@ -707,7 +707,7 @@ def _env_protection_warnings(ctx):
     a PLAN env — a required reviewer, or a wait timer — stops plan jobs from
     starting when they should: no error, only a stalled matrix — the hardest
     shipmate misconfiguration to diagnose. An APPLY env with no approval
-    rule is the mirror problem: applies to it need no environment approval. A SHARED
+    rule is the mirror problem: applies to it wait for no reviewer or timer. A SHARED
     env is both at once, so it can have neither."""
     out = []
     for env, name, role in _probed_bindings(ctx):
