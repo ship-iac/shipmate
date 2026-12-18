@@ -400,7 +400,7 @@ _SHARED_UNREVIEWED = (
     (
         "GitHub Environment `dev-eu` (shared between plan and apply by `split: false` in its "
         "`environments.dev-eu` entry) has no approval rules (required reviewers or a wait "
-        "timer), so pre-merge applies to it are unreviewed, and no reviewer gate is available "
+        "timer), so applies to it are unreviewed, and no reviewer gate is available "
         "while it is shared: a reviewer here would stall the plan cells and every drift sweep "
         "covering it. "
         "Split it into `dev-eu-plan` and `dev-eu-apply` if you need one."
@@ -890,7 +890,7 @@ def test_a_free_shaped_repository_gets_the_notice_and_keeps_the_environment_noti
                 doctor.NOTICE,
                 (
                     "GitHub Environment `dev-eu-apply` has no approval rules (required "
-                    "reviewers or a wait timer), so pre-merge applies to it are unreviewed."
+                    "reviewers or a wait timer), so applies to it are unreviewed."
                 ),
             ),
         ],
@@ -1077,7 +1077,7 @@ def test_apply_env_with_only_a_typeless_rule_is_still_noted(monkeypatch):
             doctor.NOTICE,
             (
                 "GitHub Environment `dev-eu-apply` has no approval rules (required reviewers "
-                "or a wait timer), so pre-merge applies to it are unreviewed."
+                "or a wait timer), so applies to it are unreviewed."
             ),
         )
     ]
