@@ -300,8 +300,11 @@ def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
             f"command failed ({p.returncode}): {command}"
             + (f"\n{scrub(stderr, secrets)}" if stderr else "")
         )
+        # `body` is an ad hoc attribute readers probe with getattr; SystemExit declares none.
         if _keep_body and len(p.stdout) <= ERROR_BODY_CAP:
-            failure.body = scrub(p.stdout.decode("utf-8", "replace"), secrets)
+            failure.body = scrub(  # ty: ignore[missing-attribute]
+                p.stdout.decode("utf-8", "replace"), secrets
+            )
         raise failure
     return p.stdout.decode("utf-8", "replace") if text else p.stdout
 
@@ -324,7 +327,7 @@ def _run(args, stdin=None):
     except SystemExit as e:
         failure = (GhTimeout if isinstance(e, GhTimeout) else SystemExit)(f"::error::{e}")
         if hasattr(e, "body"):
-            failure.body = e.body
+            failure.body = e.body  # ty: ignore[missing-attribute]
         raise failure from None
 
 
