@@ -58,7 +58,7 @@ _REVIEW_JOB = {
     },
 }
 
-#: The action's one step, its `run` with comment lines stripped, hand-written. The `--jq` program
+#: The action's one step, hand-written. The `--jq` program
 #: and the refusals are the entire mapping from the GraphQL response to the decision `detect`
 #: partitions on, and to whether `ref` is the open, same-repository pull request's own head.
 _RD_STEP = {
@@ -74,13 +74,19 @@ _RD_STEP = {
         line + "\n"
         for line in (
             "set -euo pipefail",
+            "# The message names the dispatcher-supplied `ref`: a newline left in it would write a",
+            "# second output line, a forged `decision` or `unbound`.",
             "refuse() {",
             "  local msg=\"${1//[$'\\r\\n']/ }\"",
             '  echo "refusal=$msg" >> "$GITHUB_OUTPUT"',
             '  echo "::error::$msg"',
             "  exit 1",
             "}",
+            "# On a query error gh prints the raw body (`--jq` not applied). Only NOT_FOUND there",
+            "# writes `unbound`, so `outcome` replies to every other failed read. `read` collapses",
+            "# adjacent tabs, so every @tsv field is non-empty.",
             "rc=0",
+            "# shellcheck disable=SC2016 # $owner/$repo/$pr are GraphQL variables bound via -F.",
             (
                 "pr=$(gh api graphql -f query='query($owner:String!,$repo:String!,$pr:Int!)"
                 "{repository(owner:$owner,name:$repo){pullRequest(number:$pr)"
@@ -139,6 +145,7 @@ _RD_STEP = {
                 '$REF; nothing applies. Comment \\`shipmate apply\\` on the pull request."'
             ),
             "fi",
+            "# NONE: no review rule, or code-owner review owns no changed file.",
             'echo "decision=$rd" >> "$GITHUB_OUTPUT"',
         )
     ),
@@ -289,10 +296,9 @@ def test_the_rd_step_is_this_whole_step():
     """Compared whole, so the query cannot read another pull request and the refusals cannot be
     reordered or reworded unseen; the tests below execute the same text.
 
-    Mutations: `-F pr="$PR_NUMBER"` to `-F pr=1` in the action; delete `REF` from `env`."""
-    step = _rd()
-    run = "".join(ln + "\n" for ln in step["run"].splitlines() if not ln.lstrip().startswith("#"))
-    assert {**step, "run": run} == _RD_STEP
+    Mutations: `-F pr="$PR_NUMBER"` to `-F pr=1` in the action; delete `REF` from `env`; insert
+    a `# x` line inside the `gh` continuation in the action."""
+    assert _rd() == _RD_STEP
 
 
 #: A `gh` that runs the call's own `--jq` program over `$GH_RESPONSE`, as `gh` does. `tr` drops
