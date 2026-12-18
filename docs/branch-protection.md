@@ -256,9 +256,9 @@ fails closed rather than proceeding unreviewed.)
   Team they are "only available for public repositories"
   ([GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)),
   and on Team the API refuses with `HTTP 422 ... Please ensure the billing plan
-  supports the required reviewers protection rule` (on Free the rule may instead
-  be created and silently ignored — `hardening.md` §6). Deployment branch
-  policies are a different rule and do work on private repos from Pro/Team up.
+  supports the required reviewers protection rule`. Free answers the same 422
+  (measured on an organization and a personal account). Deployment branch
+  policies are a different rule and work on private repositories on every plan.
   `hardening.md` §Plan prerequisites has the per-row table and the posture left
   without a reviewer gate.
 
@@ -274,3 +274,8 @@ apply checks are outstanding, `failure` (naming the cell that "has no plan summa
 cell fails, and `success` when nothing is left to apply. shipmate's responsibility —
 producing a correct, stable, single required status — holds regardless of plan.
 The ruleset above enforces it once the repo is public or on a paid plan.
+
+On a free-tier private repo `scripts/onboard` reports `unavailable gate ruleset`,
+`shipmate doctor` reports a notice, and shipmate runs without merge enforcement:
+every writer is trusted with the App key and each environment's apply privileges
+([`hardening.md`](hardening.md) §Plan prerequisites).

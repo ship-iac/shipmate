@@ -3646,10 +3646,13 @@ than the `shipmate` job's `uses:`, a non-empty string `runs_on` and a
 `pull_request_target` run uses the workflow file on the default branch. On the
 pull request that adds `shipmate.yml`, the default branch holds no file
 declaring the trigger, so that pull request produces no plan run and no
-`shipmate / gate`. `scripts/onboard` therefore creates the gate ruleset only
-once the file is on the remote default branch, so that pull request merges
-without one; re-running `onboard` after the merge creates it, and every pull
-request following it gates normally. A ruleset created by hand follows the same
+`shipmate / gate`. `scripts/onboard` therefore creates the gate ruleset, where
+the plan offers rulesets, only once the file is on the remote default branch, so
+that pull request merges without one; re-running `onboard` after the merge
+creates it, and every pull request following it gates normally. On a plan
+without rulesets (a private repository on GitHub Free) no ruleset is created:
+shipmate still publishes `shipmate / gate` through its normal plan path, and
+GitHub does not require it before a merge. A ruleset created by hand follows the same
 order: create it after that pull request merges.
 
 For a repository migrating from another TACO, that same pull request is

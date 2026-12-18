@@ -25,7 +25,9 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
   environments, variables, secrets and rulesets.
 - **A GitHub plan that carries the controls you intend to use.** On a private
   repository, environment required reviewers and wait timers need GitHub
-  Enterprise, and rulesets and environments need Pro, Team or Enterprise.
+  Enterprise, and rulesets need Pro, Team or Enterprise. A private repository on
+  GitHub Free runs shipmate without merge enforcement: every writer is trusted
+  with the App key and each environment's apply privileges.
   [`hardening.md`](hardening.md) §Plan prerequisites has the table.
 - **Remote state you control, or a local backend materialized in the working
   tree.** AWS S3 is what [`aws.md`](aws.md) covers.
@@ -46,7 +48,9 @@ Register the App with `scripts/register-app` from the shipmate checkout and inst
 repository ([`github-app.md`](github-app.md) steps 1 and 4). Give `--out` an absolute path in a
 directory only you can read, outside both checkouts. Note the id in the `App created: id=…` line it
 prints: that id is `--app-id` and the key file is `--key` in [§Run onboard](#run-onboard), which
-places the key on `shipmate-engine`. Without the App a plan run cannot mint a token, so it posts no
+places the key on `shipmate-engine`. For a repository owned by a personal account, `--repo` names
+that account, the browser must be signed in as it, and the App is installed from its
+**Install App** page ([`github-app.md`](github-app.md) steps 1 and 4). Without the App a plan run cannot mint a token, so it posts no
 `shipmate / gate` status and no apply checks.
 
 ## Write the table
@@ -240,20 +244,24 @@ from the default branch, so the first plan needs this merge.
 ## Create the gate ruleset
 
 Run the same `scripts/onboard` command again, without `--key`. With `shipmate.yml` on the default
-branch it creates the `shipmate-gate` ruleset: `shipmate / gate` required on the default branch,
+branch it creates, where the plan offers rulesets, the `shipmate-gate` ruleset: `shipmate / gate` required on the default branch,
 pinned to the App's `integration_id` so a status of that name from any other identity does not
 count. On a public repository the same run creates the `Allow shipmate events` policy; until the
 policy exists, every autoplan and `release` run ends `startup_failure` with zero jobs
 ([`setup-reference.md`](setup-reference.md) §Allow shipmate's events on a public repository).
-Continue only when the run's `gate ruleset` and `Actions event policy` lines read `ok`, `create` or
-`created`, and the checklist item
+Continue only when the run's `gate ruleset` line reads `ok`, `create`, `created` or `unavailable`,
+its `Actions event policy` line reads `ok`, `create` or `created`, and the checklist item
 `a repository Actions event policy allows shipmate's events (public repository)` is `ok` or absent.
 For any other line (`differs`, `todo` or `cannot check`), follow
 [`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports and, for the policy, the
 manual step in [`setup-reference.md`](setup-reference.md) §Allow shipmate's events on a public
 repository: a workflow file that differs from the fence, such as a changed `runs_on`, gets no policy
-created. Until the ruleset exists, `shipmate doctor` reports that no active ruleset requires the
-gate. The ruleset carries that one rule; to add the `pull_request`, `non_fast_forward` and
+created. On a private repository on GitHub Free the `gate ruleset` line reads
+`unavailable gate ruleset`: GitHub offers no rulesets there, so no ruleset is created and no merge
+is gated; shipmate still publishes `shipmate / gate` through its normal plan path, and
+`shipmate doctor` reports a notice instead of the missing-ruleset warning. Where the plan offers
+rulesets, until the ruleset exists, `shipmate doctor` reports that no active ruleset requires the
+gate. Where the plan offers rulesets, the ruleset carries that one rule; to add the `pull_request`, `non_fast_forward` and
 `deletion` rules, follow [`branch-protection.md`](branch-protection.md) §Reproducible ruleset, and
 leave `pull_request` out when another ruleset already carries one.
 
