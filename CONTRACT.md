@@ -3652,8 +3652,8 @@ that pull request merges without one; re-running `onboard` after the merge
 creates it, and every pull request following it gates normally. On a plan
 without rulesets (a private repository on GitHub Free) no ruleset is created:
 shipmate still publishes `shipmate / gate` through its normal plan path, and
-GitHub does not require it before a merge. A ruleset created by hand follows the same
-order: create it after that pull request merges.
+GitHub does not require it before a merge. A ruleset created by hand follows
+the same order: create it after that pull request merges.
 
 For a repository migrating from another TACO, that same pull request is
 checked by neither system: the outgoing tool's checks are being removed

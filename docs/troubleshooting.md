@@ -20,8 +20,9 @@ combining fourteen live probes.
   to the shipmate App, or is not strict. On a plan without rulesets (a private
   repository on GitHub Free) it is one notice that merge enforcement is
   unavailable on this plan, and the review-rule probe reports nothing. When the
-  rules read fails with any other answer, the step log holds a
-  `rules read body:` line with GitHub's answer.
+  rules read fails with any other answer and GitHub returned a body of at most
+  4,096 bytes, the step log holds a `rules read body:` line with GitHub's answer,
+  once per run.
 - **Whether the default branch's `pull_request` rule requires code-owner review
   (`hardening.md` #3–5).** An approval count alone is not reported as sufficient,
   because the shipmate App can submit an approving review. Only a CODEOWNERS
@@ -239,8 +240,10 @@ One such failure is the App token lacking read access to `rules/branches` or
 which the environment reads need on some configurations. One endpoint failure
 can name more than one probe: a `rules/branches` failure degrades both the
 gate-rule and the review-rule probe, because the two read it independently on
-purpose, so neither is silenced by the other's failure. The drift-file probe's
-"could not verify" finding is a note, because its worst finding is a note.
+purpose, so neither is silenced by the other's failure. GitHub's answer for a
+plan without rulesets is the exception: it is one notice and degrades neither.
+The drift-file probe's "could not verify" finding is a note, because its worst
+finding is a note.
 
 The engine-pin and fork-trigger probes degrade to a note instead. Both read
 `.github/workflows`, and that read legitimately fails on the pull request that
@@ -340,7 +343,7 @@ The verbs:
 | `created` | the workflow file it just wrote to `.github/workflows/`, or the Actions event policy it created and read back. |
 | `appended` | the shipmate patterns it just appended to `.gitignore`, creating the file if absent. A file holding any `!` line gets nothing appended (`todo`). |
 | `deferred` | the gate ruleset is not created yet, because `.github/workflows/shipmate.yml` is not on the remote default branch, or the token cannot read it (a private repository answers 404 for both), and no pull request could produce `shipmate / gate`. Merge the pull request that adds the file, then run the script again. Not drift; it does not affect the exit code. |
-| `unavailable` | GitHub answered the rulesets read or create with HTTP 403 `Upgrade to GitHub Pro or make this repository public to enable this feature.`: this plan offers no rulesets, so the gate ruleset cannot exist and no merge is gated ([`hardening.md`](hardening.md) §Plan prerequisites). Not drift; it does not affect the exit code. |
+| `unavailable` | GitHub answered the branch rules read or the ruleset create with HTTP 403 `Upgrade to GitHub Pro or make this repository public to enable this feature.`: this plan offers no rulesets, so the gate ruleset cannot exist and no merge is gated ([`hardening.md`](hardening.md) §Plan prerequisites). Not drift; it does not affect the exit code. |
 | `pin-only` | the file matches except for the engine pin. Not drift, and it does not affect the exit code — move every engine ref to this engine's release in one commit with `scripts/repin` ([`releasing.md`](releasing.md) § Re-pin a consumer). |
 | `would …` | `--dry-run`: the write that a real run would perform. |
 | `todo` | a step left to you: `SHIPMATE_ENCRYPTION_KEY` held only on environments, which it will not change but cannot confirm; `.gitignore` holding a `!` line, listing the missing patterns to place where they fit; or the Actions event policy it would create while the default branch's `shipmate.yml` is absent, not the fence, or read but not decodable. A 403 on that read stops the run with exit 1 before any write. Not drift; it does not affect the exit code. |

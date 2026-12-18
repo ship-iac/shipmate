@@ -191,8 +191,8 @@ repositories on every plan, so rows 16 and 17 hold where row 6 does not. A
 private repository on Team can therefore carry every row on this page except
 row 6 — the one row that is unforgeable at apply time.
 
-**What is left when row 6 is unavailable.** On a plan with rulesets (Pro, Team,
-or a public repository), it is a coherent posture rather than a broken one:
+**What is left when row 6 is unavailable.** On Pro or Team, it is a coherent
+posture rather than a broken one:
 
 - production's entry in `.github/shipmate-config.yml` without `review: false`, so no
   apply reaches it without an approving review on the pull request;
