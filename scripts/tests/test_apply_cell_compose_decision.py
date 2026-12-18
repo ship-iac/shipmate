@@ -37,7 +37,6 @@ def _run_compose(
     pre_apply_refusal="",
     download="skipped",
     download_refusal="",
-    deploy="false",
     auto="false",
     planned_head="skipped",
     decrypt="skipped",
@@ -60,7 +59,6 @@ def _run_compose(
     monkeypatch.setenv("PRE_APPLY_REFUSAL", pre_apply_refusal)
     monkeypatch.setenv("DOWNLOAD_OUTCOME", download)
     monkeypatch.setenv("DOWNLOAD_REFUSAL", download_refusal)
-    monkeypatch.setenv("DEPLOY", deploy)
     monkeypatch.setenv("AUTO", auto)
     monkeypatch.setenv("PLANNED_HEAD_OUTCOME", planned_head)
     monkeypatch.setenv("DECRYPT_OUTCOME", decrypt)
@@ -325,7 +323,7 @@ def test_a_failed_download_names_its_own_refusal(monkeypatch, tmp_path):
     refusal = (
         "the reviewed plan artifact 'plan.dev-eu.stacks-app' of plan run 123 could not be "
         "downloaded after 4 attempt(s): error downloading plan.dev-eu.stacks-app: HTTP 503. The "
-        "reviewed plan is kept: re-run the deploy."
+        "reviewed plan is kept: comment the same `shipmate apply` command."
     )
     cell = _run_compose(
         monkeypatch, tmp_path, pre_apply="success", download="failure", download_refusal=refusal
@@ -334,10 +332,9 @@ def test_a_failed_download_names_its_own_refusal(monkeypatch, tmp_path):
 
 
 @pytest.mark.parametrize(
-    ("deploy", "auto", "reason"),
+    ("auto", "reason"),
     [
         (
-            "false",
             "false",
             (
                 "the reviewed plan could not be downloaded; see the job log. The reviewed plan is "
@@ -345,33 +342,20 @@ def test_a_failed_download_names_its_own_refusal(monkeypatch, tmp_path):
             ),
         ),
         (
-            "false",
             "true",
             (
                 "the reviewed plan could not be downloaded; see the job log. The reviewed plan is "
                 "kept: comment `shipmate apply`"
             ),
         ),
-        (
-            "true",
-            "false",
-            (
-                "the reviewed plan could not be downloaded; see the job log. The reviewed plan is "
-                "kept: re-run the deploy"
-            ),
-        ),
     ],
-    ids=["comment", "auto", "deploy"],
+    ids=["comment", "auto"],
 )
-def test_a_download_failing_without_a_refusal_keeps_the_plan(
-    monkeypatch, tmp_path, deploy, auto, reason
-):
+def test_a_download_failing_without_a_refusal_keeps_the_plan(monkeypatch, tmp_path, auto, reason):
     """A killed or crashed download writes no refusal; the plan may still exist, so the reason
     must not say missing or re-plan. Mutations: restore the missing-or-expired text; ignore
-    `DEPLOY`."""
-    cell = _run_compose(
-        monkeypatch, tmp_path, pre_apply="success", download="failure", deploy=deploy, auto=auto
-    )
+    `AUTO`."""
+    cell = _run_compose(monkeypatch, tmp_path, pre_apply="success", download="failure", auto=auto)
     assert (cell["result"], cell["reason"]) == ("blocked", reason)
 
 

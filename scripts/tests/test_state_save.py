@@ -118,7 +118,7 @@ _HOSTED_ONLY = (
 #: apply this cell's reviewed plan again against the state from before the apply." -- red.
 _REMEDY = (
     "Never re-run this job or its workflow run. While this cell's apply check is held, a "
-    "shipmate apply of this head and the merge deploy refuse it; an apply of a later head or of "
+    "shipmate apply of this head refuses it; an apply of a later head or of "
     "another pull request is not held and applies its reviewed plan again against the state "
     "from before the apply. Before applying or merging any plan of this stack in this "
     "environment, on any pull request, follow docs/troubleshooting.md section The apply step "

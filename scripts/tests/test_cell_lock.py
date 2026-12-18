@@ -693,7 +693,7 @@ def test_cleanup_runs_past_the_write_deadline_that_stopped_acquisition(
 AUTH_REFUSAL_12 = (
     "::error::`dev` / `stacks/auth` is locked by #12; wait for #12 to merge or close, then "
     "re-plan. If #12 has already merged or closed, comment `shipmate unlock dev --evict` once "
-    "#12's apply, auto and deploy runs have ended"
+    "#12's apply and auto runs have ended"
 )
 
 
@@ -1569,7 +1569,7 @@ def test_run_annotated_writes_a_refusal_override_beside_refused_by_rule(monkeypa
 DNS_REFUSAL = (
     "::error::`dev` / `stacks/dns` is locked by #12; wait for #12 to merge or close, then "
     "re-plan. If #12 has already merged or closed, comment `shipmate unlock dev --evict` once "
-    "#12's apply, auto and deploy runs have ended"
+    "#12's apply and auto runs have ended"
 )
 CLOSED_11 = _pr_state("CLOSED", "2026-10-24T11:00:00Z")
 CLOSED_TEXT = (
@@ -2099,7 +2099,7 @@ def test_evict_removes_another_holder_and_an_unknown_one_in_stacks_only():
     gh.on(commit_read(OTHER), commit(OTHER, "garbage"))
     gh.on(commit_read(NEW), commit(NEW, message(PR, "dev", "stacks/own")))
     gh.on(commit_read(TREE), commit(TREE, message(12, "dev", "stacks/out")))
-    quiet(gh.on(pull_read(12), pull("main")), 12).on(REPO_ID_READ, REPO_ID)
+    quiet(gh.on(pull_read(12), pull("main"))).on(REPO_ID_READ, REPO_ID)
     gh.on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), APPLIED)
     stacks = {"stacks/auth", "stacks/dns", "stacks/own"}
     assert cl.evict(REPO, "dev", PR, stacks, "feat-a", "main", run=gh) == (
@@ -2114,7 +2114,7 @@ def _two_foreign_locks_first_refused():
     gh = Gh().on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(commit_read(OTHER), commit(OTHER, message(12, "dev", "stacks/dns")))
-    quiet(gh.on(pull_read(12), pull("main")), 12)
+    quiet(gh.on(pull_read(12), pull("main")))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), FAIL)
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
     gh.on(dels((DNS_REF, OTHER)), APPLIED)
@@ -2152,7 +2152,7 @@ def test_evict_cli_reports_locks_a_failed_call_deleted_as_evicted(monkeypatch, t
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)), "[]")
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(commit_read(OTHER), commit(OTHER, message(12, "dev", "stacks/dns")))
-    quiet(gh.on(pull_read(12), pull("main")), 12)
+    quiet(gh.on(pull_read(12), pull("main")))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), BAD_GATEWAY)
     outputs = _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
     assert outputs == {
@@ -2212,9 +2212,10 @@ def _all_locks(*entries):
     return gh
 
 
-def test_release_merged_keeps_only_our_pending_locks():
+def test_release_merged_keeps_only_our_pending_locks(monkeypatch):
     """Mutations: keep a lock whose name is absent from `pending` (the dropped cell); release
     another pull request's lock; release a pending one."""
+    monkeypatch.setenv("SHIPMATE_APP_ID", "99")
     pending_ref = cl.ref_name("prod", "stacks/app")
     dropped_ref = cl.ref_name("dev", "stacks/dropped")
     gh = _all_locks(
@@ -2224,9 +2225,16 @@ def test_release_merged_keeps_only_our_pending_locks():
         (DNS_REF, TREE, message(12, "dev", "stacks/dns"), EARLY),
         (cl.ref_name("dev", "stacks/x"), ZERO[:-1] + "1", "garbage", EARLY),
     )
+    gh.on(
+        CHECK_RUNS_READ,
+        _checks(
+            _check("shipmate / apply / prod / stacks/app", "queued", None),
+            _check("shipmate / apply / dev / stacks/auth", "completed", "success", run_id=2),
+        ),
+    )
     gh.on(REPO_ID_READ, REPO_ID)
     gh.on(dels((AUTH_REF, OLD), (dropped_ref, OTHER)), APPLIED)
-    gone, refused = cl.release(REPO, PR, pending={"shipmate / apply / prod / stacks/app"}, run=gh)
+    gone, refused = cl.release(REPO, PR, merged_head=HEAD, run=gh)
     assert ([g.ref for g in gone], refused) == ([AUTH_REF, dropped_ref], [])
     assert gh.drained()
 
@@ -2353,10 +2361,11 @@ def test_release_continues_past_a_refused_chunk(one_send, chunk_of_one):
         (AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY),
         (DNS_REF, OTHER, message(PR, "dev", "stacks/dns"), EARLY),
     )
+    gh.on(PR_STATE_READ, _pr_state("CLOSED", LATE))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), FAIL)
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
     gh.on(dels((DNS_REF, OTHER)), APPLIED)
-    assert cl.release(REPO, PR, pending=set(), run=gh) == (
+    assert cl.release(REPO, PR, closed_at=LATE, run=gh) == (
         [lock(DNS_REF, OTHER, stack="stacks/dns")],
         [(lock(AUTH_REF, OLD), WHY_FAIL, cl.Outcome.REFUSED_READ_ON_THIS_RUN)],
     )
@@ -2371,10 +2380,11 @@ def test_release_drops_a_moved_lock_and_resends_the_rest_with_their_shas(ticks):
         (AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY),
         (DNS_REF, OTHER, message(PR, "dev", "stacks/dns"), EARLY),
     )
+    gh.on(PR_STATE_READ, _pr_state("CLOSED", LATE))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), WENT_WRONG)
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, HELD), (DNS_REF, OTHER)))
     gh.on(dels((DNS_REF, OTHER)), APPLIED)
-    got = cl.release(REPO, PR, pending=set(), run=gh)
+    got = cl.release(REPO, PR, closed_at=LATE, run=gh)
     assert (got, ticks, gh.drained()) == (
         ([lock(DNS_REF, OTHER, stack="stacks/dns")], []),
         [2],
@@ -2383,15 +2393,12 @@ def test_release_drops_a_moved_lock_and_resends_the_rest_with_their_shas(ticks):
 
 
 def test_release_takes_exactly_one_mode():
-    """Mutation: accept both modes at once."""
-    with pytest.raises(ValueError):
-        cl.release(REPO, PR, pending=set(), closed_at=EARLY, run=Gh())
-    with pytest.raises(ValueError):
-        cl.release(REPO, PR, merged_head=HEAD, closed_at=EARLY, run=Gh())
-    with pytest.raises(ValueError):
-        cl.release(REPO, PR, pending=set(), merged_head=HEAD, run=Gh())
-    with pytest.raises(ValueError):
-        cl.release(REPO, PR, run=Gh())
+    """Mutation: drop the mode check -- both modes and neither mode reach the lock listing, an
+    unexpected call, red."""
+    for modes in ({"merged_head": HEAD, "closed_at": EARLY}, {}):
+        with pytest.raises(ValueError) as exc:
+            cl.release(REPO, PR, **modes, run=Gh())
+        assert str(exc.value) == "pass exactly one of merged_head and closed_at"
 
 
 # --- batched deletes ----------------------------------------------------------------------------
@@ -2723,61 +2730,20 @@ def pull(base_ref, state="open"):
     return json.dumps({"state": state, "base": {"ref": base_ref, "sha": "feat-a"}})
 
 
-def merge_read(number):
-    """`pull_merges`' argv for `number` alone, hand-written."""
-    return [
-        "gh",
-        "api",
-        "graphql",
-        "-f",
-        (
-            "query=query($owner: String!, $name: String!) { repository(owner: $owner, name: "
-            f"$name) {{ p{number}: pullRequest(number: {number}) {{ number merged headRefOid "
-            "mergeCommit { oid } } } }"
-        ),
-        "-f",
-        f"owner={REPO.split('/')[0]}",
-        "-f",
-        f"name={REPO.split('/')[1]}",
-    ]
-
-
-def merge_answer(number, merged=False, oid=None):
-    """`pull_merges`' answer for `number`: merged or not, `oid` its merge commit or None."""
-    commit = None if oid is None else {"oid": oid}
-    node = {"number": number, "merged": merged, "headRefOid": "8" * 40, "mergeCommit": commit}
-    return json.dumps({"data": {"repository": {f"p{number}": node}}})
-
-
 #: `_shipmate.LIVE_RUN_STATUSES`, hand-written.
 STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
 RUNS = f"repos/{REPO}/actions/workflows/shipmate.yml/runs"
 NO_RUNS = json.dumps({"workflow_runs": []})
-MERGE = "9" * 40
-#: gh 2.93.0's failure on a partial merge-state read of #12, its stderr the raw capture.
-PARTIAL_READ = SystemExit(
-    f"::error::command failed (1): {' '.join(merge_read(12))}\n"
-    + (pathlib.Path(__file__).parent / "fixtures" / "merge-identity" / "gql.partial.err")
-    .read_bytes()
-    .decode("utf-8")
-    .strip()
-)
 
 
 def dispatch_listing(status):
     return ["gh", "api", f"{RUNS}?event=workflow_dispatch&status={status}&per_page=100&page=1"]
 
 
-def push_listing(sha):
-    return ["gh", "api", f"{RUNS}?event=push&head_sha={sha}&per_page=100&page=1"]
-
-
-def quiet(gh, *holders):
-    """Queue empty live-run listings and an unmerged merge-state read of each of `holders`."""
+def quiet(gh):
+    """Queue empty live-run listings."""
     for status in STATUSES:
         gh.on(dispatch_listing(status), NO_RUNS)
-    for holder in holders:
-        gh.on(merge_read(holder), merge_answer(holder))
     return gh
 
 
@@ -3384,14 +3350,7 @@ def test_acquire_refuses_bad_input_before_any_call(monkeypatch, tmp_path, env, r
 @pytest.mark.parametrize(
     ("env", "released"),
     [
-        pytest.param(
-            {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": None}, DNS_REF, id="merged"
-        ),
-        pytest.param(
-            {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": "false"},
-            DNS_REF,
-            id="merged-release-pending-false",
-        ),
+        pytest.param({"SHIPMATE_MERGED": "true"}, DNS_REF, id="merged"),
         pytest.param(
             {"SHIPMATE_MERGED": "false", "SHIPMATE_CLOSED_AT": "2026-10-24T11:00:00Z"},
             AUTH_REF,
@@ -3401,9 +3360,7 @@ def test_acquire_refuses_bad_input_before_any_call(monkeypatch, tmp_path, env, r
 )
 def test_release_cli_releases_by_mode(monkeypatch, tmp_path, env, released):
     """Mutations: release nothing in the unmerged branch (`gone = []`: no delete is sent); list
-    without `app_id` (the listing is an unexpected call); read release-pending `false` as
-    `true` (`if release_pending`: merged-release-pending-false deletes the pending stacks/auth
-    lock)."""
+    without `app_id` (the listing is an unexpected call)."""
     gh = _all_locks(
         (AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY),
         (DNS_REF, NEW, message(PR, "dev", "stacks/dns"), LATE),
@@ -3421,32 +3378,6 @@ def test_release_cli_releases_by_mode(monkeypatch, tmp_path, env, released):
     sha = OLD if released == AUTH_REF else NEW
     gh.on(REPO_ID_READ, REPO_ID).on(dels((released, sha)), APPLIED)
     _main(monkeypatch, tmp_path, "release", gh, env)
-    assert gh.drained()
-
-
-def test_release_cli_release_pending_deletes_every_lock_without_reading_checks(
-    monkeypatch, tmp_path
-):
-    """A refused deploy deletes every lock its merged pull request holds, and reads no apply
-    check to do it. Mutation: keep the merge rule's `pending` set under release-pending -- the
-    head's checks are read, an unexpected call to the double, red."""
-    gh = _all_locks(
-        (AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY),
-        (DNS_REF, NEW, message(PR, "dev", "stacks/dns"), EARLY),
-    )
-    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD), (DNS_REF, NEW)), APPLIED)
-    env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": "true"}
-    _main(monkeypatch, tmp_path, "release", gh, env)
-    assert gh.drained()
-
-
-def test_release_cli_release_pending_with_no_lock_left_exits_clean(monkeypatch, tmp_path, capsys):
-    """A re-run after every lock is gone deletes nothing and succeeds. Mutation: refuse when
-    release-pending deletes no lock (`if not gone: raise SystemExit`)."""
-    gh = Gh().on(listing("shipmate/locks/"), "[]")
-    env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": "true"}
-    _main(monkeypatch, tmp_path, "release", gh, env)
-    assert capsys.readouterr().out == "::notice::released 0 cell lock(s) of pull request #7\n"
     assert gh.drained()
 
 
@@ -3481,9 +3412,10 @@ def test_release_cli_resends_until_the_write_deadline_then_names_ghs_text(
         (AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY),
         (DNS_REF, OTHER, message(PR, "dev", "stacks/dns"), EARLY),
     )
+    gh.on(PR_STATE_READ, _pr_state("CLOSED", LATE))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), *[BAD_GATEWAY] * 11)
     gh.on(listing("shipmate/locks/dev/"), *[refs((AUTH_REF, OLD), (DNS_REF, OTHER))] * 11)
-    env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": "true"}
+    env = {"SHIPMATE_MERGED": "false", "SHIPMATE_CLOSED_AT": LATE}
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "release", gh, env)
     assert exc.value.code == (
@@ -3513,30 +3445,12 @@ def test_release_cli_resends_until_the_write_deadline_then_names_ghs_text(
             "SHIPMATE_CLOSED_AT must be an ISO-8601 time (got: '2026-10-24T11:00:00')",
             id="closed-at-no-offset",
         ),
-        pytest.param(
-            {
-                "SHIPMATE_MERGED": "false",
-                "SHIPMATE_CLOSED_AT": LATE,
-                "SHIPMATE_RELEASE_PENDING": "true",
-            },
-            "SHIPMATE_RELEASE_PENDING must be true or false, and true only with SHIPMATE_MERGED "
-            "true (got: SHIPMATE_RELEASE_PENDING='true', SHIPMATE_MERGED='false')",
-            id="release-pending-unmerged",
-        ),
-        pytest.param(
-            {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": "yes"},
-            "SHIPMATE_RELEASE_PENDING must be true or false, and true only with SHIPMATE_MERGED "
-            "true (got: SHIPMATE_RELEASE_PENDING='yes', SHIPMATE_MERGED='true')",
-            id="release-pending-yes",
-        ),
     ],
 )
 def test_release_cli_refuses_a_bad_mode_before_any_call(monkeypatch, tmp_path, env, refusal):
     """Mutations: treat any `SHIPMATE_MERGED` but `true` as unmerged (merged-yes and
     merged-unset release by `SHIPMATE_CLOSED_AT`); drop the `_when` check (closed-at-no-offset
-    reaches the API); accept release-pending `true` whatever `SHIPMATE_MERGED` says
-    (release-pending-unmerged releases by `SHIPMATE_CLOSED_AT`); accept any release-pending
-    value (release-pending-yes reads the head's checks)."""
+    reaches the API)."""
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "release", Gh(), env)
     assert exc.value.code == "::error::" + refusal
@@ -3575,7 +3489,7 @@ def test_release_cli_merged_with_no_lock_reads_no_check(monkeypatch, tmp_path, c
     listing the locks in `release` -- the refusal fails the step, red."""
     gh = Gh().on(listing("shipmate/locks/"), "[]")
     gh.on(CHECK_RUNS_READ, _checks(AUTH_DONE, total=2)).on(UNCOUNTED_READ, jsonl(AUTH_DONE))
-    env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": None}
+    env = {"SHIPMATE_MERGED": "true"}
     _main(monkeypatch, tmp_path, "release", gh, env)
     assert capsys.readouterr().out == "::notice::released 0 cell lock(s) of pull request #7\n"
     assert gh.log == [listing("shipmate/locks/")]
@@ -3588,7 +3502,7 @@ def test_release_cli_merged_keeps_every_lock_over_a_short_check_listing(monkeypa
     gh = _all_locks((AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY))
     gh.on(CHECK_RUNS_READ, _checks(AUTH_DONE, total=2)).on(UNCOUNTED_READ, jsonl(AUTH_DONE))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
-    env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": None}
+    env = {"SHIPMATE_MERGED": "true"}
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "release", gh, env)
     assert (exc.value.code, gh.log) == (_short(HEAD), LOCKS_THEN_CHECKS)
@@ -3603,7 +3517,7 @@ def test_release_cli_merged_keeps_every_lock_over_a_row_it_cannot_attribute(
     gh = _all_locks((AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY))
     gh.on(CHECK_RUNS_READ, _checks(AUTH_DONE, newest))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
-    env = {"SHIPMATE_MERGED": "true", "SHIPMATE_RELEASE_PENDING": None}
+    env = {"SHIPMATE_MERGED": "true"}
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "release", gh, env)
     assert (exc.value.code, gh.log) == (_unattributed(HEAD), LOCKS_THEN_CHECKS)
@@ -3614,7 +3528,7 @@ def test_evict_cli_refuses_a_short_check_listing_before_any_lock_read(monkeypatc
     serves it uncounted, #12's lock and its delete. Mutation: list the head through the
     uncounted `check_runs` in `_evict_cmd` -- the lock is read and deleted, red."""
     gh = _evict_auth(listed=_checks(AUTH_QUEUED, total=2)).on(UNCOUNTED_READ, jsonl(AUTH_QUEUED))
-    quiet(gh, 12).on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
+    quiet(gh).on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
     assert (exc.value.code, gh.log) == (_short(HEAD), [CHECK_RUNS_READ])
@@ -3626,7 +3540,7 @@ def test_evict_cli_refuses_another_apps_row_before_any_lock_read(monkeypatch, tm
     deleted, red."""
     foreign = {**AUTH_DONE, "id": 2, "app": {"id": 15368}}
     gh = _evict_auth(listed=_checks(AUTH_QUEUED, foreign))
-    quiet(gh, 12).on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
+    quiet(gh).on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
     assert (exc.value.code, gh.log) == (_unattributed(HEAD), [CHECK_RUNS_READ])
@@ -3645,7 +3559,7 @@ def test_evict_cli_evicts_only_cells_with_an_app_check(monkeypatch, tmp_path):
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(commit_read(OTHER), commit(OTHER, message(12, "dev", "stacks/dns")))
-    quiet(gh.on(pull_read(12), pull("main")), 12)
+    quiet(gh.on(pull_read(12), pull("main")))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     out = _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
     assert out == {
@@ -3818,7 +3732,7 @@ def test_evict_cli_targets_only_pending_cells_failed_included(monkeypatch, tmp_p
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (APP_REF, NEW)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(commit_read(NEW), commit(NEW, message(9, "dev", "stacks/app")))
-    quiet(gh.on(pull_read(12), pull("main")), 12)
+    quiet(gh.on(pull_read(12), pull("main")))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
         "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
@@ -3872,7 +3786,8 @@ def test_evict_refusal_past_the_cap_keeps_whole_sentences_and_logs_every_holder(
 
 def test_evict_refusal_cuts_a_lone_sentence_past_the_cap(monkeypatch, tmp_path, capsys):
     """#12's read fails with a 5,000-character cause: the reply keeps the sentence cut to
-    3,970 characters, `...` and the tail, 4,000 in all, and the log has it whole. Mutation:
+    3,970 characters, `...` and the tail, 4,000 in all, and the log has it whole: the runner
+    cuts its 5,060-character annotation, so a `whole refusal:` line carries it. Mutation:
     drop the cut and return the tail alone when no sentence fits -- the reply names no holder,
     red."""
     cause = "x" * 5000
@@ -3895,6 +3810,7 @@ def test_evict_refusal_cuts_a_lone_sentence_past_the_cap(monkeypatch, tmp_path, 
     )
     assert len(refusal) == 4000
     assert capsys.readouterr().err == (
+        f"whole refusal: {refusal}\nwhole refusal: {sentence}\n"
         f"::error::{_shipmate.command_data(chr(10).join([refusal[:3973], refusal[3974:]]))}\n"
         f"::error::{sentence}\n"
     )
@@ -3910,7 +3826,7 @@ def test_evict_on_the_default_branch_reads_no_holder(monkeypatch, tmp_path):
     )
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
-    quiet(gh, 12).on(REPO_ID_READ, REPO_ID)
+    quiet(gh).on(REPO_ID_READ, REPO_ID)
     gh.on(dels((AUTH_REF, OLD)), APPLIED)
     env = {**EVICT_ENV, "SHIPMATE_HEAD_REF": "main"}
     assert _main(monkeypatch, tmp_path, "evict", gh, env) == {
@@ -3926,7 +3842,7 @@ def test_evict_releases_an_unknown_holder_and_a_closed_one_based_on_this_branch(
     gh = Gh().on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(commit_read(OTHER), commit(OTHER, "garbage"))
-    quiet(gh.on(pull_read(12), pull("feat-a", "closed")), 12).on(REPO_ID_READ, REPO_ID)
+    quiet(gh.on(pull_read(12), pull("feat-a", "closed"))).on(REPO_ID_READ, REPO_ID)
     gh.on(dels((AUTH_REF, OLD), (DNS_REF, OTHER)), APPLIED)
     stacks = {"stacks/auth", "stacks/dns"}
     assert cl.evict(REPO, "dev", PR, stacks, "feat-a", "main", run=gh) == (
@@ -3941,7 +3857,7 @@ def test_evict_retries_a_transient_holder_read(sleeps):
     Mutation: read with `retry=False` -- a `could not tell` refusal."""
     gh = Gh().on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
-    quiet(gh.on(pull_read(12), BAD_GATEWAY, pull("main")), 12).on(REPO_ID_READ, REPO_ID)
+    quiet(gh.on(pull_read(12), BAD_GATEWAY, pull("main"))).on(REPO_ID_READ, REPO_ID)
     gh.on(dels((AUTH_REF, OLD)), APPLIED)
     assert cl.evict(REPO, "dev", PR, {"stacks/auth"}, "feat-a", "main", run=gh) == (
         [lock(AUTH_REF, OLD, pr=12)],
@@ -3950,13 +3866,17 @@ def test_evict_retries_a_transient_holder_read(sleeps):
     assert (gh.drained(), sleeps) == (True, [2])
 
 
-def _evict_auth(holder=12, listed=None):
+def _evict_auth(holder=12, listed=None, answer=None):
     """A double reading auth's pending check, or `listed`, and `holder`'s lock on it, not
-    stacked."""
+    stacked: its pull request reads open on `main`, or `answer`."""
     gh = Gh().on(CHECK_RUNS_READ, listed or _checks(AUTH_QUEUED))
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
     gh.on(commit_read(OLD), commit(OLD, message(holder, "dev", "stacks/auth")))
-    return gh.on(pull_read(holder), pull("main"))
+    return gh.on(pull_read(holder), answer or pull("main"))
+
+
+#: A merged pull request as the REST pull read answers it.
+MERGED_PULL = json.dumps({"state": "closed", "merged": True, "base": {"ref": "main", "sha": "a"}})
 
 
 def _dispatched(id_, title, status="in_progress", login="kp"):
@@ -3985,15 +3905,51 @@ _LIVE = (
 _URL = f"https://github.com/{REPO}/actions/runs"
 
 
-def test_evict_refuses_a_holders_live_apply_run_and_an_unparseable_dispatch_run(
+@pytest.mark.parametrize(
+    ("row", "refusal"),
+    [
+        pytest.param(
+            _dispatched(31, f"shipmate · apply pr=12 ref={OLD} comment=5", "waiting"),
+            f"{_LIVE}\n#12 has a live `apply` run: {_URL}/31",
+            id="apply",
+        ),
+        pytest.param(
+            _dispatched(31, f"shipmate · auto pr=12 ref={OLD} comment=", "waiting"),
+            f"{_LIVE}\n#12 has a live `auto` run: {_URL}/31",
+            id="auto",
+        ),
+        pytest.param(
+            _dispatched(32, "nightly", "waiting"),
+            f"{_LIVE}\na live run whose title is not a shipmate title may be a holder's: {_URL}/32",
+            id="unparseable",
+        ),
+    ],
+)
+def test_evict_refuses_a_holders_live_apply_or_auto_run_and_an_unparseable_dispatch_run(
+    monkeypatch, tmp_path, row, refusal
+):
+    """#12 has merged (its pull read answers closed and merged), yet its live `apply` or `auto`
+    run, or a dispatch run whose title does not parse, refuses, retryable (no `blocked`),
+    naming the run; nothing is deleted (the double queues no delete). The title's `12` is a
+    string compared as an int.
+
+    Mutations: skip the live-run check for a holder whose pull read answers merged -- apply and
+    auto red (the eviction goes on to an unexpected call); drop the unparseable-title line --
+    unparseable red."""
+    gh = _evict_auth(answer=MERGED_PULL)
+    for status in STATUSES:
+        if status != "waiting":
+            gh.on(dispatch_listing(status), NO_RUNS)
+    gh.on(dispatch_listing("waiting"), json.dumps({"workflow_runs": [row]}))
+    assert _refused(monkeypatch, tmp_path, gh) == refusal
+
+
+def test_evict_refuses_a_holders_live_apply_run_and_an_unparseable_dispatch_run_together(
     monkeypatch, tmp_path
 ):
-    """A human's `apply` titled for #12 and a dispatch run whose title does not parse each
-    refuse, retryable (no `blocked`), naming the run; nothing is deleted (the double queues no
-    delete). The title's `12` is a string compared as an int.
-
-    Mutations: drop the `if lines` refusal -- the delete is an unexpected call; drop the
-    unparseable-title line -- the refusal differs."""
+    """A holder's live `apply` run and an unparseable dispatch run in one listing both reach the
+    refusal, in ascending run id order, and nothing is deleted (the double queues no delete).
+    Mutation: drop the unparseable runs whenever a known holder's run is listed -- red."""
     gh = _evict_auth()
     for status in STATUSES:
         if status != "waiting":
@@ -4003,7 +3959,6 @@ def test_evict_refuses_a_holders_live_apply_run_and_an_unparseable_dispatch_run(
         _dispatched(32, "nightly"),
     ]
     gh.on(dispatch_listing("waiting"), json.dumps({"workflow_runs": rows}))
-    gh.on(merge_read(12), merge_answer(12))
     assert _refused(monkeypatch, tmp_path, gh) == (
         f"{_LIVE}\n#12 has a live `apply` run: {_URL}/31\n"
         f"a live run whose title is not a shipmate title may be a holder's: {_URL}/32"
@@ -4023,7 +3978,6 @@ def test_a_live_run_refusal_past_the_cap_keeps_the_header_and_the_lines_that_fit
             gh.on(dispatch_listing(status), NO_RUNS)
     rows = [_dispatched(i, "nightly", "queued") for i in range(1001, 1061)]
     gh.on(dispatch_listing("queued"), json.dumps({"workflow_runs": rows}))
-    gh.on(merge_read(12), merge_answer(12))
     header = _LIVE.removeprefix("::error::")
     lines = [
         f"a live run whose title is not a shipmate title may be a holder's: {_URL}/{i}"
@@ -4050,254 +4004,12 @@ def jobs_listing(run_id):
     ]
 
 
-def deploy_jobs(caller="shipmate / deploy", attempt=1, total=None, **statuses):
-    """A deploy run's jobs listing on `attempt`, `{job name after "<caller> / ": status}`,
-    advertising `total` jobs (default: as many as it holds)."""
-    jobs = [
-        {
-            "id": 500 + i,
-            "name": f"{caller} / {name}",
-            "status": s,
-            "conclusion": "success" if s == "completed" else None,
-            "run_attempt": attempt,
-        }
-        for i, (name, s) in enumerate(statuses.items())
-    ]
-    return json.dumps({"total_count": len(jobs) if total is None else total, "jobs": jobs})
-
-
-#: A deploy run whose env-levels and `summary` have ended while two `warm` legs run.
-WARMING = {
-    "detect": "completed",
-    "warm / stacks/app": "in_progress",
-    "warm / tools": "queued",
-    "waves / L0-W0 / dev / stacks/app / apply": "completed",
-    "waves / L0-W0 / dev / stacks/app / save": "completed",
-    "summary": "completed",
-}
-
-
-def _merged_holder_with_one_deploy_run():
-    gh = _evict_auth()
-    for status in STATUSES:
-        gh.on(dispatch_listing(status), NO_RUNS)
-    gh.on(merge_read(12), merge_answer(12, True, MERGE))
-    rows = [{"id": 42, "status": "queued", "run_attempt": 1}]
-    return gh.on(push_listing(MERGE), json.dumps({"workflow_runs": rows}))
-
-
-def test_evict_refuses_a_merged_holders_live_deploy_run(monkeypatch, tmp_path):
-    """Mutations: skip a merged holder (`if not merged` for `if True`) -- the push listing is
-    never read and the delete is an unexpected call; keep a run listed `completed` (in
-    `live_push_runs`) -- the refusal names run 41 too."""
-    gh = _evict_auth()
-    for status in STATUSES:
-        gh.on(dispatch_listing(status), NO_RUNS)
-    gh.on(merge_read(12), merge_answer(12, True, MERGE))
-    rows = [{"id": 41, "status": "completed"}, {"id": 42, "status": "queued", "run_attempt": 1}]
-    gh.on(push_listing(MERGE), json.dumps({"workflow_runs": rows}))
-    gh.on(jobs_listing(42), deploy_jobs(detect="in_progress"))
-    assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
-
-
-def test_evict_proceeds_past_a_deploy_run_only_warming(monkeypatch, tmp_path):
-    """`warm` applies nothing, so a deploy run whose other jobs have all completed does not hold
-    the eviction. Mutation: count a `warm` leg as live (drop `if not _warm(...)`) -- refused."""
-    jobs = deploy_jobs(**WARMING)
-    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), jobs)
-    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
-    assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
-        "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
-        "refused": "[]",
-    }
-    assert gh.drained()
-
-
-@pytest.mark.parametrize(
-    ("job", "status"),
-    [
-        pytest.param("detect", "in_progress", id="detect"),
-        pytest.param("waves / L0-W0 / dev / stacks/app / apply", "waiting", id="cell"),
-        pytest.param("summary", "queued", id="summary"),
-        pytest.param("summary", None, id="summary-not-listed"),
-    ],
-)
-def test_evict_refuses_a_deploy_run_with_a_job_besides_warm_unfinished(
-    monkeypatch, tmp_path, job, status
-):
-    """A run with only warm legs left but this one job is live. `summary` not yet listed is
-    live too: a job blocked on `needs` may not be listed. Mutations: count every job as warm
-    (`_warm` returns True) -- detect and cell pass; drop the `summary` listed-completed clause
-    -- summary-not-listed passes."""
-    statuses = {**WARMING, job: status}
-    if status is None:
-        del statuses[job]
-    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), deploy_jobs(**statuses))
-    assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
-
-
-@pytest.mark.parametrize(
-    "name",
-    ["shipmate / deploy-eu / waves / L0-W0 / dev / stacks/app / apply", "shipmate / extra / warm"],
-    ids=["second-caller", "foreign-warm"],
-)
-def test_evict_refuses_a_deploy_run_with_an_unfinished_job_outside_the_deploy_call(
-    monkeypatch, tmp_path, name
-):
-    """The standard `summary` has ended and only `warm` legs of the `deploy` call run, but
-    another job of the run, such as a second caller of `deploy.yml`, has not ended and may still
-    apply. Only the `deploy` call's `warm` legs are exempt.
-
-    Mutations: read the unfinished clause over the `deploy` call's jobs only -- both cases
-    proceed; exempt any job whose last segment is `warm` -- foreign-warm proceeds."""
-    jobs = json.loads(deploy_jobs(**WARMING))
-    jobs["jobs"].append(
-        {"id": 1, "name": name, "status": "in_progress", "conclusion": None, "run_attempt": 1}
-    )
-    jobs["total_count"] += 1
-    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps(jobs))
-    assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
-
-
-@pytest.mark.parametrize("caller", ["deploy", "other / deploy"], ids=["pre-entry", "other"])
-def test_evict_refuses_a_deploy_run_of_another_job_shape_with_every_job_ended(
-    monkeypatch, tmp_path, caller
-):
-    """Every job has ended, its `summary` included, but none is the entry job's `deploy` call, so
-    no ended `shipmate / deploy / summary` is read and the run stays live. Mutation: match any
-    job named `... / summary` in the summary clause -- both cases proceed."""
-    jobs = deploy_jobs(caller, **{name: "completed" for name in WARMING})
-    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), jobs)
-    assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
-
-
-@pytest.mark.parametrize("job", ["waves / L0-W0 / dev / stacks/app / apply", "summary"])
-def test_evict_proceeds_past_a_deploy_job_cancelled_before_a_runner(monkeypatch, tmp_path, job):
-    """A job cancelled before a runner picked it up stays listed `queued` `cancelled` with
-    runner 0 (sample run 46268829353) and has ended. Mutations: read the non-`warm` clause of
-    `_deploying` by `j["status"] != "completed"` -- both rows are refused; read the `summary`
-    clause by `j["status"] == "completed"` -- the summary row is refused."""
-    jobs = json.loads(deploy_jobs(**WARMING))
-    for j in jobs["jobs"]:
-        if j["name"] == f"shipmate / deploy / {job}":
-            j.update(status="queued", conclusion="cancelled", runner_id=0)
-    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps(jobs))
-    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
-    assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
-        "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
-        "refused": "[]",
-    }
-    assert gh.drained()
-
-
-def test_evict_proceeds_past_a_deploy_run_whose_jobs_completed_with_no_conclusion(
-    monkeypatch, tmp_path
-):
-    """`completed` alone ends a job. Mutation: read `ag.concluded(j) is None` in
-    `_deploying`'s non-`warm` clause -- refused, red."""
-    jobs = json.loads(deploy_jobs(**WARMING))
-    for j in jobs["jobs"]:
-        if j["status"] == "completed":
-            j["conclusion"] = None
-    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), json.dumps(jobs))
-    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
-    assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
-        "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
-        "refused": "[]",
-    }
-    assert gh.drained()
-
-
-@pytest.mark.parametrize(
-    "caller", ["deploy", "shipmate / Deploy", "other / deploy"], ids=["pre-entry", "case", "other"]
-)
-def test_evict_refuses_a_deploy_run_of_another_job_shape(monkeypatch, tmp_path, caller):
-    """A deploy run created before the entry point names its jobs `deploy / ...`: no row is the
-    entry job's `deploy` call, so no ended `summary` is read and the run stays live while
-    `live_push_runs` lists it, which drops completed runs (pinned by
-    `test_evict_refuses_a_merged_holders_live_deploy_run`). Mutation: revert `_deploying` to
-    `partition(" / ")[2]` -- pre-entry proceeds, red."""
-    jobs = deploy_jobs(caller, **WARMING)
-    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), jobs)
-    assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
-
-
-def test_evict_proceeds_past_a_completed_deploy_run_without_reading_its_jobs(monkeypatch, tmp_path):
-    """A completed run, of whatever job shape, is not listed live, so its jobs are not read.
-    Mutation: keep a run listed `completed` in `live_push_runs` -- its jobs read is an
-    unexpected call, red."""
-    gh = _evict_auth()
-    for status in STATUSES:
-        gh.on(dispatch_listing(status), NO_RUNS)
-    gh.on(merge_read(12), merge_answer(12, True, MERGE))
-    gh.on(push_listing(MERGE), json.dumps({"workflow_runs": [{"id": 41, "status": "completed"}]}))
-    gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
-    assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
-        "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
-        "refused": "[]",
-    }
-    assert gh.drained()
-
-
-def test_evict_refuses_a_deploy_run_with_a_job_of_another_attempt(monkeypatch, tmp_path):
-    """The run is on attempt 2, and its listing still holds an attempt-1 job, so a re-run's
-    jobs may not all be listed. Mutation: drop the `run_attempt` clause -- the delete is an
-    unexpected call."""
-    gh = _evict_auth()
-    for status in STATUSES:
-        gh.on(dispatch_listing(status), NO_RUNS)
-    gh.on(merge_read(12), merge_answer(12, True, MERGE))
-    rows = [{"id": 42, "status": "in_progress", "run_attempt": 2}]
-    gh.on(push_listing(MERGE), json.dumps({"workflow_runs": rows}))
-    jobs = json.loads(deploy_jobs(attempt=2, **WARMING))["jobs"]
-    jobs[0]["run_attempt"] = 1
-    gh.on(jobs_listing(42), json.dumps({"total_count": len(jobs), "jobs": jobs}))
-    assert _refused(monkeypatch, tmp_path, gh) == f"{_LIVE}\n#12's deploy run is live: {_URL}/42"
-
-
-def test_evict_refuses_a_deploy_run_that_lists_no_job_yet(monkeypatch, tmp_path):
-    """Mutation: read an empty jobs listing as idle (drop the `if not jobs` return) -- the
-    refusal names the run live instead."""
-    gh = _merged_holder_with_one_deploy_run().on(
-        jobs_listing(42), json.dumps({"total_count": 0, "jobs": []})
-    )
-    assert _refused(monkeypatch, tmp_path, gh) == (
-        f"{_LIVE}\n#12's deploy run {_URL}/42 has not started"
-    )
-
-
-def test_evict_refuses_a_deploy_run_whose_jobs_listing_is_short(monkeypatch, tmp_path):
-    """Every listed job has ended, its `summary` included, but the listing counts one more,
-    which may be a job still applying: the run reads live. Mutation: list the deploy run's jobs
-    without `counted` in `_deploy_line` -- the eviction proceeds."""
-    done = {name: "completed" for name in WARMING}
-    jobs = deploy_jobs(total=len(done) + 1, **done)
-    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), jobs)
-    assert _refused(monkeypatch, tmp_path, gh) == (
-        f"{_LIVE}\ncould not list the jobs of #12's deploy run {_URL}/42"
-    )
-
-
-def test_evict_refuses_a_deploy_run_whose_jobs_it_cannot_list(monkeypatch, tmp_path):
-    """Mutation: read a failed jobs listing as empty (`listed_jobs` returns `[]`) -- the
-    refusal says the run has not started."""
-    gh = _merged_holder_with_one_deploy_run().on(jobs_listing(42), FAIL)
-    assert _refused(monkeypatch, tmp_path, gh) == (
-        f"{_LIVE}\ncould not list the jobs of #12's deploy run {_URL}/42"
-    )
-
-
-def test_evict_reads_locks_then_dispatch_runs_then_the_holder_then_its_push_runs(
-    monkeypatch, tmp_path
-):
-    """The whole read order, then the delete: a run dispatched after the lock read re-enters
-    the lock under a new sha, and a holder read after the dispatch listings sees a merge they
-    missed. Mutations: read the holders before the dispatch listings -- red; delete before the
-    live-run check -- red."""
-    gh = _evict_auth()
-    for status in STATUSES:
-        gh.on(dispatch_listing(status), NO_RUNS)
-    gh.on(merge_read(12), merge_answer(12, True, MERGE)).on(push_listing(MERGE), NO_RUNS)
+def test_evict_reads_locks_then_dispatch_runs_and_no_merge_state(monkeypatch, tmp_path):
+    """The whole read order, then the delete, for a merged holder: a run dispatched after the
+    lock read re-enters the lock under a new sha, and no merge state or push run is read.
+    Mutations: list the holder's merge-commit push runs after the dispatch listings -- the
+    merge-state read is an unexpected call; delete before the live-run check -- red."""
+    gh = quiet(_evict_auth(answer=MERGED_PULL))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
     assert gh.log == [
@@ -4306,84 +4018,23 @@ def test_evict_reads_locks_then_dispatch_runs_then_the_holder_then_its_push_runs
         commit_read(OLD),
         pull_read(12),
         *[dispatch_listing(status) for status in STATUSES],
-        [
-            "gh",
-            "api",
-            "graphql",
-            "-f",
-            (
-                "query=query($owner: String!, $name: String!) { repository(owner: $owner, "
-                "name: $name) { p12: pullRequest(number: 12) { number merged headRefOid "
-                "mergeCommit { oid } } } }"
-            ),
-            "-f",
-            "owner=acme",
-            "-f",
-            "name=infra",
-        ],
-        push_listing(MERGE),
         REPO_ID_READ,
         dels((AUTH_REF, OLD)),
     ]
     assert gh.drained()
 
 
-@pytest.mark.parametrize(
-    ("setup", "refusal"),
-    [
-        pytest.param(
-            lambda gh: gh.on(dispatch_listing("pending"), FAIL).on(
-                merge_read(12), merge_answer(12)
-            ),
-            f"{_LIVE}\ncould not list the live runs of shipmate.yml",
-            id="dispatch-listing",
-        ),
-        pytest.param(
-            lambda gh: gh.on(dispatch_listing("pending"), NO_RUNS).on(merge_read(12), PARTIAL_READ),
-            f"{_LIVE}\ncould not tell whether #12 has merged: could not read the merge state of "
-            f"pull request(s) #12 (command failed (1): {' '.join(merge_read(12))} | gh: Could not "
-            "resolve to a PullRequest with the number of 999999.)",
-            id="holder-read",
-        ),
-        pytest.param(
-            lambda gh: gh.on(dispatch_listing("pending"), NO_RUNS).on(
-                merge_read(12), '{"data": {"repository": {}}}'
-            ),
-            f"{_LIVE}\ncould not tell whether #12 has merged: could not read the merge state of "
-            "pull request(s) #12 (no answer for #12)",
-            id="holder-no-alias",
-        ),
-        pytest.param(
-            lambda gh: gh.on(dispatch_listing("pending"), NO_RUNS).on(
-                merge_read(12), merge_answer(12, True)
-            ),
-            f"{_LIVE}\n#12 merged, but its merge commit reads None, so its deploy run is unknown",
-            id="null-merge-sha",
-        ),
-        pytest.param(
-            lambda gh: (
-                gh.on(dispatch_listing("pending"), NO_RUNS)
-                .on(merge_read(12), merge_answer(12, True, MERGE))
-                .on(push_listing(MERGE), FAIL)
-            ),
-            f"{_LIVE}\ncould not list the deploy runs of #12's merge commit {MERGE}",
-            id="push-listing",
-        ),
-    ],
-)
-def test_evict_refuses_what_it_cannot_read(monkeypatch, tmp_path, setup, refusal):
-    """Each unknown refuses, retryable, and nothing is deleted. holder-read is gh 2.93.0's raw
-    exit-1 stderr on a partial read; holder-no-alias the same refusal on a zero exit, synthetic.
-    Mutations: ignore the dispatch listings' `complete` -- red (dispatch-listing); read `merged`
-    as `mergeCommit is not None` -- null-merge-sha reads unmerged and the delete is an unexpected
-    call; drop the `is_head_sha` check -- the push listing of `None` is an unexpected call
-    (null-merge-sha); ignore the push listing's `complete` -- red (push-listing)."""
+def test_evict_refuses_what_it_cannot_read(monkeypatch, tmp_path):
+    """A failed dispatch listing refuses, retryable, and nothing is deleted. Mutation: ignore
+    the dispatch listings' `complete` -- red."""
     gh = _evict_auth()
     for status in STATUSES:
         if status != "pending":
             gh.on(dispatch_listing(status), NO_RUNS)
-    setup(gh)
-    assert _refused(monkeypatch, tmp_path, gh) == refusal
+    gh.on(dispatch_listing("pending"), FAIL)
+    assert _refused(monkeypatch, tmp_path, gh) == (
+        f"{_LIVE}\ncould not list the live runs of shipmate.yml"
+    )
 
 
 def test_evict_of_an_unknown_holder_only_lists_no_runs():
@@ -4399,10 +4050,10 @@ def test_evict_of_an_unknown_holder_only_lists_no_runs():
 
 
 def test_evict_lists_shipmate_yml_whatever_workflow_the_comment_ran_in(monkeypatch, tmp_path):
-    """Dispatches and merge deploys run in `shipmate.yml`, not in the comment's workflow.
+    """Dispatches run in `shipmate.yml`, not in the comment's workflow.
     Mutation: list the file `GITHUB_WORKFLOW_REF` names in `holder_dispatch_runs` -- the
     `comment.yml` listing is an unexpected call."""
-    gh = quiet(_evict_auth(), 12).on(REPO_ID_READ, REPO_ID)
+    gh = quiet(_evict_auth()).on(REPO_ID_READ, REPO_ID)
     gh.on(dels((AUTH_REF, OLD)), APPLIED)
     env = {**EVICT_ENV, "GITHUB_WORKFLOW_REF": f"{REPO}/.github/workflows/comment.yml@main"}
     assert _main(monkeypatch, tmp_path, "evict", gh, env) == {
@@ -4413,23 +4064,20 @@ def test_evict_lists_shipmate_yml_whatever_workflow_the_comment_ran_in(monkeypat
 
 
 def test_evict_names_every_refusal_line_across_holders(monkeypatch, tmp_path):
-    """#12's live apply run and #9's failed read are both named. Mutation: `lines =` for
-    `lines +=` in `_refuse_live_runs`' holder loop -- #12's line is lost."""
+    """#12's live auto run and #9's live apply run are both named. Mutation: keep only the
+    first run found in `_refuse_live_runs` (`found[:1]`) -- #9's line is lost."""
     gh = _evict_three(*_THREE_PENDING)
     gh.on(pull_read(12), pull("main")).on(pull_read(9), pull("main"))
     for status in STATUSES:
         if status != "queued":
             gh.on(dispatch_listing(status), NO_RUNS)
-    rows = [_dispatched(31, f"shipmate · auto pr=12 ref={OLD} comment=")]
+    rows = [
+        _dispatched(31, f"shipmate · auto pr=12 ref={OLD} comment=", "queued"),
+        _dispatched(33, f"shipmate · apply pr=9 ref={OTHER} comment=7", "queued"),
+    ]
     gh.on(dispatch_listing("queued"), json.dumps({"workflow_runs": rows}))
-    gh.on(
-        merge_read(9), SystemExit("::error::command failed (1): gh api\ngh: Not Found (HTTP 404)")
-    )
-    gh.on(merge_read(12), merge_answer(12))
     assert _refused(monkeypatch, tmp_path, gh) == (
-        f"{_LIVE}\n#12 has a live `auto` run: {_URL}/31\n"
-        "could not tell whether #9 has merged: could not read the merge state of pull request(s) "
-        "#9 (command failed (1): gh api | gh: Not Found (HTTP 404))"
+        f"{_LIVE}\n#12 has a live `auto` run: {_URL}/31\n#9 has a live `apply` run: {_URL}/33"
     )
 
 
@@ -4605,8 +4253,7 @@ def test_verify_refuses_a_cell_our_pull_request_does_not_hold(
 )
 def test_verify_refuses_a_lock_it_cannot_read(monkeypatch, tmp_path, commit_answer, why):
     """Mutations: re-raise the read's `SystemExit` unchanged in `_confirm` (read-fails loses the
-    cell); pass the deploy retry everywhere (`_confirm`'s default, every case ends without
-    `RETRY`); `str(exc.code)` for the `why` (read-fails keeps `::error::`, read-exits-* print
+    cell); `str(exc.code)` for the `why` (read-fails keeps `::error::`, read-exits-* print
     `(None)` and `(1)`); drop `LookupError` from `_confirm`'s second `except` (malformed escapes
     as a `KeyError`)."""
     gh = Gh().on(ref_read(AUTH_REF), refs((AUTH_REF, OLD))).on(commit_read(OLD), commit_answer)
@@ -5286,231 +4933,52 @@ def test_verify_refuses_a_malformed_head_or_mode_before_any_read(monkeypatch, tm
     )
 
 
-# --- verify, deploy mode -------------------------------------------------------------------------
-
-MERGED = 4
-DEPLOY = {"SHIPMATE_DEPLOY": "true", "SHIPMATE_PR_NUMBER": str(MERGED)}
-HELD_BY_9 = (
-    "::error::apply aborted for `dev` / `stacks/auth`: its cell lock is held by #9, not by "
-    "this deploy's pull request. Open a pull request that changes this stack. Comment "
-    "`shipmate unlock dev --evict` on it to release the locks #9 holds; applying it after that "
-    "may overwrite what #9 applied to dev. The eviction releases only locks on the new pull "
-    "request's pending cells in dev, any holder's, so wait for any holder still open to merge or "
-    "close, and for the apply, auto and deploy runs of #9 to end, first. Then apply it"
-)
+def test_verify_refuses_a_failed_lock_ref_listing(monkeypatch, tmp_path):
+    """The matching-refs read fails before any lock commit read. Mutation: treat a failed read
+    as unlocked (return None from `_confirm` on `SystemExit`) -- the cell is not locked, red."""
+    gh = Gh().on(ref_read(AUTH_REF), FAIL)
+    assert _verify_refusal(monkeypatch, tmp_path, gh) == (
+        f"::error::{WHERE} could not confirm pull request #7 holds its cell lock (command failed "
+        f"(1): gh api); {RETRY}"
+    )
 
 
-def _locked_by(msg):
-    """A double answering the lock read with a lock whose commit message is `msg`."""
-    gh = Gh().on(ref_read(AUTH_REF), refs((AUTH_REF, OLD)))
-    return gh.on(commit_read(OLD), commit(OLD, msg))
+def test_verify_refuses_a_lock_ref_listed_with_a_null_sha(monkeypatch, tmp_path):
+    """Mutation: bypass the `is_head_sha` check in `_refs` -- the null sha reads as an unlocked
+    cell, red."""
+    entry = {"ref": AUTH_REF, "object": {"sha": None, "type": "commit"}}
+    gh = Gh().on(ref_read(AUTH_REF), json.dumps([entry]))
+    assert _verify_refusal(monkeypatch, tmp_path, gh) == (
+        f"::error::{WHERE} could not confirm pull request #7 holds its cell lock (matching-refs "
+        f"listed {json.dumps(entry)}, not a ref name and a commit sha); {RETRY}"
+    )
 
 
-def test_verify_deploy_refuses_a_cell_another_pull_request_locks(monkeypatch, tmp_path):
-    """Mutation: drop the holder compare (pass any lock): the lock by #9 passes. Mutation:
-    drop the overwrite clause from `evict_release` -- red."""
-    gh = _locked_by(message(9, "dev", "stacks/auth"))
-    assert _verify_refusal(monkeypatch, tmp_path, gh, DEPLOY) == HELD_BY_9
-
-
-@pytest.mark.parametrize(
-    "locked", [pytest.param(True, id="merged-holds"), pytest.param(False, id="unlocked")]
-)
-def test_verify_deploy_passes_a_cell_the_merge_holds_or_nobody_locks(monkeypatch, tmp_path, locked):
-    """The strict double queues no `pulls/` read, so any one is an unexpected call. Mutation:
-    run `_verify_pull` after the deploy check (a `pulls/` read; the merged, closed pull request
-    refuses). Mutation: refuse the merged pull request's own lock (`held.pr == pr` for `!=`):
-    merged-holds refuses."""
-    if locked:
-        gh = _locked_by(message(MERGED, "dev", "stacks/auth"))
-    else:
-        gh = Gh().on(ref_read(AUTH_REF), "[]")
-    assert _verify(monkeypatch, tmp_path, gh, DEPLOY) == {}
-    assert gh.drained()
-
-
-OWN_JOBS = ["gh", "api", f"repos/{REPO}/actions/runs/900/jobs?filter=all&per_page=100&page=1"]
-_CELL = "deploy / waves / lane 0 of 1 / L0-W0 / dev / stacks/auth"
-#: This attempt's own `apply` row, whose id the pre-apply step receives as `JOB_ID`.
-OWN_ROW = {
-    "id": 7,
-    "run_attempt": 2,
-    "name": f"{_CELL} / apply",
-    "status": "in_progress",
-    "started_at": "2026-11-17T20:00:00Z",
-    "steps": [{"name": "Pre-apply check", "status": "in_progress", "conclusion": None}],
-}
-RERUN = {**DEPLOY, "GITHUB_RUN_ATTEMPT": "2", "JOB_ID": "7"}
-
-
-def _own_jobs(save):
-    """The run's `filter=all` listing: attempt 1 applied the cell and its `save` ended with
-    conclusion `save`; attempt 2 is this job."""
-    applied = [
-        {"name": n, "status": "completed", "conclusion": "success"}
-        for n in ("Pre-apply check", "Apply the cell")
-    ]
-    jobs = [
-        {
-            "id": 5,
-            "run_attempt": 1,
-            "name": f"{_CELL} / apply",
-            "status": "completed",
-            "conclusion": "success",
-            "started_at": "2026-11-17T19:44:19Z",
-            "steps": applied,
-        },
-        {
-            "id": 6,
-            "run_attempt": 1,
-            "name": f"{_CELL} / save",
-            "status": "completed",
-            "conclusion": save,
-            "started_at": "2026-11-17T19:44:46Z",
-            "steps": [],
-        },
-        OWN_ROW,
-    ]
-    return json.dumps({"total_count": len(jobs), "jobs": jobs})
-
-
-def test_verify_deploy_passes_a_later_run_attempt_whose_earlier_attempts_saved(
-    monkeypatch, tmp_path
+def test_verify_names_a_failed_lock_ref_read_on_one_line_after_its_retries(
+    monkeypatch, tmp_path, sleeps
 ):
-    """A merge deploy is recovered by re-running it. Mutation: check the attempt before the
-    deploy branch returns (refuses). Mutation: drop `before=` from the `unsaved` call (this
-    attempt's own unsaved row refuses)."""
-    gh = Gh().on(ref_read(AUTH_REF), "[]").on(OWN_JOBS, _own_jobs("success"))
-    assert _verify(monkeypatch, tmp_path, gh, RERUN) == {}
-    assert gh.drained()
-
-
-def test_verify_deploy_refuses_a_cell_an_earlier_attempt_applied_unsaved(monkeypatch, tmp_path):
-    """Mutation: skip the earlier-attempt read (passes)."""
-    gh = Gh().on(ref_read(AUTH_REF), "[]").on(OWN_JOBS, _own_jobs("failure"))
-    assert _verify_refusal(monkeypatch, tmp_path, gh, RERUN) == (
-        "::error::apply aborted for `dev` / `stacks/auth`: run attempt 1 of this deploy may "
-        "have applied this cell without saving its state; follow docs/troubleshooting.md "
-        "section The apply step ran and its state was not saved"
+    """A gh failure whose stderr runs to more lines stays one line in the refusal, a blank line
+    dropped, which a 502 reaches after its retries unchanged. Mutations: pass `retry=False` to
+    `_refs`' `gh_json` -- no sleeps, red; return `why` unjoined from `_why` -- the refusal
+    splits, red; join with `" | ".join(why.splitlines())` -- the blank line renders
+    `gh api |  | HTTP 502`, red; change `_confirm`'s message -- red."""
+    failure = SystemExit("::error::command failed (1): gh api\n\nHTTP 502")
+    gh = Gh().on(ref_read(AUTH_REF), failure, failure, failure)
+    assert _verify_refusal(monkeypatch, tmp_path, gh) == (
+        "::error::apply aborted for `dev` / `stacks/auth`: could not confirm pull request #7 "
+        "holds its cell lock (command failed (1): gh api | HTTP 502); push, or comment "
+        "`shipmate apply` on the pull request"
     )
+    assert sleeps == [2, 5]
 
 
-def test_verify_deploy_refuses_a_cell_applied_unsaved_in_another_stage(monkeypatch, tmp_path):
-    """A changed `needs` edge moved the cell from lane 1 of 2, `L0-W1` (attempt 1) to lane 0 of
-    1, `L0-W2` (this attempt). Mutations: read the rows of this job's stage only (`cell_rows` at
-    `level_of`) -- passes, red; keep the lane in `cell_rows_any_stage`'s prefix -- passes, red."""
-    jobs = json.loads(_own_jobs("failure"))["jobs"]
-    jobs = [
-        {
-            **j,
-            "name": j["name"].replace(
-                "lane 0 of 1 / L0-W0",
-                "lane 1 of 2 / L0-W1" if j["run_attempt"] == 1 else "lane 0 of 1 / L0-W2",
-            ),
-        }
-        for j in jobs
-    ]
-    listing = json.dumps({"total_count": len(jobs), "jobs": jobs})
-    gh = Gh().on(ref_read(AUTH_REF), "[]").on(OWN_JOBS, listing)
-    assert _verify_refusal(monkeypatch, tmp_path, gh, RERUN) == (
-        "::error::apply aborted for `dev` / `stacks/auth`: run attempt 1 of this deploy may "
-        "have applied this cell without saving its state; follow docs/troubleshooting.md "
-        "section The apply step ran and its state was not saved"
-    )
-
-
-def test_verify_deploy_refuses_a_listing_that_names_no_lane(monkeypatch, tmp_path):
-    """The rows carry no lane segment, so no earlier attempt can be read. Mutation:
-    `cell_rows_any_stage` returns no rows for a prefix that ends in no lane -- passes, red."""
-    jobs = json.loads(_own_jobs("failure"))["jobs"]
-    jobs = [{**j, "name": j["name"].replace("lane 0 of 1 / ", "")} for j in jobs]
-    listing = json.dumps({"total_count": len(jobs), "jobs": jobs})
-    gh = Gh().on(ref_read(AUTH_REF), "[]").on(OWN_JOBS, listing)
-    assert _verify_refusal(monkeypatch, tmp_path, gh, RERUN) == (
-        "::error::apply aborted for `dev` / `stacks/auth`: could not confirm which earlier "
-        "attempts of this deploy applied this cell (ValueError(\"the stage path 'deploy / waves' "
-        'does not end in a lane")); re-run the failed deploy jobs'
-    )
-
-
-def test_verify_deploy_names_every_earlier_attempt_that_applied_unsaved(monkeypatch, tmp_path):
-    """Mutation: write `run attempt` whatever the count -- red."""
-    first = json.loads(_own_jobs("failure"))["jobs"][:2]
-    second = [
-        {
-            **j,
-            "id": j["id"] + 10,
-            "run_attempt": 2,
-            "started_at": j["started_at"].replace("19", "20"),
-        }
-        for j in first
-    ]
-    jobs = [*first, *second, {**OWN_ROW, "run_attempt": 3}]
-    listing = json.dumps({"total_count": len(jobs), "jobs": jobs})
-    gh = Gh().on(ref_read(AUTH_REF), "[]").on(OWN_JOBS, listing)
-    assert _verify_refusal(monkeypatch, tmp_path, gh, {**RERUN, "GITHUB_RUN_ATTEMPT": "3"}) == (
-        "::error::apply aborted for `dev` / `stacks/auth`: run attempts 1, 2 of this deploy may "
-        "have applied this cell without saving its state; follow docs/troubleshooting.md "
-        "section The apply step ran and its state was not saved"
-    )
-
-
-def test_verify_deploy_refuses_a_listing_whose_attempts_cannot_be_ordered(monkeypatch, tmp_path):
-    """A cell row whose `run_attempt` is not a number beside one that is cannot be ordered;
-    it refuses through the listing's remedy. Mutation: call `ag.unsaved` outside `_confirm`'s
-    read -- a traceback, red."""
-    jobs = json.loads(_own_jobs("failure"))["jobs"]
-    jobs[1] = {**jobs[1], "run_attempt": "1"}
-    listing = json.dumps({"total_count": len(jobs), "jobs": jobs})
-    gh = Gh().on(ref_read(AUTH_REF), "[]").on(OWN_JOBS, listing)
-    assert _verify_refusal(monkeypatch, tmp_path, gh, RERUN) == (
-        "::error::apply aborted for `dev` / `stacks/auth`: could not confirm which earlier "
-        "attempts of this deploy applied this cell (TypeError(\"'<' not supported between "
-        "instances of 'str' and 'int'\")); re-run the failed deploy jobs"
-    )
-
-
-def test_verify_deploy_reads_no_jobs_on_the_first_attempt(monkeypatch, tmp_path):
-    """Mutation: list the run's jobs on attempt 1 too (an unexpected call)."""
-    gh = Gh().on(ref_read(AUTH_REF), "[]")
-    assert _verify(monkeypatch, tmp_path, gh, {**DEPLOY, "JOB_ID": "7"}) == {}
-    assert gh.log == [ref_read(AUTH_REF)]
-
-
-@pytest.mark.parametrize(
-    ("listing", "job_id"),
-    [
-        pytest.param(FAIL, "7", id="failed"),
-        pytest.param(json.dumps({"total_count": 4, "jobs": [OWN_ROW]}), "7", id="short"),
-        pytest.param(json.dumps({"total_count": 1, "jobs": [OWN_ROW]}), "8", id="not-listed"),
-        pytest.param(json.dumps({"total_count": 1, "jobs": [OWN_ROW]}), "", id="no-job-id"),
-    ],
-)
-def test_verify_deploy_refuses_a_rerun_whose_attempts_it_cannot_read(
-    monkeypatch, tmp_path, listing, job_id
-):
-    """Mutation: drop the `if not prefix` refusal (an unreadable listing reads as no rows) --
-    every case passes. Mutation: drop `counted=True` -- short passes."""
-    gh = Gh().on(ref_read(AUTH_REF), "[]").on(OWN_JOBS, listing)
-    assert _verify_refusal(monkeypatch, tmp_path, gh, {**RERUN, "JOB_ID": job_id}) == (
-        "::error::apply aborted for `dev` / `stacks/auth`: could not confirm which earlier "
-        "attempts of this deploy applied this cell (the run's job listing failed or does not "
-        "list this job); re-run the failed deploy jobs"
-    )
-
-
-def test_verify_deploy_names_the_cells_environment(monkeypatch, tmp_path):
-    """Mutation: hard-code `dev` in `_verify_deploy`'s refusal -- red."""
-    ref = cl.ref_name("prod", "stacks/auth")
-    gh = Gh().on(ref_read(ref), refs((ref, OLD)))
-    gh.on(commit_read(OLD), commit(OLD, message(9, "prod", "stacks/auth")))
-    assert _verify_refusal(monkeypatch, tmp_path, gh, {**DEPLOY, "SHIPMATE_ENV": "prod"}) == (
-        "::error::apply aborted for `prod` / `stacks/auth`: its cell lock is held by #9, not by "
-        "this deploy's pull request. Open a pull request that changes this stack. Comment "
-        "`shipmate unlock prod --evict` on it to release the locks #9 holds; applying it after "
-        "that may overwrite what #9 applied to prod. The eviction releases only locks on the new "
-        "pull request's pending cells in prod, any holder's, so wait for any holder still open to "
-        "merge or close, and for the apply, auto and deploy runs of #9 to end, first. Then apply it"
+def test_verify_refuses_an_empty_pull_request_before_any_read(monkeypatch, tmp_path):
+    """Mutation: read an empty number as pull request 0 (`pr = 0 if not
+    os.environ.get("SHIPMATE_PR_NUMBER") else ...`) -- the lock read is an unexpected call,
+    red."""
+    env = {"SHIPMATE_PR_NUMBER": ""}
+    assert _verify_refusal(monkeypatch, tmp_path, Gh(), env) == (
+        "::error::SHIPMATE_PR_NUMBER must be a pull request number (got: '')"
     )
 
 
@@ -5518,104 +4986,8 @@ def test_lock_wait_remedy_names_the_evict_for_a_merged_or_closed_holder():
     """Mutations: drop the merged-or-closed sentence -- red; drop the run wait -- red."""
     assert _shipmate.lock_wait_remedy("#12", "dev&lt;1") == (
         "wait for #12 to merge or close, then re-plan. If #12 has already merged or closed, "
-        "comment `shipmate unlock dev&lt;1 --evict` once #12's apply, auto and deploy runs have "
+        "comment `shipmate unlock dev&lt;1 --evict` once #12's apply and auto runs have "
         "ended"
-    )
-
-
-def test_verify_deploy_checks_a_push_with_pull_request_zero(monkeypatch, tmp_path):
-    """A push that merged no pull request passes an empty number. Mutation: drop the empty to
-    `0` rule in `_verify_cmd` (`env_pr_number` refuses the empty number before any read)."""
-    gh = _locked_by(message(9, "dev", "stacks/auth"))
-    env = {**DEPLOY, "SHIPMATE_PR_NUMBER": ""}
-    assert _verify_refusal(monkeypatch, tmp_path, gh, env) == HELD_BY_9
-
-
-def test_verify_deploy_passes_a_push_on_a_cell_nobody_locks(monkeypatch, tmp_path):
-    """An unlocked push deploy passes on its first attempt after one lock read. Mutation: call
-    `env_pr_number()` after `_verify_deploy` when the number is empty (the push refuses)."""
-    gh = Gh().on(ref_read(AUTH_REF), "[]")
-    env = {**DEPLOY, "SHIPMATE_PR_NUMBER": ""}
-    assert _verify(monkeypatch, tmp_path, gh, env) == {}
-    assert gh.drained()
-
-
-def test_verify_deploy_refuses_an_unknown_holder(monkeypatch, tmp_path):
-    """Mutation: pass an unknown holder (`held.pr in (pr, None)`)."""
-    gh = _locked_by("garbage")
-    assert _verify_refusal(monkeypatch, tmp_path, gh, DEPLOY) == (
-        "::error::apply aborted for `dev` / `stacks/auth`: its cell lock is held by an unknown "
-        "holder, not by this deploy's pull request. Open a pull request that changes this stack. "
-        "Comment `shipmate unlock dev --evict` on it to release the locks an unknown holder "
-        "holds; applying it after that may overwrite what an unknown holder applied to dev. The "
-        "eviction releases only locks on the new pull request's pending cells in dev, any "
-        "holder's, so wait for any holder still open to merge or close first. Then apply it"
-    )
-
-
-def test_verify_deploy_refuses_a_lock_it_cannot_read(monkeypatch, tmp_path):
-    """No merged pull request can push or take a comment, so the remedy is a re-run; the
-    pull-request path's `RETRY` is pinned by `test_verify_refuses_a_lock_it_cannot_read`.
-    Mutation: treat a failed read as unlocked (return None from the read on `SystemExit`).
-    Mutation: drop the deploy retry from `_verify_deploy` (ends with `RETRY`)."""
-    gh = Gh().on(ref_read(AUTH_REF), FAIL)
-    assert _verify_refusal(monkeypatch, tmp_path, gh, DEPLOY) == (
-        "::error::apply aborted for `dev` / `stacks/auth`: could not confirm which pull request "
-        "holds its cell lock (command failed (1): gh api); re-run the failed deploy jobs"
-    )
-
-
-def test_verify_deploy_refuses_a_lock_ref_listed_with_a_null_sha(monkeypatch, tmp_path):
-    """Mutation: drop `_refs`' entry check -- `_lock` refuses the sha with other words."""
-    entry = {"ref": AUTH_REF, "object": {"sha": None, "type": "commit"}}
-    gh = Gh().on(ref_read(AUTH_REF), json.dumps([entry]))
-    assert _verify_refusal(monkeypatch, tmp_path, gh, DEPLOY) == (
-        "::error::apply aborted for `dev` / `stacks/auth`: could not confirm which pull request "
-        f"holds its cell lock (matching-refs listed {json.dumps(entry)}, not a ref name and a "
-        "commit sha); re-run the failed deploy jobs"
-    )
-
-
-def test_verify_deploy_names_a_failed_read_on_one_line(monkeypatch, tmp_path, sleeps):
-    """A gh failure whose stderr runs to more lines stays one line in the refusal, a blank line
-    dropped, which a 502 reaches after its retries unchanged. Mutations: return `why` unjoined
-    from `_why` -- the refusal splits, red; join with `" | ".join(why.splitlines())` -- the blank
-    line renders `gh api |  | HTTP 502`, red."""
-    failure = SystemExit("::error::command failed (1): gh api\n\nHTTP 502")
-    gh = Gh().on(ref_read(AUTH_REF), failure, failure, failure)
-    assert _verify_refusal(monkeypatch, tmp_path, gh, DEPLOY) == (
-        "::error::apply aborted for `dev` / `stacks/auth`: could not confirm which pull request "
-        "holds its cell lock (command failed (1): gh api | HTTP 502); re-run the failed deploy "
-        "jobs"
-    )
-    assert sleeps == [2, 5]
-
-
-def test_verify_names_a_malformed_deploy_mode_before_an_empty_pull_request(monkeypatch, tmp_path):
-    """The pull request number is resolved after the mode, so the mode's refusal names its own
-    variable. Mutation: resolve the number in `main` again (`SHIPMATE_DEPLOY == "true"` reads
-    `True` as false and `env_pr_number` refuses the empty number first), red."""
-    env = {"SHIPMATE_DEPLOY": "True", "SHIPMATE_PR_NUMBER": ""}
-    assert _verify_refusal(monkeypatch, tmp_path, Gh(), env) == (
-        "::error::SHIPMATE_DEPLOY must be true or false (got: 'True')"
-    )
-
-
-def test_verify_refuses_an_empty_pull_request_outside_deploy_mode(monkeypatch, tmp_path):
-    """Only a deploy reads an empty number as pull request 0. Mutation: drop `deploy and` from
-    the `pr = 0 if ...` line (the empty number reaches the lock read, an unexpected call)."""
-    env = {"SHIPMATE_DEPLOY": "false", "SHIPMATE_PR_NUMBER": ""}
-    assert _verify_refusal(monkeypatch, tmp_path, Gh(), env) == (
-        "::error::SHIPMATE_PR_NUMBER must be a pull request number (got: '')"
-    )
-
-
-@pytest.mark.parametrize("value", ["yes", "", "True"])
-def test_verify_refuses_a_malformed_deploy_mode_before_any_read(monkeypatch, tmp_path, value):
-    """Mutation: run the deploy check for any value but `false` (yes reaches the lock read).
-    Mutation: treat an empty value as unset (empty runs today's check)."""
-    assert _verify_refusal(monkeypatch, tmp_path, Gh(), {"SHIPMATE_DEPLOY": value}) == (
-        f"::error::SHIPMATE_DEPLOY must be true or false (got: {value!r})"
     )
 
 
@@ -5830,7 +5202,7 @@ def test_evict_cli_releases_no_lock_on_a_behind_cell(monkeypatch, tmp_path):
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (APP_REF, NEW)))
     gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
     gh.on(commit_read(NEW), commit(NEW, message(12, "dev", "stacks/app")))
-    quiet(gh.on(pull_read(12), pull("main")), 12)
+    quiet(gh.on(pull_read(12), pull("main")))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((APP_REF, NEW)), APPLIED)
     assert _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV) == {
         "evicted": json.dumps([{"stack": "stacks/app", "environment": "dev", "holder": 12}]),

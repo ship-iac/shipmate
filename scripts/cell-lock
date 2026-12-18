@@ -27,9 +27,8 @@ Subcommands, each reading the environment, printing `::notice::` lines and refus
 - `acquire`: locks every cell of `SHIPMATE_CELLS` for pull request `SHIPMATE_PR_NUMBER` on one
   holder commit, then fences the acquisition against a close.
 - `release`: `SHIPMATE_MERGED` `true` deletes the pull request's locks except those whose apply
-  check is pending on `SHIPMATE_HEAD_SHA`, and every one of them with `SHIPMATE_RELEASE_PENDING`
-  `true` (a deploy refused before applying any cell); `false` deletes them all while the pull
-  request is closed, and only those committed by `SHIPMATE_CLOSED_AT` once it is open again.
+  check is pending on `SHIPMATE_HEAD_SHA`; `false` deletes them all while the pull request is
+  closed, and only those committed by `SHIPMATE_CLOSED_AT` once it is open again.
   Refuses, after releasing the rest, naming each lock whose delete refused. When
   `_shipmate.app_check_runs` refuses the merged head's listing, release refuses before any
   delete, keeping every lock.
@@ -64,11 +63,6 @@ Subcommands, each reading the environment, printing `::notice::` lines and refus
   jobs" of an apply re-runs its stages without `detect` or `acquire`, and a stage can wait hours
   on an environment approval, so each apply cell checks here before its credentials. The base
   tip comparison is whole-branch: any base merge refuses every cell still to apply in this run.
-  With `SHIPMATE_DEPLOY` `true` (a merge deploy's wave) it runs no other check and refuses only
-  when a pull request other than `SHIPMATE_PR_NUMBER`, the merged one (empty on a push, read as
-  `0`), holds the cell's lock: one taken after the deploy's detect, and, on a run attempt above
-  1, when an earlier attempt of this run may have applied the cell without saving its state
-  (`_verify_earlier_attempts`).
 """
 
 import collections
@@ -97,8 +91,6 @@ from _shipmate import (
     clock,
     command_data,
     current_run_url,
-    deploy_lock_remedy,
-    deploy_mode,
     env_pr_number,
     gh_deadline,
     gh_json,
@@ -107,13 +99,10 @@ from _shipmate import (
     is_head_sha,
     is_rate_limited,
     is_run_id,
-    listed_jobs,
-    live_push_runs,
     lock_wait_remedy,
     lock_who,
     note_retry,
     one_line,
-    pull_merges,
     rate_limit_wait,
     refusal_text,
     retried,
@@ -1005,19 +994,19 @@ def fence_open(
         raise SystemExit(cleaned)
 
 
-def release(repo, pr: int, *, pending=None, merged_head=None, closed_at=None, run=_run):
+def release(repo, pr: int, *, merged_head=None, closed_at=None, run=_run):
     """Delete `pr`'s locks in every environment. Returns (deleted locks, [(lock, refusal,
     outcome)] for each delete refused), as `evict` does: a refusal does not stop the rest. The
     reads before the deletes are bounded per call only; the deletes end within
-    `WRITE_DEADLINE` (`_delete`). Merged (`pending`): keep a lock whose apply check name is in
-    `pending`. Merged (`merged_head`): the same, with the pending checks of `merged_head`, read
-    only when `pr` holds a lock. Unmerged (`closed_at`):
+    `WRITE_DEADLINE` (`_delete`). Merged (`merged_head`): keep a lock whose apply check is
+    pending on `merged_head`, read only when `pr` holds a lock. Unmerged (`closed_at`):
     read `pr`'s state after listing its locks; still closed, delete them all; merged since,
     apply the merge rule to the pending checks of the head it merged at; open again, delete
     only a lock committed at or before the close. An unreadable state or repository id refuses
     before any delete. An unknown holder is never released here."""
-    if (pending, merged_head, closed_at).count(None) != 2:
-        raise ValueError("pass exactly one of pending, merged_head and closed_at")
+    if (merged_head, closed_at).count(None) != 1:
+        raise ValueError("pass exactly one of merged_head and closed_at")
+    pending = None
     mine = [lock for lock in _scan(repo, "shipmate/locks/", run).values() if lock.pr == pr]
     state, _, head = _pr_state(repo, pr, run) if closed_at and mine else (None, None, merged_head)
     if mine and (state == "MERGED" or merged_head is not None):
@@ -1117,11 +1106,10 @@ def _errors(first, rest):
 
 def _refuse_live_runs(repo, env, holders, run):
     """Refuse while a run of `SHIPMATE_WORKFLOW` may still apply a cell of one of `holders`: a live
-    `apply` or `auto` run titled for one, a live dispatch run whose title does not parse, or a
-    live deploy run of a merged holder's merge commit (`_deploy_runs`, after the dispatch
-    listings). A failed or incomplete read refuses too; every line found is kept, so the
-    refusal names them all, under one header (`_refusal`, which keeps the reply under
-    `REASON_CAP`). A point-in-time check: a run started after its read is not seen."""
+    `apply` or `auto` run titled for one, or a live dispatch run whose title does not parse. A
+    failed or incomplete read refuses too; every line found is kept, so the refusal names them
+    all, under one header (`_refusal`, which keeps the reply under `REASON_CAP`). A
+    point-in-time check: a run started after its read is not seen."""
     found, complete = holder_dispatch_runs(repo, holders, run)
     lines = [] if complete else [f"could not list the live runs of {SHIPMATE_WORKFLOW}"]
     lines += [
@@ -1131,73 +1119,12 @@ def _refuse_live_runs(repo, env, holders, run):
         + current_run_url(str(r["id"]))
         for r in found
     ]
-    for holder in sorted(holders):
-        lines += _deploy_runs(repo, holder, run)
     if lines:
         header = (
             f"no cell lock in {env} was released: a holder's run may still apply, or the check "
             "could not tell. Wait for each run below to end, then comment again."
         )
         raise SystemExit(_refusal([header, *lines], "line(s)"))
-
-
-def _deploy_runs(repo, holder, run):
-    """The refusal lines for `holder`'s merge deploy, its merge state read fresh (`pull_merges`):
-    one per live deploy run of its merge commit that `_deploying` reads from its jobs, none
-    while it is unmerged, and one when the read fails, the merge commit is not a sha, or a runs
-    or jobs listing is incomplete."""
-    try:
-        _, merged, _, sha = pull_merges(repo, [holder], run)[holder]
-    except READ_ERRORS as exc:
-        return [f"could not tell whether #{holder} has merged: {_why(exc)}"]
-    if not merged:
-        return []
-    if not is_head_sha(sha):
-        return [
-            f"#{holder} merged, but its merge commit reads {sha!r}, so its deploy run is unknown"
-        ]
-    runs, complete = live_push_runs(repo, sha, run)
-    if not complete:
-        return [f"could not list the deploy runs of #{holder}'s merge commit {sha}"]
-    lines = (_deploy_line(repo, holder, i, attempt, run) for i, attempt in runs)
-    return [line for line in lines if line]
-
-
-def _deploy_line(repo, holder, run_id, attempt, run):
-    """The refusal line for `holder`'s live deploy run `run_id` on `attempt`, from its jobs, or
-    None once only `warm` legs remain (`_deploying`). The jobs are listed counted: a listing
-    short of its `total_count` may hide a job still applying, so it refuses as unlisted."""
-    url = current_run_url(str(run_id))
-    jobs = listed_jobs(repo, run_id, run, counted=True)
-    if jobs is None:
-        return f"could not list the jobs of #{holder}'s deploy run {url}"
-    if not jobs:
-        return f"#{holder}'s deploy run {url} has not started"
-    return f"#{holder}'s deploy run is live: {url}" if _deploying(jobs, attempt) else None
-
-
-#: `entry.yml`'s job that calls `deploy.yml`.
-DEPLOY_JOB = "deploy"
-
-
-def _deploying(jobs, attempt):
-    """Whether a deploy run on `attempt` listing `jobs` may still apply: until the `summary`
-    of the entry job's `deploy` call, which runs after every env-level, has ended
-    (`apply-gate.ended`); while any job of the run but a `warm` leg of that call has not; and
-    while a job is listed from another attempt (a re-run whose jobs are not all listed yet).
-    `warm` applies nothing, and a job blocked on `needs` may not be listed yet. A run that
-    names no job so, such as one created before the entry point, has no ended `summary` and
-    stays live."""
-    prefix = f"{ag.ENTRY_JOB} / {DEPLOY_JOB} / "
-    return (
-        not any(j["name"] == prefix + "summary" and ag.ended(j) for j in jobs)
-        or any(j.get("run_attempt") != attempt for j in jobs)
-        or any(not ag.ended(j) for j in jobs if not _warm(j["name"], prefix))
-    )
-
-
-def _warm(name, prefix):
-    return name == prefix + "warm" or name.startswith(prefix + "warm / ")
 
 
 def evict_stacks(names, env):
@@ -1234,19 +1161,9 @@ def _acquire_cmd(repo, pr, run):
 
 def _release_cmd(repo, pr, run):
     merged = os.environ.get("SHIPMATE_MERGED", "")
-    release_pending = os.environ.get("SHIPMATE_RELEASE_PENDING", "")
-    if release_pending not in ("", "false") and (release_pending, merged) != ("true", "true"):
-        raise SystemExit(
-            "::error::SHIPMATE_RELEASE_PENDING must be true or false, and true only with "
-            f"SHIPMATE_MERGED true (got: SHIPMATE_RELEASE_PENDING={release_pending!r}, "
-            f"SHIPMATE_MERGED={merged!r})"
-        )
     if merged == "true":
-        if release_pending == "true":
-            gone, refused = release(repo, pr, pending=set(), run=run)
-        else:
-            head = os.environ.get("SHIPMATE_HEAD_SHA", "")
-            gone, refused = release(repo, pr, merged_head=head, run=run)
+        head = os.environ.get("SHIPMATE_HEAD_SHA", "")
+        gone, refused = release(repo, pr, merged_head=head, run=run)
     elif merged == "false":
         closed_at = os.environ.get("SHIPMATE_CLOSED_AT", "")
         try:
@@ -1501,31 +1418,30 @@ def _why(exc):
 
 _COMMENT = "comment `shipmate apply` on the pull request"
 _RETRY = f"push, or {_COMMENT}"
-_DEPLOY_RETRY = "re-run the failed deploy jobs"
 
 
-def _confirm(where, what, read, retry=_RETRY):
+def _confirm(where, what, read):
     """`read()`, refused as an unconfirmed `what` when it fails or its answer is malformed,
-    naming `retry` as the remedy."""
+    naming `_RETRY` as the remedy."""
     try:
         return read()
     except (SystemExit, LookupError, TypeError, ValueError, AttributeError) as exc:
         why = _why(exc)
     raise SystemExit(
-        f"::error::apply aborted for {where}: could not confirm {what} ({why}); {retry}"
+        f"::error::apply aborted for {where}: could not confirm {what} ({why}); {_RETRY}"
     ) from None
 
 
-def _cell_lock(repo, env, stack, where, what, run, retry=_RETRY):
+def _cell_lock(repo, env, stack, where, what, run):
     """The cell's lock, None when it is unlocked; a failed read refuses as an unconfirmed
-    `what`, naming `retry`."""
+    `what`."""
     ref = ref_name(env, stack)
 
     def read():
         sha = _ref_sha(repo, ref, run)
         return None if sha is None else _lock(repo, ref, sha, run)
 
-    return _confirm(where, what, read, retry)
+    return _confirm(where, what, read)
 
 
 def _verify_lock(repo, pr, env, stack, where, run):
@@ -1537,45 +1453,6 @@ def _verify_lock(repo, pr, env, stack, where, run):
         f"::error::apply aborted for {where}: pull request #{pr} no longer holds its cell lock "
         f"({holder}); comment `shipmate apply` again to lock it or name its holder"
     )
-
-
-def _verify_deploy(repo, pr, env, stack, where, run):
-    what = "which pull request holds its cell lock"
-    held = _cell_lock(repo, env, stack, where, what, run, _DEPLOY_RETRY)
-    if held is None or held.pr == pr:
-        return
-    raise SystemExit(
-        f"::error::apply aborted for {where}: its cell lock is held by {lock_who(held.pr)}, not "
-        f"by this deploy's pull request. {deploy_lock_remedy([(held.pr, env)], 'this stack')}"
-    )
-
-
-def _verify_earlier_attempts(repo, env, stack, where, run):
-    """On a re-run of the deploy, refuse when `ag.unsaved` names an earlier attempt of this cell
-    in any lane and stage under this job's caller (`JOB_ID`, its check run id) in the run's
-    `filter=all` listing: a re-run restores the state that attempt's apply may have replaced. A
-    listing that fails, is short of its count, or does not list this job in a lane refuses too."""
-    attempt = os.environ.get("GITHUB_RUN_ATTEMPT", "")
-    if attempt == "1":
-        return
-
-    def read():
-        jobs = listed_jobs(repo, os.environ["GITHUB_RUN_ID"], run, counted=True, job_filter="all")
-        prefix = ag.stage_prefix(ag.level_of(jobs or [], os.environ.get("JOB_ID", "")))
-        if not prefix:
-            raise SystemExit("the run's job listing failed or does not list this job")
-        rows = ag.cell_rows_any_stage(jobs, prefix, stack, env)
-        return ag.unsaved(rows["apply"] + rows["save"], stack, env, before=int(attempt))
-
-    what = "which earlier attempts of this deploy applied this cell"
-    unsaved = _confirm(where, what, read, _DEPLOY_RETRY)
-    if unsaved:
-        raise SystemExit(
-            f"::error::apply aborted for {where}: run attempt{'s' * (len(unsaved) > 1)} "
-            f"{', '.join(map(str, unsaved))} of this deploy may have applied this cell without "
-            "saving its state; follow docs/troubleshooting.md section The apply step ran and its "
-            "state was not saved"
-        )
 
 
 def _verify_pull(repo, pr, head, where, run):
@@ -1771,16 +1648,11 @@ def _wave_inputs(where):
 
 
 def _verify_cmd(repo, _, run):
-    """`main` passes no pull request here: deploy mode decides how an empty one reads."""
+    """`main` passes no pull request here: the number is read after `_env` validates the
+    environment, so an invalid environment refuses first."""
     env, stack = _env(os.environ.get("SHIPMATE_ENV", "")), os.environ.get("STACK", "")
+    pr = int(env_pr_number())
     where = f"`{env}` / `{stack}`"
-    deploy = deploy_mode()
-    # A push that merged no pull request deploys with pull request 0, which holds no lock.
-    pr = 0 if deploy and not os.environ.get("SHIPMATE_PR_NUMBER") else int(env_pr_number())
-    if deploy:
-        _verify_deploy(repo, pr, env, stack, where, run)
-        _verify_earlier_attempts(repo, env, stack, where, run)
-        return
     head, auto, provenance, base, plan_run, digest = _wave_inputs(where)
     # "Re-run failed jobs" reuses the passed detect, skipping its actor check. A re-run's release
     # writes nothing and its completion only successes and holds (`patch-checks`).

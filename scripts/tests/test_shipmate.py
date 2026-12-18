@@ -24,7 +24,6 @@ from _shipmate import (
     command_data,
     command_property,
     create_retried,
-    deploy_lock_remedy,
     event_action,
     event_payload,
     evict_release,
@@ -1346,6 +1345,105 @@ def test_a_refusal_longer_than_the_cap_is_marked_cut(monkeypatch, tmp_path, leng
     assert _refusal_output(monkeypatch, tmp_path, main, refusal_output=True) == (1, written)
 
 
+def test_a_plain_refusal_copy_breaks_every_legacy_command_marker(monkeypatch, tmp_path, capsys):
+    """The runner parses a legacy `##[` command anywhere in a plain line, so the `whole refusal:`
+    copy of a branch-controlled reason holds none: a visible space splits every `##[` (a
+    zero-width one may be ignored by the runner's culture-sensitive search), including one inside
+    `###[` and two back to back. Mutation: print `reason` unchanged -- red."""
+    reason = "##[warning]x ###[ ##[##[ " + "y" * 4000
+    _refusal_output(monkeypatch, tmp_path, _raising("::error::" + reason), refusal_output=True)
+    assert capsys.readouterr().err == (
+        "whole refusal: # #[warning]x ## #[ # #[# #[ " + "y" * 4000 + "\n"
+        "::error::##[warning]x ###[ ##[##[ " + "y" * 4000 + "\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("message", "logged", "written"),
+    [
+        ("😀" * 2048, "", "refusal=" + "😀" * 2048 + "\n"),
+        (
+            "x" + "😀" * 2048,
+            "whole refusal: x" + "😀" * 2048 + "\n",
+            "refusal=x" + "😀" * 2048 + "\n",
+        ),
+        ("%" * 1400, "", "refusal=" + "%" * 1400 + "\n"),
+    ],
+    ids=["4,096 units", "4,097 units", "escaped past, unescaped under"],
+)
+def test_an_annotation_past_the_runners_cut_is_logged_whole(
+    monkeypatch, tmp_path, capsys, message, logged, written
+):
+    """The runner cuts an annotation's decoded message at 4,096 UTF-16 units, so a refusal under
+    `REASON_CAP` characters whose first message passes that is printed whole first, without the
+    `refusal_cut` mark; one at 4,096 units is not, nor one only its escaping takes past.
+    Mutations: count `len(message)` in place of UTF-16 units -- the 4,097 case, red; count the
+    escaped line, prefix and `command_data` -- the `%` case, red; compare `>=` -- the 4,096 case,
+    red; mark `refusal_cut` on either trigger -- the 4,097 case, red."""
+    main = _raising("::error::" + message)
+    out = _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)
+    assert out == (1, written.encode())
+    annotation = "::error::" + message.replace("%", "%25") + "\n"
+    assert capsys.readouterr().err == logged + annotation
+
+
+def _raising_with_refusal(code, refusal):
+    def main():
+        exc = SystemExit(code)
+        exc.refusal = refusal
+        raise exc
+
+    return main
+
+
+def test_a_later_annotation_past_the_runners_cut_logs_every_annotation_whole(
+    monkeypatch, tmp_path, capsys
+):
+    """A short first annotation does not hide a second the runner cuts: every annotation is
+    logged whole, in order. Mutation: measure only the first annotation -- red."""
+    main = _raising("::error::short\n::error::" + "y" * 4097)
+    _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)
+    assert capsys.readouterr().err == (
+        "whole refusal: short\nwhole refusal: " + "y" * 4097 + "\n"
+        "::error::short\n::error::" + "y" * 4097 + "\n"
+    )
+
+
+def test_a_lone_surrogate_in_a_later_annotation_is_measured_not_raised_on(capsys):
+    """A lone surrogate counts as one UTF-16 unit, so measuring it raises nothing before the
+    annotations print, and a short message logs no `whole refusal:` line. Mutation: drop
+    `surrogatepass` -- red."""
+    _shipmate._log_whole([["short"], ["\ud800"]], "short", False)
+    assert capsys.readouterr().err == ""
+
+
+def test_a_refusal_attribute_does_not_replace_the_cut_annotation_in_the_log(
+    monkeypatch, tmp_path, capsys
+):
+    """A `refusal` attribute shorter than the annotation is the output, while the log line holds
+    the annotation's whole text. Mutation: print `reason` in place of the annotations -- red."""
+    main = _raising_with_refusal("::error::" + "z" * 4097, "brief")
+    assert _refusal_output(monkeypatch, tmp_path, main, refusal_output=True) == (
+        1,
+        b"refusal=brief\n",
+    )
+    assert capsys.readouterr().err == (
+        "whole refusal: " + "z" * 4097 + "\n::error::" + "z" * 4097 + "\n"
+    )
+
+
+def test_a_refusal_attribute_past_the_cap_is_logged_whole_before_the_annotations(
+    monkeypatch, tmp_path, capsys
+):
+    """A `refusal` attribute past `REASON_CAP` is cut in the output, so its whole text gets its
+    own line before the annotation's. Mutation: drop the attribute's line -- red."""
+    main = _raising_with_refusal("::error::short", "o" * 4001)
+    _refusal_output(monkeypatch, tmp_path, main, refusal_output=True)
+    assert capsys.readouterr().err == (
+        "whole refusal: " + "o" * 4001 + "\nwhole refusal: short\n::error::short\n"
+    )
+
+
 @pytest.mark.parametrize("code", [1, "plain"])
 def test_run_annotated_writes_no_refusal_output_for_another_exit(monkeypatch, tmp_path, code):
     """A crash or a non-refusal exit leaves the comment as it is without a refusal. Mutation:
@@ -1443,25 +1541,10 @@ def test_the_go_transport_errors_are_transient(stderr, transient):
     assert is_transient(exc) is transient
 
 
-def test_the_lock_remedy_has_one_eviction_sentence_per_environment_in_order():
-    """Mutations: iterate `by_env.items()` unsorted -- prod comes first; name every environment's
-    holders in each run wait -- red."""
-    assert deploy_lock_remedy([(9, "prod"), (7, "dev")], "these stacks") == (
-        "Open a pull request that changes these stacks. Comment `shipmate unlock dev --evict` on "
-        "it to release the locks #7 holds; applying it after that may overwrite what #7 applied "
-        "to dev. The eviction releases only locks on the new pull request's pending cells in dev, "
-        "any holder's, so wait for any holder still open to merge or close, and for the apply, "
-        "auto and deploy runs of #7 to end, first. Comment `shipmate unlock prod --evict` on it "
-        "to release the locks #9 holds; applying it after that may overwrite what #9 applied to "
-        "prod. The eviction releases only locks on the new pull request's pending cells in prod, "
-        "any holder's, so wait for any holder still open to merge or close, and for the apply, "
-        "auto and deploy runs of #9 to end, first. Then apply it"
-    )
-
-
 def test_known_holders_names_the_known_ones_ascending_and_evict_release_appends_the_unknown():
-    """`evict_release` and both run waits name holders through `known_holders`. Mutations: drop
-    its `sorted` -- red; keep the unknown holder (`if h is not None` dropped) -- red."""
+    """`evict_release` and the summary comment's run wait name holders through
+    `known_holders`. Mutations: drop its `sorted` -- red; keep the unknown holder (`if h is not
+    None` dropped) -- red."""
     assert known_holders([12, None, 5, 12]) == ["#5", "#12"]
     assert evict_release([12, None, 5], "dev", "it") == (
         "release the locks #5, #12 and an unknown holder hold; applying it after that may "

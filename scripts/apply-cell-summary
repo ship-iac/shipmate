@@ -9,7 +9,7 @@ A failed pre-apply check takes its blocked reason from that check's own refusal
 (`PRE_APPLY_REFUSAL`), less its `apply aborted for <cell>: ` prefix, so a moved head, a newer
 autoplan or a moved base is named as such; with no refusal, its FAILSAFES text names no cause.
 A failed download takes `DOWNLOAD_REFUSAL` unchanged; with none (the step was killed or
-crashed), its FAILSAFES text keeps the reviewed plan and names the `DEPLOY` or `AUTO` path's
+crashed), its FAILSAFES text keeps the reviewed plan and names the `AUTO` or comment path's
 remedy.
 """
 
@@ -100,8 +100,8 @@ def main():
         cell = f"apply aborted for `{os.environ['ENV']}` / `{os.environ['STACK']}`: "
         reason = os.environ["PRE_APPLY_REFUSAL"].removeprefix(cell)
     if result and env_key == "DOWNLOAD_OUTCOME":
-        deploy, auto = (os.environ.get(k) == "true" for k in ("DEPLOY", "AUTO"))
-        kept = reason.removesuffix(pd.remedy(False, False)) + pd.remedy(deploy, auto)
+        auto = os.environ.get("AUTO") == "true"
+        kept = reason.removesuffix(pd.remedy(False)) + pd.remedy(auto)
         reason = os.environ.get("DOWNLOAD_REFUSAL") or kept
 
     if result is None:

@@ -15,7 +15,7 @@ itself by exiting 0 is irreducible and is the trust level of every per-cell comp
 
 A cell's jobs are `<stage> / <env> / <stack> / apply` and `... / save` (`apply-gate.cell_rows`),
 `<stage>` being the stage path of this job, `<prefix> / waves / lane <k> of <n> / L<i>-W<w> /
-complete`, `<prefix>` `<caller> / run` in an apply run and `deploy` in a merge deploy
+complete`, `<prefix>` `<caller> / run` in an apply run
 (`apply-gate.level_of`; `SHIPMATE_JOB_ID`, this job's check run id, names it), so a listing that
 does not list this job matches no cell. The write reads the rows of this job's run attempt. The
 cells are those of the stage keyed in `SHIPMATE_WAVE_RESULTS_JSON`, `{stage key: result of its

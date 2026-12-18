@@ -6,7 +6,7 @@
 
 🟢 stacks/dns: applied <a href="https://github.com/acme/repo/actions/runs/42">logs</a>
 
-🔒 locked by #12: stacks/db2 / dev-eu. Wait for #12 to merge or close, then re-plan. If #12 has already merged or closed, comment `shipmate unlock dev-eu --evict` once #12's apply, auto and deploy runs have ended.
+🔒 locked by #12: stacks/db2 / dev-eu. Wait for #12 to merge or close, then re-plan. If #12 has already merged or closed, comment `shipmate unlock dev-eu --evict` once #12's apply and auto runs have ended.
 ⚪ stacks/app / dev-eu: waits on stacks/db / dev-us, not applied yet; apply it first with `shipmate apply dev-us`
 
 Comment `shipmate help` for the available commands.

@@ -8,7 +8,7 @@ row's environment or stack, which the concurrency group and the steps read, or a
 than the unparsed `by_wave`, or runs the cells after a refused or cancelled `entry`; (e) lets
 `save` write the check before its state step succeeded, or after an `apply` that did not
 succeed; (f) lets `save` post a result comment on a re-run attempt, before its check write
-succeeded, on a deploy, or outside `strict` mode, or lets `posted` read anything but that
+succeeded, or outside `strict` mode, or lets `posted` read anything but that
 post's own evidence; (g) fails `save` over a saved state at the check write, lets a refused
 decision green `save`, or loses the `unwritten` flag on its way to the stage's `complete`.
 Whole parsed values against hand-written constants; the reply payload and the reply steps' `if:`s
@@ -22,7 +22,6 @@ import pytest
 from _loader import evaluate, load_script, local_action, workflow_jobs, workflow_yaml
 
 ag = load_script("apply-gate")
-gs = load_script("gate-status")
 
 CELL_WITH = {
     "cell": "${{ toJSON(matrix) }}",
@@ -35,7 +34,6 @@ CELL_WITH = {
     "auto": "${{ inputs.auto }}",
     "provenance_run": "${{ inputs.provenance_run }}",
     "base_sha": "${{ inputs.base_sha }}",
-    "deploy": "${{ inputs.deploy }}",
     # Unparsed: an expression lookup ignores case, so `save` matches the check name exactly.
     "by_wave": "${{ needs.entry.outputs.by_wave }}",
     "reply": "${{ inputs.reply }}",
@@ -116,8 +114,6 @@ SAVE = {
                 "stack": "${{ inputs.stack }}",
                 "environment": "${{ inputs.environment }}",
                 "apply-job-id": "${{ needs.apply.outputs.job_id }}",
-                "deploy": "${{ inputs.deploy }}",
-                "pr-number": "${{ inputs.pr_number }}",
                 "app-id": "${{ vars.SHIPMATE_APP_ID }}",
                 "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
             },
@@ -212,7 +208,7 @@ def test_the_save_job_is_whole():
     succeeded (no status function) and only when `apply` succeeded. Mutations: `if: success()`
     on the job; bind `${{ fromJSON(inputs.cell).env_binding }}`; add an `actions/checkout`
     step; read `state` from `needs.apply.outputs.digest`; `always() &&` on the write step's
-    `if:`; drop `deploy` from its `with:`; swap the state step and the check write. The reply
+    `if:`; swap the state step and the check write. The reply
     steps post only on a first attempt, in `strict` mode, from files under `$RUNNER_TEMP/reply`,
     never failing `save`: drop `github.run_attempt == '1'` from the post's `if:`; `strict: "false"`;
     `dir: .`; drop the post's `continue-on-error`; read `posted` from `steps.complete`. A failed
@@ -267,13 +263,10 @@ def test_a_refused_key_skips_the_apply_step():
 
 def test_the_cell_passes_its_path_to_apply_cell():
     """The download refusal names the remedy of the path that started the apply.
-    Mutation: pass `${{ inputs.auto }}` as `deploy`."""
+    Mutation: pass `${{ inputs.by_wave }}` as `auto`."""
     steps = {s.get("name"): s for s in workflow_jobs("cell.yml")["apply"]["steps"]}
     given = steps["Apply the cell"]["with"]
-    assert {k: given[k] for k in ("deploy", "auto")} == {
-        "deploy": "${{ inputs.deploy }}",
-        "auto": "${{ inputs.auto }}",
-    }
+    assert given["auto"] == "${{ inputs.auto }}"
 
 
 def test_the_apply_job_outputs_its_cells_state_and_its_job_id():
@@ -367,7 +360,7 @@ def _reply_steps_run(attempt="1", apply="success", complete="success", unwritten
     ],
 )
 def test_save_posts_only_a_first_attempts_completed_one_cell_reply(case, expected):
-    """An empty `reply` (a deploy, or a run of more than one cell) skips every step before any
+    """An empty `reply` (a run of more than one cell) skips every step before any
     `fromJSON`, which fails on `''`. Mutations: drop `inputs.reply != '' &&` from the report
     download's `if:` (`no-reply` red, `fromJSON('')` raises) or from the post's (`no-reply` red);
     drop `&& fromJSON(inputs.reply).report != ''` (`no-report` red); drop
@@ -398,18 +391,10 @@ _FLAG_LOST_CHECK = {
 
 def test_a_lost_flag_leaves_the_cells_check_open_to_the_gates():
     """A flag GitHub dropped (masked as a secret's value) reads empty: `complete` does not repair,
-    so the cell's check stays `in_progress` under this run, and both the apply gate and the deploy
-    verdict read it not done rather than green. Mutation: count `in_progress` as done in
-    `apply-gate._is_done`."""
+    so the cell's check stays `in_progress` under this run, and the apply gate reads it not done
+    rather than green. Mutation: count `in_progress` as done in `apply-gate._is_done`."""
     (step,) = [
         s for s in workflow_jobs("stage.yml")["complete"]["steps"] if "repair" in s.get("with", {})
     ]
     repair = evaluate(step["with"]["repair"], {"needs.cell.outputs.unwritten": ""})
-    verdict = gs.deploy_verdict(
-        "success", "success", "[1]", "1", lambda: [_FLAG_LOST_CHECK], lambda _s: None
-    )
-    assert (repair, ag.done_names([_FLAG_LOST_CHECK]), verdict) == (
-        False,
-        set(),
-        ("failure", "deploy incomplete: 1 of 1 bound apply checks not done; see the run"),
-    )
+    assert (repair, ag.done_names([_FLAG_LOST_CHECK])) == (False, set())

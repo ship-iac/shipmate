@@ -261,41 +261,6 @@ def test_holder_dispatch_runs_with_a_failed_page_or_a_malformed_run_is_incomplet
     assert _holders({_listing("queued"): {"workflow_runs": [bad]}}) == ([], False)
 
 
-_PUSH = f"{_RUNS}?event=push&head_sha={_SHA}&per_page=100&page=1"
-
-
-def test_live_push_runs_lists_every_run_of_the_commit_not_completed():
-    """Mutations: drop the `head_sha` filter -- red (the call differs); keep a `completed`
-    run -- red; read a non-string status as ended -- red; drop `run_attempt` -- red."""
-    rows = [
-        {"id": 3, "status": "in_progress", "run_attempt": 2},
-        {"id": 4, "status": "completed"},
-        {"id": 5, "status": None, "run_attempt": 1},
-    ]
-    run = _Gh({_PUSH: {"workflow_runs": rows}})
-    assert _shipmate.live_push_runs("o/r", _SHA, run=run) == ([(3, 2), (5, 1)], True)
-    assert run.calls == [_PUSH]
-
-
-def test_live_push_runs_with_a_failed_page_or_a_malformed_run_is_incomplete():
-    """Mutations: return the rows of a failed listing as complete -- red; keep a run without an
-    int `id` -- red."""
-    assert _shipmate.live_push_runs("o/r", _SHA, run=_Gh({}, {_PUSH})) == (
-        [],
-        False,
-    )
-    run = _Gh({_PUSH: {"workflow_runs": [{"id": None, "status": "queued"}]}})
-    assert _shipmate.live_push_runs("o/r", _SHA, run=run) == ([], False)
-
-
-@pytest.mark.parametrize("attempt", [None, "2", True], ids=["missing", "string", "bool"])
-def test_live_push_runs_with_a_live_run_without_an_int_attempt_is_incomplete(attempt):
-    """Mutation: drop the `run_attempt` check -- red."""
-    row = {"id": 3, "status": "queued", "run_attempt": attempt}
-    run = _Gh({_PUSH: {"workflow_runs": [row]}})
-    assert _shipmate.live_push_runs("o/r", _SHA, run=run) == ([], False)
-
-
 def test_listed_jobs_answers_an_empty_listing_as_no_jobs():
     """`run_jobs` reads it as incomplete; `listed_jobs` tells it from a failure. Mutation:
     `listed_jobs` returns None for an empty listing -- red."""
@@ -348,11 +313,9 @@ def test_a_runs_listing_past_ten_full_pages_is_incomplete():
 
 
 @pytest.mark.parametrize("bad", [True, -5, "123"], ids=["bool", "negative", "string"])
-def test_a_run_id_unfit_for_a_link_makes_both_listings_incomplete(bad):
+def test_a_run_id_unfit_for_a_link_makes_the_dispatch_listing_incomplete(bad):
     """A run id is bound into a link. A bool fails both checks of `_listed_run` (`str(True)` is
     not digits). Mutations: drop its `type(rid) is int` -- red (string); drop its `is_run_id`
     -- red (negative)."""
     row = {"id": bad, "display_title": "x", "event": "workflow_dispatch", "status": "queued"}
     assert _holders({_listing("queued"): {"workflow_runs": [row]}}) == ([], False)
-    run = _Gh({_PUSH: {"workflow_runs": [{"id": bad, "status": "queued"}]}})
-    assert _shipmate.live_push_runs("o/r", _SHA, run=run) == ([], False)

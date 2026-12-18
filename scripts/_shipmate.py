@@ -257,12 +257,6 @@ def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
     return p.stdout.decode("utf-8", "replace") if text else p.stdout
 
 
-class StackCycle(SystemExit):
-    """`waves.stack_levels`' refusal of a Terramate stack ordering cycle: a `SystemExit`, typed
-    so `deploy-detect` can append the cells it leaves pending. Homed here so every module that
-    loads `waves` raises and catches one class."""
-
-
 class Refused(SystemExit):
     """A refusal by rule (a behind cell, a missing review, another holder's cell lock), told
     apart from a failed setup, tool or API call. Its code is the `::error::` string."""
@@ -494,6 +488,22 @@ def refusal_text(lines):
     return " ".join(filter(None, map(str.strip, lines)))
 
 
+def _log_whole(errors, reason, own):
+    """`run_annotated`'s plain `whole refusal: ` lines for `errors` and the `refusal` text
+    `reason`, `own` when it is the exit's `refusal` attribute."""
+    cut = len(reason) > REASON_CAP
+    # The runner cuts an annotation's decoded message at 4,096 UTF-16 units, and parses `##[`
+    # anywhere in a plain line; the prefix keeps `::` inert, and `# #[` breaks `##[`.
+    # Measures the message as `print_annotated` joins it; keep the two joins byte-identical. A
+    # lone surrogate counts one unit instead of raising before the annotations print.
+    units = (
+        len("\n".join(e).rstrip("\n").encode("utf-16-le", "surrogatepass")) // 2 for e in errors
+    )
+    if cut or max(units) > 4096:
+        for text in ([reason] if own and cut else []) + list(map(refusal_text, errors)):
+            sys.stderr.write(f"whole refusal: {text.replace('##[', '# #[')}\n")
+
+
 def run_annotated(main, *args, refusal_output=False, usage=None):
     """Call `main(*args)`; print an `::error::` exit through `print_annotated`, then exit 1.
 
@@ -506,10 +516,12 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
     characters, so a failed command keeps the stderr cause under its first line. An exit whose
     `refusal` attribute is a non-empty string writes that instead, joined the same way, so a CR
     or LF in it cannot split `GITHUB_OUTPUT`. A `Refused` also writes `refused_by_rule=true` in
-    the same call, and a text longer than `REASON_CAP` writes `refusal_cut=true` there too and
-    prints the whole text first as one plain `whole refusal: ` log line. All are written after
-    the annotations, so a failing write cannot cost them. This is the one writer of those
-    outputs.
+    the same call, and a text longer than `REASON_CAP` writes `refusal_cut=true` there too. When
+    that text passes `REASON_CAP`, or any annotation's message passes the runner's 4,096 UTF-16
+    units, each annotation prints whole first as one plain `whole refusal: ` log line, joined as
+    the `refusal` output joins and with `##[` broken, after a cut `refusal` attribute's own line.
+    All are written after the annotations, so a failing write cannot cost them. This is the one
+    writer of those outputs.
     """
     try:
         if usage is not None and sys.argv[1:]:
@@ -522,11 +534,9 @@ def run_annotated(main, *args, refusal_output=False, usage=None):
         if refusal_output:
             override = getattr(exc, "refusal", None)
             own = isinstance(override, str) and override
-            reason = refusal_text(override.splitlines() if own else split_errors(code)[0])
-            if len(reason) > REASON_CAP:
-                # The runner cuts an `::error::` line at 4,096 UTF-16 units in the log too; the
-                # prefix keeps this one-line copy from reading as a workflow command.
-                sys.stderr.write(f"whole refusal: {reason}\n")
+            errors = split_errors(code)
+            reason = refusal_text(override.splitlines() if own else errors[0])
+            _log_whole(errors, reason, own)
         print_annotated(code)
         if refusal_output:
             # A `GITHUB_OUTPUT` line written before the step fails still reaches the job outputs.
@@ -773,11 +783,6 @@ def env_flag(name):
     return value == "true"
 
 
-def deploy_mode():
-    """Whether `SHIPMATE_DEPLOY` is `true` (a merge deploy), read by `env_flag`."""
-    return env_flag("SHIPMATE_DEPLOY")
-
-
 def lock_who(holder: int | None) -> str:
     """Who holds a cell lock: `#<holder>`, or `an unknown holder` for None."""
     return f"#{holder}" if holder is not None else "an unknown holder"
@@ -791,13 +796,11 @@ def stacked_through(chain) -> str:
 
 def lock_wait_remedy(who: str, env: str) -> str:
     """What frees a cell lock `who` (`lock_who`'s text for a known holder) holds in `env`, with no
-    final period: a holder that merged or closed and kept its lock, as a refused deploy does, is
-    evicted once its apply, auto and deploy runs have ended (the eviction refuses while one is
-    live)."""
+    final period: a holder that merged or closed and kept its lock is evicted once its apply
+    and auto runs have ended (the eviction refuses while one is live)."""
     return (
         f"wait for {who} to merge or close, then re-plan. If {who} has already merged or closed, "
-        f"comment `shipmate unlock {env} --evict` once {who}'s apply, auto and deploy runs have "
-        "ended"
+        f"comment `shipmate unlock {env} --evict` once {who}'s apply and auto runs have ended"
     )
 
 
@@ -812,6 +815,8 @@ def known_holders(holders):
     return [lock_who(h) for h in sorted(h for h in set(holders) if h is not None)]
 
 
+# Eviction is never offered without its consequence: it is environment-wide and the holder's
+# state is unread.
 def evict_release(holders, env_name: str, subject: str) -> str:
     """`release the locks <who> hold(s); applying <subject> after that may overwrite what <who>
     applied to <env_name>`, naming `holders` known ascending, then an unknown one (None)."""
@@ -824,35 +829,6 @@ def evict_release(holders, env_name: str, subject: str) -> str:
         f"release the locks {who} {hold}; applying {subject} after that may overwrite what "
         f"{applied} applied to {env_name}"
     )
-
-
-# Threat model: the refusal never offers eviction without its consequence. Eviction is
-# environment-wide and the holder's state is unread, so no sentence branches on it; the order
-# of recovery steps lives in docs/troubleshooting.md.
-def deploy_lock_remedy(holders, stacks: str) -> str:
-    """What frees the cell locks `holders`, `(holder, env)` pairs (holder None: unknown), that
-    refuse a merge deploy, with no final period: a new pull request changing `stacks`, one
-    eviction sentence per environment (`evict_release`), each naming the wait for its known
-    holders' apply, auto and deploy runs (`known_holders`), then its apply."""
-    by_env = {}
-    for holder, env in holders:
-        by_env.setdefault(env, []).append(holder)
-
-    def wait(hs):
-        known = known_holders(hs)
-        return (
-            f", and for the apply, auto and deploy runs of {joined_names(known)} to end,"
-            if known
-            else ""
-        )
-
-    steps = " ".join(
-        f"Comment `shipmate unlock {env} --evict` on it to {evict_release(hs, env, 'it')}. The "
-        f"eviction releases only locks on the new pull request's pending cells in {env}, any "
-        f"holder's, so wait for any holder still open to merge or close{wait(hs)} first."
-        for env, hs in sorted(by_env.items())
-    )
-    return f"Open a pull request that changes {stacks}. {steps} Then apply it"
 
 
 def event_payload(path):
@@ -1013,9 +989,10 @@ LIVE_RUN_STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
 #: GitHub's page size cap; a listing longer than `_MAX_PAGES` pages counts as incomplete.
 _PAGE = 100
 _MAX_PAGES = 10
-#: Worst attempt: 2 x 256 cell jobs + 2 x 256 stage jobs + 257 warm legs + 9 fixed (deploy.yml's 3,
-#: the consumer's 6 other jobs) = 1,290. `filter=all` lists every attempt, so 78 pages (at most
-#: 7,799 jobs: 77 full pages and a short one) cover 6 attempts (7,740); more reads as unreadable.
+#: Worst apply-run attempt, from the workflow files' job lists: 2 x 256 cell jobs + 2 x 256 stage
+#: jobs + 8 fixed apply jobs + the consumer's 6 other route jobs = 1,038. `filter=all` lists every
+#: attempt, so 78 pages (at most 7,799 jobs) cover 7 attempts (7,266); more reads as unreadable.
+#: The same bound covers the all-attempt holder read and the `state-save` read.
 JOB_PAGES = 78
 #: Pages a `--paginate` call's timeout covers: that of the longest listing, the jobs listing.
 PAGINATE_PAGES = JOB_PAGES
@@ -1247,24 +1224,6 @@ def holder_dispatch_runs(repo, holders, run=None):
         elif parsed["verb"] in ("apply", "auto") and int(parsed["pr"]) in holders:
             runs.append({"id": r["id"], "verb": parsed["verb"], "holder": int(parsed["pr"])})
     return runs, complete
-
-
-def live_push_runs(repo, sha, run=None):
-    """`(runs, complete)`: `(id, run_attempt)` of each `push` run of `SHIPMATE_WORKFLOW` on
-    commit `sha` not listed `completed`, ascending, every page. `complete` is false, and `runs`
-    empty, when a page fails or is malformed, a run fails `_listed_run`, or a live run's
-    `run_attempt` is not an int. A page shift can skip a run, as in `_live_dispatch_runs`."""
-    listed = _pages(
-        f"repos/{repo}/actions/workflows/{SHIPMATE_WORKFLOW}/runs?event=push&head_sha={sha}",
-        "workflow_runs",
-        run,
-    )
-    if listed is None or not all(map(_listed_run, listed)):
-        return [], False
-    live = [r for r in listed if r.get("status") != "completed"]
-    if not all(type(r.get("run_attempt")) is int for r in live):
-        return [], False
-    return sorted({(r["id"], r["run_attempt"]) for r in live}), True
 
 
 def listed_jobs(repo, run_id, run=None, *, counted=False, job_filter="latest", attempt=None):

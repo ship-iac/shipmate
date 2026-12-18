@@ -169,8 +169,9 @@ def _same_repo(repo, merge_sha, pulls):
             raise _unreadable(
                 merge_sha,
                 f"commits/{merge_sha}/pulls lists {name} with no base repository",
-                remedy=f"A re-run reads the same listing unless GitHub changes it: apply the "
-                f"stacks {merge_sha} changed by hand",
+                remedy="A re-run reads the same listing unless GitHub changes it: open a new "
+                f"pull request that changes the stacks {merge_sha} changed and apply it "
+                "before merging it",
             )
         if base == repo:
             numbers.append(p.get("number"))
@@ -398,8 +399,10 @@ def refuse_push(merge_sha, cells):
         return
     names = ", ".join(sorted(map(_name, cells)))
     raise SystemExit(
-        f"::error::post-merge refused: push {merge_sha} changed {names} with no pull request, so "
-        "nothing was planned or applied for it; open a pull request that changes these stacks."
+        f"::error::post-merge refused: push {merge_sha} changed {names}, and no pull request that "
+        "merged it was found (the warning above names the lookup). Re-run this post-merge run to "
+        "retry the lookup; if it again finds none, nothing was planned or applied for this push: "
+        "open a pull request that changes these stacks."
     )
 
 

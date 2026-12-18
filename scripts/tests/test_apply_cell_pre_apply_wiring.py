@@ -4,11 +4,9 @@ one detect read, the cell's newest plan record still names the stage row's plan 
 under the auto form, the plan run detect bound is still the head's newest autoplan. A stage can wait
 hours on an environment approval, and "Re-run failed jobs" re-runs a failed stage without its
 `detect` and `lock` jobs. The check follows only the App-key refusal in `cell.yml`'s `apply`, before
-the cloud credentials. The merge deploy passes the merged pull request (empty on a push) with
-`deploy` true and the job's check run id, and the check then refuses only a lock another pull
-request holds or, on a re-run, a cell an earlier attempt may have applied without saving its state.
-Its failure skips every step but apply-cell, which runs only to refuse, so the cell reports a
-blocked reason: the check's own refusal. The reads use the `apply` job's GITHUB_TOKEN.
+the cloud credentials. Its failure skips every step but apply-cell, which runs only to refuse, so
+the cell reports a blocked reason: the check's own refusal. The reads use the `apply` job's
+GITHUB_TOKEN.
 
 Whole parsed values against hand-written constants: the check's step, the cell steps that read
 its outcome, the cell's and `stage.yml`'s `cell` job's permissions, apply-cell's refusing step and
@@ -33,10 +31,51 @@ VERIFY_STEP = {
         "SHIPMATE_PLAN_RUN_ID": "${{ inputs.plan-run-id }}",
         "SHIPMATE_PLAN_SHA256": "${{ inputs.plan-sha256 }}",
         "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
-        "SHIPMATE_DEPLOY": "${{ inputs.deploy }}",
-        "JOB_ID": "${{ inputs.job-id }}",
     },
     "run": 'exec python3 "$GITHUB_ACTION_PATH/../../scripts/cell-lock" verify',
+}
+
+#: The `pre-apply` action's whole `inputs` map.
+INPUTS = {
+    "pr-number": {
+        "description": "The pull request that must hold the lock. Empty refuses.",
+        "required": True,
+    },
+    "env": {"description": "Environment name, e.g. dev-eu.", "required": True},
+    "stack": {"description": "Stack path, e.g. stacks/app.", "required": True},
+    "head-sha": {
+        "description": "The applied head; the pull request must be open at it.",
+        "required": True,
+    },
+    "auto": {
+        "description": "true for an auto apply, false otherwise; any other value refuses.",
+        "required": True,
+    },
+    "provenance-run": {
+        "description": "The auto apply's plan run, from detect. Empty refuses when auto is true.",
+        "required": False,
+        "default": "",
+    },
+    "base-sha": {
+        "description": "The base tip detect read. Empty refuses.",
+        "required": False,
+        "default": "",
+    },
+    "plan-run-id": {
+        "description": "The plan run the wave row applies, from detect. Empty refuses.",
+        "required": False,
+        "default": "",
+    },
+    "plan-sha256": {
+        "description": "The plan-text digest the wave row applies, from detect. Empty refuses.",
+        "required": False,
+        "default": "",
+    },
+    "app-id": {
+        "description": "The shipmate App id, whose apply checks carry the plan records.",
+        "required": False,
+        "default": "",
+    },
 }
 
 WAVE_VERIFY = {
@@ -54,8 +93,6 @@ WAVE_VERIFY = {
         "plan-run-id": "${{ fromJSON(inputs.cell).plan_run_id }}",
         "plan-sha256": "${{ fromJSON(inputs.cell).plan_sha256 }}",
         "app-id": "${{ vars.SHIPMATE_APP_ID }}",
-        "deploy": "${{ inputs.deploy }}",
-        "job-id": "${{ job.check_run_id }}",
     },
 }
 
@@ -63,11 +100,11 @@ WAVE_VERIFY = {
 def test_pre_apply_runs_the_check_with_the_job_token():
     """Mutations: read the token from `secrets.GITHUB_TOKEN`; run `cell-lock marks`; drop
     `SHIPMATE_AUTO` (every auto cell refuses as a malformed mode); drop the step `id` (the
-    action's `refusal` output reads empty); drop `SHIPMATE_DEPLOY` (every deploy cell runs the
-    pull request check, and the merged, closed pull request refuses); drop
-    `SHIPMATE_PLAN_SHA256` (every pre-merge cell refuses as missing its digest); drop `JOB_ID`
-    (every re-run deploy cell refuses as not listed)."""
-    assert step_by("pre-apply", name="Pre-apply check") == VERIFY_STEP
+    action's `refusal` output reads empty); drop `SHIPMATE_PLAN_SHA256` (every pre-merge cell
+    refuses as missing its digest). The inputs map is whole too. Mutation: re-declare a `deploy`
+    input -- red."""
+    found = (step_by("pre-apply", name="Pre-apply check"), action_yaml("pre-apply")["inputs"])
+    assert found == (VERIFY_STEP, INPUTS)
 
 
 PERMISSIONS = {
@@ -80,14 +117,12 @@ PERMISSIONS = {
 
 
 def test_the_cell_checks_first_and_refuses_through_apply_cell():
-    """Mutations: restore `if: ${{ inputs.pr_number != '' || inputs.deploy }}` (an empty-number
+    """Mutations: restore `if: ${{ inputs.pr_number != '' }}` (an empty-number
     command skips the check and reaches checkout, setup and the credentials step before
     apply-cell refuses); add `if: ${{ github.run_attempt > 1 }}` (first attempts skip the
-    check); drop `deploy:` from `with:` (deploy cells run the pull request
     check); move the step after the credentials step; pass
     `inputs.provenance_run` as `base-sha`; drop `plan-run-id` from `with:` (every pre-merge
-    cell refuses as missing its plan run); drop `job-id` from `with:` (every re-run deploy cell
-    refuses as not listed); drop apply-cell's `if:` (a failed check skips
+    cell refuses as missing its plan run); drop apply-cell's `if:` (a failed check skips
     apply-cell and the cell reports no blocked reason); drop its `!cancelled() &&`; pass
     `steps.pre-apply.conclusion`; drop the refusal input (the blocked reason names no cause);
     drop `slug:` from apply-cell's `with:`, or pass `inputs.stack` (the cell's artifacts and state
@@ -120,7 +155,6 @@ def test_the_cell_checks_first_and_refuses_through_apply_cell():
             "encryption-key": "${{ secrets.SHIPMATE_ENCRYPTION_KEY }}",
             "pre-apply-outcome": "${{ steps.pre-apply.outcome }}",
             "pre-apply-refusal": "${{ steps.pre-apply.outputs.refusal }}",
-            "deploy": "${{ inputs.deploy }}",
             "auto": "${{ inputs.auto }}",
         },
     )

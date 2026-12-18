@@ -476,8 +476,9 @@ no `lock` job, the `entry` of its first stage (`.../waves / lane 0 of 1 / L<i>-W
 step `Acquire the cell locks`); the texts are the same from either. A lock step failure that
 left a cell lock adds each lock left and the remedy after it.
 A post-merge run's `detect` refusal is also replied on the merged pull request,
-in a fence under `🔴 failed` (cut at 4,000 characters with a line saying so; the
-`detect` step's log holds the whole text on its `whole refusal:` line); a direct push or an unmapped merge replies nowhere.
+in a fence under `🔴 failed` (cut at 4,000 characters with a line saying so). The
+reply points at the run's log: whenever the reply or any annotation is cut, the
+`detect` step's log holds the whole text, each `##[` broken as `# #[`, on its `whole refusal:` lines. A direct push or an unmapped merge replies nowhere.
 
 ### `Saved plan is stale`, or `does not match the reviewed plan's fingerprint`
 
@@ -1011,10 +1012,10 @@ Three locks this verb does not reach:
 The apply result comment carries
 ``🔒 locked by #<n>: <cells>. Wait for #<n> to merge or close, then re-plan. If
 #<n> has already merged or closed, comment `shipmate unlock <env> --evict` once
-#<n>'s apply, auto and deploy runs have ended.``, the plan comment ends a cell's line with `🔒 locked by #<n>`, or the apply run's
+#<n>'s apply and auto runs have ended.``, the plan comment ends a cell's line with `🔒 locked by #<n>`, or the apply run's
 lock step (the `lock` job, or a one-lane run's first stage `entry`) fails with `` `<env>` / `<stack>` is locked by #<n>; wait for #<n> to
 merge or close, then re-plan. If #<n> has already merged or closed, comment
-`shipmate unlock <env> --evict` once #<n>'s apply, auto and deploy runs have ended ``,
+`shipmate unlock <env> --evict` once #<n>'s apply and auto runs have ended ``,
 or an apply cell
 fails with `` apply aborted for `<env>` / `<stack>`: pull request #<pr> no
 longer holds its cell lock (<why>) ``.
@@ -1031,7 +1032,7 @@ nothing.
   push) and apply: #<n>'s apply may have changed what your plan was made
   against.
 - When #<n> has already merged or closed and kept the lock (§A cell stays
-  locked after its pull request closed), wait for #<n>'s apply, auto and deploy runs
+  locked after its pull request closed), wait for #<n>'s apply and auto runs
   to end, then comment `shipmate unlock <env> --evict` on this pull request,
   with write access. It
   releases the locks other pull requests hold on the cells in `<env>` whose
@@ -1356,31 +1357,24 @@ before any lock or pull request read, and releases nothing; comment again.
 The reply reads ``🔴 failed: could not evict the cell locks in `<env>`. This
 run's log has the error; comment again.``, with `` no cell lock in <env> was
 released: a holder's run may still apply, or the check could not tell. Wait for
-each run below to end, then comment again. `` fenced, followed by every line
-found, one per cause: ``#<h> has a live `<verb>` run: <url>``, `a live run whose title is not a
-shipmate title may be a holder's: <url>`, `#<h>'s deploy run is live: <url>`,
-`could not list the live runs of shipmate.yml`, `could not tell whether #<h> has
-merged: <cause>`, `#<h> merged, but its merge commit reads <value>, so its deploy
-run is unknown`, `could not list the deploy runs of #<h>'s merge commit
-<sha>`, `could not list the jobs of #<h>'s deploy run <url>` or `#<h>'s deploy
-run <url> has not started`. Past 4,000 characters the reply keeps the header and the lines that
+each run below to end, then comment again. `` fenced, followed in the same fence
+by every cause found, each after a space: ``#<h> has a live `<verb>` run: <url>``, `a live run whose title is not a
+shipmate title may be a holder's: <url>` or
+`could not list the live runs of shipmate.yml`. Past 4,000 characters the reply keeps the header and the causes that
 fit, then `and <n> more line(s); the run log names every one`; the run log has
-every line.
+every cause.
 
 - Cause: A run of the repository's `shipmate.yml` that the check counts as a
   holder's has not ended: an `apply` or `auto` run of #<h>, by anyone and
   in any environment (a run title names no environment), a `workflow_dispatch`
-  run whose title is not a shipmate run title, which could be #<h>'s, or the
-  post-merge run of #<h> once it merged, until its `summary` job has completed,
-  no job but a `warm` leg is unfinished, and every job is listed from the run's
-  current attempt. Evicting under a live `apply` or `auto` run would let that
+  run whose title is not a shipmate run title, which could be #<h>'s. Evicting under a live `apply` or `auto` run would let that
   run apply, or save state, over this pull request's plan.
-  A `could not` line, or the merge commit line, means a read the check needs
+  A `could not` line means a read the check needs
   failed or answered malformed, or a listing ran past ten pages.
 - Effect: Nothing is released and no holder is told.
 - Remedy: Wait for each linked run to end, or cancel it if it should not
   apply, then comment `shipmate unlock <env> --evict` again; for a `could not`
-  line or the merge-commit line, comment again. A run waiting on an environment's approval counts as
+  line, comment again. A run waiting on an environment's approval counts as
   live: approve or reject it.
 
 The check reads the runs once, at the comment: a run dispatched in the last
@@ -1406,8 +1400,10 @@ reads `<owner>/<repo>#<n>`.
 - Effect: The run reads `<sha>` as a push to `<branch>`: it maps no pull
   request, reads no apply check, releases no cell lock and replies nowhere. A
   push that changed a managed stack refuses with ``post-merge refused: push
-  <sha> changed <stack> / <env>, ... with no pull request, so nothing was
-  planned or applied for it; open a pull request that changes these stacks.``;
+  <sha> changed <stack> / <env>, ..., and no pull request that merged it was
+  found (the warning above names the lookup). Re-run this post-merge run to
+  retry the lookup; if it again finds none, nothing was planned or applied for
+  this push: open a pull request that changes these stacks.``;
   one that changed none is green.
 - Remedy: For a merge commit, re-run the post-merge run once `gh api
   repos/<owner>/<repo>/commits/<sha>/pulls` lists the pull request. If it never
@@ -1444,7 +1440,8 @@ the post-merge run; a transient read succeeds `` or, for an association entry,
 an object, with no base repository, `` could not read which pull request merged
 <sha>: commits/<sha>/pulls lists #<n> with no base repository; the post-merge
 run reads no apply check. A re-run reads the same listing unless GitHub changes
-it: apply the stacks <sha> changed by hand ``.
+it: open a new pull request that changes the stacks <sha> changed and apply it
+before merging it ``.
 
 - Cause: `<cause>` names the read that failed or answered malformed: the read
   of the candidates the association lists (`could not read the merge state of
@@ -1462,7 +1459,13 @@ it: apply the stacks <sha> changed by hand ``.
   were.
 - Remedy:
   - For an entry, an object, with no base repository, a re-run reads the same listing
-    unless GitHub changes it. Apply the merge by hand in this order:
+    unless GitHub changes it. Find which pull request merged `<sha>` (its
+    page, or `gh api repos/<owner>/<repo>/commits/<sha>/pulls` once GitHub
+    lists it). Then recover as
+    [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
+    says: a new pull request that changes the stacks `<sha>` changed, applied
+    before it merges. Apply by hand only a stack no new plan can cover, in this
+    order:
 
     1. Before applying, do step 1 of
        [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand):
@@ -1470,8 +1473,9 @@ it: apply the stacks <sha> changed by hand ``.
        merges and pushes to the default branch and pull request pushes,
        comments and re-runs, by people and by automation such as Dependabot,
        until the checks below are completed.
-    2. Apply the stacks `<sha>` changed by hand, outside shipmate, and confirm
-       from each stack's state that the change is applied and its state saved.
+    2. Apply by hand, outside shipmate, each stack `<sha>` changed that no new
+       plan can cover, and confirm from each stack's state that the change is
+       applied and its state saved.
     3. Once you have confirmed which pull request merged `<sha>`, list the runs
        again as step 1 says, then complete the pending apply check of each
        stack and environment you confirmed in step 2, and no other, with the
@@ -1489,21 +1493,18 @@ it: apply the stacks <sha> changed by hand ``.
     succeeds. When the same cause repeats on a re-run, follow the remedy of
     §`<sha> is the merge commit of more than one pull request ...` above.
 
-The same read in `shipmate unlock <env> --evict` shows as `could not tell
-whether #<h> has merged: could not read the merge state ...` in its `🔴
-failed:` reply; comment the eviction again (§`shipmate unlock <env> --evict`
-failed: `a holder's run may still apply`).
-
 ### post-merge refused: not applied before this merge
 
 The post-merge run's `detect` names every cell the merge left unapplied: each
 changed cell with no apply check, and each App apply check on the merged head
 that is not done, including checks of stacks the merge did not change and of
 cells planned behind the base. The run applies nothing, writes no gate, and
-replies on the merged pull request. A lock release that reads the merged
-head's apply checks keeps only the merged pull request's locks on cells whose
-apply check there is still pending (not done), so a listed cell with no apply
-check keeps no lock; a release whose check listing fails keeps every lock
+replies on the merged pull request. A lock release that lists the merged
+head's apply checks and whose deletes are confirmed keeps only the merged pull
+request's locks on cells whose apply check there is still pending (not done),
+so a listed cell with no apply check keeps no lock. A release whose check
+listing fails sends no delete and fails `summary`; a delete it cannot confirm
+fails `summary` too; a re-run reconciles the refs that remain
 ([The deploy's `summary` failed releasing cell locks](#the-deploys-summary-failed-releasing-cell-locks)).
 
 1. Open a pull request from the default branch that changes every listed stack
@@ -2562,9 +2563,9 @@ stays pending and the rest of the run applied. Follow the remedy:
 
 - ``it is locked by #<n>; wait for #<n> to merge or close, then re-plan. If #<n>
   has already merged or closed, comment `shipmate unlock <env> --evict` once
-  #<n>'s apply, auto and deploy runs have ended ``: another pull request holds the
+  #<n>'s apply and auto runs have ended ``: another pull request holds the
   blocker cell's lock. Wait for it to merge or close, then re-plan; when it has
-  already merged or closed and kept the lock, wait for its apply, auto and deploy runs
+  already merged or closed and kept the lock, wait for its apply and auto runs
   to end and evict the lock with that comment.
 - ``it is locked by an unknown holder; comment `shipmate unlock <env> --evict` ``:
   the lock names no holder, so no merge or close releases it; evict it.
@@ -3878,10 +3879,8 @@ its current title after the success. An apply run that ends before a stage's
 checks with the status and title they had. An `entry` that loses its runner at
 any step is the exception: the stage's `complete` writes `Not run` as the
 fallback for each cell with no other evidence (an earlier `success` or a hold
-takes precedence), on a first attempt of a pre-merge apply run whose pull
-request has not merged. A pre-merge apply run that is a
-re-run, or whose pull request reads merged, writes only `success` and held
-entries, so a check this or an earlier attempt released stays `in_progress`. A `complete` whose snapshot refuses writes
+takes precedence), on a first attempt. A re-run writes only `success` and held
+entries, so a check an earlier attempt released stays `in_progress`. A `complete` whose snapshot refuses writes
 nothing, so the checks stay as they were. For a check left `in_progress` this way,
 follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).

@@ -11,7 +11,7 @@ belongs to this run when `shipmate / apply / <env> / <path>` is among the App-au
 checks on the head, and the plan run it applies from is the one that check
 records. Cells whose apply check already completed are dropped (idempotent
 no-op), and the rest wave-ordered. Both write the lane output contract
-deploy-detect writes (`waves.stage_outputs`), and the apply result comment's fields to a
+`waves.stage_outputs` builds, and the apply result comment's fields to a
 report file (`write_report`).
 
 An empty `SHIPMATE_ENV` selects the bare form, `bare_main`: every environment's
@@ -148,7 +148,7 @@ def cells_for_env(env, paths, tags_by_stack):
     ]
 
 
-def with_plan_runs(cells, check_run_lines, app_id, *, pr_number, base_ref=None):
+def with_plan_runs(cells, check_run_lines, app_id, *, pr_number: str, base_ref=None):
     """Each cell gains the plan run id and the plan-text digest ITS OWN check
     records in `check_run_lines`, so a cell recovered by a re-run plan job downloads
     from the run that re-planned it, and is bound to the plan text reviewed for it,
@@ -168,25 +168,15 @@ def with_plan_runs(cells, check_run_lines, app_id, *, pr_number, base_ref=None):
     check that exists. It refuses rather than applying unverified because an
     accepted absence is a guard the plan cell switches off by omitting a file.
 
-    The run and digest refusals are shared by all three detects, so they are
-    worded for both paths: deploy's candidates come from the git diff rather than
-    from the checks, so a cell here may have no apply check whatsoever, and its
-    pull request is already merged — a remedy phrased as "re-plan on this pull
-    request" would send a post-merge operator to a pull request that no longer
-    accepts commits. The partial-run refusal words its remedy for the path instead.
+    The run and digest refusals are shared by the bare, targeted and auto forms.
 
-    `pr_number` binds each record to the dispatching pull request, and only the
-    pre-merge paths pass one: a cell whose check records another pull request,
-    or none, refuses with a re-plan remedy. Deploy passes None, which skips the
-    check, because its pull request comes from the merge's mapping to its pull
-    request (`commits/{sha}/pulls`, else the branch's merged pull requests)
-    rather than from a dispatch input.
+    `pr_number` binds each record to the dispatching pull request: a cell whose check records
+    another pull request, or none, refuses with a re-plan remedy.
 
-    With a `pr_number`, each cell's record must also name `base_ref`, the pull request's live
+    Each cell's record must also name `base_ref`, the pull request's live
     base branch (`apply-gate.plan_bases` against `apply-gate.base_digest`): a plan made before a
     retarget, or one that records no base branch, refuses the whole run with a push remedy, since a
-    pushed commit plans against the live base; a `base_ref` of None refuses too. Deploy reads no
-    base.
+    pushed commit plans against the live base; a `base_ref` of None refuses too.
 
     With at least one cell to apply, a run that published only part of its apply
     checks refuses last (`refuse_incomplete`): a cell recording it, or the head's
@@ -205,10 +195,9 @@ def with_plan_runs(cells, check_run_lines, app_id, *, pr_number, base_ref=None):
     if missing:
         raise SystemExit(
             f"::error::apply aborted: no plan run recorded for {', '.join(missing)}: the "
-            "apply check names no plan run to apply from (post-merge, the cell may have no "
-            "apply check at all), so the apply is refused. Re-plan these stacks on their pull "
-            "request, then apply again; if that pull request has already merged, a new pull "
-            "request touching them plans and applies them afresh."
+            "apply check names no plan run to apply from, so the apply is refused. Re-plan "
+            "these stacks on their pull request, then apply again; if that pull request has "
+            "already merged, a new pull request touching them plans and applies them afresh."
         )
     unbound = [name for _, name, _, digest, _ in rows if not digest]
     if unbound:
@@ -222,7 +211,7 @@ def with_plan_runs(cells, check_run_lines, app_id, *, pr_number, base_ref=None):
     foreign = [
         f"{name} (plan run {run}, {'pull request #' + pr if pr else 'records no pull request'})"
         for _, name, run, _, pr in rows
-        if pr_number is not None and pr != pr_number
+        if pr != pr_number
     ]
     if foreign:
         raise SystemExit(
@@ -231,12 +220,9 @@ def with_plan_runs(cells, check_run_lines, app_id, *, pr_number, base_ref=None):
             "request (push or comment `shipmate plan`), then apply again; if another open pull "
             "request shares this head commit, the newest plan decides which one may apply."
         )
-    if pr_number is not None:
-        refuse_other_base(rows, ag.plan_bases(check_run_lines, app_id), base_ref)
+    refuse_other_base(rows, ag.plan_bases(check_run_lines, app_id), base_ref)
     if cells:
-        refuse_incomplete(
-            rows, records, ag.incomplete_runs(check_run_lines, app_id), merged=pr_number is None
-        )
+        refuse_incomplete(rows, records, ag.incomplete_runs(check_run_lines, app_id))
     return [{**c, "plan_run_id": run, "plan_sha256": digest} for c, _, run, digest, _ in rows]
 
 
@@ -284,14 +270,14 @@ def _stopped_publishing(published, counts, uncounted):
     return not uncounted and len(counts) == 1 and published < counts[0]
 
 
-def refuse_incomplete(rows, records, incomplete, *, merged):
+def refuse_incomplete(rows, records, incomplete):
     """Refuse when a run that a cell to apply records, or the head's newest run, published only
     part of its apply checks (`apply-gate.incomplete_runs`). Each such run is named with its
     fact and the cells it holds back: the cells recording it, or every cell to apply when no
     cell records it (the newest run). Runs compare as integers, so `10` is newer than `9`.
     Called only with at least one cell, each recording a run, so the newest run exists. The
-    remedy follows the pull request's state: open, it offers re-running failed jobs only when
-    every named run `_stopped_publishing`, then a push; `merged`, a new pull request."""
+    remedy offers re-running failed jobs only when every named run `_stopped_publishing`, then a
+    push."""
     candidates = {run for _, _, run, _, _ in rows}
     candidates.add(max((run for run, _, _ in records.values() if run), key=int))
     named_runs = sorted(candidates & incomplete.keys(), key=int)
@@ -304,22 +290,16 @@ def refuse_incomplete(rows, records, incomplete, *, merged):
             f"plan run {run} {_fact(*incomplete[run])}, holding back {named(held, ag.NAMED)}"
         )
     it, runs = ("it", "run") if len(found) == 1 else ("they", "runs")
-    if merged:
+    remedy = "Push"
+    if all(_stopped_publishing(*incomplete[run]) for run in named_runs):
         remedy = (
-            "The pull request has merged, so a new pull request touching these stacks plans and "
-            "applies them."
+            f"Re-run the failed jobs of the plan {runs} (not all jobs), then apply again; if "
+            "the refusal remains, push"
         )
-    else:
-        remedy = "Push"
-        if all(_stopped_publishing(*incomplete[run]) for run in named_runs):
-            remedy = (
-                f"Re-run the failed jobs of the plan {runs} (not all jobs), then apply again; if "
-                "the refusal remains, push"
-            )
-        remedy += (
-            " a commit to the pull request, which plans and publishes every cell afresh, then "
-            "apply again."
-        )
+    remedy += (
+        " a commit to the pull request, which plans and publishes every cell afresh, then "
+        "apply again."
+    )
     raise SystemExit(
         f"::error::apply aborted: {'; '.join(found)}: the published apply checks do not "
         f"match the cells {it} planned, so an ordering among them can be lost. {remedy}"
@@ -999,14 +979,12 @@ def refuse_behind(repo, pr_number, selected, lines, app_id, stacks):
 def bare_main(auto=False):
     """The bare `shipmate apply` work set -> env-levels -> stages.
 
-    The pre-merge equivalent of deploy-detect, sourced like the targeted form:
-    cells are the tree's stacks whose `shipmate / apply / <env> / <stack>` check is on the
-    head, each applying from the plan run its own check records, and the
-    environment entries' `needs` bucket the pending ones into env-levels exactly as
-    on the merge-deploy path. Env membership comes from stack tags
-    (build-matrix.env_membership) so this form only ever constructs check names
-    forward, never reverse-parses them; a stack with no `env/*` tag is in no environment and
-    adds no cell.
+    Sourced like the targeted form: cells are the tree's stacks whose
+    `shipmate / apply / <env> / <stack>` check is on the head, each applying from the plan run
+    its own check records, and the environment entries' `needs` bucket the pending ones into
+    env-levels. Env membership comes from stack tags (build-matrix.env_membership) so this form
+    only ever constructs check names forward, never reverse-parses them; a stack with no `env/*`
+    tag is in no environment and adds no cell.
 
     First, an undetermined review decision fails the run before any GitHub or tree read
     (`refuse_undetermined`). Then, after the run-graph read (a cycle refuses without waiting) and
@@ -1019,7 +997,7 @@ def bare_main(auto=False):
     later env-level (`waves.refuse_inversions`): a cell of an env `settle` skips is no root. A
     waiting run cell stays one, and a held or targeted upstream counts, so the contradiction
     refuses rather than wait for a review or apply that would only reach this refusal. Four
-    exclusions distinguish the bare form from deploy:
+    exclusions narrow the bare form's cells:
     - envs whose entry holds `apply_mode: targeted` (typically prod) are removed
       before env-levels are built; their apply checks stay pending, so
       `shipmate / gate` keeps gating the merge until a targeted

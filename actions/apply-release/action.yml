@@ -1,5 +1,5 @@
 name: shipmate apply-release
-description: Guard a stage (mode guard) or release it (mode release). The guard lets the stage start only once every earlier stage's cells applied and saved in this run attempt, waiting up to 2 minutes for unconcluded jobs, and fails the job otherwise. The release flips the stage's apply checks to in_progress, linked to this run and started at this release; a pre-merge re-run writes nothing, and neither does a pre-merge run whose pull request has merged. A failed write or pull request read fails the job, which skips the stage.
+description: Guard a stage (mode guard) or release it (mode release). The guard lets the stage start only once every earlier stage's cells applied and saved in this run attempt, waiting up to 2 minutes for unconcluded jobs, and fails the job otherwise. The release flips the stage's apply checks to in_progress, linked to this run and started at this release; a re-run writes nothing. A failed write fails the job, which skips the stage.
 inputs:
   mode:
     description: "`guard` or `release`; any other value fails the job."
@@ -21,12 +21,6 @@ inputs:
     required: false
   job-id:
     description: Guard mode. The calling job's id (`job.check_run_id`), which locates its stage.
-    required: false
-  deploy:
-    description: "Release mode. `true` on the merge deploy, whose re-runs still write."
-    required: false
-  pr-number:
-    description: Release mode. The pull request the run applies; read before a pre-merge flip.
     required: false
   app-id:
     description: Release mode. shipmate App id (a repo/org variable, not a secret).
@@ -54,9 +48,6 @@ runs:
         client-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
         permission-checks: write
-        # Only a pre-merge flip reads its pull request; the action requests no permission
-        # whose input is empty.
-        permission-pull-requests: ${{ inputs.deploy != 'true' && 'read' || '' }}
 
     - name: Guard the stage
       if: ${{ inputs.mode == 'guard' }}
@@ -80,8 +71,6 @@ runs:
         SHIPMATE_MODE: ${{ inputs.mode }}
         SHIPMATE_BY_WAVE_JSON: ${{ inputs.by-wave }}
         SHIPMATE_STAGE_KEY: ${{ inputs.key }}
-        SHIPMATE_DEPLOY: ${{ inputs.deploy }}
-        SHIPMATE_PR_NUMBER: ${{ inputs.pr-number }}
       run: |
         set -euo pipefail
         python3 "$GITHUB_ACTION_PATH/../../scripts/apply-release" "$SHIPMATE_MODE"

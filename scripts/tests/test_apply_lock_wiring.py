@@ -202,7 +202,26 @@ def test_the_lock_acquire_step_passes_exactly_this_env():
     }
 
 
-#: `actions/lock-handoff/action.yml`'s whole `outputs:` and its one step, hand-written.
+#: `actions/lock-handoff/action.yml`'s whole `inputs:`, `outputs:` and its one step, hand-written.
+_LOCK_HANDOFF_INPUTS = {
+    "lock": {
+        "description": (
+            "The stage's lock handoff. `lock-job` when the run's `lock` job holds the locks; a "
+            "JSON object `{cells, review, detect}` when this stage acquires them; empty on every "
+            "stage but a lane's first."
+        ),
+        "required": False,
+        "default": "",
+    },
+    "n": {"description": "The stage's position in its lane, from 0.", "required": True},
+    "counts": {
+        "description": (
+            "JSON list of each of the run's stages' cell counts; the handoff's `cells` must "
+            "number their sum."
+        ),
+        "required": True,
+    },
+}
 _LOCK_HANDOFF_OUTPUTS = {
     "cells": {
         "description": (
@@ -226,7 +245,6 @@ _LOCK_HANDOFF_STEPS = [
         "shell": "bash",
         "env": {
             "SHIPMATE_LOCK": "${{ inputs.lock }}",
-            "SHIPMATE_DEPLOY": "${{ inputs.deploy }}",
             "SHIPMATE_STAGE_N": "${{ inputs.n }}",
             "SHIPMATE_STAGE_COUNTS": "${{ inputs.counts }}",
         },
@@ -236,11 +254,11 @@ _LOCK_HANDOFF_STEPS = [
 
 
 def test_the_lock_handoff_action_passes_its_inputs_and_outputs_whole():
-    """A broken `SHIPMATE_DEPLOY` refuses every deploy's first stage as an empty handoff; a
-    broken `cells` output skips `acquire`, so a one-lane run releases unlocked. Mutations:
-    `SHIPMATE_DEPLOY: ${{ inputs.n }}`; `value: ${{ steps.h.outputs.cell }}` on `cells`."""
+    """A broken `cells` output skips `acquire`, so a one-lane run releases unlocked. Mutations:
+    `value: ${{ steps.h.outputs.cell }}` on `cells`; re-declare a `deploy` input."""
     action = action_yaml("lock-handoff")
-    assert (action["outputs"], action["runs"]) == (
+    assert (action["inputs"], action["outputs"], action["runs"]) == (
+        _LOCK_HANDOFF_INPUTS,
         _LOCK_HANDOFF_OUTPUTS,
         {"using": "composite", "steps": _LOCK_HANDOFF_STEPS},
     )

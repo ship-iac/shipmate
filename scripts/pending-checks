@@ -33,7 +33,7 @@ The record carries the base ref's 8-character digest, never the ref, whose lengt
 Apply refuses a cell whose record holds no digest or another base branch's.
 The check name uses the stack PATH so deploy-detect (which only has the path)
 reconstructs it exactly. A missing pending check is not a quiet degradation: the pre-apply snapshot
-refuses over it, and deploy-detect's work queue comes up empty.
+refuses over it.
 
 Only cells this run has not published are emitted, judged against the head's check runs in the
 JSONL file `SHIPMATE_CHECK_RUNS` (the App `SHIPMATE_APP_ID`'s, newest per name): a re-run of the

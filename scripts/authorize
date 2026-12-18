@@ -267,9 +267,9 @@ def decide(
       bounds unlock is the commenter's write access plus the <env>-apply
       environment.
     - mergeable: measured behaviour — a merged PR reports mergeable: null,
-      which the apply path reads as "still computing" and refuses. A stranded
-      lock from a cancelled post-merge deploy is reachable only from a merged
-      PR, so keeping this check would leave that lock impossible to release with
+      which the apply path reads as "still computing" and refuses. A lock a merged
+      pull request kept on a cell it did not apply is its own, so keeping this
+      check would leave that pull request unable to release it with
       `shipmate unlock`.
     - plan runs: unlock consumes no plan artifact.
     - draft: the draft flag says the change is not ready for review, which

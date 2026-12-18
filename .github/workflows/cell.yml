@@ -15,7 +15,6 @@ on:
       auto: { required: false, type: boolean, default: false }
       provenance_run: { required: false, type: string, default: "" }
       base_sha: { required: false, type: string, default: "" }
-      deploy: { required: false, type: boolean, default: false }
       # This stage's snapshot by_wave (its env-level's, when the level's first stage snapshotted
       # it), unparsed: an expression lookup ignores case, so `save` finds this cell's
       # check ids by exact name.
@@ -86,8 +85,6 @@ jobs:
           plan-run-id: ${{ fromJSON(inputs.cell).plan_run_id }}
           plan-sha256: ${{ fromJSON(inputs.cell).plan_sha256 }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
-          deploy: ${{ inputs.deploy }}
-          job-id: ${{ job.check_run_id }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { ref: "${{ inputs.head_sha }}", persist-credentials: false }
       - uses: $/actions/setup
@@ -116,7 +113,6 @@ jobs:
           encryption-key: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
           pre-apply-outcome: ${{ steps.pre-apply.outcome }}
           pre-apply-refusal: ${{ steps.pre-apply.outputs.refusal }}
-          deploy: ${{ inputs.deploy }}
           auto: ${{ inputs.auto }}
 
   # No pull-request code. The only writer of the cell's state entry, it runs however `apply` ended,
@@ -155,8 +151,6 @@ jobs:
           stack: ${{ inputs.stack }}
           environment: ${{ inputs.environment }}
           apply-job-id: ${{ needs.apply.outputs.job_id }}
-          deploy: ${{ inputs.deploy }}
-          pr-number: ${{ inputs.pr_number }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
       # A one-cell run's result comment, from complete evidence only (`strict`). Reviewer-facing

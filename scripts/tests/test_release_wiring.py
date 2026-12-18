@@ -72,8 +72,7 @@ DEPLOY_RELEASE_STEP = {
 
 
 def test_deploy_summary_releases_after_any_detect_or_reply_result():
-    """Mutations: the release step's `if:` to `success()`; restore `release-pending`; swap the
-    two steps."""
+    """Mutations: the release step's `if:` to `success()`; swap the two steps."""
     steps = workflow_jobs("deploy.yml")["summary"]["steps"]
     assert [s["name"] for s in steps] == SUMMARY_STEP_NAMES
     assert steps[-1] == DEPLOY_RELEASE_STEP
@@ -194,7 +193,6 @@ LOCK_RELEASE_STEPS = [
             "SHIPMATE_HEAD_SHA": "${{ inputs.head-sha }}",
             "SHIPMATE_MERGED": "${{ inputs.merged }}",
             "SHIPMATE_CLOSED_AT": "${{ inputs.closed-at }}",
-            "SHIPMATE_RELEASE_PENDING": "${{ inputs.release-pending }}",
             "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
         },
         "run": 'exec python3 "$GITHUB_ACTION_PATH/../../scripts/cell-lock" release',
@@ -202,7 +200,35 @@ LOCK_RELEASE_STEPS = [
 ]
 
 
+#: The `lock-release` action's whole `inputs` map.
+LOCK_RELEASE_INPUTS = {
+    "pr-number": {"description": "The pull request whose locks are released.", "required": True},
+    "head-sha": {
+        "description": (
+            "The pull request's head SHA, whose pending apply checks keep their locks on a merge."
+        ),
+        "required": True,
+    },
+    "merged": {
+        "description": "'true' for a merge, 'false' for a close without merge; any other value "
+        "refuses.",
+        "required": True,
+    },
+    "closed-at": {
+        "description": "ISO-8601 time the pull request closed; read only when merged is 'false'.",
+        "required": False,
+        "default": "",
+    },
+    "app-id": {"description": "shipmate App id (repo/org variable).", "required": True},
+    "private-key": {
+        "description": "shipmate App private key (from the shipmate-engine environment secret).",
+        "required": True,
+    },
+}
+
+
 def test_lock_release_runs_the_release_command_with_its_inputs():
-    """Mutations: drop `SHIPMATE_CLOSED_AT`; drop `permission-checks`; run `acquire`; bind
-    `SHIPMATE_RELEASE_PENDING` to `inputs.merged`."""
-    assert action_steps("lock-release") == LOCK_RELEASE_STEPS
+    """Mutations: drop `SHIPMATE_CLOSED_AT`; drop `permission-checks`; run `acquire`; re-declare
+    a `release-pending` input -- the whole `inputs` map differs."""
+    found = (action_steps("lock-release"), action_yaml("lock-release")["inputs"])
+    assert found == (LOCK_RELEASE_STEPS, LOCK_RELEASE_INPUTS)

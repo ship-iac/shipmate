@@ -13,14 +13,12 @@ _STARTED = "2026-11-23T17:07:47Z"
 
 @pytest.fixture
 def patched(monkeypatch):
-    """`apply-release` in this process on attempt 1 of a pre-merge run; returns each PATCH's
-    `(path, body)` and each read's `("GET", path)`. A read of pull request 7 answers it
-    merged."""
+    """`apply-release` in this process on attempt 1 of an apply run; returns each PATCH's
+    `(path, body)`. Any read fails the test."""
     monkeypatch.setenv("GITHUB_SERVER_URL", "https://github.com")
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
     monkeypatch.setenv("GITHUB_RUN_ID", "77")
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
-    monkeypatch.delenv("SHIPMATE_DEPLOY", raising=False)
     monkeypatch.delenv("SHIPMATE_PR_NUMBER", raising=False)
     monkeypatch.setattr(_shipmate, "_sleep", lambda _s: None)
     ticks = iter(range(100))
@@ -29,9 +27,7 @@ def patched(monkeypatch):
     out = []
 
     def run(args, secrets=(), stdin=None):
-        if args[2] != "-X":
-            out.append(("GET", args[2]))
-            return json.dumps({"merged": args[2].endswith("/pulls/7")})
+        assert args[2] == "-X", f"unexpected read {args}"
         assert stdin is not None
         out.append((args[4], json.loads(stdin)))
         return "{}"
@@ -80,32 +76,25 @@ _FLIPS = [
 ]
 
 
-def test_a_pre_merge_run_of_a_merged_pull_request_flips_nothing(monkeypatch, patched, capsys):
-    """The merge deploy owns its pending checks. Mutation: `patch-checks` skips the merged
-    read (`elif False`) -> three PATCHes."""
+def test_a_merged_pull_requests_first_attempt_flips_its_checks(monkeypatch, patched, capsys):
+    """Nothing else completes an apply run's checks after its merge, so its release flips every
+    id of the stage and reads no pull request, though one is set and reads merged. Mutation:
+    restore `if pr and _merged(repo): return [e for e in plan if _kept(e)]` in `patch-checks`
+    -> no PATCH."""
+    write = ar.pc.run
+    gets = []
+
+    def run(args, secrets=(), stdin=None):
+        if args[2] != "-X":
+            gets.append(args[2])
+            return json.dumps({"merged": True})
+        return write(args, secrets, stdin)
+
+    monkeypatch.setattr(ar.pc, "run", run)
     monkeypatch.setenv("SHIPMATE_PR_NUMBER", "7")
     _release(monkeypatch)
-    assert patched == [("GET", "repos/acme/demo/pulls/7")]
-    assert capsys.readouterr().err == (
-        "::notice::pull request #7 is merged; its merge deploy owns every apply check this run "
-        "did not apply\n"
-    )
-
-
-def test_a_pre_merge_run_of_an_open_pull_request_reads_it_once_then_flips(monkeypatch, patched):
-    """Mutation: flip nothing whatever the read answers -> no PATCH."""
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "8")
-    _release(monkeypatch)
-    assert patched == [("GET", "repos/acme/demo/pulls/8"), *_FLIPS]
-
-
-def test_a_merge_deploy_flips_without_reading_its_pull_request(monkeypatch, patched):
-    """The deploy passes the merged pull request, and its flips must land. Mutation: read the
-    pull request on a deploy too (drop `if not deploy_mode()`) -> a read and no PATCH."""
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", "7")
-    monkeypatch.setenv("SHIPMATE_DEPLOY", "true")
-    _release(monkeypatch)
-    assert patched == _FLIPS
+    assert (patched, gets) == (_FLIPS, [])
+    assert capsys.readouterr().err == ""
 
 
 def test_release_flips_both_cells_whose_names_differ_only_in_case(monkeypatch, patched):
@@ -171,8 +160,7 @@ _GUARD_STEP = {
     "run": _RUN,
 }
 
-#: The flip step, whole: the App token, the raw snapshot, the key, the deploy flag and the pull
-#: request, and nothing else.
+#: The flip step, whole: the App token, the raw snapshot and the key, and nothing else.
 _FLIP_STEP = {
     "name": "Flip the stage's apply checks to in progress",
     "if": _RELEASE,
@@ -182,8 +170,6 @@ _FLIP_STEP = {
         "SHIPMATE_MODE": "${{ inputs.mode }}",
         "SHIPMATE_BY_WAVE_JSON": "${{ inputs.by-wave }}",
         "SHIPMATE_STAGE_KEY": "${{ inputs.key }}",
-        "SHIPMATE_DEPLOY": "${{ inputs.deploy }}",
-        "SHIPMATE_PR_NUMBER": "${{ inputs.pr-number }}",
     },
     "run": _RUN,
 }
@@ -191,9 +177,9 @@ _FLIP_STEP = {
 
 def test_the_action_guards_with_the_job_token_and_releases_with_the_app_token():
     """Mutations: `github.token` on the flip step, or the App token on the guard step; drop
-    `SHIPMATE_JOB_ID` from the guard step; gate the mint on `mode == 'guard'`; drop
-    `SHIPMATE_DEPLOY` from the flip step; request `permission-pull-requests` unconditionally
-    (`read`); drop the verify step's `if:`."""
+    `SHIPMATE_JOB_ID` from the guard step; gate the mint on `mode == 'guard'`; add
+    `SHIPMATE_PR_NUMBER` to the flip step; request `permission-pull-requests: read`; drop the
+    verify step's `if:`."""
     steps = action_steps("apply-release")
     assert [s.get("name") for s in steps] == [
         "Verify the App key arrived",
@@ -206,24 +192,21 @@ def test_the_action_guards_with_the_job_token_and_releases_with_the_app_token():
         "client-id": "${{ inputs.app-id }}",
         "private-key": "${{ inputs.private-key }}",
         "permission-checks": "write",
-        "permission-pull-requests": "${{ inputs.deploy != 'true' && 'read' || '' }}",
     }
     assert steps[2:] == [_GUARD_STEP, _FLIP_STEP]
 
 
 def test_the_action_takes_the_stage_inputs_and_no_snapshot():
-    """Mutation: keep the `snapshot` input -> red."""
+    """Mutations: keep the `snapshot` input; re-add the `pr-number` input -> red."""
     assert sorted(action_yaml("apply-release")["inputs"]) == [
         "app-id",
         "by-wave",
         "counts",
-        "deploy",
         "job-id",
         "key",
         "keys",
         "mode",
         "n",
-        "pr-number",
         "private-key",
     ]
 
@@ -261,7 +244,6 @@ STAGE_ENTRY = {
             "uses": "$/actions/lock-handoff",
             "with": {
                 "lock": "${{ inputs.lock }}",
-                "deploy": "${{ inputs.deploy }}",
                 "n": "${{ inputs.n }}",
                 "counts": "${{ inputs.counts }}",
             },
@@ -316,8 +298,6 @@ STAGE_ENTRY = {
                 "mode": "release",
                 "by-wave": "${{ steps.snap.outputs.by_wave }}",
                 "key": "${{ inputs.key }}",
-                "deploy": "${{ inputs.deploy }}",
-                "pr-number": "${{ inputs.pr_number }}",
                 **_APP_KEY,
             },
         },
@@ -333,5 +313,5 @@ def test_a_stages_entry_guards_preflights_and_releases_by_exact_name():
     `if: ${{ inputs.by_wave == '' }}` on the snapshot step; move `handoff` before `mark`; drop
     the `run_attempt` clause from `acquire`; drop `cells` from `acquire`; `runs-on: ubuntu-slim`;
     omit `steps.handoff.outputs.refusal` or `steps.verify.outputs.refusal` from `refusal`; drop its
-    `startsWith(inputs.lock, '{')` gate; `deploy: ${{ inputs.deploy == true }}` on `handoff`."""
+    `startsWith(inputs.lock, '{')` gate."""
     assert workflow_jobs("stage.yml")["entry"] == STAGE_ENTRY

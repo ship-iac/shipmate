@@ -1411,7 +1411,7 @@ def test_a_listing_failing_after_one_resolved_cell_writes_it_and_fails_naming_th
     stranded = tmp_path / "runner" / "stranded.txt"
     assert stranded.read_text(encoding="utf-8") == cause + "\n"
 
-    env = {**env, "SHIPMATE_DEPLOY": "true", "SHIPMATE_PR_NUMBER": "", "GITHUB_RUN_ATTEMPT": "1"}
+    env = {**env, "GITHUB_RUN_ATTEMPT": "1"}
     write = run_step(tmp_path, _write_body(), env, timeout=120)
     assert write.returncode == 0, write.stderr
     patched = [c[3] for c in read_calls(tmp_path / "gh-calls") if "PATCH" in c]
@@ -1517,7 +1517,17 @@ def _step(name):
 
 
 def test_the_steps_are_exactly_these():
-    """Mutation: restore the revert step -> the list gains it."""
+    """Mutations: restore the revert step -> the list gains it; re-add the `pr-number` input ->
+    the inputs gain it."""
+    assert sorted(action_yaml("apply-complete")["inputs"]) == [
+        "app-id",
+        "by-wave",
+        "job-id",
+        "phase",
+        "private-key",
+        "repair",
+        "wave-results",
+    ]
     assert [s.get("name") for s in action_steps("apply-complete")] == [
         "Verify the App key arrived",
         "List run jobs and decide each apply check's write",
@@ -1533,23 +1543,19 @@ def test_no_step_carries_an_if():
     assert [s.get("if") for s in action_steps("apply-complete")] == [None] * 5
 
 
-def test_the_write_token_can_read_the_pull_request_and_nothing_more():
-    """Mutations: drop `permission-pull-requests: read`; grant it `write`."""
+def test_the_write_token_writes_checks_and_nothing_more():
+    """Mutations: re-add `permission-pull-requests: read`; grant checks `read`."""
     assert _step("Mint App installation token")["with"] == {
         "client-id": "${{ inputs.app-id }}",
         "private-key": "${{ inputs.private-key }}",
         "permission-checks": "write",
-        "permission-pull-requests": "read",
     }
 
 
-def test_the_write_step_passes_the_deploy_flag_and_the_pull_request():
-    """Mutations: drop `SHIPMATE_DEPLOY`; drop `SHIPMATE_PR_NUMBER`; drop `SHIPMATE_REPAIR`; write
-    with the job token."""
+def test_the_write_step_env_is_whole():
+    """Mutations: drop `SHIPMATE_REPAIR`; write with the job token."""
     assert _step("Write the apply checks")["env"] == {
         "GH_TOKEN": "${{ steps.token.outputs.token }}",
-        "SHIPMATE_DEPLOY": "${{ inputs.deploy }}",
-        "SHIPMATE_PR_NUMBER": "${{ inputs.pr-number }}",
         "SHIPMATE_REPAIR": "${{ inputs.repair }}",
     }
 
@@ -1578,8 +1584,6 @@ def _run_action_step(tmp_path, name, *, plan, **gh):
         "GH_TOKEN": "x",
         "GITHUB_REPOSITORY": "acme/demo",
         "GITHUB_RUN_ATTEMPT": "1",
-        "SHIPMATE_DEPLOY": "true",
-        "SHIPMATE_PR_NUMBER": "",
         "GITHUB_ACTION_PATH": (ENGINE / "actions" / "apply-complete").as_posix(),
         "RUNNER_TEMP": runner_temp.as_posix(),
     }
@@ -1647,7 +1651,7 @@ def test_the_write_step_repairs_only_this_runs_open_checks(tmp_path):
     (runner_temp / "writes.jsonl").write_text(
         jsonl({"id": 1, "body": success}, {"id": 2, "body": success}), encoding="utf-8"
     )
-    inputs = {"inputs.deploy": "true", "inputs.pr-number": "", "inputs.repair": "true"}
+    inputs = {"inputs.repair": "true"}
     host = {k: v for k, v in os.environ.items() if not k.startswith("SHIPMATE_")}
     env = {
         **host,
@@ -1741,8 +1745,6 @@ STAGE_COMPLETE = {
                 "wave-results": '{"${{ inputs.key }}": "${{ needs.cell.result }}"}',
                 "phase": "${{ needs.entry.outputs.phase }}",
                 "job-id": "${{ job.check_run_id }}",
-                "deploy": "${{ inputs.deploy }}",
-                "pr-number": "${{ inputs.pr_number }}",
                 "repair": "${{ needs.cell.outputs.unwritten == 'shipmate-check-write-failed' }}",
                 **_APP,
             },

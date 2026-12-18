@@ -1,5 +1,5 @@
 name: shipmate outcome-reply
-description: Post one 🔴 reply on the pull request for a dispatched plan or apply run that ended without posting its result, or for a post-merge run that refused. The calling job decides when to reply; this action picks the reason from its inputs. Mints a shipmate App installation token with pull-requests write. A reply that cannot be posted only warns.
+description: Post one 🔴 reply on the pull request for a dispatched plan or apply run that ended without posting its result, or for a post-merge run that failed. The calling job decides when to reply; this action picks the reason from its inputs. Mints a shipmate App installation token with pull-requests write. A reply that cannot be posted only warns.
 inputs:
   verb:
     description: The command the run answers, `plan`, `apply` or `post-merge` (an auto apply passes `apply`). Names the reply header and the run in its text.
@@ -88,6 +88,8 @@ runs:
           if [ "$SHIPMATE_REPLY_VERB" = apply ]; then text+=" Its cells' results are on their apply checks."; fi
         elif [ "$UPSERT_RESULT" = retargeted ]; then
           outcome=failed text="$run posted no result: the pull request now targets another base branch. A new plan appears when the base change's own run re-plans it; if none appears, comment \`shipmate plan\`."
+        elif [ "$SHIPMATE_REPLY_VERB" = post-merge ]; then
+          outcome=failed text="$run failed; its reason is in the run's log."
         else
           outcome=failed text="$run ended before it posted a result; the reason is in that run's log."
         fi

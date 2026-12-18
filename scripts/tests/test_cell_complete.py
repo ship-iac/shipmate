@@ -126,7 +126,7 @@ def test_own_refuses_a_job_id_that_is_not_1_to_20_digits(capsys, job):
 @pytest.fixture
 def patch(monkeypatch):
     """`patch-checks` in this process with retry sleeps skipped. Every check reads titled
-    `Failed: boom` with the record title `+1 ~0 -0`; pull request 7 reads merged. Returns
+    `Failed: boom` with the record title `+1 ~0 -0`. Returns
     `(gets, patches, fail)`: the GET paths, each PATCH's `(path, body)`, and the check ids whose
     PATCH fails."""
     monkeypatch.setattr(_shipmate, "_sleep", lambda _s: None)
@@ -140,7 +140,7 @@ def patch(monkeypatch):
     def run(args, secrets=(), stdin=None):
         if len(args) == 3:
             gets.append(args[2])
-            return json.dumps({"merged": True} if "/pulls/" in args[2] else check)
+            return json.dumps(check)
         patches.append((args[4], json.loads(stdin)))
         if args[4].rsplit("/", 1)[1] in fail:
             raise SystemExit(f"command failed (1): {' '.join(args)}\ngh: Forbidden (HTTP 403)")
@@ -160,30 +160,18 @@ def _write(monkeypatch, capsys, entries):
 RESTORED = {**SUCCESS, "output": {"title": "+1 ~0 -0", "summary": "plan"}}
 
 
-@pytest.mark.parametrize(
-    ("deploy", "pr", "attempt", "pr_read"),
-    [
-        ("true", "7", "1", []),
-        ("false", "7", "1", ["repos/acme/demo/pulls/7"]),
-        ("false", "7", "2", []),
-        ("false", "", "1", []),
-    ],
-    ids=["deploy", "merged-pull-request", "re-run", "no-pull-request"],
-)
+@pytest.mark.parametrize("attempt", ["2", "1"], ids=["re-run", "first-attempt"])
 def test_the_entries_complete_each_check_with_its_record_title_on_every_path(
-    monkeypatch, capsys, patch, deploy, pr, attempt, pr_read
+    monkeypatch, capsys, patch, attempt
 ):
-    """A merge deploy, a pre-merge run whose pull request merged, and a pre-merge re-run each
-    still write a `success`, replacing the `Failed:` title with the record title. Mutations:
-    `own` prints entries with no `title` key (no read, the `Failed:` title stays); `own` prints
-    `status: in_progress` (a merged or re-run pre-merge run drops it)."""
+    """A first attempt and a re-run each write a `success`, replacing the `Failed:` title with
+    the record title. Mutations: `own` prints entries with no `title` key (no read, the `Failed:`
+    title stays); `own` prints `status: in_progress` (a re-run drops it)."""
     gets, patches, _ = patch
-    monkeypatch.setenv("SHIPMATE_DEPLOY", deploy)
-    monkeypatch.setenv("SHIPMATE_PR_NUMBER", pr)
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", attempt)
     _write(monkeypatch, capsys, _own(capsys, "stacks/App"))
     checks = ["repos/acme/demo/check-runs/11", "repos/acme/demo/check-runs/12"]
-    assert (gets, patches) == (pr_read + checks, [(c, RESTORED) for c in checks])
+    assert (gets, patches) == (checks, [(c, RESTORED) for c in checks])
 
 
 def test_a_write_that_fails_stops_and_fails(monkeypatch, capsys, patch):
@@ -191,7 +179,6 @@ def test_a_write_that_fails_stops_and_fails(monkeypatch, capsys, patch):
     failure)."""
     _, patches, fail = patch
     fail.add("11")
-    monkeypatch.setenv("SHIPMATE_DEPLOY", "true")
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     entries = _own(capsys, "stacks/App")
     with pytest.raises(SystemExit) as exc:
@@ -233,7 +220,6 @@ STEPS = [
             "client-id": "${{ inputs.app-id }}",
             "private-key": "${{ inputs.private-key }}",
             "permission-checks": "write",
-            "permission-pull-requests": "read",
         },
     },
     {
@@ -242,8 +228,6 @@ STEPS = [
         "shell": "bash",
         "env": {
             "GH_TOKEN": "${{ steps.token.outputs.token }}",
-            "SHIPMATE_DEPLOY": "${{ inputs.deploy }}",
-            "SHIPMATE_PR_NUMBER": "${{ inputs.pr-number }}",
             "SHIPMATE_SOFT_WRITE": "true",
         },
         "run": (
@@ -256,9 +240,17 @@ STEPS = [
 
 
 def test_the_steps_are_exactly_these():
-    """Mutations: drop `SHIPMATE_PR_NUMBER` from the write step; write with `github.token`; add
-    `continue-on-error: true` to the write or the decide step; pass the job id as `BY_WAVE`; move
-    the mint first; drop `SHIPMATE_SOFT_WRITE`; set it on the decide step instead."""
+    """Mutations: write with `github.token`; add `continue-on-error: true` to the write or the
+    decide step; pass the job id as `BY_WAVE`; move the mint first; drop `SHIPMATE_SOFT_WRITE`;
+    set it on the decide step instead; re-add the `pr-number` input."""
+    assert sorted(action_yaml("cell-complete")["inputs"]) == [
+        "app-id",
+        "apply-job-id",
+        "by-wave",
+        "environment",
+        "private-key",
+        "stack",
+    ]
     assert action_steps("cell-complete") == STEPS
 
 
@@ -303,8 +295,6 @@ def test_the_action_steps_fail_on_refused_ids_and_flag_a_failed_write(tmp_path, 
         "GITHUB_SERVER_URL": "https://github.com",
         "GITHUB_RUN_ID": "999",
         "GITHUB_RUN_ATTEMPT": "1",
-        "SHIPMATE_DEPLOY": "true",
-        "SHIPMATE_PR_NUMBER": "",
         "GITHUB_ACTION_PATH": (ENGINE / "actions" / "cell-complete").as_posix(),
         "GITHUB_OUTPUT": output.as_posix(),
         "RUNNER_TEMP": runner_temp.as_posix(),
@@ -346,7 +336,6 @@ def test_the_flag_patch_checks_writes_is_the_one_the_stage_repairs_on(
     output.write_text("", encoding="utf-8")
     monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     monkeypatch.setenv("SHIPMATE_SOFT_WRITE", "true")
-    monkeypatch.setenv("SHIPMATE_DEPLOY", "true")
     monkeypatch.setenv("GITHUB_RUN_ATTEMPT", "1")
     _write(monkeypatch, capsys, _own(capsys, "stacks/App"))
     name, value = output.read_text(encoding="utf-8").rstrip("\n").split("=", 1)
