@@ -2674,7 +2674,7 @@ The same step refuses, also before any wave:
 - **`Pull request #<n> is MERGED, not OPEN`** (or `CLOSED`). A merged pull
   request's plans no longer apply: recover its unapplied cells as
   [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
-  says.
+  says. A pull request closed without merging applies nothing.
 - **`Pull request #<n> is a draft`.** It was converted to a draft after the
   comment. Mark it ready for review, then comment the apply again.
 - **`Pull request #<n> comes from a fork`.** See

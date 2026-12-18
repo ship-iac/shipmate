@@ -112,13 +112,17 @@ _RD_STEP = {
             ),
             "fi",
             "IFS=$'\\t' read -r state draft cross head rd <<< \"$pr\"",
-            'if [[ "$state" != OPEN ]]; then',
+            'if [[ "$state" == MERGED ]]; then',
             '  echo "unbound=true" >> "$GITHUB_OUTPUT"',
             (
-                '  refuse "Pull request #$PR_NUMBER is $state, not OPEN; nothing applies. '
+                '  refuse "Pull request #$PR_NUMBER is MERGED, not OPEN; nothing applies. '
                 "A merged pull request's plans no longer apply: follow docs/troubleshooting.md "
                 'section post-merge refused: not applied before this merge."'
             ),
+            "fi",
+            'if [[ "$state" != OPEN ]]; then',
+            '  echo "unbound=true" >> "$GITHUB_OUTPUT"',
+            '  refuse "Pull request #$PR_NUMBER is $state, not OPEN; nothing applies."',
             "fi",
             'if [[ "$draft" != false ]]; then',
             (
@@ -404,18 +408,28 @@ def test_a_bare_null_pull_request_refuses(tmp_path):
 
 @bash_only
 @_needs_jq
-@pytest.mark.parametrize("state", ["CLOSED", "MERGED"])
-def test_a_pull_request_that_is_not_open_refuses(tmp_path, state):
-    """A pull request merged between the comment and the dispatch applies nothing.
+@pytest.mark.parametrize(
+    ("state", "said"),
+    [
+        ("CLOSED", "Pull request #7 is CLOSED, not OPEN; nothing applies."),
+        (
+            "MERGED",
+            (
+                "Pull request #7 is MERGED, not OPEN; nothing applies. A merged pull "
+                "request's plans no longer apply: follow docs/troubleshooting.md section "
+                "post-merge refused: not applied before this merge."
+            ),
+        ),
+    ],
+)
+def test_a_pull_request_that_is_not_open_refuses(tmp_path, state, said):
+    """A pull request merged or closed between the comment and the dispatch applies nothing;
+    only a merged one is sent to the post-merge recovery.
 
     Writes `unbound`, so `outcome` posts no reply for it.
 
-    Mutations: delete the `"$state" != OPEN` check; drop its `unbound=true` write."""
-    said = (
-        f"Pull request #7 is {state}, not OPEN; nothing applies. A merged pull "
-        "request's plans no longer apply: follow docs/troubleshooting.md section "
-        "post-merge refused: not applied before this merge."
-    )
+    Mutations: delete the `"$state" != OPEN` check; drop its `unbound=true` write; delete the
+    `MERGED` branch; widen it to every state but `OPEN`."""
     assert _run_rd(tmp_path, {**_OPEN, "state": state}) == (
         1,
         f"::error::{said}\n",
