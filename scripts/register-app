@@ -255,6 +255,15 @@ def main(argv=None):
     # the key, before the variable set, because a failing `gh` there would
     # otherwise lose a key that exists only in this process.
     print(f"App created: id={app_id} slug={app.get('slug')}")
+    # The browser's signed-in account owns the App, whatever `--repo` names; its key is
+    # discarded here, before it reaches `--out`.
+    created_by = (app.get("owner") or {}).get("login") or ""
+    if created_by.lower() != owner.lower():
+        raise SystemExit(
+            f"the App was created under {created_by or 'an unnamed account'}, not {owner}, the "
+            f"owner of --repo; no key was written. Delete it in {created_by or 'that account'}'s "
+            f"App settings, sign the browser in as {owner}, and run again."
+        )
     _write_key(args.out, app["pem"])
     _run(["gh", "variable", "set", APP_ID_VAR, "--repo", args.repo, "--body", app_id])
     print(f"Stored {APP_ID_VAR} (variable) and wrote the private key to {args.out}.")

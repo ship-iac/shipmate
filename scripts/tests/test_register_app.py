@@ -25,7 +25,7 @@ def _stub_run(monkeypatch):
 
     def fake_convert(code):
         calls.append(("convert", code))
-        return {"id": 42, "pem": "PRIVATE_KEY", "slug": "shipmate-acme"}
+        return {"id": 42, "pem": "PRIVATE_KEY", "slug": "shipmate-acme", "owner": {"login": "Org"}}
 
     monkeypatch.setattr(ra, "_run", fake_run)
     monkeypatch.setattr(ra, "_convert", fake_convert)
@@ -104,6 +104,26 @@ def test_the_app_id_is_printed_before_the_key_is_written(monkeypatch, tmp_path, 
         )
 
     assert "App created: id=42 slug=shipmate-acme" in capsys.readouterr().out
+
+
+def test_an_app_created_under_another_account_is_refused_before_any_write(monkeypatch, tmp_path):
+    """Mutation: delete the owner check in `main` -> red, no refusal. Mutation: drop both
+    `.lower()` calls -> `test_main_writes_the_key_to_a_file_and_creates_no_repository_secret`
+    red, since its fake App's owner `Org` matches `org/repo` only case-insensitively."""
+    out = tmp_path / "key.pem"
+    calls = _stub_run(monkeypatch)
+
+    with pytest.raises(SystemExit) as exc:
+        ra.main(
+            ["--name", "shipmate-acme", "--repo", "alice/repo", "--out", str(out), "--code", "c123"]
+        )
+
+    assert str(exc.value) == (
+        "the App was created under Org, not alice, the owner of --repo; no key was written. "
+        "Delete it in Org's App settings, sign the browser in as alice, and run again."
+    )
+    assert calls == [("convert", "c123")]
+    assert not out.exists()
 
 
 @pytest.mark.parametrize(
@@ -498,7 +518,9 @@ def test_the_browser_form_posts_to_the_settings_url(monkeypatch):
 def test_a_given_code_reads_no_owner_type(monkeypatch, tmp_path):
     """Mutation: call `_settings_url` unconditionally -> red on the unexpected lookup."""
     calls = _owner_type(monkeypatch, "Organization\n")
-    monkeypatch.setattr(ra, "_convert", lambda code: {"id": 42, "pem": "K", "slug": "s"})
+    monkeypatch.setattr(
+        ra, "_convert", lambda code: {"id": 42, "pem": "K", "slug": "s", "owner": {"login": "acme"}}
+    )
 
     ra.main(
         ["--name", "n", "--repo", "acme/repo", "--out", str(tmp_path / "k.pem"), "--code", "c1"]
