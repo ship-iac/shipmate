@@ -3355,8 +3355,8 @@ def _writes(calls):
 def test_a_second_run_on_a_plan_without_rulesets_writes_nothing(monkeypatch, tmp_path):
     """Over the state the first run left, the second writes no API call and no file.
 
-    Mutation: drop the `found` check in `_settle_encryption_key`, so a key is always set --
-    red.
+    Mutations: drop the `found` check in `_settle_encryption_key`, so a key is always set;
+    append to `.gitignore` when no pattern is missing.
     """
     facts = ("o/r", "main", True, True)
     first = {RULES: captured("rules-free-private")}

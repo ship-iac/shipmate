@@ -532,9 +532,9 @@ def _gate_entry(ctx):
     None when the plan offers no rulesets.
 
     The effective rules across every ruleset, read the way `doctor`'s gate probe reads
-    them: a branch with no rule answers `[]`. A plan without rulesets answers 403 with
-    GitHub's upgrade body (`no_rulesets_on_plan`, read 2026-12-18); that answer alone
-    returns None, and every other failure re-raises unchanged.
+    them, assuming as it does (unverified) that a branch with no rule answers `[]`. A plan
+    without rulesets answers 403 with GitHub's upgrade body (`no_rulesets_on_plan`, read
+    2026-12-18); that answer alone returns None, and every other failure re-raises unchanged.
 
     The review count is the highest `required_approving_review_count` over every
     `pull_request` rule in the same response, 0 when none; code-owner review is on when any
