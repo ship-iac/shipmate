@@ -3,10 +3,10 @@
 of that page.
 
 Pinned: each `<page>.md#<anchor>` link in `SOURCES` and each in-page `](#anchor)` link of
-those three pages names an anchor of that page, a Markdown link's path resolving to that page;
-each `<page>.md §<heading>` cite in `SOURCES` naming one of the first two starts with a whole
-heading of that page, or quotes one exactly; no heading of either begins another, so a cite
-resolves to one heading.
+the first two pages names an anchor of that page, a Markdown link's path resolving to that
+page; so does each in-page link of `troubleshooting.md`; each `<page>.md §<heading>` cite in
+`SOURCES` naming one of the first two starts with a whole heading of that page, or quotes one
+exactly; no heading of either begins another, so a cite resolves to one heading.
 
 Threat model: accidental regression -- a heading renamed, moved or reworded while a cite to it
 stays, or a link's path changed so it no longer reaches its page. A link to a missing anchor
