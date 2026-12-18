@@ -568,8 +568,10 @@ engine secret, and mapping a secret the callee does not declare is a load-time
 rejection with no job and no log, so `entry.yml` passes it that one secret.
 
 The `post-merge` job, on push to the default branch, applies nothing: it refuses
-when the merge left a cell unapplied, and succeeds when everything was applied
-before the merge.
+when the merge left a cell unapplied. It succeeds only when everything was
+applied before the merge, its `detect` job refuses nothing else (such as a
+merged configuration that differs from the reviewed head), and its `summary`
+job releases the merged pull request's cell locks.
 
 ## Why the jobs name their secrets
 
@@ -738,8 +740,9 @@ Properties that fall out of the existing gate semantics:
   base and push before commenting `shipmate apply`.
 - **The post-merge run still runs.** GitHub performs the auto-merge as the
   user who armed it (not `GITHUB_TOKEN`), so the resulting push event triggers
-  the `post-merge` job normally — which applies nothing and succeeds when
-  everything was applied before the merge.
+  the `post-merge` job normally — which applies nothing. It succeeds only when
+  everything was applied before the merge, `detect` refuses nothing else, and
+  `summary` releases the merged pull request's cell locks.
 - **Any merge method works.** Squash merges are fine: `post-merge-detect` maps the
   merge commit back to the PR head SHA through GitHub's API, not the commit
   graph. It reads the commit→PR association (`commits/<sha>/pulls`) for

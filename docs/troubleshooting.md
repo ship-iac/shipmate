@@ -1174,7 +1174,8 @@ merged or closed.
   `closed`; `shipmate doctor` warns that the `pull_request_target` types are not the
   published ones. A merge
   is still released by the post-merge run's `summary` when that run mapped the
-  merge to its pull request; a close without merge is not.
+  merge to its pull request: it releases every lock but those of cells whose apply
+  check is still pending on the head. A close without merge is not released.
 - **#<n> merged and the cell's apply check is still pending on its head.** The
   lock stays: the post-merge run applies nothing. Release it through
   [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge),
@@ -1190,7 +1191,8 @@ merged or closed.
   because no repository Actions event policy allows `pull_request_target`
   (§A public repository's pull request gets no plan, comment or gate status). A
   merge is still released by the post-merge run's `summary` when that run
-  mapped the merge to its pull request; a close without merge is not. Run
+  mapped the merge to its pull request, except the locks of cells whose apply
+  check is still pending on the head; a close without merge is not. Run
   `scripts/onboard`, which creates the policy when its reads are conclusive, no
   policy matching `shipmate.yml` exists yet, the name is free and the default
   branch holds `shipmate.yml` equal to the fence, or create it by hand
@@ -2173,8 +2175,8 @@ the cause: the backend, credentials or the configuration.
 
 ### `Provider cache entry not saved`
 
-A post-merge run's `warm` leg saved the provider cache entry it names, and two
-exact-key lookups after the save found none. The run and the gate are
+A post-merge run's `warm` leg attempted to save the provider cache entry it
+names, and two exact-key lookups after the attempt found none. The run and the gate are
 unaffected; cells whose lock the entry serves download their providers
 until an entry exists ([`../CONTRACT.md`](../CONTRACT.md) §Terramate
 safeguards, "Lock files and the provider cache").
@@ -2853,7 +2855,7 @@ When the first recurs, check the App's `actions: write` permission and reconcile
 After a merge, the post-merge run's `replan` job dispatches `shipmate plan` for each
 open pull request the push may have put behind (`CONTRACT.md` §Plan comment,
 Re-plan after a merge). It is display-only: nothing it skips or fails holds a
-gate, and its failure leaves the post-merge run green. Its `Re-plan the open pull
+gate, and its failure does not change the post-merge run's conclusion. Its `Re-plan the open pull
 requests this push may put behind` step logs why a pull request got no plan:
 
 | Line | Cause |
@@ -3407,7 +3409,8 @@ private or internal repository is unaffected.
 The `release` run of a closed pull request is blocked the same way, so a pull
 request closed without merging keeps its cell locks (§A cell stays locked after
 its pull request closed). A merged one's locks are still released by the
-post-merge run's `summary` when that run mapped the merge to its pull request: the
+post-merge run's `summary` when that run mapped the merge to its pull request,
+except the locks of cells whose apply check is still pending on its head: the
 post-merge run starts on `push`, which the block does not touch. A drift sweep is
 unaffected: it runs on `schedule` and `workflow_dispatch`.
 

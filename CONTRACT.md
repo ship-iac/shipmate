@@ -706,8 +706,8 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
   `issues` job, `release.yml`'s `release` job, and the apply path (`apply.yml`'s
   `queue` and `outcome` (`guard` holds none), `apply-run.yml`'s `review`, `waiters`, `lock` and `summary`, `stage.yml`'s `entry`
-  and `complete`, `cell.yml`'s `save`,
-  `post-merge.yml`'s `summary` and `replan`). No consumer file names it: the consumer's `shipmate.yml`
+  and `complete`, `cell.yml`'s `save`), and
+  `post-merge.yml`'s `summary` and `replan`. No consumer file names it: the consumer's `shipmate.yml`
   and each drift workflow file pass the key by name and bind no environment of
   their own. Each of those
   engine jobs runs at a ref the environment's default-branch policy admits —
