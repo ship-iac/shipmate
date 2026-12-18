@@ -169,7 +169,7 @@ def test_an_end_description_with_another_mode_is_refused(tmp_path, other):
     )
     assert (proc.returncode, proc.stdout, posted) == (
         1,
-        ("::error::end-description cannot be set with hold-description or mode\n"),
+        "::error::end-description cannot be set with hold-description or mode\n",
         [],
     )
 
@@ -208,8 +208,9 @@ _MODE_INPUTS = ("mode", "hold_description", "end_description")
 
 
 def _run_publishing(tmp_path, *, newer_rc=0, newer_stderr="", **other):
-    """The `Write the gate` step under `mode: publishing` and `other`'s inputs, with
-    `_GATE_STATUS_STUB` as `python3`; return (process, the recorded `gate-status` calls)."""
+    """The `Write the gate` step under `mode: publishing`, or the `mode` in `other`, and
+    `other`'s inputs, with `_GATE_STATUS_STUB` as `python3`;
+    return (process, the recorded `gate-status` calls)."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     write_stub(bin_dir, "python3", _GATE_STATUS_STUB)
