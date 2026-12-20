@@ -341,24 +341,6 @@ def test_no_engine_action_downloads_an_artifact():
     assert downloads == []
 
 
-#: Hand-written: a superseded run, or a moved, retargeted or closed upsert, writes no apply check
-#: and no gate.
-NOT_MOVED = (
-    "${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
-    "steps.upsert.outputs.result != 'retargeted' && "
-    "steps.upsert.outputs.result != 'closed' }}"
-)
-
-
-def test_a_moved_head_skips_the_apply_checks_and_the_gate():
-    """A `moved` upsert, `held` mode included, means the pull request left this head; a
-    `retargeted` one, that it no longer merges into the base this run planned against.
-    Mutations: `&&` -> `||` in either `if:`; drop the `moved` or `retargeted` clause from
-    either."""
-    names = ["Create apply checks (pending / no-changes)", "Create/refresh gate"]
-    assert {n: step_by("summary", name=n)["if"] for n in names} == dict.fromkeys(names, NOT_MOVED)
-
-
 #: The summary action's whole `outputs:` mapping, hand-written.
 EXPECTED_ACTION_OUTPUTS = {
     "upsert": {
@@ -449,27 +431,15 @@ def test_the_base_ref_input_is_declared_whole():
     assert action_yaml("summary")["inputs"]["base-ref"] == EXPECTED_BASE_REF_INPUT
 
 
-#: Each publish-path step after the comment, by name, to its whole `if:`, hand-written.
-PUBLISH_IFS = {
-    "Create apply checks (pending / no-changes)": NOT_MOVED,
-    "Create/refresh gate": NOT_MOVED,
-    "Decide whether to re-run the superseded autoplan": (
-        "${{ inputs.on-demand == 'true' && inputs.plan-result == 'success' && "
-        "steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && "
-        "steps.upsert.outputs.result != 'retargeted' && "
-        "steps.upsert.outputs.result != 'closed' }}"
-    ),
-    "Decide whether to dispatch an auto apply": NOT_MOVED,
-}
+#: The publish-path steps after the comment. `test_a_superseded_run_skips_every_later_step` pins
+#: their whole `if:`s.
+PUBLISH_IFS = (
+    "Create apply checks (pending / no-changes)",
+    "Create/refresh gate",
+    "Decide whether to re-run the superseded autoplan",
+    "Decide whether to dispatch an auto apply",
+)
 LIVEHEAD = "Check whether the live head needs a plan"
-LIVEHEAD_IF = "${{ steps.hold.outputs.moved == 'true' || steps.upsert.outputs.result == 'moved' }}"
-
-
-def test_every_reader_of_the_upsert_result_is_pinned_whole():
-    """The publish-path steps skip on `retargeted`; `livehead` stays as it was. Mutations: restore
-    any `if:` without its `retargeted` clause; add `retargeted` to `livehead`'s -- red."""
-    ifs = {n: step_by("summary", name=n)["if"] for n in [*PUBLISH_IFS, LIVEHEAD]}
-    assert ifs == {**PUBLISH_IFS, LIVEHEAD: LIVEHEAD_IF}
 
 
 def test_every_upsert_reader_stops_on_closed():
@@ -492,7 +462,7 @@ def _step_runs(name, result):
     return bool(evaluate(step_by("summary", name=name)["if"], ctx))
 
 
-@pytest.mark.parametrize("name", list(PUBLISH_IFS))
+@pytest.mark.parametrize("name", PUBLISH_IFS)
 @pytest.mark.parametrize(
     ("result", "runs"), [("created", True), ("moved", False), ("retargeted", False)]
 )
