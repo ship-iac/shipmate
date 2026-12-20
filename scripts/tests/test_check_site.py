@@ -132,11 +132,24 @@ def test_a_rendered_fence_missing_a_line_fails(tmp_path):
             "<code>${{",
             ["index.html: inline <code> with class None"],
         ),
+        (
+            "index.html",
+            'href="/shipmate/docs/"',
+            'href="/shipmate/docs/README.md"',
+            ["index.html: /shipmate/docs/README.md names a Markdown file, not its page"],
+        ),
+        (
+            "index.html",
+            "<p>Text.</p>",
+            '<p><a href="/favicon.ico">Text</a>.</p>',
+            ["index.html: /favicon.ico is outside /shipmate/"],
+        ),
     ],
 )
 def test_a_leaked_markup_fails(tmp_path, page, old, new, failures):
     """Mutation: stop recording backticks outside code; count an `<a>` without `href` as fine;
-    accept any inline `<code>` class -> red, one case each."""
+    accept any inline `<code>` class; accept a link to a `.md` file; drop the refusal of a link
+    outside the base URL -> red, one case each."""
     root = _copy(tmp_path)
     _edit(root / "_site" / page, old, new)
     assert _check(root) == failures

@@ -16,8 +16,8 @@ Markdown file git tracks at the root or in `docs/` must be a `PAGES` key. Inside
   that text, as often as the source has it;
 - no text outside a `<code>` or `<pre>` holds a backtick, which a code span kramdown did not
   open leaves behind;
-- every internal `href` and `src` names a file of the site, and its fragment, if any, an `id` on
-  that page; a link with a scheme or host is out of scope.
+- every internal `href` and `src` names a file of the site that is not Markdown, and its
+  fragment, if any, an `id` on that page; a link with a scheme or host is out of scope.
 
 The `<pre>` of `FENCE_PAGE` whose text starts with the consumer workflow fence's first line
 must equal that fence whole.
@@ -273,6 +273,8 @@ def _link_failures(site, out, page):
             continue
         if isinstance(target, str):
             failures.append(f"{out}: {target}")
+        elif target[0].endswith(".md"):
+            failures.append(f"{out}: {link} names a Markdown file, not its page")
         elif not (site.root / target[0]).is_file():
             failures.append(f"{out}: {link} names no file of the site")
         elif target[1] and target[1] not in getattr(site.page(target[0]), "ids", ()):
