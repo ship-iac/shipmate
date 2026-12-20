@@ -2040,7 +2040,7 @@ _OUTSIDE = (
     "the run's jobs are not named under the `shipmate` entry job: `shipmate.yml` is not the "
     "published file (another caller job, or a job beside it): move any other job to its own "
     "workflow file, take the published file with `scripts/repin <consumer> <tag> --write-fence`, "
-    "land it on the pull request's base branch, then push a commit to the pull request"
+    "land it on the default branch, then push a commit to the pull request"
 )
 
 
