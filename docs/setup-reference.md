@@ -343,15 +343,18 @@ reusable workflow for it, by its own jobs' `if:`. A drift file is one job callin
 in the engine, so none of what they decide is wiring you can get
 wrong.
 
-Four kinds of engine job, `entry.yml`'s `plan`, `release` and `comment` and each
-drift file's `drift`, need `<env>-plan`, `shipmate-engine` and the App key and
-nothing else (`release` needs no `<env>-plan`). `release` runs when a pull
-request closes, merged or not, and releases the cell locks its applies took.
-`post-merge` runs from the start too: on every push to the default branch that
-starts a workflow ([`concepts.md`](concepts.md) §Apply before merge) it applies
-nothing and refuses when the merge left a cell unapplied, then tries to dispatch `shipmate plan`
-for each open pull request the push may have put behind. The other three,
-`apply`, `auto` and `unlock`, need the environments and secrets of
+In `entry.yml`'s `plan`, `release`, `comment` and `post-merge` callees and in
+each drift file's `drift.yml`, the jobs that write as the App bind
+`shipmate-engine` and take the App key. The plan and drift cells bind
+`<env>-plan` and take `SHIPMATE_ENCRYPTION_KEY` and `SHIPMATE_SECRETS`;
+`release`, `comment` and `post-merge` bind no `<env>-plan`, and `post-merge`
+takes `SHIPMATE_SECRETS` for its `warm` job. `release` runs when a pull request
+closes, merged or not, and releases the cell locks its applies took.
+`post-merge` runs on every push to the default branch that starts a workflow
+([`concepts.md`](concepts.md) §Apply before merge): it applies nothing and
+refuses when the merge left a cell unapplied, then tries to dispatch
+`shipmate plan` for each open pull request the push may have put behind. The
+other three, `apply`, `auto` and `unlock`, need the environments and secrets of
 §Environment setup.
 
 The plan triggers are `pull_request_target` for the automatic plan on every push
