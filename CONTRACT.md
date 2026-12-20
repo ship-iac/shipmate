@@ -5405,9 +5405,9 @@ observed commit, written from that read immediately before upload, as
 its own `git rev-parse HEAD` before the decrypt, the state restore and the
 apply. A `planned-head.txt` that disagrees with the checkout is refused, and so
 is an artifact without one. The remedy is a re-plan. This is additive to the
-plan-run binding the apply path already carries: each cell's plan run is read from an
-App-authored apply check on that same head, so no plan run from another head can
-be named. That binding bounds which plan run may be applied; this one binds each
+plan-run binding the apply path already carries: each cell's plan run is read
+from an App-authored apply check on that same head, so no plan run from another
+head can be named. That binding bounds which plan run may be applied; this one binds each
 individual plan to the tree it was produced from. Two open pull requests can
 share one head commit, so the apply check's `external_id` record (§Apply check
 lifecycle) carries a `pr` field that binds the plan to its pull request as well:
