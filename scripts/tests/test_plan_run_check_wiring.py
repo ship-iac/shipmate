@@ -3,8 +3,8 @@
 `progress` starts the check on a dispatched plan of a same-repository head, beside `detect`.
 `summary`'s last step completes it with the conclusion the summary action's final step
 decided; when `summary` failed, was cancelled or skipped on a head or base mismatch, `gate-hold`'s
-last step completes it `failure`. No job waits for `progress`, and no job runs after the plan
-jobs to finish it.
+last step completes it `failure`. No job waits for `progress` (test_engine_plan_workflow.py pins
+every plan job's `needs`), and no job runs after the plan jobs to finish it.
 Threat model: accidental regression -- a clause of the eligibility checks dropped, a job moved
 onto the critical path, a grant widened, a conclusion that defaults to `success`. Jobs, steps
 and expressions are compared whole against hand-written constants; the `if:`s are also

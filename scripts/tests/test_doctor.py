@@ -1512,15 +1512,16 @@ def _doc(text):
 _SHA = "a" * 40
 _OTHER_SHA = "b" * 40
 
+#: The page's fence as `scripts/onboard` renders it, pinned at `_SHA`, published slug and all.
+_PUBLISHED_WF = load_script("onboard")._render(
+    (ENGINE / "docs" / "getting-started.md").read_text(encoding="utf-8"), _SHA, "v9.9.9", "main"
+)
 #: The consumer workflow file `_quiet_new_probes()` serves, and the canonical fixture wherever a
 #: correct consumer `shipmate.yml` is needed: the page's fence as `scripts/onboard` renders it,
 #: pinned at `_SHA`, with `_ENGINE_REPO` for the published slug. Rendered rather than
 #: hand-written: the `shipmate.yml` probe compares a file pinned at the engine commit with that
 #: page, so a hand-written copy would redden every healthy test here on any page edit, and the
 #: fence guards in `test_consumer_fence.py` pin the page itself.
-_PUBLISHED_WF = load_script("onboard")._render(
-    (ENGINE / "docs" / "getting-started.md").read_text(encoding="utf-8"), _SHA, "v9.9.9", "main"
-)
 _SHIPMATE_WF = _PUBLISHED_WF.replace(f"{_PUBLISHED_ENGINE}/", f"{_ENGINE_REPO}/")
 #: The drift workflow file `_quiet_new_probes()` serves beside `_SHIPMATE_WF`, in the shipped
 #: shape: pinned at `_SHA` like the rest, so the pin probe stays quiet over it too.
