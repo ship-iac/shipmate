@@ -270,10 +270,10 @@ def _still_idle(repo, run_id):
 def queue(repo, pr, own, slug, self_by_app, auto=False):
     """`(sentences, named)`: the reply's sentences, after cancelling each stale run when
     `self_by_app` and this run's own listed `ref` is the live head; `named` when they name the
-    run this one waits for. The holder and the untrusted run
-    are named only as `_while_waiting` allows, read after the cancels. On an incomplete runs
-    listing the may-wait sentence is said only while this run's own call waits for the group
-    (`own_waits`, never read for an `auto` run)."""
+    run this one waits for. The holder and the untrusted run are named only as `_while_waiting`
+    allows, read after the cancels. On an incomplete runs listing the may-wait sentence is said
+    only while this run's own call waits for the group (`own_waits`, never read for an `auto`
+    run)."""
     runs, complete = apply_runs(repo, pr, slug)
     own_ref = next((r["ref"] for r in runs if r["id"] == own), None)
     others = [r for r in runs if r["id"] != own]
