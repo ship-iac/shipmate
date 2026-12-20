@@ -3611,16 +3611,16 @@ GitHub names a called workflow's check runs `<caller job> / <callee job>`, so
 only a consumer job displayed as `shipmate` produces
 `shipmate / plan / <env> / <stack>` plan cells and the
 `shipmate / plan / summary`, `shipmate / plan / facts` and
-`shipmate / plan / detect` names beside them. `scripts/summary-comment` resolves
-each cell line's `plan` link by that exact name, and the engine's readers of a
-run's jobs select by it. A job displayed as anything else names every engine job
-outside `shipmate / `: the readers that decide whether that run planned or
-deferred refuse as cannot-tell (`apply-gate.outside_entry`): an `auto` apply's
-`detect` and cells refuse, the plan run's auto apply decision and a
-ready-for-review run's `defer-auto` dispatch no auto apply, its `defer` plans
-the head itself, and the summary's check of a moved head dispatches no plan;
-a dispatched plan's check mirror and the `shipmate / plan run` check's recheck of the summary job match no job, and every `plan` link falls back to
-the workflow-run page. `shipmate doctor` reports a
+`shipmate / plan / detect` names beside them. Each cell line's `plan` link
+resolves by that exact name, and the engine's readers of a run's jobs select by
+it. A job displayed as anything else names every engine job outside
+`shipmate / `: the readers that decide whether that run planned or deferred
+refuse as cannot-tell: an `auto` apply's `detect` and cells refuse, the plan
+run's auto apply decision and a ready-for-review run's `defer-auto` dispatch no
+auto apply, its `defer` plans the head itself, and the summary's check of a
+moved head dispatches no plan; a dispatched plan's check mirror and the
+`shipmate / plan run` check's recheck of the summary job match no job, and
+every `plan` link falls back to the workflow-run page. `shipmate doctor` reports a
 file with no `shipmate` job calling `entry.yml`, and, while the file pins the
 engine commit doctor runs from, any difference from the published fence other
 than the `shipmate` job's `uses:`, a non-empty string `runs_on` and a
@@ -3756,9 +3756,9 @@ writes nothing. The plan comment is left as it is.
   for this run with the App's 🚀 (§Comment-ops, "Reactions and the comment
   claim"). The run plans only when the claim owned the comment or was skipped.
 - **`facts`** — resolves the pull request's facts from the event payload,
-  reading the pull request through the API only for a dispatched run. A missing
-  head SHA, base SHA, base branch or number refuses. Its facts decide what
-  `summary` publishes.
+  reading the pull request through the API only for a dispatched run. Its
+  refusals, each with an error naming the cause, include a pull request whose
+  facts it cannot read, one from a deleted fork, and one that is not open. Its facts decide what `summary` publishes.
 - **`draft`** (a pull-request event whose payload says draft) — reads the pull
   request's `draft` once more; `detect` and `summary` follow its answer
   (Drafts, above).
