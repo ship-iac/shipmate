@@ -597,14 +597,6 @@ def test_a_wave_pending_on_its_cell_group_after_an_earlier_wave_applied_is_kept(
     assert gh.posts == _held(_WAITS.format(40))
 
 
-def test_a_run_whose_call_waits_for_the_group_is_cancelled(gh):
-    """Mutation: drop the `_in_group_wait` branch of `idle` -- red (kept)."""
-    gh.runs, gh.jobs = _stale([_QUEUE, _rv("pending")])
-    gh.go()
-    assert gh.cancels == [_cancel(40)]
-    assert gh.posts == _reply(_CANCELLED.format(40))
-
-
 def test_a_run_whose_cell_waits_on_an_approval_is_cancelled(gh):
     """Mutation: compare `== "pending"` for `== "waiting"` in `idle` -- red (kept)."""
     gh.runs, gh.jobs = _stale(
@@ -616,22 +608,6 @@ def test_a_run_whose_cell_waits_on_an_approval_is_cancelled(gh):
     )
     gh.go()
     assert gh.cancels == [_cancel(40)]
-
-
-def test_a_cell_waiting_on_an_approval_with_its_save_row_is_cancelled(gh):
-    """The `save` of a cell whose `apply` waits lists no steps. Mutations: `_cell_part` reads
-    five segments (`len(segments) != 5`) -- red (kept); drop the `save` branch of `idle` --
-    red (kept)."""
-    gh.runs, gh.jobs = _stale(
-        [
-            _rv("completed"),
-            _job("waves / lane 0 of 1 / L0-W0 / prod / app / apply", "waiting"),
-            _save("waves / lane 0 of 1 / L0-W0 / prod / app", "pending"),
-        ]
-    )
-    gh.go()
-    assert gh.cancels == [_cancel(40)]
-    assert gh.posts == _reply(_CANCELLED.format(40))
 
 
 def test_a_save_listing_a_step_keeps_the_run(gh):
@@ -1324,8 +1300,10 @@ def test_a_run_whose_cell_was_cancelled_before_a_runner_holds_nothing(capture):
 
 @pytest.mark.parametrize("call", ["apply", "auto"])
 def test_an_apply_or_auto_run_whose_cell_waits_on_an_approval_is_cancelled(gh, call):
-    """The entry job names both calls alike. Mutations: `CALLER_DEPTH = 1` -- both kept, red;
-    drop `"auto"` from `APPLY_JOBS` -- auto kept, red."""
+    """The entry job names both calls alike, and the `save` of a cell whose `apply` waits lists
+    no steps. Mutations: `CALLER_DEPTH = 1` -- both kept, red; drop `"auto"` from `APPLY_JOBS`
+    -- auto kept, red; `_cell_part` reads five segments (`len(segments) != 5`) -- red (kept);
+    drop the `save` branch of `idle` -- red (kept)."""
     call = f"shipmate / {call} / run / "
     gh.runs, gh.jobs = _stale(
         [
@@ -1337,14 +1315,17 @@ def test_an_apply_or_auto_run_whose_cell_waits_on_an_approval_is_cancelled(gh, c
     gh.jobs[40][0][-1]["steps"] = []
     gh.go()
     assert gh.cancels == [_cancel(40)]
+    assert gh.posts == _reply(_CANCELLED.format(40))
 
 
 @pytest.mark.parametrize("call", ["apply", "auto"])
 def test_an_apply_or_auto_run_whose_call_waits_for_the_group_is_cancelled(gh, call):
-    """Mutation: `CALLER_DEPTH = 1` -- both kept, red."""
+    """Mutations: `CALLER_DEPTH = 1` -- both kept, red; drop the `_in_group_wait` branch of
+    `idle` -- red (kept)."""
     gh.runs, gh.jobs = _stale([{"name": f"shipmate / {call} / run / review", **_st("pending")}])
     gh.go()
     assert gh.cancels == [_cancel(40)]
+    assert gh.posts == _reply(_CANCELLED.format(40))
 
 
 @pytest.mark.parametrize("caller", ["apply", "shipmate / other"], ids=["pre-entry", "other-call"])
