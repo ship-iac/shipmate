@@ -3943,24 +3943,19 @@ App key and why a pull request's own code cannot reach it.
   install step below.
   The `ubuntu-slim` image's
   [included-software list](https://github.com/actions/runner-images/blob/066b3201a74f4551f70c221a71c49746d02c0864/images/ubuntu-slim/ubuntu-slim-Readme.md)
-  names the GitHub CLI. The CLI is load-bearing: the default-branch probe in
-  engine `drift.yml`'s `detect` job calls `gh api` before that job's `setup`
-  step, and several `ubuntu-slim` jobs on the plan, apply and post-merge paths
-  call `gh api`. Self-hosted runners must preinstall these tools.
+  names the GitHub CLI. Self-hosted runners must preinstall these tools.
 - A runner that runs `setup` must also provide `gpg`, `gpgconf` and a coreutils
   `base64`, GNU or uutils, which only `setup` and plan `detect`'s `tools` check
   call, and only in the jobs that take `runs_on`: no `ubuntu-slim` job runs
-  either. `gpgconf` stops the daemons, such as `gpg-agent`, that verifying OpenTofu starts. The included-software lists of the
+  either. The included-software lists of the
   [`ubuntu-24.04`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2404-Readme.md),
   [`ubuntu-26.04`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2604-Readme.md) and
   [`ubuntu-26.04-arm`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2604-Arm64-Readme.md) images name `gnupg2`
   (read 2026-10-31); `gpg`, `gpgconf` and `base64` on those runners are unmeasured.
   Self-hosted runners must preinstall these.
-- `plan.yml`, `drift.yml`, `apply.yml`, `post-merge.yml`, `unlock.yml`,
-  `comment-ops.yml` and `release.yml` take a `runs_on` input, default `ubuntu-26.04-arm`;
-  `apply.yml` passes it to `apply-run.yml`, and `apply-run.yml`
-  passes it through `waves.yml` and `lane.yml` to `stage.yml`, where it is required. It sets the runner of
-  every engine job but nineteen, which run on
+- A consumer calls two engine workflows, each with a `runs_on` input:
+  `entry.yml` requires it, and `drift.yml` defaults it to `ubuntu-26.04-arm`.
+  It sets the runner of every engine job but nineteen, which run on
   `ubuntu-slim` whatever `runs_on` the caller passes: `plan.yml`'s `claim`, `facts`, `draft`, `retarget`, `progress`,
   `defer`, `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters` and `summary`, `post-merge.yml`'s `summary`,
   `stage.yml`'s `complete`, and `unlock.yml`'s
@@ -3978,28 +3973,25 @@ App key and why a pull request's own code cannot reach it.
   warns, and the script that needs the parser refuses, naming this section;
   `shipmate doctor` notes it once instead and skips the checks that parse YAML.
   Nothing is `pip install`ed.
-- Nothing in the engine installs or pins a Python, so `scripts/env-config`
-  checks `sys.version_info` before reading the config and refuses with the
-  version it found and this section. A `runs_on:` image older than 3.12 —
+- Nothing in the engine installs or pins a Python, so the engine checks the
+  interpreter's version before reading the config and refuses with the version
+  it found and this section. A `runs_on:` image older than 3.12 —
   `ubuntu-22.04` ships 3.10 — fails at `detect`.
 - Engine steps use GitHub's `$/` self-repository syntax, which needs runner 2.336.0 or newer,
   and shipmate supports it on github.com only. A self-hosted runner below that version, and
   GitHub Enterprise Server, cannot run the engine. The error such a runner shows is unmeasured.
-- Terramate and OpenTofu are not assumed to be on the image: the `setup`
-  action installs them in every job that runs them, at the versions `tools` in
-  the default branch's `.github/shipmate-config.yml` names, else at the defaults
-  in the engine's root-level `VERSIONS` file, read at the commit the consumer
-  pins (§Environment table). Each detect job resolves the pair once, calling
-  `setup` with `resolve: "true"`, and outputs it as `tools`; each of its cells
-  passes that output as `setup`'s `versions` and reads neither the table nor
-  `VERSIONS`, so one run installs one version pair. A `versions` that is empty or
-  not exactly the two tools at `X.Y.Z` refuses before any download. To read the
-  table, a detect job's `setup` makes one contents-API
-  read with the job's `GITHUB_TOKEN`, retried on a transient failure, and parses
-  it with `python3` and PyYAML, so it needs both as above. Every refusal of that
-  read and parse (§Environment table) fails the step in every detect job, as do an
-  invalid `tools` and a missing or malformed `VERSIONS` line, rather than
-  installing a default.
+- Terramate and OpenTofu are not assumed to be on the image: the `setup` action
+  installs them in every job that runs them, at the versions `tools` in the
+  default branch's `.github/shipmate-config.yml` names, else at the defaults in
+  the engine's root-level `VERSIONS` file, read at the commit the consumer pins
+  (§Environment table). Each detect job resolves the pair once, and its cells
+  install that pair and read neither the table nor `VERSIONS`, so one run
+  installs one version pair. To read the table, a detect job's `setup` makes one
+  contents-API read with the job's `GITHUB_TOKEN`, retried on a transient
+  failure, and parses it with `python3` and PyYAML, so it needs both as above.
+  Every refusal of that read and parse (§Environment table) fails the step in
+  every detect job, as do an invalid `tools` and a missing or malformed
+  `VERSIONS` line, rather than installing a default.
 - `setup` verifies each download against its release's signed checksum file
   before it installs anything. For OpenTofu it fetches `tofu_<v>_SHA256SUMS` and
   its `.gpgsig`, verifies the signature with `gpg` against `keys/opentofu.asc`,
@@ -4011,59 +4003,57 @@ App key and why a pull request's own code cannot reach it.
   Linux `x86_64`/`amd64` and `arm64` digests then bind each tool's archive,
   which `setup` fetches with the same `curl` call as the checksum files: the
   Terramate `.tar.gz`, extracted with `tar`, and the OpenTofu `.zip`, extracted
-  with `python3`. The call sends no `Authorization` header, starts no retry after
-  120 seconds and stops each attempt after 600 seconds. Any failure of a fresh
-  download fails the step with one `::error::`: a missing tool, a failed fetch, a
-  signature that does not verify, a file with no line for the asset, an archive
-  whose digest differs. A failed fetch names the requested URL, the HTTP status,
-  the URL that answered after redirects (its query removed) and curl's exit code.
-  The verify and install steps write that error as `setup`'s `refusal` output, as
-  they do for any other command that fails them; the cache restore and save steps
-  and `Provider plugin cache` write none. Nothing installs unverified and nothing
-  falls back. The OpenTofu verify imports the key into a temporary keyring and
-  stops every daemon of that keyring, such as `gpg-agent`, then removes the keyring, when the step ends, whether
-  it passes or fails.
-  Neither key carries an expiry, so the keys change only when upstream changes
-  its signer: from then on, every install of a release the new signer signs
-  fails until an engine release ships the new key.
+  with `python3`. The call sends no `Authorization` header, starts no retry
+  after 120 seconds and stops each attempt after 600 seconds. Any failure of a
+  fresh download fails the step with one `::error::`: a missing tool, a failed
+  fetch, a signature that does not verify, a file with no line for the asset, an
+  archive whose digest differs. A failed fetch names the requested URL, the HTTP
+  status, the URL that answered after redirects (its query removed) and curl's
+  exit code. Nothing installs unverified and nothing falls back. The OpenTofu
+  verify imports the key into a temporary keyring and stops every daemon of that
+  keyring, such as `gpg-agent`, then removes the keyring, when the step ends,
+  whether it passes or fails. Neither key carries an expiry, so the keys change
+  only when upstream changes its signer: from then on, every install of a
+  release the new signer signs fails until an engine release ships the new key.
 - `setup` keeps each tool's three release files (checksum file, signature,
   archive) in the Actions cache, one entry per tool, version, runner OS and
   runner architecture, keyed `shipmate-tools-v2-<os>-<arch>-<tool>-<version>`,
   exact match. Every job restores the entry and verifies every restored file as
-  it would a download: the checksum file against its signature and the
-  committed key, the archive against the verified digest. When a restored file
-  fails, is missing, is a symlink, cannot be read or is not a regular file, or the
-  restored release directory is a symlink or not a directory, the step deletes its files (the
-  checksum file and signature, or the archive), downloads them once more and
-  warns `Tool cache entry failed verification`, naming those files, the
-  entry's key and its `gh cache delete` command; the entry stays, so every later job downloads
-  again until it is deleted. A job with `tofu: "false"` restores and saves no
-  OpenTofu entry. Only a post-merge run's `detect` job (Terramate), its `warm`
-  job (both tools) and a drift run's cells (both tools) save an entry, after a
-  restore that missed and only after the tool installed; a failed save does not
-  fail the job. They save in the default branch's cache scope, which every run
-  reads. Plan, unlock and apply runs save no tool or provider entry. Until one
-  of those jobs saves an entry for a tool version, runner OS and architecture,
-  every job that needs it downloads and verifies the release files. Parallel
-  legs of one `warm` job or drift run that miss the same key each save; one
-  stores the entry and the others log `Unable to reserve cache` without an
-  annotation. Each leg of a post-merge run's
-  `warm` job (§Terramate safeguards, "Lock files and the provider cache")
+  it would a download: the checksum file against its signature and the committed
+  key, the archive against the verified digest. When a restored file fails, is
+  missing, is a symlink, cannot be read or is not a regular file, or the
+  restored release directory is a symlink or not a directory, the step deletes
+  its files (the checksum file and signature, or the archive), downloads them
+  once more and warns `Tool cache entry failed verification`, naming those
+  files, the entry's key and its `gh cache delete` command; the entry stays, so
+  every later job downloads again until it is deleted. A job that installs no
+  OpenTofu restores and saves no OpenTofu entry. Only a post-merge run's
+  `detect` job (Terramate), its `warm` job (both tools) and a drift run's cells
+  (both tools) save an entry, after a restore that missed and only after the
+  tool installed; a failed save does not fail the job. They save in the default
+  branch's cache scope, which every run reads. Plan, unlock and apply runs save
+  no tool or provider entry. Until one of those jobs saves an entry for a tool
+  version, runner OS and architecture, every job that needs it downloads and
+  verifies the release files. Parallel legs of one `warm` job or drift run that
+  miss the same key each save; one stores the entry and the others log
+  `Unable to reserve cache` without an annotation. Each leg of a post-merge
+  run's `warm` job (§Terramate safeguards, "Lock files and the provider cache")
   installs OpenTofu at the versions its `detect` resolved, so a post-merge run
-  saves the entry for its runner's operating system and architecture,
-  which the key carries, and a plan cell on another runner type still misses.
-  When no managed stack commits a lock naming a provider, or the list of locks
-  cannot be built, `warm` runs one tools-only leg that installs the tools and
-  nothing more. `warm` runs on every post-merge run that `detect` accepts, at
-  most `max_parallel` legs at once, each up to its 15-minute timeout, and the
-  post-merge run waits for it, so it can hold the post-merge concurrency group for
-  longer than one timeout; no job, the gate, the cells or the lock release
-  read it, and its failure shows on that job only. An entry is keyed on its path, which
-  lives under `RUNNER_TEMP`: a job on a runner image whose `RUNNER_TEMP`
-  differs from the saving runner's misses and downloads. This replacement handles
-  a corrupt or stale entry; it does not defend against a crafted one, which
-  `actions/cache` extracts with `tar -P` before any engine step runs
-  (`docs/hardening.md`, "A cache entry planted by an unreviewed apply").
+  saves the entry for its runner's operating system and architecture, which the
+  key carries, and a plan cell on another runner type still misses. When no
+  managed stack commits a lock naming a provider, or the list of locks cannot be
+  built, `warm` runs one tools-only leg that installs the tools and nothing
+  more. `warm` runs on every post-merge run that `detect` accepts, at most
+  `max_parallel` legs at once, each up to its 15-minute timeout, and the
+  post-merge run waits for it, so it can hold the post-merge concurrency group
+  for longer than one timeout; no job, the gate, the cells or the lock release
+  read it, and its failure shows on that job only. An entry is keyed on its
+  path, which lives under `RUNNER_TEMP`: a job on a runner image whose
+  `RUNNER_TEMP` differs from the saving runner's misses and downloads. This
+  replacement handles a corrupt or stale entry; it does not defend against a
+  crafted one, which `actions/cache` extracts with `tar -P` before any engine
+  step runs (`docs/hardening.md`, "A cache entry planted by an unreviewed
+  apply").
 
 ## Fan-out
 
