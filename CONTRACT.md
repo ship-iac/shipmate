@@ -2766,14 +2766,14 @@ App-authored check-runs holding a fixed line and a link back to the original,
 whose step summary keeps the plan text. They exist so the pull request shows the
 cells, a failed one above all, and because the plan comment links each cell
 line's plan through them. No gate or apply queue reads them: none falls inside
-the `shipmate / apply / ` namespace those select on. `shipmate doctor`'s annotation harvest is
-the one other reader, and it skips them for the same reason: outside that
-namespace it takes only the `github-actions` rows, because a mirrored copy
-shares a name with the autoplan check it was copied from and carries none of
-its annotations. The harvest also skips the App's `shipmate / apply run` and
-`shipmate / plan run` checks (§Apply run check, §Plan run check), so an apply or
-plan in progress, or a check a dead run left `in_progress`, never reads as an
-unfinished run.
+the `shipmate / apply / ` namespace those select on. `shipmate doctor`'s
+annotation harvest is the one other reader, and it skips them for the same
+reason: outside that namespace it takes only the `github-actions` rows, because
+a mirrored copy shares a name with the autoplan check it was copied from and
+carries none of its annotations. The harvest also skips the App's
+`shipmate / apply run` and `shipmate / plan run` checks (§Apply run check,
+§Plan run check), so an apply or plan in progress, or a check a dead run left
+`in_progress`, never reads as an unfinished run.
 
 One apply or `shipmate unlock` of a stack in an environment runs
 at a time, from the start of its apply through its state save. Later ones wait in arrival order, which
