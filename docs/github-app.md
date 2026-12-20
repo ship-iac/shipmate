@@ -300,11 +300,13 @@ repository either (§2).
   outcome, queue and waits replies, and drift issues. It also cancels a pull
   request's stale apply runs and minimizes its earlier plan comments as
   outdated; nothing minimizes a `github-actions[bot]` reply. The job token
-  writes others, including the plan and drift jobs' own auto check-runs,
-  comment-ops' 👀 reaction, and `shipmate unlock`'s 🚀 reaction and result
-  reply. An on-demand plan mirrors its plan cells' check-runs onto the pull
-  request head as App-authored copies. [`../CONTRACT.md`](../CONTRACT.md)
-  §Comment-ops names each surface's writer.
+  writes others, including comment-ops' 👀 reaction and `shipmate unlock`'s 🚀
+  reaction and result reply. GitHub Actions creates each job's own check-run,
+  the plan and drift cells' included, on the `github-actions` identity. An
+  on-demand plan mirrors its run's completed `shipmate / plan / ` checks, less
+  `shipmate / plan / progress`, onto the pull request head as App-authored
+  copies. [`../CONTRACT.md`](../CONTRACT.md) §Comment-ops names each surface's
+  writer.
 - No webhook events (`default_events: []`, `hook_attributes.active: false`) —
   comment-ops is triggered by `on: issue_comment` in the consumer repo's own
   workflow, not by the App receiving a webhook.
