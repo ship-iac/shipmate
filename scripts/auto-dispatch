@@ -341,7 +341,7 @@ def main():
         mode=os.environ.get("SHIPMATE_COMMENT_MODE", ""),
     )
     if reason:
-        print(f"no auto apply dispatched: {reason}", file=sys.stderr)
+        _skip(reason)
         return
     cells = [
         c
@@ -356,10 +356,7 @@ def main():
         )
     envs = changed_auto_envs(cells, auto)
     if not envs:
-        print(
-            "no auto apply dispatched: no changed cell is in an apply_mode auto environment",
-            file=sys.stderr,
-        )
+        _skip("no changed cell is in an apply_mode auto environment")
         return
     head = os.environ.get("SHIPMATE_HEAD_SHA", "")
     validate_head_sha(head)
