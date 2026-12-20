@@ -1129,19 +1129,10 @@ opt-out, `sweep: "true"`, says the run has no pull request at all, and
 only engine `drift.yml` passes it. Both values are set in engine-owned,
 SHA-pinned YAML, so there is nothing a consumer can wire wrong and nothing a
 pull request author can edit. A fork's plan is refused before any stack is
-enumerated and before any `tofu` process starts — and before `detect`'s own
-`terramate` checks: the `actions/build-matrix` step precedes the
-`actions/hcl-check` step, which runs `terramate fmt --check` and
-`terramate generate --detailed-exit-code`, so neither evaluates the fork's
-Terramate HCL — globals, `tm_*` functions and generate blocks included.
-Measured on the dispatch leg, 2026-08-29, when the two commands were still
-separate steps: `build-matrix` failed and both terramate steps were skipped.
+enumerated and before any `tofu` process starts.
 
 **Two things keep a fork out of a plan cell, in this order.** First,
-`detect`'s refusal plus the `plan` job's `needs: detect`: its first step,
-`actions/pr-facts`, refuses a fork's head with `build-matrix`'s fork refusal
-before the checkout, and the `build-matrix` step refuses it again after.
-Second, and independently, `actions/checkout` itself refuses to check out a
+`detect`'s two refusals above plus `plan`'s `needs: detect`. Second, and independently, `actions/checkout` itself refuses to check out a
 fork's head under `pull_request_target` — measured on a current release
 (2026-08-23), against a workflow naming the pull request's head SHA on its
 checkout `ref:`, which is what engine `plan.yml` does (it reads that SHA from
@@ -1152,10 +1143,7 @@ commit, not on where the workflow found it) — unless the workflow passes
 `false`, including a `${{ }}` value, which is unknown rather than false.
 shipmate's own guard has to hold where the checkout refusal does not apply
 (the dispatch leg below), which is why the engine does not rely on the second
-one. The `build-matrix` refusal has been seen to hold: against a real fork's
-pull request on the dispatch leg (2026-08-29), where the checkout refusal does
-not apply, `build-matrix` failed `detect` with its fork refusal and the trusted
-`summary` job never started.
+one.
 
 `actions/comment-ops` refuses a commented `shipmate plan` naming a fork's pull
 request, rather than dispatching a run whose refusal would land on the dispatch
@@ -1257,7 +1245,10 @@ order matters here.** That refusal was measured under `pull_request_target`; a
 dispatched run carries no pull-request context for it to key on, so on this leg
 `detect`'s own refusals are the only ones — measured 2026-08-29, without the
 `actions/pr-facts` refusal: a dispatched plan naming a real fork's pull request
-checked that fork's head out and then failed in `build-matrix`. Engine
+checked that fork's head out, `build-matrix` failed `detect` with its fork
+refusal, both terramate steps were skipped (the two commands were still
+separate steps; today they are one `hcl-check` step), and the trusted `summary`
+job never started. Engine
 `plan.yml`'s `detect` therefore refuses a fork in `actions/pr-facts` before
 the checkout, so the fork's head is never fetched, and runs `build-matrix`
 before the `hcl-check` step, which runs `terramate fmt --check`
