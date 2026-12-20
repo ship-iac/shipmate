@@ -1482,9 +1482,9 @@ def _fork_trigger_warnings(ctx):
 _fork_trigger_warnings.parses_yaml = True
 
 
-#: Every input `scripts/dispatch-body` can name. An undeclared one answers `Unexpected inputs
-#: provided` (HTTP 422, no run); a `required: true` one a body omits answers `Required input
-#: '<name>' not provided` (HTTP 422, no run). `_dispatch_input_findings` states the rest.
+#: Every input `scripts/dispatch-body` can name. An undeclared one answers
+#: `Unexpected inputs provided` (HTTP 422, no run); a `required: true` one a body omits answers
+#: `Required input '<name>' not provided` (HTTP 422, no run). See `_dispatch_input_findings`.
 _DISPATCH_INPUTS = ("verb", "environment", "ref", "pr_number", "comment_id")
 #: Every verb the engine dispatches (`auto` from the autoplan, the rest from `actions/dispatch`),
 #: compared in order with `verb`'s own parsed options, never another input's: a missing `unlock`
