@@ -5542,15 +5542,13 @@ channels, and both land in one cell process under one export policy.
   variable whose declared name is not lowercase. It is itself a variable, so it
   arrives inside the enumeration and costs no workflow line.
 - **`SHIPMATE_SECRETS`**, the same envelope shape held in a secret. Secrets have
-  no enumeration: every callable workflow whose jobs run a cell declares
-  `SHIPMATE_SECRETS` with `required: false`, and the calling job must also map it
-  by name. An unmapped secret is absent in the callee, with no error.
+  no enumeration: the calling job must map `SHIPMATE_SECRETS` by name. An
+  unmapped secret is absent in the callee, with no error.
 
 An unset or empty envelope exports nothing, which is the normal case. `null` is
 a written mistake and is refused, as is malformed JSON. Every extracted secret
-value is masked before anything is written — line by line, because
-`::add-mask::` matches an exact string — and no refusal quotes a byte of an
-envelope's value. Key names are not secret and are named.
+value is masked, line by line, before anything is written, and no refusal
+quotes a byte of an envelope's value. Key names are not secret and are named.
 
 ### Export policy
 
@@ -5561,35 +5559,22 @@ reaches the process.
   `TF_DATA_DIR`, `TF_PLUGIN_CACHE_DIR`, `PATH`, `LD_PRELOAD` and
   `LD_LIBRARY_PATH`, the prefixes `TF_CLI_ARGS_`, `AWS_`, `SHIPMATE_`,
   `GITHUB_` and `RUNNER_`, and — **per cell** — every `TF_VAR_*` name the
-  environment table derived for that cell. The identity part is per cell
-  precisely because it varies: a `folder` layout derives none, so `TF_VAR_env`
-  is an ordinary consumer variable there, and a fixed list would refuse it.
-  These cover cell identity, the credentials the engine established, OpenTofu's
-  execution controls, and the runner's own loader and search path.
+  environment table derived for that cell. A `folder` layout derives none, so
+  `TF_VAR_env` is an ordinary consumer variable there.
 - **Same set, two responses.** The enumeration **skips** a reserved name
-  silently: it sweeps up the consumer's own engine configuration, which nobody
-  aimed at a cell, and refusing it would fail every run on correct
-  configuration. An envelope key is **refused**: writing `TF_WORKSPACE` into
-  `SHIPMATE_VARS` is a deliberate act with one meaning, and a silent drop leaves
-  the author debugging the wrong thing. Four enumerated names are **refused**
-  rather than skipped: `SHIPMATE_SECRETS`, `SHIPMATE_APP_PRIVATE_KEY` and
-  `SHIPMATE_ENCRYPTION_KEY`, secrets set on the variable surface, and
-  `SHIPMATE_PLAN_PASSPHRASE`, because a variable of that name can hold an
-  encryption key. Skipping one would export nothing while its value sat
-  world-readable in the repository UI, and the engine's own namespace has no
-  legitimate reading as a consumer variable. The refusal for each of the first
+  silently; an envelope key holding one is **refused**. Four enumerated names
+  are **refused** rather than skipped: `SHIPMATE_SECRETS`,
+  `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`, secrets set on the
+  variable surface, and `SHIPMATE_PLAN_PASSPHRASE`, because a variable of that
+  name can hold an encryption key. The refusal for each of the first
   three says to delete the variable, rotate what it held and set the secret; for
   `SHIPMATE_PLAN_PASSPHRASE` it says to delete the variable and, if it holds the
   current `SHIPMATE_ENCRYPTION_KEY` value, choose a new one. A rotated
   `SHIPMATE_ENCRYPTION_KEY` no longer decrypts a local backend's cached state
   (§Plan artifact encryption, "Rotation").
-- **Name validation.** Every envelope key must match `[A-Za-z_][A-Za-z0-9_]*`.
-  `$GITHUB_ENV` is written in heredoc form, so a key holding a newline would
-  inject further assignments; this is the trust boundary, so a bad key is
-  refused rather than sanitised.
-- **Cross-channel collisions are refused**, naming both sources. A name supplied
-  by two channels has no defensible precedence, and choosing one silently is how
-  a consumer ends up debugging the value that lost.
+- **Name validation.** Every envelope key must match `[A-Za-z_][A-Za-z0-9_]*`;
+  a bad key is refused rather than sanitised.
+- **Cross-channel collisions are refused**, naming both sources.
 
 ### Which environment supplies which key
 
