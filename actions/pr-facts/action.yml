@@ -35,7 +35,7 @@ outputs:
     description: The pull request's number.
     value: ${{ steps.facts.outputs.pr_number }}
   is-draft:
-    description: '"true" when the pull request is a draft: the payload''s flag on a pull-request event (re-read from the API under `strict-draft`), the API''s for a dispatched run. Autoplan skips a draft; an explicitly requested plan does not. The summary job passes it to the gate, which a draft autoplan writes pending.'
+    description: '"true" when the pull request is a draft: the payload''s flag on a pull-request event (re-read from the API under `strict-draft` when the payload says draft), the API''s for a dispatched run. Autoplan skips a draft; an explicitly requested plan does not. The summary job passes it to the gate, which a draft autoplan writes pending.'
     value: ${{ steps.facts.outputs.is_draft }}
   on-demand:
     description: '"true" when a human named this plan (the workflow_dispatch leg), "false" for a pull-request event. Read by the summary job, where "true" mirrors the run''s per-cell checks onto the head, lets gate-state tell a requested plan from a draft autoplan, and posts the plan comment (`⚪ nothing planned`) when no cell was planned; and by the outcome job, which replies on "true" when the run ends without writing its plan comment (when this action fails, the outcome job replies only for a run that owns its comment).'
