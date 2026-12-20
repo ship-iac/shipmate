@@ -721,26 +721,19 @@ Properties that fall out of the existing gate semantics:
   without another apply. Otherwise its gate goes `pending` until the fresh
   plans are applied. The exact-plan invariant is preserved.
 
-  Strict gates the merge and nothing else, so it does not protect the apply. A
-  stack that both the branch and main changed is not planned on a stale branch:
-  it is behind, and every `shipmate apply` refuses or holds it, since its plan
-  was made without main's change
+  Strict does not protect the apply: a stack both the branch and main changed
+  is behind, and every `shipmate apply` refuses or holds it
   ([`branch-protection.md`](branch-protection.md)). Update the branch from the
   base and push before commenting `shipmate apply`.
 - **The post-merge run still runs.** GitHub performs the auto-merge as the
   user who armed it (not `GITHUB_TOKEN`), so the resulting push starts the
   `post-merge` job, which applies nothing and succeeds under the conditions in
   §The apply jobs.
-- **Any merge method works.** Squash merges are fine: `post-merge-detect` maps the
-  merge commit back to the PR head SHA through GitHub's API, not the commit
-  graph. It reads the commit→PR association (`commits/<sha>/pulls`) for
-  candidates and takes the merged one whose merge commit (GraphQL
-  `mergeCommit`) is the pushed commit; when none is, it takes the one among the
-  100 most recently updated merged pull requests into the branch whose merge
-  commit is the pushed commit. The post-merge run refuses when two pull requests
-  have the pushed commit as their merge commit, or when it cannot read their
-  merge state ([`troubleshooting.md`](troubleshooting.md) §`<sha> is the merge
-  commit of more than one pull request` and §`could not read which pull request
+- **Any merge method works**, squash included: `post-merge-detect` maps the
+  merge commit to its pull request through GitHub's API, not the commit graph,
+  and refuses when it cannot tell which pull request merged it
+  ([`troubleshooting.md`](troubleshooting.md) §`<sha> is the merge commit of
+  more than one pull request` and §`could not read which pull request
   merged <sha>`).
 
 ## Applying chosen environments without an approving review
