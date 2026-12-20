@@ -313,9 +313,10 @@ Notes before you adopt it:
   entry is `"actor_type": "Integration"` with Dependabot's app id — not the
   `Team` shape above. Adding it from the ruleset UI's bypass-list picker fills in
   the right id for you. Either add it (its pushes are generated from
-  `dependabot.yml`, not from arbitrary branch content) or accept that pin bumps
-  become manual (`<engine>/scripts/repin`, `docs/releasing.md` § Re-pin a
-  consumer).
+  `dependabot.yml`, not from arbitrary branch content) and merge its pull request
+  only when it moves every engine ref (`docs/releasing.md` § Consumers move every
+  engine ref in one change), or accept that pin bumps become manual
+  (`<engine>/scripts/repin`, § Re-pin a consumer).
 - Add any other path your workflows execute: a `run: ./scripts/...` helper, a
   `Makefile`, a `dependabot.yml` that could be repointed. Anything a job runs.
 - The rule restricts *paths*, not content: it does not stop malicious IaC code,
