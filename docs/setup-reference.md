@@ -519,18 +519,10 @@ change the same cells is not recommended: while a holder is stacked, eviction
 refuses, and the holder has to be retargeted to the default branch and merged
 first ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks).
 
-`entry.yml`'s `apply`, `auto` and `unlock` jobs are reached through the
-published `shipmate.yml`
-([`getting-started.md`](getting-started.md#the-workflow-file)) and need the
-environments and secrets of §Environment setup. The `comment` job dispatches
-`apply` and `unlock`, and the `plan` job's autoplan dispatches `auto`.
-
 The `comment` job turns a `shipmate <verb>` pull request comment into an
 authorized `workflow_dispatch` of `shipmate.yml` itself, carrying the parsed verb
-as the `verb` input. Its `if:` in `entry.yml` selects the `issue_comment` event and
-nothing else: `issue_comment` fires on issues too, and the engine's own `ops` job
-carries that filter. The engine `ops` job's
-`if:` also skips a comment by a bot or one without `shipmate` in it.
+as the `verb` input. The engine `ops` job's `if:` skips a comment on an issue,
+one by a bot and one without `shipmate` in it.
 
 Two reactions on the command comment show its progress. 👀 means shipmate
 accepted the command. 🚀 means a run claimed it: for `shipmate plan` and
@@ -546,29 +538,11 @@ YAML
 YAML — ever"), because it names a single fixed thing rather than a per-repo
 logical environment.
 
-Every one of its appearances is inside an engine reusable workflow, and no
-consumer file names it: your job passes the App key by name and binds no
-environment of its own. The `ops` job can declare it because an
-`issue_comment` run evaluates at the default branch's tip, which is what the
-environment's branch policy admits — the same reason engine `drift.yml`'s
-`issues` job can, on a drift file's `schedule` or a `workflow_dispatch` at the
-default branch.
-
 `shipmate apply` lands on `entry.yml`'s `apply` job, which calls the engine's
 `apply.yml` with the dispatched `environment`: a targeted `shipmate apply <env>`
 sends one and applies that environment alone; a bare `shipmate apply` sends none
 and applies every pending environment in `needs` order, less those §The environment
-table says a bare apply skips. A called workflow's
-`inputs` are its own, so the job reads `github.event.inputs.environment || ''`:
-the event's inputs carry no declared default, and an omitted key passes as the
-empty string.
-
-No comment lands on the `auto` job. A plan run's `summary` dispatches
-`verb: auto` after an autoplan that changes a cell of an `apply_mode: auto`
-environment, or its `defer-auto` job after a ready-for-review run that deferred
-to such a plan, skipped when that plan published that no `auto` environment changed,
-and the job calls `apply.yml` with `auto: true`
-(§Applying an environment after a push or ready click).
+table says a bare apply skips.
 
 The apply runs of one pull request run one at a time: a later `shipmate apply`
 or `auto` run waits until the earlier one ends
@@ -577,23 +551,14 @@ request").
 
 `shipmate unlock <env>` lands on the `unlock` job. It calls the engine's
 `unlock.yml`, which takes `environment`, `ref`, `runs_on` and
-`SHIPMATE_SECRETS` — releasing a state lock reads no plan artifact and mints no
-App token, so it declares neither engine secret, and mapping a secret the callee
-does not declare is a load-time rejection with no job and no log, so
-`entry.yml` passes it that one secret.
+`SHIPMATE_SECRETS`, and no engine secret.
 
-The `post-merge` job, on a push to the default branch, applies nothing and writes no gate. When
-`detect` maps the push to a merged pull request, the job succeeds only when:
-
-- every changed cell has an apply check, and none on the merged head is undone when `detect`
-  reads it;
-- its `detect` job refuses nothing else, such as a merged configuration that differs from the
-  reviewed head;
-- its `summary` job releases the merged pull request's cell locks.
-
-When no merged pull request matches the push, it reads no apply check and releases no lock: it
-succeeds when the push changed no managed stack, and otherwise refuses naming the changed cells,
-and a re-run retries the lookup ([`concepts.md`](concepts.md) §Apply before merge).
+The `post-merge` job applies nothing and writes no gate; it refuses a merge that
+left a cell unapplied, and a push no merged pull request matches that changed a
+managed stack, and its `summary` releases the merged pull request's cell locks,
+a failed release failing the run ([`concepts.md`](concepts.md) §Apply before
+merge; [`../CONTRACT.md`](../CONTRACT.md) §Apply check lifecycle "After a
+merge" and §Cell locks).
 
 ## Why the jobs name their secrets
 
