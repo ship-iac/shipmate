@@ -187,7 +187,6 @@ jobs:
           head-sha: ${{ inputs.head_sha }}
           environment: ${{ fromJSON(inputs.reply).environment }}
           cells: ${{ toJSON(fromJSON(inputs.reply).cells) }}
-          detect-result: success
           results: success
           auto: ${{ fromJSON(inputs.reply).auto }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
