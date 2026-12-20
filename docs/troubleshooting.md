@@ -2523,7 +2523,7 @@ inverted pair and the `needs` chain that sets the later level.
 
 A targeted `shipmate apply <env>` never refuses this: it does not order by
 `needs`, and a cell whose upstream is pending in another environment waits
-instead (next entry).
+instead (§An apply comment line says a cell waits on another cell).
 
 ### `stage <key> cannot start: <reason>`
 
