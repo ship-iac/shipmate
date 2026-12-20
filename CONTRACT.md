@@ -78,14 +78,13 @@ a ruleset or branch protection rule requires `shipmate / gate` ([`docs/concepts.
 §Apply before merge); on a private repository on GitHub Free nothing requires it.
 
 `shipmate / gate` is the only required check — it is matched by exact string
-in a repository ruleset. The plan checks' names come from the consumer job id
-and `entry.yml`'s job id rather than being written anywhere: the engine plan
-workflow's own jobs report as `shipmate / plan / facts`,
-`shipmate / plan / detect` and `shipmate / plan / summary`. A job's check run
-is always created by the GitHub Actions app, so its name cannot say which tool
-produced it; its leading `shipmate` segment does, and every name the engine
-matches on starts `shipmate / <entry.yml job> / `. These are not required
-checks, and nothing in the engine reconstructs the non-cell ones.
+in a repository ruleset. The engine plan workflow's own jobs include
+`shipmate / plan / facts`, `shipmate / plan / detect` and
+`shipmate / plan / summary` (§Post-plan topology). A job's check run is always
+created by the GitHub Actions app, so its name cannot say which tool produced
+it; its leading `shipmate` segment does, and every check or job name the engine
+matches on starts `shipmate / `. These are not required
+checks.
 
 Everything in the check/status namespace is ASCII and slash-delimited, which
 is GitHub's own convention for status contexts (`ci/circleci`), and — for
@@ -135,18 +134,16 @@ they are not required, so a stale-suite copy is only cosmetic.)
 `summary` action. When the run was not cancelled, `plan.yml`'s `gate-hold`
 holds it when `summary` ended `cancelled`, for example at a full gate-writer
 queue for the head, and turns this run's publish hold `failure` when `summary`
-ended `failure`. It is completed to success by whichever of these happens first, each through
-`scripts/gate-status` and one at a time per head (§Comment-ops, "The aggregate
-gate"):
+ended `failure`. It is completed to success by whichever of these happens
+first, one at a time per head (§Comment-ops, "The aggregate gate"):
 
 - the plan run's own `summary`, right after it writes `pending`, when it
   published no queued apply check, found no behind cell, and every `shipmate / apply / <env>
   / <stack>` check on the PR head is already complete (an apply's refresh ran before that
   write);
-- the apply path (`gate-refresh`, called from the apply
-  workflow's summary job) once every `shipmate / apply / <env> / <stack>` check on
-  the PR head is complete — a targeted `shipmate apply <env>` of only some
-  environments leaves the gate pending.
+- an apply's refresh, by the apply run's `summary` job, once every
+  `shipmate / apply / <env> / <stack>` check on the PR head is complete — a targeted `shipmate apply <env>` of only
+  some environments leaves the gate pending.
 
 ### Apply check lifecycle
 
@@ -483,7 +480,7 @@ to the run:
 
   | The run | Conclusion |
   | --- | --- |
-  | found the pull request moved past its head, on another base branch or no longer open, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded`, with the summary `The plan run stopped publishing: the pull request moved on, or a newer plan run of it started.` |
+  | found the pull request moved past its head, on another base branch or no longer open, or a newer plan run holding the gate, and wrote no plan comment, apply check or final gate | `neutral`, titled `Plan superseded`, with the summary `The plan run stopped publishing: the pull request moved on, or a newer plan run of it started.` |
   | held the gate (the plan comment says why), or its plan job was cancelled | `failure` |
   | wrote its final gate | `success` |
   | anything else | `neutral` |
@@ -491,8 +488,8 @@ to the run:
 - `shipmate / plan / summary` failed (a failed apply check or final gate write included),
   was cancelled while the run went on, or was skipped because `detect` succeeded on a
   head or base branch other than the one `facts` resolved:
-  `shipmate / plan / gate-hold` holds the gate unless `summary` was skipped, and its last step completes the check
-  `failure`, with the summary `The plan run ended before it finished publishing its
+  `shipmate / plan / gate-hold`'s last step completes the check `failure`, with
+  the summary `The plan run ended before it finished publishing its
   result. Comment shipmate plan to plan again.`
 - Otherwise (the run was cancelled before either, a runner was lost, or a
   completion failed), the check stays `in_progress` until the next dispatched
@@ -509,17 +506,19 @@ rules: a `shipmate / plan / progress` it runs creates a check unless its attempt
 runs completes the run's check if it is still open. A check no job of the run
 completes stays `in_progress` until the next dispatched plan run of the same
 head, as above. A `shipmate / plan / progress` that starts after its attempt's
-`shipmate / plan / summary` ended creates no check and says so in a notice. One whose
-`shipmate / plan / summary` ends while it creates the check completes it at once, unless that summary's finish already
-completed it: `failure` with `shipmate / plan / gate-hold`'s summary when `shipmate / plan / summary`
+`shipmate / plan / summary` ended creates no check and says so in a notice. One
+that sees its `shipmate / plan / summary` ended after it creates the check
+completes it, unless the check is already completed. It writes `failure`
+with `shipmate / plan / gate-hold`'s summary when `shipmate / plan / summary`
 failed or was cancelled, else `neutral` with the summary `The plan run ended
 before this check was created; its run page has the result.`
 
 It is not a commit status, never writes or holds `shipmate / gate`, and is not
-a required check. It is display only: nothing reads it to decide, no job waits
-for `shipmate / plan / progress`, and a failed write fails no job, so `shipmate / plan / progress`
-can show `failure` in a run that succeeded. That job check stays on the commit
-the run was dispatched on and is not mirrored onto the head (§Plan comment).
+a required check. It is display only: nothing reads it to decide, and no job
+waits for `shipmate / plan / progress`, which can end `failure` while the run
+stays green. A failed write that completes the check fails no job. That job
+check stays on the commit the run was dispatched on and is not mirrored onto
+the head (§Plan comment).
 
 ## Env model
 
@@ -3612,16 +3611,16 @@ GitHub names a called workflow's check runs `<caller job> / <callee job>`, so
 only a consumer job displayed as `shipmate` produces
 `shipmate / plan / <env> / <stack>` plan cells and the
 `shipmate / plan / summary`, `shipmate / plan / facts` and
-`shipmate / plan / detect` names beside them. `scripts/summary-comment` resolves
-each cell line's `plan` link by that exact name, and the engine's readers of a
-run's jobs select by it. A job displayed as anything else names every engine job
-outside `shipmate / `: the readers that decide whether that run planned or
-deferred refuse as cannot-tell (`apply-gate.outside_entry`): an `auto` apply's
-`detect` and cells refuse, the plan run's auto apply decision and a
-ready-for-review run's `defer-auto` dispatch no auto apply, its `defer` plans
-the head itself, and the summary's check of a moved head dispatches no plan;
-a dispatched plan's check mirror and the `shipmate / plan run` check's recheck of the summary job match no job, and every `plan` link falls back to
-the workflow-run page. `shipmate doctor` reports a
+`shipmate / plan / detect` names beside them. Each cell line's `plan` link
+resolves by that exact name, and the engine's readers of a run's jobs select by
+it. A job displayed as anything else names every engine job outside
+`shipmate / `: the readers that decide whether that run planned or deferred
+refuse as cannot-tell: an `auto` apply's `detect` and cells refuse, the plan
+run's auto apply decision and a ready-for-review run's `defer-auto` dispatch no
+auto apply, its `defer` plans the head itself, and the summary's check of a
+moved head dispatches no plan; a dispatched plan's check mirror and the
+`shipmate / plan run` check's recheck of the summary job match no job, and
+every `plan` link falls back to the workflow-run page. `shipmate doctor` reports a
 file with no `shipmate` job calling `entry.yml`, and, while the file pins the
 engine commit doctor runs from, any difference from the published fence other
 than the `shipmate` job's `uses:`, a non-empty string `runs_on` and a
@@ -3757,9 +3756,9 @@ writes nothing. The plan comment is left as it is.
   for this run with the App's 🚀 (§Comment-ops, "Reactions and the comment
   claim"). The run plans only when the claim owned the comment or was skipped.
 - **`facts`** — resolves the pull request's facts from the event payload,
-  reading the pull request through the API only for a dispatched run. A missing
-  head SHA, base SHA, base branch or number refuses. Its facts decide what
-  `summary` publishes.
+  reading the pull request through the API only for a dispatched run. Its
+  refusals, each with an error naming the cause, include a pull request whose
+  facts it cannot read, one from a deleted fork, and one that is not open. Its facts decide what `summary` publishes.
 - **`draft`** (a pull-request event whose payload says draft) — reads the pull
   request's `draft` once more; `detect` and `summary` follow its answer
   (Drafts, above).
@@ -3887,13 +3886,12 @@ App key and why a pull request's own code cannot reach it.
 
 - Consuming repositories and workflows pin every shipmate reusable workflow by
   commit SHA, never by a tag or branch name (for example,
-  `uses: ship-iac/shipmate/.github/workflows/plan.yml@<full-commit-sha>`, not
-  `@v1` or `@main`). This guarantees that a workflow's behavior cannot change
-  without an explicit, reviewed bump of the pinned SHA in the consuming
-  repository.
+  `uses: ship-iac/shipmate/.github/workflows/entry.yml@<full-commit-sha>`, not
+  `@v1` or `@main`). This guarantees that the engine code a workflow runs cannot
+  change without an explicit bump of the pinned SHA in the consuming repository.
 - A pinned SHA may carry a trailing `# vX.Y.Z` comment naming the release
   that SHA belongs to
-  (`uses: ship-iac/shipmate/.github/workflows/plan.yml@<sha> # v0.1.0`).
+  (`uses: ship-iac/shipmate/.github/workflows/entry.yml@<sha> # v0.1.0`).
   The comment is for human readers and for Dependabot's own bookkeeping; the ref
   that resolves is always the SHA. shipmate applies the same convention to the
   third-party actions it pins internally.
@@ -3928,7 +3926,8 @@ App key and why a pull request's own code cannot reach it.
   and call Python scripts, `git`, `curl`, `jq`, `openssl`, and the `gh` CLI. A
   runner must therefore provide: `bash`, `python3` (Python ≥ 3.12, with
   PyYAML ≥ 6 importable by it), `git` ≥ 2.38 (every apply `detect`'s change detection runs
-  `git merge-tree --write-tree`), `curl` ≥ 7.71, `jq`, `openssl`, `gh`, and a
+  `git merge-tree --write-tree`), `curl` ≥ 7.71, `jq`, `openssl` (its `enc` must accept `-aes-256-ctr` and
+  `-pbkdf2`), `gh`, and a
   coreutils `sha256sum`, GNU or uutils (`setup` hashes the Terramate and OpenTofu
   downloads with it; `apply-cell` hashes the rendered plan from stdin and reads the first
   field). The Ubuntu 26.04 images ship uutils (probed 2026-10-17 on
@@ -4187,35 +4186,18 @@ verbatim as:
 
 - `plan.<env>.<slug>`
 
-where `<env>` is the environment name and `<slug>` is the Terramate stack
-path with every `/` replaced by `-` (e.g. `stacks/app` → `stacks-app`, so
-`(stacks/app, dev-eu)` → `plan.dev-eu.stacks-app`). plan-cell creates it and
-apply-cell downloads it — both construct the name forward from the
-`(env, slug)` pair; no component reverse-parses it. No detect matches on it
-at all: the apply workset comes from the head's own apply checks.
-
-The delimiter is `.` and the environment comes first on purpose. Terramate
-accepts `.` in a tag, but the engine refuses an env name outside the
-environment-name charset, which has no `.`, where tags become environments
-(`build-matrix.env_membership`) and where a dispatched env arrives
-(`apply-detect.validate_env`). So the first `.` after the `plan.` prefix is
-always the env↔slug boundary. This makes the name
-unambiguous across all `(slug, env)` pairs. A delimiter that can appear in both
-fields cannot: with `-`, `(stacks/app-dev, eu)` and `(stacks/app, dev-eu)` would
-both render `plan-stacks-app-dev-eu`, letting apply-detect enrol the wrong stack
-into a wave. A slug may itself contain `.` (a path character); that is harmless
-because the name is only ever built forward, never split. Two distinct stack
-paths that slug to the same value still collide by construction and fail loud
-in `build-matrix`, at matrix construction — before any artifact exists, so the
-plan run refuses up front rather than an apply discovering the clash afterwards
-(rename so the path→`-` slug is unique). Every path that builds a matrix
-carries it: the plan and post-merge paths over their changed set, the drift path
-over the whole tree, and `shipmate unlock` over the target environment.
-
-The name spans the plan and apply paths:
-`plan-cell` (the uploader) and `apply-cell` (the downloader) each run as
-`$/actions/<name>` at the commit of the engine reference that called them, and
-§Consumption's one-change rule keeps every engine reference at one commit.
+where `<env>` is the environment name and `<slug>` is the Terramate stack path
+with every `/` replaced by `-` (e.g. `stacks/app` → `stacks-app`, so
+`(stacks/app, dev-eu)` → `plan.dev-eu.stacks-app`). The engine refuses an env
+name containing `.`, so the first `.` after the `plan.` prefix is always the
+env↔slug boundary; a slug may itself contain `.`. Two distinct stack paths in
+one environment that slug to the same value collide by construction and fail
+loud in `build-matrix`, at matrix construction — before any artifact exists, so
+the plan run refuses up front rather than an apply discovering the clash
+afterwards (rename so the path→`-` slug is unique). Every path that builds a
+matrix carries it: the plan and post-merge paths over their changed set, the
+drift path over the whole tree, and `shipmate unlock` over the target
+environment.
 
 ## Apply summary artifacts
 
@@ -4224,13 +4206,8 @@ verbatim as:
 
 - `apply-summary.<env>.<slug>`
 
-using the same dot-delimited, env-first grammar as `plan.<env>.<slug>` above
-(the `.` delimiter is unambiguous for the same reason: the engine refuses an
-env name containing `.`). `apply-cell` uploads it (`if: always()`, so a blocked cell
-still reports); `apply-run.yml`'s `summary` job, or a one-cell run's `save` job
-for its result comment, downloads every `apply-summary.*` artifact for the run
-with the glob pattern `apply-summary.*`. It contains
-verbatim:
+using the same dot-delimited, env-first grammar as `plan.<env>.<slug>` above.
+The artifact contains verbatim:
 
 - `cell.json` — always present, keys `stack` (the Terramate stack path, displayed
   and fed to the check-name construction), `environment`,
@@ -4244,11 +4221,8 @@ verbatim:
   before then, a failed init and a plan text that did not match what was
   reviewed included).
 
-`apply-cell` (writer) and `scripts/apply-comment` (reader, via
-`actions/apply-summary`) are pinned by the same SHA in the consumer's
-`shipmate.yml`, on its `apply.yml` reference. The reader
-fails loud on a `cell.json` missing schema keys or carrying an out-of-enum
-`result`.
+The apply result comment's render fails loud on a `cell.json` missing schema
+keys or carrying an out-of-enum `result`.
 
 ## Plan comment
 
@@ -5421,88 +5395,74 @@ that injects an empty string for the same name fingerprint the same way.
 `TF_WORKSPACE` is included because it is the workspaces-flavor env identity and
 is not a `TF_VAR_*`; without it two environments of a workspaces stack would
 fingerprint identically and an apply could match the wrong environment's
-reviewed plan. plan-cell and apply-cell use a byte-identical algorithm
-(`scripts/plan-classify`). On mismatch, apply fails safe and reports differing
-variable names only — never values.
+reviewed plan. On mismatch, apply fails safe and reports differing variable
+names only — never values.
 
 The same shape carries the planned commit. `plan-cell` reads
-`git rev-parse HEAD` before any step that runs repository content, refuses an
-`expected-head` input that is empty or that it did not check out, and ships the
-observed commit as `planned-head.txt` inside `plan.<env>.<slug>`. The file is
-materialised from the captured step output immediately before upload rather
-than when it is read: between the two, `terramate` executes
-author-controlled HCL and provider binaries, which can
-rewrite a file at repo root but not an emitted step output. `apply-cell` moves
-the record out of the consumer's checkout into `$RUNNER_TEMP` before reading it
-— the action runs inside the consumer's own checkout and must leave no stray
-file at its repo root — and compares it against its own `git rev-parse HEAD`
-before the decrypt, the state restore and the apply — a plan of another tree is
-refused at the cheapest point. A record that disagrees with the checkout is
-refused, and so is an absent record: there is nothing to compare, so it is
-refused rather than tolerated. The remedy is a re-plan. This is additive
-to the plan-run binding the apply path already carries: each cell's plan run
-is read from an App-authored apply check on that same head, so no plan run from
-another head can be named. That binding bounds which plan run may be
-applied; this one binds each individual plan to the tree it was produced from.
-Two open pull requests can share one head commit, so the apply check's
-`external_id` record (§Apply check lifecycle) carries a `pr` field that
-binds the plan to its pull request as well: the targeted and the bare apply
-refuse, at detect, a cell they would apply whose record names another pull
-request than the dispatch, or none, and the remedy is a re-plan on that pull
-request. The post-merge run does not compare it.
+`git rev-parse HEAD` before any step that runs repository content and ships the
+observed commit, written from that read immediately before upload, as
+`planned-head.txt` inside `plan.<env>.<slug>`. `apply-cell` compares it against
+its own `git rev-parse HEAD` before the decrypt, the state restore and the
+apply. A `planned-head.txt` that disagrees with the checkout is refused, and so
+is an artifact without one. The remedy is a re-plan. This is additive to the
+plan-run binding the apply path already carries: each cell's plan run is read
+from an App-authored apply check on that same head, so no plan run from another
+head can be named. That binding bounds which plan run may be applied; this one binds each
+individual plan to the tree it was produced from. Two open pull requests can
+share one head commit, so the apply check's `external_id` record (§Apply check
+lifecycle) carries a `pr` field that binds the plan to its pull request as well:
+the targeted and the bare apply refuse, at detect, a cell they would apply whose
+record names another pull request than the dispatch, or none, and the remedy is
+a re-plan on that pull request. The post-merge run does not compare it.
 
 A third record binds the plan *text* to the plan that executes. The trusted
 `summary` job takes `sha256` over the **whole** `plan.txt` it downloaded —
 computed there, never copied from the cell — and writes it as the record's
 `plan_sha256` field, on the queued and the neutral check alike. The comment
-embeds a capped excerpt of that file, about its first 60 000 characters with OpenTofu's
-outside-changes note folded into one line (§Plan comment), and may truncate further or
-show only the cell's line, and the apply check at most 65,535 UTF-8 bytes of it, so on a
-large plan the digest covers more than either shows; it binds the file, not the excerpts.
-`apply-cell` re-renders the stored plan with `terramate run --quiet
---disable-safeguards=git-out-of-sync --no-recursive -C <stack> -- tofu show
--no-color stack.otplan`, the command that produced the file, and refuses unless
-the digest matches. The comparison runs after `init`, because the render reads
-the data directory `init` wrote (`TF_DATA_DIR` from the stack's `run.env`) and,
-where the plan file lacks schemas, the providers it installed; and before
+embeds a capped excerpt of that file, about its first 60 000 characters with
+OpenTofu's outside-changes note folded into one line (§Plan comment), and may
+truncate further or show only the cell's line, and the apply check at most
+65,535 UTF-8 bytes of it, so on a large plan the digest covers more than either
+shows; it binds the file, not the excerpts. `apply-cell` re-renders the stored
+plan with the command that produced the file (§Engine-owned tofu invocation) and
+refuses unless the digest matches. The comparison runs after `init` and before
 `tofu apply`, so a refusal applies nothing. An absent digest is refused too, at
-detect; the remedy is a re-plan. `tofu show` of a stored plan renders the
-same bytes on any runner at one tofu version and one `run.env` (§Engine-owned
-tofu invocation says what the wrapper adds); both `show` and `apply` refuse a
-plan file from another version, so the record carries no version field.
-Each run's detect job resolves the OpenTofu version once and its cells install
-it (§Runner prerequisites), so a
-merged `tools.tofu` change, like an engine re-pin that moves the `VERSIONS`
-default, invalidates every plan awaiting apply. Its render fails before `tofu
-apply`. OpenTofu's `plan files cannot be transferred between different
-versions` text is in the step log, and the one error annotation is "The stored
-plan was made by another OpenTofu version: `tools.tofu` in
-.github/shipmate-config.yml or the engine's VERSIONS changed since the plan.
-Nothing was applied. Re-plan (comment shipmate plan or push), or after the
-merge open a new pull request touching the stack."
+detect; the remedy is a re-plan. `tofu show` of a stored plan renders the same
+bytes on any runner at one tofu version and one `run.env` (§Engine-owned tofu
+invocation says what the wrapper adds); both `show` and `apply` refuse a plan
+file from another version, so the record carries no version field. Each run's
+detect job resolves the OpenTofu version once and its cells install it (§Runner
+prerequisites), so a merged `tools.tofu` change, like an engine re-pin that
+moves the `VERSIONS` default, invalidates every plan awaiting apply. Its render
+fails before `tofu apply`. OpenTofu's
+`plan files cannot be transferred between different versions` text is in the
+step log, and the one error annotation is "The stored plan was made by another
+OpenTofu version: `tools.tofu` in .github/shipmate-config.yml or the engine's
+VERSIONS changed since the plan. Nothing was applied. Re-plan (comment shipmate
+plan or push), or after the merge open a new pull request touching the stack."
 
 The record's `cells` field binds each apply check to the rest of its plan run:
-the number of cells that run planned plus its behind cells. The summary job publishes its apply checks
-one at a time, so a job that fails partway leaves a run with fewer apply checks
-than cells. A "Re-run all jobs" attempt of the same run that plans a different
-cell set adds checks beside the first attempt's, so the run has more checks than
-one count, or records that disagree on it. Either way an apply of the published
-checks can lose an `after` ordering to a cell it cannot see. A run is complete
-only when every App-authored `shipmate / apply / <env> / <stack>` check whose record names it,
-across all of the head's check runs and of any status, declares one `cells`
-integer and that integer equals the number of distinct check names. A record
-with no `cells`, written before the field existed, makes its run incomplete. The
-targeted apply and the bare apply refuse at detect, after the
-absent-run, absent-digest and pull-request refusals, when a cell they would
-apply records an incomplete run or the head's newest plan run is incomplete;
-with no cell to apply, nothing is read. The refusal names every cause it finds
-for a run: a record with no count, counts that disagree, and one count that
-differs from the checks published. Its remedy follows the pull request's state.
-While it is open and the summary job failed partway, the first remedy is
-re-running the plan run's failed jobs: the re-run keeps the run id, and its
-summary job publishes only the checks the run has not yet published. The remedy
-that always works on an open pull request is a pushed commit, whose plan run
-plans and publishes every cell afresh. A `shipmate plan` comment on the same
+the number of cells that run planned plus its behind cells. The summary job
+publishes its apply checks one at a time, so a job that fails partway leaves a
+run with fewer apply checks than cells. A "Re-run all jobs" attempt of the same
+run that plans a different cell set adds checks beside the first attempt's, so
+the run has more checks than one count, or records that disagree on it. Either
+way an apply of the published checks can lose an `after` ordering to a cell it
+cannot see. A run is complete only when every App-authored
+`shipmate / apply / <env> / <stack>` check whose record names it, across all of
+the head's check runs and of any status, declares one `cells` integer and that
+integer equals the number of distinct check names. A record with no `cells`
+makes its run incomplete. The targeted apply and the bare apply refuse at
+detect, after the absent-run, absent-digest and pull-request refusals, when a
+cell they would apply records an incomplete run or the head's newest plan run is
+incomplete; with no cell to apply, nothing is read. The refusal names every
+cause it finds for a run: a record with no count, counts that disagree, and one
+count that differs from the checks published. Its remedy follows the pull
+request's state. While it is open and the summary job failed partway, the first
+remedy is re-running the plan run's failed jobs: the re-run keeps the run id,
+and its summary job publishes only the checks the run has not yet published. The
+remedy that always works on an open pull request is a pushed commit, whose plan
+run plans and publishes every cell afresh. A `shipmate plan` comment on the same
 head is not the remedy: a re-plan that no longer plans a cell of the partial run
 leaves that cell's newest check on the incomplete run.
 
@@ -5692,29 +5652,22 @@ engine, and both are equally visible in the plan artifact — the machine plan
 ## Plan artifact encryption
 
 The reviewed machine plan file (`stack.otplan`) is encrypted at rest in the
-uploaded artifact. `plan-cell` (in `plan.yml`) encrypts the plan with its
-required `encryption-key` input before upload, in the shipmate-crypt-v1 format
-`scripts/plan-crypt` defines: the 18-byte header `shipmate-crypt-v1` and a
-newline, a 16-byte random salt, the output of `openssl enc -aes-256-ctr -pbkdf2
--iter 1 -md sha256 -nosalt`, and an HMAC-SHA256 tag over the three. One
-PBKDF2-HMAC-SHA256 derivation of 600,000 iterations over the encryption key and the
-salt yields the cipher key, which reaches openssl in its environment and never
-on the command line, and the tag key, each labelled with the file's kind, plan
-or state, so neither authenticates as the other. A state entry's tag also
-covers its cache prefix, `state/<stack>/<env>/`, so an entry copied under
-another stack's or environment's key refuses. AES-256-CTR is unauthenticated:
-a wrong key or a damaged byte decrypts to garbage without an error. So each
-decrypt verifies the tag before openssl reads the file, and a plan artifact
-that fails refuses at `Decrypt reviewed plan artifact`, before any apply step,
-and a cached state entry at the state restore (§State backend). `apply-cell`
-decrypts the plan after download on every apply form: the engine `apply.yml`
-and the `apply-run.yml` it calls pass it as the `SHIPMATE_ENCRYPTION_KEY`
-secret into the reusable `waves.yml` workflow for the targeted, bare and
-`auto` forms. The same cipher and secret encrypt a local backend's cached state
-(§State backend). Consumers set `SHIPMATE_ENCRYPTION_KEY` as a repository or
-organization secret and forward it by name in the `secrets:` block of their
-`shipmate.yml`'s `shipmate` job and of each drift file's `drift` job. Never `secrets: inherit`: it hands the engine the caller's whole
-secret set, and across an organization boundary it delivers nothing at all.
+uploaded artifact with the key `SHIPMATE_ENCRYPTION_KEY`. `plan-cell` encrypts
+the plan before upload, in the shipmate-crypt-v1 format, which is specified in
+`scripts/plan-crypt`. The format is authenticated by an HMAC-SHA256 tag whose key
+is labelled with the file's kind, plan or state, so neither authenticates as the
+other. A state entry's tag also covers its cache prefix,
+`state/<stack-slug>/<env>/`, so an entry copied under another stack's or
+environment's key refuses. Each decrypt verifies the tag before it decrypts, so
+a wrong key or a damaged byte refuses: a plan artifact at
+`Decrypt reviewed plan artifact`, before any apply step, and a cached state
+entry at the state restore (§State backend). `apply-cell` decrypts the plan
+after download on every apply form. The same format and key encrypt a local
+backend's cached state (§State backend). Consumers set `SHIPMATE_ENCRYPTION_KEY`
+as a repository or organization secret and forward it by name in the `secrets:`
+block of their `shipmate.yml`'s `shipmate` job and of each drift file's `drift`
+job. Never `secrets: inherit`: it hands the engine the caller's whole secret
+set, and across an organization boundary it delivers nothing at all.
 
 Not a variable, and not a secret on one half of a split environment alone: a
 secret on one environment is released only to a job that *names* that
@@ -5748,7 +5701,8 @@ produced, which is any branch; `docs/hardening.md` #7–9 says to treat it so.
 - **Fail-safe on mismatch.** An artifact that is not a whole shipmate-crypt-v1
   file whose tag verifies fails authentication and refuses naming the causes
   (another encryption key, a rotated one or different values on `<env>-plan` and
-  `<env>-apply`, or a corrupt, truncated or altered artifact)
+  `<env>-apply`, or a corrupt, truncated or altered artifact; for a cached state
+  entry, also one copied under another stack's or environment's key)
   and points to `docs/troubleshooting.md` for each remedy; the engine cannot
   tell them apart. An openssl or disk failure on the runner refuses and tells
   you to re-run the job or fix the runner. An artifact that cannot be read
@@ -6039,11 +5993,3 @@ engine job requests (§Post-plan topology; `id-token: write` in §AWS OIDC); wit
 fewer, the run fails at startup.
 `shipmate doctor` warns that the file differs from the published one while every
 engine ref in it is the commit doctor runs from, and reports a NOTICE otherwise.
-
-## OpenTofu note
-
-OpenTofu reserves the variable name `version` as a meta-argument; it cannot
-be declared as an input variable in a module or root configuration. Sample
-stacks in this project therefore use `app_version` wherever a version
-string for the deployed workload needs to be passed through as a
-`TF_VAR_*`/OpenTofu variable, never `version`.
