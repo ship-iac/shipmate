@@ -4088,25 +4088,8 @@ visible instead of skipping it with a notice on a path no operator watches.
 The list names every cell the merge left unapplied, with an apply check or
 without.
 
-1. Open a new pull request that retags each stranded stack and changes every
-   other listed stack, for example with a comment line.
-2. Review its plan: it plans the current default branch, this merged change
-   included.
-3. Once it has planned, comment `shipmate unlock <env> --evict` on it for each
-   environment where the merged pull request still holds a lock on a listed
-   cell.
-4. Apply its cells (`shipmate apply`, and `shipmate apply <env>` for a
-   `targeted` environment), then merge it.
-
-If the untag was deliberate ([`../CONTRACT.md`](../CONTRACT.md) §Taking a stack out
-of CI), do not retag. Apply the stranded change by hand, then open a pull
-request that changes every listed stack; its cells are applied as in steps 3
-and 4. When the message lists no other cell and no stranded stack needs a
-retag, no pull request is needed.
-
-The merge's apply checks stay open on the merged pull request. Re-running the
-post-merge run reads them again and refuses while any listed cell stays
-unapplied.
+Follow the message. For a deliberate untag, see
+[`../CONTRACT.md`](../CONTRACT.md) §Taking a stack out of CI.
 
 For any other `detect` failure after it mapped the merge, read the `detect`
 job's `::error::` annotation, which the reply on the merged pull request
