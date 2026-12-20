@@ -3096,7 +3096,7 @@ bare and a targeted `shipmate apply` reach an `auto` environment as they reach a
 
 **Dispatch.** After it writes the gate, a plan run's `summary` job dispatches
 `.github/workflows/shipmate.yml` with exactly `{verb: "auto", ref: <head sha>,
-pr_number: <n>}` when all of these hold (`scripts/auto-dispatch`):
+pr_number: <n>}` when all of these hold:
 
 - the run was not superseded, and its head is still the pull request's: neither
   the publish hold's head read nor the plan comment step's found the pull
@@ -3116,8 +3116,8 @@ pr_number: <n>}` when all of these hold (`scripts/auto-dispatch`):
   pending;
 - a changed cell of this run is in an `apply_mode: auto` environment of the
   default branch's table;
-- this run is the head's newest autoplan run, as `apply-gate.newest_autoplan`
-  lists them, the check the `auto` run's provenance check repeats. A run whose
+- this run is the head's newest autoplan run, the check the `auto` run's
+  provenance check repeats. A run whose
   jobs show it skipped the `plan` route, a title or body edit or a close, is
   passed over; one whose route its jobs do not yet show counts. A
   ready-for-review run of the same head is the newest unless it completed after
@@ -3195,9 +3195,7 @@ below. Only a failed `verify-app-key` or `python-yaml` step ends `defer-auto`
 or replies and ends `defer-auto` `success`.
 
 The dispatch token is an App token minted for it alone, with `actions: write`.
-`entry.yml`'s `auto` job, selected by `verb: auto`, calls `apply.yml` with
-`auto: true`; `detect` takes nothing else from the dispatch.
-`scripts/tests/test_entry_workflow.py` pins the `auto` job's `with:` whole. A failed mint or
+A failed mint or
 dispatch warns on the plan run and posts one reply, ``🔴 failed: auto apply not
 started: the dispatch failed; comment `shipmate apply` ``, or, when gh's answer
 shows a `shipmate.yml` older than the engine, ``🔴 failed: auto apply not
@@ -3245,9 +3243,8 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
 
 - **Actor.** The run's `github.actor` and `github.triggering_actor` must each
   equal `<slug>[bot]`, compared whole, where `<slug>` is the shipmate App's
-  slug, read here from the `app.slug` of the App-authored check runs on the
-  head other than `shipmate / apply run` and `shipmate / plan run` (the gate read takes it from its token
-  mint, §Comment-ops, "The aggregate gate"); a head with no such check refuses. A
+  slug, taken from its check runs on the head other than `shipmate / apply run`
+  and `shipmate / plan run`; a head with no such check refuses. A
   `GITHUB_TOKEN` dispatch runs as `github-actions[bot]`, which
   `apply.yml`'s `run` condition passes and this check refuses. A human's "Re-run all jobs" of an
   `auto` run makes the human its triggering actor, so the re-run refuses;
@@ -3263,15 +3260,15 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   requirements then decide in their comment-time wording, except that the draft
   and still-computing refusals end ``comment `shipmate apply` ``. A `mergeable`
   still null after the last read refuses as still being computed.
-- **Base tip.** The base branch's tip is read from `git/ref/heads/<base.ref>`,
-  never from the pull request's `base.sha`: on a probed pull request `base.sha`
-  kept the old tip for 20 s and more after a push to the base, while the branch
-  ref answered the new tip at once. An unreadable tip refuses.
+- **Base tip.** The base branch's tip is read from the branch ref, never from
+  the pull request's `base.sha`: on a probed pull request `base.sha` kept the
+  old tip for 20 s and more after a push to the base, while the branch ref
+  answered the new tip at once. An unreadable tip refuses.
 - **Provenance.** Every cell to apply must record one plan run, and it must
-  be the newest run listed by
-  `actions/workflows/shipmate.yml/runs?event=pull_request_target&head_sha=<head>`,
-  every page read, or, when that run is a ready-for-review run whose jobs show it
-  deferred, the newest earlier run it deferred to; that run's `event` must also be `pull_request_target`
+  be the head's newest autoplan run, every page of the listing of the head's
+  `pull_request_target` runs read, or, when
+  that run is a ready-for-review run whose jobs show it deferred, the newest
+  earlier run it deferred to; that run's `event` must also be `pull_request_target`
   and its `head_sha` the head. A `shipmate plan` run is a `workflow_dispatch`,
   never in this listing, so a cell whose newest plan record names one refuses the run as
   ``plan run <n> is not the newest autoplan of the head (run <m> is)`` or, with
@@ -3297,9 +3294,9 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   of <cells> say their plan's push landed on a draft, and no ready-for-review run of
   the head that deferred to plan run <n> is listed, so nothing authorizes it;
   comment `shipmate apply` on the pull request``.
-- **Newer plan.** Once provenance passes, `detect` lists
-  `actions/workflows/shipmate.yml/runs?event=workflow_dispatch&created=>=<created_at>`,
-  `>=` URL-encoded, from the plan run's `created_at`, every page and status, and
+- **Newer plan.** Once provenance passes, `detect` lists the
+  `workflow_dispatch` runs of `shipmate.yml` through a `created` filter from the
+  plan run's `created_at`, the same second included, every page and status, and
   counts each run of this pull request's `shipmate plan`, by any actor, whose id
   is greater than the plan run's. Ids decide, not times: two runs can share a
   second. A run's title must parse as `shipmate · plan pr=<n> ref= comment=<comment>`
@@ -3326,8 +3323,8 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   refused: the shipmate plan runs of this pull request could not all be listed,
   so a newer one may exist. Comment `shipmate apply` on the pull request to
   apply it.``, when:
-  - a page of the listing, or of a completed run's
-    `actions/runs/<id>/jobs?filter=latest` listing, fails or is malformed;
+  - a page of the listing, or of a completed run's latest-attempt jobs
+    listing, fails or is malformed;
   - either listing returns another number of entries than its `total_count`
     advertises, or runs past 10 pages of 100;
   - a listed run has no int id or no string title;
@@ -3353,9 +3350,9 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   ``not authorized: the autoplan ran as @<actor> but was triggered by
   @<triggering actor>, so it was re-run, and auto authorizes only the push or
   ready click itself; a writer comments `shipmate apply`.`` A re-run by the same
-  login passes, but only a first attempt dispatches. The permission is read with the `detect` job's `GITHUB_TOKEN` from
-  `collaborators/<login>/permission` and decided by
-  `authorize._permission_reason`, the function that decides a commenter:
+  login passes, but only a first attempt dispatches. The permission is read with
+  the `detect` job's `GITHUB_TOKEN` and decided by the function that decides a
+  commenter:
   ``not authorized: `shipmate apply` needs write access to this repository, and
   the autoplan's actor @<login>'s permission is `<permission>`.`` for `read` and `none`,
   and ``... and GitHub reported the autoplan's actor @<login>'s permission as `<permission>`,
@@ -3400,8 +3397,7 @@ the base into the branch failed: <cause>. Update the branch from the base and
 push.`` and nothing applies; `<cause>` is git's conflict lines, or the failed
 step's error. Terramate lists only the stacks the merge still has, so a stack
 whose own files (not a nested stack's) the merge deletes or renames away from
-the head (`git diff --name-status --find-renames` from the head to the merge)
-is held too. A held cell's plan was made without the base's change. A held cell
+the head is held too. A held cell's plan was made without the base's change. A held cell
 is not applied: its apply check and the gate stay pending, it stops its
 environment's `needs` successors as a locked cell does, a cell that runs after
 it waits, and the result comment names it with ``⚪ held, the base changed these
@@ -3439,13 +3435,11 @@ names the cells on ``⚪ not applied, behind <base>: <cells>. Update the branch
 from <base> and push.`` (§Apply result comment). A merge conflict refuses as
 above. A pull request or tip read that fails refuses with ``apply refused: could
 not read the base tip of pull request #<n> (<why>); comment `shipmate apply`
-again.`` A cell that is not selected is not checked. `detect` writes the tip it
-checked as `base_sha` for the wave re-check, and checks out the head's full
-history, blobless, on every form.
+again.`` A cell that is not selected is not checked.
 
-**Plan base.** Each apply check's plan record holds `base`, the first 8 hex
-characters of the SHA-256 of the base branch name its plan was made against;
-a plan summary given no base branch publishes no apply check (``SHIPMATE_BASE_REF
+**Plan base.** Each apply check's plan record holds `base`, a digest of the base
+branch name its plan was made against; a plan summary given no base branch
+publishes no apply check (``SHIPMATE_BASE_REF
 is empty: an apply check must record the base branch its plan was made against;
 this run publishes no apply check``). A bare, targeted or `auto` apply's `detect`
 reads the pull request's base branch with the base tip and refuses the whole run
@@ -3516,7 +3510,7 @@ refuses unless the run attempt is `1`, the base tip, read from the branch ref,
 is still the one `detect` read, and the cell's newest apply check still records
 the wave row's plan run and plan-text digest and is no behind record. Each
 `auto` wave cell also refuses unless the wave row's plan run is the plan run
-`detect` bound, which apply-cell downloads, the plan run `detect` bound is still the
+`detect` bound, the plan run `detect` bound is still the
 head's newest autoplan, a `pull_request_target` run of the head, and the run the
 cell's newest plan record names, that record names an event action that starts an
 auto apply (`opened`, `synchronize` or `ready_for_review`), a record saying its
