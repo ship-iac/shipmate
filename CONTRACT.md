@@ -82,8 +82,8 @@ in a repository ruleset. The engine plan workflow's own jobs include
 `shipmate / plan / facts`, `shipmate / plan / detect` and
 `shipmate / plan / summary` (§Post-plan topology). A job's check run is always
 created by the GitHub Actions app, so its name cannot say which tool produced
-it; its leading `shipmate` segment does, and every job check name the engine
-matches on starts `shipmate / <entry.yml job> / `. These are not required
+it; its leading `shipmate` segment does, and every name the engine matches on
+starts `shipmate / `. These are not required
 checks.
 
 Everything in the check/status namespace is ASCII and slash-delimited, which
@@ -141,8 +141,7 @@ first, one at a time per head (§Comment-ops, "The aggregate gate"):
   published no queued apply check, found no behind cell, and every `shipmate / apply / <env>
   / <stack>` check on the PR head is already complete (an apply's refresh ran before that
   write);
-- an apply's refresh, by the apply run's `summary` job (§Comment-ops, "The
-  aggregate gate"), once every `shipmate / apply / <env> / <stack>` check on the
+- an apply's refresh, by the apply run's `summary` job, once every `shipmate / apply / <env> / <stack>` check on the
   PR head is complete — a targeted `shipmate apply <env>` of only
   some environments leaves the gate pending.
 
@@ -509,7 +508,7 @@ completes stays `in_progress` until the next dispatched plan run of the same
 head, as above. A `shipmate / plan / progress` that starts after its attempt's
 `shipmate / plan / summary` ended creates no check and says so in a notice. One
 that sees its `shipmate / plan / summary` ended after it creates the check
-completes it, unless the check is already completed: `failure`
+completes it, unless the check is already completed. It writes `failure`
 with `shipmate / plan / gate-hold`'s summary when `shipmate / plan / summary`
 failed or was cancelled, else `neutral` with the summary `The plan run ended
 before this check was created; its run page has the result.`
