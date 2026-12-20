@@ -49,8 +49,8 @@ PINNED = {
         "CONTRACT.md",
         (
             "When a base change arrives with no `edited` run, the hold stays until a push or "
-            '`shipmate plan` re-plans the pull request; a failed read warns ("could not read the '
-            'head of pull request #<n> (<why>); this run goes on for <sha>") and the run goes on.'
+            "`shipmate plan` re-plans the pull request; a failed read warns (`could not read the "
+            "head of pull request #<n> (<why>); this run goes on for <sha>`) and the run goes on."
         ),
     ),
     (

@@ -1035,31 +1035,31 @@ or an apply cell
 fails with `` apply aborted for `<env>` / `<stack>`: pull request #<pr> no
 longer holds its cell lock (<why>) ``.
 
-Pull request #<n> applied that cell first and holds its cell lock until it
+Pull request `#<n>` applied that cell first and holds its cell lock until it
 merges or closes ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks). This is not
 an OpenTofu state lock, and `shipmate unlock <env>` does not release it. In
 the comment form, the cell stays pending, the cells that run after it wait, and
-the rest of the run applied. In the lock step form, #<n> took the cell between
+the rest of the run applied. In the lock step form, `#<n>` took the cell between
 this run's `detect` and its lock step, so the whole run refused and applied
 nothing.
 
-- Wait for #<n> to merge or close, then re-plan (comment `shipmate plan` or
-  push) and apply: #<n>'s apply may have changed what your plan was made
+- Wait for `#<n>` to merge or close, then re-plan (comment `shipmate plan` or
+  push) and apply: `#<n>`'s apply may have changed what your plan was made
   against.
-- When #<n> has already merged or closed and kept the lock (§A cell stays
-  locked after its pull request closed), wait for #<n>'s apply and auto runs
+- When `#<n>` has already merged or closed and kept the lock (§A cell stays
+  locked after its pull request closed), wait for `#<n>`'s apply and auto runs
   to end, then comment `shipmate unlock <env> --evict` on this pull request,
   with write access. It
   releases the locks other pull requests hold on the cells in `<env>` whose
   apply check is still pending on this pull request's head, and comments on
-  #<n> naming who released them. #<n>'s next apply locks again only the cells
-  still pending on #<n>; a cell #<n> already applied is not locked again.
-  Evicting an open #<n> works the same way, but applying this pull request
-  afterwards may overwrite what #<n> applied. When #<n> is stacked on this pull
+  `#<n>` naming who released them. `#<n>`'s next apply locks again only the cells
+  still pending on `#<n>`; a cell `#<n>` already applied is not locked again.
+  Evicting an open `#<n>` works the same way, but applying this pull request
+  afterwards may overwrite what `#<n>` applied. When `#<n>` is stacked on this pull
   request, eviction refuses (§`shipmate unlock <env> --evict` is refused: `#<h>
-  is stacked on this pull request`), and when #<n>'s walk ran out of pages it
+  is stacked on this pull request`), and when `#<n>`'s walk ran out of pages it
   refuses too (§`shipmate unlock <env> --evict` is refused: `its chain of base
-  branches needs more than 20 pages of pull requests`); while a run of #<n> may
+  branches needs more than 20 pages of pull requests`); while a run of `#<n>` may
   still apply, it fails (§`shipmate unlock <env> --evict` failed: `a holder's
   run may still apply`).
 - After the lock step form, comment `shipmate apply` again: the new run leaves
@@ -1152,8 +1152,8 @@ cause: a failed read, a count it is still short of, more than 50 pages, a
 repeated row, or a row with no id), or `the check-run listing on <sha> holds a row that is not the
 shipmate App's or has no valid id, name, status or conclusion`.
 A `SHIPMATE_APP_ID` that is not a decimal id refuses the same way before any
-read, with `SHIPMATE_APP_ID must be the shipmate App's decimal id (got:
-<value>); see docs/github-app.md`.
+read, with `SHIPMATE_APP_ID must be the shipmate App's decimal id
+(got: <value>); see docs/github-app.md`.
 
 The merged pull request still holds those locks, and other pull requests' applies
 leave the cells pending. For a failed read or a count still short, re-run the
@@ -1173,10 +1173,10 @@ permission changes.
 
 ### A cell stays locked after its pull request closed
 
-Another pull request's apply still reports ``🔒 locked by #<n>`` after #<n>
+Another pull request's apply still reports ``🔒 locked by #<n>`` after `#<n>`
 merged or closed.
 
-- **The `shipmate / release` job failed.** Open the closing run of #<n>'s
+- **The `shipmate / release` job failed.** Open the closing run of `#<n>`'s
   `shipmate.yml` (`shipmate · closed pr=<n> ref= comment=`) and re-run it. A
   release whose App check listing of the merged head is refused (`the check-run listing on <sha> is incomplete`, or
   `... holds a row that is not the shipmate App's or has no valid id, name, status or
@@ -1185,23 +1185,23 @@ merged or closed.
   every re-run: release the locks with `--evict` as in [The post-merge run's `summary`
   failed releasing cell locks](#the-post-merge-runs-summary-failed-releasing-cell-locks).
   A job stopped at its timeout is §A lock job timed out.
-- **#<n>'s close started no run.** The file's `pull_request_target` types lack
+- **`#<n>`'s close started no run.** The file's `pull_request_target` types lack
   `closed`; `shipmate doctor` warns that the `pull_request_target` types are not the
   published ones. A merge
   is still released by the post-merge run's `summary` when that run mapped the
   merge to its pull request: it tries to release every lock but those of cells whose apply
   check is still pending on the head. A close without merge is not released.
-- **#<n> merged and the cell's apply check is still pending on its head.** The
+- **`#<n>` merged and the cell's apply check is still pending on its head.** The
   lock stays: the post-merge run applies nothing. Release it through
   [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge),
   or by that section's by-hand path when the new plan finds no change for the
   cell. A merge into a branch no post-merge run runs on leaves the check
   pending, and the lock with it.
-- **#<n> was closed without merging, then reopened, and the lock is newer than
-  the close.** The release keeps a lock taken after the close while #<n> is
+- **`#<n>` was closed without merging, then reopened, and the lock is newer than
+  the close.** The release keeps a lock taken after the close while `#<n>` is
   open again. An apply that took the lock after the close refuses and deletes
   it itself; one that remains is evicted with `shipmate unlock <env> --evict`.
-- **On a public repository, GitHub blocked the closing run of #<n>, closed
+- **On a public repository, GitHub blocked the closing run of `#<n>`, closed
   without merging.** Its `shipmate.yml` run ended `startup_failure` with no job,
   because no repository Actions event policy allows `pull_request_target`
   (§A public repository's pull request gets no plan, comment or gate status). A
@@ -1219,7 +1219,7 @@ merged or closed.
 For the second and third causes, re-pin the fence
 (`python <engine>/scripts/repin <consumer> <tag> --write-fence`) where it
 differs. In every case, `shipmate unlock <env> --evict` from a pull request that
-changes the cell and still has to apply it releases the lock once #<n>'s runs
+changes the cell and still has to apply it releases the lock once `#<n>`'s runs
 have ended.
 
 ### `gh did not answer within <n> s`
@@ -1300,33 +1300,33 @@ of their own, only each call's timeout.
 
 The reply reads ``🔴 refused: no cell lock in `<env>` was released.``, with the
 refusal fenced, one sentence pair per stacked holder, lowest first: `` #<h> is
-stacked on this pull request through #<b>, #<c> and holds <n> of its cell(s) in
-<env>; applying this pull request after evicting it would overwrite what it
+stacked on this pull request through #<b>, #<c> and holds <n> of its cell(s)
+in <env>; applying this pull request after evicting it would overwrite what it
 applied. Retarget #<h> to <default branch> and merge it first, or close it,
 which releases its locks. `` The chain names the pull requests between the two,
 from this pull request outward; a holder based on this pull request's head
 branch has none.
 
-- Cause: #<h> is open, a chain of open or merged pull requests leads from its
+- Cause: `#<h>` is open, a chain of open or merged pull requests leads from its
   base branch to this pull request's head branch (its base branch is that head
   branch when no chain is named), and it holds the lock on a cell whose apply
   check is still pending on this pull request's head. Its change is built on
   this branch, so applying this pull request's plan after evicting it would
-  overwrite whatever #<h> applied there. An old merged pull request from a
+  overwrite whatever `#<h>` applied there. An old merged pull request from a
   branch in the chain into this pull request's head branch, such as a sync
   merge, also counts as a link.
 - Effect: Nothing is released, no holder is told, and the comment-handling run
   fails. The other holders' locks in `<env>` stay too: the whole command
   refuses.
-- Remedy: Retarget #<h> to the default branch, apply it and merge it first,
+- Remedy: Retarget `#<h>` to the default branch, apply it and merge it first,
   so its post-merge run releases its locks, or close it, so its
-  `release` job deletes them. #<h> carries the commits of its chain, so the
+  `release` job deletes them. `#<h>` carries the commits of its chain, so the
   pull requests the chain names need no retarget of their own. Then re-plan
   this pull request and apply it. Commenting the command again refuses the same
-  way while #<h> stays stacked. The plan comment shows this in advance: it
+  way while `#<h>` stays stacked. The plan comment shows this in advance: it
   marks the cell `🔒 locked by #<h>, stacked on this pull request`, its line
-  for #<h> under the verdict names the chain, and it offers no `shipmate unlock
-  <env> --evict` for that environment.
+  for `#<h>` under the verdict names the chain, and it offers no `shipmate
+  unlock <env> --evict` for that environment.
 
 ### `shipmate unlock <env> --evict` is refused: `its chain of base branches needs more than 20 pages of pull requests`
 
@@ -1337,7 +1337,7 @@ the same way: retarget #<h> to <default branch>, or wait until it merges or
 closes, after which the eviction is not blocked by it. `` fenced, one per such holder, after any
 stacked holder's sentence pair.
 
-- Cause: Walking #<h>'s base branches toward this pull request's head branch
+- Cause: Walking `#<h>`'s base branches toward this pull request's head branch
   needs more than 20 pages of pull request listings: a very long chain, or
   branches with many pull requests.
 - Effect: Nothing is released and no holder is told. The plan comment shows
@@ -1345,7 +1345,7 @@ stacked holder's sentence pair.
   request (<reason>); the eviction is blocked by #<h>` and offers no `shipmate
   unlock <env> --evict` for that environment. The same refusal also names any
   holder whose read failed.
-- Remedy: Retarget #<h> to the default branch, or wait until it merges or
+- Remedy: Retarget `#<h>` to the default branch, or wait until it merges or
   closes, after which the eviction is not blocked by it. Then comment the
   command again. A branch on
   the path whose pull request history alone needs more than 20 pages is an
@@ -1358,9 +1358,9 @@ The reply reads ``🔴 failed: could not evict the cell locks in `<env>`. This
 run's log has the error; comment again.``, with `` could not tell whether #<h>
 is stacked on this pull request: <cause> `` fenced, one per such holder.
 
-- Cause: The read of #<h>'s pull request, or of a pull request listing its
+- Cause: The read of `#<h>`'s pull request, or of a pull request listing its
   walk needs, failed after its retries or answered malformed, so the command
-  cannot tell whether evicting #<h> would overwrite a pull request stacked on
+  cannot tell whether evicting `#<h>` would overwrite a pull request stacked on
   this one. `<cause>` names the failure.
 - Effect: Nothing is released and no holder is told.
 - Remedy: Comment `shipmate unlock <env> --evict` again.
@@ -1383,9 +1383,9 @@ fit, then `and <n> more line(s); the run log names every one`; the run log has
 every cause.
 
 - Cause: A run of the repository's `shipmate.yml` that the check counts as a
-  holder's has not ended: an `apply` or `auto` run of #<h>, by anyone and
+  holder's has not ended: an `apply` or `auto` run of `#<h>`, by anyone and
   in any environment (a run title names no environment), a `workflow_dispatch`
-  run whose title is not a shipmate run title, which could be #<h>'s. Evicting under a live `apply` or `auto` run would let that
+  run whose title is not a shipmate run title, which could be `#<h>`'s. Evicting under a live `apply` or `auto` run would let that
   run apply, or save state, over this pull request's plan.
   A `could not` line means a read the check needs
   failed or answered malformed, or a listing ran past ten pages.
@@ -1417,8 +1417,8 @@ reads `<owner>/<repo>#<n>`.
   other than, what the branch holds, so the run maps none of them.
 - Effect: The run reads `<sha>` as a push to `<branch>`: it maps no pull
   request, reads no apply check, releases no cell lock and replies nowhere. A
-  push that changed a managed stack refuses with ``post-merge refused: push
-  <sha> changed <stack> / <env>, ..., and no pull request that merged it was
+  push that changed a managed stack refuses with ``post-merge refused:
+  push <sha> changed <stack> / <env>, ..., and no pull request that merged it was
   found (the warning above names the lookup). Re-run this post-merge run to
   retry the lookup; if it again finds none, nothing was planned or applied for
   this push: open a pull request that changes these stacks.``;
@@ -1455,8 +1455,8 @@ comment shipmate unlock <env> --evict on it for each environment, then apply it
 The post-merge run's `detect` job refuses with `` could not read which pull
 request merged <sha>: <cause>; the post-merge run reads no apply check. Re-run
 the post-merge run; a transient read succeeds `` or, for an association entry,
-an object, with no base repository, `` could not read which pull request merged
-<sha>: commits/<sha>/pulls lists #<n> with no base repository; the post-merge
+an object, with no base repository, `` could not read which pull request
+merged <sha>: commits/<sha>/pulls lists #<n> with no base repository; the post-merge
 run reads no apply check. A re-run reads the same listing unless GitHub changes
 it: open a new pull request that changes the stacks <sha> changed and apply it
 before merging it ``.
@@ -2010,9 +2010,9 @@ The install needs a Debian or Ubuntu runner with passwordless `sudo`. Fix:
 The `Resolve versions` step in `actions/setup` fails with one of these, naming the
 engine's `VERSIONS` path:
 
-- "<path> does not exist: it carries the terramate and tofu versions this release pins."
-- "<path> holds no <key>= line; restore it."
-- "<path> line <key>=<value> is malformed; a version is written X.Y.Z."
+- `<path> does not exist: it carries the terramate and tofu versions this release pins.`
+- `<path> holds no <key>= line; restore it.`
+- `<path> line <key>=<value> is malformed; a version is written X.Y.Z.`
 
 The file is the engine's, not the repository's, so this happens only on an engine
 commit that broke it. Pin a released engine commit. The step's `tools` refusals are
@@ -2023,10 +2023,10 @@ Only a detect job reads `VERSIONS` and the table: it calls `setup` with
 that output as `versions` and installs it. The step refuses its inputs before
 any download with one of these:
 
-- "setup was given both resolve: "true" and versions; …"
-- "setup was given neither resolve: "true" nor versions. …": a cell's detect
+- `setup was given both resolve: "true" and versions; …`
+- `setup was given neither resolve: "true" nor versions. …`: a cell's detect
   job wrote no `tools` output.
-- "setup's versions input is <value>; it must be the detect job's tools output, a JSON object of terramate and tofu to X.Y.Z versions."
+- `setup's versions input is <value>; it must be the detect job's tools output, a JSON object of terramate and tofu to X.Y.Z versions.`
 
 Each is an engine wiring fault. Pin a released engine commit.
 
@@ -2036,7 +2036,7 @@ The `Verify Terramate checksums` or `Verify OpenTofu checksums` step in
 `actions/setup` failed, before anything was installed. Each verifies the
 release's checksum file against a signer key committed in the engine
 ([`../CONTRACT.md`](../CONTRACT.md) §Runner prerequisites). Every annotation
-starts "Terramate <version>: " or "OpenTofu <version>: " and ends with the cause.
+starts `Terramate <version>: ` or `OpenTofu <version>: ` and ends with the cause.
 `<base>` is the release's download URL, `<sums>` OpenTofu's `tofu_<version>_SHA256SUMS`,
 and `<answering-url>` the URL that answered after redirects, its query removed.
 The verify and install steps also write the annotation, its lines joined into
@@ -2047,17 +2047,17 @@ job's log.
 
 | Annotation ends with | Cause and remedy |
 |---|---|
-| "<tool> is not installed on the runner." | The runner lacks `curl`, `openssl`, `base64` or `sha256sum`, which every verify and install step checks, or `gpg` or `gpgconf`, which the OpenTofu step also checks. Install it on the runner image. |
+| `<tool> is not installed on the runner.` | The runner lacks `curl`, `openssl`, `base64` or `sha256sum`, which every verify and install step checks, or `gpg` or `gpgconf`, which the OpenTofu step also checks. Install it on the runner image. |
 | "curl exited 2 on an option it does not know; shipmate needs curl 7.71 or later (CONTRACT.md §Runner prerequisites)." | The runner's curl is older than 7.71 and rejects `--retry-all-errors`. A re-run cannot help: upgrade curl on the runner image. |
-| "<base>/<file> answered HTTP <code> from <answering-url> (curl exit <rc>)." | `404`: no release of that version exists; check `tools` in `.github/shipmate-config.yml` on the default branch. Plan `detect` refuses such a version in the pull request that sets it, so here that pull request merged despite the refusal, or upstream removed the release. For Terramate, every job fails, the plan of the pull request that fixes `tools` included, so that pull request cannot pass the gate either: disable the gate rule until it merges, or merge it through a bypass actor. For OpenTofu, only the cells and a post-merge run's `warm` job fail, because `detect` installs no OpenTofu: a pull request that plans cells fails, and the pull request that fixes `tools` and changes no stack passes. `warm` runs on every post-merge run whose `detect` passes (a refused `detect` runs no `warm`): one leg per distinct lock naming a provider that a managed stack (an `env/*` tag, no `shipmate/local`) commits, else one tools-only leg; a `no provider cache warm-up` warning in `detect` means the list of locks fell back to that tools-only leg. The post-merge run waits for it, but no job, the gate, the cells or the lock release read it, and its failure shows on that job only. Any other `<code>` is the failed download's own status, `000` meaning no response arrived: re-run the failed job. |
-| "<base>/checksums.txt.sig is not base64." | The signature download is not a signature, such as an HTML page a proxy or rate limit served with HTTP 200. Re-run the failed job. |
-| "the signature on checksums.txt did not verify against the committed Terramate key (openssl exit <rc>)." | The checksum file is not the one Terramate signed, or a key other than the committed one signed it. |
+| `<base>/<file> answered HTTP <code> from <answering-url> (curl exit <rc>).` | `404`: no release of that version exists; check `tools` in `.github/shipmate-config.yml` on the default branch. Plan `detect` refuses such a version in the pull request that sets it, so here that pull request merged despite the refusal, or upstream removed the release. For Terramate, every job fails, the plan of the pull request that fixes `tools` included, so that pull request cannot pass the gate either: disable the gate rule until it merges, or merge it through a bypass actor. For OpenTofu, only the cells and a post-merge run's `warm` job fail, because `detect` installs no OpenTofu: a pull request that plans cells fails, and the pull request that fixes `tools` and changes no stack passes. `warm` runs on every post-merge run whose `detect` passes (a refused `detect` runs no `warm`): one leg per distinct lock naming a provider that a managed stack (an `env/*` tag, no `shipmate/local`) commits, else one tools-only leg; a `no provider cache warm-up` warning in `detect` means the list of locks fell back to that tools-only leg. The post-merge run waits for it, but no job, the gate, the cells or the lock release read it, and its failure shows on that job only. Any other `<code>` is the failed download's own status, `000` meaning no response arrived: re-run the failed job. |
+| `<base>/checksums.txt.sig is not base64.` | The signature download is not a signature, such as an HTML page a proxy or rate limit served with HTTP 200. Re-run the failed job. |
+| `the signature on checksums.txt did not verify against the committed Terramate key (openssl exit <rc>).` | The checksum file is not the one Terramate signed, or a key other than the committed one signed it. |
 | "mktemp could not create a gpg keyring directory." | The runner could not create a temporary directory. Re-run the failed job. |
 | "gpg could not import the committed OpenTofu key." | `keys/opentofu.asc` in the pinned engine commit is not a key `gpg` reads. Pin a released engine commit. |
-| "the signature on <sums> did not verify against the committed OpenTofu key (gpg exit <rc>)." | The checksum file is not the one OpenTofu signed, the signature download is not a signature, or a key other than the committed one signed it. The step log carries `gpg`'s own reason. |
-| "<sums> is signed by <fingerprint>, not the OpenTofu signer E3E6E43D84CB852EADB0051D0C0AF313E5FD9F80." | The signature verified, but its primary key fingerprint is not the pinned one (`no key` when `gpg` reported none). Only the committed key is imported, so `keys/opentofu.asc` in the pinned engine commit holds another key. Pin a released engine commit. |
-| "checksums.txt has no line for <asset>." or "<sums> has no line for <asset>." | The signed file lists no Linux `x86_64`/`amd64` or `arm64` asset for that release. Choose another version. |
-| "a command exited <rc> under "<title>"; the step log names it." | A command the step runs failed without a cause of its own, such as `mkdir` or `rm` on a full or read-only disk. The step log shows the command's error. Re-run the failed job. |
+| `the signature on <sums> did not verify against the committed OpenTofu key (gpg exit <rc>).` | The checksum file is not the one OpenTofu signed, the signature download is not a signature, or a key other than the committed one signed it. The step log carries `gpg`'s own reason. |
+| `<sums> is signed by <fingerprint>, not the OpenTofu signer E3E6E43D84CB852EADB0051D0C0AF313E5FD9F80.` | The signature verified, but its primary key fingerprint is not the pinned one (`no key` when `gpg` reported none). Only the committed key is imported, so `keys/opentofu.asc` in the pinned engine commit holds another key. Pin a released engine commit. |
+| `checksums.txt has no line for <asset>.` or `<sums> has no line for <asset>.` | The signed file lists no Linux `x86_64`/`amd64` or `arm64` asset for that release. Choose another version. |
+| `a command exited <rc> under "<title>"; the step log names it.` | A command the step runs failed without a cause of its own, such as `mkdir` or `rm` on a full or read-only disk. The step log shows the command's error. Re-run the failed job. |
 
 A signature that does not verify on a genuine release, every time, means upstream
 changed its signer. Every install of a release the new key signs fails until an
@@ -2082,18 +2082,18 @@ its environments, `needs` and identities, is not checked before merge: plan
 
 | Annotation continues with | Cause and remedy |
 |---|---|
-| a `tools` refusal, such as "tools.<tool> is …, below <floor>, …" | The head's `tools` is invalid; the table under §`.github/shipmate-config.yml` is rejected gives each one's remedy. Nothing was downloaded. |
+| a `tools` refusal, such as `tools.<tool> is …, below <floor>, …` | The head's `tools` is invalid; the table under §`.github/shipmate-config.yml` is rejected gives each one's remedy. Nothing was downloaded. |
 | "the path is a directory, or it or a parent directory is a symlink. Make it a regular file in the checkout, or remove it." | The head has a directory at that path, or the path resolves through a symlink, at the file or at `.github`. A symlink refuses even when it points at a file, so the read never leaves the checkout. A head with no file resolves to the pins. |
-| "could not be read: <error>" | The file exists but the runner could not read it, or it is not UTF-8. `<error>` is the system's or the decoder's message. |
-| "is not valid YAML: <problem> (line <L>, column <C>)" or "must hold a mapping at the top level, got <type>" | The head's file does not parse. |
+| `could not be read: <error>` | The file exists but the runner could not read it, or it is not UTF-8. `<error>` is the system's or the decoder's message. |
+| `is not valid YAML: <problem> (line <L>, column <C>)` or `must hold a mapping at the top level, got <type>` | The head's file does not parse. |
 | any other refusal of the file, such as "layout must be a string, got list." | The head's file fails a check `setup` applies to the default branch's copy before reading its `tools`; the table under §`.github/shipmate-config.yml` is rejected gives each one's remedy. |
-| "Terramate <version>: " or "OpenTofu <version>: " then a reason from §`Terramate checksum verification failed` or `OpenTofu checksum verification failed` | The head's version's release did not verify. A 404 ends "no <tool> <version> release publishes <file>; set tools.<key> to a released version.": that version was never released. |
+| `Terramate <version>: ` or `OpenTofu <version>: ` then a reason from §`Terramate checksum verification failed` or `OpenTofu checksum verification failed` | The head's version's release did not verify. A 404 ends `no <tool> <version> release publishes <file>; set tools.<key> to a released version.`: that version was never released. |
 
 A failure inside one tool's turn of `Verify changed tools` carries the head
-prefix and that tool's label, such as "OpenTofu <version>: gpg is not installed
-on the runner.", and the row above applies. A command that fails before the turn
-has read its version gives "OpenTofu: " or "Terramate: " with no version, then
-"a command exited <rc> under "<title>"; the step log names it.".
+prefix and that tool's label, such as `OpenTofu <version>: gpg is not installed
+on the runner.`, and the row above applies. A command that fails before the turn
+has read its version gives `OpenTofu: ` or `Terramate: ` with no version, then
+`a command exited <rc> under "<title>"; the step log names it.`.
 
 These carry no head prefix and are engine wiring or runner faults:
 
@@ -2112,24 +2112,24 @@ These carry no head prefix and are engine wiring or runner faults:
 ### `Terramate install failed` or `OpenTofu install failed`
 
 The `Install Terramate` or `Install OpenTofu` step in `actions/setup` failed.
-Every annotation starts "Terramate <version> did not install:" or "OpenTofu
-<version> did not install:" and ends with the cause. `<sums>` is the signed
+Every annotation starts `Terramate <version> did not install:` or
+`OpenTofu <version> did not install:` and ends with the cause. `<sums>` is the signed
 checksum file: Terramate's `checksums.txt`, OpenTofu's `tofu_<version>_SHA256SUMS`,
 and `<answering-url>` the URL that answered after redirects, its query removed.
 The step also writes the annotation as `setup`'s `refusal` output.
 
 | Annotation ends with | Cause and remedy |
 |---|---|
-| "<tool> is not installed on the runner.", "curl exited 2 on an option it does not know; …" or "a command exited <rc> under "<title>"; the step log names it." | As in §`Terramate checksum verification failed` or `OpenTofu checksum verification failed`. |
-| "the signed <sums> yields no sha256 for <asset>; shipmate installs on Linux x86_64 and arm64." | The runner's OS or architecture has no digest in the signed file, so nothing was downloaded. Run the job on a Linux `x86_64` or `arm64` runner. |
-| "<url> answered HTTP 404 from <answering-url> (curl exit <rc>); check the signed <sums> and the runner's OS and architecture." | No release asset exists for that version, OS and architecture. A re-run cannot help. |
-| "<url> answered HTTP <code> from <answering-url> (curl exit <rc>); re-run the failed job." | The download failed. `<code>` is the failed download's own status; `000` means no response arrived. Re-run the failed job. |
-| "sha256sum printed no digest for <archive>." | `sha256sum` could not read the archive the step just downloaded (a disk or permission fault on the runner). A restored archive it cannot read is downloaded again instead (§`Tool cache entry failed verification`). Re-run the job. |
-| "<url> has sha256 <got>, not the <want> the signed <sums> names; the release asset differs from the signed one." | The downloaded archive is not the one upstream signed. A re-run downloads the same asset: report it, and do not install it by hand. |
-| "tar could not extract terramate from <url>." or "python3 could not extract OpenTofu from <url>." | The downloaded archive did not unpack. |
+| `<tool> is not installed on the runner.`, `curl exited 2 on an option it does not know; …` or `a command exited <rc> under "<title>"; the step log names it.` | As in §`Terramate checksum verification failed` or `OpenTofu checksum verification failed`. |
+| `the signed <sums> yields no sha256 for <asset>; shipmate installs on Linux x86_64 and arm64.` | The runner's OS or architecture has no digest in the signed file, so nothing was downloaded. Run the job on a Linux `x86_64` or `arm64` runner. |
+| `<url> answered HTTP 404 from <answering-url> (curl exit <rc>); check the signed <sums> and the runner's OS and architecture.` | No release asset exists for that version, OS and architecture. A re-run cannot help. |
+| `<url> answered HTTP <code> from <answering-url> (curl exit <rc>); re-run the failed job.` | The download failed. `<code>` is the failed download's own status; `000` means no response arrived. Re-run the failed job. |
+| `sha256sum printed no digest for <archive>.` | `sha256sum` could not read the archive the step just downloaded (a disk or permission fault on the runner). A restored archive it cannot read is downloaded again instead (§`Tool cache entry failed verification`). Re-run the job. |
+| `<url> has sha256 <got>, not the <want> the signed <sums> names; the release asset differs from the signed one.` | The downloaded archive is not the one upstream signed. A re-run downloads the same asset: report it, and do not install it by hand. |
+| `tar could not extract terramate from <url>.` or `python3 could not extract OpenTofu from <url>.` | The downloaded archive did not unpack. |
 | "could not make the OpenTofu binary executable." | `chmod` failed on the unpacked binary under `RUNNER_TEMP`. |
-| "the binary from <url> failed to run terramate --version." or "the OpenTofu binary from <url> failed its version check." | The unpacked binary did not run. |
-| "<url> delivered version <got>; check the signed checksums.txt and the release asset." or "<url> delivered <got>; check the signed <sums> and the release asset." | The binary reports another version than the one requested. |
+| `the binary from <url> failed to run terramate --version.` or `the OpenTofu binary from <url> failed its version check.` | The unpacked binary did not run. |
+| `<url> delivered version <got>; check the signed checksums.txt and the release asset.` or `<url> delivered <got>; check the signed <sums> and the release asset.` | The binary reports another version than the one requested. |
 
 Setup downloads six files with curl, three per tool: the checksum file, its
 signature and the archive, each only when the tool cache did not supply it.
@@ -2154,8 +2154,8 @@ in an `Install Terramate` or `Install OpenTofu` step. The step deletes its
 files, downloads them again and verifies them; the job goes on when that fresh
 copy passes, and fails with the step's own annotation when it does not. The warning
 gives the reason the restored files failed, then `Downloading <files> again.
-Every job repeats this download until the entry is deleted: gh cache delete
-<key> --repo <owner>/<repo>`, where `<files>` names the checksum file and its
+Every job repeats this download until the entry is deleted: gh cache
+delete <key> --repo <owner>/<repo>`, where `<files>` names the checksum file and its
 signature, or the archive. A restored release directory that is a symlink or not
 a directory is removed before the step reads it, so its files download again and
 the warning names the first of them. The entry is corrupt, stale or was altered
@@ -2199,8 +2199,8 @@ safeguards, "Lock files and the provider cache").
 
 1. Read why the save stored nothing in the leg's `Save provider cache` step
    log.
-2. Check whether the entry exists now: `gh cache list --key <key> --repo
-   <owner>/<repo>`. A lookup can miss an entry saved moments before; if it is
+2. Check whether the entry exists now: `gh cache list --key <key>
+   --repo <owner>/<repo>`. A lookup can miss an entry saved moments before; if it is
    listed, nothing more is needed.
 3. Otherwise re-run the `warm` leg, or wait for the next post-merge run, whose
    `warm` saves the entry.
@@ -2209,8 +2209,8 @@ safeguards, "Lock files and the provider cache").
 
 The held plan comment reads one of these, and the gate's description its first
 140 characters. When the merge of the base into the branch also conflicts, the
-held comment adds `⏪ the branch conflicts with <base> (update the branch from
-<base>)` under it; update the branch from the base too.
+held comment adds `⏪ the branch conflicts with <base> (update the branch
+from <base>)` under it; update the branch from the base too.
 
 ```text
 detect failed: 2 file(s) not formatted; run terramate fmt and commit the result: stacks/app/globals.tm.hcl, stacks/dns/globals.tm.hcl
@@ -2301,8 +2301,8 @@ run, even when no cell is pending (`CONTRACT.md` §Comment-ops, "The aggregate
 gate").
 
 **The gate is deliberately held.** A gate whose state is `failure` with a
-description telling you what to do, or `pending` reading "Plan run <id> holds
-this while it publishes; ...", is not "no changes"; it is a hold.
+description telling you what to do, or `pending` reading `Plan run <id> holds
+this while it publishes; ...`, is not "no changes"; it is a hold.
 `gate-state` compares the cells `detect` planned against the cell summaries the
 trusted summary job actually read, and the job writes a hold when they disagree in
 either direction, when the plan job failed or was skipped with cells planned,
@@ -2310,23 +2310,23 @@ when `detect` did not succeed, or when the planned count was not reported at
 all. A run whose cell count is zero for any of those reasons must not claim
 nothing changed: nothing applies after a merge, so a green gate over cells
 nobody accounted for merges reviewed stacks that then never apply. The summary job also holds the gate `pending` while it publishes
-the apply checks, reading "Plan run <id> holds this while it publishes; if that
-run has ended, re-plan (comment shipmate plan or push)". When the run ends
-before its final gate write, that hold turns `failure`: "its plan job was
-cancelled before it published" for a cancelled plan job, and "its plan summary
-failed before it published" from `gate-hold` for a failed summary job. It
+the apply checks, reading `Plan run <id> holds this while it publishes; if that
+run has ended, re-plan (comment shipmate plan or push)`. When the run ends
+before its final gate write, that hold turns `failure`: `its plan job was
+cancelled before it published` for a cancelled plan job, and `its plan summary
+failed before it published` from `gate-hold` for a failed summary job. It
 stays `pending` when the plan run was cancelled, when the pull request moved
 past the head at the plan comment step, or when the write that ends it fails;
 no apply greens it. A plan
 comment that could not be listed or written, or whose pull request head could
-not be read just before the write ("could not read the head of pull request
-#<n>, so no plan comment was written"), fails the summary job
+not be read just before the write (`could not read the head of pull request
+#<n>, so no plan comment was written`), fails the summary job
 before that write too, and before any apply check is published; the error is
 in the job's annotation for a failed write and in the step log for a failed
 listing or head read. A held run's comment write, which only explains the red
 gate, warns on those failures instead, and the gate is still written. The
-hold step's own head read, before the publish hold, only warns ("could not read
-the head of pull request #<n> (<why>); this run publishes on <sha>"), and the
+hold step's own head read, before the publish hold, only warns (`could not read
+the head of pull request #<n> (<why>); this run publishes on <sha>`), and the
 run publishes as if the head had not moved. What a summary job that fails part
 way leaves on the comment is in
 [`CONTRACT.md`](../CONTRACT.md) §Plan comment. The
@@ -2335,19 +2335,19 @@ shipmate App's bot user their creators are compared with (§`could not read the
 shipmate App's bot user <slug>[bot]: <cause>`) or the apply checks, or cannot
 build the checks to publish (a cell summary missing a key),
 whether or not it downloaded a cell summary: a failed download leaves none over
-planned cells. That hold reads "re-plan this pull request (comment shipmate plan
-or push): its plan run ended before writing a final gate". Its apply-check
+planned cells. That hold reads `re-plan this pull request (comment shipmate plan
+or push): its plan run ended before writing a final gate`. Its apply-check
 publish and its final write each refuse, writing nothing and keeping the gate
 as it stands, when a newer plan run of the same head holds the gate by then. A plan run whose `summary` job ended
 `cancelled` and the run was not cancelled, for example at a full gate-writer
 queue for the head (`CONTRACT.md` §Comment-ops, "The aggregate gate"), holds
-the gate from its `gate-hold` job, reading "its plan summary was cancelled
-before it published". That hold can land after another run's summary greened the head,
+the gate from its `gate-hold` job, reading `its plan summary was cancelled
+before it published`. That hold can land after another run's summary greened the head,
 closing a gate over work already applied. Every one of these holds clears the
 same way: comment `shipmate plan` or push.
 A run held for its `detect`, its plan job or its cell count also publishes no apply check.
 Checks an earlier plan run of the same head published stay; on a head with none,
-a `shipmate apply` replies "no reviewed plan for the current PR head".
+a `shipmate apply` replies `no reviewed plan for the current PR head`.
 
 A re-run of a plan run ("Re-run failed jobs" or a full re-run) re-enters the
 `plan-<pr>` concurrency group and waits for the run in flight. Only a
@@ -2388,9 +2388,9 @@ bug report template
 Within a run, the steps that read the gate share one mint, so the first of them
 refuses, judges no gate status, and nothing greens the gate:
 
-- on a plan run, the publish hold step holds the gate ("re-plan this pull
+- on a plan run, the publish hold step holds the gate (`re-plan this pull
   request (comment shipmate plan or push): its plan run ended before writing a
-  final gate") and fails, and the later steps do not run;
+  final gate`) and fails, and the later steps do not run;
 - on an apply run, the gate refresh fails and leaves the gate as it was.
 
 ### `could not read the shipmate App's bot user <slug>[bot]: <cause>`
@@ -2402,9 +2402,9 @@ was not JSON. `its id is <value>` in place of the cause means GitHub answered
 without an integer id. The read can fail at any step that reads the gate; the
 step judged no gate status, and nothing greens the gate:
 
-- the plan run's publish hold step holds the gate ("re-plan this pull request
+- the plan run's publish hold step holds the gate (`re-plan this pull request
   (comment shipmate plan or push): its plan run ended before writing a final
-  gate") and fails;
+  gate`) and fails;
 - the plan run's apply-check publish publishes nothing and fails;
 - the plan run's final gate write writes nothing and fails; a draft run's gate
   read and the refresh after a `pending` write log this message as a warning
@@ -2757,8 +2757,8 @@ ready pull request ([`../CONTRACT.md`](../CONTRACT.md) §`apply_mode: auto`); a
 bare or targeted `shipmate apply` also applies it. Look in this order:
 
 1. The plan run's `summary` job, step `Decide whether to dispatch an auto
-   apply`. When it dispatches nothing it logs `no auto apply dispatched:
-   <reason>`: the run is not an autoplan (a `shipmate plan` run), neither a push
+   apply`. When it dispatches nothing it logs `no auto apply
+   dispatched: <reason>`: the run is not an autoplan (a `shipmate plan` run), neither a push
    nor the ready-for-review click started it (its event action is not `opened`,
    `synchronize` or `ready_for_review`: the pull request was reopened or
    retargeted), its push
@@ -2773,17 +2773,17 @@ bare or targeted `shipmate apply` also applies it. Look in this order:
    `defer-auto` job, step `Decide whether to dispatch an auto apply`: it
    dispatches, or logs `no auto apply dispatched: <reason>`, the clicker's
    access refusal included (`not authorized: ...`, entries below); that refusal
-   past a changed `auto` environment also replies ``auto apply not started:
-   <reason>``, the reason carrying its own remedy, or, when the clicker's
+   past a changed `auto` environment also replies ``auto apply not
+   started: <reason>``, the reason carrying its own remedy, or, when the clicker's
    permission could not be read, ``auto apply not started: what decides it for
    this ready-for-review run could not be read; comment `shipmate apply` ``. A
    provenance mismatch past a changed `auto` environment replies ``auto apply not
-   started: the autoplans of <head> resolve to plan run <id> authorized by run
-   <id>, not plan run <id> authorized by this run <id>; comment `shipmate apply` ``,
+   started: the autoplans of <head> resolve to plan run <id> authorized by
+   run <id>, not plan run <id> authorized by this run <id>; comment `shipmate apply` ``,
    unless a newer run that took over the decision authorizes, which decides
    itself unless its `defer` job later skips, is cancelled or fails (no reply then,
-   `CONTRACT.md` §`apply_mode: auto`); an empty listing replies ``auto apply not started: no autoplan run of
-   <head> is listed yet; comment `shipmate apply` ``. `defer-auto` is skipped
+   `CONTRACT.md` §`apply_mode: auto`); an empty listing replies ``auto apply not started: no autoplan run
+   of <head> is listed yet; comment `shipmate apply` ``. `defer-auto` is skipped
    when this run's plan published that no `auto` environment changed (its
    `shipmate / plan / summary` step `No auto environment changed` succeeded). A read that fails
    in its decision, or a failed `python-yaml` step, replies ``auto apply not
@@ -2804,13 +2804,13 @@ bare or targeted `shipmate apply` also applies it. Look in this order:
    another pull request, the plan comment says so under its verdict, on every
    attempt of that run:
    ``⚪ auto apply not started: <reason>; push a commit, or comment `shipmate apply`.``
-   The next step, `Dispatch an auto apply`, logs `dispatched an auto apply of
-   <envs> for PR #<n> (ref <sha>)`. Both steps are skipped when a newer plan
+   The next step, `Dispatch an auto apply`, logs `dispatched an auto apply
+   of <envs> for PR #<n> (ref <sha>)`. Both steps are skipped when a newer plan
    run of the head refused this one, or when the pull request moved past this
    run's head (the publish hold's or the plan comment step's read). A moved
    run's step `Check whether the live head needs a plan` then dispatches
-   `shipmate plan` for the live head, or logs why not (`pull request #<n> is
-   <state>; nothing dispatched`, `pull request #<n> moved to <sha>, a draft;
+   `shipmate plan` for the live head, or logs why not (`pull request #<n>
+   is <state>; nothing dispatched`, `pull request #<n> moved to <sha>, a draft;
    nothing dispatched`, `pull request #<n> moved from <sha> to <sha> while this
    run waited; nothing dispatched`, `pull request #<n> moved to <sha>, which
    has an autoplan run <id> in progress; nothing dispatched`, `pull request
@@ -2964,8 +2964,8 @@ request to apply it.``:
 - `the plan records of <cells> name other plan runs than <n>`: a cell's newest
   plan record names another plan run, so a newer plan of that cell exists, or
   names no plan run, so that cell's record was not written or holds no readable plan run.
-- ``plan run <n> is a `<event>` run, not an autoplan`` or `plan run <n> planned
-  <sha>, not the head <sha>`: the listing returned a run outside its own
+- ``plan run <n> is a `<event>` run, not an autoplan`` or `plan run <n>
+  planned <sha>, not the head <sha>`: the listing returned a run outside its own
   `event=` or `head_sha=` filter. Comment `shipmate apply`.
 
 ### `auto apply refused: shipmate plan run <m> of this pull request is <status> and newer than plan run <n>`
@@ -3189,8 +3189,8 @@ The result comment of a bare `shipmate apply` or an `auto` apply carries one of:
   applies it.
 - `⚪ <env>: skipped, waits on <pred> (<remedy>)`: a `needs` predecessor of
   `<env>` does not fully apply in this run, so `<env>`'s cells stay pending. The
-  remedy follows the predecessor's kind: `` apply it first with `shipmate apply
-  <pred>` `` for a `targeted` one, `it is held until the pull request is
+  remedy follows the predecessor's kind: `` apply it first with `shipmate
+  apply <pred>` `` for a `targeted` one, `it is held until the pull request is
   approved` for a held one, `` it is held until the pull request is approved,
   then comment `shipmate apply <pred>` `` for one both held and `targeted`, `a
   cell of it does not apply this run; see its line
@@ -3207,9 +3207,9 @@ predecessors have applied, comment `shipmate apply`, or push.
 ### `apply refused: <n> cell(s) behind <base>`
 
 The annotation, and the apply result comment's error fence, read ``apply
-refused: <n> cell(s) behind <base> (<stack> / <env>, ...); update the branch from
-<base> and push.``, and the comment carries ``⚪ not applied, behind <base>:
-<cells>. Update the branch from <base> and push.`` Nothing applied.
+refused: <n> cell(s) behind <base> (<stack> / <env>, ...); update the branch
+from <base> and push.``, and the comment carries ``⚪ not applied,
+behind <base>: <cells>. Update the branch from <base> and push.`` Nothing applied.
 
 A bare or targeted `shipmate apply` checks every cell it would apply: the merge
 of the base into the branch changes its stack, directly or through a module it
@@ -3287,8 +3287,8 @@ reason. On every form it refuses when:
 - `its plan records no base branch; push a commit to re-plan` or `planned
   against a base branch other than <base>; push a commit to re-plan`: §`apply
   refused: <stack> / <env>: planned against a base branch other than <base>`.
-- `the cell's newest apply check no longer records plan run <n> (it records
-  <what>)`: a newer plan republished the cell's check while the wave waited.
+- `the cell's newest apply check no longer records plan run <n> (it
+  records <what>)`: a newer plan republished the cell's check while the wave waited.
   The text ends with the remedy for what the record names:
   - `plan run <m>`, with a plan-text digest: review the plan of run `<m>`, then
     comment the same `shipmate apply` command.
@@ -3321,8 +3321,8 @@ An `auto` cell also refuses when:
   run <p> is not listed, and no autoplan run of the head is listed`), or `the
   plan records of <cells> name other plan runs than <p>`: a newer autoplan, or a
   newer plan of this cell, exists. Comment `shipmate apply`, or push.
-- ``plan run <p> is a `<event>` run, not an autoplan`` or `plan run <p> planned
-  <sha>, not the head <head>`: the Actions runs listing returned a run outside
+- ``plan run <p> is a `<event>` run, not an autoplan`` or `plan run <p>
+  planned <sha>, not the head <head>`: the Actions runs listing returned a run outside
   its own `event=` or `head_sha=` filter. Comment `shipmate apply`, or push.
 - `shipmate plan run <m> of this pull request is <status> and newer than plan
   run <n>, which this auto apply applies`: a `shipmate plan` of this pull request
@@ -3403,8 +3403,8 @@ into it refuses with `could not fetch the base tip <sha> (<why>). Update the
 branch from the base and push.`, and nothing applies. It also
 runs change detection on the merge of the base into the branch, to find the
 stacks the merge changes. When the merge conflicts or that detection fails, it
-refuses with `change detection on the merge of the base into the branch failed:
-<cause>. Update the branch from the base and push.`, and nothing applies;
+refuses with `change detection on the merge of the base into the branch
+failed: <cause>. Update the branch from the base and push.`, and nothing applies;
 `<cause>` is git's conflict lines, or the failed step's error. A conflict
 anywhere in the repository refuses, not only in a stack, and so does a file the
 base added under a directory the branch renamed: a base commit can land after
@@ -3441,8 +3441,8 @@ observed a run under the block with the policy in place.
 ### A cell is behind the base
 
 The plan comment reads ``⏪ <n> cell(s) are not planned: a plan of this branch
-would leave out changes from <base> that affect them. Update the branch from
-<base>.``, then one line per listed base commit, ``⏪ `<sha>` <subject> changed <cells>
+would leave out changes from <base> that affect them. Update the branch
+from <base>.``, then one line per listed base commit, ``⏪ `<sha>` <subject> changed <cells>
 since this branch left <base>.``, a ``⏪ Further base commits changed <cell>
 (<m>) ...`` line when a cell has more base commits than it lists, and
 ``⏪ Merging <base> into this branch marks <cells> as changed (base commits
@@ -3571,8 +3571,8 @@ and no later attempt succeeded, or it did not answer within its timeout and no
 run of this command is listed, or the listing that decides whether to retry it
 failed, so the engine cannot tell whether a run started. A timed-out dispatch is
 never sent again, since GitHub may have accepted it; its log line reads
-`dispatch outcome unknown; the run may have started: gh did not answer within
-<n> s: ...`. The comment-handling
+`dispatch outcome unknown; the run may have started: gh did not answer
+within <n> s: ...`. The comment-handling
 run's log holds gh's error: the final failure printed is the dispatch's own,
 or the listing's when the listing failed, and then the dispatch's failures are
 in the retry notices above it.
@@ -3718,8 +3718,8 @@ or `shipmate · auto` (`CONTRACT.md` §Check names) to see the others.
 The plan run started by marking the pull request ready for review shows
 `shipmate / plan / facts` and `shipmate / plan / defer` green, `shipmate / plan / defer-auto` run unless that
 plan changed no `auto` environment, and every other plan job skipped. The `shipmate / plan / defer`
-notice reads "plan run <id> planned and published <sha> (auto environment changed:
-<state>); this ready-for-review run plans nothing": the push run of that head
+notice reads `plan run <id> planned and published <sha> (auto environment
+changed: <state>); this ready-for-review run plans nothing`: the push run of that head
 was planning when the pull request was marked ready, and its plan comment,
 apply checks and `shipmate / gate` stand. `<state>` is `yes`, `no` or
 `unread` (`CONTRACT.md` §Post-plan topology, `defer`); unless it is `no`,
@@ -3754,8 +3754,8 @@ When a newer head's run cancelled it, those checks sit on a head the pull
 request has left, and the merge gates on the live head alone: nothing needs
 recovering. A re-run
 of it waits for any plan run in flight, then writes nothing on its head and
-ends green at its hold step, with the notice "pull request #<n> has moved past
-<sha>; this run writes no comment, apply check or gate on it". It dispatches
+ends green at its hold step, with the notice `pull request #<n> has moved
+past <sha>; this run writes no comment, apply check or gate on it`. It dispatches
 `shipmate plan` for the live head only when no run of the live head planned it
 or is about to (below); that plan is on demand, so no auto apply follows it.
 
@@ -3782,9 +3782,9 @@ successful ones included, because the artifact names carry no attempt and the
 upload does not overwrite. The re-run waits in the `plan-<pr>` concurrency
 group for any plan run in flight. When the newer run holds the gate or
 published apply checks on the head, the re-run's `summary` writes nothing and
-ends green at its hold step, with a notice naming that run ("plan run <id>
-holds the gate of <sha> and is newer than this run", or "plan run <id>, newer
-than this run (<id>), published apply checks on this head"). A plan run of the
+ends green at its hold step, with a notice naming that run (`plan run <id>
+holds the gate of <sha> and is newer than this run`, or `plan run <id>, newer
+than this run (<id>), published apply checks on this head`). A plan run of the
 same pull request that starts while the re-run is in flight cancels the re-run
 when it is a first-attempt push, open, reopen or base-change run, as it cancelled the
 autoplan; any other plan run waits for the re-run instead, and a later arrival
@@ -3979,8 +3979,8 @@ wait.
   fails like any failed write: a gate write leaves the gate pending or held, and
   a lock write refuses with gh's text unless its refs show it applied. Re-run the
   job. The exception is the `summary`'s `refresh` after its
-  final `pending` write, which warns instead (`could not refresh the gate of
-  <sha>`, below).
+  final `pending` write, which warns instead (`could not refresh the gate
+  of <sha>`, below).
 - Before retrying, the plan `summary`'s apply-check creation and final gate
   write read the gate again and stop without writing when a newer plan run
   holds it; a `refresh` stops when any hold stands.
@@ -4040,8 +4040,8 @@ The post-merge run's `detect`, and the snapshot step of `lock`, of a stage's
 `entry` and of its `complete`, read the head's App check runs and refuse the
 listings a gate refresh refuses: `lock` and `entry` before their cells apply,
 `complete` with no write. `detect` fails with
-`the check-run listing on <sha> is incomplete`, or `the check-run listing on
-<sha> holds a row that is not the shipmate App's or has no valid id, name,
+`the check-run listing on <sha> is incomplete`, or `the check-run listing
+on <sha> holds a row that is not the shipmate App's or has no valid id, name,
 status or conclusion`. A snapshot step fails with `could not list the
 check runs on <sha>; the step log names the cause`, and its log holds one of
 those two lines. The causes are those under
