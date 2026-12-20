@@ -179,3 +179,26 @@ def test_code_spans_read_as_commonmark(text, spans):
 def test_link_targets(link, target):
     """Mutation: resolve a relative link from the site root, or drop the base URL check -> red."""
     assert cs._target("docs/a.html", link) == target
+
+
+@pytest.mark.parametrize(
+    ("text", "blocks"),
+    [
+        ("a\nb\n\nc", [["a", "b"], ["c"]]),
+        ("a\n```\n# x\n```\nb", [["a"], ["b"]]),
+        ("a\n````\n```\n# x\n````\nb", [["a"], ["b"]]),
+        ("a\n~~~\n```\n# x\n~~~\nb", [["a"], ["b"]]),
+        ("  ```yaml\n  # x\n  ```\nb", [["b"]]),
+        ("```\n# x\n``` y\n# z", []),
+    ],
+)
+def test_blocks_skip_fences_and_split_on_blank_lines(text, blocks):
+    """Mutation: close a fence on any run of three, or keep fenced lines, or stop splitting on a
+    blank line -> red."""
+    assert [block for block in cs._blocks(text) if block] == blocks
+
+
+def test_code_spans_do_not_pair_across_blocks():
+    """Mutation: read code spans over the whole page, not per block -> red."""
+    text = "a `<x>\n\nb and `<env>`\n\n```\n`<env>`\n```\n"
+    assert cs.source_facts(text) == ([0] * 6, 0, {"<env>": 1})
