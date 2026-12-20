@@ -40,6 +40,45 @@ jobs:
           JEKYLL_GITHUB_TOKEN: ${{ github.token }}
         run: bundle exec jekyll build
 
+      - name: Build the checker fixtures
+        run: |
+          python3 - <<'PY'
+          import pathlib, shutil
+          base = pathlib.Path("scripts/tests/fixtures/pages/base")
+          edits = {
+              "base": [],
+              "liquid": [],
+              "wrapped": [("docs/guide.md", "`drift:\nenv / stack`", "`drift:\n<env> / <stack>`")],
+              "bare": [("docs/guide.md", "### Third heading\n", "### Third heading\n\nA bare <n> in prose.\n")],
+              "bug-link": [("docs/guide.md", "Back to", "[Report it](../.github/ISSUE_TEMPLATE/bug.yml). Back to")],
+              "renamed": [("docs/guide.md", "## Second heading", "## Second section")],
+              "spaced-span": [("docs/guide.md", "Back to", "Joined with ` and ` before the last. Back to")],
+          }
+          for name, changes in edits.items():
+              dest = pathlib.Path("_fixtures") / name
+              shutil.copytree(base, dest, ignore=shutil.ignore_patterns("_site"))
+              for file, old, new in changes:
+                  path = dest / file
+                  text = path.read_text()
+                  assert text.count(old) == 1, (name, old)
+                  path.write_text(text.replace(old, new))
+          PY
+          printf 'defaults: [{scope: {path: docs/README.md}, values: {permalink: /docs/}}]\n' > _liquid-on.yml
+          for v in base wrapped bare bug-link renamed spaced-span; do
+            bundle exec jekyll build -s "_fixtures/$v" -d "_fixtures/$v/_site" --config _config.yml
+          done
+          bundle exec jekyll build -s _fixtures/liquid -d _fixtures/liquid/_site --config _config.yml,_liquid-on.yml
+          bundle exec jekyll -v
+          find _fixtures -name '*.html'
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: fixtures
+          path: |
+            _fixtures
+            _site
+
       - name: Check the python3 floor
         run: |
           python3 --version
