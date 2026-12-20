@@ -738,16 +738,17 @@ def _unsettled(jobs, live):
 
 #: Why a run whose jobs are `outside_entry` cannot be read, after the words naming them.
 OUTSIDE_ENTRY = (
-    "are not named under the `shipmate` entry job: the run's caller job is not the published "
-    "one: take the published `shipmate.yml` with `scripts/repin <consumer> <tag> "
-    "--write-fence`, land it on the default branch, then push a commit to the pull request"
+    "are not named under the `shipmate` entry job: `shipmate.yml` is not the published file "
+    "(another caller job, or a job beside it): move any other job to its own workflow file, "
+    "take the published file with `scripts/repin <consumer> <tag> --write-fence`, land it on "
+    "the pull request's base branch, then push a commit to the pull request"
 )
 
 
 def outside_entry(jobs):
     """Whether any job of `jobs` is named outside `ENTRY_JOB`: a run by a caller other than the
-    published one names its plan jobs elsewhere, so no `CALLER_PREFIX` job there is no proof. An
-    empty listing is not."""
+    published one names its plan jobs elsewhere, so no `CALLER_PREFIX` job there is no proof, and a
+    job beside the published caller lists outside it too. An empty listing is not."""
     return not all(str(j.get("name")).startswith(ENTRY_JOB + " / ") for j in jobs)
 
 

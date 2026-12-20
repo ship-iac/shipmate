@@ -1809,12 +1809,13 @@ _JOBS_CAUSE = "autoplan run 9: job shipmate / plan / detect has status 'complete
         pytest.param(
             _row(9, "completed", "success"),
             {9: _captured_jobs("zero-cell")},
-            "autoplan run 9: the run's jobs are not named under the `shipmate` entry job: the "
-            "run's caller job is not the published one: take the published `shipmate.yml` with "
-            "`scripts/repin <consumer> <tag> --write-fence`, land it on the default branch, then "
-            "push a commit to the pull request",
+            "autoplan run 9: the run's jobs are not named under the `shipmate` entry job: "
+            "`shipmate.yml` is not the published file (another caller job, or a job beside it): "
+            "move any other job to its own workflow file, take the published file with "
+            "`scripts/repin <consumer> <tag> --write-fence`, land it on the pull request's base "
+            "branch, then push a commit to the pull request",
             [*_DISPATCH_READS, _jobs_read(9)],
-            id="pre-entry",
+            id="outside-entry",
         ),
     ],
 )

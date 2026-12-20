@@ -3065,11 +3065,11 @@ shape `detect` cannot read, comment `shipmate apply`; when it recurs, the run's
 log has the API response. For jobs not under the entry job, follow
 §``the run's jobs are not named under the `shipmate` entry job: ...``.
 
-### `` the run's jobs are not named under the `shipmate` entry job: the run's caller job is not the published one: take the published `shipmate.yml` with `scripts/repin <consumer> <tag> --write-fence`, land it on the default branch, then push a commit to the pull request ``
+### `` the run's jobs are not named under the `shipmate` entry job: `shipmate.yml` is not the published file (another caller job, or a job beside it): move any other job to its own workflow file, take the published file with `scripts/repin <consumer> <tag> --write-fence`, land it on the pull request's base branch, then push a commit to the pull request ``
 
 A run of `shipmate.yml` lists a job whose name does not start `shipmate / `:
-the file's caller job is not the published `shipmate` job (renamed, given a
-`name:`, or beside another job). An engine reader of that run's jobs cannot
+the file's caller job is not the published `shipmate` job (renamed or given a
+`name:`), or another job, such as a drift job, sits beside it. An engine reader of that run's jobs cannot
 tell whether it planned or deferred, so it refuses rather than read the
 missing job as "did not plan". The text appears inside another message:
 
@@ -3094,9 +3094,12 @@ On a `shipmate plan` run, `scripts/rerun-autoplan` also prints the notice
 `no autoplan re-run: a read failed: ...` naming the same cause. It is display
 only; the remedy below applies.
 
-Take the published file with `scripts/repin <consumer> <tag> --write-fence`
-(`shipmate doctor` names the difference) and land it on the default branch,
-then push a commit to the pull request: these readers read the head's autoplan
+Move any other job out of `shipmate.yml` to a workflow file of its own (a drift
+job as [`drift.md`](drift.md) shows), take the published file with
+`scripts/repin <consumer> <tag> --write-fence` (`shipmate doctor` names the
+difference), and land both on the pull request's base branch, whose
+`shipmate.yml` the autoplan runs. Then push a commit to the pull request: these
+readers read the head's autoplan
 runs, which only a push or a ready-for-review starts, so a commented `shipmate
 plan` does not replace the refused run.
 
