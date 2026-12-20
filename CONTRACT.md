@@ -78,14 +78,12 @@ a ruleset or branch protection rule requires `shipmate / gate` ([`docs/concepts.
 §Apply before merge); on a private repository on GitHub Free nothing requires it.
 
 `shipmate / gate` is the only required check — it is matched by exact string
-in a repository ruleset. The plan checks' names come from the consumer job id
-and `entry.yml`'s job id rather than being written anywhere: the engine plan
-workflow's own jobs report as `shipmate / plan / facts`,
-`shipmate / plan / detect` and `shipmate / plan / summary`. A job's check run
-is always created by the GitHub Actions app, so its name cannot say which tool
-produced it; its leading `shipmate` segment does, and every name the engine
-matches on starts `shipmate / <entry.yml job> / `. These are not required
-checks, and nothing in the engine reconstructs the non-cell ones.
+in a repository ruleset. The engine plan workflow's own jobs report as
+`shipmate / plan / facts`, `shipmate / plan / detect` and
+`shipmate / plan / summary`. A job's check run is always created by the GitHub
+Actions app, so its name cannot say which tool produced it; its leading
+`shipmate` segment does, and every name the engine matches on starts
+`shipmate / <entry.yml job> / `. These are not required checks.
 
 Everything in the check/status namespace is ASCII and slash-delimited, which
 is GitHub's own convention for status contexts (`ci/circleci`), and — for
@@ -135,18 +133,16 @@ they are not required, so a stale-suite copy is only cosmetic.)
 `summary` action. When the run was not cancelled, `plan.yml`'s `gate-hold`
 holds it when `summary` ended `cancelled`, for example at a full gate-writer
 queue for the head, and turns this run's publish hold `failure` when `summary`
-ended `failure`. It is completed to success by whichever of these happens first, each through
-`scripts/gate-status` and one at a time per head (§Comment-ops, "The aggregate
-gate"):
+ended `failure`. It is completed to success by whichever of these happens
+first, one at a time per head (§Comment-ops, "The aggregate gate"):
 
 - the plan run's own `summary`, right after it writes `pending`, when it
   published no queued apply check, found no behind cell, and every `shipmate / apply / <env>
   / <stack>` check on the PR head is already complete (an apply's refresh ran before that
   write);
-- the apply path (`gate-refresh`, called from the apply
-  workflow's summary job) once every `shipmate / apply / <env> / <stack>` check on
-  the PR head is complete — a targeted `shipmate apply <env>` of only some
-  environments leaves the gate pending.
+- the apply run's `summary` job once every `shipmate / apply / <env> / <stack>`
+  check on the PR head is complete — a targeted `shipmate apply <env>` of only
+  some environments leaves the gate pending.
 
 ### Apply check lifecycle
 
@@ -157,11 +153,10 @@ or a plan that found the cell behind the base, published after the run's detect
 is never written by that run, and a completed same-head duplicate is never
 relinked or retitled. A cell with no check recording the wave row's plan
 refuses before its stage applies: in lane 0's first env-level of an apply run
-with more than one lane, at `lock`, before any cell applies; elsewhere at an `entry`. The `entry` of a
-lane's first stage of an env-level snapshots that whole lane-level, so a missing
-check of a later wave refuses at that first stage, and the `entry` of each
-later stage of the same env-level snapshots its own stage key again. Either can
-be after another lane or an earlier stage applied (First level, below).
+with more than one lane, at `lock`, before any cell applies; elsewhere at an
+`entry`, possibly after another lane or an earlier stage applied (First level,
+below). Outside that env-level, a missing check of a later wave refuses at the
+first stage of its lane-level.
 
 1. Created `queued` by the plan run, titled with the plan's counts, its summary
    the plan. A behind cell (§Plan comment, Behind cells) gets a `queued` check
@@ -483,7 +478,7 @@ to the run:
 
   | The run | Conclusion |
   | --- | --- |
-  | found the pull request moved past its head, on another base branch or no longer open, or a newer plan run holding the gate, and wrote nothing on the head | `neutral`, titled `Plan superseded`, with the summary `The plan run stopped publishing: the pull request moved on, or a newer plan run of it started.` |
+  | found the pull request moved past its head, on another base branch or no longer open, or a newer plan run holding the gate, and wrote no plan comment, apply check or final gate | `neutral`, titled `Plan superseded`, with the summary `The plan run stopped publishing: the pull request moved on, or a newer plan run of it started.` |
   | held the gate (the plan comment says why), or its plan job was cancelled | `failure` |
   | wrote its final gate | `success` |
   | anything else | `neutral` |
@@ -491,8 +486,8 @@ to the run:
 - `shipmate / plan / summary` failed (a failed apply check or final gate write included),
   was cancelled while the run went on, or was skipped because `detect` succeeded on a
   head or base branch other than the one `facts` resolved:
-  `shipmate / plan / gate-hold` holds the gate unless `summary` was skipped, and its last step completes the check
-  `failure`, with the summary `The plan run ended before it finished publishing its
+  `shipmate / plan / gate-hold`'s last step completes the check `failure`, with
+  the summary `The plan run ended before it finished publishing its
   result. Comment shipmate plan to plan again.`
 - Otherwise (the run was cancelled before either, a runner was lost, or a
   completion failed), the check stays `in_progress` until the next dispatched
@@ -509,17 +504,18 @@ rules: a `shipmate / plan / progress` it runs creates a check unless its attempt
 runs completes the run's check if it is still open. A check no job of the run
 completes stays `in_progress` until the next dispatched plan run of the same
 head, as above. A `shipmate / plan / progress` that starts after its attempt's
-`shipmate / plan / summary` ended creates no check and says so in a notice. One whose
-`shipmate / plan / summary` ends while it creates the check completes it at once, unless that summary's finish already
-completed it: `failure` with `shipmate / plan / gate-hold`'s summary when `shipmate / plan / summary`
+`shipmate / plan / summary` ended creates no check and says so in a notice. One
+that sees its `shipmate / plan / summary` ended after it creates the check
+completes it, unless that summary's finish already completed it: `failure`
+with `shipmate / plan / gate-hold`'s summary when `shipmate / plan / summary`
 failed or was cancelled, else `neutral` with the summary `The plan run ended
 before this check was created; its run page has the result.`
 
 It is not a commit status, never writes or holds `shipmate / gate`, and is not
-a required check. It is display only: nothing reads it to decide, no job waits
-for `shipmate / plan / progress`, and a failed write fails no job, so `shipmate / plan / progress`
-can show `failure` in a run that succeeded. That job check stays on the commit
-the run was dispatched on and is not mirrored onto the head (§Plan comment).
+a required check. It is display only: nothing reads it to decide, and no job
+waits for `shipmate / plan / progress`, which can end `failure` while the run
+stays green. That job check stays on the commit the run was dispatched on and
+is not mirrored onto the head (§Plan comment).
 
 ## Env model
 
