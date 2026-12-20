@@ -885,8 +885,10 @@ on the same entry.
 `true` or `false`, bare or quoted, and is `false` when absent. When it is `true`,
 a plan comment with a changed cell on a pull request that is not a draft ends
 with a folded `shipmate commands` section naming, in apply order,
-``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.`` for each `apply_mode: auto` environment an autoplan
-dispatches an `auto` apply for and no other pull request locks, `shipmate apply <env>` for each
+``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.`` for each changed `apply_mode: auto` environment no
+other pull request locks, under an autoplan started by a push or the
+ready-for-review click, on its first attempt, of a pull request that is not a
+draft when it plans (§`apply_mode: auto`), `shipmate apply <env>` for each
 `apply_mode: targeted` environment holding a changed cell and `shipmate apply`
 once, at the first changed environment neither targeted nor named by such a
 line, each left out when it would apply a behind cell, then `shipmate unlock <env>
@@ -3117,27 +3119,26 @@ pr_number: <n>}` when all of these hold:
 - a changed cell of this run is in an `apply_mode: auto` environment of the
   default branch's table;
 - this run is the head's newest autoplan run, the check the `auto` run's
-  provenance check repeats. A run whose
-  jobs show it skipped the `plan` route, a title or body edit or a close, is
-  passed over; one whose route its jobs do not yet show counts. A
-  ready-for-review run of the same head is the newest unless it completed after
-  deferring to an earlier plan (§Post-plan topology, `defer`). So a push run of
-  a head marked ready for review while it ran starts no `auto` run: the
-  ready-for-review run is still waiting behind it, and decides the `auto` apply
-  of this run's plan when it defers to it (Deferred dispatch, below). A newer run logs `autoplan run <id> of <head> is newer than this run;
-  no auto apply started; comment shipmate apply to apply`. A listing that holds
-  no run as new as this one lags it and dispatches with the warning `autoplan
-  run <id> of <head> is not listed yet; dispatching the auto apply, whose own
-  provenance check refuses if this run is not the newest`; a failed or
+  provenance check repeats. A run whose jobs show it skipped the `plan` route, a
+  title or body edit or a close, is passed over; one whose route its jobs do not
+  yet show counts. A ready-for-review run of the same head is the newest unless
+  it completed after deferring to an earlier plan (§Post-plan topology,
+  `defer`). So a push run of a head marked ready for review while it ran starts
+  no `auto` run: the ready-for-review run is still waiting behind it, and
+  decides the `auto` apply of this run's plan when it defers to it (Deferred
+  dispatch, below). A newer run logs `autoplan run <id> of <head> is newer than
+  this run; no auto apply started; comment shipmate apply to apply`. A listing
+  that holds no run as new as this one lags it and dispatches with the warning
+  `autoplan run <id> of <head> is not listed yet; dispatching the auto apply,
+  whose own provenance check refuses if this run is not the newest`; a failed or
   malformed listing dispatches nothing, warns, and posts one reply, ``🔴 failed:
   auto apply not started: the autoplan runs of this head could not be read;
-  comment `shipmate apply` ``. An autoplan created
-  after this read still makes the `auto` run refuse.
+  comment `shipmate apply` ``. An autoplan created after this read still makes
+  the `auto` run refuse.
 
 **Deferred dispatch.** When a ready-for-review run defers to the push run's
 published plan (§Post-plan topology, `defer`), its `defer-auto` job sends the
-same body for that plan (`scripts/auto-dispatch deferred`) when all of these
-hold:
+same body for that plan when all of these hold:
 
 - the run is the first attempt of a `pull_request_target` `ready_for_review`
   run of a pull request that is not a draft and not from a fork, its `defer`
@@ -3195,7 +3196,8 @@ below. Only a failed `verify-app-key` or `python-yaml` step ends `defer-auto`
 or replies and ends `defer-auto` `success`.
 
 The dispatch token is an App token minted for it alone, with `actions: write`.
-A failed mint or
+`entry.yml`'s `auto` job, selected by `verb: auto`, calls `apply.yml` with
+`auto: true`; `detect` takes nothing else from the dispatch. A failed mint or
 dispatch warns on the plan run and posts one reply, ``🔴 failed: auto apply not
 started: the dispatch failed; comment `shipmate apply` ``, or, when gh's answer
 shows a `shipmate.yml` older than the engine, ``🔴 failed: auto apply not
@@ -3222,13 +3224,15 @@ autoplan started by closing and reopening the pull request on the same head
 while an earlier `auto` apply of it runs shows the line although that apply is
 running.
 
-An autoplan whose event can dispatch the `auto` apply, a push or the
-ready-for-review click on its first attempt, of a pull request that is not a
-draft, says in its command section instead, whatever `command_hints` is: ``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.``,
+An autoplan started by a push or the ready-for-review click, on its first
+attempt, of a pull request that is not a draft when it plans, says in its
+command section instead, whatever `command_hints` is: ``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.``,
 one per changed `auto` environment no other pull request locks
 (§Plan comment). The comment is written before the dispatch is decided, so a
 run that then dispatches nothing still shows the line, and its remedy covers
-that.
+that. A push that landed on a draft marked ready before it planned shows the
+line too: the run that marking it ready started decides the `auto` apply
+(Deferred dispatch, above).
 
 **What an `auto` run applies.** It passes `apply.yml`'s `run` condition, waits in its
 pull request's apply queue and passes `apply-run.yml`'s `review` as any apply
@@ -3266,24 +3270,24 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   the pull request's `base.sha`: on a probed pull request `base.sha` kept the
   old tip for 20 s and more after a push to the base, while the branch ref
   answered the new tip at once. An unreadable tip refuses.
-- **Provenance.** Every cell to apply must record one plan run, and it must
-  be the head's newest autoplan run, every page of the listing of the head's
-  `pull_request_target` runs read, or, when
-  that run is a ready-for-review run whose jobs show it deferred, the newest
-  earlier run it deferred to; that run's `event` must also be `pull_request_target`
-  and its `head_sha` the head. A `shipmate plan` run is a `workflow_dispatch`,
-  never in this listing, so a cell whose newest plan record names one refuses the run as
-  ``plan run <n> is not the newest autoplan of the head (run <m> is)`` or, with
-  no autoplan of the head listed, ``plan run <n> is not listed, and no autoplan
-  run of the head is listed``; `shipmate
-  apply` applies it under the comment-time requirements. A newer autoplan of
-  the head that published no apply check refuses it too, which the record-based
-  binding of the bare and targeted forms cannot see (§Apply-match
-  fingerprint). Every cell's record must also name the
-  event action `opened`, `synchronize` or `ready_for_review`: a reopen or
-  base-change autoplan of the head dispatches nothing yet becomes its newest autoplan. A record with
-  no action refuses too: ``auto apply refused: the plan records of <cells> name
-  no event action that starts an auto apply (opened, synchronize or
+- **Provenance.** Every cell to apply must record one plan run, and it must be
+  the newest `pull_request_target` run of `shipmate.yml` on the head whose jobs
+  do not show it skipped the `plan` route, every page of the listing read, or,
+  when that run is a ready-for-review run whose jobs show it deferred, running
+  or completed `success`, the newest earlier run it deferred to; that run's
+  `event` must also be `pull_request_target` and its `head_sha` the head. A
+  `shipmate plan` run is a `workflow_dispatch`, never in this listing, so a cell
+  whose newest plan record names one refuses the run as ``plan run <n> is not
+  the newest autoplan of the head (run <m> is)`` or, with no autoplan of the
+  head listed, ``plan run <n> is not listed, and no autoplan run of the head is
+  listed``; `shipmate apply` applies it under the comment-time requirements. A
+  newer autoplan of the head that published no apply check refuses it too, which
+  the record-based binding of the bare and targeted forms cannot see
+  (§Apply-match fingerprint). Every cell's record must also name the event
+  action `opened`, `synchronize` or `ready_for_review`: a reopen or base-change
+  autoplan of the head dispatches nothing yet becomes its newest autoplan. A
+  record with no action refuses too: ``auto apply refused: the plan records
+  of <cells> name no event action that starts an auto apply (opened, synchronize or
   ready_for_review).`` A plan run whose event payload said draft, a push onto a
   draft, writes `"draft":true` into each of its apply checks' `external_id`
   records; the key is written only when true. Such a plan applies only when its
@@ -3293,9 +3297,9 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   ready-for-review run of the head that deferred to plan run <n> is listed, so
   nothing authorizes it.`` The wave pre-apply check repeats both on the cell's
   newest record, the draft one as ``apply aborted for <where>: the plan records
-  of <cells> say their plan's push landed on a draft, and no ready-for-review run of
-  the head that deferred to plan run <n> is listed, so nothing authorizes it;
-  comment `shipmate apply` on the pull request``.
+  of <cells> say their plan's push landed on a draft, and no ready-for-review
+  run of the head that deferred to plan run <n> is listed, so nothing authorizes
+  it; comment `shipmate apply` on the pull request``.
 - **Newer plan.** Once provenance passes, `detect` lists the
   `workflow_dispatch` runs of `shipmate.yml` through a `created` filter from the
   plan run's `created_at`, the same second included, every page and status, and
@@ -3325,8 +3329,8 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   refused: the shipmate plan runs of this pull request could not all be listed,
   so a newer one may exist. Comment `shipmate apply` on the pull request to
   apply it.``, when:
-  - a page of the listing, or of a completed run's latest-attempt jobs
-    listing, fails or is malformed;
+  - a page of the listing, or of a completed run's latest-attempt jobs listing,
+    fails or is malformed;
   - either listing returns another number of entries than its `total_count`
     advertises, or runs past 10 pages of 100;
   - a listed run has no int id or no string title;
@@ -3348,21 +3352,20 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   push onto a ready pull request, the clicker of a ready-for-review run that
   planned, or the clicker of a ready-for-review run that deferred to the plan
   (Provenance, above). A re-run of the autoplan keeps `actor` and names the
-  re-runner as `triggering_actor`, so it refuses:
-  ``not authorized: the autoplan ran as @<actor> but was triggered by
-  @<triggering actor>, so it was re-run, and auto authorizes only the push or
-  ready click itself; a writer comments `shipmate apply`.`` A re-run by the same
-  login passes, but only a first attempt dispatches. The permission is read with
-  the `detect` job's `GITHUB_TOKEN` and decided by the function that decides a
-  commenter:
-  ``not authorized: `shipmate apply` needs write access to this repository, and
-  the autoplan's actor @<login>'s permission is `<permission>`.`` for `read` and `none`,
-  and ``... and GitHub reported the autoplan's actor @<login>'s permission as `<permission>`,
-  which this engine does not admit.`` for any other value. An unreadable
-  permission ends ``push again, or a writer comments `shipmate apply`.`` A
-  actor whose login ends `[bot]` refuses without a read: ``not authorized: the
-  autoplan was started by @<login>, a bot account, which auto never authorizes; a
-  writer comments `shipmate apply`.``
+  re-runner as `triggering_actor`, so it refuses: ``not authorized: the autoplan
+  ran as @<actor> but was triggered by @<triggering actor>, so it was re-run,
+  and auto authorizes only the push or ready click itself; a writer comments
+  `shipmate apply`.`` A re-run by the same login passes, but only a first
+  attempt dispatches. The permission is read with the `detect` job's
+  `GITHUB_TOKEN` and decided by the function that decides a commenter: ``not
+  authorized: `shipmate apply` needs write access to this repository, and the
+  autoplan's actor @<login>'s permission is `<permission>`.`` for `read` and
+  `none`, and ``... and GitHub reported the autoplan's actor @<login>'s
+  permission as `<permission>`, which this engine does not admit.`` for any
+  other value. An unreadable permission ends ``push again, or a writer comments
+  `shipmate apply`.`` A actor whose login ends `[bot]` refuses without a read:
+  ``not authorized: the autoplan was started by @<login>, a bot account, which
+  auto never authorizes; a writer comments `shipmate apply`.``
 
 With no cell to apply, neither the autoplan listing nor the autoplan actor is read.
 
@@ -3437,11 +3440,12 @@ names the cells on ``⚪ not applied, behind <base>: <cells>. Update the branch
 from <base> and push.`` (§Apply result comment). A merge conflict refuses as
 above. A pull request or tip read that fails refuses with ``apply refused: could
 not read the base tip of pull request #<n> (<why>); comment `shipmate apply`
-again.`` A cell that is not selected is not checked.
+again.`` A cell that is not selected is not checked. `detect` checks out the
+head's full history, blobless, on every form.
 
-**Plan base.** Each apply check's plan record holds `base`, a digest of the base
-branch name its plan was made against; a plan summary given no base branch
-publishes no apply check (``SHIPMATE_BASE_REF
+**Plan base.** Each apply check's plan record holds `base`, the first 8 hex
+characters of the SHA-256 of the base branch name its plan was made against;
+a plan summary given no base branch publishes no apply check (``SHIPMATE_BASE_REF
 is empty: an apply check must record the base branch its plan was made against;
 this run publishes no apply check``). A bare, targeted or `auto` apply's `detect`
 reads the pull request's base branch with the base tip and refuses the whole run
@@ -4462,17 +4466,15 @@ Comment `shipmate help` for every command.
 </details>
 ```
 
-An autoplan whose event can dispatch an `auto` apply (§`apply_mode: auto`: a
-push or the ready-for-review click, on its first attempt, of a pull request
-that is not a draft) gives each changed `apply_mode: auto` environment no other
+An autoplan started by a push or the ready-for-review click, on its first
+attempt, of a pull request that is not a draft when it plans
+(§`apply_mode: auto`) gives each changed `apply_mode: auto` environment no other
 pull request locks the paragraph
 ``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.`` at its position. The bare paragraph then
 shows at the first environment neither targeted nor such, and reads `to apply
 the other environments` when either kind renders. A reopen, a re-run, a
 `shipmate plan` run, and an `auto` environment whose changed cells other pull
-requests lock keep the bare paragraph. The comment is written before the
-dispatch is decided, so a run that then dispatches nothing still shows the
-paragraph, and its remedy covers that. A plan that changed `auto` `dev-eu` reads:
+requests lock keep the bare paragraph. A plan that changed `auto` `dev-eu` reads:
 
 ```
 <details><summary>shipmate commands</summary>
@@ -4507,9 +4509,10 @@ comment's cell lines leave no room under the 65,536-char comment cap for the
 auto apply lines; they were left out". Known limit: the paragraph is written
 before the `auto` run reads its cells, so it can name an `auto` environment
 that run then skips behind a pending targeted or bare `needs` predecessor, or
-holds as overlap or attempted; the remedy covers it. Neither the newest-autoplan check nor
-the dispatch result is known then either: a newer push posts a newer comment,
-and a failed dispatch replies.
+holds as overlap or attempted; the remedy covers it. Neither the newest-autoplan
+check nor the dispatch result is known then either, so a run that then
+dispatches nothing still shows the paragraph: a newer push posts a newer
+comment, and a failed dispatch replies.
 
 An environment holding a behind cell loses its paragraph when it is targeted
 and, when it is not, removes the bare paragraph, since every apply that would

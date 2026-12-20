@@ -120,9 +120,10 @@ inputs:
       the eviction refuses on), and `shipmate help`, when a cell changed and the
       pull request is not a draft. Anything else (empty when detect is skipped) leaves it out,
       except the lines naming each changed `auto-envs` environment that applies on its own,
-      which an autoplan whose event can dispatch an auto apply (a push or the ready-for-review
-      click, first attempt, pull request not a draft) shows in a section of their own whatever
-      this input holds, before the dispatch is decided.
+      which an autoplan started by a push or the ready-for-review click, on its first attempt,
+      of a pull request that is not a draft when it plans shows whatever this input holds: in
+      the full section when that shows, else in a section of their own. It shows them before
+      the dispatch is decided.
     required: false
     default: ""
   auto-envs:
@@ -130,8 +131,9 @@ inputs:
       build-matrix's `auto_envs` output: JSON [env, ...], the default branch table's
       `apply_mode: auto` environments. The auto apply decision reads it, and the plan comment
       says why no auto apply follows an autoplan that changed a cell of one, or, under an
-      autoplan whose event can dispatch one, that the environment applies on its own; it says
-      so before the dispatch is decided, so also when none follows. Empty (detect
+      autoplan started by a push or the ready-for-review click, on its first attempt, of a pull
+      request that is not a draft when it plans, that the environment applies on its own; it
+      says so before the dispatch is decided, so also when none follows. Empty (detect
       skipped or refused) renders no line; the dispatch decision then stops at an earlier
       condition, and warns only when it reaches the value. A value that is not a list of
       names renders none and warns.
