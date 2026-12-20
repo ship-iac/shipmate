@@ -3888,8 +3888,8 @@ App key and why a pull request's own code cannot reach it.
 - Consuming repositories and workflows pin every shipmate reusable workflow by
   commit SHA, never by a tag or branch name (for example,
   `uses: ship-iac/shipmate/.github/workflows/entry.yml@<full-commit-sha>`, not
-  `@v1` or `@main`). This guarantees that a workflow's behavior cannot change
-  without an explicit bump of the pinned SHA in the consuming repository.
+  `@v1` or `@main`). This guarantees that the engine code a workflow runs cannot
+  change without an explicit bump of the pinned SHA in the consuming repository.
 - A pinned SHA may carry a trailing `# vX.Y.Z` comment naming the release
   that SHA belongs to
   (`uses: ship-iac/shipmate/.github/workflows/entry.yml@<sha> # v0.1.0`).
@@ -4206,8 +4206,8 @@ verbatim as:
 
 - `apply-summary.<env>.<slug>`
 
-using the same dot-delimited, env-first grammar as `plan.<env>.<slug>` above. It
-contains verbatim:
+using the same dot-delimited, env-first grammar as `plan.<env>.<slug>` above.
+The artifact contains verbatim:
 
 - `cell.json` — always present, keys `stack` (the Terramate stack path, displayed
   and fed to the check-name construction), `environment`,
@@ -5403,11 +5403,11 @@ The same shape carries the planned commit. `plan-cell` reads
 observed commit, written from that read immediately before upload, as
 `planned-head.txt` inside `plan.<env>.<slug>`. `apply-cell` compares it against
 its own `git rev-parse HEAD` before the decrypt, the state restore and the
-apply. A record that disagrees with the checkout is refused, and so is an absent
-record. The remedy is a re-plan. This is additive to the plan-run binding the
-apply path already carries: each cell's plan run is read from an App-authored
-apply check on that same head, so no plan run from another head can be named.
-That binding bounds which plan run may be applied; this one binds each
+apply. A `planned-head.txt` that disagrees with the checkout is refused, and so
+is an absent one. The remedy is a re-plan. This is additive to the plan-run
+binding the apply path already carries: each cell's plan run is read from an
+App-authored apply check on that same head, so no plan run from another head can
+be named. That binding bounds which plan run may be applied; this one binds each
 individual plan to the tree it was produced from. Two open pull requests can
 share one head commit, so the apply check's `external_id` record (§Apply check
 lifecycle) carries a `pr` field that binds the plan to its pull request as well:
@@ -5652,22 +5652,17 @@ engine, and both are equally visible in the plan artifact — the machine plan
 ## Plan artifact encryption
 
 The reviewed machine plan file (`stack.otplan`) is encrypted at rest in the
-uploaded artifact. `plan-cell` encrypts the plan before upload, in the
-shipmate-crypt-v1 format: the 18-byte header `shipmate-crypt-v1` and a newline,
-a 16-byte random salt, the output of
-`openssl enc -aes-256-ctr -pbkdf2 -iter 1 -md sha256 -nosalt`, and an
-HMAC-SHA256 tag over the three. One PBKDF2-HMAC-SHA256 derivation of 600,000
-iterations over the encryption key and the salt yields the cipher key, which
-reaches openssl in its environment and never on the command line, and the tag
-key, each labelled with the file's kind, plan or state, so neither authenticates
-as the other. A state entry's tag also covers its cache prefix,
-`state/<stack>/<env>/`, so an entry copied under another stack's or
-environment's key refuses. AES-256-CTR is unauthenticated: a wrong key or a
-damaged byte decrypts to garbage without an error. So each decrypt verifies the
-tag before openssl reads the file, and a plan artifact that fails refuses at
+uploaded artifact with the key `SHIPMATE_ENCRYPTION_KEY`. `plan-cell` encrypts
+the plan before upload, in the shipmate-crypt-v1 format, which is specified in
+`scripts/plan-crypt`. The format is authenticated: an HMAC-SHA256 tag, whose key
+is labelled with the file's kind, plan or state, so neither authenticates as the
+other. A state entry's tag also covers its cache prefix,
+`state/<stack-slug>/<env>/`, so an entry copied under another stack's or
+environment's key refuses. Each decrypt verifies the tag before it decrypts, so
+a wrong key or a damaged byte refuses: a plan artifact at
 `Decrypt reviewed plan artifact`, before any apply step, and a cached state
 entry at the state restore (§State backend). `apply-cell` decrypts the plan
-after download on every apply form. The same cipher and secret encrypt a local
+after download on every apply form. The same cipher and key encrypt a local
 backend's cached state (§State backend). Consumers set `SHIPMATE_ENCRYPTION_KEY`
 as a repository or organization secret and forward it by name in the `secrets:`
 block of their `shipmate.yml`'s `shipmate` job and of each drift file's `drift`
