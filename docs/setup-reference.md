@@ -132,11 +132,14 @@ injects, adding the repository to the App installation, an approving review
 before apply, a `CODEOWNERS` entry, a git-tracked `.terraform.lock.hcl` in each
 stack, the repository's Actions settings ([`hardening.md`](hardening.md) §10–12
 and 20 lists the rows it checks), on a public repository an Actions event
-policy onboard did not create: one that lacks one of shipmate's events, or a
-policy list or policy it cannot read or judge, and the pull request
-carrying the workflow file and `.gitignore`. On a plan without rulesets the
-approving-review and `CODEOWNERS` items are left out: neither can take effect
-there.
+policy onboard did not create (one that lacks one of shipmate's events, or a
+policy list or policy it cannot read or judge), custom deployment protection
+rules on `shipmate-engine`, stacks with neither an `env/*` tag nor
+`shipmate/local` (`unmanaged stacks`), the stack-tag refusals a plan would
+raise (`stack tags`), which stacks the drift files sweep (`drift sweeps`), and
+the pull request carrying the workflow file and `.gitignore`. On a plan without
+rulesets the approving-review and `CODEOWNERS` items are left out: neither can
+take effect there.
 [`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports defines each verb,
 each item's `todo` and `cannot check` cases, and the refusals.
 
