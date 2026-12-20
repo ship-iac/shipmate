@@ -2329,23 +2329,12 @@ A run held for its `detect`, its plan job or its cell count also publishes no ap
 Checks an earlier plan run of the same head published stay; on a head with none,
 a `shipmate apply` replies `no reviewed plan for the current PR head`.
 
-A re-run of a plan run ("Re-run failed jobs" or a full re-run) re-enters the
-`plan-<pr>` concurrency group and waits for the run in flight. Only a
-first-attempt push, open, reopen or base-change run cancels the run in progress, a re-run in
-flight included; a `ready_for_review` run and a `shipmate plan` dispatch wait
-too, and a later arrival replaces a waiting run. A `shipmate plan` whose plan
-job succeeded re-runs the failed jobs of the head's newest autoplan run itself
-when the conditions in `CONTRACT.md` §Post-plan topology hold; each unmet
-condition logs the notice `no autoplan re-run: <reason>`. A re-run
-summary publishes no apply check its own run already published, so it leaves
-alone a check an apply completed or is completing. It refuses before writing
-anything when its hold step finds the pull request moved past its head, or
-when a newer plan run holds the gate or published apply checks on the head, and
-ends green with that refusal as a notice; a moved run then plans the live head
-when the pull request is open, the live head is not a draft, and no run of the
-live head planned it or is about to (§A cancelled autoplan left red checks on
-the pull request). A re-run of a plan job whose artifact upload succeeded fails,
-because the uploads are not `overwrite:` and 409.
+A re-run of a plan run waits in the `plan-<pr>` concurrency group;
+`CONTRACT.md` §Post-plan topology and §Plan comment state which runs cancel it,
+what it publishes and when it refuses. A `shipmate plan` whose plan job
+succeeded re-runs the failed jobs of the head's newest autoplan run itself when
+the conditions in `CONTRACT.md` §Post-plan topology hold; each unmet condition
+logs the notice `no autoplan re-run: <reason>`.
 
 `gate-refresh` refuses to green a held gate from apply checks alone: the apply
 run fails with "shipmate / gate is held", pointing at this status description.
