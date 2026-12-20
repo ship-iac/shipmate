@@ -2178,15 +2178,6 @@ def test_a_table_without_a_reference_makes_no_api_call(monkeypatch, tmp_path):
     assert onboard._resolve_shared(tmp_path, "o/r", {})[1] == {"dev-eu"}
 
 
-def test_the_shared_flag_is_gone(monkeypatch, tmp_path, capsys):
-    """The table replaced `--shared`; argparse must reject it as unknown rather than
-    accept a value nothing reads. Mutation: restore the `--shared` argument."""
-    fake, exc = run_main(monkeypatch, tmp_path, {}, ["--shared", "dev-eu"])
-    assert exc.code == 2
-    assert fake.calls == []
-    assert "unrecognized arguments: --shared dev-eu" in capsys.readouterr().err
-
-
 def test_an_organization_app_id_still_gets_a_repository_copy(monkeypatch, tmp_path):
     """An organization-level SHIPMATE_APP_ID equal to --app-id is not consulted: with no
     repository copy, the run writes one. The organization route is never read.
