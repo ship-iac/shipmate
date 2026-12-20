@@ -1148,9 +1148,8 @@ def validate_structure(table):
     non-mapping `identities` skips every identity check and every entry's `identity` and
     `workloads` checks, a refused identity the role checks of each entry naming it, a
     non-mapping `environments` skips every entry, a non-mapping entry its own checks and its
-    `needs`, a non-mapping `vars` its per-name checks, a refused `needs` list the cycle
-    check, and a cyclic `needs` graph the depth check. The role checks of one workload stop
-    at its first refusal.
+    `needs`, a non-mapping `vars` its per-name checks, and a refused `needs` list the cycle
+    check. The role checks of one workload stop at its first refusal.
 
     Identities are checked before entries, each once, whatever the number of entries naming it.
 
