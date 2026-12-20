@@ -3222,11 +3222,13 @@ autoplan started by closing and reopening the pull request on the same head
 while an earlier `auto` apply of it runs shows the line although that apply is
 running.
 
-An autoplan that dispatches the `auto` apply, a push or the ready-for-review
-click on its first attempt, of a pull request that is not a draft, says so in
-its command section instead, whatever `command_hints` is: ``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.``,
+An autoplan whose event can dispatch the `auto` apply, a push or the
+ready-for-review click on its first attempt, of a pull request that is not a
+draft, says in its command section instead, whatever `command_hints` is: ``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.``,
 one per changed `auto` environment no other pull request locks
-(§Plan comment).
+(§Plan comment). The comment is written before the dispatch is decided, so a
+run that then dispatches nothing still shows the line, and its remedy covers
+that.
 
 **What an `auto` run applies.** It passes `apply.yml`'s `run` condition, waits in its
 pull request's apply queue and passes `apply-run.yml`'s `review` as any apply
@@ -4460,14 +4462,17 @@ Comment `shipmate help` for every command.
 </details>
 ```
 
-An autoplan that dispatches an `auto` apply (§`apply_mode: auto`: a push or
-the ready-for-review click, on its first attempt) gives each changed
-`apply_mode: auto` environment no other pull request locks the paragraph
+An autoplan whose event can dispatch an `auto` apply (§`apply_mode: auto`: a
+push or the ready-for-review click, on its first attempt, of a pull request
+that is not a draft) gives each changed `apply_mode: auto` environment no other
+pull request locks the paragraph
 ``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.`` at its position. The bare paragraph then
 shows at the first environment neither targeted nor such, and reads `to apply
 the other environments` when either kind renders. A reopen, a re-run, a
 `shipmate plan` run, and an `auto` environment whose changed cells other pull
-requests lock keep the bare paragraph. A plan that changed `auto` `dev-eu` reads:
+requests lock keep the bare paragraph. The comment is written before the
+dispatch is decided, so a run that then dispatches nothing still shows the
+paragraph, and its remedy covers that. A plan that changed `auto` `dev-eu` reads:
 
 ```
 <details><summary>shipmate commands</summary>
