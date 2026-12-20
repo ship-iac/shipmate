@@ -184,7 +184,8 @@ on `shipmate-engine`: comment-ops and the plan `summary` and `defer-auto` jobs
 bind that Environment, so a variable of the same name there shadows the
 repository value in those three jobs only. Run `shipmate doctor` on the pull
 request that adds a reference. [`../CONTRACT.md`](../CONTRACT.md) §Variable
-references has the scope, the shadowing rule and what a changed value does to a pending apply.
+references has the scope, the shadowing rule and what a changed value does to
+a pending apply.
 
 The top-level `max_parallel`, `command_hints` and `tools` keys are in
 [`../CONTRACT.md`](../CONTRACT.md) §Keys; stagger drift crons by `max_parallel`
