@@ -3887,13 +3887,12 @@ App key and why a pull request's own code cannot reach it.
 
 - Consuming repositories and workflows pin every shipmate reusable workflow by
   commit SHA, never by a tag or branch name (for example,
-  `uses: ship-iac/shipmate/.github/workflows/plan.yml@<full-commit-sha>`, not
+  `uses: ship-iac/shipmate/.github/workflows/entry.yml@<full-commit-sha>`, not
   `@v1` or `@main`). This guarantees that a workflow's behavior cannot change
-  without an explicit, reviewed bump of the pinned SHA in the consuming
-  repository.
+  without an explicit bump of the pinned SHA in the consuming repository.
 - A pinned SHA may carry a trailing `# vX.Y.Z` comment naming the release
   that SHA belongs to
-  (`uses: ship-iac/shipmate/.github/workflows/plan.yml@<sha> # v0.1.0`).
+  (`uses: ship-iac/shipmate/.github/workflows/entry.yml@<sha> # v0.1.0`).
   The comment is for human readers and for Dependabot's own bookkeeping; the ref
   that resolves is always the SHA. shipmate applies the same convention to the
   third-party actions it pins internally.
@@ -5998,11 +5997,3 @@ engine job requests (§Post-plan topology; `id-token: write` in §AWS OIDC); wit
 fewer, the run fails at startup.
 `shipmate doctor` warns that the file differs from the published one while every
 engine ref in it is the commit doctor runs from, and reports a NOTICE otherwise.
-
-## OpenTofu note
-
-OpenTofu reserves the variable name `version` as a meta-argument; it cannot
-be declared as an input variable in a module or root configuration. Sample
-stacks in this project therefore use `app_version` wherever a version
-string for the deployed workload needs to be passed through as a
-`TF_VAR_*`/OpenTofu variable, never `version`.
