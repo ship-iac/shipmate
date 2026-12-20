@@ -61,13 +61,14 @@ With `command_hints: true` in `.github/shipmate-config.yml`, a plan comment with
 a changed cell on a pull request that is not a draft shows them too, in a folded
 `shipmate commands` section: in apply order, `shipmate apply <env>` for each
 changed `apply_mode: targeted` environment, and the bare `shipmate apply` once,
-at the first changed environment that is not targeted, each left out when it
-would apply a cell the base changed since the branch left it. An autoplan
-started by a push or the ready-for-review click, on its first attempt, of a pull
-request the run reads as not a draft (from the event, or from a re-read when the
-event says draft) names each changed `apply_mode: auto` environment with
-``<env> applies on its own (`apply_mode: auto`); if no apply starts,
-comment `shipmate apply`.``, in that section, whatever `command_hints` is.
+at the first changed environment neither targeted nor named by an `auto` line,
+each left out when it would apply a cell the base changed since the branch left
+it. An autoplan started by a push or the ready-for-review click, on its first
+attempt, of a pull request the run reads as not a draft (from the event, or from
+a re-read when the event says draft) names each changed `apply_mode: auto`
+environment that no other pull request locks, in that section, whatever
+`command_hints` is, with
+``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.``
 
 ## Dynamic environments
 
