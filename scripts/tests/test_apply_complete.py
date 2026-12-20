@@ -1062,26 +1062,6 @@ def test_an_empty_list_retries(tmp_path):
     )
 
 
-def test_the_app_token_is_minted_after_the_listing_and_selection_step():
-    # The mint step runs after the step that can fail or abort, so the token's lifetime never
-    # spans work that may not need it.
-    steps = action_steps("apply-complete")
-    listing = next(i for i, s in enumerate(steps) if s.get("name") == LISTING_STEP)
-    mint = next(
-        i for i, s in enumerate(steps) if "create-github-app-token" in (s.get("uses") or "")
-    )
-    assert mint > listing
-
-
-def test_the_stranded_failure_is_reported_after_the_writes():
-    """The point of deferring it: failing at selection time discards the writes this run did
-    decide. Mutation: move the fail-over before `Write the apply checks`."""
-    steps = action_steps("apply-complete")
-    patch = next(i for i, s in enumerate(steps) if s.get("name") == "Write the apply checks")
-    fail = next(i for i, s in enumerate(steps) if s.get("name", "").startswith("Fail over"))
-    assert fail > patch
-
-
 LISTING_STEP = "List run jobs and decide each apply check's write"
 
 
@@ -1518,7 +1498,8 @@ def _step(name):
 
 def test_the_steps_are_exactly_these():
     """Mutations: restore the revert step -> the list gains it; re-add the `pr-number` input ->
-    the inputs gain it."""
+    the inputs gain it; move the mint before the listing, or the fail-over before `Write the
+    apply checks` -> the order changes."""
     assert sorted(action_yaml("apply-complete")["inputs"]) == [
         "app-id",
         "by-wave",

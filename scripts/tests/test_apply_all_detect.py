@@ -1070,26 +1070,24 @@ def test_main_refuses_a_lock_handoff_over_the_env_limit_before_any_output(tmp_pa
     assert not pathlib.Path(os.environ["SHIPMATE_REPORT_PATH"]).exists()
 
 
-def test_main_emits_the_apply_all_detect_notice_named_by_the_held_remedy(
-    tmp_path, monkeypatch, capsys
-):
-    """apply-comment's held remedy tells reviewers to read the run log's apply-all-detect notice,
-    so the title is pinned whole on both sides. Mutations: `title=apply-all-detect` ->
-    `title=apply-detect` in apply-detect -- the line differs; `apply-all-detect notice` ->
-    `apply-detect notice` in apply-comment's `_HELD_REMEDY` -- the title is absent from it."""
+def test_main_emits_the_apply_detect_notice_named_by_the_held_remedy(tmp_path, monkeypatch, capsys):
+    """apply-comment's held remedy tells reviewers to read the run log's apply-detect notice,
+    so the title is pinned whole on both sides. Mutations: retitle the bare notice
+    `apply-all-detect` in apply-detect -- the line differs; rename the notice
+    `apply-all-detect notice` in apply-comment's `_HELD_REMEDY` -- the title is absent from it."""
     _run_main(tmp_path, monkeypatch, envs=["dev-eu"], decision="APPROVED")
     notices = [
         line for line in capsys.readouterr().out.splitlines() if line.startswith("::notice title=")
     ]
     assert notices == [
         (
-            f"::notice title=apply-all-detect::head={HEAD} cells=1 pending=1 lanes=1 counts=[[1]] "
+            f"::notice title=apply-detect::head={HEAD} cells=1 pending=1 lanes=1 counts=[[1]] "
             "excluded_targeted=[] skipped_after_targeted=[] review_held=[] waiting=0 locked=0 "
             "overlap=0 attempted=0 applied_exempt=[] "
             "review_decision='APPROVED'"
         )
     ]
-    assert "apply-all-detect notice" in load_script("apply-comment")._HELD_REMEDY
+    assert "apply-detect notice" in load_script("apply-comment")._HELD_REMEDY
 
 
 def _leftover(tmp_path, monkeypatch, **record):
@@ -1473,7 +1471,7 @@ def test_main_holds_a_cell_after_a_cell_that_waits_through_a_dead_end(
     assert detect_report()["skipped_envs"] == []
     assert detect_report()["excluded_envs"] == ["ex"]
     assert (
-        f"::notice title=apply-all-detect::head={HEAD} cells=3 pending=3 lanes=0 counts=[] "
+        f"::notice title=apply-detect::head={HEAD} cells=3 pending=3 lanes=0 counts=[] "
         "excluded_targeted=['ex'] skipped_after_targeted=[] review_held=[] waiting=2 locked=0 "
         "overlap=0 attempted=0 applied_exempt=[] review_decision='APPROVED'"
     ) in capsys.readouterr().out.splitlines()
@@ -1529,7 +1527,7 @@ def test_main_leaves_a_locked_cell_pending_and_skips_its_envs_needs_successor(
     ]
     assert detect_report()["skipped_envs"] == ["prod-eu"]
     assert (
-        f"::notice title=apply-all-detect::head={HEAD} cells=4 pending=4 lanes=1 counts=[[1]] "
+        f"::notice title=apply-detect::head={HEAD} cells=4 pending=4 lanes=1 counts=[[1]] "
         "excluded_targeted=[] skipped_after_targeted=['prod-eu'] review_held=[] waiting=1 "
         "locked=1 overlap=0 attempted=0 applied_exempt=[] review_decision='APPROVED'"
     ) in capsys.readouterr().out.splitlines()

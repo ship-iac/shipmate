@@ -2615,8 +2615,10 @@ the blocker's environment is held or ordered by `needs`, because the targeted fo
 receives no held or skipped environments. A run with no cell result rows, not even
 `not attempted` ones, reads the first of these verdicts that holds:
 
-- `🔴 refused`: `detect` refused by rule: a cell is behind the base, or a
-  targeted apply's environment is held for review.
+- `🔴 refused`: `detect`, the lock job, or a one-lane run's first `entry` refused
+  by rule: a cell is behind the base, a targeted apply's environment is held for
+  review, a `shipmate plan` run is still live after its wait or replanned during
+  it, or another pull request or an unknown holder locks a cell.
 - `🔴 cancelled`: a job ended `cancelled` and none failed: `detect` ended
   `cancelled`, for example on a job timeout.
 - `🔴 failed`: the run failed for any other cause.
@@ -3061,17 +3063,16 @@ for <where>:`.
 `<read>` is `autoplan listing`: it came back in a shape `detect` cannot read,
 or names a run whose jobs are not under the entry job. Nothing applied. For a
 shape `detect` cannot read, comment `shipmate apply`; when it recurs, the run's
-log has the API response. For jobs not under the entry job, push a commit, as
-§``the run's jobs are not named under the `shipmate` entry job: ...`` says.
+log has the API response. For jobs not under the entry job, follow
+§``the run's jobs are not named under the `shipmate` entry job: ...``.
 
-### `` the run's jobs are not named under the `shipmate` entry job: it predates the entry point or its caller is not the published one; push a commit to re-plan; if a run created after the re-pin is refused too, `shipmate.yml` is not the published file: take it with `scripts/repin <consumer> <tag> --write-fence` and push ``
+### `` the run's jobs are not named under the `shipmate` entry job: `shipmate.yml` is not the published file (another caller job, or a job beside it): move any other job to its own workflow file, take the published file with `scripts/repin <consumer> <tag> --write-fence`, land it on the pull request's base branch, then push a commit to the pull request ``
 
 A run of `shipmate.yml` lists a job whose name does not start `shipmate / `:
-the run was created before the repository re-pinned to the one-job file, or
-the file's caller job is not the published `shipmate` job (renamed, given a
-`name:`, or beside another job). An engine reader of that run's jobs cannot
-tell whether it planned or deferred, so it refuses rather than read the
-missing job as "did not plan". The text appears inside another message:
+the file's caller job is not the published `shipmate` job (renamed or given a
+`name:`), or another job, such as a drift job, sits beside it. An engine reader
+of that run's jobs cannot tell whether it planned or deferred, so it refuses
+rather than read the missing job as "did not plan". The text appears inside another message:
 
 - an `auto` apply's `detect`: `auto apply refused: the autoplan listing read
   returned a malformed answer (...)`, nothing applied;
@@ -3094,14 +3095,13 @@ On a `shipmate plan` run, `scripts/rerun-autoplan` also prints the notice
 `no autoplan re-run: a read failed: ...` naming the same cause. It is display
 only; the remedy below applies.
 
-Push a commit. Each of these readers reads the head's autoplan runs, which only
-a push or a ready-for-review starts, so a commented `shipmate plan` does not
-replace the refused run. If the run the push starts is refused too, the caller
-job is not the published one: take the published file with
+Move any other job out of `shipmate.yml` to a workflow file of its own (a drift
+job as [`drift.md`](drift.md) shows), take the published file with
 `scripts/repin <consumer> <tag> --write-fence` (`shipmate doctor` names the
-difference), then push it. Do not re-run the old run: a re-run executes the
-engine commit it was created with, whose readers cannot read runs created after
-the re-pin.
+difference), and land both on the pull request's base branch, whose
+`shipmate.yml` the autoplan runs. Then push a commit to the pull request: these
+readers read the head's autoplan runs, which only a push or a ready-for-review
+starts, so a commented `shipmate plan` does not replace the refused run.
 
 ### `auto apply refused: pull request #<n> head is <sha>, but this run applies <sha>`
 
@@ -3197,7 +3197,7 @@ The result comment of a bare `shipmate apply` or an `auto` apply carries one of:
   below` for one holding a locked or waiting cell, or an overlap or attempted
   cell (`auto` only), and
   `` comment `shipmate apply`, which applies them in order `` for an environment
-  an `auto` run leaves for a bare apply. The run log's apply-all-detect notice lists these
+  an `auto` run leaves for a bare apply. The run log's apply-detect notice lists these
   environments as `skipped_after_targeted`.
 
 When nothing applied, the verdict reads `⚪ nothing applied, the pending

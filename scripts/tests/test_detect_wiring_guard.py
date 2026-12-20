@@ -371,9 +371,10 @@ _APPLY_DETECT_ACTION_OUTPUTS = {
     },
     "refused_by_rule": {
         "description": (
-            "`true` when the step failed on a refusal by rule (a cell behind the base, or a "
-            "targeted apply without its review); empty otherwise, a failed tool or API call "
-            "included. Set although the step fails."
+            "`true` when the step failed on a refusal by rule (a cell behind the base, a "
+            "targeted apply without its review, a plan run still live after the wait, or a plan "
+            "run that replanned during it); empty otherwise, a failed tool or API call included. "
+            "Set although the step fails."
         ),
         "value": "${{ steps.d.outputs.refused_by_rule }}",
     },

@@ -1809,12 +1809,13 @@ _JOBS_CAUSE = "autoplan run 9: job shipmate / plan / detect has status 'complete
         pytest.param(
             _row(9, "completed", "success"),
             {9: _captured_jobs("zero-cell")},
-            "autoplan run 9: the run's jobs are not named under the `shipmate` entry job: it "
-            "predates the entry point or its caller is not the published one; push a commit to "
-            "re-plan; if a run created after the re-pin is refused too, `shipmate.yml` is not the "
-            "published file: take it with `scripts/repin <consumer> <tag> --write-fence` and push",
+            "autoplan run 9: the run's jobs are not named under the `shipmate` entry job: "
+            "`shipmate.yml` is not the published file (another caller job, or a job beside it): "
+            "move any other job to its own workflow file, take the published file with "
+            "`scripts/repin <consumer> <tag> --write-fence`, land it on the pull request's base "
+            "branch, then push a commit to the pull request",
             [*_DISPATCH_READS, _jobs_read(9)],
-            id="pre-entry",
+            id="outside-entry",
         ),
     ],
 )
@@ -3215,7 +3216,7 @@ def test_published_without_the_slug_exits_1_unannotated_before_any_call(
     )
 
 
-def test_summary_completed_refuses_a_run_that_predates_the_entry_point():
+def test_summary_completed_refuses_a_run_with_a_job_outside_the_entry_job():
     """The raw zero-cell capture lists `plan / summary`, no `shipmate / plan / summary`.
     Mutation: `CALLER_PREFIX = "plan / "` -- its `completed_at` is returned, red."""
     jobs = json.loads(_captured_jobs("zero-cell"))["jobs"]

@@ -314,8 +314,9 @@ def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
 
 
 class Refused(SystemExit):
-    """A refusal by rule (a behind cell, a missing review, another holder's cell lock), told
-    apart from a failed setup, tool or API call. Its code is the `::error::` string."""
+    """A refusal by rule (a behind cell, a missing review, a plan run still live after the wait or
+    one that replanned during it, another holder's cell lock), told apart from a failed setup,
+    tool or API call. Its code is the `::error::` string."""
 
 
 def _run(args, stdin=None):

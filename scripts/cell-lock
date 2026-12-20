@@ -1212,11 +1212,7 @@ def _evict_cmd(repo, pr, run):
 
 
 def _marks_cmd(repo, pr, run):
-    cells = cell_names(os.environ.get("SHIPMATE_CELLS", ""))
-    if cells is None:
-        raise SystemExit(
-            "::error::SHIPMATE_CELLS must be a JSON list of {stack, environment} objects"
-        )
+    cells = _run_cells()
     held = foreign(read_locks(repo, {c["environment"] for c in cells}, run=run), cells, pr)
     holders = {h["holder"] for h in held} - {None}
     head_ref, default_branch = (
@@ -1234,11 +1230,11 @@ def _marks_cmd(repo, pr, run):
 
 def _stacked(repo, holders, head_ref, default_branch, run):
     """`_read_stacked` of `holders` read once each, `({}, {})` when either branch is empty.
-    Reviewer-facing, so an unknown holder warns and never blocks."""
+    Reviewer-facing, so an unknown holder warns and never blocks. Walked per holder in every plan
+    summary, so it reads with `retry=False`: a failure reads as unknown at once rather than
+    holding the summary for the retries."""
     if not (head_ref and default_branch):
         return {}, {}
-    # Reviewer-facing and walked per holder in every plan summary: a failure
-    # reads as unknown at once rather than holding the summary for the retries.
     stacked, unknown = _read_stacked(repo, holders, head_ref, default_branch, run, retry=False)
     for holder, walk in unknown.items():
         print(
@@ -1647,11 +1643,8 @@ def _wave_inputs(where):
     return head, auto, provenance, base, plan_run, digest
 
 
-def _verify_cmd(repo, _, run):
-    """`main` passes no pull request here: the number is read after `_env` validates the
-    environment, so an invalid environment refuses first."""
+def _verify_cmd(repo, pr, run):
     env, stack = _env(os.environ.get("SHIPMATE_ENV", "")), os.environ.get("STACK", "")
-    pr = int(env_pr_number())
     where = f"`{env}` / `{stack}`"
     head, auto, provenance, base, plan_run, digest = _wave_inputs(where)
     # "Re-run failed jobs" reuses the passed detect, skipping its actor check. A re-run's release
@@ -1700,7 +1693,7 @@ COMMANDS = {
 def main():
     if len(sys.argv) != 2 or sys.argv[1] not in COMMANDS:
         raise SystemExit(f"::error::usage: cell-lock {{{'|'.join(COMMANDS)}}}")
-    pr = None if sys.argv[1] == "verify" else int(env_pr_number())
+    pr = int(env_pr_number())
     # `_run` is looked up per call, so a test that replaces the module's `_run` reaches it.
     COMMANDS[sys.argv[1]](os.environ["GITHUB_REPOSITORY"], pr, _run)
 
