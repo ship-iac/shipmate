@@ -1471,26 +1471,6 @@ def test_the_refusal_names_a_pending_cell_that_has_no_apply_check(tmp_path, monk
     )
 
 
-def test_a_refusal_with_no_other_cell_names_none(tmp_path, monkeypatch):
-    """The stranded cell is in the refusal set and is not named again as another cell.
-    Mutations: render the not-applied-either sentence with an empty list -- the message gains
-    `either: .`; name the stranded cells in that sentence too -- it names `stacks/gone`."""
-    with pytest.raises(SystemExit) as exc_info:
-        _run_main(
-            tmp_path,
-            monkeypatch,
-            cells=[],
-            checks=[_apply_check("stacks/gone", cells=1)],
-            stacks={"stacks/gone": []},
-        )
-    assert str(exc_info.value) == (
-        "::error::post-merge refused: shipmate / apply / dev-eu / stacks/gone: the stack of each "
-        "lost "
-        "its env/* tag after this pull request was planned, so its reviewed change was not "
-        "applied. " + _REMEDY
-    )
-
-
 _PARTIAL_UNTAG_MESSAGE = (
     "::error::post-merge refused: shipmate / apply / prod / stacks/app: the stack of each lost its "
     "env/* tag after this pull request was planned, so its reviewed change was not applied. These "
@@ -2557,36 +2537,6 @@ def test_main_compares_the_head_the_merge_and_the_pull_request(tmp_path, monkeyp
     assert calls == [(HEAD, "merge123", "7")]
 
 
-def test_main_refuses_completed_and_pending_cells_whose_merged_config_differs(
-    tmp_path, monkeypatch
-):
-    """`stacks/app`'s check completed `success` before merge and `stacks/web`'s is open, both
-    planned on the old base; the base also changed both stacks. The run refuses naming both and
-    the other unapplied cell.
-
-    Mutation: drop the `refuse_merged_config` call -- the unapplied text, red.
-    Mutation: refuse over the refusal set instead of `cells` -- `stacks/app` not named, red.
-    Mutation: always say "this stack" -- red."""
-    with pytest.raises(SystemExit) as exc:
-        _run_main(
-            tmp_path,
-            monkeypatch,
-            cells=[_cell("stacks/app"), _cell("stacks/web"), _cell("stacks/db")],
-            checks=[
-                _completed(_apply_check("stacks/app", cells=3, id=1)),
-                _apply_check("stacks/web", cells=3, id=2),
-                _apply_check("stacks/db", cells=3, id=3),
-            ],
-            changed={"stacks/app", "stacks/web"},
-        )
-    assert str(exc.value) == _MERGED_REFUSAL
-    assert github_outputs(tmp_path / "out.txt") == {
-        "head_sha": HEAD,
-        "pr_number": "7",
-        "push": '{"stacks": ["stacks/app", "stacks/db", "stacks/web"], "outside": true}',
-    }
-
-
 def test_main_refuses_a_legacy_completed_check_with_no_record(tmp_path, monkeypatch):
     """A completed check carrying no plan-run record still refuses when its stack's merged
     configuration differs.
@@ -2670,7 +2620,11 @@ def test_every_refusal_of_a_mapped_merge_writes_refusal_and_pr_number(
     Mutation: drop `refusal_output=True` from the harness's `run_annotated` call and write
     `refusal` inside `refuse_unapplied` alone -- every other case red. The script's own entry
     point is pinned by `test_scripts_print_annotated.BLOCKS`.
-    Mutation: write `pr_number` after the check listing -- the listing case red."""
+    Mutation: write `pr_number` after the check listing -- the listing case red.
+    Mutations: render the not-applied-either sentence with an empty list; name the stranded
+    cells in that sentence too -- `stranded` red.
+    Mutations: drop the `refuse_merged_config` call; refuse over the refusal set instead of
+    `cells`; always say "this stack" -- `merged config` red."""
     with pytest.raises(SystemExit) as exc:
         _run_main(tmp_path, monkeypatch, annotated=True, **kw)
     assert exc.value.code == 1
