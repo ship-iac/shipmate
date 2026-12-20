@@ -149,25 +149,10 @@ HOPS = [
 ]
 
 
-def _entry_apply_calls():
-    """(job id, callee, permissions) per `entry.yml` job that calls `apply.yml`."""
-    for name, job in workflow_yaml("entry.yml")["jobs"].items():
-        callee = job["uses"].removeprefix("./.github/workflows/")
-        if callee == "apply.yml":
-            yield name, callee, job.get("permissions")
-
-
-def test_the_entry_apply_path_grant_is_exactly_this():
-    """Mutation: `checks: write` on `entry.yml`'s `auto` job."""
-    assert sorted(_entry_apply_calls()) == [
-        ("apply", "apply.yml", GRANT),
-        ("auto", "apply.yml", GRANT),
-    ]
-
-
 def test_every_hop_grants_exactly_the_apply_path_grant():
     """Mutations: `checks: write` on `stage.yml`'s `cell`; drop `id-token: write` from
-    `waves.yml`'s `lane`, then from `lane.yml`'s `stage`."""
+    `waves.yml`'s `lane`, then from `lane.yml`'s `stage`, then from `stage.yml`'s `cell`; drop
+    `pull-requests: read` from `apply-run.yml`'s `waves`."""
     found = {hop: workflow_yaml(hop[0])["jobs"][hop[1]].get("permissions") for hop in HOPS}
     assert found == dict.fromkeys(HOPS, GRANT)
 

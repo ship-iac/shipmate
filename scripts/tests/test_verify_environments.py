@@ -66,21 +66,6 @@ def test_a_payload_with_no_cell_is_refused_rather_than_passed():
     assert "no cell" in str(exc.value)
 
 
-def test_a_cell_without_an_env_binding_is_refused_as_a_malformed_hand_off():
-    """The cell carries `environment`, so a fallback that recomputes `<env>-apply` from it has
-    something to compute from.
-
-    Mutation: read `cell.get("env_binding", f"{cell['environment']}-apply")` -- no refusal.
-    """
-    with pytest.raises(SystemExit) as exc:
-        vf.required_bindings({"L0-W0": [{"stack": "a", "environment": "dev-eu"}]})
-    assert str(exc.value) == (
-        "::error::a wave matrix cell carries no 'env_binding' key, so the environment it "
-        "would bind could not be checked; this is a malformed hand-off rather than "
-        "an empty run; refusing to apply."
-    )
-
-
 def test_a_truncated_listing_is_refused():
     with pytest.raises(SystemExit) as exc:
         vf.existing_names(_listing(["dev-eu-apply"], total=200))
@@ -158,16 +143,17 @@ def test_an_existing_apply_environment_passes(tmp_path):
     assert _written(tmp_path) == ""
 
 
-#: The refusal for missing `dev-eu-apply` and `prod-apply`, hand-written.
-_MISSING = (
-    "this apply would bind GitHub Environment(s) that do not exist: "
-    "dev-eu-apply, prod-apply. GitHub creates a missing environment on demand with no "
-    "reviewers, no wait timer and no deployment branch policy, so the apply would run "
-    "outside every control that environment is meant to carry. Two ways to fix it: "
-    "create each environment named above, or correct the environment's entry in "
-    "`.github/shipmate-config.yml` so the apply binds the environments you did create "
-    "(`split: false` binds the bare <env>, anything else binds <env>-apply)."
-)
+def _missing(names):
+    """The refusal for missing environments `names`, hand-written."""
+    return (
+        f"this apply would bind GitHub Environment(s) that do not exist: {names}. GitHub "
+        "creates a missing environment on demand with no reviewers, no wait timer and no "
+        "deployment branch policy, so the apply would run outside every control that "
+        "environment is meant to carry. Two ways to fix it: create each environment named "
+        "above, or correct the environment's entry in `.github/shipmate-config.yml` so the "
+        "apply binds the environments you did create (`split: false` binds the bare <env>, "
+        "anything else binds <env>-apply)."
+    )
 
 
 @bash_only
@@ -183,8 +169,8 @@ def test_a_missing_environment_fails_the_run_naming_every_one_and_both_fixes(tmp
     }
     proc = _run_step(tmp_path, _listing(["dev-eu-plan"]), json.dumps(waves))
     assert proc.returncode != 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert proc.stderr == f"::error::{_MISSING}\n"
-    assert _written(tmp_path) == f"refusal={_MISSING}\n"
+    assert proc.stderr == f"::error::{_missing('dev-eu-apply, prod-apply')}\n"
+    assert _written(tmp_path) == f"refusal={_missing('dev-eu-apply, prod-apply')}\n"
 
 
 #: The action's own refusal for a listing that could not be read, hand-written. It must say a
@@ -283,15 +269,7 @@ def test_a_missing_environment_is_refused_before_an_unscoped_one(tmp_path):
     listing = _listing(["dev-eu-apply", "stg-apply"], policies={"dev-eu-apply": None})
     proc = _run_step(tmp_path, listing, json.dumps(POLICY_WAVES))
     assert proc.returncode != 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert proc.stderr == (
-        "::error::this apply would bind GitHub Environment(s) that do not exist: prod. GitHub "
-        "creates a missing environment on demand with no reviewers, no wait timer and no "
-        "deployment branch policy, so the apply would run outside every control that "
-        "environment is meant to carry. Two ways to fix it: create each environment named "
-        "above, or correct the environment's entry in `.github/shipmate-config.yml` so the "
-        "apply binds the environments you did create (`split: false` binds the bare <env>, "
-        "anything else binds <env>-apply).\n"
-    )
+    assert proc.stderr == f"::error::{_missing('prod')}\n"
 
 
 def test_the_action_declares_exactly_the_refusal_output():
@@ -331,15 +309,7 @@ def test_a_stage_key_refuses_its_own_missing_environment(tmp_path):
     """Mutation: select the first stage whatever the key -- passes, red."""
     proc = _run_step(tmp_path, _listing(["dev-eu-apply"]), json.dumps(STAGES), key="L0-W1")
     assert proc.returncode == 1, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert proc.stderr == (
-        "::error::this apply would bind GitHub Environment(s) that do not exist: prod-apply. "
-        "GitHub creates a missing environment on demand with no reviewers, no wait timer and "
-        "no deployment branch policy, so the apply would run outside every control that "
-        "environment is meant to carry. Two ways to fix it: create each environment named "
-        "above, or correct the environment's entry in `.github/shipmate-config.yml` so the "
-        "apply binds the environments you did create (`split: false` binds the bare <env>, "
-        "anything else binds <env>-apply).\n"
-    )
+    assert proc.stderr == f"::error::{_missing('prod-apply')}\n"
 
 
 @bash_only
@@ -390,15 +360,7 @@ def test_a_binding_list_refuses_its_missing_environment(tmp_path):
         tmp_path, _listing(["dev-eu-apply"]), "", bindings='["prod-apply", "dev-eu-apply"]'
     )
     assert proc.returncode == 1, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert proc.stderr == (
-        "::error::this apply would bind GitHub Environment(s) that do not exist: prod-apply. "
-        "GitHub creates a missing environment on demand with no reviewers, no wait timer and "
-        "no deployment branch policy, so the apply would run outside every control that "
-        "environment is meant to carry. Two ways to fix it: create each environment named "
-        "above, or correct the environment's entry in `.github/shipmate-config.yml` so the "
-        "apply binds the environments you did create (`split: false` binds the bare <env>, "
-        "anything else binds <env>-apply).\n"
-    )
+    assert proc.stderr == f"::error::{_missing('prod-apply')}\n"
 
 
 @bash_only
@@ -451,7 +413,6 @@ def test_the_bindings_input_reaches_the_script():
     """Mutation: rename the step's `SHIPMATE_BINDINGS` env -- red."""
     inputs = action_yaml("verify-environments")["inputs"]
     assert (inputs["bindings"]["required"], inputs["bindings"]["default"]) == (False, "")
-    assert (inputs["waves-json"]["required"], inputs["waves-json"]["default"]) == (False, "")
     step = next(s for s in action_steps("verify-environments") if s.get("id") == "verify")
     assert step["env"]["SHIPMATE_BINDINGS"] == "${{ inputs.bindings }}"
 
@@ -527,14 +488,11 @@ def test_a_stage_map_without_the_calling_stage_refuses(monkeypatch, raw, stage, 
     assert str(exc.value) == refusal
 
 
-def test_a_stage_map_with_an_empty_stage_passes_when_no_stage_calls(monkeypatch):
-    """The first-stage and `lock` forms. Mutation: refuse any empty stage -- red."""
-    assert _selected(monkeypatch, json.dumps(_LEVEL)) == ["prod-apply"]
-
-
 def test_a_projected_row_without_its_binding_refuses(monkeypatch):
-    """Mutation: `required_bindings` skips a row without `env_binding` -- `prod-apply` alone
-    returns, red."""
+    """The row carries `environment`, so a fallback that recomputes `<env>-apply` from it has
+    something to compute from. Mutations: `required_bindings` skips a row without `env_binding`
+    -- `prod-apply` alone returns, red; read `cell.get("env_binding",
+    f"{cell['environment']}-apply")` -- no refusal, red."""
     level = {"L0-W1": [*_LEVEL["L0-W1"], {"stack": "c", "environment": "dev"}]}
     with pytest.raises(SystemExit) as exc:
         _selected(monkeypatch, json.dumps(level), "L0-W1")

@@ -17,7 +17,7 @@ save the release files and run the default branch's merged code; and `if: false`
 manifest-load parse probe.
 """
 
-from _loader import WORKFLOWS, local_action, workflow_yaml
+from _loader import engine_steps, local_action
 
 #: Both spellings of the action: every engine job reaches it through `$/`, and
 #: `manifest-load.yml`'s remote `@main` probe is the one call site that cannot.
@@ -30,12 +30,9 @@ def _setup_steps():
     Matched on the path part alone, so the manifest-load probe's `@main` cannot slip past.
     """
     found = {}
-    for path in sorted(WORKFLOWS.glob("*.yml")):
-        doc = workflow_yaml(path)
-        for job in (doc.get("jobs") or {}).values():
-            for step in job.get("steps") or []:
-                if str(step.get("uses", "")).split("@")[0] in SETUP:
-                    found.setdefault(path.name, []).append(step)
+    for label, step in engine_steps():
+        if label.endswith(".yml") and str(step.get("uses", "")).split("@")[0] in SETUP:
+            found.setdefault(label, []).append(step)
     return found
 
 

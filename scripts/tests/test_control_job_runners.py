@@ -12,7 +12,7 @@ count. The other control jobs take the 1-CPU `ubuntu-slim` image. `post-merge.ym
 the provider and OpenTofu cache entries the cells restore, whose keys carry the runner's OS and
 architecture, so it takes the cells' runner, as `cell.yml`'s `save` does for the state entry `apply`
 restores.
-`apply.yml`'s `run`, both callers' `waves`, `waves.yml`'s `lane`, `lane.yml`'s `stage` and
+`apply.yml`'s `run`, `apply-run.yml`'s `waves`, `waves.yml`'s `lane`, `lane.yml`'s `stage` and
 `stage.yml`'s `cell` call a workflow and take no runner. Engine
 CI (`ci.yml`, `manifest-load.yml`) stays on `ubuntu-latest`. A new job, a moved job or a flipped
 label fails here. Mutations: `stage.yml` `complete` to `${{ inputs.runs_on }}`; `stage.yml`

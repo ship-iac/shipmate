@@ -119,7 +119,8 @@ def test_the_run_job_is_this_whole_job():
 
     Mutations: drop `auto` from `with` -- red; drop `environment` from `with` -- red; drop
     `SHIPMATE_SECRETS` from `secrets` -- red; set `if:` to `${{ always() }}` -- red; add
-    `needs: [queue]` -- red."""
+    `needs: [queue]` -- red; delete the actor clause from `if:` -- red; delete its `< 1e10`
+    clause -- red; drop its `!cancelled() && ` -- red."""
     assert workflow_jobs("apply.yml")["run"] == RUN_JOB
 
 
@@ -194,7 +195,8 @@ QUEUE_STEP_ENV = {
 
 def test_the_queue_job_is_this_whole_job():
     """Mutations: `permissions: { actions: write }` -- red; drop `continue-on-error` -- red;
-    drop `timeout-minutes` -- red; drop `auto` from the queue step's `with` -- red; pass
+    drop `timeout-minutes` -- red; swap the actor and comment-id clauses of `if:` -- red; drop
+    `auto` from the queue step's `with` -- red; pass
     `github.event.inputs.pr_number` (unvalidated) as its `pr-number` -- red."""
     job = workflow_jobs("apply.yml")["queue"]
     assert {**job, "steps": job["steps"][CHECK_STEP_COUNT:]} == QUEUE_JOB

@@ -809,8 +809,9 @@ def test_the_unrecorded_note_is_capped_and_summarizes_the_rest():
 
 
 def test_the_lock_note_names_the_cell_the_lock_and_the_release_command_whole():
-    """Mutation: drop `, then re-apply` from the note -- red.
-    Mutation: name the cell `**<stack> / <env>**` in `_lock_cell` -- red."""
+    """Mutations: drop `, then re-apply` from the note; name the cell `**<stack> / <env>**` in
+    `_lock_cell`; drop the lock id; drop the held-since time; always write the `<env>` command;
+    add `(run #1)` after each cell -- each red."""
     rows = [_row(status="failed", apply_text=_fixture_text("lock_error_s3.txt"))]
     assert ac._lock_note(rows, "dev-eu") == (
         "state lock held: **stacks/app (dev-eu)** "
@@ -827,7 +828,8 @@ def test_the_notes_read_lock_then_unrecorded_then_not_attempted():
     """A held lock is why the run failed; a stranded applied cell needs a re-plan, a
     not-attempted one only a retry. The more urgent statement reads first.
 
-    Mutation: swap the lock and unrecorded notes in `build_comment` -- red."""
+    Mutations: swap the lock and unrecorded notes in `build_comment`; write the bare command as
+    `shipmate unlock` -- each red."""
     rows = [
         _row(status="failed", apply_text=_fixture_text("lock_error_s3.txt")),
         _row(environment="prod", stack="db", status="unrecorded"),
@@ -1511,6 +1513,7 @@ def _check_maps(tmp_path, *checks):
 
 
 def test_load_check_maps_splits_present_and_done(tmp_path):
+    """Mutation: `load_check_maps` reads only the file's first line -- red."""
     present, done, _ = _check_maps(
         tmp_path,
         _check("shipmate / apply / dev-eu / stacks/app", run_id=1),
@@ -1675,15 +1678,6 @@ def test_load_check_maps_empty_file_is_no_data(tmp_path):
     assert ac.load_check_maps(str(p), APP_ID) == (set(), set(), set())
 
 
-def test_load_check_maps_reads_jsonl(tmp_path):
-    p = tmp_path / "checks.jsonl"
-    p.write_text(
-        "\n".join(_jsonl(_check("shipmate / apply / dev-eu / stacks/app"))), encoding="utf-8"
-    )
-    present, done, _ = ac.load_check_maps(str(p), APP_ID)
-    assert present == done == {"shipmate / apply / dev-eu / stacks/app"}
-
-
 def test_load_check_maps_malformed_line_degrades_with_a_warning(tmp_path, capsys):
     # A malformed checks.jsonl (parse_jsonl's SystemExit) must cost only the
     # check-state axis, never the whole render step -- degrade to no data with
@@ -1726,15 +1720,6 @@ def test_unrecorded_note_empty_when_no_unrecorded_row():
     assert ac._unrecorded_note([_row(status="applied"), _row(status="failed")]) == ""
 
 
-def test_unrecorded_note_lists_every_affected_cell():
-    rows = [
-        _row(status="unrecorded", stack="db", environment="prod"),
-        _row(status="unrecorded", stack="auth", environment="prod"),
-    ]
-    note = ac._unrecorded_note(rows)
-    assert "**db (prod)**" in note and "**auth (prod)**" in note
-
-
 def test_unrecorded_note_escapes_evil_stack_and_env_names():
     # The stack and environment names are author-controlled (a Terramate tag, a GitHub
     # Environment name, apply-cell's stack input). Bold, not a backtick code span:
@@ -1753,7 +1738,8 @@ def test_unrecorded_note_escapes_evil_stack_and_env_names():
     assert "`" not in note.split("`shipmate / gate`")[0]
 
 
-def test_unrecorded_note_names_every_cell_when_under_the_cap():
+def test_unrecorded_note_names_every_cell_at_the_cap():
+    """Mutation: `_shipmate.named` lists one item short of the cap -- red."""
     rows = [_row(status="unrecorded", stack=f"s{i}") for i in range(ac._NAMED)]
     note = ac._unrecorded_note(rows)
     assert "more" not in note
@@ -1836,18 +1822,14 @@ def test_check_name_grammar_matches_apply_cells_construction():
 
 
 def test_every_stage_job_is_named_for_the_cell_job_grammar():
-    """`apply-queue._cell_part` reads the callers' job id `waves`, with no `name:` of its own,
+    """`apply-queue._cell_part` reads the caller's job id `waves`, with no `name:` of its own,
     and `apply-gate.cell_part` reads `L<i>-W<w> / <env> / <stack> / <part>`: `waves.yml`'s `lane`
     named `lane <k> of <n>`, `lane.yml`'s `stage` named by its stage key, `stage.yml`'s `cell`
     named `<env> / <stack>` and its other jobs unnamed, compared whole. Mutations: add
     `name: stages` to apply-run.yml's `waves`; name `lane.yml`'s `stage` `${{ matrix.n }}`; name
     `waves.yml`'s `lane` `lane ${{ matrix.lane }}`; give `stage.yml`'s `entry` a `name:`; change
     `apply-gate.UNEXPANDED`."""
-    callers = {
-        wf: {j: v.get("name") for j, v in workflow_yaml(wf)["jobs"].items() if j == "waves"}
-        for wf in ("apply-run.yml",)
-    }
-    assert callers == {"apply-run.yml": {"waves": None}}
+    assert workflow_yaml("apply-run.yml")["jobs"]["waves"].get("name") is None
     lane = {j: v.get("name") for j, v in workflow_yaml("waves.yml")["jobs"].items()}
     assert lane == {"lane": "lane ${{ matrix.lane }} of ${{ matrix.of }}"}
     stage = {j: v.get("name") for j, v in workflow_yaml("lane.yml")["jobs"].items()}
@@ -1921,22 +1903,6 @@ def _main_env(monkeypatch, tmp_path, cells_dir, cells_json, checks_path):
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
 
 
-def test_lock_note_names_the_cell_the_lock_and_the_release_command():
-    rows = [
-        _row(
-            status="failed",
-            stack="app",
-            environment="dev-eu",
-            apply_text=_fixture_text("lock_error_s3.txt"),
-        )
-    ]
-    note = ac._lock_note(rows, "dev-eu")
-    assert "**app (dev-eu)**" in note
-    assert "0f866bdc-d621-7230-876f-fa7398eff1f8" in note
-    assert "2026-08-20 19:53:19" in note
-    assert "shipmate unlock dev-eu" in note
-
-
 def test_lock_note_is_empty_without_a_lock():
     rows = [
         _row(
@@ -1961,21 +1927,6 @@ def test_lock_note_ignores_a_lock_in_a_cell_that_did_not_fail():
         )
     ]
     assert ac._lock_note(rows, "dev-eu") == ""
-
-
-def test_lock_note_promises_no_run_attribution():
-    rows = [
-        _row(
-            status="failed",
-            stack="app",
-            environment="dev-eu",
-            apply_text=_fixture_text("lock_error_s3.txt"),
-        )
-    ]
-    note = ac._lock_note(rows, "dev-eu")
-    # `Who` is useless (runner@fv-az… on a hosted runner), so lock-info never returns it
-    # and the note may not claim to name a run.
-    assert "LAPTOP" not in note and "run #" not in note
 
 
 def test_lock_note_caps_the_named_cells():
@@ -2054,18 +2005,6 @@ def test_lock_note_cannot_blow_the_comment_cap():
     body = ac.build_comment(rows, [], RUN_URL, [], [], "dev-eu")
     assert len(body) <= ac.sc.HARD_CAP
     assert "state lock held" in body
-
-
-def test_lock_note_bare_form_stays_bare():
-    rows = [
-        _row(
-            status="failed",
-            stack="app",
-            environment="dev-eu",
-            apply_text=_fixture_text("lock_error_s3.txt"),
-        )
-    ]
-    assert "shipmate unlock <env>" in ac._lock_note(rows, "")
 
 
 _MAIN_RUN = "https://github.com/acme/repo/actions/runs/42"

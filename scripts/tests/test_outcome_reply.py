@@ -16,16 +16,14 @@ from _loader import (
     ACTIONS,
     API_VERSION_ARGS,
     ENGINE_ENVIRONMENT,
+    _run_with_gh,
     action_steps,
     action_yaml,
     bash_only,
     evaluate,
-    read_calls,
-    run_step,
     step_by,
     strings,
     workflow_jobs,
-    write_python3_shim,
 )
 
 ACTION = "outcome-reply"
@@ -34,6 +32,23 @@ REPLY = "Reply that the run posted no result"
 URL = "https://example.invalid/acme/demo/actions/runs/999"
 HINT = "Comment `shipmate help` for the available commands."
 TOKEN = "minted-token"  # noqa: S105 - a stub token, never sent
+
+#: The three bodies two cases each post, hand-written whole.
+_REFUSED = (
+    "### shipmate apply dev-eu\n\n"
+    "🔴 refused: its review check stopped the apply run before any cell applied; the reason is "
+    f"in that run's log.\n\n[apply run]({URL}). {HINT}"
+)
+_RUN_CANCELLED = (
+    "### shipmate apply dev-eu\n\n"
+    "🔴 failed: the apply run was cancelled before it posted a result.\n\n"
+    f"[apply run]({URL}). {HINT}"
+)
+_PLAN_SUMMARY_CANCELLED = (
+    "### shipmate plan\n\n"
+    "🔴 failed: the plan run posted no result: its summary was cancelled before it posted a "
+    f"result.\n\n[plan run]({URL}). {HINT}"
+)
 
 #: (inputs, whole body) for each precedence case: refused, run cancelled, summary
 #: cancelled, ended. The apply case with empty outputs is what `outcome` passes after a call
@@ -47,12 +62,7 @@ SELECTIONS = {
             "summary-result": "skipped",
             "run-cancelled": "false",
         },
-        (
-            "### shipmate apply dev-eu\n\n"
-            f"🔴 refused: its review check stopped the apply run before any cell applied; "
-            "the reason is in that run's log.\n\n"
-            f"[apply run]({URL}). {HINT}"
-        ),
+        _REFUSED,
     ),
     "refused over a cancelled run": (
         {
@@ -62,12 +72,7 @@ SELECTIONS = {
             "summary-result": "cancelled",
             "run-cancelled": "true",
         },
-        (
-            "### shipmate apply dev-eu\n\n"
-            f"🔴 refused: its review check stopped the apply run before any cell applied; "
-            "the reason is in that run's log.\n\n"
-            f"[apply run]({URL}). {HINT}"
-        ),
+        _REFUSED,
     ),
     "run cancelled over a cancelled summary": (
         {
@@ -77,11 +82,7 @@ SELECTIONS = {
             "summary-result": "cancelled",
             "run-cancelled": "true",
         },
-        (
-            "### shipmate apply dev-eu\n\n"
-            f"🔴 failed: the apply run was cancelled before it posted a result.\n\n"
-            f"[apply run]({URL}). {HINT}"
-        ),
+        _RUN_CANCELLED,
     ),
     "apply summary cancelled": (
         {
@@ -106,20 +107,11 @@ SELECTIONS = {
             "summary-result": "",
             "run-cancelled": "true",
         },
-        (
-            "### shipmate apply dev-eu\n\n"
-            f"🔴 failed: the apply run was cancelled before it posted a result.\n\n"
-            f"[apply run]({URL}). {HINT}"
-        ),
+        _RUN_CANCELLED,
     ),
     "plan summary cancelled": (
         {"verb": "plan", "summary-result": "cancelled", "run-cancelled": "false"},
-        (
-            "### shipmate plan\n\n"
-            f"🔴 failed: the plan run posted no result: its summary was cancelled "
-            "before it posted a result.\n\n"
-            f"[plan run]({URL}). {HINT}"
-        ),
+        _PLAN_SUMMARY_CANCELLED,
     ),
     "plan retargeted": (
         {
@@ -143,12 +135,7 @@ SELECTIONS = {
             "run-cancelled": "false",
             "upsert": "retargeted",
         },
-        (
-            "### shipmate plan\n\n"
-            f"🔴 failed: the plan run posted no result: its summary was cancelled "
-            "before it posted a result.\n\n"
-            f"[plan run]({URL}). {HINT}"
-        ),
+        _PLAN_SUMMARY_CANCELLED,
     ),
     "apply ended": (
         {
@@ -202,7 +189,6 @@ SELECTIONS = {
 }
 
 _GH = """\
-#!/bin/bash
 printf '%s\\n' "$@" -- >> "$CALLS"
 cat > "$REPLY_BODY"
 printf '%s' "$GH_TOKEN" > "$REPLY_BODY.token"
@@ -222,20 +208,12 @@ def _render(value, inputs):
 def _run(tmp_path, inputs, *, rc=0):
     """Run the reply step with its env rendered for `inputs`; return (process, gh calls, the
     step's `GITHUB_OUTPUT` text)."""
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir()
-    write_python3_shim(bin_dir)
-    (bin_dir / "gh").write_text(_GH, encoding="utf-8", newline="\n")
-    (bin_dir / "gh").chmod(0o755)
     step = step_by(ACTION, name=REPLY)
     output = tmp_path / "output"
     output.write_text("", encoding="utf-8")
     inputs = {"pr-number": "42", **inputs}
-    env = {
-        **os.environ,
-        **{k: _render(v, inputs) for k, v in step["env"].items()},
-        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
-        "CALLS": str(tmp_path / "calls"),
+    env = {**os.environ, **{k: _render(v, inputs) for k, v in step["env"].items()}}
+    fake = {
         "REPLY_BODY": str(tmp_path / "reply.md"),
         "GITHUB_OUTPUT": str(output),
         "FAKE_RC": str(rc),
@@ -244,8 +222,8 @@ def _run(tmp_path, inputs, *, rc=0):
         "GITHUB_SERVER_URL": "https://example.invalid",
         "GITHUB_RUN_ID": "999",
     }
-    proc = run_step(tmp_path, step["run"], env)
-    return proc, read_calls(tmp_path / "calls"), output.read_text(encoding="utf-8")
+    proc, calls = _run_with_gh(tmp_path, step["run"], env, _GH, fake)
+    return proc, calls, output.read_text(encoding="utf-8")
 
 
 @bash_only
@@ -264,9 +242,10 @@ def test_each_case_posts_its_whole_body(tmp_path, case):
     (`post-merge refused` red); move the refusal branch below the run-cancelled branch, or
     below the review-failure branch (`post-merge refused` red each); reply only when `refusal`
     is non-empty (`post-merge failed` red); delete the post-merge `elif` (`post-merge failed`
-    red); drop that `elif`'s verb test (`apply ended` and `plan ended` red)."""
+    red); drop that `elif`'s verb test (`apply ended` and `plan ended` red); drop the
+    `posted=true` write (every case red)."""
     inputs, body = SELECTIONS[case]
-    proc, calls, _ = _run(tmp_path, inputs)
+    proc, calls, output = _run(tmp_path, inputs)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert calls == [
         [
@@ -281,6 +260,7 @@ def test_each_case_posts_its_whole_body(tmp_path, case):
     ]
     assert (tmp_path / "reply.md").read_text(encoding="utf-8") == body
     assert (tmp_path / "reply.md.token").read_text(encoding="utf-8") == TOKEN
+    assert output == "posted=true\n"
 
 
 @bash_only
@@ -346,26 +326,12 @@ def test_the_steps_run_in_order():
 
 
 @bash_only
-def test_a_failed_post_warns_once_and_exits_zero(tmp_path):
-    """Mutations: drop the `else` warning (no warning); `exit 1` after it (the step fails)."""
-    proc, _, _ = _run(tmp_path, SELECTIONS["apply ended"][0], rc=1)
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert proc.stdout.splitlines().count("::warning::could not post the no-result reply") == 1
-
-
-@bash_only
-def test_a_posted_reply_writes_posted_true(tmp_path):
-    """Mutation: drop the `posted=true` write -- red."""
-    proc, _, output = _run(tmp_path, SELECTIONS["apply ended"][0])
-    assert proc.returncode == 0, proc.stdout + proc.stderr
-    assert output == "posted=true\n"
-
-
-@bash_only
-def test_a_failed_post_writes_no_output(tmp_path):
-    """Mutations: write `posted=true` before the POST; write it in both branches -- each red."""
+def test_a_failed_post_warns_once_exits_zero_and_writes_no_output(tmp_path):
+    """Mutations: drop the `else` warning (no warning); `exit 1` after it (the step fails);
+    write `posted=true` before the POST; write it in both branches -- each red."""
     proc, _, output = _run(tmp_path, SELECTIONS["apply ended"][0], rc=1)
     assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert proc.stdout.splitlines().count("::warning::could not post the no-result reply") == 1
     assert output == ""
 
 
@@ -431,8 +397,9 @@ def test_the_apply_outcome_job_is_wired_exactly():
     Mutations: drop the `admitted` clause; drop `&& !inputs.auto`; drop
     `|| needs.run.outputs.summary_result != 'success'`; flip the `unbound` clause's `!=` to `==`;
     `permissions: { pull-requests: write }`; replace `always()` with `!cancelled()`; pass
-    `'true'` as `run-cancelled`. The constant pins each: the expression is never evaluated
-    here."""
+    `'true'` as `run-cancelled`; move the finish step before the reply; drop its
+    `continue-on-error`; its `if:` as `${{ always() }}`; its `head-sha: ${{ github.sha }}`. The
+    constant pins each: the expression is never evaluated here."""
     assert workflow_jobs("apply.yml")["outcome"] == {
         "needs": ["run"],
         "if": (

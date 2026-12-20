@@ -218,20 +218,13 @@ def test_dispatched_workflows_reject_dispatches_missing_a_bot_actor():
         assert got == want, f"{name}: {GUARD_JOB} steps differ from the pinned list: {got!r}"
 
 
-def test_the_fence_ifs_are_these_whole_expressions():
-    """Mutations: delete the actor clause from `run.if` -- red; swap the actor and comment-id
-    clauses of `queue.if` -- red; delete the `< 1e10` clause from `run.if` -- red; drop
-    `!cancelled() && ` from `run.if` -- red."""
-    jobs = workflow_jobs("apply.yml")
-    assert jobs["queue"]["if"] == FENCE_IF
-    assert jobs["run"]["if"] == RUN_IF
-
-
 def test_the_fence_negates_each_guard_check_step_in_order():
-    """Derived from the file, beside the hand-written pins above: a check step edited without the
-    fence lets the expression bind the key for a dispatch the step refuses, or skip `run` for
-    one it accepts. The canonical-number step has no `if:`; its clause is the hand-written
-    constant.
+    """Derived from the file, beside the hand-written pins of the fences,
+    `test_apply_run_queue.test_the_queue_job_is_this_whole_job` and
+    `test_apply_run_queue.test_the_run_job_is_this_whole_job`: a check step edited without
+    the fence lets the expression bind the key for a dispatch the step refuses, or skip `run`
+    for one it accepts.
+    The canonical-number step has no `if:`; its clause is the hand-written constant.
 
     Mutation: `== ''` for `!= ''` in `guard`'s second step, both `if:`s untouched -- red."""
     jobs = workflow_jobs("apply.yml")
@@ -276,7 +269,7 @@ def test_every_copy_of_the_refusal_steps_is_these_whole_steps():
     Mutations: `continue-on-error: true` on the `reject-actor` anchor, on `review`'s copy alone,
     on the no-rule step, on unlock's actor step -- each red; drop the canonical-number alias from
     `queue` -- red; delete the comment-id step from `review` -- red; move `review`'s three
-    steps after `claim` -- red."""
+    steps after `claim` -- red; rename unlock's actor step -- red."""
     apply = workflow_jobs("apply.yml")
     assert apply[GUARD_JOB]["steps"] == [*CHECK_STEPS, NO_RULE_STEP]
     assert apply["queue"]["steps"][:CHECK_STEP_COUNT] == CHECK_STEPS
@@ -294,12 +287,11 @@ def test_no_refusal_job_continues_on_error():
     """A job-level `continue-on-error` lets a refusal job fail while the run reads success.
 
     Mutations: `continue-on-error: true` on unlock's `guard` job -- red; on `apply.yml`'s
-    `guard` -- red; on `apply-run.yml`'s `review` -- red; drop it from `queue` -- red."""
+    `guard` -- red; on `apply-run.yml`'s `review` -- red."""
     for name, job_ids in REFUSAL_JOBS.items():
         jobs = workflow_jobs(name)
         for job_id in job_ids:
             assert "continue-on-error" not in jobs[job_id], f"{name}: {job_id}"
-    assert workflow_jobs("apply.yml")["queue"]["continue-on-error"] is True
 
 
 def test_guard_runs_only_when_run_is_skipped():
@@ -317,7 +309,8 @@ def test_guard_job_holds_no_credentials_and_runs_no_repository_code():
     # It gates the App key, so it must not be able to reach one, name the environment that holds
     # one, or execute the dispatcher's ref; `queue` and `review` run the same check steps beside
     # the key.
-    # Mutation: `permissions: { contents: read }` on unlock's guard -- red.
+    # Mutations: `permissions: { contents: read }` on unlock's guard -- red; add `contents: read`
+    # beside its `pull-requests: write` -- red.
     for name in DISPATCH_PATHS:
         job = workflow_jobs(name)[GUARD_JOB]
         assert job.get("permissions") == GUARD_PERMISSIONS[name], (
@@ -335,24 +328,18 @@ def test_guard_job_holds_no_credentials_and_runs_no_repository_code():
         assert "secrets." not in str(step.get("run", ""))
 
 
-def test_every_fan_out_job_carries_the_guard_in_its_needs():
+def test_detect_and_every_apply_yml_job_need_exactly_these():
     """A rejected dispatch leaves `detect` skipped, and a skipped `detect`'s outputs are empty
-    strings, which `needs.detect.outputs.*_empty != 'true'` reads as "not empty". In `unlock.yml`
-    `guard` in each job's `needs` is what makes the rejection visible to its `!failure()`
-    clause. In `apply.yml` every apply job sits behind `run`, whose `if:` is the fence;
-    `apply-run.yml` holds no `guard`, so its jobs' needs are pinned by `DOWNSTREAM_NEEDS` instead.
+    strings, which `needs.detect.outputs.*_empty != 'true'` reads as "not empty". `unlock.yml`'s
+    `detect` needs `guard` here; its `unlock` and `result`, and every `apply-run.yml` job past
+    `detect`, are pinned by `DOWNSTREAM_NEEDS`. In `apply.yml` every apply job sits behind `run`,
+    whose `if:` is the fence.
 
     Mutations: add `queue` to `apply.yml`'s `run` `needs:` -- red; add `needs: [review]` to
-    `apply-run.yml`'s `detect` -- red."""
+    `apply-run.yml`'s `detect` -- red; drop `guard` from `unlock.yml`'s `detect` -- red."""
     for name, expected in DETECT_NEEDS.items():
         got = _needs(workflow_jobs(name)["detect"])
         assert got == expected, f"{name}: detect must need exactly {expected!r}, got {got!r}"
-    for job_id, job in workflow_jobs("unlock.yml").items():
-        if job_id in (GUARD_JOB, "detect"):
-            continue
-        assert GUARD_JOB in _needs(job), (
-            f"unlock.yml: job {job_id!r} must carry {GUARD_JOB!r} in its needs, got {_needs(job)!r}"
-        )
     got = {job_id: _needs(job) for job_id, job in workflow_jobs("apply.yml").items()}
     assert got == APPLY_NEEDS, f"apply.yml: jobs and needs must be exactly {APPLY_NEEDS!r}"
 
@@ -424,7 +411,4 @@ def test_apply_summary_is_gated_on_the_review_and_not_on_detect():
     summary_if = job.get("if")
     assert summary_if == SUMMARY_IF, (
         f"summary's if: must be exactly {SUMMARY_IF!r}, got {summary_if!r}"
-    )
-    assert "detect" in _needs(job), (
-        "summary still reads detect's outputs, so detect must stay in its needs"
     )

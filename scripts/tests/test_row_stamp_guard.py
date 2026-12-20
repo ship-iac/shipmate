@@ -6,7 +6,7 @@ by the job's credentials step, `env_binding` names the GitHub Environment the jo
 
 `scripts/env-inject` refuses anything but a JSON object of strings and there is no default
 anywhere on the route, so a row that reaches a cell without `tf_vars` fails that cell -- and one
-call site left unstamped fails one workflow while the other five stay green. The stamp is applied
+call site left unstamped fails one workflow while the others stay green. The stamp is applied
 at each call site rather than inside `full_tree`, which stays pure, so the sites are an
 enumeration and each one needs its own assertion.
 
@@ -28,15 +28,10 @@ import test_unlock_detect as tud
 from _detect_fixtures import PLAN_SHA, _apply_check, first_stage
 from _loader import SCRIPTS, github_outputs
 
-#: The scripts that emit matrix rows, and the call site in each. Hand-written, and derived from
-#: the tree by `test_the_table_names_every_script_that_can_emit_rows` -- a seventh detect script
-#: reddens that test rather than going unstamped and unnoticed.
-_PRODUCERS = {
-    "build-matrix": ("main",),
-    "post-merge-detect": (),
-    "apply-detect": ("main", "bare_main"),
-    "unlock-detect": ("main",),
-}
+#: The scripts that can emit matrix rows. Hand-written, and derived from the tree by
+#: `test_the_table_names_every_script_that_can_emit_rows` -- a new detect script reddens that test
+#: rather than going unstamped and unnoticed.
+_PRODUCERS = {"build-matrix", "post-merge-detect", "apply-detect", "unlock-detect"}
 
 _PLAN_ENV = {
     "GITHUB_EVENT_NAME": "pull_request",
@@ -77,12 +72,12 @@ def _table(tier):
 
 def test_the_table_names_every_script_that_can_emit_rows():
     """Both sides derived: the glob against the table above. Every other test here names its
-    call site by hand, and a hand-written list does not notice a seventh detect script.
+    call site by hand, and a hand-written list does not notice a new detect script.
 
     Mutation: add a `scripts/x-detect` file and watch this red with no edit to the guard.
     """
     found = {p.name for p in SCRIPTS.glob("*-detect")} | {"build-matrix"}
-    assert found == set(_PRODUCERS)
+    assert found == _PRODUCERS
 
 
 def test_the_plan_matrix_resolves_the_plan_tier(monkeypatch, tmp_path):
@@ -124,7 +119,7 @@ def test_the_drift_matrix_resolves_the_plan_tier(monkeypatch, tmp_path):
 
 
 def test_the_unlock_rows_resolve_the_apply_tier(monkeypatch, tmp_path):
-    """Call site 4: `unlock-detect` main(). Unlock releases a state lock, which the plan
+    """Call site 5: `unlock-detect` main(). Unlock releases a state lock, which the plan
     credential cannot do.
 
     Mutations: pass `"plan"` at that call site; drop its `stamp_rows` wrapper.
@@ -142,7 +137,7 @@ def test_the_unlock_rows_resolve_the_apply_tier(monkeypatch, tmp_path):
 
 
 def test_the_targeted_apply_rows_resolve_the_apply_tier(monkeypatch, tmp_path):
-    """Call site 5: `apply-detect` main(), the targeted `shipmate apply <env>` path.
+    """Call site 3: `apply-detect` main(), the targeted `shipmate apply <env>` path.
 
     Mutations: pass `"plan"` at that call site; drop its `stamp_rows` wrapper.
     """
@@ -165,7 +160,7 @@ def test_the_targeted_apply_rows_resolve_the_apply_tier(monkeypatch, tmp_path):
 
 
 def test_the_bare_apply_all_rows_resolve_the_apply_tier(monkeypatch, tmp_path):
-    """Call site 6: `apply-detect` bare_main(), which reaches `cells_for_env` through
+    """Call site 4: `apply-detect` bare_main(), which reaches `cells_for_env` through
     `cells_from_checks`.
 
     Mutations: pass `"plan"` at that call site; drop its `stamp_rows` wrapper.

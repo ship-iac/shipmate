@@ -123,7 +123,7 @@ def test_every_route_is_pinned_whole():
     """Mutations: delete the `unlock` route; drop `auto: true`; swap `unlock`'s `environment`
     for `pr_number`; add `name: plan` to `plan`; widen `release` to `contents: read`; drop
     `SHIPMATE_SECRETS` from `post-merge`; drop `post-merge`'s `queue: max`; restore its
-    `id-token: write`."""
+    `id-token: write`; `checks: write` on `auto`."""
     jobs = workflow_yaml("entry.yml")["jobs"]
     expected = {
         job_id: {**job, "secrets": ENGINE_CALL_SECRETS[_callee(job)]}

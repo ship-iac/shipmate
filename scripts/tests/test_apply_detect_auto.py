@@ -25,6 +25,7 @@ from _detect_fixtures import (
     holder_answers,
     listed_autoplan,
     plan_jobs,
+    stub_base_changed,
     stub_read_locks,
     stub_read_table,
     waiting_cell,
@@ -247,15 +248,7 @@ def _run_auto(
     stub_read_table(monkeypatch, [aad.bm.ec], base=_table(auto, other), order=order)
     stub_read_locks(monkeypatch, aad.cl, locks)
     monkeypatch.setattr(aad, "_sleep", (sleeps if sleeps is not None else []).append)
-    reads = [] if base_reads is None else base_reads
-
-    def _base_changed(base_ref, candidates, stacks):
-        reads.append((base_ref, sorted(candidates), sorted(stacks)))
-        if isinstance(base_changed, BaseException):
-            raise base_changed
-        return set(base_changed)
-
-    monkeypatch.setattr(aad.bm, "base_changed_stacks", _base_changed)
+    stub_base_changed(monkeypatch, aad.bm, base_changed, base_reads)
     aad.main()
     return github_outputs(out)
 

@@ -44,9 +44,6 @@ APP_KEY_ENV = "SHIPMATE_APP_PRIVATE_KEY"
 STAGE = WORKFLOWS / "stage.yml"
 
 PLAN_WF = WORKFLOWS / "plan.yml"
-#: Every job in plan.yml that runs repository content. The key holders are absent: they hold
-#: the key, and none checks anything out.
-UNTRUSTED_PLAN_JOBS = ("facts", "draft", "detect", "plan")
 #: Every job in plan.yml that references the App key, hand-written.
 PLAN_KEY_HOLDERS = (
     "claim",
@@ -124,25 +121,11 @@ def test_the_cell_workflow_reaches_the_app_key_only_in_these_steps():
     assert (found, declared) == (CELL_KEY_STEPS, {"required": False})
 
 
-@pytest.mark.parametrize("job_id", UNTRUSTED_PLAN_JOBS)
-def test_plan_workflow_untrusted_jobs_never_reach_the_app_key(job_id):
-    """plan.yml declares the App key so its `summary` job can mint. Declaring it puts the secret
-    in the file's scope, and the untrusted jobs must not reference it -- by an `env:`
-    value, a `with:` value or a `run:` body. Two of them check out and execute pull-request
-    content; `facts` and `draft` check nothing out, but run on the same untrusted side of the
-    file.
-
-    Mutation: add `env: { K: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }} }` to the `plan` job.
-    """
-    job = workflow_jobs(PLAN_WF)[job_id]
-    hits = [s for s in strings(job) if APP_KEY_ENV in s]
-    assert not hits, f"plan.yml job `{job_id}` references the App key: {hits}"
-
-
 def test_plan_workflow_key_holders_are_exactly_these_and_check_out_nothing():
     """Under `pull_request_target` a checkout takes the pull request head, so a key holder that
     checks out runs fork-authored or branch content beside the key. Mutations: add an
-    `actions/checkout` step to `defer`; pass the key to `detect`."""
+    `actions/checkout` step to `defer`; pass the key to `detect`; add
+    `env: { K: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }} }` to the `plan` job."""
     jobs = workflow_jobs(PLAN_WF)
     holders = tuple(n for n, j in jobs.items() if any(APP_KEY_ENV in s for s in strings(j)))
     assert holders == PLAN_KEY_HOLDERS
@@ -178,32 +161,6 @@ def test_plan_workflow_repository_content_jobs_read_no_token_or_run_check(job_id
     assert not hits, f"plan.yml job `{job_id}` reads a token or the run check: {hits}"
 
 
-@pytest.mark.parametrize("job_id", UNTRUSTED_PLAN_JOBS)
-def test_plan_workflow_untrusted_jobs_bind_no_engine_environment(job_id):
-    """`shipmate-engine` alone, not every credentialed environment: the `plan` job binds a shared
-    bare `<env>` whenever its table entry sets `split: false`, which is the documented shared
-    trade-off. `shipmate-engine` holds the App key and its branch policy trusts the
-    base ref -- exactly the ref `pull_request_target` runs at -- so a job that binds it and checks
-    out the pull request head is the canonical pull_request_target vulnerability.
-
-    Mutation: set `environment: shipmate-engine` on the `detect` job.
-    """
-    job = workflow_jobs(PLAN_WF)[job_id]
-    assert "shipmate-engine" not in str(job.get("environment", ""))
-
-
-def test_entry_and_complete_are_the_only_stage_jobs_naming_the_engine_env():
-    """Mutations: drop `entry`'s `environment:` binding; drop `complete`'s."""
-    # Parsed, not a `text.count(...) == 1` textual check: that form is satisfied by any single
-    # job naming the environment, so moving it onto `cell`, which runs tofu over branch content,
-    # would keep the count at 1 and the test green while releasing the key to consumer code.
-    # Assert the specific job, not the count.
-    named = {
-        n for n, j in workflow_jobs(STAGE).items() if "shipmate-engine" in str(j.get("environment"))
-    }
-    assert named == {"entry", "complete"}
-
-
 #: Every (workflow, job) binding `shipmate-engine`, hand-written. Each holds the App key.
 ENGINE_BOUND_JOBS = {
     ("stage.yml", "entry"),
@@ -234,9 +191,13 @@ ENGINE_BOUND_JOBS = {
 def test_exactly_these_jobs_bind_the_engine_environment_and_create_no_deployment():
     """Whole map over every engine workflow, so a new job holding the App key is a decision this
     test is edited for. Each binding is the whole `ENGINE_ENVIRONMENT` mapping: a plain
-    `environment: shipmate-engine` creates a deployment on every run.
+    `environment: shipmate-engine` creates a deployment on every run. `shipmate-engine` holds the
+    App key and its branch policy trusts the base ref -- exactly the ref `pull_request_target` runs
+    at -- so a plan.yml job that binds it and checks out the pull request head is the canonical
+    pull_request_target vulnerability.
 
-    Mutations: bind one more job; revert one binding to the plain string; set `deployment: true`.
+    Mutations: set `environment: shipmate-engine` on plan.yml's `detect`; drop `entry`'s binding;
+    drop `complete`'s; revert one binding to the plain string; set `deployment: true`.
     """
     bound = {
         (wf.name, n): j["environment"]

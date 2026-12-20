@@ -179,25 +179,16 @@ def test_the_release_notice_renders_the_optional_fields_when_present(tmp_path):
 
 
 @bash_only
-def test_the_release_notice_omits_the_optional_fields_when_blank(tmp_path):
+def test_the_release_omits_the_optional_fields_when_blank_and_heads_with_the_cell_line(tmp_path):
     """`scripts/lock-info` blanks `created` and `operation` rather than rejecting a lock over a
-    display-only field, so neither may be rendered unconditionally."""
+    display-only field, so neither may be rendered unconditionally. The summary is compared
+    whole. Mutation: write `## $STACK / $ENV: state lock released` as the heading."""
     r, summary = _run_body(
         tmp_path, "release", {**_RELEASE_ENV, "LOCK_CREATED": "", "LOCK_OPERATION": ""}
     )
     assert r.returncode == 0, f"stdout={r.stdout!r} stderr={r.stderr!r}"
     assert "created" not in r.stdout
     assert "operation" not in r.stdout
-    assert _RELEASE_ENV["LOCK_ID"] in summary
-
-
-@bash_only
-def test_the_release_summary_heads_with_the_cell_line_whole(tmp_path):
-    """Mutation: write `## $STACK / $ENV: state lock released` as the heading."""
-    r, summary = _run_body(
-        tmp_path, "release", {**_RELEASE_ENV, "LOCK_CREATED": "", "LOCK_OPERATION": ""}
-    )
-    assert r.returncode == 0, f"stdout={r.stdout!r} stderr={r.stderr!r}"
     assert summary == (
         "## 🟢 stacks/app (dev-eu): state lock released\n"
         "\n"
