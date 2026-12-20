@@ -3006,7 +3006,7 @@ unless the pull request is open at the applied head, unless the run attempt is
 read from its ref, is still the one detect read, whatever the stack, and unless the
 cell's newest apply check still records the wave row's plan run and plan-text digest
 and is no behind record (§`apply_mode: auto`, Wave re-check, for the texts).
-In an `auto` run it also runs the `auto` checks §`apply_mode: auto`, Wave
+In an `auto` run it also runs the `auto` checks that §`apply_mode: auto`, Wave
 re-check, lists. Mergeability is not re-read: a base move refuses already. A
 read that fails refuses with
 `` apply aborted for `<env>` / `<stack>`: could not confirm <what> (<why>); push,
