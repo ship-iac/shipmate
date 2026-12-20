@@ -221,8 +221,9 @@ def test_dispatched_workflows_reject_dispatches_missing_a_bot_actor():
 def test_the_fence_negates_each_guard_check_step_in_order():
     """Derived from the file, beside the hand-written pins of the fences,
     `test_apply_run_queue.test_the_queue_job_is_this_whole_job` and
-    `test_the_run_job_is_this_whole_job`: a check step edited without the fence lets the
-    expression bind the key for a dispatch the step refuses, or skip `run` for one it accepts.
+    `test_apply_run_queue.test_the_run_job_is_this_whole_job`: a check step edited without
+    the fence lets the expression bind the key for a dispatch the step refuses, or skip `run`
+    for one it accepts.
     The canonical-number step has no `if:`; its clause is the hand-written constant.
 
     Mutation: `== ''` for `!= ''` in `guard`'s second step, both `if:`s untouched -- red."""

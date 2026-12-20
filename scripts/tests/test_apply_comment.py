@@ -1738,7 +1738,7 @@ def test_unrecorded_note_escapes_evil_stack_and_env_names():
     assert "`" not in note.split("`shipmate / gate`")[0]
 
 
-def test_unrecorded_note_names_every_cell_when_under_the_cap():
+def test_unrecorded_note_names_every_cell_at_the_cap():
     """Mutation: `_shipmate.named` lists one item short of the cap -- red."""
     rows = [_row(status="unrecorded", stack=f"s{i}") for i in range(ac._NAMED)]
     note = ac._unrecorded_note(rows)
