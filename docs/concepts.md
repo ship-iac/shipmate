@@ -100,19 +100,12 @@ trusted `summary` job, bound to the `shipmate-engine` GitHub Environment and
 checking out nothing, holds the App key and authors what the pull request
 shows: the pending `shipmate / apply / <env> / <stack>` checks, the plan comment
 and `shipmate / gate` ([`github-app.md`](github-app.md) §Key-exposure
-boundary). Its sibling `gate-hold`, bound and checking out nothing the same way,
-also holds the App key and writes the gate: a hold when the plan run's
-`summary` was cancelled before it published, or failed after its publish hold,
-and the run was not cancelled. A third, `outcome`, holds it to
-reply when a `shipmate plan` run ends without writing its plan comment, and a
-fourth, `claim`, holds it to add the App's 🚀 to a `shipmate plan` comment, so
-that one run of that comment does the work. A fifth, `defer`, holds it to read
-whether a ready-for-review run's head was already planned and published, so
-that run plans nothing. A sixth, `defer-auto`, holds it when that run deferred,
-to dispatch the `auto` apply of the plan it deferred to, unless that plan
-published that no `auto` environment changed. A seventh, `progress`, holds it
-to show a dispatched plan run's `shipmate / plan run` check on the head. Fork pull requests are refused before any plan cell starts
-([hardening](hardening.md) §Contributors without push access).
+boundary). Other checkout-free jobs bound the same way hold the key to
+write the gate and the `shipmate / plan run` check, reply, react, defer and
+dispatch a deferred run's `auto` apply; [`CONTRACT.md`](../CONTRACT.md)
+§Post-plan topology lists them. Fork pull requests are refused before any
+plan cell starts ([hardening](hardening.md) §Contributors without push
+access).
 
 Plan text lives in each plan job's step summary, one click from its check, and
 in each changed cell's `shipmate / apply / <env> / <stack>` check, titled with the plan's
