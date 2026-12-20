@@ -4187,35 +4187,18 @@ verbatim as:
 
 - `plan.<env>.<slug>`
 
-where `<env>` is the environment name and `<slug>` is the Terramate stack
-path with every `/` replaced by `-` (e.g. `stacks/app` → `stacks-app`, so
-`(stacks/app, dev-eu)` → `plan.dev-eu.stacks-app`). plan-cell creates it and
-apply-cell downloads it — both construct the name forward from the
-`(env, slug)` pair; no component reverse-parses it. No detect matches on it
-at all: the apply workset comes from the head's own apply checks.
-
-The delimiter is `.` and the environment comes first on purpose. Terramate
-accepts `.` in a tag, but the engine refuses an env name outside the
-environment-name charset, which has no `.`, where tags become environments
-(`build-matrix.env_membership`) and where a dispatched env arrives
-(`apply-detect.validate_env`). So the first `.` after the `plan.` prefix is
-always the env↔slug boundary. This makes the name
-unambiguous across all `(slug, env)` pairs. A delimiter that can appear in both
-fields cannot: with `-`, `(stacks/app-dev, eu)` and `(stacks/app, dev-eu)` would
-both render `plan-stacks-app-dev-eu`, letting apply-detect enrol the wrong stack
-into a wave. A slug may itself contain `.` (a path character); that is harmless
-because the name is only ever built forward, never split. Two distinct stack
-paths that slug to the same value still collide by construction and fail loud
-in `build-matrix`, at matrix construction — before any artifact exists, so the
-plan run refuses up front rather than an apply discovering the clash afterwards
-(rename so the path→`-` slug is unique). Every path that builds a matrix
-carries it: the plan and post-merge paths over their changed set, the drift path
-over the whole tree, and `shipmate unlock` over the target environment.
-
-The name spans the plan and apply paths:
-`plan-cell` (the uploader) and `apply-cell` (the downloader) each run as
-`$/actions/<name>` at the commit of the engine reference that called them, and
-§Consumption's one-change rule keeps every engine reference at one commit.
+where `<env>` is the environment name and `<slug>` is the Terramate stack path
+with every `/` replaced by `-` (e.g. `stacks/app` → `stacks-app`, so
+`(stacks/app, dev-eu)` → `plan.dev-eu.stacks-app`). The engine refuses an env
+name containing `.`, so the first `.` after the `plan.` prefix is always the
+env↔slug boundary; a slug may itself contain `.`. Two distinct stack paths in
+one environment that slug to the same value collide by construction and fail
+loud in `build-matrix`, at matrix construction — before any artifact exists, so
+the plan run refuses up front rather than an apply discovering the clash
+afterwards (rename so the path→`-` slug is unique). Every path that builds a
+matrix carries it: the plan and post-merge paths over their changed set, the
+drift path over the whole tree, and `shipmate unlock` over the target
+environment.
 
 ## Apply summary artifacts
 
@@ -4224,13 +4207,8 @@ verbatim as:
 
 - `apply-summary.<env>.<slug>`
 
-using the same dot-delimited, env-first grammar as `plan.<env>.<slug>` above
-(the `.` delimiter is unambiguous for the same reason: the engine refuses an
-env name containing `.`). `apply-cell` uploads it (`if: always()`, so a blocked cell
-still reports); `apply-run.yml`'s `summary` job, or a one-cell run's `save` job
-for its result comment, downloads every `apply-summary.*` artifact for the run
-with the glob pattern `apply-summary.*`. It contains
-verbatim:
+using the same dot-delimited, env-first grammar as `plan.<env>.<slug>` above. It
+contains verbatim:
 
 - `cell.json` — always present, keys `stack` (the Terramate stack path, displayed
   and fed to the check-name construction), `environment`,
@@ -4244,11 +4222,8 @@ verbatim:
   before then, a failed init and a plan text that did not match what was
   reviewed included).
 
-`apply-cell` (writer) and `scripts/apply-comment` (reader, via
-`actions/apply-summary`) are pinned by the same SHA in the consumer's
-`shipmate.yml`, on its `apply.yml` reference. The reader
-fails loud on a `cell.json` missing schema keys or carrying an out-of-enum
-`result`.
+The apply result comment's render fails loud on a `cell.json` missing schema
+keys or carrying an out-of-enum `result`.
 
 ## Plan comment
 
@@ -5678,29 +5653,27 @@ engine, and both are equally visible in the plan artifact — the machine plan
 ## Plan artifact encryption
 
 The reviewed machine plan file (`stack.otplan`) is encrypted at rest in the
-uploaded artifact. `plan-cell` (in `plan.yml`) encrypts the plan with its
-required `encryption-key` input before upload, in the shipmate-crypt-v1 format
-`scripts/plan-crypt` defines: the 18-byte header `shipmate-crypt-v1` and a
-newline, a 16-byte random salt, the output of `openssl enc -aes-256-ctr -pbkdf2
--iter 1 -md sha256 -nosalt`, and an HMAC-SHA256 tag over the three. One
-PBKDF2-HMAC-SHA256 derivation of 600,000 iterations over the encryption key and the
-salt yields the cipher key, which reaches openssl in its environment and never
-on the command line, and the tag key, each labelled with the file's kind, plan
-or state, so neither authenticates as the other. A state entry's tag also
-covers its cache prefix, `state/<stack>/<env>/`, so an entry copied under
-another stack's or environment's key refuses. AES-256-CTR is unauthenticated:
-a wrong key or a damaged byte decrypts to garbage without an error. So each
-decrypt verifies the tag before openssl reads the file, and a plan artifact
-that fails refuses at `Decrypt reviewed plan artifact`, before any apply step,
-and a cached state entry at the state restore (§State backend). `apply-cell`
-decrypts the plan after download on every apply form: the engine `apply.yml`
-and the `apply-run.yml` it calls pass it as the `SHIPMATE_ENCRYPTION_KEY`
-secret into the reusable `waves.yml` workflow for the targeted, bare and
-`auto` forms. The same cipher and secret encrypt a local backend's cached state
-(§State backend). Consumers set `SHIPMATE_ENCRYPTION_KEY` as a repository or
-organization secret and forward it by name in the `secrets:` block of their
-`shipmate.yml`'s `shipmate` job and of each drift file's `drift` job. Never `secrets: inherit`: it hands the engine the caller's whole
-secret set, and across an organization boundary it delivers nothing at all.
+uploaded artifact. `plan-cell` encrypts the plan before upload, in the
+shipmate-crypt-v1 format: the 18-byte header `shipmate-crypt-v1` and a newline,
+a 16-byte random salt, the output of
+`openssl enc -aes-256-ctr -pbkdf2 -iter 1 -md sha256 -nosalt`, and an
+HMAC-SHA256 tag over the three. One PBKDF2-HMAC-SHA256 derivation of 600,000
+iterations over the encryption key and the salt yields the cipher key, which
+reaches openssl in its environment and never on the command line, and the tag
+key, each labelled with the file's kind, plan or state, so neither authenticates
+as the other. A state entry's tag also covers its cache prefix,
+`state/<stack>/<env>/`, so an entry copied under another stack's or
+environment's key refuses. AES-256-CTR is unauthenticated: a wrong key or a
+damaged byte decrypts to garbage without an error. So each decrypt verifies the
+tag before openssl reads the file, and a plan artifact that fails refuses at
+`Decrypt reviewed plan artifact`, before any apply step, and a cached state
+entry at the state restore (§State backend). `apply-cell` decrypts the plan
+after download on every apply form. The same cipher and secret encrypt a local
+backend's cached state (§State backend). Consumers set `SHIPMATE_ENCRYPTION_KEY`
+as a repository or organization secret and forward it by name in the `secrets:`
+block of their `shipmate.yml`'s `shipmate` job and of each drift file's `drift`
+job. Never `secrets: inherit`: it hands the engine the caller's whole secret
+set, and across an organization boundary it delivers nothing at all.
 
 Not a variable, and not a secret on one half of a split environment alone: a
 secret on one environment is released only to a job that *names* that
