@@ -5,6 +5,9 @@ url: https://ship-iac.github.io
 baseurl: /shipmate
 # Named here: the container's git refuses the checkout as dubious ownership, so no remote is read.
 repository: ship-iac/shipmate
+github:
+  # The theme's "Improve this page" link; without it the metadata falls back to gh-pages.
+  source: { branch: main, path: / }
 plugins:
   - jekyll-optional-front-matter
   - jekyll-readme-index

@@ -35,6 +35,9 @@ jobs:
         run: bundle install
 
       - name: Build
+        # jekyll-github-metadata reads this; unauthenticated calls share the runner IP's rate limit.
+        env:
+          JEKYLL_GITHUB_TOKEN: ${{ github.token }}
         run: bundle exec jekyll build
 
       - name: Check the python3 floor
