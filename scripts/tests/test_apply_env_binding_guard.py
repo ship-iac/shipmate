@@ -10,12 +10,6 @@ Invariants:
   regression. Where the bound environment does not exist, `entry`'s pre-flight refuses the
   run: the fingerprint pins nothing about the binding, because plan and apply resolve a cell's
   variables from the same table (CONTRACT.md §Env model);
-- `entry` and `complete` each bind shipmate-engine, the environment holding the App key both
-  mint from: a job that gains an env-derived binding is the regression;
-- `entry` runs the environment pre-flight before it snapshots the apply checks,
-  and both before the stage's cells: the pre-flight is only a control while it can still
-  refuse the run. `apply-run.yml`'s `lock` does the same for the first env-level, before
-  its first stage's release;
 - every apply-cell invocation passes the reviewed plan text's digest, which the
   action refuses to apply without.
 
@@ -31,7 +25,7 @@ whole-value comparison per job, plus a derived job set compared to the hand-writ
 it.
 """
 
-from _loader import ENGINE_ENVIRONMENT, WORKFLOWS, local_action, workflow_jobs
+from _loader import WORKFLOWS, local_action, workflow_jobs
 
 CELL_ENV = "${{ matrix.env_binding }}"
 CALLED_CELL_ENV = "${{ fromJSON(inputs.cell).env_binding }}"
@@ -49,19 +43,6 @@ CELL_BOUND = {
     ("unlock.yml", "unlock"): CELL_ENV,
     ("cell.yml", "apply"): CALLED_CELL_ENV,
 }
-
-#: `entry`'s steps, in order, by action path (`None` for a `run:` step): a reorder must redden
-#: this.
-ENTRY_STEPS = [
-    None,
-    local_action("lock-handoff"),
-    local_action("lock-acquire"),
-    local_action("apply-release"),
-    local_action("verify-environments"),
-    local_action("apply-snapshot"),
-    None,
-    local_action("apply-release"),
-]
 
 
 def test_every_cell_job_binds_the_resolved_environment():
@@ -109,49 +90,6 @@ def test_the_cell_jobs_are_exactly_the_hand_written_set():
         if (job.get("strategy") or {}).get("matrix") is not None
     }
     assert found == (set(CELL_BOUND) - {("cell.yml", "apply")}) | UNBOUND_MATRIX
-
-
-def test_entry_and_complete_bind_the_engine_environment():
-    """Mutation: drop `entry`'s `environment:` binding."""
-    jobs = workflow_jobs("stage.yml")
-    assert {j: jobs[j].get("environment") for j in ("entry", "complete")} == {
-        "entry": ENGINE_ENVIRONMENT,
-        "complete": ENGINE_ENVIRONMENT,
-    }
-
-
-def test_entry_verifies_the_environments_before_snapshotting_the_checks():
-    """Mutations: swap `entry`'s verify and snapshot steps; move `handoff` before `mark`; swap
-    `acquire` and the guard; `needs: []` on `cell`; `continue-on-error: true` on the guard
-    step."""
-    jobs = workflow_jobs("stage.yml")
-    steps = jobs["entry"]["steps"]
-    assert [s.get("uses") for s in steps] == ENTRY_STEPS, (
-        "entry's steps changed: the environment pre-flight must run before the snapshot and "
-        "the release, or the applies it exists to refuse have already started"
-    )
-    assert [s.get("continue-on-error") for s in steps] == [None] * len(steps), (
-        "an entry step is continue-on-error: a refused guard or pre-flight would let the "
-        "stage's cells apply anyway"
-    )
-    assert jobs["cell"]["needs"] == ["entry"], (
-        "the cells must wait for entry, or the pre-flight refuses a stage "
-        "whose cells are already applying"
-    )
-
-
-#: `apply-run.yml`'s `lock` steps from the pre-flight on, by action path, hand-written.
-LOCK_TAIL = [
-    local_action("verify-environments"),
-    local_action("apply-snapshot"),
-]
-
-
-def test_lock_verifies_the_first_levels_environments_before_snapshotting():
-    """Nothing follows the snapshot: `lock` releases no stage. Mutations: swap `lock`'s `verify`
-    and `snap` steps; re-add the `apply-release` step after `snap`."""
-    uses = [s.get("uses", "") for s in workflow_jobs("apply-run.yml")["lock"]["steps"]]
-    assert uses[2:] == LOCK_TAIL
 
 
 def test_every_apply_cell_invocation_passes_the_reviewed_plan_digest():

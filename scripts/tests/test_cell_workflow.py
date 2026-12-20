@@ -194,7 +194,10 @@ APPLY_ORDER = [
 
 
 def test_the_stage_calls_the_cell_with_one_block():
-    """Mutations: `stack: ${{ matrix.environment }}`; add `cache-mode: read` to `cell`;
+    """The cells wait for `entry`, or the pre-flight refuses a stage whose cells are already
+    applying.
+
+    Mutations: `needs: []`; `stack: ${{ matrix.environment }}`; add `cache-mode: read` to `cell`;
     `by_wave: ${{ toJSON(fromJSON(needs.entry.outputs.by_wave)) }}` (re-serializing merges names
     differing only in case); drop `by_wave`; the empty literal `""` for the App key, which left
     `save` without the key in sample run 45911273841; drop `!cancelled() &&` from `if:`; restore
