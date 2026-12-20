@@ -1302,9 +1302,15 @@ def test_an_apply_or_auto_run_whose_cell_waits_on_an_approval_is_cancelled(gh, c
 
 @pytest.mark.parametrize("call", ["apply", "auto"])
 def test_an_apply_or_auto_run_whose_call_waits_for_the_group_is_cancelled(gh, call):
-    """Mutations: `CALLER_DEPTH = 1` -- both kept, red; drop the `_in_group_wait` branch of
-    `idle` -- red (kept)."""
-    gh.runs, gh.jobs = _stale([{"name": f"shipmate / {call} / run / review", **_st("pending")}])
+    """The entry's own `queue` job runs beside the waiting call. Mutations: `CALLER_DEPTH = 1`
+    -- both kept, red; drop the `_in_group_wait` branch of `idle` -- red (kept); take that branch
+    only when no job outside the call is unfinished -- red (kept)."""
+    gh.runs, gh.jobs = _stale(
+        [
+            {"name": f"shipmate / {call} / queue", **_st("in_progress")},
+            {"name": f"shipmate / {call} / run / review", **_st("pending")},
+        ]
+    )
     gh.go()
     assert gh.cancels == [_cancel(40)]
     assert gh.posts == _reply(_CANCELLED.format(40))
