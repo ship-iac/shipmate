@@ -15,7 +15,7 @@ entry.
 
 The job's `if:` guards an empty matrix, which fails at strategy evaluation. It is a degrade job: no
 job needs it and the gate never reads it, so `continue-on-error` keeps its failure off the run's
-conclusion, the cells and the lock release. The post-merge run waits for it, so it holds the
+conclusion, `summary` and `replan`. The post-merge run waits for it, so it holds the
 post-merge concurrency group while its legs run, at most `max_parallel` legs at once, each up to the
 15-minute timeout.
 

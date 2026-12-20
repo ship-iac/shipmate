@@ -2462,9 +2462,9 @@ def test_main_compares_the_head_the_merge_and_the_pull_request(tmp_path, monkeyp
     assert calls == [(HEAD, "merge123", "7")]
 
 
-def test_main_refuses_a_legacy_completed_check_with_no_record(tmp_path, monkeypatch):
-    """A completed check carrying no plan-run record still refuses when its stack's merged
-    configuration differs.
+def test_main_refuses_a_completed_check_whose_merged_configuration_differs(tmp_path, monkeypatch):
+    """A completed apply check, its `external_id` empty, still refuses when its stack's merged
+    configuration differs: post-merge-detect reads nothing from the check but its state.
 
     Mutation: refuse over the refusal set instead of `cells` -- green, red."""
     with pytest.raises(SystemExit) as exc:

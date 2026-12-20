@@ -3477,7 +3477,7 @@ def test_release_cli_merged_with_no_lock_reads_no_check(monkeypatch, tmp_path, c
 def test_release_cli_merged_keeps_every_lock_over_a_short_check_listing(monkeypatch, tmp_path):
     """The counted listing advertises two rows and returns AUTH's done one; the double also
     serves that row uncounted, and AUTH's delete. Mutation: list the head through the uncounted
-    `check_runs` in `_release_cmd` -- AUTH's lock is deleted, red."""
+    `check_runs` in `release` -- AUTH's lock is deleted, red."""
     gh = _all_locks((AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY))
     gh.on(CHECK_RUNS_READ, _checks(AUTH_DONE, total=2)).on(UNCOUNTED_READ, jsonl(AUTH_DONE))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)

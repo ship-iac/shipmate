@@ -100,7 +100,7 @@ def test_the_drift_matrix_refuses_over_the_stamped_cells(monkeypatch, tmp_path):
 
 
 def test_the_targeted_apply_refuses_over_the_pending_cells_only(monkeypatch, tmp_path):
-    """Call site 4: `apply-detect` main(). stacks/dns's apply check already completed.
+    """Call site 3: `apply-detect` main(). stacks/dns's apply check already completed.
 
     Mutation: pass `cells` instead of `pending` -- stacks/dns is recorded too."""
     calls = _spy(monkeypatch, tad.ad.bm)
@@ -164,7 +164,7 @@ def test_the_unlock_refuses_over_the_queue_only(monkeypatch, tmp_path):
 
 
 def test_the_bare_apply_refuses_over_the_runnable_cells_only(monkeypatch, tmp_path):
-    """Call site 6: `apply-detect` bare_main(). prod-eu is targeted, so its cell stays pending
+    """Call site 4: `apply-detect` bare_main(). prod-eu is targeted, so its cell stays pending
     for a targeted apply and does not run here.
 
     Mutation: pass `pending` instead of `runnable` -- the prod-eu cell is recorded too."""

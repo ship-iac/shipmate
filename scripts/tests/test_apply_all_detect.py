@@ -217,9 +217,8 @@ def test_main_holds_per_the_review_decision(tmp_path, monkeypatch, decision, exp
     [
         ("NONE", []),
         ("APPROVED", []),
-        # With nothing exempted, an unreviewed pull request holds every env. An empty list
-        # short-circuiting to "hold nothing" is what lets an exempt-list action input wider
-        # than the repository variable apply every pending environment unreviewed.
+        # With nothing exempted, an unreviewed pull request holds every env. An empty exempt
+        # set short-circuiting to "hold nothing" would apply every pending env unreviewed.
         ("REVIEW_REQUIRED", ALL_PENDING),
         ("CHANGES_REQUESTED", ALL_PENDING),
     ],
@@ -720,7 +719,7 @@ def test_a_targeted_env_is_held_back_from_a_bare_apply(tmp_path, monkeypatch):
     assert detect_report()["excluded_envs"] == ["prod"]
 
 
-def test_main_reports_every_env_applied_when_all_of_them_are_listed(tmp_path, monkeypatch):
+def test_main_reports_every_env_applied_when_all_of_them_are_exempt(tmp_path, monkeypatch):
     parsed = _run_main(
         tmp_path,
         monkeypatch,
@@ -734,7 +733,7 @@ def test_main_reports_every_env_applied_when_all_of_them_are_listed(tmp_path, mo
     assert detect_report()["applied_exempt_envs"] == ["dev-eu", "prod-eu"]
 
 
-def test_main_omits_a_listed_targeted_env_from_the_applied_report(tmp_path, monkeypatch):
+def test_main_omits_an_exempt_targeted_env_from_the_applied_report(tmp_path, monkeypatch):
     # dev-us is review-exempt but targeted, so it never ran and the comment must not claim it
     # applied.
     parsed = _run_main(
@@ -795,9 +794,9 @@ def test_main_labels_only_the_exempt_envs_applied_unreviewed(tmp_path, monkeypat
     assert detect_report()["applied_exempt_envs"] == ["dev-us"]
 
 
-def test_main_holds_every_env_unreviewed_when_the_list_is_unset(tmp_path, monkeypatch):
-    # REVIEW_REQUIRED with no list exempts nothing, so nothing applies. The audit line stays
-    # empty, because no env was permitted to apply without a review.
+def test_main_holds_every_env_unreviewed_with_no_exempt_env(tmp_path, monkeypatch):
+    # REVIEW_REQUIRED with no `review: false` env exempts nothing, so nothing applies. The
+    # audit line stays empty, because no env was permitted to apply without a review.
     parsed = _run_main(
         tmp_path,
         monkeypatch,
@@ -844,10 +843,8 @@ def test_main_fails_an_undetermined_decision_before_any_read(tmp_path, monkeypat
     assert membership == []
 
 
-def test_main_applies_every_env_on_an_approved_pr_with_no_variable(tmp_path, monkeypatch):
-    # The un-opted-in consumer's ordinary run: APPROVED applies every pending env regardless
-    # of the list, so the unconditional review job costs them a deployment record and nothing
-    # else.
+def test_main_applies_every_env_on_an_approved_pr_with_no_exempt_env(tmp_path, monkeypatch):
+    # The ordinary run with no `review: false` env: APPROVED applies every pending env.
     parsed = _run_main(
         tmp_path,
         monkeypatch,
@@ -860,7 +857,7 @@ def test_main_applies_every_env_on_an_approved_pr_with_no_variable(tmp_path, mon
 
 
 def test_main_claims_nothing_applied_exempt_on_a_reviewed_pull_request(tmp_path, monkeypatch):
-    # The envs are listed, but the pull request was APPROVED, so the exemption never fired:
+    # The envs are review-exempt, but the pull request was APPROVED, so the exemption never fired:
     # "permitted to apply without an approving review" over a reviewed run would be a false
     # audit line.
     parsed = _run_main(
@@ -876,7 +873,7 @@ def test_main_claims_nothing_applied_exempt_on_a_reviewed_pull_request(tmp_path,
     assert detect_report()["applied_exempt_envs"] == []
 
 
-def test_main_without_the_variable_holds_every_env_on_changes_requested(tmp_path, monkeypatch):
+def test_main_with_no_exempt_env_holds_every_env_on_changes_requested(tmp_path, monkeypatch):
     parsed = _run_main(
         tmp_path,
         monkeypatch,
