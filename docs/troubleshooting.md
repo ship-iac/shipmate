@@ -3926,8 +3926,9 @@ then:
   and gets a newer `neutral` "no changes" check, which the gate counts as done.
   A later `shipmate apply` leaves the cell out and applies any other pending
   cell.
-- Merged pull request: the post-merge run refuses the cell as not applied.
-  Complete the check by
+- Merged pull request: the post-merge run refuses the check as left in
+  progress (§A post-merge run refused an apply check another run holds in
+  progress). Complete the check by
   [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand),
   since the change is applied and its state saved.
 
