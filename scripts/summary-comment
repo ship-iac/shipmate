@@ -798,7 +798,7 @@ UNMANAGED_LEAD = (
 )
 LOST_LEAD = (
     "⚪ {} stack / environment pair(s) lost their env/* tag in this pull request and are no "
-    "longer planned or deployed"
+    "longer planned or applied"
 )
 
 

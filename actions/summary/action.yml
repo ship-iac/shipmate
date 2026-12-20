@@ -217,10 +217,9 @@ runs:
         permission-statuses: write
         permission-pull-requests: write
         permission-contents: read
-        # Actions read covers doctor's environment probes' `/environments` reads (without it they
-        # degrade to "could not verify") and the workflow-runs listing of the head's autoplan runs
-        # (the superseded autoplan line, the live-head replan). A subset of the manifest's
-        # `actions: write`, so no re-approval.
+        # Actions read: doctor's `/environments` probes (without it, "could not verify") and the
+        # head's autoplan runs listing (superseded autoplan line, live-head replan). A subset of the
+        # manifest's `actions: write`, so no re-approval.
         permission-actions: read
         # doctor's plan-environment secret probe lists `/environments/{name}/secrets`.
         permission-environments: read
@@ -363,10 +362,9 @@ runs:
         SHIPMATE_PUBLIC_TOKEN: ${{ github.token }}
       run: |
         set -euo pipefail
-        # Findings are annotations on this run, harvested onto the pull request by `shipmate
-        # doctor`. doctor writes whole ::warning::/::notice:: lines, catted through unmodified so
-        # no shell reconstruction can mangle them. doctor writes `warned` and `warnings` itself;
-        # the comment counts `warnings` and the upsert takes `warned`.
+        # doctor writes whole ::warning::/::notice:: lines, catted through unmodified so no shell
+        # reconstruction can mangle them, and writes its own `warned` (the upsert reads it) and
+        # `warnings` (the comment counts it).
         if python3 "$GITHUB_ACTION_PATH/../../scripts/doctor" > doctor.txt; then
           cat doctor.txt
         else
@@ -482,6 +480,15 @@ runs:
         SHIPMATE_BEHIND: ${{ inputs.behind }}
       run: |
         set -euo pipefail
+        # What this run leaves unwritten on the pull request `$1` names; a held run's publish hold
+        # stays, followed by `$2`.
+        unwritten() {
+          if [ "$HELD" = "true" ]; then
+            echo "::notice::$1; this run writes no comment or apply check on it, and its publish hold stays there${2-}"
+          else
+            echo "::notice::$1; this run writes no comment, apply check or gate on it"
+          fi
+        }
         # `draft` and `hold` call no `upsert-comment --head`, so this is their read of a head that
         # moved after the hold step's; a moved head skips the apply checks and the gate and replans the
         # live head. A failed read warns and goes on as an unmoved head does.
@@ -490,11 +497,7 @@ runs:
           if live=$(python3 "$GITHUB_ACTION_PATH/../../scripts/gate-status" moved "$HEAD_SHA" "$PR" 2>moved.err); then
             cat moved.err >&2
             [ -n "$live" ] || return 0
-            if [ "$HELD" = "true" ]; then
-              echo "::notice::pull request #$PR has moved past $HEAD_SHA; this run writes no comment or apply check on it, and its publish hold stays there"
-            else
-              echo "::notice::pull request #$PR has moved past $HEAD_SHA; this run writes no comment, apply check or gate on it"
-            fi
+            unwritten "pull request #$PR has moved past $HEAD_SHA"
             echo "result=moved" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -522,25 +525,11 @@ runs:
           exit 1
         fi
         degraded="::warning::the plan comment does not say why the gate is held; the gate description says it"
-        # `--head`: a re-run of an old run would post over a newer head's comment and minimize
-        # it; upsert-comment then writes nothing and prints `moved`, or `closed` when the pull
-        # request is closed or merged. `--base`: a retargeted pull request prints `retargeted`,
-        # with the live base on its last stderr line.
+        # `--head` and `--base`: upsert-comment writes nothing over a moved head, a closed pull
+        # request or a new base and prints `moved`, `closed` or `retargeted`; its docstring gives
+        # the reason and puts the live base on stderr's last line.
         moved="::notice::pull request #$PR has moved past $HEAD_SHA; its plan comment was not written"
-        closed() {
-          if [ "$HELD" = "true" ]; then
-            echo "::notice::pull request #$PR is no longer open; this run writes no comment or apply check on it, and its publish hold stays there"
-          else
-            echo "::notice::pull request #$PR is no longer open; this run writes no comment, apply check or gate on it"
-          fi
-        }
-        retargeted() {
-          if [ "$HELD" = "true" ]; then
-            echo "::notice::pull request #$PR now targets $1, not $BASE_REF; this run writes no comment or apply check on it, and its publish hold stays there until the next plan run replaces it; if the base change's own run does not re-plan the pull request, comment shipmate plan"
-          else
-            echo "::notice::pull request #$PR now targets $1, not $BASE_REF; this run writes no comment, apply check or gate on it"
-          fi
-        }
+        replaces=" until the next plan run replaces it; if the base change's own run does not re-plan the pull request, comment shipmate plan"
         # Degrades: on a failed upsert `Create/refresh gate` still writes the gate, and a red gate
         # over a stale comment greens nothing; on `moved`, `closed` or `retargeted` it is skipped. A
         # failed render writes no comment.
@@ -560,9 +549,9 @@ runs:
           if [ "$result" = moved ]; then
             echo "$moved"
           elif [ "$result" = closed ]; then
-            closed
+            unwritten "pull request #$PR is no longer open"
           elif [ "$result" = retargeted ]; then
-            retargeted "$(tail -n 1 held.err)"
+            unwritten "pull request #$PR now targets $(tail -n 1 held.err), not $BASE_REF" "$replaces"
           elif [ "$result" != created ]; then
             echo "$degraded"
           fi
@@ -592,9 +581,9 @@ runs:
         elif [ "$result" = "moved" ]; then
           echo "$moved"
         elif [ "$result" = "closed" ]; then
-          closed
+          unwritten "pull request #$PR is no longer open"
         elif [ "$result" = "retargeted" ]; then
-          retargeted "$(tail -n 1 upsert.err)"
+          unwritten "pull request #$PR now targets $(tail -n 1 upsert.err), not $BASE_REF" "$replaces"
         elif [ "$result" = "skipped" ]; then
           echo "nothing changed, no visible plan comment, no doctor warning outside the settings probes and the engine release check, no unmanaged or lost pairs line, not a shipmate plan command; nothing to post"
         fi
@@ -664,10 +653,9 @@ runs:
         # write. A failed read writes nothing; the publish hold, if any, stands.
         python3 "$gate_status" refuse-newer "$HEAD_SHA" || exit 1
         python3 "$gate_status" post "$HEAD_SHA" "$STATE" "$DESCRIPTION"
-        # Degrades: the `pending` above is the fail-closed write, and the refresh only upgrades it
-        # when every apply check is already done (an apply's refresh that ran before this write).
-        # Skipped when this run published a queued check, which cannot be done yet, and over a
-        # behind cell, whose pending gate no apply check can lift.
+        # Degrades: the `pending` above is the fail-closed write; the refresh only upgrades it when
+        # every apply check is already done (an apply's refresh ran before this write). Skipped
+        # after a queued check (not done yet) and over a behind cell (no apply check lifts it).
         if [ "$STATE" = "pending" ] && [ "$MODE" != "draft" ] && [ "$BEHIND" = "0" ] && [ -f bodies.jsonl ] \
           && ! grep -q '"status": "queued"' bodies.jsonl; then
           # `run_annotated` prints the error as one escaped command; swapping its severity keeps it
@@ -802,9 +790,8 @@ runs:
 
     - name: Decide whether to dispatch an auto apply
       # After `Create/refresh gate`, with no `always()`: a failed publish or gate write ends the
-      # job first. A `moved` upsert means the pull request left this head; the live-head step
-      # decides whether that head gets a plan. A `retargeted` one leaves it to the next plan run;
-      # a `closed` one gets none.
+      # job first. No dispatch after a `moved` upsert (the live-head step decides), a `retargeted`
+      # one (the next plan run decides) or a `closed` one.
       if: ${{ steps.hold.outputs.superseded != 'true' && steps.upsert.outputs.result != 'moved' && steps.upsert.outputs.result != 'retargeted' && steps.upsert.outputs.result != 'closed' }}
       id: autodecide
       shell: bash

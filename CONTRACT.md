@@ -3768,9 +3768,9 @@ writes nothing. The plan comment is left as it is.
   for this run with the App's 🚀 (§Comment-ops, "Reactions and the comment
   claim"). The run plans only when the claim owned the comment or was skipped.
 - **`facts`** — resolves the pull request's facts from the event payload,
-  reading the pull request through the API only for a dispatched run or a
-  payload that says draft. A missing head SHA, base SHA, base branch or number
-  refuses. Its facts decide what `summary` publishes.
+  reading the pull request through the API only for a dispatched run. A missing
+  head SHA, base SHA, base branch or number refuses. Its facts decide what
+  `summary` publishes.
 - **`draft`** (a pull-request event whose payload says draft) — reads the pull
   request's `draft` once more; `detect` and `summary` follow its answer
   (Drafts, above).
@@ -4648,7 +4648,7 @@ triggers no exception.
   leave it no room under the 65,536-character cap, it is left out with a
   warning.
 - **Lost pairs line.** `⚪ N stack / environment pair(s) lost their env/* tag
-  in this pull request and are no longer planned or deployed: <pairs>`, each
+  in this pull request and are no longer planned or applied: <pairs>`, each
   `<stack> / <env>`, for the stacks that keep another `env/*` tag; a stack that
   lost its last tag is on the unmanaged line instead, or on neither when it is
   local, so no stack is named on both. Same caps and fallback as the unmanaged

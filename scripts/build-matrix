@@ -44,10 +44,9 @@ MATRIX_LIMIT = 256
 
 PLAN_WORKFLOW = ag.PLAN_WORKFLOW
 
-#: How many unmanaged stack paths the notice and the `unmanaged` output name; the rest are
-#: counted. The output crosses a job boundary in one environment variable, so it stays small.
-#: The partial-untag warning and the `lost` output reuse the cap for their `<stack> / <env>`
-#: pairs.
+#: How many unmanaged stack paths the notice and `unmanaged` output name, and how many
+#: `<stack> / <env>` pairs the partial-untag warning and `lost` output name; the rest are counted.
+#: Each output crosses a job boundary in one environment variable, so it stays small.
 UNMANAGED_NAMES = 10
 
 #: Marks a stack kept out of CI on purpose (CONTRACT §Tag grammar). Exact and case-sensitive.
@@ -384,13 +383,7 @@ def _merge_stacks(base_ref, candidates, stacks):
             sha = run([*commit, "-p", head, "-m", "overlay"]).strip()
             moved = _moved_from(_diff_records(head, sha))
             gone = {s for s in candidates if any(_inside(x, s, stacks) for x in moved)}
-            tree = tempfile.mkdtemp(prefix="shipmate-merge-")
-            try:
-                add = ["git", "worktree", "add", "--quiet", "--detach", tree, sha]
-                run(add, env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"})
-            except SystemExit:
-                shutil.rmtree(tree, ignore_errors=True)
-                raise
+            tree = _add_worktree(sha, [])
             try:
                 return set(_list_stacks(False, head, tree)) | gone
             finally:
@@ -495,7 +488,7 @@ def _fetch_head(head, pr_number):
 
 def _add_worktree(sha, trees):
     """A detached worktree of `sha` in a new temporary directory, appended to `trees`; LFS
-    smudging skipped, as `_merge_stacks` skips it."""
+    smudging skipped."""
     tree = tempfile.mkdtemp(prefix="shipmate-merge-")
     try:
         run(
@@ -815,7 +808,7 @@ def warn_lost_env_tags(all_stacks, base, unmanaged, tree):
             "::warning::"
             + command_data(
                 f"{len(gone)} stack(s) lost their last env/* tag in this pull request, so "
-                f"shipmate no longer plans or deploys them: {named(gone, UNMANAGED_NAMES)}. If "
+                f"shipmate no longer plans or applies them: {named(gone, UNMANAGED_NAMES)}. If "
                 "that is deliberate (CONTRACT.md §Taking a stack out of CI), nothing is wrong; "
                 "otherwise restore the tag."
             )
@@ -826,7 +819,7 @@ def warn_lost_env_tags(all_stacks, base, unmanaged, tree):
             "::warning::"
             + command_data(
                 f"{len(pairs)} stack / environment pair(s) lost their env/* tag in this pull "
-                "request, so shipmate no longer plans or deploys them: "
+                "request, so shipmate no longer plans or applies them: "
                 f"{named(pairs, UNMANAGED_NAMES)}. If that is deliberate (CONTRACT.md §Taking a "
                 "stack out of CI), nothing is wrong; otherwise restore the tag."
             )

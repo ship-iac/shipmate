@@ -34,6 +34,7 @@ import os
 import sys
 
 from _shipmate import (
+    REASON_CAP,
     _load,
     current_run_url,
     env_pr_number,
@@ -57,7 +58,7 @@ def started_text(verb, run_id):
 
 
 #: Follows a reason its producer cut at `REASON_CAP` characters.
-CUT_LINE = "The reason was cut at 4,000 characters; the run's log holds the whole of it."
+CUT_LINE = f"The reason was cut at {REASON_CAP:,} characters; the run's log holds the whole of it."
 
 #: The footer label of a reply posted by the comment-handling run.
 DEFAULT_LABEL = "comment run"
