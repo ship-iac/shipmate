@@ -4287,12 +4287,14 @@ identified by the HTML marker written verbatim as the comment's first line:
 - `<!-- shipmate:summary -->`
 
 A run whose cell count is zero writes the no-changes body only when that
-zero means "no stacks changed". Every other zero, one from incomplete evidence
-(below), leaves the plan unknown. Every hold the summary's gate decision writes (a `detect` that
-did not succeed, incomplete evidence) posts the held body as the plan comment,
-which says why and makes no claim about any plan. `gate-hold`'s hold (below) leaves the comment as it
-is. What a summary job that fails part way leaves on the comment is stated with
-the publish hold (below). In order, blank lines between the parts:
+zero means "no stacks changed": `detect` reported a planned count of zero. The
+planned count is `detect`'s `count` output. Every other zero, one from
+incomplete evidence (below), leaves the plan unknown. Every hold the summary's
+gate decision writes (a `detect` that did not succeed, incomplete evidence)
+posts the held body as the plan comment, which says why and makes no claim about
+any plan. `gate-hold`'s hold (below) leaves the comment as it is. What a summary
+job that fails part way leaves on the comment is stated with the publish hold
+(below). In order, blank lines between the parts:
 
 - the marker and the header `### shipmate plan`;
 - `🔴 the gate is held`, then the verdict line's
@@ -4311,16 +4313,18 @@ the publish hold (below). In order, blank lines between the parts:
   failed read the same. When `tofu init` or `tofu plan` failed with an `Error:`
   diagnostic, the cell's line is followed by the first one (from `init` or
   `plan`), colour removed and cut at 1,000 characters, in a plain backtick fence
-  longer than any backtick run in it. A later attempt that records no error
-  keeps the error an earlier attempt recorded, if any. When an earlier attempt
-  of this run recorded the error, `recorded by attempt <n> of this run` sits
-  between the line and the fence. A cell with no such diagnostic shows its line
-  alone. The cell's plan job also carries an `::error::`
-  annotation with it. For the autoplan that job is the linked check and
-  `shipmate doctor` harvests it. An on-demand `shipmate plan`
-  keeps it on its own run: `doctor` reads only the autoplan's cell checks and
-  the App-mirrored head check carries no annotations. A drift or apply cell's
-  failed init, and a drift cell's failed plan, annotate the same way;
+  longer than any backtick run in it. A later attempt that fails in `plan-cell`
+  with no such diagnostic records an empty error, which clears the earlier one.
+  An attempt that uploads no error (it failed before `plan-cell`, or was
+  cancelled or timed out) keeps the error an earlier attempt recorded, if any.
+  When an earlier attempt of this run recorded the error, `recorded by
+  attempt <n> of this run` sits between the line and the fence. A cell with no such
+  diagnostic shows its line alone. The cell's plan job also carries an
+  `::error::` annotation with it. For the autoplan that job is the linked check
+  and `shipmate doctor` harvests it. An on-demand `shipmate plan` keeps it on
+  its own run: `doctor` reads only the autoplan's cell checks and the
+  App-mirrored head check carries no annotations. A drift or apply cell's failed
+  init, and a drift cell's failed plan, annotate the same way;
 - the help hint ``Comment `shipmate help` for the available commands.``
 
 The held body only explains a red gate, so it degrades: a failed render,
@@ -4341,29 +4345,29 @@ plan comment is visible. A failed second read warns and writes nothing for the
 held body, and fails the job (`could not read the head of pull request #<n>, so
 no plan comment was written`) before any apply check or gate is written for
 the plan body or the run that writes nothing. A draft autoplan and a run whose
-plan job was cancelled write no comment; for them, a moved head writes no apply check or gate, with the notice `pull
-request #<n> has moved past <sha>; this run writes no comment, apply check or
-gate on it`, or, when the run already wrote its publish hold, `...; this run
-writes no comment or apply check on it, and its publish hold stays there`
-(that hold sits on a head the merge no longer gates on). A pull request that is
-no longer open, closed or merged, gets nothing written either (`closed`), with
-the notice `pull request #<n> is no longer open; this run writes no comment,
-apply check or gate on it`, or, when the run already wrote its publish hold,
-`...; this run writes no comment or apply check on it, and its publish hold
-stays there`. Every comment write
-also compares the pull request's base branch with the one this run planned
-against: on another base branch the run writes nothing
-(`retargeted`), with the notice `pull request #<n> now targets <base>,
-not <planned base>; this run writes no comment, apply check or gate on it`, or,
-when the run already wrote its publish hold, `...; this run writes no comment or
-apply check on it, and its publish hold stays there until the next plan run
-replaces it; if the base change's own run does not re-plan the pull request,
-comment shipmate plan`. The base change's own `edited` run replaces that hold
-when it re-plans the pull request. When a base change arrives with no `edited`
-run, the hold stays until a push or `shipmate plan` re-plans the pull request; a
-failed read warns (`could not read the head of pull request #<n> (<why>); this
-run goes on for <sha>`) and the run goes on. Each of these reads narrows the
-window to the seconds between it and the gate write; none closes it.
+plan job was cancelled write no comment; for them, a moved head writes no apply
+check or gate, with the notice `pull request #<n> has moved past <sha>; this run
+writes no comment, apply check or gate on it`, or, when the run already wrote
+its publish hold, `...; this run writes no comment or apply check on it, and its
+publish hold stays there` (that hold sits on a head the merge no longer gates
+on). A pull request that is no longer open, closed or merged, gets nothing
+written either (`closed`), with the notice `pull request #<n> is no longer open;
+this run writes no comment, apply check or gate on it`, or, when the run already
+wrote its publish hold, `...; this run writes no comment or apply check on it,
+and its publish hold stays there`. Every comment write also compares the pull
+request's base branch with the one this run planned against: on another base
+branch the run writes nothing (`retargeted`), with the notice `pull request #<n>
+now targets <base>, not <planned base>; this run writes no comment, apply check
+or gate on it`, or, when the run already wrote its publish hold, `...; this run
+writes no comment or apply check on it, and its publish hold stays there until
+the next plan run replaces it; if the base change's own run does not re-plan the
+pull request, comment shipmate plan`. The base change's own `edited` run
+replaces that hold when it re-plans the pull request. When a base change arrives
+with no `edited` run, the hold stays until a push or `shipmate plan` re-plans
+the pull request; a failed read warns (`could not read the head of pull
+request #<n> (<why>); this run goes on for <sha>`) and the run goes on. Each of
+these reads narrows the window to the seconds between it and the gate write;
+none closes it.
 
 Where the zero *does* mean no stacks changed, the run posts no new comment: it
 rewrites the newest visible plan comment with the no-changes body, because a
@@ -4372,13 +4376,13 @@ displaying applies that no longer exist. With no visible plan comment (none yet,
 or every one minimized), it writes none — a docs-only
 or engine-pin-bump pull request carries no shipmate comment — with four
 exceptions, each of which posts a new comment like a run that planned changes.
-A run where `doctor` emitted a warning still posts: doctor's
-findings show only on the run page (see §Comment-ops), and this comment's doctor line links that run from the pull
-request. `::notice::` findings do not trigger the exception: they are
-informational, and would put a comment on every quiet run. Nor do warnings from
-the repository-settings probes (the gate ruleset, the review rule and
-`CODEOWNERS`): they hold until an admin changes the settings, so they would put
-a comment on every quiet pull request. Nor do the engine release check's
+A run where `doctor` emitted a warning still posts: doctor's findings show only
+on the run page (see §Comment-ops), and this comment's doctor line links that
+run from the pull request. `::notice::` findings do not trigger the exception:
+they are informational, and would put a comment on every quiet run. Nor do
+warnings from the repository-settings probes (the gate ruleset, the review rule
+and `CODEOWNERS`): they hold until an admin changes the settings, so they would
+put a comment on every quiet pull request. Nor do the engine release check's
 warnings that a pin differs from the latest release: the repository's maintainer
 re-pins, not the pull request's author. `shipmate doctor` and the run page still
 report them. A run whose comment carries the unmanaged line also posts: a pull
@@ -4421,14 +4425,15 @@ environment its heading and one line or fold-out per planned stack in it, then
 a blank line and the command section when it shows (below). The environments
 follow apply order: the env-levels of the table's `needs`, ties broken by name.
 An environment the order does not name follows them by name, and an empty or
-invalid order (the invalid one warns) orders every environment by name. In each environment the changed cells come
-first, then the rest, each group sorted by stack, so the fold-outs sit together
-above the unchanged lines. The plan body has no
-footer and no help hint, whether or not `doctor` warned: both verdicts are
-normal results and the verdict links the run. The one exception is the command
-section, which shows only when the table's `command_hints` is `true`, a cell
-changed and the pull request is not a draft (`shipmate apply` refuses a draft),
-except its `auto` paragraphs (below), which show whatever `command_hints` is:
+invalid order (the invalid one warns) orders every environment by name. In each
+environment the changed cells come first, then the rest, each group sorted by
+stack, so the fold-outs sit together above the unchanged lines. The plan body
+has no footer and no help hint, whether or not `doctor` warned: both verdicts
+are normal results and the verdict links the run. The one exception is the
+command section, which shows only when the table's `command_hints` is `true`, a
+cell changed and the pull request is not a draft (`shipmate apply` refuses a
+draft), except its `auto` paragraphs (below), which show whatever
+`command_hints` is:
 
 ```
 <details><summary>shipmate commands</summary>
@@ -4511,10 +4516,10 @@ An environment holding a behind cell loses its paragraph when it is targeted
 and, when it is not, removes the bare paragraph, since every apply that would
 reach the cell refuses; the behind lines name the remedy.
 
-The targeted environments are the default branch table's. An empty or
-unreadable value names no targeted environment, so the section degrades to the
-bare paragraph as above even when every changed environment is targeted; the
-unreadable one warns.
+The targeted environments are the default branch table's, as `detect` read them.
+A skipped `detect` or an unreadable list of them names no targeted environment,
+so the section degrades to the bare paragraph as above even when every changed
+environment is targeted; the unreadable list warns.
 
 When the comment marks a changed cell `🔒 locked by`, the section adds, after
 the apply paragraphs and before the `shipmate help` paragraph, one paragraph per
@@ -4665,26 +4670,26 @@ triggers no exception.
   destroy count also covers ordinary replacements, so impact is carried by the
   counts rather than by a severity colour. `<state>` is `no changes`, or for a
   changed cell `+a ~c -d`, then `, N import` and `, N forget` when either count
-  is above zero, or `+? ~? -?` when the counts could not be derived. `<url>` is
-  the cell's `shipmate / plan / <env> / <stack>` plan-job check run; when the
-  check run cannot be resolved, it is the workflow-run URL. `<stack>` and
-  `<env>` are escaped, and each `@` in them is
-  followed by an empty HTML comment (`@<!-- -->`), so a stack path cannot
-  mention a user or team; the apply comment's cell lines and its notes'
-  bold cell names and the doctor report's check headers do the same.
-  A changed cell another pull request holds a cell lock on ends its line with
-  ` 🔒 locked by #<n>`, or ` 🔒 locked by an unknown holder` for an unknown
-  holder (§Cell locks). When `#<n>` is stacked on this pull request (§Comment-ops
-  defines it), the marker reads ` 🔒 locked by #<n>, stacked on this pull request`, and a
-  stacked holder line under the verdict names its chain and explains it. A
-  pending gate then reads `stacked #<n> holds <k> cell(s); retarget it
-  to <default branch> and merge it first` in place of its generic description,
-  naming the lowest stacked holder and counting its changed locked cells. The
-  marker is part of the bare line, so the size budget never sheds it. It
-  degrades: a lock read that fails warns and marks no cell; a closed or merged
-  `#<n>`, or a run that cannot tell this pull request's head branch or the
-  default branch, renders the plain marker, no stacked holder line and the
-  generic pending description; a walk of `#<n>` cut
+  is above zero, or `+? ~? -?` when the counts could not be derived. Counts
+  that could not be derived warn `plan text for <stack> / <env> has no single
+  OpenTofu tally line; its counts render as ?`. `<url>` is the cell's `shipmate / plan / <env> / <stack>` plan-job check
+  run; when the check run cannot be resolved, it is the workflow-run URL.
+  `<stack>` and `<env>` are escaped, and each `@` in them is followed by an
+  empty HTML comment (`@<!-- -->`), so a stack path cannot mention a user or
+  team; the apply comment's cell lines and its notes' bold cell names and the
+  doctor report's check headers do the same. A changed cell another pull request
+  holds a cell lock on ends its line with ` 🔒 locked by #<n>`, or ` 🔒 locked by
+  an unknown holder` for an unknown holder (§Cell locks). When `#<n>` is stacked
+  on this pull request (§Comment-ops defines it), the marker reads ` 🔒 locked
+  by #<n>, stacked on this pull request`, and a stacked holder line under the
+  verdict names its chain and explains it. A pending gate then reads
+  `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first` in
+  place of its generic description, naming the lowest stacked holder and
+  counting its changed locked cells. The marker is part of the bare line, so the
+  size budget never sheds it. It degrades: a lock read that fails warns and
+  marks no cell; a closed or merged `#<n>`, or a run that cannot tell this pull
+  request's head branch or the default branch, renders the plain marker, no
+  stacked holder line and the generic pending description; a walk of `#<n>` cut
   short renders the plain marker, a `could not tell` line and the generic
   pending description.
 - **Fold-out.** A changed cell with plan text renders as
@@ -4694,10 +4699,9 @@ triggers no exception.
   through its `─` rule, renders as one line,
   `ℹ️ <n> object(s) changed outside OpenTofu; the full note is in this cell's apply check.`,
   where `<n>` counts its `has changed` and `has been deleted` headers. The block
-  renders unchanged unless it opens the plan and both the comment's plan text
-  and the cell's apply check hold it through its rule. `plan.txt`, the apply
-  check and the step summary keep the full note. An unchanged cell is its bare
-  line only.
+  renders unchanged unless it opens the plan and the cell's apply check holds it
+  through its rule. `plan.txt`, the apply check and the step summary keep the
+  full note. An unchanged cell is its bare line only.
 
 GitHub caps issue-comment bodies at 65,536 characters. The comment is built to
 a smaller budget: each changed cell's fold-out degrades, in order, full plan →
@@ -4707,14 +4711,16 @@ Checks tab, where the cell's apply check holds up to 65,535 bytes of the plan,
 line and every environment heading need is reserved up front, so an early
 giant plan cannot starve a later cell, and every cell keeps its line and its
 link. Every changed environment with plan text shows a fold-out before any
-shows a second, unless its share of the room is too small to hold a truncated
-plan; then the cells fill in comment order. The command section is added only
-after every cell is sized, only when the whole body with it stays within the
-budget, and never shrinks a cell; leaving it out warns nothing. If even the bare lines alone cannot fit
-the cap, the summary fails loud rather than posting a truncated comment. Plan
-text is emitted only inside a backtick fence computed to be longer than any
-backtick run in the text — author-controlled plan output cannot escape the
-fence.
+shows a second, unless an equal per-environment share of the room left after the
+bare lines is too small to hold a truncated plan; then the cells fill in comment
+order. The command section is added only after every cell is sized, only when
+the whole body with it stays within the budget, and never shrinks a cell;
+leaving it out warns nothing. Its `auto` paragraphs are the exception: their
+room is reserved with the head, and only the 65,536-character cap drops them,
+with a warning. If even the bare lines alone cannot fit the cap, the summary
+fails loud rather than posting a truncated comment. Plan text is emitted only
+inside a backtick fence computed to be longer than any backtick run in the text
+— author-controlled plan output cannot escape the fence.
 
 The data feeding the comment ships in the per-cell artifact
 `cell-summary.<env>.<slug>`, named like the plan artifact (§Plan artifacts).
@@ -4725,6 +4731,10 @@ verbatim:
   `changed` (boolean).
 - `plan.txt` — the `tofu show -no-color` rendering of the reviewed plan; its
   digest is what an apply compares (§Apply-match fingerprint).
+
+`plan-cell` (writer) and `summary` (reader) are pinned by the same SHA in the
+consumer's `shipmate.yml`, on its `entry.yml` reference. The summary fails loud
+on a `cell.json` missing schema keys.
 
 The `summary` job's publish hold step first reads the pull request's head.
 When the pull request has
@@ -4737,51 +4747,52 @@ this run publishes on <sha>`) and the run publishes as below. A run that skips
 its publish this way, or whose plan comment step later finds the head moved,
 then decides whether the live head needs a plan. It dispatches `shipmate plan`
 for the pull request when the pull request is open, the live head is not a
-draft, and no run of the live head planned it or is about to. On a dispatch the
-run notices `pull request #<n>
-moved to <sha>, which has no autoplan run that planned it or is in progress;
-dispatched shipmate plan (on demand, so no auto apply follows it)`; otherwise
-it logs `pull request #<n> is <state>; nothing dispatched`, `pull request #<n>
-moved to <sha>, a draft; nothing dispatched`, `pull request #<n> moved
-from <sha> to <sha> while this run waited; nothing dispatched`, `pull request #<n>
-moved to <sha>, which has an autoplan run <id> in progress; nothing
-dispatched`, `pull request #<n> moved to <sha>; its shipmate plan run <id>
-is <status> and plans the live head; nothing dispatched` or `pull request #<n>
-moved to <sha>, whose autoplan run <id> succeeded; nothing dispatched`, each
-naming the lowest such id. The dispatched plan is on demand, so no auto apply
-follows it (§`apply_mode: auto`). It queues behind this run in `entry.yml`'s
-`plan-<pr>` concurrency group; a later plan run replaces it while it waits, and
-it plans the head that is live when it starts. A hand-dispatched plan run at
-another ref can make the re-plan skip; `shipmate plan` recovers. On this path a
-failed read, token mint or dispatch warns with the remedy `comment shipmate
-plan` and dispatches nothing, and a dispatch that may have started a plan warns
-to check the Actions tab before commenting it; neither fails anything: this
-run's head is not the pull request's, so nothing it writes or fails to write
-gates the merge.
+draft, no successful autoplan of the live head planned it, and no live autoplan
+or `shipmate plan` run is about to. Every dispatch waits at least 15 s for the
+push's autoplan to list; the route reads end 120 s after the first, and a live
+run whose route they have not shown by then blocks the dispatch. On a dispatch
+the run notices `pull request #<n> moved to <sha>, which has no autoplan run
+that planned it or is in progress; dispatched shipmate plan (on demand, so no
+auto apply follows it)`; otherwise it logs `pull request #<n> is <state>;
+nothing dispatched`, `pull request #<n> moved to <sha>, a draft; nothing
+dispatched`, `pull request #<n> moved from <sha> to <sha> while this run waited;
+nothing dispatched`, `pull request #<n> moved to <sha>, which has an autoplan
+run <id> in progress; nothing dispatched`, `pull request #<n> moved to <sha>;
+its shipmate plan run <id> is <status> and plans the live head; nothing
+dispatched` or `pull request #<n> moved to <sha>, whose autoplan run <id>
+succeeded; nothing dispatched`, each naming the lowest such id. The dispatched
+plan is on demand, so no auto apply follows it (§`apply_mode: auto`). It queues
+behind this run in `entry.yml`'s `plan-<pr>` concurrency group; a later plan run
+replaces it while it waits, and it plans the head that is live when it starts. A
+hand-dispatched plan run at another ref can make the re-plan skip; `shipmate
+plan` recovers. On this path a failed read, token mint or dispatch warns with
+the remedy `comment shipmate plan` and dispatches nothing, and a dispatch that
+may have started a plan warns to check the Actions tab before commenting it;
+neither fails anything: this run's head is not the pull request's, so nothing it
+writes or fails to write gates the merge.
 
 **Re-plan after a merge.** The post-merge run's `replan` job runs after
-`summary`, whatever `detect` and `summary` concluded, on every run attempt. It
-binds `shipmate-engine`, takes the consumer's `runs_on` runner, requests no
+`summary`, unless the run was cancelled, on every run attempt. It binds
+`shipmate-engine`, takes the consumer's `runs_on` runner, requests no
 `GITHUB_TOKEN` permission, and a failed `replan` job stays off the run's
 conclusion, as a failed `warm` job does. It holds `entry.yml`'s
-`post-merge-main` concurrency group while it runs, so it begins no dispatch
-once 10 minutes have passed since its dispatch step started, selection
-included: once the budget is spent it warns ``not re-planned: the re-plan
-budget of 10 minutes is spent; comment shipmate plan on #<n>, ...``, naming
-every pull request it did not reach, and ends successfully. The budget bounds
-when a dispatch may begin, not the job: a slow selection or a dispatch begun at
-its edge runs past it. The job's 15-minute `timeout-minutes` caps the job's
-runtime once it starts; when it stops the job, the pull requests it had not
-reached get no plan and no warning. It mints an App token with
-`actions: write`, `pull-requests: read` and `checks: read`, lists the open pull
-requests into the default branch, and dispatches a comment-less `shipmate plan` for each
-one that is not a draft, carries an App apply check in any state, and has a
-check naming a stack the push changed, or any check when the push changed a
-path outside every stack. The changed stacks include their module dependents,
-and a push whose previous tip is unknown, or whose list of changed stacks is
-too long, counts as changing a path outside every stack. The new plan marks
-each cell the push changed behind (Behind cells, above), so the pull request
-learns the base moved without anyone commenting.
+`post-merge-main` concurrency group while it runs, so it begins no dispatch once
+10 minutes have passed since its dispatch step started, selection included: once
+the budget is spent it warns ``not re-planned: the re-plan budget of 10 minutes
+is spent; comment shipmate plan on #<n>, ...``, naming every pull request it did
+not reach, and ends successfully. The budget bounds when a dispatch may begin,
+not the job: a slow selection or a dispatch begun at its edge runs past it. The
+job's 15-minute `timeout-minutes` caps the job's runtime once it starts; when it
+stops the job, the pull requests it had not reached get no plan and no warning.
+It mints an App token with `actions: write`, `pull-requests: read` and `checks:
+read`, lists the open pull requests into the default branch, and dispatches a
+comment-less `shipmate plan` for each one that is not a draft, carries an App
+apply check in any state, and has a check naming a stack the push changed, or
+any check when the push changed a path outside every stack. The changed stacks
+include their module dependents, and a push whose previous tip is unknown, or
+whose list of changed stacks passes 64 KiB, counts as changing a path outside
+every stack. The new plan marks each cell the push changed behind (Behind cells,
+above), so the pull request learns the base moved without anyone commenting.
 
 A pull request with a live App `apply` or `auto` run is skipped and named in a
 notice: ``pull request #<n> was not re-planned: its <verb> run <id> is live,
@@ -4794,11 +4805,13 @@ pull request applies again. A pull request whose new head's autoplan has not
 yet published its apply checks when the merge lands has none on that head, so
 it is not re-planned; its apply still compares the base at apply time: it
 refuses or holds a behind cell, and each wave cell refuses when the base tip
-moved (§`apply_mode: auto`, Wave re-check). A failed read or token mint warns
-and dispatches nothing; a pull request whose checks cannot be read is skipped
-with a warning. Each dispatch notices ``dispatched shipmate plan for pull
-request #<n>: this push may have changed a stack it plans``, or warns and goes
-on to the next pull request.
+moved since `detect` (§`apply_mode: auto`, Wave re-check). A failed read, an App
+run whose title does not parse, an empty App id or slug, an empty or malformed
+`push` output of `post-merge-detect`, or a failed token mint warns and
+dispatches nothing; a pull request whose checks cannot be read is skipped with a
+warning. Each dispatch notices ``dispatched shipmate plan for pull request #<n>:
+this push may have changed a stack it plans``, or warns and goes on to the next
+pull request.
 
 The dispatched plan is on demand: it posts a new plan comment and republishes
 the head's apply checks, and no auto apply follows it. An `auto` apply of the
@@ -4810,13 +4823,13 @@ until it is pushed again.
 
 The re-plan is display-only, and a pull request it skips or fails on is not
 re-checked until it is planned again. A cell that pull request already applied
-has a completed apply check, so no apply of
-its head checks it: every apply form checks only the cells whose apply check is
-still pending. A base merge over that cell, after an eviction released the pull
-request's lock or with a base change that planned no change for the cell, is
-then re-applied by no run. The next plan of the pull request (an
-autoplan of a push, or `shipmate plan`) checks every changed cell, applied ones
-included, and finds the cell behind. The drift sweep reports the reverted
+has a completed apply check, so its own post-merge run does not list the cell,
+and no apply of its head checks it: every apply form checks only the cells whose
+apply check is still pending. A base merge over that cell, after an eviction
+released the pull request's lock or with a base change that planned no change
+for the cell, is then re-applied by no run. The next plan of the pull request
+(an autoplan of a push, or `shipmate plan`) checks every changed cell, applied
+ones included, and finds the cell behind. The drift sweep reports the reverted
 state.
 
 Before it publishes the first apply check, the `summary` job writes the gate
@@ -4836,10 +4849,11 @@ step posted it before the failure. The job's final gate write
 replaces the hold. A run whose plan job was cancelled writes no final gate; it
 turns this run's publish hold `failure`, whichever attempt of the run wrote it,
 reading `re-plan this pull request (comment shipmate plan or push): its plan
-job was cancelled before it published`. A `summary` job that fails after the
-publish hold leaves it to `gate-hold`, which turns it `failure` (§Post-plan
-topology). Each turns only this run's publish hold, and only while it is the
-newest gate.
+job was cancelled before it published`. When no attempt of the run wrote a
+publish hold, the cancelled run leaves the gate as it was. A `summary` job
+that fails after the publish hold leaves it to `gate-hold`, which turns it
+`failure` (§Post-plan topology). Each turns only this run's publish hold, and
+only while it is the newest gate.
 
 Two publish holds stay `pending` with no writer to end them: a cancelled plan
 run's, until the next plan run of the head replaces it, and the hold on a head
@@ -4864,13 +4878,17 @@ upload does not overwrite. A re-run waits in `plan-<pr>` for the plan run in
 flight (§Post-plan topology). The `summary` job's apply-check publish and its
 final gate write each read the statuses again and refuse, writing nothing and
 failing the job, when a newer run of the same head holds the gate by then; a
-failed read writes nothing either, so the publish hold stands. A final
-`pending` gate is followed by a refresh, unless this run published a queued
-apply check, which cannot be done yet, or found a behind cell, whose gate only
-a new plan lifts: when every apply check is already done, the summary greens
-the gate itself. A failed refresh warns and leaves the `pending` standing until
-an apply refreshes it. A refresh refused by a hold warns that the gate is held:
-it stays held until a new plan run rewrites it.
+failed read writes nothing either, so the publish hold stands. A final write
+whose first attempt landed although it reported a failure stays written. A write
+that GitHub's secondary rate limit refuses is retried
+([`docs/troubleshooting.md`](docs/troubleshooting.md) §`waiting 60 s for
+GitHub's secondary rate limit, then retrying: command failed (1): gh api ...`).
+A final `pending` gate is followed by a refresh, unless this run published a
+queued apply check, which cannot be done yet, or found a behind cell, whose gate
+only a new plan lifts: when every apply check is already done, the summary
+greens the gate itself. A failed refresh warns and leaves the `pending` standing
+until an apply refreshes it. A refresh refused by a hold warns that the gate is
+held: it stays held until a new plan run rewrites it.
 
 A run with incomplete evidence publishes no apply check at all, changed or not:
 a `detect` or plan job that did not succeed (a plan job `skipped` while cells
