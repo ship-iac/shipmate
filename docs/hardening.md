@@ -1047,9 +1047,11 @@ those variables through the API, and variables are not secrets. Treat it as the
 reason not to keep anything sensitive in a variable, and note that it applies
 per bound environment — a `<env>-plan` variable reaches plan and drift cells, an
 `<env>-apply` one reaches apply and unlock cells. Every detect job, comment-ops
-and the plan `summary` job are handed `${{ toJSON(vars) }}` too, to resolve the
-table's variable references. comment-ops and the plan `summary` job bind
-`shipmate-engine`, so that environment's variables reach them as well.
+and the plan `summary` and `defer-auto` jobs are handed `${{ toJSON(vars) }}`
+too, to resolve the table's variable references, and so is the post-merge
+`warm` job, which injects them into `tofu init`. comment-ops and the plan
+`summary` and `defer-auto` jobs bind `shipmate-engine`, so that environment's
+variables reach them as well.
 
 `secrets: inherit` forwards every secret the calling repository can see:
 cloud access keys, PATs, third-party API tokens, anything a later, unrelated
