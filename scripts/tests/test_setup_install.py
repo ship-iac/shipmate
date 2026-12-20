@@ -254,14 +254,6 @@ def _github_path(tmp_path):
     return (tmp_path / "github_path").read_text(encoding="utf-8")
 
 
-def _annotation(t, code, rc):
-    url = t["url"]
-    return (
-        f"{t['prefix']}{url} answered HTTP {code} from {url} (curl exit {rc}); "
-        "re-run the failed job."
-    )
-
-
 def _mismatch(t, got):
     return (
         f"{t['url']} has sha256 {got}, not the {_DIGEST} the signed {t['sums']} names; the release "
@@ -395,7 +387,11 @@ def test_a_failed_download_fails_the_step_with_one_annotation(
     t = _TOOLS[tool]
     r, _, logs = t["install"](tmp_path, curl_output, curl_rc)
     assert r.returncode == 1, f"stdout={r.stdout!r} stderr={r.stderr!r}"
-    assert r.stdout == _annotation(t, code, curl_rc) + "\n"
+    url = t["url"]
+    assert r.stdout == (
+        f"{t['prefix']}{url} answered HTTP {code} from {url} (curl exit {curl_rc}); "
+        "re-run the failed job.\n"
+    )
     assert argv_log(logs, t["extract"]) is None
     assert _github_path(tmp_path) == ""
     refusal_output(tmp_path, r.stdout)
