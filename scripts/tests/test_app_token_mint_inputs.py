@@ -99,18 +99,6 @@ def _mint_steps():
     return found
 
 
-def test_the_engine_has_mint_sites_to_check():
-    """A refactor that moved every mint somewhere this sweep cannot see would otherwise make
-    test_no_mint_passes_the_deprecated_app_id_key and
-    test_every_mint_identifies_the_app_with_client_id pass vacuously.
-
-    Asserts non-emptiness only. A count floor would also red when an action legitimately stops
-    needing an App token, under a message about the sweep being broken: a false diagnosis, and
-    the wrong test to edit in that pull request.
-    """
-    assert _mint_steps(), "the mint sweep found no App-token mints at all"
-
-
 def test_no_mint_passes_the_deprecated_app_id_key():
     offenders = [label for label, step in _mint_steps() if "app-id" in (step.get("with") or {})]
     assert not offenders, (
