@@ -2546,8 +2546,8 @@ requests no `pull-requests: write`. Two jobs that check nothing out request it:
 claim"), and `result`, to post the unlock result reply. The comment-handling run
 may post the started-run reply; §Comment-ops says when it is posted and when it
 links the unlock run. Per-cell detail lands in each job's step summary, and a
-failed cell reds the run. `entry.yml`'s `unlock` job passes `unlock.yml`
-`SHIPMATE_SECRETS` alone: an unlock run receives neither
+failed cell reds the run. `entry.yml`'s `unlock` job passes only
+`SHIPMATE_SECRETS` to `unlock.yml`: an unlock run receives neither
 `SHIPMATE_APP_PRIVATE_KEY` nor `SHIPMATE_ENCRYPTION_KEY`.
 
 **The unlock result reply.** Each `unlock` leg uploads a record of its
@@ -5558,9 +5558,10 @@ reaches the process.
   `TF_DATA_DIR`, `TF_PLUGIN_CACHE_DIR`, `PATH`, `LD_PRELOAD` and
   `LD_LIBRARY_PATH`, the prefixes `TF_CLI_ARGS_`, `AWS_`, `SHIPMATE_`,
   `GITHUB_` and `RUNNER_`, and — **per cell** — every name the environment
-  table resolves for that cell: the layout's identity variables and the row's
-  `vars`. A `folder` layout derives no identity variable, so `TF_VAR_env` is an
-  ordinary consumer variable there unless the row's `vars` names it.
+  table resolves for that cell: the layout's identity variables and the
+  environment's `vars`. A `folder` layout derives no identity variable, so
+  `TF_VAR_env` is an ordinary consumer variable there unless the environment's
+  `vars` names it.
 - **Same set, two responses.** The enumeration **skips** a reserved name
   silently; an envelope key that names one is **refused**. Four enumerated names
   are **refused** rather than skipped: `SHIPMATE_SECRETS`,
@@ -6033,9 +6034,9 @@ overlap cells as `overlap=<n>` and the attempted cells as `attempted=<n>`, and n
 
 A consuming repository reaches the post-merge run, the apply path and the
 unlock path through `shipmate.yml`'s one `shipmate` job, whose `entry.yml`
-routes them (§Post-plan topology). The `shipmate` job's `permissions:` grants
-the union of what every engine job requests (§Post-plan topology); with fewer,
-the run fails at startup.
+routes them. The `shipmate` job's `permissions:` grants the union of what every
+engine job requests (§Post-plan topology; `id-token: write` in §AWS OIDC); with
+fewer, the run fails at startup.
 `shipmate doctor` warns that the file differs from the published one while every
 engine ref in it is the commit doctor runs from, and reports a NOTICE otherwise.
 

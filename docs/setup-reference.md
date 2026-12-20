@@ -425,8 +425,8 @@ run naming the actual value. Declare a new input `{}` for the same reason: a
 `required: true` one reopens this exactly.
 
 `id-token: write` is there for the cells' cloud credentials: `entry.yml` grants
-it to every job whose callee runs one — every job but `comment` and `release`,
-whose callees ask for no such scope — and it applies to consumers with no cloud credentials at all. The
+it to every job whose callee runs one — every job but `comment`, `release` and
+`post-merge`, whose callees ask for no such scope — and it applies to consumers with no cloud credentials at all. The
 engine runs `aws-actions/configure-aws-credentials` in the `plan` job, gated on
 a role resolving non-empty. That role is the `aws.plan` of the identity the
 environment names in the table (`aws.apply` for an entry holding `split: false`), read from the default branch, and nothing but
