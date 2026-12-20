@@ -2071,9 +2071,9 @@ def test_newer_plan_text_names_both_remedies(status, text):
 
 
 _OUTSIDE = (
-    "the run's jobs are not named under the `shipmate` entry job: its caller is not the "
-    "published one; `shipmate.yml` is not the published file: take it with "
-    "`scripts/repin <consumer> <tag> --write-fence` and push"
+    "the run's jobs are not named under the `shipmate` entry job: the run's caller job is not "
+    "the published one: take the published `shipmate.yml` with `scripts/repin <consumer> <tag> "
+    "--write-fence`, land it on the default branch, then push a commit to the pull request"
 )
 
 

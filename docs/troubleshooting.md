@@ -3064,7 +3064,7 @@ shape `detect` cannot read, comment `shipmate apply`; when it recurs, the run's
 log has the API response. For jobs not under the entry job, follow
 §``the run's jobs are not named under the `shipmate` entry job: ...``.
 
-### `` the run's jobs are not named under the `shipmate` entry job: its caller is not the published one; `shipmate.yml` is not the published file: take it with `scripts/repin <consumer> <tag> --write-fence` and push ``
+### `` the run's jobs are not named under the `shipmate` entry job: the run's caller job is not the published one: take the published `shipmate.yml` with `scripts/repin <consumer> <tag> --write-fence`, land it on the default branch, then push a commit to the pull request ``
 
 A run of `shipmate.yml` lists a job whose name does not start `shipmate / `:
 the file's caller job is not the published `shipmate` job (renamed, given a
