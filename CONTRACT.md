@@ -3947,8 +3947,7 @@ App key and why a pull request's own code cannot reach it.
 - A runner that runs `setup` must also provide `gpg`, `gpgconf` and a coreutils
   `base64`, GNU or uutils, which only `setup` and plan `detect`'s `tools` check
   call, and only in the jobs that take `runs_on`: no `ubuntu-slim` job runs
-  either. `gpgconf` stops the daemons, such as `gpg-agent`, that verifying
-  OpenTofu starts. The included-software lists of the
+  either. `gpgconf` serves the OpenTofu verify's daemon cleanup below. The included-software lists of the
   [`ubuntu-24.04`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2404-Readme.md),
   [`ubuntu-26.04`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2604-Readme.md) and
   [`ubuntu-26.04-arm`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2604-Arm64-Readme.md) images name `gnupg2`
@@ -4012,8 +4011,8 @@ App key and why a pull request's own code cannot reach it.
   status, the URL that answered after redirects (its query removed) and curl's
   exit code. In the `detect` job of a plan or apply run, a failed download,
   verification or install becomes the job's refusal, which the gate description
-  or the apply result comment's error fence carries; a failed cache restore or
-  save step does not. Nothing installs unverified and nothing falls back. The
+  or the apply result comment's error fence carries; a failure of any other
+  `setup` step does not. Nothing installs unverified and nothing falls back. The
   OpenTofu verify imports the key into a temporary keyring and stops every
   daemon of that keyring, such as `gpg-agent`, then removes the keyring, when
   the step ends, whether it passes or fails. Neither key carries an expiry, so
@@ -5828,8 +5827,7 @@ Terramate ships four default-on safeguards that run before `terramate run` (not
 before `list` / `generate` / `experimental`). Two of the four are evaluated on
 every `terramate run`; the two working-tree checks are evaluated only on the
 recursive, non-`--dry-run` path, so the cells' `--no-recursive` invocations
-never reach them (Terramate 0.17.1, `commands/run/run.go`: `GitFileSafeguards`
-runs only under `if !s.DryRun` in the recursive branch). Of the two that do run,
+never reach them (Terramate 0.17.1). Of the two that do run,
 shipmate disables exactly one — it applies a specific reviewed SHA, the plan
 artifact reviewed on the pull request, which can be legitimately behind `main`:
 
