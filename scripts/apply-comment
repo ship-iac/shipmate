@@ -4,7 +4,7 @@
 Reads the run's jobs listing as JSON Lines on stdin (one object per line,
 keys `name`/`html_url`, as emitted by `gh api --paginate .../jobs --jq
 '.jobs[]'`), per-cell `apply-summary.*` artifacts from the $CELLS directory,
-the expected-cell set (per-env-level waves JSON), the head SHA, apply-detect's report file (the
+the expected cells (`SHIPMATE_CELLS`, detect's `cells`), the head SHA, apply-detect's report (the
 excluded/skipped/held envs and the predecessors each skipped env waits on (bare and auto forms),
 the waiting cells and the held cells, locked (both forms), overlap or attempted (auto form
 only), the envs left for a bare apply and the pusher (auto form only), the env order, the
@@ -598,7 +598,7 @@ def _verdict(
 
 _HELD_REMEDY = (
     "held: get an approving review, or resolve or dismiss a requested-changes review. "
-    "The run log's apply-all-detect notice names the decision seen."
+    "The run log's apply-detect notice names the decision seen."
 )
 
 
@@ -620,8 +620,8 @@ _NO_REVIEW = "no approving review was required, so the default review: true had 
 
 def notices(rows, applied_exempt, review_not_required):
     """One `::notice::` workflow command per environment in `applied_exempt` (an all-environments
-    set: the caller passes it empty in the targeted form, as apply-run.yml reads it from the
-    bare-apply detector only) and per environment in `review_not_required` that has an applied,
+    set: the caller passes it empty in the targeted form, whose report omits it
+    (`apply-detect.write_report`)) and per environment in `review_not_required` that has an applied,
     failed or unrecorded row, where infrastructure may have changed, so a run with no rows
     names none. Env names are author-controlled, so `command_data`-escaped.
 
@@ -721,32 +721,16 @@ def _locked_lines(locked):
     return lines
 
 
-def _overlap_lines(overlap):
-    """One line naming every overlap cell as `<stack> / <env>` and the remedy; none for none."""
-    if not overlap:
-        return []
-    cells = ", ".join(
-        f"{sc._md_name(c['stack'])} / {sc._md_escape(c['environment'])}" for c in overlap
+def _cell_list(cells):
+    """`cells` as a comma-joined `<stack> / <env>` list."""
+    return ", ".join(
+        f"{sc._md_name(c['stack'])} / {sc._md_escape(c['environment'])}" for c in cells
     )
-    line = (
-        "⚪ held, the base changed these stacks after this branch left it: "
-        f"{cells}. {_OVERLAP_REMEDY.capitalize()}."
-    )
-    return [line]
 
 
-def _attempted_lines(attempted):
-    """One line naming every attempted cell as `<stack> / <env>` and the remedy; none for none."""
-    if not attempted:
-        return []
-    cells = ", ".join(
-        f"{sc._md_name(c['stack'])} / {sc._md_escape(c['environment'])}" for c in attempted
-    )
-    line = (
-        f"⚪ held, an earlier apply run did not apply these cells: {cells}. Comment "
-        "`shipmate apply` to retry."
-    )
-    return [line]
+def _cells_line(cells, lead, remedy):
+    """One line naming every cell of `cells` after `lead`, then `remedy`; none for none."""
+    return [f"⚪ {lead}: {_cell_list(cells)}. {remedy}"] if cells else []
 
 
 def _behind_line(behind, base):
@@ -754,17 +738,15 @@ def _behind_line(behind, base):
     the update remedy for base branch `base`; empty for none."""
     if not behind:
         return ""
-    cells = ", ".join(
-        f"{sc._md_name(c['stack'])} / {sc._md_escape(c['environment'])}" for c in behind
-    )
     base = sc._md_escape(base)
+    cells = _cell_list(behind)
     return f"⚪ not applied, behind {base}: {cells}. Update the branch from {base} and push."
 
 
 def _dispositions(excluded, skipped, held, waiting=(), held_cells=(), skipped_after=None, bare=()):
     """Each disposition's environments, `_md_escape`d, for both renderings of the footer lines.
     `excluded`, `skipped` and `held` are all-environments sets; the caller passes them empty in
-    the targeted form, because apply-run.yml reads them from the bare-apply detector only.
+    the targeted form, whose report omits them (`apply-detect.write_report`).
     `waiting` and `held_cells` come from both forms: each waiting cell becomes an escaped
     `(stack, env, after_stack, after_env, remedy)`, its stacks through `_md_name`, its remedy
     the lock's when its blocker is a `locked` cell, the branch update when it is an `overlap`
@@ -822,8 +804,16 @@ def _dispositions(excluded, skipped, held, waiting=(), held_cells=(), skipped_af
         "held": held,
         "held_targeted": [e for e in held if e in excluded],
         "locked": _locked_lines(locked),
-        "overlap": _overlap_lines(overlap),
-        "attempted": _attempted_lines(attempted),
+        "overlap": _cells_line(
+            overlap,
+            "held, the base changed these stacks after this branch left it",
+            f"{_OVERLAP_REMEDY.capitalize()}.",
+        ),
+        "attempted": _cells_line(
+            attempted,
+            "held, an earlier apply run did not apply these cells",
+            "Comment `shipmate apply` to retry.",
+        ),
         "waiting": cells,
     }
 
@@ -910,9 +900,9 @@ def _footer_parts(
     one `🔒` line per lock holder and environment naming its locked cells and the remedy, then
     one line naming the overlap cells and the remedy, then one naming the attempted cells and the
     remedy, then one line per waiting cell naming its blocker and the blocker's remedy.
-    Only `waiting` and the locked `held_cells` come from both forms; apply-run.yml reads the other
-    sets from the bare-apply detector only. Stack and env names are author-controlled, so
-    `_md_escape`d, a stack through `_md_name`. `compact` renders each disposition as one line
+    Only `waiting` and the locked `held_cells` come from both forms; the targeted form's report
+    omits the other sets (`apply-detect.write_report`). Stack and env names are author-controlled,
+    so `_md_escape`d, a stack through `_md_name`. `compact` renders each disposition as one line
     naming its environments comma-separated, the skipped ones one line per set of predecessors,
     and the waiting cells as one line per blocker, with the same meanings, for the hard-cap
     fallback. Applied review-exempt and no-review environments are not comment lines: `notices`
@@ -1101,7 +1091,7 @@ def build_comment(
 #: The line under the verdict when apply-detect's report could not be read.
 _REPORT_UNREAD = "🔴 could not read the detect report; see the run"
 
-#: The keys the renderer reads from each cell of the report's two cell lists, all strings.
+#: The keys the renderer reads from each cell of each cell list of the report, all strings.
 _CELL_KEYS = {
     "waiting_cells": ("stack", "environment", "after_stack", "after_environment"),
     "held_cells": ("stack", "environment", "cause"),

@@ -296,7 +296,8 @@ def test_a_script_refusal_writes_the_refusal_output(tmp_path):
 
 
 def test_the_action_declares_exactly_these_outputs():
-    """Mutation: delete the `refusal` output -> red."""
+    """Mutations: delete the `refusal` output; wire `by_wave` to `steps.snap.outputs.snapshot`;
+    add back a `snapshot` output -> red."""
     assert action_yaml(ACTIONS / "apply-snapshot" / "action.yml")["outputs"] == {
         "by_wave": {
             "description": (
@@ -607,8 +608,8 @@ def test_the_waves_json_input_names_the_projection():
     }
 
 
-def test_the_key_input_reaches_the_script():
-    """Mutation: rename the step's `SHIPMATE_STAGE_KEY` env -- red."""
+def test_the_key_input_is_declared_exactly():
+    """Mutation: reword the description -- red."""
     action = action_yaml(ACTIONS / "apply-snapshot" / "action.yml")
     assert action["inputs"]["key"] == {
         "description": (
@@ -618,9 +619,6 @@ def test_the_key_input_reaches_the_script():
         "required": False,
         "default": "",
     }
-    assert step_by("apply-snapshot", id="snap")["env"]["SHIPMATE_STAGE_KEY"] == (
-        "${{ inputs.key }}"
-    )
 
 
 #: `L0-W0` holds no cell; `L0-W1` holds `dns`, whose check `_run_main` lists.
@@ -740,15 +738,14 @@ def test_a_snapshot_over_the_env_limit_refuses_and_writes_only_the_refusal(monke
     assert (tmp_path / "out.txt").read_text(encoding="utf-8") == f"refusal={reason}\n"
 
 
-def test_the_stage_input_reaches_the_script():
-    """Mutation: rename the step's `SHIPMATE_STAGE` env -- red."""
+def test_the_stage_input_is_declared_exactly():
+    """Mutation: reword the description -- red."""
     action = action_yaml(ACTIONS / "apply-snapshot" / "action.yml")
     assert action["inputs"]["stage"] == {
         "description": (
             "The calling stage's key; refuses unless `waves-json` holds it with at least one "
-            "cell. Empty where no single stage calls (the `lock` job, unlock's pre-flight)."
+            "cell. Empty where no single stage calls (the `lock` job)."
         ),
         "required": False,
         "default": "",
     }
-    assert step_by("apply-snapshot", id="snap")["env"]["SHIPMATE_STAGE"] == "${{ inputs.stage }}"

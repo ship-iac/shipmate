@@ -1,4 +1,5 @@
-"""apply-detect's `report` output as `apply-comment` reads it from `SHIPMATE_REPORT`."""
+"""apply-detect's report as `apply-comment` reads it from the report file at
+`SHIPMATE_REPORT_PATH`."""
 
 import io
 import json

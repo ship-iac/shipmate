@@ -18,7 +18,7 @@ inputs:
     required: false
     default: ""
   stage:
-    description: The calling stage's key; refuses unless `waves-json` holds it with at least one cell. Empty where no single stage calls (the `lock` job, unlock's pre-flight).
+    description: The calling stage's key; refuses unless `waves-json` holds it with at least one cell. Empty where no single stage calls (the `lock` job).
     required: false
     default: ""
 outputs:

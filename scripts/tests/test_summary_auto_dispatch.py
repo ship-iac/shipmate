@@ -1492,7 +1492,7 @@ def test_a_failed_autoplan_listing_after_a_change_is_known_replies(tmp_path):
     ]
 
 
-def test_a_newer_authorizer_that_predates_the_entry_point_exits_unread(monkeypatch, capsys):
+def test_a_newer_authorizer_outside_the_entry_job_exits_unread(monkeypatch, capsys):
     """Authorizer 1002, newer than this run 1001, lists the raw draft-skipped capture's jobs,
     named before the entry point: `_ready_run` cannot tell whether it took over, so `_listed`
     exits `UNREAD`, the fail-closed side (the composite replies that no auto apply started).
@@ -1508,8 +1508,8 @@ def test_a_newer_authorizer_that_predates_the_entry_point_exits_unread(monkeypat
     assert exc.value.code == ad.UNREAD
     assert capsys.readouterr().err == (
         f"::error::the autoplan runs of {HEAD_SHA} could not be read (the jobs of autoplan run "
-        "1002 are not named under the `shipmate` entry job: it predates the entry point or its "
-        "caller is not the published one; push a commit to re-plan; if a run created after the "
-        "re-pin is refused too, `shipmate.yml` is not the published file: take it with "
-        "`scripts/repin <consumer> <tag> --write-fence` and push)\n"
+        "1002 are not named under the `shipmate` entry job: `shipmate.yml` is not the published "
+        "file (another caller job, or a job beside it): move any other job to its own workflow "
+        "file, take the published file with `scripts/repin <consumer> <tag> --write-fence`, land "
+        "it on the pull request's base branch, then push a commit to the pull request)\n"
     )

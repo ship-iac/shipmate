@@ -64,9 +64,8 @@ jobs:
         # env's reviewer gate.
         uses: $/actions/verify-environments
         with:
-          # The flat queue is wrapped as one stage because the action's input shape is the stage
-          # map. It refuses an empty cell set by design, which is why the step's `if:` filters
-          # `[]` out rather than letting it decide.
+          # `waves-json`, not `bindings`: the queue holds cell rows, not environment names. The
+          # action refuses an empty cell set, so the step's `if:` filters `[]` out.
           waves-json: ${{ format('{{"wave0":{0}}}', steps.d.outputs.queue) }}
 
   unlock:
@@ -100,9 +99,8 @@ jobs:
         with: { ref: "${{ inputs.ref }}", persist-credentials: false }
       - uses: $/actions/setup
         with: { versions: "${{ needs.detect.outputs.tools }}" }
-      # The table chooses role and region; detect resolves a reference in it from a repository or
-      # organization variable. A vars.* fallback would pick a role the table did not and stay green.
-      # Byte-identical to cell.yml's step but for the row's spelling
+      # The table chooses role and region; a vars.* fallback would pick a role the table did not and
+      # stay green. Byte-identical to cell.yml's step but for the row's spelling
       # (scripts/tests/test_aws_oidc_wiring_guard.py).
       - name: Configure cloud credentials (AWS OIDC)
         if: ${{ matrix.role_arn != '' }}

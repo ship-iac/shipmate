@@ -424,7 +424,7 @@ def test_cells_another_holder_locks_refuse_by_rule_before_any_write():
     assert gh.drained()
 
 
-def test_a_throttle_on_the_second_chunk_is_read_back_then_waited_out_once(ticks, chunk_of_one):
+def test_a_throttle_on_the_second_chunk_is_waited_out_once(ticks, chunk_of_one):
     """Mutation: wait `SEND_DELAYS` after a secondary-limit failure -- the sleep is 2."""
     gh = acquire_gh(AUTH, DNS).on(batch(create(AUTH_REF)), APPLIED)
     gh.on(batch(create(DNS_REF)), THROTTLED, APPLIED)
@@ -2586,19 +2586,6 @@ def test_a_failed_read_back_refuses_the_chunk_with_the_writes_error_first(answer
     assert gh.drained()
 
 
-def test_a_secondary_limit_is_read_back_then_waited_out_once(ticks, capsys):
-    """Mutations: resend without the read-back -- the listing is never read; wait on
-    `SEND_DELAYS` instead of `rate_limit_wait` -- the sleep is 2."""
-    gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), THROTTLED, APPLIED)
-    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
-    assert cl._delete(REPO, [lock(AUTH_REF, OLD)], gh, 300) == ([lock(AUTH_REF, OLD)], [])
-    assert (ticks, gh.drained()) == ([60], True)
-    assert capsys.readouterr().err == (
-        "::notice::waiting 60 s for GitHub's secondary rate limit, then retrying: command "
-        "failed (1): gh api x\n"
-    )
-
-
 def test_a_secondary_limit_with_the_process_budget_spent_refuses_with_ghs_text(ticks, monkeypatch):
     """The budget is the one `create_retried` draws on. Mutation: count waits in `_send` alone
     (its own counter) -- it waits and resends, an unexpected call."""
@@ -2617,8 +2604,10 @@ def test_a_secondary_limit_with_the_process_budget_spent_refuses_with_ghs_text(t
 
 
 def test_a_throttled_write_waits_then_reads_back_then_resends(ticks, monkeypatch):
-    """One list holds the calls and the wait in order. Mutation: read back before the wait
-    (classify ahead of `rate_limit_wait`) -- the listing precedes the sleep."""
+    """One list holds the calls and the wait in order. Mutations: read back before the wait
+    (classify ahead of `rate_limit_wait`) -- the listing precedes the sleep; resend without the
+    read-back -- the listing is never read; wait on `SEND_DELAYS` instead of `rate_limit_wait`
+    -- the sleep is 2."""
     gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), THROTTLED, APPLIED)
     gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
 
@@ -3278,15 +3267,9 @@ def _cells(*cells):
     return {"SHIPMATE_CELLS": json.dumps(list(cells))}
 
 
-def test_acquire_locks_every_wave_cell_then_fences(monkeypatch, tmp_path):
-    """Mutation: skip `fence_open` (the state read is never sent)."""
-    gh = acquire_gh(AUTH).on(batch(create(AUTH_REF)), APPLIED).on(PR_STATE_READ, OPEN)
-    _main(monkeypatch, tmp_path, "acquire", gh, _cells(AUTH))
-    assert gh.drained()
-
-
 def test_acquire_locks_every_cell_of_the_run(monkeypatch, tmp_path):
-    """Mutation: lock only `_run_cells()[:1]` (the commit and the call change)."""
+    """Mutations: lock only `_run_cells()[:1]` (the commit and the call change); skip
+    `fence_open` (the state read is never sent)."""
     cells = [
         AUTH,
         cell("stacks/app", "stage"),
@@ -4006,11 +3989,10 @@ def jobs_listing(run_id):
     ]
 
 
-def test_evict_reads_locks_then_dispatch_runs_and_no_merge_state(monkeypatch, tmp_path):
+def test_evict_reads_locks_then_dispatch_runs_then_deletes(monkeypatch, tmp_path):
     """The whole read order, then the delete, for a merged holder: a run dispatched after the
-    lock read re-enters the lock under a new sha, and no merge state or push run is read.
-    Mutations: list the holder's merge-commit push runs after the dispatch listings -- the
-    merge-state read is an unexpected call; delete before the live-run check -- red."""
+    lock read re-enters the lock under a new sha. Mutation: delete before the live-run check --
+    red."""
     gh = quiet(_evict_auth(answer=MERGED_PULL))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
@@ -5030,7 +5012,7 @@ def _newer_gh(plans):
     ],
 )
 def test_verify_auto_refuses_a_live_newer_shipmate_plan_run(monkeypatch, tmp_path, plan, status):
-    """Through `verify` with `SHIPMATE_PR_NUMBER` set, so `_verify_cmd`'s int pull request
+    """Through `verify` with `SHIPMATE_PR_NUMBER` set, so `main`'s int pull request
     number reaches the read: a newer plan of it, listed since the autoplan was created, refuses
     after the record check, before the pusher read. Mutations: pass `pr` unconverted (the int is
     refused as could-not-confirm, not this text); ignore live runs (each passes to the pusher

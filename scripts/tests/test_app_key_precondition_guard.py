@@ -220,15 +220,11 @@ def test_snapshot_action_steps_are_the_key_check_the_snapshot_then_the_mint():
     changed. The mint's token is used by no step; minting is the authenticated preflight.
 
     Mutations: delete the verify step; drop the mint step; restore the flip step; restore
-    `COUNTED` to the `snap` env; list with `checks "$HEAD_SHA" '.check_runs[]'`; wire `by_wave`
-    to `steps.snap.outputs.snapshot`; add back a `snapshot` output.
+    `COUNTED` to the `snap` env; rename the `snap` env's `SHIPMATE_STAGE_KEY` or
+    `SHIPMATE_STAGE`; list with `checks "$HEAD_SHA" '.check_runs[]'`.
     """
     doc = action_yaml(ACTIONS / "apply-snapshot" / "action.yml")
     assert doc["runs"]["steps"] == [_call(_ACTION_WITH), _SNAPSHOT_SNAP, _SNAPSHOT_MINT]
-    assert {k: v["value"] for k, v in doc["outputs"].items()} == {
-        "by_wave": "${{ steps.snap.outputs.by_wave }}",
-        "refusal": "${{ steps.snap.outputs.refusal }}",
-    }
 
 
 def test_the_shared_check_says_why_the_key_did_not_arrive():

@@ -842,7 +842,10 @@ def refuse_provenance(repo, head, runnable, actions, drafts, pr_number):
     try:
         newest, authorizer = ag.auto_source(repo, head, run=_run)
     except ValueError as e:
-        raise _malformed("autoplan listing", e) from None
+        raise SystemExit(
+            "::error::auto apply refused: the autoplan listing read returned a malformed answer "
+            f"({e!r}). " + _AUTO_REMEDY
+        ) from None
     names = [ag.check_name(c["stack"], c["environment"]) for c in runnable]
     cells = {
         n: (c["plan_run_id"], actions.get(n), n in drafts)
@@ -869,13 +872,6 @@ def _newer_plan_text(run_id, cause, newer):
             "may exist. " + _AUTO_REMEDY
         )
     return ag.newer_plan_text(newer, run_id) + "."
-
-
-def _malformed(what, e):
-    return SystemExit(
-        f"::error::auto apply refused: the {what} read returned a malformed answer ({e!r}). "
-        + _AUTO_REMEDY
-    )
 
 
 def refuse_pusher(repo, authorizer):
@@ -1163,7 +1159,7 @@ def bare_main(auto=False):
     # The title is what `apply-comment`'s held-env remedy and CONTRACT.md tell reviewers to
     # read; rename all three together.
     print(
-        f"::notice title=apply-all-detect::head={head} "
+        f"::notice title=apply-detect::head={head} "
         f"cells={len(cells)} pending={len(pending)} {lane_counts(stages)} "
         f"excluded_targeted={excluded} skipped_after_targeted={skipped} "
         f"review_held={held} waiting={len(waiting)} locked={len(locked)} overlap={len(overlap)} "
