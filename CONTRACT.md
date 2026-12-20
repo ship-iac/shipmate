@@ -5828,11 +5828,9 @@ Terramate ships four default-on safeguards that run before `terramate run` (not
 before `list` / `generate` / `experimental`). Two of the four are evaluated on
 every `terramate run`; the two working-tree checks are evaluated only on the
 recursive, non-`--dry-run` path, so the cells' `--no-recursive` invocations
-never reach them (Terramate 0.17.1, `commands/run/run.go`: `GitFileSafeguards`
-is called under `if !s.DryRun` inside the recursive branch only). Of the two
-that do run, shipmate disables exactly one —
-it applies a specific reviewed SHA, the plan artifact reviewed on the pull
-request, which can be legitimately behind `main`:
+never reach them (Terramate 0.17.1). Of the two that do run, shipmate
+disables exactly one — it applies a specific reviewed SHA, the plan artifact
+reviewed on the pull request, which can be legitimately behind `main`:
 
 | Safeguard | Runs on a cell? | Policy |
 |---|---|---|
@@ -5842,24 +5840,21 @@ request, which can be legitimately behind `main`:
 | `git-uncommitted` | **no** — skipped under `--no-recursive` | never disabled by the engine, but do not rely on it: a dirty tree does not block a cell. |
 
 **Mechanism (engine-controlled).** Every `terramate run` a cell makes — in
-`cell-init`, `plan-cell`, `apply-cell`, `drift-cell` and `unlock-cell`, including
-`scripts/env-inject`'s `run.env` check and the `scripts/state-path` call —
-passes `--disable-safeguards=git-out-of-sync`. The policy is versioned in the engine
-actions (pinned by SHA), so consumers get the correct policy for free by pinning.
-The engine never disables via the meta `all` keyword (it drops `outdated-code`
-too — `all` is the only keyword that does; `git` covers the three git checks
-only) nor via `git` (which would pre-disable the two working-tree checks should a
-future Terramate start evaluating them here).
+`cell-init`, `plan-cell`, `apply-cell`, `drift-cell` and `unlock-cell` —
+passes `--disable-safeguards=git-out-of-sync`. The policy is versioned in the
+engine actions (pinned by SHA), so consumers get the correct policy for free by
+pinning.
 
 A consuming repository must not disable `outdated-code` — or `all`, which
 includes it — via `disable_safeguards` in its own `terramate.config`. The
-engine's flag wins for the git checks, but not for `outdated-code`:
-`checkGenCode` consults the consumer's config after the engine's flags, so
+engine's flag wins for the git checks, but not for `outdated-code`: Terramate
+consults the consumer's config after the engine's flags, so
 `disable_safeguards = ["outdated-code"]` (or `"all"`) silences the one working
 safeguard the cells still have, and the engine cannot detect or override it.
-Disabling `git-untracked` or `git-uncommitted` there changes nothing for cells,
-which never reach them (see the table above); it still affects the consumer's
-own recursive `terramate run` invocations. The `detect` job's
+`disable_safeguards = ["git"]` leaves `outdated-code` on. Disabling
+`git-untracked` or `git-uncommitted` there changes nothing for cells, which
+never reach them (see the table above); it still affects the consumer's own
+recursive `terramate run` invocations. The `detect` job's
 `terramate generate --detailed-exit-code` still catches stale codegen —
 `disable_safeguards` gates `terramate run`, not `generate` — and that step lives
 in engine `plan.yml`'s `detect` job, so it is an engine backstop a consumer
@@ -5867,9 +5862,7 @@ cannot disable.
 
 **Consistency invariant.** The disabled-safeguard set is identical across
 the four cells and across every invocation within a cell — exactly
-`{git-out-of-sync}`. A drift between cells, or between a cell's invocations,
-is a defect (guarded by a test, like the
-TF_VAR fingerprint).
+`{git-out-of-sync}`.
 
 **Consumer gitignore requirement.** A consuming repository must gitignore the
 per-run machine artifacts shipmate materializes in its working tree — the
@@ -5887,17 +5880,16 @@ list: commit it. It is OpenTofu's own recommendation for pinning provider
 versions and hashes, and the provider cache serves only stacks that commit it.
 A cell runs without one. `init -reconfigure` may rewrite a committed lock; that
 is a tracked-file change and `git-uncommitted` never runs on a cell.
-All four sample repositories commit one per stack.
 
 The cache is `TF_PLUGIN_CACHE_DIR`, set by `actions/setup`:
 
 - `plan-cell`, `drift-cell` and `apply-cell` restore it before `init`, keyed on
   the runner OS, the runner architecture and a SHA-256 digest of the provider
   addresses and versions in the stack's own committed `.terraform.lock.hcl`,
-  exact match (`scripts/provider-cache-key`). Constraint strings and hash lines
-  are not in the key: stacks whose locks name the same providers at the same
-  versions share one entry, and each still verifies the packages against its
-  own lock. A lock with no `provider` block restores nothing.
+  exact match. Constraint strings and hash lines are not in the key: stacks
+  whose locks name the same providers at the same versions share one entry, and
+  each still verifies the packages against its own lock. A lock with no
+  `provider` block restores nothing.
 - `drift-cell` and a post-merge run's `warm` job save it; `plan-cell` and
   `apply-cell` never do. A plan run,
   from an autoplan or a command, an unlock run and an apply cell hold the
@@ -5912,23 +5904,22 @@ The cache is `TF_PLUGIN_CACHE_DIR`, set by `actions/setup`:
   entry to exist. Its `detect` picks one stack per distinct digest among every
   managed stack, changed or not (a stack with an `env/*` tag and no
   `shipmate/local`); past 256 it warns how many locks are not warmed. `warm`
-  runs one leg per pick on the cells' runner (`runs_on`), at most
-  `max_parallel` at once, with only `contents: read`, on the merged commit's
-  code. A leg computes the key with
-  the same script on its own runner and looks it up; on a miss it runs the
-  cells' `init` through `actions/cell-init` with `-backend=false`, under the
-  variables of that stack's first environment by name: it initializes no backend, reads no state,
-  assumes no cloud role and plans nothing, and saves only when `init` left a
-  file in the cache. It binds no GitHub Environment, so it gets the
-  `SHIPMATE_SECRETS` the caller passes and no environment's secrets; an
-  `init` that needs an environment's secret (a private module source, say)
-  fails that leg only. An exact-key lookup after the save decides the outcome.
-  A hit, including when another job saved the entry first, adds no warning of
-  `warm`'s own (`actions/cache/save` may log its own message on that race); a
-  miss, looked up twice, warns `Provider cache entry not saved`, naming the
-  key. A leg runs per distinct lock on every post-merge run whose `detect`
-  passes, including one with no cells; a refused `detect` runs no `warm`. It
-  is a degrade job: a failed leg never fails the post-merge run, and a list that
+  runs one leg per pick on the cells' runner (`runs_on`), at most `max_parallel`
+  at once, with only `contents: read`, on the merged commit's code. A leg
+  computes the key as the cells do, on its own runner, and looks it up; on a
+  miss it runs the cells' `init` with `-backend=false`, under the variables of
+  that stack's first environment by name: it initializes no backend, reads no
+  state, assumes no cloud role and plans nothing, and saves only when `init`
+  left a file in the cache. It binds no GitHub Environment, so it gets the
+  `SHIPMATE_SECRETS` the caller passes and no environment's secrets; an `init`
+  that needs an environment's secret (a private module source, say) fails that
+  leg only. An exact-key lookup after the save decides the outcome. A hit,
+  including when another job saved the entry first, adds no warning of `warm`'s
+  own (`actions/cache/save` may log its own message on that race); a miss,
+  looked up twice, warns `Provider cache entry not saved`, naming the key. A leg
+  runs per distinct lock on every post-merge run whose `detect` passes,
+  including one with no cells; a refused `detect` runs no `warm`. It is a
+  degrade job: a failed leg never fails the post-merge run, and a list that
   cannot be built warns `no provider cache warm-up: <cause>` in `detect` and
   falls back to the tools-only leg.
 - An entry is keyed on its path, which lives under `RUNNER_TEMP`: a cell on a
