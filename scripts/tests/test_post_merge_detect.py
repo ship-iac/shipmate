@@ -404,47 +404,21 @@ NO_BASE_TAIL = (
 
 
 @pytest.mark.parametrize(
-    ("pulls", "refusal"),
+    ("pulls", "entry"),
     [
-        pytest.param(
-            [{"number": 7}],
-            f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
-            f"{MERGE_SHA}/pulls lists #7" + NO_BASE_TAIL,
-            id="no-base",
-        ),
-        pytest.param(
-            [{"number": 7, "base": {"repo": None}}],
-            f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
-            f"{MERGE_SHA}/pulls lists #7" + NO_BASE_TAIL,
-            id="null-repo",
-        ),
-        pytest.param(
-            [{"number": 7, "base": {"repo": {"full_name": 1}}}],
-            f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
-            f"{MERGE_SHA}/pulls lists #7" + NO_BASE_TAIL,
-            id="not-a-string",
-        ),
-        pytest.param(
-            [{"number": "7"}],
-            f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
-            f"{MERGE_SHA}/pulls lists entry 1" + NO_BASE_TAIL,
-            id="string-number",
-        ),
-        pytest.param(
-            [{"number": True}],
-            f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
-            f"{MERGE_SHA}/pulls lists entry 1" + NO_BASE_TAIL,
-            id="bool-number",
-        ),
+        pytest.param([{"number": 7}], "#7", id="no-base"),
+        pytest.param([{"number": 7, "base": {"repo": None}}], "#7", id="null-repo"),
+        pytest.param([{"number": 7, "base": {"repo": {"full_name": 1}}}], "#7", id="not-a-string"),
+        pytest.param([{"number": "7"}], "entry 1", id="string-number"),
+        pytest.param([{"number": True}], "entry 1", id="bool-number"),
         pytest.param(
             [{"number": 5, "base": {"repo": {"full_name": "o/r"}}}, {"number": "7"}],
-            f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
-            f"{MERGE_SHA}/pulls lists entry 2" + NO_BASE_TAIL,
+            "entry 2",
             id="second-entry",
         ),
     ],
 )
-def test_merged_head_refuses_an_entry_with_no_base_repository(monkeypatch, pulls, refusal):
+def test_merged_head_refuses_an_entry_with_no_base_repository(monkeypatch, pulls, entry):
     """An object entry whose base repository cannot be read refuses with a by-hand remedy, never
     drops, naming it `#<n>` or, with no integer number, `entry <i>` (1-based), before any read
     after the association. Mutations: skip entries that lack the field -- the merged listing
@@ -455,7 +429,10 @@ def test_merged_head_refuses_an_entry_with_no_base_repository(monkeypatch, pulls
     reads(monkeypatch, {ASSOC_ARGV: [json.dumps(pulls)]})
     with pytest.raises(SystemExit) as exc:
         dd._merged_head("o/r", MERGE_SHA, "main")
-    assert exc.value.code == refusal
+    assert exc.value.code == (
+        f"::error::could not read which pull request merged {MERGE_SHA}: commits/{MERGE_SHA}/"
+        f"pulls lists {entry}" + NO_BASE_TAIL
+    )
 
 
 @pytest.mark.parametrize(
