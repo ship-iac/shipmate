@@ -78,12 +78,13 @@ a ruleset or branch protection rule requires `shipmate / gate` ([`docs/concepts.
 §Apply before merge); on a private repository on GitHub Free nothing requires it.
 
 `shipmate / gate` is the only required check — it is matched by exact string
-in a repository ruleset. The engine plan workflow's own jobs report as
+in a repository ruleset. The engine plan workflow's own jobs include
 `shipmate / plan / facts`, `shipmate / plan / detect` and
-`shipmate / plan / summary`. A job's check run is always created by the GitHub
-Actions app, so its name cannot say which tool produced it; its leading
-`shipmate` segment does, and every name the engine matches on starts
-`shipmate / <entry.yml job> / `. These are not required checks.
+`shipmate / plan / summary` (§Post-plan topology). A job's check run is always
+created by the GitHub Actions app, so its name cannot say which tool produced
+it; its leading `shipmate` segment does, and every job check name the engine
+matches on starts `shipmate / <entry.yml job> / `. These are not required
+checks.
 
 Everything in the check/status namespace is ASCII and slash-delimited, which
 is GitHub's own convention for status contexts (`ci/circleci`), and — for
@@ -140,8 +141,9 @@ first, one at a time per head (§Comment-ops, "The aggregate gate"):
   published no queued apply check, found no behind cell, and every `shipmate / apply / <env>
   / <stack>` check on the PR head is already complete (an apply's refresh ran before that
   write);
-- the apply run's `summary` job once every `shipmate / apply / <env> / <stack>`
-  check on the PR head is complete — a targeted `shipmate apply <env>` of only
+- an apply's refresh, by the apply run's `summary` job (§Comment-ops, "The
+  aggregate gate"), once every `shipmate / apply / <env> / <stack>` check on the
+  PR head is complete — a targeted `shipmate apply <env>` of only
   some environments leaves the gate pending.
 
 ### Apply check lifecycle
@@ -153,10 +155,11 @@ or a plan that found the cell behind the base, published after the run's detect
 is never written by that run, and a completed same-head duplicate is never
 relinked or retitled. A cell with no check recording the wave row's plan
 refuses before its stage applies: in lane 0's first env-level of an apply run
-with more than one lane, at `lock`, before any cell applies; elsewhere at an
-`entry`, possibly after another lane or an earlier stage applied (First level,
-below). Outside that env-level, a missing check of a later wave refuses at the
-first stage of its lane-level.
+with more than one lane, at `lock`, before any cell applies; elsewhere at an `entry`. The `entry` of a
+lane's first stage of an env-level snapshots that whole lane-level, so a missing
+check of a later wave refuses at that first stage, and the `entry` of each
+later stage of the same env-level snapshots its own stage key again. Either can
+be after another lane or an earlier stage applied (First level, below).
 
 1. Created `queued` by the plan run, titled with the plan's counts, its summary
    the plan. A behind cell (§Plan comment, Behind cells) gets a `queued` check
@@ -506,7 +509,7 @@ completes stays `in_progress` until the next dispatched plan run of the same
 head, as above. A `shipmate / plan / progress` that starts after its attempt's
 `shipmate / plan / summary` ended creates no check and says so in a notice. One
 that sees its `shipmate / plan / summary` ended after it creates the check
-completes it, unless that summary's finish already completed it: `failure`
+completes it, unless the check is already completed: `failure`
 with `shipmate / plan / gate-hold`'s summary when `shipmate / plan / summary`
 failed or was cancelled, else `neutral` with the summary `The plan run ended
 before this check was created; its run page has the result.`
@@ -514,8 +517,9 @@ before this check was created; its run page has the result.`
 It is not a commit status, never writes or holds `shipmate / gate`, and is not
 a required check. It is display only: nothing reads it to decide, and no job
 waits for `shipmate / plan / progress`, which can end `failure` while the run
-stays green. That job check stays on the commit the run was dispatched on and
-is not mirrored onto the head (§Plan comment).
+stays green. A failed write that completes the check fails no job. That job
+check stays on the commit the run was dispatched on and is not mirrored onto
+the head (§Plan comment).
 
 ## Env model
 
