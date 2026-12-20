@@ -87,7 +87,6 @@ def test_these_jobs_resolve_pull_request_facts_with_these_inputs():
         "head-sha": "${{ steps.facts.outputs.head-sha }}",
         "head-repo": "${{ steps.facts.outputs.head-repo }}",
         "head-ref": "${{ steps.facts.outputs.head-ref }}",
-        "base-sha": "${{ steps.facts.outputs.base-sha }}",
         "base-ref": "${{ steps.facts.outputs.base-ref }}",
         "pr-number": "${{ steps.facts.outputs.pr-number }}",
         "is-draft": "${{ steps.facts.outputs.is-draft }}",
@@ -738,8 +737,7 @@ def test_only_the_head_both_jobs_read_publishes(
     still publishes. Mutations: drop `head-sha != ''` from `plan`'s `if:` (`both-empty` red);
     drop the head-match clause from `summary`'s (`different` red); drop `gate-hold`'s
     skipped-summary clause (`different` red); drop the base-ref clause from all three `if:`s
-    (`other-base-ref` red); compare `detect.outputs.base_sha` with `facts.outputs.base-sha`
-    instead (`other-base-sha` red)."""
+    (`other-base-ref` red)."""
     jobs = workflow_jobs(WF)
     ctx = {
         **_COMMENTED,
@@ -747,7 +745,6 @@ def test_only_the_head_both_jobs_read_publishes(
         "needs.facts.outputs.head-repo": "acme/demo",
         "needs.facts.outputs.head-sha": facts_head,
         "needs.facts.outputs.base-ref": "main",
-        "needs.facts.outputs.base-sha": _SHA_A,
         "needs.facts.outputs.on-demand": "true",
         "needs.facts.result": "success",
         "needs.detect.result": "success",

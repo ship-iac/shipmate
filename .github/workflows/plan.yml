@@ -57,7 +57,6 @@ jobs:
       head-sha: ${{ steps.facts.outputs.head-sha }}
       head-repo: ${{ steps.facts.outputs.head-repo }}
       head-ref: ${{ steps.facts.outputs.head-ref }}
-      base-sha: ${{ steps.facts.outputs.base-sha }}
       base-ref: ${{ steps.facts.outputs.base-ref }}
       pr-number: ${{ steps.facts.outputs.pr-number }}
       is-draft: ${{ steps.facts.outputs.is-draft }}
