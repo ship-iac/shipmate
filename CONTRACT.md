@@ -4065,10 +4065,9 @@ App key and why a pull request's own code cannot reach it.
   stacks and M environments (accounting for which stacks are tagged into
   which environments) fans out into up to N×M plan units and N×M apply
   units, each with its own check (see Check names, above).
-- The plan fan-out is bounded at 256 cells (`build-matrix`'s `MATRIX_LIMIT`,
-  the GitHub Actions matrix limit). Above it `build-matrix` refuses
-  and `detect` fails the run before any cell starts. An apply run then holds at
-  most 256 cells, two jobs each (`apply` and `save`).
+- The plan fan-out is bounded at 256 cells, the GitHub Actions matrix limit.
+  Above it `detect` fails the run before any cell starts. An apply run then
+  holds at most 256 cells, two jobs each (`apply` and `save`).
   The way past it is to split the change across several pull requests: the
   matrix is built over `terramate list --changed` from the merge base of the
   pull request's base and head, so a narrower diff is a smaller matrix. A
@@ -4083,9 +4082,8 @@ App key and why a pull request's own code cannot reach it.
   with narrower queries (§Tag grammar). A targeted `shipmate apply <env>`
   is not a way past it: the ceiling is enforced in the plan fan-out, so a run
   that trips it produces no reviewed plan artifact for any apply path to use.
-- A plan whose cell list, the planned cells' names the plan `summary` reads from
-  one environment variable, is more than 120,000 UTF-8 bytes refuses at `detect`
-  before any cell starts:
+- A plan whose cell list, the planned cells' names, is more than 120,000 UTF-8
+  bytes refuses at `detect` before any cell starts:
   `::error::the plan's <n> cells make a cell list of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`
   Splitting cannot help when one atomic edit changes the cells, as above.
 - Plans fan out flat: all applicable plan units for a pull request run with no
@@ -4145,12 +4143,10 @@ App key and why a pull request's own code cannot reach it.
   when one lane's env projection for env-level `<i>` (the `<i>` of its stage
   keys `L<i>-W<w>`) is more than 128,000 UTF-8 bytes, what one environment
   variable carries. The projection is that level's stage map with each cell cut
-  to its stack, environment, plan run, plan digest and environment binding, the
-  fields its pre-flight and snapshot steps read:
+  to its stack, environment, plan run, plan digest and environment binding:
   `::error::lane <k> env-level L<i> holds <n> cells whose env projection is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.`;
   on an apply run, when its lock handoff, the run's cells and review decisions,
-  is more than 120,000 UTF-8 bytes: the `lock` job reads its cell list, and a
-  one-lane run's first stage the whole handoff, from one environment variable:
+  is more than 120,000 UTF-8 bytes:
   `::error::the run's <n> cells make a lock handoff of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`;
   and when its outputs total more than 500,000 characters, which count each
   level's full rows and its env projection together (a projection adds about
