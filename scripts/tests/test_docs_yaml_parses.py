@@ -409,7 +409,6 @@ def test_each_page_holds_its_fences():
         ("CONTRACT.md", ""): 4,
         ("CONTRACT.md", "text"): 3,
         ("CONTRACT.md", "yaml"): 4,
-        ("README.md", "bash"): 1,
         ("docs/aws.md", ""): 1,
         ("docs/aws.md", "bash"): 1,
         ("docs/aws.md", "hcl"): 1,
