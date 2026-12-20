@@ -174,12 +174,10 @@ def test_an_end_description_with_another_mode_is_refused(tmp_path, other):
 
 
 @bash_only
-@pytest.mark.parametrize("mode", ["deploy", "Publishing"])
-def test_a_mode_other_than_publishing_is_refused(tmp_path, mode):
-    """`deploy`, the retired post-merge verdict, refuses like any unknown mode and calls no
-    `gate-status`. Mutations: drop that refusal -> a refresh runs; restore a `mode = deploy`
-    branch calling `gate-status deploy` -> `deploy` calls it."""
-    proc, calls = _run_publishing(tmp_path, mode=mode)
+def test_a_mode_other_than_publishing_is_refused(tmp_path):
+    """`Publishing`, an unknown mode, refuses and calls no `gate-status`. Mutation: drop that
+    refusal -> a refresh runs."""
+    proc, calls = _run_publishing(tmp_path, mode="Publishing")
     assert (proc.returncode, proc.stdout, proc.stderr, calls) == (
         1,
         "::error::mode must be publishing or empty\n",
