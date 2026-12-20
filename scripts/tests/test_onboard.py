@@ -1864,8 +1864,17 @@ def test_an_unreadable_gitignore_fails_with_a_reason(monkeypatch, tmp_path):
     assert onboard.REPORT == []
 
 
+#: `GITIGNORE_PATTERNS`, hand-written one per line.
 PATTERN_LINES = (
     b"*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\nplan.json\ncell.json\n.terraform/\n"
+)
+_GITIGNORE_TODO = (
+    "todo",
+    ".gitignore",
+    (
+        "your .gitignore has ! exceptions; add these where they fit: *.otplan, fingerprint.txt, "
+        "planned-head.txt, plan.txt, plan.json, cell.json, .terraform/"
+    ),
 )
 
 
@@ -1874,26 +1883,12 @@ PATTERN_LINES = (
     [
         (
             b"!testdata/plan.json\n",
-            (
-                "todo",
-                ".gitignore",
-                (
-                    "your .gitignore has ! exceptions; add these where they fit: *.otplan, "
-                    "fingerprint.txt, planned-head.txt, plan.txt, plan.json, cell.json, .terraform/"
-                ),
-            ),
+            _GITIGNORE_TODO,
         ),
         (b"!keep.txt\n" + PATTERN_LINES, ("ok", ".gitignore", "")),
         (
             b"\xef\xbb\xbf!testdata/plan.json\n",
-            (
-                "todo",
-                ".gitignore",
-                (
-                    "your .gitignore has ! exceptions; add these where they fit: *.otplan, "
-                    "fingerprint.txt, planned-head.txt, plan.txt, plan.json, cell.json, .terraform/"
-                ),
-            ),
+            _GITIGNORE_TODO,
         ),
     ],
     ids=["todo", "ok", "bom"],
@@ -3292,10 +3287,6 @@ todo          adoption pull request
     from the default branch, so the first plan needs it merged.
     Once it merges, run this script again to check the setup.
 """
-#: `GITIGNORE_PATTERNS`, hand-written one per line.
-FREE_PRIVATE_GITIGNORE = (
-    b"*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\nplan.json\ncell.json\n.terraform/\n"
-)
 SHIM_FILE = pathlib.Path(".github", "workflows", "shipmate.yml")
 
 
@@ -3322,7 +3313,7 @@ def test_onboard_completes_on_a_plan_without_rulesets(
     assert (tmp_path / SHIM_FILE).read_bytes() == onboard._render(
         PAGE, "a" * 40, "v0.26.0", "main"
     ).encode("utf-8")
-    assert (tmp_path / ".gitignore").read_bytes() == FREE_PRIVATE_GITIGNORE
+    assert (tmp_path / ".gitignore").read_bytes() == PATTERN_LINES
     assert (["gh", "api", ORG_SECRETS] in fake.calls) is in_organization
     want = FREE_PRIVATE_CHECKLIST
     if not in_organization:
@@ -3557,7 +3548,7 @@ ROW_12 = "allowed actions (hardening.md row 12)"
 ROW_20 = "actions pinned to a full-length commit SHA (hardening.md row 20)"
 ROWS_OK = [("ok", ROW_10, []), ("ok", ROW_12, []), ("ok", ROW_20, [])]
 GH_403 = "gh: Resource not accessible by integration (HTTP 403)"
-FORBIDDEN = SystemExit(f"command failed (1): gh api {ACTIONS}\n{GH_403}")
+ACTIONS_FORBIDDEN = SystemExit(f"command failed (1): gh api {ACTIONS}\n{GH_403}")
 
 
 def _settings_rows(monkeypatch, answers, drop=()):
@@ -3759,7 +3750,7 @@ def test_either_selected_actions_boolean_off_alone_makes_row_12_todo(
 )
 def test_a_failed_read_makes_only_the_rows_it_serves_cannot_check(monkeypatch, failing, expected):
     """Mutation: re-raise the `SystemExit` in `_read_or_reason`."""
-    assert _settings_rows(monkeypatch, {failing: FORBIDDEN}) == expected
+    assert _settings_rows(monkeypatch, {failing: ACTIONS_FORBIDDEN}) == expected
 
 
 @pytest.mark.parametrize(
