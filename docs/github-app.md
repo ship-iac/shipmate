@@ -299,7 +299,8 @@ repository either (§2).
   `shipmate / plan run` checks, the `shipmate / gate` commit status, the plan
   comment, the `shipmate doctor` report, the apply result comments, the
   outcome, queue and waits replies, and drift issues. It also cancels a pull
-  request's stale apply runs. The one exception is the plan matrix job's own
+  request's stale apply runs and minimizes its earlier plan comments as
+  outdated; nothing minimizes a `github-actions[bot]` reply. The one exception is the plan matrix job's own
   `shipmate / plan / <env> / <stack>` auto check-run, which stays on the
   `github-actions` identity; an on-demand plan mirrors it onto the pull request
   head as an App-authored copy. [`../CONTRACT.md`](../CONTRACT.md) §Comment-ops
