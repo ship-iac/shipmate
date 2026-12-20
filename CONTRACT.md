@@ -773,9 +773,9 @@ A repository declares its environments, their regions and the credentials they
 name in `.github/shipmate-config.yml`, a YAML file read with PyYAML.
 The file is required, and so is `layout`: it is the only source of a cell's
 environment identity (the layout's variables), so a repository without one has
-nothing for its cells to run as. The two absences refuse at the same site,
-`scripts/env-config` (§Refusals) — a file absent from the default branch, and a
-file that parses but declares no `layout`.
+nothing for its cells to run as. Both absences refuse at detect (§Refusals): a
+file absent from the default branch, and a file that parses but declares no
+`layout`.
 
 The file holds six top-level settings and no others: `layout`,
 `identities`, `environments`, `max_parallel`, `command_hints`, `tools`. Any other top-level
@@ -784,13 +784,13 @@ it does not implement, so a repository moves its pin before it adds a key a newe
 release introduces.
 
 Reading it needs Python 3.12 and PyYAML, as §Runner prerequisites states.
-`scripts/env-config` checks both before the parse and refuses naming the
-contract clause, and the version found when the Python is older.
+Both are checked before the parse; the refusal names the contract clause, and
+the version found when the Python is older.
 
-**The engine reads the file from the repository's default branch, never from the
-branch under test.** `scripts/env-config` reads `.github/shipmate-config.yml` through
-the contents API with no ref, which GitHub answers from the default branch, and
-resolves each cell's environment identity and credential from what that returns.
+**The engine resolves identity and credentials from the file on the repository's
+default branch, never from the branch under test.** It reads
+`.github/shipmate-config.yml` for that through the contents API with no ref,
+which GitHub answers from the default branch.
 A pull request cannot change which role
 its own plan assumes, which region it authenticates against, or which workspace
 it plans; changing any of those takes a merge to the default branch. The read
@@ -1424,8 +1424,7 @@ so do `entry.yml`'s `plan`, `apply`, `auto` and `unlock` jobs;
 its `comment`, `release` and `post-merge` jobs do not, because no job in engine
 `comment-ops.yml`, `release.yml` or `post-merge.yml` requests it. This applies to a consumer that
 uses no cloud credentials whatsoever: without the grant the run fails at
-workflow-resolution time, the same failure mode `stage.yml` already
-documents for its `checks: read` requirement. The grant belongs on the calling
+workflow-resolution time. The grant belongs on the calling
 job and nowhere else — a job-level `permissions:` block replaces the
 workflow-level default rather than intersecting it, so a top-level block that
 omits `id-token` takes nothing away from a job that declares it.
