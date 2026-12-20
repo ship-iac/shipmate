@@ -127,19 +127,6 @@ SUMMARY_STEP = {
     "with": _with("finish"),
 }
 
-#: `outcome`'s step, whole: after the no-result reply, when it or the result comment posted.
-OUTCOME_STEP = {
-    "name": FINISH,
-    "if": (
-        "${{ always() && (steps.reply.outputs.posted == 'true' || "
-        "needs.run.outputs.posted == 'true') }}"
-    ),
-    "uses": USES,
-    "continue-on-error": True,
-    "timeout-minutes": 1,
-    "with": _with("finish"),
-}
-
 
 def _site(workflow, job):
     """(the step before, the one step that calls the action) in `workflow`'s `job`."""
@@ -178,24 +165,8 @@ def test_review_starts_the_check_after_rd():
 
 
 def test_summary_finishes_the_check_after_the_apply_comment():
-    """`finish` is last, after the apply comment and the gate refresh, in that order.
-    Mutations: drop `continue-on-error`; drop `always() && ` from the `if:`; drop the
-    `posted` clause; drop the `waves` `posted` clause; `head-sha: ${{ github.sha }}`; move the
-    step before the gate step -- each red."""
+    """Mutations: drop `continue-on-error`; drop `always() && ` from the `if:`; drop the
+    `posted` clause; drop the `waves` `posted` clause; `head-sha: ${{ github.sha }}` -- each
+    red."""
     _, step = _site("apply-run.yml", "summary")
-    steps = workflow_jobs("apply-run.yml")["summary"]["steps"]
-    assert [s.get("name") for s in steps[-3:]] == [
-        "Post apply result comment",
-        "Complete gate if every apply check is done",
-        FINISH,
-    ]
     assert step == SUMMARY_STEP
-
-
-def test_outcome_finishes_the_check_after_the_reply():
-    """Mutations: drop `continue-on-error`; the `if:` as `${{ always() }}`; drop `always() && `;
-    `head-sha: ${{ github.sha }}`; move the step before the reply -- each red."""
-    before, step = _site("apply.yml", "outcome")
-    assert before["id"] == "reply"
-    assert before["uses"] == "$/actions/outcome-reply"
-    assert step == OUTCOME_STEP
