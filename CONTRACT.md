@@ -536,27 +536,25 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   | **Workspace-per-env** | `TF_WORKSPACE` | OpenTofu auto-selects (and auto-creates) the named workspace |
   | **Folder-per-env/region** (leaf per env×region, hardcoded state) | *none* | env/region are fixed by the leaf's path; each leaf owns its state |
 
-  This is the `tf_vars` layout's injection (`TF_VAR_env`/`TF_VAR_region`) — the
-  target for real consumer repos and shipmate's internal adoption. The other
-  two are proven-generalization layouts (sample repos
-  `repo-example-workspaces` / `repo-example-folders`). The folder layout
-  trades away shipmate's "add an env = table entry + GitHub Environment + tags,
-  zero code" property: adding an env there means adding leaf directories (a code
-  change). Membership in an environment is always by tag, regardless of layout.
+  `tf_vars` is the layout for one stack configuration deployed once per
+  environment; `workspace` and `folder` fit repositories already laid out by
+  OpenTofu workspace or by one directory per environment and region. The folder
+  layout trades away shipmate's "add an env = table entry + GitHub Environment +
+  tags, zero code" property: adding an env there means adding leaf directories
+  (a code change). Membership in an environment is always by tag, regardless of
+  layout.
 
   **The environment table supplies those values.** Every repository declares a
   `layout` in `.github/shipmate-config.yml`, and every cell takes its identity from
   that file on the repository's default branch (§Environment table). There is no
   second source.
 - **One writer puts those variables in the cell's process.**
-  `scripts/env-inject` writes every entry of the row's `tf_vars` into
-  `$GITHUB_ENV` under the name the table resolved, in a step that runs before
-  the cell's `terramate run`. It composes the consumer channels of §Consumer
-  variables and secrets into that same write, and refuses any name two channels
-  supply. Two sources for one name would make precedence load-bearing, so there
-  is exactly one writer and no precedence rule. `terramate.config.run.env` is
-  applied after it, inside `terramate run`; the `run.env` rule below says which
-  names it may set.
+  `scripts/env-inject` writes every entry of the row's `tf_vars` into the
+  cell's job environment under the name the table resolved, before the cell's
+  `terramate run`. It composes the consumer channels of §Consumer variables and
+  secrets into that same write, and refuses any name two channels supply, so
+  there is no precedence rule. `terramate.config.run.env` is applied after it,
+  inside `terramate run`; the `run.env` rule below says which names it may set.
   - **The injected names are lowercase after the prefix.** `TF_VAR_ENV` is a
     different variable from the `TF_VAR_env` OpenTofu reads, and the table's
     `vars` allowlist accepts either spelling. Nothing refuses the mis-cased one:
@@ -566,18 +564,10 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   - A `tf_vars` entry holding the empty string is written through as empty rather
     than dropped, which is what the fingerprint already excludes (see
     Apply-match fingerprint, below).
-  - Each cell action takes one identity input, with no default: `tf-vars`, the
-    row's resolved `tf_vars` serialised with `toJSON`. Anything but a JSON
-    object of strings is refused before `terramate run`; the empty object is a
-    legitimate value and an omitted input is not. Each row also carries
-    `role_arn`, `cred_region`, `config_path` and `env_binding`, resolved from the
-    same table.
-  - The consumer channels are two further inputs on the same actions:
-    `github-vars` (`toJSON(vars)`, the enumeration) and `consumer-secrets` (the
-    `SHIPMATE_SECRETS` envelope). Both default to empty and neither is required:
-    a repository using neither channel is the normal case. That asymmetry with
-    `tf-vars` is deliberate — an omitted identity is a cell with no environment
-    and must fail closed, while an omitted channel is a cell with no extras.
+  - A cell whose row's `tf_vars` is empty or `null` refuses before
+    `terramate run`; `{}`, a `folder` row with no `vars`, is legitimate.
+  - Both consumer channels (§Consumer variables and secrets) are optional; a
+    repository that exports nothing through either is the normal case.
 - Protected environments (typically anything beyond the lowest-trust
   environment) carry required reviewers configured on the GitHub
   Environment itself, so approval gating is enforced by GitHub, not by
@@ -589,11 +579,10 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   act against the same logical environment. "The apply environment" below means
   `<env>-apply` by default and the bare `<env>` under `split: false`.
 - **Detect resolves the binding, and every cell job reads it from its row.**
-  `scripts/env-config` computes `env_binding` from the default-branch table
-  when detect stamps each matrix row. Engine `unlock.yml`'s `unlock` job,
-  engine `plan.yml`'s `plan` job and engine `drift.yml`'s `drift` job bind it
-  with this expression, and each apply cell's `apply` job binds the same field
-  of the row it is passed:
+  Detect stamps each matrix row's `env_binding` from the default-branch table.
+  Engine `unlock.yml`'s `unlock` job, engine `plan.yml`'s `plan` job and engine
+  `drift.yml`'s `drift` job bind it with this expression, and each apply cell's
+  `apply` job binds the same field of the row it is passed:
 
   ```yaml
   environment: ${{ matrix.env_binding }}
@@ -759,17 +748,17 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
     and read inside `terramate run` by `scripts/state-path`. The export policy
     still reserves both names from GitHub variables and envelopes in every
     layout (§Export policy), so `run.env` is where a consumer sets them.
-  - Each cell checks the rule before `tofu init`. In the plan, apply, drift and
-    unlock cells, `scripts/env-inject` runs, after writing `$GITHUB_ENV`,
-    `terramate run --no-recursive -C <stack>` with a child that prints the
-    row's `tf_vars` names and their values as JSON and nothing else — never the
-    whole environment, which holds the raw `SHIPMATE_SECRETS` envelope. The
-    expected values stay in the `env-inject` process: `run.env` can rewrite the
-    child's `SHIPMATE_TF_VARS` as easily as `TF_VAR_env`. The cell refuses when
-    a name comes back different from the table's value or unset, when
-    `terramate run` exits non-zero, when the child's output is not a JSON
-    object, and when the step received no stack. A row whose `tf_vars` is empty
-    (`folder` with no `vars`) runs nothing. The comparison is against the real
+  - Each plan, apply, drift and unlock cell checks the rule before `tofu init`:
+    it reads the row's `tf_vars` names back through `terramate run` in its
+    stack, never the whole environment, which holds the raw `SHIPMATE_SECRETS`
+    envelope. A row whose `tf_vars` is `{}` (`folder` with no `vars`) runs
+    nothing. Otherwise the cell refuses when a name comes back different from
+    the table's value or unset, when `terramate run` exits non-zero, when what
+    it reads back is not a JSON object, and when the step received no stack. The
+    values the check compares against are read before `run.env` applies, so no
+    `run.env` assignment can change them. The post-merge `warm` job runs the
+    same check on a provider-cache miss; its refusal does not fail the run. The
+    comparison is against the real
     value, so a `run.env` literal equal to it passes in that cell and refuses in
     any cell where it differs.
   - `run.env` is evaluated per stack, and a `terramate.config.run.env` block
@@ -1457,9 +1446,8 @@ in tag values:
   `env:<name>` and `workload:<name>`. For example, `env:staging` or
   `workload:api`.
 - **On-disk** form (the literal tag value written into Terramate stack
-  configuration, since Terramate forbids `:` in tags): `env/<name>` and
-  `workload/<name>`. For example, the stack configuration carries the tag
-  `env/staging`, not `env:staging`.
+  configuration): `env/<name>` and `workload/<name>`. For example, the stack
+  configuration carries the tag `env/staging`, not `env:staging`.
 - **Local** tag: `shipmate/local`, exact and case-sensitive, with no
   conceptual form. It marks a stack kept out of CI on purpose.
 
@@ -1547,9 +1535,8 @@ workflow file:
   a tag no stack carries, matches nothing on its own; one notice names every
   such clause and the terms no stack carries. A query matching no cell is an
   empty sweep with a notice, not a refusal.
-- `build-matrix` refuses a query on any run that does not pass
-  `sweep: true`, which only engine `drift.yml` passes: on a plan run
-  it would drop changed stacks, and a dropped stack gets no apply check while
+- A query on any run but a drift sweep refuses: on a plan run it would drop
+  changed stacks, and a dropped stack gets no apply check while
   `shipmate / gate` greens.
 
 The repo-wide checks run over the full tree every sweep scans, before the query
@@ -2559,7 +2546,9 @@ requests no `pull-requests: write`. Two jobs that check nothing out request it:
 claim"), and `result`, to post the unlock result reply. The comment-handling run
 may post the started-run reply; §Comment-ops says when it is posted and when it
 links the unlock run. Per-cell detail lands in each job's step summary, and a
-failed cell reds the run.
+failed cell reds the run. `entry.yml`'s `unlock` job passes only
+`SHIPMATE_SECRETS` to `unlock.yml`: an unlock run receives neither
+`SHIPMATE_APP_PRIVATE_KEY` nor `SHIPMATE_ENCRYPTION_KEY`.
 
 **The unlock result reply.** Each `unlock` leg uploads a record of its
 outcome, even when it failed; the `result` job downloads and reads the records
@@ -3956,24 +3945,19 @@ App key and why a pull request's own code cannot reach it.
   install step below.
   The `ubuntu-slim` image's
   [included-software list](https://github.com/actions/runner-images/blob/066b3201a74f4551f70c221a71c49746d02c0864/images/ubuntu-slim/ubuntu-slim-Readme.md)
-  names the GitHub CLI. The CLI is load-bearing: the default-branch probe in
-  engine `drift.yml`'s `detect` job calls `gh api` before that job's `setup`
-  step, and several `ubuntu-slim` jobs on the plan, apply and post-merge paths
-  call `gh api`. Self-hosted runners must preinstall these tools.
+  names the GitHub CLI. Self-hosted runners must preinstall these tools.
 - A runner that runs `setup` must also provide `gpg`, `gpgconf` and a coreutils
   `base64`, GNU or uutils, which only `setup` and plan `detect`'s `tools` check
   call, and only in the jobs that take `runs_on`: no `ubuntu-slim` job runs
-  either. `gpgconf` stops the daemons, such as `gpg-agent`, that verifying OpenTofu starts. The included-software lists of the
+  either. `gpgconf` serves the OpenTofu verify's daemon cleanup below. The included-software lists of the
   [`ubuntu-24.04`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2404-Readme.md),
   [`ubuntu-26.04`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2604-Readme.md) and
   [`ubuntu-26.04-arm`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2604-Arm64-Readme.md) images name `gnupg2`
   (read 2026-10-31); `gpg`, `gpgconf` and `base64` on those runners are unmeasured.
   Self-hosted runners must preinstall these.
-- `plan.yml`, `drift.yml`, `apply.yml`, `post-merge.yml`, `unlock.yml`,
-  `comment-ops.yml` and `release.yml` take a `runs_on` input, default `ubuntu-26.04-arm`;
-  `apply.yml` passes it to `apply-run.yml`, and `apply-run.yml`
-  passes it through `waves.yml` and `lane.yml` to `stage.yml`, where it is required. It sets the runner of
-  every engine job but nineteen, which run on
+- A consumer calls two engine workflows, each with a `runs_on` input:
+  `entry.yml` requires it, and `drift.yml` defaults it to `ubuntu-26.04-arm`.
+  It sets the runner of every engine job but nineteen, which run on
   `ubuntu-slim` whatever `runs_on` the caller passes: `plan.yml`'s `claim`, `facts`, `draft`, `retarget`, `progress`,
   `defer`, `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters` and `summary`, `post-merge.yml`'s `summary`,
   `stage.yml`'s `complete`, and `unlock.yml`'s
@@ -3991,28 +3975,25 @@ App key and why a pull request's own code cannot reach it.
   warns, and the script that needs the parser refuses, naming this section;
   `shipmate doctor` notes it once instead and skips the checks that parse YAML.
   Nothing is `pip install`ed.
-- Nothing in the engine installs or pins a Python, so `scripts/env-config`
-  checks `sys.version_info` before reading the config and refuses with the
-  version it found and this section. A `runs_on:` image older than 3.12 —
+- Nothing in the engine installs or pins a Python, so the engine checks the
+  interpreter's version before reading the config and refuses with the version
+  it found and this section. A `runs_on:` image older than 3.12 —
   `ubuntu-22.04` ships 3.10 — fails at `detect`.
 - Engine steps use GitHub's `$/` self-repository syntax, which needs runner 2.336.0 or newer,
   and shipmate supports it on github.com only. A self-hosted runner below that version, and
   GitHub Enterprise Server, cannot run the engine. The error such a runner shows is unmeasured.
-- Terramate and OpenTofu are not assumed to be on the image: the `setup`
-  action installs them in every job that runs them, at the versions `tools` in
-  the default branch's `.github/shipmate-config.yml` names, else at the defaults
-  in the engine's root-level `VERSIONS` file, read at the commit the consumer
-  pins (§Environment table). Each detect job resolves the pair once, calling
-  `setup` with `resolve: "true"`, and outputs it as `tools`; each of its cells
-  passes that output as `setup`'s `versions` and reads neither the table nor
-  `VERSIONS`, so one run installs one version pair. A `versions` that is empty or
-  not exactly the two tools at `X.Y.Z` refuses before any download. To read the
-  table, a detect job's `setup` makes one contents-API
-  read with the job's `GITHUB_TOKEN`, retried on a transient failure, and parses
-  it with `python3` and PyYAML, so it needs both as above. Every refusal of that
-  read and parse (§Environment table) fails the step in every detect job, as do an
-  invalid `tools` and a missing or malformed `VERSIONS` line, rather than
-  installing a default.
+- Terramate and OpenTofu are not assumed to be on the image: the `setup` action
+  installs them in every job that runs them, at the versions `tools` in the
+  default branch's `.github/shipmate-config.yml` names, else at the defaults in
+  the engine's root-level `VERSIONS` file, read at the commit the consumer pins
+  (§Environment table). Each detect job resolves the pair once, and its cells
+  install that pair and read neither the table nor `VERSIONS`, so one run
+  installs one version pair. To read the table, a detect job's `setup` makes one
+  contents-API read with the job's `GITHUB_TOKEN`, retried on a transient
+  failure, and parses it with `python3` and PyYAML, so it needs both as above.
+  Every refusal of that read and parse (§Environment table) fails the step in
+  every detect job, as do an invalid `tools` and a missing or malformed
+  `VERSIONS` line, rather than installing a default.
 - `setup` verifies each download against its release's signed checksum file
   before it installs anything. For OpenTofu it fetches `tofu_<v>_SHA256SUMS` and
   its `.gpgsig`, verifies the signature with `gpg` against `keys/opentofu.asc`,
@@ -4024,59 +4005,61 @@ App key and why a pull request's own code cannot reach it.
   Linux `x86_64`/`amd64` and `arm64` digests then bind each tool's archive,
   which `setup` fetches with the same `curl` call as the checksum files: the
   Terramate `.tar.gz`, extracted with `tar`, and the OpenTofu `.zip`, extracted
-  with `python3`. The call sends no `Authorization` header, starts no retry after
-  120 seconds and stops each attempt after 600 seconds. Any failure of a fresh
-  download fails the step with one `::error::`: a missing tool, a failed fetch, a
-  signature that does not verify, a file with no line for the asset, an archive
-  whose digest differs. A failed fetch names the requested URL, the HTTP status,
-  the URL that answered after redirects (its query removed) and curl's exit code.
-  The verify and install steps write that error as `setup`'s `refusal` output, as
-  they do for any other command that fails them; the cache restore and save steps
-  and `Provider plugin cache` write none. Nothing installs unverified and nothing
-  falls back. The OpenTofu verify imports the key into a temporary keyring and
-  stops every daemon of that keyring, such as `gpg-agent`, then removes the keyring, when the step ends, whether
-  it passes or fails.
-  Neither key carries an expiry, so the keys change only when upstream changes
-  its signer: from then on, every install of a release the new signer signs
-  fails until an engine release ships the new key.
+  with `python3`. The call sends no `Authorization` header, starts no retry
+  after 120 seconds and stops each attempt after 600 seconds. Any failure of a
+  fresh download fails the step with one `::error::`: a missing tool, a failed
+  fetch, a signature that does not verify, a file with no line for the asset, an
+  archive whose digest differs. A failed fetch names the requested URL, the HTTP
+  status, the URL that answered after redirects (its query removed) and curl's
+  exit code. In the `detect` job of a plan or apply run, a failed version
+  resolve, download, verification or install becomes the job's refusal, which
+  the gate description or the apply result comment's error fence carries; a
+  failure of any other `setup` step does not. Nothing installs unverified and nothing falls back. The
+  OpenTofu verify imports the key into a temporary keyring and stops every
+  daemon of that keyring, such as `gpg-agent`, then removes the keyring, when
+  the step ends, whether it passes or fails. Neither key carries an expiry, so
+  the keys change only when upstream changes its signer: from then on, every
+  install of a release the new signer signs fails until an engine release ships
+  the new key.
 - `setup` keeps each tool's three release files (checksum file, signature,
   archive) in the Actions cache, one entry per tool, version, runner OS and
   runner architecture, keyed `shipmate-tools-v2-<os>-<arch>-<tool>-<version>`,
   exact match. Every job restores the entry and verifies every restored file as
-  it would a download: the checksum file against its signature and the
-  committed key, the archive against the verified digest. When a restored file
-  fails, is missing, is a symlink, cannot be read or is not a regular file, or the
-  restored release directory is a symlink or not a directory, the step deletes its files (the
-  checksum file and signature, or the archive), downloads them once more and
-  warns `Tool cache entry failed verification`, naming those files, the
-  entry's key and its `gh cache delete` command; the entry stays, so every later job downloads
-  again until it is deleted. A job with `tofu: "false"` restores and saves no
-  OpenTofu entry. Only a post-merge run's `detect` job (Terramate), its `warm`
-  job (both tools) and a drift run's cells (both tools) save an entry, after a
-  restore that missed and only after the tool installed; a failed save does not
-  fail the job. They save in the default branch's cache scope, which every run
-  reads. Plan, unlock and apply runs save no tool or provider entry. Until one
-  of those jobs saves an entry for a tool version, runner OS and architecture,
-  every job that needs it downloads and verifies the release files. Parallel
-  legs of one `warm` job or drift run that miss the same key each save; one
-  stores the entry and the others log `Unable to reserve cache` without an
-  annotation. Each leg of a post-merge run's
-  `warm` job (§Terramate safeguards, "Lock files and the provider cache")
+  it would a download: the checksum file against its signature and the committed
+  key, the archive against the verified digest. When a restored file fails, is
+  missing, is a symlink, cannot be read or is not a regular file, or the
+  restored release directory is a symlink or not a directory, the step deletes
+  its files (the checksum file and signature, or the archive), downloads them
+  once more and warns `Tool cache entry failed verification`, naming those
+  files, the entry's key and its `gh cache delete` command; the entry stays, so
+  every later job downloads again until it is deleted. A job that installs no
+  OpenTofu restores and saves no OpenTofu entry. Only a post-merge run's
+  `detect` job (Terramate), its `warm` job (both tools) and a drift run's cells
+  (both tools) save an entry, after a restore that missed and only after the
+  tool installed; a failed save does not fail the job. They save in the default
+  branch's cache scope, which every run reads. Plan, unlock and apply runs save
+  no tool or provider entry. Until one of those jobs saves an entry for a tool
+  version, runner OS and architecture, every job that needs it downloads and
+  verifies the release files. Parallel legs of one `warm` job or drift run that
+  miss the same key each save; one stores the entry and the others log
+  `Unable to reserve cache` without an annotation. Each leg of a post-merge
+  run's `warm` job (§Terramate safeguards, "Lock files and the provider cache")
   installs OpenTofu at the versions its `detect` resolved, so a post-merge run
-  saves the entry for its runner's operating system and architecture,
-  which the key carries, and a plan cell on another runner type still misses.
-  When no managed stack commits a lock naming a provider, or the list of locks
-  cannot be built, `warm` runs one tools-only leg that installs the tools and
-  nothing more. `warm` runs on every post-merge run that `detect` accepts, at
-  most `max_parallel` legs at once, each up to its 15-minute timeout, and the
-  post-merge run waits for it, so it can hold the post-merge concurrency group for
-  longer than one timeout; no job, the gate, the cells or the lock release
-  read it, and its failure shows on that job only. An entry is keyed on its path, which
-  lives under `RUNNER_TEMP`: a job on a runner image whose `RUNNER_TEMP`
-  differs from the saving runner's misses and downloads. This replacement handles
-  a corrupt or stale entry; it does not defend against a crafted one, which
-  `actions/cache` extracts with `tar -P` before any engine step runs
-  (`docs/hardening.md`, "A cache entry planted by an unreviewed apply").
+  saves the entry for its runner's operating system and architecture, which the
+  key carries, and a plan cell on another runner type still misses. When no
+  managed stack commits a lock naming a provider, or the list of locks cannot be
+  built, `warm` runs one tools-only leg that installs the tools and nothing
+  more. `warm` runs on every post-merge run that `detect` accepts, at most
+  `max_parallel` legs at once, each up to its 15-minute timeout, and the
+  post-merge run waits for it, so it can hold the post-merge concurrency group
+  for longer than one timeout; no job, the gate, the cells or the lock release
+  read it, and its failure shows on that job only. An entry is keyed on its
+  path, which lives under `RUNNER_TEMP`: a job on a runner image whose
+  `RUNNER_TEMP` differs from the saving runner's misses and downloads. This
+  replacement handles a corrupt or stale entry; it does not defend against a
+  crafted one, which `actions/cache` extracts with `tar -P` before any engine
+  step runs (`docs/hardening.md`, "A cache entry planted by an unreviewed
+  apply").
 
 ## Fan-out
 
@@ -4084,10 +4067,9 @@ App key and why a pull request's own code cannot reach it.
   stacks and M environments (accounting for which stacks are tagged into
   which environments) fans out into up to N×M plan units and N×M apply
   units, each with its own check (see Check names, above).
-- The plan fan-out is bounded at 256 cells (`build-matrix`'s `MATRIX_LIMIT`,
-  the GitHub Actions matrix limit). Above it `build-matrix` refuses
-  and `detect` fails the run before any cell starts. An apply run then holds at
-  most 256 cells, two jobs each (`apply` and `save`).
+- The plan fan-out is bounded at 256 cells, the GitHub Actions matrix limit.
+  Above it `detect` fails the run before any cell starts. An apply run then
+  holds at most 256 cells, two jobs each (`apply` and `save`).
   The way past it is to split the change across several pull requests: the
   matrix is built over `terramate list --changed` from the merge base of the
   pull request's base and head, so a narrower diff is a smaller matrix. A
@@ -4102,9 +4084,8 @@ App key and why a pull request's own code cannot reach it.
   with narrower queries (§Tag grammar). A targeted `shipmate apply <env>`
   is not a way past it: the ceiling is enforced in the plan fan-out, so a run
   that trips it produces no reviewed plan artifact for any apply path to use.
-- A plan whose cell list, the planned cells' names the plan `summary` reads from
-  one environment variable, is more than 120,000 UTF-8 bytes refuses at `detect`
-  before any cell starts:
+- A plan whose cell list, the planned cells' names, is more than 120,000 UTF-8
+  bytes refuses at `detect` before any cell starts:
   `::error::the plan's <n> cells make a cell list of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`
   Splitting cannot help when one atomic edit changes the cells, as above.
 - Plans fan out flat: all applicable plan units for a pull request run with no
@@ -4164,12 +4145,10 @@ App key and why a pull request's own code cannot reach it.
   when one lane's env projection for env-level `<i>` (the `<i>` of its stage
   keys `L<i>-W<w>`) is more than 128,000 UTF-8 bytes, what one environment
   variable carries. The projection is that level's stage map with each cell cut
-  to its stack, environment, plan run, plan digest and environment binding, the
-  fields its pre-flight and snapshot steps read:
+  to its stack, environment, plan run, plan digest and environment binding:
   `::error::lane <k> env-level L<i> holds <n> cells whose env projection is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.`;
   on an apply run, when its lock handoff, the run's cells and review decisions,
-  is more than 120,000 UTF-8 bytes: the `lock` job reads its cell list, and a
-  one-lane run's first stage the whole handoff, from one environment variable:
+  is more than 120,000 UTF-8 bytes:
   `::error::the run's <n> cells make a lock handoff of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`;
   and when its outputs total more than 500,000 characters, which count each
   level's full rows and its env projection together (a projection adds about
@@ -5308,14 +5287,13 @@ log links resolve against the run's job-name listing by the cell job name
 An apply run (targeted, bare or `auto`) or a `shipmate plan` run that ends
 without posting its result posts one reply on the pull request when its
 `outcome` job runs and can post; **Apply** and **Plan** below list when it does
-not run, and a missing App key or a failed mint or post leaves no reply. The `outcome`
-job of `apply.yml` and of `plan.yml` posts it: bound to `shipmate-engine`,
-`permissions: {}`, on `ubuntu-slim`, checking nothing out. It calls
-`actions/outcome-reply`, which mints an App installation token with
-`pull_requests: write` and posts through `scripts/reply-comment`. A post-merge
-run's `summary` calls the same action, with the verb `post-merge` and its
-`detect` refusal, which the reply posts in a fence after the verdict (§Apply
-check lifecycle, After a merge).
+not run, and a missing App key or a failed mint or post leaves no reply. The
+`outcome` job of `apply.yml` and of `plan.yml` posts it: bound to
+`shipmate-engine`, `permissions: {}`, on `ubuntu-slim`, checking nothing out. It
+mints an App installation token with `pull_requests: write` to post it. A
+post-merge run's `summary` posts the same reply the same way, with the verb
+`post-merge` and its `detect` refusal, which the reply posts in a fence after
+the verdict (§Apply check lifecycle, After a merge).
 
 The reply is the header `### shipmate apply` (with `<env>` for a targeted
 apply; an `auto` run uses `apply`), `### shipmate plan` or
@@ -5323,8 +5301,8 @@ apply; an `auto` run uses `apply`), `### shipmate plan` or
 verdict line, a blank line, and the footer
 ``[<verb> run](<url>). Comment `shipmate help` for the available commands.``,
 where `<url>` links the run that posts the reply and `<verb>` is `apply`,
-`plan` or `post-merge`. A refusal passed to it takes precedence over every
-other input: the verdict line reads
+`plan` or `post-merge`. A post-merge run's `detect` refusal takes precedence
+over every verdict below: the verdict line reads
 ``🔴 failed: the post-merge run stopped; its reason:``, the refusal follows
 in a fence, then, when it was cut, the line
 ``The reason was cut at 4,000 characters; the run's log holds the whole of it.``,
@@ -5340,41 +5318,37 @@ the verdict line is one of:
 - ended before a result: ``🔴 failed: the <verb> run ended before it posted a result; the reason is in that run's log.``
   for `plan` and `apply`; for `post-merge`, ``🔴 failed: the post-merge run failed; its reason is in the run's log.``
 
-**Apply.** `outcome` sits in `apply.yml`, outside the pull request's apply
-queue (§Comment-ops, "One apply run per pull request"), and reads the inner run
-only through `apply-run.yml`'s outputs: the ownership `review` records,
-`review_result`, `unbound`, `posted`, `summary_result` and `run_cancelled`,
-which it passes as the `run-cancelled` input. `plan.yml` passes
-`actions/outcome-reply` the verb, the pull request, the `summary` result and
-its `upsert` output, with `run-cancelled` fixed to `false`; `apply.yml` also
-passes `review-result`, `environment` and `run-cancelled`. An output
-that did not arrive reads empty: every one when the call was cancelled while it
-waited in the queue, and a job's own when that job never ran. A call that
-failed, or was cancelled after its jobs started, still passes the results and
-outputs of the jobs that finished. Empty never selects the refused text. `outcome` runs under `always()` when `review`
-recorded that this run owns the command (its claim owned the comment, or the run is `auto`), which also means
-the run passed every check of `apply.yml`, a canonical pull request number
-included, and either `apply-run.yml` did not output `posted` as `true` (neither
-`summary` nor a one-cell run's `save` posted the result comment) or `summary` did
-not end `success`. When `posted` reads `true`, `outcome` posts no reply and only
-ends the `shipmate / apply run` check (§Apply run check). So no reply is
-posted for a dispatch that `review`'s check steps or claim refuse (a failed claim
-posts its own reply), for a run whose claim reads taken, for a run cancelled
-while it waits in the queue or in `review` before the claim is recorded, or for a
-call that fails before `review` records the claim, for example a load-time error or
-a `review` runner lost before its outputs: the run is red, and its
-`shipmate / apply run` check, if created, stays `in_progress` (§Apply run check).
-`actions/apply-summary` writes `posted` only after its result comment's POST
-succeeded. `review` outputs `unbound` as `true` just before its two refusals
-that read the pull request as missing (a null `pullRequest`, or a query error
-whose body names `NOT_FOUND`) or not `OPEN`; a
-failed `review` with that output, or in an `auto` run, skips `outcome`. When
-the conditions above hold for any other failed `review`, `outcome` runs with the
-refused text, and the reply still needs its own key check, mint and post. The reply is:
+**Apply.** `outcome` sits in `apply.yml`, outside the pull request's apply queue
+(§Comment-ops, "One apply run per pull request"), and reads the inner run only
+through `apply-run.yml`'s outputs. An output that did not arrive reads empty:
+every one when the call was cancelled while it waited in the queue, and a job's
+own when that job never ran. A call that failed, or was cancelled after its jobs
+started, still passes the results and outputs of the jobs that finished. Empty
+never selects the refused text. `outcome` runs under `always()` when `review`
+recorded that this run owns the command (its claim owned the comment, or the run
+is `auto`), which also means the run passed every check of `apply.yml`, a
+canonical pull request number included, and either `apply-run.yml` did not
+output `posted` as `true` (neither `summary` nor a one-cell run's `save` posted
+the result comment) or `summary` did not end `success`. When `posted` reads
+`true`, `outcome` posts no reply and only ends the `shipmate / apply run` check
+(§Apply run check). So no reply is posted for a dispatch that `review`'s check
+steps or claim refuse (a failed claim posts its own reply), for a run whose
+claim reads taken, for a run cancelled while it waits in the queue or in
+`review` before the claim is recorded, or for a call that fails before `review`
+records the claim, for example a load-time error or a `review` runner lost
+before its outputs: the run is red, and its `shipmate / apply run` check, if
+created, stays `in_progress` (§Apply run check). `actions/apply-summary` writes
+`posted` only after its result comment's POST succeeded. `review` outputs
+`unbound` as `true` just before its two refusals that read the pull request as
+missing (a null `pullRequest`, or a query error whose body names `NOT_FOUND`) or
+not `OPEN`; a failed `review` with that output, or in an `auto` run, skips
+`outcome`. When the conditions above hold for any other failed `review`,
+`outcome` runs with the refused text, and the reply still needs its own key
+check, mint and post. The reply is:
 
 - refused when `review` failed;
-- otherwise cancelled when `run-cancelled` is `true`: `apply-run.yml`'s
-  `review`, `detect`, `lock` or `waves` ended `cancelled`;
+- otherwise cancelled when `apply-run.yml`'s `review`, `detect`, `lock` or
+  `waves` ended `cancelled`;
 - otherwise summary cancelled when `summary` ended `cancelled` and no other job
   did, for example when it arrived at a full gate-writer queue for the head;
 - otherwise ended before a result.
@@ -5566,15 +5540,14 @@ channels, and both land in one cell process under one export policy.
   variable whose declared name is not lowercase. It is itself a variable, so it
   arrives inside the enumeration and costs no workflow line.
 - **`SHIPMATE_SECRETS`**, the same envelope shape held in a secret. Secrets have
-  no enumeration: every callable workflow whose jobs run a cell declares
-  `SHIPMATE_SECRETS` with `required: false`, and the calling job must also map it
-  by name. An unmapped secret is absent in the callee, with no error.
+  no enumeration: the calling job, the `shipmate` job or a drift file's `drift`
+  job, must map `SHIPMATE_SECRETS` by name. An unmapped secret is absent in the
+  callee, with no error.
 
 An unset or empty envelope exports nothing, which is the normal case. `null` is
 a written mistake and is refused, as is malformed JSON. Every extracted secret
-value is masked before anything is written — line by line, because
-`::add-mask::` matches an exact string — and no refusal quotes a byte of an
-envelope's value. Key names are not secret and are named.
+value is masked, line by line, before anything is written, and no refusal
+quotes a byte of an envelope's value. Key names are not secret and are named.
 
 ### Export policy
 
@@ -5584,36 +5557,25 @@ reaches the process.
 - **Reserved names.** The names `TF_WORKSPACE`, `TF_CLI_ARGS`, `TF_LOG`,
   `TF_DATA_DIR`, `TF_PLUGIN_CACHE_DIR`, `PATH`, `LD_PRELOAD` and
   `LD_LIBRARY_PATH`, the prefixes `TF_CLI_ARGS_`, `AWS_`, `SHIPMATE_`,
-  `GITHUB_` and `RUNNER_`, and — **per cell** — every `TF_VAR_*` name the
-  environment table derived for that cell. The identity part is per cell
-  precisely because it varies: a `folder` layout derives none, so `TF_VAR_env`
-  is an ordinary consumer variable there, and a fixed list would refuse it.
-  These cover cell identity, the credentials the engine established, OpenTofu's
-  execution controls, and the runner's own loader and search path.
+  `GITHUB_` and `RUNNER_`, and — **per cell** — every name the environment
+  table resolves for that cell: the layout's identity variables and the
+  environment's `vars`. A `folder` layout derives no identity variable, so
+  `TF_VAR_env` is an ordinary consumer variable there unless the environment's
+  `vars` names it.
 - **Same set, two responses.** The enumeration **skips** a reserved name
-  silently: it sweeps up the consumer's own engine configuration, which nobody
-  aimed at a cell, and refusing it would fail every run on correct
-  configuration. An envelope key is **refused**: writing `TF_WORKSPACE` into
-  `SHIPMATE_VARS` is a deliberate act with one meaning, and a silent drop leaves
-  the author debugging the wrong thing. Four enumerated names are **refused**
-  rather than skipped: `SHIPMATE_SECRETS`, `SHIPMATE_APP_PRIVATE_KEY` and
-  `SHIPMATE_ENCRYPTION_KEY`, secrets set on the variable surface, and
-  `SHIPMATE_PLAN_PASSPHRASE`, because a variable of that name can hold an
-  encryption key. Skipping one would export nothing while its value sat
-  world-readable in the repository UI, and the engine's own namespace has no
-  legitimate reading as a consumer variable. The refusal for each of the first
+  silently; an envelope key that names one is **refused**. Four enumerated names
+  are **refused** rather than skipped: `SHIPMATE_SECRETS`,
+  `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`, secrets set on the
+  variable surface, and `SHIPMATE_PLAN_PASSPHRASE`, because a variable of that
+  name can hold an encryption key. The refusal for each of the first
   three says to delete the variable, rotate what it held and set the secret; for
   `SHIPMATE_PLAN_PASSPHRASE` it says to delete the variable and, if it holds the
   current `SHIPMATE_ENCRYPTION_KEY` value, choose a new one. A rotated
   `SHIPMATE_ENCRYPTION_KEY` no longer decrypts a local backend's cached state
   (§Plan artifact encryption, "Rotation").
-- **Name validation.** Every envelope key must match `[A-Za-z_][A-Za-z0-9_]*`.
-  `$GITHUB_ENV` is written in heredoc form, so a key holding a newline would
-  inject further assignments; this is the trust boundary, so a bad key is
-  refused rather than sanitised.
-- **Cross-channel collisions are refused**, naming both sources. A name supplied
-  by two channels has no defensible precedence, and choosing one silently is how
-  a consumer ends up debugging the value that lost.
+- **Name validation.** Every envelope key must match `[A-Za-z_][A-Za-z0-9_]*`;
+  a bad key is refused rather than sanitised.
+- **Cross-channel collisions are refused**, naming both sources.
 
 ### Which environment supplies which key
 
@@ -5851,11 +5813,9 @@ Terramate ships four default-on safeguards that run before `terramate run` (not
 before `list` / `generate` / `experimental`). Two of the four are evaluated on
 every `terramate run`; the two working-tree checks are evaluated only on the
 recursive, non-`--dry-run` path, so the cells' `--no-recursive` invocations
-never reach them (Terramate 0.17.1, `commands/run/run.go`: `GitFileSafeguards`
-is called under `if !s.DryRun` inside the recursive branch only). Of the two
-that do run, shipmate disables exactly one —
-it applies a specific reviewed SHA, the plan artifact reviewed on the pull
-request, which can be legitimately behind `main`:
+never reach them (Terramate 0.17.1). Of the two that do run,
+shipmate disables exactly one — it applies a specific reviewed SHA, the plan
+artifact reviewed on the pull request, which can be legitimately behind `main`:
 
 | Safeguard | Runs on a cell? | Policy |
 |---|---|---|
@@ -5864,35 +5824,28 @@ request, which can be legitimately behind `main`:
 | `git-untracked` | **no** — skipped under `--no-recursive` | never disabled by the engine, but do not rely on it: an unexpected untracked file does not block a cell. |
 | `git-uncommitted` | **no** — skipped under `--no-recursive` | never disabled by the engine, but do not rely on it: a dirty tree does not block a cell. |
 
-**Mechanism (engine-controlled).** Every `terramate run` a cell makes — in
-`cell-init`, `plan-cell`, `apply-cell`, `drift-cell` and `unlock-cell`, including
-`scripts/env-inject`'s `run.env` check and the `scripts/state-path` call —
-passes `--disable-safeguards=git-out-of-sync`. The policy is versioned in the engine
-actions (pinned by SHA), so consumers get the correct policy for free by pinning.
-The engine never disables via the meta `all` keyword (it drops `outdated-code`
-too — `all` is the only keyword that does; `git` covers the three git checks
-only) nor via `git` (which would pre-disable the two working-tree checks should a
-future Terramate start evaluating them here).
+**Mechanism (engine-controlled).** Every engine `terramate run` passes
+`--disable-safeguards=git-out-of-sync`. The policy is versioned in the engine
+actions (pinned by SHA), so consumers get the correct policy for free by
+pinning.
 
 A consuming repository must not disable `outdated-code` — or `all`, which
 includes it — via `disable_safeguards` in its own `terramate.config`. The
-engine's flag wins for the git checks, but not for `outdated-code`:
-`checkGenCode` consults the consumer's config after the engine's flags, so
+engine's flag wins for the git checks, but not for `outdated-code`: Terramate
+consults the consumer's config after the engine's flags, so
 `disable_safeguards = ["outdated-code"]` (or `"all"`) silences the one working
 safeguard the cells still have, and the engine cannot detect or override it.
-Disabling `git-untracked` or `git-uncommitted` there changes nothing for cells,
-which never reach them (see the table above); it still affects the consumer's
-own recursive `terramate run` invocations. The `detect` job's
+`disable_safeguards = ["git"]` leaves `outdated-code` on. Disabling
+`git-untracked` or `git-uncommitted` there changes nothing for cells, which
+never reach them (see the table above); it still affects the consumer's own
+recursive `terramate run` invocations. The `detect` job's
 `terramate generate --detailed-exit-code` still catches stale codegen —
 `disable_safeguards` gates `terramate run`, not `generate` — and that step lives
 in engine `plan.yml`'s `detect` job, so it is an engine backstop a consumer
 cannot disable.
 
 **Consistency invariant.** The disabled-safeguard set is identical across
-the four cells and across every invocation within a cell — exactly
-`{git-out-of-sync}`. A drift between cells, or between a cell's invocations,
-is a defect (guarded by a test, like the
-TF_VAR fingerprint).
+every engine `terramate run` — exactly `{git-out-of-sync}`.
 
 **Consumer gitignore requirement.** A consuming repository must gitignore the
 per-run machine artifacts shipmate materializes in its working tree — the
@@ -5910,17 +5863,16 @@ list: commit it. It is OpenTofu's own recommendation for pinning provider
 versions and hashes, and the provider cache serves only stacks that commit it.
 A cell runs without one. `init -reconfigure` may rewrite a committed lock; that
 is a tracked-file change and `git-uncommitted` never runs on a cell.
-All four sample repositories commit one per stack.
 
 The cache is `TF_PLUGIN_CACHE_DIR`, set by `actions/setup`:
 
 - `plan-cell`, `drift-cell` and `apply-cell` restore it before `init`, keyed on
   the runner OS, the runner architecture and a SHA-256 digest of the provider
   addresses and versions in the stack's own committed `.terraform.lock.hcl`,
-  exact match (`scripts/provider-cache-key`). Constraint strings and hash lines
-  are not in the key: stacks whose locks name the same providers at the same
-  versions share one entry, and each still verifies the packages against its
-  own lock. A lock with no `provider` block restores nothing.
+  exact match. Constraint strings and hash lines are not in the key: stacks
+  whose locks name the same providers at the same versions share one entry, and
+  each still verifies the packages against its own lock. A lock with no
+  `provider` block restores nothing.
 - `drift-cell` and a post-merge run's `warm` job save it; `plan-cell` and
   `apply-cell` never do. A plan run,
   from an autoplan or a command, an unlock run and an apply cell hold the
@@ -5935,23 +5887,22 @@ The cache is `TF_PLUGIN_CACHE_DIR`, set by `actions/setup`:
   entry to exist. Its `detect` picks one stack per distinct digest among every
   managed stack, changed or not (a stack with an `env/*` tag and no
   `shipmate/local`); past 256 it warns how many locks are not warmed. `warm`
-  runs one leg per pick on the cells' runner (`runs_on`), at most
-  `max_parallel` at once, with only `contents: read`, on the merged commit's
-  code. A leg computes the key with
-  the same script on its own runner and looks it up; on a miss it runs the
-  cells' `init` through `actions/cell-init` with `-backend=false`, under the
-  variables of that stack's first environment by name: it initializes no backend, reads no state,
-  assumes no cloud role and plans nothing, and saves only when `init` left a
-  file in the cache. It binds no GitHub Environment, so it gets the
-  `SHIPMATE_SECRETS` the caller passes and no environment's secrets; an
-  `init` that needs an environment's secret (a private module source, say)
-  fails that leg only. An exact-key lookup after the save decides the outcome.
-  A hit, including when another job saved the entry first, adds no warning of
-  `warm`'s own (`actions/cache/save` may log its own message on that race); a
-  miss, looked up twice, warns `Provider cache entry not saved`, naming the
-  key. A leg runs per distinct lock on every post-merge run whose `detect`
-  passes, including one with no cells; a refused `detect` runs no `warm`. It
-  is a degrade job: a failed leg never fails the post-merge run, and a list that
+  runs one leg per pick on the cells' runner (`runs_on`), at most `max_parallel`
+  at once, with only `contents: read`, on the merged commit's code. A leg
+  computes the key as the cells do, on its own runner, and looks it up; on a
+  miss it runs the cells' `init` with `-backend=false`, under the variables of
+  that stack's first environment by name: it initializes no backend, reads no
+  state, assumes no cloud role and plans nothing, and saves only when `init`
+  left a file in the cache. It binds no GitHub Environment, so it gets the
+  `SHIPMATE_SECRETS` the caller passes and no environment's secrets; an `init`
+  that needs an environment's secret (a private module source, say) fails that
+  leg only. An exact-key lookup after the save decides the outcome. A hit,
+  including when another job saved the entry first, adds no warning of `warm`'s
+  own (`actions/cache/save` may log its own message on that race); a miss,
+  looked up twice, warns `Provider cache entry not saved`, naming the key. A leg
+  runs per distinct lock on every post-merge run whose `detect` passes,
+  including one with no cells; a refused `detect` runs no `warm`. It is a
+  degrade job: a failed leg never fails the post-merge run, and a list that
   cannot be built warns `no provider cache warm-up: <cause>` in `detect` and
   falls back to the tools-only leg.
 - An entry is keyed on its path, which lives under `RUNNER_TEMP`: a cell on a
@@ -6081,41 +6032,11 @@ environment that is not `auto`, waits. The apply-detect notice counts the
 overlap cells as `overlap=<n>` and the attempted cells as `attempted=<n>`, and names every skipped environment
 `skipped_after_targeted`, as on the bare form.
 
-The engine ships this as the reusable workflow `.github/workflows/waves.yml`,
-which the engine's own `apply-run.yml` reusable workflow
-calls once, passing every stage; it runs the lanes side by side through
-`lane.yml`, which runs a lane's stages through `stage.yml`, one at a time in
-env-level, then wave order (see Fan-out).
-
-The engine ships the post-merge run as the reusable workflow
-`.github/workflows/post-merge.yml` (post-merge-detect, which applies nothing → a
-reply on the merged pull request when it refused + cell lock release →
-re-plan of the open pull requests the merge may put behind (§Plan comment);
-beside them, `warm` saves the provider cache entry of each distinct lock and
-the OpenTofu cache entry (§Terramate safeguards); the run waits for it, but no
-job, the gate or the lock release read it), the
-apply path as `.github/workflows/apply.yml` (guard on a refused dispatch; otherwise queue beside
-`apply-run.yml`, one run per pull request at a time: review, which claims the comment, beside detect, waiters after review → cell lock acquisition and the first level's pre-flight, in `lock` or, on a one-lane run, in the first stage's `entry` →
-stages via `waves.yml` → result comment (a one-cell run's from its cell's
-`save`) + gate refresh;
-then the outcome reply when no result comment posted; a targeted apply is one
-env-level, a bare one every pending environment in `needs` order, an `auto` one
-every pending `auto` environment in `needs` order), and the unlock path
-as `.github/workflows/unlock.yml` (guard → single-env detect → one flat unlock
-matrix; it takes `environment`, `ref` and `runs_on` only, and declares `SHIPMATE_SECRETS`
-and no engine secret). A
-consuming repo reaches all three through `shipmate.yml`'s one `shipmate` job,
-whose `entry.yml` routes them: its `post-merge` job (on
-`push` to the default branch; passes secrets and one input, `runs_on`), its `apply` job (dispatched
-`apply`, with or without an `environment`), its `auto` job (dispatched `auto`
-by a plan run; passes `auto: true`, `ref` and `pr_number`) and its `unlock` job
-(dispatched `unlock`; a `secrets:` block naming
-`SHIPMATE_SECRETS` alone). The `apply`, `auto` and `unlock` jobs grant
-`id-token: write` (§AWS OIDC), the
-`post-merge`, `apply` and `auto` jobs grant `pull-requests: read`, and the `unlock`
-job grants `pull-requests: write`, which `unlock.yml`'s `guard` requests for the
-🚀 reaction and its `result` job for the unlock result reply. The `shipmate` job's
-`permissions:` grants the union of these; with fewer, the run fails at startup.
+A consuming repository reaches the post-merge run, the apply path and the
+unlock path through `shipmate.yml`'s one `shipmate` job, whose `entry.yml`
+routes them. The `shipmate` job's `permissions:` grants the union of what every
+engine job requests (§Post-plan topology; `id-token: write` in §AWS OIDC); with
+fewer, the run fails at startup.
 `shipmate doctor` warns that the file differs from the published one while every
 engine ref in it is the commit doctor runs from, and reports a NOTICE otherwise.
 

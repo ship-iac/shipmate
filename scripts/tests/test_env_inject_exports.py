@@ -106,7 +106,8 @@ def test_tf_workspace_from_an_envelope_is_refused():
 
 def test_a_folder_cell_accepts_a_name_its_table_does_not_derive():
     """The protected identity set is per-cell: a `folder` layout derives nothing, so
-    `TF_VAR_env` is an ordinary consumer variable there.
+    `TF_VAR_env` is an ordinary consumer variable there when the environment's `vars`
+    does not name it.
 
     Mutation: `or name in table` -> `or name in {"TF_VAR_env", "TF_VAR_region"}`, which
     refuses it on the folder cell.

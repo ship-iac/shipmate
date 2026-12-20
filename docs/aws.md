@@ -269,8 +269,7 @@ engine job but nineteen:
 - `plan.yml`: `detect`, `plan` and `summary`.
 - `drift.yml`: `detect`, `drift` and `issues`.
 - `apply-run.yml`: `detect`, each apply cell's `apply` and
-  `save` jobs in `cell.yml`, which `stage.yml` calls with the
-  `runs_on` it passes through `waves.yml` and `lane.yml` (`apply.yml` passes it to `apply-run.yml`), `lock`, and every stage's `entry` in `stage.yml`.
+  `save` jobs in `cell.yml`, `lock`, and every stage's `entry` in `stage.yml`.
 - `post-merge.yml`: `detect`, `warm` and `replan`.
 - `unlock.yml`: `detect` and `unlock`.
 - `comment-ops.yml`: `ops`.

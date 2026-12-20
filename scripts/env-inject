@@ -178,7 +178,8 @@ def _is_reserved(name, table):
     """Whether shipmate owns `name` for a cell whose identity table is `table`.
 
     The identity part is per-cell: a `folder` layout derives nothing, so `TF_VAR_env`
-    is an ordinary consumer variable there and a hardcoded list would refuse it.
+    is an ordinary consumer variable there unless the environment's `vars` names it,
+    and a hardcoded list would refuse it.
     """
     return name in _RESERVED_NAMES or name.startswith(_RESERVED_PREFIXES) or name in table
 
