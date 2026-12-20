@@ -1200,7 +1200,7 @@ merged or closed.
   which GitHub documents as allowing the event, and evict the lock already
   left, as below.
 
-For the second and third causes, re-pin the fence
+For the second cause, re-pin the fence
 (`python <engine>/scripts/repin <consumer> <tag> --write-fence`) where it
 differs. In every case, `shipmate unlock <env> --evict` from a pull request that
 changes the cell and still has to apply it releases the lock once `#<n>`'s runs
