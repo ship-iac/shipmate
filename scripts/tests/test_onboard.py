@@ -1103,7 +1103,7 @@ def test_the_split_pair_alone_is_refused_before_the_bare_env_is_created(monkeypa
     `split: false`: creating the bare `dev-eu` beside the pair leaves the same unused
     naming behind, so it is refused rather than written.
 
-    Mutation: `_unused_naming` returning `[env]` unconditionally, which reads the bare
+    Mutation: `[env]` in place of `_naming_conflict`'s unused names, which reads the bare
     name, finds it absent, and creates it beside the pair.
     """
     fake = make_gh(
@@ -5371,8 +5371,8 @@ def test_a_bare_env_alongside_only_a_plan_env_is_reported_as_unused(monkeypatch)
     `dev-eu-plan` the engine binds.
 
     Mutation: probe the bound naming instead of the unused one
-    (`ec.env_names(env, env in ctx["shared"]).values()` in place of `_unused_naming(...)`
-    in the comprehension). It still refuses, on `dev-eu-plan`, and tells the operator to
+    (`env in ctx["shared"]` in place of `env not in ctx["shared"]` in `_naming_conflict`'s
+    comprehension). It still refuses, on `dev-eu-plan`, and tells the operator to
     delete an environment the engine binds -- which the recorded reads and the message
     below both catch.
     """

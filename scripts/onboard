@@ -391,12 +391,6 @@ def _reconcile_key(ctx):
     )
 
 
-def _unused_naming(env, shared):
-    """The environment names for the naming this repository does *not* bind: `env_names`
-    under the opposite `split` setting."""
-    return list(ec.env_names(env, env not in shared).values())
-
-
 def _naming_conflict(ctx, env):
     """True when the naming this repository does not bind already exists for `env`.
 
@@ -407,7 +401,11 @@ def _naming_conflict(ctx, env):
     unreconcilable from then on.
     """
     base = f"repos/{ctx['repo']}/environments/"
-    unused = [n for n in _unused_naming(env, ctx["shared"]) if _gh_json_or_none(f"{base}{n}")]
+    unused = [
+        n
+        for n in ec.env_names(env, env not in ctx["shared"]).values()
+        if _gh_json_or_none(f"{base}{n}")
+    ]
     if not unused:
         return False
     names = " and ".join(f"`{n}`" for n in unused)
