@@ -121,11 +121,8 @@ It writes:
   environment secret of that name exists (no copy is kept: §The encryption key);
 - the patterns of §Working-tree files that `.gitignore` lacks, appended, unless
   it holds a `!` line;
-- on a public repository, the Actions event policy `Allow shipmate events`
-  (§Allow shipmate's events on a public repository), only after conclusive reads
-  show none restricting `shipmate.yml`'s events and the name free, and once
-  the default branch holds
-  `shipmate.yml` equal to the fence, pins aside, read back after the create;
+- on a public repository, the event policy `Allow shipmate events`
+  (§Allow shipmate's events on a public repository);
 - `.github/workflows/shipmate.yml`, rendered from the `shipmate` fence of
   [`getting-started.md`](getting-started.md#the-workflow-file) and pinned to the engine checkout's release.
 
