@@ -9,8 +9,8 @@ A failed pre-apply check takes its blocked reason from that check's own refusal
 (`PRE_APPLY_REFUSAL`), less its `apply aborted for <cell>: ` prefix, so a moved head, a newer
 autoplan or a moved base is named as such; with no refusal, its FAILSAFES text names no cause.
 A failed download takes `DOWNLOAD_REFUSAL` unchanged; with none (the step was killed or
-crashed), its FAILSAFES text keeps the reviewed plan and names the `AUTO` or comment path's
-remedy.
+crashed), its FAILSAFES text keeps the reviewed plan and gets the `AUTO` or comment path's
+remedy appended (`plan-download.remedy`).
 """
 
 import json
