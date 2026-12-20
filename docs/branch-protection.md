@@ -44,7 +44,7 @@ apply's refresh, and `plan.yml`'s `retarget` and `gate-hold`), and resolves to:
 | State | gate | Merge |
 |-------|-----------|-------|
 | `detect` failed with an `::error::` line (a refusal, a fmt or codegen failure, or a failed tool or API call) | `failure` — "`detect failed: <the first error of the ::error:: message, its lines joined by spaces>`", cut to 140 characters | blocked |
-| `detect` failed without an `::error::` line (a crash with none) | `failure` — "`change detection did not succeed`" | blocked |
+| `detect` failed without an `::error::` line (a crash with none) | `failure` — "`change detection did not succeed (<result>); fix the shipmate / plan / detect job before merging`" | blocked |
 | A plan cell failed | `failure` — "`shipmate / plan / <env> / <stack> has no plan summary; fix its plan or re-plan`", "`shipmate / plan / <env> / <stack> and <N> more have no plan summary; fix their plans or re-plan`", or, when no cell without a summary is known or the named text passes 140 characters, "`plan incomplete (plan job: failure); fix the failing plan checks before merging`" | blocked |
 | The plan summary could not read the head's gate statuses or apply checks, or build the checks to publish | `failure` — "`re-plan this pull request (comment shipmate plan or push): its plan run ended before writing a final gate`" | blocked |
 | A plan run is publishing its apply checks | `pending` — "`Plan run <id> holds this while it publishes; if that run has ended, re-plan (comment shipmate plan or push)`", written when it downloaded a cell summary or has an apply check to publish, a behind cell's included, or lists a behind cell the reader accepts after a `detect` that did not succeed | blocked; no apply greens it |
