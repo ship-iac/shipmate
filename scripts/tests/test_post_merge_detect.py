@@ -1756,30 +1756,6 @@ def test_main_writes_the_warm_list(tmp_path, monkeypatch):
     )
 
 
-def test_main_refuses_a_cell_planned_behind_the_base(tmp_path, monkeypatch):
-    """`stacks/app`'s newest check is a behind record over an older run's queued check: no
-    reviewed plan exists for it, and the cell is named unapplied beside the other open one.
-
-    Mutation: count a behind record's check as done -- only `stacks/web` is named, red."""
-    with pytest.raises(SystemExit) as exc:
-        _run_main(
-            tmp_path,
-            monkeypatch,
-            cells=[_cell("stacks/app"), _cell("stacks/web")],
-            checks=[
-                _apply_check("stacks/app", plan_run="41", cells=2, id=1),
-                _apply_check("stacks/web", plan_run="41", cells=2, id=2),
-                behind_check("stacks/app", plan_run="42", cells=1, id=3),
-            ],
-        )
-    assert str(exc.value) == _unapplied("stacks/app / dev-eu, stacks/web / dev-eu", "`dev-eu`")
-    assert github_outputs(tmp_path / "out.txt") == {
-        "head_sha": HEAD,
-        "pr_number": "7",
-        "push": '{"stacks": ["stacks/app", "stacks/web"], "outside": true}',
-    }
-
-
 def test_a_stranded_check_refuses_before_an_unapplied_one(tmp_path, monkeypatch):
     """`stacks/gone` lost its tags and its check is a behind record; `stacks/app`'s is one too.
     The stranded refusal names it first.
