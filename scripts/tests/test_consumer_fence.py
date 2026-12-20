@@ -5,7 +5,7 @@ consumer repository, and parsed by the YAML 1.2 loader. Threat model: an acciden
 in the published page (a dropped scope, secret or line), not a hostile edit.
 """
 
-from _loader import ENGINE, load_script, workflow_yaml
+from _loader import ENGINE, load_script, permission_union, workflow_yaml
 from _shipmate import load_workflow_text
 
 RUNNER = "ubuntu-26.04-arm"
@@ -23,7 +23,6 @@ CONSUMER_GRANT = {
     "pull-requests": "write",
     "id-token": "write",
 }
-_LEVEL = {"read": 1, "write": 2}
 
 
 def _fence_text(name):
@@ -34,15 +33,6 @@ def _fence_text(name):
 
 def _jobs(name):
     return load_workflow_text(_fence_text(name))["jobs"]
-
-
-def _entry_grant_union():
-    union = {}
-    for job in workflow_yaml("entry.yml")["jobs"].values():
-        for scope, level in job["permissions"].items():
-            if _LEVEL[level] > _LEVEL.get(union.get(scope), 0):
-                union[scope] = level
-    return union
 
 
 def test_the_fence_is_one_entry_job():
@@ -61,7 +51,7 @@ def test_the_fence_is_one_entry_job():
         "secrets": ENGINE_SECRETS,
         "with": {"runs_on": RUNNER},
     }
-    assert _entry_grant_union() == CONSUMER_GRANT
+    assert permission_union("entry.yml") == CONSUMER_GRANT
 
 
 def test_job_name_constants_bind_to_the_fence_and_entry_yml():

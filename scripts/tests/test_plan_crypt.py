@@ -118,11 +118,6 @@ def _failing_openssl(monkeypatch, error):
 KINDS = ["plan", "state"]
 
 
-@pytest.fixture(autouse=True)
-def _repository(monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "ship-iac/sample")
-
-
 def test_encrypt_without_encryption_key_refuses(tmp_path, monkeypatch):
     """Mutations: make encrypt's empty-key branch `return` (the old no-op); drop `and
     local state` from the refusal."""
@@ -480,21 +475,13 @@ def test_a_temp_file_that_cannot_be_removed_is_named(tmp_path, monkeypatch, caps
     )
 
 
-def test_decrypt_plan_without_encryption_key_refuses(tmp_path, monkeypatch):
-    """Mutation: delete `_decrypt`'s `_require_encryption_key` call."""
-    f = _encrypted(tmp_path, monkeypatch, PLAIN)
+@pytest.mark.parametrize(("kind", "data"), [("plan", PLAIN), ("state", STATE)])
+def test_decrypt_without_encryption_key_refuses(tmp_path, monkeypatch, kind, data):
+    """Mutation: delete `_decrypt`'s `_require_encryption_key` call, and both rows go red."""
+    f = _encrypted(tmp_path, monkeypatch, data, kind)
     monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
     with pytest.raises(SystemExit) as exc:
-        pcx.decrypt(str(f))
-    assert exc.value.code == UNSET
-
-
-def test_decrypt_state_without_encryption_key_refuses(tmp_path, monkeypatch):
-    """Mutation: delete `_decrypt`'s `_require_encryption_key` call."""
-    f = _encrypted(tmp_path, monkeypatch, STATE, "state")
-    monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
-    with pytest.raises(SystemExit) as exc:
-        pcx.decrypt_state(str(f), KEY)
+        _decrypt(kind, f)
     assert exc.value.code == UNSET
 
 

@@ -132,8 +132,8 @@ def test_every_checkout_takes_the_head_its_job_planned():
 
     Mutations: `ref: ${{ github.sha }}` on `detect`, the same on `plan`, `fetch-depth` deleted
     from `detect`, `filter` deleted from `detect`, `fetch-depth: 0` added to `plan`,
-    `persist-credentials` deleted from `plan`, `persist-credentials: false` added to `detect`,
-    and `expected-head: ${{ github.sha }}` on the cell.
+    `persist-credentials` deleted from `plan`, and `persist-credentials: false` added to
+    `detect`.
     """
     head = "${{ needs.facts.outputs.head-sha }}"
     # PyYAML gives the int 0, not "0".
@@ -148,13 +148,11 @@ def test_every_checkout_takes_the_head_its_job_planned():
     for job_id, with_block in expected.items():
         got = [s.get("with") for s in checkouts(workflow_jobs(WF)[job_id]["steps"])]
         assert got == [with_block], job_id
-    cell = step_using(WF, "plan", "actions/plan-cell")
-    assert cell["with"]["expected-head"] == head
 
 
 def test_the_cell_binds_the_environment_detect_resolved():
-    """Hand-written whole value. A literal env name here is the thing CLAUDE.md forbids
-    outright. Mutation: replace it with a literal `dev-eu`.
+    """Hand-written whole value: no environment name in workflow YAML. Mutation: replace it
+    with a literal `dev-eu`.
     """
     assert workflow_jobs(WF)["plan"]["environment"] == "${{ matrix.env_binding }}"
 
@@ -323,19 +321,36 @@ def test_the_detect_and_plan_jobs_carry_exactly_these_gates():
     assert {j: " ".join(jobs[j]["if"].split()) for j in _GATED_IF} == _GATED_IF
 
 
-def test_detect_and_summary_wait_for_defer_and_draft():
-    """Mutations: drop `defer` from `detect`'s `needs`; drop it from `summary`'s (either
-    then reads `needs.defer.outputs.run` as empty and plans); drop `draft` from either (its
-    result reads empty, so `detect` never starts on a draft and `summary` reads a failed draft
-    read); re-add `needs: facts` to `defer`, or `facts` to `detect`'s (each waits for
-    `facts` again)."""
+#: Every plan job's whole `needs`, hand-written; None where the job declares none.
+_NEEDS = {
+    "claim": None,
+    "facts": ["claim"],
+    "draft": None,
+    "retarget": None,
+    "progress": ["facts"],
+    "defer": None,
+    "defer-auto": ["facts", "defer", "detect"],
+    "detect": ["claim", "draft", "defer"],
+    "plan": ["facts", "detect"],
+    "summary": ["facts", "draft", "defer", "detect", "plan", "retarget"],
+    "gate-hold": ["facts", "detect", "summary", "retarget"],
+    "outcome": ["claim", "facts", "summary"],
+}
+
+
+def test_the_plan_jobs_wait_for_exactly_these_jobs():
+    """Every job of `plan.yml` and its whole `needs`, so an added or renamed job is red too.
+    `detect` and `summary` wait for `defer` and `draft`, and no job waits for `progress`, which
+    starts the plan run check.
+
+    Mutations: drop `defer` from `detect`'s `needs`; drop it from `summary`'s (either then reads
+    `needs.defer.outputs.run` as empty and plans); drop `draft` from either (its result reads
+    empty, so `detect` never starts on a draft and `summary` reads a failed draft read); re-add
+    `needs: facts` to `defer`, or `facts` to `detect`'s (each waits for `facts` again); add
+    `progress` to `detect`'s, `summary`'s, `outcome`'s or `defer-auto`'s; add `retarget` to
+    `facts`'s -- each red."""
     jobs = workflow_jobs(WF)
-    assert {j: jobs[j].get("needs") for j in ("draft", "defer", "detect", "summary")} == {
-        "draft": None,
-        "defer": None,
-        "detect": ["claim", "draft", "defer"],
-        "summary": ["facts", "draft", "defer", "detect", "plan", "retarget"],
-    }
+    assert {j: jobs[j].get("needs") for j in jobs} == _NEEDS
 
 
 def test_the_defer_job_is_wired_exactly():

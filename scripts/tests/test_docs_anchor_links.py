@@ -141,16 +141,6 @@ def test_every_anchor_link_names_a_heading():
     assert {link for link in _links() if link[2] not in anchors.get(link[1], ())} == set()
 
 
-def test_troubleshooting_is_link_checked():
-    """`test_every_anchor_link_names_a_heading` passes over a page it does not collect.
-    Mutation, red: drop `troubleshooting.md` from `LINK_PAGES`."""
-    assert (
-        "docs/troubleshooting.md",
-        "troubleshooting.md",
-        "the-post-merge-runs-summary-failed-releasing-cell-locks",
-    ) in _links()
-
-
 def test_every_section_cite_names_a_heading():
     """Mutations, each red: `scripts/onboard`'s `docs/setup-reference.md §Environment setup`
     changed to `§Environment settings`; "an " dropped from the quoted heading of
@@ -165,13 +155,19 @@ def test_the_known_cites_are_collected():
     """The guards above pass over no link or cite at all; these are ones they exist for.
 
     Mutations, each red: drop `actions/` from `SOURCES`; drop `setup-reference.md` from `PAGES`;
-    drop `scripts/onboard` from `SOURCES`.
+    drop `scripts/onboard` from `SOURCES`; drop `troubleshooting.md` from `LINK_PAGES`, which
+    `test_every_anchor_link_names_a_heading` would then pass over.
     """
     headings = {page: _headings(path.read_text(encoding="utf-8")) for page, path in PAGES.items()}
     cited = {(src, page, _heading_of(rest, headings[page])) for src, page, rest in _cites()}
     assert {
         ("docs/troubleshooting.md", "setup-reference.md", EVENT_POLICY),
         ("scripts/onboard", "setup-reference.md", EVENT_POLICY),
+        (
+            "docs/troubleshooting.md",
+            "troubleshooting.md",
+            "the-post-merge-runs-summary-failed-releasing-cell-locks",
+        ),
     } <= _links()
     assert {
         ("scripts/onboard", "setup-reference.md", "Environment setup"),

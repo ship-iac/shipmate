@@ -341,6 +341,8 @@ def test_the_evaluator_refuses_a_literal_python_reads_otherwise(literal):
         pytest.param(
             "!cancelled() && x == 'a'", {"cancelled()": True, "x": "a"}, False, id="cancelled"
         ),
+        pytest.param("always() && x == 'a'", {"x": "a"}, True, id="always"),
+        pytest.param("!always()", {}, False, id="not-always"),
     ],
 )
 def test_the_evaluator_compares_as_github_does(expr, ctx, expected):
@@ -349,7 +351,9 @@ def test_the_evaluator_compares_as_github_does(expr, ctx, expected):
     Python's `==` (`null-false` through `case-ne`, and `object`); a case-sensitive string
     compare (`case-eq`, `case-ne`); read '' as NaN (`null-empty`, `zero-empty`); read a
     non-numeric string as 0 (`false-string`); compare objects by value (`object`); drop `-`
-    from the name token (`hyphen`); `cancelled()` always false (`cancelled`)."""
+    from the name token (`hyphen`); `cancelled()` always false (`cancelled`); drop `always` from
+    `_FUNCTIONS` (`always`, `not-always`: an unknown name); `always()` false (`always`,
+    `not-always`)."""
     assert evaluate(f"${{{{ {expr} }}}}", ctx) is expected
 
 

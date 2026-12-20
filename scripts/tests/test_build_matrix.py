@@ -945,11 +945,6 @@ _INVERTED_TABLE = {
 }
 _INVERTED_TAGS = {"stacks/dns": ["env/dev-us"], "stacks/platform": ["env/dev-eu"]}
 _INVERTED_DEPS = {"stacks/dns": set(), "stacks/platform": {"stacks/dns"}}
-_PR_ENV = {
-    "GITHUB_EVENT_NAME": "pull_request_target",
-    "GITHUB_REPOSITORY": "acme/iac",
-    "SHIPMATE_HEAD_REPO": "acme/iac",
-}
 
 
 def _run_inverted(monkeypatch, tmp_path, env, cells, graph=None, head_sha="cafe1234"):
@@ -1602,20 +1597,13 @@ def _tree_of(size):
     return tree(pad)
 
 
-_SWEEP = {
-    "GITHUB_EVENT_NAME": "schedule",
-    "GITHUB_REPOSITORY": "acme/iac",
-    "SHIPMATE_SWEEP": "true",
-}
-
-
 def test_a_sweep_writes_a_tree_list_past_one_environment_variable_as_null(
     monkeypatch, tmp_path, capsys
 ):
     """drift-issues reads `cells` from one environment variable, which fails at exec past its
     limit with no reason; `null` tells it to skip the removed-cell close instead. Mutation: return
     the list unchanged past the limit."""
-    outputs, _ = _run_main(monkeypatch, tmp_path, _SWEEP, tree=_tree_of(120_001))
+    outputs, _ = _run_main(monkeypatch, tmp_path, _DRIFT_ENV, tree=_tree_of(120_001))
     assert outputs["cells"] == "null"
     assert (
         "::warning::the scanned tree's cell list is 120001 bytes (> 120000), past what one "
@@ -1627,7 +1615,7 @@ def test_a_sweep_writes_a_tree_list_past_one_environment_variable_as_null(
 def test_a_sweep_writes_a_tree_list_at_the_limit(monkeypatch, tmp_path, capsys):
     """Mutation: `>=` in the check (this case writes `null`)."""
     tree = _tree_of(120_000)
-    outputs, _ = _run_main(monkeypatch, tmp_path, _SWEEP, tree=tree)
+    outputs, _ = _run_main(monkeypatch, tmp_path, _DRIFT_ENV, tree=tree)
     assert json.loads(outputs["cells"]) == tree
     assert "::warning::" not in capsys.readouterr().out
 

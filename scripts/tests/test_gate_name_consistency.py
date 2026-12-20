@@ -61,27 +61,13 @@ CREDENTIALED_ACTIONS = (
     "actions/cell-complete",
     "actions/drift-issues",
 )
-# Actions that will need the same credential-threading guard once they exist. Kept out of
-# CREDENTIALED_ACTIONS, a bare substring allowlist with no existence check, so a not-yet-created
-# action cannot sit there silently: see test_credentialed_actions_exist_or_are_pending.
-PENDING_CREDENTIALED_ACTIONS = ()
 
 
-def test_credentialed_actions_exist_or_are_pending():
-    """A bare substring allowlist has no existence check of its own: a typo in an entry here,
-    or in PENDING_CREDENTIALED_ACTIONS, would silently disable the credential-threading guard
-    for every step that calls the real action, with nothing failing anywhere. Every live entry
-    must resolve to a real action.yml, and every pending entry must not -- once it exists, move
-    it up."""
+def test_credentialed_actions_exist():
+    """Mutation: misspell an entry (`actions/sumary`) -- red."""
     for action in CREDENTIALED_ACTIONS:
         path = ENGINE / action / "action.yml"
         assert path.is_file(), f"CREDENTIALED_ACTIONS entry {action!r} has no {path}"
-    for action in PENDING_CREDENTIALED_ACTIONS:
-        path = ENGINE / action / "action.yml"
-        assert not path.is_file(), (
-            f"PENDING_CREDENTIALED_ACTIONS entry {action!r} now has a real {path} "
-            "-- move it into CREDENTIALED_ACTIONS"
-        )
 
 
 #: gate-refresh's mint, whole: the gate write needs `statuses: write`, the refresh's check scan
