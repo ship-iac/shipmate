@@ -379,20 +379,85 @@ def test_gh_argv_and_environment_are_whole(cell, monkeypatch, server, host, gh_e
     assert {k: v for k, v in call["env"].items() if k.startswith("GH_")} == gh_env
 
 
-def test_no_valid_artifacts_is_absent_after_one_attempt(cell):
-    """Mutation: treat absent as transient -- red."""
-    cell.outcomes = [fail(b"no valid artifacts found to download\n")]
+@pytest.mark.parametrize(
+    ("stderr", "refusal"),
+    [
+        # Delete this phrase from `ABSENT`; treat absent as transient.
+        pytest.param(
+            b"no valid artifacts found to download\n",
+            absent("no valid artifacts found to download"),
+            id="no-valid-artifacts",
+        ),
+        # Delete this phrase from `ABSENT`.
+        pytest.param(
+            b"no artifact matches any of the names or patterns provided\n",
+            absent("no artifact matches any of the names or patterns provided"),
+            id="no-artifact-matches",
+        ),
+        # Require the whole text to be one of `ABSENT` (`text.strip() in ABSENT`).
+        pytest.param(
+            b"! warning: a gh line\nno valid artifacts found to download\n",
+            absent("! warning: a gh line; no valid artifacts found to download"),
+            id="absent-under-a-warning",
+        ),
+        # Classify the listing 404 absent.
+        pytest.param(
+            b"error fetching artifacts: HTTP 404: Not Found "
+            b"(https://api.github.com/repos/acme/demo/actions/runs/123/artifacts?per_page=100)\n",
+            kept(
+                1,
+                "error fetching artifacts: HTTP 404: Not Found "
+                "(https://api.github.com/repos/acme/demo/actions/runs/123/artifacts",
+            ),
+            id="listing-404",
+        ),
+        # Classify an unrecognised error as transient.
+        pytest.param(
+            b"error downloading x: HTTP 403: Resource not accessible by integration\n",
+            kept(1, "error downloading x: HTTP 403: Resource not accessible by integration"),
+            id="unrecognised-403",
+        ),
+        # Drop the HTTP status branch from `classify` (`TRANSIENT` retries it).
+        pytest.param(
+            b"HTTP 403: Something went wrong\n",
+            kept(1, "HTTP 403: Something went wrong"),
+            id="4xx-something-went-wrong",
+        ),
+        # Match `rate limit` anywhere in a 403 (throttled).
+        pytest.param(
+            b"HTTP 403: Access denied; no rate limit was exceeded\n",
+            kept(1, "HTTP 403: Access denied; no rate limit was exceeded"),
+            id="403-denying-a-rate-limit",
+        ),
+        # Drop the trailing `\b` from `_STATUS`, or from `TRANSIENT`'s `HTTP 5\d\d` (a 504).
+        pytest.param(b"HTTP 5040: odd\n", kept(1, "HTTP 5040: odd"), id="four-digit-status"),
+        # Classify on the last `HTTP <status>` of the text (transient, retried).
+        pytest.param(
+            b"HTTP 403: upstream returned HTTP 503\n",
+            kept(1, "HTTP 403: upstream returned HTTP 503"),
+            id="first-status-decides",
+        ),
+        # Classify every 4xx on the archive download absent.
+        pytest.param(
+            b"error downloading x: HTTP 404: Not Found\n",
+            kept(1, "error downloading x: HTTP 404: Not Found"),
+            id="blob-404",
+        ),
+        # Drop `re.IGNORECASE` from `_QUERY`.
+        pytest.param(
+            b"error downloading x: HTTP 403: denied (HTTPS://blob.example/a?sig=S)\n",
+            kept(1, "error downloading x: HTTP 403: denied (HTTPS://blob.example/a"),
+            id="upper-case-scheme-loses-its-query",
+        ),
+    ],
+)
+def test_a_failure_that_is_not_retried_refuses_after_one_attempt(cell, stderr, refusal):
+    """An absent artifact, or an error no wait outlasts, refuses after one attempt with the
+    whole message. Each row's comment is the mutation that turns it red."""
+    cell.outcomes = [fail(stderr)]
     assert cell.go() == 1
     assert len(cell.calls) == 1
-    cell.assert_refused(absent("no valid artifacts found to download"))
-
-
-def test_no_artifact_matches_is_absent_after_one_attempt(cell):
-    """Mutation: delete this phrase from `ABSENT` -- red."""
-    cell.outcomes = [fail(b"no artifact matches any of the names or patterns provided\n")]
-    assert cell.go() == 1
-    assert len(cell.calls) == 1
-    cell.assert_refused(absent("no artifact matches any of the names or patterns provided"))
+    cell.assert_refused(refusal)
 
 
 def test_an_absent_phrase_under_a_503_line_is_retried(cell):
@@ -404,48 +469,6 @@ def test_an_absent_phrase_under_a_503_line_is_retried(cell):
     assert cell.go() == 0
     assert len(cell.calls) == 2
     assert cell.files() == PLAN
-
-
-def test_an_absent_phrase_under_a_warning_line_is_absent(cell):
-    """Mutation: require the whole text to be one of `ABSENT` (`text.strip() in ABSENT`) -- red."""
-    cell.outcomes = [fail(b"! warning: a gh line\nno valid artifacts found to download\n")]
-    assert cell.go() == 1
-    assert len(cell.calls) == 1
-    cell.assert_refused(absent("! warning: a gh line; no valid artifacts found to download"))
-
-
-def test_a_listing_404_keeps_the_plan(cell):
-    """Mutation: classify the listing 404 absent -- red."""
-    cell.outcomes = [
-        fail(
-            b"error fetching artifacts: HTTP 404: Not Found "
-            b"(https://api.github.com/repos/acme/demo/actions/runs/123/artifacts?per_page=100)\n"
-        )
-    ]
-    assert cell.go() == 1
-    assert len(cell.calls) == 1
-    cell.assert_refused(
-        kept(
-            1,
-            "error fetching artifacts: HTTP 404: Not Found "
-            "(https://api.github.com/repos/acme/demo/actions/runs/123/artifacts",
-        )
-    )
-
-
-def test_an_unrecognised_403_keeps_the_plan(cell):
-    """Mutation: classify an unrecognised error as transient -- red."""
-    cell.outcomes = [
-        fail(b"error downloading x: HTTP 403: Resource not accessible by integration\n")
-    ]
-    assert cell.go() == 1
-    assert len(cell.calls) == 1
-    cell.assert_refused(
-        kept(
-            1,
-            "error downloading x: HTTP 403: Resource not accessible by integration",
-        )
-    )
 
 
 @pytest.mark.parametrize(
@@ -543,22 +566,6 @@ def test_a_root_stack_moves_its_plan_in(cell, monkeypatch):
     assert cell.files() == files
 
 
-def test_a_4xx_saying_something_went_wrong_keeps_the_plan(cell):
-    """Mutation: drop the HTTP status branch from `classify` -- red (`TRANSIENT` retries it)."""
-    cell.outcomes = [fail(b"HTTP 403: Something went wrong\n")]
-    assert cell.go() == 1
-    assert len(cell.calls) == 1
-    cell.assert_refused(kept(1, "HTTP 403: Something went wrong"))
-
-
-def test_a_403_denying_a_rate_limit_keeps_the_plan(cell):
-    """Mutation: match `rate limit` anywhere in a 403 -- red (throttled)."""
-    cell.outcomes = [fail(b"HTTP 403: Access denied; no rate limit was exceeded\n")]
-    assert cell.go() == 1
-    assert len(cell.calls) == 1
-    cell.assert_refused(kept(1, "HTTP 403: Access denied; no rate limit was exceeded"))
-
-
 @pytest.mark.parametrize(
     "stderr",
     [
@@ -575,15 +582,6 @@ def test_a_403_whose_status_line_names_no_exceeded_limit_keeps_the_plan(cell, st
     cell.assert_refused(kept(1, "; ".join(stderr.decode().strip().splitlines())))
 
 
-def test_a_status_token_is_three_digits(cell):
-    """Mutations: drop the trailing `\\b` from `_STATUS`; drop it from `TRANSIENT`'s `HTTP
-    5\\d\\d` -- each red (read as a 504 and retried)."""
-    cell.outcomes = [fail(b"HTTP 5040: odd\n")]
-    assert cell.go() == 1
-    assert len(cell.calls) == 1
-    cell.assert_refused(kept(1, "HTTP 5040: odd"))
-
-
 @pytest.mark.parametrize("server", ["", "https://", "https://ghe.example.com:port"])
 def test_a_server_url_with_no_host_refuses(cell, monkeypatch, server):
     """Mutation: delete the no-host refusal from `main` -- red (a traceback, or gh starts)."""
@@ -591,14 +589,6 @@ def test_a_server_url_with_no_host_refuses(cell, monkeypatch, server):
     assert cell.go() == 1
     assert cell.calls == []
     cell.assert_refused(f"GITHUB_SERVER_URL must name a host (got: {server})")
-
-
-def test_the_first_http_status_decides(cell):
-    """Mutation: classify on the last `HTTP <status>` of the text -- red (transient, retried)."""
-    cell.outcomes = [fail(b"HTTP 403: upstream returned HTTP 503\n")]
-    assert cell.go() == 1
-    assert len(cell.calls) == 1
-    cell.assert_refused(kept(1, "HTTP 403: upstream returned HTTP 503"))
 
 
 def test_a_primary_rate_limit_403_is_throttled(cell):
@@ -653,24 +643,6 @@ def test_a_410_from_other_than_the_archive_endpoint_keeps_the_plan(cell, message
     assert cell.go() == 1
     assert len(cell.calls) == 1
     cell.assert_refused(kept(1, f"{message} ({url.partition('?')[0]}"))
-
-
-def test_a_blob_404_keeps_the_plan(cell):
-    """Mutation: classify every 4xx on the archive download absent (`400 <= code < 500 and
-    "error downloading" in text`) -- red."""
-    cell.outcomes = [fail(b"error downloading x: HTTP 404: Not Found\n")]
-    assert cell.go() == 1
-    assert len(cell.calls) == 1
-    cell.assert_refused(kept(1, "error downloading x: HTTP 404: Not Found"))
-
-
-def test_an_upper_case_scheme_loses_its_query(cell):
-    """Mutation: drop `re.IGNORECASE` from `_QUERY` -- red."""
-    cell.outcomes = [
-        fail(b"error downloading x: HTTP 403: denied (HTTPS://blob.example/a?sig=S)\n")
-    ]
-    assert cell.go() == 1
-    cell.assert_refused(kept(1, "error downloading x: HTTP 403: denied (HTTPS://blob.example/a"))
 
 
 def test_remedy_by_path():
