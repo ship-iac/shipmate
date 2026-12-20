@@ -5287,10 +5287,9 @@ without posting its result posts one reply on the pull request when its
 `outcome` job runs and can post; **Apply** and **Plan** below list when it does
 not run, and a missing App key or a failed mint or post leaves no reply. The `outcome`
 job of `apply.yml` and of `plan.yml` posts it: bound to `shipmate-engine`,
-`permissions: {}`, on `ubuntu-slim`, checking nothing out. It calls
-`actions/outcome-reply`, which mints an App installation token with
-`pull_requests: write` and posts through `scripts/reply-comment`. A post-merge
-run's `summary` calls the same action, with the verb `post-merge` and its
+`permissions: {}`, on `ubuntu-slim`, checking nothing out. It mints an App
+installation token with `pull_requests: write` to post it. A post-merge run's
+`summary` posts the same reply, with the verb `post-merge` and its
 `detect` refusal, which the reply posts in a fence after the verdict (§Apply
 check lifecycle, After a merge).
 
@@ -5300,8 +5299,8 @@ apply; an `auto` run uses `apply`), `### shipmate plan` or
 verdict line, a blank line, and the footer
 ``[<verb> run](<url>). Comment `shipmate help` for the available commands.``,
 where `<url>` links the run that posts the reply and `<verb>` is `apply`,
-`plan` or `post-merge`. A refusal passed to it takes precedence over every
-other input: the verdict line reads
+`plan` or `post-merge`. A refusal passed to the reply takes precedence over
+every other input: the verdict line reads
 ``🔴 failed: the post-merge run stopped; its reason:``, the refusal follows
 in a fence, then, when it was cut, the line
 ``The reason was cut at 4,000 characters; the run's log holds the whole of it.``,
@@ -5317,41 +5316,37 @@ the verdict line is one of:
 - ended before a result: ``🔴 failed: the <verb> run ended before it posted a result; the reason is in that run's log.``
   for `plan` and `apply`; for `post-merge`, ``🔴 failed: the post-merge run failed; its reason is in the run's log.``
 
-**Apply.** `outcome` sits in `apply.yml`, outside the pull request's apply
-queue (§Comment-ops, "One apply run per pull request"), and reads the inner run
-only through `apply-run.yml`'s outputs: the ownership `review` records,
-`review_result`, `unbound`, `posted`, `summary_result` and `run_cancelled`,
-which it passes as the `run-cancelled` input. `plan.yml` passes
-`actions/outcome-reply` the verb, the pull request, the `summary` result and
-its `upsert` output, with `run-cancelled` fixed to `false`; `apply.yml` also
-passes `review-result`, `environment` and `run-cancelled`. An output
-that did not arrive reads empty: every one when the call was cancelled while it
-waited in the queue, and a job's own when that job never ran. A call that
-failed, or was cancelled after its jobs started, still passes the results and
-outputs of the jobs that finished. Empty never selects the refused text. `outcome` runs under `always()` when `review`
-recorded that this run owns the command (its claim owned the comment, or the run is `auto`), which also means
-the run passed every check of `apply.yml`, a canonical pull request number
-included, and either `apply-run.yml` did not output `posted` as `true` (neither
-`summary` nor a one-cell run's `save` posted the result comment) or `summary` did
-not end `success`. When `posted` reads `true`, `outcome` posts no reply and only
-ends the `shipmate / apply run` check (§Apply run check). So no reply is
-posted for a dispatch that `review`'s check steps or claim refuse (a failed claim
-posts its own reply), for a run whose claim reads taken, for a run cancelled
-while it waits in the queue or in `review` before the claim is recorded, or for a
-call that fails before `review` records the claim, for example a load-time error or
-a `review` runner lost before its outputs: the run is red, and its
-`shipmate / apply run` check, if created, stays `in_progress` (§Apply run check).
-`actions/apply-summary` writes `posted` only after its result comment's POST
-succeeded. `review` outputs `unbound` as `true` just before its two refusals
-that read the pull request as missing (a null `pullRequest`, or a query error
-whose body names `NOT_FOUND`) or not `OPEN`; a
-failed `review` with that output, or in an `auto` run, skips `outcome`. When
-the conditions above hold for any other failed `review`, `outcome` runs with the
-refused text, and the reply still needs its own key check, mint and post. The reply is:
+**Apply.** `outcome` sits in `apply.yml`, outside the pull request's apply queue
+(§Comment-ops, "One apply run per pull request"), and reads the inner run only
+through `apply-run.yml`'s outputs. An output that did not arrive reads empty:
+every one when the call was cancelled while it waited in the queue, and a job's
+own when that job never ran. A call that failed, or was cancelled after its jobs
+started, still passes the results and outputs of the jobs that finished. Empty
+never selects the refused text. `outcome` runs under `always()` when `review`
+recorded that this run owns the command (its claim owned the comment, or the run
+is `auto`), which also means the run passed every check of `apply.yml`, a
+canonical pull request number included, and either `apply-run.yml` did not
+output `posted` as `true` (neither `summary` nor a one-cell run's `save` posted
+the result comment) or `summary` did not end `success`. When `posted` reads
+`true`, `outcome` posts no reply and only ends the `shipmate / apply run` check
+(§Apply run check). So no reply is posted for a dispatch that `review`'s check
+steps or claim refuse (a failed claim posts its own reply), for a run whose
+claim reads taken, for a run cancelled while it waits in the queue or in
+`review` before the claim is recorded, or for a call that fails before `review`
+records the claim, for example a load-time error or a `review` runner lost
+before its outputs: the run is red, and its `shipmate / apply run` check, if
+created, stays `in_progress` (§Apply run check). `actions/apply-summary` writes
+`posted` only after its result comment's POST succeeded. `review` outputs
+`unbound` as `true` just before its two refusals that read the pull request as
+missing (a null `pullRequest`, or a query error whose body names `NOT_FOUND`) or
+not `OPEN`; a failed `review` with that output, or in an `auto` run, skips
+`outcome`. When the conditions above hold for any other failed `review`,
+`outcome` runs with the refused text, and the reply still needs its own key
+check, mint and post. The reply is:
 
 - refused when `review` failed;
-- otherwise cancelled when `run-cancelled` is `true`: `apply-run.yml`'s
-  `review`, `detect`, `lock` or `waves` ended `cancelled`;
+- otherwise cancelled when `apply-run.yml`'s `review`, `detect`, `lock` or
+  `waves` ended `cancelled`;
 - otherwise summary cancelled when `summary` ended `cancelled` and no other job
   did, for example when it arrived at a full gate-writer queue for the head;
 - otherwise ended before a result.
