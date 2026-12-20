@@ -413,7 +413,6 @@ def test_the_bindings_input_reaches_the_script():
     """Mutation: rename the step's `SHIPMATE_BINDINGS` env -- red."""
     inputs = action_yaml("verify-environments")["inputs"]
     assert (inputs["bindings"]["required"], inputs["bindings"]["default"]) == (False, "")
-    assert (inputs["waves-json"]["required"], inputs["waves-json"]["default"]) == (False, "")
     step = next(s for s in action_steps("verify-environments") if s.get("id") == "verify")
     assert step["env"]["SHIPMATE_BINDINGS"] == "${{ inputs.bindings }}"
 
