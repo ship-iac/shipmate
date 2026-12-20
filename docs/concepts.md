@@ -57,8 +57,9 @@ table in [`CONTRACT.md`](../CONTRACT.md) §Comment-ops is the same list, with
 each verb's arguments and authorization. A refused or failed command's reply,
 and an apply or `doctor` comment whose verdict is not 🟢, end by pointing at
 `shipmate help`, so the commands are discoverable from the pull request itself.
-With `command_hints: true`, a plan comment also lists the commands in apply
-order ([`CONTRACT.md`](../CONTRACT.md) §Keys, `command_hints`).
+With `command_hints: true`, a plan comment with a changed cell on a pull
+request that is not a draft also lists the commands in apply order
+([`CONTRACT.md`](../CONTRACT.md) §Keys, `command_hints`).
 
 ## Dynamic environments
 
