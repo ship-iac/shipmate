@@ -2756,21 +2756,18 @@ boundary:
   those artifacts and calls `actions/drift-issues`, which, under an App token,
   opens/updates/closes the drift Issues.
 
-The plan matrix job's own `shipmate / plan / <env> / <stack>` auto check-run is the one
-exception: it's the job's own check-run (GitHub creates it for the job
-itself), not something a separate API call authors, so it necessarily stays
-on the `github-actions` identity regardless of App permissions. An on-demand
-plan carries an App-authored *copy* of it: GitHub attaches a dispatched run's
-job checks to the commit of the ref it was dispatched on, never to the pull
-request head, so `actions/summary` mirrors that run's own completed checks
-whose names begin `shipmate / plan / ` — the cells plus `shipmate / plan / facts` and
-`shipmate / plan / detect`, and none of `entry.yml`'s skipped routes, listed as `shipmate / <job>` — onto
-the head as App-authored check-runs holding a fixed line and a link back to the
-original, whose step summary keeps the plan text. They exist so the pull request
-shows the cells, a failed one above all, and because the plan comment links each
-cell line's plan through them. No gate or apply queue reads them: neither the
-cell names nor `shipmate / plan / facts` / `shipmate / plan / detect` fall inside the
-`shipmate / apply / ` namespace those select on. `shipmate doctor`'s annotation harvest is
+GitHub Actions creates each job's own check-run, the plan and drift cells'
+included, on the `github-actions` identity; no separate API call authors it, so
+it stays there regardless of App permissions. An on-demand plan carries
+App-authored *copies*: GitHub attaches a dispatched run's job checks to the
+commit of the ref it was dispatched on, never to the pull request head, so
+`actions/summary` mirrors that run's completed checks whose names begin
+`shipmate / plan / `, except `shipmate / plan / progress`, onto the head as
+App-authored check-runs holding a fixed line and a link back to the original,
+whose step summary keeps the plan text. They exist so the pull request shows the
+cells, a failed one above all, and because the plan comment links each cell
+line's plan through them. No gate or apply queue reads them: none falls inside
+the `shipmate / apply / ` namespace those select on. `shipmate doctor`'s annotation harvest is
 the one other reader, and it skips them for the same reason: outside that
 namespace it takes only the `github-actions` rows, because a mirrored copy
 shares a name with the autoplan check it was copied from and carries none of
