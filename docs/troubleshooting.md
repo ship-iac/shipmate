@@ -2858,23 +2858,12 @@ requests this push may put behind` step logs why a pull request got no plan:
 | `not re-planned: the re-plan budget of 10 minutes is spent; comment shipmate plan on #<n>, ...` | 10 minutes passed since the dispatch step started, selection included, so no further dispatch began; the named pull requests were not reached. The budget shortens the run's hold on `entry.yml`'s `post-merge-main` concurrency group. It bounds when a dispatch may begin, not the hold: the job's 15-minute timeout caps its runtime once it starts, and time queued for a runner is not counted. |
 | `the plan dispatch for pull request #<n> answered with an error, so a plan may have started; check the Actions tab` | The dispatch failed with a server or network error, or did not answer in time. Look for a run titled `shipmate · plan pr=<n>` before commenting. |
 
-A draft, a pull request with no App apply check, and one whose checks name no
-stack the push changed (when the push changed nothing outside every stack) are
-not selected, and nothing is logged for them. A pull request whose new head's
-autoplan was still running when the merge landed has no App apply check on that
-head yet, so it is not selected either; its apply compares the base at apply
-time and refuses or holds a behind cell.
+A pull request the selection skips (`CONTRACT.md` §Plan comment, Re-plan after
+a merge) gets no log line.
 
-The live-run skip covers the runs the listing shows live. A run that starts
-after the listing, or changes status between its queries, can get a plan
-dispatched into it; that apply leaves the new plan's apply checks pending, so
-the gate stays pending until the pull request applies again.
-
-A failed `replan` job stays off the post-merge run's conclusion, as a failed `warm`
-job does. Its 15-minute timeout caps its runtime once it starts; queued time is
-not counted. When it stops the job, the pull requests it had not reached get no
-plan and no warning. Comment `shipmate plan` on any open pull request the merge
-may have put behind.
+When the `replan` job's 15-minute timeout stops it, the pull requests it had not
+reached get no plan and no warning. Comment `shipmate plan` on any open pull
+request the merge may have put behind.
 
 Comment `shipmate plan` on the pull request: its plan marks each cell the base
 changed behind. Until a plan runs, a cell the pull request already applied is
