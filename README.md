@@ -5,10 +5,12 @@ Plan and apply OpenTofu from pull requests with Terramate and GitHub Actions. No
 An apply runs the exact plan saved for its commit and never re-plans: a plan
 whose variable fingerprint changed, or that state moved under, is refused
 ([`CONTRACT.md`](CONTRACT.md) §Apply-match fingerprint). That fixes which plan
-applies, not who reviewed it. The branch ruleset sets the review an apply needs;
-an environment with `review: false` is exempt, and `apply_mode: auto` requires
-that. Required reviewers on a GitHub Environment gate its deployments where the
-GitHub plan offers them.
+applies, not who reviewed it. The branch's ruleset or protection rule sets the
+review an apply needs, and with no review rule an apply needs none; an
+environment with `review: false` is exempt, and `apply_mode: auto` requires
+`review: false`. Required reviewers on a GitHub Environment gate its deployments
+on a public repository, or on a private one under Enterprise
+([`docs/hardening.md`](docs/hardening.md) §Plan prerequisites).
 
 shipmate applies before merge. A `shipmate apply` comment, or the autoplan for
 an `apply_mode: auto` environment, applies a pull request's saved plans; the
@@ -30,11 +32,10 @@ shipmate is in early development. Action inputs, check names, and tag grammar
 may change between commits. Pin every shipmate reusable workflow by commit SHA,
 never by a tag or branch name: a commit SHA is immutable, so the engine a
 workflow runs changes only when its pin changes. Whether a pin bump is reviewed
-depends on the repository's own rules. shipmate publishes a GitHub Release per
-release SHA, which lets Dependabot's `github-actions` ecosystem propose the
-bump. `shipmate doctor` warns about a pin that differs from the latest release,
-and reports a notice when it cannot read the release. See
-[`CONTRACT.md`](CONTRACT.md) §Consumption.
+depends on the repository's own rules. Each release has a tag, which lets
+Dependabot's `github-actions` ecosystem propose the bump; every engine reference
+moves in one change. `shipmate doctor` reports a pin that differs from the
+latest release. See [`CONTRACT.md`](CONTRACT.md) §Consumption.
 
 ## Why setup is not two clicks
 
