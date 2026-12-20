@@ -1041,10 +1041,10 @@ consumer hands over is not the set they reviewed. If you keep `inherit` — it
 still works inside one organization — treat the engine as holding your whole
 secret inventory, and size the review of each pin bump accordingly.
 
-Across an organization boundary `inherit` does not merely forward less: it
-delivers nothing, and it suppresses the value the callee's `environment:` would
-otherwise supply. A consumer outside the engine's organization must pass the
-secrets by name; §16's key placement does not change.
+Across an organization boundary `inherit` delivers nothing
+([`setup-reference.md`](setup-reference.md#why-the-jobs-name-their-secrets)
+§Why the jobs name their secrets and
+[§Consumers outside the engine's organization](setup-reference.md#consumers-outside-the-engines-organization)).
 
 ## The commit a plan run states
 
