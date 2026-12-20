@@ -536,10 +536,13 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   | **Workspace-per-env** | `TF_WORKSPACE` | OpenTofu auto-selects (and auto-creates) the named workspace |
   | **Folder-per-env/region** (leaf per env×region, hardcoded state) | *none* | env/region are fixed by the leaf's path; each leaf owns its state |
 
-  The folder layout trades away shipmate's "add an env = table entry + GitHub
-  Environment + tags, zero code" property: adding an env there means adding leaf
-  directories (a code change). Membership in an environment is always by tag,
-  regardless of layout.
+  `tf_vars` is the layout for one stack configuration deployed once per
+  environment; `workspace` and `folder` fit repositories already laid out by
+  OpenTofu workspace or by one directory per environment and region. The folder
+  layout trades away shipmate's "add an env = table entry + GitHub Environment +
+  tags, zero code" property: adding an env there means adding leaf directories
+  (a code change). Membership in an environment is always by tag, regardless of
+  layout.
 
   **The environment table supplies those values.** Every repository declares a
   `layout` in `.github/shipmate-config.yml`, and every cell takes its identity from
@@ -561,10 +564,10 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   - A `tf_vars` entry holding the empty string is written through as empty rather
     than dropped, which is what the fingerprint already excludes (see
     Apply-match fingerprint, below).
-  - Every GitHub variable a cell can reach, the repository's and its bound
-    environment's included, is offered to the cell as its `github-vars` input
-    (§Consumer variables and secrets). A repository that sets no such variable
-    and no `SHIPMATE_SECRETS` envelope is the normal case.
+  - A cell whose row carries no identity mapping refuses before
+    `terramate run`; `{}`, a `folder` row with no `vars`, is legitimate.
+  - Both consumer channels (§Consumer variables and secrets) are optional; a
+    repository that exports nothing through either is the normal case.
 - Protected environments (typically anything beyond the lowest-trust
   environment) carry required reviewers configured on the GitHub
   Environment itself, so approval gating is enforced by GitHub, not by
@@ -745,16 +748,17 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
     and read inside `terramate run` by `scripts/state-path`. The export policy
     still reserves both names from GitHub variables and envelopes in every
     layout (§Export policy), so `run.env` is where a consumer sets them.
-  - Each job that runs a stack's `run.env` checks the rule before `tofu init`:
+  - Each plan, apply, drift and unlock cell checks the rule before `tofu init`:
     it reads the row's `tf_vars` names back through `terramate run` in its
     stack, never the whole environment, which holds the raw `SHIPMATE_SECRETS`
-    envelope. The job refuses when a name comes back different from the table's
-    value or unset, when `terramate run` exits non-zero, when what it reads back
-    is not a JSON object, and when the step received no stack. A `run.env` that
-    also rewrites the engine's own variables does not get past the check. A row
-    whose `tf_vars` is empty (`folder` with no `vars`) runs nothing. The
-    comparison is against the real value, so a `run.env` literal equal to it
-    passes in that cell and refuses in any cell where it differs.
+    envelope. The cell refuses when a name comes back different from the
+    table's value or unset, when `terramate run` exits non-zero, when what it
+    reads back is not a JSON object, and when the step received no stack. The
+    values the check compares against are read before `run.env` applies, so no
+    `run.env` assignment can change them. A row whose `tf_vars` is empty
+    (`folder` with no `vars`) runs nothing. The comparison is against the real
+    value, so a `run.env` literal equal to it passes in that cell and refuses in
+    any cell where it differs.
   - `run.env` is evaluated per stack, and a `terramate.config.run.env` block
     below the root applies to the stacks under it, so no one stack answers for
     the tree. Each cell checks its own stack, which covers every path that runs
