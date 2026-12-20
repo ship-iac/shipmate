@@ -351,8 +351,9 @@ each drift file's `drift.yml`, the jobs that write as the App bind
 `post-merge` bind no `<env>-plan`, and `post-merge` takes `SHIPMATE_SECRETS`
 for its `warm` job. `release` runs when a pull request closes, merged or not, and releases the cell locks its applies took.
 `post-merge` runs on every push to the default branch that starts a workflow
-([`concepts.md`](concepts.md) §Apply before merge): it applies nothing and
-refuses when the merge left a cell unapplied, then tries to dispatch
+([`concepts.md`](concepts.md) §Apply before merge): it applies nothing,
+refuses when, among other cases, the merge left a cell unapplied (§The apply
+jobs), then tries to dispatch
 `shipmate plan` for each open pull request the push may have put behind. The
 other three, `apply`, `auto` and `unlock`, need the environments and secrets of
 §Environment setup.
