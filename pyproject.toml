@@ -20,6 +20,7 @@ dev = [
     "pytest>=8",
     "pyyaml>=6",         # a runner prerequisite; here for local runs and the guard tests
     "shellcheck-py>=0.10",  # pip-packaged shellcheck binary (cross-platform)
+    "markdown-it-py>=4.4.0",  # CommonMark parser for the docs placeholder guard
 ]
 
 [tool.ruff]

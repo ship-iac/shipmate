@@ -1,0 +1,128 @@
+"""Every published doc shows its placeholders on GitHub and on GitHub Pages.
+
+Threat model: accidental regression -- a docs edit writes a bare `<name>`, which GitHub's
+renderer drops as an HTML tag, or wraps a line so it starts with `<` and a letter, which
+Pages' kramdown reads as HTML even inside a code span.
+
+Selector: `README.md`, `CONTRACT.md` and every `docs/*.md`, parsed by markdown-it-py's
+CommonMark preset with tables. Claim A: no `html_block` token and no `html_inline` child token.
+Claim B: no line outside a `fence` or `code_block` token's line range starts with optional
+blanks, `<` and a letter.
+"""
+
+import re
+
+import pytest
+from _loader import ENGINE
+from markdown_it import MarkdownIt
+
+_MD = MarkdownIt("commonmark").enable("table")
+_HTML = {"html_block", "html_inline"}
+_CODE = {"fence", "code_block"}
+_TAG_LINE = re.compile(r"[ \t]*<[A-Za-z]")
+_FIX_A = "write a placeholder in a code span; GitHub's renderer drops a bare `<name>`"
+_FIX_B = "move the line break before another word; kramdown reads a line starting `<name>` as HTML"
+
+
+def _docs():
+    paths = [ENGINE / "README.md", ENGINE / "CONTRACT.md", *(ENGINE / "docs").glob("*.md")]
+    return sorted(path.relative_to(ENGINE).as_posix() for path in paths)
+
+
+DOCS = _docs()
+
+
+def html_sites(text):
+    """Return `(line, html)` for every HTML token; inline HTML reports its block's first line."""
+    sites = []
+    for token in _MD.parse(text):
+        if token.type in _HTML:
+            sites.append((token.map[0] + 1, token.content.strip()))
+        for child in token.children or []:
+            if child.type in _HTML:
+                sites.append((token.map[0] + 1, child.content))
+    return sites
+
+
+def tag_lines(text):
+    """Return `(line, text)` for every line outside code blocks starting `<` and a letter."""
+    code = set()
+    for token in _MD.parse(text):
+        if token.type in _CODE:
+            code.update(range(*token.map))
+    lines = text.split("\n")
+    return [
+        (i + 1, line) for i, line in enumerate(lines) if i not in code and _TAG_LINE.match(line)
+    ]
+
+
+def _report(doc, sites, fix):
+    return f"{fix}:\n" + "\n".join(f"{doc}:{line}: {text}" for line, text in sites)
+
+
+@pytest.mark.parametrize("doc", DOCS)
+def test_no_html_token(doc):
+    """Mutation: restore a bare `<n>` in `docs/branch-protection.md` prose; this reddens."""
+    sites = html_sites((ENGINE / doc).read_text(encoding="utf-8"))
+    assert sites == [], _report(doc, sites, _FIX_A)
+
+
+@pytest.mark.parametrize("doc", DOCS)
+def test_no_line_starts_with_a_tag(doc):
+    """Mutation: rewrap a `CONTRACT.md` code span so a line starts with `<env>`; this reddens."""
+    sites = tag_lines((ENGINE / doc).read_text(encoding="utf-8"))
+    assert sites == [], _report(doc, sites, _FIX_B)
+
+
+def test_doc_list_holds_the_placeholder_heavy_files():
+    """Mutation: make the `docs/*.md` glob match nothing; this reddens."""
+    assert {
+        "CONTRACT.md",
+        "README.md",
+        "docs/branch-protection.md",
+        "docs/troubleshooting.md",
+    } <= set(DOCS)
+
+
+def test_bare_placeholder_in_prose_is_html():
+    """Mutation: drop `html_inline` from the checked token types; this reddens."""
+    assert html_sites("Merge pull request #<n> first.\n") == [(1, "<n>")]
+
+
+def test_line_starting_with_a_block_tag_opens_an_html_block():
+    """Mutation: drop `html_block` from the checked token types; this reddens."""
+    sites = html_sites("Pick a ref.\n<base> is the `main` branch.\n")
+    assert sites == [(2, "<base> is the `main` branch.")]
+
+
+def test_code_span_wrapped_before_a_placeholder():
+    """Mutation: drop claim B's line-start check; this reddens."""
+    text = "Comment `shipmate apply\n<env>` on the pull request.\n"
+    assert html_sites(text) == []
+    assert tag_lines(text) == [(2, "<env>` on the pull request.")]
+
+
+def test_code_span_wrapped_before_a_word():
+    """Mutation: match `<` + letter anywhere in a line, not only at its start; this reddens."""
+    text = "Comment\n`shipmate apply <env>` on the pull request.\n"
+    assert html_sites(text) == []
+    assert tag_lines(text) == []
+
+
+def test_escaped_placeholder():
+    """Mutation: write `<n>` and `<env>` for the escaped forms; this reddens."""
+    text = "Merge pull request #&lt;n&gt; first.\n&lt;env&gt; is the target.\n"
+    assert html_sites(text) == []
+    assert tag_lines(text) == []
+
+
+def test_placeholder_lines_in_fences():
+    """Mutation: drop `fence` from the code token types; this reddens."""
+    text = "Run:\n\n```bash\n<sha>\n```\n\n- In a list:\n\n  ```\n  <sha>\n  ```\n"
+    assert html_sites(text) == []
+    assert tag_lines(text) == []
+
+
+def test_double_backtick_span_holds_a_placeholder():
+    """Mutation: write the span with single backticks; this reddens."""
+    assert html_sites("The ``a ` <n>`` text.\n") == []
