@@ -534,14 +534,10 @@ enforcement.
 
 **A key holding a variable reference is governed by whoever GitHub permits to
 edit the repository's or the organization's variable it names, not by a merge.**
-`split`, `review` and `command_hints` hold `true` or `false`, `apply_mode`
-holds `targeted`, `bare` or `auto`, `max_parallel` holds a number, `tools` holds
-versions, and all six refuse a reference, so which
-environments share one binding, which a bare apply skips, which apply on a
-push, which apply unreviewed, how many plan and drift cell jobs run at once, whether the plan
-comment shows its commands and which tool versions every job installs stay merged commits. Where this page says editing
-one of these keys is a pull request, that holds only for a value the file writes
-out ([`../CONTRACT.md`](../CONTRACT.md) §Variable references).
+`split`, `apply_mode`, `review`, `max_parallel`, `command_hints` and `tools`
+refuse a reference, so each changes only by a merged commit. Where this page
+says editing one of these keys is a pull request, that holds only for a value
+the file writes out ([`../CONTRACT.md`](../CONTRACT.md) §Variable references).
 
 What the reviewer sees is a deployment-approval prompt naming the environment —
 not a diff. Approving it means "I have read this pull request's plans", so the
