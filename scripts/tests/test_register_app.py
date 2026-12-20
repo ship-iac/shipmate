@@ -399,7 +399,7 @@ def test_convert_refuses_a_read_or_decode_failure_after_the_post(monkeypatch, ra
     """A failure after GitHub accepted the POST still refuses with the scrubbed URL and the
     spent-code remedy, never a traceback. Mutations: catch only `urllib.error.URLError` -> the
     timeout escapes; drop `http.client.HTTPException` from `_FAILURES` -> the truncated read
-    escapes."""
+    escapes; restore "in the org's settings" -> every row red."""
 
     class _Failing(_Answer):
         def read(self):
@@ -553,19 +553,3 @@ def test_a_given_code_reads_no_owner_type(monkeypatch, tmp_path):
     )
 
     assert [c for c in calls if c[2].startswith("users/")] == []
-
-
-def test_the_conversion_failure_names_either_owner_kind(monkeypatch):
-    """Mutation: restore "in the org's settings" -> red."""
-
-    class _Failing(_Answer):
-        def read(self):
-            raise TimeoutError("timed out")
-
-    monkeypatch.setattr(ra.urllib.request, "urlopen", lambda req, timeout: _Failing(b""))
-    with pytest.raises(SystemExit) as exc:
-        ra._convert("CODE123")
-    assert str(exc.value).endswith(
-        "\nIf the App was created anyway, this code is spent: delete the App in the owning "
-        "organization's or account's settings and register again."
-    )
