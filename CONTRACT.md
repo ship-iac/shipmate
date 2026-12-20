@@ -2755,7 +2755,7 @@ boundary:
   those artifacts and calls `actions/drift-issues`, which, under an App token,
   opens/updates/closes the drift Issues.
 
-GitHub Actions creates each job's own check-run, the plan and drift cells'
+GitHub Actions creates each job's own check-run, plan and drift cells
 included, on the `github-actions` identity; no separate API call authors it, so
 it stays there regardless of App permissions. An on-demand plan carries
 App-authored *copies*: GitHub attaches a dispatched run's job checks to the
