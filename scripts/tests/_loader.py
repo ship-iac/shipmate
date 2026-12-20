@@ -174,6 +174,26 @@ def workflow_jobs(workflow):
     return workflow_yaml(workflow)["jobs"]
 
 
+#: GitHub's permission levels for one scope, ranked: a caller's grant covers a callee job's
+#: request when it ranks at least as high. Indexed strictly, so a misspelled level raises.
+PERMISSION_RANK = {"none": 0, "read": 1, "write": 2}
+
+
+def permission_union(workflow):
+    """{scope: strongest level} over every job's ``permissions`` in engine workflow
+    ``workflow``: the ceiling a caller must grant for every job of it to run. A job whose
+    ``permissions`` is not a mapping fails the assert, because it would add no scope and leave a
+    comparison against the union vacuous."""
+    union = {}
+    for job_id, job in workflow_jobs(workflow).items():
+        perms = job.get("permissions")
+        assert isinstance(perms, dict), f"{workflow} job `{job_id}`: `permissions: {perms!r}`"
+        for scope, level in perms.items():
+            if PERMISSION_RANK[level] > PERMISSION_RANK[union.get(scope, "none")]:
+                union[scope] = level
+    return union
+
+
 def step_using(workflow, job_id, needle):
     """The one step of job ``job_id`` in ``workflow`` whose ``uses`` contains ``needle``.
 
