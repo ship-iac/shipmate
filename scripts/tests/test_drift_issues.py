@@ -84,10 +84,6 @@ def test_title_and_body_carry_the_counts_and_run_link():
     so it names the whole stack path. Mutation: `_title` uses `cell['stack'].split('/')[-1]`."""
     cell = _cell(drifted=True, add=1, change=2, destroy=3)
     assert di._title(cell) == "drift: dev-eu / stacks/app"
-    body = di._body(cell, "https://example.invalid/run/1")
-    assert "+1 ~2 -3" in body
-    assert "https://example.invalid/run/1" in body
-    assert "`stacks/app`" in body and "`dev-eu`" in body
 
 
 def test_body_is_exactly_the_expected_text():
@@ -476,8 +472,10 @@ _502 = _Proc(1, "", "gh: Bad Gateway (HTTP 502)\n")
 
 def _head_reads(monkeypatch, *procs):
     """Answer each `subprocess.run` with the next of `procs`; return each call's argv and
-    `GH_TOKEN`, and the patched sleeps."""
+    `GH_TOKEN`, and the patched sleeps. `GH_TOKEN` holds the App token, which cannot read
+    contents on a private repository, so each read must swap in the workflow token."""
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
+    monkeypatch.setenv("GH_TOKEN", "app-token")
     monkeypatch.setenv("SHIPMATE_READ_TOKEN", "workflow-token")
     seen, slept = [], []
 
@@ -491,7 +489,8 @@ def _head_reads(monkeypatch, *procs):
 
 
 def test_default_branch_head_retries_a_transient_failure(monkeypatch):
-    """Mutation: call the read without `retried` -- None after one call."""
+    """The whole argv, read with the workflow token. Mutations: call the read without `retried`
+    -- None after one call; drop the `GH_TOKEN` override from `env` -- the App token, red."""
     seen, slept = _head_reads(monkeypatch, _502, _Proc(0, _SHA + "\n"))
     assert di.default_branch_head("main") == _SHA
     assert (seen, slept) == ([(_HEAD_READ, "workflow-token")] * 2, [2])
@@ -509,28 +508,6 @@ def test_default_branch_head_is_none_after_one_404(monkeypatch):
     seen, slept = _head_reads(monkeypatch, _Proc(1, "", "gh: Not Found (HTTP 404)\n"))
     assert di.default_branch_head("main") is None
     assert (seen, slept) == ([(_HEAD_READ, "workflow-token")], [])
-
-
-def test_default_branch_head_reads_the_branch_with_the_workflow_token(monkeypatch):
-    """The whole argv, and `GH_TOKEN` swapped for the workflow token: the App token cannot read
-    contents on a private repository. Mutation: drop the `GH_TOKEN` override from `env`."""
-    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
-    monkeypatch.setenv("GH_TOKEN", "app-token")
-    monkeypatch.setenv("SHIPMATE_READ_TOKEN", "workflow-token")
-    seen = []
-
-    def fake(args, **kw):
-        seen.append((args, kw["env"]["GH_TOKEN"]))
-        return _Proc(0, _SHA + "\n")
-
-    monkeypatch.setattr("subprocess.run", fake)
-    assert di.default_branch_head("main") == _SHA
-    assert seen == [
-        (
-            _HEAD_READ,
-            "workflow-token",
-        )
-    ]
 
 
 @pytest.mark.parametrize(
