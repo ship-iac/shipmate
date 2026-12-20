@@ -780,7 +780,7 @@ Two fixes, and the error names both because either can be the right one:
   env, which naming the default branch's table selects and which environments of
   it are missing, which is the fastest way to see which side is wrong.
 
-Two neighbouring failures from the same step, both also fail-closed:
+Three neighbouring failures from the same step, all also fail-closed:
 
 - **`could not list this repository's GitHub Environments`.** The check did not
   happen, so the applies are refused rather than permitted. Check first that the
