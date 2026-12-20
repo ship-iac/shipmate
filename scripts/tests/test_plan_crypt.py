@@ -118,11 +118,6 @@ def _failing_openssl(monkeypatch, error):
 KINDS = ["plan", "state"]
 
 
-@pytest.fixture(autouse=True)
-def _repository(monkeypatch):
-    monkeypatch.setenv("GITHUB_REPOSITORY", "ship-iac/sample")
-
-
 def test_encrypt_without_encryption_key_refuses(tmp_path, monkeypatch):
     """Mutations: make encrypt's empty-key branch `return` (the old no-op); drop `and
     local state` from the refusal."""
