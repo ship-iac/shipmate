@@ -168,11 +168,9 @@ Row 22's cells mean something else: whether the policy is needed at all.
 | 16, 17 (environments, deployment branch policies) | any plan | any plan |
 | 22 (Actions event policy) | required from 2026-12-02, any plan | not needed |
 
-Row 2's push ruleset is plan-gated on its own axis — see §2. Row 22 turns on
-visibility, not plan: from 2026-12-02 a public repository needs the event
-policy, and a private or internal one does not ("What pull-request code holds").
-A repository-level policy on Free was observed in an organization-owned
-repository only.
+Row 2's push ruleset is plan-gated on its own axis — see §2. A
+repository-level event policy (row 22) on Free was observed in an
+organization-owned repository only.
 
 On GitHub Free, Pro or Team, *"required reviewers are only available for public
 repositories"* and *"wait timers are only available for public repositories"*
@@ -1380,16 +1378,10 @@ access, as for the App key (row 14); `CONTRACT.md` §Plan artifact encryption,
 "Rotation", states what a new key leaves undecryptable.
 
 **A public repository allows `pull_request_target` for `shipmate.yml` alone
-(row 22).** From 2026-12-02 GitHub blocks that event in a public repository
-unless a repository Actions event policy allows it; a private or internal
-repository is unaffected. A private repository needs no policy; on Free it holds
-the environments shipmate needs but no merge enforcement ("Plan prerequisites").
-A repository-level policy on Free was observed in an organization-owned
-repository only. The policy
-targets the workflow path `.github/workflows/shipmate.yml`, so the events are
-allowed for that file and never repository-wide. GitHub's documentation says
-the policy allows the events; shipmate has not yet observed a run under the
-block with the policy in place.
+(row 22).** The event policy targets the workflow path
+`.github/workflows/shipmate.yml`, so the events are allowed for that file and
+never repository-wide
+([`setup-reference.md`](setup-reference.md#allow-shipmates-events-on-a-public-repository)).
 The engine's own fork handling does not change: a fork's pull request starts `facts`, `detect`, which refuses it, and `release`; on a payload that says draft it starts `draft`, and `detect` only when that re-read answers not draft. Plan and apply refuse it
 ("Contributors without push access") and unlock refuses it (`CONTRACT.md`
 §Comment-ops).
