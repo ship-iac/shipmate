@@ -2402,9 +2402,9 @@ was not JSON. `its id is <value>` in place of the cause means GitHub answered
 without an integer id. The read can fail at any step that reads the gate; the
 step judged no gate status, and nothing greens the gate:
 
-- the plan run's publish hold step holds the gate ("re-plan this pull request
+- the plan run's publish hold step holds the gate (`re-plan this pull request
   (comment shipmate plan or push): its plan run ended before writing a final
-  gate") and fails;
+  gate`) and fails;
 - the plan run's apply-check publish publishes nothing and fails;
 - the plan run's final gate write writes nothing and fails; a draft run's gate
   read and the refresh after a `pending` write log this message as a warning

@@ -3876,8 +3876,8 @@ writes nothing. The plan comment is left as it is.
   so each such cell carries two green `shipmate / plan / <env> / <stack>` checks: this
   run's mirror and the autoplan's. The re-run attempt's `summary` finds this
   newer run's gate, writes nothing, and ends green at its hold step; when that
-  read fails, it holds the gate ("re-plan this pull request (comment shipmate
-  plan or push): its plan run ended before writing a final gate"), which a
+  read fails, it holds the gate (`re-plan this pull request (comment shipmate
+  plan or push): its plan run ended before writing a final gate`), which a
   re-plan clears. One limit: a `shipmate plan` dispatched after this run last
   lists the live plan runs and before it requests the re-run, or one that
   listing missed, waits in `plan-<pr>`, is replaced by the re-run, and ends
@@ -3886,11 +3886,11 @@ writes nothing. The plan comment is left as it is.
   `summary` ended `cancelled` or `failure` (§Comment-ops, "The aggregate gate"),
   or was skipped beside a `facts` and a `detect` that both succeeded on a
   different head or base branch. When `summary` was cancelled, for example at a full
-  gate-writer queue for the head, it writes a hold reading "re-plan this pull
+  gate-writer queue for the head, it writes a hold reading `re-plan this pull
   request (comment shipmate plan or push): its plan summary was cancelled before
-  it published". When `summary` failed, it turns this run's publish hold
-  `failure`, reading "re-plan this pull request (comment shipmate plan or push):
-  its plan summary failed before it published", and writes nothing when the
+  it published`. When `summary` failed, it turns this run's publish hold
+  `failure`, reading `re-plan this pull request (comment shipmate plan or push):
+  its plan summary failed before it published`, and writes nothing when the
   newest gate is anything else. When `summary` was skipped on that mismatch, it
   writes no gate and logs the notice naming both heads and base branches. It runs
   outside the `shipmate-gate-<head sha>` group, since its writes only close the

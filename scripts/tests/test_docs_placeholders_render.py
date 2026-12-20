@@ -8,7 +8,8 @@ Selector: `README.md`, `CONTRACT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF
 and every `docs/*.md`, parsed by markdown-it-py's CommonMark preset with tables. `CHANGELOG.md`
 is history and is skipped. Claim A: no `html_block` token and no `html_inline` child token.
 Claim B: no line outside a `fence` or `code_block` token's line range starts, after blanks and
-any blockquote or list markers, with `<` and a letter, unless it opens an autolink.
+any blockquote or list markers, with `<` and a letter, unless it opens a kramdown autolink
+(`http`, `https`, `ftp`, `ftps`, `mailto` or an email address).
 """
 
 import re
@@ -21,7 +22,8 @@ _MD = MarkdownIt("commonmark").enable("table")
 _HTML = {"html_block", "html_inline"}
 _CODE = {"fence", "code_block"}
 _TAG_LINE = re.compile(
-    r"(?:[ \t]*(?:>|[-*+]|\d+[.)]))*[ \t]*<(?![A-Za-z][A-Za-z0-9+.-]{1,31}:)[A-Za-z]"
+    r"(?:[ \t]*(?:>|[-*+][ \t]|\d+[.)][ \t]))*[ \t]*"
+    r"<(?!(?:https?|ftps?|mailto):|[^>\s@]+@[^>\s]+>)[A-Za-z]"
 )
 _FIX_A = "write a placeholder in a code span; GitHub's renderer drops a bare `<name>`"
 _FIX_B = "move the line break before another word; kramdown reads a line starting `<name>` as HTML"
@@ -124,6 +126,22 @@ def test_line_starting_with_an_autolink():
     text = "<https://example.com/docs> is the page.\n"
     assert html_sites(text) == []
     assert tag_lines(text) == []
+
+
+def test_line_starting_with_an_email_autolink():
+    """Mutation: drop the email form from claim B's autolink exclusion; this reddens."""
+    assert tag_lines("<dev@example.org> is the contact.\n") == []
+
+
+def test_line_starting_with_another_scheme_is_flagged():
+    """Mutation: exclude every CommonMark autolink scheme, not only kramdown's; this reddens."""
+    assert tag_lines("<env:prod> x\n") == [(1, "<env:prod> x")]
+    assert tag_lines("<env:dev eu> x\n") == [(1, "<env:dev eu> x")]
+
+
+def test_dashes_before_a_placeholder_are_no_list_marker():
+    """Mutation: let a list marker match without the blank after it; this reddens."""
+    assert tag_lines("--<option> is the flag.\n") == []
 
 
 def test_escaped_placeholder():

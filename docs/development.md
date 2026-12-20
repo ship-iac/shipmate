@@ -46,7 +46,7 @@ What earns a comment in this repository: a GitHub Actions platform constraint (o
 
 Never: restate the code, narrate the edit, reference a review or conversation, list callers, add section or file banners, keep commented-out code, use a `TODO` without an issue (`TODO #123: reason`).
 
-Docs write a placeholder in a code span (`` `<name>` ``): GitHub's renderer drops a bare `<name>`, and GitHub Pages reads a line that starts with `<` and a letter as HTML. `scripts/tests/test_docs_placeholders_render.py` checks `README.md`, `CONTRACT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md` and `docs/*.md`.
+Docs write a placeholder in a code span (`` `<name>` ``): GitHub's renderer drops a bare `<name>`, and GitHub Pages reads a line that starts with `<` and a letter as HTML. `scripts/tests/test_docs_placeholders_render.py` holds the docs it checks.
 
 Test docstrings state what the test pins, the mutation that reddens it, and any do-not-refactor warning the body's shape depends on. Nothing else.
 
