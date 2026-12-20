@@ -773,9 +773,9 @@ A repository declares its environments, their regions and the credentials they
 name in `.github/shipmate-config.yml`, a YAML file read with PyYAML.
 The file is required, and so is `layout`: it is the only source of a cell's
 environment identity (the layout's variables), so a repository without one has
-nothing for its cells to run as. The two absences refuse at the same site,
-`scripts/env-config` (§Refusals) — a file absent from the default branch, and a
-file that parses but declares no `layout`.
+nothing for its cells to run as. The two absences refuse alike (§Refusals) — a
+file absent from the default branch, and a file that parses but declares no
+`layout`.
 
 The file holds six top-level settings and no others: `layout`,
 `identities`, `environments`, `max_parallel`, `command_hints`, `tools`. Any other top-level
@@ -784,11 +784,11 @@ it does not implement, so a repository moves its pin before it adds a key a newe
 release introduces.
 
 Reading it needs Python 3.12 and PyYAML, as §Runner prerequisites states.
-`scripts/env-config` checks both before the parse and refuses naming the
-contract clause, and the version found when the Python is older.
+Both are checked before the parse; the refusal names the contract clause, and
+the version found when the Python is older.
 
 **The engine reads the file from the repository's default branch, never from the
-branch under test.** `scripts/env-config` reads `.github/shipmate-config.yml` through
+branch under test.** The engine reads `.github/shipmate-config.yml` through
 the contents API with no ref, which GitHub answers from the default branch, and
 resolves each cell's environment identity and credential from what that returns.
 A pull request cannot change which role
