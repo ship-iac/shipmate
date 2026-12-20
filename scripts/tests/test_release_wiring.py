@@ -1,13 +1,12 @@
 """A closed pull request's cell locks are released by `release.yml` and by `post-merge.yml`'s
-`summary`.
+`summary`, whose release step test_post_merge_summary.py compares whole.
 
 Threat model: accidental regression in the wiring. A dropped `environment` leaves the mint with no
-App key; a checkout puts branch content beside the key; a `success()` `if:` keeps every lock of a
-merge whose post-merge run refused, the applied cells' included; a dropped `SHIPMATE_*` variable
-refuses every release. Each site is compared whole against a hand-written constant.
+App key; a checkout puts branch content beside the key; a dropped `SHIPMATE_*` variable refuses
+every release. Each site is compared whole against a hand-written constant.
 """
 
-from _loader import ENGINE_ENVIRONMENT, action_steps, action_yaml, workflow_jobs, workflow_yaml
+from _loader import ENGINE_ENVIRONMENT, action_steps, action_yaml, workflow_yaml
 
 _APP = {
     "app-id": "${{ vars.SHIPMATE_APP_ID }}",
@@ -52,31 +51,6 @@ def test_release_workflow_releases_the_closed_pull_requests_locks():
     """Mutations: remove `environment`; add an `actions/checkout` step; pass `merged` as
     `'true'`; drop the `SHIPMATE_APP_PRIVATE_KEY` secret."""
     assert workflow_yaml("release.yml") == RELEASE_WORKFLOW
-
-
-SUMMARY_STEP_NAMES = [
-    "Reply on the merged pull request",
-    "Release the merged pull request's cell locks",
-]
-
-POST_MERGE_RELEASE_STEP = {
-    "name": "Release the merged pull request's cell locks",
-    "if": "${{ !cancelled() && needs.detect.outputs.pr_number != '' }}",
-    "uses": "$/actions/lock-release",
-    "with": {
-        "pr-number": "${{ needs.detect.outputs.pr_number }}",
-        "head-sha": "${{ needs.detect.outputs.head_sha }}",
-        "merged": "true",
-        **_APP,
-    },
-}
-
-
-def test_post_merge_summary_releases_after_any_detect_or_reply_result():
-    """Mutations: the release step's `if:` to `success()`; swap the two steps."""
-    steps = workflow_jobs("post-merge.yml")["summary"]["steps"]
-    assert [s["name"] for s in steps] == SUMMARY_STEP_NAMES
-    assert steps[-1] == POST_MERGE_RELEASE_STEP
 
 
 #: The `post-merge-detect` action's whole `outputs` map.
@@ -137,34 +111,6 @@ def test_post_merge_detect_action_hands_every_output_to_the_job():
     """Mutations: read the action's `refusal` from `steps.detect.outputs.refusl`; reword
     `refusal_cut`'s description."""
     assert action_yaml("post-merge-detect")["outputs"] == POST_MERGE_DETECT_ACTION_OUTPUTS
-
-
-def test_post_merge_detect_hands_the_pull_request_number_to_the_summary():
-    """Mutations: drop `pr_number` from `detect`'s job outputs; from the action's outputs."""
-    assert workflow_jobs("post-merge.yml")["detect"]["outputs"]["pr_number"] == (
-        "${{ steps.d.outputs.pr_number }}"
-    )
-    assert action_yaml("post-merge-detect")["outputs"]["pr_number"]["value"] == (
-        "${{ steps.detect.outputs.pr_number }}"
-    )
-
-
-def test_post_merge_detect_hands_the_refusal_to_the_summary():
-    """Mutations: read the action's `refusal` from `steps.d`; drop `refusal` from `detect`'s job
-    outputs."""
-    assert workflow_jobs("post-merge.yml")["detect"]["outputs"]["refusal"] == (
-        "${{ steps.d.outputs.refusal }}"
-    )
-    assert action_yaml("post-merge-detect")["outputs"]["refusal"]["value"] == (
-        "${{ steps.detect.outputs.refusal }}"
-    )
-
-
-def test_post_merge_detect_hands_the_push_stacks_to_the_summary():
-    """Mutation: read the action's `push` from `steps.d` -- red."""
-    assert action_yaml("post-merge-detect")["outputs"]["push"]["value"] == (
-        "${{ steps.detect.outputs.push }}"
-    )
 
 
 LOCK_RELEASE_STEPS = [
