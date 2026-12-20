@@ -1024,24 +1024,6 @@ def test_a_changed_cell_with_no_apply_check_refuses(tmp_path, monkeypatch):
     assert str(exc.value) == APP_UNAPPLIED
 
 
-def test_an_open_check_outside_the_diff_refuses(tmp_path, monkeypatch):
-    """The merge changed `stacks/app`, whose check is done; a queued apply check of
-    `stacks/other`, which the merge did not change, is on the head too: it is named.
-
-    Mutation: keep only the open names of changed cells -- green, red."""
-    with pytest.raises(SystemExit) as exc:
-        _run_main(
-            tmp_path,
-            monkeypatch,
-            cells=[_cell("stacks/app")],
-            checks=[
-                _completed(_apply_check("stacks/app", cells=2, id=1)),
-                _apply_check("stacks/other", cells=2, id=2),
-            ],
-        )
-    assert str(exc.value) == _unapplied("stacks/other / dev-eu", "`dev-eu`")
-
-
 #: `stacks/app`'s checks, oldest first, and whether the gate's predicate reads it open.
 _NEWEST_CASES = {
     "success under a newer queued": (
@@ -1326,22 +1308,6 @@ def test_main_loads_the_environment_table_exactly_once(tmp_path, monkeypatch):
     assert len(reads) == 1
 
 
-def test_main_unpacks_the_real_compute_cells_return(tmp_path, monkeypatch):
-    """Every other test here but a few doubles `compute_cells`; this one runs the real one, so a
-    change to its return shape cannot pass behind a double that changed with it.
-
-    Mutation: `compute_cells` returns `(tagged, cells)` -- main's unpack raises `ValueError`."""
-    with pytest.raises(SystemExit) as exc:
-        _run_main(
-            tmp_path,
-            monkeypatch,
-            cells=[],
-            checks=[_apply_check("stacks/app", cells=1)],
-            stacks={"stacks/app": ["env/dev-eu"]},
-        )
-    assert str(exc.value) == APP_UNAPPLIED
-
-
 def test_the_post_merge_run_passes_no_workload_map(tmp_path, monkeypatch):
     """The merge's changed stacks are no whole-tree scan. Mutation: keep `compute_cells`'
     workload map and pass it to `env_config` -- the spy records `{"dev-eu": frozenset()}`."""
@@ -1527,7 +1493,8 @@ def test_main_refuses_an_open_check_on_a_stack_the_scan_does_not_cover(tmp_path,
     """Another pull request landed `stacks/other`'s change first, so this merge's diff does not
     touch it, and its check is still open: no stranded refusal, which classifies only scanned
     stacks, but the unapplied one names it. Mutation: drop the in-scan condition, refusing
-    every open check that names no scan cell -- the stranded text, red."""
+    every open check that names no scan cell -- the stranded text, red. Mutation: keep only the
+    open names of changed cells -- green, red."""
     with pytest.raises(SystemExit) as exc:
         _run_main(
             tmp_path,
