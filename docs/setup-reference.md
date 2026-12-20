@@ -67,11 +67,12 @@ after the ambient environment, so an assignment to a name the environment table
 resolves for a cell — `TF_VAR_env` and `TF_VAR_region` under the `tf_vars` layout,
 `TF_WORKSPACE` under `workspace`, any name in an environment's `vars` — wins
 over whatever the cell was given, invisibly, because the fingerprint is computed
-outside `terramate run` and so agrees on both sides. Each cell reads those names
-back through `terramate run` before `tofu init` and refuses when one comes back
-changed or unset. A name the table does not resolve for the cell is yours to
-set. [`../CONTRACT.md`](../CONTRACT.md) §Env model has the rule and the
-`tm_try` form that keeps a local default.
+outside `terramate run` and so agrees on both sides. Each job that runs a
+stack's `run.env` reads those names back through `terramate run` before
+`tofu init` and refuses when one comes back changed or unset. A name the table
+does not resolve for the cell is yours to set.
+[`../CONTRACT.md`](../CONTRACT.md) §Env model has the rule and the `tm_try` form
+that keeps a local default.
 
 ## Working-tree files
 

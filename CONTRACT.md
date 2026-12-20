@@ -536,27 +536,22 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   | **Workspace-per-env** | `TF_WORKSPACE` | OpenTofu auto-selects (and auto-creates) the named workspace |
   | **Folder-per-env/region** (leaf per env×region, hardcoded state) | *none* | env/region are fixed by the leaf's path; each leaf owns its state |
 
-  This is the `tf_vars` layout's injection (`TF_VAR_env`/`TF_VAR_region`) — the
-  target for real consumer repos and shipmate's internal adoption. The other
-  two are proven-generalization layouts (sample repos
-  `repo-example-workspaces` / `repo-example-folders`). The folder layout
-  trades away shipmate's "add an env = table entry + GitHub Environment + tags,
-  zero code" property: adding an env there means adding leaf directories (a code
-  change). Membership in an environment is always by tag, regardless of layout.
+  The folder layout trades away shipmate's "add an env = table entry + GitHub
+  Environment + tags, zero code" property: adding an env there means adding leaf
+  directories (a code change). Membership in an environment is always by tag,
+  regardless of layout.
 
   **The environment table supplies those values.** Every repository declares a
   `layout` in `.github/shipmate-config.yml`, and every cell takes its identity from
   that file on the repository's default branch (§Environment table). There is no
   second source.
 - **One writer puts those variables in the cell's process.**
-  `scripts/env-inject` writes every entry of the row's `tf_vars` into
-  `$GITHUB_ENV` under the name the table resolved, in a step that runs before
-  the cell's `terramate run`. It composes the consumer channels of §Consumer
-  variables and secrets into that same write, and refuses any name two channels
-  supply. Two sources for one name would make precedence load-bearing, so there
-  is exactly one writer and no precedence rule. `terramate.config.run.env` is
-  applied after it, inside `terramate run`; the `run.env` rule below says which
-  names it may set.
+  `scripts/env-inject` writes every entry of the row's `tf_vars` into the
+  cell's job environment under the name the table resolved, before the cell's
+  `terramate run`. It composes the consumer channels of §Consumer variables and
+  secrets into that same write, and refuses any name two channels supply, so
+  there is no precedence rule. `terramate.config.run.env` is applied after it,
+  inside `terramate run`; the `run.env` rule below says which names it may set.
   - **The injected names are lowercase after the prefix.** `TF_VAR_ENV` is a
     different variable from the `TF_VAR_env` OpenTofu reads, and the table's
     `vars` allowlist accepts either spelling. Nothing refuses the mis-cased one:
@@ -566,18 +561,10 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   - A `tf_vars` entry holding the empty string is written through as empty rather
     than dropped, which is what the fingerprint already excludes (see
     Apply-match fingerprint, below).
-  - Each cell action takes one identity input, with no default: `tf-vars`, the
-    row's resolved `tf_vars` serialised with `toJSON`. Anything but a JSON
-    object of strings is refused before `terramate run`; the empty object is a
-    legitimate value and an omitted input is not. Each row also carries
-    `role_arn`, `cred_region`, `config_path` and `env_binding`, resolved from the
-    same table.
-  - The consumer channels are two further inputs on the same actions:
-    `github-vars` (`toJSON(vars)`, the enumeration) and `consumer-secrets` (the
-    `SHIPMATE_SECRETS` envelope). Both default to empty and neither is required:
-    a repository using neither channel is the normal case. That asymmetry with
-    `tf-vars` is deliberate — an omitted identity is a cell with no environment
-    and must fail closed, while an omitted channel is a cell with no extras.
+  - Every GitHub variable a cell can reach, the repository's and its bound
+    environment's included, is offered to the cell as its `github-vars` input
+    (§Consumer variables and secrets). A repository that sets no such variable
+    and no `SHIPMATE_SECRETS` envelope is the normal case.
 - Protected environments (typically anything beyond the lowest-trust
   environment) carry required reviewers configured on the GitHub
   Environment itself, so approval gating is enforced by GitHub, not by
@@ -589,11 +576,10 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   act against the same logical environment. "The apply environment" below means
   `<env>-apply` by default and the bare `<env>` under `split: false`.
 - **Detect resolves the binding, and every cell job reads it from its row.**
-  `scripts/env-config` computes `env_binding` from the default-branch table
-  when detect stamps each matrix row. Engine `unlock.yml`'s `unlock` job,
-  engine `plan.yml`'s `plan` job and engine `drift.yml`'s `drift` job bind it
-  with this expression, and each apply cell's `apply` job binds the same field
-  of the row it is passed:
+  Detect stamps each matrix row's `env_binding` from the default-branch table.
+  Engine `unlock.yml`'s `unlock` job, engine `plan.yml`'s `plan` job and engine
+  `drift.yml`'s `drift` job bind it with this expression, and each apply cell's
+  `apply` job binds the same field of the row it is passed:
 
   ```yaml
   environment: ${{ matrix.env_binding }}
@@ -759,19 +745,16 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
     and read inside `terramate run` by `scripts/state-path`. The export policy
     still reserves both names from GitHub variables and envelopes in every
     layout (§Export policy), so `run.env` is where a consumer sets them.
-  - Each cell checks the rule before `tofu init`. In the plan, apply, drift and
-    unlock cells, `scripts/env-inject` runs, after writing `$GITHUB_ENV`,
-    `terramate run --no-recursive -C <stack>` with a child that prints the
-    row's `tf_vars` names and their values as JSON and nothing else — never the
-    whole environment, which holds the raw `SHIPMATE_SECRETS` envelope. The
-    expected values stay in the `env-inject` process: `run.env` can rewrite the
-    child's `SHIPMATE_TF_VARS` as easily as `TF_VAR_env`. The cell refuses when
-    a name comes back different from the table's value or unset, when
-    `terramate run` exits non-zero, when the child's output is not a JSON
-    object, and when the step received no stack. A row whose `tf_vars` is empty
-    (`folder` with no `vars`) runs nothing. The comparison is against the real
-    value, so a `run.env` literal equal to it passes in that cell and refuses in
-    any cell where it differs.
+  - Each job that runs a stack's `run.env` checks the rule before `tofu init`:
+    it reads the row's `tf_vars` names back through `terramate run` in its
+    stack, never the whole environment, which holds the raw `SHIPMATE_SECRETS`
+    envelope. The job refuses when a name comes back different from the table's
+    value or unset, when `terramate run` exits non-zero, when what it reads back
+    is not a JSON object, and when the step received no stack. A `run.env` that
+    also rewrites the engine's own variables does not get past the check. A row
+    whose `tf_vars` is empty (`folder` with no `vars`) runs nothing. The
+    comparison is against the real value, so a `run.env` literal equal to it
+    passes in that cell and refuses in any cell where it differs.
   - `run.env` is evaluated per stack, and a `terramate.config.run.env` block
     below the root applies to the stacks under it, so no one stack answers for
     the tree. Each cell checks its own stack, which covers every path that runs
