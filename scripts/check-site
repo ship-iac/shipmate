@@ -11,8 +11,11 @@ Markdown file git tracks at the root or in `docs/` must be a `PAGES` key. Inside
 - per level, the headings that carry an `id` number the source's headings outside fences (the
   theme's site-title `<h1>` has no `id`);
 - the text holds as many `{{` as the source, so no GitHub expression went through Liquid;
-- every tag is in `TAGS`, and each code span whose whole text is `<name>` renders as a `<code>`
-  of that text, as often as the source has it;
+- every tag is in `TAGS`, every `<a>` has an `href`, every `<code>` outside a `<pre>` has the
+  class `INLINE_CODE`, and each code span whose whole text is `<name>` renders as a `<code>` of
+  that text, as often as the source has it;
+- no text outside a `<code>` or `<pre>` holds a backtick, which a code span kramdown did not
+  open leaves behind;
 - every internal `href` and `src` names a file of the site, and its fragment, if any, an `id` on
   that page; a link with a scheme or host is out of scope.
 
@@ -80,6 +83,9 @@ TAGS = {
     "tr",
     "ul",
 }
+
+#: The class kramdown with rouge gives every inline `<code>`.
+INLINE_CODE = "language-plaintext highlighter-rouge"
 
 FENCE_PAGE = "docs/getting-started.md"
 #: `onboard._FENCE`; `test_check_site.py` pins the selection equal to `onboard._fence`.
@@ -162,6 +168,7 @@ class Page(html.parser.HTMLParser):
         super().__init__(convert_charrefs=True)
         self.ids, self.tags, self.links, self.pres = set(), [], [], []
         self.levels, self.spans, self.text = [0] * 6, {}, []
+        self.strays, self.bare_anchors, self.code_classes = [], 0, set()
         self._depth = 0
         self._pre = self._code = None
         self.feed(text)
@@ -180,10 +187,12 @@ class Page(html.parser.HTMLParser):
         self.links += [attrs[k] for k in ("href", "src") if attrs.get(k) is not None]
         if re.fullmatch(r"h[1-6]", tag) and attrs.get("id") is not None:
             self.levels[int(tag[1]) - 1] += 1
+        self.bare_anchors += tag == "a" and attrs.get("href") is None
         if tag == "pre":
             self._pre = []
         elif tag == "code" and self._pre is None:
             self._code = []
+            self.code_classes.add(attrs.get("class"))
 
     def handle_endtag(self, tag):
         if not self._depth:
@@ -201,6 +210,8 @@ class Page(html.parser.HTMLParser):
         if not self._depth:
             return
         self.text.append(data)
+        if "`" in data and self._pre is None and self._code is None:
+            self.strays.append(data.strip())
         for sink in (self._pre, self._code):
             if sink is not None:
                 sink.append(data)
@@ -277,6 +288,12 @@ def _page_failures(site, out, text, page):
     if (rendered := "".join(page.text).count("{{")) != exprs:
         failures.append(f"{out}: {rendered} `{{{{` in the text, source {exprs}")
     failures += [f"{out}: unexpected <{tag}>" for tag in sorted(set(page.tags) - TAGS)]
+    failures += [f"{out}: {page.bare_anchors} <a> without href"] if page.bare_anchors else []
+    failures += [
+        f"{out}: inline <code> with class {c!r}"
+        for c in sorted(page.code_classes - {INLINE_CODE}, key=str)
+    ]
+    failures += [f"{out}: a backtick outside code in {s[:80]!r}" for s in page.strays]
     failures += [
         f"{out}: code `{name}` renders {page.spans.get(name, 0)} times, source {count}"
         for name, count in sorted(spans.items())

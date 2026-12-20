@@ -64,6 +64,14 @@ def test_the_clean_build_passes(tmp_path):
                 ),
                 "docs/guide.html: unexpected <env>",
                 "docs/guide.html: unexpected <stack>",
+                (
+                    "docs/guide.html: a backtick outside code in "
+                    "'A code span wrapped across lines, `drift:'"
+                ),
+                (
+                    "docs/guide.html: a backtick outside code in '`, stays one span.\\n\\n"
+                    "```yaml\\nname: shipmate\\non:\\n  push:\\n    branches: [main]\\n```\\n'"
+                ),
                 "docs/guide.html: the 'name: shipmate' fence does not render whole",
             ],
         ),
@@ -101,6 +109,37 @@ def test_a_rendered_fence_missing_a_line_fails(tmp_path):
         "",
     )
     assert _check(root) == ["docs/guide.html: the 'name: shipmate' fence does not render whole"]
+
+
+@pytest.mark.parametrize(
+    ("page", "old", "new", "failures"),
+    [
+        (
+            "index.html",
+            "<p>Text.</p>",
+            "<p>Text ` stray.</p>",
+            ["index.html: a backtick outside code in 'Text ` stray.'"],
+        ),
+        (
+            "docs/guide.html",
+            '<a href="#guide">the top</a>',
+            "<a>the top</a>",
+            ["docs/guide.html: 1 <a> without href"],
+        ),
+        (
+            "index.html",
+            '<code class="language-plaintext highlighter-rouge">${{',
+            "<code>${{",
+            ["index.html: inline <code> with class None"],
+        ),
+    ],
+)
+def test_a_leaked_markup_fails(tmp_path, page, old, new, failures):
+    """Mutation: stop recording backticks outside code; count an `<a>` without `href` as fine;
+    accept any inline `<code>` class -> red, one case each."""
+    root = _copy(tmp_path)
+    _edit(root / "_site" / page, old, new)
+    assert _check(root) == failures
 
 
 def test_a_placeholder_span_rendered_as_text_fails(tmp_path):
