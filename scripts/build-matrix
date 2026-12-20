@@ -384,13 +384,7 @@ def _merge_stacks(base_ref, candidates, stacks):
             sha = run([*commit, "-p", head, "-m", "overlay"]).strip()
             moved = _moved_from(_diff_records(head, sha))
             gone = {s for s in candidates if any(_inside(x, s, stacks) for x in moved)}
-            tree = tempfile.mkdtemp(prefix="shipmate-merge-")
-            try:
-                add = ["git", "worktree", "add", "--quiet", "--detach", tree, sha]
-                run(add, env={**os.environ, "GIT_LFS_SKIP_SMUDGE": "1"})
-            except SystemExit:
-                shutil.rmtree(tree, ignore_errors=True)
-                raise
+            tree = _add_worktree(sha, [])
             try:
                 return set(_list_stacks(False, head, tree)) | gone
             finally:
@@ -495,7 +489,7 @@ def _fetch_head(head, pr_number):
 
 def _add_worktree(sha, trees):
     """A detached worktree of `sha` in a new temporary directory, appended to `trees`; LFS
-    smudging skipped, as `_merge_stacks` skips it."""
+    smudging skipped."""
     tree = tempfile.mkdtemp(prefix="shipmate-merge-")
     try:
         run(
