@@ -760,7 +760,10 @@ def test_a_superseded_run_skips_every_later_step():
     """The hold step's `exit 0` does not end the composite, so each later step reads `superseded`
     itself and a superseded run writes nothing.
     Mutations: drop the guard from Mirror, Upsert, `Create apply checks` or
-    `Create/refresh gate` -> red each."""
+    `Create/refresh gate` -> red each; `&&` -> `||` in `Create apply checks`' or
+    `Create/refresh gate`'s `if:`; drop the `moved` clause from either; drop the `retargeted` or
+    `closed` clause from any of the four publish-path steps; add
+    `|| steps.upsert.outputs.result == 'retargeted'` to the live-head check's -> red each."""
     steps = action_steps("summary")
     later = steps[steps.index(step_by("summary", id="hold")) + 1 :]
     assert {s.get("name") or s["uses"]: s.get("if") for s in later} == LATER_STEP_IFS

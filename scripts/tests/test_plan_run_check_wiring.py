@@ -3,12 +3,12 @@
 `progress` starts the check on a dispatched plan of a same-repository head, beside `detect`.
 `summary`'s last step completes it with the conclusion the summary action's final step
 decided; when `summary` failed, was cancelled or skipped on a head or base mismatch, `gate-hold`'s
-last step completes it `failure`. No job waits for `progress`, and no job runs after the plan
-jobs to finish it.
+last step completes it `failure`. No job waits for `progress` (test_engine_plan_workflow.py pins
+every plan job's `needs`), and no job runs after the plan jobs to finish it.
 Threat model: accidental regression -- a clause of the eligibility checks dropped, a job moved
 onto the critical path, a grant widened, a conclusion that defaults to `success`. Jobs, steps
 and expressions are compared whole against hand-written constants; the `if:`s are also
-evaluated over fixtures by `evaluate`, a strict translator for the operators they use.
+evaluated over fixtures by `_loader.evaluate`.
 """
 
 import json
@@ -20,6 +20,7 @@ from _loader import (
     ENGINE_ENVIRONMENT,
     action_steps,
     bash_only,
+    evaluate,
     github_outputs,
     run_step,
     step_by,
@@ -102,46 +103,12 @@ GATE_HOLD_FINISH = {
     },
 }
 
-_TOKEN = re.compile(
-    r"\s*(?:(?P<lit>'[^']*')|(?P<op>==|!=|&&|\|\||!|\(|\))|(?P<name>[A-Za-z_][\w.-]*)(?P<call>\(\))?)"
-)
-_OPS = {"&&": " and ", "||": " or ", "==": " == ", "!=": " != ", "(": "(", ")": ")"}
 
-
-def _piece(m, rest, ctx):
-    """The Python text for token `m`, followed by `rest` of the expression."""
-    if m["lit"] is not None:
-        return m["lit"]
-    if m["op"] == "!":
-        if not _TOKEN.match(rest)["call"]:
-            raise ValueError(f"'!' before a non-call at {rest!r}")
-        return " not "
-    if m["op"] is not None:
-        return _OPS[m["op"]]
-    if m["call"]:
-        if m["name"] not in ("always", "cancelled"):
-            raise ValueError(f"unknown function {m['name']}")
-        return "True" if m["name"] == "always" else repr(bool(ctx.get("cancelled")))
-    return repr(ctx.get(m["name"], ""))
-
-
-def evaluate(expr, ctx, ancestors):
-    """`expr`, one `${{ }}` expression, evaluated over `ctx`, a map of dotted context paths
-    (a missing one reads as `''`, as GitHub reads a missing property), and `ancestors`, every
-    ancestor job's result. `cancelled()` reads `ctx["cancelled"]`. With no status function in
-    `expr`, GitHub's implicit `success()` over every ancestor joins it. Strict: any token
-    outside this set, or a `!` not before a function call, raises."""
-    body = expr.strip()
-    assert body.startswith("${{") and body.endswith("}}"), expr
-    body, pos, out = body[3:-2].strip(), 0, []
-    while pos < len(body):
-        m = _TOKEN.match(body, pos)
-        if m is None or m.end() == pos:
-            raise ValueError(f"unknown token at {body[pos:]!r}")
-        pos = m.end()
-        out.append(_piece(m, body[pos:], ctx))
-    value = eval("".join(out), {"__builtins__": {}})  # noqa: S307 -- only literals and operators
-    if re.search(r"\b(always|cancelled)\(\)", body):
+def _runs(expr, ctx, ancestors):
+    """`_loader.evaluate` of `expr`, with GitHub's implicit `success()` over `ancestors`, every
+    ancestor job's result, joined when `expr` names no status function."""
+    value = evaluate(expr, ctx)
+    if re.search(r"\b(always|cancelled)\(\)", expr):
         return value
     return all(r == "success" for r in ancestors.values()) and value
 
@@ -152,6 +119,7 @@ REPLAN = {
     "github.repository": "acme/demo",
     "needs.facts.result": "success",
     "needs.facts.outputs.head-repo": "acme/demo",
+    "cancelled()": False,
 }
 REPLAN_ANCESTORS = {"claim": "skipped", "facts": "success"}
 
@@ -224,7 +192,7 @@ def test_gate_hold_finishes_the_check_last_with_failure():
     ("ctx", "ancestors", "expected"),
     [
         (REPLAN, REPLAN_ANCESTORS, True),
-        ({**REPLAN, "cancelled": True}, REPLAN_ANCESTORS, False),
+        ({**REPLAN, "cancelled()": True}, REPLAN_ANCESTORS, False),
         ({**REPLAN, "github.event_name": "pull_request_target"}, REPLAN_ANCESTORS, False),
         ({**REPLAN, "needs.facts.outputs.head-repo": "fork/demo"}, REPLAN_ANCESTORS, False),
         ({**REPLAN, "needs.facts.outputs.head-repo": ""}, REPLAN_ANCESTORS, False),
@@ -233,9 +201,10 @@ def test_gate_hold_finishes_the_check_last_with_failure():
 )
 def test_a_commentless_dispatch_starts_the_check_and_nothing_else_does(ctx, ancestors, expected):
     """A replan skips `claim`, an ancestor, so an implicit `success()` would skip `progress`.
-    Mutations: drop `!cancelled()` -- the first case; drop the `event_name` clause -- the
-    third; drop the head-repo equality -- the fourth."""
-    assert evaluate(workflow_jobs("plan.yml")["progress"]["if"], ctx, ancestors) is expected
+    Mutations: drop `!cancelled()` -- the first case; `always()` for `!cancelled()` -- the
+    second; drop the `event_name` clause -- the third; drop the head-repo equality -- the
+    fourth."""
+    assert _runs(workflow_jobs("plan.yml")["progress"]["if"], ctx, ancestors) is expected
 
 
 @pytest.mark.parametrize(
@@ -256,20 +225,7 @@ def test_each_finisher_runs_only_on_a_dispatched_plan(job, ctx, steps, expected)
     write). Mutations: `always() && ` on `summary`'s -- the second case; drop `always()` on
     `gate-hold`'s -- the fifth; drop either `event_name` clause -- the third or sixth."""
     step = workflow_jobs("plan.yml")[job]["steps"][-1]
-    assert evaluate(step["if"], ctx, {"earlier steps": steps}) is expected
-
-
-def test_nothing_on_the_critical_or_publication_path_waits_for_the_check():
-    """Mutations: add `progress` to `detect.needs`; add it to `summary.needs` or
-    `outcome.needs` -- each red."""
-    jobs = workflow_jobs("plan.yml")
-    assert {j: jobs[j]["needs"] for j in ("detect", "plan", "summary", "gate-hold", "outcome")} == {
-        "detect": ["claim", "draft", "defer"],
-        "plan": ["facts", "detect"],
-        "summary": ["facts", "draft", "defer", "detect", "plan", "retarget"],
-        "gate-hold": ["facts", "detect", "summary", "retarget"],
-        "outcome": ["claim", "facts", "summary"],
-    }
+    assert _runs(step["if"], ctx, {"earlier steps": steps}) is expected
 
 
 DECIDE = "Decide the plan run check's conclusion"

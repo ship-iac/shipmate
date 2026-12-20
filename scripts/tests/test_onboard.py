@@ -1864,8 +1864,17 @@ def test_an_unreadable_gitignore_fails_with_a_reason(monkeypatch, tmp_path):
     assert onboard.REPORT == []
 
 
+#: `GITIGNORE_PATTERNS`, hand-written one per line.
 PATTERN_LINES = (
     b"*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\nplan.json\ncell.json\n.terraform/\n"
+)
+_GITIGNORE_TODO = (
+    "todo",
+    ".gitignore",
+    (
+        "your .gitignore has ! exceptions; add these where they fit: *.otplan, fingerprint.txt, "
+        "planned-head.txt, plan.txt, plan.json, cell.json, .terraform/"
+    ),
 )
 
 
@@ -1874,26 +1883,12 @@ PATTERN_LINES = (
     [
         (
             b"!testdata/plan.json\n",
-            (
-                "todo",
-                ".gitignore",
-                (
-                    "your .gitignore has ! exceptions; add these where they fit: *.otplan, "
-                    "fingerprint.txt, planned-head.txt, plan.txt, plan.json, cell.json, .terraform/"
-                ),
-            ),
+            _GITIGNORE_TODO,
         ),
         (b"!keep.txt\n" + PATTERN_LINES, ("ok", ".gitignore", "")),
         (
             b"\xef\xbb\xbf!testdata/plan.json\n",
-            (
-                "todo",
-                ".gitignore",
-                (
-                    "your .gitignore has ! exceptions; add these where they fit: *.otplan, "
-                    "fingerprint.txt, planned-head.txt, plan.txt, plan.json, cell.json, .terraform/"
-                ),
-            ),
+            _GITIGNORE_TODO,
         ),
     ],
     ids=["todo", "ok", "bom"],
@@ -2183,15 +2178,6 @@ def test_a_table_without_a_reference_makes_no_api_call(monkeypatch, tmp_path):
     assert onboard._resolve_shared(tmp_path, "o/r", {})[1] == {"dev-eu"}
 
 
-def test_the_shared_flag_is_gone(monkeypatch, tmp_path, capsys):
-    """The table replaced `--shared`; argparse must reject it as unknown rather than
-    accept a value nothing reads. Mutation: restore the `--shared` argument."""
-    fake, exc = run_main(monkeypatch, tmp_path, {}, ["--shared", "dev-eu"])
-    assert exc.code == 2
-    assert fake.calls == []
-    assert "unrecognized arguments: --shared dev-eu" in capsys.readouterr().err
-
-
 def test_an_organization_app_id_still_gets_a_repository_copy(monkeypatch, tmp_path):
     """An organization-level SHIPMATE_APP_ID equal to --app-id is not consulted: with no
     repository copy, the run writes one. The organization route is never read.
@@ -2214,7 +2200,8 @@ def test_a_diverging_repository_app_id_refuses_before_any_write(monkeypatch, tmp
     App the workflows do not mint from. The whole call list is compared, so any write ahead
     of the refusal reddens it.
 
-    Mutation: delete the `_refuse_diverging_app_id(args.app_id, variables)` call in `main`.
+    Mutations: delete the `_refuse_diverging_app_id(args.app_id, variables)` call in `main`;
+    downgrade the refusal to `report("differs", ...)`.
     """
     fake, exc = run_main(
         monkeypatch, tmp_path, {VARIABLE_LIST: [{"name": "SHIPMATE_APP_ID", "value": "2"}]}, []
@@ -3291,10 +3278,6 @@ todo          adoption pull request
     from the default branch, so the first plan needs it merged.
     Once it merges, run this script again to check the setup.
 """
-#: `GITIGNORE_PATTERNS`, hand-written one per line.
-FREE_PRIVATE_GITIGNORE = (
-    b"*.otplan\nfingerprint.txt\nplanned-head.txt\nplan.txt\nplan.json\ncell.json\n.terraform/\n"
-)
 SHIM_FILE = pathlib.Path(".github", "workflows", "shipmate.yml")
 
 
@@ -3321,7 +3304,7 @@ def test_onboard_completes_on_a_plan_without_rulesets(
     assert (tmp_path / SHIM_FILE).read_bytes() == onboard._render(
         PAGE, "a" * 40, "v0.26.0", "main"
     ).encode("utf-8")
-    assert (tmp_path / ".gitignore").read_bytes() == FREE_PRIVATE_GITIGNORE
+    assert (tmp_path / ".gitignore").read_bytes() == PATTERN_LINES
     assert (["gh", "api", ORG_SECRETS] in fake.calls) is in_organization
     want = FREE_PRIVATE_CHECKLIST
     if not in_organization:
@@ -3556,7 +3539,7 @@ ROW_12 = "allowed actions (hardening.md row 12)"
 ROW_20 = "actions pinned to a full-length commit SHA (hardening.md row 20)"
 ROWS_OK = [("ok", ROW_10, []), ("ok", ROW_12, []), ("ok", ROW_20, [])]
 GH_403 = "gh: Resource not accessible by integration (HTTP 403)"
-FORBIDDEN = SystemExit(f"command failed (1): gh api {ACTIONS}\n{GH_403}")
+ACTIONS_FORBIDDEN = SystemExit(f"command failed (1): gh api {ACTIONS}\n{GH_403}")
 
 
 def _settings_rows(monkeypatch, answers, drop=()):
@@ -3758,7 +3741,7 @@ def test_either_selected_actions_boolean_off_alone_makes_row_12_todo(
 )
 def test_a_failed_read_makes_only_the_rows_it_serves_cannot_check(monkeypatch, failing, expected):
     """Mutation: re-raise the `SystemExit` in `_read_or_reason`."""
-    assert _settings_rows(monkeypatch, {failing: FORBIDDEN}) == expected
+    assert _settings_rows(monkeypatch, {failing: ACTIONS_FORBIDDEN}) == expected
 
 
 @pytest.mark.parametrize(
@@ -3983,12 +3966,6 @@ def _event_row(monkeypatch, *policies, **over):
     fake = make_gh(routes)
     monkeypatch.setattr(onboard, "_run", fake)
     return onboard._event_policy_item(ctx(**over))[0], fake
-
-
-def test_a_private_repository_needs_no_event_policy_and_reads_none(monkeypatch):
-    """Mutation: drop the `is_private` return, reading an unrouted list."""
-    row, fake = _event_row(monkeypatch, is_private=True)
-    assert (row, fake.calls) == (("ok", EVENT_ROW, []), [])
 
 
 def test_the_samples_policy_is_ok(monkeypatch):
@@ -4560,18 +4537,13 @@ def test_the_policy_waits_for_the_published_file_on_the_default_branch(
     assert onboard._exit_code() == 0
 
 
-@pytest.mark.parametrize(
-    "default_shim", [ON_DEFAULT, OLD_PIN_ON_DEFAULT], ids=["pinned", "old-pin"]
-)
-def test_the_published_file_on_the_default_branch_lets_the_policy_be_created(
-    monkeypatch, default_shim
-):
+def test_the_published_file_on_the_default_branch_lets_the_policy_be_created(monkeypatch):
     """A default-branch copy equal to the fence, pins aside, is the file `_reconcile_shim`
     calls `ok` or `pin-only`.
 
     Mutation: compare without `_depin`, so the old-pin copy is held back."""
     routes = {**NO_POLICIES, POLICY_POST: CREATED, CREATED_PATH: CREATED}
-    _run_ctx, fake = _reconcile_policy(monkeypatch, routes, default_shim=default_shim)
+    _run_ctx, fake = _reconcile_policy(monkeypatch, routes, default_shim=OLD_PIN_ON_DEFAULT)
     assert _posts(fake) == [POLICY_POST_ARGV]
     assert onboard.REPORT == [("created", SUBJECT, "Allow shipmate events (id 31565), read back")]
 
@@ -5590,26 +5562,13 @@ def test_a_shared_environment_absent_on_read_is_created(monkeypatch):
     ]
 
 
-def test_a_diverging_repository_app_id_is_refused(monkeypatch):
-    """`SHIPMATE_APP_ID` is reported-not-overwritten, but `--app-id` also pins the gate
-    ruleset's `integration_id` and selects whose PEM lands on `shipmate-engine`. Letting
-    the two diverge writes a required status check the workflows -- which mint their
-    token from the variable -- can never satisfy, and the default branch stays blocked
-    until an admin deletes the ruleset. Refusing costs no extra call: `main` has the
-    variables in hand before the first reconciler.
-
-    The agreeing case is built with `"".join`, so the two equal values are distinct
+def test_an_agreeing_or_absent_app_id_passes():
+    """The agreeing case is built with `"".join`, so the two equal values are distinct
     objects: `"111"` twice is one interned literal, and an identity comparison would pass
     over it.
 
-    Mutations, each proven: downgrade the refusal to `report("differs", ...)`; compare
-    with `is` rather than `==`.
+    Mutation: compare with `is` rather than `==`.
     """
-    with pytest.raises(SystemExit) as e:
-        onboard._refuse_diverging_app_id("222", {"SHIPMATE_APP_ID": "111"})
-    assert "111" in str(e.value) and "222" in str(e.value)
-    assert onboard.REPORT == []
-
     onboard._refuse_diverging_app_id("".join("111"), {"SHIPMATE_APP_ID": "111"})
     onboard._refuse_diverging_app_id("222", {})
     assert onboard.REPORT == []

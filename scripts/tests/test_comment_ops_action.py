@@ -111,12 +111,6 @@ def test_neither_doctor_step_passes_the_engine_repo():
         assert name not in _SUMMARY_ACTION, name
 
 
-def test_doctor_runs_in_report_mode_with_the_app_token():
-    assert "SHIPMATE_DOCTOR_MODE: report" in _ACTION
-    assert "SHIPMATE_DOCTOR_MODE: check-ids" in _ACTION
-    assert "steps.doctortoken.outputs.token" in _ACTION
-
-
 def test_the_rendered_report_reaches_the_job_summary_before_the_comment_post():
     """The report costs 30-60s of probes, and both post paths can lose it: a failed comment listing
     degrades by design, so the run stays green with no report anywhere, and a failed PATCH/POST
@@ -263,35 +257,38 @@ def test_the_gather_step_runs_doctor_check_ids_with_exactly_this_env():
     assert step["run"] == 'python3 "$GITHUB_ACTION_PATH/../../scripts/doctor"'
 
 
-def test_harvest_failed_env_falls_back_to_true_when_gatherdoc_did_not_run():
-    """The render step's `if:` keys only on `route` and `doctortoken.outcome`, not on
-    `gatherdoc.outcome`, so if gatherdoc reds or is skipped its `harvest_failed` output is unset. An
-    empty string is falsy in a GHA expression and a literal 'false' is truthy, so `|| 'true'` treats
-    "gatherdoc did not run" as a failed harvest, passing a real `false` through unchanged."""
-    assert (
-        "SHIPMATE_HARVEST_FAILED: ${{ steps.gatherdoc.outputs.harvest_failed || 'true' }}"
-        in _ACTION
-    )
+#: The render step's whole `env:`, hand-written.
+_RENDER_ENV = {
+    "GH_TOKEN": "${{ steps.doctortoken.outputs.token }}",
+    "PR_NUMBER": "${{ inputs.pr-number }}",
+    "SHIPMATE_DOCTOR_MODE": "report",
+    "SHIPMATE_GITHUB_VARS": "${{ inputs.github-vars }}",
+    "SHIPMATE_APP_ID": "${{ inputs.app-id }}",
+    "SHIPMATE_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
+    "SHIPMATE_CELLS_DIR": "doctor-cells",
+    "SHIPMATE_HEAD_SHA": "${{ steps.gatherdoc.outputs.head_sha }}",
+    "SHIPMATE_PLAN_RUN_IDS": "${{ steps.gatherdoc.outputs.plan_run_ids }}",
+    "SHIPMATE_HARVEST_FAILED": "${{ steps.gatherdoc.outputs.harvest_failed || 'true' }}",
+    "SHIPMATE_HARVEST_PENDING": "${{ steps.gatherdoc.outputs.harvest_pending }}",
+    "SHIPMATE_PUBLIC_TOKEN": "${{ github.token }}",
+    "FULLMINT_OUTCOME": "${{ steps.fullmint.outcome }}",
+}
 
 
-def test_the_render_step_reads_the_harvest_pending_flag_the_reduction_wrote():
-    """`check-ids` mode writes `harvest_pending` as a step output of the gather step; the render
-    step must read it into `SHIPMATE_HARVEST_PENDING`, or the flag is computed and thrown away and
-    the false all-clear comes back. No `|| 'true'` fallback here, unlike SHIPMATE_HARVEST_FAILED: if
-    gatherdoc never ran there is no harvest at all and `harvest_failed` already says so, so a second
-    "some runs may still be going" is noise.
+def test_the_render_step_runs_doctor_report_with_exactly_this_env():
+    """Doctor renders in report mode with the App token. The render step's `if:` does not read
+    `gatherdoc.outcome`, so a red or skipped gatherdoc leaves `harvest_failed` empty, and
+    `|| 'true'` reads that as a failed harvest while a real `false` passes. `harvest_pending`
+    has no fallback: with no harvest, `harvest_failed` already says so. Its writer is pinned by
+    test_doctor.py::test_check_ids_mode_writes_the_harvest_pending_step_output. A typo in
+    the id-set reference (`outputs.plan_run_id`) is an empty string, and doctor then reports no
+    plan records; test_doctor_step_supplies_every_env_var_doctor_reads checks names only.
 
-    The writer half -- that `check-ids` mode emits that step output -- is covered by
-    test_doctor.py::test_check_ids_mode_writes_the_harvest_pending_step_output."""
-    assert "SHIPMATE_HARVEST_PENDING: ${{ steps.gatherdoc.outputs.harvest_pending }}" in _ACTION
-
-
-def test_the_render_step_reads_the_id_set_the_gather_step_published():
-    """A typo in this reference (`outputs.plan_run_id`) is an empty string, and doctor then reports
-    that the commit carries no plan records -- the silent degrade the plural rename exists to make
-    loud. test_doctor_step_supplies_every_env_var_doctor_reads only checks that the NAME appears
-    somewhere in the action."""
-    assert "SHIPMATE_PLAN_RUN_IDS: ${{ steps.gatherdoc.outputs.plan_run_ids }}" in _ACTION
+    Mutations: drop `|| 'true'` from `SHIPMATE_HARVEST_FAILED`; bind `SHIPMATE_PLAN_RUN_IDS` to
+    `steps.gatherdoc.outputs.plan_run_id`; bind `GH_TOKEN` to `github.token`; drop
+    `SHIPMATE_HARVEST_PENDING`; `SHIPMATE_DOCTOR_MODE: check-ids` -- each red."""
+    step = step_by("comment-ops", name="Doctor: render and post the report comment")
+    assert step["env"] == _RENDER_ENV
 
 
 def _steps_conditioned_on(route):
@@ -322,8 +319,8 @@ _ACCESS_RUN = 'python3 "$GITHUB_ACTION_PATH/../../scripts/authorize" --permissio
 
 
 def test_the_permission_is_read_and_decided_exactly_once():
-    """One read and one decision serve `plan`, `doctor`, `apply` and `unlock`; a second copy is
-    how the four routes' rules drift apart, and `help` makes no call at all.
+    """One read and one decision serve `plan`, `doctor`, `apply`, `unlock` and `evict`; a second
+    copy is how the five routes' rules drift apart, and `help` makes no call at all.
 
     Mutations: copy the read into `gather` (`collaborators/` appears twice); change
     `!= 'help'` to `!= 'doctor'` in either `if:`; drop `steps.parse.outputs.route != '' && `
@@ -529,61 +526,54 @@ def _requested_permissions(mint_with):
     }
 
 
-def test_both_doctor_token_mints_request_actions_read():
-    """The environment probes read `repos/{repo}/environments` and, per environment,
-    `.../environments/{name}`. The environments list has been observed working under a token without
-    Actions read, but the per-environment read needs it on some configurations, and a degraded
-    environment probe is invisible in the report except as a "could not verify" note.
-    `app/manifest.json` already declares `actions: write`, so `actions: read` is a subset of the
-    installation's granted set and needs no re-approval.
+@pytest.mark.parametrize(
+    ("action", "step_id", "permissions"),
+    [
+        pytest.param(
+            "summary",
+            "token",
+            {
+                "checks": "write",
+                "statuses": "write",
+                "pull-requests": "write",
+                "contents": "read",
+                "actions": "read",
+                "environments": "read",
+            },
+            id="summary-token",
+        ),
+        pytest.param(
+            "comment-ops",
+            "doctortoken",
+            {
+                "checks": "read",
+                "contents": "read",
+                "pull-requests": "write",
+                "actions": "read",
+                "environments": "read",
+            },
+            id="comment-ops-doctortoken",
+        ),
+    ],
+)
+def test_the_doctor_mints_request_exactly_their_permission_sets(action, step_id, permissions):
+    """The plan-environment secret probe runs on these tokens, so both carry `environments: read`.
 
-    Both sites, because they are separate mints: `actions/summary`'s token drives `annotate` mode on
-    every plan run, `comment-ops`' `doctortoken` drives `report` mode on demand, and a fix applied
-    to only one leaves half the environment probes degraded. The `auto` dispatch mints its own
-    `actions: write` token (`actions/auto-dispatch`'s `autotoken`), so this one stays `read`.
+    Both carry `actions: read`: the per-environment `/environments/{name}` read needs it on some
+    configurations, and a degraded environment probe shows in the report only as a "could not
+    verify" note; it is a subset of `app/manifest.json`'s `actions: write`, so it needs no
+    re-approval. Both sites, because they are separate mints: `actions/summary`'s token drives
+    `annotate` mode on every plan run, `comment-ops`' `doctortoken` drives `report` mode on
+    demand. `read`, not `write`: the `auto` dispatch mints its own `actions: write` token
+    (`actions/auto-dispatch`'s `autotoken`). `pull-requests`, not `issues`: the report is posted
+    to `/issues/{pr}/comments`, which the pull-requests permission governs, and a token holding
+    only `issues: write` gets 403 there.
 
-    Mutation: `permission-actions: write` on the summary mint."""
-    assert _mint_with("comment-ops", "doctortoken").get("permission-actions") == "read"
-    assert _mint_with("summary", "token").get("permission-actions") == "read"
-
-
-#: The permissions each doctor mint requests, hand-written. The plan-environment secret probe
-#: runs on these tokens, so both carry `environments: read`.
-_DOCTOR_MINT_PERMISSIONS = {
-    ("summary", "token"): {
-        "checks": "write",
-        "statuses": "write",
-        "pull-requests": "write",
-        "contents": "read",
-        "actions": "read",
-        "environments": "read",
-    },
-    ("comment-ops", "doctortoken"): {
-        "checks": "read",
-        "contents": "read",
-        "pull-requests": "write",
-        "actions": "read",
-        "environments": "read",
-    },
-}
-
-
-@pytest.mark.parametrize(("action", "step_id"), list(_DOCTOR_MINT_PERMISSIONS))
-def test_the_doctor_mints_request_exactly_their_permission_sets(action, step_id):
-    """Mutation: drop `permission-environments: read` from either mint -- its case reddens."""
-    requested = _requested_permissions(_mint_with(action, step_id))
-    assert requested == _DOCTOR_MINT_PERMISSIONS[(action, step_id)]
-
-
-def test_the_doctor_token_can_comment_on_a_pull_request():
-    """The report is posted to `/issues/{pr}/comments`, but a pull request comment is governed by
-    the pull-requests permission, not issues: a token holding only `issues: write` gets 403
-    "Resource not accessible by integration" there. Both other mints that post a comment
-    (`actions/summary`, `actions/apply-summary`) request pull-requests, so the doctor mint is pinned
-    to the same permission, and to the absence of the one that does not work."""
-    mint = _mint_with("comment-ops", "doctortoken")
-    assert mint.get("permission-pull-requests") == "write"
-    assert "permission-issues" not in mint
+    Mutations: drop `permission-environments: read` from either mint -- its row reddens;
+    `permission-actions: write` on the summary mint -- `summary-token` red; on `doctortoken` --
+    `comment-ops-doctortoken` red; `permission-issues: write` for `permission-pull-requests:
+    write` on `doctortoken` -- `comment-ops-doctortoken` red."""
+    assert _requested_permissions(_mint_with(action, step_id)) == permissions
 
 
 def test_the_authorization_mint_requests_only_checks_read_on_this_repository():

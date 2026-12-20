@@ -22,11 +22,13 @@ import yaml
 from _loader import (
     ENGINE,
     ENGINE_CALL_SECRETS,
+    PERMISSION_RANK,
     WORKFLOWS,
     assert_every_fence_discovered,
     doc_fences,
     is_config_fence,
     load_script,
+    permission_union,
     workflow_yaml,
 )
 from _shipmate import load_workflow_text
@@ -229,32 +231,6 @@ def test_the_secrets_registry_holds_each_callees_exact_declaration_set(target):
     )
 
 
-#: Grant strength. A callee job asking for `read` is satisfied by a caller granting `write`, so
-#: the comparison is by rank and not by equality.
-_GRANTS = ("none", "read", "write")
-
-
-def _callee_permissions_union(target):
-    """{scope: strongest grant} over every job of the engine callee.
-
-    Derived from the callee, not hand-written: this guard compares two files that must agree, and
-    the callee is the side that changes. The documented shim is the hand-written side.
-    """
-    doc = workflow_yaml(target)
-    union = {}
-    for job_id, job in doc["jobs"].items():
-        perms = job.get("permissions")
-        # A string form would silently contribute no scope and leave this comparison vacuous.
-        assert isinstance(perms, dict), (
-            f"{target} job `{job_id}` declares `permissions: {perms!r}`, which this guard "
-            "cannot rank -- the shim's block would be compared against nothing"
-        )
-        for scope, grant in perms.items():
-            if _GRANTS.index(grant) > _GRANTS.index(union.get(scope, "none")):
-                union[scope] = grant
-    return union
-
-
 @pytest.mark.parametrize(
     ("page", "line", "body"),
     _FENCES,
@@ -283,8 +259,8 @@ def test_documented_wrapper_grants_every_permission_the_callee_requests(page, li
         )
         short = sorted(
             f"{scope}: {grant}"
-            for scope, grant in _callee_permissions_union(target).items()
-            if _GRANTS.index(granted.get(scope, "none")) < _GRANTS.index(grant)
+            for scope, grant in permission_union(target).items()
+            if PERMISSION_RANK[granted.get(scope, "none")] < PERMISSION_RANK[grant]
         )
         assert not short, (
             f"{where} grants {granted} but `{target}` has a job requesting {short} -- a "
