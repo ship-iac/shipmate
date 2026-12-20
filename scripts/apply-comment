@@ -721,32 +721,16 @@ def _locked_lines(locked):
     return lines
 
 
-def _overlap_lines(overlap):
-    """One line naming every overlap cell as `<stack> / <env>` and the remedy; none for none."""
-    if not overlap:
-        return []
-    cells = ", ".join(
-        f"{sc._md_name(c['stack'])} / {sc._md_escape(c['environment'])}" for c in overlap
+def _cell_list(cells):
+    """`cells` as a comma-joined `<stack> / <env>` list."""
+    return ", ".join(
+        f"{sc._md_name(c['stack'])} / {sc._md_escape(c['environment'])}" for c in cells
     )
-    line = (
-        "⚪ held, the base changed these stacks after this branch left it: "
-        f"{cells}. {_OVERLAP_REMEDY.capitalize()}."
-    )
-    return [line]
 
 
-def _attempted_lines(attempted):
-    """One line naming every attempted cell as `<stack> / <env>` and the remedy; none for none."""
-    if not attempted:
-        return []
-    cells = ", ".join(
-        f"{sc._md_name(c['stack'])} / {sc._md_escape(c['environment'])}" for c in attempted
-    )
-    line = (
-        f"⚪ held, an earlier apply run did not apply these cells: {cells}. Comment "
-        "`shipmate apply` to retry."
-    )
-    return [line]
+def _cells_line(cells, lead, remedy):
+    """One line naming every cell of `cells` after `lead`, then `remedy`; none for none."""
+    return [f"⚪ {lead}: {_cell_list(cells)}. {remedy}"] if cells else []
 
 
 def _behind_line(behind, base):
@@ -754,10 +738,8 @@ def _behind_line(behind, base):
     the update remedy for base branch `base`; empty for none."""
     if not behind:
         return ""
-    cells = ", ".join(
-        f"{sc._md_name(c['stack'])} / {sc._md_escape(c['environment'])}" for c in behind
-    )
     base = sc._md_escape(base)
+    cells = _cell_list(behind)
     return f"⚪ not applied, behind {base}: {cells}. Update the branch from {base} and push."
 
 
@@ -822,8 +804,16 @@ def _dispositions(excluded, skipped, held, waiting=(), held_cells=(), skipped_af
         "held": held,
         "held_targeted": [e for e in held if e in excluded],
         "locked": _locked_lines(locked),
-        "overlap": _overlap_lines(overlap),
-        "attempted": _attempted_lines(attempted),
+        "overlap": _cells_line(
+            overlap,
+            "held, the base changed these stacks after this branch left it",
+            f"{_OVERLAP_REMEDY.capitalize()}.",
+        ),
+        "attempted": _cells_line(
+            attempted,
+            "held, an earlier apply run did not apply these cells",
+            "Comment `shipmate apply` to retry.",
+        ),
         "waiting": cells,
     }
 

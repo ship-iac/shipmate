@@ -3345,7 +3345,7 @@ def test_main_renders_the_attempted_cells_from_the_render_step_env(monkeypatch, 
     """The report's `attempted` cause passes the shape check and renders its line.
 
     Mutation: drop `attempted` from `_held` -- `⚪ result unknown` and the red line, red.
-    Mutation: return `[]` from `_attempted_lines` -- no line, red.
+    Mutation: map `attempted` to `[]` in `_dispositions` -- no line, red.
     Mutation: drop the attempted-alone branch of the held-cell sentence -- 🟢, red."""
     cells = tmp_path / "cells"
     cells.mkdir()
