@@ -2769,8 +2769,8 @@ line's plan through them. No gate or apply queue reads them: none falls inside
 the `shipmate / apply / ` namespace those select on. `shipmate doctor`'s
 annotation harvest is the one other reader, and it skips them for the same
 reason: outside that namespace it takes only the `github-actions` rows, because
-a mirrored copy shares a name with the autoplan check it was copied from and
-carries none of its annotations. The harvest also skips the App's
+a mirrored copy shares its name with the check it was copied from and carries
+none of its annotations. The harvest also skips the App's
 `shipmate / apply run` and `shipmate / plan run` checks (§Apply run check,
 §Plan run check), so an apply or plan in progress, or a check a dead run left
 `in_progress`, never reads as an unfinished run.
