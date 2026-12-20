@@ -119,6 +119,7 @@ jobs:
     needs: [run]
     if: ${{ always() && (needs.run.outputs.posted != 'true' || needs.run.outputs.summary_result != 'success') && (needs.run.outputs.review_result != 'failure' || (needs.run.outputs.unbound != 'true' && !inputs.auto)) && needs.run.outputs.admitted == 'true' }}
     runs-on: ubuntu-slim
+    # Holds the App key but checks nothing out.
     environment: { name: shipmate-engine, deployment: false }
     permissions: {}
     steps:
