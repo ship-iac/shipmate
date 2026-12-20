@@ -1530,26 +1530,16 @@ def test_the_comment_body_starts_with_its_marker():
     assert sc.build_comment([], {}, "u", SHA)[0].splitlines()[0] == sc.MARKER
 
 
-def test_the_upsert_quiet_inputs_read_doctor_and_build():
-    """The quiet condition is exercised in `test_upsert_comment.py`; these are its inputs.
-
-    Mutations: bind `DOCTOR_WARNED` to another step's output; bind `UNMANAGED` or `LOST` to
-    another output of step `build`.
-    """
-    env = step_by("summary", name="Write the plan comment")["env"]
-    assert env["DOCTOR_WARNED"] == "${{ steps.doctor.outputs.warned }}"
-    assert env["UNMANAGED"] == "${{ steps.build.outputs.unmanaged }}"
-    assert env["LOST"] == "${{ steps.build.outputs.lost }}"
-
-
 def test_the_upsert_step_maps_exactly_these_env_vars():
     """The held render reads the uncut reason and the cells with no plan summary;
     the held render's conflict line reads the behind report; the head comparison reads
-    `HEAD_SHA`, the base comparison `BASE_REF`; the moved-head notice reads `HELD`. Mutations:
+    `HEAD_SHA`, the base comparison `BASE_REF`; the moved-head notice reads `HELD`; the quiet
+    condition (`test_upsert_comment.py`) reads `DOCTOR_WARNED`, `UNMANAGED` and `LOST`. Mutations:
     map `SHIPMATE_HOLD_REASON` to `steps.gate.outputs.description` -- the cut text; drop
     `SHIPMATE_BEHIND` or bind it to `steps.gate.outputs.behind` -- no conflict line; drop
     `HEAD_SHA` -- every write skips; drop `BASE_REF` -- every `--head` write refuses; drop `HELD`
-    -- the moved-head notice then claims no hold."""
+    -- the moved-head notice then claims no hold; bind `DOCTOR_WARNED` to another step's output,
+    or `UNMANAGED` or `LOST` to another output of step `build`."""
     assert step_by("summary", name="Write the plan comment")["env"] == {
         "GH_TOKEN": "${{ steps.token.outputs.token }}",
         "PR": "${{ inputs.pr-number }}",
