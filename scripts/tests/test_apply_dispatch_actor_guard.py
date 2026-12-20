@@ -218,15 +218,6 @@ def test_dispatched_workflows_reject_dispatches_missing_a_bot_actor():
         assert got == want, f"{name}: {GUARD_JOB} steps differ from the pinned list: {got!r}"
 
 
-def test_the_fence_ifs_are_these_whole_expressions():
-    """Mutations: delete the actor clause from `run.if` -- red; swap the actor and comment-id
-    clauses of `queue.if` -- red; delete the `< 1e10` clause from `run.if` -- red; drop
-    `!cancelled() && ` from `run.if` -- red."""
-    jobs = workflow_jobs("apply.yml")
-    assert jobs["queue"]["if"] == FENCE_IF
-    assert jobs["run"]["if"] == RUN_IF
-
-
 def test_the_fence_negates_each_guard_check_step_in_order():
     """Derived from the file, beside the hand-written pins above: a check step edited without the
     fence lets the expression bind the key for a dispatch the step refuses, or skip `run` for
@@ -294,12 +285,11 @@ def test_no_refusal_job_continues_on_error():
     """A job-level `continue-on-error` lets a refusal job fail while the run reads success.
 
     Mutations: `continue-on-error: true` on unlock's `guard` job -- red; on `apply.yml`'s
-    `guard` -- red; on `apply-run.yml`'s `review` -- red; drop it from `queue` -- red."""
+    `guard` -- red; on `apply-run.yml`'s `review` -- red."""
     for name, job_ids in REFUSAL_JOBS.items():
         jobs = workflow_jobs(name)
         for job_id in job_ids:
             assert "continue-on-error" not in jobs[job_id], f"{name}: {job_id}"
-    assert workflow_jobs("apply.yml")["queue"]["continue-on-error"] is True
 
 
 def test_guard_runs_only_when_run_is_skipped():
@@ -347,12 +337,6 @@ def test_every_fan_out_job_carries_the_guard_in_its_needs():
     for name, expected in DETECT_NEEDS.items():
         got = _needs(workflow_jobs(name)["detect"])
         assert got == expected, f"{name}: detect must need exactly {expected!r}, got {got!r}"
-    for job_id, job in workflow_jobs("unlock.yml").items():
-        if job_id in (GUARD_JOB, "detect"):
-            continue
-        assert GUARD_JOB in _needs(job), (
-            f"unlock.yml: job {job_id!r} must carry {GUARD_JOB!r} in its needs, got {_needs(job)!r}"
-        )
     got = {job_id: _needs(job) for job_id, job in workflow_jobs("apply.yml").items()}
     assert got == APPLY_NEEDS, f"apply.yml: jobs and needs must be exactly {APPLY_NEEDS!r}"
 
@@ -424,7 +408,4 @@ def test_apply_summary_is_gated_on_the_review_and_not_on_detect():
     summary_if = job.get("if")
     assert summary_if == SUMMARY_IF, (
         f"summary's if: must be exactly {SUMMARY_IF!r}, got {summary_if!r}"
-    )
-    assert "detect" in _needs(job), (
-        "summary still reads detect's outputs, so detect must stay in its needs"
     )

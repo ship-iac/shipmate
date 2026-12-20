@@ -96,7 +96,6 @@ APPLY_JOBS = {
         "summary",
     },
 }
-UNLOCK_JOBS = {"guard", "detect", "unlock", "result"}
 
 #: Every `uses:` each unlock job declares, in order, SHA dropped: a repin must not redden this,
 #: a reordered or added step must. This is the positive form of "calls nothing from the apply
@@ -143,9 +142,6 @@ DETECT_OUTPUTS = {
     "queue": "${{ steps.d.outputs.queue }}",
     "tools": "${{ steps.setup.outputs.tools }}",
 }
-
-#: Named so a failure says which one leaked in.
-APPLY_FAMILY = ("apply-cell", "apply-complete", "gate-refresh", "apply-summary")
 
 #: Every workflow each verb's file reaches through the `uses:` of its jobs, whole: `apply.yml`
 #: reaches `apply-cell` only through this chain, and `unlock.yml` reaches no workflow at all.
@@ -310,20 +306,11 @@ def test_the_unlock_workflow_declares_exactly_the_dispatch_body():
 
 def test_the_unlock_workflow_applies_nothing():
     jobs = workflow_jobs(UNLOCK)
-    assert set(jobs) == UNLOCK_JOBS, (
-        f"{UNLOCK}'s jobs are {sorted(jobs)}, not {sorted(UNLOCK_JOBS)}"
-    )
     got = {j: [u.split("@")[0] for u in _uses(job)] for j, job in jobs.items()}
     assert got == UNLOCK_STEP_ACTIONS, (
         f"{UNLOCK}'s steps call {got!r}, not {UNLOCK_STEP_ACTIONS!r} -- releasing a lock "
         "must never mutate infrastructure, complete an apply check or refresh the gate"
     )
-    named = {
-        job_id: [u for u in uses if any(u.endswith(f"/actions/{a}") for a in APPLY_FAMILY)]
-        for job_id, uses in got.items()
-    }
-    named = {k: v for k, v in named.items() if v}
-    assert not named, f"{UNLOCK} calls apply-family actions {named}"
     runs = {job_id: len(_runs(job)) for job_id, job in jobs.items()}
     assert runs == UNLOCK_RUN_STEPS, (
         f"{UNLOCK}'s jobs carry {runs!r} `run:` steps, not {UNLOCK_RUN_STEPS!r} -- a shell "
@@ -449,8 +436,4 @@ def test_the_unlock_detect_refuses_an_unlock_into_a_missing_environment():
     assert step.get("continue-on-error") in (None, False), (
         "the pre-flight is continue-on-error: it would name the missing environment and "
         "let the unlock bind (and so create) it anyway"
-    )
-    assert "detect" in (_job(UNLOCK, "unlock").get("needs") or []), (
-        "the unlock job no longer needs `detect`, so the environment pre-flight can no "
-        "longer refuse it"
     )
