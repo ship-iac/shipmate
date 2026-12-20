@@ -4005,7 +4005,7 @@ def test_an_alias_graph_costs_bounded_time_wherever_it_sits(monkeypatch, request
 
     Mutations: walk the whole document in `_workflow_doc` (a recursive leaf count before the
     return) -- `unused-key` takes about a minute; `str(value)` in place of `str(_scalar(value))`
-    at one site -- its row runs past the bound: `_engine_calls` (`job-uses`), `_pin_findings`
+    at one site -- its row runs past the bound: `_engine_calls` (`job-uses`), `_engine_pins`
     (`job-uses`, `step-uses`), `_unsafe_checkout_warnings` (`unsafe-checkout`); render each
     differing path's file value with `str()` beside the path in `_fence_findings` --
     `unused-key` and `job-if` run past it. Run them under `timeout 120`."""

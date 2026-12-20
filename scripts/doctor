@@ -1229,6 +1229,19 @@ def _engine_calls(doc, engine, callee):
     ]
 
 
+def _engine_pins(doc, engine):
+    """[(slug, ref)] of every call site in `doc` whose whole `uses:` pins the engine repository
+    `engine`, in call-site order. A third party's action is not shipmate's to report on."""
+    out = []
+    for site in _call_sites(doc):
+        m = _PIN.fullmatch(str(_scalar(site.get("uses"))))
+        if m is not None:
+            slug = f"{m.group('owner')}/{m.group('repo')}"
+            if re.fullmatch(_engine_slug(engine), slug):
+                out.append((slug, m.group("ref")))
+    return out
+
+
 def _pin_findings(doc, fname, ctx, seen):
     """Tag/branch-pin warnings for one workflow file, recording its SHA pins in
     `seen` ({(file, sha)}) for the freshness comparison. A pin is the whole `uses:` value
@@ -1240,14 +1253,7 @@ def _pin_findings(doc, fname, ctx, seen):
     none of that is true of, say, another org's shared lint action, which holds
     no deploy credentials and has its own release cadence."""
     out = []
-    engine = ctx["engine_repo"]
-    for site in _call_sites(doc):
-        m = _PIN.fullmatch(str(_scalar(site.get("uses"))))
-        if m is None:
-            continue
-        slug, ref = f"{m.group('owner')}/{m.group('repo')}", m.group("ref")
-        if not re.fullmatch(_engine_slug(engine), slug):
-            continue  # a third party's action is not shipmate's to report on
+    for slug, ref in _engine_pins(doc, ctx["engine_repo"]):
         if not _SHA40.fullmatch(ref):
             out.append(
                 (
@@ -1838,14 +1844,7 @@ def _fence_findings(doc, name, ctx):
     sha = ctx.get("engine_sha", "")
     if not sha:
         return [_fence_skipped(name, "the engine commit doctor runs from could not be determined")]
-    refs = sorted(
-        {
-            m["ref"].lower()
-            for site in _call_sites(doc)
-            if (m := _PIN.fullmatch(str(_scalar(site.get("uses")))))
-            and re.fullmatch(_engine_slug(ctx["engine_repo"]), f"{m['owner']}/{m['repo']}")
-        }
-    )
+    refs = sorted({ref.lower() for _, ref in _engine_pins(doc, ctx["engine_repo"])})
     if refs != [sha.lower()]:
         pinned = ", ".join(f"`{r[:40]}`" for r in refs) or "no commit"
         return [_fence_skipped(name, f"it pins the engine at {pinned}, not at `{sha[:7]}`")]
