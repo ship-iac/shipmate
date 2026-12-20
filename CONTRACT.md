@@ -773,9 +773,9 @@ A repository declares its environments, their regions and the credentials they
 name in `.github/shipmate-config.yml`, a YAML file read with PyYAML.
 The file is required, and so is `layout`: it is the only source of a cell's
 environment identity (the layout's variables), so a repository without one has
-nothing for its cells to run as. The two absences refuse at the same site,
-`scripts/env-config` (§Refusals) — a file absent from the default branch, and a
-file that parses but declares no `layout`.
+nothing for its cells to run as. Both absences refuse at detect (§Refusals): a
+file absent from the default branch, and a file that parses but declares no
+`layout`.
 
 The file holds six top-level settings and no others: `layout`,
 `identities`, `environments`, `max_parallel`, `command_hints`, `tools`. Any other top-level
@@ -784,13 +784,13 @@ it does not implement, so a repository moves its pin before it adds a key a newe
 release introduces.
 
 Reading it needs Python 3.12 and PyYAML, as §Runner prerequisites states.
-`scripts/env-config` checks both before the parse and refuses naming the
-contract clause, and the version found when the Python is older.
+Both are checked before the parse; the refusal names the contract clause, and
+the version found when the Python is older.
 
-**The engine reads the file from the repository's default branch, never from the
-branch under test.** `scripts/env-config` reads `.github/shipmate-config.yml` through
-the contents API with no ref, which GitHub answers from the default branch, and
-resolves each cell's environment identity and credential from what that returns.
+**The engine resolves identity and credentials from the file on the repository's
+default branch, never from the branch under test.** It reads
+`.github/shipmate-config.yml` for that through the contents API with no ref,
+which GitHub answers from the default branch.
 A pull request cannot change which role
 its own plan assumes, which region it authenticates against, or which workspace
 it plans; changing any of those takes a merge to the default branch. The read
@@ -1424,8 +1424,7 @@ so do `entry.yml`'s `plan`, `apply`, `auto` and `unlock` jobs;
 its `comment`, `release` and `post-merge` jobs do not, because no job in engine
 `comment-ops.yml`, `release.yml` or `post-merge.yml` requests it. This applies to a consumer that
 uses no cloud credentials whatsoever: without the grant the run fails at
-workflow-resolution time, the same failure mode `stage.yml` already
-documents for its `checks: read` requirement. The grant belongs on the calling
+workflow-resolution time. The grant belongs on the calling
 job and nowhere else — a job-level `permissions:` block replaces the
 workflow-level default rather than intersecting it, so a top-level block that
 omits `id-token` takes nothing away from a job that declares it.
@@ -2577,7 +2576,7 @@ verdict line is one of:
   read; see the run.`` When every cell has its record, the reply is the one
   a successful download gives.
 - ``🔴 failed: could not read the unlock queue; see the run.`` when `detect`
-  succeeded and its `queue` output is not a list of cells.
+  succeeded and its queue is not a list of cells.
 - ``🔴 failed: the unlock run failed before probing any cell; see the run.``
   when `detect` failed; no record is read.
 
@@ -2624,11 +2623,11 @@ boundary:
   `output` only with the check's own summary, read back first, so the plan a
   changed cell's check was created with stays on it (§Apply check lifecycle).
 - **The aggregate gate** (`shipmate / gate`) — read and written only by
-  `scripts/gate-status`, under an App token, called by `actions/summary` in
-  `plan.yml`'s `summary` job (the plan run's gate) and by `actions/gate-refresh`
-  in `apply-run.yml`'s `summary` job (an apply's refresh), `plan.yml`'s `retarget` job (the
-  publish hold of a base-change run) and `plan.yml`'s `gate-hold` job (a
-  hold, or the end of a publish hold). `scripts/gate-status` counts only the gate statuses the shipmate App's
+  `scripts/gate-status`, under an App token; its writers are `actions/summary`
+  in `plan.yml`'s `summary` job (the plan run's gate) and `actions/gate-refresh`
+  in three jobs: `apply-run.yml`'s `summary` (an apply's refresh), and
+  `plan.yml`'s `retarget` (the publish hold of a base-change run) and
+  `gate-hold` (a hold, or the end of a publish hold). `scripts/gate-status` counts only the gate statuses the shipmate App's
   bot user `<slug>[bot]` created, taking `<slug>` from the calling step's App
   token mint; `newest`, `refuse-newer`, `refresh`, `post`, `end` and
   `published` refuse an empty `SHIPMATE_APP_SLUG` before any API call, and read
@@ -2719,10 +2718,9 @@ boundary:
   lookup, since a consumer org's App bot login may differ from
   `shipmate[bot]`), posted new by `actions/summary` through
   `scripts/upsert-comment --new`, or, on a quiet no-change run, written over
-  the newest visible one through `--update-only` (§Plan comment). It then
-  minimizes
-  the App's other visible plan comments as outdated (GraphQL `minimizeComment`;
-  §Plan comment).
+  the newest visible one through `--update-only` (§Plan comment). The run then
+  minimizes the App's other visible plan comments as outdated (GraphQL
+  `minimizeComment`), except as §Plan comment says.
 - **The `shipmate doctor` report** — App-authored (its own marker +
   Bot-author lookup, same posture as the plan comment), posted new by
   `actions/comment-ops` through `scripts/upsert-comment --new`, which minimizes
@@ -2733,9 +2731,9 @@ boundary:
   `shipmate-engine` (§Apply result comment); it carries no marker, so nothing
   edits or minimizes it, and a failure-then-retry sequence stays visible across
   separate comments — an audit trail.
-- **The outcome reply** — posted by `actions/outcome-reply` in the `outcome`
-  job of `plan.yml` and `apply.yml`, both bound to `shipmate-engine`
-  (§Outcome reply).
+- **The outcome reply** — posted by the `outcome` job of `plan.yml` and
+  `apply.yml`, and by a post-merge run's `summary`, all bound to
+  `shipmate-engine` (§Outcome reply).
 - **The apply run check** — created by `actions/apply-run-check` in
   `apply-run.yml`'s `review` job and completed by it in `apply-run.yml`'s
   `summary` or `apply.yml`'s `outcome` job, all bound to `shipmate-engine`
