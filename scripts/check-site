@@ -188,7 +188,7 @@ class Page(html.parser.HTMLParser):
         self.links += [attrs[k] for k in ("href", "src") if attrs.get(k) is not None]
         if re.fullmatch(r"h[1-6]", tag) and attrs.get("id") is not None:
             self.levels[int(tag[1]) - 1] += 1
-        self.bare_anchors += tag == "a" and attrs.get("href") is None
+        self.bare_anchors += tag == "a" and not attrs.get("href")
         if tag == "pre":
             self._pre = []
         elif tag == "code" and self._pre is None:

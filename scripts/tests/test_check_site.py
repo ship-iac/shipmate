@@ -140,6 +140,12 @@ def test_a_rendered_fence_missing_a_line_fails(tmp_path):
             ["docs/guide.html: 1 <a> without href"],
         ),
         (
+            "docs/guide.html",
+            '<a href="#guide">the top</a>',
+            '<a href="">the top</a>',
+            ["docs/guide.html: 1 <a> without href"],
+        ),
+        (
             "index.html",
             '<code class="language-plaintext highlighter-rouge">${{',
             "<code>${{",
@@ -160,9 +166,9 @@ def test_a_rendered_fence_missing_a_line_fails(tmp_path):
     ],
 )
 def test_a_leaked_markup_fails(tmp_path, page, old, new, failures):
-    """Mutation: stop recording backticks outside code; count an `<a>` without `href` as fine;
-    accept any inline `<code>` class; accept a link to a `.md` file; drop the refusal of a link
-    outside the base URL -> red, one case each."""
+    """Mutation: stop recording backticks outside code; count an `<a>` with no or an empty
+    `href` as fine; accept any inline `<code>` class; accept a link to a `.md` file; drop the
+    refusal of a link outside the base URL -> red, one case each."""
     root = _copy(tmp_path)
     _edit(root / "_site" / page, old, new)
     assert _check(root) == failures
