@@ -1424,8 +1424,7 @@ so do `entry.yml`'s `plan`, `apply`, `auto` and `unlock` jobs;
 its `comment`, `release` and `post-merge` jobs do not, because no job in engine
 `comment-ops.yml`, `release.yml` or `post-merge.yml` requests it. This applies to a consumer that
 uses no cloud credentials whatsoever: without the grant the run fails at
-workflow-resolution time, the same failure mode `stage.yml` already
-documents for its `checks: read` requirement. The grant belongs on the calling
+workflow-resolution time. The grant belongs on the calling
 job and nowhere else — a job-level `permissions:` block replaces the
 workflow-level default rather than intersecting it, so a top-level block that
 omits `id-token` takes nothing away from a job that declares it.
