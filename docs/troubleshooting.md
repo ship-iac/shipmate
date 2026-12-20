@@ -2388,9 +2388,9 @@ bug report template
 Within a run, the steps that read the gate share one mint, so the first of them
 refuses, judges no gate status, and nothing greens the gate:
 
-- on a plan run, the publish hold step holds the gate ("re-plan this pull
+- on a plan run, the publish hold step holds the gate (`re-plan this pull
   request (comment shipmate plan or push): its plan run ended before writing a
-  final gate") and fails, and the later steps do not run;
+  final gate`) and fails, and the later steps do not run;
 - on an apply run, the gate refresh fails and leaves the gate as it was.
 
 ### `could not read the shipmate App's bot user <slug>[bot]: <cause>`

@@ -9,7 +9,7 @@ and every `docs/*.md`, parsed by markdown-it-py's CommonMark preset with tables.
 is history and is skipped. Claim A: no `html_block` token and no `html_inline` child token.
 Claim B: no line outside a `fence` or `code_block` token's line range starts, after blanks and
 any blockquote or list markers, with `<` and a letter, unless it opens a kramdown autolink
-(`http`, `https`, `ftp`, `ftps`, `mailto` or an email address).
+(a whole `http`, `https`, `ftp`, `ftps` or `mailto` URL, or an email address).
 """
 
 import re
@@ -23,7 +23,7 @@ _HTML = {"html_block", "html_inline"}
 _CODE = {"fence", "code_block"}
 _TAG_LINE = re.compile(
     r"(?:[ \t]*(?:>|[-*+][ \t]|\d+[.)][ \t]))*[ \t]*"
-    r"<(?!(?:https?|ftps?|mailto):|[^>\s@]+@[^>\s]+>)[A-Za-z]"
+    r"<(?!(?:https?|ftps?|mailto):[^<>\s]+>|[-.\w]+@[-\w]+(?:\.[-\w]+)*\.[A-Za-z]+>)[A-Za-z]"
 )
 _FIX_A = "write a placeholder in a code span; GitHub's renderer drops a bare `<name>`"
 _FIX_B = "move the line break before another word; kramdown reads a line starting `<name>` as HTML"
@@ -136,11 +136,24 @@ def test_line_starting_with_an_email_autolink():
 def test_line_starting_with_another_scheme_is_flagged():
     """Mutation: exclude every CommonMark autolink scheme, not only kramdown's; this reddens."""
     assert tag_lines("<env:prod> x\n") == [(1, "<env:prod> x")]
-    assert tag_lines("<env:dev eu> x\n") == [(1, "<env:dev eu> x")]
+
+
+def test_line_starting_with_a_partial_scheme_autolink_is_flagged():
+    """Mutation: let the scheme form end at its colon, not at a whole URL and `>`; this reddens."""
+    assert tag_lines("<https: example> x\n") == [(1, "<https: example> x")]
+    assert tag_lines("<https://<host>/x> y\n") == [(1, "<https://<host>/x> y")]
+
+
+def test_line_starting_with_a_non_email_at_sign_is_flagged():
+    """Mutation: write the email form as `[^>\\s@]+@[^>\\s]+>`; this reddens."""
+    text = "<ssh://git@github.com/org/repo.git> x\n"
+    assert tag_lines(text) == [(1, "<ssh://git@github.com/org/repo.git> x")]
+    assert tag_lines("<owner@<sha>> y\n") == [(1, "<owner@<sha>> y")]
+    assert tag_lines("<a@b> x\n") == [(1, "<a@b> x")]
 
 
 def test_dashes_before_a_placeholder_are_no_list_marker():
-    """Mutation: let a list marker match without the blank after it; this reddens."""
+    """Mutation: let a bullet list marker match without the blank after it; this reddens."""
     assert tag_lines("--<option> is the flag.\n") == []
 
 
@@ -161,3 +174,8 @@ def test_placeholder_lines_in_fences():
 def test_double_backtick_span_holds_a_placeholder():
     """Mutation: write the span with single backticks; this reddens."""
     assert html_sites("The ``a ` <n>`` text.\n") == []
+
+
+def test_digits_before_a_placeholder_are_no_list_marker():
+    """Mutation: let an ordered list marker match without the blank after it; this reddens."""
+    assert tag_lines("2.<env> is the target.\n") == []
