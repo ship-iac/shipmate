@@ -3197,7 +3197,7 @@ The result comment of a bare `shipmate apply` or an `auto` apply carries one of:
   below` for one holding a locked or waiting cell, or an overlap or attempted
   cell (`auto` only), and
   `` comment `shipmate apply`, which applies them in order `` for an environment
-  an `auto` run leaves for a bare apply. The run log's apply-all-detect notice lists these
+  an `auto` run leaves for a bare apply. The run log's apply-detect notice lists these
   environments as `skipped_after_targeted`.
 
 When nothing applied, the verdict reads `⚪ nothing applied, the pending

@@ -5119,11 +5119,11 @@ actionable warning cannot be lost on either path. In the order they render:
   apply would not pick it up even once the hold clears. A held environment that
   is not `targeted` names no command. When any environment is held, one line
   follows: `held: get an approving review, or resolve or dismiss a
-  requested-changes review. The run log's apply-all-detect notice names the
+  requested-changes review. The run log's apply-detect notice names the
   decision seen.` The held lines are deliberately cause-agnostic: two
   distinct decisions hold an environment (`REVIEW_REQUIRED` on a `review: true` env,
   or `CHANGES_REQUESTED`), and only the run's
-  own apply-all-detect notice carries which one, since the decision never
+  own apply-detect notice carries which one, since the decision never
   reaches this renderer.
 - **locked** — ``🔒 locked by #<n>: <cells>. Wait for #<n> to merge or close,
   then re-plan. If #<n> has already merged or closed, comment `shipmate
@@ -6067,7 +6067,7 @@ their own level, while environments ordered (transitively) after an environment
 not fully applying this run — held for review, left out as `targeted`, holding
 a waiting cell, or holding a cell another pull request locks — are skipped with a
 notice — their ordering precondition cannot be met in that run, exactly like a
-failed predecessor level. The apply-all-detect notice names them
+failed predecessor level. The apply-detect notice names them
 `skipped_after_targeted`, for every one of those causes.
 A cell that runs after a pending cell of a held, `targeted` or skipped environment,
 or after a cell another pull request locks, waits, as on the targeted form, and
@@ -6087,7 +6087,7 @@ base also changed, or whose apply check is a behind record (an overlap cell),
 and one holding a cell an earlier apply run attempted and did not apply (an
 attempted cell). Each skips the environments ordered after
 them, and a cell that runs after an overlap or attempted cell, or after a pending cell of an
-environment that is not `auto`, waits. The apply-all-detect notice counts the
+environment that is not `auto`, waits. The apply-detect notice counts the
 overlap cells as `overlap=<n>` and the attempted cells as `attempted=<n>`, and names every skipped environment
 `skipped_after_targeted`, as on the bare form.
 

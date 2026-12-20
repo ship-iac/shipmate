@@ -446,7 +446,7 @@ _HELD_PROD = (
     "⚪ prod: held, the review state does not permit applying; once it clears, comment "
     "`shipmate apply prod`\n"
     "held: get an approving review, or resolve or dismiss a requested-changes review. "
-    "The run log's apply-all-detect notice names the decision seen.\n\n"
+    "The run log's apply-detect notice names the decision seen.\n\n"
 )
 
 
@@ -475,7 +475,7 @@ def test_an_applied_run_with_one_held_environment_counts_it_pending():
         + _DEV_ROW
         + "⚪ prod: held, the review state does not permit applying\n"
         "held: get an approving review, or resolve or dismiss a requested-changes review. "
-        "The run log's apply-all-detect notice names the decision seen.\n\n" + HINT
+        "The run log's apply-detect notice names the decision seen.\n\n" + HINT
     )
 
 
@@ -568,7 +568,7 @@ def test_the_short_form_names_a_failed_run():
         f"### shipmate apply\n\n🔴 failed {AT}\n\n"
         "⚪ prod: held, the review state does not permit applying\n"
         "held: get an approving review, or resolve or dismiss a requested-changes review. "
-        "The run log's apply-all-detect notice names the decision seen.\n\n" + HINT
+        "The run log's apply-detect notice names the decision seen.\n\n" + HINT
     )
 
 
@@ -582,7 +582,7 @@ def test_the_short_form_of_an_all_held_run_says_nothing_applied():
         f"### shipmate apply\n\n⚪ nothing applied, environments are held for review {AT}\n\n"
         "⚪ prod: held, the review state does not permit applying\n"
         "held: get an approving review, or resolve or dismiss a requested-changes review. "
-        "The run log's apply-all-detect notice names the decision seen.\n\n" + HINT
+        "The run log's apply-detect notice names the decision seen.\n\n" + HINT
     )
 
 
@@ -627,7 +627,7 @@ def test_the_footer_lines_of_the_all_environments_form():
         ),
         (
             "held: get an approving review, or resolve or dismiss a requested-changes review. "
-            "The run log's apply-all-detect notice names the decision seen."
+            "The run log's apply-detect notice names the decision seen."
         ),
     ]
 
@@ -644,7 +644,7 @@ def test_the_footer_lines_escape_every_env_name():
         ),
         (
             "held: get an approving review, or resolve or dismiss a requested-changes review. "
-            "The run log's apply-all-detect notice names the decision seen."
+            "The run log's apply-detect notice names the decision seen."
         ),
     ]
 
@@ -1141,7 +1141,7 @@ def test_the_compact_footer_lines_group_every_disposition():
         ),
         (
             "held: get an approving review, or resolve or dismiss a requested-changes review. "
-            "The run log's apply-all-detect notice names the decision seen."
+            "The run log's apply-detect notice names the decision seen."
         ),
     ]
 
@@ -2224,7 +2224,7 @@ def _all_envs_body(row_env):
         "⚪ stg: skipped, ordered after an environment not fully applying this run\n"
         "⚪ prod: held, the review state does not permit applying\n"
         "held: get an approving review, or resolve or dismiss a requested-changes review. "
-        "The run log's apply-all-detect notice names the decision seen.\n\n" + HINT
+        "The run log's apply-detect notice names the decision seen.\n\n" + HINT
     )
 
 
@@ -2320,7 +2320,7 @@ def test_each_waiting_cell_names_the_remedy_its_blocker_needs():
         "⚪ ops: held, the review state does not permit applying; once it clears, comment "
         "`shipmate apply ops`\n"
         "held: get an approving review, or resolve or dismiss a requested-changes review. "
-        "The run log's apply-all-detect notice names the decision seen.\n"
+        "The run log's apply-detect notice names the decision seen.\n"
         "⚪ stacks/a / qa: waits on stacks/dns / dev, not applied yet; it is held until the pull "
         "request is approved\n"
         "⚪ stacks/b / qa: waits on stacks/net / stg, not applied yet; its environment waits on "
@@ -2396,7 +2396,7 @@ def test_the_compact_form_keeps_every_blocker_and_its_remedy():
         "⚪ held, the review state does not permit applying: dev",
         (
             "held: get an approving review, or resolve or dismiss a requested-changes review. "
-            "The run log's apply-all-detect notice names the decision seen."
+            "The run log's apply-detect notice names the decision seen."
         ),
         (
             "⚪ waiting on stacks/dns / dev (it is held until the pull request is approved): "
@@ -2739,7 +2739,7 @@ def test_a_cell_waiting_on_a_locked_cell_names_the_lock_remedy():
         "⚪ ops: held, the review state does not permit applying; once it clears, comment "
         "`shipmate apply ops`\n"
         "held: get an approving review, or resolve or dismiss a requested-changes review. "
-        "The run log's apply-all-detect notice names the decision seen.\n"
+        "The run log's apply-detect notice names the decision seen.\n"
         "🔒 locked by #12: stacks/dns / ops. Wait for #12 to merge or close, then re-plan. If #12 "
         "has already merged or closed, comment `shipmate unlock ops --evict` "
         "once #12's apply and auto runs have ended.\n"
@@ -3046,7 +3046,7 @@ _OVL = (
 )
 _HELD_REMEDY_LINE = (
     "held: get an approving review, or resolve or dismiss a requested-changes review. "
-    "The run log's apply-all-detect notice names the decision seen."
+    "The run log's apply-detect notice names the decision seen."
 )
 _LCK = (
     "🔒 locked by #7: stacks/app / lck. Wait for #7 to merge or close, then re-plan. If #7 has "

@@ -1159,7 +1159,7 @@ def bare_main(auto=False):
     # The title is what `apply-comment`'s held-env remedy and CONTRACT.md tell reviewers to
     # read; rename all three together.
     print(
-        f"::notice title=apply-all-detect::head={head} "
+        f"::notice title=apply-detect::head={head} "
         f"cells={len(cells)} pending={len(pending)} {lane_counts(stages)} "
         f"excluded_targeted={excluded} skipped_after_targeted={skipped} "
         f"review_held={held} waiting={len(waiting)} locked={len(locked)} overlap={len(overlap)} "
