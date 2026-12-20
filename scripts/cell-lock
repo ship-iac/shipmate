@@ -1212,11 +1212,7 @@ def _evict_cmd(repo, pr, run):
 
 
 def _marks_cmd(repo, pr, run):
-    cells = cell_names(os.environ.get("SHIPMATE_CELLS", ""))
-    if cells is None:
-        raise SystemExit(
-            "::error::SHIPMATE_CELLS must be a JSON list of {stack, environment} objects"
-        )
+    cells = _run_cells()
     held = foreign(read_locks(repo, {c["environment"] for c in cells}, run=run), cells, pr)
     holders = {h["holder"] for h in held} - {None}
     head_ref, default_branch = (
