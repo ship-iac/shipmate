@@ -276,7 +276,8 @@ def test_a_live_head_without_a_live_autoplan_is_planned_on_demand(tmp_path, runs
     token, after the replan's reads and nothing else. Mutations: count every listed run as
     unfinished in `_unfinished` (`if True:`) -- the cancelled and failure rows dispatch nothing;
     block whenever a run is listed, before judging it -- the same rows dispatch nothing; decide
-    on the gate (list `statuses` instead) -- the call list differs."""
+    on the gate (list `statuses` instead) -- the call list differs; drop the livehead step's
+    `GH_TOKEN` binding -- the stub refuses the read and nothing is dispatched, every row red."""
     stdout, stderr, calls, outputs = _run(tmp_path, runs=runs)
     assert (calls, outputs) == ([*REPLAN_READS, DISPATCH_POST], {"live": LIVE})
     assert _sent_body(tmp_path) == {
@@ -399,15 +400,6 @@ def test_a_retried_failed_decision_warns_on_its_last_line(tmp_path):
     failed = "command failed (1): gh api repos/acme/demo/pulls/42 | gh: HTTP 503"
     stdout, stderr, calls, outputs = _run(tmp_path, replan_stderr=notices + failed)
     assert (calls, outputs, stderr, stdout) == ([], {}, notices, f"{_warning(failed)[0]}\n")
-
-
-@bash_only
-def test_the_head_read_uses_the_main_token(tmp_path):
-    """`run_step` ignores `env:`, so this reads the parsed binding. Mutation: drop the livehead
-    step's `GH_TOKEN` binding -- the stub refuses the read and nothing is dispatched."""
-    stdout, _, calls, outputs = _run(tmp_path)
-    assert (calls[0], outputs) == (PULL_READ, {"live": LIVE})
-    assert stdout.splitlines() == [NOTICE]
 
 
 @bash_only
