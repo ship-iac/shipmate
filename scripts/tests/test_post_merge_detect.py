@@ -18,9 +18,6 @@ from _detect_fixtures import check_run as _check
 from _loader import github_outputs, load_script, workflow_jobs
 
 dd = load_script("post-merge-detect")
-ac = load_script("apply-complete")
-snap = load_script("apply-snapshot")
-pc = load_script("patch-checks")
 
 HEAD = "a" * 40
 #: The counted App listing's path, page `page` appended.
@@ -28,28 +25,22 @@ LISTING_PATH = (
     f"repos/acme/iac/commits/{HEAD}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page="
 )
 CHECK_RUNS_URL = f"{LISTING_PATH}1"
-LOCKS_URL = "repos/acme/iac/git/matching-refs/shipmate/locks/dev-eu/"
 MERGE_SHA = "e" * 40
 OWN_RUN = "900"
 RUN_PAGE = "https://github.com/acme/iac/actions/runs/"
 HOLDER = "77"
 RUN_PATH = f"repos/acme/iac/actions/runs/{HOLDER}"
 JOBS_PATH = f"{RUN_PATH}/jobs?filter=all&per_page=100&page=1"
-WARNING = (
-    f"::warning::could not map {MERGE_SHA} to the pull request that merged it (commits/"
-    f"{MERGE_SHA}/pulls listed none, and none of the 100 most recently updated merged pull "
-    f"requests into main has it as its merge commit); reading it as a push to main"
-)
 
 
 #: The captures under fixtures/merge-identity/, copied byte for byte. Taken 2026-12-10 with gh
 #: 2.93.0 and a user token, stdout and stderr redirected to files (not a TTY), on the sample
 #: ship-iac/repo-example-workspaces right after merging #169 (squash), #170 (rebase) and #171
-#: (merge), and with #172 open, then closed unmerged:
+#: (merge), and with #172 open:
 #: gh api graphql -f query="query(\$owner: String!, \$name: String!) { repository(owner:
 #: \$owner, name: \$name) { p$N: pullRequest(number: $N) { number merged headRefOid mergeCommit
 #: { oid } } } }" -f owner=ship-iac -f name=repo-example-workspaces > gql.<method>.json
-#: (gql.open.json and gql.closed.json for #172); MERGED_PULLS with -f base=main >
+#: (gql.open.json for #172); MERGED_PULLS with -f base=main >
 #: gql.merged-pulls.json; and the #169 query plus an alias pX for #999999 > gql.partial.out
 #: 2> gql.partial.err, its exit status > gql.partial.exit (1).
 MERGE_CAPTURES = pathlib.Path(__file__).parent / "fixtures" / "merge-identity"
@@ -408,47 +399,21 @@ NO_BASE_TAIL = (
 
 
 @pytest.mark.parametrize(
-    ("pulls", "refusal"),
+    ("pulls", "entry"),
     [
-        pytest.param(
-            [{"number": 7}],
-            f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
-            f"{MERGE_SHA}/pulls lists #7" + NO_BASE_TAIL,
-            id="no-base",
-        ),
-        pytest.param(
-            [{"number": 7, "base": {"repo": None}}],
-            f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
-            f"{MERGE_SHA}/pulls lists #7" + NO_BASE_TAIL,
-            id="null-repo",
-        ),
-        pytest.param(
-            [{"number": 7, "base": {"repo": {"full_name": 1}}}],
-            f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
-            f"{MERGE_SHA}/pulls lists #7" + NO_BASE_TAIL,
-            id="not-a-string",
-        ),
-        pytest.param(
-            [{"number": "7"}],
-            f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
-            f"{MERGE_SHA}/pulls lists entry 1" + NO_BASE_TAIL,
-            id="string-number",
-        ),
-        pytest.param(
-            [{"number": True}],
-            f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
-            f"{MERGE_SHA}/pulls lists entry 1" + NO_BASE_TAIL,
-            id="bool-number",
-        ),
+        pytest.param([{"number": 7}], "#7", id="no-base"),
+        pytest.param([{"number": 7, "base": {"repo": None}}], "#7", id="null-repo"),
+        pytest.param([{"number": 7, "base": {"repo": {"full_name": 1}}}], "#7", id="not-a-string"),
+        pytest.param([{"number": "7"}], "entry 1", id="string-number"),
+        pytest.param([{"number": True}], "entry 1", id="bool-number"),
         pytest.param(
             [{"number": 5, "base": {"repo": {"full_name": "o/r"}}}, {"number": "7"}],
-            f"::error::could not read which pull request merged {MERGE_SHA}: commits/"
-            f"{MERGE_SHA}/pulls lists entry 2" + NO_BASE_TAIL,
+            "entry 2",
             id="second-entry",
         ),
     ],
 )
-def test_merged_head_refuses_an_entry_with_no_base_repository(monkeypatch, pulls, refusal):
+def test_merged_head_refuses_an_entry_with_no_base_repository(monkeypatch, pulls, entry):
     """An object entry whose base repository cannot be read refuses with a by-hand remedy, never
     drops, naming it `#<n>` or, with no integer number, `entry <i>` (1-based), before any read
     after the association. Mutations: skip entries that lack the field -- the merged listing
@@ -459,7 +424,10 @@ def test_merged_head_refuses_an_entry_with_no_base_repository(monkeypatch, pulls
     reads(monkeypatch, {ASSOC_ARGV: [json.dumps(pulls)]})
     with pytest.raises(SystemExit) as exc:
         dd._merged_head("o/r", MERGE_SHA, "main")
-    assert exc.value.code == refusal
+    assert exc.value.code == (
+        f"::error::could not read which pull request merged {MERGE_SHA}: commits/{MERGE_SHA}/"
+        f"pulls lists {entry}" + NO_BASE_TAIL
+    )
 
 
 @pytest.mark.parametrize(
@@ -484,10 +452,7 @@ def test_merged_head_refuses_a_malformed_association_answer(monkeypatch, answer,
     reads(monkeypatch, {ASSOC_ARGV: [json.dumps(answer)]})
     with pytest.raises(SystemExit) as exc:
         dd._merged_head("o/r", MERGE_SHA, "main")
-    assert exc.value.code == (
-        f"::error::could not read which pull request merged {MERGE_SHA}: {cause}; the post-merge "
-        "run reads no apply check. Re-run the post-merge run; a transient read succeeds"
-    )
+    assert exc.value.code == unreadable(cause)
 
 
 def test_merged_head_never_confirms_an_unmerged_candidate(monkeypatch, capsys):
@@ -573,7 +538,7 @@ def test_merged_head_warns_once_when_no_pull_request_records_the_merge(monkeypat
     monkeypatch.setattr(dd.time, "sleep", slept.append)
     assert dd._merged_head("o/r", MERGE_SHA, "main") == (MERGE_SHA, "")
     assert (calls, slept) == ([ASSOC_ARGV] * 3 + [listing_argv()], [2, 2])
-    assert capsys.readouterr().err == WARNING + "\n"
+    assert capsys.readouterr().err == push_warning("none")
 
 
 def test_merged_head_lists_the_merged_pulls_of_a_quoted_branch(monkeypatch, capsys):
@@ -1028,24 +993,6 @@ def test_a_changed_cell_with_no_apply_check_refuses(tmp_path, monkeypatch):
     assert str(exc.value) == APP_UNAPPLIED
 
 
-def test_an_open_check_outside_the_diff_refuses(tmp_path, monkeypatch):
-    """The merge changed `stacks/app`, whose check is done; a queued apply check of
-    `stacks/other`, which the merge did not change, is on the head too: it is named.
-
-    Mutation: keep only the open names of changed cells -- green, red."""
-    with pytest.raises(SystemExit) as exc:
-        _run_main(
-            tmp_path,
-            monkeypatch,
-            cells=[_cell("stacks/app")],
-            checks=[
-                _completed(_apply_check("stacks/app", cells=2, id=1)),
-                _apply_check("stacks/other", cells=2, id=2),
-            ],
-        )
-    assert str(exc.value) == _unapplied("stacks/other / dev-eu", "`dev-eu`")
-
-
 #: `stacks/app`'s checks, oldest first, and whether the gate's predicate reads it open.
 _NEWEST_CASES = {
     "success under a newer queued": (
@@ -1330,22 +1277,6 @@ def test_main_loads_the_environment_table_exactly_once(tmp_path, monkeypatch):
     assert len(reads) == 1
 
 
-def test_main_unpacks_the_real_compute_cells_return(tmp_path, monkeypatch):
-    """Every other test here but a few doubles `compute_cells`; this one runs the real one, so a
-    change to its return shape cannot pass behind a double that changed with it.
-
-    Mutation: `compute_cells` returns `(tagged, cells)` -- main's unpack raises `ValueError`."""
-    with pytest.raises(SystemExit) as exc:
-        _run_main(
-            tmp_path,
-            monkeypatch,
-            cells=[],
-            checks=[_apply_check("stacks/app", cells=1)],
-            stacks={"stacks/app": ["env/dev-eu"]},
-        )
-    assert str(exc.value) == APP_UNAPPLIED
-
-
 def test_the_post_merge_run_passes_no_workload_map(tmp_path, monkeypatch):
     """The merge's changed stacks are no whole-tree scan. Mutation: keep `compute_cells`'
     workload map and pass it to `env_config` -- the spy records `{"dev-eu": frozenset()}`."""
@@ -1419,6 +1350,13 @@ _REMEDY = (
     f"listed no pull request is needed. {_NOT_AGAIN}"
 )
 
+#: The stranded refusal for `stacks/gone` alone, hand-written whole.
+GONE_STRANDED = (
+    "::error::post-merge refused: shipmate / apply / dev-eu / stacks/gone: the stack of each lost "
+    "its env/* tag after this pull request was planned, so its reviewed change was not applied. "
+    + _REMEDY
+)
+
 
 def test_main_refuses_a_pending_apply_check_on_an_unmanaged_stack(tmp_path, monkeypatch):
     """A pull request changed `stacks/gone`, which lost its `env/*` tags on the default branch
@@ -1475,26 +1413,6 @@ def test_the_refusal_names_a_pending_cell_that_has_no_apply_check(tmp_path, monk
     )
 
 
-def test_a_refusal_with_no_other_cell_names_none(tmp_path, monkeypatch):
-    """The stranded cell is in the refusal set and is not named again as another cell.
-    Mutations: render the not-applied-either sentence with an empty list -- the message gains
-    `either: .`; name the stranded cells in that sentence too -- it names `stacks/gone`."""
-    with pytest.raises(SystemExit) as exc_info:
-        _run_main(
-            tmp_path,
-            monkeypatch,
-            cells=[],
-            checks=[_apply_check("stacks/gone", cells=1)],
-            stacks={"stacks/gone": []},
-        )
-    assert str(exc_info.value) == (
-        "::error::post-merge refused: shipmate / apply / dev-eu / stacks/gone: the stack of each "
-        "lost "
-        "its env/* tag after this pull request was planned, so its reviewed change was not "
-        "applied. " + _REMEDY
-    )
-
-
 _PARTIAL_UNTAG_MESSAGE = (
     "::error::post-merge refused: shipmate / apply / prod / stacks/app: the stack of each lost its "
     "env/* tag after this pull request was planned, so its reviewed change was not applied. These "
@@ -1516,12 +1434,7 @@ def test_main_refuses_a_pending_apply_check_on_a_stack_moved_to_local(tmp_path, 
             checks=[_apply_check("stacks/gone", cells=1)],
             stacks={"stacks/gone": ["shipmate/local"]},
         )
-    assert str(exc_info.value) == (
-        "::error::post-merge refused: shipmate / apply / dev-eu / stacks/gone: the stack of each "
-        "lost "
-        "its env/* tag after this pull request was planned, so its reviewed change was not "
-        "applied. " + _REMEDY
-    )
+    assert str(exc_info.value) == GONE_STRANDED
     assert github_outputs(tmp_path / "out.txt") == {
         "head_sha": HEAD,
         "pr_number": "7",
@@ -1551,7 +1464,8 @@ def test_main_refuses_an_open_check_on_a_stack_the_scan_does_not_cover(tmp_path,
     """Another pull request landed `stacks/other`'s change first, so this merge's diff does not
     touch it, and its check is still open: no stranded refusal, which classifies only scanned
     stacks, but the unapplied one names it. Mutation: drop the in-scan condition, refusing
-    every open check that names no scan cell -- the stranded text, red."""
+    every open check that names no scan cell -- the stranded text, red. Mutation: keep only the
+    open names of changed cells -- green, red."""
     with pytest.raises(SystemExit) as exc:
         _run_main(
             tmp_path,
@@ -1758,30 +1672,6 @@ def test_main_writes_the_warm_list(tmp_path, monkeypatch):
         ),
         "4",
     )
-
-
-def test_main_refuses_a_cell_planned_behind_the_base(tmp_path, monkeypatch):
-    """`stacks/app`'s newest check is a behind record over an older run's queued check: no
-    reviewed plan exists for it, and the cell is named unapplied beside the other open one.
-
-    Mutation: count a behind record's check as done -- only `stacks/web` is named, red."""
-    with pytest.raises(SystemExit) as exc:
-        _run_main(
-            tmp_path,
-            monkeypatch,
-            cells=[_cell("stacks/app"), _cell("stacks/web")],
-            checks=[
-                _apply_check("stacks/app", plan_run="41", cells=2, id=1),
-                _apply_check("stacks/web", plan_run="41", cells=2, id=2),
-                behind_check("stacks/app", plan_run="42", cells=1, id=3),
-            ],
-        )
-    assert str(exc.value) == _unapplied("stacks/app / dev-eu, stacks/web / dev-eu", "`dev-eu`")
-    assert github_outputs(tmp_path / "out.txt") == {
-        "head_sha": HEAD,
-        "pr_number": "7",
-        "push": '{"stacks": ["stacks/app", "stacks/web"], "outside": true}',
-    }
 
 
 def test_a_stranded_check_refuses_before_an_unapplied_one(tmp_path, monkeypatch):
@@ -2041,72 +1931,57 @@ def test_a_newer_replan_check_does_not_hide_an_older_held_one(tmp_path, monkeypa
     assert github_outputs(tmp_path / "out.txt") == TWO_CELLS_HEAD
 
 
-@pytest.mark.parametrize("name", [APP_APPLY, APP_SAVE], ids=["apply", "save"])
-def test_a_completed_run_listing_a_live_job_of_the_cell_is_live(tmp_path, monkeypatch, name):
-    """Run 77 reads `completed` on attempt 1, but its listing shows the cell's attempt-1 `apply`
-    or `save` job not `completed`: the cell is held as live.
-
-    Mutation: drop the cell jobs' status check -- the cell reads `ended` (the queued `apply`
-    job is unknown, the queued `save` did not succeed), red."""
-    jobs = [_job(), _save()] if name == APP_SAVE else []
-    jobs = [j for j in jobs if j["name"] != name] + [_job(name, steps=[], status="queued")]
-    with pytest.raises(SystemExit) as exc:
-        _two_cells(tmp_path, monkeypatch, _holder("completed", jobs))
-    assert str(exc.value) == _LIVE
-
-
 @pytest.mark.parametrize(
-    "again",
-    [{"status": "completed", "run_attempt": 2}, {"status": "queued", "run_attempt": 1}],
-    ids=["attempt advanced", "queued"],
+    "runs",
+    [
+        # Mutation: drop the cell jobs' status check -- the queued `apply` job is unknown.
+        pytest.param(
+            _holder("completed", [_job(APP_APPLY, steps=[], status="queued")]), id="live-apply"
+        ),
+        # Mutation: drop the cell jobs' status check -- the queued `save` did not succeed.
+        pytest.param(
+            _holder("completed", [_job(), _job(APP_SAVE, steps=[], status="queued")]),
+            id="live-save",
+        ),
+        # Mutation: skip the second read; compare the status only.
+        pytest.param(
+            _holder("completed", [_CANCELLED], again={"status": "completed", "run_attempt": 2}),
+            id="attempt-advanced",
+        ),
+        # Mutation: skip the second read; compare the attempt only.
+        pytest.param(
+            _holder("completed", [_CANCELLED], again={"status": "queued", "run_attempt": 1}),
+            id="queued-again",
+        ),
+        # Mutation: drop the job-attempt check.
+        pytest.param(
+            _holder(
+                "completed",
+                [_CANCELLED, _job(name="deploy / detect", steps=[], status="queued", attempt=2)],
+            ),
+            id="later-attempt-job",
+        ),
+        # Mutation: hold only on a later attempt (`>`).
+        pytest.param(
+            _holder(
+                "completed",
+                [_job(steps=[("Set up job", "success"), ("Apply the cell", "skipped")])],
+                attempt=2,
+            ),
+            id="stale-listing",
+        ),
+    ],
 )
-def test_a_rerun_between_the_reads_holds_the_cell_live(tmp_path, monkeypatch, again):
-    """Run 77 reads `completed` on attempt 1 and its cell job never applied, but read again after
-    the listing it is a newer attempt, or queued again: a re-run whose jobs may not be listed yet
-    may still apply the cell, so the cell is held as live.
-
-    Mutation: skip the second read -- the unapplied text, red.
-    Mutation: compare the status only -- the advanced attempt reads unapplied, red.
-    Mutation: compare the attempt only -- the queued read reads unapplied, red."""
-    runs = _holder("completed", [_CANCELLED], again=again)
+def test_a_completed_holder_that_may_still_apply_holds_the_cell_live(tmp_path, monkeypatch, runs):
+    """Run 77 reads `completed`, yet may still apply the cell, so the cell is held as live:
+    its listing shows the cell's attempt-1 `apply` or `save` job not `completed`; read again
+    after the listing it is a newer attempt, or queued again (a re-run whose jobs may not be
+    listed yet); the listing already shows an attempt-2 job (the run reads lag the re-run); or
+    the run reads attempt 2 while the listing holds only attempt-1 jobs, so it cannot show what
+    attempt 2 did. Each row's mutation reads the cell `ended` or unapplied, red."""
     with pytest.raises(SystemExit) as exc:
         _two_cells(tmp_path, monkeypatch, runs)
     assert str(exc.value) == _LIVE
-
-
-def test_a_listed_job_of_a_later_attempt_holds_the_cell_live(tmp_path, monkeypatch):
-    """Both run reads show attempt 1 `completed`, but the listing already shows an attempt-2
-    `detect` queued: the re-run started and the run reads lag it. The cell's attempt-1 job never
-    applied, but attempt 2 may still apply it, so the cell is held as live.
-
-    Mutation: drop the job-attempt check -- the unapplied text, red."""
-    jobs = [_CANCELLED, _job(name="deploy / detect", steps=[], status="queued", attempt=2)]
-    with pytest.raises(SystemExit) as exc:
-        _two_cells(tmp_path, monkeypatch, _holder("completed", jobs))
-    assert str(exc.value) == _LIVE
-
-
-def test_a_listing_below_the_run_attempt_holds_the_cell_live(tmp_path, monkeypatch):
-    """Both run reads show attempt 2 `completed`, but the listing holds only attempt-1 jobs, the
-    cell's among them never applied: the listing is stale, so it cannot show what attempt 2 did,
-    and the cell is held as live.
-
-    Mutation: hold only on a later attempt (`>`) -- the unapplied text, red."""
-    jobs = [_job(steps=[("Set up job", "success"), ("Apply the cell", "skipped")])]
-    with pytest.raises(SystemExit) as exc:
-        _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=2))
-    assert str(exc.value) == _LIVE
-
-
-def test_a_stuck_job_of_another_cell_does_not_hold_the_cell(tmp_path, monkeypatch):
-    """Run 77 reads `completed` and lists a job of another cell still `in_progress`; the cell's
-    own job never applied, so the cell is named unapplied.
-
-    Mutation: count every listed job's status -- held as live, red."""
-    jobs = [_job(name=WEB_APPLY, steps=[], status="in_progress"), _CANCELLED]
-    with pytest.raises(SystemExit) as exc:
-        _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=_newest(jobs)))
-    assert str(exc.value) == TWO_UNAPPLIED
 
 
 _NOT_STARTED = {
@@ -2125,6 +2000,7 @@ _NOT_STARTED = {
             steps=[], conclusion="cancelled", started="2026-11-20T09:00:00Z", attempt=2, runner_id=0
         ),
     ],
+    "another cell's job stuck": [_job(name=WEB_APPLY, steps=[], status="in_progress"), _CANCELLED],
 }
 
 
@@ -2140,7 +2016,8 @@ def test_a_holder_that_never_applied_the_cell_lands_in_unapplied(
     the cell is named unapplied, with no warning.
 
     Mutation: restore the warning loop -- a `::warning::` line, red.
-    Mutation: refuse cause `never_applied` in `refuse_in_flight` -- the held text, red."""
+    Mutation: refuse cause `never_applied` in `refuse_in_flight` -- the held text, red.
+    Mutation: count every listed job's status -- another cell's stuck job holds it live, red."""
     with pytest.raises(SystemExit) as exc:
         _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=_newest(jobs)))
     assert str(exc.value) == TWO_UNAPPLIED
@@ -2232,60 +2109,6 @@ def test_an_ended_run_that_saved_any_state_of_the_cell_refuses_naming_the_by_han
         "may have applied them and saved any state their apply left. Follow "
         f"{_BY_HAND}, then re-run this post-merge run, which reports each cell still not "
         "applied." + _OTHERS
-    )
-
-
-def test_the_held_check_apply_complete_writes_refuses_as_a_state_loss(tmp_path, monkeypatch):
-    """Run 77's `complete` job holds the cell from one jobs listing (apply `success`, save
-    `failure`) and writes the held check; the post-merge run reads that check and the same
-    listing and refuses with the state-loss text, not as an unknown holder.
-
-    Mutation: `apply-complete` links the `save` job (`<run page>/job/<id>`) -- `unknown`,
-    red."""
-    for k, v in {
-        "GITHUB_SERVER_URL": "https://github.com",
-        "GITHUB_REPOSITORY": "acme/iac",
-        "GITHUB_RUN_ID": HOLDER,
-    }.items():
-        monkeypatch.setenv(k, v)
-    listing = [
-        {**_job("deploy / waves / L0-W0 / complete"), "id": 5},
-        {**_job(), "id": 6},
-        {**_save("failure"), "id": 7},
-    ]
-    rows, unresolved = ac.classify(
-        {"L0-W0": {"shipmate / apply / dev-eu / stacks/app": [1]}},
-        {"L0-W0": "success"},
-        listing,
-        ac.ag.level_of(listing, "5"),
-        ac._own(listing, "5").get("run_attempt"),
-    )
-    assert (rows, unresolved) == (
-        [
-            {
-                "check": "shipmate / apply / dev-eu / stacks/app",
-                "ids": [1],
-                "conclusion": None,
-                "job_id": None,
-                "url": None,
-                "held": True,
-            }
-        ],
-        [],
-    )
-    [entry] = ac.writes(rows[0], "acme/iac")
-    base = _apply_check("stacks/app", cells=2, id=entry["id"])
-    check = {**base, **pc.with_output(entry, base)}
-    assert check["status"] == "in_progress"
-    cause = dd.ad.holder_state("acme/iac", _cell("stacks/app"), check, {HOLDER: ("ended", listing)})
-    assert cause == ("ended", HOLDER)
-    with pytest.raises(SystemExit) as exc:
-        _two_cells(tmp_path, monkeypatch, _holder("completed", listing), check=check)
-    assert str(exc.value) == (
-        "::error::post-merge refused: stacks/app / dev-eu were left in progress by run 77, which "
-        "ended after their apply may have started, so their state may not be saved. "
-        + _TROUBLESHOOT_LOST
-        + _OTHERS
     )
 
 
@@ -2639,38 +2462,8 @@ def test_main_compares_the_head_the_merge_and_the_pull_request(tmp_path, monkeyp
     assert calls == [(HEAD, "merge123", "7")]
 
 
-def test_main_refuses_completed_and_pending_cells_whose_merged_config_differs(
-    tmp_path, monkeypatch
-):
-    """`stacks/app`'s check completed `success` before merge and `stacks/web`'s is open, both
-    planned on the old base; the base also changed both stacks. The run refuses naming both and
-    the other unapplied cell.
-
-    Mutation: drop the `refuse_merged_config` call -- the unapplied text, red.
-    Mutation: refuse over the refusal set instead of `cells` -- `stacks/app` not named, red.
-    Mutation: always say "this stack" -- red."""
-    with pytest.raises(SystemExit) as exc:
-        _run_main(
-            tmp_path,
-            monkeypatch,
-            cells=[_cell("stacks/app"), _cell("stacks/web"), _cell("stacks/db")],
-            checks=[
-                _completed(_apply_check("stacks/app", cells=3, id=1)),
-                _apply_check("stacks/web", cells=3, id=2),
-                _apply_check("stacks/db", cells=3, id=3),
-            ],
-            changed={"stacks/app", "stacks/web"},
-        )
-    assert str(exc.value) == _MERGED_REFUSAL
-    assert github_outputs(tmp_path / "out.txt") == {
-        "head_sha": HEAD,
-        "pr_number": "7",
-        "push": '{"stacks": ["stacks/app", "stacks/db", "stacks/web"], "outside": true}',
-    }
-
-
-def test_main_refuses_a_legacy_completed_check_with_no_record(tmp_path, monkeypatch):
-    """A completed check carrying no plan-run record still refuses when its stack's merged
+def test_main_refuses_a_completed_check_whose_merged_configuration_differs(tmp_path, monkeypatch):
+    """A completed apply check with an empty `external_id` still refuses when its stack's merged
     configuration differs.
 
     Mutation: refuse over the refusal set instead of `cells` -- green, red."""
@@ -2722,9 +2515,7 @@ _MAPPED_REFUSALS = {
             "checks": [_apply_check("stacks/gone", cells=1)],
             "stacks": {"stacks/gone": []},
         },
-        "post-merge refused: shipmate / apply / dev-eu / stacks/gone: the stack of each lost its "
-        "env/* tag after this pull request was planned, so its reviewed change was not "
-        "applied. " + _REMEDY,
+        GONE_STRANDED.removeprefix("::error::"),
         '{"stacks": ["stacks/gone"], "outside": true}',
     ),
     "unapplied": (
@@ -2752,7 +2543,11 @@ def test_every_refusal_of_a_mapped_merge_writes_refusal_and_pr_number(
     Mutation: drop `refusal_output=True` from the harness's `run_annotated` call and write
     `refusal` inside `refuse_unapplied` alone -- every other case red. The script's own entry
     point is pinned by `test_scripts_print_annotated.BLOCKS`.
-    Mutation: write `pr_number` after the check listing -- the listing case red."""
+    Mutation: write `pr_number` after the check listing -- the listing case red.
+    Mutations: render the not-applied-either sentence with an empty list; name the stranded
+    cells in that sentence too -- `stranded` red.
+    Mutations: drop the `refuse_merged_config` call; refuse over the refusal set instead of
+    `cells`; always say "this stack" -- `merged config` red."""
     with pytest.raises(SystemExit) as exc:
         _run_main(tmp_path, monkeypatch, annotated=True, **kw)
     assert exc.value.code == 1

@@ -85,7 +85,9 @@ def test_the_summary_writes_no_gate():
 
     Mutations: restore the `gate-refresh` step; restore the `shipmate-gate-` concurrency group;
     drop `!cancelled()` from the reply `if:`; drop its `pr_number != ''` clause; `success()` in
-    place of `needs.detect.result == 'failure'`; add `&& github.run_attempt == 1`."""
+    place of `needs.detect.result == 'failure'`; add `&& github.run_attempt == 1`; the release
+    step's `if:` to `success()` (a refused merge keeps every lock, the applied cells' included);
+    swap the two steps."""
     assert workflow_jobs("post-merge.yml")["summary"] == EXPECTED_SUMMARY
 
 

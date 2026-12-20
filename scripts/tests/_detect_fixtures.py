@@ -7,6 +7,7 @@ from typing import Any
 
 import _shipmate
 import pytest
+from _loader import jobs_text
 
 HEAD = "0" * 40
 APP_ID = "999"
@@ -391,11 +392,11 @@ def stub_read_table(monkeypatch, configs, base=None, order=None, targeted=(), re
     """Stub `read_table` on every `env-config` instance in `configs`, carrying `order`
     as each entry's `needs` and `targeted` as each named entry's `apply_mode: targeted`.
 
-    Shared by the two ordering detects so neither can drift back to stubbing an ordering
-    reader in `waves`: a double there answers whatever the test asked for even when the caller
-    has stopped passing the mapping at all. One entry is appended to `reads` per call, which is
-    how the one-parse-per-operation count is taken -- and the count needs every instance,
-    because `_load` re-executes a module per caller, so a stub on one `env-config` object
+    Shared by every detect that reads the ordering, so none can drift back to stubbing an
+    ordering reader in `waves`: a double there answers whatever the test asked for even when the
+    caller has stopped passing the mapping at all. One entry is appended to `reads` per call,
+    which is how the one-parse-per-operation count is taken -- and the count needs every
+    instance, because `_load` re-executes a module per caller, so a stub on one `env-config` object
     cannot see a read through another.
     """
     cfg = dict(base or MINIMAL_TABLE)
@@ -478,9 +479,7 @@ def deferred_jobs():
     deferred to an earlier plan of its head, every job at run attempt 1. Hand-built from a
     captured jobs listing before any run had a `defer` job; replace it with a raw capture once
     the live check records one."""
-    return (pathlib.Path(__file__).parent / "fixtures" / "jobs-deferred.json").read_text(
-        encoding="utf-8"
-    )
+    return jobs_text("deferred")
 
 
 def deferred_in_progress_jobs():
@@ -488,9 +487,7 @@ def deferred_in_progress_jobs():
     `jobs-deferred.json` with one `shipmate / plan / defer-auto` job added after `shipmate / plan /
     defer`, `in_progress` with no conclusion, at the same run attempt: the listing of a deferred
     ready-for-review run still dispatching. Build its run object with `status: in_progress`."""
-    return (
-        pathlib.Path(__file__).parent / "fixtures" / "jobs-deferred-in-progress.json"
-    ).read_text(encoding="utf-8")
+    return jobs_text("deferred-in-progress")
 
 
 def deferred_auto_failed_jobs():
@@ -498,9 +495,7 @@ def deferred_auto_failed_jobs():
     `jobs-deferred.json` with one `shipmate / plan / defer-auto` job added after `shipmate / plan /
     defer`, `completed`/`failure`, at the same run attempt. Its job-level `continue-on-error` leaves
     the run `completed`/`success`, so build the run object that way."""
-    return (
-        pathlib.Path(__file__).parent / "fixtures" / "jobs-deferred-auto-failed.json"
-    ).read_text(encoding="utf-8")
+    return jobs_text("deferred-auto-failed")
 
 
 def plan_jobs(run_id, detect="success", attempt=1, names=None, total=None):

@@ -3,13 +3,7 @@
 Each repo-example-stacks `fixtures/jobs-router-<kind>-<run id>.json` holds the bytes of `gh api
 'repos/ship-iac/repo-example-stacks/actions/runs/<run id>/jobs?per_page=100&filter=all'`
 saved to a file (not a TTY) on 2026-12-07, engine commit 060954d2, the sample's one-job
-`shipmate.yml` calling `entry.yml`. `deploy-waiting` was read while run 47726650756 waited in
-its concurrency group. The deploy captures:
-
-- `deploy-empty`: the switch pull request's merge, no cells;
-- `deploy-merge`: a merge whose cells were applied before the merge;
-- `deploy-second`: the second of two back-to-back merges, ended;
-- `deploy-waiting`: the same run while pending in `deploy-main`.
+`shipmate.yml` calling `entry.yml`.
 
 `rerun-failed-attempt2` is instead `.../runs/47722290560/attempts/2/jobs?per_page=100`, saved the
 same way on 2026-12-07 after a re-run of that run's failed jobs.
@@ -28,29 +22,26 @@ repos/ship-iac/repo-example-stacks/actions/runs/<run id>/jobs`, unfiltered, engi
 """
 
 import json
-import pathlib
 
 import pytest
-from _loader import load_script
+from _loader import FIXTURES, jobs_text, load_script
 
 ag = load_script("apply-gate")
 aq = load_script("apply-queue")
 gs = load_script("gate-status")
 
-_FIXTURES = pathlib.Path(__file__).parent / "fixtures"
-_CAPTURES = sorted(p.name for p in _FIXTURES.glob("jobs-router-*.json"))
+_CAPTURES = sorted(p.name for p in FIXTURES.glob("jobs-router-*.json"))
 
 
 def _jobs(kind):
     """The jobs of `fixtures/jobs-router-<kind>.json`."""
-    text = (_FIXTURES / f"jobs-router-{kind}.json").read_text(encoding="utf-8")
-    return json.loads(text)["jobs"]
+    return json.loads(jobs_text(f"router-{kind}"))["jobs"]
 
 
 def test_every_capture_is_read():
-    """Twenty-five captures: twenty-three from repo-example-stacks and two from
+    """Twenty-one captures: nineteen from repo-example-stacks and two from
     repo-example-workspaces. Mutation: move `jobs-router-release-47722005990.json` away -- red."""
-    assert len(_CAPTURES) == 25
+    assert len(_CAPTURES) == 21
 
 
 @pytest.mark.parametrize("name", _CAPTURES)

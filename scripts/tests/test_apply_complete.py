@@ -1742,5 +1742,6 @@ def test_a_stages_complete_job_writes_its_own_stage_from_its_cells_result():
     `wave-results` keyed `L0-W0`; drop `phase`; `continue-on-error: true` on the job; prefix
     `by-wave` with `inputs.by_wave ||`; drop `needs.entry.outputs.by_wave ||` from it; drop
     `repair`; key `repair` on `needs.cell.result == 'success'`; compare `unwritten` `!= ''`; drop
-    the `unwritten` arm from `if:`; compare it there `!= ''`."""
+    the `unwritten` arm from `if:`; compare it there `!= ''`; drop `checks: read` from
+    `permissions`."""
     assert workflow_jobs("stage.yml")["complete"] == STAGE_COMPLETE

@@ -136,15 +136,12 @@ def test_the_sweep_call_states_sweep_and_its_query():
 
 
 def test_only_the_issues_job_holds_the_app_key():
-    """Mutations: reference the key from the `drift` job, which runs repository content; move
-    `issues` off `shipmate-engine`; give `detect` an `environment:` of its own."""
+    """Mutation: reference the key from the `drift` job, which runs repository content."""
     jobs = workflow_jobs(WF)
     holders = [
         job_id for job_id, job in jobs.items() if "SHIPMATE_APP_PRIVATE_KEY" in yaml.safe_dump(job)
     ]
     assert holders == ["issues"]
-    assert jobs["issues"]["environment"] == ENGINE_ENVIRONMENT
-    assert "environment" not in jobs["detect"]
 
 
 def test_every_job_declares_its_own_permissions():
@@ -165,7 +162,7 @@ def test_every_job_binds_the_environment_it_should_and_no_other():
     CLAUDE.md forbids outright.
 
     Mutations: `drift` bound to `shipmate-engine`; `drift`'s expression replaced by a literal
-    `dev-eu`; `detect` given an `environment:`.
+    `dev-eu`; `detect` given an `environment:`; `issues` moved off `shipmate-engine`.
     """
     parsed = {j: v.get("environment") for j, v in workflow_jobs(WF).items()}
     assert parsed == {"detect": None, "drift": _CELL_ENV, "issues": ENGINE_ENVIRONMENT}

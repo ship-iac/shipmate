@@ -40,6 +40,7 @@ from _detect_fixtures import (
     run_graph_capture,
     stub_base_changed,
     stub_read_locks,
+    stub_read_table,
     wave_cells,
 )
 from _detect_fixtures import check_run as _check
@@ -47,10 +48,6 @@ from _loader import detect_report, github_outputs, load_script
 from _shipmate import run_annotated
 
 ad = load_script("apply-detect")
-
-#: What a detect reads when a test names no table. `layout` is required, and `folder`
-#: derives no identity variables, so a row carries only the stamp and the tier.
-_MINIMAL_TABLE = {"layout": "folder"}
 
 
 def test_workset_is_the_graph_paths_whose_apply_check_is_present():
@@ -65,33 +62,6 @@ def test_workset_is_the_graph_paths_whose_apply_check_is_present():
     }
     graph_paths = ["stacks/app", "stacks/dns", "stacks/platform"]
     assert ad.paths_with_checks("dev-eu", graph_paths, names) == ["stacks/app", "stacks/dns"]
-
-
-def test_workset_forward_constructs_the_name_and_never_parses_it():
-    """Both paths must resolve. `components/app` contains the '/' that makes a split-on-'/'
-    parse wrong, and `a / b` holds the ' / ' separator itself. Construction from the path binds
-    each cell to its own check, so neither path can be misresolved."""
-    graph_paths = ["components/app", "a / b", "stacks/unplanned"]
-    names = {"shipmate / apply / dev-eu / components/app", "shipmate / apply / dev-eu / a / b"}
-    assert ad.paths_with_checks("dev-eu", graph_paths, names) == ["components/app", "a / b"]
-
-
-def test_cells_take_the_workload_from_the_tags():
-    """Never from the check name: the name carries no workload, and a cell that invented one
-    from its path would assume the wrong environment role."""
-    cells = ad.cells_for_env(
-        "dev-eu",
-        ["stacks/app", "stacks/dns"],
-        {"stacks/app": ["env/dev-eu", "workload/net-edge"], "stacks/dns": ["env/dev-eu"]},
-    )
-    assert cells == [
-        {
-            "stack": "stacks/app",
-            "environment": "dev-eu",
-            "workload": "net-edge",
-        },
-        {"stack": "stacks/dns", "environment": "dev-eu", "workload": ""},
-    ]
 
 
 def test_cells_raise_on_a_stack_missing_from_the_map():
@@ -269,21 +239,8 @@ def _apply_env(monkeypatch, tmp_path, table=None, reads=None, **overrides):
     env.update(overrides)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    _stub_read_table(monkeypatch, table, reads)
+    stub_read_table(monkeypatch, [ad.bm.ec], base=table, reads=reads)
     return out
-
-
-def _stub_read_table(monkeypatch, table, reads):
-    """Every detect reads the environment table from the default branch before it stamps; the
-    real read shells out to gh, git and terramate, none of which CI has. One entry is appended
-    to `reads` per call, which is how the one-parse-per-operation count is taken."""
-
-    def read_table():
-        if reads is not None:
-            reads.append(1)
-        return dict(table or _MINIMAL_TABLE)
-
-    monkeypatch.setattr(ad.bm.ec, "read_table", read_table)
 
 
 def _stub_apply(
@@ -362,16 +319,6 @@ def test_main_routes_an_empty_env_to_the_bare_form_and_never_to_the_review_refus
     with contextlib.suppress(_Stop):
         ad.main()
     assert calls == expected
-
-
-def test_workset_never_resolves_a_slug_back_to_a_stack():
-    """`a/b` and `a-b` slug identically, and only `a-b` carries an apply check, so only `a-b`
-    is in the workset. A pull request adding `a-b` beside an unchanged `a/b` never shows the
-    pair to build-matrix's plan-time collision guard, since `a/b` is not in `terramate list
-    --changed`, so this is the whole protection: nothing here resolves a name back to a path."""
-    assert ad.paths_with_checks("dev-eu", ["a/b", "a-b"], {"shipmate / apply / dev-eu / a-b"}) == [
-        "a-b"
-    ]
 
 
 def test_apply_path_never_enrols_a_slug_alike_stack(monkeypatch, tmp_path):

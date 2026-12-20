@@ -11,10 +11,7 @@ Invariants:
 - none of the credentials step's three expressions reaches a `vars.*` value. GitHub evaluates
   `A && B || C` as `C` whenever `B` is falsy, so `matrix.role_arn || vars.AWS_ROLE_ARN` mints
   real credentials from a branch-editable value for exactly the cell the table declined to give
-  a role. The jobs may read repository variables elsewhere, and this says nothing about those;
-- cell.yml's `apply`, and stage.yml's `cell` job that calls it, carries id-token: write;
-- stage.yml's `entry` and `complete` jobs declare exactly the scopes they need. Neither gets
-  id-token: neither touches the cloud, and each holds the App key.
+  a role. The jobs may read repository variables elsewhere, and this says nothing about those.
 
 Whole parsed values, never substrings. An inverted gate must fail here.
 """
@@ -49,28 +46,6 @@ def _cell_jobs(workflow, job_ids):
     missing = [j for j in job_ids if j not in jobs]
     assert not missing, f"{workflow} lost cell jobs: {missing}"
     return {j: jobs[j] for j in job_ids}
-
-
-def test_every_apply_job_grants_id_token_write():
-    """Mutations: drop `id-token: write` from `cell.yml`'s `apply`; from `stage.yml`'s `cell`."""
-    jobs = {**_cell_jobs("stage.yml", ["cell"]), **_cell_jobs("cell.yml", ["apply"])}
-    for name, job in jobs.items():
-        perms = job.get("permissions") or {}
-        assert perms.get("id-token") == "write", f"{name}: permissions must include id-token: write"
-
-
-def test_entry_and_complete_get_exactly_their_declared_permissions():
-    """Mutations: drop `checks: read` from `complete`'s permissions; add `id-token: write` to
-    `entry`'s."""
-    # Whole-mapping comparison, not `id-token is None`: the realistic break is the block being
-    # deleted, and an absent block is not an absent scope. The job then inherits the caller's
-    # grants, or, with the workflow-level floor, nothing.
-    jobs = workflow_yaml("stage.yml")["jobs"]
-    found = {name: jobs[name].get("permissions") for name in ("entry", "complete")}
-    assert found == {
-        "entry": {"actions": "read", "checks": "read"},
-        "complete": {"actions": "read", "checks": "read"},
-    }, "entry and complete never touch the cloud, and both hold the App private key"
 
 
 @pytest.mark.parametrize(

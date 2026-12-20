@@ -66,7 +66,9 @@ def _lines(*checks):
 
 def test_only_this_suites_completed_checks_are_mirrored():
     """Both filters, and both directions of each: a completed check in another suite and an
-    unfinished check in this one are equally out."""
+    unfinished check in this one are equally out. `check_suite_id` comes back from the runs API
+    as a JSON number, and `check_suite.id` in the listing likewise, so the comparison must
+    survive both being ints rather than strings."""
     lines = _lines(
         _check("shipmate / plan / facts"),
         _check("shipmate / plan / dev-eu / dns"),
@@ -120,14 +122,6 @@ def test_an_unidentified_suite_refuses_instead_of_matching_everything(suite_id):
     # `match`, so a refusal raised later for an unrelated reason cannot stand in for this one.
     with pytest.raises(SystemExit, match="check suite could not be identified"):
         mc.bodies(_lines(_check("shipmate / plan / dev-eu / dns")), suite_id, HEAD)
-
-
-def test_the_suite_id_is_accepted_as_the_number_the_api_answers():
-    """`check_suite_id` comes back from the runs API as a JSON number, and `check_suite.id` in
-    the listing likewise, so the comparison must survive both being ints rather than strings."""
-    assert [
-        b["name"] for b in mc.bodies(_lines(_check("shipmate / plan / dev-eu / dns")), SUITE, HEAD)
-    ] == ["shipmate / plan / dev-eu / dns"]
 
 
 def test_every_body_targets_the_head_not_the_runs_own_commit():
@@ -206,10 +200,7 @@ def test_main_emits_one_json_body_per_mirrored_check(monkeypatch, capsys):
     assert out.err == ""
 
 
-#: The summary action's whole step-name list, hand-written and in order. The mirror must run
-#: before `Build comment + gate state`, which resolves each cell's comment link against the
-#: checks on the head; after it, every link on a dispatched plan's comment degrades to the
-#: workflow-run URL. `Create apply checks` follows the comment, so a failed comment write
+#: Hand-written, in order. `Create apply checks` follows the comment, so a failed comment write
 #: publishes no apply check. Mutation: move `Create apply checks` back above the mirror.
 EXPECTED_STEP_NAMES = [
     "Verify the App key arrived",
@@ -294,14 +285,9 @@ python3() {
 """
 
 
-@bash_only
-def test_a_failed_post_still_attempts_the_rest_and_names_what_it_lost(tmp_path):
-    """The listing is unordered, so abandoning the remaining bodies drops an arbitrary suffix of
-    them, which can be exactly the failed cell the mirror exists to put on the pull request. The
-    step still exits 0, and an empty gh stderr adds no cause to the warning. Mutations: append
-    `: $(esc "$err")` unconditionally -> the warning ends with `: `; list `$SHIPMATE_HEAD_SHA`
-    instead of `$GITHUB_SHA`, or change the `.check_runs[]` projection -> the stub refuses the
-    listing and nothing is posted."""
+def _run_mirror(tmp_path, names, **extra):
+    """Run the Mirror step under `_GH_STUB` with one fake body per check name in `names` and
+    `extra` added to its env; return (process, posted file)."""
     posted = tmp_path / "posted"
     proc = run_step(
         tmp_path,
@@ -313,12 +299,23 @@ def test_a_failed_post_still_attempts_the_rest_and_names_what_it_lost(tmp_path):
             "GITHUB_SHA": RUN_COMMIT,
             "GITHUB_ACTION_PATH": str(tmp_path),
             "SHIPMATE_HEAD_SHA": HEAD,
-            "FAKE_BODIES": "\n".join(
-                json.dumps({"name": name, "head_sha": HEAD}) for name in ("first cell", "second")
-            ),
+            "FAKE_BODIES": "\n".join(json.dumps({"name": n, "head_sha": HEAD}) for n in names),
             "POSTED": str(posted),
+            **extra,
         },
     )
+    return proc, posted
+
+
+@bash_only
+def test_a_failed_post_still_attempts_the_rest_and_names_what_it_lost(tmp_path):
+    """The listing is unordered, so abandoning the remaining bodies drops an arbitrary suffix of
+    them, which can be exactly the failed cell the mirror exists to put on the pull request. The
+    step still exits 0, and an empty gh stderr adds no cause to the warning. Mutations: append
+    `: $(esc "$err")` unconditionally -> the warning ends with `: `; list `$SHIPMATE_HEAD_SHA`
+    instead of `$GITHUB_SHA`, or change the `.check_runs[]` projection -> the stub refuses the
+    listing and nothing is posted."""
+    proc, posted = _run_mirror(tmp_path, ("first cell", "second"))
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
     attempted = [json.loads(line)["name"] for line in posted.read_text().splitlines()]
     assert attempted == ["first cell", "second"], f"stdout={proc.stdout!r}"
@@ -339,23 +336,10 @@ def test_a_failed_post_names_gh_s_error_in_one_escaped_warning(tmp_path):
     step; drop the LF, CR or `%` substitution, or move the `%` one last -> red; skip `esc` on
     the name -> red; drop the trailing-CR strip -> the warning ends `%0D`; replace `continue`
     with `exit 0` -> the second body is not attempted."""
-    posted = tmp_path / "posted"
-    proc = run_step(
+    proc, posted = _run_mirror(
         tmp_path,
-        _GH_STUB + step_by("summary", name=_MIRROR)["run"],
-        {
-            **os.environ,
-            "GH_TOKEN": "x",
-            "GITHUB_REPOSITORY": "acme/demo",
-            "GITHUB_SHA": RUN_COMMIT,
-            "GITHUB_ACTION_PATH": str(tmp_path),
-            "SHIPMATE_HEAD_SHA": HEAD,
-            "FAKE_BODIES": "\n".join(
-                json.dumps({"name": name, "head_sha": HEAD}) for name in ("50%0A cell", "second")
-            ),
-            "FAKE_POST_STDERR": "::warning::injected\nretry 100%0A later",
-            "POSTED": str(posted),
-        },
+        ("50%0A cell", "second"),
+        FAKE_POST_STDERR="::warning::injected\nretry 100%0A later",
     )
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
     attempted = [json.loads(line)["name"] for line in posted.read_text().splitlines()]
@@ -375,22 +359,7 @@ def test_a_failed_listing_warns_and_mirrors_nothing(tmp_path):
     """Reviewer-facing only, so a failed listing degrades rather than failing the job before
     `Create/refresh gate`, and adds no annotation of its own. Mutation: drop the `if !` around
     the listing -> `set -e` ends the step with exit 1."""
-    posted = tmp_path / "posted"
-    proc = run_step(
-        tmp_path,
-        _GH_STUB + step_by("summary", name=_MIRROR)["run"],
-        {
-            **os.environ,
-            "GH_TOKEN": "x",
-            "GITHUB_REPOSITORY": "acme/demo",
-            "GITHUB_SHA": RUN_COMMIT,
-            "GITHUB_ACTION_PATH": str(tmp_path),
-            "SHIPMATE_HEAD_SHA": HEAD,
-            "FAKE_LISTING_RC": "1",
-            "FAKE_BODIES": json.dumps({"name": "first cell", "head_sha": HEAD}),
-            "POSTED": str(posted),
-        },
-    )
+    proc, posted = _run_mirror(tmp_path, ("first cell",), FAKE_LISTING_RC="1")
     assert (proc.returncode, proc.stdout, proc.stderr, posted.exists()) == (
         0,
         (

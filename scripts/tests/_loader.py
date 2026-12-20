@@ -33,13 +33,18 @@ import pytest
 from _shipmate import _load, load_workflow_text
 
 load_script = _load
-_SCRIPTS = pathlib.Path(__file__).resolve().parents[1]
+SCRIPTS = pathlib.Path(__file__).resolve().parents[1]
 
 #: The engine repo root, and the trees the source-derived guards read.
-ENGINE = _SCRIPTS.parent
-SCRIPTS = _SCRIPTS
+ENGINE = SCRIPTS.parent
 ACTIONS = ENGINE / "actions"
 WORKFLOWS = ENGINE / ".github" / "workflows"
+FIXTURES = SCRIPTS / "tests" / "fixtures"
+
+
+def jobs_text(name):
+    """The text of `fixtures/jobs-<name>.json`, a jobs listing; its caller states provenance."""
+    return (FIXTURES / f"jobs-{name}.json").read_text(encoding="utf-8")
 
 
 def local_action(name):
@@ -49,12 +54,11 @@ def local_action(name):
 
 _APP_KEY = {"SHIPMATE_APP_PRIVATE_KEY": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}"}
 _CONSUMER_SECRETS = {"SHIPMATE_SECRETS": "${{ secrets.SHIPMATE_SECRETS }}"}
-_APP_KEY_AND_ENCRYPTION_KEY = {
-    "SHIPMATE_APP_PRIVATE_KEY": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
+_APP_KEY_ENCRYPTION_KEY_AND_SECRETS = {
+    **_APP_KEY,
     "SHIPMATE_ENCRYPTION_KEY": "${{ secrets.SHIPMATE_ENCRYPTION_KEY }}",
+    **_CONSUMER_SECRETS,
 }
-_APP_KEY_ENCRYPTION_KEY_AND_SECRETS = {**_APP_KEY_AND_ENCRYPTION_KEY, **_CONSUMER_SECRETS}
-_APP_KEY_AND_SECRETS = {**_APP_KEY, **_CONSUMER_SECRETS}
 
 #: The whole `secrets:` block every caller of an engine reusable workflow must write, keyed by
 #: callee file name. Hand-written, never derived from the callee's own declarations: a guard that
@@ -65,9 +69,9 @@ _APP_KEY_AND_SECRETS = {**_APP_KEY, **_CONSUMER_SECRETS}
 #: `environment:` would otherwise supply. Mapping a secret the callee does not declare is a
 #: load-time failure, which is why each entry is the callee's exact declaration set: `plan.yml`
 #: encrypts plan artifacts and mints the gate, and `drift.yml` mints Issue tokens and decrypts
-#: restored local state, so both take both engine secrets; `comment-ops.yml` runs no cell, so it
-#: is the entry taking no consumer envelope. Every other callee runs a cell, and
-#: `SHIPMATE_SECRETS` is how a consumer's own secrets reach it.
+#: restored local state, so both take both engine secrets; `comment-ops.yml` and `release.yml`
+#: run no cell and take the App key alone; a callee that runs a cell takes `SHIPMATE_SECRETS`,
+#: which is how a consumer's own secrets reach it.
 ENGINE_CALL_SECRETS = {
     "entry.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "plan.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
@@ -77,7 +81,7 @@ ENGINE_CALL_SECRETS = {
     "apply-run.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     # Runs no cell: `warm` takes the consumer envelope and initializes no backend, so no
     # encryption key.
-    "post-merge.yml": _APP_KEY_AND_SECRETS,
+    "post-merge.yml": {**_APP_KEY, **_CONSUMER_SECRETS},
     "waves.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "lane.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "stage.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,

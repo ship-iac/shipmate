@@ -3,6 +3,7 @@ import json
 import subprocess
 
 import pytest
+from _detect_fixtures import waiting_cell
 from _loader import SCRIPTS as _dir
 from _loader import github_outputs, load_script
 from _shipmate import OUTPUT_CAP, run_annotated
@@ -138,7 +139,8 @@ def test_stage_outputs_keeps_transitive_order_through_an_unchanged_stack():
     """Only `a` and `c` of a -> b -> c are pending: `c` still applies a stage after `a`.
 
     Mutation: compute the waves in `stage_outputs` over the pending cells' graph only
-    (`{s: deps[s] & pending_stacks}`) -- `c` lands in `L0-W0` beside `a`."""
+    (`{s: deps[s] & pending_stacks}`) -- `c` lands in `L0-W0` beside `a`. Mutation: renumber the
+    populated waves (`enumerate([w for w in waves if w])`) -- `c` reads `L0-W1`."""
     a = {"stack": "stacks/a", "environment": "dev-eu"}
     c = {"stack": "stacks/c", "environment": "dev-eu"}
     deps = {"stacks/a": set(), "stacks/b": {"stacks/a"}, "stacks/c": {"stacks/b"}}
@@ -190,19 +192,6 @@ def test_stage_outputs_orders_env_levels_numerically():
     ]
     out = _outputs(_chain(10), {"stacks/app": set()}, cells)  # prod at 10, e2 at 2.
     assert _keys(out) == [["L2-W0", "L10-W0"]]
-
-
-def test_stage_outputs_keeps_a_key_when_the_pending_set_shrinks():
-    """A wave emptied by a shrinking pending set keeps the later stage's key.
-
-    Mutation: renumber the populated waves (`enumerate([w for w in waves if w])`) -- `s3`
-    reads `L0-W1`, red."""
-    deps = w.parse_dot(_linear_chain_dot(3))
-    cells = [
-        {"stack": "stacks/s1", "environment": "dev"},
-        {"stack": "stacks/s3", "environment": "dev"},
-    ]
-    assert _keys(_outputs({}, deps, cells)) == [["L0-W0", "L0-W2"]]
 
 
 def test_stage_outputs_levels_a_cell_after_a_predecessor_env_with_no_pending_cell():
@@ -448,18 +437,6 @@ def test_stage_outputs_passes_a_256_cell_level_whose_full_map_is_over_the_limit(
     assert sum(len(out[k]) for k in ("levels", "projections", "cells")) < OUTPUT_CAP
 
 
-def test_stack_levels_refuses_a_cycle_naming_it():
-    """Mutation: return `levels(deps)` from `stack_levels` without the `CycleError` handler -- the
-    raw `CycleError` is not a `SystemExit`."""
-    with pytest.raises(SystemExit) as exc:
-        w.stack_levels({"stacks/a": {"stacks/b"}, "stacks/b": {"stacks/a"}})
-    assert str(exc.value) == (
-        "::error::stack ordering cycle through stacks/a, stacks/b: a stack ordered after itself, "
-        "directly or through other stacks, has no first wave. Remove one `after` or `before` "
-        "entry on that loop in the stack configuration."
-    )
-
-
 _CYCLE = (
     "::error::stack ordering cycle through {}: a stack ordered after itself, directly or through "
     "other stacks, has no first wave. Remove one `after` or `before` entry on that loop in the "
@@ -522,11 +499,6 @@ def test_the_level_computation_reads_nothing(monkeypatch):
     monkeypatch.setenv("GITHUB_REPOSITORY", "o/r")
     monkeypatch.setattr(subprocess, "run", _boom)
     assert w.env_levels({"prod": ["dev-eu"]}, ["dev-eu", "prod"]) == {"dev-eu": 0, "prod": 1}
-
-
-def test_linear_order():
-    lv = w.env_levels({"dev-us": ["dev-eu"]}, ["dev-eu", "dev-us"])
-    assert lv == {"dev-eu": 0, "dev-us": 1}
 
 
 def test_unlisted_is_level_zero():
@@ -612,15 +584,6 @@ def _tags(**envs):
 
 def _cell(stack, env):
     return {"stack": stack, "environment": env}
-
-
-def _wait(stack, env, after_stack, after_env):
-    return {
-        "stack": stack,
-        "environment": env,
-        "after_stack": after_stack,
-        "after_environment": after_env,
-    }
 
 
 def test_env_stacks_and_cell_levels_read_every_env_tag():
@@ -784,7 +747,7 @@ def test_a_run_cell_waits_on_a_pending_cell_outside_the_run():
     run = [_cell("platform", "eu")]
     pending = {("dns", "us"), ("platform", "eu")}
     assert w.waiting_cells(run, pending, deps, tags, level) == [
-        _wait("platform", "eu", "dns", "us")
+        waiting_cell("platform", "eu", "dns", "us")
     ]
     assert w.waiting_cells(run, {("platform", "eu")}, deps, tags, level) == []
 
@@ -797,7 +760,7 @@ def test_the_blocker_is_a_cell_the_user_can_apply_now():
     deps = {"platform": {"zdns"}, "edge": {"platform"}}
     pending = {("zdns", "us"), ("platform", "eu"), ("edge", "us")}
     got = w.waiting_cells([_cell("edge", "us")], pending, deps, tags, w.cell_levels({}, tags))
-    assert got == [_wait("edge", "us", "zdns", "us")]
+    assert got == [waiting_cell("edge", "us", "zdns", "us")]
 
 
 def test_three_targeted_runs_apply_a_zigzag_without_deadlock():
@@ -811,7 +774,7 @@ def test_three_targeted_runs_apply_a_zigzag_without_deadlock():
     run1 = [_cell("dns", "us"), _cell("edge", "us")]
     pending = {("dns", "us"), ("platform", "eu"), ("edge", "us")}
     assert w.waiting_cells(run1, pending, deps, tags, level) == [
-        _wait("edge", "us", "platform", "eu")
+        waiting_cell("edge", "us", "platform", "eu")
     ]
     pending -= {("dns", "us")}
     assert w.waiting_cells([_cell("platform", "eu")], pending, deps, tags, level) == []
@@ -835,8 +798,8 @@ def test_a_cell_after_a_waiting_cell_waits_on_its_blocker():
     run = [_cell("r", "e1"), _cell("b", "e0")]
     pending = {("r", "e1"), ("b", "e0"), ("c", "ex")}
     assert w.waiting_cells(run, pending, _DEAD_END_DEPS, _DEAD_END_TAGS, level) == [
-        _wait("b", "e0", "c", "ex"),
-        _wait("r", "e1", "c", "ex"),
+        waiting_cell("b", "e0", "c", "ex"),
+        waiting_cell("r", "e1", "c", "ex"),
     ]
 
 

@@ -12,7 +12,16 @@ import subprocess
 import sys
 
 import pytest
-from _loader import ACTIONS, ENGINE, action_steps, bash_only, load_script, usable_bash, write_stub
+from _loader import (
+    ACTIONS,
+    ENGINE,
+    action_steps,
+    bash_only,
+    load_script,
+    read_calls,
+    usable_bash,
+    write_stub,
+)
 
 ec = load_script("env-config")
 
@@ -74,19 +83,7 @@ def _run(tmp_path, *, has_yaml=False, sudo_rc=None, install_rc=0):
         encoding="utf-8",
         timeout=30,
     )
-    calls = {}
-    for name in ("python3", "sudo"):
-        path = logs / name
-        lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
-        calls[name] = []
-        argv = []
-        for line in lines:
-            if line == "--":
-                calls[name].append(argv)
-                argv = []
-            else:
-                argv.append(line)
-    return r, calls
+    return r, {n: read_calls(logs / n) for n in ("python3", "sudo")}
 
 
 @bash_only

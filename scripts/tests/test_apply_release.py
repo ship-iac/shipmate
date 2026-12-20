@@ -306,10 +306,16 @@ STAGE_ENTRY = {
 
 
 def test_a_stages_entry_guards_preflights_and_releases_by_exact_name():
-    """Mutations: move `releasing` after the release step; swap the `||` operands of the
-    `phase` output; release `by-wave: ${{ toJSON(fromJSON(steps.snap.outputs.by_wave)[inputs.key])
-    }}`; drop `key` from the snapshot; drop `stage` from the snapshot; `inputs.n > 1` on the
-    guard; restore the job's `if: ${{ inputs.n > 0 || inputs.by_wave == '' }}`;
+    """The environment pre-flight runs before the snapshot and the release, or the applies it
+    exists to refuse have already started. No step is `continue-on-error`, or a refused guard or
+    pre-flight would let the stage's cells apply anyway.
+
+    Mutations: swap `verify` and `snap`; swap `acquire` and the guard; `continue-on-error: true`
+    on the guard step; `id-token: write` in `permissions`; move `releasing` after the release
+    step; swap the `||` operands of the `phase` output; release
+    `by-wave: ${{ toJSON(fromJSON(steps.snap.outputs.by_wave)[inputs.key]) }}`; drop `key` from
+    the snapshot; drop `stage` from the snapshot; `inputs.n > 1` on the guard; restore the job's
+    `if: ${{ inputs.n > 0 || inputs.by_wave == '' }}`;
     `if: ${{ inputs.by_wave == '' }}` on the snapshot step; move `handoff` before `mark`; drop
     the `run_attempt` clause from `acquire`; drop `cells` from `acquire`; `runs-on: ubuntu-slim`;
     omit `steps.handoff.outputs.refusal` or `steps.verify.outputs.refusal` from `refusal`; drop its

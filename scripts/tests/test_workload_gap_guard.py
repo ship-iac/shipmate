@@ -42,22 +42,6 @@ _GAP_ERROR = (
     "where this table is read from: merge it there on its own pull request first."
 )
 
-#: The apply-path fields `trs._TABLE` resolves for a dev-eu cell.
-_APPLY = {
-    "role_arn": "arn:aws:iam::1:role/apply",
-    "cred_region": "eu-west-1",
-    "tf_vars": {},
-    "config_path": "apply",
-    "env_binding": "dev-eu-apply",
-}
-_PLAN = {
-    "role_arn": "arn:aws:iam::1:role/plan",
-    "cred_region": "eu-west-1",
-    "tf_vars": {},
-    "config_path": "plan",
-    "env_binding": "dev-eu-plan",
-}
-
 
 def _spy(monkeypatch, bm):
     """A double with the real two-argument signature, recording each call's arguments."""
@@ -84,7 +68,7 @@ def test_the_plan_matrix_refuses_over_the_stamped_cells(monkeypatch, tmp_path):
                     "stack": "stacks/app",
                     "environment": "dev-eu",
                     "workload": "",
-                    **_PLAN,
+                    **trs._table("plan"),
                     "slug": "stacks-app",
                 }
             ],
@@ -106,7 +90,7 @@ def test_the_drift_matrix_refuses_over_the_stamped_cells(monkeypatch, tmp_path):
                     "stack": "stacks/app",
                     "environment": "dev-eu",
                     "workload": "",
-                    **_PLAN,
+                    **trs._table("plan"),
                     "slug": "stacks-app",
                 }
             ],
@@ -116,7 +100,7 @@ def test_the_drift_matrix_refuses_over_the_stamped_cells(monkeypatch, tmp_path):
 
 
 def test_the_targeted_apply_refuses_over_the_pending_cells_only(monkeypatch, tmp_path):
-    """Call site 4: `apply-detect` main(). stacks/dns's apply check already completed.
+    """Call site 3: `apply-detect` main(). stacks/dns's apply check already completed.
 
     Mutation: pass `cells` instead of `pending` -- stacks/dns is recorded too."""
     calls = _spy(monkeypatch, tad.ad.bm)
@@ -134,7 +118,7 @@ def test_the_targeted_apply_refuses_over_the_pending_cells_only(monkeypatch, tmp
                     "stack": "stacks/app",
                     "environment": "dev-eu",
                     "workload": "app",
-                    **_APPLY,
+                    **trs._table("apply"),
                     "slug": "stacks-app",
                     "plan_run_id": "42",
                     "plan_sha256": PLAN_SHA,
@@ -170,7 +154,7 @@ def test_the_unlock_refuses_over_the_queue_only(monkeypatch, tmp_path):
                     "stack": "stacks/app",
                     "environment": "dev-eu",
                     "workload": "app",
-                    **_APPLY,
+                    **trs._table("apply"),
                     "slug": "stacks-app",
                 }
             ],
@@ -180,7 +164,7 @@ def test_the_unlock_refuses_over_the_queue_only(monkeypatch, tmp_path):
 
 
 def test_the_bare_apply_refuses_over_the_runnable_cells_only(monkeypatch, tmp_path):
-    """Call site 6: `apply-detect` bare_main(). prod-eu is targeted, so its cell stays pending
+    """Call site 4: `apply-detect` bare_main(). prod-eu is targeted, so its cell stays pending
     for a targeted apply and does not run here.
 
     Mutation: pass `pending` instead of `runnable` -- the prod-eu cell is recorded too."""
@@ -201,7 +185,7 @@ def test_the_bare_apply_refuses_over_the_runnable_cells_only(monkeypatch, tmp_pa
                     "stack": "stacks/app",
                     "environment": "dev-eu",
                     "workload": "",
-                    **_APPLY,
+                    **trs._table("apply"),
                     "slug": "stacks-app",
                     "plan_run_id": "123456",
                     "plan_sha256": PLAN_SHA,

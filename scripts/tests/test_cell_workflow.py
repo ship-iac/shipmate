@@ -194,7 +194,10 @@ APPLY_ORDER = [
 
 
 def test_the_stage_calls_the_cell_with_one_block():
-    """Mutations: `stack: ${{ matrix.environment }}`; add `cache-mode: read` to `cell`;
+    """The cells wait for `entry`, or the pre-flight refuses a stage whose cells are already
+    applying.
+
+    Mutations: `needs: []`; `stack: ${{ matrix.environment }}`; add `cache-mode: read` to `cell`;
     `by_wave: ${{ toJSON(fromJSON(needs.entry.outputs.by_wave)) }}` (re-serializing merges names
     differing only in case); drop `by_wave`; the empty literal `""` for the App key, which left
     `save` without the key in sample run 45911273841; drop `!cancelled() &&` from `if:`; restore
@@ -258,14 +261,6 @@ def test_a_refused_key_skips_the_apply_step():
     assert re.fullmatch(r"(?:\s|True|False|and|or|==|[()]|'[a-z]*')*", py), py
     # The fullmatch above admits only literals and operators.
     assert eval(py, {"__builtins__": {}}) is False  # noqa: S307
-
-
-def test_the_cell_passes_its_path_to_apply_cell():
-    """The download refusal names the remedy of the path that started the apply.
-    Mutation: pass `${{ inputs.by_wave }}` as `auto`."""
-    steps = {s.get("name"): s for s in workflow_jobs("cell.yml")["apply"]["steps"]}
-    given = steps["Apply the cell"]["with"]
-    assert given["auto"] == "${{ inputs.auto }}"
 
 
 def test_the_apply_job_outputs_its_cells_state_and_its_job_id():

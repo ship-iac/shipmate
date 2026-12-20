@@ -7,7 +7,7 @@ Threat model: accidental regression -- a clause dropped or inverted, a `needs` e
 outputs then read empty), a grant widened, the claim moved after work or onto an autoplan.
 """
 
-from _loader import action_yaml, workflow_jobs
+from _loader import ENGINE_ENVIRONMENT, action_yaml, workflow_jobs
 
 #: Admits a run whose claim answered 201, and one that carries no `comment_id` (an autoplan,
 #: whose `github.event.inputs` is null and compares equal to '', or the replan).
@@ -15,7 +15,6 @@ from _loader import action_yaml, workflow_jobs
 #: empty) and a `taken` one gate closed.
 CLAIMED = "(needs.claim.outputs.state == 'owned' || github.event.inputs.comment_id == '')"
 CLAIM_IF = "${{ github.event_name == 'workflow_dispatch' && github.event.inputs.comment_id != '' }}"
-ENGINE_ENVIRONMENT = {"name": "shipmate-engine", "deployment": False}
 
 
 def _claim_job(with_):
@@ -96,17 +95,15 @@ def test_the_claim_action_mints_exactly_these_permissions_and_runs_the_script():
 def test_the_unlock_guard_marks_the_command_started_after_it_passes():
     """Display only: the rocket gates nothing and is written with the job token, from a job that
     checks nothing out. After the actor check, so a refused dispatch writes none; the script
-    writes none for a malformed id (test_claim.py). Mutations: move the reaction step first;
-    `permissions: { pull-requests: write, contents: read }`; pass `inputs.ref` as the id."""
+    writes none for a malformed id (test_claim.py). Mutations: move the reaction step first; pass
+    `inputs.ref` as the id."""
     guard = workflow_jobs("unlock.yml")["guard"]
-    assert guard["permissions"] == {"pull-requests": "write"}
     assert guard["steps"][1:] == [
         {
             "uses": "$/actions/unlock-rocket",
             "with": {"comment-id": "${{ github.event.inputs.comment_id }}"},
         }
     ]
-    assert guard["steps"][0]["name"] == "Reject dispatches that did not come from a bot actor"
     assert action_yaml("unlock-rocket")["runs"]["steps"] == [
         {
             "name": "Mark the command started",

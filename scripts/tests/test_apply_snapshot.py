@@ -646,14 +646,6 @@ _LEVEL = {"L0-W0": [], "L0-W1": [row("dns", "dev")]}
         ),
         (
             json.dumps(_LEVEL),
-            "L0-W9",
-            (
-                "::error::stage `L0-W9` holds no cell in the wave matrices, so it cannot be "
-                "checked; this is a malformed hand-off rather than an empty run; refusing to apply."
-            ),
-        ),
-        (
-            json.dumps(_LEVEL),
             "L0-W0",
             (
                 "::error::stage `L0-W0` holds no cell in the wave matrices, so it cannot be "
@@ -661,12 +653,12 @@ _LEVEL = {"L0-W0": [], "L0-W1": [row("dns", "dev")]}
             ),
         ),
     ],
-    ids=["empty", "no-stage", "absent-stage", "empty-stage"],
+    ids=["empty", "no-stage", "empty-stage"],
 )
 def test_a_stage_map_without_the_calling_stage_refuses(monkeypatch, tmp_path, raw, stage, refusal):
     """Mutations: drop `selected_stage`'s `{}` refusal -- `no-stage` snapshots `{}`, red; test
-    `stage in waves` alone -- `empty-stage` passes, red; read no `SHIPMATE_STAGE` -- both stage
-    cases pass, red."""
+    `stage in waves` alone -- `empty-stage` passes, red; read no `SHIPMATE_STAGE` -- `empty-stage`
+    passes, red."""
     with pytest.raises(SystemExit) as exc:
         _run_main(monkeypatch, tmp_path, "", raw, stage)
     assert str(exc.value) == refusal
