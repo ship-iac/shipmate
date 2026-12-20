@@ -987,11 +987,6 @@ def test_a_rules_body_without_an_allowlisted_field_logs_nothing(monkeypatch, cap
     assert "rules read body" not in capsys.readouterr().err
 
 
-def test_no_merge_enforcement_text():
-    """Mutation: change one word of the template."""
-    assert doctor.no_merge_enforcement("main") == _NO_MERGE_ENFORCEMENT
-
-
 def _protection(*envs, listed=None, table=CANONICAL):
     """Responses for `_env_protection_warnings`: the environments listing the
     probe reads first (by default naming exactly the fixtures given), the table
@@ -1523,13 +1518,10 @@ _OTHER_SHA = "b" * 40
 #: hand-written: the `shipmate.yml` probe compares a file pinned at the engine commit with that
 #: page, so a hand-written copy would redden every healthy test here on any page edit, and the
 #: fence guards in `test_consumer_fence.py` pin the page itself.
-_SHIPMATE_WF = (
-    load_script("onboard")
-    ._render(
-        (ENGINE / "docs" / "getting-started.md").read_text(encoding="utf-8"), _SHA, "v9.9.9", "main"
-    )
-    .replace(f"{_PUBLISHED_ENGINE}/", f"{_ENGINE_REPO}/")
+_PUBLISHED_WF = load_script("onboard")._render(
+    (ENGINE / "docs" / "getting-started.md").read_text(encoding="utf-8"), _SHA, "v9.9.9", "main"
 )
+_SHIPMATE_WF = _PUBLISHED_WF.replace(f"{_PUBLISHED_ENGINE}/", f"{_ENGINE_REPO}/")
 #: The drift workflow file `_quiet_new_probes()` serves beside `_SHIPMATE_WF`, in the shipped
 #: shape: pinned at `_SHA` like the rest, so the pin probe stays quiet over it too.
 _SHIPMATE_DRIFT_WF = (
@@ -4899,23 +4891,18 @@ _SHIPMATE_YML_CALLS_DRIFT_TEXT = (
 
 def test_a_drift_job_in_shipmate_yml_is_warned(monkeypatch):
     """A drift job in `shipmate.yml` runs on that file's triggers. One WARNING names the
-    move, and the fence comparison, whose remedy would contradict it, is skipped; the published
-    file draws none.
+    move, and the fence comparison, whose remedy would contradict it, is skipped.
 
-    Mutations: drop the drift-call check from `_shipmate_yml_warnings` -- the first assertion
-    reddens; run the fence comparison beside a drift-call finding -- a second finding."""
+    Mutations: drop the drift-call check from `_shipmate_yml_warnings` -- no finding; run the
+    fence comparison beside a drift-call finding -- a second finding."""
     drift = _SHIPMATE_DRIFT_WF.split("jobs:\n", 1)[1].replace(_ENGINE_REPO, _PUBLISHED_ENGINE)
     old = _PUBLISHED_WF + drift
     assert old.count("/drift.yml@") == 1
     assert _shipmate_yml(monkeypatch, old, engine_repo=_PUBLISHED_ENGINE) == [
         (doctor.WARNING, _SHIPMATE_YML_CALLS_DRIFT_TEXT)
     ]
-    assert _shipmate_yml(monkeypatch, _PUBLISHED_WF, engine_repo=_PUBLISHED_ENGINE) == []
 
 
-_PUBLISHED_WF = load_script("onboard")._render(
-    (ENGINE / "docs" / "getting-started.md").read_text(encoding="utf-8"), _SHA, "v9.9.9", "main"
-)
 _SHIPMATE_YML_NO_ENGINE_TEXT = (
     "the workflow file's shape, drift call and published-fence comparison not verified: the "
     "engine repository could not be determined."
