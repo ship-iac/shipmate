@@ -704,8 +704,8 @@ the head (§Plan comment).
   and each drift workflow file pass the key by name and bind no environment of
   their own. Each of those
   engine jobs runs at a ref the environment's default-branch policy admits —
-  the base ref under
-  `pull_request_target` (`closed` included), the default branch under `issue_comment` and `push`,
+  the default branch under
+  `pull_request_target` (`closed` included, whatever the pull request's base), `issue_comment` and `push`,
   a drift file's `schedule`, and a `workflow_dispatch` of
   `shipmate.yml` or a drift file at the default branch — which is what lets them declare it at all. What never
   happens is a *logical* environment name

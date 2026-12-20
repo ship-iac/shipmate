@@ -3027,7 +3027,7 @@ shape `detect` cannot read, comment `shipmate apply`; when it recurs, the run's
 log has the API response. For jobs not under the entry job, follow
 §``the run's jobs are not named under the `shipmate` entry job: ...``.
 
-### `` the run's jobs are not named under the `shipmate` entry job: `shipmate.yml` is not the published file (another caller job, or a job beside it): move any other job to its own workflow file, take the published file with `scripts/repin <consumer> <tag> --write-fence`, land it on the pull request's base branch, then push a commit to the pull request ``
+### `` the run's jobs are not named under the `shipmate` entry job: `shipmate.yml` is not the published file (another caller job, or a job beside it): move any other job to its own workflow file, take the published file with `scripts/repin <consumer> <tag> --write-fence`, land it on the default branch, then push a commit to the pull request ``
 
 A run of `shipmate.yml` lists a job whose name does not start `shipmate / `:
 the file's caller job is not the published `shipmate` job (renamed or given a
@@ -3059,7 +3059,7 @@ only; the remedy below applies.
 Move any other job out of `shipmate.yml` to a workflow file of its own (a drift
 job as [`drift.md`](drift.md) shows), take the published file with
 `scripts/repin <consumer> <tag> --write-fence` (`shipmate doctor` names the
-difference), and land both on the pull request's base branch, whose
+difference), and land both on the default branch, whose
 `shipmate.yml` the autoplan runs. Then push a commit to the pull request: these
 readers read the head's autoplan runs, which only a push or a ready-for-review
 starts, so a commented `shipmate plan` does not replace the refused run.
