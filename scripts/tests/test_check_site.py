@@ -253,16 +253,20 @@ def test_code_spans_read_as_commonmark(text, spans):
         ("https://example.com/x", None),
         ("mailto:a@b.c", None),
         ("#x", ("docs/a.html", "x")),
+        ("#first%2Dheading", ("docs/a.html", "first-heading")),
+        ("b.html#first%2Dheading", ("docs/b.html", "first-heading")),
         ("b.html#y", ("docs/b.html", "y")),
         ("../index.html", ("index.html", "")),
         ("/shipmate/docs/", ("docs/index.html", "")),
         ("/shipmate/CONTRACT.html#z", ("CONTRACT.html", "z")),
         ("/favicon.ico", "/favicon.ico is outside /shipmate/"),
         ("../../x.html", "../../x.html is outside the site"),
+        ("/shipmate//etc/hosts", "/shipmate//etc/hosts is outside the site"),
     ],
 )
 def test_link_targets(link, target):
-    """Mutation: resolve a relative link from the site root, or drop the base URL check -> red."""
+    """Mutation: resolve a relative link from the site root, drop the base URL check, accept an
+    absolute path left after the base URL, or keep a fragment encoded -> red."""
     assert cs._target("docs/a.html", link) == target
 
 

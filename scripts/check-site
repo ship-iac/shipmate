@@ -224,9 +224,9 @@ def _target(page, link):
     parts = urllib.parse.urlsplit(link)
     if parts.scheme or parts.netloc:
         return None
-    path = urllib.parse.unquote(parts.path)
+    path, fragment = urllib.parse.unquote(parts.path), urllib.parse.unquote(parts.fragment)
     if not path:
-        return page, parts.fragment
+        return page, fragment
     if path.startswith("/"):
         if not path.startswith(BASEURL + "/"):
             return f"{link} is outside {BASEURL}/"
@@ -236,9 +236,9 @@ def _target(page, link):
     if not path or path.endswith("/"):
         path += "index.html"
     path = posixpath.normpath(path)
-    if path.startswith("../"):
+    if path.startswith(("../", "/")):
         return f"{link} is outside the site"
-    return path, parts.fragment
+    return path, fragment
 
 
 def _tracked(source):
