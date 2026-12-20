@@ -5421,88 +5421,74 @@ that injects an empty string for the same name fingerprint the same way.
 `TF_WORKSPACE` is included because it is the workspaces-flavor env identity and
 is not a `TF_VAR_*`; without it two environments of a workspaces stack would
 fingerprint identically and an apply could match the wrong environment's
-reviewed plan. plan-cell and apply-cell use a byte-identical algorithm
-(`scripts/plan-classify`). On mismatch, apply fails safe and reports differing
-variable names only — never values.
+reviewed plan. On mismatch, apply fails safe and reports differing variable
+names only — never values.
 
 The same shape carries the planned commit. `plan-cell` reads
-`git rev-parse HEAD` before any step that runs repository content, refuses an
-`expected-head` input that is empty or that it did not check out, and ships the
-observed commit as `planned-head.txt` inside `plan.<env>.<slug>`. The file is
-materialised from the captured step output immediately before upload rather
-than when it is read: between the two, `terramate` executes
-author-controlled HCL and provider binaries, which can
-rewrite a file at repo root but not an emitted step output. `apply-cell` moves
-the record out of the consumer's checkout into `$RUNNER_TEMP` before reading it
-— the action runs inside the consumer's own checkout and must leave no stray
-file at its repo root — and compares it against its own `git rev-parse HEAD`
-before the decrypt, the state restore and the apply — a plan of another tree is
-refused at the cheapest point. A record that disagrees with the checkout is
-refused, and so is an absent record: there is nothing to compare, so it is
-refused rather than tolerated. The remedy is a re-plan. This is additive
-to the plan-run binding the apply path already carries: each cell's plan run
-is read from an App-authored apply check on that same head, so no plan run from
-another head can be named. That binding bounds which plan run may be
-applied; this one binds each individual plan to the tree it was produced from.
-Two open pull requests can share one head commit, so the apply check's
-`external_id` record (§Apply check lifecycle) carries a `pr` field that
-binds the plan to its pull request as well: the targeted and the bare apply
-refuse, at detect, a cell they would apply whose record names another pull
-request than the dispatch, or none, and the remedy is a re-plan on that pull
-request. The post-merge run does not compare it.
+`git rev-parse HEAD` before any step that runs repository content and ships the
+observed commit, written from that read immediately before upload, as
+`planned-head.txt` inside `plan.<env>.<slug>`. `apply-cell` compares it against
+its own `git rev-parse HEAD` before the decrypt, the state restore and the
+apply. A record that disagrees with the checkout is refused, and so is an absent
+record. The remedy is a re-plan. This is additive to the plan-run binding the
+apply path already carries: each cell's plan run is read from an App-authored
+apply check on that same head, so no plan run from another head can be named.
+That binding bounds which plan run may be applied; this one binds each
+individual plan to the tree it was produced from. Two open pull requests can
+share one head commit, so the apply check's `external_id` record (§Apply check
+lifecycle) carries a `pr` field that binds the plan to its pull request as well:
+the targeted and the bare apply refuse, at detect, a cell they would apply whose
+record names another pull request than the dispatch, or none, and the remedy is
+a re-plan on that pull request. The post-merge run does not compare it.
 
 A third record binds the plan *text* to the plan that executes. The trusted
 `summary` job takes `sha256` over the **whole** `plan.txt` it downloaded —
 computed there, never copied from the cell — and writes it as the record's
 `plan_sha256` field, on the queued and the neutral check alike. The comment
-embeds a capped excerpt of that file, about its first 60 000 characters with OpenTofu's
-outside-changes note folded into one line (§Plan comment), and may truncate further or
-show only the cell's line, and the apply check at most 65,535 UTF-8 bytes of it, so on a
-large plan the digest covers more than either shows; it binds the file, not the excerpts.
-`apply-cell` re-renders the stored plan with `terramate run --quiet
---disable-safeguards=git-out-of-sync --no-recursive -C <stack> -- tofu show
--no-color stack.otplan`, the command that produced the file, and refuses unless
-the digest matches. The comparison runs after `init`, because the render reads
-the data directory `init` wrote (`TF_DATA_DIR` from the stack's `run.env`) and,
-where the plan file lacks schemas, the providers it installed; and before
+embeds a capped excerpt of that file, about its first 60 000 characters with
+OpenTofu's outside-changes note folded into one line (§Plan comment), and may
+truncate further or show only the cell's line, and the apply check at most
+65,535 UTF-8 bytes of it, so on a large plan the digest covers more than either
+shows; it binds the file, not the excerpts. `apply-cell` re-renders the stored
+plan with the command that produced the file (§Engine-owned tofu invocation) and
+refuses unless the digest matches. The comparison runs after `init` and before
 `tofu apply`, so a refusal applies nothing. An absent digest is refused too, at
-detect; the remedy is a re-plan. `tofu show` of a stored plan renders the
-same bytes on any runner at one tofu version and one `run.env` (§Engine-owned
-tofu invocation says what the wrapper adds); both `show` and `apply` refuse a
-plan file from another version, so the record carries no version field.
-Each run's detect job resolves the OpenTofu version once and its cells install
-it (§Runner prerequisites), so a
-merged `tools.tofu` change, like an engine re-pin that moves the `VERSIONS`
-default, invalidates every plan awaiting apply. Its render fails before `tofu
-apply`. OpenTofu's `plan files cannot be transferred between different
-versions` text is in the step log, and the one error annotation is "The stored
-plan was made by another OpenTofu version: `tools.tofu` in
-.github/shipmate-config.yml or the engine's VERSIONS changed since the plan.
-Nothing was applied. Re-plan (comment shipmate plan or push), or after the
-merge open a new pull request touching the stack."
+detect; the remedy is a re-plan. `tofu show` of a stored plan renders the same
+bytes on any runner at one tofu version and one `run.env` (§Engine-owned tofu
+invocation says what the wrapper adds); both `show` and `apply` refuse a plan
+file from another version, so the record carries no version field. Each run's
+detect job resolves the OpenTofu version once and its cells install it (§Runner
+prerequisites), so a merged `tools.tofu` change, like an engine re-pin that
+moves the `VERSIONS` default, invalidates every plan awaiting apply. Its render
+fails before `tofu apply`. OpenTofu's
+`plan files cannot be transferred between different versions` text is in the
+step log, and the one error annotation is "The stored plan was made by another
+OpenTofu version: `tools.tofu` in .github/shipmate-config.yml or the engine's
+VERSIONS changed since the plan. Nothing was applied. Re-plan (comment shipmate
+plan or push), or after the merge open a new pull request touching the stack."
 
 The record's `cells` field binds each apply check to the rest of its plan run:
-the number of cells that run planned plus its behind cells. The summary job publishes its apply checks
-one at a time, so a job that fails partway leaves a run with fewer apply checks
-than cells. A "Re-run all jobs" attempt of the same run that plans a different
-cell set adds checks beside the first attempt's, so the run has more checks than
-one count, or records that disagree on it. Either way an apply of the published
-checks can lose an `after` ordering to a cell it cannot see. A run is complete
-only when every App-authored `shipmate / apply / <env> / <stack>` check whose record names it,
-across all of the head's check runs and of any status, declares one `cells`
-integer and that integer equals the number of distinct check names. A record
-with no `cells`, written before the field existed, makes its run incomplete. The
-targeted apply and the bare apply refuse at detect, after the
-absent-run, absent-digest and pull-request refusals, when a cell they would
-apply records an incomplete run or the head's newest plan run is incomplete;
-with no cell to apply, nothing is read. The refusal names every cause it finds
-for a run: a record with no count, counts that disagree, and one count that
-differs from the checks published. Its remedy follows the pull request's state.
-While it is open and the summary job failed partway, the first remedy is
-re-running the plan run's failed jobs: the re-run keeps the run id, and its
-summary job publishes only the checks the run has not yet published. The remedy
-that always works on an open pull request is a pushed commit, whose plan run
-plans and publishes every cell afresh. A `shipmate plan` comment on the same
+the number of cells that run planned plus its behind cells. The summary job
+publishes its apply checks one at a time, so a job that fails partway leaves a
+run with fewer apply checks than cells. A "Re-run all jobs" attempt of the same
+run that plans a different cell set adds checks beside the first attempt's, so
+the run has more checks than one count, or records that disagree on it. Either
+way an apply of the published checks can lose an `after` ordering to a cell it
+cannot see. A run is complete only when every App-authored
+`shipmate / apply / <env> / <stack>` check whose record names it, across all of
+the head's check runs and of any status, declares one `cells` integer and that
+integer equals the number of distinct check names. A record with no `cells`
+makes its run incomplete. The targeted apply and the bare apply refuse at
+detect, after the absent-run, absent-digest and pull-request refusals, when a
+cell they would apply records an incomplete run or the head's newest plan run is
+incomplete; with no cell to apply, nothing is read. The refusal names every
+cause it finds for a run: a record with no count, counts that disagree, and one
+count that differs from the checks published. Its remedy follows the pull
+request's state. While it is open and the summary job failed partway, the first
+remedy is re-running the plan run's failed jobs: the re-run keeps the run id,
+and its summary job publishes only the checks the run has not yet published. The
+remedy that always works on an open pull request is a pushed commit, whose plan
+run plans and publishes every cell afresh. A `shipmate plan` comment on the same
 head is not the remedy: a re-plan that no longer plans a cell of the partial run
 leaves that cell's newest check on the incomplete run.
 
