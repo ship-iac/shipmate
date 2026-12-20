@@ -293,18 +293,18 @@ repository either (§2).
   whose token nothing reads. A token holding it cannot add a file under
   `.github/workflows` (the contents API and a git-data tree both answer 403) and
   cannot move the default branch under its ruleset (422); probed 2026-10-24.
-- The App mints a fresh installation token per job and authors every check,
-  status, comment and issue that crosses a workflow-run boundary: the
+- The App mints a fresh installation token per job and authors the
   `shipmate / apply / <env> / <stack>` checks, the `shipmate / apply run` and
   `shipmate / plan run` checks, the `shipmate / gate` commit status, the plan
   comment, the `shipmate doctor` report, the apply result comments, the
   outcome, queue and waits replies, and drift issues. It also cancels a pull
   request's stale apply runs and minimizes its earlier plan comments as
-  outdated; nothing minimizes a `github-actions[bot]` reply. The one exception
-  is the plan matrix job's own `shipmate / plan / <env> / <stack>` auto
-  check-run, which stays on the `github-actions` identity; an on-demand plan
-  mirrors it onto the pull request head as an App-authored copy.
-  [`../CONTRACT.md`](../CONTRACT.md) §Comment-ops names each surface's writer.
+  outdated; nothing minimizes a `github-actions[bot]` reply. The job token
+  writes others, including the plan and drift jobs' own auto check-runs,
+  comment-ops' 👀 reaction, and `shipmate unlock`'s 🚀 reaction and result
+  reply. An on-demand plan mirrors its plan cells' check-runs onto the pull
+  request head as App-authored copies. [`../CONTRACT.md`](../CONTRACT.md)
+  §Comment-ops names each surface's writer.
 - No webhook events (`default_events: []`, `hook_attributes.active: false`) —
   comment-ops is triggered by `on: issue_comment` in the consumer repo's own
   workflow, not by the App receiving a webhook.
