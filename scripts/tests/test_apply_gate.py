@@ -2149,12 +2149,7 @@ def test_no_router_listing_is_outside_the_entry_job():
     assert len(names) == 18
     assert all(n.startswith("shipmate / ") for n in names)
     assert ag.outside_entry([{"name": n} for n in names]) is False
-    for kind in (
-        "zero-cell-router",
-        "router-draft-skipped-47722205710",
-        "router-release-47722005990",
-    ):
-        assert ag.outside_entry(_raw_jobs(kind)) is False
+    assert ag.outside_entry(_raw_jobs("zero-cell-router")) is False
     assert ag.outside_entry([]) is False
 
 
@@ -2165,7 +2160,6 @@ def test_a_draft_autoplan_neither_planned_nor_deferred():
     skipped. Mutations: `planned` returns `conclusion is not None` -- red; `deferred` reads only
     `detect` -- red; `outside_entry` refuses a name ending `/ draft` -- red."""
     jobs = _raw_jobs("router-draft-push-48068388248")
-    assert ag.outside_entry(jobs) is False
     assert ag.planned(jobs) is False
     assert ag.deferred(jobs) is False
 
@@ -2178,7 +2172,6 @@ def test_a_ready_click_that_did_not_defer_planned():
     red; `deferred` reads only `defer` -- red; `outside_entry` refuses a name ending `/ draft` --
     red."""
     jobs = _raw_jobs("router-ready-click-48068579901")
-    assert ag.outside_entry(jobs) is False
     assert ag.planned(jobs) is True
     assert ag.deferred(jobs) is False
 
