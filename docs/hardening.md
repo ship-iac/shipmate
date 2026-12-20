@@ -135,8 +135,8 @@ the file pins the engine commit doctor runs from. See
 | 22 | On a public repository, a repository Actions event policy for `.github/workflows/shipmate.yml` alone, enforcement active, allowing exactly the `on:` events of the published `shipmate.yml` ("What pull-request code holds") | Settings → Actions → Policies | Nothing — it is required: from 2026-12-02 GitHub blocks `pull_request_target` in a public repository without one, so no autoplan or `release` run starts. A private or internal repository needs none. `scripts/onboard` creates it only after conclusive reads, when its name is free and the default branch holds `shipmate.yml` equal to the fence, pins aside, and checks only that an existing one allows shipmate's events: it reports `ok` for one that also names other workflows or allows more events |
 
 Rows 6 and 17 name `<env>-apply`, and rows 7 and 18 the credentials bound to
-it, in the default split naming (`<env>-plan` + `<env>-apply`). A logical env whose
-`environments.<env>` entry holds `split: false` binds one bare `<env>` on
+it, in the default split naming (`<env>-plan` + `<env>-apply`). A logical env
+whose `environments.<env>` entry holds `split: false` binds one bare `<env>` on
 both paths instead (CONTRACT.md §Env model). On such an environment:
 
 - **Row 6 is forfeited.** A protection rule gates every job that binds the
@@ -1008,8 +1008,9 @@ The documented file's `shipmate` job passes three secrets by name to `entry.yml`
 whose jobs pass on `SHIPMATE_APP_PRIVATE_KEY` to every route but `unlock`;
 `SHIPMATE_ENCRYPTION_KEY` to `plan`, `apply` and `auto`, whose callees write or
 read an encrypted plan artifact or encrypted local state (`release`,
-`comment`, `post-merge` and `unlock` get none); and `SHIPMATE_SECRETS` to `plan`, `apply`, `auto`, `unlock`
-and `post-merge`, whose `warm` job runs `tofu init`. Each drift file is a
+`comment`, `post-merge` and `unlock` get none); and `SHIPMATE_SECRETS` to
+`plan`, `apply`, `auto`, `unlock` and `post-merge`, whose `warm` job runs
+`tofu init`. Each drift file is a
 workflow of its own: its `drift` job passes the three secrets to `drift.yml`
 itself. Nothing
 else crosses into a called workflow, because GHA forwards no secret a caller does

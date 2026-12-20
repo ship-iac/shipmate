@@ -346,10 +346,10 @@ wrong.
 In `entry.yml`'s `plan`, `release`, `comment` and `post-merge` callees and in
 each drift file's `drift.yml`, the jobs that write as the App bind
 `shipmate-engine` and take the App key. The plan and drift cells bind
-`<env>-plan` (the bare `<env>` under `split: false`) and take `SHIPMATE_ENCRYPTION_KEY` and `SHIPMATE_SECRETS`;
-`release`, `comment` and `post-merge` bind no `<env>-plan`, and `post-merge`
-takes `SHIPMATE_SECRETS` for its `warm` job. `release` runs when a pull request
-closes, merged or not, and releases the cell locks its applies took.
+`<env>-plan` (the bare `<env>` under `split: false`) and take
+`SHIPMATE_ENCRYPTION_KEY` and `SHIPMATE_SECRETS`; `release`, `comment` and
+`post-merge` bind no `<env>-plan`, and `post-merge` takes `SHIPMATE_SECRETS`
+for its `warm` job. `release` runs when a pull request closes, merged or not, and releases the cell locks its applies took.
 `post-merge` runs on every push to the default branch that starts a workflow
 ([`concepts.md`](concepts.md) §Apply before merge): it applies nothing and
 refuses when the merge left a cell unapplied, then tries to dispatch

@@ -3857,7 +3857,8 @@ CONTRACT.md §Apply check lifecycle states what each stage outcome writes. For a
 check left `in_progress` because a re-run writes only `success` and held
 entries, or a `complete` whose snapshot refuses writes nothing, follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
-A check that stays `in_progress` and is titled `State not saved` is a deliberate hold, not a dead run: follow
+A check that stays `in_progress` and is titled `State not saved` is a
+deliberate hold, not a dead run: follow
 [`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
 first. Any other check that stays `in_progress` after its run ended was left by
 a run that died, or by a stage's `complete` job that failed, whatever the stage,
