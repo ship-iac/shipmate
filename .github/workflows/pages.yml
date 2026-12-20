@@ -1,0 +1,65 @@
+name: pages
+
+on:
+  push:
+    branches: [main]
+    paths: ["**/*.md", _config.yml, Gemfile, Gemfile.lock, scripts/check-site, scripts/_shipmate.py, .github/workflows/pages.yml]
+  pull_request:
+    paths: ["**/*.md", _config.yml, Gemfile, Gemfile.lock, scripts/check-site, scripts/_shipmate.py, .github/workflows/pages.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Per ref, so a pull request run never replaces a pending main deploy.
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ruby:3.3.14-trixie@sha256:8a8d748085995df984541049220191b95ee4cdf295dca02fef2dfaaeba4b3cd8
+    env:
+      BUNDLE_FROZEN: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install
+        run: bundle install
+
+      - name: Build
+        # jekyll-github-metadata reads this; unauthenticated calls share the runner IP's rate limit.
+        env:
+          JEKYLL_GITHUB_TOKEN: ${{ github.token }}
+        run: bundle exec jekyll build
+
+      - name: Check the python3 floor
+        run: |
+          python3 --version
+          python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' || { echo "::error::python3 is older than 3.12, the engine floor"; exit 1; }
+
+      - name: Check
+        run: python3 scripts/check-site . _site
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-slim
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -582,7 +582,7 @@ for the current PR head".
 
 Engine `plan.yml` supplies both values the checks compare, so no consumer setting
 produces either error; report it, with the run link, through the bug report
-template ([`.github/ISSUE_TEMPLATE/bug.yml`](../.github/ISSUE_TEMPLATE/bug.yml)).
+template ([`.github/ISSUE_TEMPLATE/bug.yml`](https://github.com/ship-iac/shipmate/issues/new?template=bug.yml)).
 Each check refuses:
 
 - **`expected-head` is missing or empty.** `plan-cell` requires it — the commit
@@ -2352,7 +2352,7 @@ App's bot user created, and finds that user from the App's slug. Each engine
 step that reads the gate passes the slug from its own App token mint, so no
 consumer setting produces this error; report it, with the run link, through the
 bug report template
-([`.github/ISSUE_TEMPLATE/bug.yml`](../.github/ISSUE_TEMPLATE/bug.yml)).
+([`.github/ISSUE_TEMPLATE/bug.yml`](https://github.com/ship-iac/shipmate/issues/new?template=bug.yml)).
 
 Within a run, the steps that read the gate share one mint, so the first of them
 refuses, judges no gate status, and nothing greens the gate:

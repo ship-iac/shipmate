@@ -34,6 +34,7 @@ _EXPECTED = {
     "entry.yml": (_ABSENT, {}),
     "lane.yml": (_ABSENT, {}),
     "manifest-load.yml": (_ABSENT, {}),
+    "pages.yml": (_ABSENT, {}),
     "plan.yml": ("read", {}),
     "release.yml": (_ABSENT, {}),
     "stage.yml": (_ABSENT, {}),

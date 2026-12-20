@@ -16,8 +16,8 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
 - **Python 3.12 or later with PyYAML, `terramate` on `PATH`, and a shipmate checkout on release tag
   `v0.65.0` or later**, for `scripts/onboard`.
 - **Nothing to set for the Terramate and OpenTofu versions.** Every job installs
-  the defaults in [`../VERSIONS`](../VERSIONS) at the engine commit your workflow
-  file pins. To run other versions, such as the ones you run locally, name them
+  the defaults in `VERSIONS` at the engine commit your workflow file pins
+  ([`main`'s copy](https://github.com/ship-iac/shipmate/blob/main/VERSIONS)). To run other versions, such as the ones you run locally, name them
   under `tools` in `.github/shipmate-config.yml` and merge it
   ([`../CONTRACT.md`](../CONTRACT.md) §Environment table). A version other than
   the default is untested by that engine release.

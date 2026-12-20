@@ -4,7 +4,8 @@ Plan and apply OpenTofu from pull requests with Terramate and GitHub Actions. No
 
 An apply runs the exact plan saved for its commit and never re-plans: a plan
 whose variable fingerprint changed, or that state moved under, is refused
-([`CONTRACT.md`](CONTRACT.md) §Apply-match fingerprint). That fixes which plan
+([`CONTRACT.md`](CONTRACT.md) §Apply-match fingerprint, §Comment-ops, §Apply
+result comment). That fixes which plan
 applies, not who reviewed it. [`CONTRACT.md`](CONTRACT.md) §Comment-ops states
 the reviews and approvals an apply waits for; an `apply_mode: auto` environment
 needs no approving code review.

@@ -57,6 +57,7 @@ EXPECTED_INPUTS = {
         ]
     },
     "manifest-load.yml": {},
+    "pages.yml": {},
     "plan.yml": {"workflow_call": ["runs_on"]},
     "release.yml": {"workflow_call": ["runs_on"]},
     "stage.yml": {

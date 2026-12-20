@@ -1,0 +1,349 @@
+#!/usr/bin/env python3
+"""Check a built Pages site against the Markdown it was built from.
+
+    check-site <source> <site>
+
+`<source>` is the engine checkout, `<site>` the Jekyll output directory. Standard library only:
+the Pages build image has `python3` but no PyYAML. Each page in `PAGES` must exist, every
+Markdown file git tracks at the root or in `docs/` must be a `PAGES` key, and every `.html` file
+of the site a `PAGES` value. Inside each page's
+`markdown-body` element:
+
+- per level, the headings that carry an `id` number the source's headings outside fences (the
+  theme's site-title `<h1>` has no `id`);
+- the text holds as many `{{` as the source, so no GitHub expression went through Liquid;
+- every tag is in `TAGS`, every `<a>` has an `href` other than empty or `#`, every `<code>`
+  outside a `<pre>` has the class `INLINE_CODE`, and each code span whose whole text is `<name>`
+  renders as a `<code>` of that text, as often as the source has it;
+- no text outside a `<code>` or `<pre>` holds a backtick, which a code span kramdown did not
+  open leaves behind;
+- every internal `href` and `src` names a file of the site that is not Markdown, and its
+  fragment, if any, an `id` on that page; a link with a scheme or host is out of scope.
+
+The `<pre>` of `FENCE_PAGE` whose text starts with the consumer workflow fence's first line
+must equal that fence whole.
+
+Prints one line when every check passes. Any failure exits 1 with one `::error::` listing
+every failure, one per line.
+"""
+
+import html.parser
+import pathlib
+import posixpath
+import re
+import subprocess
+import sys
+import textwrap
+import urllib.parse
+
+from _shipmate import run_annotated
+
+BASEURL = "/shipmate"
+
+#: Hand-written: each published Markdown source and the page it builds.
+PAGES = {
+    "CHANGELOG.md": "CHANGELOG.html",
+    "CODE_OF_CONDUCT.md": "CODE_OF_CONDUCT.html",
+    "CONTRACT.md": "CONTRACT.html",
+    "CONTRIBUTING.md": "CONTRIBUTING.html",
+    "README.md": "index.html",
+    "SECURITY.md": "SECURITY.html",
+    "docs/README.md": "docs/index.html",
+    "docs/aws.md": "docs/aws.html",
+    "docs/branch-protection.md": "docs/branch-protection.html",
+    "docs/concepts.md": "docs/concepts.html",
+    "docs/development.md": "docs/development.html",
+    "docs/drift.md": "docs/drift.html",
+    "docs/getting-started.md": "docs/getting-started.html",
+    "docs/github-app.md": "docs/github-app.html",
+    "docs/hardening.md": "docs/hardening.html",
+    "docs/releasing.md": "docs/releasing.html",
+    "docs/setup-reference.md": "docs/setup-reference.html",
+    "docs/troubleshooting.md": "docs/troubleshooting.html",
+}
+
+#: Hand-written: the tags kramdown, rouge and the theme emit inside `markdown-body`.
+TAGS = {
+    "a",
+    "blockquote",
+    "code",
+    "div",
+    "em",
+    *(f"h{level}" for level in range(1, 7)),
+    "li",
+    "ol",
+    "p",
+    "pre",
+    "span",
+    "strong",
+    "table",
+    "tbody",
+    "td",
+    "th",
+    "thead",
+    "tr",
+    "ul",
+}
+
+#: The class kramdown with rouge gives every inline `<code>`.
+INLINE_CODE = "language-plaintext highlighter-rouge"
+
+FENCE_PAGE = "docs/getting-started.md"
+#: `onboard._FENCE`; `test_check_site.py` pins the selection equal to `onboard._fence`.
+_FENCE = re.compile(r"^(?P<indent>[ \t]*)```yaml[ \t]*$\n(?P<body>.*?)^\1```", re.M | re.S)
+_HEADING = re.compile(r" {0,3}(#{1,6})(?:[ \t]|$)")
+_PLACEHOLDER = re.compile(r"<[A-Za-z][\w-]*>")
+_BACKTICKS = re.compile(r"`+")
+_FENCE_OPEN = re.compile(r"[ \t]*(`{3,}|~{3,})")
+
+
+def fence(page_text):
+    """The dedented body of the one ```yaml fence in `page_text` whose first line is
+    `name: shipmate`."""
+    bodies = [
+        body
+        for m in _FENCE.finditer(page_text)
+        for body in [textwrap.dedent(m.group("body"))]
+        if body.partition("\n")[0] == "name: shipmate"
+    ]
+    if len(bodies) != 1:
+        raise SystemExit(f"::error::{len(bodies)} fences are named shipmate; expected one")
+    return bodies[0]
+
+
+def _blocks(text):
+    """The lines of each block of `text` outside fences: a blank line or a fence line ends a
+    block. A fence opens on a run of three or more backticks or tildes, after any indent, and
+    closes on a line holding only a run of the same character at least as long."""
+    block, close = [], None
+    for line in text.splitlines():
+        if close:
+            close = None if close.fullmatch(line) else close
+            continue
+        if m := _FENCE_OPEN.match(line):
+            run = m.group(1)
+            close = re.compile(rf"[ \t]*{re.escape(run[0])}{{{len(run)},}}[ \t]*")
+        elif line.strip():
+            block.append(line)
+            continue
+        yield block
+        block = []
+    yield block
+
+
+def code_spans(text):
+    """The text of each code span in `text`, as CommonMark reads it: a backtick run opens a
+    span that the next run of the same length closes, line ends read as spaces, and one space
+    strips from each end when both ends have one. Backslash escapes are not modelled."""
+    spans, pos = [], 0
+    while m := _BACKTICKS.search(text, pos):
+        close = re.compile(rf"(?<!`){m.group()}(?!`)").search(text, m.end())
+        if not close:
+            pos = m.end()
+            continue
+        span = text[m.end() : close.start()].replace("\n", " ")
+        if len(span) > 1 and span[0] == span[-1] == " " and span.strip():
+            span = span[1:-1]
+        spans.append(span)
+        pos = close.end()
+    return spans
+
+
+def source_facts(text):
+    """`(headings per level 1-6, {{ count, {<name>: code spans}})` of one Markdown source."""
+    levels, spans = [0] * 6, {}
+    for block in _blocks(text):
+        for line in block:
+            if m := _HEADING.match(line):
+                levels[len(m.group(1)) - 1] += 1
+        for span in code_spans("\n".join(block)):
+            if _PLACEHOLDER.fullmatch(span):
+                spans[span] = spans.get(span, 0) + 1
+    return levels, text.count("{{"), spans
+
+
+class Page(html.parser.HTMLParser):
+    """One rendered page: every `id` it carries, and what its `markdown-body` element holds."""
+
+    def __init__(self, text):
+        super().__init__(convert_charrefs=True)
+        self.ids, self.tags, self.links, self.pres = set(), [], [], []
+        self.levels, self.spans, self.text = [0] * 6, {}, []
+        self.strays, self.bare_anchors, self.code_classes = [], 0, set()
+        self._depth = 0
+        self._pre = self._code = None
+        self.feed(text)
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if attrs.get("id") is not None:
+            self.ids.add(attrs["id"])
+        if not self._depth:
+            if tag == "div" and "markdown-body" in (attrs.get("class") or "").split():
+                self._depth = 1
+            return
+        self._depth += tag == "div"
+        self.tags.append(tag)
+        self.links += [attrs[k] for k in ("href", "src") if attrs.get(k) is not None]
+        if re.fullmatch(r"h[1-6]", tag) and attrs.get("id") is not None:
+            self.levels[int(tag[1]) - 1] += 1
+        self.bare_anchors += tag == "a" and attrs.get("href") in (None, "", "#")
+        if tag == "pre":
+            self._pre = []
+        elif tag == "code" and self._pre is None:
+            self._code = []
+            self.code_classes.add(attrs.get("class"))
+
+    def handle_endtag(self, tag):
+        if not self._depth:
+            return
+        self._depth -= tag == "div"
+        if tag == "pre" and self._pre is not None:
+            self.pres.append("".join(self._pre))
+            self._pre = None
+        elif tag == "code" and self._code is not None:
+            code = "".join(self._code)
+            self.spans[code] = self.spans.get(code, 0) + 1
+            self._code = None
+
+    def handle_data(self, data):
+        if not self._depth:
+            return
+        self.text.append(data)
+        if "`" in data and self._pre is None and self._code is None:
+            self.strays.append(data.strip())
+        for sink in (self._pre, self._code):
+            if sink is not None:
+                sink.append(data)
+
+
+def _target(page, link):
+    """`(site path, fragment)` an internal link on `page` names, `None` for an external link,
+    or a `str` naming why the link cannot be inside the site."""
+    parts = urllib.parse.urlsplit(link)
+    if parts.scheme or parts.netloc:
+        return None
+    path = urllib.parse.unquote(parts.path)
+    if not path:
+        return page, parts.fragment
+    if path.startswith("/"):
+        if not path.startswith(BASEURL + "/"):
+            return f"{link} is outside {BASEURL}/"
+        path = path[len(BASEURL) + 1 :]
+    else:
+        path = posixpath.join(posixpath.dirname(page), path)
+    if not path or path.endswith("/"):
+        path += "index.html"
+    path = posixpath.normpath(path)
+    if path.startswith("../"):
+        return f"{link} is outside the site"
+    return path, parts.fragment
+
+
+def _tracked(source):
+    """The Markdown files git tracks at the root of `source` and in its `docs/`."""
+    # The checkout belongs to another user in the build container, which git refuses.
+    argv = ["git", "-c", "safe.directory=*", "-C", str(source), "ls-files", "-z", "--", "*.md"]
+    out = subprocess.run(argv, capture_output=True, text=True, check=False)  # noqa: S603, S607
+    if out.returncode:
+        raise SystemExit(f"::error::git ls-files failed in {source}: {out.stderr.strip()}")
+    return {p for p in out.stdout.split("\0") if p.count("/") == 0 or p.startswith("docs/")} - {""}
+
+
+class Site:
+    """The built site at `root`, each page parsed once."""
+
+    def __init__(self, root):
+        self.root, self._pages = pathlib.Path(root), {}
+
+    def page(self, path):
+        """The parsed page at site path `path`, or `None` when it is no HTML file."""
+        if path not in self._pages:
+            file = self.root / path
+            ok = path.endswith(".html") and file.is_file()
+            self._pages[path] = Page(file.read_text(encoding="utf-8")) if ok else None
+        return self._pages[path]
+
+
+def _link_failures(site, out, page):
+    failures = []
+    for link in page.links:
+        target = _target(out, link)
+        if target is None:
+            continue
+        if isinstance(target, str):
+            failures.append(f"{out}: {target}")
+        elif target[0].endswith(".md"):
+            failures.append(f"{out}: {link} names a Markdown file, not its page")
+        elif not (site.root / target[0]).is_file():
+            failures.append(f"{out}: {link} names no file of the site")
+        elif target[1] and target[1] not in getattr(site.page(target[0]), "ids", ()):
+            failures.append(f"{out}: {link} names no id on {target[0]}")
+    return failures
+
+
+def _page_failures(site, out, text, page):
+    levels, exprs, spans = source_facts(text)
+    failures = []
+    if page.levels != levels:
+        failures.append(f"{out}: headings with an id per level {page.levels}, source {levels}")
+    if (rendered := "".join(page.text).count("{{")) != exprs:
+        failures.append(f"{out}: {rendered} `{{{{` in the text, source {exprs}")
+    failures += [f"{out}: unexpected <{tag}>" for tag in sorted(set(page.tags) - TAGS)]
+    failures += [f"{out}: {page.bare_anchors} <a> with no link target"] if page.bare_anchors else []
+    failures += [
+        f"{out}: inline <code> with class {c!r}"
+        for c in sorted(page.code_classes - {INLINE_CODE}, key=str)
+    ]
+    failures += [f"{out}: a backtick outside code in {s[:80]!r}" for s in page.strays]
+    failures += [
+        f"{out}: code `{name}` renders {page.spans.get(name, 0)} times, source {count}"
+        for name, count in sorted(spans.items())
+        if page.spans.get(name, 0) != count
+    ]
+    return failures + _link_failures(site, out, page)
+
+
+def _fence_failures(out, text, page):
+    body = fence(text)
+    first = body.partition("\n")[0]
+    if [p for p in page.pres if p.startswith(first + "\n")] != [body]:
+        return [f"{out}: the {first!r} fence does not render whole"]
+    return []
+
+
+def check(source, site, pages=PAGES, fence_page=FENCE_PAGE):
+    """Every failure of the site at `site` against the checkout at `source`, one line each.
+    `pages` maps each source to its page; `fence_page` names the source holding the fence."""
+    source, site = pathlib.Path(source), Site(site)
+    tracked = _tracked(source)
+    failures = [f"{p} is published but not in the page list" for p in sorted(tracked - set(pages))]
+    failures += [f"{p} is in the page list but not tracked" for p in sorted(set(pages) - tracked)]
+    built = {path.relative_to(site.root).as_posix() for path in site.root.rglob("*.html")}
+    failures += [
+        f"{p} is built but not in the page list" for p in sorted(built - set(pages.values()))
+    ]
+    for src, out in pages.items():
+        page = site.page(out)
+        if page is None:
+            failures.append(f"{out} is missing")
+            continue
+        text = (source / src).read_text(encoding="utf-8")
+        failures += _page_failures(site, out, text, page)
+        if src == fence_page:
+            failures += _fence_failures(out, text, page)
+    return failures
+
+
+def main():
+    if len(sys.argv) != 3:
+        raise SystemExit("::error::usage: check-site <source> <site>")
+    failures = check(sys.argv[1], sys.argv[2])
+    if failures:
+        raise SystemExit("::error::" + "\n".join(failures))
+    print(f"check-site: {len(PAGES)} sources, every check passed")
+
+
+if __name__ == "__main__":
+    run_annotated(main)
