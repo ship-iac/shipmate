@@ -5,10 +5,9 @@ Plan and apply OpenTofu from pull requests with Terramate and GitHub Actions. No
 An apply runs the exact plan saved for its commit and never re-plans: a plan
 whose variable fingerprint changed, or that state moved under, is refused
 ([`CONTRACT.md`](CONTRACT.md) §Apply-match fingerprint). That fixes which plan
-applies, not who reviewed it. The review an apply needs comes from the base
-branch's rules and the environment table ([`CONTRACT.md`](CONTRACT.md)
-§Comment-ops), and an `apply_mode: auto` environment applies from the autoplan
-with no approving review.
+applies, not who reviewed it. [`CONTRACT.md`](CONTRACT.md) §Comment-ops states
+the reviews and approvals an apply waits for; an `apply_mode: auto` environment
+needs no approving code review.
 
 shipmate applies before merge. A `shipmate apply` comment, or the autoplan for
 an `apply_mode: auto` environment, applies a pull request's saved plans; the
@@ -30,12 +29,11 @@ shipmate is in early development. Action inputs, check names, and tag grammar
 may change between commits. Pin every shipmate reusable workflow by commit SHA,
 never by a tag or branch name: a commit SHA is immutable, so the engine a
 workflow runs changes only when its pin changes. Whether a pin bump is reviewed
-depends on the repository's own rules. Each release has a tag and a GitHub
-Release, which let Dependabot's `github-actions` ecosystem propose the bump.
-Move every engine reference in one change
-([`docs/releasing.md`](docs/releasing.md) §Re-pin a consumer). `shipmate doctor`
-reports a pin that differs from the latest release. See
-[`CONTRACT.md`](CONTRACT.md) §Consumption.
+depends on the repository's own rules. Each release has a tag, which lets
+Dependabot's `github-actions` ecosystem propose the bump. Move every engine
+reference in one change ([`docs/releasing.md`](docs/releasing.md) §Re-pin a
+consumer). `shipmate doctor` reports a pin that differs from the latest release.
+See [`CONTRACT.md`](CONTRACT.md) §Consumption.
 
 ## Why setup is not two clicks
 
