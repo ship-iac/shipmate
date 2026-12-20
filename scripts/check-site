@@ -36,13 +36,12 @@ from _shipmate import run_annotated
 
 BASEURL = "/shipmate"
 
-#: Hand-written: each published Markdown source and the page it builds, `None` for a source
-#: jekyll-optional-front-matter publishes only as a static copy.
+#: Hand-written: each published Markdown source and the page it builds.
 PAGES = {
     "CHANGELOG.md": "CHANGELOG.html",
-    "CODE_OF_CONDUCT.md": None,
+    "CODE_OF_CONDUCT.md": "CODE_OF_CONDUCT.html",
     "CONTRACT.md": "CONTRACT.html",
-    "CONTRIBUTING.md": None,
+    "CONTRIBUTING.md": "CONTRIBUTING.html",
     "README.md": "index.html",
     "SECURITY.md": "SECURITY.html",
     "docs/README.md": "docs/index.html",
@@ -292,8 +291,6 @@ def check(source, site, pages=PAGES, fence_page=FENCE_PAGE):
     failures = [f"{p} is published but not in the page list" for p in sorted(tracked - set(pages))]
     failures += [f"{p} is in the page list but not tracked" for p in sorted(set(pages) - tracked)]
     for src, out in pages.items():
-        if out is None:
-            continue
         page = site.page(out)
         if page is None:
             failures.append(f"{out} is missing")

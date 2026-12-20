@@ -18,9 +18,12 @@ markdown: kramdown
 kramdown:
   input: GFM
   hard_wrap: false
-# jekyll-readme-index reads docs/README.md as a root index only, and jekyll-optional-front-matter
-# skips README files unless `include` names them, so docs/README.md would publish no page.
-include: [docs/README.md]
+# jekyll-optional-front-matter skips README, CONTRIBUTING and CODE_OF_CONDUCT unless `include`
+# names them, and jekyll-readme-index reads docs/README.md as a root index only.
+include: [docs/README.md, CONTRIBUTING.md, CODE_OF_CONDUCT.md]
+# Publish each page without its Markdown original beside it.
+optional_front_matter: { remove_originals: true }
+readme_index: { remove_originals: true }
 defaults:
   # Liquid would evaluate every GitHub `${{ }}` expression the docs quote, and drop it.
   - scope: { path: "" }
