@@ -1643,11 +1643,8 @@ def _wave_inputs(where):
     return head, auto, provenance, base, plan_run, digest
 
 
-def _verify_cmd(repo, _, run):
-    """`main` passes no pull request here: the number is read after `_env` validates the
-    environment, so an invalid environment refuses first."""
+def _verify_cmd(repo, pr, run):
     env, stack = _env(os.environ.get("SHIPMATE_ENV", "")), os.environ.get("STACK", "")
-    pr = int(env_pr_number())
     where = f"`{env}` / `{stack}`"
     head, auto, provenance, base, plan_run, digest = _wave_inputs(where)
     # "Re-run failed jobs" reuses the passed detect, skipping its actor check. A re-run's release
@@ -1696,7 +1693,7 @@ COMMANDS = {
 def main():
     if len(sys.argv) != 2 or sys.argv[1] not in COMMANDS:
         raise SystemExit(f"::error::usage: cell-lock {{{'|'.join(COMMANDS)}}}")
-    pr = None if sys.argv[1] == "verify" else int(env_pr_number())
+    pr = int(env_pr_number())
     # `_run` is looked up per call, so a test that replaces the module's `_run` reaches it.
     COMMANDS[sys.argv[1]](os.environ["GITHUB_REPOSITORY"], pr, _run)
 

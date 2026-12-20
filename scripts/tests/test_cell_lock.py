@@ -5030,7 +5030,7 @@ def _newer_gh(plans):
     ],
 )
 def test_verify_auto_refuses_a_live_newer_shipmate_plan_run(monkeypatch, tmp_path, plan, status):
-    """Through `verify` with `SHIPMATE_PR_NUMBER` set, so `_verify_cmd`'s int pull request
+    """Through `verify` with `SHIPMATE_PR_NUMBER` set, so `main`'s int pull request
     number reaches the read: a newer plan of it, listed since the autoplan was created, refuses
     after the record check, before the pusher read. Mutations: pass `pr` unconverted (the int is
     refused as could-not-confirm, not this text); ignore live runs (each passes to the pusher
