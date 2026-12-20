@@ -3612,15 +3612,15 @@ only a consumer job displayed as `shipmate` produces
 `shipmate / plan / <env> / <stack>` plan cells and the
 `shipmate / plan / summary`, `shipmate / plan / facts` and
 `shipmate / plan / detect` names beside them. Each cell line's `plan` link
-resolves by that exact name, and the engine's readers of a
-run's jobs select by it. A job displayed as anything else names every engine job
-outside `shipmate / `: the readers that decide whether that run planned or
-deferred refuse as cannot-tell: an `auto` apply's
-`detect` and cells refuse, the plan run's auto apply decision and a
-ready-for-review run's `defer-auto` dispatch no auto apply, its `defer` plans
-the head itself, and the summary's check of a moved head dispatches no plan;
-a dispatched plan's check mirror and the `shipmate / plan run` check's recheck of the summary job match no job, and every `plan` link falls back to
-the workflow-run page. `shipmate doctor` reports a
+resolves by that exact name, and the engine's readers of a run's jobs select by
+it. A job displayed as anything else names every engine job outside
+`shipmate / `: the readers that decide whether that run planned or deferred
+refuse as cannot-tell: an `auto` apply's `detect` and cells refuse, the plan
+run's auto apply decision and a ready-for-review run's `defer-auto` dispatch no
+auto apply, its `defer` plans the head itself, and the summary's check of a
+moved head dispatches no plan; a dispatched plan's check mirror and the
+`shipmate / plan run` check's recheck of the summary job match no job, and
+every `plan` link falls back to the workflow-run page. `shipmate doctor` reports a
 file with no `shipmate` job calling `entry.yml`, and, while the file pins the
 engine commit doctor runs from, any difference from the published fence other
 than the `shipmate` job's `uses:`, a non-empty string `runs_on` and a
