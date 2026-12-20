@@ -110,7 +110,8 @@ ref. That difference is the whole key-exposure boundary; §Key-exposure boundary
 states it in full. A repository secret of that name, or an organization secret
 available to this repository, also reaches every cell's `apply` job, because the
 waves pass the key through, and every cell's `apply` job refuses at its first
-step, before checkout: keep the key only on `shipmate-engine`.
+step, after the environment's protection rules pass, before checkout: keep the
+key only on `shipmate-engine`.
 
 Keep the `--out` file: §6 reads it for every consumer repository, and `gh`
 cannot read a secret's value back once set. Shred it once every repository has
@@ -152,9 +153,7 @@ installed Apps; a later selection edit is that App's **Configure** button there.
 
 `SHIPMATE_APP_PRIVATE_KEY` is a secret on this environment, never a repository
 or org secret. §Key-exposure boundary explains why that scoping is what keeps the
-key out of a branch-authored workflow. A repository or org copy makes every
-cell's `apply` job refuse at its first step, after the environment's protection
-rules pass, before checkout. Create it once in
+key out of a branch-authored workflow. Create it once in
 your repository, with a deployment branch policy naming exactly the default
 branch — or run
 `scripts/onboard`, which creates it, scopes it, and does §6 as well
@@ -253,9 +252,7 @@ gh secret list --repo "$REPO"
 under the environment (`gh secret list --repo "$REPO" --env shipmate-engine`).
 
 `SHIPMATE_APP_PRIVATE_KEY` must not be an organization secret available to this
-repository: it would reach every cell's `apply` job, which refuses. Environment
-secrets are scoped to one repository's environment, so it is set per repository
-as above, and step 5 runs in every consumer repository.
+repository either (§2).
 
 ## 7. Rotate the private key (on suspicion of compromise)
 
