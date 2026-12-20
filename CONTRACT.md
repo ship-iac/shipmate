@@ -403,7 +403,8 @@ Accepted limits:
   rules, and a cell refuses to apply when its pre-apply read sees the pull
   request not open (a merge landing after that read is not seen). The
   post-merge run refuses a check still in progress under the in-progress rules
-  above; a cell lock the run left is released with `shipmate unlock`.
+  above; a cell lock the run left is released by another pull request's
+  `shipmate unlock <env> --evict` (§Cell locks).
 - A held check holds only its own head: an apply of a later head of the pull
   request (after a push) and another pull request's apply do not read it, and
   apply the cell over the state from before the unsaved apply.
@@ -2807,23 +2808,21 @@ per environment.
 
 **Store.** A locked cell is one git ref,
 `refs/shipmate/locks/<env>/<key>`, where `<key>` is the lowercase hex SHA-256
-of the UTF-8 stack path: one path segment, so nested stacks never meet git's
-directory/file conflict. The ref targets a parentless commit whose tree is one
-file, `lock`, and whose message is one line of JSON,
+of the UTF-8 stack path. The ref targets a parentless commit whose message is
+one line of JSON,
 `{"pr": <number>, "acquisition": "<run id>.<run attempt>", "cells": [{"env": "<env>", "stack": "<stack>"}, ...]}`,
 listing every cell of the acquisition sorted by environment, then stack; the
-refs of one acquisition share its commit. The commit carries no committer of
-its own, so its committer date is the server's time of the acquisition. The ref
-name is the lock's identity. A message that is not exactly that record, that
-lists a cell twice, or whose `cells` do not include the ref's cell, is a lock of
-unknown holder, which renders as `an unknown holder`;
+refs of one acquisition share its commit. Its committer date is the server's
+time of the acquisition. The ref name is the lock's identity. A message that is
+not exactly that record, that lists a cell twice, or whose `cells` do not
+include the ref's cell, is a lock of unknown holder, which renders as `an unknown holder`;
 closing or merging never releases it, and only `shipmate unlock <env> --evict`
 does. A lock ref that targets anything but a commit refuses every read of its
 environment's locks (a `release`, every environment's) with
 `` the cell lock ref <ref> targets a <type>, not a commit; someone with write
 access must delete it: git push origin :<ref> ``, because no conditional delete
 can remove it. No workflow run fires on a lock ref's creation or deletion.
-Every read lists its refs in one unpaginated `matching-refs` call, observed
+Every read lists its refs in one unpaginated listing, observed
 complete at 350 refs; a repository holding more locks than one listing returns
 is unprobed.
 
@@ -2874,7 +2873,7 @@ call that fails itself adds its own error after gh's.
 | Event | Job | Effect |
 | --- | --- | --- |
 | `shipmate apply`, bare or targeted | `apply-run.yml` `detect` | Refuses the whole run first when a cell it would apply is behind the base (§`apply_mode: auto`, Behind the base, bare and targeted). Reads the locks of the pending cells' environments; a bare apply reads none in an environment held for review or excluded as targeted. A pending cell another pull request, or an unknown holder, locks stays pending and out of the waves, exactly like a waiting cell: the cells that run after it wait, and on a bare apply the environments `needs` orders after its environment are skipped (§Env apply order). The apply result comment names it on a locked line (§Apply result comment) |
-| the same run | the lock step: `apply-run.yml` `lock`, after `review` and `detect` and before the first stage; on a one-lane run, its first stage's `entry` (Acquisition, below) | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply. `lock` then runs the pre-flight of the first populated env-level in every lane and snapshots lane 0's first level, flipping no check (§Apply check lifecycle, First level); a one-lane run's first `entry` goes on to its own pre-flight, snapshot and release; each `entry` snapshots only its own lane-level (a lane's first stage of an env-level) or its own stage key (a later stage of the same env-level), never another lane, and can refuse its lane after another lane started applying. A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
+| the same run | the lock step: `apply-run.yml` `lock`, after `review` and `detect` and before the first stage; on a one-lane run, its first stage's `entry` (Acquisition, below) | Refuses before any lock when `review` and `detect` read different review decisions (below). Locks every cell the stages will apply, then pre-flights and snapshots as §Apply check lifecycle, First level, states. A cell this pull request already holds is re-entered: its ref is moved to this run's new commit, conditional on the commit read, so a release still running against the old commit cannot delete it. Any other holder refuses the run (below) |
 | merge | `entry.yml` `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `shipmate / apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the post-merge run refuses the cell, and the next pull request's `--evict` releases it. A listing of the head's App checks that is short of its count, cannot be read, or holds a row that is not the App's or has no valid id, name, status or conclusion keeps every lock and refuses, with `` the check-run listing on <sha> is incomplete `` or `` the check-run listing on <sha> holds a row that is not the shipmate App's or has no valid id, name, status or conclusion ``. A listing past 50 pages (more than 4,999 App check runs) refuses every re-run on the same merged head; `shipmate unlock <env> --evict` (§Comment-ops) releases those locks, once for each environment of a held cell, from a pull request that planned the held cells: each needs a pending apply check on its head whose plan is not behind its base, and the eviction refuses while a run of the merged pull request that may still apply is live |
 | post-merge run | `post-merge.yml` `summary` | Deletes every lock the merged pull request holds whose cell has no pending apply check, whether or not `detect` refused. A cell the merge left unapplied keeps its lock through its open check. A check listing that fails as on merge keeps every lock and refuses |
 | close without merge | `entry.yml` `release` job (`release.yml`) | Lists the pull request's locks, then reads its state. Still closed, it deletes every one of them; merged since, it applies the merge rule: every one but those whose `shipmate / apply / <env> / <stack>` check is still pending on the head it merged at; reopened since, only those whose commit is no newer than the close. A state that cannot be read, a merged head that is not a commit SHA included, refuses and deletes none, and so does a merged head's check listing that fails as on merge |
@@ -2903,7 +2902,7 @@ differs. Below, `lock` names either.
 `lock` reads the locks of the cells' environments first and
 refuses, writing nothing, when another pull request or an unknown holder locks
 any cell, naming each such cell (texts below). It then writes one commit
-listing every cell and moves each ref to it, in ref-name order, over one or more
+listing every cell and moves each ref to it, over one or more
 calls: an absent ref is created, and a ref this pull request holds is
 re-entered, conditional on the commit read. After a failed call, all of its refs
 on the new commit is done, all of them where they were is sent again (within
@@ -2996,8 +2995,8 @@ merges or closes, or another pull request evicts them with
 **Every apply cell runs a pre-apply check.** "Re-run failed jobs" re-runs the failed
 stage jobs and neither `detect` nor the `lock` job, and a first attempt's stage can wait hours
 on an environment approval. So on every attempt each apply cell first runs
-the pre-apply check, read-only, as the second step of the cell's `apply` job, after
-the App-key refusal and before its checkout and cloud credentials. It refuses unless
+the pre-apply check, read-only, after the App-key refusal and before its checkout
+and cloud credentials. It refuses unless
 the pull request holds the cell's lock (an eviction, or a release after a close, takes
 it away), with
 `` apply aborted for `<env>` / `<stack>`: pull request #<pr> no longer holds its
@@ -3007,15 +3006,8 @@ unless the pull request is open at the applied head, unless the run attempt is
 read from its ref, is still the one detect read, whatever the stack, and unless the
 cell's newest apply check still records the wave row's plan run and plan-text digest
 and is no behind record (§`apply_mode: auto`, Wave re-check, for the texts). Under
-`apply_mode: auto` it also refuses unless the wave row's plan run is the plan run detect bound, the pull request is not a draft, the plan run detect bound is
-still the head's newest autoplan, a `pull_request_target` run of the head, and the run the
-cell's newest plan record names, that record names an event action that starts an auto
-apply (`opened`, `synchronize` or `ready_for_review`), a record saying its push landed on a
-draft is still authorized by a ready-for-review run that deferred to its plan, no newer
-`shipmate plan` run of the pull request created since the plan run
-is live or planned, and the autoplan actor
-still passes detect's autoplan actor check (§`apply_mode: auto`, same function and
-wording). Mergeability is not re-read: a base move refuses already. A read that fails refuses with
+`apply_mode: auto` it also runs the `auto` checks §`apply_mode: auto`, Wave
+re-check, lists. Mergeability is not re-read: a base move refuses already. A read that fails refuses with
 `` apply aborted for `<env>` / `<stack>`: could not confirm <what> (<why>); push,
 or comment `shipmate apply` on the pull request ``, a newer plan run's refusal
 names the remedy for a run that published a plan and for one that did not
@@ -3063,20 +3055,17 @@ stacking; a runs listing of the live-run check, or that check's own holder
 read, that fails refuses too. A release and an eviction continue past a delete
 that refuses, then fail naming each lock left held. A failed release stays owed until
 a re-run of that job succeeds, except one refused over a merged head's App check
-listing past 50 pages, which every re-run refuses again: `shipmate unlock <env>
---evict` (§Comment-ops) releases those locks, once for each environment of a
-held cell, from a pull request that planned the held cells: each needs a pending
-apply check on its head whose plan is not behind its base, and the eviction
-refuses while a run of the merged pull request that may still apply is live. The plan comment's marker alone degrades: a lock
+listing past 50 pages, which every re-run refuses again (Lifecycle, `merge`).
+The plan comment's marker alone degrades: a lock
 read that fails there warns, and the comment marks no cell; a holder whose walk
 is cut short warns, and the comment says it cannot tell whether it is stacked.
 
 **Permissions.** `apply-run.yml`'s `detect` and each apply cell
 read locks with their `GITHUB_TOKEN` at `contents: read`. `plan.yml`'s `summary`
-reads them, each holder's pull request (`pulls/<holder>`, once per distinct
-holder) and the listings its walk needs (up to 20 pages per holder in every plan
-summary, each read once with no retry, and a page read for one holder is not
-read again for another), with the App token it already mints; `--evict` reads
+reads them, each holder's pull request (once per distinct holder) and the
+listings its walk needs (up to 20 pages per holder in every plan summary, each
+read once with no retry, and a page read for one holder is not read again
+for another), with the App token it already mints; `--evict` reads
 the same way with its own App token, retrying a transient failure, and that
 token also requests `actions: read` to list the live runs of the consumer's
 workflow (a subset of the App's `actions: write`, so no re-approval). Every lock write mints an App token with `contents: write`
