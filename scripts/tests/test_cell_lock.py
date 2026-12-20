@@ -2416,15 +2416,12 @@ THROTTLED = SystemExit(
 FAR = float("inf")
 
 
-def _locks(n):
-    return [
-        lock(cl.ref_name("dev", f"stacks/s{i:03}"), NEW, stack=f"stacks/s{i:03}") for i in range(n)
-    ]
-
-
 def test_120_locks_delete_in_calls_of_50_50_and_20():
     """Mutation: `CHUNK = 1000` (one call over all 120) -- an unexpected call."""
-    locks = _locks(120)
+    locks = [
+        lock(cl.ref_name("dev", f"stacks/s{i:03}"), NEW, stack=f"stacks/s{i:03}")
+        for i in range(120)
+    ]
     pairs = [(lk.ref, lk.sha) for lk in locks]
     gh = Gh().on(REPO_ID_READ, REPO_ID)
     calls = [dels(*pairs[:50]), dels(*pairs[50:100]), dels(*pairs[100:])]
@@ -3647,16 +3644,11 @@ def test_evict_cli_refuses_a_holder_it_cannot_judge_without_blocked(monkeypatch,
         pull_read(12), SystemExit("::error::command failed (1): gh api\ngh: Not Found (HTTP 404)")
     )
     gh.on(pull_read(9), json.dumps({"state": "open"}))
-    out = tmp_path / "out"
-    with pytest.raises(SystemExit) as exc:
-        _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
-    assert exc.value.code == (
+    assert _refused(monkeypatch, tmp_path, gh) == (
         "::error::could not tell whether #9 is stacked on this pull request: KeyError('base')\n"
         "could not tell whether #12 is stacked on this pull request: command failed (1): gh api "
         "| gh: Not Found (HTTP 404)"
     )
-    assert github_outputs(out) == {}
-    assert gh.drained()
 
 
 @pytest.mark.parametrize(
@@ -3675,14 +3667,9 @@ def test_evict_cli_refuses_a_holder_answer_with_a_null_field(monkeypatch, tmp_pa
     `isinstance` check) -- #9 reads as not stacked and its delete is an unexpected call."""
     gh = _evict_three(*_THREE_PENDING)
     gh.on(pull_read(12), pull("main")).on(pull_read(9), json.dumps(answer))
-    out = tmp_path / "out"
-    with pytest.raises(SystemExit) as exc:
-        _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
-    assert exc.value.code == (
+    assert _refused(monkeypatch, tmp_path, gh) == (
         f"::error::could not tell whether #9 is stacked on this pull request: ValueError({cause!r})"
     )
-    assert github_outputs(out) == {}
-    assert gh.drained()
 
 
 @pytest.mark.parametrize(
@@ -4188,7 +4175,8 @@ def test_verify_passes_a_cell_our_pull_request_holds_at_the_head(monkeypatch, tm
     """Outside the auto form the base tip and the cell's record are read, and nothing else (the
     strict double refuses an extra read). Mutation: refuse when the holder is our pull request
     (`held.pr != pr` for `==`). Mutation: return before the pull request read (its queued answer
-    is left unconsumed)."""
+    is left unconsumed). Mutation: refuse attempt 1 too (`attempt != "0"`). Mutation: read the
+    pull request again for the base tip -- an unexpected call."""
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(RECORD_READ, _records(RUN))
     assert _verify(monkeypatch, tmp_path, gh) == {}
     assert gh.drained()
@@ -4290,13 +4278,8 @@ def test_verify_auto_passes_a_plan_the_ready_click_or_opening_started(
 ):
     """Mutation: drop `ready_for_review` from `AUTO_ACTIONS` (the ready row refuses). Mutation:
     drop `opened` (the opened row refuses)."""
-    gh = (
-        _held()
-        .on(PULL_READ, _pull())
-        .on(TIP_READ, _tip())
-        .on(AUTOPLANS_READ, _autoplans(RUN))
-        .on(*RUN_JOBS)
-    )
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
+    gh.on(AUTOPLANS_READ, _autoplans(RUN)).on(*RUN_JOBS)
     gh.on(RECORD_READ, _records(RUN, action=action)).on(PLANS_READ, _plans())
     gh.on(PERMISSION_READ, json.dumps({"permission": "write"}))
     assert _verify(monkeypatch, tmp_path, gh, AUTO) == {}
@@ -4308,13 +4291,8 @@ def test_verify_auto_passes_the_newest_autoplan_at_the_detected_base(monkeypatch
     plan run is outvoted. Mutation: route `SHIPMATE_AUTO` `true` like `false` (the listing and
     check-run reads are left unconsumed). Mutation: read the record with no `name` (an
     unexpected call)."""
-    gh = (
-        _held()
-        .on(PULL_READ, _pull())
-        .on(TIP_READ, _tip())
-        .on(AUTOPLANS_READ, _autoplans(RUN))
-        .on(*RUN_JOBS)
-    )
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
+    gh.on(AUTOPLANS_READ, _autoplans(RUN)).on(*RUN_JOBS)
     gh.on(RECORD_READ, _records("1", RUN)).on(PLANS_READ, _plans())
     gh.on(PERMISSION_READ, json.dumps({"permission": "write"}))
     assert _verify(monkeypatch, tmp_path, gh, AUTO) == {}
@@ -4358,13 +4336,8 @@ def test_verify_auto_refuses_a_plan_no_push_started(monkeypatch, tmp_path, actio
     Mutation: drop the action check from `provenance_reason` (the permission read runs,
     unexpected). Mutation: add `reopened` to `AUTO_ACTIONS` (the reopened row reads the
     permission, unexpected). Mutation: end `_refuse`'s action refusal with `_RETRY` (red)."""
-    gh = (
-        _held()
-        .on(PULL_READ, _pull())
-        .on(TIP_READ, _tip())
-        .on(AUTOPLANS_READ, _autoplans(RUN))
-        .on(*RUN_JOBS)
-    )
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
+    gh.on(AUTOPLANS_READ, _autoplans(RUN)).on(*RUN_JOBS)
     gh.on(RECORD_READ, _records(RUN, action=action))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
         f"::error::{WHERE} the plan records of shipmate / apply / dev / stacks/auth ({action!r}) "
@@ -4386,12 +4359,6 @@ def test_verify_refuses_a_later_run_attempt_before_any_read(monkeypatch, tmp_pat
         f"::error::{WHERE} an apply is never re-run (run attempt "
         f"{(attempt or '')!r}): comment `shipmate apply`"
     )
-
-
-def test_verify_passes_the_first_run_attempt(monkeypatch, tmp_path):
-    """Mutation: refuse attempt 1 too (`attempt != "0"`; refuses)."""
-    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(RECORD_READ, _records(RUN))
-    assert _verify(monkeypatch, tmp_path, gh, {"GITHUB_RUN_ATTEMPT": "1"}) == {}
 
 
 def test_verify_auto_refuses_a_draft(monkeypatch, tmp_path):
@@ -4422,14 +4389,6 @@ def test_verify_outside_auto_reads_no_draft_state(monkeypatch, tmp_path):
     gh = _held().on(PULL_READ, _pull(draft=True)).on(TIP_READ, _tip())
     gh.on(RECORD_READ, _records(RUN))
     assert _verify(monkeypatch, tmp_path, gh) == {}
-
-
-def _pusher_gh(autoplans, permission=None):
-    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, autoplans)
-    gh.on(*RUN_JOBS).on(RECORD_READ, _records(RUN)).on(PLANS_READ, _plans())
-    if permission is not None:
-        gh.on(PERMISSION_READ, permission)
-    return gh
 
 
 @pytest.mark.parametrize(
@@ -4466,7 +4425,10 @@ def test_verify_auto_rereads_the_pushers_permission(
     """The wave decides the pusher of the listed autoplan with detect's function and wording.
 
     Mutation: drop the pusher check from `_verify_auto` (every row passes)."""
-    gh = _pusher_gh(autoplans, permission)
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, autoplans)
+    gh.on(*RUN_JOBS).on(RECORD_READ, _records(RUN)).on(PLANS_READ, _plans())
+    if permission is not None:
+        gh.on(PERMISSION_READ, permission)
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == f"::error::{WHERE} {reason}"
 
 
@@ -4568,13 +4530,8 @@ def test_verify_auto_refuses_a_draft_origin_plan_no_listed_ready_run_authorizes(
     neither). Mutation: skip `draft` in `_plan_record` (always `False`; the plans read runs,
     unexpected). Mutation: drop the `draft` cause from `provenance_reason` (the same).
     Mutation: end `_refuse`'s draft refusal with `_RETRY` (red)."""
-    gh = (
-        _held()
-        .on(PULL_READ, _pull())
-        .on(TIP_READ, _tip())
-        .on(AUTOPLANS_READ, _autoplans(RUN))
-        .on(*RUN_JOBS)
-    )
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
+    gh.on(AUTOPLANS_READ, _autoplans(RUN)).on(*RUN_JOBS)
     gh.on(RECORD_READ, _records(RUN, draft=True))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
         f"::error::{WHERE} the plan records of shipmate / apply / dev / stacks/auth say their "
@@ -4625,13 +4582,8 @@ def test_verify_auto_refuses_a_listed_run_the_listing_filter_should_drop(
 def test_verify_auto_refuses_a_cell_planned_by_another_run(monkeypatch, tmp_path, records):
     """Mutation: drop the record comparison (both pass). Mutation: swap `plan_run` and `head`
     in `_refuse`'s `provenance_text` call (both red)."""
-    gh = (
-        _held()
-        .on(PULL_READ, _pull())
-        .on(TIP_READ, _tip())
-        .on(AUTOPLANS_READ, _autoplans(RUN))
-        .on(*RUN_JOBS)
-    )
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
+    gh.on(AUTOPLANS_READ, _autoplans(RUN)).on(*RUN_JOBS)
     gh.on(RECORD_READ, _records(*records))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
         f"::error::{WHERE} the plan records of shipmate / apply / dev / stacks/auth name other "
@@ -4772,16 +4724,6 @@ def test_verify_refuses_a_commanded_cell_whose_base_moved(monkeypatch, tmp_path)
     assert _verify_refusal(monkeypatch, tmp_path, gh) == MOVED
 
 
-def test_verify_passes_a_commanded_cell_with_one_pull_request_read(monkeypatch, tmp_path):
-    """An unmoved tip and an unchanged record pass: one pull request read, then the base tip
-    and the record (the strict double counts each answer once).
-
-    Mutation: read the pull request again for the base tip -- an unexpected call, red."""
-    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(RECORD_READ, _records(RUN))
-    assert _verify(monkeypatch, tmp_path, gh) == {}
-    assert gh.drained()
-
-
 REPLAN = "comment `shipmate plan`, review, then apply"
 
 
@@ -4838,13 +4780,8 @@ def test_verify_auto_refuses_a_cell_whose_digest_changed(monkeypatch, tmp_path):
 
     Mutations: keep the `shipmate plan` remedy when `newest` is set -- red; name "the same
     `shipmate apply` command" when `newest` is set (an auto run had no command) -- red."""
-    gh = (
-        _held()
-        .on(PULL_READ, _pull())
-        .on(TIP_READ, _tip())
-        .on(AUTOPLANS_READ, _autoplans(RUN))
-        .on(*RUN_JOBS)
-    )
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
+    gh.on(AUTOPLANS_READ, _autoplans(RUN)).on(*RUN_JOBS)
     gh.on(RECORD_READ, _checks(_record(RUN, plan_sha256="f" * 64)))
     assert _verify_refusal(monkeypatch, tmp_path, gh, AUTO) == (
         f"::error::{WHERE} the cell's newest apply check no longer records plan run {RUN} (it "
@@ -4986,13 +4923,8 @@ NEWER_JOBS = [
 def _newer_gh(plans):
     """A double whose wave check passes up to the `shipmate plan` listing, answered `plans`, read
     from the provenance autoplan's `created_at`."""
-    gh = (
-        _held()
-        .on(PULL_READ, _pull())
-        .on(TIP_READ, _tip())
-        .on(AUTOPLANS_READ, _autoplans(RUN))
-        .on(*RUN_JOBS)
-    )
+    gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
+    gh.on(AUTOPLANS_READ, _autoplans(RUN)).on(*RUN_JOBS)
     return gh.on(RECORD_READ, _records(RUN)).on(PLANS_READ, plans)
 
 
