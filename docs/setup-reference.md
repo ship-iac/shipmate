@@ -540,12 +540,14 @@ request").
 `unlock.yml`, which takes `environment`, `ref`, `runs_on` and
 `SHIPMATE_SECRETS`, and no engine secret.
 
-The `post-merge` job applies nothing and writes no gate; it refuses a merge that
-left a cell unapplied, and a push no merged pull request matches that changed a
-managed stack, and its `summary` releases the merged pull request's cell locks,
-a failed release failing the run ([`concepts.md`](concepts.md) §Apply before
-merge; [`../CONTRACT.md`](../CONTRACT.md) §Apply check lifecycle "After a
-merge" and §Cell locks).
+The `post-merge` job applies nothing and writes no gate. Its refusals include a
+merge that left a cell unapplied, a merge whose merged configuration differs
+from the reviewed head, and a push that changed a managed stack and that no
+merged pull request matches, where a re-run retries the lookup. Its `summary`
+releases the merged pull request's cell locks, a failed release failing the run
+([`concepts.md`](concepts.md) §Apply before merge;
+[`../CONTRACT.md`](../CONTRACT.md) §Apply check lifecycle "After a merge" and
+§Cell locks).
 
 ## Why the jobs name their secrets
 
