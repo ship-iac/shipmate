@@ -44,10 +44,9 @@ MATRIX_LIMIT = 256
 
 PLAN_WORKFLOW = ag.PLAN_WORKFLOW
 
-#: How many unmanaged stack paths the notice and the `unmanaged` output name; the rest are
-#: counted. The output crosses a job boundary in one environment variable, so it stays small.
-#: The partial-untag warning and the `lost` output reuse the cap for their `<stack> / <env>`
-#: pairs.
+#: How many unmanaged stack paths the notice and `unmanaged` output name, and how many
+#: `<stack> / <env>` pairs the partial-untag warning and `lost` output name; the rest are counted.
+#: Each output crosses a job boundary in one environment variable, so it stays small.
 UNMANAGED_NAMES = 10
 
 #: Marks a stack kept out of CI on purpose (CONTRACT §Tag grammar). Exact and case-sensitive.
