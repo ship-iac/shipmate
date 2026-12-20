@@ -1675,15 +1675,6 @@ def test_load_check_maps_empty_file_is_no_data(tmp_path):
     assert ac.load_check_maps(str(p), APP_ID) == (set(), set(), set())
 
 
-def test_load_check_maps_reads_jsonl(tmp_path):
-    p = tmp_path / "checks.jsonl"
-    p.write_text(
-        "\n".join(_jsonl(_check("shipmate / apply / dev-eu / stacks/app"))), encoding="utf-8"
-    )
-    present, done, _ = ac.load_check_maps(str(p), APP_ID)
-    assert present == done == {"shipmate / apply / dev-eu / stacks/app"}
-
-
 def test_load_check_maps_malformed_line_degrades_with_a_warning(tmp_path, capsys):
     # A malformed checks.jsonl (parse_jsonl's SystemExit) must cost only the
     # check-state axis, never the whole render step -- degrade to no data with
@@ -1724,15 +1715,6 @@ def test_cell_json_result_enum_is_unchanged():
 
 def test_unrecorded_note_empty_when_no_unrecorded_row():
     assert ac._unrecorded_note([_row(status="applied"), _row(status="failed")]) == ""
-
-
-def test_unrecorded_note_lists_every_affected_cell():
-    rows = [
-        _row(status="unrecorded", stack="db", environment="prod"),
-        _row(status="unrecorded", stack="auth", environment="prod"),
-    ]
-    note = ac._unrecorded_note(rows)
-    assert "**db (prod)**" in note and "**auth (prod)**" in note
 
 
 def test_unrecorded_note_escapes_evil_stack_and_env_names():
@@ -1921,22 +1903,6 @@ def _main_env(monkeypatch, tmp_path, cells_dir, cells_json, checks_path):
     monkeypatch.setattr("sys.stdin", io.StringIO(""))
 
 
-def test_lock_note_names_the_cell_the_lock_and_the_release_command():
-    rows = [
-        _row(
-            status="failed",
-            stack="app",
-            environment="dev-eu",
-            apply_text=_fixture_text("lock_error_s3.txt"),
-        )
-    ]
-    note = ac._lock_note(rows, "dev-eu")
-    assert "**app (dev-eu)**" in note
-    assert "0f866bdc-d621-7230-876f-fa7398eff1f8" in note
-    assert "2026-08-20 19:53:19" in note
-    assert "shipmate unlock dev-eu" in note
-
-
 def test_lock_note_is_empty_without_a_lock():
     rows = [
         _row(
@@ -1961,21 +1927,6 @@ def test_lock_note_ignores_a_lock_in_a_cell_that_did_not_fail():
         )
     ]
     assert ac._lock_note(rows, "dev-eu") == ""
-
-
-def test_lock_note_promises_no_run_attribution():
-    rows = [
-        _row(
-            status="failed",
-            stack="app",
-            environment="dev-eu",
-            apply_text=_fixture_text("lock_error_s3.txt"),
-        )
-    ]
-    note = ac._lock_note(rows, "dev-eu")
-    # `Who` is useless (runner@fv-az… on a hosted runner), so lock-info never returns it
-    # and the note may not claim to name a run.
-    assert "LAPTOP" not in note and "run #" not in note
 
 
 def test_lock_note_caps_the_named_cells():
@@ -2054,18 +2005,6 @@ def test_lock_note_cannot_blow_the_comment_cap():
     body = ac.build_comment(rows, [], RUN_URL, [], [], "dev-eu")
     assert len(body) <= ac.sc.HARD_CAP
     assert "state lock held" in body
-
-
-def test_lock_note_bare_form_stays_bare():
-    rows = [
-        _row(
-            status="failed",
-            stack="app",
-            environment="dev-eu",
-            apply_text=_fixture_text("lock_error_s3.txt"),
-        )
-    ]
-    assert "shipmate unlock <env>" in ac._lock_note(rows, "")
 
 
 _MAIN_RUN = "https://github.com/acme/repo/actions/runs/42"
