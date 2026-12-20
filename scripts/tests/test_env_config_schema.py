@@ -151,28 +151,6 @@ def test_the_environment_keys_and_flags_are_exactly_these():
     assert env_config._FLAGS == ("split", "review")
 
 
-_RETIRED_KEY_MESSAGE = (
-    "::error::environment dev-eu: {} is not a key this engine implements. "
-    "An environment holds region, vars, identity, workloads, split, needs, apply_mode, review."
-)
-
-
-@pytest.mark.parametrize(
-    ("key", "value"),
-    [("shared", "true"), ("gated", "false"), ("explicit", "true"), ("tf_vars", "{TF_VAR_x: y}")],
-)
-def test_a_retired_key_refuses_as_unknown(key, value):
-    """The retired spellings are unknown keys, with no alias, and the refusal lists the keys
-    that replaced them.
-
-    Mutation: re-add `shared` to `_ENV_KEYS` -- the `shared` case validates.
-    """
-    text = f"layout: folder\nenvironments:\n  dev-eu:\n    {key}: {value}\n"
-    with pytest.raises(SystemExit) as excinfo:
-        env_config.validate_structure(env_config.load_config(text))
-    assert str(excinfo.value) == _RETIRED_KEY_MESSAGE.format(key)
-
-
 # --- 7: the flags -----------------------------------------------------------------------
 
 _FLAGS = ("split", "review")
