@@ -526,7 +526,8 @@ runs:
         fi
         degraded="::warning::the plan comment does not say why the gate is held; the gate description says it"
         # `--head` and `--base`: upsert-comment writes nothing over a moved head, a closed pull
-        # request or a new base, and prints `moved`, `closed` or `retargeted` (its docstring).
+        # request or a new base and prints `moved`, `closed` or `retargeted`; its docstring gives
+        # the reason and puts the live base on stderr's last line.
         moved="::notice::pull request #$PR has moved past $HEAD_SHA; its plan comment was not written"
         replaces=" until the next plan run replaces it; if the base change's own run does not re-plan the pull request, comment shipmate plan"
         # Degrades: on a failed upsert `Create/refresh gate` still writes the gate, and a red gate
@@ -653,8 +654,8 @@ runs:
         python3 "$gate_status" refuse-newer "$HEAD_SHA" || exit 1
         python3 "$gate_status" post "$HEAD_SHA" "$STATE" "$DESCRIPTION"
         # Degrades: the `pending` above is the fail-closed write; the refresh only upgrades it when
-        # every apply check is already done. Skipped after a queued check, which cannot be done yet,
-        # and over a behind cell, whose pending gate no apply check can lift.
+        # every apply check is already done (an apply's refresh ran before this write). Skipped
+        # after a queued check (not done yet) and over a behind cell (no apply check lifts it).
         if [ "$STATE" = "pending" ] && [ "$MODE" != "draft" ] && [ "$BEHIND" = "0" ] && [ -f bodies.jsonl ] \
           && ! grep -q '"status": "queued"' bodies.jsonl; then
           # `run_annotated` prints the error as one escaped command; swapping its severity keeps it
