@@ -117,16 +117,9 @@ def with_output(entry, check):
 
 
 def _get(path):
-    return json.loads(write_retried(functools.partial(run, ["gh", "api", path])))
-
-
-def read(path):
     """`gh api <path>` parsed, through `write_retried`: a read repeats safely, and the writes
     beside it can draw GitHub's secondary rate limit on it too."""
-    try:
-        return _get(path)
-    except SystemExit as exc:
-        raise SystemExit(f"::error::{exc.code}") from None
+    return json.loads(write_retried(functools.partial(run, ["gh", "api", path])))
 
 
 def _open_here(path, run_url):
@@ -207,7 +200,10 @@ def _read(path, entry, run_url, careful):
     if not (run_url or "title" in entry):
         return None, True
     if not careful:
-        return read(path), True
+        try:
+            return _get(path), True
+        except SystemExit as exc:
+            raise SystemExit(f"::error::{exc.code}") from None
     try:
         if run_url:
             return _open_here(path, run_url)
