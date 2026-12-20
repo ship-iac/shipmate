@@ -268,9 +268,9 @@ def _still_idle(repo, run_id):
 
 
 def queue(repo, pr, own, slug, self_by_app, auto=False):
-    """`(sentences, named, cancelled)`: the reply's sentences, after cancelling each stale run
-    when `self_by_app` and this run's own listed `ref` is the live head; `named` when they name
-    the run this one waits for; `cancelled` the runs cancelled. The holder and the untrusted run
+    """`(sentences, named)`: the reply's sentences, after cancelling each stale run when
+    `self_by_app` and this run's own listed `ref` is the live head; `named` when they name the
+    run this one waits for. The holder and the untrusted run
     are named only as `_while_waiting` allows, read after the cancels. On an incomplete runs
     listing the may-wait sentence is said only while this run's own call waits for the group
     (`own_waits`, never read for an `auto` run)."""
@@ -280,12 +280,12 @@ def queue(repo, pr, own, slug, self_by_app, auto=False):
     head = _head(repo, pr)
     if not complete:
         waits = not auto and own_waits(repo, own)
-        return (sentences(own, None, None, [], False) if waits else []), False, []
+        return (sentences(own, None, None, [], False) if waits else []), False
     app_runs = [r for r in others if r["by_app"]]
     foreign = [r for r in others if not r["by_app"]]
     if head is None:
         (untrusted,) = _while_waiting(repo, own, auto, (foreign or [None])[0])
-        return sentences(own, None, untrusted, [], True), False, []
+        return sentences(own, None, untrusted, [], True), False
     jobs = {r["id"]: run_jobs(repo, r["id"]) for r in app_runs}
     stale = [
         r for r in app_runs if r["ref"] != head and jobs[r["id"]][1] and idle(jobs[r["id"]][0])
@@ -302,7 +302,7 @@ def queue(repo, pr, own, slug, self_by_app, auto=False):
         repo, own, auto, (earlier or [None])[0], (foreign or [None])[0]
     )
     said = sentences(own, holder, untrusted, cancelled, True)
-    return said, holder is not None, cancelled
+    return said, holder is not None
 
 
 def _comment_link(repo, pr, comment_id):
@@ -423,7 +423,7 @@ def reply(repo, pr, own, slug, self_by_app):
     posts only the cancel sentences, since `queue` names no run for it, and nothing when it
     cancelled no run."""
     auto = os.environ.get("SHIPMATE_AUTO") == "true"
-    said, named, _ = queue(repo, pr, int(own), slug, self_by_app, auto)
+    said, named = queue(repo, pr, int(own), slug, self_by_app, auto)
     for line in said:
         print(line)
     if not said or not self_by_app:
