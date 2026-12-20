@@ -1,0 +1,20 @@
+title: shipmate
+description: Plan and apply OpenTofu from pull requests with Terramate and GitHub Actions. No server, no database.
+theme: jekyll-theme-primer
+url: https://ship-iac.github.io
+baseurl: /shipmate
+plugins:
+  - jekyll-optional-front-matter
+  - jekyll-readme-index
+  - jekyll-relative-links
+  - jekyll-titles-from-headings
+  - jekyll-default-layout
+markdown: kramdown
+kramdown:
+  input: GFM
+  hard_wrap: false
+defaults:
+  # Liquid would evaluate every GitHub `${{ }}` expression the docs quote, and drop it.
+  - scope: { path: "" }
+    values: { render_with_liquid: false }
+exclude: [scripts/, actions/, dev/, app/, keys/, VERSIONS, pyproject.toml, uv.lock, Gemfile, Gemfile.lock, vendor/]
