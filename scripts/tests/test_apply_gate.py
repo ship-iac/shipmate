@@ -794,22 +794,6 @@ def test_parse_jsonl_malformed_line_raises_systemexit_naming_line():
     assert "not-json-garbage" in str(exc_info.value)
 
 
-def test_latest_by_name_handles_missing_started_at_key():
-    # A run missing the 'started_at' key entirely, not merely None or "", must not KeyError.
-    # Ordering does not use started_at at all, but a run may still arrive without it, so
-    # latest_by_name must tolerate its absence.
-    runs = [
-        {
-            "name": "shipmate / apply / dev-eu / stacks/app",
-            "status": "completed",
-            "conclusion": "success",
-            "id": 1,
-        },
-    ]
-    latest = ag.latest_by_name(runs)
-    assert latest["shipmate / apply / dev-eu / stacks/app"]["id"] == 1
-
-
 def test_latest_by_name_handles_missing_id_key():
     # A run missing the 'id' key entirely must not KeyError. Fails when `run.get("id") or 0`
     # becomes a plain `run["id"]`.
@@ -879,19 +863,6 @@ def test_latest_by_name_empty_prefix_gathers_all_latest_per_name():
     assert latest["shipmate / plan / dev-eu / stacks/app"]["html_url"] == "u3"
 
 
-def test_latest_by_name_default_prefix_unchanged():
-    runs = [
-        {"name": "stacks/app / dev-eu", "id": 1},
-        {
-            "name": "shipmate / apply / dev-eu / stacks/app",
-            "id": 2,
-            "status": "completed",
-            "conclusion": "success",
-        },
-    ]
-    assert set(ag.latest_by_name(runs)) == {"shipmate / apply / dev-eu / stacks/app"}
-
-
 def _run_obj(name, status="completed", conclusion="success", id=1, app_id=999):
     return {
         "name": name,
@@ -930,7 +901,9 @@ def test_forged_newer_completed_duplicate_cannot_green_a_pending_name():
 def test_the_running_apply_run_check_never_holds_the_verdict():
     """The App's `shipmate / apply run` stays in progress while the gate is refreshed.
 
-    Mutation: `latest_by_name(check_runs, prefix="")` in `verdict` -- `pending`."""
+    Mutations: `latest_by_name(check_runs, prefix="")` in `verdict`, or `prefix=""` as
+    `latest_by_name`'s default -- `pending`; read `run["started_at"]` in `latest_by_name` --
+    `KeyError`, since no `_run_obj` run carries one."""
     done = _run_obj("shipmate / apply / dev-eu / stacks/app", id=1)
     running = _run_obj("shipmate / apply run", status="in_progress", conclusion=None, id=2)
     assert ag.verdict([done, running]) == "complete"
