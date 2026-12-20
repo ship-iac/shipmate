@@ -1026,10 +1026,11 @@ included, because it compares the policy names against the default branch alone.
 ## What the engine receives from your repository
 
 The documented file's `shipmate` job passes three secrets by name to `entry.yml`,
-whose jobs pass on `SHIPMATE_APP_PRIVATE_KEY`, `SHIPMATE_ENCRYPTION_KEY` wherever the callee
-writes or reads an encrypted plan artifact or encrypted local state (its `plan`,
-`apply` and `auto` jobs; `post-merge` passes no `SHIPMATE_ENCRYPTION_KEY`, `unlock` neither engine secret), and
-`SHIPMATE_SECRETS` on every job whose callee runs a cell. Each drift file is a
+whose jobs pass on `SHIPMATE_APP_PRIVATE_KEY` to every route but `unlock`;
+`SHIPMATE_ENCRYPTION_KEY` to `plan`, `apply` and `auto`, whose callees write or
+read an encrypted plan artifact or encrypted local state (`post-merge` and
+`unlock` get none); and `SHIPMATE_SECRETS` to `plan`, `apply`, `auto`, `unlock`
+and `post-merge`, whose `warm` job runs `tofu init`. Each drift file is a
 workflow of its own: its `drift` job passes the three secrets to `drift.yml`
 itself. Nothing
 else crosses into a called workflow, because GHA forwards no secret a caller does
