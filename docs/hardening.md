@@ -178,7 +178,9 @@ On GitHub Free, Pro or Team, *"required reviewers are only available for public
 repositories"* and *"wait timers are only available for public repositories"*
 ([Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)).
 Creating one on a private repository is refused by the API (measured on Team, and
-on Free for an organization and a personal account; §6 has the wait timer):
+on Free for an organization and a personal account; a wait timer is refused
+identically on Team and on a Free organization, not probed on a personal
+account):
 
 ```console
 $ gh api -X PUT repos/<org>/<repo>/environments/prod-apply --input reviewers.json
@@ -459,7 +461,7 @@ On an `<env>-apply` environment you decide to gate:
 - add required reviewers (a team, not one person),
 - tick "Prevent self-review".
 
-Two platform ceilings this control cannot be configured past:
+A platform ceiling this control cannot be configured past:
 
 - **Six reviewers, one approval.** An environment takes at most six users or
   teams, and a single one of them approving releases the deployment. There is
@@ -467,21 +469,6 @@ Two platform ceilings this control cannot be configured past:
   one platform", is not expressible here. Quorum has to come from the
   pull request side — which is repository-wide, and so cannot be asked of one
   environment alone.
-- **On a private repository this rule needs Enterprise.** It cannot be created at
-  all below it. GitHub's plan comparison does not say so on the environments
-  page; the sentence that bites is *"required reviewers are only available for
-  public repositories"* on GitHub Free, Pro and Team
-  ([Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)),
-  and the API refuses with `HTTP 422 ... Please ensure the billing plan supports
-  the required reviewers protection rule`. The refusal was measured on private
-  repositories on Team and on Free, for an organization and a personal account,
-  with the same 422. A wait timer is refused identically on Team and on a Free
-  organization (not probed on a personal account), and a deployment branch
-  policy creates fine on all three. Below Enterprise on a private repository
-  none of the protection in this section is in force. See "Plan prerequisites" for what is left when this section is
-  unavailable: a posture with no apply-time approval at all. Do not design
-  production gating on this section without checking the plan first. Row 6
-  presupposes a public repository or Enterprise.
 
 **Which environments to gate is a policy decision, and it is yours.** The
 maximally-hardened position is a reviewer on every `<env>-apply` that holds a
