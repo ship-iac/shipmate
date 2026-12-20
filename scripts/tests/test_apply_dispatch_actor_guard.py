@@ -219,10 +219,11 @@ def test_dispatched_workflows_reject_dispatches_missing_a_bot_actor():
 
 
 def test_the_fence_negates_each_guard_check_step_in_order():
-    """Derived from the file, beside the hand-written pins above: a check step edited without the
-    fence lets the expression bind the key for a dispatch the step refuses, or skip `run` for
-    one it accepts. The canonical-number step has no `if:`; its clause is the hand-written
-    constant.
+    """Derived from the file, beside the hand-written pins of the fences,
+    `test_apply_run_queue.test_the_queue_job_is_this_whole_job` and
+    `test_the_run_job_is_this_whole_job`: a check step edited without the fence lets the
+    expression bind the key for a dispatch the step refuses, or skip `run` for one it accepts.
+    The canonical-number step has no `if:`; its clause is the hand-written constant.
 
     Mutation: `== ''` for `!= ''` in `guard`'s second step, both `if:`s untouched -- red."""
     jobs = workflow_jobs("apply.yml")
@@ -326,15 +327,15 @@ def test_guard_job_holds_no_credentials_and_runs_no_repository_code():
         assert "secrets." not in str(step.get("run", ""))
 
 
-def test_every_fan_out_job_carries_the_guard_in_its_needs():
+def test_detect_and_every_apply_yml_job_need_exactly_these():
     """A rejected dispatch leaves `detect` skipped, and a skipped `detect`'s outputs are empty
-    strings, which `needs.detect.outputs.*_empty != 'true'` reads as "not empty". In `unlock.yml`
-    `guard` in each job's `needs` is what makes the rejection visible to its `!failure()`
-    clause. In `apply.yml` every apply job sits behind `run`, whose `if:` is the fence;
-    `apply-run.yml` holds no `guard`, so its jobs' needs are pinned by `DOWNSTREAM_NEEDS` instead.
+    strings, which `needs.detect.outputs.*_empty != 'true'` reads as "not empty". `unlock.yml`'s
+    `detect` needs `guard` here; its `unlock` and `result`, and every `apply-run.yml` job past
+    `detect`, are pinned by `DOWNSTREAM_NEEDS`. In `apply.yml` every apply job sits behind `run`,
+    whose `if:` is the fence.
 
     Mutations: add `queue` to `apply.yml`'s `run` `needs:` -- red; add `needs: [review]` to
-    `apply-run.yml`'s `detect` -- red."""
+    `apply-run.yml`'s `detect` -- red; drop `guard` from `unlock.yml`'s `detect` -- red."""
     for name, expected in DETECT_NEEDS.items():
         got = _needs(workflow_jobs(name)["detect"])
         assert got == expected, f"{name}: detect must need exactly {expected!r}, got {got!r}"

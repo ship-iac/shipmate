@@ -77,7 +77,7 @@ def test_load_cells_on_missing_directory_is_empty(tmp_path):
     assert di.load_cells(str(tmp_path / "does-not-exist")) == []
 
 
-def test_title_and_body_carry_the_counts_and_run_link():
+def test_the_title_names_the_whole_stack_path():
     """The title is the Issue's identity: an Issue opened under an earlier engine is found by it,
     so it names the whole stack path. Mutation: `_title` uses `cell['stack'].split('/')[-1]`."""
     cell = _cell(drifted=True, add=1, change=2, destroy=3)
