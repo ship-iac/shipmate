@@ -1440,9 +1440,8 @@ in tag values:
   `env:<name>` and `workload:<name>`. For example, `env:staging` or
   `workload:api`.
 - **On-disk** form (the literal tag value written into Terramate stack
-  configuration, since Terramate forbids `:` in tags): `env/<name>` and
-  `workload/<name>`. For example, the stack configuration carries the tag
-  `env/staging`, not `env:staging`.
+  configuration): `env/<name>` and `workload/<name>`. For example, the stack
+  configuration carries the tag `env/staging`, not `env:staging`.
 - **Local** tag: `shipmate/local`, exact and case-sensitive, with no
   conceptual form. It marks a stack kept out of CI on purpose.
 
@@ -1530,9 +1529,8 @@ workflow file:
   a tag no stack carries, matches nothing on its own; one notice names every
   such clause and the terms no stack carries. A query matching no cell is an
   empty sweep with a notice, not a refusal.
-- `build-matrix` refuses a query on any run that does not pass
-  `sweep: true`, which only engine `drift.yml` passes: on a plan run
-  it would drop changed stacks, and a dropped stack gets no apply check while
+- A query on any run but a drift sweep refuses: on a plan run it would drop
+  changed stacks, and a dropped stack gets no apply check while
   `shipmate / gate` greens.
 
 The repo-wide checks run over the full tree every sweep scans, before the query
