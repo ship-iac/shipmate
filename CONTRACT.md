@@ -564,7 +564,7 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   - A `tf_vars` entry holding the empty string is written through as empty rather
     than dropped, which is what the fingerprint already excludes (see
     Apply-match fingerprint, below).
-  - A cell whose row carries no identity mapping refuses before
+  - A cell whose row's `tf_vars` is empty or `null` refuses before
     `terramate run`; `{}`, a `folder` row with no `vars`, is legitimate.
   - Both consumer channels (§Consumer variables and secrets) are optional; a
     repository that exports nothing through either is the normal case.
@@ -751,12 +751,14 @@ the run was dispatched on and is not mirrored onto the head (§Plan comment).
   - Each plan, apply, drift and unlock cell checks the rule before `tofu init`:
     it reads the row's `tf_vars` names back through `terramate run` in its
     stack, never the whole environment, which holds the raw `SHIPMATE_SECRETS`
-    envelope. The cell refuses when a name comes back different from the
-    table's value or unset, when `terramate run` exits non-zero, when what it
-    reads back is not a JSON object, and when the step received no stack. The
+    envelope. A row whose `tf_vars` is `{}` (`folder` with no `vars`) runs
+    nothing. Otherwise the cell refuses when a name comes back different from
+    the table's value or unset, when `terramate run` exits non-zero, when what
+    it reads back is not a JSON object, and when the step received no stack. The
     values the check compares against are read before `run.env` applies, so no
-    `run.env` assignment can change them. A row whose `tf_vars` is empty
-    (`folder` with no `vars`) runs nothing. The comparison is against the real
+    `run.env` assignment can change them. The post-merge `warm` job runs the
+    same check on a provider-cache miss; its refusal does not fail the run. The
+    comparison is against the real
     value, so a `run.env` literal equal to it passes in that cell and refuses in
     any cell where it differs.
   - `run.env` is evaluated per stack, and a `terramate.config.run.env` block
