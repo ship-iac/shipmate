@@ -762,6 +762,7 @@ def _github_to_json(value):
 
 
 _FUNCTIONS = {
+    "always": lambda: True,
     "format": _github_format,
     "fromJSON": json.loads,
     "startsWith": _github_starts_with,
@@ -813,7 +814,7 @@ def evaluate(expr, ctx):
     """`expr` over `ctx`, a map of every dotted context path it names; a name missing from `ctx`
     raises. Knows only string literals, `true`, `false`, `null`, `!`, `&&`, `||`, `==`, `!=`,
     parentheses, a `.name` property of a parenthesized value, the functions `format`,
-    `startsWith`, `toJSON` and `fromJSON` (which raises on `''`, as on a runner), and
+    `startsWith`, `toJSON` and `fromJSON` (which raises on `''`, as on a runner), `always()`, and
     `cancelled()`, which reads `ctx["cancelled()"]`. `==` and `!=` are GitHub's loose ones
     (`_github_eq`). Python's `not` binds looser than `==`, where
     GitHub's `!` binds tighter, so a `!` operand followed by `==` or `!=` raises rather than
