@@ -2546,7 +2546,9 @@ requests no `pull-requests: write`. Two jobs that check nothing out request it:
 claim"), and `result`, to post the unlock result reply. The comment-handling run
 may post the started-run reply; §Comment-ops says when it is posted and when it
 links the unlock run. Per-cell detail lands in each job's step summary, and a
-failed cell reds the run.
+failed cell reds the run. `entry.yml`'s `unlock` job passes only
+`SHIPMATE_SECRETS` to `unlock.yml`: an unlock run receives neither
+`SHIPMATE_APP_PRIVATE_KEY` nor `SHIPMATE_ENCRYPTION_KEY`.
 
 **The unlock result reply.** Each `unlock` leg uploads a record of its
 outcome, even when it failed; the `result` job downloads and reads the records
@@ -4065,10 +4067,9 @@ App key and why a pull request's own code cannot reach it.
   stacks and M environments (accounting for which stacks are tagged into
   which environments) fans out into up to N×M plan units and N×M apply
   units, each with its own check (see Check names, above).
-- The plan fan-out is bounded at 256 cells (`build-matrix`'s `MATRIX_LIMIT`,
-  the GitHub Actions matrix limit). Above it `build-matrix` refuses
-  and `detect` fails the run before any cell starts. An apply run then holds at
-  most 256 cells, two jobs each (`apply` and `save`).
+- The plan fan-out is bounded at 256 cells, the GitHub Actions matrix limit.
+  Above it `detect` fails the run before any cell starts. An apply run then
+  holds at most 256 cells, two jobs each (`apply` and `save`).
   The way past it is to split the change across several pull requests: the
   matrix is built over `terramate list --changed` from the merge base of the
   pull request's base and head, so a narrower diff is a smaller matrix. A
@@ -4083,9 +4084,8 @@ App key and why a pull request's own code cannot reach it.
   with narrower queries (§Tag grammar). A targeted `shipmate apply <env>`
   is not a way past it: the ceiling is enforced in the plan fan-out, so a run
   that trips it produces no reviewed plan artifact for any apply path to use.
-- A plan whose cell list, the planned cells' names the plan `summary` reads from
-  one environment variable, is more than 120,000 UTF-8 bytes refuses at `detect`
-  before any cell starts:
+- A plan whose cell list, the planned cells' names, is more than 120,000 UTF-8
+  bytes refuses at `detect` before any cell starts:
   `::error::the plan's <n> cells make a cell list of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`
   Splitting cannot help when one atomic edit changes the cells, as above.
 - Plans fan out flat: all applicable plan units for a pull request run with no
@@ -4145,12 +4145,10 @@ App key and why a pull request's own code cannot reach it.
   when one lane's env projection for env-level `<i>` (the `<i>` of its stage
   keys `L<i>-W<w>`) is more than 128,000 UTF-8 bytes, what one environment
   variable carries. The projection is that level's stage map with each cell cut
-  to its stack, environment, plan run, plan digest and environment binding, the
-  fields its pre-flight and snapshot steps read:
+  to its stack, environment, plan run, plan digest and environment binding:
   `::error::lane <k> env-level L<i> holds <n> cells whose env projection is <m> bytes (> 128000), past what one environment variable carries; split the change across pull requests so each env-level holds fewer cells.`;
   on an apply run, when its lock handoff, the run's cells and review decisions,
-  is more than 120,000 UTF-8 bytes: the `lock` job reads its cell list, and a
-  one-lane run's first stage the whole handoff, from one environment variable:
+  is more than 120,000 UTF-8 bytes:
   `::error::the run's <n> cells make a lock handoff of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`;
   and when its outputs total more than 500,000 characters, which count each
   level's full rows and its env projection together (a projection adds about
@@ -5542,15 +5540,14 @@ channels, and both land in one cell process under one export policy.
   variable whose declared name is not lowercase. It is itself a variable, so it
   arrives inside the enumeration and costs no workflow line.
 - **`SHIPMATE_SECRETS`**, the same envelope shape held in a secret. Secrets have
-  no enumeration: every callable workflow whose jobs run a cell declares
-  `SHIPMATE_SECRETS` with `required: false`, and the calling job must also map it
-  by name. An unmapped secret is absent in the callee, with no error.
+  no enumeration: the calling job, the `shipmate` job or a drift file's `drift`
+  job, must map `SHIPMATE_SECRETS` by name. An unmapped secret is absent in the
+  callee, with no error.
 
 An unset or empty envelope exports nothing, which is the normal case. `null` is
 a written mistake and is refused, as is malformed JSON. Every extracted secret
-value is masked before anything is written — line by line, because
-`::add-mask::` matches an exact string — and no refusal quotes a byte of an
-envelope's value. Key names are not secret and are named.
+value is masked, line by line, before anything is written, and no refusal
+quotes a byte of an envelope's value. Key names are not secret and are named.
 
 ### Export policy
 
@@ -5560,36 +5557,25 @@ reaches the process.
 - **Reserved names.** The names `TF_WORKSPACE`, `TF_CLI_ARGS`, `TF_LOG`,
   `TF_DATA_DIR`, `TF_PLUGIN_CACHE_DIR`, `PATH`, `LD_PRELOAD` and
   `LD_LIBRARY_PATH`, the prefixes `TF_CLI_ARGS_`, `AWS_`, `SHIPMATE_`,
-  `GITHUB_` and `RUNNER_`, and — **per cell** — every `TF_VAR_*` name the
-  environment table derived for that cell. The identity part is per cell
-  precisely because it varies: a `folder` layout derives none, so `TF_VAR_env`
-  is an ordinary consumer variable there, and a fixed list would refuse it.
-  These cover cell identity, the credentials the engine established, OpenTofu's
-  execution controls, and the runner's own loader and search path.
+  `GITHUB_` and `RUNNER_`, and — **per cell** — every name the environment
+  table resolves for that cell: the layout's identity variables and the
+  environment's `vars`. A `folder` layout derives no identity variable, so
+  `TF_VAR_env` is an ordinary consumer variable there unless the environment's
+  `vars` names it.
 - **Same set, two responses.** The enumeration **skips** a reserved name
-  silently: it sweeps up the consumer's own engine configuration, which nobody
-  aimed at a cell, and refusing it would fail every run on correct
-  configuration. An envelope key is **refused**: writing `TF_WORKSPACE` into
-  `SHIPMATE_VARS` is a deliberate act with one meaning, and a silent drop leaves
-  the author debugging the wrong thing. Four enumerated names are **refused**
-  rather than skipped: `SHIPMATE_SECRETS`, `SHIPMATE_APP_PRIVATE_KEY` and
-  `SHIPMATE_ENCRYPTION_KEY`, secrets set on the variable surface, and
-  `SHIPMATE_PLAN_PASSPHRASE`, because a variable of that name can hold an
-  encryption key. Skipping one would export nothing while its value sat
-  world-readable in the repository UI, and the engine's own namespace has no
-  legitimate reading as a consumer variable. The refusal for each of the first
+  silently; an envelope key that names one is **refused**. Four enumerated names
+  are **refused** rather than skipped: `SHIPMATE_SECRETS`,
+  `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`, secrets set on the
+  variable surface, and `SHIPMATE_PLAN_PASSPHRASE`, because a variable of that
+  name can hold an encryption key. The refusal for each of the first
   three says to delete the variable, rotate what it held and set the secret; for
   `SHIPMATE_PLAN_PASSPHRASE` it says to delete the variable and, if it holds the
   current `SHIPMATE_ENCRYPTION_KEY` value, choose a new one. A rotated
   `SHIPMATE_ENCRYPTION_KEY` no longer decrypts a local backend's cached state
   (§Plan artifact encryption, "Rotation").
-- **Name validation.** Every envelope key must match `[A-Za-z_][A-Za-z0-9_]*`.
-  `$GITHUB_ENV` is written in heredoc form, so a key holding a newline would
-  inject further assignments; this is the trust boundary, so a bad key is
-  refused rather than sanitised.
-- **Cross-channel collisions are refused**, naming both sources. A name supplied
-  by two channels has no defensible precedence, and choosing one silently is how
-  a consumer ends up debugging the value that lost.
+- **Name validation.** Every envelope key must match `[A-Za-z_][A-Za-z0-9_]*`;
+  a bad key is refused rather than sanitised.
+- **Cross-channel collisions are refused**, naming both sources.
 
 ### Which environment supplies which key
 
@@ -6046,41 +6032,11 @@ environment that is not `auto`, waits. The apply-detect notice counts the
 overlap cells as `overlap=<n>` and the attempted cells as `attempted=<n>`, and names every skipped environment
 `skipped_after_targeted`, as on the bare form.
 
-The engine ships this as the reusable workflow `.github/workflows/waves.yml`,
-which the engine's own `apply-run.yml` reusable workflow
-calls once, passing every stage; it runs the lanes side by side through
-`lane.yml`, which runs a lane's stages through `stage.yml`, one at a time in
-env-level, then wave order (see Fan-out).
-
-The engine ships the post-merge run as the reusable workflow
-`.github/workflows/post-merge.yml` (post-merge-detect, which applies nothing → a
-reply on the merged pull request when it refused + cell lock release →
-re-plan of the open pull requests the merge may put behind (§Plan comment);
-beside them, `warm` saves the provider cache entry of each distinct lock and
-the OpenTofu cache entry (§Terramate safeguards); the run waits for it, but no
-job, the gate or the lock release read it), the
-apply path as `.github/workflows/apply.yml` (guard on a refused dispatch; otherwise queue beside
-`apply-run.yml`, one run per pull request at a time: review, which claims the comment, beside detect, waiters after review → cell lock acquisition and the first level's pre-flight, in `lock` or, on a one-lane run, in the first stage's `entry` →
-stages via `waves.yml` → result comment (a one-cell run's from its cell's
-`save`) + gate refresh;
-then the outcome reply when no result comment posted; a targeted apply is one
-env-level, a bare one every pending environment in `needs` order, an `auto` one
-every pending `auto` environment in `needs` order), and the unlock path
-as `.github/workflows/unlock.yml` (guard → single-env detect → one flat unlock
-matrix; it takes `environment`, `ref` and `runs_on` only, and declares `SHIPMATE_SECRETS`
-and no engine secret). A
-consuming repo reaches all three through `shipmate.yml`'s one `shipmate` job,
-whose `entry.yml` routes them: its `post-merge` job (on
-`push` to the default branch; passes secrets and one input, `runs_on`), its `apply` job (dispatched
-`apply`, with or without an `environment`), its `auto` job (dispatched `auto`
-by a plan run; passes `auto: true`, `ref` and `pr_number`) and its `unlock` job
-(dispatched `unlock`; a `secrets:` block naming
-`SHIPMATE_SECRETS` alone). The `apply`, `auto` and `unlock` jobs grant
-`id-token: write` (§AWS OIDC), the
-`post-merge`, `apply` and `auto` jobs grant `pull-requests: read`, and the `unlock`
-job grants `pull-requests: write`, which `unlock.yml`'s `guard` requests for the
-🚀 reaction and its `result` job for the unlock result reply. The `shipmate` job's
-`permissions:` grants the union of these; with fewer, the run fails at startup.
+A consuming repository reaches the post-merge run, the apply path and the
+unlock path through `shipmate.yml`'s one `shipmate` job, whose `entry.yml`
+routes them. The `shipmate` job's `permissions:` grants the union of what every
+engine job requests (§Post-plan topology; `id-token: write` in §AWS OIDC); with
+fewer, the run fails at startup.
 `shipmate doctor` warns that the file differs from the published one while every
 engine ref in it is the commit doctor runs from, and reports a NOTICE otherwise.
 
