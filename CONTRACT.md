@@ -4790,8 +4790,8 @@ comment-less `shipmate plan` for each one that is not a draft, carries an App
 apply check in any state, and has a check naming a stack the push changed, or
 any check when the push changed a path outside every stack. The changed stacks
 include their module dependents, and a push whose previous tip is unknown, or
-whose list of changed stacks passes 64 KiB, counts as changing a path outside
-every stack. The new plan marks each cell the push changed behind (Behind cells,
+whose serialized `push` output passes 64 KiB, counts as changing a path
+outside every stack. The new plan marks each cell the push changed behind (Behind cells,
 above), so the pull request learns the base moved without anyone commenting.
 
 A pull request with a live App `apply` or `auto` run is skipped and named in a
@@ -4805,10 +4805,10 @@ pull request applies again. A pull request whose new head's autoplan has not
 yet published its apply checks when the merge lands has none on that head, so
 it is not re-planned; its apply still compares the base at apply time: it
 refuses or holds a behind cell, and each wave cell refuses when the base tip
-moved since `detect` (§`apply_mode: auto`, Wave re-check). A failed read, an App
-run whose title does not parse, an empty App id or slug, an empty or malformed
-`push` output of `post-merge-detect`, or a failed token mint warns and
-dispatches nothing; a pull request whose checks cannot be read is skipped with a
+moved since `detect` (§`apply_mode: auto`, Wave re-check). A failed read, an
+incomplete live run listing, an App run whose title does not parse, an empty App
+id or slug, an empty or malformed `push` output of `post-merge-detect`, or a
+failed token mint warns and dispatches nothing; a pull request whose checks cannot be read is skipped with a
 warning. Each dispatch notices ``dispatched shipmate plan for pull request #<n>:
 this push may have changed a stack it plans``, or warns and goes on to the next
 pull request.
@@ -4823,9 +4823,8 @@ until it is pushed again.
 
 The re-plan is display-only, and a pull request it skips or fails on is not
 re-checked until it is planned again. A cell that pull request already applied
-has a completed apply check, so its own post-merge run does not list the cell,
-and no apply of its head checks it: every apply form checks only the cells whose
-apply check is still pending. A base merge over that cell, after an eviction
+has a completed apply check, so no apply of its head checks it: every apply
+form checks only the cells whose apply check is still pending. A base merge over that cell, after an eviction
 released the pull request's lock or with a base change that planned no change
 for the cell, is then re-applied by no run. The next plan of the pull request
 (an autoplan of a push, or `shipmate plan`) checks every changed cell, applied
