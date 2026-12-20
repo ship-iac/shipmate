@@ -110,7 +110,8 @@ ref. That difference is the whole key-exposure boundary; §Key-exposure boundary
 states it in full. A repository secret of that name, or an organization secret
 available to this repository, also reaches every cell's `apply` job, because the
 waves pass the key through, and every cell's `apply` job refuses at its first
-step, before checkout: keep the key only on `shipmate-engine`.
+step, after the environment's protection rules pass, before checkout: keep the
+key only on `shipmate-engine`.
 
 Keep the `--out` file: §6 reads it for every consumer repository, and `gh`
 cannot read a secret's value back once set. Shred it once every repository has
@@ -152,9 +153,7 @@ installed Apps; a later selection edit is that App's **Configure** button there.
 
 `SHIPMATE_APP_PRIVATE_KEY` is a secret on this environment, never a repository
 or org secret. §Key-exposure boundary explains why that scoping is what keeps the
-key out of a branch-authored workflow. A repository or org copy makes every
-cell's `apply` job refuse at its first step, after the environment's protection
-rules pass, before checkout. Create it once in
+key out of a branch-authored workflow. Create it once in
 your repository, with a deployment branch policy naming exactly the default
 branch — or run
 `scripts/onboard`, which creates it, scopes it, and does §6 as well
@@ -199,16 +198,9 @@ environment with `deployment: false`, so it creates no deployment, and GitHub
 fails such a job when the environment has a custom deployment protection rule.
 `scripts/onboard` reports an enabled one.
 
-**What this costs across N repositories.** Key *creation* is per App, not per
-repository: `docs/hardening.md` #13 asks for one App per trust domain, and one
-key serves every repository in it. Placement is per repository either way. The
-alternative, an org secret with `--visibility selected`, needs its repository
-list edited for each new repo. So onboarding a repository under this scoping is
-three API calls — the `PUT` and the `POST` above plus the `gh secret set --env`
-in §6 — against one repository-list edit per repository for the org secret, whose
-value itself is written once for the whole org. Rotation becomes N
-`gh secret set --env` writes instead of that one org-secret write. Both scale as
-loops — the appendix loops `scripts/onboard` over the checkouts.
+**What this costs across N repositories.** Key creation is per App; placement
+and rotation are per repository (`docs/hardening.md` §13–14, "The multi-repo
+cost"). §Appendix loops `scripts/onboard` over the checkouts.
 
 ## 6. Propagate credentials
 
@@ -253,9 +245,7 @@ gh secret list --repo "$REPO"
 under the environment (`gh secret list --repo "$REPO" --env shipmate-engine`).
 
 `SHIPMATE_APP_PRIVATE_KEY` must not be an organization secret available to this
-repository: it would reach every cell's `apply` job, which refuses. Environment
-secrets are scoped to one repository's environment, so it is set per repository
-as above, and step 5 runs in every consumer repository.
+repository either (§2).
 
 ## 7. Rotate the private key (on suspicion of compromise)
 
@@ -303,30 +293,20 @@ as above, and step 5 runs in every consumer repository.
   whose token nothing reads. A token holding it cannot add a file under
   `.github/workflows` (the contents API and a git-data tree both answer 403) and
   cannot move the default branch under its ruleset (422); probed 2026-10-24.
-- The App mints a fresh installation token per job and authors every
-  `shipmate / apply / <env> / <stack>` check (create pending, completed by the `save` job
-  of the cell that applied it, or by the stage's `complete` job when the
-  stage's `entry` job or one of its cells failed or was cancelled, or a `save`
-  could not write it), the
-  `shipmate / apply run` and `shipmate / plan run` checks that show an apply
-  or a dispatched plan run is running, the
-  aggregate `shipmate / gate` commit status, the plan comment (a new one per
-  plan), the `shipmate doctor` report, the apply result comments (posted by
-  the apply run's `summary` job, or a one-cell run's `save` job), the outcome
-  reply of a plan or apply run that ends without its result, the queue reply
-  of an apply run, the reply telling an apply run which run it waits behind,
-  and drift issues. It cancels a pull request's stale apply
-  runs ([`../CONTRACT.md`](../CONTRACT.md) §Comment-ops, "One apply run per pull
-  request"). With the same `pull_requests: write` token it minimizes its earlier
-  plan comments as outdated (GraphQL `minimizeComment`) after posting a new
-  one. Nothing minimizes a `github-actions[bot]` reply. The plan matrix
-  job's own `shipmate / plan / <env> / <stack>` auto check-run stays on the
-  `github-actions` identity — it's the job's own check-run, not
-  something a separate API call creates, so there's nothing for the App to
-  author there. On an on-demand plan the App does author a copy of it: a
-  dispatched run's job checks attach to the ref it was dispatched on, so
-  they are mirrored onto the pull request head (`checks: write`, already
-  granted for the apply checks).
+- The App mints a fresh installation token per job and authors the
+  `shipmate / apply / <env> / <stack>` checks, the `shipmate / apply run` and
+  `shipmate / plan run` checks, the `shipmate / gate` commit status, the plan
+  comment, the `shipmate doctor` report, the apply result comments, the
+  outcome, queue and waits replies, and drift issues. It also cancels a pull
+  request's stale apply runs and minimizes its earlier plan comments as
+  outdated; nothing minimizes a `github-actions[bot]` reply. The job token
+  writes others, including comment-ops' 👀 reaction and `shipmate unlock`'s 🚀
+  reaction and result reply. GitHub Actions creates each job's own check-run,
+  the plan and drift cells' included, on the `github-actions` identity. An
+  on-demand plan mirrors its run's completed `shipmate / plan / ` checks, less
+  `shipmate / plan / progress`, onto the pull request head as App-authored
+  copies. [`../CONTRACT.md`](../CONTRACT.md) §Comment-ops names each surface's
+  writer.
 - No webhook events (`default_events: []`, `hook_attributes.active: false`) —
   comment-ops is triggered by `on: issue_comment` in the consumer repo's own
   workflow, not by the App receiving a webhook.
@@ -355,13 +335,9 @@ un-approved request, not a code or config bug. A mint that requests the new
 scope fails outright, so what breaks is whatever requests it. `shipmate doctor`
 mints a token requesting the manifest's whole set and reports that mint failing
 on any missing permission. A scope the plan run's `summary` mint requests stops
-every plan run writing apply checks or a `shipmate / gate` status. An App or
-installation without `contents: write` still runs plans, but every mint that
-writes a cell lock fails: every `shipmate apply` refuses at its `lock` job, or on
-a one-lane run at its first stage's `entry`, and
-the `release` job, the post-merge run's lock release and `shipmate unlock <env> --evict`
-fail. `--evict`'s mint also requests `actions: read`, to list the lock holders'
-live runs; the manifest's `actions: write` covers it.
+every plan run writing apply checks or a `shipmate / gate` status.
+`shipmate unlock <env> --evict`'s mint requests `actions: read`, to list the
+lock holders' live runs; the manifest's `actions: write` covers it.
 
 ## Key-exposure boundary
 
@@ -448,9 +424,11 @@ actual work here:
   run that was not cancelled, and then when `summary` ended `cancelled` or `failure`, or
   was skipped beside a `facts` and a `detect` that both succeeded on a different
   head or base branch, which a fork's run never reaches because `detect` refuses a
-  fork's head, and `outcome`, which carries `summary`'s fork clause,
-  check out nothing, and a consumer
-  cannot add a checkout: they call the workflow, they do not own its steps.
+  fork's head, `outcome`, which carries `summary`'s fork clause, and
+  `retarget`, which runs only on the first attempt of a base-change run of a
+  non-draft pull request from this repository, check out nothing, and a
+  consumer cannot add a checkout: they call the workflow, they
+  do not own its steps.
   Reaching the key from a pull-request-side trigger is safe only in that shape —
   see `docs/hardening.md` §Contributors without push access.
 - **The plan-text digest is authored in that job, and does not widen the

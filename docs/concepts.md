@@ -57,18 +57,9 @@ table in [`CONTRACT.md`](../CONTRACT.md) §Comment-ops is the same list, with
 each verb's arguments and authorization. A refused or failed command's reply,
 and an apply or `doctor` comment whose verdict is not 🟢, end by pointing at
 `shipmate help`, so the commands are discoverable from the pull request itself.
-With `command_hints: true` in `.github/shipmate-config.yml`, a plan comment with
-a changed cell on a pull request that is not a draft shows them too, in a folded
-`shipmate commands` section: in apply order, `shipmate apply <env>` for each
-changed `apply_mode: targeted` environment, and the bare `shipmate apply` once,
-at the first changed environment neither targeted nor named by an `auto` line,
-each left out when it would apply a cell the base changed since the branch left
-it. An autoplan started by a push or the ready-for-review click, on its first
-attempt, of a pull request the run reads as not a draft (from the event, or from
-a re-read when the event says draft) names each changed `apply_mode: auto`
-environment that no other pull request locks, in that section, whatever
-`command_hints` is, with
-``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.``
+With `command_hints: true`, a plan comment with a changed cell on a pull
+request that is not a draft also lists the commands in apply order
+([`CONTRACT.md`](../CONTRACT.md) §Keys, `command_hints`).
 
 ## Dynamic environments
 
@@ -100,19 +91,13 @@ trusted `summary` job, bound to the `shipmate-engine` GitHub Environment and
 checking out nothing, holds the App key and authors what the pull request
 shows: the pending `shipmate / apply / <env> / <stack>` checks, the plan comment
 and `shipmate / gate` ([`github-app.md`](github-app.md) §Key-exposure
-boundary). Its sibling `gate-hold`, bound and checking out nothing the same way,
-also holds the App key and writes the gate: a hold when the plan run's
-`summary` was cancelled before it published, or failed after its publish hold,
-and the run was not cancelled. A third, `outcome`, holds it to
-reply when a `shipmate plan` run ends without writing its plan comment, and a
-fourth, `claim`, holds it to add the App's 🚀 to a `shipmate plan` comment, so
-that one run of that comment does the work. A fifth, `defer`, holds it to read
-whether a ready-for-review run's head was already planned and published, so
-that run plans nothing. A sixth, `defer-auto`, holds it when that run deferred,
-to dispatch the `auto` apply of the plan it deferred to, unless that plan
-published that no `auto` environment changed. A seventh, `progress`, holds it
-to show a dispatched plan run's `shipmate / plan run` check on the head. Fork pull requests are refused before any plan cell starts
-([hardening](hardening.md) §Contributors without push access).
+boundary). Other checkout-free jobs bound the same way hold the key to
+write the gate and the `shipmate / plan run` check, reply, react, defer and
+dispatch a deferred run's `auto` apply; `github-app.md` §Key-exposure boundary
+names them, and [`CONTRACT.md`](../CONTRACT.md) §Post-plan topology says what
+each does. Fork pull requests are refused before any
+plan cell starts ([hardening](hardening.md) §Contributors without push
+access).
 
 Plan text lives in each plan job's step summary, one click from its check, and
 in each changed cell's `shipmate / apply / <env> / <stack>` check, titled with the plan's

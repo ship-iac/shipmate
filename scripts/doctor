@@ -1988,7 +1988,8 @@ CONFIG_REFERENCES = (
     f"`{CONFIG_PATH}` at the commit under examination takes these values from GitHub "
     "variables instead of holding them: {refs}. Every run resolves them again from "
     "repository and organization variables, never from a cell's Environment; in comment-ops "
-    "and the plan summary a `shipmate-engine` Environment variable of the same name wins."
+    "and the plan summary and `defer-auto` jobs a `shipmate-engine` Environment variable of the "
+    "same name wins."
 )
 
 

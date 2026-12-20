@@ -6685,8 +6685,8 @@ def test_a_valid_file_holding_references_lists_each_one(monkeypatch):
                 "variable `FIRST_ENV`; `identities.dev.aws.plan` from variable `DEV_PLAN_ROLE`. "
                 "Every run "
                 "resolves them again from repository and organization variables, never from a "
-                "cell's Environment; in comment-ops and the plan summary a `shipmate-engine` "
-                "Environment variable of the same name wins."
+                "cell's Environment; in comment-ops and the plan summary and `defer-auto` jobs a "
+                "`shipmate-engine` Environment variable of the same name wins."
             ),
         ),
         (

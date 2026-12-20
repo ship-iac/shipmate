@@ -1067,18 +1067,19 @@ environments:
   and it replaces the whole string before `{workload}` is filled. Any other
   mapping is ordinary data for the checks in §Refusals.
 - **Resolution.** Every reader of the file replaces each reference with the
-  variable's value before it validates anything: every detect, comment-ops'
-  gate resolution, `shipmate doctor` and `scripts/onboard`. The checks then run
-  on the values, unchanged. A file holding no reference reads no variable.
+  variable's value before it validates anything; readers include every detect,
+  comment-ops, `shipmate doctor` and `scripts/onboard`. The checks then run on
+  the values, unchanged. A file holding no reference reads no variable.
 - **Scope.** A reference reads repository and organization variables;
   `scripts/onboard` gives a repository variable precedence over an organization
   variable of the same name, as GitHub does. The variables of a cell's
   `<env>-plan`, `<env>-apply` or shared `<env>` Environment are never read: the
   jobs that bind one do not read the file: their `setup` installs the `tools`
   versions their detect job resolved, so no reference resolves there. Of the jobs that resolve
-  references, comment-ops and the plan `summary` job are the two that bind
-  `shipmate-engine`, so a variable of the same name on that Environment shadows
-  the repository value in those two jobs, and nowhere else.
+  references, comment-ops and the plan `summary` and `defer-auto` jobs are the
+  three that bind `shipmate-engine`, so a variable of the same name on that
+  Environment shadows the repository value in those three jobs, and nowhere
+  else.
 - **Values.** A resolved value is always a string. `split`, `apply_mode`,
   `review`, `max_parallel`, `command_hints` and `tools` accept no reference: one refuses before it
   resolves, so the refusal never quotes the variable's value. A referenced
@@ -2754,28 +2755,25 @@ boundary:
   those artifacts and calls `actions/drift-issues`, which, under an App token,
   opens/updates/closes the drift Issues.
 
-The plan matrix job's own `shipmate / plan / <env> / <stack>` auto check-run is the one
-exception: it's the job's own check-run (GitHub creates it for the job
-itself), not something a separate API call authors, so it necessarily stays
-on the `github-actions` identity regardless of App permissions. An on-demand
-plan carries an App-authored *copy* of it: GitHub attaches a dispatched run's
-job checks to the commit of the ref it was dispatched on, never to the pull
-request head, so `actions/summary` mirrors that run's own completed checks
-whose names begin `shipmate / plan / ` — the cells plus `shipmate / plan / facts` and
-`shipmate / plan / detect`, and none of `entry.yml`'s skipped routes, listed as `shipmate / <job>` — onto
-the head as App-authored check-runs holding a fixed line and a link back to the
-original, whose step summary keeps the plan text. They exist so the pull request
-shows the cells, a failed one above all, and because the plan comment links each
-cell line's plan through them. No gate or apply queue reads them: neither the
-cell names nor `shipmate / plan / facts` / `shipmate / plan / detect` fall inside the
-`shipmate / apply / ` namespace those select on. `shipmate doctor`'s annotation harvest is
-the one other reader, and it skips them for the same reason: outside that
-namespace it takes only the `github-actions` rows, because a mirrored copy
-shares a name with the autoplan check it was copied from and carries none of
-its annotations. The harvest also skips the App's `shipmate / apply run` and
-`shipmate / plan run` checks (§Apply run check, §Plan run check), so an apply or
-plan in progress, or a check a dead run left `in_progress`, never reads as an
-unfinished run.
+GitHub Actions creates each job's own check-run, plan and drift cells
+included, on the `github-actions` identity; no separate API call authors it, so
+it stays there regardless of App permissions. An on-demand plan carries
+App-authored *copies*: GitHub attaches a dispatched run's job checks to the
+commit of the ref it was dispatched on, never to the pull request head, so
+`actions/summary` mirrors that run's completed checks whose names begin
+`shipmate / plan / `, except `shipmate / plan / progress`, onto the head as
+App-authored check-runs holding a fixed line and a link back to the original,
+whose step summary keeps the plan text. They exist so the pull request shows the
+cells, a failed one above all, and because the plan comment links each cell
+line's plan through them. No gate or apply queue reads them: none falls inside
+the `shipmate / apply / ` namespace those select on. `shipmate doctor`'s
+annotation harvest is the one other reader, and it skips them for the same
+reason: outside that namespace it takes only the `github-actions` rows, because
+a mirrored copy shares its name with the check it was copied from and carries
+none of its annotations. The harvest also skips the App's
+`shipmate / apply run` and `shipmate / plan run` checks (§Apply run check,
+§Plan run check), so an apply or plan in progress, or a check a dead run left
+`in_progress`, never reads as an unfinished run.
 
 One apply or `shipmate unlock` of a stack in an environment runs
 at a time, from the start of its apply through its state save. Later ones wait in arrival order, which

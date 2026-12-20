@@ -259,30 +259,12 @@ fails closed rather than proceeding unreviewed.)
     `.github/shipmate-config.yml` so the bare `shipmate apply` skips it and
     it is only ever applied via the targeted `shipmate apply <env>` (which
     then pauses for the environment reviewer).
-- **Private-repo caveat:** required reviewers (and wait timers) are free on
-  public repos but require Enterprise on private ones — on Free, Pro and
-  Team they are "only available for public repositories"
-  ([GitHub docs](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)),
-  and on Team the API refuses with `HTTP 422 ... Please ensure the billing plan
-  supports the required reviewers protection rule`. Free answers the same 422
-  (measured on an organization and a personal account). Deployment branch
-  policies are a different rule and work on private repositories on every plan.
+- **Private-repo caveat:** required reviewers and wait timers need Enterprise
+  on a private repository.
   `hardening.md` §Plan prerequisites has the per-row table and the posture left
   without a reviewer gate.
 
 ## Note: free-tier private repos
-
-Repository rulesets and classic branch protection require a paid plan
-(Pro/Team/Enterprise) for private repositories, or a public repository.
-On a free-tier private repo the required-check gate cannot be created at all.
-
-This is a GitHub configuration constraint, not a shipmate one. `actions/summary`
-still emits the correct `shipmate / gate` state in every case — `pending` while
-apply checks are outstanding, `failure` (naming the cell that "has no plan summary") when a plan
-cell fails, and `success` when nothing is left to apply. shipmate's responsibility —
-producing a correct, stable, single status to require where the plan allows it —
-holds regardless of plan.
-The ruleset above enforces it once the repo is public or on a paid plan.
 
 On a free-tier private repo `scripts/onboard` reports `unavailable gate ruleset`,
 `shipmate doctor` reports a notice, and shipmate runs without merge enforcement:

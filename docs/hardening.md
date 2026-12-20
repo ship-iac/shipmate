@@ -134,9 +134,9 @@ the file pins the engine commit doctor runs from. See
 | 21 | Row 4's `pull_request` rule targets every branch a pull request may use as a base (for example `~ALL`) | Branch ruleset | An unreviewed apply: a pull request into a branch no review rule covers has no review decision, which the apply path reads as no review required |
 | 22 | On a public repository, a repository Actions event policy for `.github/workflows/shipmate.yml` alone, enforcement active, allowing exactly the `on:` events of the published `shipmate.yml` ("What pull-request code holds") | Settings → Actions → Policies | Nothing — it is required: from 2026-12-02 GitHub blocks `pull_request_target` in a public repository without one, so no autoplan or `release` run starts. A private or internal repository needs none. `scripts/onboard` creates it only after conclusive reads, when its name is free and the default branch holds `shipmate.yml` equal to the fence, pins aside, and checks only that an existing one allows shipmate's events: it reports `ok` for one that also names other workflows or allows more events |
 
-Rows 6, 7, 17 and 18 name `<env>-apply`, which is the apply environment in the
-default split naming (`<env>-plan` + `<env>-apply`). A logical env whose
-`environments.<env>` entry holds `split: false` binds one bare `<env>` on
+Rows 6 and 17 name `<env>-apply`, and rows 7 and 18 the credentials bound to
+it, in the default split naming (`<env>-plan` + `<env>-apply`). A logical env
+whose `environments.<env>` entry holds `split: false` binds one bare `<env>` on
 both paths instead (CONTRACT.md §Env model). On such an environment:
 
 - **Row 6 is forfeited.** A protection rule gates every job that binds the
@@ -168,17 +168,17 @@ Row 22's cells mean something else: whether the policy is needed at all.
 | 16, 17 (environments, deployment branch policies) | any plan | any plan |
 | 22 (Actions event policy) | required from 2026-12-02, any plan | not needed |
 
-Row 2's push ruleset is plan-gated on its own axis — see §2. Row 22 turns on
-visibility, not plan: from 2026-12-02 a public repository needs the event
-policy, and a private or internal one does not ("What pull-request code holds").
-A repository-level policy on Free was observed in an organization-owned
-repository only.
+Row 2's push ruleset is plan-gated on its own axis — see §2. A
+repository-level event policy (row 22) on Free was observed in an
+organization-owned repository only.
 
 On GitHub Free, Pro or Team, *"required reviewers are only available for public
 repositories"* and *"wait timers are only available for public repositories"*
 ([Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)).
 Creating one on a private repository is refused by the API (measured on Team, and
-on Free for an organization and a personal account; §6 has the wait timer):
+on Free for an organization and a personal account; a wait timer is refused
+identically on Team and on a Free organization, not probed on a personal
+account):
 
 ```console
 $ gh api -X PUT repos/<org>/<repo>/environments/prod-apply --input reviewers.json
@@ -356,8 +356,7 @@ ever sees their combined result via `reviewDecision`:
   by someone other than the person who pushed it. It is what stops an approver
   from pushing one more commit onto an approved pull request and applying it
   themselves. Keep it even if you decide dismiss-on-push is too disruptive for
-  your team — it is the one that survives that trade-off. A sole maintainer
-  turns it off (`docs/branch-protection.md` §Reproducible ruleset has why).
+  your team — it is the one that survives that trade-off.
 
 `required_approving_review_count` is the approval-count half of one
 repository-wide review rule. The apply path never reads the count: it reads
@@ -459,7 +458,7 @@ On an `<env>-apply` environment you decide to gate:
 - add required reviewers (a team, not one person),
 - tick "Prevent self-review".
 
-Two platform ceilings this control cannot be configured past:
+A platform ceiling this control cannot be configured past:
 
 - **Six reviewers, one approval.** An environment takes at most six users or
   teams, and a single one of them approving releases the deployment. There is
@@ -467,21 +466,6 @@ Two platform ceilings this control cannot be configured past:
   one platform", is not expressible here. Quorum has to come from the
   pull request side — which is repository-wide, and so cannot be asked of one
   environment alone.
-- **On a private repository this rule needs Enterprise.** It cannot be created at
-  all below it. GitHub's plan comparison does not say so on the environments
-  page; the sentence that bites is *"required reviewers are only available for
-  public repositories"* on GitHub Free, Pro and Team
-  ([Deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)),
-  and the API refuses with `HTTP 422 ... Please ensure the billing plan supports
-  the required reviewers protection rule`. The refusal was measured on private
-  repositories on Team and on Free, for an organization and a personal account,
-  with the same 422. A wait timer is refused identically on Team and on a Free
-  organization (not probed on a personal account), and a deployment branch
-  policy creates fine on all three. Below Enterprise on a private repository
-  none of the protection in this section is in force. See "Plan prerequisites" for what is left when this section is
-  unavailable: a posture with no apply-time approval at all. Do not design
-  production gating on this section without checking the plan first. Row 6
-  presupposes a public repository or Enterprise.
 
 **Which environments to gate is a policy decision, and it is yours.** The
 maximally-hardened position is a reviewer on every `<env>-apply` that holds a
@@ -534,14 +518,10 @@ enforcement.
 
 **A key holding a variable reference is governed by whoever GitHub permits to
 edit the repository's or the organization's variable it names, not by a merge.**
-`split`, `review` and `command_hints` hold `true` or `false`, `apply_mode`
-holds `targeted`, `bare` or `auto`, `max_parallel` holds a number, `tools` holds
-versions, and all six refuse a reference, so which
-environments share one binding, which a bare apply skips, which apply on a
-push, which apply unreviewed, how many plan and drift cell jobs run at once, whether the plan
-comment shows its commands and which tool versions every job installs stay merged commits. Where this page says editing
-one of these keys is a pull request, that holds only for a value the file writes
-out ([`../CONTRACT.md`](../CONTRACT.md) §Variable references).
+`split`, `apply_mode`, `review`, `max_parallel`, `command_hints` and `tools`
+refuse a reference, so each changes only by a merged commit. Where this page
+says editing one of these keys is a pull request, that holds only for a value
+the file writes out ([`../CONTRACT.md`](../CONTRACT.md) §Variable references).
 
 What the reviewer sees is a deployment-approval prompt naming the environment —
 not a diff. Approving it means "I have read this pull request's plans", so the
@@ -782,8 +762,7 @@ Settings → Actions → General:
   workflows from fork pull requests". In workflow code the rule is about the
   shape rather than the trigger — stated in full at the top of this page, and
   the reason shipmate's own `shipmate.yml` may use `pull_request_target` while a
-  labeler workflow may not. `shipmate doctor` names any *other* workflow file
-  declaring the trigger; `shipmate.yml` is exempt by exact name.
+  labeler workflow may not.
 - **Allowed actions.** Mode `selected`, with GitHub-owned actions allowed,
   verified-creator actions not, and these patterns:
 
@@ -1026,10 +1005,12 @@ included, because it compares the policy names against the default branch alone.
 ## What the engine receives from your repository
 
 The documented file's `shipmate` job passes three secrets by name to `entry.yml`,
-whose jobs pass on `SHIPMATE_APP_PRIVATE_KEY`, `SHIPMATE_ENCRYPTION_KEY` wherever the callee
-writes or reads an encrypted plan artifact or encrypted local state (its `plan`,
-`apply` and `auto` jobs; `post-merge` passes no `SHIPMATE_ENCRYPTION_KEY`, `unlock` neither engine secret), and
-`SHIPMATE_SECRETS` on every job whose callee runs a cell. Each drift file is a
+whose jobs pass on `SHIPMATE_APP_PRIVATE_KEY` to every route but `unlock`;
+`SHIPMATE_ENCRYPTION_KEY` to `plan`, `apply` and `auto`, whose callees write or
+read an encrypted plan artifact or encrypted local state (`release`,
+`comment`, `post-merge` and `unlock` get none); and `SHIPMATE_SECRETS` to
+`plan`, `apply`, `auto`, `unlock` and `post-merge`, whose `warm` job runs
+`tofu init`. Each drift file is a
 workflow of its own: its `drift` job passes the three secrets to `drift.yml`
 itself. Nothing
 else crosses into a called workflow, because GHA forwards no secret a caller does
@@ -1046,9 +1027,11 @@ those variables through the API, and variables are not secrets. Treat it as the
 reason not to keep anything sensitive in a variable, and note that it applies
 per bound environment — a `<env>-plan` variable reaches plan and drift cells, an
 `<env>-apply` one reaches apply and unlock cells. Every detect job, comment-ops
-and the plan `summary` job are handed `${{ toJSON(vars) }}` too, to resolve the
-table's variable references. comment-ops and the plan `summary` job bind
-`shipmate-engine`, so that environment's variables reach them as well.
+and the plan `summary` and `defer-auto` jobs are handed `${{ toJSON(vars) }}`
+too, to resolve the table's variable references, and so is the post-merge
+`warm` job, which injects them into `tofu init`. comment-ops and the plan
+`summary` and `defer-auto` jobs bind `shipmate-engine`, so that environment's
+variables reach them as well.
 
 `secrets: inherit` forwards every secret the calling repository can see:
 cloud access keys, PATs, third-party API tokens, anything a later, unrelated
@@ -1057,10 +1040,10 @@ consumer hands over is not the set they reviewed. If you keep `inherit` — it
 still works inside one organization — treat the engine as holding your whole
 secret inventory, and size the review of each pin bump accordingly.
 
-Across an organization boundary `inherit` does not merely forward less: it
-delivers nothing, and it suppresses the value the callee's `environment:` would
-otherwise supply. A consumer outside the engine's organization must pass the
-secrets by name; §16's key placement does not change.
+Across an organization boundary `inherit` delivers nothing
+([`setup-reference.md`](setup-reference.md#why-the-jobs-name-their-secrets)
+§Why the jobs name their secrets and
+[§Consumers outside the engine's organization](setup-reference.md#consumers-outside-the-engines-organization)).
 
 ## The commit a plan run states
 
@@ -1147,19 +1130,11 @@ opt-out, `sweep: "true"`, says the run has no pull request at all, and
 only engine `drift.yml` passes it. Both values are set in engine-owned,
 SHA-pinned YAML, so there is nothing a consumer can wire wrong and nothing a
 pull request author can edit. A fork's plan is refused before any stack is
-enumerated and before any `tofu` process starts — and before `detect`'s own
-`terramate` checks: the `actions/build-matrix` step precedes the
-`actions/hcl-check` step, which runs `terramate fmt --check` and
-`terramate generate --detailed-exit-code`, so neither evaluates the fork's
-Terramate HCL — globals, `tm_*` functions and generate blocks included.
-Measured on the dispatch leg, 2026-08-29, when the two commands were still
-separate steps: `build-matrix` failed and both terramate steps were skipped.
+enumerated and before any `tofu` process starts.
 
 **Two things keep a fork out of a plan cell, in this order.** First,
-`detect`'s refusal plus the `plan` job's `needs: detect`: its first step,
-`actions/pr-facts`, refuses a fork's head with `build-matrix`'s fork refusal
-before the checkout, and the `build-matrix` step refuses it again after.
-Second, and independently, `actions/checkout` itself refuses to check out a
+`detect`'s two refusals above plus `plan`'s `needs: detect`. Second, and
+independently, `actions/checkout` itself refuses to check out a
 fork's head under `pull_request_target` — measured on a current release
 (2026-08-23), against a workflow naming the pull request's head SHA on its
 checkout `ref:`, which is what engine `plan.yml` does (it reads that SHA from
@@ -1170,10 +1145,7 @@ commit, not on where the workflow found it) — unless the workflow passes
 `false`, including a `${{ }}` value, which is unknown rather than false.
 shipmate's own guard has to hold where the checkout refusal does not apply
 (the dispatch leg below), which is why the engine does not rely on the second
-one. The `build-matrix` refusal has been seen to hold: against a real fork's
-pull request on the dispatch leg (2026-08-29), where the checkout refusal does
-not apply, `build-matrix` failed `detect` with its fork refusal and the trusted
-`summary` job never started.
+one.
 
 `actions/comment-ops` refuses a commented `shipmate plan` naming a fork's pull
 request, rather than dispatching a run whose refusal would land on the dispatch
@@ -1251,8 +1223,9 @@ that `runs_on`. Everything the guards
 decide on — the head SHA, the head repository, the draft flag — is then derived
 from that number by `actions/pr-facts`, which asks the API for the pull request.
 That derivation is deliberate: the fork refusal keys on the head repository, so
-a caller holding `actions: write` — comment-ops and the post-merge run's re-plan of
-open pull requests mint an App token to dispatch,
+a caller holding `actions: write` — comment-ops, the post-merge run's re-plan of
+open pull requests, the plan `summary`'s re-plan of a moved head, and the
+`auto` dispatch of `summary` and `defer-auto` mint an App token to dispatch,
 and any workflow file may grant itself that scope — must not be able to *state*
 one. A number
 cannot lie about its own head repository, and a number naming a fork's pull
@@ -1275,7 +1248,10 @@ order matters here.** That refusal was measured under `pull_request_target`; a
 dispatched run carries no pull-request context for it to key on, so on this leg
 `detect`'s own refusals are the only ones — measured 2026-08-29, without the
 `actions/pr-facts` refusal: a dispatched plan naming a real fork's pull request
-checked that fork's head out and then failed in `build-matrix`. Engine
+checked that fork's head out, `build-matrix` failed `detect` with its fork
+refusal, both terramate steps were skipped (the two commands were still
+separate steps; today they are one `hcl-check` step), and the trusted `summary`
+job never started. Engine
 `plan.yml`'s `detect` therefore refuses a fork in `actions/pr-facts` before
 the checkout, so the fork's head is never fetched, and runs `build-matrix`
 before the `hcl-check` step, which runs `terramate fmt --check`
@@ -1394,16 +1370,10 @@ access, as for the App key (row 14); `CONTRACT.md` §Plan artifact encryption,
 "Rotation", states what a new key leaves undecryptable.
 
 **A public repository allows `pull_request_target` for `shipmate.yml` alone
-(row 22).** From 2026-12-02 GitHub blocks that event in a public repository
-unless a repository Actions event policy allows it; a private or internal
-repository is unaffected. A private repository needs no policy; on Free it holds
-the environments shipmate needs but no merge enforcement ("Plan prerequisites").
-A repository-level policy on Free was observed in an organization-owned
-repository only. The policy
-targets the workflow path `.github/workflows/shipmate.yml`, so the events are
-allowed for that file and never repository-wide. GitHub's documentation says
-the policy allows the events; shipmate has not yet observed a run under the
-block with the policy in place.
+(row 22).** The event policy targets the workflow path
+`.github/workflows/shipmate.yml`, so the events are allowed for that file and
+never repository-wide
+([`setup-reference.md`](setup-reference.md#allow-shipmates-events-on-a-public-repository)).
 The engine's own fork handling does not change: a fork's pull request starts `facts`, `detect`, which refuses it, and `release`; on a payload that says draft it starts `draft`, and `detect` only when that re-read answers not draft. Plan and apply refuse it
 ("Contributors without push access") and unlock refuses it (`CONTRACT.md`
 §Comment-ops).

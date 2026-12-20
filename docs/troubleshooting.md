@@ -306,22 +306,11 @@ repository, but no review or reviewed plan, unlike `shipmate apply`
 
 ## Who can ask for the report, and who can see it
 
-The report is an inventory of what is *not* configured: that no ruleset
-requires `shipmate / gate` on the default branch, that `<env>-apply` has no
-approval rules (required reviewers or a wait timer), so applies to it wait for
-no reviewer or timer, and whether the App installation is missing permissions the
-manifest declares.
+Only a commenter with `write` or `admin` permission gets the report; it is an
+ordinary pull request comment that anyone who can read the pull request can
+read, and `shipmate help` is open to every commenter
+([`../CONTRACT.md`](../CONTRACT.md) §Comment-ops).
 
-**What the engine enforces.** `shipmate doctor` runs only for a commenter
-whose permission on the repository is `write` or `admin`, the same rule as
-`plan`, `apply` and `unlock`. Any other commenter, and a commenter whose
-permission could not be read, gets one `🔴 refused:` reply; no App token is
-minted and no probe runs.
-
-`shipmate help` stays open to every commenter (it lists the verbs and discloses
-nothing about the repository, and a newcomer whose setup is broken still needs
-it), and the report is an ordinary pull request comment, so once someone with
-write access asks for it, everyone who can read the pull request can read it.
 The same rendered report is also written to the run's job summary, so that a
 GitHub API outage which loses the comment does not discard the probes. That
 surface needs repository read access too, so it admits no one the comment did
@@ -333,10 +322,6 @@ own copy for the repository's Actions retention window (90 days by default). So
 if a report disclosed something you did not want recorded, deleting the comments
 is not enough — delete the workflow runs that produced it, or shorten the retention
 window.
-
-`app/manifest.json` declares `"public": false`: the shipmate App is registered
-per organization and intended for repositories the installing organization
-controls.
 
 ## What `scripts/onboard` reports
 
@@ -780,15 +765,14 @@ Two fixes, and the error names both because either can be the right one:
   env, which naming the default branch's table selects and which environments of
   it are missing, which is the fastest way to see which side is wrong.
 
-Two neighbouring failures from the same step, both also fail-closed:
+Three neighbouring failures from the same step, all also fail-closed:
 
 - **`could not list this repository's GitHub Environments`.** The check did not
-  happen, so the applies are refused rather than permitted. Check first that the
-  job calling `waves.yml`, `lane.yml` or `stage.yml` grants `actions: read`: permissions cap at
-  each `uses:` boundary, and on a private repository listing environments 403s
-  with `checks: read` alone. Every apply route shipped here grants it already, so
-  a persistent 403 points at a hand-written caller. A 5xx or a rate limit clears
-  on a re-run of the workflow.
+  happen, so the applies are refused rather than permitted. Every engine job
+  that lists them grants `checks: read` and `actions: read`, which a private
+  repository needs; a `shipmate` job granting less fails to load and never
+  reaches this step, so a persistent 403 means the token cannot read
+  environments. A 5xx or a rate limit clears on a re-run of the workflow.
 - **`the environments listing is truncated`.** One page did not cover the
   repository's environments, so a missing environment cannot be told from an
   unread one. Reduce the number of environments, or re-run — this is a hard
@@ -1216,7 +1200,7 @@ merged or closed.
   which GitHub documents as allowing the event, and evict the lock already
   left, as below.
 
-For the second and third causes, re-pin the fence
+For the second cause, re-pin the fence
 (`python <engine>/scripts/repin <consumer> <tag> --write-fence`) where it
 differs. In every case, `shipmate unlock <env> --evict` from a pull request that
 changes the cell and still has to apply it releases the lock once `#<n>`'s runs
@@ -2049,7 +2033,7 @@ job's log.
 |---|---|
 | `<tool> is not installed on the runner.` | The runner lacks `curl`, `openssl`, `base64` or `sha256sum`, which every verify and install step checks, or `gpg` or `gpgconf`, which the OpenTofu step also checks. Install it on the runner image. |
 | "curl exited 2 on an option it does not know; shipmate needs curl 7.71 or later (CONTRACT.md §Runner prerequisites)." | The runner's curl is older than 7.71 and rejects `--retry-all-errors`. A re-run cannot help: upgrade curl on the runner image. |
-| `<base>/<file> answered HTTP <code> from <answering-url> (curl exit <rc>).` | `404`: no release of that version exists; check `tools` in `.github/shipmate-config.yml` on the default branch. Plan `detect` refuses such a version in the pull request that sets it, so here that pull request merged despite the refusal, or upstream removed the release. For Terramate, every job fails, the plan of the pull request that fixes `tools` included, so that pull request cannot pass the gate either: disable the gate rule until it merges, or merge it through a bypass actor. For OpenTofu, only the cells and a post-merge run's `warm` job fail, because `detect` installs no OpenTofu: a pull request that plans cells fails, and the pull request that fixes `tools` and changes no stack passes. `warm` runs on every post-merge run whose `detect` passes (a refused `detect` runs no `warm`): one leg per distinct lock naming a provider that a managed stack (an `env/*` tag, no `shipmate/local`) commits, else one tools-only leg; a `no provider cache warm-up` warning in `detect` means the list of locks fell back to that tools-only leg. The post-merge run waits for it, but no job, the gate, the cells or the lock release read it, and its failure shows on that job only. Any other `<code>` is the failed download's own status, `000` meaning no response arrived: re-run the failed job. |
+| `<base>/<file> answered HTTP <code> from <answering-url> (curl exit <rc>).` | `404`: no release of that version exists; check `tools` in `.github/shipmate-config.yml` on the default branch. Plan `detect` refuses such a version in the pull request that sets it, so here that pull request merged despite the refusal, or upstream removed the release. For Terramate, every job fails, the plan of the pull request that fixes `tools` included, so that pull request cannot pass the gate either: disable the gate rule until it merges, or merge it through a bypass actor. For OpenTofu, only the cells and a post-merge run's `warm` job fail, because `detect` installs no OpenTofu: a pull request that plans cells fails, and the pull request that fixes `tools` and changes no stack passes. `warm` is a degrade job whose failure fails no run (CONTRACT.md §Terramate safeguards, "Lock files and the provider cache"). Any other `<code>` is the failed download's own status, `000` meaning no response arrived: re-run the failed job. |
 | `<base>/checksums.txt.sig is not base64.` | The signature download is not a signature, such as an HTML page a proxy or rate limit served with HTTP 200. Re-run the failed job. |
 | `the signature on checksums.txt did not verify against the committed Terramate key (openssl exit <rc>).` | The checksum file is not the one Terramate signed, or a key other than the committed one signed it. |
 | "mktemp could not create a gpg keyring directory." | The runner could not create a temporary directory. Re-run the failed job. |
@@ -2345,23 +2329,12 @@ A run held for its `detect`, its plan job or its cell count also publishes no ap
 Checks an earlier plan run of the same head published stay; on a head with none,
 a `shipmate apply` replies `no reviewed plan for the current PR head`.
 
-A re-run of a plan run ("Re-run failed jobs" or a full re-run) re-enters the
-`plan-<pr>` concurrency group and waits for the run in flight. Only a
-first-attempt push, open, reopen or base-change run cancels the run in progress, a re-run in
-flight included; a `ready_for_review` run and a `shipmate plan` dispatch wait
-too, and a later arrival replaces a waiting run. A `shipmate plan` whose plan
-job succeeded re-runs the failed jobs of the head's newest autoplan run itself
-when the conditions in `CONTRACT.md` §Post-plan topology hold; each unmet
-condition logs the notice `no autoplan re-run: <reason>`. A re-run
-summary publishes no apply check its own run already published, so it leaves
-alone a check an apply completed or is completing. It refuses before writing
-anything when its hold step finds the pull request moved past its head, or
-when a newer plan run holds the gate or published apply checks on the head, and
-ends green with that refusal as a notice; a moved run then plans the live head
-when the pull request is open, the live head is not a draft, and no run of the
-live head planned it or is about to (§A cancelled autoplan left red checks on
-the pull request). A re-run of a plan job whose artifact upload succeeded fails,
-because the uploads are not `overwrite:` and 409.
+A re-run of a plan run waits in the `plan-<pr>` concurrency group;
+`CONTRACT.md` §Post-plan topology and §Plan comment state which runs cancel it,
+what it publishes and when it refuses. A `shipmate plan` whose plan job
+succeeded re-runs the failed jobs of the head's newest autoplan run itself when
+the conditions in `CONTRACT.md` §Post-plan topology hold; each unmet condition
+logs the notice `no autoplan re-run: <reason>`.
 
 `gate-refresh` refuses to green a held gate from apply checks alone: the apply
 run fails with "shipmate / gate is held", pointing at this status description.
@@ -2523,7 +2496,7 @@ Env-levels apply in order, so `after` cannot be met. Drop or reverse a `needs` e
 
 A stack is `after` a stack in another environment, and `needs` puts that other
 environment on a later env-level, so no order meets both. The plan, a bare
-`shipmate apply` refused before anything applied; a plan
+`shipmate apply` or an `auto` apply refuses before anything applied; a plan
 refusal holds the gate with the message, flattened and cut to 140 characters, as
 its description. Each `- ` line names one
 inverted pair and the `needs` chain that sets the later level.
@@ -2535,11 +2508,12 @@ inverted pair and the `needs` chain that sets the later level.
    from the default branch. A pull request that only changes the table plans no
    cell and is not refused.
 3. On a refused plan, re-plan the original pull request (push, or comment
-   `shipmate plan`). On a refused bare apply, comment `shipmate apply` again.
+   `shipmate plan`). On a refused bare or `auto` apply, comment
+   `shipmate apply`.
 
 A targeted `shipmate apply <env>` never refuses this: it does not order by
 `needs`, and a cell whose upstream is pending in another environment waits
-instead (next entry).
+instead (§An apply comment line says a cell waits on another cell).
 
 ### `stage <key> cannot start: <reason>`
 
@@ -2887,21 +2861,12 @@ requests this push may put behind` step logs why a pull request got no plan:
 
 A draft, a pull request with no App apply check, and one whose checks name no
 stack the push changed (when the push changed nothing outside every stack) are
-not selected, and nothing is logged for them. A pull request whose new head's
-autoplan was still running when the merge landed has no App apply check on that
-head yet, so it is not selected either; its apply compares the base at apply
-time and refuses or holds a behind cell.
+not selected, and nothing is logged for them (`CONTRACT.md` §Plan comment,
+Re-plan after a merge).
 
-The live-run skip covers the runs the listing shows live. A run that starts
-after the listing, or changes status between its queries, can get a plan
-dispatched into it; that apply leaves the new plan's apply checks pending, so
-the gate stays pending until the pull request applies again.
-
-A failed `replan` job stays off the post-merge run's conclusion, as a failed `warm`
-job does. Its 15-minute timeout caps its runtime once it starts; queued time is
-not counted. When it stops the job, the pull requests it had not reached get no
-plan and no warning. Comment `shipmate plan` on any open pull request the merge
-may have put behind.
+When the `replan` job's 15-minute timeout stops it, the pull requests it had not
+reached get no plan and no warning. Comment `shipmate plan` on any open pull
+request the merge may have put behind.
 
 Comment `shipmate plan` on the pull request: its plan marks each cell the base
 changed behind. Until a plan runs, a cell the pull request already applied is
@@ -3244,9 +3209,9 @@ refused: <stack> / <env>: its plan records no base branch; push a commit to
 re-plan``. A wave cell refuses with the same text after ``apply aborted for
 `<env>` / `<stack>`: ``. Nothing applied.
 
-The cell's apply check carries no base branch, so no apply can tell which base
-its plan was made against: it was published by an engine that recorded none.
-Push a commit to re-plan, review the plan, then apply again.
+The cell's apply check records no base branch in the form this engine writes,
+so no apply can tell which base its plan was made against. Push a commit to
+re-plan, review the plan, then apply again.
 
 ``apply refused: no base branch was read for the pull request, so no plan
 record can be checked against it`` refuses the run before any cell is read.
@@ -3859,7 +3824,8 @@ while the run's `ubuntu-slim` jobs, if it has any, complete. No step of the queu
 runs, so nothing reports it.
 
 The `runs_on` label is one the account or the self-hosted runner pool lacks.
-The default, `ubuntu-26.04-arm`, is a GitHub-hosted arm64 label. Set the
+The fences' label, and `drift.yml`'s default, `ubuntu-26.04-arm`, is a
+GitHub-hosted arm64 label. Set the
 `runs_on:` on `shipmate.yml`'s `shipmate` job, or the drift file's
 `runs_on:`, to a label the account has, such as `ubuntu-latest` for x64.
 Cancel the queued run and start a new one once the change is on the default
@@ -3887,21 +3853,12 @@ back to `queued`, titled with the outcome; the plan summary is unchanged
 - `Not applied (<conclusion>)`: the job ended with another conclusion, such as
   `timed_out` or a rejected environment approval. Comment `shipmate apply`.
 
-A successful apply of the cell completes the check `success` and restores its
-plan title; a check whose record holds no title, or that has no summary, keeps
-its current title after the success. An apply run that ends before a stage's
-`entry` job started, or whose `entry` recorded a refusal, leaves that stage's
-checks with the status and title they had. An `entry` that loses its runner at
-any step is the exception: the stage's `complete` writes `Not run` as the
-fallback for each cell with no other evidence (an earlier `success` or a hold
-takes precedence), on a first attempt. A re-run writes only `success` and held
-entries, so a check an earlier attempt released stays `in_progress`. A `complete` whose snapshot refuses writes
-nothing, so the checks stay as they were. For a check left `in_progress` this way,
-follow
+CONTRACT.md §Apply check lifecycle states what each stage outcome writes. For a
+check left `in_progress` because a re-run writes only `success` and held
+entries, or a `complete` whose snapshot refuses writes nothing, follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
-Whether a later `auto` run holds a `Not run` cell is decided by CONTRACT.md
-§`apply_mode: auto`, Attempted cells. A check that stays `in_progress` and is
-titled `State not saved` is a deliberate hold, not a dead run: follow
+A check that stays `in_progress` and is titled `State not saved` is a
+deliberate hold, not a dead run: follow
 [`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
 first. Any other check that stays `in_progress` after its run ended was left by
 a run that died, or by a stage's `complete` job that failed, whatever the stage,
@@ -3942,8 +3899,9 @@ then:
   and gets a newer `neutral` "no changes" check, which the gate counts as done.
   A later `shipmate apply` leaves the cell out and applies any other pending
   cell.
-- Merged pull request: the post-merge run refuses the cell as not applied.
-  Complete the check by
+- Merged pull request: the post-merge run refuses the check as left in
+  progress (§A post-merge run refused an apply check another run holds in
+  progress). Complete the check by
   [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand),
   since the change is applied and its state saved.
 
@@ -4135,25 +4093,8 @@ visible instead of skipping it with a notice on a path no operator watches.
 The list names every cell the merge left unapplied, with an apply check or
 without.
 
-1. Open a new pull request that retags each stranded stack and changes every
-   other listed stack, for example with a comment line.
-2. Review its plan: it plans the current default branch, this merged change
-   included.
-3. Once it has planned, comment `shipmate unlock <env> --evict` on it for each
-   environment where the merged pull request still holds a lock on a listed
-   cell.
-4. Apply its cells (`shipmate apply`, and `shipmate apply <env>` for a
-   `targeted` environment), then merge it.
-
-If the untag was deliberate ([`../CONTRACT.md`](../CONTRACT.md) §Taking a stack out
-of CI), do not retag. Apply the stranded change by hand, then open a pull
-request that changes every listed stack; its cells are applied as in steps 3
-and 4. When the message lists no other cell and no stranded stack needs a
-retag, no pull request is needed.
-
-The merge's apply checks stay open on the merged pull request. Re-running the
-post-merge run reads them again and refuses while any listed cell stays
-unapplied.
+Follow the message. For a deliberate untag, see
+[`../CONTRACT.md`](../CONTRACT.md) §Taking a stack out of CI.
 
 For any other `detect` failure after it mapped the merge, read the `detect`
 job's `::error::` annotation, which the reply on the merged pull request
