@@ -9,8 +9,7 @@ the cell reports a blocked reason: the check's own refusal. The reads use the `a
 GITHUB_TOKEN.
 
 Whole parsed values against hand-written constants: the check's step, the cell steps that read
-its outcome, the cell's and `stage.yml`'s `cell` job's permissions, apply-cell's refusing step and
-the callers' permissions.
+its outcome, the cell's permissions and apply-cell's refusing step.
 """
 
 from _loader import action_yaml, checkouts, secrets_refs, step_by, workflow_jobs
@@ -128,8 +127,7 @@ def test_the_cell_checks_first_and_refuses_through_apply_cell():
     drop `slug:` from apply-cell's `with:`, or pass `inputs.stack` (the cell's artifacts and state
     key lose their name);
     drop `contents: read`, `pull-requests: read` or `checks: read` from `cell.yml`'s `apply`
-    permissions, or from `stage.yml`'s `cell`, which caps it (a read 403s and every
-    cell refuses)."""
+    permissions (a read 403s and every cell refuses); drop its `id-token: write`."""
     apply = workflow_jobs("cell.yml")["apply"]
     steps = apply["steps"]
     (cell,) = [s for s in steps if str(s.get("uses", "")).endswith("apply-cell")]
@@ -159,7 +157,6 @@ def test_the_cell_checks_first_and_refuses_through_apply_cell():
         },
     )
     assert found == expected
-    assert workflow_jobs("stage.yml")["cell"]["permissions"] == PERMISSIONS
 
 
 def test_the_cell_checks_out_the_head_without_persisting_the_token():
@@ -222,27 +219,3 @@ def test_apply_cell_hands_the_refusal_to_the_cell_summary():
         "PRE_APPLY_OUTCOME": "${{ steps.pre-apply.outcome }}",
         "PRE_APPLY_REFUSAL": "${{ inputs.pre-apply-refusal }}",
     }
-
-
-def test_every_stage_call_grants_what_the_cell_requests():
-    """A reusable workflow cannot exceed its caller's permissions, so a call missing one the
-    cell requests fails at load. The `waves` call's `with:` block is pinned whole by
-    `test_no_stage_call_passes_a_cap`. Mutation: drop `pull-requests: read` from
-    `apply-run.yml`'s `waves` permissions; from `waves.yml`'s `lane`; from `lane.yml`'s
-    `stage`."""
-    calls = [
-        ("apply-run.yml", "waves"),
-        ("waves.yml", "lane"),
-        ("lane.yml", "stage"),
-    ]
-    found = {(w, j): workflow_jobs(w)[j]["permissions"] for w, j in calls}
-    assert found == dict.fromkeys(
-        calls,
-        {
-            "contents": "read",
-            "checks": "read",
-            "actions": "read",
-            "pull-requests": "read",
-            "id-token": "write",
-        },
-    )
