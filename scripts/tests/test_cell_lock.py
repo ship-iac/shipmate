@@ -6,7 +6,6 @@ consumed, so a write a test expects cannot silently go missing.
 """
 
 import json
-import pathlib
 import urllib.parse
 
 import _shipmate
@@ -19,7 +18,7 @@ from _detect_fixtures import (
     listed_autoplan,
     plan_jobs,
 )
-from _loader import github_outputs, jsonl, load_script
+from _loader import github_outputs, jobs_text, jsonl, load_script
 
 cl = load_script("cell-lock")
 ag = load_script("apply-gate")
@@ -4299,28 +4298,21 @@ def test_verify_auto_passes_the_newest_autoplan_at_the_detected_base(monkeypatch
     assert gh.drained()
 
 
-def _capture(name):
-    """`fixtures/jobs-<name>.json`, a raw jobs listing (provenance in `test_apply_gate._ROUTES`)."""
-    return (pathlib.Path(__file__).parent / "fixtures" / f"jobs-{name}.json").read_text(
-        encoding="utf-8"
-    )
-
-
 def test_verify_auto_passes_under_an_edit_run_whose_route_settles_on_the_second_read(
     monkeypatch, tmp_path, sleeps
 ):
     """A title edit while the wave waits lists live run 4243 over push run `RUN`: its first jobs
     read holds no `shipmate / plan` row, its second reads it `skipped`, so `RUN` stays the
-    plan. Mutation: `ROUTE_READS = 1` (4243 stays undetermined, is the newest autoplan, and
-    refuses as newer)."""
+    plan (raw listings; provenance in `test_apply_gate._ROUTES`). Mutation: `ROUTE_READS = 1`
+    (4243 stays undetermined, is the newest autoplan, and refuses as newer)."""
     edit = listed_autoplan(4243, HEAD, status="in_progress", conclusion=None, run_attempt=1)
     ended = {"status": "completed", "conclusion": "success", "run_attempt": 1}
     autoplans = _autoplans(RUN, **ended) + "\n" + json.dumps(edit)
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip()).on(AUTOPLANS_READ, autoplans)
     gh.on(
         jobs_listing(4243),
-        _capture("router-edit-first-read-48511574029"),
-        _capture("router-edit-48511574029"),
+        jobs_text("router-edit-first-read-48511574029"),
+        jobs_text("router-edit-48511574029"),
     )
     gh.on(*RUN_JOBS).on(RECORD_READ, _records(RUN)).on(PLANS_READ, _plans())
     gh.on(PERMISSION_READ, json.dumps({"permission": "write"}))

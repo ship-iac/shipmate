@@ -1,6 +1,5 @@
 import io
 import json
-import pathlib
 
 import pytest
 from _detect_fixtures import (
@@ -10,7 +9,7 @@ from _detect_fixtures import (
     deferred_in_progress_jobs,
     listed_autoplan,
 )
-from _loader import load_script
+from _loader import FIXTURES, jobs_text, load_script
 
 ag = load_script("apply-gate")
 
@@ -1596,16 +1595,13 @@ def test_newest_autoplan_selects_by_id_not_by_creation():
     assert newest["id"] == 12
 
 
-_JOBS_DIR = pathlib.Path(__file__).parent / "fixtures"
-
-
 def _jobs_body(kind, **over):
     """`fixtures/jobs-<kind>.json`, each job with `over` set on it. `deferred` is hand-built
     from the `draft-skipped` capture: `shipmate / plan / defer` `success`, `shipmate / plan /
     summary` `skipped`; no run had a `defer` job then. Replace it with a raw capture once the live
     check records one. `zero-cell-router` is synthetic, no router capture of this shape: the
     raw zero-cell capture with the `shipmate / ` segment added to every job name."""
-    body = json.loads((_JOBS_DIR / f"jobs-{kind}.json").read_text(encoding="utf-8"))
+    body = json.loads(jobs_text(kind))
     body["jobs"] = [job | over for job in body["jobs"]]
     return json.dumps(body)
 
@@ -2051,7 +2047,7 @@ _OUTSIDE = (
 def _raw_jobs(kind):
     """The jobs of `fixtures/jobs-<kind>.json`: a raw capture named before the entry point, or
     a router capture."""
-    return json.loads((_JOBS_DIR / f"jobs-{kind}.json").read_text(encoding="utf-8"))["jobs"]
+    return json.loads(jobs_text(kind))["jobs"]
 
 
 def _claim_and_facts():
@@ -2105,7 +2101,7 @@ def _probe_router_names():
     reusable workflows, listed `<name> TAB <status> TAB <conclusion> TAB <seconds>` under a
     `## <workflow>@<sha>` header, skipped rows and a re-run attempt included."""
     names, entry = [], False
-    for line in (_JOBS_DIR / "jobs-router-probe.txt").read_text(encoding="utf-8").splitlines():
+    for line in (FIXTURES / "jobs-router-probe.txt").read_text(encoding="utf-8").splitlines():
         if line.startswith("## "):
             entry = line.startswith("## probe-entry@")
         elif entry and "\t" in line:
@@ -2239,7 +2235,7 @@ def _route(kind):
 
 
 def _route_body(kind):
-    return (_JOBS_DIR / f"jobs-{_ROUTES[kind]}.json").read_text(encoding="utf-8")
+    return jobs_text(_ROUTES[kind])
 
 
 #: A `shipmate / plan` row not yet `completed`: constructed, no capture lists one.

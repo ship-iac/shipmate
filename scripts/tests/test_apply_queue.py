@@ -5,7 +5,7 @@ import json
 
 import _shipmate
 import pytest
-from _loader import ENGINE, load_script
+from _loader import ENGINE, jobs_text, load_script
 
 aq = load_script("apply-queue")
 
@@ -1265,15 +1265,9 @@ def test_idle_needs_every_lane_listed_and_waiting(jobs, idle):
     assert aq.idle([_rv("completed"), *jobs]) is idle
 
 
-def _capture(name):
-    """The jobs of a sample run read from fixture `name`, its `#` header lines dropped."""
-    text = (ENGINE / "scripts" / "tests" / "fixtures" / name).read_text(encoding="utf-8")
-    return json.loads("".join(x for x in text.splitlines(True) if not x.startswith("#")))["jobs"]
-
-
 @pytest.mark.parametrize(
     "capture",
-    ["jobs-cancel-waiting-46253526552-router.json", "jobs-cancel-queued-46268829353-router.json"],
+    ["cancel-waiting-46253526552-router", "cancel-queued-46268829353-router"],
     ids=["waiting", "queued"],
 )
 def test_a_run_whose_cell_was_cancelled_before_a_runner_holds_nothing(capture):
@@ -1282,7 +1276,7 @@ def test_a_run_whose_cell_was_cancelled_before_a_runner_holds_nothing(capture):
     fixture is synthetic, no router capture of this shape: the raw `.txt` capture's jobs with
     the `shipmate / ` segment added to every job name. Mutation: `_unfinished` reads
     `j["status"] != "completed"` -- both hold, red."""
-    jobs = _capture(capture)
+    jobs = json.loads(jobs_text(capture))["jobs"]
     assert (aq.idle(jobs), aq.holds(jobs)) == (False, False)
 
 

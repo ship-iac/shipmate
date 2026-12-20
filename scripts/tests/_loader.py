@@ -39,6 +39,12 @@ SCRIPTS = pathlib.Path(__file__).resolve().parents[1]
 ENGINE = SCRIPTS.parent
 ACTIONS = ENGINE / "actions"
 WORKFLOWS = ENGINE / ".github" / "workflows"
+FIXTURES = SCRIPTS / "tests" / "fixtures"
+
+
+def jobs_text(name):
+    """The text of `fixtures/jobs-<name>.json`, a jobs listing; its caller states provenance."""
+    return (FIXTURES / f"jobs-{name}.json").read_text(encoding="utf-8")
 
 
 def local_action(name):

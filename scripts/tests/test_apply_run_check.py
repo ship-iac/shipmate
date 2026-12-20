@@ -1,11 +1,10 @@
 import json
-import pathlib
 from types import SimpleNamespace
 from urllib.parse import unquote
 
 import _shipmate
 import pytest
-from _loader import load_script
+from _loader import jobs_text, load_script
 
 arc = load_script("apply-run-check")
 
@@ -536,13 +535,7 @@ def test_a_failed_re_read_warns_and_leaves_the_check(gh, capsys):
 #: `jobs?per_page=100` (gh 2.93.0) saved to a file (not a TTY) on 2026-12-07, after a re-run
 #: of that run's failed jobs. Its `facts`, `defer` and `detect` were carried: attempt-1
 #: `started_at` and runner, `completed`.
-_RERUN = json.loads(
-    (
-        pathlib.Path(__file__).parent
-        / "fixtures"
-        / "jobs-router-rerun-failed-attempt2-47722290560.json"
-    ).read_text(encoding="utf-8")
-)["jobs"]
+_RERUN = json.loads(jobs_text("router-rerun-failed-attempt2-47722290560"))["jobs"]
 _SUMMARY = next(j for j in _RERUN if j["name"] == "shipmate / plan / summary")
 #: Derived from `_RERUN`: its summary carried as a re-run of `progress` alone carries it, with
 #: attempt 1's times. Carried rows list `completed` at the new attempt

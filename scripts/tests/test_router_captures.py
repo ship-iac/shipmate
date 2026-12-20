@@ -22,23 +22,20 @@ repos/ship-iac/repo-example-stacks/actions/runs/<run id>/jobs`, unfiltered, engi
 """
 
 import json
-import pathlib
 
 import pytest
-from _loader import load_script
+from _loader import FIXTURES, jobs_text, load_script
 
 ag = load_script("apply-gate")
 aq = load_script("apply-queue")
 gs = load_script("gate-status")
 
-_FIXTURES = pathlib.Path(__file__).parent / "fixtures"
-_CAPTURES = sorted(p.name for p in _FIXTURES.glob("jobs-router-*.json"))
+_CAPTURES = sorted(p.name for p in FIXTURES.glob("jobs-router-*.json"))
 
 
 def _jobs(kind):
     """The jobs of `fixtures/jobs-router-<kind>.json`."""
-    text = (_FIXTURES / f"jobs-router-{kind}.json").read_text(encoding="utf-8")
-    return json.loads(text)["jobs"]
+    return json.loads(jobs_text(f"router-{kind}"))["jobs"]
 
 
 def test_every_capture_is_read():
