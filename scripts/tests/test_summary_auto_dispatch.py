@@ -1492,7 +1492,7 @@ def test_a_failed_autoplan_listing_after_a_change_is_known_replies(tmp_path):
     ]
 
 
-def test_a_newer_authorizer_that_predates_the_entry_point_exits_unread(monkeypatch, capsys):
+def test_a_newer_authorizer_outside_the_entry_job_exits_unread(monkeypatch, capsys):
     """Authorizer 1002, newer than this run 1001, lists the raw draft-skipped capture's jobs,
     named before the entry point: `_ready_run` cannot tell whether it took over, so `_listed`
     exits `UNREAD`, the fail-closed side (the composite replies that no auto apply started).

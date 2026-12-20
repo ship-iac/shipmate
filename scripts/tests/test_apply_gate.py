@@ -2096,7 +2096,7 @@ def _claim_and_facts():
     [_raw_jobs("zero-cell"), _raw_jobs("draft-skipped"), _claim_and_facts()],
     ids=["zero-cell", "draft-skipped", "claim-and-facts"],
 )
-def test_a_run_that_predates_the_entry_point_cannot_tell(reader, jobs):
+def test_a_run_with_a_job_outside_the_entry_job_cannot_tell(reader, jobs):
     """Raw captures of runs whose consumer job was `plan`: no `shipmate / plan / detect` there is
     no proof the run did not plan. Mutations: drop the `_refuse_outside_entry` call from
     `planned` -- the planned rows return False; drop it from `deferred` -- the deferred rows

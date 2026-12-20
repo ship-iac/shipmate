@@ -3216,7 +3216,7 @@ def test_published_without_the_slug_exits_1_unannotated_before_any_call(
     )
 
 
-def test_summary_completed_refuses_a_run_that_predates_the_entry_point():
+def test_summary_completed_refuses_a_run_with_a_job_outside_the_entry_job():
     """The raw zero-cell capture lists `plan / summary`, no `shipmate / plan / summary`.
     Mutation: `CALLER_PREFIX = "plan / "` -- its `completed_at` is returned, red."""
     jobs = json.loads(_captured_jobs("zero-cell"))["jobs"]
