@@ -28,10 +28,9 @@ from _shipmate import (
     yaml_error_text,
 )
 
-#: The file the engine reads its settings from, and the interpreter floor that reading it
-#: needs. The floor is CONTRACT.md section Runner prerequisites, which every runner already
-#: promises; nothing in the engine installs or pins a Python, so this is the only place it
-#: is checked.
+#: The engine's settings file, and the interpreter floor reading it needs (CONTRACT.md
+#: section Runner prerequisites). Nothing in the engine installs or pins a Python, so this is
+#: the only place the floor is checked.
 CONFIG_PATH = ".github/shipmate-config.yml"
 _MIN_PYTHON = (3, 12)
 

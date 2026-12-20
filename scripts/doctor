@@ -1483,10 +1483,9 @@ def _fork_trigger_warnings(ctx):
 _fork_trigger_warnings.parses_yaml = True
 
 
-#: Every input `scripts/dispatch-body` can name. An input the file does not declare is
-#: `Unexpected inputs provided` (HTTP 422, no run); one it declares `required: true` that a body
-#: omits is `Required input '<name>' not provided` (HTTP 422, no run) — which is why every input the
-#: file declares beside `verb`, a consumer's own included, must be optional.
+#: Every input `scripts/dispatch-body` can name. An undeclared one answers `Unexpected inputs
+#: provided` (HTTP 422, no run); a `required: true` one a body omits answers `Required input
+#: '<name>' not provided` (HTTP 422, no run). `_dispatch_input_findings` states the rest.
 _DISPATCH_INPUTS = ("verb", "environment", "ref", "pr_number", "comment_id")
 #: Every verb the engine dispatches (`auto` from the autoplan, the rest from `actions/dispatch`),
 #: compared in order with `verb`'s own parsed options, never another input's: a missing `unlock`
@@ -3049,10 +3048,9 @@ def render_report(findings, annotations, ctx, status=(), tools=()):
     heading = ["", "#### warnings from this commit's workflow runs", ""]
     hint = sc.footer_hint(circle)
     tail = ["", hint] if hint else []
-    # The settings-probe section above is never truncated -- it is the part a
-    # stale comment can't recover from the run logs -- so the harvest gets
-    # whatever's left of sc.SIZE_BUDGET, not a fixed share.
-    # The +1 is the newline that joins the harvest rows to the footer.
+    # The settings-probe section is never truncated (a stale comment cannot recover it from the
+    # run logs), so the harvest gets what is left of sc.SIZE_BUDGET, not a fixed share. The
+    # `- 1` is the newline that joins the harvest rows to the footer.
     budget = max(0, sc.SIZE_BUDGET - len("\n".join(out + heading + tail)) - 1)
     lines = _harvest_body(
         sections,
