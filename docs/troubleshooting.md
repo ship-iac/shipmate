@@ -2858,8 +2858,10 @@ requests this push may put behind` step logs why a pull request got no plan:
 | `not re-planned: the re-plan budget of 10 minutes is spent; comment shipmate plan on #<n>, ...` | 10 minutes passed since the dispatch step started, selection included, so no further dispatch began; the named pull requests were not reached. The budget shortens the run's hold on `entry.yml`'s `post-merge-main` concurrency group. It bounds when a dispatch may begin, not the hold: the job's 15-minute timeout caps its runtime once it starts, and time queued for a runner is not counted. |
 | `the plan dispatch for pull request #<n> answered with an error, so a plan may have started; check the Actions tab` | The dispatch failed with a server or network error, or did not answer in time. Look for a run titled `shipmate · plan pr=<n>` before commenting. |
 
-A pull request the selection skips (`CONTRACT.md` §Plan comment, Re-plan after
-a merge) gets no log line.
+A draft, a pull request with no App apply check, and one whose checks name no
+stack the push changed (when the push changed nothing outside every stack) are
+not selected, and nothing is logged for them (`CONTRACT.md` §Plan comment,
+Re-plan after a merge).
 
 When the `replan` job's 15-minute timeout stops it, the pull requests it had not
 reached get no plan and no warning. Comment `shipmate plan` on any open pull
