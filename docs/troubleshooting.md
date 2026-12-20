@@ -2266,20 +2266,16 @@ A head that already carried a `shipmate / gate` status when the draft run
 reached it keeps that status; the draft status is written only on a head with
 none. A draft marked ready while its draft run is in flight does not keep the
 draft status: the ready run waits behind the draft run and plans after it. A
-run whose event says draft reads the draft flag again when it starts, so a run
-for a push made before the pull request was marked ready that reaches the
+run whose event says draft reads the draft flag again in its `draft` job, so a
+run for a push made before the pull request was marked ready that reaches the
 `plan-<pr>` concurrency group after the ready run cancels the ready run and
-plans its own head. The `facts` step's log line names both values, for example
+plans its own head. The `draft` job's log line names both values, for example
 `draft=false (payload draft=true, re-read draft=false)`, so a stale draft
 payload reads apart from a real draft. When that read fails or answers a draft
-flag that is not a boolean, the non-strict `actions/pr-facts` steps (`facts`,
-and `detect` on a draft payload) keep the payload's draft and log
-`could not re-read whether pull request #<n> is still a draft (<cause>); this
-step keeps the payload's draft=true, and the draft job's own read decides
-whether this run plans`. When the `draft` job's read fails the same way, that
-job fails with `could not re-read whether pull request #<n> is still a draft
-(<cause>), so this run cannot tell whether to plan it; push again or comment
-shipmate plan.`, `detect` skips, and the gate fails with `detect failed: could not re-read whether the pull request
+flag that is not a boolean, the `draft` job fails with `could not re-read
+whether pull request #<n> is still a draft (<cause>), so this run cannot tell
+whether to plan it; push again or comment shipmate plan.`, `detect` skips, and
+the gate fails with `detect failed: could not re-read whether the pull request
 is a draft; push again or comment shipmate plan`. Push again or comment
 `shipmate plan` to recover.
 

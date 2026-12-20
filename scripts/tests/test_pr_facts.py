@@ -394,10 +394,11 @@ def _facts_out(text):
 
 
 def test_a_draft_payload_takes_the_draft_flag_from_one_api_read(monkeypatch, tmp_path):
-    """A payload that says draft re-reads the pull request once: a ready click in the seconds
-    after the push has turned the draft off, and the run plans. Every other fact stays the
-    payload's, the head included, since the API answers with the head as it is now.
-    Mutations: drop the API read; take the API head."""
+    """Under `strict-draft` a payload that says draft re-reads the pull request once: a ready
+    click in the seconds after the push has turned the draft off, and the run plans. Every other
+    fact stays the payload's, the head included, since the API answers with the head as it is
+    now. Mutations: drop the API read; take the API head."""
+    monkeypatch.setenv("SHIPMATE_STRICT_DRAFT", "true")
     api = dict(_PAYLOAD_PR, draft=False, head={"sha": "f" * 40, "repo": {"full_name": "o/r"}})
     text, calls = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=_api(api))
     assert calls == [_PULLS_7]
@@ -413,48 +414,31 @@ def test_a_draft_payload_takes_the_draft_flag_from_one_api_read(monkeypatch, tmp
     ]
 
 
-def test_a_draft_payload_still_a_draft_stays_a_draft(monkeypatch, tmp_path, capsys):
+def test_a_draft_payload_still_a_draft_stays_a_draft(monkeypatch, tmp_path):
     """Mutation: take `draft` as `false` whenever the read succeeds."""
+    monkeypatch.setenv("SHIPMATE_STRICT_DRAFT", "true")
     text, calls = _main(
         monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=_api(_PAYLOAD_PR | {"draft": True})
     )
     assert calls == [_PULLS_7]
     assert _facts_out(text)["is_draft"] == "true"
-    assert "::warning::" not in capsys.readouterr().err
+
+
+def test_a_draft_payload_without_strict_draft_keeps_the_payload_draft_unread(
+    monkeypatch, tmp_path, capsys
+):
+    """Only the `draft` job re-reads: any other step keeps the payload's draft with no API call
+    and logs it with no provenance. Mutation: re-read whatever `SHIPMATE_STRICT_DRAFT` says."""
+    monkeypatch.delenv("SHIPMATE_STRICT_DRAFT", raising=False)
+    gh = _api(_PAYLOAD_PR | {"draft": False})
+    text, calls = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=gh)
+    assert calls == []
+    assert _facts_out(text)["is_draft"] == "true"
+    assert capsys.readouterr().out == _facts_line("true") + "\n"
 
 
 def _fail(path):
     raise SystemExit(f"::error::command failed (1): gh api {path}\nHTTP 502")
-
-
-@pytest.mark.parametrize(
-    ("gh", "cause"),
-    [
-        (_fail, "command failed (1): gh api repos/own/repo/pulls/7 | HTTP 502"),
-        (_api(dict(_PAYLOAD_PR, draft=None)), "draft is None"),
-        (_api(dict(_PAYLOAD_PR, draft="false")), "draft is 'false'"),
-        (_api({}), "KeyError('draft')"),
-        (_api(dict(_PAYLOAD_PR, draft="100%")), "draft is '100%25'"),
-    ],
-    ids=["failed", "null", "string", "missing", "percent"],
-)
-def test_an_unreadable_draft_flag_keeps_the_payload_draft_and_warns(
-    monkeypatch, tmp_path, capsys, gh, cause
-):
-    """The fresh read can only turn a skip into a plan: a failed read or a non-bool `draft`
-    keeps the payload's draft, with one warning naming the cause, escaped as workflow-command
-    data. Mutations: default to `false` on failure; drop the warning; drop `command_data` from
-    the warning (`percent`)."""
-    text, calls = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=gh)
-    assert calls == [_PULLS_7]
-    assert _facts_out(text)["is_draft"] == "true"
-    assert capsys.readouterr().err.splitlines() == [
-        (
-            f"::warning::could not re-read whether pull request #7 is still a draft ({cause}); "
-            "this step keeps the payload's draft=true, and the draft job's own read decides "
-            "whether this run plans"
-        )
-    ]
 
 
 def _facts_line(draft):
@@ -473,25 +457,12 @@ def test_a_ready_payload_logs_its_draft_value_alone(monkeypatch, tmp_path, capsy
 def test_a_draft_payload_logs_the_payload_and_re_read_values(monkeypatch, tmp_path, capsys, now):
     """A stale draft payload and a real draft read apart in the log. Mutation: log only the
     final draft value."""
+    monkeypatch.setenv("SHIPMATE_STRICT_DRAFT", "true")
     gh = _api(_PAYLOAD_PR | {"draft": now == "true"})
     text, _ = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=gh)
     assert _facts_out(text)["is_draft"] == now
     assert capsys.readouterr().out == (
         _facts_line(f"{now} (payload draft=true, re-read draft={now})") + "\n"
-    )
-
-
-def test_a_failed_re_read_logs_failed_and_keeps_the_payload_draft(monkeypatch, tmp_path, capsys):
-    """Mutations: map a failed read to `false`; log a failed read as `re-read draft=true`; refuse a
-    failed re-read whatever `SHIPMATE_STRICT_DRAFT` says."""
-    text, _ = _main(monkeypatch, tmp_path, _DRAFT_PAYLOAD, gh=_fail)
-    assert _facts_out(text)["is_draft"] == "true"
-    captured = capsys.readouterr()
-    assert captured.out == _facts_line("true (payload draft=true, re-read failed)") + "\n"
-    assert captured.err == (
-        "::warning::could not re-read whether pull request #7 is still a draft "
-        "(command failed (1): gh api repos/own/repo/pulls/7 | HTTP 502); this step keeps the "
-        "payload's draft=true, and the draft job's own read decides whether this run plans\n"
     )
 
 
@@ -566,14 +537,17 @@ def test_without_refuse_fork_a_fork_head_is_emitted(monkeypatch, tmp_path):
     [
         (_fail, "command failed (1): gh api repos/own/repo/pulls/7 | HTTP 502"),
         (_api(dict(_PAYLOAD_PR, draft=None)), "draft is None"),
+        (_api(dict(_PAYLOAD_PR, draft="false")), "draft is 'false'"),
+        (_api({}), "KeyError('draft')"),
     ],
-    ids=["failed", "null"],
+    ids=["failed", "null", "string", "missing"],
 )
 def test_strict_draft_refuses_an_unreadable_draft_flag_and_emits_nothing(
     monkeypatch, tmp_path, capsys, gh, cause
 ):
     """Under `strict-draft` a failed re-read is a failure, not a draft skip. Mutations: ignore
-    `SHIPMATE_STRICT_DRAFT`; return `"true"` on a failed read in strict mode."""
+    `SHIPMATE_STRICT_DRAFT`; return `"true"` on a failed read; drop `LookupError` from the
+    handled errors (`missing`); accept any non-null `draft` (`string`)."""
     monkeypatch.setenv("SHIPMATE_STRICT_DRAFT", "true")
     out = tmp_path / "out.txt"
     with pytest.raises(SystemExit) as exc:

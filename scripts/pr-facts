@@ -9,12 +9,11 @@ head or base branch other than the `facts` one publishes nothing.
 Payload-preferred. Under `pull_request` / `pull_request_target` every value comes
 from GITHUB_EVENT_PATH, so the autoplan path cannot disagree with the event that
 started it (the API answers with the head as it is NOW, which on a rapid re-push
-is a different commit). One exception: a payload that says draft re-reads the
-draft flag once from the API, since a ready click seconds after a push leaves the
-push's run holding a stale draft payload. Without SHIPMATE_STRICT_DRAFT a failed read
-keeps the payload's draft, so the read can only turn a draft skip into a plan; with
-it, a failed read refuses. A `workflow_dispatch` payload carries no pull request, so the
-`pr_number` it does carry is resolved through the API instead.
+is a different commit). One exception: under SHIPMATE_STRICT_DRAFT (the `draft`
+job), a payload that says draft re-reads the draft flag once from the API, since a
+ready click seconds after a push leaves the push's run holding a stale draft
+payload; a failed read refuses. A `workflow_dispatch` payload carries no pull
+request, so the `pr_number` it does carry is resolved through the API instead.
 
 Nothing here reads a head SHA or a head repository from a dispatch input. The
 number is the only thing a dispatcher states, and a number cannot lie about its
@@ -24,12 +23,10 @@ state it.
 """
 
 import os
-import sys
 
 from _shipmate import (
     READ_ERRORS,
     _load,
-    command_data,
     event_payload,
     exit_text,
     is_pr_number,
@@ -136,11 +133,10 @@ def from_api(number, repository):
     )
 
 
-def draft_now(repository, number, strict=False):
-    """`"true"`, `"false"` or `""`: pull request `number`'s draft flag from one API read, for a
-    payload that said draft. A failed read or a `draft` that is not a bool returns `""` and prints
-    one `::warning::` naming the cause; the caller treats `""` as a draft. With `strict`, that
-    read refuses with an `::error::` naming the cause instead."""
+def draft_now(repository, number):
+    """`"true"` or `"false"`: pull request `number`'s draft flag from one API read, for a payload
+    that said draft. A failed read or a `draft` that is not a bool refuses with an `::error::`
+    naming the cause."""
     try:
         draft = _gh_json(f"repos/{repository}/pulls/{number}")["draft"]
     except READ_ERRORS as exc:
@@ -149,19 +145,11 @@ def draft_now(repository, number, strict=False):
         if isinstance(draft, bool):
             return "true" if draft else "false"
         cause = f"draft is {draft!r}"
-    if strict:
-        raise SystemExit(
-            f"::error::could not re-read whether pull request #{number} is still a draft "
-            f"({one_line(cause)}), so this run cannot tell whether to plan it; "
-            "push again or comment shipmate plan."
-        )
-    print(
-        f"::warning::could not re-read whether pull request #{number} is still a draft "
-        f"({command_data(one_line(cause))}); this step keeps the payload's draft=true, and the "
-        "draft job's own read decides whether this run plans",
-        file=sys.stderr,
+    raise SystemExit(
+        f"::error::could not re-read whether pull request #{number} is still a draft "
+        f"({one_line(cause)}), so this run cannot tell whether to plan it; "
+        "push again or comment shipmate plan."
     )
-    return ""
 
 
 def main():
@@ -172,16 +160,10 @@ def main():
     provenance = ""
     if isinstance(pr, dict) and pr:
         facts = _facts(pr, "false")
-        if facts["is_draft"] == "true":
-            now = draft_now(
-                os.environ.get("GITHUB_REPOSITORY", ""),
-                facts["pr_number"],
-                strict=os.environ.get("SHIPMATE_STRICT_DRAFT") == "true",
-            )
-            # A failed read keeps the payload's draft, so the read can only turn a skip into a plan.
-            facts["is_draft"] = now or "true"
-            reread = f"draft={now}" if now else "failed"
-            provenance = f" (payload draft=true, re-read {reread})"
+        if facts["is_draft"] == "true" and os.environ.get("SHIPMATE_STRICT_DRAFT") == "true":
+            now = draft_now(os.environ.get("GITHUB_REPOSITORY", ""), facts["pr_number"])
+            facts["is_draft"] = now
+            provenance = f" (payload draft=true, re-read draft={now})"
     else:
         number = str((payload.get("inputs") or {}).get("pr_number") or "").strip()
         if not number:
