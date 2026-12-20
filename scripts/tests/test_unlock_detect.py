@@ -276,9 +276,12 @@ def test_unlock_refuses_a_queue_above_the_matrix_limit(monkeypatch, tmp_path):
 
 def test_unlock_emits_no_wave_array_with_any_member(monkeypatch, tmp_path):
     """unlock.yml's matrix reads `cells` alone; a stage output here would be an apply matrix
-    with nothing reading it.
+    with nothing reading it. No review is required: an approval reviews a diff and unlock
+    applies none, and `scripts/authorize` makes the same call at comment time (`_unlock_env`
+    sets no review decision).
 
-    Mutation: write a `levels=` line from `main` -- the filter reddens."""
+    Mutation: write a `levels=` line from `main` -- the filter reddens.
+    Mutation: call `ad.refuse_unreviewed(env, table, "")` in `main` -- the run refuses."""
     out = _unlock_env(monkeypatch, tmp_path)
     _stub_unlock_tree(monkeypatch, _DEV_EU_CELLS)
     ud.main()
@@ -286,17 +289,6 @@ def test_unlock_emits_no_wave_array_with_any_member(monkeypatch, tmp_path):
     assert len(json.loads(parsed["cells"])) == 3  # Not vacuous: there is a queue.
     stage_keys = [k for k in parsed if k in {"levels", "lanes", "bindings", "empty"}]
     assert stage_keys == []
-
-
-def test_unlock_does_not_refuse_an_unreviewed_pr(monkeypatch, tmp_path):
-    """An approval reviews a diff and unlock applies none, and `scripts/authorize` makes the
-    same call at comment time. `_unlock_env` sets no review decision.
-
-    Mutation: call `ad.refuse_unreviewed(env, table, "")` in `main` -- the run refuses."""
-    out = _unlock_env(monkeypatch, tmp_path)
-    _stub_unlock_tree(monkeypatch, _DEV_EU_CELLS)
-    ud.main()
-    assert len(json.loads(github_outputs(out)["cells"])) == 3
 
 
 def test_unlock_passes_the_whole_tree_workload_map(monkeypatch, tmp_path):
