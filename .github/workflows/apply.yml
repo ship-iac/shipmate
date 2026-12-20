@@ -115,7 +115,6 @@ jobs:
   # `always()`, not `!cancelled()`: it must answer a cancelled run too, and only job-level status
   # functions see that cancel. It answers only a run whose `review` wrote `admitted`, so a run
   # cancelled while it waited in the group stays silent. Holds the App key but checks nothing out.
-  # After a posted result comment it runs only when `summary` did not succeed, to end the run check.
   outcome:
     needs: [run]
     if: ${{ always() && (needs.run.outputs.posted != 'true' || needs.run.outputs.summary_result != 'success') && (needs.run.outputs.review_result != 'failure' || (needs.run.outputs.unbound != 'true' && !inputs.auto)) && needs.run.outputs.admitted == 'true' }}

@@ -100,9 +100,8 @@ jobs:
         with: { ref: "${{ inputs.ref }}", persist-credentials: false }
       - uses: $/actions/setup
         with: { versions: "${{ needs.detect.outputs.tools }}" }
-      # The table chooses role and region; detect resolves a reference in it from a repository or
-      # organization variable. A vars.* fallback would pick a role the table did not and stay green.
-      # Byte-identical to cell.yml's step but for the row's spelling
+      # The table chooses role and region; a vars.* fallback would pick a role the table did not and
+      # stay green. Byte-identical to cell.yml's step but for the row's spelling
       # (scripts/tests/test_aws_oidc_wiring_guard.py).
       - name: Configure cloud credentials (AWS OIDC)
         if: ${{ matrix.role_arn != '' }}
