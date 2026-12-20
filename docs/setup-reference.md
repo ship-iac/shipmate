@@ -591,8 +591,10 @@ included. A calling job that binds no environment therefore passes
 succeeds, which is why the same fence serves both same-organization and
 cross-organization consumers.
 
-`SHIPMATE_ENCRYPTION_KEY` is never on `shipmate-engine`; §The encryption key
-lists where it goes.
+`SHIPMATE_ENCRYPTION_KEY` is not affected by the boundary and is never on
+`shipmate-engine`: the cells that read it bind `<env>-plan` and `<env>-apply`,
+so it is a repository or organization secret you pass by name, or the same
+value on both (§The encryption key).
 
 ## Variables and secrets your stacks need
 
