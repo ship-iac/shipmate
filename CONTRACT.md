@@ -5015,10 +5015,9 @@ backtick run in it. The fence shows one error: a failed `detect` skips the lock 
   head, as the plan comment's does.
 - **Unread report.** `🔴 could not read the detect report; see the run`, under the verdict
   (and under the auto line when there is one). The comment's fields (the dispositions, waiting
-  and held cells, environment order and autoplan actor) reach it as a file, with no size cap. The
-  `detect` job writes an empty report before checkout, `apply-detect` overwrites it with the
-  complete one, marked `"complete": true`, and the job uploads whichever is there, after a
-  failed step too, as the artifact `apply-report-<run attempt>-<random token>`, kept 7 days.
+  and held cells, environment order and autoplan actor) come from `detect`'s report, which the
+  `detect` job uploads, complete or not, after a failed step too, as the artifact
+  `apply-report-<run attempt>-<random token>`, kept 7 days.
   `detect`
   outputs that name and `summary`, or a one-cell run's `save`, downloads exactly it. "Re-run all jobs" runs `detect` again,
   under a new name; "Re-run failed jobs" does not re-run a `detect` that succeeded, so `summary`
@@ -5078,17 +5077,15 @@ backtick run in it. The fence shows one error: a failed `detect` skips the lock 
   then, in the `auto` form, the overlap line and the attempted line, then one line per waiting cell. The comment
   states no gate line: the `shipmate / gate` status shows the gate's state.
 
-There is no separate "nothing pending" input: the expected cell set is the
-same waves JSON both `apply-detect` forms already compute, and a
-cell counts as attempted when its artifact actually downloaded or its apply
-check is already done — the render can never claim nothing is pending while
-holding evidence that an apply ran.
+A cell counts as attempted when its artifact downloaded or its apply check is
+already done, so the comment never claims nothing is pending while holding
+evidence that an apply ran.
 
 The disposition lines are one per environment and cause, per lock holder and
 environment, or per waiting cell.
-The rows form and the no-rows form carry the same set, fed by one shared
-function, and the size budget never sheds a footer line — so the comment's most
-actionable warning cannot be lost on either path. In the order they render:
+The rows form and the no-rows form carry the same set, and the size budget
+never sheds a footer line — so the comment's most actionable warning cannot be
+lost on either path. In the order they render:
 
 - **targeted** — ``🟡 <env>: left pending (targeted), comment `shipmate apply <env>` ``.
 - **left pending (not auto)** — ``🟡 <env>: left pending (not `apply_mode: auto`),
@@ -5117,8 +5114,7 @@ actionable warning cannot be lost on either path. In the order they render:
   decision seen.` The held lines are deliberately cause-agnostic: two
   distinct decisions hold an environment (`REVIEW_REQUIRED` on a `review: true` env,
   or `CHANGES_REQUESTED`), and only the run's
-  own apply-detect notice carries which one, since the decision never
-  reaches this renderer.
+  own apply-detect notice carries which one.
 - **locked** — ``🔒 locked by #<n>: <cells>. Wait for #<n> to merge or close,
   then re-plan. If #<n> has already merged or closed, comment `shipmate
   unlock <env> --evict` once #<n>'s apply and auto runs have ended.``, one per pull
@@ -5182,9 +5178,7 @@ log text holds every line:
   never applied, and the text carries no completion verb.
 - **no review required** — `<env>: no approving review was required, so the
   default review: true had nothing to enforce`, one per `review: true`
-  environment a `NONE` decision authorized. It has its own cause, so it has its
-  own report field (`review_not_required_envs`, from both detects) rather than
-  widening `applied_exempt_envs`. It prints in the targeted and the
+  environment a `NONE` decision authorized. It prints in the targeted and the
   all-environments form, and names only environments with an applied, failed
   or not-recorded row — apply ran there, so infrastructure may have changed —
   so a run with no rows never prints it. It states the authorization fact and
@@ -5194,10 +5188,10 @@ log text holds every line:
 Row status is derived from both the per-cell artifact and the real state of
 that cell's `shipmate / apply / <env> / <stack>` check on the head SHA, which
 `actions/apply-summary` reads with its own App installation token (only checks
-authored by the shipmate App count, judged by the newest run per name — the
-same predicate the gate and both detects use). The pending apply checks say what
-is still to apply, so they outrank the artifact, which only records what a cell's own
-job believed before its check was completed:
+authored by the shipmate App count, judged by the newest run per name; the
+comment and the gate decide a done apply check by the same rule). The pending
+apply checks say what is still to apply, so they outrank the artifact, which
+only records what a cell's own job believed before its check was completed:
 
 - 🟢 **applied** — the apply succeeded and its check is recorded.
 - 🟠 **not recorded** — the apply succeeded but its check is still
@@ -5211,10 +5205,9 @@ job believed before its check was completed:
   size fallback cannot shed and the usual cause strands a whole matrix at once;
   the row lines always name every one of them. Each such cell keeps its full
   fold-out output.
-- A cell whose check is done but whose artifact never arrived (the
-  cosmetic, `continue-on-error` upload dropped) renders as a bare 🟢 `applied`
-  line — never 🟡 not attempted, and it does not drag the `not attempted:`
-  note along with it.
+- A cell whose check is done but whose artifact never arrived (the upload
+  failed) renders as a bare 🟢 `applied` line — never 🟡 not attempted, and it
+  does not drag the `not attempted:` note along with it.
 - 🔴 **failed** / ⚪ **blocked** rows are never re-derived from check state. A
   failed row against a completed check means some other run applied that cell:
   the row over-reports, nothing is stranded, and downgrading it would let an
@@ -5265,8 +5258,7 @@ Resources: ...` line are both the last thing tofu prints, so each attempted
 cell's fold-out instead keeps the TAIL — full output → truncated (front cut at
 a line boundary, noting that earlier output was elided, with a link to the job
 log) → the row's bare line. `apply.txt` itself is read from the end of the file
-(bounded — a fixed-size read near the tail, never the whole file) and
-decoded permissively: a non-UTF-8 byte anywhere in it becomes a replacement
+(bounded, never the whole file) and decoded permissively: a non-UTF-8 byte anywhere in it becomes a replacement
 character instead of aborting the render. Terminal escape sequences (colour
 codes and similar) are stripped from that text as it is read, since the apply
 output is tofu's own and is not required to be colour-free. Every remaining
