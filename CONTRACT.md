@@ -3927,7 +3927,8 @@ App key and why a pull request's own code cannot reach it.
   and call Python scripts, `git`, `curl`, `jq`, `openssl`, and the `gh` CLI. A
   runner must therefore provide: `bash`, `python3` (Python ≥ 3.12, with
   PyYAML ≥ 6 importable by it), `git` ≥ 2.38 (every apply `detect`'s change detection runs
-  `git merge-tree --write-tree`), `curl` ≥ 7.71, `jq`, `openssl`, `gh`, and a
+  `git merge-tree --write-tree`), `curl` ≥ 7.71, `jq`, `openssl` (its `enc` must accept `-aes-256-ctr` and
+  `-pbkdf2`), `gh`, and a
   coreutils `sha256sum`, GNU or uutils (`setup` hashes the Terramate and OpenTofu
   downloads with it; `apply-cell` hashes the rendered plan from stdin and reads the first
   field). The Ubuntu 26.04 images ship uutils (probed 2026-10-17 on
@@ -5654,7 +5655,7 @@ engine, and both are equally visible in the plan artifact — the machine plan
 The reviewed machine plan file (`stack.otplan`) is encrypted at rest in the
 uploaded artifact with the key `SHIPMATE_ENCRYPTION_KEY`. `plan-cell` encrypts
 the plan before upload, in the shipmate-crypt-v1 format, which is specified in
-`scripts/plan-crypt`. The format is authenticated: an HMAC-SHA256 tag, whose key
+`scripts/plan-crypt`. The format is authenticated by an HMAC-SHA256 tag whose key
 is labelled with the file's kind, plan or state, so neither authenticates as the
 other. A state entry's tag also covers its cache prefix,
 `state/<stack-slug>/<env>/`, so an entry copied under another stack's or
