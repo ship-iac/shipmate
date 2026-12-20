@@ -2507,7 +2507,7 @@ Env-levels apply in order, so `after` cannot be met. Drop or reverse a `needs` e
 
 A stack is `after` a stack in another environment, and `needs` puts that other
 environment on a later env-level, so no order meets both. The plan, a bare
-`shipmate apply` refused before anything applied; a plan
+`shipmate apply` or an `auto` apply refuses before anything applied; a plan
 refusal holds the gate with the message, flattened and cut to 140 characters, as
 its description. Each `- ` line names one
 inverted pair and the `needs` chain that sets the later level.
