@@ -198,16 +198,9 @@ environment with `deployment: false`, so it creates no deployment, and GitHub
 fails such a job when the environment has a custom deployment protection rule.
 `scripts/onboard` reports an enabled one.
 
-**What this costs across N repositories.** Key *creation* is per App, not per
-repository: `docs/hardening.md` #13 asks for one App per trust domain, and one
-key serves every repository in it. Placement is per repository either way. The
-alternative, an org secret with `--visibility selected`, needs its repository
-list edited for each new repo. So onboarding a repository under this scoping is
-three API calls — the `PUT` and the `POST` above plus the `gh secret set --env`
-in §6 — against one repository-list edit per repository for the org secret, whose
-value itself is written once for the whole org. Rotation becomes N
-`gh secret set --env` writes instead of that one org-secret write. Both scale as
-loops — the appendix loops `scripts/onboard` over the checkouts.
+**What this costs across N repositories.** Key creation is per App; placement
+and rotation are per repository (`docs/hardening.md` §13–14, "The multi-repo
+cost"). §Appendix loops `scripts/onboard` over the checkouts.
 
 ## 6. Propagate credentials
 
