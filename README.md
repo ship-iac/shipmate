@@ -2,18 +2,19 @@
 
 Plan and apply OpenTofu from pull requests with Terramate and GitHub Actions. No server, no database.
 
-An apply runs the exact plan saved for its commit and its `TF_VAR_*`
-fingerprint, and never re-plans: a plan that state moved under is refused, not
-refreshed. That fixes which plan applies, not who reviewed it: an apply needs an
-approving review only where a rule requires one, an `apply_mode: auto`
-environment applies from the autoplan with none, and required reviewers on a
-GitHub Environment still gate its deployments.
+An apply runs the exact plan saved for its commit and never re-plans: a plan
+whose variable fingerprint changed, or that state moved under, is refused
+([`CONTRACT.md`](CONTRACT.md) §Apply-match fingerprint). That fixes which plan
+applies, not who reviewed it. The branch ruleset sets the review an apply needs;
+an environment with `review: false` is exempt, and `apply_mode: auto` requires
+that. Required reviewers on a GitHub Environment gate its deployments where the
+GitHub plan offers them.
 
 shipmate applies before merge. A `shipmate apply` comment, or the autoplan for
 an `apply_mode: auto` environment, applies a pull request's saved plans; the
 merge starts no apply. Where the GitHub plan offers rulesets, a ruleset that
-requires `shipmate / gate` holds the merges it applies to until the gate is
-`success`; a bypass actor's merge is not held.
+requires `shipmate / gate` from the shipmate App holds the merges it applies to
+until the gate is `success`; a bypass actor's merge is not held.
 [`docs/concepts.md`](docs/concepts.md) §Apply before merge has the flow, what a
 merge the gate did not hold leaves, and the flows shipmate does not support.
 
@@ -30,9 +31,10 @@ may change between commits. Pin every shipmate reusable workflow by commit SHA,
 never by a tag or branch name: a commit SHA is immutable, so the engine a
 workflow runs changes only when its pin changes. Whether a pin bump is reviewed
 depends on the repository's own rules. shipmate publishes a GitHub Release per
-release SHA, which lets Dependabot propose the bump. `shipmate doctor` warns
-about a pin that differs from the latest release, and reports a notice when it
-cannot read the release. See [`CONTRACT.md`](CONTRACT.md) §Consumption.
+release SHA, which lets Dependabot's `github-actions` ecosystem propose the
+bump. `shipmate doctor` warns about a pin that differs from the latest release,
+and reports a notice when it cannot read the release. See
+[`CONTRACT.md`](CONTRACT.md) §Consumption.
 
 ## Why setup is not two clicks
 
@@ -52,7 +54,7 @@ and what it deliberately does not claim.
 
 Start with [`docs/getting-started.md`](docs/getting-started.md), one page from a
 Terramate repository to its first applied pull request.
-[`docs/README.md`](docs/README.md) indexes every page,
+[`docs/README.md`](docs/README.md) indexes the docs pages,
 [`CONTRACT.md`](CONTRACT.md) is the spec, and
 [`CONTRIBUTING.md`](CONTRIBUTING.md) covers contributing.
 
@@ -68,7 +70,7 @@ workflows wired up:
 
 A fourth runs on real cloud. It is the only one that needs credentials:
 
-- [repo-example-stacks-aws](https://github.com/ship-iac/repo-example-stacks-aws) — the `stacks` flavor flattened (every stack at the repo root) on AWS: S3 backend with native locking, GitHub OIDC roles, one SSM parameter per stack
+- [repo-example-stacks-aws](https://github.com/ship-iac/repo-example-stacks-aws) — the `stacks` flavor flattened (stacks at the repo root, plus `sandbox/box`) on AWS: S3 backend with native locking, GitHub OIDC roles, one SSM parameter per stack × environment
 
 ## Development
 
