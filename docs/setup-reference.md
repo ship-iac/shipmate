@@ -573,10 +573,11 @@ or `auto` run waits until the earlier one ends
 request").
 
 `shipmate unlock <env>` lands on the `unlock` job. It calls the engine's
-`unlock.yml`, which takes `environment`, `ref` and `SHIPMATE_SECRETS` — releasing
-a state lock reads no plan artifact and mints no App token, so it declares neither
-engine secret, and mapping a secret the callee does not declare is a load-time
-rejection with no job and no log, so `entry.yml` passes it that one secret.
+`unlock.yml`, which takes `environment`, `ref`, `runs_on` and
+`SHIPMATE_SECRETS` — releasing a state lock reads no plan artifact and mints no
+App token, so it declares neither engine secret, and mapping a secret the callee
+does not declare is a load-time rejection with no job and no log, so
+`entry.yml` passes it that one secret.
 
 The `post-merge` job, on a push to the default branch, applies nothing and writes no gate. When
 `detect` maps the push to a merged pull request, the job succeeds only when:

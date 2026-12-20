@@ -2546,7 +2546,9 @@ requests no `pull-requests: write`. Two jobs that check nothing out request it:
 claim"), and `result`, to post the unlock result reply. The comment-handling run
 may post the started-run reply; §Comment-ops says when it is posted and when it
 links the unlock run. Per-cell detail lands in each job's step summary, and a
-failed cell reds the run.
+failed cell reds the run. `entry.yml`'s `unlock` job passes `unlock.yml`
+`SHIPMATE_SECRETS` alone: an unlock run receives neither
+`SHIPMATE_APP_PRIVATE_KEY` nor `SHIPMATE_ENCRYPTION_KEY`.
 
 **The unlock result reply.** Each `unlock` leg uploads a record of its
 outcome, even when it failed; the `result` job downloads and reads the records
@@ -5538,8 +5540,9 @@ channels, and both land in one cell process under one export policy.
   variable whose declared name is not lowercase. It is itself a variable, so it
   arrives inside the enumeration and costs no workflow line.
 - **`SHIPMATE_SECRETS`**, the same envelope shape held in a secret. Secrets have
-  no enumeration: the calling job must map `SHIPMATE_SECRETS` by name. An
-  unmapped secret is absent in the callee, with no error.
+  no enumeration: the calling job, the `shipmate` job or a drift file's `drift`
+  job, must map `SHIPMATE_SECRETS` by name. An unmapped secret is absent in the
+  callee, with no error.
 
 An unset or empty envelope exports nothing, which is the normal case. `null` is
 a written mistake and is refused, as is malformed JSON. Every extracted secret
@@ -5554,11 +5557,12 @@ reaches the process.
 - **Reserved names.** The names `TF_WORKSPACE`, `TF_CLI_ARGS`, `TF_LOG`,
   `TF_DATA_DIR`, `TF_PLUGIN_CACHE_DIR`, `PATH`, `LD_PRELOAD` and
   `LD_LIBRARY_PATH`, the prefixes `TF_CLI_ARGS_`, `AWS_`, `SHIPMATE_`,
-  `GITHUB_` and `RUNNER_`, and — **per cell** — every `TF_VAR_*` name the
-  environment table derived for that cell. A `folder` layout derives none, so
-  `TF_VAR_env` is an ordinary consumer variable there.
+  `GITHUB_` and `RUNNER_`, and — **per cell** — every name the environment
+  table resolves for that cell: the layout's identity variables and the row's
+  `vars`. A `folder` layout derives no identity variable, so `TF_VAR_env` is an
+  ordinary consumer variable there unless the row's `vars` names it.
 - **Same set, two responses.** The enumeration **skips** a reserved name
-  silently; an envelope key holding one is **refused**. Four enumerated names
+  silently; an envelope key that names one is **refused**. Four enumerated names
   are **refused** rather than skipped: `SHIPMATE_SECRETS`,
   `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`, secrets set on the
   variable surface, and `SHIPMATE_PLAN_PASSPHRASE`, because a variable of that
@@ -6029,12 +6033,9 @@ overlap cells as `overlap=<n>` and the attempted cells as `attempted=<n>`, and n
 
 A consuming repository reaches the post-merge run, the apply path and the
 unlock path through `shipmate.yml`'s one `shipmate` job, whose `entry.yml`
-routes them (§Post-plan topology). `entry.yml`'s `apply`, `auto` and `unlock`
-jobs grant `id-token: write` (§AWS OIDC), the `post-merge`, `apply` and `auto`
-jobs grant `pull-requests: read`, and the `unlock` job grants
-`pull-requests: write`, which `unlock.yml`'s `guard` requests for the 🚀
-reaction and its `result` job for the unlock result reply. The `shipmate` job's
-`permissions:` grants the union of these; with fewer, the run fails at startup.
+routes them (§Post-plan topology). The `shipmate` job's `permissions:` grants
+the union of what every engine job requests (§Post-plan topology); with fewer,
+the run fails at startup.
 `shipmate doctor` warns that the file differs from the published one while every
 engine ref in it is the commit doctor runs from, and reports a NOTICE otherwise.
 
