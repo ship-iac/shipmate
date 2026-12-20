@@ -356,8 +356,7 @@ ever sees their combined result via `reviewDecision`:
   by someone other than the person who pushed it. It is what stops an approver
   from pushing one more commit onto an approved pull request and applying it
   themselves. Keep it even if you decide dismiss-on-push is too disruptive for
-  your team — it is the one that survives that trade-off. A sole maintainer
-  turns it off (`docs/branch-protection.md` §Reproducible ruleset has why).
+  your team — it is the one that survives that trade-off.
 
 `required_approving_review_count` is the approval-count half of one
 repository-wide review rule. The apply path never reads the count: it reads
@@ -763,8 +762,7 @@ Settings → Actions → General:
   workflows from fork pull requests". In workflow code the rule is about the
   shape rather than the trigger — stated in full at the top of this page, and
   the reason shipmate's own `shipmate.yml` may use `pull_request_target` while a
-  labeler workflow may not. `shipmate doctor` names any *other* workflow file
-  declaring the trigger; `shipmate.yml` is exempt by exact name.
+  labeler workflow may not.
 - **Allowed actions.** Mode `selected`, with GitHub-owned actions allowed,
   verified-creator actions not, and these patterns:
 
