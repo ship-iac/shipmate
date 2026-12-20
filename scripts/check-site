@@ -12,9 +12,9 @@ of the site a `PAGES` value. Inside each page's
 - per level, the headings that carry an `id` number the source's headings outside fences (the
   theme's site-title `<h1>` has no `id`);
 - the text holds as many `{{` as the source, so no GitHub expression went through Liquid;
-- every tag is in `TAGS`, every `<a>` has an `href`, every `<code>` outside a `<pre>` has the
-  class `INLINE_CODE`, and each code span whose whole text is `<name>` renders as a `<code>` of
-  that text, as often as the source has it;
+- every tag is in `TAGS`, every `<a>` has an `href` other than empty or `#`, every `<code>`
+  outside a `<pre>` has the class `INLINE_CODE`, and each code span whose whole text is `<name>`
+  renders as a `<code>` of that text, as often as the source has it;
 - no text outside a `<code>` or `<pre>` holds a backtick, which a code span kramdown did not
   open leaves behind;
 - every internal `href` and `src` names a file of the site that is not Markdown, and its
@@ -188,7 +188,7 @@ class Page(html.parser.HTMLParser):
         self.links += [attrs[k] for k in ("href", "src") if attrs.get(k) is not None]
         if re.fullmatch(r"h[1-6]", tag) and attrs.get("id") is not None:
             self.levels[int(tag[1]) - 1] += 1
-        self.bare_anchors += tag == "a" and not attrs.get("href")
+        self.bare_anchors += tag == "a" and attrs.get("href") in (None, "", "#")
         if tag == "pre":
             self._pre = []
         elif tag == "code" and self._pre is None:
@@ -291,7 +291,7 @@ def _page_failures(site, out, text, page):
     if (rendered := "".join(page.text).count("{{")) != exprs:
         failures.append(f"{out}: {rendered} `{{{{` in the text, source {exprs}")
     failures += [f"{out}: unexpected <{tag}>" for tag in sorted(set(page.tags) - TAGS)]
-    failures += [f"{out}: {page.bare_anchors} <a> without href"] if page.bare_anchors else []
+    failures += [f"{out}: {page.bare_anchors} <a> with no link target"] if page.bare_anchors else []
     failures += [
         f"{out}: inline <code> with class {c!r}"
         for c in sorted(page.code_classes - {INLINE_CODE}, key=str)
