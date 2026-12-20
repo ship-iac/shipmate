@@ -30,10 +30,7 @@ FAILSAFES = [
     ),
     (
         "DOWNLOAD_OUTCOME",
-        (
-            "the reviewed plan could not be downloaded; see the job log. The reviewed plan is "
-            "kept: comment the same `shipmate apply` command"
-        ),
+        "the reviewed plan could not be downloaded; see the job log. The reviewed plan is kept: ",
     ),
     (
         "PLANNED_HEAD_OUTCOME",
@@ -100,8 +97,7 @@ def main():
         reason = os.environ["PRE_APPLY_REFUSAL"].removeprefix(cell)
     if result and env_key == "DOWNLOAD_OUTCOME":
         auto = os.environ.get("AUTO") == "true"
-        kept = reason.removesuffix(pd.remedy(False)) + pd.remedy(auto)
-        reason = os.environ.get("DOWNLOAD_REFUSAL") or kept
+        reason = os.environ.get("DOWNLOAD_REFUSAL") or reason + pd.remedy(auto)
 
     if result is None:
         apply_outcome = os.environ["APPLY_OUTCOME"]
