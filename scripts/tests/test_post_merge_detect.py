@@ -31,11 +31,6 @@ RUN_PAGE = "https://github.com/acme/iac/actions/runs/"
 HOLDER = "77"
 RUN_PATH = f"repos/acme/iac/actions/runs/{HOLDER}"
 JOBS_PATH = f"{RUN_PATH}/jobs?filter=all&per_page=100&page=1"
-WARNING = (
-    f"::warning::could not map {MERGE_SHA} to the pull request that merged it (commits/"
-    f"{MERGE_SHA}/pulls listed none, and none of the 100 most recently updated merged pull "
-    f"requests into main has it as its merge commit); reading it as a push to main"
-)
 
 
 #: The captures under fixtures/merge-identity/, copied byte for byte. Taken 2026-12-10 with gh
@@ -457,10 +452,7 @@ def test_merged_head_refuses_a_malformed_association_answer(monkeypatch, answer,
     reads(monkeypatch, {ASSOC_ARGV: [json.dumps(answer)]})
     with pytest.raises(SystemExit) as exc:
         dd._merged_head("o/r", MERGE_SHA, "main")
-    assert exc.value.code == (
-        f"::error::could not read which pull request merged {MERGE_SHA}: {cause}; the post-merge "
-        "run reads no apply check. Re-run the post-merge run; a transient read succeeds"
-    )
+    assert exc.value.code == unreadable(cause)
 
 
 def test_merged_head_never_confirms_an_unmerged_candidate(monkeypatch, capsys):
@@ -546,7 +538,7 @@ def test_merged_head_warns_once_when_no_pull_request_records_the_merge(monkeypat
     monkeypatch.setattr(dd.time, "sleep", slept.append)
     assert dd._merged_head("o/r", MERGE_SHA, "main") == (MERGE_SHA, "")
     assert (calls, slept) == ([ASSOC_ARGV] * 3 + [listing_argv()], [2, 2])
-    assert capsys.readouterr().err == WARNING + "\n"
+    assert capsys.readouterr().err == push_warning("none")
 
 
 def test_merged_head_lists_the_merged_pulls_of_a_quoted_branch(monkeypatch, capsys):
@@ -1358,6 +1350,13 @@ _REMEDY = (
     f"listed no pull request is needed. {_NOT_AGAIN}"
 )
 
+#: The stranded refusal for `stacks/gone` alone, hand-written whole.
+GONE_STRANDED = (
+    "::error::post-merge refused: shipmate / apply / dev-eu / stacks/gone: the stack of each lost "
+    "its env/* tag after this pull request was planned, so its reviewed change was not applied. "
+    + _REMEDY
+)
+
 
 def test_main_refuses_a_pending_apply_check_on_an_unmanaged_stack(tmp_path, monkeypatch):
     """A pull request changed `stacks/gone`, which lost its `env/*` tags on the default branch
@@ -1435,12 +1434,7 @@ def test_main_refuses_a_pending_apply_check_on_a_stack_moved_to_local(tmp_path, 
             checks=[_apply_check("stacks/gone", cells=1)],
             stacks={"stacks/gone": ["shipmate/local"]},
         )
-    assert str(exc_info.value) == (
-        "::error::post-merge refused: shipmate / apply / dev-eu / stacks/gone: the stack of each "
-        "lost "
-        "its env/* tag after this pull request was planned, so its reviewed change was not "
-        "applied. " + _REMEDY
-    )
+    assert str(exc_info.value) == GONE_STRANDED
     assert github_outputs(tmp_path / "out.txt") == {
         "head_sha": HEAD,
         "pr_number": "7",
@@ -2521,9 +2515,7 @@ _MAPPED_REFUSALS = {
             "checks": [_apply_check("stacks/gone", cells=1)],
             "stacks": {"stacks/gone": []},
         },
-        "post-merge refused: shipmate / apply / dev-eu / stacks/gone: the stack of each lost its "
-        "env/* tag after this pull request was planned, so its reviewed change was not "
-        "applied. " + _REMEDY,
+        GONE_STRANDED.removeprefix("::error::"),
         '{"stacks": ["stacks/gone"], "outside": true}',
     ),
     "unapplied": (
