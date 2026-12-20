@@ -1230,11 +1230,11 @@ def _marks_cmd(repo, pr, run):
 
 def _stacked(repo, holders, head_ref, default_branch, run):
     """`_read_stacked` of `holders` read once each, `({}, {})` when either branch is empty.
-    Reviewer-facing, so an unknown holder warns and never blocks."""
+    Reviewer-facing, so an unknown holder warns and never blocks. Walked per holder in every plan
+    summary, so it reads with `retry=False`: a failure reads as unknown at once rather than
+    holding the summary for the retries."""
     if not (head_ref and default_branch):
         return {}, {}
-    # Reviewer-facing and walked per holder in every plan summary: a failure
-    # reads as unknown at once rather than holding the summary for the retries.
     stacked, unknown = _read_stacked(repo, holders, head_ref, default_branch, run, retry=False)
     for holder, walk in unknown.items():
         print(
