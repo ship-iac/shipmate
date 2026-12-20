@@ -2508,7 +2508,8 @@ inverted pair and the `needs` chain that sets the later level.
    from the default branch. A pull request that only changes the table plans no
    cell and is not refused.
 3. On a refused plan, re-plan the original pull request (push, or comment
-   `shipmate plan`). On a refused bare apply, comment `shipmate apply` again.
+   `shipmate plan`). On a refused bare or `auto` apply, comment
+   `shipmate apply`.
 
 A targeted `shipmate apply <env>` never refuses this: it does not order by
 `needs`, and a cell whose upstream is pending in another environment waits
