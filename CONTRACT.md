@@ -1067,9 +1067,9 @@ environments:
   and it replaces the whole string before `{workload}` is filled. Any other
   mapping is ordinary data for the checks in §Refusals.
 - **Resolution.** Every reader of the file replaces each reference with the
-  variable's value before it validates anything: every detect, comment-ops'
-  gate resolution, `shipmate doctor` and `scripts/onboard`. The checks then run
-  on the values, unchanged. A file holding no reference reads no variable.
+  variable's value before it validates anything; readers include every detect,
+  comment-ops, `shipmate doctor` and `scripts/onboard` (Scope, below). The
+  checks then run on the values, unchanged. A file holding no reference reads no variable.
 - **Scope.** A reference reads repository and organization variables;
   `scripts/onboard` gives a repository variable precedence over an organization
   variable of the same name, as GitHub does. The variables of a cell's
