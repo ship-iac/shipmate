@@ -1937,72 +1937,57 @@ def test_a_newer_replan_check_does_not_hide_an_older_held_one(tmp_path, monkeypa
     assert github_outputs(tmp_path / "out.txt") == TWO_CELLS_HEAD
 
 
-@pytest.mark.parametrize("name", [APP_APPLY, APP_SAVE], ids=["apply", "save"])
-def test_a_completed_run_listing_a_live_job_of_the_cell_is_live(tmp_path, monkeypatch, name):
-    """Run 77 reads `completed` on attempt 1, but its listing shows the cell's attempt-1 `apply`
-    or `save` job not `completed`: the cell is held as live.
-
-    Mutation: drop the cell jobs' status check -- the cell reads `ended` (the queued `apply`
-    job is unknown, the queued `save` did not succeed), red."""
-    jobs = [_job(), _save()] if name == APP_SAVE else []
-    jobs = [j for j in jobs if j["name"] != name] + [_job(name, steps=[], status="queued")]
-    with pytest.raises(SystemExit) as exc:
-        _two_cells(tmp_path, monkeypatch, _holder("completed", jobs))
-    assert str(exc.value) == _LIVE
-
-
 @pytest.mark.parametrize(
-    "again",
-    [{"status": "completed", "run_attempt": 2}, {"status": "queued", "run_attempt": 1}],
-    ids=["attempt advanced", "queued"],
+    "runs",
+    [
+        # Mutation: drop the cell jobs' status check -- the queued `apply` job is unknown.
+        pytest.param(
+            _holder("completed", [_job(APP_APPLY, steps=[], status="queued")]), id="live-apply"
+        ),
+        # Mutation: drop the cell jobs' status check -- the queued `save` did not succeed.
+        pytest.param(
+            _holder("completed", [_job(), _job(APP_SAVE, steps=[], status="queued")]),
+            id="live-save",
+        ),
+        # Mutation: skip the second read; compare the status only.
+        pytest.param(
+            _holder("completed", [_CANCELLED], again={"status": "completed", "run_attempt": 2}),
+            id="attempt-advanced",
+        ),
+        # Mutation: skip the second read; compare the attempt only.
+        pytest.param(
+            _holder("completed", [_CANCELLED], again={"status": "queued", "run_attempt": 1}),
+            id="queued-again",
+        ),
+        # Mutation: drop the job-attempt check.
+        pytest.param(
+            _holder(
+                "completed",
+                [_CANCELLED, _job(name="deploy / detect", steps=[], status="queued", attempt=2)],
+            ),
+            id="later-attempt-job",
+        ),
+        # Mutation: hold only on a later attempt (`>`).
+        pytest.param(
+            _holder(
+                "completed",
+                [_job(steps=[("Set up job", "success"), ("Apply the cell", "skipped")])],
+                attempt=2,
+            ),
+            id="stale-listing",
+        ),
+    ],
 )
-def test_a_rerun_between_the_reads_holds_the_cell_live(tmp_path, monkeypatch, again):
-    """Run 77 reads `completed` on attempt 1 and its cell job never applied, but read again after
-    the listing it is a newer attempt, or queued again: a re-run whose jobs may not be listed yet
-    may still apply the cell, so the cell is held as live.
-
-    Mutation: skip the second read -- the unapplied text, red.
-    Mutation: compare the status only -- the advanced attempt reads unapplied, red.
-    Mutation: compare the attempt only -- the queued read reads unapplied, red."""
-    runs = _holder("completed", [_CANCELLED], again=again)
+def test_a_completed_holder_that_may_still_apply_holds_the_cell_live(tmp_path, monkeypatch, runs):
+    """Run 77 reads `completed`, yet may still apply the cell, so the cell is held as live:
+    its listing shows the cell's attempt-1 `apply` or `save` job not `completed`; read again
+    after the listing it is a newer attempt, or queued again (a re-run whose jobs may not be
+    listed yet); the listing already shows an attempt-2 job (the run reads lag the re-run); or
+    the run reads attempt 2 while the listing holds only attempt-1 jobs, so it cannot show what
+    attempt 2 did. Each row's mutation reads the cell `ended` or unapplied, red."""
     with pytest.raises(SystemExit) as exc:
         _two_cells(tmp_path, monkeypatch, runs)
     assert str(exc.value) == _LIVE
-
-
-def test_a_listed_job_of_a_later_attempt_holds_the_cell_live(tmp_path, monkeypatch):
-    """Both run reads show attempt 1 `completed`, but the listing already shows an attempt-2
-    `detect` queued: the re-run started and the run reads lag it. The cell's attempt-1 job never
-    applied, but attempt 2 may still apply it, so the cell is held as live.
-
-    Mutation: drop the job-attempt check -- the unapplied text, red."""
-    jobs = [_CANCELLED, _job(name="deploy / detect", steps=[], status="queued", attempt=2)]
-    with pytest.raises(SystemExit) as exc:
-        _two_cells(tmp_path, monkeypatch, _holder("completed", jobs))
-    assert str(exc.value) == _LIVE
-
-
-def test_a_listing_below_the_run_attempt_holds_the_cell_live(tmp_path, monkeypatch):
-    """Both run reads show attempt 2 `completed`, but the listing holds only attempt-1 jobs, the
-    cell's among them never applied: the listing is stale, so it cannot show what attempt 2 did,
-    and the cell is held as live.
-
-    Mutation: hold only on a later attempt (`>`) -- the unapplied text, red."""
-    jobs = [_job(steps=[("Set up job", "success"), ("Apply the cell", "skipped")])]
-    with pytest.raises(SystemExit) as exc:
-        _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=2))
-    assert str(exc.value) == _LIVE
-
-
-def test_a_stuck_job_of_another_cell_does_not_hold_the_cell(tmp_path, monkeypatch):
-    """Run 77 reads `completed` and lists a job of another cell still `in_progress`; the cell's
-    own job never applied, so the cell is named unapplied.
-
-    Mutation: count every listed job's status -- held as live, red."""
-    jobs = [_job(name=WEB_APPLY, steps=[], status="in_progress"), _CANCELLED]
-    with pytest.raises(SystemExit) as exc:
-        _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=_newest(jobs)))
-    assert str(exc.value) == TWO_UNAPPLIED
 
 
 _NOT_STARTED = {
@@ -2021,6 +2006,7 @@ _NOT_STARTED = {
             steps=[], conclusion="cancelled", started="2026-11-20T09:00:00Z", attempt=2, runner_id=0
         ),
     ],
+    "another cell's job stuck": [_job(name=WEB_APPLY, steps=[], status="in_progress"), _CANCELLED],
 }
 
 
@@ -2036,7 +2022,8 @@ def test_a_holder_that_never_applied_the_cell_lands_in_unapplied(
     the cell is named unapplied, with no warning.
 
     Mutation: restore the warning loop -- a `::warning::` line, red.
-    Mutation: refuse cause `never_applied` in `refuse_in_flight` -- the held text, red."""
+    Mutation: refuse cause `never_applied` in `refuse_in_flight` -- the held text, red.
+    Mutation: count every listed job's status -- another cell's stuck job holds it live, red."""
     with pytest.raises(SystemExit) as exc:
         _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=_newest(jobs)))
     assert str(exc.value) == TWO_UNAPPLIED
