@@ -75,6 +75,20 @@ _DEV_EU_CELLS = [
 ]
 
 
+#: The one queued cell, `stacks/app / dev-eu`, as `main` writes it: hand-written whole.
+_APP_CELL = {
+    "stack": "stacks/app",
+    "environment": "dev-eu",
+    "workload": "app",
+    "role_arn": "",
+    "cred_region": "",
+    "tf_vars": {},
+    "config_path": "apply",
+    "env_binding": "dev-eu-apply",
+    "slug": "stacks-app",
+}
+
+
 def test_unlock_queue_is_the_pending_cells_of_the_target_env(monkeypatch, tmp_path):
     """stacks/app has a pending check and is queued; stacks/dns has a completed check and is
     not; stacks/db has no check at all and is not queued either. Every queued cell takes a real
@@ -105,19 +119,7 @@ def test_unlock_queue_is_the_pending_cells_of_the_target_env(monkeypatch, tmp_pa
     # all_stacks=True is the point: a cell whose plan artifacts expired long ago is exactly the
     # cell that can hold a stranded lock.
     assert seen == {"all_stacks": True, "base": "", "check_names": False}
-    assert json.loads(github_outputs(out)["cells"]) == [
-        {
-            "stack": "stacks/app",
-            "environment": "dev-eu",
-            "workload": "app",
-            "role_arn": "",
-            "cred_region": "",
-            "tf_vars": {},
-            "config_path": "apply",
-            "env_binding": "dev-eu-apply",
-            "slug": "stacks-app",
-        },
-    ]
+    assert json.loads(github_outputs(out)["cells"]) == [_APP_CELL]
 
 
 def test_unlock_empty_queue_warns_that_nothing_was_probed(monkeypatch, tmp_path, capsys):
@@ -243,19 +245,7 @@ def test_unlock_is_not_capped_by_the_whole_tree_matrix_limit(monkeypatch, tmp_pa
         + [_DEV_EU_CELLS[0]],
     )
     ud.main()
-    assert json.loads(github_outputs(out)["cells"]) == [
-        {
-            "stack": "stacks/app",
-            "environment": "dev-eu",
-            "workload": "app",
-            "role_arn": "",
-            "cred_region": "",
-            "tf_vars": {},
-            "config_path": "apply",
-            "env_binding": "dev-eu-apply",
-            "slug": "stacks-app",
-        }
-    ]
+    assert json.loads(github_outputs(out)["cells"]) == [_APP_CELL]
 
 
 def test_unlock_refuses_a_queue_above_the_matrix_limit(monkeypatch, tmp_path):
@@ -411,89 +401,34 @@ def _stub_one_pending_check(monkeypatch):
     monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
 
 
-def test_unlock_tolerates_an_untagged_stack_elsewhere_in_the_tree(monkeypatch, tmp_path):
-    # Through the real env_membership: a refusal of `stacks/orphan` would make unlock
-    # unavailable for every environment, precisely when the pipeline is already degraded
-    # enough to strand a lock.
-    out = _unlock_env(monkeypatch, tmp_path)
-    _stub_one_pending_check(monkeypatch)
-    monkeypatch.setattr(
-        ud.bm, "_list_stacks", lambda all_stacks, base: ["stacks/app", "stacks/orphan"]
-    )
-    monkeypatch.setattr(
-        ud.bm,
-        "all_tags",
-        lambda: {"stacks/app": ["env/dev-eu", "workload/app"], "stacks/orphan": []},
-    )
-    ud.main()
-    assert json.loads(github_outputs(out)["cells"]) == [
-        {
-            "stack": "stacks/app",
-            "environment": "dev-eu",
-            "workload": "app",
-            "role_arn": "",
-            "cred_region": "",
-            "tf_vars": {},
-            "config_path": "apply",
-            "env_binding": "dev-eu-apply",
-            "slug": "stacks-app",
-        }
-    ]
-
-
-def test_unlock_tolerates_an_unusable_env_tag_elsewhere_in_the_tree(monkeypatch, tmp_path):
-    """Through the real env_membership: `stacks/other` carries `env/a.b`, which refuses every
-    other run, and must not make `dev-eu` unable to unlock.
-
-    Mutation: pass `check_names=True` from `main` -- the tag refusal fires."""
-    out = _unlock_env(monkeypatch, tmp_path)
-    _stub_one_pending_check(monkeypatch)
-    monkeypatch.setattr(
-        ud.bm, "_list_stacks", lambda all_stacks, base: ["stacks/app", "stacks/other"]
-    )
-    monkeypatch.setattr(
-        ud.bm,
-        "all_tags",
-        lambda: {"stacks/app": ["env/dev-eu", "workload/app"], "stacks/other": ["env/a.b"]},
-    )
-    ud.main()
-    assert json.loads(github_outputs(out)["cells"]) == [
-        {
-            "stack": "stacks/app",
-            "environment": "dev-eu",
-            "workload": "app",
-            "role_arn": "",
-            "cred_region": "",
-            "tf_vars": {},
-            "config_path": "apply",
-            "env_binding": "dev-eu-apply",
-            "slug": "stacks-app",
-        }
-    ]
-
-
-def test_unlock_tolerates_a_local_stack_with_an_env_tag_elsewhere_in_the_tree(
-    monkeypatch, tmp_path
+@pytest.mark.parametrize(
+    ("other", "tags"),
+    [
+        # Nothing refuses an untagged stack today; a refusal would make unlock unavailable for
+        # every environment. Mutation: raise in place of `env_membership`'s unmanaged notice --
+        # red.
+        pytest.param("stacks/orphan", [], id="untagged"),
+        # `env/a.b` refuses every other run. Mutation: pass `check_names=True` from `main` -- the
+        # tag refusal fires.
+        pytest.param("stacks/other", ["env/a.b"], id="unusable-env-tag"),
+        # `shipmate/local` beside `env/dev-eu` refuses every other run. Mutation: refuse a local
+        # stack's `env/*` tag regardless of `check_names` -- red.
+        pytest.param("stacks/lab", ["shipmate/local", "env/dev-eu"], id="local-with-env-tag"),
+    ],
+)
+def test_unlock_tolerates_another_stack_of_the_tree_whatever_its_tags(
+    monkeypatch, tmp_path, other, tags
 ):
-    """Through the real env_membership: `stacks/lab` carries `shipmate/local` and `env/dev-eu`,
-    which refuses every other run, and must not make `dev-eu` unable to unlock.
-
-    Mutation: refuse a local stack's `env/*` tag regardless of `check_names` -- red."""
+    """Through the real env_membership: a stack outside the queue must not make `dev-eu` unable
+    to unlock, precisely when the pipeline is already degraded enough to strand a lock."""
     out = _unlock_env(monkeypatch, tmp_path)
     _stub_one_pending_check(monkeypatch)
+    monkeypatch.setattr(ud.bm, "_list_stacks", lambda all_stacks, base: ["stacks/app", other])
     monkeypatch.setattr(
-        ud.bm, "_list_stacks", lambda all_stacks, base: ["stacks/app", "stacks/lab"]
-    )
-    monkeypatch.setattr(
-        ud.bm,
-        "all_tags",
-        lambda: {
-            "stacks/app": ["env/dev-eu", "workload/app"],
-            "stacks/lab": ["shipmate/local", "env/dev-eu"],
-        },
+        ud.bm, "all_tags", lambda: {"stacks/app": ["env/dev-eu", "workload/app"], other: tags}
     )
     ud.main()
-    assert [c["stack"] for c in json.loads(github_outputs(out)["cells"])] == ["stacks/app"]
+    assert json.loads(github_outputs(out)["cells"]) == [_APP_CELL]
 
 
 def test_unlock_ignores_two_workload_tags_on_a_stack_outside_the_queue(monkeypatch, tmp_path):
@@ -516,16 +451,4 @@ def test_unlock_ignores_two_workload_tags_on_a_stack_outside_the_queue(monkeypat
         ),
     )
     ud.main()
-    assert json.loads(github_outputs(out)["cells"]) == [
-        {
-            "stack": "stacks/app",
-            "environment": "dev-eu",
-            "workload": "app",
-            "role_arn": "",
-            "cred_region": "",
-            "tf_vars": {},
-            "config_path": "apply",
-            "env_binding": "dev-eu-apply",
-            "slug": "stacks-app",
-        }
-    ]
+    assert json.loads(github_outputs(out)["cells"]) == [_APP_CELL]
