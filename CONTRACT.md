@@ -3947,7 +3947,8 @@ App key and why a pull request's own code cannot reach it.
 - A runner that runs `setup` must also provide `gpg`, `gpgconf` and a coreutils
   `base64`, GNU or uutils, which only `setup` and plan `detect`'s `tools` check
   call, and only in the jobs that take `runs_on`: no `ubuntu-slim` job runs
-  either. The included-software lists of the
+  either. `gpgconf` stops the daemons, such as `gpg-agent`, that verifying
+  OpenTofu starts. The included-software lists of the
   [`ubuntu-24.04`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2404-Readme.md),
   [`ubuntu-26.04`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2604-Readme.md) and
   [`ubuntu-26.04-arm`](https://github.com/actions/runner-images/blob/4da2307112a0fad2fd2ecaca8ba7d08683b8c581/images/ubuntu/Ubuntu2604-Arm64-Readme.md) images name `gnupg2`
@@ -4009,12 +4010,16 @@ App key and why a pull request's own code cannot reach it.
   fetch, a signature that does not verify, a file with no line for the asset, an
   archive whose digest differs. A failed fetch names the requested URL, the HTTP
   status, the URL that answered after redirects (its query removed) and curl's
-  exit code. Nothing installs unverified and nothing falls back. The OpenTofu
-  verify imports the key into a temporary keyring and stops every daemon of that
-  keyring, such as `gpg-agent`, then removes the keyring, when the step ends,
-  whether it passes or fails. Neither key carries an expiry, so the keys change
-  only when upstream changes its signer: from then on, every install of a
-  release the new signer signs fails until an engine release ships the new key.
+  exit code. In the `detect` job of a plan or apply run, a failed download,
+  verification or install becomes the job's refusal, which the gate description
+  or the apply result comment's error fence carries; a failed cache restore or
+  save step does not. Nothing installs unverified and nothing falls back. The
+  OpenTofu verify imports the key into a temporary keyring and stops every
+  daemon of that keyring, such as `gpg-agent`, then removes the keyring, when
+  the step ends, whether it passes or fails. Neither key carries an expiry, so
+  the keys change only when upstream changes its signer: from then on, every
+  install of a release the new signer signs fails until an engine release ships
+  the new key.
 - `setup` keeps each tool's three release files (checksum file, signature,
   archive) in the Actions cache, one entry per tool, version, runner OS and
   runner architecture, keyed `shipmate-tools-v2-<os>-<arch>-<tool>-<version>`,
@@ -5285,13 +5290,13 @@ log links resolve against the run's job-name listing by the cell job name
 An apply run (targeted, bare or `auto`) or a `shipmate plan` run that ends
 without posting its result posts one reply on the pull request when its
 `outcome` job runs and can post; **Apply** and **Plan** below list when it does
-not run, and a missing App key or a failed mint or post leaves no reply. The `outcome`
-job of `apply.yml` and of `plan.yml` posts it: bound to `shipmate-engine`,
-`permissions: {}`, on `ubuntu-slim`, checking nothing out. It mints an App
-installation token with `pull_requests: write` to post it. A post-merge run's
-`summary` posts the same reply, with the verb `post-merge` and its
-`detect` refusal, which the reply posts in a fence after the verdict (§Apply
-check lifecycle, After a merge).
+not run, and a missing App key or a failed mint or post leaves no reply. The
+`outcome` job of `apply.yml` and of `plan.yml` posts it: bound to
+`shipmate-engine`, `permissions: {}`, on `ubuntu-slim`, checking nothing out. It
+mints an App installation token with `pull_requests: write` to post it. A
+post-merge run's `summary` posts the same reply the same way, with the verb
+`post-merge` and its `detect` refusal, which the reply posts in a fence after
+the verdict (§Apply check lifecycle, After a merge).
 
 The reply is the header `### shipmate apply` (with `<env>` for a targeted
 apply; an `auto` run uses `apply`), `### shipmate plan` or
@@ -5299,8 +5304,8 @@ apply; an `auto` run uses `apply`), `### shipmate plan` or
 verdict line, a blank line, and the footer
 ``[<verb> run](<url>). Comment `shipmate help` for the available commands.``,
 where `<url>` links the run that posts the reply and `<verb>` is `apply`,
-`plan` or `post-merge`. A refusal passed to the reply takes precedence over
-every other input: the verdict line reads
+`plan` or `post-merge`. A post-merge run's `detect` refusal takes precedence
+over every verdict below: the verdict line reads
 ``🔴 failed: the post-merge run stopped; its reason:``, the refusal follows
 in a fence, then, when it was cut, the line
 ``The reason was cut at 4,000 characters; the run's log holds the whole of it.``,
@@ -5823,9 +5828,10 @@ Terramate ships four default-on safeguards that run before `terramate run` (not
 before `list` / `generate` / `experimental`). Two of the four are evaluated on
 every `terramate run`; the two working-tree checks are evaluated only on the
 recursive, non-`--dry-run` path, so the cells' `--no-recursive` invocations
-never reach them (Terramate 0.17.1). Of the two that do run, shipmate
-disables exactly one — it applies a specific reviewed SHA, the plan artifact
-reviewed on the pull request, which can be legitimately behind `main`:
+never reach them (Terramate 0.17.1, `commands/run/run.go`: `GitFileSafeguards`
+runs only under `if !s.DryRun` in the recursive branch). Of the two that do run,
+shipmate disables exactly one — it applies a specific reviewed SHA, the plan
+artifact reviewed on the pull request, which can be legitimately behind `main`:
 
 | Safeguard | Runs on a cell? | Policy |
 |---|---|---|
@@ -5834,10 +5840,9 @@ reviewed on the pull request, which can be legitimately behind `main`:
 | `git-untracked` | **no** — skipped under `--no-recursive` | never disabled by the engine, but do not rely on it: an unexpected untracked file does not block a cell. |
 | `git-uncommitted` | **no** — skipped under `--no-recursive` | never disabled by the engine, but do not rely on it: a dirty tree does not block a cell. |
 
-**Mechanism (engine-controlled).** Every `terramate run` a cell makes — in
-`cell-init`, `plan-cell`, `apply-cell`, `drift-cell` and `unlock-cell` —
-passes `--disable-safeguards=git-out-of-sync`. The policy is versioned in the
-engine actions (pinned by SHA), so consumers get the correct policy for free by
+**Mechanism (engine-controlled).** Every engine `terramate run` passes
+`--disable-safeguards=git-out-of-sync`. The policy is versioned in the engine
+actions (pinned by SHA), so consumers get the correct policy for free by
 pinning.
 
 A consuming repository must not disable `outdated-code` — or `all`, which
@@ -5856,8 +5861,7 @@ in engine `plan.yml`'s `detect` job, so it is an engine backstop a consumer
 cannot disable.
 
 **Consistency invariant.** The disabled-safeguard set is identical across
-the four cells and across every invocation within a cell — exactly
-`{git-out-of-sync}`.
+every engine `terramate run` — exactly `{git-out-of-sync}`.
 
 **Consumer gitignore requirement.** A consuming repository must gitignore the
 per-run machine artifacts shipmate materializes in its working tree — the
