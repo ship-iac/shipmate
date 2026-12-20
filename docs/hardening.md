@@ -134,8 +134,8 @@ the file pins the engine commit doctor runs from. See
 | 21 | Row 4's `pull_request` rule targets every branch a pull request may use as a base (for example `~ALL`) | Branch ruleset | An unreviewed apply: a pull request into a branch no review rule covers has no review decision, which the apply path reads as no review required |
 | 22 | On a public repository, a repository Actions event policy for `.github/workflows/shipmate.yml` alone, enforcement active, allowing exactly the `on:` events of the published `shipmate.yml` ("What pull-request code holds") | Settings → Actions → Policies | Nothing — it is required: from 2026-12-02 GitHub blocks `pull_request_target` in a public repository without one, so no autoplan or `release` run starts. A private or internal repository needs none. `scripts/onboard` creates it only after conclusive reads, when its name is free and the default branch holds `shipmate.yml` equal to the fence, pins aside, and checks only that an existing one allows shipmate's events: it reports `ok` for one that also names other workflows or allows more events |
 
-Rows 6 and 17 name `<env>-apply`, and rows 7 and 18 the apply role, in the
-default split naming (`<env>-plan` + `<env>-apply`). A logical env whose
+Rows 6 and 17 name `<env>-apply`, and rows 7 and 18 the credentials bound to
+it, in the default split naming (`<env>-plan` + `<env>-apply`). A logical env whose
 `environments.<env>` entry holds `split: false` binds one bare `<env>` on
 both paths instead (CONTRACT.md §Env model). On such an environment:
 
