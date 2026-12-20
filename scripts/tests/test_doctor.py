@@ -4894,8 +4894,9 @@ def test_a_drift_job_in_shipmate_yml_is_warned(monkeypatch):
     """A drift job in `shipmate.yml` runs on that file's triggers. One WARNING names the
     move, and the fence comparison, whose remedy would contradict it, is skipped.
 
-    Mutations: drop the drift-call check from `_shipmate_yml_warnings` -- no finding; run the
-    fence comparison beside a drift-call finding -- a second finding."""
+    Mutations: drop the drift-call check from `_shipmate_yml_warnings` -- the fence comparison's
+    WARNING under `jobs.drift` in its place; run the fence comparison beside a drift-call
+    finding -- a second finding."""
     drift = _SHIPMATE_DRIFT_WF.split("jobs:\n", 1)[1].replace(_ENGINE_REPO, _PUBLISHED_ENGINE)
     old = _PUBLISHED_WF + drift
     assert old.count("/drift.yml@") == 1
