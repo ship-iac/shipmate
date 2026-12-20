@@ -711,8 +711,8 @@ Properties that fall out of the existing gate semantics:
   base and push before commenting `shipmate apply`.
 - **The post-merge run still runs.** GitHub performs the auto-merge as the
   user who armed it (not `GITHUB_TOKEN`), so the resulting push starts the
-  `post-merge` job, which applies nothing and succeeds under the conditions in
-  §The apply jobs.
+  `post-merge` job, which applies nothing; §The apply jobs says when it
+  refuses.
 - **Any merge method works**, squash included: `post-merge-detect` maps the
   merge commit to its pull request through GitHub's API, not the commit graph,
   and refuses when it cannot tell which pull request merged it
