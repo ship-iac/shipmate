@@ -3989,11 +3989,10 @@ def jobs_listing(run_id):
     ]
 
 
-def test_evict_reads_locks_then_dispatch_runs_and_no_merge_state(monkeypatch, tmp_path):
+def test_evict_reads_locks_then_dispatch_runs_then_deletes(monkeypatch, tmp_path):
     """The whole read order, then the delete, for a merged holder: a run dispatched after the
-    lock read re-enters the lock under a new sha, and no merge state or push run is read.
-    Mutations: list the holder's merge-commit push runs after the dispatch listings -- the
-    merge-state read is an unexpected call; delete before the live-run check -- red."""
+    lock read re-enters the lock under a new sha. Mutation: delete before the live-run check --
+    red."""
     gh = quiet(_evict_auth(answer=MERGED_PULL))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
