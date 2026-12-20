@@ -312,14 +312,13 @@ def _review_rule_warnings(ctx):
 
     Count 0 is a finding in its own right while any environment is under review: `review`
     only relaxes a review the ruleset requires, so with no count required an environment
-    under review is held only where a code-owner review is required for the changed files.
-    With code-owner review on it is a notice naming the environments under review, since a
-    non-owner's pull request changing owned files still needs an owner's review; with it
-    off it is a warning beside the code-owner warning. It is the sole-maintainer note
-    only when no environment is under review or the default branch's table cannot be read
-    (`_no_review_findings`). Count 0 with `require_last_push_approval` on is a warning
-    whatever else is set: a sole maintainer cannot approve their own last push, so
-    cannot merge, and the sole-maintainer note is then omitted.
+    under review is held only where a code-owner review is required for the changed files
+    (`_no_review_findings`). With code-owner review on it names the environments under review,
+    since a non-owner's pull request changing owned files still needs an owner's review; with
+    it off it sits beside the code-owner warning. Count 0 with
+    `require_last_push_approval` on is a warning whatever else is set: a sole maintainer
+    cannot approve their own last push, so cannot merge, and the sole-maintainer note is then
+    omitted.
 
     Two limits. The endpoint returns rulesets only (classic branch protection
     reads as no rule), stated in the finding text rather than probed. And
@@ -1229,6 +1228,19 @@ def _engine_calls(doc, engine, callee):
     ]
 
 
+def _engine_pins(doc, engine):
+    """[(slug, ref)] of every call site in `doc` whose whole `uses:` pins the engine repository
+    `engine`, in call-site order. A third party's action is not shipmate's to report on."""
+    out = []
+    for site in _call_sites(doc):
+        m = _PIN.fullmatch(str(_scalar(site.get("uses"))))
+        if m is not None:
+            slug = f"{m.group('owner')}/{m.group('repo')}"
+            if re.fullmatch(_engine_slug(engine), slug):
+                out.append((slug, m.group("ref")))
+    return out
+
+
 def _pin_findings(doc, fname, ctx, seen):
     """Tag/branch-pin warnings for one workflow file, recording its SHA pins in
     `seen` ({(file, sha)}) for the freshness comparison. A pin is the whole `uses:` value
@@ -1240,14 +1252,7 @@ def _pin_findings(doc, fname, ctx, seen):
     none of that is true of, say, another org's shared lint action, which holds
     no deploy credentials and has its own release cadence."""
     out = []
-    engine = ctx["engine_repo"]
-    for site in _call_sites(doc):
-        m = _PIN.fullmatch(str(_scalar(site.get("uses"))))
-        if m is None:
-            continue
-        slug, ref = f"{m.group('owner')}/{m.group('repo')}", m.group("ref")
-        if not re.fullmatch(_engine_slug(engine), slug):
-            continue  # a third party's action is not shipmate's to report on
+    for slug, ref in _engine_pins(doc, ctx["engine_repo"]):
         if not _SHA40.fullmatch(ref):
             out.append(
                 (
@@ -1461,14 +1466,13 @@ def _fork_trigger_warnings(ctx):
                     "the base ref with this repository's secrets, and on a pull request "
                     "into the default branch that is the ref `shipmate-engine`'s branch "
                     "policy trusts, so a fork can reach them. shipmate's own `shipmate.yml` "
-                    "uses this trigger safely because the jobs holding the App key (the "
-                    "`summary` job inside the engine's reusable plan workflow and the "
-                    "`release` job inside its release workflow) run "
-                    "no *consumer* repository content. If this workflow checks out or acts "
-                    "on the pull request's own code in a job binding a CREDENTIALED "
-                    "environment (one holding the App key or cloud credentials), it "
-                    "does not have that property. Remove the trigger or split those "
-                    "two things apart (see docs/hardening.md)."
+                    "uses this trigger safely because `detect` refuses a fork's head before "
+                    "any checkout and the engine jobs that bind `shipmate-engine` run no "
+                    "*consumer* repository content. If this "
+                    "workflow checks out or acts on the pull request's own code in a job "
+                    "binding a CREDENTIALED environment (one holding the App key or cloud "
+                    "credentials), it does not have that property. Remove the trigger or "
+                    "split those two things apart (see docs/hardening.md)."
                 ),
             )
         ]
@@ -1479,10 +1483,9 @@ def _fork_trigger_warnings(ctx):
 _fork_trigger_warnings.parses_yaml = True
 
 
-#: Every input `scripts/dispatch-body` can name. An input the file does not declare is
-#: `Unexpected inputs provided` (HTTP 422, no run); one it declares `required: true` that a body
-#: omits is `Required input '<name>' not provided` (HTTP 422, no run) — which is why every input the
-#: file declares beside `verb`, a consumer's own included, must be optional.
+#: Every input `scripts/dispatch-body` can name. An undeclared one answers
+#: `Unexpected inputs provided` (HTTP 422, no run); a `required: true` one a body omits answers
+#: `Required input '<name>' not provided` (HTTP 422, no run). See `_dispatch_input_findings`.
 _DISPATCH_INPUTS = ("verb", "environment", "ref", "pr_number", "comment_id")
 #: Every verb the engine dispatches (`auto` from the autoplan, the rest from `actions/dispatch`),
 #: compared in order with `verb`'s own parsed options, never another input's: a missing `unlock`
@@ -1838,14 +1841,7 @@ def _fence_findings(doc, name, ctx):
     sha = ctx.get("engine_sha", "")
     if not sha:
         return [_fence_skipped(name, "the engine commit doctor runs from could not be determined")]
-    refs = sorted(
-        {
-            m["ref"].lower()
-            for site in _call_sites(doc)
-            if (m := _PIN.fullmatch(str(_scalar(site.get("uses")))))
-            and re.fullmatch(_engine_slug(ctx["engine_repo"]), f"{m['owner']}/{m['repo']}")
-        }
-    )
+    refs = sorted({ref.lower() for _, ref in _engine_pins(doc, ctx["engine_repo"])})
     if refs != [sha.lower()]:
         pinned = ", ".join(f"`{r[:40]}`" for r in refs) or "no commit"
         return [_fence_skipped(name, f"it pins the engine at {pinned}, not at `{sha[:7]}`")]
@@ -2462,9 +2458,8 @@ def _declared_envs(cells_dir):
     file. A non-string or empty value is dropped too -- it would otherwise run
     every environment probe against a name that cannot exist."""
     envs = set()
-    # Recursive: a single matching artifact is extracted without its
-    # per-artifact directory (see scripts/pending-checks), so both layouts
-    # occur.
+    # Recursive: a single matching artifact is extracted without its per-artifact directory
+    # (see `_shipmate.cell_summaries`), so both layouts occur.
     for cj in cells_dir.glob("**/cell.json"):
         try:
             env = json.loads(cj.read_text(encoding="utf-8"))["environment"]
@@ -2900,15 +2895,6 @@ def _harvest_lines(sections, annotations, budget):
     return lines, dropped
 
 
-def _findings_lines(findings, budget):
-    """Render settings-probe finding rows within `budget` chars. Returns
-    (lines, dropped_count) -- the last-ditch fallback path (render_report,
-    when even the harvest-less body still exceeds sc.HARD_CAP)."""
-    lines = []
-    _, _, dropped = _fit(lines, [_finding_row(lvl, text) for lvl, text in findings], 0, budget)
-    return lines, dropped
-
-
 def _plural(n, word):
     return f"{n} {word}{'' if n == 1 else 's'}"
 
@@ -2991,7 +2977,8 @@ def _findings_only_report(findings, ctx, circle, verdict):
     # 200 chars of headroom for the omitted-count line appended below.
     budget = max(0, sc.HARD_CAP - len("\n".join(head)) - len("\n".join(tail)) - 200)
     if findings:
-        lines, dropped = _findings_lines(findings, budget)
+        lines = []
+        _, _, dropped = _fit(lines, [_finding_row(lvl, t) for lvl, t in findings], 0, budget)
     else:
         lines, dropped = [_all_clear_line(ctx)], 0
     if dropped:
@@ -3052,10 +3039,9 @@ def render_report(findings, annotations, ctx, status=(), tools=()):
     heading = ["", "#### warnings from this commit's workflow runs", ""]
     hint = sc.footer_hint(circle)
     tail = ["", hint] if hint else []
-    # The settings-probe section above is never truncated -- it is the part a
-    # stale comment can't recover from the run logs -- so the harvest gets
-    # whatever's left of sc.SIZE_BUDGET, not a fixed share.
-    # The +1 is the newline that joins the harvest rows to the footer.
+    # The settings-probe section is never truncated (a stale comment cannot recover it from the
+    # run logs), so the harvest gets what is left of sc.SIZE_BUDGET, not a fixed share. The
+    # `- 1` is the newline that joins the harvest rows to the footer.
     budget = max(0, sc.SIZE_BUDGET - len("\n".join(out + heading + tail)) - 1)
     lines = _harvest_body(
         sections,

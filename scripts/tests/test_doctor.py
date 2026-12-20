@@ -3289,7 +3289,7 @@ def test_a_branch_name_in_a_finding_stays_escaped(monkeypatch):
 
 def test_findings_only_fallback_escapes_a_hostile_settings_finding():
     # Same escaping on the HARD_CAP fallback path: it renders the findings
-    # through _findings_lines, a second renderer that must not bypass it.
+    # through _findings_only_report, a second renderer that must not bypass it.
     findings = [(doctor.WARNING, "<!-- shipmate:summary -->" + "x" * 200) for _ in range(400)]
     body = doctor.render_report(findings, [], _ctx())
     assert len(body) <= doctor.sc.HARD_CAP
@@ -3686,9 +3686,8 @@ _FORK_SILENT = [
         },
         id="quoted_event_name_comparison_is_silent",
     ),
-    # `shipmate.yml` declaring `pull_request_target` IS the shape the engine ships: the jobs
-    # holding the App key are the engine plan workflow's `summary` and the release workflow's
-    # `release`, which check out no consumer content. Warning about it trains readers to
+    # `shipmate.yml` declaring `pull_request_target` is the shape the engine ships: no job that
+    # binds `shipmate-engine` checks out consumer content. Warning about it trains readers to
     # ignore the dangerous labeler workflow.
     pytest.param(
         {"shipmate.yml": "on:\n  pull_request_target:\n    types: [opened]\n"},
@@ -4005,7 +4004,7 @@ def test_an_alias_graph_costs_bounded_time_wherever_it_sits(monkeypatch, request
 
     Mutations: walk the whole document in `_workflow_doc` (a recursive leaf count before the
     return) -- `unused-key` takes about a minute; `str(value)` in place of `str(_scalar(value))`
-    at one site -- its row runs past the bound: `_engine_calls` (`job-uses`), `_pin_findings`
+    at one site -- its row runs past the bound: `_engine_calls` (`job-uses`), `_engine_pins`
     (`job-uses`, `step-uses`), `_unsafe_checkout_warnings` (`unsafe-checkout`); render each
     differing path's file value with `str()` beside the path in `_fence_findings` --
     `unused-key` and `job-if` run past it. Run them under `timeout 120`."""

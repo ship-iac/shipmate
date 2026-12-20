@@ -28,10 +28,9 @@ from _shipmate import (
     yaml_error_text,
 )
 
-#: The file the engine reads its settings from, and the interpreter floor that reading it
-#: needs. The floor is CONTRACT.md section Runner prerequisites, which every runner already
-#: promises; nothing in the engine installs or pins a Python, so this is the only place it
-#: is checked.
+#: The engine's settings file, and the interpreter floor reading it needs (CONTRACT.md
+#: section Runner prerequisites). Nothing in the engine installs or pins a Python, so this is
+#: the only place the floor is checked.
 CONFIG_PATH = ".github/shipmate-config.yml"
 _MIN_PYTHON = (3, 12)
 
@@ -1148,9 +1147,8 @@ def validate_structure(table):
     non-mapping `identities` skips every identity check and every entry's `identity` and
     `workloads` checks, a refused identity the role checks of each entry naming it, a
     non-mapping `environments` skips every entry, a non-mapping entry its own checks and its
-    `needs`, a non-mapping `vars` its per-name checks, a refused `needs` list the cycle
-    check, and a cyclic `needs` graph the depth check. The role checks of one workload stop
-    at its first refusal.
+    `needs`, a non-mapping `vars` its per-name checks, and a refused `needs` list the cycle
+    check. The role checks of one workload stop at its first refusal.
 
     Identities are checked before entries, each once, whatever the number of entries naming it.
 

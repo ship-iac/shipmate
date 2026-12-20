@@ -12,14 +12,7 @@ reviewed plan is the plan run each apply check on the PR's current head records,
 so a head nobody has planned names no plan run at all -> re-plan; a head that
 moved on carries no apply checks yet, and each cell re-verifies the commit its
 plan came from before applying it. Review policy is delegated to the branch
-ruleset via GitHub's `reviewDecision`, not re-derived here: only the explicit
-pass values `NONE` (comment-ops' sentinel for a null
-decision, which GitHub returns when no rule requires a review and also when
-the only review rule is code-owner review and no changed file has an owner) and
-`APPROVED` authorize; any
-other value — including an absent/empty one — fails closed, except that
-`REVIEW_REQUIRED` also authorizes for an environment whose entry holds
-`review: false`.
+ruleset via GitHub's `reviewDecision` (`_review_reason`).
 
 The `review_exemption` output is the targeted path's audit trail: `reviewDecision`
 is a live value with no history, so once the review lands nothing else distinguishes
