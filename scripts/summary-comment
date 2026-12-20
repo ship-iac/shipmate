@@ -53,11 +53,11 @@ unless one of that environment's holders is in `SHIPMATE_BLOCKING`, where evict 
 `shipmate apply` even when every changed environment is targeted; the unreadable one warns.
 
 An autoplan started by a push or the ready-for-review click, on its first attempt, of a pull
-request that is not a draft when it plans (`auto_follows`; the dispatch is decided after the
-comment is written) ends the comment with its `auto_follows_line`s whatever `command_hints` is:
-without the full section, a section holding
-only those lines. Their room is reserved before the fold-outs are sized, so a large plan shrinks
-a fold-out rather than drop them; past HARD_CAP they yield with a warning.
+request the run reads as not a draft (from the event, or from a re-read when the event says
+draft) (`auto_follows`; the dispatch is decided after the comment is written) ends the comment
+with its `auto_follows_line`s whatever `command_hints` is: without the full section, a section
+holding only those lines. Their room is reserved before the fold-outs are sized, so a large
+plan shrinks a fold-out rather than drop them; past HARD_CAP they yield with a warning.
 
 An autoplan of a pull request that is not a draft, started by neither a push nor the
 ready-for-review click, that changed a cell of an `apply_mode: auto` environment no other pull

@@ -64,9 +64,9 @@ changed `apply_mode: targeted` environment, and the bare `shipmate apply` once,
 at the first changed environment that is not targeted, each left out when it
 would apply a cell the base changed since the branch left it. An autoplan
 started by a push or the ready-for-review click, on its first attempt, of a pull
-request that is not a draft when it plans names each changed `apply_mode: auto`
-environment with ``<env> applies on its own (`apply_mode: auto`); if no apply
-starts, comment `shipmate apply`.``, in that section, whatever `command_hints` is.
+request the run reads as not a draft (from the event, or from a re-read when the
+event says draft) names each changed `apply_mode: auto` environment with
+``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.``, in that section, whatever `command_hints` is.
 
 ## Dynamic environments
 

@@ -885,18 +885,19 @@ on the same entry.
 `true` or `false`, bare or quoted, and is `false` when absent. When it is `true`,
 a plan comment with a changed cell on a pull request that is not a draft ends
 with a folded `shipmate commands` section naming, in apply order,
-``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.`` for each changed `apply_mode: auto` environment no
-other pull request locks, under an autoplan started by a push or the
-ready-for-review click, on its first attempt, of a pull request that is not a
-draft when it plans (§`apply_mode: auto`), `shipmate apply <env>` for each
-`apply_mode: targeted` environment holding a changed cell and `shipmate apply`
-once, at the first changed environment neither targeted nor named by such a
-line, each left out when it would apply a behind cell, then `shipmate unlock <env>
---evict` for each environment holding a changed cell another pull request holds,
-unless one of those holders is stacked on this pull request or its walk ran out of
-pages (§Comment-ops), and `shipmate help`
-(§Plan comment). The `auto` lines show whatever `command_hints` is. It changes
-no plan or apply.
+`shipmate apply <env>` for each `apply_mode: targeted` environment holding a
+changed cell and `shipmate apply` once, at the first changed environment
+neither targeted nor named by an `auto` line, each left out when it would apply
+a behind cell, then `shipmate unlock <env> --evict` for each environment holding
+a changed cell another pull request holds, unless one of those holders is
+stacked on this pull request or its walk ran out of pages (§Comment-ops), and
+`shipmate help` (§Plan comment). An autoplan (§`apply_mode: auto`) started by a
+push or the ready-for-review click, on its first attempt, of a pull request the
+run reads as not a draft (from the event, or from a re-read when the event says
+draft), also names, in apply order,
+``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.``
+for each changed `apply_mode: auto` environment no other pull request locks.
+The `auto` lines show whatever `command_hints` is. It changes no plan or apply.
 
 **`tools` chooses the Terramate and OpenTofu versions every job installs.** It
 maps `terramate`, `tofu` or both to a release version written `X.Y.Z` in ASCII
@@ -3196,8 +3197,8 @@ below. Only a failed `verify-app-key` or `python-yaml` step ends `defer-auto`
 or replies and ends `defer-auto` `success`.
 
 The dispatch token is an App token minted for it alone, with `actions: write`.
-`entry.yml`'s `auto` job, selected by `verb: auto`, calls `apply.yml` with
-`auto: true`; `detect` takes nothing else from the dispatch. A failed mint or
+An `auto` run takes `verb`, `ref` and `pr_number` from the dispatch and nothing
+else. A failed mint or
 dispatch warns on the plan run and posts one reply, ``🔴 failed: auto apply not
 started: the dispatch failed; comment `shipmate apply` ``, or, when gh's answer
 shows a `shipmate.yml` older than the engine, ``🔴 failed: auto apply not
@@ -3225,14 +3226,18 @@ while an earlier `auto` apply of it runs shows the line although that apply is
 running.
 
 An autoplan started by a push or the ready-for-review click, on its first
-attempt, of a pull request that is not a draft when it plans, says in its
-command section instead, whatever `command_hints` is: ``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.``,
-one per changed `auto` environment no other pull request locks
-(§Plan comment). The comment is written before the dispatch is decided, so a
-run that then dispatches nothing still shows the line, and its remedy covers
-that. A push that landed on a draft marked ready before it planned shows the
-line too: the run that marking it ready started decides the `auto` apply
-(Deferred dispatch, above).
+attempt, of a pull request the run reads as not a draft (from the event, or from
+a re-read when the event says draft), says in its command section instead,
+whatever `command_hints` is:
+``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.``,
+one per changed `auto` environment no other pull request locks (§Plan comment),
+one whose changed cells are behind the base included, which the `auto` run then
+holds (Overlap, below). The comment is written before the dispatch is decided,
+so a run that then dispatches nothing still shows the line, and its remedy
+covers that. A push that landed on a draft marked ready before the run re-read its
+draft flag shows the line too: the run that marking it ready started decides
+the `auto` apply, deferring to this plan (Deferred dispatch, above) or, with no
+published plan to defer to, planning and dispatching on its own.
 
 **What an `auto` run applies.** It passes `apply.yml`'s `run` condition, waits in its
 pull request's apply queue and passes `apply-run.yml`'s `review` as any apply
@@ -4467,9 +4472,9 @@ Comment `shipmate help` for every command.
 ```
 
 An autoplan started by a push or the ready-for-review click, on its first
-attempt, of a pull request that is not a draft when it plans
-(§`apply_mode: auto`) gives each changed `apply_mode: auto` environment no other
-pull request locks the paragraph
+attempt, of a pull request the run reads as not a draft (from the event, or from
+a re-read when the event says draft) (§`apply_mode: auto`) gives each changed
+`apply_mode: auto` environment no other pull request locks the paragraph
 ``<env> applies on its own (`apply_mode: auto`); if no apply starts, comment `shipmate apply`.`` at its position. The bare paragraph then
 shows at the first environment neither targeted nor such, and reads `to apply
 the other environments` when either kind renders. A reopen, a re-run, a
