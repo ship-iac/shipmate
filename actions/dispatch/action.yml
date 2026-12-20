@@ -38,7 +38,7 @@ runs:
         client-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
         permission-actions: write
-    - name: workflow_dispatch apply
+    - name: workflow_dispatch the verb
       shell: bash
       # All author-controlled values pass via env, and the JSON body is built in python, never
       # a shell heredoc with interpolation, so injection-safe.

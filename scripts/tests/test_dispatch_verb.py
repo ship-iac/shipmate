@@ -30,7 +30,7 @@ DISPATCH_BODY = load_script("dispatch-body")
 
 def _extract_dispatch_run_block():
     """The full run: block of the dispatch step, exactly as written."""
-    run = step_by(DISPATCH_ACTION, name="workflow_dispatch apply").get("run", "")
+    run = step_by(DISPATCH_ACTION, name="workflow_dispatch the verb").get("run", "")
     assert run.strip(), "dispatch step has no run block"
     return run
 
@@ -367,7 +367,7 @@ def test_dispatch_step_env_mapping_is_complete():
     Mutation: rename VERB in the env: block, re-add WORKFLOW or REPO, set
     `DISPATCH_REF: ${{ github.head_ref }}`, or drop `SHIPMATE_APP_SLUG`.
     """
-    assert step_by(DISPATCH_ACTION, name="workflow_dispatch apply").get("env") == {
+    assert step_by(DISPATCH_ACTION, name="workflow_dispatch the verb").get("env") == {
         "GH_TOKEN": "${{ steps.token.outputs.token }}",
         "SHIPMATE_APP_SLUG": "${{ steps.token.outputs.app-slug }}",
         "DISPATCH_REF": "${{ github.event.repository.default_branch }}",
