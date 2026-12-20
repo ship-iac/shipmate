@@ -2896,15 +2896,6 @@ def _harvest_lines(sections, annotations, budget):
     return lines, dropped
 
 
-def _findings_lines(findings, budget):
-    """Render settings-probe finding rows within `budget` chars. Returns
-    (lines, dropped_count) -- the last-ditch fallback path (render_report,
-    when even the harvest-less body still exceeds sc.HARD_CAP)."""
-    lines = []
-    _, _, dropped = _fit(lines, [_finding_row(lvl, text) for lvl, text in findings], 0, budget)
-    return lines, dropped
-
-
 def _plural(n, word):
     return f"{n} {word}{'' if n == 1 else 's'}"
 
@@ -2987,7 +2978,8 @@ def _findings_only_report(findings, ctx, circle, verdict):
     # 200 chars of headroom for the omitted-count line appended below.
     budget = max(0, sc.HARD_CAP - len("\n".join(head)) - len("\n".join(tail)) - 200)
     if findings:
-        lines, dropped = _findings_lines(findings, budget)
+        lines = []
+        _, _, dropped = _fit(lines, [_finding_row(lvl, t) for lvl, t in findings], 0, budget)
     else:
         lines, dropped = [_all_clear_line(ctx)], 0
     if dropped:

@@ -3289,7 +3289,7 @@ def test_a_branch_name_in_a_finding_stays_escaped(monkeypatch):
 
 def test_findings_only_fallback_escapes_a_hostile_settings_finding():
     # Same escaping on the HARD_CAP fallback path: it renders the findings
-    # through _findings_lines, a second renderer that must not bypass it.
+    # through _findings_only_report, a second renderer that must not bypass it.
     findings = [(doctor.WARNING, "<!-- shipmate:summary -->" + "x" * 200) for _ in range(400)]
     body = doctor.render_report(findings, [], _ctx())
     assert len(body) <= doctor.sc.HARD_CAP
