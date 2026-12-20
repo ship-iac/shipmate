@@ -397,8 +397,9 @@ def test_the_apply_outcome_job_is_wired_exactly():
     Mutations: drop the `admitted` clause; drop `&& !inputs.auto`; drop
     `|| needs.run.outputs.summary_result != 'success'`; flip the `unbound` clause's `!=` to `==`;
     `permissions: { pull-requests: write }`; replace `always()` with `!cancelled()`; pass
-    `'true'` as `run-cancelled`. The constant pins each: the expression is never evaluated
-    here."""
+    `'true'` as `run-cancelled`; move the finish step before the reply; drop its
+    `continue-on-error`; its `if:` as `${{ always() }}`; its `head-sha: ${{ github.sha }}`. The
+    constant pins each: the expression is never evaluated here."""
     assert workflow_jobs("apply.yml")["outcome"] == {
         "needs": ["run"],
         "if": (

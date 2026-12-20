@@ -127,7 +127,8 @@ def test_the_cell_checks_first_and_refuses_through_apply_cell():
     drop `slug:` from apply-cell's `with:`, or pass `inputs.stack` (the cell's artifacts and state
     key lose their name);
     drop `contents: read`, `pull-requests: read` or `checks: read` from `cell.yml`'s `apply`
-    permissions (a read 403s and every cell refuses); drop its `id-token: write`."""
+    permissions (a read 403s and every cell refuses); drop its `id-token: write`; pass
+    `${{ inputs.by_wave }}` as apply-cell's `auto`."""
     apply = workflow_jobs("cell.yml")["apply"]
     steps = apply["steps"]
     (cell,) = [s for s in steps if str(s.get("uses", "")).endswith("apply-cell")]

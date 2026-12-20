@@ -267,7 +267,7 @@ def test_every_copy_of_the_refusal_steps_is_these_whole_steps():
     Mutations: `continue-on-error: true` on the `reject-actor` anchor, on `review`'s copy alone,
     on the no-rule step, on unlock's actor step -- each red; drop the canonical-number alias from
     `queue` -- red; delete the comment-id step from `review` -- red; move `review`'s three
-    steps after `claim` -- red."""
+    steps after `claim` -- red; rename unlock's actor step -- red."""
     apply = workflow_jobs("apply.yml")
     assert apply[GUARD_JOB]["steps"] == [*CHECK_STEPS, NO_RULE_STEP]
     assert apply["queue"]["steps"][:CHECK_STEP_COUNT] == CHECK_STEPS
@@ -307,7 +307,8 @@ def test_guard_job_holds_no_credentials_and_runs_no_repository_code():
     # It gates the App key, so it must not be able to reach one, name the environment that holds
     # one, or execute the dispatcher's ref; `queue` and `review` run the same check steps beside
     # the key.
-    # Mutation: `permissions: { contents: read }` on unlock's guard -- red.
+    # Mutations: `permissions: { contents: read }` on unlock's guard -- red; add `contents: read`
+    # beside its `pull-requests: write` -- red.
     for name in DISPATCH_PATHS:
         job = workflow_jobs(name)[GUARD_JOB]
         assert job.get("permissions") == GUARD_PERMISSIONS[name], (

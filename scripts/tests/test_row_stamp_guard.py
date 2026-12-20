@@ -6,7 +6,7 @@ by the job's credentials step, `env_binding` names the GitHub Environment the jo
 
 `scripts/env-inject` refuses anything but a JSON object of strings and there is no default
 anywhere on the route, so a row that reaches a cell without `tf_vars` fails that cell -- and one
-call site left unstamped fails one workflow while the other four stay green. The stamp is applied
+call site left unstamped fails one workflow while the others stay green. The stamp is applied
 at each call site rather than inside `full_tree`, which stays pure, so the sites are an
 enumeration and each one needs its own assertion.
 

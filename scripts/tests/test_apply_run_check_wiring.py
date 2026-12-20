@@ -1,5 +1,5 @@
-"""Guards `actions/apply-run-check` and its three call sites: `review` and `summary` in
-`apply-run.yml`, `outcome` in `apply.yml`.
+"""Guards `actions/apply-run-check` and two of its three call sites: `review` and `summary` in
+`apply-run.yml`. The third, `outcome` in `apply.yml`, is pinned whole by `test_outcome_reply.py`.
 
 The check only shows a running apply on the pull request, and nothing reads it to decide, so no
 site may fail its job. Threat model is accidental regression -- `continue-on-error` dropped, an
