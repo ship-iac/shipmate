@@ -4,8 +4,9 @@
     check-site <source> <site>
 
 `<source>` is the engine checkout, `<site>` the Jekyll output directory. Standard library only:
-the Pages build image has `python3` but no PyYAML. Each page in `PAGES` must exist, and every
-Markdown file git tracks at the root or in `docs/` must be a `PAGES` key. Inside each page's
+the Pages build image has `python3` but no PyYAML. Each page in `PAGES` must exist, every
+Markdown file git tracks at the root or in `docs/` must be a `PAGES` key, and every `.html` file
+of the site a `PAGES` value. Inside each page's
 `markdown-body` element:
 
 - per level, the headings that carry an `id` number the source's headings outside fences (the
@@ -319,6 +320,10 @@ def check(source, site, pages=PAGES, fence_page=FENCE_PAGE):
     tracked = _tracked(source)
     failures = [f"{p} is published but not in the page list" for p in sorted(tracked - set(pages))]
     failures += [f"{p} is in the page list but not tracked" for p in sorted(set(pages) - tracked)]
+    built = {path.relative_to(site.root).as_posix() for path in site.root.rglob("*.html")}
+    failures += [
+        f"{p} is built but not in the page list" for p in sorted(built - set(pages.values()))
+    ]
     for src, out in pages.items():
         page = site.page(out)
         if page is None:

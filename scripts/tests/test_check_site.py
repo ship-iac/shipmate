@@ -176,6 +176,14 @@ def test_a_missing_page_fails(tmp_path):
     ]
 
 
+def test_a_built_page_missing_from_the_list_fails(tmp_path):
+    """Mutation: drop the built-minus-listed comparison -> red."""
+    root = _copy(tmp_path)
+    (root / "_site/extra").mkdir()
+    (root / "_site/extra/page.html").write_text("<html></html>\n", encoding="utf-8")
+    assert _check(root) == ["extra/page.html is built but not in the page list"]
+
+
 def test_a_tracked_source_missing_from_the_list_fails(tmp_path):
     """Mutation: drop the tracked-minus-listed comparison -> red."""
     root = _copy(tmp_path)
