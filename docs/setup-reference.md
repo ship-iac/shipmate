@@ -759,10 +759,6 @@ on your **default branch** — so an edit takes effect when it merges, and a pul
 request cannot exempt itself. Set it on no entry and every environment keeps
 the ruleset's requirement.
 
-`comment-ops.yml` authorizes an apply that `apply.yml` enforces, and
-`entry.yml` calls both at its own commit, so the one `shipmate.yml` pin keeps
-the two rules together.
-
 What the exemption does and does not cover, including a bare `shipmate apply`
 on an unreviewed pull request, is in [`../CONTRACT.md`](../CONTRACT.md)
 §Comment-ops; how it compares with an environment's `required_reviewers` is in
