@@ -2626,9 +2626,9 @@ boundary:
 - **The aggregate gate** (`shipmate / gate`) — read and written only by
   `scripts/gate-status`, under an App token; its writers are `actions/summary`
   in `plan.yml`'s `summary` job (the plan run's gate) and `actions/gate-refresh`
-  in `apply-run.yml`'s `summary` job (an apply's refresh), `plan.yml`'s `retarget` job (the
-  publish hold of a base-change run) and `plan.yml`'s `gate-hold` job (a
-  hold, or the end of a publish hold). `scripts/gate-status` counts only the gate statuses the shipmate App's
+  in three jobs: `apply-run.yml`'s `summary` (an apply's refresh), and
+  `plan.yml`'s `retarget` (the publish hold of a base-change run) and
+  `gate-hold` (a hold, or the end of a publish hold). `scripts/gate-status` counts only the gate statuses the shipmate App's
   bot user `<slug>[bot]` created, taking `<slug>` from the calling step's App
   token mint; `newest`, `refuse-newer`, `refresh`, `post`, `end` and
   `published` refuse an empty `SHIPMATE_APP_SLUG` before any API call, and read
@@ -2719,7 +2719,7 @@ boundary:
   lookup, since a consumer org's App bot login may differ from
   `shipmate[bot]`), posted new by `actions/summary` through
   `scripts/upsert-comment --new`, or, on a quiet no-change run, written over
-  the newest visible one through `--update-only` (§Plan comment). It then
+  the newest visible one through `--update-only` (§Plan comment). The run then
   minimizes the App's other visible plan comments as outdated (GraphQL
   `minimizeComment`), except as §Plan comment says.
 - **The `shipmate doctor` report** — App-authored (its own marker +
