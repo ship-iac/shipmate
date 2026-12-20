@@ -306,22 +306,11 @@ repository, but no review or reviewed plan, unlike `shipmate apply`
 
 ## Who can ask for the report, and who can see it
 
-The report is an inventory of what is *not* configured: that no ruleset
-requires `shipmate / gate` on the default branch, that `<env>-apply` has no
-approval rules (required reviewers or a wait timer), so applies to it wait for
-no reviewer or timer, and whether the App installation is missing permissions the
-manifest declares.
+Only a commenter with `write` or `admin` permission gets the report; it is an
+ordinary pull request comment that anyone who can read the pull request can
+read, and `shipmate help` is open to every commenter
+([`../CONTRACT.md`](../CONTRACT.md) §Comment-ops).
 
-**What the engine enforces.** `shipmate doctor` runs only for a commenter
-whose permission on the repository is `write` or `admin`, the same rule as
-`plan`, `apply` and `unlock`. Any other commenter, and a commenter whose
-permission could not be read, gets one `🔴 refused:` reply; no App token is
-minted and no probe runs.
-
-`shipmate help` stays open to every commenter (it lists the verbs and discloses
-nothing about the repository, and a newcomer whose setup is broken still needs
-it), and the report is an ordinary pull request comment, so once someone with
-write access asks for it, everyone who can read the pull request can read it.
 The same rendered report is also written to the run's job summary, so that a
 GitHub API outage which loses the comment does not discard the probes. That
 surface needs repository read access too, so it admits no one the comment did
@@ -333,10 +322,6 @@ own copy for the repository's Actions retention window (90 days by default). So
 if a report disclosed something you did not want recorded, deleting the comments
 is not enough — delete the workflow runs that produced it, or shorten the retention
 window.
-
-`app/manifest.json` declares `"public": false`: the shipmate App is registered
-per organization and intended for repositories the installing organization
-controls.
 
 ## What `scripts/onboard` reports
 
