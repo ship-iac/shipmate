@@ -5016,9 +5016,10 @@ backtick run in it. The fence shows one error: a failed `detect` skips the lock 
 - **Unread report.** `🔴 could not read the detect report; see the run`, under the verdict
   (and under the auto line when there is one). The comment's fields (the dispositions,
   waiting and held cells, environment order and autoplan actor) come from `detect`'s report,
-  a file with no size cap, so the limit on `detect`'s outputs does not apply to it. `detect`
-  writes an empty, incomplete report before any step can refuse and replaces it with the
-  complete one; the job uploads whichever is there, after a failed step too, as the artifact
+  a file with no size cap, so the limit on `detect`'s outputs does not apply to it. The
+  `detect` job writes an empty, incomplete report as its first step; `apply-detect` replaces
+  it with the complete one when it gets that far. The job uploads whichever is there, after a
+  failed step too, as the artifact
   `apply-report-<run attempt>-<random token>`, kept 7 days. `detect` outputs that name and
   `summary`, or a one-cell run's `save`, downloads exactly it. "Re-run all jobs" runs
   `detect` again, under a new name; "Re-run failed jobs" does not re-run a `detect` that
@@ -5032,8 +5033,8 @@ backtick run in it. The fence shows one error: a failed `detect` skips the lock 
   comment reads: a field of another type, a list of environment names holding something
   else, a waiting or held cell without its string keys, a held cell neither `locked` (with a
   numeric, null or absent holder), `overlap` nor `attempted`, or a `skipped_after` value
-  that is not a list of names. Every field then reads empty, which alone would read `🟢 no
-  pending applies` over pending cells, so the verdict is never 🟢: a run with an outcome word
+  that is not a list of names. Every field then reads empty, which alone would read
+  `🟢 no pending applies` over pending cells, so the verdict is never 🟢: a run with an outcome word
   reads it (`🔴 refused`, `🔴 failed` or `🔴 cancelled`), any other `⚪ result unknown`, or with
   rows its counts followed by `result unknown`.
 - **Environment heading.** `#### <env>: N cells, <counts>` (`1 cell` for one),
@@ -5081,7 +5082,7 @@ backtick run in it. The fence shows one error: a failed `detect` skips the lock 
   states no gate line: the `shipmate / gate` status shows the gate's state.
 
 The expected cells are the cells `detect` puts in the run's waves; a `detect`
-that failed before naming them expects none. A cell counts as attempted when its
+whose `cells` output is empty expects none. A cell counts as attempted when its
 artifact downloaded or its apply check is already done, so the comment never
 claims nothing is pending while holding evidence that an apply ran.
 
@@ -5268,8 +5269,8 @@ similar) are stripped from that text as it is read, since the apply output is
 tofu's own and is not required to be colour-free. Every remaining row's bare
 line and every environment heading is reserved up front. When even the bare
 lines exceed the cap, the comment falls back to a compact form with no headings:
-every row keeps its line, which then names its environment (`<circle> <stack>
-(<env>): <state>`), and its `logs` link, a blocked row's state reads `blocked`
+every row keeps its line, which then names its environment
+(`<circle> <stack> (<env>): <state>`), and its `logs` link, a blocked row's state reads `blocked`
 without its reason, and, when a row is blocked, one note follows the row lines:
 
 `blocked: each blocked cell's reason is in its logs.`
