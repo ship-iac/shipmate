@@ -85,19 +85,17 @@ _REPLY = (
     "toJSON(needs.detect.outputs.report_artifact), toJSON(inputs.auto)) || '' }}"
 )
 
-#: Each caller's whole `waves` `with:`. The apply run passes its pull request and its lock
+#: `apply-run.yml`'s whole `waves` `with:`. The apply run passes its pull request and its lock
 #: handoff, and no snapshot: every lane's first stage takes its own.
 EXPECTED_WAVES_WITH = {
-    "apply-run.yml": {
-        **_STAGES,
-        **_PASS_THROUGH,
-        "pr_number": "${{ inputs.pr_number }}",
-        "auto": "${{ inputs.auto }}",
-        "provenance_run": "${{ needs.detect.outputs.provenance_run }}",
-        "base_sha": "${{ needs.detect.outputs.base_sha }}",
-        "lock": _LOCK_HANDOFF,
-        "reply": _REPLY,
-    },
+    **_STAGES,
+    **_PASS_THROUGH,
+    "pr_number": "${{ inputs.pr_number }}",
+    "auto": "${{ inputs.auto }}",
+    "provenance_run": "${{ needs.detect.outputs.provenance_run }}",
+    "base_sha": "${{ needs.detect.outputs.base_sha }}",
+    "lock": _LOCK_HANDOFF,
+    "reply": _REPLY,
 }
 
 _CALL_PASS_THROUGH = {
@@ -253,25 +251,9 @@ def test_the_stage_workflows_publish_only_these_outputs():
     assert found == EXPECTED_OUTPUTS
 
 
-def test_no_stage_call_passes_a_cap():
-    """Mutations: pass `deploy` in `apply-run.yml`'s `waves` call; pass
-    `by_wave: ${{ needs.lock.outputs.by_wave }}` in `apply-run.yml`'s; pass
-    `by_wave: ${{ matrix.level == 0 && inputs.by_wave || '' }}` in `lane.yml`'s; pass `lock` to
-    every stage in `lane.yml`'s."""
-    found = {
-        workflow: job["with"]
-        for workflow in ("apply-run.yml",)
-        for job in workflow_jobs(workflow).values()
-        if job.get("uses") == "./.github/workflows/waves.yml"
-    }
-    assert found == EXPECTED_WAVES_WITH
-    assert workflow_jobs("waves.yml")["lane"]["with"] == EXPECTED_LANE_WITH
-    assert workflow_jobs("lane.yml")["stage"]["with"] == EXPECTED_STAGE_WITH
-
-
 #: Every job in every engine workflow calling a stage workflow: its callee and its whole `with:`.
 EXPECTED_STAGE_CALLERS = {
-    ("apply-run.yml", "waves"): ("waves.yml", EXPECTED_WAVES_WITH["apply-run.yml"]),
+    ("apply-run.yml", "waves"): ("waves.yml", EXPECTED_WAVES_WITH),
     ("waves.yml", "lane"): ("lane.yml", EXPECTED_LANE_WITH),
     ("lane.yml", "stage"): ("stage.yml", EXPECTED_STAGE_WITH),
 }
@@ -279,7 +261,10 @@ EXPECTED_STAGE_CALLERS = {
 
 def test_every_stage_workflow_call_passes_these_inputs():
     """Found by scanning every workflow, so a new caller of `waves`, `lane` or `stage` is red
-    until it is listed. Mutation: pass `deploy` in `lane.yml`'s `stage` call."""
+    until it is listed. Mutations: pass `deploy` in `lane.yml`'s `stage` call; pass `deploy` in
+    `apply-run.yml`'s `waves` call; pass `by_wave: ${{ needs.lock.outputs.by_wave }}` in it; pass
+    `by_wave: ${{ matrix.level == 0 && inputs.by_wave || '' }}` in `lane.yml`'s `stage` call;
+    pass `lock` to every stage in it."""
     callees = {f"./.github/workflows/{w}": w for w in ("waves.yml", "lane.yml", "stage.yml")}
     found = {
         (path.name, job_id): (callees[job["uses"]], job.get("with"))
