@@ -1467,14 +1467,12 @@ def _fork_trigger_warnings(ctx):
                     "the base ref with this repository's secrets, and on a pull request "
                     "into the default branch that is the ref `shipmate-engine`'s branch "
                     "policy trusts, so a fork can reach them. shipmate's own `shipmate.yml` "
-                    "uses this trigger safely because the jobs holding the App key (the "
-                    "`summary` job inside the engine's reusable plan workflow and the "
-                    "`release` job inside its release workflow) run "
-                    "no *consumer* repository content. If this workflow checks out or acts "
-                    "on the pull request's own code in a job binding a CREDENTIALED "
-                    "environment (one holding the App key or cloud credentials), it "
-                    "does not have that property. Remove the trigger or split those "
-                    "two things apart (see docs/hardening.md)."
+                    "uses this trigger safely because the engine jobs that bind "
+                    "`shipmate-engine` run no *consumer* repository content. If this "
+                    "workflow checks out or acts on the pull request's own code in a job "
+                    "binding a CREDENTIALED environment (one holding the App key or cloud "
+                    "credentials), it does not have that property. Remove the trigger or "
+                    "split those two things apart (see docs/hardening.md)."
                 ),
             )
         ]

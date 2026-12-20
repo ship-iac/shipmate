@@ -3686,9 +3686,8 @@ _FORK_SILENT = [
         },
         id="quoted_event_name_comparison_is_silent",
     ),
-    # `shipmate.yml` declaring `pull_request_target` IS the shape the engine ships: the jobs
-    # holding the App key are the engine plan workflow's `summary` and the release workflow's
-    # `release`, which check out no consumer content. Warning about it trains readers to
+    # `shipmate.yml` declaring `pull_request_target` is the shape the engine ships: no job that
+    # binds `shipmate-engine` checks out consumer content. Warning about it trains readers to
     # ignore the dangerous labeler workflow.
     pytest.param(
         {"shipmate.yml": "on:\n  pull_request_target:\n    types: [opened]\n"},
