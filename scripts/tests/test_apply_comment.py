@@ -809,8 +809,9 @@ def test_the_unrecorded_note_is_capped_and_summarizes_the_rest():
 
 
 def test_the_lock_note_names_the_cell_the_lock_and_the_release_command_whole():
-    """Mutation: drop `, then re-apply` from the note -- red.
-    Mutation: name the cell `**<stack> / <env>**` in `_lock_cell` -- red."""
+    """Mutations: drop `, then re-apply` from the note; name the cell `**<stack> / <env>**` in
+    `_lock_cell`; drop the lock id; drop the held-since time; always write the `<env>` command;
+    add `(run #1)` after each cell -- each red."""
     rows = [_row(status="failed", apply_text=_fixture_text("lock_error_s3.txt"))]
     assert ac._lock_note(rows, "dev-eu") == (
         "state lock held: **stacks/app (dev-eu)** "
@@ -827,7 +828,8 @@ def test_the_notes_read_lock_then_unrecorded_then_not_attempted():
     """A held lock is why the run failed; a stranded applied cell needs a re-plan, a
     not-attempted one only a retry. The more urgent statement reads first.
 
-    Mutation: swap the lock and unrecorded notes in `build_comment` -- red."""
+    Mutations: swap the lock and unrecorded notes in `build_comment`; write the bare command as
+    `shipmate unlock` -- each red."""
     rows = [
         _row(status="failed", apply_text=_fixture_text("lock_error_s3.txt")),
         _row(environment="prod", stack="db", status="unrecorded"),
@@ -1511,6 +1513,7 @@ def _check_maps(tmp_path, *checks):
 
 
 def test_load_check_maps_splits_present_and_done(tmp_path):
+    """Mutation: `load_check_maps` reads only the file's first line -- red."""
     present, done, _ = _check_maps(
         tmp_path,
         _check("shipmate / apply / dev-eu / stacks/app", run_id=1),
@@ -1736,6 +1739,7 @@ def test_unrecorded_note_escapes_evil_stack_and_env_names():
 
 
 def test_unrecorded_note_names_every_cell_when_under_the_cap():
+    """Mutation: `_shipmate.named` lists one item short of the cap -- red."""
     rows = [_row(status="unrecorded", stack=f"s{i}") for i in range(ac._NAMED)]
     note = ac._unrecorded_note(rows)
     assert "more" not in note
