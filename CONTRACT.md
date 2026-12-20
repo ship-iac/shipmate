@@ -403,9 +403,8 @@ Accepted limits:
   rules, and a cell refuses to apply when its pre-apply read sees the pull
   request not open (a merge landing after that read is not seen). The
   post-merge run refuses a check still in progress under the in-progress rules
-  above. Once the run ends, a cell it left pending keeps its lock while its
-  apply check is pending, and another pull request's
-  `shipmate unlock <env> --evict` (§Cell locks) releases it.
+  above. The cell locks such a run leaves are released as §Cell locks,
+  Lifecycle, states for the merge and the post-merge run.
 - A held check holds only its own head: an apply of a later head of the pull
   request (after a push) and another pull request's apply do not read it, and
   apply the cell over the state from before the unsaved apply.
