@@ -4476,7 +4476,7 @@ eviction refuses while a known holder's run that may still apply is live
 (§Comment-ops); with only an unknown holder the paragraph starts ``Comment
 `shipmate unlock <env> --evict` to ...``. It names the holders of the
 environment's changed locked cells, known ones ascending, then `an unknown
-holder`, joined by `, ` with `` and `` before the last; one holder reads ``…
+holder`, joined by `, ` with ``  and  `` before the last; one holder reads ``…
 to release the locks #<a> holds; applying this pull request after that may
 overwrite what #<a> applied to <env>.`` A lock does not prove its holder
 applied anything, so the line says only "may". An environment where any such
