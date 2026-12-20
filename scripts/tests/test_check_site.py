@@ -253,17 +253,45 @@ def test_code_spans_read_as_commonmark(text, spans):
         ("https://example.com/x", None),
         ("mailto:a@b.c", None),
         ("#x", ("docs/a.html", "x")),
+        ("b.html#first%2Dheading", ("docs/b.html", "first%2Dheading")),
         ("b.html#y", ("docs/b.html", "y")),
         ("../index.html", ("index.html", "")),
         ("/shipmate/docs/", ("docs/index.html", "")),
         ("/shipmate/CONTRACT.html#z", ("CONTRACT.html", "z")),
         ("/favicon.ico", "/favicon.ico is outside /shipmate/"),
         ("../../x.html", "../../x.html is outside the site"),
+        ("/shipmate//etc/hosts", "/shipmate//etc/hosts is outside the site"),
+        ("/shipmate/..", "/shipmate/.. is outside the site"),
+        ("a\\..\\..\\x.html", "a\\..\\..\\x.html is outside the site"),
+        ("..\\../../index.html", "..\\../../index.html is outside the site"),
+        ("..%5CGemfile", "..%5CGemfile is outside the site"),
     ],
 )
 def test_link_targets(link, target):
-    """Mutation: resolve a relative link from the site root, or drop the base URL check -> red."""
+    """Mutation: resolve a relative link from the site root, drop the base URL check, accept an
+    absolute path left after the base URL, a bare `..` or a backslash -> red."""
     assert cs._target("docs/a.html", link) == target
+
+
+def test_an_encoded_fragment_names_its_heading(tmp_path):
+    """Mutation: compare the fragment as written only, in `_link_failures` -> red."""
+    root = _copy(tmp_path)
+    _edit(root / "_site/docs/guide.html", 'href="#guide"', 'href="#second%2Dheading"')
+    assert _check(root) == []
+
+
+@pytest.mark.parametrize(
+    ("fragment", "ids", "found"),
+    [
+        ("first-heading", {"first-heading"}, True),
+        ("first%2Dheading", {"first-heading"}, True),
+        ("a%2Db", {"a%2Db"}, True),
+        ("first-heading", {"other"}, False),
+    ],
+)
+def test_a_fragment_matches_as_written_or_decoded(fragment, ids, found):
+    """Mutation: match only the decoded fragment, or only the written one -> red."""
+    assert cs.fragment_found(fragment, ids) is found
 
 
 @pytest.mark.parametrize(
