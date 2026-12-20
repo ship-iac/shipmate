@@ -3871,20 +3871,10 @@ back to `queued`, titled with the outcome; the plan summary is unchanged
 - `Not applied (<conclusion>)`: the job ended with another conclusion, such as
   `timed_out` or a rejected environment approval. Comment `shipmate apply`.
 
-A successful apply of the cell completes the check `success` and restores its
-plan title; a check whose record holds no title, or that has no summary, keeps
-its current title after the success. An apply run that ends before a stage's
-`entry` job started, or whose `entry` recorded a refusal, leaves that stage's
-checks with the status and title they had. An `entry` that loses its runner at
-any step is the exception: the stage's `complete` writes `Not run` as the
-fallback for each cell with no other evidence (an earlier `success` or a hold
-takes precedence), on a first attempt. A re-run writes only `success` and held
-entries, so a check an earlier attempt released stays `in_progress`. A `complete` whose snapshot refuses writes
-nothing, so the checks stay as they were. For a check left `in_progress` this way,
-follow
+CONTRACT.md §Apply check lifecycle states what each stage outcome writes; for a
+check left `in_progress`, follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
-Whether a later `auto` run holds a `Not run` cell is decided by CONTRACT.md
-§`apply_mode: auto`, Attempted cells. A check that stays `in_progress` and is
+A check that stays `in_progress` and is
 titled `State not saved` is a deliberate hold, not a dead run: follow
 [`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
 first. Any other check that stays `in_progress` after its run ended was left by
