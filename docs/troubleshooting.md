@@ -3207,7 +3207,8 @@ re-plan``. A wave cell refuses with the same text after ``apply aborted for
 `<env>` / `<stack>`: ``. Nothing applied.
 
 The cell's apply check records no base branch in the form this engine writes,
-so no apply can tell which base its plan was made against. Push a commit to re-plan, review the plan, then apply again.
+so no apply can tell which base its plan was made against. Push a commit to
+re-plan, review the plan, then apply again.
 
 ``apply refused: no base branch was read for the pull request, so no plan
 record can be checked against it`` refuses the run before any cell is read.

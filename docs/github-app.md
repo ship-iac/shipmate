@@ -423,8 +423,9 @@ actual work here:
   head or base branch, which a fork's run never reaches because `detect` refuses a
   fork's head, `outcome`, which carries `summary`'s fork clause, and
   `retarget`, which runs only on a first-attempt `edited` event that changed
-  the base of a non-draft pull request from this repository, check out nothing, and a consumer
-  cannot add a checkout: they call the workflow, they do not own its steps.
+  the base of a non-draft pull request from this repository, check out
+  nothing, and a consumer cannot add a checkout: they call the workflow, they
+  do not own its steps.
   Reaching the key from a pull-request-side trigger is safe only in that shape —
   see `docs/hardening.md` §Contributors without push access.
 - **The plan-text digest is authored in that job, and does not widen the

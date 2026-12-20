@@ -1132,7 +1132,8 @@ pull request author can edit. A fork's plan is refused before any stack is
 enumerated and before any `tofu` process starts.
 
 **Two things keep a fork out of a plan cell, in this order.** First,
-`detect`'s two refusals above plus `plan`'s `needs: detect`. Second, and independently, `actions/checkout` itself refuses to check out a
+`detect`'s two refusals above plus `plan`'s `needs: detect`. Second, and
+independently, `actions/checkout` itself refuses to check out a
 fork's head under `pull_request_target` — measured on a current release
 (2026-08-23), against a workflow naming the pull request's head SHA on its
 checkout `ref:`, which is what engine `plan.yml` does (it reads that SHA from
