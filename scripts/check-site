@@ -224,6 +224,9 @@ def _target(page, link):
     parts = urllib.parse.urlsplit(link)
     if parts.scheme or parts.netloc:
         return None
+    # A browser reads a backslash as a slash; normpath would drop the segment that holds it.
+    if "\\" in parts.path:
+        return f"{link} is outside the site"
     path, fragment = urllib.parse.unquote(parts.path), parts.fragment
     if not path:
         return page, fragment
@@ -236,8 +239,7 @@ def _target(page, link):
     if not path or path.endswith("/"):
         path += "index.html"
     path = posixpath.normpath(path)
-    # A browser reads a backslash as a slash.
-    if path == ".." or path.startswith(("../", "/")) or "\\" in path:
+    if path == ".." or path.startswith(("../", "/")):
         return f"{link} is outside the site"
     return path, fragment
 

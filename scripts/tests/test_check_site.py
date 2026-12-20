@@ -263,12 +263,20 @@ def test_code_spans_read_as_commonmark(text, spans):
         ("/shipmate//etc/hosts", "/shipmate//etc/hosts is outside the site"),
         ("/shipmate/..", "/shipmate/.. is outside the site"),
         ("a\\..\\..\\x.html", "a\\..\\..\\x.html is outside the site"),
+        ("..\\../../index.html", "..\\../../index.html is outside the site"),
     ],
 )
 def test_link_targets(link, target):
     """Mutation: resolve a relative link from the site root, drop the base URL check, accept an
     absolute path left after the base URL, a bare `..` or a backslash -> red."""
     assert cs._target("docs/a.html", link) == target
+
+
+def test_an_encoded_fragment_names_its_heading(tmp_path):
+    """Mutation: compare the fragment as written only, in `_link_failures` -> red."""
+    root = _copy(tmp_path)
+    _edit(root / "_site/docs/guide.html", 'href="#guide"', 'href="#second%2Dheading"')
+    assert _check(root) == []
 
 
 @pytest.mark.parametrize(
