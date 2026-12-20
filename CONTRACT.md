@@ -4354,22 +4354,22 @@ the plan body or the run that writes nothing. A draft autoplan and a run whose
 plan job was cancelled write no comment, and read the head once more before
 they end: a moved head writes no apply check or gate, with the notice `pull
 request #<n> has moved past <sha>; this run writes no comment, apply check or
-gate on it`, or, when the run already wrote its publish hold, "...; this run
-writes no comment or apply check on it, and its publish hold stays there"
+gate on it`, or, when the run already wrote its publish hold, `...; this run
+writes no comment or apply check on it, and its publish hold stays there`
 (that hold sits on a head the merge no longer gates on). A pull request that is
 no longer open, closed or merged, gets nothing written either (`closed`), with
 the notice `pull request #<n> is no longer open; this run writes no comment,
 apply check or gate on it`, or, when the run already wrote its publish hold,
-"...; this run writes no comment or apply check on it, and its publish hold
-stays there". Every comment write
+`...; this run writes no comment or apply check on it, and its publish hold
+stays there`. Every comment write
 also compares the pull request's base branch with the one this run planned
 against: on another base branch the run writes nothing
 (`retargeted`), with the notice `pull request #<n> now targets <base>,
 not <planned base>; this run writes no comment, apply check or gate on it`, or,
-when the run already wrote its publish hold, "...; this run writes no comment or
+when the run already wrote its publish hold, `...; this run writes no comment or
 apply check on it, and its publish hold stays there until the next plan run
 replaces it; if the base change's own run does not re-plan the pull request,
-comment shipmate plan". The base change's own `edited` run replaces that hold
+comment shipmate plan`. The base change's own `edited` run replaces that hold
 when it re-plans the pull request. When a base change arrives with no `edited`
 run, the hold stays until a push or `shipmate plan` re-plans the pull request; a
 failed read warns (`could not read the head of pull request #<n> (<why>); this
@@ -4941,8 +4941,8 @@ if that run has ended, re-plan (comment shipmate plan or push)`, so a job that
 dies with only some checks published leaves a hold that `gate-refresh` will not
 green. The publish hold is told from a final `pending` gate by its state and
 its whole description, naming the run its link points to. The job writes a
-`failure` hold instead, reading "re-plan this pull request (comment shipmate
-plan or push): its plan run ended before writing a final gate", when it cannot
+`failure` hold instead, reading `re-plan this pull request (comment shipmate
+plan or push): its plan run ended before writing a final gate`, when it cannot
 read the head's gate statuses or the shipmate App's bot user their creators are
 compared with, list the head's apply checks or build the ones to publish,
 whether or not it downloaded a cell summary: a failed download leaves none over
@@ -4960,8 +4960,8 @@ turns this run's publish hold `failure`, whichever attempt of the run wrote it
 check to publish, a behind cell's included, or listed a behind cell under a
 `detect` that did not succeed; a behind report the reader rejects lists none,
 so a failed `detect` with no accepted behind cell writes no hold), reading
-"re-plan this pull request (comment shipmate plan or push): its plan job was
-cancelled before it published". A `summary` job that fails after the publish
+`re-plan this pull request (comment shipmate plan or push): its plan job was
+cancelled before it published`. A `summary` job that fails after the publish
 hold leaves it to `gate-hold`, which turns it `failure` (§Post-plan topology).
 Each turns only this run's publish hold, and only while it is the newest gate.
 

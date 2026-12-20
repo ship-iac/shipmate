@@ -2023,8 +2023,8 @@ Only a detect job reads `VERSIONS` and the table: it calls `setup` with
 that output as `versions` and installs it. The step refuses its inputs before
 any download with one of these:
 
-- "setup was given both resolve: "true" and versions; …"
-- "setup was given neither resolve: "true" nor versions. …": a cell's detect
+- `setup was given both resolve: "true" and versions; …`
+- `setup was given neither resolve: "true" nor versions. …`: a cell's detect
   job wrote no `tools` output.
 - `setup's versions input is <value>; it must be the detect job's tools output, a JSON object of terramate and tofu to X.Y.Z versions.`
 
@@ -2092,7 +2092,7 @@ its environments, `needs` and identities, is not checked before merge: plan
 A failure inside one tool's turn of `Verify changed tools` carries the head
 prefix and that tool's label, such as `OpenTofu <version>: gpg is not installed
 on the runner.`, and the row above applies. A command that fails before the turn
-has read its version gives "OpenTofu: " or "Terramate: " with no version, then
+has read its version gives `OpenTofu: ` or `Terramate: ` with no version, then
 `a command exited <rc> under "<title>"; the step log names it.`.
 
 These carry no head prefix and are engine wiring or runner faults:
@@ -2120,7 +2120,7 @@ The step also writes the annotation as `setup`'s `refusal` output.
 
 | Annotation ends with | Cause and remedy |
 |---|---|
-| `<tool> is not installed on the runner.`, "curl exited 2 on an option it does not know; …" or `a command exited <rc> under "<title>"; the step log names it.` | As in §`Terramate checksum verification failed` or `OpenTofu checksum verification failed`. |
+| `<tool> is not installed on the runner.`, `curl exited 2 on an option it does not know; …` or `a command exited <rc> under "<title>"; the step log names it.` | As in §`Terramate checksum verification failed` or `OpenTofu checksum verification failed`. |
 | `the signed <sums> yields no sha256 for <asset>; shipmate installs on Linux x86_64 and arm64.` | The runner's OS or architecture has no digest in the signed file, so nothing was downloaded. Run the job on a Linux `x86_64` or `arm64` runner. |
 | `<url> answered HTTP 404 from <answering-url> (curl exit <rc>); check the signed <sums> and the runner's OS and architecture.` | No release asset exists for that version, OS and architecture. A re-run cannot help. |
 | `<url> answered HTTP <code> from <answering-url> (curl exit <rc>); re-run the failed job.` | The download failed. `<code>` is the failed download's own status; `000` means no response arrived. Re-run the failed job. |
@@ -2312,9 +2312,9 @@ nothing changed: nothing applies after a merge, so a green gate over cells
 nobody accounted for merges reviewed stacks that then never apply. The summary job also holds the gate `pending` while it publishes
 the apply checks, reading `Plan run <id> holds this while it publishes; if that
 run has ended, re-plan (comment shipmate plan or push)`. When the run ends
-before its final gate write, that hold turns `failure`: "its plan job was
-cancelled before it published" for a cancelled plan job, and "its plan summary
-failed before it published" from `gate-hold` for a failed summary job. It
+before its final gate write, that hold turns `failure`: `its plan job was
+cancelled before it published` for a cancelled plan job, and `its plan summary
+failed before it published` from `gate-hold` for a failed summary job. It
 stays `pending` when the plan run was cancelled, when the pull request moved
 past the head at the plan comment step, or when the write that ends it fails;
 no apply greens it. A plan
@@ -2335,19 +2335,19 @@ shipmate App's bot user their creators are compared with (§`could not read the
 shipmate App's bot user <slug>[bot]: <cause>`) or the apply checks, or cannot
 build the checks to publish (a cell summary missing a key),
 whether or not it downloaded a cell summary: a failed download leaves none over
-planned cells. That hold reads "re-plan this pull request (comment shipmate plan
-or push): its plan run ended before writing a final gate". Its apply-check
+planned cells. That hold reads `re-plan this pull request (comment shipmate plan
+or push): its plan run ended before writing a final gate`. Its apply-check
 publish and its final write each refuse, writing nothing and keeping the gate
 as it stands, when a newer plan run of the same head holds the gate by then. A plan run whose `summary` job ended
 `cancelled` and the run was not cancelled, for example at a full gate-writer
 queue for the head (`CONTRACT.md` §Comment-ops, "The aggregate gate"), holds
-the gate from its `gate-hold` job, reading "its plan summary was cancelled
-before it published". That hold can land after another run's summary greened the head,
+the gate from its `gate-hold` job, reading `its plan summary was cancelled
+before it published`. That hold can land after another run's summary greened the head,
 closing a gate over work already applied. Every one of these holds clears the
 same way: comment `shipmate plan` or push.
 A run held for its `detect`, its plan job or its cell count also publishes no apply check.
 Checks an earlier plan run of the same head published stay; on a head with none,
-a `shipmate apply` replies "no reviewed plan for the current PR head".
+a `shipmate apply` replies `no reviewed plan for the current PR head`.
 
 A re-run of a plan run ("Re-run failed jobs" or a full re-run) re-enters the
 `plan-<pr>` concurrency group and waits for the run in flight. Only a

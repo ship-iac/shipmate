@@ -1,13 +1,14 @@
-"""Every published doc shows its placeholders on GitHub and on GitHub Pages.
+"""The engine's docs show their placeholders on GitHub and on GitHub Pages.
 
 Threat model: accidental regression -- a docs edit writes a bare `<name>`, which GitHub's
 renderer drops as an HTML tag, or wraps a line so it starts with `<` and a letter, which
 Pages' kramdown reads as HTML even inside a code span.
 
-Selector: `README.md`, `CONTRACT.md` and every `docs/*.md`, parsed by markdown-it-py's
-CommonMark preset with tables. Claim A: no `html_block` token and no `html_inline` child token.
-Claim B: no line outside a `fence` or `code_block` token's line range starts with optional
-blanks, `<` and a letter.
+Selector: `README.md`, `CONTRACT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`
+and every `docs/*.md`, parsed by markdown-it-py's CommonMark preset with tables. `CHANGELOG.md`
+is history and is skipped. Claim A: no `html_block` token and no `html_inline` child token.
+Claim B: no line outside a `fence` or `code_block` token's line range starts, after blanks and
+any blockquote or list markers, with `<` and a letter, unless it opens an autolink.
 """
 
 import re
@@ -19,13 +20,16 @@ from markdown_it import MarkdownIt
 _MD = MarkdownIt("commonmark").enable("table")
 _HTML = {"html_block", "html_inline"}
 _CODE = {"fence", "code_block"}
-_TAG_LINE = re.compile(r"[ \t]*<[A-Za-z]")
+_TAG_LINE = re.compile(
+    r"(?:[ \t]*(?:>|[-*+]|\d+[.)]))*[ \t]*<(?![A-Za-z][A-Za-z0-9+.-]{1,31}:)[A-Za-z]"
+)
 _FIX_A = "write a placeholder in a code span; GitHub's renderer drops a bare `<name>`"
 _FIX_B = "move the line break before another word; kramdown reads a line starting `<name>` as HTML"
 
 
 def _docs():
-    paths = [ENGINE / "README.md", ENGINE / "CONTRACT.md", *(ENGINE / "docs").glob("*.md")]
+    roots = ["README.md", "CONTRACT.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md"]
+    paths = [*(ENGINE / name for name in roots), *(ENGINE / "docs").glob("*.md")]
     return sorted(path.relative_to(ENGINE).as_posix() for path in paths)
 
 
@@ -105,6 +109,19 @@ def test_code_span_wrapped_before_a_placeholder():
 def test_code_span_wrapped_before_a_word():
     """Mutation: match `<` + letter anywhere in a line, not only at its start; this reddens."""
     text = "Comment\n`shipmate apply <env>` on the pull request.\n"
+    assert html_sites(text) == []
+    assert tag_lines(text) == []
+
+
+def test_line_starting_with_a_placeholder_after_container_markers():
+    """Mutation: drop the blockquote and list-marker prefix from claim B's pattern; this reddens."""
+    assert tag_lines("> <env> is the target.\n") == [(1, "> <env> is the target.")]
+    assert tag_lines("2. <env> is the target.\n") == [(1, "2. <env> is the target.")]
+
+
+def test_line_starting_with_an_autolink():
+    """Mutation: drop claim B's autolink exclusion; this reddens."""
+    text = "<https://example.com/docs> is the page.\n"
     assert html_sites(text) == []
     assert tag_lines(text) == []
 

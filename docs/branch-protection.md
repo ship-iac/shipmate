@@ -43,9 +43,9 @@ apply's refresh, and `plan.yml`'s `retarget` and `gate-hold`), and resolves to:
 
 | State | gate | Merge |
 |-------|-----------|-------|
-| `detect` failed with an `::error::` line (a refusal, a fmt or codegen failure, or a failed tool or API call) | `failure` — "detect failed: <the first error of the `::error::` message, its lines joined by spaces>", cut to 140 characters | blocked |
+| `detect` failed with an `::error::` line (a refusal, a fmt or codegen failure, or a failed tool or API call) | `failure` — "``detect failed: <the first error of the `::error::` message, its lines joined by spaces>``", cut to 140 characters | blocked |
 | `detect` failed without an `::error::` line (a crash with none) | `failure` — "change detection did not succeed" | blocked |
-| A plan cell failed | `failure` — "`shipmate / plan / <env> / <stack> has no plan summary; fix its plan or re-plan`", "`shipmate / plan / <env> / <stack> and <N> more have no plan summary; fix their plans or re-plan`", or, when no cell without a summary is known or the named text passes 140 characters, "plan incomplete (plan job: failure); fix the failing plan checks before merging" | blocked |
+| A plan cell failed | `failure` — "`shipmate / plan / <env> / <stack> has no plan summary; fix its plan or re-plan`", "`shipmate / plan / <env> / <stack> and <N> more have no plan summary; fix their plans or re-plan`", or, when no cell without a summary is known or the named text passes 140 characters, "`plan incomplete (plan job: failure); fix the failing plan checks before merging`" | blocked |
 | The plan summary could not read the head's gate statuses or apply checks, or build the checks to publish | `failure` — "re-plan this pull request (comment shipmate plan or push): its plan run ended before writing a final gate" | blocked |
 | A plan run is publishing its apply checks | `pending` — "`Plan run <id> holds this while it publishes; if that run has ended, re-plan (comment shipmate plan or push)`", written when it downloaded a cell summary or has an apply check to publish, a behind cell's included, or lists a behind cell the reader accepts after a `detect` that did not succeed | blocked; no apply greens it |
 | The pull request's base branch changed (`plan.yml`'s `retarget`, before anything plans), unless a newer plan run holds the gate | `pending` — the publish hold above, naming the base-change run | blocked; no apply greens it |
@@ -59,7 +59,7 @@ apply's refresh, and `plan.yml`'s `retarget` and `gate-hold`), and resolves to:
 | The plan summary reported no cell count or pending flag (a defensive hold: the gate step runs only after the step that writes them succeeded) | `failure` — "the cell summaries were not counted, so this run's evidence is unknown; re-plan before merging" | blocked |
 | A changed cell's stack was changed by the base since the branch left it, or the merge of the base conflicts | `pending` — "`<n> cell(s) behind <base>; update the branch from <base>`" | blocked |
 | Plans succeeded, applies still pending | `pending` | blocked |
-| Nothing for this run to apply, but an earlier plan's apply check is still open on the head | `pending` — "`an earlier plan's <n> apply check(s) are still open on this head; push a commit to re-plan`", or "could not read this head's apply checks; push a commit to re-plan" | blocked |
+| Nothing for this run to apply, but an earlier plan's apply check is still open on the head | `pending` — "`an earlier plan's <n> apply check(s) are still open on this head; push a commit to re-plan`", or "`could not read this head's apply checks; push a commit to re-plan`" | blocked |
 | Nothing left to apply | `success` | allowed |
 
 `shipmate / gate` is a commit status, not a check-run (it is commit-scoped,
