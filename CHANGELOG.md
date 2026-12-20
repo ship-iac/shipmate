@@ -14,17 +14,15 @@ Re-pin with `python <engine>/scripts/repin <consumer> v0.66.0`. The fence does n
 
 ### Changed — BREAKING
 
-Update any log filter or alert that matches a text below.
-
-- **The bare and auto apply notice is titled `apply-detect`, as the targeted one is.** It was `apply-all-detect`. The apply result comment's held line names the notice the same way: `The run log's apply-detect notice names the decision seen.`
-- **Only the `draft` job re-reads a draft payload's flag.** `facts` and `detect` keep the payload's `draft=true`, and the warning `could not re-read whether pull request #<n> is still a draft ...; this step keeps the payload's draft=true` is gone; read the `draft` job's log for the re-read value. A plan run on a draft payload makes one API call fewer, two when the `draft` job reads the pull request ready.
-- **`shipmate doctor`'s fork-trigger warning gives its reasons without naming jobs:** `detect` refuses a fork's head before any checkout, and the engine jobs that bind `shipmate-engine` run no consumer repository content. It named the plan `summary` and the `release` jobs.
+- **The bare and auto apply notice is titled `apply-detect`, as the targeted one is.** It was `apply-all-detect`. Rename the title in any log filter that selects it. The apply result comment's held line names the notice the same way: `The run log's apply-detect notice names the decision seen.`
 
 ### Changed
 
-- **The refusal for a run whose jobs are not named under the `shipmate` entry job names one cause:** `shipmate.yml` is not the published file, through another caller job or a job beside it. Its remedy: move any other job to its own workflow file, take the published file with `scripts/repin <consumer> <tag> --write-fence`, land it on the pull request's base branch, then push a commit to the pull request. It no longer names a run that predates the entry point.
+- **Only the `draft` job re-reads a draft payload's flag.** `facts` and `detect` keep the payload's `draft=true`, and the warning `could not re-read whether pull request #<n> is still a draft ...; this step keeps the payload's draft=true` is gone; the `draft` job's log holds the re-read value. A plan run on a draft payload makes one API call fewer, two when the `draft` job reads the pull request ready.
+- **The refusal for a run whose jobs are not named under the `shipmate` entry job names one cause:** `shipmate.yml` is not the published file, through another caller job or a job beside it. Its remedy: move any other job to its own workflow file, take the published file with `scripts/repin <consumer> <tag> --write-fence`, land it on the pull request's base branch, then push a commit to the pull request. It no longer names a run that predates the entry point. Its `docs/troubleshooting.md` heading and anchor follow the new text.
 - **`cell-lock verify` refuses a malformed pull request number before a malformed environment.**
 - **Texts about untagged stacks say "plans or applies" and "planned or applied",** not "deploys" and "deployed": the untagged-stack warnings and the plan comment's line for stack and environment pairs that lost their `env/*` tag.
+- **`shipmate doctor`'s fork-trigger warning no longer names the `summary` and `release` jobs.** Its reasons: `detect` refuses a fork's head before any checkout, and the engine jobs that bind `shipmate-engine` run no consumer repository content.
 - **`shipmate doctor`'s variable-reference notice names `defer-auto`** among the jobs where a `shipmate-engine` Environment variable of the same name wins over the repository variable.
 - **`CONTRACT.md` holds only what a consumer can observe and rely on:** names, inputs, comment texts, refusals and remedies, permissions and limits. Engine mechanism moved to docstrings and tests, and the docs lost text that repeated another page or described removed behaviour.
 
