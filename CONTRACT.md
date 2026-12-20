@@ -5404,7 +5404,7 @@ observed commit, written from that read immediately before upload, as
 `planned-head.txt` inside `plan.<env>.<slug>`. `apply-cell` compares it against
 its own `git rev-parse HEAD` before the decrypt, the state restore and the
 apply. A `planned-head.txt` that disagrees with the checkout is refused, and so
-is an absent one. The remedy is a re-plan. This is additive to the plan-run
+is an artifact without one. The remedy is a re-plan. This is additive to the plan-run
 binding the apply path already carries: each cell's plan run is read from an
 App-authored apply check on that same head, so no plan run from another head can
 be named. That binding bounds which plan run may be applied; this one binds each
@@ -5662,7 +5662,7 @@ environment's key refuses. Each decrypt verifies the tag before it decrypts, so
 a wrong key or a damaged byte refuses: a plan artifact at
 `Decrypt reviewed plan artifact`, before any apply step, and a cached state
 entry at the state restore (§State backend). `apply-cell` decrypts the plan
-after download on every apply form. The same cipher and key encrypt a local
+after download on every apply form. The same format and key encrypt a local
 backend's cached state (§State backend). Consumers set `SHIPMATE_ENCRYPTION_KEY`
 as a repository or organization secret and forward it by name in the `secrets:`
 block of their `shipmate.yml`'s `shipmate` job and of each drift file's `drift`
@@ -5701,7 +5701,8 @@ produced, which is any branch; `docs/hardening.md` #7–9 says to treat it so.
 - **Fail-safe on mismatch.** An artifact that is not a whole shipmate-crypt-v1
   file whose tag verifies fails authentication and refuses naming the causes
   (another encryption key, a rotated one or different values on `<env>-plan` and
-  `<env>-apply`, or a corrupt, truncated or altered artifact)
+  `<env>-apply`, a corrupt, truncated or altered artifact, or a state entry
+  copied under another stack's or environment's key)
   and points to `docs/troubleshooting.md` for each remedy; the engine cannot
   tell them apart. An openssl or disk failure on the runner refuses and tells
   you to re-run the job or fix the runner. An artifact that cannot be read

@@ -294,7 +294,8 @@ gh api -X POST repos/<owner>/<repo>/rulesets --input - <<'JSON'
       ] } }
   ],
   "bypass_actors": [
-    { "actor_id": <TEAM_ID>, "actor_type": "Team", "bypass_mode": "always" }
+    { "actor_id": <TEAM_ID>, "actor_type": "Team", "bypass_mode": "always" },
+    { "actor_id": <DEPENDABOT_APP_ID>, "actor_type": "Integration", "bypass_mode": "always" }
   ]
 }
 JSON
@@ -307,12 +308,14 @@ Notes before you adopt it:
   whole load.
 - Add the workflow owners as bypass actors, or nobody can change a workflow —
   including pin bumps. A team is `"actor_type": "Team"` with the team id.
-- **Re-pin through the workflow owners, not Dependabot.** Dependabot can open a
-  pull request that bumps one `uses:` line alone, and `docs/releasing.md` says
-  never to merge one: a re-pin is one commit across every engine ref, made with
-  `python <engine>/scripts/repin <consumer> vX.Y.Z`
-  (`docs/releasing.md` § Re-pin a consumer). The workflow owners' bypass above
-  covers that commit.
+- **Dependabot takes a different bypass shape.** It proposes shipmate pin bumps
+  as commits touching `.github/workflows/`, and it is a GitHub App, so its bypass
+  entry is `"actor_type": "Integration"` with Dependabot's app id — not the
+  `Team` shape above. Adding it from the ruleset UI's bypass-list picker fills in
+  the right id for you. Either add it (its pushes are generated from
+  `dependabot.yml`, not from arbitrary branch content) or accept that pin bumps
+  become manual (`<engine>/scripts/repin`, `docs/releasing.md` § Re-pin a
+  consumer).
 - Add any other path your workflows execute: a `run: ./scripts/...` helper, a
   `Makefile`, a `dependabot.yml` that could be repointed. Anything a job runs.
 - The rule restricts *paths*, not content: it does not stop malicious IaC code,
