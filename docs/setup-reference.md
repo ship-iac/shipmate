@@ -442,13 +442,6 @@ because the job requests it whether or not the step fires.
 
 ## The encryption key
 
-**The state path is read from `tofu init`, not configured.** A local backend's
-state is cached at the path `tofu init` records for each stack, encrypted with
-`SHIPMATE_ENCRYPTION_KEY`, and restored before every plan and saved after
-every apply; a remote backend such as the
-S3 backend of [`aws.md`](aws.md) owns its state, and the engine's state steps are skipped
-([`../CONTRACT.md`](../CONTRACT.md) §State backend).
-
 `SHIPMATE_ENCRYPTION_KEY` is required: it encrypts the machine plan file and a
 local backend's cached state, and a cell without it refuses. `scripts/onboard`
 generates one and sets it as a repository secret when it finds the key in no
