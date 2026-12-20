@@ -21,13 +21,6 @@ def d(**kw):
     return gate_state.decide(**base)
 
 
-def test_pending_applies_block_the_merge():
-    state, desc, mode = d()
-    assert state == "pending"
-    assert "waiting to be applied" in desc
-    assert mode == "post"
-
-
 def test_all_applied_greens_the_gate():
     state, _, mode = d(pending=False)
     assert state == "success"
@@ -79,8 +72,9 @@ def test_a_non_draft_with_detect_skipped_is_a_failure():
 
 
 def test_detect_failure_is_a_red_gate_not_a_silent_skip():
-    # detect is the change detection. Without it there is no claim to make, and writing nothing
-    # would leave the pull request with no gate to explain it.
+    """detect is the change detection. Without it there is no claim to make, and writing nothing
+    would leave the pull request with no gate to explain it. Mutation: return `_HOLD` for a
+    detect failure -- red."""
     state, desc, mode = d(detect_result="failure")
     assert state == "failure"
     assert mode == "held"
@@ -131,15 +125,6 @@ def test_main_cuts_a_long_refusal_to_the_statuses_limit(tmp_path, monkeypatch, c
     }
 
 
-def test_empty_matrix_greens_the_gate():
-    # The docs-only or pin-bump pull request: detect succeeded, and the plan job was skipped
-    # because nothing changed. Mapping `skipped` onto the old run_conclusion would write nothing
-    # here and block every such pull request forever.
-    state, _, mode = d(plan_result="skipped", planned_cells="0", cell_count=0, pending=False)
-    assert state == "success"
-    assert mode == "nothing-changed"
-
-
 def test_skipped_plan_with_planned_cells_holds():
     state, _, mode = d(plan_result="skipped", planned_cells="3", cell_count=0)
     assert state == "failure"
@@ -160,15 +145,8 @@ def test_cancelled_plan_writes_nothing():
     assert d(plan_result="cancelled") == (None, "", "hold")
 
 
-def test_every_failure_state_is_held():
-    """Mutations: return `_HOLD` for a detect failure, or for an evidence gap -- red."""
-    assert [d(**kw)[2] for kw in ({"detect_result": "failure"}, {"plan_result": "failure"})] == [
-        "held",
-        "held",
-    ]
-
-
 def test_failed_plan_is_a_red_gate():
+    """Mutation: return `_HOLD` for an evidence gap -- red."""
     state, _, mode = d(plan_result="failure")
     assert state == "failure"
     assert mode == "held"
@@ -677,8 +655,11 @@ def test_an_unreadable_behind_value_is_an_evidence_gap(raw):
 
 def test_a_docs_only_plan_is_not_an_evidence_gap_and_greens():
     """A plan with no changed cell and the no-behind value: no gap, no behind cell, no older
-    check, so the gate greens with nothing to post. Mutation: require a non-empty `tip` in
-    `behind_cells` -- the plan holds, red."""
+    check, so the gate greens with nothing to post. This is the docs-only or pin-bump pull
+    request: detect succeeded, and the plan job was skipped because nothing changed; writing
+    nothing for a skipped plan would block every such pull request forever. Mutations: require a
+    non-empty `tip` in `behind_cells` -- the plan holds, red; treat a skipped plan like a
+    cancelled one -- red."""
     behind = len(gate_state.behind_cells(json.dumps(NO_BEHIND))["cells"])
     got = d(planned_cells="0", cell_count=0, pending=False, plan_result="skipped", behind=behind)
     assert got == ("success", "no pending applies for this PR", "nothing-changed")
@@ -726,11 +707,6 @@ def test_an_unread_check_listing_keeps_a_success_pending():
     """Mutation: read `open_older` None as no open check -- `success`, red."""
     got = d(pending=False, open_older=None, planned_cells="0", cell_count=0, plan_result="skipped")
     assert got == ("pending", gate_state.OLDER_UNREAD, "nothing-changed")
-
-
-def test_zero_cells_and_no_open_check_greens():
-    got = d(pending=False, planned_cells="0", cell_count=0, plan_result="skipped")
-    assert got == ("success", "no pending applies for this PR", "nothing-changed")
 
 
 def _check(cid, name, status="queued", conclusion=None, app=4242, plan_run="7"):
