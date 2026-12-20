@@ -4009,10 +4009,10 @@ App key and why a pull request's own code cannot reach it.
   fetch, a signature that does not verify, a file with no line for the asset, an
   archive whose digest differs. A failed fetch names the requested URL, the HTTP
   status, the URL that answered after redirects (its query removed) and curl's
-  exit code. In the `detect` job of a plan or apply run, a failed download,
-  verification or install becomes the job's refusal, which the gate description
-  or the apply result comment's error fence carries; a failure of any other
-  `setup` step does not. Nothing installs unverified and nothing falls back. The
+  exit code. In the `detect` job of a plan or apply run, a failed version
+  resolve, download, verification or install becomes the job's refusal, which
+  the gate description or the apply result comment's error fence carries; a
+  failure of any other `setup` step does not. Nothing installs unverified and nothing falls back. The
   OpenTofu verify imports the key into a temporary keyring and stops every
   daemon of that keyring, such as `gpg-agent`, then removes the keyring, when
   the step ends, whether it passes or fails. Neither key carries an expiry, so
