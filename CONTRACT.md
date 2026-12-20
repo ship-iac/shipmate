@@ -1076,9 +1076,9 @@ environments:
   `<env>-plan`, `<env>-apply` or shared `<env>` Environment are never read: the
   jobs that bind one do not read the file: their `setup` installs the `tools`
   versions their detect job resolved, so no reference resolves there. Of the jobs that resolve
-  references, comment-ops and the plan `summary` job are the two that bind
-  `shipmate-engine`, so a variable of the same name on that Environment shadows
-  the repository value in those two jobs, and nowhere else.
+  references, comment-ops and the plan `summary` and `defer-auto` jobs are the
+  three that bind `shipmate-engine`, so a variable of the same name on that
+  Environment shadows the repository value in those three jobs, and nowhere else.
 - **Values.** A resolved value is always a string. `split`, `apply_mode`,
   `review`, `max_parallel`, `command_hints` and `tools` accept no reference: one refuses before it
   resolves, so the refusal never quotes the variable's value. A referenced
