@@ -593,9 +593,9 @@ succeeds, which is why the same fence serves both same-organization and
 cross-organization consumers.
 
 `SHIPMATE_ENCRYPTION_KEY` is not affected by the boundary and is never on
-`shipmate-engine`: the cells that read it bind `<env>-plan` and `<env>-apply`,
-so it is a repository or organization secret you pass by name, or the same
-value on both (§The encryption key).
+`shipmate-engine`: the cells that read it bind `<env>-plan` and `<env>-apply`
+(the bare `<env>` under `split: false`), so it is a repository or organization
+secret you pass by name, or the same value on both (§The encryption key).
 
 ## Variables and secrets your stacks need
 
