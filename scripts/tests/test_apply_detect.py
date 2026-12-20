@@ -40,6 +40,7 @@ from _detect_fixtures import (
     run_graph_capture,
     stub_base_changed,
     stub_read_locks,
+    stub_read_table,
     wave_cells,
 )
 from _detect_fixtures import check_run as _check
@@ -47,10 +48,6 @@ from _loader import detect_report, github_outputs, load_script
 from _shipmate import run_annotated
 
 ad = load_script("apply-detect")
-
-#: What a detect reads when a test names no table. `layout` is required, and `folder`
-#: derives no identity variables, so a row carries only the stamp and the tier.
-_MINIMAL_TABLE = {"layout": "folder"}
 
 
 def test_workset_is_the_graph_paths_whose_apply_check_is_present():
@@ -269,21 +266,8 @@ def _apply_env(monkeypatch, tmp_path, table=None, reads=None, **overrides):
     env.update(overrides)
     for name, value in env.items():
         monkeypatch.setenv(name, value)
-    _stub_read_table(monkeypatch, table, reads)
+    stub_read_table(monkeypatch, [ad.bm.ec], base=table, reads=reads)
     return out
-
-
-def _stub_read_table(monkeypatch, table, reads):
-    """Every detect reads the environment table from the default branch before it stamps; the
-    real read shells out to gh, git and terramate, none of which CI has. One entry is appended
-    to `reads` per call, which is how the one-parse-per-operation count is taken."""
-
-    def read_table():
-        if reads is not None:
-            reads.append(1)
-        return dict(table or _MINIMAL_TABLE)
-
-    monkeypatch.setattr(ad.bm.ec, "read_table", read_table)
 
 
 def _stub_apply(
