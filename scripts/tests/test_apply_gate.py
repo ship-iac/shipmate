@@ -777,11 +777,6 @@ def test_done_names_uses_latest_run_per_name():
     assert ag.done_names(runs) == set()
 
 
-def test_latest_by_name_ignores_non_apply_checks():
-    runs = [_run("stacks/app / dev-eu", "completed", "success")]
-    assert ag.latest_by_name(runs) == {}
-
-
 def test_parse_jsonl_returns_objects_for_valid_lines():
     lines = ['{"a": 1}', "", '{"b": 2}']
     assert ag.parse_jsonl(lines) == [{"a": 1}, {"b": 2}]
@@ -902,8 +897,9 @@ def test_the_running_apply_run_check_never_holds_the_verdict():
     """The App's `shipmate / apply run` stays in progress while the gate is refreshed.
 
     Mutations: `latest_by_name(check_runs, prefix="")` in `verdict`, or `prefix=""` as
-    `latest_by_name`'s default -- `pending`; read `run["started_at"]` in `latest_by_name` --
-    `KeyError`, since no `_run_obj` run carries one."""
+    `latest_by_name`'s default, or drop `latest_by_name`'s prefix filter -- `pending`; read
+    `run["started_at"]` in `latest_by_name` -- `KeyError`, since no `_run_obj` run carries
+    one."""
     done = _run_obj("shipmate / apply / dev-eu / stacks/app", id=1)
     running = _run_obj("shipmate / apply run", status="in_progress", conclusion=None, id=2)
     assert ag.verdict([done, running]) == "complete"
@@ -1099,7 +1095,9 @@ def test_plan_records_bad_plan_run_value_reads_as_none(record):
 
 def test_plan_records_only_apply_prefixed_names():
     """latest_by_name's default prefix must not be overridden: a plan check with a well-formed
-    record contributes nothing. Mutation: `latest_by_name(..., prefix="")`."""
+    record contributes nothing, and a record that carries no digest reads None in the digest
+    slot, not a placeholder (with_plan_runs refuses on a falsy digest). Mutations:
+    `latest_by_name(..., prefix="")`; `else ""` for the digest slot."""
     apply_line = _ext("shipmate / apply / dev-eu / stacks/app", 1, _record())
     plan_line = _ext("stacks/app / dev-eu", 2, _record())
     assert ag.plan_records([apply_line, plan_line], "999") == {
@@ -1116,36 +1114,16 @@ def test_plan_records_reads_the_recorded_digest():
 
 
 # 64 chars where the value is merely not lowercase hex, so a length-only substitute for the
-# fullmatch cannot absorb the case. The int exercises the isinstance guard: without it,
+# fullmatch cannot absorb the case; sha256sum on the runner prints lowercase, so a mixed-case
+# record would never match at apply anyway. The int exercises the isinstance guard: without it,
 # re.fullmatch would raise TypeError rather than read as None.
 @pytest.mark.parametrize(
     "digest",
-    [None, "", "z" * 64, "c" * 63, "c" * 65, "C" * 64, 1234],
+    [None, "", "z" * 64, "c" * 63, "c" * 65, "C" * 64, "ABCDEF" + "a" * 58, 1234],
 )
 def test_plan_records_unusable_digest_reads_as_none(digest):
-    """Mutation: the digest pattern `.{64}`; `"z" * 64` and `"C" * 64` turn red."""
+    """Mutation: the digest pattern `.{64}`; `"z" * 64` and both upper-case rows turn red."""
     line = _ext("shipmate / apply / dev-eu / stacks/app", 1, _record(plan_sha256=digest))
-    assert ag.plan_records([line], "999") == {
-        "shipmate / apply / dev-eu / stacks/app": ("111", None, "8")
-    }
-
-
-def test_plan_records_uppercase_digest_reads_as_none():
-    """Explicit literal beside the parametrization: sha256sum on the runner prints lowercase,
-    and the comparison at apply is a string equality, so an uppercase record would never match
-    anyway. Mutation: the digest pattern `.{64}`."""
-    line = _ext(
-        "shipmate / apply / dev-eu / stacks/app", 1, _record(plan_sha256="ABCDEF" + "a" * 58)
-    )
-    assert ag.plan_records([line], "999") == {
-        "shipmate / apply / dev-eu / stacks/app": ("111", None, "8")
-    }
-
-
-def test_plan_records_missing_digest_reads_as_none():
-    """A record that carries no digest; with_plan_runs refuses on a falsy digest, so the slot
-    is None, not a placeholder. Mutation: `else ""` for the digest slot."""
-    line = _ext("shipmate / apply / dev-eu / stacks/app", 1, _record())
     assert ag.plan_records([line], "999") == {
         "shipmate / apply / dev-eu / stacks/app": ("111", None, "8")
     }
@@ -1167,19 +1145,11 @@ def test_plan_records_reads_the_recorded_pull_request(pr):
 def test_plan_records_unusable_pull_request_reads_as_none(pr):
     """Mutation: keep any truthy `pr` (`pr if pr else None`); `"0"`, `"012"`, `"12a"`, `8` and
     `True` turn red. Mutation: drop the `isinstance(pr, str)` guard; `8` and `True` raise.
-    Mutation: `re.fullmatch(r"[1-9][0-9]*", pr)` for `is_pr_number(pr)`; `"12345678901"` red."""
+    Mutation: `re.fullmatch(r"[1-9][0-9]*", pr)` for `is_pr_number(pr)`; `"12345678901"` red.
+    Mutation: the pattern `[0-9]+`; `"0"`, `"012"` and `"12345678901"` red."""
     line = _ext("shipmate / apply / dev-eu / stacks/app", 1, _record(plan_sha256="c" * 64, pr=pr))
     assert ag.plan_records([line], "999") == {
         "shipmate / apply / dev-eu / stacks/app": ("111", "c" * 64, None)
-    }
-
-
-def test_plan_records_zero_pull_request_reads_as_none():
-    """Explicit literal beside the parametrization: `"0"` is a decimal string, so only the
-    leading-digit rule refuses it. Mutation: the pattern `[0-9]+`."""
-    line = _ext("shipmate / apply / dev-eu / stacks/app", 1, _record(pr="0"))
-    assert ag.plan_records([line], "999") == {
-        "shipmate / apply / dev-eu / stacks/app": ("111", None, None)
     }
 
 
