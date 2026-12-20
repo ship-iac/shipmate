@@ -263,12 +263,47 @@ def test_a_record_that_fails_a_check_reads_as_did_not_run(gh, tmp_path, name, re
     assert posts == _post("failed", "stacks/db did not run.")
 
 
-def test_an_artifact_holding_a_siblings_file_name_is_ignored(gh, tmp_path):
-    """Artifact `shipmate-unlock-1` is read only as `shipmate-unlock-1.json`. Mutation: read any
-    `.json` in the directory (`next(d.glob("*.json"))`)."""
+@pytest.mark.parametrize(
+    ("name", "text", "where"),
+    [
+        # Artifact `shipmate-unlock-1` is read only as `shipmate-unlock-1.json`. Mutation: read
+        # any `.json` in the directory (`next(d.glob("*.json"))`).
+        pytest.param(
+            "shipmate-unlock-0",
+            json.dumps(_rec(1, "none")),
+            {"folder": "shipmate-unlock-1"},
+            id="sibling-file-name",
+        ),
+        # Cells 0 and 2 arrived as directories, and a stray root file holds cell 1's record.
+        # Mutation: read the root whenever a cell's directory lacks its file (cell 1 reads as
+        # released).
+        pytest.param(
+            "shipmate-unlock-1",
+            json.dumps(_rec(1, "released")),
+            {"flat": True},
+            id="root-beside-dirs",
+        ),
+        # A valid record padded with whitespace past the bound: its first `RECORD_MAX + 1` bytes
+        # still decode. Mutation: drop the `RECORD_MAX` bound (the padded record counts).
+        pytest.param(
+            "shipmate-unlock-1",
+            json.dumps(_rec(1, "none")) + " " * ur.RECORD_MAX,
+            {},
+            id="oversized",
+        ),
+        # Regression: the reply still posts and `main` returns. Mutation: read the whole file,
+        # drop the bound and drop `RecursionError` from the `except` (the decoder's
+        # `RecursionError` escapes).
+        pytest.param("shipmate-unlock-1", "[" * 100_000 + "]" * 100_000, {}, id="deeply-nested"),
+    ],
+)
+def test_a_stray_or_unreadable_record_of_cell_1_reads_as_did_not_run(
+    gh, tmp_path, name, text, where
+):
+    """Cells 0 and 2 report `none`; cell 1's only file is one the reader must not take."""
     posts, _ = gh
     _records(tmp_path, "none", None, "none")
-    _write(tmp_path, "shipmate-unlock-0", json.dumps(_rec(1, "none")), folder="shipmate-unlock-1")
+    _write(tmp_path, name, text, **where)
     ur.main()
     assert posts == _post("failed", "stacks/db did not run.")
 
@@ -311,17 +346,6 @@ def test_a_lone_root_record_among_several_cells_is_read(gh, tmp_path):
         "stacks/app, stacks/dns did not run; "
         f"released 1 state lock(s) in dev-eu: stacks/db ({_ID}).",
     )
-
-
-def test_a_root_record_beside_record_directories_is_ignored(gh, tmp_path):
-    """Cells 0 and 2 arrived as directories, and a stray root file holds cell 1's record.
-    Mutation: read the root whenever a cell's directory lacks its file (cell 1 reads as
-    released)."""
-    posts, _ = gh
-    _records(tmp_path, "none", None, "none")
-    _write(tmp_path, "shipmate-unlock-1", json.dumps(_rec(1, "released")), flat=True)
-    ur.main()
-    assert posts == _post("failed", "stacks/db did not run.")
 
 
 def test_an_artifact_holding_only_subdirectories_claims_nothing(gh, tmp_path):
@@ -378,27 +402,6 @@ def test_three_records_all_count(gh, tmp_path):
         f"released 3 state lock(s) in dev-eu: stacks/app ({_ID}), stacks/db ({_ID}), "
         f"stacks/dns ({_ID}).",
     )
-
-
-def test_an_oversized_record_is_never_decoded(gh, tmp_path):
-    """A valid record padded with whitespace past the bound: its first `RECORD_MAX + 1` bytes
-    still decode. Mutation: drop the `RECORD_MAX` bound (the padded record counts)."""
-    posts, _ = gh
-    _records(tmp_path, "none", None, "none")
-    _write(tmp_path, "shipmate-unlock-1", json.dumps(_rec(1, "none")) + " " * ur.RECORD_MAX)
-    ur.main()
-    assert posts == _post("failed", "stacks/db did not run.")
-
-
-def test_a_deeply_nested_record_reads_as_did_not_run(gh, tmp_path):
-    """Regression: the reply still posts and `main` returns. Mutation: read the whole file, drop
-    the bound and drop `RecursionError` from the `except` (the decoder's `RecursionError`
-    escapes)."""
-    posts, _ = gh
-    _records(tmp_path, "none", None, "none")
-    _write(tmp_path, "shipmate-unlock-1", "[" * 100_000 + "]" * 100_000)
-    ur.main()
-    assert posts == _post("failed", "stacks/db did not run.")
 
 
 def test_a_record_the_decoder_cannot_nest_reads_as_did_not_run(gh, monkeypatch, tmp_path):
