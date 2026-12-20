@@ -6,9 +6,9 @@ a dispatch input, anyone holding `actions: write` could name a fork's head while
 repository, and `build-matrix`'s fork refusal, which keys on the head repository stated to it,
 would pass.
 
-So the payload leg spends no API call unless its payload says draft, the dispatch leg resolves
-everything from the number through one hand-written API path, and every partial answer is refused
-rather than emitted as an empty fact.
+So the payload leg spends no API call unless its payload says draft under `strict-draft`, the
+dispatch leg resolves everything from the number through one hand-written API path, and every
+partial answer is refused rather than emitted as an empty fact.
 """
 
 import json
