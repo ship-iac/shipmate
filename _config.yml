@@ -15,8 +15,13 @@ markdown: kramdown
 kramdown:
   input: GFM
   hard_wrap: false
+# jekyll-readme-index reads docs/README.md as a root index only, and jekyll-optional-front-matter
+# skips README files unless `include` names them, so docs/README.md would publish no page.
+include: [docs/README.md]
 defaults:
   # Liquid would evaluate every GitHub `${{ }}` expression the docs quote, and drop it.
   - scope: { path: "" }
     values: { render_with_liquid: false }
+  - scope: { path: docs/README.md }
+    values: { permalink: /docs/ }
 exclude: [scripts/, actions/, dev/, app/, keys/, VERSIONS, pyproject.toml, uv.lock, Gemfile, Gemfile.lock, vendor/]

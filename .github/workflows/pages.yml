@@ -31,46 +31,56 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Probe python3
-        run: |
-          python3 --version
-          python3 -c 'import sys; sys.path.insert(0, "scripts"); import _shipmate; print("import _shipmate ok")'
-          python3 -c 'import yaml' && echo "PyYAML present" || echo "PyYAML absent"
-
       - name: Install
         run: bundle install
 
-      - name: List gems
-        run: bundle list
-
       - name: Build
-        run: bundle exec jekyll build --trace
+        run: bundle exec jekyll build
 
-      - name: List site
+      - name: Build the checker fixtures
         run: |
-          ls -la _site _site/docs
-          find _site -name 'index.html' -o -name 'README*'
-
-      - name: Build with a docs README permalink
-        run: |
-          cat > _permalink.yml <<'CFG'
-          defaults:
-            - scope: { path: "" }
-              values: { render_with_liquid: false }
-            - scope: { path: docs/README.md }
-              values: { permalink: /docs/ }
-          CFG
-          bundle exec jekyll build --config _config.yml,_permalink.yml -d _site-permalink
-          ls -la _site-permalink/docs
+          python3 - <<'PY'
+          import pathlib, shutil
+          base = pathlib.Path("scripts/tests/fixtures/pages/base")
+          edits = {
+              "base": [],
+              "liquid": [],
+              "wrapped": [("docs/guide.md", "`drift:\nenv / stack`", "`drift:\n<env> / <stack>`")],
+              "bare": [("docs/guide.md", "### Third heading\n", "### Third heading\n\nA bare <n> in prose.\n")],
+              "bug-link": [("docs/guide.md", "Back to", "[Report it](../.github/ISSUE_TEMPLATE/bug.yml). Back to")],
+              "renamed": [("docs/guide.md", "## Second heading", "## Second section")],
+          }
+          for name, changes in edits.items():
+              dest = pathlib.Path("_fixtures") / name
+              shutil.copytree(base, dest)
+              for file, old, new in changes:
+                  path = dest / file
+                  text = path.read_text()
+                  assert text.count(old) == 1, (name, old)
+                  path.write_text(text.replace(old, new))
+          PY
+          printf 'defaults: [{scope: {path: docs/README.md}, values: {permalink: /docs/}}]\n' > _liquid-on.yml
+          for v in base wrapped bare bug-link renamed; do
+            bundle exec jekyll build -s "_fixtures/$v" -d "_fixtures/$v/_site" --config _config.yml
+          done
+          bundle exec jekyll build -s _fixtures/liquid -d _fixtures/liquid/_site --config _config.yml,_liquid-on.yml
+          find _fixtures -name '*.html'
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: round2
+          name: round3
           path: |
-            Gemfile.lock
+            _fixtures
             _site
-            _site-permalink
+
+      - name: Check the python3 floor
+        run: |
+          python3 --version
+          python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' || { echo "::error::python3 is older than 3.12, the engine floor"; exit 1; }
+
+      - name: Check
+        run: python3 scripts/check-site . _site
 
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
 

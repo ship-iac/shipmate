@@ -28,6 +28,7 @@ SCRIPTS_EXPECTED = [
     "base-push-plan",
     "build-matrix",
     "cell-lock",
+    "check-site",
     "claim",
     "comment-parse",
     "create-checks",

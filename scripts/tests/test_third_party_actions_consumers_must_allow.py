@@ -8,7 +8,7 @@ own suite stays green while it happens.
 
 The set covers the files a consumer run reaches: every composite action, and every workflow
 that declares `workflow_call`. The engine's own `push`-triggered workflows (`ci.yml`,
-`manifest-load.yml`) run only in the engine repository, under its settings, so what they use
+`manifest-load.yml`, `pages.yml`) run only in the engine repository, under its settings, so what they use
 is never resolved against a consumer's list and does not belong on it.
 
 A `$/` reference resolves in the engine repository and passes with the `ship-iac/shipmate/*@*`
