@@ -1652,7 +1652,7 @@ holds <n> of its cell(s) in <env>; applying this pull request after evicting it
 would overwrite what it applied. Retarget #<h> to <default branch> and merge it
 first, or close it, which releases its locks.` The chain lists the pull
 requests between the two from this pull request outward (for #D on #C on #B on
-this one, ` through #B, #C`) and is absent for a holder based on this pull
+this one, ``  through #B, #C ``) and is absent for a holder based on this pull
 request's head branch. Retargeting the holder alone is enough: it carries the
 commits of its chain. After them, in the same refusal, comes one sentence per
 holder whose walk needs more than 20 pages, lowest first: `could not tell
@@ -4476,7 +4476,7 @@ eviction refuses while a known holder's run that may still apply is live
 (§Comment-ops); with only an unknown holder the paragraph starts ``Comment
 `shipmate unlock <env> --evict` to ...``. It names the holders of the
 environment's changed locked cells, known ones ascending, then `an unknown
-holder`, joined by `, ` with ` and ` before the last; one holder reads ``…
+holder`, joined by `, ` with `` and `` before the last; one holder reads ``…
 to release the locks #<a> holds; applying this pull request after that may
 overwrite what #<a> applied to <env>.`` A lock does not prove its holder
 applied anything, so the line says only "may". An environment where any such
@@ -4623,10 +4623,10 @@ triggers no exception.
   empty HTML comment (`@<!-- -->`), so a stack path cannot mention a user or
   team; the apply comment's cell lines and its notes' bold cell names and the
   doctor report's check headers do the same. A changed cell another pull request
-  holds a cell lock on ends its line with ` 🔒 locked by #<n>`, or ` 🔒 locked by
-  an unknown holder` for an unknown holder (§Cell locks). When `#<n>` is stacked
-  on this pull request (§Comment-ops defines it), the marker reads ` 🔒 locked
-  by #<n>, stacked on this pull request`, and a stacked holder line under the
+  holds a cell lock on ends its line with ``  🔒 locked by #<n> ``, or ``  🔒 locked by
+  an unknown holder `` for an unknown holder (§Cell locks). When `#<n>` is stacked
+  on this pull request (§Comment-ops defines it), the marker reads ``  🔒 locked
+  by #<n>, stacked on this pull request ``, and a stacked holder line under the
   verdict names its chain and explains it. A pending gate then reads
   `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first` in
   place of its generic description, naming the lowest stacked holder and
