@@ -24,6 +24,8 @@ jobs:
   build:
     runs-on: ubuntu-latest
     container: ruby:3.3.14-trixie@sha256:8a8d748085995df984541049220191b95ee4cdf295dca02fef2dfaaeba4b3cd8
+    env:
+      BUNDLE_FROZEN: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,9 +36,6 @@ jobs:
           python3 --version
           python3 -c 'import sys; sys.path.insert(0, "scripts"); import _shipmate; print("import _shipmate ok")'
           python3 -c 'import yaml' && echo "PyYAML present" || echo "PyYAML absent"
-
-      - name: Lock
-        run: bundle lock --add-platform x86_64-linux
 
       - name: Install
         run: bundle install
@@ -67,7 +66,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: round1
+          name: round2
           path: |
             Gemfile.lock
             _site
