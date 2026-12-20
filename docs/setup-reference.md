@@ -719,9 +719,9 @@ Properties that fall out of the existing gate semantics:
   `post-merge` job, which applies nothing; §The apply jobs says when it
   refuses.
 - **Any merge method works**, squash included: `post-merge-detect` maps the
-  merge commit to its pull request through GitHub's API, not the commit graph,
-  and refuses when more than one pull request has the pushed commit as its
-  merge commit, or when their merge state cannot be read
+  merge commit to its pull request through GitHub's API, not the commit graph.
+  Its mapping refusals include a commit that is the merge commit of more than
+  one pull request and a merge state it cannot read
   ([`troubleshooting.md`](troubleshooting.md) §`<sha> is the merge commit of
   more than one pull request` and §`could not read which pull request
   merged <sha>`).
