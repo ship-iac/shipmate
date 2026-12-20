@@ -2071,9 +2071,8 @@ def test_newer_plan_text_names_both_remedies(status, text):
 
 
 _OUTSIDE = (
-    "the run's jobs are not named under the `shipmate` entry job: it predates the entry point or "
-    "its caller is not the published one; push a commit to re-plan; if a run created after the "
-    "re-pin is refused too, `shipmate.yml` is not the published file: take it with "
+    "the run's jobs are not named under the `shipmate` entry job: its caller is not the "
+    "published one; `shipmate.yml` is not the published file: take it with "
     "`scripts/repin <consumer> <tag> --write-fence` and push"
 )
 

@@ -3061,13 +3061,12 @@ for <where>:`.
 `<read>` is `autoplan listing`: it came back in a shape `detect` cannot read,
 or names a run whose jobs are not under the entry job. Nothing applied. For a
 shape `detect` cannot read, comment `shipmate apply`; when it recurs, the run's
-log has the API response. For jobs not under the entry job, push a commit, as
-§``the run's jobs are not named under the `shipmate` entry job: ...`` says.
+log has the API response. For jobs not under the entry job, follow
+§``the run's jobs are not named under the `shipmate` entry job: ...``.
 
-### `` the run's jobs are not named under the `shipmate` entry job: it predates the entry point or its caller is not the published one; push a commit to re-plan; if a run created after the re-pin is refused too, `shipmate.yml` is not the published file: take it with `scripts/repin <consumer> <tag> --write-fence` and push ``
+### `` the run's jobs are not named under the `shipmate` entry job: its caller is not the published one; `shipmate.yml` is not the published file: take it with `scripts/repin <consumer> <tag> --write-fence` and push ``
 
 A run of `shipmate.yml` lists a job whose name does not start `shipmate / `:
-the run was created before the repository re-pinned to the one-job file, or
 the file's caller job is not the published `shipmate` job (renamed, given a
 `name:`, or beside another job). An engine reader of that run's jobs cannot
 tell whether it planned or deferred, so it refuses rather than read the
@@ -3094,14 +3093,11 @@ On a `shipmate plan` run, `scripts/rerun-autoplan` also prints the notice
 `no autoplan re-run: a read failed: ...` naming the same cause. It is display
 only; the remedy below applies.
 
-Push a commit. Each of these readers reads the head's autoplan runs, which only
-a push or a ready-for-review starts, so a commented `shipmate plan` does not
-replace the refused run. If the run the push starts is refused too, the caller
-job is not the published one: take the published file with
-`scripts/repin <consumer> <tag> --write-fence` (`shipmate doctor` names the
-difference), then push it. Do not re-run the old run: a re-run executes the
-engine commit it was created with, whose readers cannot read runs created after
-the re-pin.
+Take the published file with `scripts/repin <consumer> <tag> --write-fence`
+(`shipmate doctor` names the difference) and land it on the default branch,
+then push a commit to the pull request: these readers read the head's autoplan
+runs, which only a push or a ready-for-review starts, so a commented `shipmate
+plan` does not replace the refused run.
 
 ### `auto apply refused: pull request #<n> head is <sha>, but this run applies <sha>`
 
