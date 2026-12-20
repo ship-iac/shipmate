@@ -119,8 +119,8 @@ jobs:
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
   # Names the push run that already published this ready-for-review head; `detect` and `summary`
-  # skip. Keyed on the head repository id (`head.repo.fork` is true in a forked consumer, a null
-  # one reads 0); its first step still refuses a foreign head, case-sensitively, before the App key.
+  # skip. Another head repository id skips it (`head.repo.fork` is true in a forked consumer; a
+  # null repository reads 0). Its first step refuses one too, case-sensitively, before the App key.
   defer:
     if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'ready_for_review' && toJSON(github.event.pull_request.draft) == 'false' && github.event.pull_request.head.repo.id == github.event.repository.id }}
     runs-on: ubuntu-slim
@@ -267,9 +267,9 @@ jobs:
           expected-head: ${{ needs.facts.outputs.head-sha }}
           encryption-key: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
 
-  # Holds the App key and, like every `shipmate-engine` job, checks nothing out, so no consumer
-  # content runs here. Its `if:` decides trust from `facts`; a `detect` that succeeded must name
-  # `facts`' head and base branch, and a failed one publishes its red gate without that check.
+  # Holds the App key and, like every `shipmate-engine` job, checks nothing out, so
+  # `pull_request_target` runs no consumer content here. Its `if:` trusts `facts`; a succeeded
+  # `detect` must name `facts`' head and base branch; a failed one publishes its red gate without it.
   summary:
     needs: [facts, draft, defer, detect, plan, retarget]
     # The fork clause yields to no trigger; it alone guards App-key exposure over fork-authored
@@ -324,8 +324,8 @@ jobs:
       - uses: $/actions/summary
         id: summary
         # doctor needs the engine slug and rerun-autoplan the slug and sha. `job` is unavailable in
-        # a job-level `env:` (GitHub rejects the file) and `github.action_*` is empty for a `$/`
-        # action, so the step passes both; composite `run` steps inherit the caller's env.
+        # a job-level `env:` (GitHub rejects the file) and `github.action_repository` is empty for
+        # a `$/` action, so the step passes both; composite `run` steps inherit the caller's env.
         env:
           SHIPMATE_ENGINE_REPO: ${{ job.workflow_repository }}
           SHIPMATE_ENGINE_SHA: ${{ job.workflow_sha }}

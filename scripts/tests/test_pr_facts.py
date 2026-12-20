@@ -545,9 +545,9 @@ def test_without_refuse_fork_a_fork_head_is_emitted(monkeypatch, tmp_path):
 def test_strict_draft_refuses_an_unreadable_draft_flag_and_emits_nothing(
     monkeypatch, tmp_path, capsys, gh, cause
 ):
-    """Under `strict-draft` a failed re-read is a failure, not a draft skip. Mutations: ignore
-    `SHIPMATE_STRICT_DRAFT`; return `"true"` on a failed read; drop `LookupError` from the
-    handled errors (`missing`); accept any non-null `draft` (`string`)."""
+    """Under `strict-draft` a failed re-read is a failure, not a draft skip. Mutations: never
+    re-read, whatever `SHIPMATE_STRICT_DRAFT` says; return `"true"` on a failed read; drop
+    `LookupError` from the handled errors (`missing`); accept any non-null `draft` (`string`)."""
     monkeypatch.setenv("SHIPMATE_STRICT_DRAFT", "true")
     out = tmp_path / "out.txt"
     with pytest.raises(SystemExit) as exc:
