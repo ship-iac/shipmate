@@ -12,6 +12,10 @@ on:
     branches: [main]
 ```
 
+```bash
+# a comment, not a heading
+```
+
 ### Third heading
 
 [Report it](../.github/ISSUE_TEMPLATE/bug.yml). Back to [the top](#guide).

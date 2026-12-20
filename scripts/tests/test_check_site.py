@@ -1,15 +1,19 @@
 """`scripts/check-site`: each check fails the site it was written for, and passes a clean one.
 
-`fixtures/pages/<variant>/` holds Markdown and the HTML Jekyll built from it, raw, in the
-`pages.yml` build image with the repository's `_config.yml` and `Gemfile.lock`
-(`jekyll build -s <variant> -d <variant>/_site --config _config.yml`; only the `.html` pages are
-kept). `base` is clean. Each other variant is `base` with one edit made before the build:
+`fixtures/pages/<variant>/` holds Markdown and the HTML Jekyll built from it, raw: GitHub Actions
+run 50680404046, `pages.yml`'s build image (`ruby:3.3.14-trixie`, Jekyll 4.4.1, kramdown 2.4.0,
+rouge 4.7.0, jekyll-theme-primer 0.6.0, the rest as `Gemfile.lock` pins them), from the repository
+root, `bundle exec jekyll build -s <variant> -d <variant>/_site --config _config.yml`. Only the
+`.html` pages are kept. `base` is clean. Each other variant is `base` with one edit made before
+the build:
 
-- `liquid`: built with `render_with_liquid: false` removed from the config;
+- `liquid`: built with `--config _config.yml,<overlay>`, the overlay's `defaults` holding only the
+  `docs/README.md` permalink, so `render_with_liquid: false` is gone;
 - `wrapped`: a code span in `docs/guide.md` wrapped so a line starts with `<env>`;
 - `bare`: a bare `<n>` in `docs/guide.md` prose;
 - `bug-link`: a link to `../.github/ISSUE_TEMPLATE/bug.yml` in `docs/guide.md`;
-- `renamed`: the `docs/guide.md` heading `README.md` links to renamed.
+- `renamed`: the `docs/guide.md` heading `README.md` links to renamed;
+- `spaced-span`: `` ` and ` `` in `docs/guide.md` prose, a span kramdown does not open.
 
 Cases that only remove or add a file, or edit rendered HTML, edit a copy here. Each copy is
 its own git repository, because `check-site` reads the tracked Markdown from git.
@@ -76,6 +80,15 @@ def test_the_clean_build_passes(tmp_path):
             ],
         ),
         ("bare", ["docs/guide.html: unexpected <n>"]),
+        (
+            "spaced-span",
+            [
+                (
+                    "docs/guide.html: a backtick outside code in "
+                    "'Joined with ` and ` before the last. Back to'"
+                )
+            ],
+        ),
         (
             "bug-link",
             ["docs/guide.html: ../.github/ISSUE_TEMPLATE/bug.yml names no file of the site"],

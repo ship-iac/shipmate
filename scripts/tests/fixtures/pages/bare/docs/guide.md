@@ -12,6 +12,10 @@ on:
     branches: [main]
 ```
 
+```bash
+# a comment, not a heading
+```
+
 ### Third heading
 
 A bare <n> in prose.
