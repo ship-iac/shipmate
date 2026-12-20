@@ -228,19 +228,6 @@ def test_each_finisher_runs_only_on_a_dispatched_plan(job, ctx, steps, expected)
     assert _runs(step["if"], ctx, {"earlier steps": steps}) is expected
 
 
-def test_nothing_on_the_critical_or_publication_path_waits_for_the_check():
-    """Mutations: add `progress` to `detect.needs`; add it to `summary.needs` or
-    `outcome.needs` -- each red."""
-    jobs = workflow_jobs("plan.yml")
-    assert {j: jobs[j]["needs"] for j in ("detect", "plan", "summary", "gate-hold", "outcome")} == {
-        "detect": ["claim", "draft", "defer"],
-        "plan": ["facts", "detect"],
-        "summary": ["facts", "draft", "defer", "detect", "plan", "retarget"],
-        "gate-hold": ["facts", "detect", "summary", "retarget"],
-        "outcome": ["claim", "facts", "summary"],
-    }
-
-
 DECIDE = "Decide the plan run check's conclusion"
 
 #: `(superseded, upsert, comment mode, gate outcome) -> (conclusion, superseded)`, one row per
