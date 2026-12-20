@@ -121,11 +121,8 @@ It writes:
   environment secret of that name exists (no copy is kept: §The encryption key);
 - the patterns of §Working-tree files that `.gitignore` lacks, appended, unless
   it holds a `!` line;
-- on a public repository, the Actions event policy `Allow shipmate events`
-  (§Allow shipmate's events on a public repository), only after conclusive reads
-  show none restricting `shipmate.yml`'s events and the name free, and once
-  the default branch holds
-  `shipmate.yml` equal to the fence, pins aside, read back after the create;
+- on a public repository, the event policy `Allow shipmate events`
+  (§Allow shipmate's events on a public repository);
 - `.github/workflows/shipmate.yml`, rendered from the `shipmate` fence of
   [`getting-started.md`](getting-started.md#the-workflow-file) and pinned to the engine checkout's release.
 
@@ -135,11 +132,14 @@ injects, adding the repository to the App installation, an approving review
 before apply, a `CODEOWNERS` entry, a git-tracked `.terraform.lock.hcl` in each
 stack, the repository's Actions settings ([`hardening.md`](hardening.md) §10–12
 and 20 lists the rows it checks), on a public repository an Actions event
-policy onboard did not create: one that lacks one of shipmate's events, or a
-policy list or policy it cannot read or judge, and the pull request
-carrying the workflow file and `.gitignore`. On a plan without rulesets the
-approving-review and `CODEOWNERS` items are left out: neither can take effect
-there.
+policy onboard did not create (one that lacks one of shipmate's events, or a
+policy list or policy it cannot read or judge), custom deployment protection
+rules on `shipmate-engine`, stacks with neither an `env/*` tag nor
+`shipmate/local` (`unmanaged stacks`), the stack-tag refusals a plan would
+raise (`stack tags`), which stacks the drift files sweep (`drift sweeps`), and
+the pull request carrying the workflow file and `.gitignore`. On a plan without
+rulesets the approving-review and `CODEOWNERS` items are left out: neither can
+take effect there.
 [`troubleshooting.md`](troubleshooting.md) §What `scripts/onboard` reports defines each verb,
 each item's `todo` and `cannot check` cases, and the refusals.
 
@@ -180,11 +180,12 @@ except `split`, `apply_mode`, `review`, `max_parallel`, `command_hints` and `too
 ([`../CONTRACT.md`](../CONTRACT.md) §Variable references), and define the
 name as a repository or organization variable. A resolved value is printed in job
 outputs and logs, so reference variables only, never secrets. Never define it
-on `shipmate-engine`: comment-ops and the plan summary bind that Environment,
-so a variable of the same name there shadows the repository value in those
-two jobs only. Run `shipmate doctor` on the pull request that adds a
-reference. [`../CONTRACT.md`](../CONTRACT.md) §Variable references has the
-scope, the shadowing rule and what a changed value does to a pending apply.
+on `shipmate-engine`: comment-ops and the plan `summary` and `defer-auto` jobs
+bind that Environment, so a variable of the same name there shadows the
+repository value in those three jobs only. Run `shipmate doctor` on the pull
+request that adds a reference. [`../CONTRACT.md`](../CONTRACT.md) §Variable
+references has the scope, the shadowing rule and what a changed value does to
+a pending apply.
 
 The top-level `max_parallel`, `command_hints` and `tools` keys are in
 [`../CONTRACT.md`](../CONTRACT.md) §Keys; stagger drift crons by `max_parallel`
@@ -343,15 +344,20 @@ reusable workflow for it, by its own jobs' `if:`. A drift file is one job callin
 in the engine, so none of what they decide is wiring you can get
 wrong.
 
-Four kinds of engine job, `entry.yml`'s `plan`, `release` and `comment` and each
-drift file's `drift`, need `<env>-plan`, `shipmate-engine` and the App key and
-nothing else (`release` needs no `<env>-plan`). `release` runs when a pull
-request closes, merged or not, and releases the cell locks its applies took.
-`post-merge` runs from the start too: on every push to the default branch that
-starts a workflow ([`concepts.md`](concepts.md) §Apply before merge) it applies
-nothing and refuses when the merge left a cell unapplied, then tries to dispatch `shipmate plan`
-for each open pull request the push may have put behind. The other three,
-`apply`, `auto` and `unlock`, need the environments and secrets of
+In `entry.yml`'s `plan`, `release`, `comment` and `post-merge` callees and in
+each drift file's `drift.yml`, the jobs that write as the App bind
+`shipmate-engine` and take the App key. The plan and drift cells bind
+`<env>-plan` (the bare `<env>` under `split: false`) and take
+`SHIPMATE_ENCRYPTION_KEY` and `SHIPMATE_SECRETS`; `release`, `comment` and
+`post-merge` bind no `<env>-plan`, and `post-merge` takes `SHIPMATE_SECRETS`
+for its `warm` job. `release` runs when a pull request closes, merged or not,
+and releases the cell locks its applies took.
+`post-merge` runs on every push to the default branch that starts a workflow
+([`concepts.md`](concepts.md) §Apply before merge): it applies nothing,
+refuses when, among other cases, the merge left a cell unapplied (§The apply
+jobs), then tries to dispatch
+`shipmate plan` for each open pull request the push may have put behind. The
+other three, `apply`, `auto` and `unlock`, need the environments and secrets of
 §Environment setup.
 
 The plan triggers are `pull_request_target` for the automatic plan on every push
@@ -424,27 +430,14 @@ knows which values are legitimately empty, and its errors are annotations on the
 run naming the actual value. Declare a new input `{}` for the same reason: a
 `required: true` one reopens this exactly.
 
-`id-token: write` is there for the cells' cloud credentials: `entry.yml` grants
-it to every job whose callee runs one — every job but `comment`, `release` and
-`post-merge`, whose callees ask for no such scope — and it applies to consumers with no cloud credentials at all. The
-engine runs `aws-actions/configure-aws-credentials` in the `plan` job, gated on
-a role resolving non-empty. That role is the `aws.plan` of the identity the
-environment names in the table (`aws.apply` for an entry holding `split: false`), read from the default branch, and nothing but
-that table, a literal or a variable reference in it, can supply one. The step is
-skipped, and the consumer runs with no cloud credentials, wherever the cell
-resolves no role;
-where it resolves one, the role's own trust-policy claim condition is the bound
-([`hardening.md`](hardening.md) §7–9). The grant is required either way,
-because the job requests it whether or not the step fires.
+`entry.yml` grants `id-token: write` to `plan`, `apply`, `auto` and `unlock`,
+whose callees run cells, and not to `release`, `comment` or `post-merge`. Keep
+it on the `shipmate` job even with no cloud credentials: the cell jobs request
+it whether or not a role resolves
+([`../CONTRACT.md`](../CONTRACT.md) §AWS OIDC (optional),
+[`aws.md`](aws.md) §Where the credentials step goes).
 
 ## The encryption key
-
-**The state path is read from `tofu init`, not configured.** A local backend's
-state is cached at the path `tofu init` records for each stack, encrypted with
-`SHIPMATE_ENCRYPTION_KEY`, and restored before every plan and saved after
-every apply; a remote backend such as the
-S3 backend of [`aws.md`](aws.md) owns its state, and the engine's state steps are skipped
-([`../CONTRACT.md`](../CONTRACT.md) §State backend).
 
 `SHIPMATE_ENCRYPTION_KEY` is required: it encrypts the machine plan file and a
 local backend's cached state, and a cell without it refuses. `scripts/onboard`
@@ -516,18 +509,10 @@ change the same cells is not recommended: while a holder is stacked, eviction
 refuses, and the holder has to be retargeted to the default branch and merged
 first ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks).
 
-`entry.yml`'s `apply`, `auto` and `unlock` jobs are reached through the
-published `shipmate.yml`
-([`getting-started.md`](getting-started.md#the-workflow-file)) and need the
-environments and secrets of §Environment setup. The `comment` job dispatches
-`apply` and `unlock`, and the `plan` job's autoplan dispatches `auto`.
-
 The `comment` job turns a `shipmate <verb>` pull request comment into an
 authorized `workflow_dispatch` of `shipmate.yml` itself, carrying the parsed verb
-as the `verb` input. Its `if:` in `entry.yml` selects the `issue_comment` event and
-nothing else: `issue_comment` fires on issues too, and the engine's own `ops` job
-carries that filter. The engine `ops` job's
-`if:` also skips a comment by a bot or one without `shipmate` in it.
+as the `verb` input. The engine `ops` job's `if:` skips a comment on an issue,
+one by a bot and one without `shipmate` in it.
 
 Two reactions on the command comment show its progress. 👀 means shipmate
 accepted the command. 🚀 means a run claimed it: for `shipmate plan` and
@@ -543,29 +528,11 @@ YAML
 YAML — ever"), because it names a single fixed thing rather than a per-repo
 logical environment.
 
-Every one of its appearances is inside an engine reusable workflow, and no
-consumer file names it: your job passes the App key by name and binds no
-environment of its own. The `ops` job can declare it because an
-`issue_comment` run evaluates at the default branch's tip, which is what the
-environment's branch policy admits — the same reason engine `drift.yml`'s
-`issues` job can, on a drift file's `schedule` or a `workflow_dispatch` at the
-default branch.
-
 `shipmate apply` lands on `entry.yml`'s `apply` job, which calls the engine's
 `apply.yml` with the dispatched `environment`: a targeted `shipmate apply <env>`
 sends one and applies that environment alone; a bare `shipmate apply` sends none
 and applies every pending environment in `needs` order, less those §The environment
-table says a bare apply skips. A called workflow's
-`inputs` are its own, so the job reads `github.event.inputs.environment || ''`:
-the event's inputs carry no declared default, and an omitted key passes as the
-empty string.
-
-No comment lands on the `auto` job. A plan run's `summary` dispatches
-`verb: auto` after an autoplan that changes a cell of an `apply_mode: auto`
-environment, or its `defer-auto` job after a ready-for-review run that deferred
-to such a plan, skipped when that plan published that no `auto` environment changed,
-and the job calls `apply.yml` with `auto: true`
-(§Applying an environment after a push or ready click).
+table says a bare apply skips.
 
 The apply runs of one pull request run one at a time: a later `shipmate apply`
 or `auto` run waits until the earlier one ends
@@ -574,23 +541,16 @@ request").
 
 `shipmate unlock <env>` lands on the `unlock` job. It calls the engine's
 `unlock.yml`, which takes `environment`, `ref`, `runs_on` and
-`SHIPMATE_SECRETS` — releasing a state lock reads no plan artifact and mints no
-App token, so it declares neither engine secret, and mapping a secret the callee
-does not declare is a load-time rejection with no job and no log, so
-`entry.yml` passes it that one secret.
+`SHIPMATE_SECRETS`, and no engine secret.
 
-The `post-merge` job, on a push to the default branch, applies nothing and writes no gate. When
-`detect` maps the push to a merged pull request, the job succeeds only when:
-
-- every changed cell has an apply check, and none on the merged head is undone when `detect`
-  reads it;
-- its `detect` job refuses nothing else, such as a merged configuration that differs from the
-  reviewed head;
-- its `summary` job releases the merged pull request's cell locks.
-
-When no merged pull request matches the push, it reads no apply check and releases no lock: it
-succeeds when the push changed no managed stack, and otherwise refuses naming the changed cells,
-and a re-run retries the lookup ([`concepts.md`](concepts.md) §Apply before merge).
+The `post-merge` job applies nothing and writes no gate. Its refusals include a
+merge that left a cell unapplied, a merge whose merged configuration differs
+from the reviewed head, and a push that changed a managed stack and that no
+merged pull request matches, where a re-run retries the lookup. Its `summary`
+releases the merged pull request's cell locks, a failed release failing the run
+([`concepts.md`](concepts.md) §Apply before merge;
+[`../CONTRACT.md`](../CONTRACT.md) §Apply check lifecycle "After a merge" and
+§Cell locks).
 
 ## Why the jobs name their secrets
 
@@ -634,11 +594,10 @@ included. A calling job that binds no environment therefore passes
 succeeds, which is why the same fence serves both same-organization and
 cross-organization consumers.
 
-`SHIPMATE_ENCRYPTION_KEY` is the exception, and it is not affected by the
-boundary. The apply cells bind the env's apply environment, not `shipmate-engine`,
-so `shipmate-engine` cannot supply that secret: it travels down the call chain as
-a repository or organization secret you pass by name, or is set as the same
-value on both `<env>-plan` and `<env>-apply`.
+`SHIPMATE_ENCRYPTION_KEY` is not affected by the boundary and is never on
+`shipmate-engine`: the cells that read it bind `<env>-plan` and `<env>-apply`
+(the bare `<env>` under `split: false`), so it is a repository or organization
+secret you pass by name, or the same value on both (§The encryption key).
 
 ## Variables and secrets your stacks need
 
@@ -753,26 +712,20 @@ Properties that fall out of the existing gate semantics:
   without another apply. Otherwise its gate goes `pending` until the fresh
   plans are applied. The exact-plan invariant is preserved.
 
-  Strict gates the merge and nothing else, so it does not protect the apply. A
-  stack that both the branch and main changed is not planned on a stale branch:
-  it is behind, and every `shipmate apply` refuses or holds it, since its plan
-  was made without main's change
+  Strict does not protect the apply: a stack both the branch and main changed
+  is behind, and every `shipmate apply` refuses or holds it
   ([`branch-protection.md`](branch-protection.md)). Update the branch from the
   base and push before commenting `shipmate apply`.
 - **The post-merge run still runs.** GitHub performs the auto-merge as the
   user who armed it (not `GITHUB_TOKEN`), so the resulting push starts the
-  `post-merge` job, which applies nothing and succeeds under the conditions in
-  §The apply jobs.
-- **Any merge method works.** Squash merges are fine: `post-merge-detect` maps the
-  merge commit back to the PR head SHA through GitHub's API, not the commit
-  graph. It reads the commit→PR association (`commits/<sha>/pulls`) for
-  candidates and takes the merged one whose merge commit (GraphQL
-  `mergeCommit`) is the pushed commit; when none is, it takes the one among the
-  100 most recently updated merged pull requests into the branch whose merge
-  commit is the pushed commit. The post-merge run refuses when two pull requests
-  have the pushed commit as their merge commit, or when it cannot read their
-  merge state ([`troubleshooting.md`](troubleshooting.md) §`<sha> is the merge
-  commit of more than one pull request` and §`could not read which pull request
+  `post-merge` job, which applies nothing; §The apply jobs says when it
+  refuses.
+- **Any merge method works**, squash included: `post-merge-detect` maps the
+  merge commit to its pull request through GitHub's API, not the commit graph.
+  Its mapping refusals include a commit that is the merge commit of more than
+  one pull request and a merge state it cannot read
+  ([`troubleshooting.md`](troubleshooting.md) §`<sha> is the merge commit of
+  more than one pull request` and §`could not read which pull request
   merged <sha>`).
 
 ## Applying chosen environments without an approving review
@@ -797,10 +750,6 @@ Comment-ops and every apply form each resolve the flag themselves, from the file
 on your **default branch** — so an edit takes effect when it merges, and a pull
 request cannot exempt itself. Set it on no entry and every environment keeps
 the ruleset's requirement.
-
-`comment-ops.yml` authorizes an apply that `apply.yml` enforces, and
-`entry.yml` calls both at its own commit, so the one `shipmate.yml` pin keeps
-the two rules together.
 
 What the exemption does and does not cover, including a bare `shipmate apply`
 on an unreviewed pull request, is in [`../CONTRACT.md`](../CONTRACT.md)

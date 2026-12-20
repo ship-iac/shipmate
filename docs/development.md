@@ -7,9 +7,9 @@ Contribution etiquette and licensing: [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 - `actions/` — the composite actions the engine's reusable workflows call.
 - `scripts/` — the Python helpers behind those actions. They run as GitHub
   Actions steps, so they are executable and have no `.py` extension. The one
-  exception is `_shipmate.py`, the loader the helpers import to reach each
-  other, which also holds the secret scrubber and repository-slug check
-  `onboard` and `register-app` share; it is never a step. `scripts/tests/` holds their unit tests.
+  exception is `_shipmate.py`, the shared module the helpers import (the
+  sibling loader, the `gh` runner, config and output helpers); it is never a
+  step. `scripts/tests/` holds their unit tests.
 - `app/` — the GitHub App manifest.
 - `docs/` — these pages.
 
