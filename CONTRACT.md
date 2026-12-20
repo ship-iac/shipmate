@@ -6046,40 +6046,13 @@ environment that is not `auto`, waits. The apply-detect notice counts the
 overlap cells as `overlap=<n>` and the attempted cells as `attempted=<n>`, and names every skipped environment
 `skipped_after_targeted`, as on the bare form.
 
-The engine ships this as the reusable workflow `.github/workflows/waves.yml`,
-which the engine's own `apply-run.yml` reusable workflow
-calls once, passing every stage; it runs the lanes side by side through
-`lane.yml`, which runs a lane's stages through `stage.yml`, one at a time in
-env-level, then wave order (see Fan-out).
-
-The engine ships the post-merge run as the reusable workflow
-`.github/workflows/post-merge.yml` (post-merge-detect, which applies nothing → a
-reply on the merged pull request when it refused + cell lock release →
-re-plan of the open pull requests the merge may put behind (§Plan comment);
-beside them, `warm` saves the provider cache entry of each distinct lock and
-the OpenTofu cache entry (§Terramate safeguards); the run waits for it, but no
-job, the gate or the lock release read it), the
-apply path as `.github/workflows/apply.yml` (guard on a refused dispatch; otherwise queue beside
-`apply-run.yml`, one run per pull request at a time: review, which claims the comment, beside detect, waiters after review → cell lock acquisition and the first level's pre-flight, in `lock` or, on a one-lane run, in the first stage's `entry` →
-stages via `waves.yml` → result comment (a one-cell run's from its cell's
-`save`) + gate refresh;
-then the outcome reply when no result comment posted; a targeted apply is one
-env-level, a bare one every pending environment in `needs` order, an `auto` one
-every pending `auto` environment in `needs` order), and the unlock path
-as `.github/workflows/unlock.yml` (guard → single-env detect → one flat unlock
-matrix; it takes `environment`, `ref` and `runs_on` only, and declares `SHIPMATE_SECRETS`
-and no engine secret). A
-consuming repo reaches all three through `shipmate.yml`'s one `shipmate` job,
-whose `entry.yml` routes them: its `post-merge` job (on
-`push` to the default branch; passes secrets and one input, `runs_on`), its `apply` job (dispatched
-`apply`, with or without an `environment`), its `auto` job (dispatched `auto`
-by a plan run; passes `auto: true`, `ref` and `pr_number`) and its `unlock` job
-(dispatched `unlock`; a `secrets:` block naming
-`SHIPMATE_SECRETS` alone). The `apply`, `auto` and `unlock` jobs grant
-`id-token: write` (§AWS OIDC), the
-`post-merge`, `apply` and `auto` jobs grant `pull-requests: read`, and the `unlock`
-job grants `pull-requests: write`, which `unlock.yml`'s `guard` requests for the
-🚀 reaction and its `result` job for the unlock result reply. The `shipmate` job's
+A consuming repository reaches the post-merge run, the apply path and the
+unlock path through `shipmate.yml`'s one `shipmate` job, whose `entry.yml`
+routes them (§Post-plan topology). `entry.yml`'s `apply`, `auto` and `unlock`
+jobs grant `id-token: write` (§AWS OIDC), the `post-merge`, `apply` and `auto`
+jobs grant `pull-requests: read`, and the `unlock` job grants
+`pull-requests: write`, which `unlock.yml`'s `guard` requests for the 🚀
+reaction and its `result` job for the unlock result reply. The `shipmate` job's
 `permissions:` grants the union of these; with fewer, the run fails at startup.
 `shipmate doctor` warns that the file differs from the published one while every
 engine ref in it is the commit doctor runs from, and reports a NOTICE otherwise.
