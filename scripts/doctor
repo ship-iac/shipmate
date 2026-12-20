@@ -2457,9 +2457,8 @@ def _declared_envs(cells_dir):
     file. A non-string or empty value is dropped too -- it would otherwise run
     every environment probe against a name that cannot exist."""
     envs = set()
-    # Recursive: a single matching artifact is extracted without its
-    # per-artifact directory (see scripts/pending-checks), so both layouts
-    # occur.
+    # Recursive: a single matching artifact is extracted without its per-artifact directory
+    # (see `_shipmate.cell_summaries`), so both layouts occur.
     for cj in cells_dir.glob("**/cell.json"):
         try:
             env = json.loads(cj.read_text(encoding="utf-8"))["environment"]
