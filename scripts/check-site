@@ -224,7 +224,7 @@ def _target(page, link):
     parts = urllib.parse.urlsplit(link)
     if parts.scheme or parts.netloc:
         return None
-    path, fragment = urllib.parse.unquote(parts.path), urllib.parse.unquote(parts.fragment)
+    path, fragment = urllib.parse.unquote(parts.path), parts.fragment
     if not path:
         return page, fragment
     if path.startswith("/"):
@@ -236,7 +236,8 @@ def _target(page, link):
     if not path or path.endswith("/"):
         path += "index.html"
     path = posixpath.normpath(path)
-    if path.startswith(("../", "/")):
+    # A browser reads a backslash as a slash.
+    if path == ".." or path.startswith(("../", "/")) or "\\" in path:
         return f"{link} is outside the site"
     return path, fragment
 
@@ -266,6 +267,11 @@ class Site:
         return self._pages[path]
 
 
+def fragment_found(fragment, ids):
+    """Whether `fragment` names one of `ids` as a browser matches it: as written, else decoded."""
+    return fragment in ids or urllib.parse.unquote(fragment) in ids
+
+
 def _link_failures(site, out, page):
     failures = []
     for link in page.links:
@@ -278,7 +284,7 @@ def _link_failures(site, out, page):
             failures.append(f"{out}: {link} names a Markdown file, not its page")
         elif not (site.root / target[0]).is_file():
             failures.append(f"{out}: {link} names no file of the site")
-        elif target[1] and target[1] not in getattr(site.page(target[0]), "ids", ()):
+        elif target[1] and not fragment_found(target[1], getattr(site.page(target[0]), "ids", ())):
             failures.append(f"{out}: {link} names no id on {target[0]}")
     return failures
 
