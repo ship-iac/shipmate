@@ -403,8 +403,9 @@ Accepted limits:
   rules, and a cell refuses to apply when its pre-apply read sees the pull
   request not open (a merge landing after that read is not seen). The
   post-merge run refuses a check still in progress under the in-progress rules
-  above; a cell lock the run left is released by another pull request's
-  `shipmate unlock <env> --evict` (§Cell locks).
+  above. Once the run ends, a cell it left pending keeps its lock while its
+  apply check is pending, and another pull request's
+  `shipmate unlock <env> --evict` (§Cell locks) releases it.
 - A held check holds only its own head: an apply of a later head of the pull
   request (after a push) and another pull request's apply do not read it, and
   apply the cell over the state from before the unsaved apply.
@@ -2808,23 +2809,23 @@ per environment.
 
 **Store.** A locked cell is one git ref,
 `refs/shipmate/locks/<env>/<key>`, where `<key>` is the lowercase hex SHA-256
-of the UTF-8 stack path. The ref targets a parentless commit whose message is
-one line of JSON,
+of the UTF-8 stack path, one ref segment, so nested stacks lock independently.
+The ref targets a parentless commit whose message is one line of JSON,
 `{"pr": <number>, "acquisition": "<run id>.<run attempt>", "cells": [{"env": "<env>", "stack": "<stack>"}, ...]}`,
 listing every cell of the acquisition sorted by environment, then stack; the
 refs of one acquisition share its commit. Its committer date is the server's
 time of the acquisition. The ref name is the lock's identity. A message that is
 not exactly that record, that lists a cell twice, or whose `cells` do not
-include the ref's cell, is a lock of unknown holder, which renders as `an unknown holder`;
-closing or merging never releases it, and only `shipmate unlock <env> --evict`
-does. A lock ref that targets anything but a commit refuses every read of its
-environment's locks (a `release`, every environment's) with
+include the ref's cell, is a lock of unknown holder, which renders as
+`an unknown holder`; closing or merging never releases it, and only
+`shipmate unlock <env> --evict` does. A lock ref that targets anything but a
+commit refuses every read of its environment's locks (a `release`, every
+environment's) with
 `` the cell lock ref <ref> targets a <type>, not a commit; someone with write
 access must delete it: git push origin :<ref> ``, because no conditional delete
 can remove it. No workflow run fires on a lock ref's creation or deletion.
-Every read lists its refs in one unpaginated listing, observed
-complete at 350 refs; a repository holding more locks than one listing returns
-is unprobed.
+Every read lists its refs in one unpaginated listing, observed complete at 350
+refs; a repository holding more locks than one listing returns is unprobed.
 
 Every create, re-entry and delete is conditional on the commit the writer read
 (a create on the ref being absent), so two releasers cannot delete a lock taken
@@ -2902,9 +2903,9 @@ differs. Below, `lock` names either.
 `lock` reads the locks of the cells' environments first and
 refuses, writing nothing, when another pull request or an unknown holder locks
 any cell, naming each such cell (texts below). It then writes one commit
-listing every cell and moves each ref to it, over one or more
-calls: an absent ref is created, and a ref this pull request holds is
-re-entered, conditional on the commit read. After a failed call, all of its refs
+listing every cell and moves each ref to it, over one or more calls: an absent
+ref is created, and a ref this pull request holds is re-entered, conditional on
+the commit read. After a failed call, all of its refs
 on the new commit is done, all of them where they were is sent again (within
 the write phase above), a mix is read once more before it refuses when the next
 delay and a read-back end before that phase does, and a ref anywhere else refuses: naming its holder when
@@ -2995,27 +2996,27 @@ merges or closes, or another pull request evicts them with
 **Every apply cell runs a pre-apply check.** "Re-run failed jobs" re-runs the failed
 stage jobs and neither `detect` nor the `lock` job, and a first attempt's stage can wait hours
 on an environment approval. So on every attempt each apply cell first runs
-the pre-apply check, read-only, after the App-key refusal and before its checkout
-and cloud credentials. It refuses unless
-the pull request holds the cell's lock (an eviction, or a release after a close, takes
-it away), with
+the pre-apply check, read-only, after the App-key refusal and before its
+checkout and cloud credentials. It refuses unless the pull request holds the
+cell's lock (an eviction, or a release after a close, takes it away), with
 `` apply aborted for `<env>` / `<stack>`: pull request #<pr> no longer holds its
 cell lock (<why>); comment `shipmate apply` again to lock it or name its holder ``,
 unless the pull request is open at the applied head, unless the run attempt is
 `1`, unless the base branch's tip,
 read from its ref, is still the one detect read, whatever the stack, and unless the
 cell's newest apply check still records the wave row's plan run and plan-text digest
-and is no behind record (§`apply_mode: auto`, Wave re-check, for the texts). Under
-`apply_mode: auto` it also runs the `auto` checks §`apply_mode: auto`, Wave
-re-check, lists. Mergeability is not re-read: a base move refuses already. A read that fails refuses with
+and is no behind record (§`apply_mode: auto`, Wave re-check, for the texts).
+In an `auto` run it also runs the `auto` checks §`apply_mode: auto`, Wave
+re-check, lists. Mergeability is not re-read: a base move refuses already. A
+read that fails refuses with
 `` apply aborted for `<env>` / `<stack>`: could not confirm <what> (<why>); push,
 or comment `shipmate apply` on the pull request ``, a newer plan run's refusal
 names the remedy for a run that published a plan and for one that did not
-(§`apply_mode: auto`), and every other `auto` mismatch names itself with the
-same remedy as a failed read; a closed pull request refuses with `nothing applies`. A refused cell assumes no cloud role, and the apply
-result comment gives it the refusal, less its `apply aborted for` prefix, as the
-blocked reason, or `could not confirm the pull request still allows this apply (see
-the job log)` when no refusal arrived.
+(§`apply_mode: auto`), and each other `auto` mismatch names itself and its
+remedy; a closed pull request refuses with `nothing applies`. A refused cell
+assumes no cloud role, and the apply result comment gives it the refusal, less
+its `apply aborted for` prefix, as the blocked reason, or `could not confirm the
+pull request still allows this apply (see the job log)` when no refusal arrived.
 
 **The post-merge run's `detect` reads no lock;** its `summary` lists the merged
 pull request's locks to release them. A release that lists the merged head's
@@ -3053,11 +3054,11 @@ walk needs that fails refuses `--evict` before any delete, unless the pull
 request's head branch is the default branch, where no holder is read for
 stacking; a runs listing of the live-run check, or that check's own holder
 read, that fails refuses too. A release and an eviction continue past a delete
-that refuses, then fail naming each lock left held. A failed release stays owed until
-a re-run of that job succeeds, except one refused over a merged head's App check
-listing past 50 pages, which every re-run refuses again (Lifecycle, `merge`).
-The plan comment's marker alone degrades: a lock
-read that fails there warns, and the comment marks no cell; a holder whose walk
+that refuses, then fail naming each lock left held. A failed release stays owed
+until a re-run of that job succeeds, except one refused over a merged head's
+App check listing past 50 pages, which every re-run refuses again (Lifecycle,
+`merge`). The plan comment's marker alone degrades: a lock read that fails
+there warns, and the comment marks no cell; a holder whose walk
 is cut short warns, and the comment says it cannot tell whether it is stacked.
 
 **Permissions.** `apply-run.yml`'s `detect` and each apply cell
