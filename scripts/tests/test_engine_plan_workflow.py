@@ -321,7 +321,7 @@ def test_the_detect_and_plan_jobs_carry_exactly_these_gates():
     assert {j: " ".join(jobs[j]["if"].split()) for j in _GATED_IF} == _GATED_IF
 
 
-#: Every plan job's whole `needs`, in file order, hand-written; None where the job declares none.
+#: Every plan job's whole `needs`, hand-written; None where the job declares none.
 _NEEDS = {
     "claim": None,
     "facts": ["claim"],
