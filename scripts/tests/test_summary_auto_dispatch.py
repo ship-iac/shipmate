@@ -1511,5 +1511,5 @@ def test_a_newer_authorizer_outside_the_entry_job_exits_unread(monkeypatch, caps
         "1002 are not named under the `shipmate` entry job: `shipmate.yml` is not the published "
         "file (another caller job, or a job beside it): move any other job to its own workflow "
         "file, take the published file with `scripts/repin <consumer> <tag> --write-fence`, land "
-        "it on the pull request's base branch, then push a commit to the pull request)\n"
+        "it on the default branch, then push a commit to the pull request)\n"
     )
