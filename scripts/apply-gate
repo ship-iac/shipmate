@@ -25,12 +25,12 @@ queued duplicate below an older completed run).
 import hashlib
 import json
 import os
-import posixpath
 import re
 import sys
 import urllib.parse
 
 from _shipmate import (
+    SHIPMATE_WORKFLOW,
     _past_deadline,
     decoded,
     deferred_runs,
@@ -559,11 +559,9 @@ def _plan_run(record):
     return plan_run if isinstance(plan_run, str) and is_run_id(plan_run) else None
 
 
-#: Where the consumer's workflow file must live. Three surfaces match this filename
-#: literally: `shipmate doctor` keys its fork-trigger exemption and its `shipmate.yml` probe on it,
-#: `actions/dispatch` sends every commented verb to it, and `scripts/onboard` renders it
-#: under this name. `newest_autoplan` lists its runs by basename.
-PLAN_WORKFLOW = ".github/workflows/shipmate.yml"
+#: Where the consumer's workflow file must live. `shipmate doctor`, `actions/dispatch` and
+#: `scripts/onboard` match this filename literally.
+PLAN_WORKFLOW = f".github/workflows/{SHIPMATE_WORKFLOW}"
 
 
 _LISTED_KEYS = ("id", "event", "head_sha", "actor", "triggering_actor")
@@ -584,7 +582,7 @@ def autoplan_runs(repo, head, *, run):
         "gh",
         "api",
         "--paginate",
-        f"repos/{repo}/actions/workflows/{posixpath.basename(PLAN_WORKFLOW)}/runs?{query}",
+        f"repos/{repo}/actions/workflows/{SHIPMATE_WORKFLOW}/runs?{query}",
         "--jq",
         (
             ".workflow_runs[] | {id, event, head_sha, status, conclusion, run_attempt, created_at, "
