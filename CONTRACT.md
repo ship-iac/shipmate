@@ -3611,11 +3611,11 @@ GitHub names a called workflow's check runs `<caller job> / <callee job>`, so
 only a consumer job displayed as `shipmate` produces
 `shipmate / plan / <env> / <stack>` plan cells and the
 `shipmate / plan / summary`, `shipmate / plan / facts` and
-`shipmate / plan / detect` names beside them. `scripts/summary-comment` resolves
-each cell line's `plan` link by that exact name, and the engine's readers of a
+`shipmate / plan / detect` names beside them. Each cell line's `plan` link
+resolves by that exact name, and the engine's readers of a
 run's jobs select by it. A job displayed as anything else names every engine job
 outside `shipmate / `: the readers that decide whether that run planned or
-deferred refuse as cannot-tell (`apply-gate.outside_entry`): an `auto` apply's
+deferred refuse as cannot-tell: an `auto` apply's
 `detect` and cells refuse, the plan run's auto apply decision and a
 ready-for-review run's `defer-auto` dispatch no auto apply, its `defer` plans
 the head itself, and the summary's check of a moved head dispatches no plan;
@@ -3756,9 +3756,9 @@ writes nothing. The plan comment is left as it is.
   for this run with the App's 🚀 (§Comment-ops, "Reactions and the comment
   claim"). The run plans only when the claim owned the comment or was skipped.
 - **`facts`** — resolves the pull request's facts from the event payload,
-  reading the pull request through the API only for a dispatched run. A missing
-  head SHA, base SHA, base branch or number refuses. Its facts decide what
-  `summary` publishes.
+  reading the pull request through the API only for a dispatched run. It
+  refuses, with an error naming the cause, a pull request whose facts it cannot
+  read or that is not open. Its facts decide what `summary` publishes.
 - **`draft`** (a pull-request event whose payload says draft) — reads the pull
   request's `draft` once more; `detect` and `summary` follow its answer
   (Drafts, above).
