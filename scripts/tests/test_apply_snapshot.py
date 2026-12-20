@@ -746,7 +746,7 @@ def test_the_stage_input_reaches_the_script():
     assert action["inputs"]["stage"] == {
         "description": (
             "The calling stage's key; refuses unless `waves-json` holds it with at least one "
-            "cell. Empty where no single stage calls (the `lock` job, unlock's pre-flight)."
+            "cell. Empty where no single stage calls (the `lock` job)."
         ),
         "required": False,
         "default": "",

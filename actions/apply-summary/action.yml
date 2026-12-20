@@ -25,7 +25,7 @@ inputs:
     required: false
     default: ""
   refused-by-rule:
-    description: "detect's, else the lock job's, else the first stage's `entry` (through `waves`) `refused_by_rule` output: `true` when that job failed on a refusal by rule (a cell behind the base, a targeted apply without its review, another holder's cell lock), empty otherwise. With results that read failed, the verdict reads refused instead of failed; otherwise it is ignored."
+    description: "detect's, else the lock job's, else the first stage's `entry` (through `waves`) `refused_by_rule` output: `true` when that job failed on a refusal by rule (a cell behind the base, a targeted apply without its review, a plan run still live after the wait, a plan run that replanned during it, another holder's cell lock), empty otherwise. With results that read failed, the verdict reads refused instead of failed; otherwise it is ignored."
     required: false
     default: ""
   auto:

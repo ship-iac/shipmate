@@ -64,9 +64,8 @@ jobs:
         # env's reviewer gate.
         uses: $/actions/verify-environments
         with:
-          # The flat queue is wrapped as one stage because the action's input shape is the stage
-          # map. It refuses an empty cell set by design, which is why the step's `if:` filters
-          # `[]` out rather than letting it decide.
+          # `waves-json`, not `bindings`: the queue holds cell rows, not environment names. The
+          # action refuses an empty cell set, so the step's `if:` filters `[]` out.
           waves-json: ${{ format('{{"wave0":{0}}}', steps.d.outputs.queue) }}
 
   unlock:
