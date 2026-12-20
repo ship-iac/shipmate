@@ -82,8 +82,8 @@ in a repository ruleset. The engine plan workflow's own jobs include
 `shipmate / plan / facts`, `shipmate / plan / detect` and
 `shipmate / plan / summary` (§Post-plan topology). A job's check run is always
 created by the GitHub Actions app, so its name cannot say which tool produced
-it; its leading `shipmate` segment does, and every name the engine matches on
-starts `shipmate / `. These are not required
+it; its leading `shipmate` segment does, and every check or job name the engine
+matches on starts `shipmate / `. These are not required
 checks.
 
 Everything in the check/status namespace is ASCII and slash-delimited, which
@@ -141,8 +141,8 @@ first, one at a time per head (§Comment-ops, "The aggregate gate"):
   published no queued apply check, found no behind cell, and every `shipmate / apply / <env>
   / <stack>` check on the PR head is already complete (an apply's refresh ran before that
   write);
-- an apply's refresh, by the apply run's `summary` job, once every `shipmate / apply / <env> / <stack>` check on the
-  PR head is complete — a targeted `shipmate apply <env>` of only
+- an apply's refresh, by the apply run's `summary` job, once every
+  `shipmate / apply / <env> / <stack>` check on the PR head is complete — a targeted `shipmate apply <env>` of only
   some environments leaves the gate pending.
 
 ### Apply check lifecycle
