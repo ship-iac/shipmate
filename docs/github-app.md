@@ -293,30 +293,17 @@ repository either (§2).
   whose token nothing reads. A token holding it cannot add a file under
   `.github/workflows` (the contents API and a git-data tree both answer 403) and
   cannot move the default branch under its ruleset (422); probed 2026-10-24.
-- The App mints a fresh installation token per job and authors every
-  `shipmate / apply / <env> / <stack>` check (create pending, completed by the `save` job
-  of the cell that applied it, or by the stage's `complete` job when the
-  stage's `entry` job or one of its cells failed or was cancelled, or a `save`
-  could not write it), the
-  `shipmate / apply run` and `shipmate / plan run` checks that show an apply
-  or a dispatched plan run is running, the
-  aggregate `shipmate / gate` commit status, the plan comment (a new one per
-  plan), the `shipmate doctor` report, the apply result comments (posted by
-  the apply run's `summary` job, or a one-cell run's `save` job), the outcome
-  reply of a plan or apply run that ends without its result, the queue reply
-  of an apply run, the reply telling an apply run which run it waits behind,
-  and drift issues. It cancels a pull request's stale apply
-  runs ([`../CONTRACT.md`](../CONTRACT.md) §Comment-ops, "One apply run per pull
-  request"). With the same `pull_requests: write` token it minimizes its earlier
-  plan comments as outdated (GraphQL `minimizeComment`) after posting a new
-  one. Nothing minimizes a `github-actions[bot]` reply. The plan matrix
-  job's own `shipmate / plan / <env> / <stack>` auto check-run stays on the
-  `github-actions` identity — it's the job's own check-run, not
-  something a separate API call creates, so there's nothing for the App to
-  author there. On an on-demand plan the App does author a copy of it: a
-  dispatched run's job checks attach to the ref it was dispatched on, so
-  they are mirrored onto the pull request head (`checks: write`, already
-  granted for the apply checks).
+- The App mints a fresh installation token per job and authors every check,
+  status, comment and issue that crosses a workflow-run boundary: the
+  `shipmate / apply / <env> / <stack>` checks, the `shipmate / apply run` and
+  `shipmate / plan run` checks, the `shipmate / gate` commit status, the plan
+  comment, the `shipmate doctor` report, the apply result comments, the
+  outcome, queue and waits replies, and drift issues. It also cancels a pull
+  request's stale apply runs. The one exception is the plan matrix job's own
+  `shipmate / plan / <env> / <stack>` auto check-run, which stays on the
+  `github-actions` identity; an on-demand plan mirrors it onto the pull request
+  head as an App-authored copy. [`../CONTRACT.md`](../CONTRACT.md) §Comment-ops
+  names each surface's writer.
 - No webhook events (`default_events: []`, `hook_attributes.active: false`) —
   comment-ops is triggered by `on: issue_comment` in the consumer repo's own
   workflow, not by the App receiving a webhook.
