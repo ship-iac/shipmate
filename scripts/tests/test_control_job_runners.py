@@ -14,10 +14,11 @@ architecture, so it takes the cells' runner, as `cell.yml`'s `save` does for the
 restores.
 `apply.yml`'s `run`, `apply-run.yml`'s `waves`, `waves.yml`'s `lane`, `lane.yml`'s `stage` and
 `stage.yml`'s `cell` call a workflow and take no runner. Engine
-CI (`ci.yml`, `manifest-load.yml`, `pages.yml`'s `build`) stays on `ubuntu-latest`: a `container:`
-job cannot run on `ubuntu-slim`. `pages.yml`'s `deploy` takes `ubuntu-slim`. A new job, a moved job or a flipped
-label fails here. Mutations: `stage.yml` `complete` to `${{ inputs.runs_on }}`; `stage.yml`
-`entry` to `ubuntu-slim`;
+CI (`ci.yml`, `manifest-load.yml`, `pages.yml`'s `build`) stays on `ubuntu-latest`: a
+`container:` job cannot run on `ubuntu-slim`. `pages.yml`'s `deploy` takes `ubuntu-slim`. A new
+job, a moved job or a flipped label fails here. Mutations: `stage.yml` `complete` to
+`${{ inputs.runs_on }}`; `stage.yml` `entry` to `ubuntu-slim`; `pages.yml` `build` to
+`ubuntu-slim`;
 `plan.yml` `summary` to `ubuntu-slim`; `plan.yml` `facts` to `${{ inputs.runs_on }}`; the
 `cell.yml` `save` job to `ubuntu-latest`; `comment-ops.yml` `ops` to `ubuntu-slim`; `unlock.yml`
 `unlock` to `ubuntu-latest`; `apply-run.yml` `lock` to `ubuntu-slim`; `release.yml` `release`
