@@ -92,8 +92,9 @@ shows: the pending `shipmate / apply / <env> / <stack>` checks, the plan comment
 and `shipmate / gate` ([`github-app.md`](github-app.md) §Key-exposure
 boundary). Other checkout-free jobs bound the same way hold the key to
 write the gate and the `shipmate / plan run` check, reply, react, defer and
-dispatch a deferred run's `auto` apply; [`CONTRACT.md`](../CONTRACT.md)
-§Post-plan topology lists them. Fork pull requests are refused before any
+dispatch a deferred run's `auto` apply; `github-app.md` §Key-exposure boundary
+names them, and [`CONTRACT.md`](../CONTRACT.md) §Post-plan topology says what
+each does. Fork pull requests are refused before any
 plan cell starts ([hardening](hardening.md) §Contributors without push
 access).
 
