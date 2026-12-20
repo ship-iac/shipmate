@@ -321,10 +321,15 @@ def test_the_detect_and_plan_jobs_carry_exactly_these_gates():
     assert {j: " ".join(jobs[j]["if"].split()) for j in _GATED_IF} == _GATED_IF
 
 
-#: Each plan job's whole `needs`, hand-written; None where the job declares none.
+#: Every plan job's whole `needs`, in file order, hand-written; None where the job declares none.
 _NEEDS = {
+    "claim": None,
+    "facts": ["claim"],
     "draft": None,
+    "retarget": None,
+    "progress": ["facts"],
     "defer": None,
+    "defer-auto": ["facts", "defer", "detect"],
     "detect": ["claim", "draft", "defer"],
     "plan": ["facts", "detect"],
     "summary": ["facts", "draft", "defer", "detect", "plan", "retarget"],
@@ -334,16 +339,18 @@ _NEEDS = {
 
 
 def test_the_plan_jobs_wait_for_exactly_these_jobs():
-    """`detect` and `summary` wait for `defer` and `draft`, and nothing on the critical or
-    publication path waits for `progress`, which starts the plan run check.
+    """Every job of `plan.yml` and its whole `needs`, so an added or renamed job is red too.
+    `detect` and `summary` wait for `defer` and `draft`, and no job waits for `progress`, which
+    starts the plan run check.
 
     Mutations: drop `defer` from `detect`'s `needs`; drop it from `summary`'s (either then reads
     `needs.defer.outputs.run` as empty and plans); drop `draft` from either (its result reads
     empty, so `detect` never starts on a draft and `summary` reads a failed draft read); re-add
     `needs: facts` to `defer`, or `facts` to `detect`'s (each waits for `facts` again); add
-    `progress` to `detect`'s, `summary`'s or `outcome`'s -- each red."""
+    `progress` to `detect`'s, `summary`'s, `outcome`'s or `defer-auto`'s; add `retarget` to
+    `facts`'s -- each red."""
     jobs = workflow_jobs(WF)
-    assert {j: jobs[j].get("needs") for j in _NEEDS} == _NEEDS
+    assert {j: jobs[j].get("needs") for j in jobs} == _NEEDS
 
 
 def test_the_defer_job_is_wired_exactly():
