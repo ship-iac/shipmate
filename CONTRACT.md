@@ -3756,9 +3756,9 @@ writes nothing. The plan comment is left as it is.
   for this run with the App's 🚀 (§Comment-ops, "Reactions and the comment
   claim"). The run plans only when the claim owned the comment or was skipped.
 - **`facts`** — resolves the pull request's facts from the event payload,
-  reading the pull request through the API only for a dispatched run. It
-  refuses, with an error naming the cause, a pull request whose facts it cannot
-  read or that is not open. Its facts decide what `summary` publishes.
+  reading the pull request through the API only for a dispatched run. Its
+  refusals, each with an error naming the cause, include a pull request whose
+  facts it cannot read, one from a deleted fork, and one that is not open. Its facts decide what `summary` publishes.
 - **`draft`** (a pull-request event whose payload says draft) — reads the pull
   request's `draft` once more; `detect` and `summary` follow its answer
   (Drafts, above).
