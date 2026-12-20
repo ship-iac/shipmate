@@ -5014,25 +5014,28 @@ backtick run in it. The fence shows one error: a failed `detect` skips the lock 
   `at [<sha7>](<commit url>) in [run #<n>](<run url>)` for the pull request
   head, as the plan comment's does.
 - **Unread report.** `🔴 could not read the detect report; see the run`, under the verdict
-  (and under the auto line when there is one). The comment's fields (the dispositions, waiting
-  and held cells, environment order and autoplan actor) come from `detect`'s report, which the
-  `detect` job uploads, complete or not, after a failed step too, as the artifact
-  `apply-report-<run attempt>-<random token>`, kept 7 days.
-  `detect`
-  outputs that name and `summary`, or a one-cell run's `save`, downloads exactly it. "Re-run all jobs" runs `detect` again,
-  under a new name; "Re-run failed jobs" does not re-run a `detect` that succeeded, so `summary`
-  reuses its outputs and downloads the report that attempt uploaded; once the artifact has
-  expired, that re-run reads the report as unread. An incomplete report is read only when the
-  `detect` job failed with an `::error::` (its `refusal` output is non-empty), so a detect
-  stopped by one renders no such line when its report arrives. The line shows when the artifact is missing (the upload or download failed,
-  or `detect` never ran), or the file is unreadable, not a JSON object, incomplete with an empty detect
-  `refusal` (a crash, or a failed checkout that named no error), or not the shape the comment reads: a field of another type, a list of
-  environment names holding something else, a waiting or held cell without its string keys, a
-  held cell neither `locked` (with a numeric, null or absent holder), `overlap` nor `attempted`, or a
-  `skipped_after` value that is not a list of names. Every field then reads empty, which alone
-  would read `🟢 no pending applies` over pending cells, so the verdict is never 🟢: a run with an
-  outcome word reads it (`🔴 refused`, `🔴 failed` or `🔴 cancelled`), any other `⚪ result unknown`, or with rows its counts followed by
-  `result unknown`.
+  (and under the auto line when there is one). The comment's fields (the dispositions,
+  waiting and held cells, environment order and autoplan actor) come from `detect`'s report,
+  a file with no size cap, so the limit on `detect`'s outputs does not apply to it. `detect`
+  writes an empty, incomplete report before any step can refuse and replaces it with the
+  complete one; the job uploads whichever is there, after a failed step too, as the artifact
+  `apply-report-<run attempt>-<random token>`, kept 7 days. `detect` outputs that name and
+  `summary`, or a one-cell run's `save`, downloads exactly it. "Re-run all jobs" runs
+  `detect` again, under a new name; "Re-run failed jobs" does not re-run a `detect` that
+  succeeded, so `summary` reuses its outputs and downloads the report that attempt uploaded;
+  once the artifact has expired, that re-run reads the report as unread. An incomplete
+  report is read only when the `detect` job failed with an `::error::` (its `refusal` output
+  is non-empty), so a detect stopped by one renders no such line when its report arrives.
+  The line shows when the artifact is missing (the upload or download failed, or `detect`
+  never ran), or the file is unreadable, not a JSON object, incomplete with an empty detect
+  `refusal` (a crash, or a failed checkout that named no error), or not the shape the
+  comment reads: a field of another type, a list of environment names holding something
+  else, a waiting or held cell without its string keys, a held cell neither `locked` (with a
+  numeric, null or absent holder), `overlap` nor `attempted`, or a `skipped_after` value
+  that is not a list of names. Every field then reads empty, which alone would read `🟢 no
+  pending applies` over pending cells, so the verdict is never 🟢: a run with an outcome word
+  reads it (`🔴 refused`, `🔴 failed` or `🔴 cancelled`), any other `⚪ result unknown`, or with
+  rows its counts followed by `result unknown`.
 - **Environment heading.** `#### <env>: N cells, <counts>` (`1 cell` for one),
   `<counts>` the verdict line's counts for that environment's rows, with a
   blank line on both sides, one per environment in the plan comment's order,
@@ -5077,9 +5080,10 @@ backtick run in it. The fence shows one error: a failed `detect` skips the lock 
   then, in the `auto` form, the overlap line and the attempted line, then one line per waiting cell. The comment
   states no gate line: the `shipmate / gate` status shows the gate's state.
 
-A cell counts as attempted when its artifact downloaded or its apply check is
-already done, so the comment never claims nothing is pending while holding
-evidence that an apply ran.
+The expected cells are the cells `detect` puts in the run's waves; a `detect`
+that failed before naming them expects none. A cell counts as attempted when its
+artifact downloaded or its apply check is already done, so the comment never
+claims nothing is pending while holding evidence that an apply ran.
 
 The disposition lines are one per environment and cause, per lock holder and
 environment, or per waiting cell.
@@ -5205,9 +5209,9 @@ only records what a cell's own job believed before its check was completed:
   size fallback cannot shed and the usual cause strands a whole matrix at once;
   the row lines always name every one of them. Each such cell keeps its full
   fold-out output.
-- A cell whose check is done but whose artifact never arrived (the upload
-  failed) renders as a bare 🟢 `applied` line — never 🟡 not attempted, and it
-  does not drag the `not attempted:` note along with it.
+- A cell whose check is done but whose artifact never arrived renders as a
+  bare 🟢 `applied` line — never 🟡 not attempted, and it does not drag the
+  `not attempted:` note along with it.
 - 🔴 **failed** / ⚪ **blocked** rows are never re-derived from check state. A
   failed row against a completed check means some other run applied that cell:
   the row over-reports, nothing is stranded, and downgrading it would let an
@@ -5247,27 +5251,26 @@ or carrying another type. Its `result` grammar is `applied | failed | blocked`. 
 is a display status derived at render time, never a value `apply-cell` writes,
 so the validator still rejects an out-of-enum `result`.
 
-The 65,536-character comment cap, the up-front reserve of every row's bare
-line and the degrade ladder work the same way as the plan comment's, above,
-but the apply comment sizes its fold-outs in comment order, with no
-per-environment share, and the truncation direction is the opposite. A plan
-diff is read top-down, so the plan comment's fold-out keeps the head. Apply
-output is read for its END: a failing apply's
-fatal `Error:` line and a successful apply's closing `Apply complete!
-Resources: ...` line are both the last thing tofu prints, so each attempted
-cell's fold-out instead keeps the TAIL — full output → truncated (front cut at
-a line boundary, noting that earlier output was elided, with a link to the job
-log) → the row's bare line. `apply.txt` itself is read from the end of the file
-(bounded, never the whole file) and decoded permissively: a non-UTF-8 byte anywhere in it becomes a replacement
-character instead of aborting the render. Terminal escape sequences (colour
-codes and similar) are stripped from that text as it is read, since the apply
-output is tofu's own and is not required to be colour-free. Every remaining
-row's bare line and every environment heading is reserved up front. When even
-the bare lines exceed the cap, the comment falls back to a compact form with no
-headings: every row keeps its line, which then names its environment
-(`<circle> <stack> (<env>): <state>`), and its `logs` link, a blocked row's
-state reads `blocked` without its reason, and,
-when a row is blocked, one note follows the row lines:
+The 65,536-character comment cap, the up-front reserve of every row's bare line
+and the degrade ladder work the same way as the plan comment's, above, but the
+apply comment sizes its fold-outs in comment order, with no per-environment
+share, and the truncation direction is the opposite. A plan diff is read
+top-down, so the plan comment's fold-out keeps the head. Apply output is read
+for its END: a failing apply's fatal `Error:` line and a successful apply's
+closing `Apply complete! Resources: ...` line are both the last thing tofu
+prints, so each attempted cell's fold-out instead keeps the TAIL — full output →
+truncated (front cut at a line boundary, noting that earlier output was elided,
+with a link to the job log) → the row's bare line. `apply.txt` itself is read
+from the end of the file (bounded, never the whole file) and decoded
+permissively: a non-UTF-8 byte anywhere in it becomes a replacement character
+instead of aborting the render. Terminal escape sequences (colour codes and
+similar) are stripped from that text as it is read, since the apply output is
+tofu's own and is not required to be colour-free. Every remaining row's bare
+line and every environment heading is reserved up front. When even the bare
+lines exceed the cap, the comment falls back to a compact form with no headings:
+every row keeps its line, which then names its environment (`<circle> <stack>
+(<env>): <state>`), and its `logs` link, a blocked row's state reads `blocked`
+without its reason, and, when a row is blocked, one note follows the row lines:
 
 `blocked: each blocked cell's reason is in its logs.`
 
