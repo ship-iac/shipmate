@@ -264,6 +264,7 @@ def test_code_spans_read_as_commonmark(text, spans):
         ("/shipmate/..", "/shipmate/.. is outside the site"),
         ("a\\..\\..\\x.html", "a\\..\\..\\x.html is outside the site"),
         ("..\\../../index.html", "..\\../../index.html is outside the site"),
+        ("..%5CGemfile", "..%5CGemfile is outside the site"),
     ],
 )
 def test_link_targets(link, target):

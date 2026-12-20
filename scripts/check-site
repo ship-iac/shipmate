@@ -224,10 +224,10 @@ def _target(page, link):
     parts = urllib.parse.urlsplit(link)
     if parts.scheme or parts.netloc:
         return None
-    # A browser reads a backslash as a slash; normpath would drop the segment that holds it.
-    if "\\" in parts.path:
-        return f"{link} is outside the site"
     path, fragment = urllib.parse.unquote(parts.path), parts.fragment
+    # A browser reads a backslash as a slash; normpath would drop the segment that holds it.
+    if "\\" in path:
+        return f"{link} is outside the site"
     if not path:
         return page, fragment
     if path.startswith("/"):
