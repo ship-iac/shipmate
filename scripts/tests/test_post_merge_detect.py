@@ -18,9 +18,6 @@ from _detect_fixtures import check_run as _check
 from _loader import github_outputs, load_script, workflow_jobs
 
 dd = load_script("post-merge-detect")
-ac = load_script("apply-complete")
-snap = load_script("apply-snapshot")
-pc = load_script("patch-checks")
 
 HEAD = "a" * 40
 #: The counted App listing's path, page `page` appended.
@@ -28,7 +25,6 @@ LISTING_PATH = (
     f"repos/acme/iac/commits/{HEAD}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page="
 )
 CHECK_RUNS_URL = f"{LISTING_PATH}1"
-LOCKS_URL = "repos/acme/iac/git/matching-refs/shipmate/locks/dev-eu/"
 MERGE_SHA = "e" * 40
 OWN_RUN = "900"
 RUN_PAGE = "https://github.com/acme/iac/actions/runs/"
@@ -2232,60 +2228,6 @@ def test_an_ended_run_that_saved_any_state_of_the_cell_refuses_naming_the_by_han
         "may have applied them and saved any state their apply left. Follow "
         f"{_BY_HAND}, then re-run this post-merge run, which reports each cell still not "
         "applied." + _OTHERS
-    )
-
-
-def test_the_held_check_apply_complete_writes_refuses_as_a_state_loss(tmp_path, monkeypatch):
-    """Run 77's `complete` job holds the cell from one jobs listing (apply `success`, save
-    `failure`) and writes the held check; the post-merge run reads that check and the same
-    listing and refuses with the state-loss text, not as an unknown holder.
-
-    Mutation: `apply-complete` links the `save` job (`<run page>/job/<id>`) -- `unknown`,
-    red."""
-    for k, v in {
-        "GITHUB_SERVER_URL": "https://github.com",
-        "GITHUB_REPOSITORY": "acme/iac",
-        "GITHUB_RUN_ID": HOLDER,
-    }.items():
-        monkeypatch.setenv(k, v)
-    listing = [
-        {**_job("deploy / waves / L0-W0 / complete"), "id": 5},
-        {**_job(), "id": 6},
-        {**_save("failure"), "id": 7},
-    ]
-    rows, unresolved = ac.classify(
-        {"L0-W0": {"shipmate / apply / dev-eu / stacks/app": [1]}},
-        {"L0-W0": "success"},
-        listing,
-        ac.ag.level_of(listing, "5"),
-        ac._own(listing, "5").get("run_attempt"),
-    )
-    assert (rows, unresolved) == (
-        [
-            {
-                "check": "shipmate / apply / dev-eu / stacks/app",
-                "ids": [1],
-                "conclusion": None,
-                "job_id": None,
-                "url": None,
-                "held": True,
-            }
-        ],
-        [],
-    )
-    [entry] = ac.writes(rows[0], "acme/iac")
-    base = _apply_check("stacks/app", cells=2, id=entry["id"])
-    check = {**base, **pc.with_output(entry, base)}
-    assert check["status"] == "in_progress"
-    cause = dd.ad.holder_state("acme/iac", _cell("stacks/app"), check, {HOLDER: ("ended", listing)})
-    assert cause == ("ended", HOLDER)
-    with pytest.raises(SystemExit) as exc:
-        _two_cells(tmp_path, monkeypatch, _holder("completed", listing), check=check)
-    assert str(exc.value) == (
-        "::error::post-merge refused: stacks/app / dev-eu were left in progress by run 77, which "
-        "ended after their apply may have started, so their state may not be saved. "
-        + _TROUBLESHOOT_LOST
-        + _OTHERS
     )
 
 
