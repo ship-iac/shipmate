@@ -36,11 +36,11 @@ JOBS_PATH = f"{RUN_PATH}/jobs?filter=all&per_page=100&page=1"
 #: The captures under fixtures/merge-identity/, copied byte for byte. Taken 2026-12-10 with gh
 #: 2.93.0 and a user token, stdout and stderr redirected to files (not a TTY), on the sample
 #: ship-iac/repo-example-workspaces right after merging #169 (squash), #170 (rebase) and #171
-#: (merge), and with #172 open, then closed unmerged:
+#: (merge), and with #172 open:
 #: gh api graphql -f query="query(\$owner: String!, \$name: String!) { repository(owner:
 #: \$owner, name: \$name) { p$N: pullRequest(number: $N) { number merged headRefOid mergeCommit
 #: { oid } } } }" -f owner=ship-iac -f name=repo-example-workspaces > gql.<method>.json
-#: (gql.open.json and gql.closed.json for #172); MERGED_PULLS with -f base=main >
+#: (gql.open.json for #172); MERGED_PULLS with -f base=main >
 #: gql.merged-pulls.json; and the #169 query plus an alias pX for #999999 > gql.partial.out
 #: 2> gql.partial.err, its exit status > gql.partial.exit (1).
 MERGE_CAPTURES = pathlib.Path(__file__).parent / "fixtures" / "merge-identity"
