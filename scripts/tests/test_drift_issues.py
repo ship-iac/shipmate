@@ -62,9 +62,7 @@ def test_load_cells_missing_key_fails_loud(tmp_path):
     """The whole refusal, so the pin-skew sentence the caller passes to `cell_summaries` is
     checked too. Mutations: drop `{skew}` from `cell_summaries`' message; drop `"stack"` from
     `CELL_KEYS`."""
-    d = tmp_path / "drift-summary.dev-eu.app"
-    d.mkdir(parents=True)
-    (d / "cell.json").write_text(json.dumps({}), encoding="utf-8")
+    _write_cell(tmp_path, "app", {})
     with pytest.raises(SystemExit) as exc:
         di.load_cells(str(tmp_path))
     path = os.path.join(str(tmp_path), "drift-summary.dev-eu.app", "cell.json")
