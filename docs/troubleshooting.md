@@ -783,12 +783,11 @@ Two fixes, and the error names both because either can be the right one:
 Three neighbouring failures from the same step, all also fail-closed:
 
 - **`could not list this repository's GitHub Environments`.** The check did not
-  happen, so the applies are refused rather than permitted. Check first that the
-  job calling `waves.yml`, `lane.yml` or `stage.yml` grants `actions: read`: permissions cap at
-  each `uses:` boundary, and on a private repository listing environments 403s
-  with `checks: read` alone. Every apply route shipped here grants it already, so
-  a persistent 403 points at a hand-written caller. A 5xx or a rate limit clears
-  on a re-run of the workflow.
+  happen, so the applies are refused rather than permitted. Every engine job
+  that lists them grants `checks: read` and `actions: read`, which a private
+  repository needs; a `shipmate` job granting less fails to load and never
+  reaches this step, so a persistent 403 means the token cannot read
+  environments. A 5xx or a rate limit clears on a re-run of the workflow.
 - **`the environments listing is truncated`.** One page did not cover the
   repository's environments, so a missing environment cannot be told from an
   unread one. Reduce the number of environments, or re-run — this is a hard
