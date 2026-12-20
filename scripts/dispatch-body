@@ -302,8 +302,9 @@ def main():
         "-X",
         "POST",
         f"repos/{repo}/actions/workflows/{SHIPMATE_WORKFLOW}/dispatches",
+        "--input",
+        "-",
     ]
-    args += ["--input", "-"]
     t0 = _now() - _CLOCK_MARGIN
     failed_at = []
     before_retry = _before_retry(repo, t0, failed_at)

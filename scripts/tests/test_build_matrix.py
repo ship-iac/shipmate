@@ -3113,7 +3113,7 @@ def test_detect_lists_changed_stacks_from_the_branch_point(git_repo, monkeypatch
 
 _LOST_ENV_WARNING = (
     "::warning::1 stack(s) lost their last env/* tag in this pull request, so shipmate no "
-    "longer plans or deploys them: stacks/gone. If that is deliberate (CONTRACT.md §Taking a "
+    "longer plans or applies them: stacks/gone. If that is deliberate (CONTRACT.md §Taking a "
     "stack out of CI), nothing is wrong; otherwise restore the tag."
 )
 _REMOVED_ENV_LINE = '@@ -3 +3 @@\n-  tags = ["env/dev"]\n+  tags = []\n'
@@ -3196,7 +3196,7 @@ def test_the_lost_tag_warning_keeps_a_percent_in_a_stack_path(monkeypatch, tmp_p
     assert _warnings(capsys) == [
         (
             "::warning::1 stack(s) lost their last env/* tag in this pull request, so shipmate "
-            "no longer plans or deploys them: stacks/c100%25. If that is deliberate (CONTRACT.md "
+            "no longer plans or applies them: stacks/c100%25. If that is deliberate (CONTRACT.md "
             "§Taking a stack out of CI), nothing is wrong; otherwise restore the tag."
         )
     ]
@@ -3216,7 +3216,7 @@ def test_detect_warns_about_each_env_a_tagged_stack_lost(monkeypatch, tmp_path, 
         (
             "::warning::1 stack / environment pair(s) lost their env/* tag in this pull request, "
             "so "
-            "shipmate no longer plans or deploys them: stacks/app / prod. If that is deliberate "
+            "shipmate no longer plans or applies them: stacks/app / prod. If that is deliberate "
             "(CONTRACT.md §Taking a stack out of CI), nothing is wrong; otherwise restore the tag."
         )
     ]
@@ -3394,7 +3394,7 @@ def test_detect_names_the_first_ten_lost_stacks(monkeypatch, tmp_path, capsys):
     assert _warnings(capsys) == [
         (
             "::warning::11 stack(s) lost their last env/* tag in this pull request, so shipmate no "
-            f"longer plans or deploys them: {', '.join(lost[:10])}, and 1 more. If that is "
+            f"longer plans or applies them: {', '.join(lost[:10])}, and 1 more. If that is "
             "deliberate (CONTRACT.md §Taking a stack out of CI), nothing is wrong; otherwise "
             "restore the tag."
         )
@@ -3416,7 +3416,7 @@ def test_detect_names_the_first_ten_lost_pairs(monkeypatch, tmp_path, capsys):
     assert _warnings(capsys) == [
         (
             "::warning::11 stack / environment pair(s) lost their env/* tag in this pull request, "
-            "so shipmate no longer plans or deploys them: "
+            "so shipmate no longer plans or applies them: "
             f"{', '.join(f'{s} / prod' for s in stacks[:10])}, and 1 more. If that is deliberate "
             "(CONTRACT.md §Taking a stack out of CI), nothing is wrong; otherwise restore the tag."
         )

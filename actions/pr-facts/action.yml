@@ -5,15 +5,15 @@ description: >-
   API by the dispatched pr_number otherwise. Four plan jobs run it: `facts`, whose outputs decide
   what `summary` publishes; `detect` (refuse-fork, before its checkout), which reads the same facts itself;
   `draft` (strict-draft); and `defer` (refuse-fork). A `detect` that succeeded on a head or base
-  branch other than `facts'` publishes nothing. On a pull-request event whose payload says draft, the draft flag is read once
-  more from the API, so a ready click after the push plans. Needs `pull-requests: read` on the job
-  (the dispatch leg, and that draft read).
+  branch other than `facts'` publishes nothing. With strict-draft, on a pull-request event whose payload says draft, the
+  draft flag is read once more from the API, so a ready click after the push plans. Needs `pull-requests: read` on the
+  job (the dispatch leg, and that draft read).
 inputs:
   refuse-fork:
     description: '"true" fails the step, after every output is written, when the head repository is not this repository, with build-matrix''s fork refusal.'
     default: "false"
   strict-draft:
-    description: '"true" fails the step, writing no fact output (only `refusal`), when the draft re-read fails or answers a non-boolean draft flag, instead of keeping the payload''s draft.'
+    description: '"true" re-reads the draft flag of a draft payload and fails the step, writing only `refusal`, when the read fails or answers a non-boolean.'
     default: "false"
 outputs:
   head-sha:
@@ -35,7 +35,7 @@ outputs:
     description: The pull request's number.
     value: ${{ steps.facts.outputs.pr_number }}
   is-draft:
-    description: '"true" when the pull request is a draft. Autoplan skips a draft; an explicitly requested plan does not. The summary job passes it to the gate, which a draft autoplan writes pending.'
+    description: '"true" when the pull request is a draft: the payload''s flag on a pull-request event (re-read from the API under `strict-draft` when the payload says draft), the API''s for a dispatched run. Autoplan skips a draft; an explicitly requested plan does not. The summary job passes it to the gate, which a draft autoplan writes pending.'
     value: ${{ steps.facts.outputs.is_draft }}
   on-demand:
     description: '"true" when a human named this plan (the workflow_dispatch leg), "false" for a pull-request event. Read by the summary job, where "true" mirrors the run''s per-cell checks onto the head, lets gate-state tell a requested plan from a draft autoplan, and posts the plan comment (`⚪ nothing planned`) when no cell was planned; and by the outcome job, which replies on "true" when the run ends without writing its plan comment (when this action fails, the outcome job replies only for a run that owns its comment).'

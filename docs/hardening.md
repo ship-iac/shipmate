@@ -1258,10 +1258,10 @@ cannot lie about its own head repository, and a number naming a fork's pull
 request resolves to that fork, which `detect`'s `actions/pr-facts` step refuses before
 its checkout, exactly as it refuses one on the autoplan leg. `pull-requests: read` sits on the
 jobs that read the pull request through the API: `facts` and `detect`, which
-read it by number on the dispatch leg and read the draft flag once more on an
-autoplan whose payload says draft, and `draft`, which reads that flag on such an
-autoplan. `defer` runs `actions/pr-facts` on a payload that is not a draft, so
-it reads nothing through the API, and its job grants nothing. What the dispatch leg does add is an
+read it by number on the dispatch leg, and `draft`, which reads the draft flag
+once more on an autoplan whose payload says draft. `defer` runs
+`actions/pr-facts` on a payload that is not a draft, so it reads nothing
+through the API, and its job grants nothing. What the dispatch leg does add is an
 authorization step ahead of comment-ops' dispatch: it sends one only for a
 commenter whose permission on the repository is `write` or `admin`
 ([`../CONTRACT.md`](../CONTRACT.md) §Comment-ops). A branch-pushed workflow can

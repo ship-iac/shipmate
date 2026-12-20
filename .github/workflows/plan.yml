@@ -6,10 +6,9 @@ on:
       # `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` run on ubuntu-slim.
       runs_on: { required: false, default: ubuntu-26.04-arm, type: string }
     secrets:
-      # All `required: false`, for apply.yml's reason: `summary` binds `shipmate-engine` and the
-      # cells bind `<env>-plan` (the bare `<env>` under `split: false`), so a caller has no
-      # environment-scoped secret to pass and a required declaration rejects the call. The App key
-      # lives only on `shipmate-engine`.
+      # All `required: false`: the App key lives only on `shipmate-engine` and the cells bind
+      # `<env>-plan` (bare `<env>` under `split: false`), so a caller has no environment-scoped
+      # secret to pass and a required declaration rejects the call.
       SHIPMATE_APP_PRIVATE_KEY: { required: false }
       SHIPMATE_ENCRYPTION_KEY: { required: false }
       SHIPMATE_SECRETS: { required: false }
@@ -20,10 +19,9 @@ permissions: {}
 # request's HCL, and nothing in this file saves an Actions-cache entry.
 cache-mode: read
 jobs:
-  # A commented plan claims its comment before any work: a second run of the same comment (a retried
-  # dispatch whose first landed) reads `taken` and does nothing. An autoplan and a comment-less plan
-  # (the summary's replan, the post-merge run's re-plan) carry no `comment_id`: this job skips, and
-  # the gates below admit a run by that empty input, never by the claim's result.
+  # Claims the comment before any work, so a retried dispatch whose first landed reads `taken` and
+  # does nothing. A run with no `comment_id` (autoplan, the summary's or post-merge run's replan)
+  # skips this job, and the gates below admit it by that empty input, never by the claim's result.
   claim:
     if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.comment_id != '' }}
     runs-on: ubuntu-slim
@@ -57,7 +55,6 @@ jobs:
       head-sha: ${{ steps.facts.outputs.head-sha }}
       head-repo: ${{ steps.facts.outputs.head-repo }}
       head-ref: ${{ steps.facts.outputs.head-ref }}
-      base-sha: ${{ steps.facts.outputs.base-sha }}
       base-ref: ${{ steps.facts.outputs.base-ref }}
       pr-number: ${{ steps.facts.outputs.pr-number }}
       is-draft: ${{ steps.facts.outputs.is-draft }}
@@ -121,11 +118,9 @@ jobs:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # A ready-for-review run races the push run of the same head. When that run already planned and
-  # published the head, this job names it, and `detect` and `summary` skip rather than plan twice.
-  # A payload whose head repository id is not this repository's skips it (`head.repo.fork` is true
-  # in a forked consumer, a null head repository reads 0); its first step still refuses a head
-  # repository that is not this one, case-sensitively, before the App key is used.
+  # Names the push run that already published this ready-for-review head; `detect` and `summary`
+  # skip. Another head repository id skips it (`head.repo.fork` is true in a forked consumer; a
+  # null repository reads 0). Its first step refuses one too, case-sensitively, before the App key.
   defer:
     if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'ready_for_review' && toJSON(github.event.pull_request.draft) == 'false' && github.event.pull_request.head.repo.id == github.event.repository.id }}
     runs-on: ubuntu-slim
@@ -272,10 +267,9 @@ jobs:
           expected-head: ${{ needs.facts.outputs.head-sha }}
           encryption-key: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
 
-  # Holds the App key, as `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `gate-hold` and
-  # `outcome` do. None checks anything out, so `pull_request_target` runs no consumer content
-  # here. Its own `if:` decides trust from `facts`, and a `detect` that succeeded must name
-  # `facts`' head and base branch; a failed `detect` publishes its red gate without that check.
+  # Holds the App key and, like every `shipmate-engine` job, checks nothing out, so
+  # `pull_request_target` runs no consumer content here. Its `if:` trusts `facts`; a succeeded
+  # `detect` must name `facts`' head and base branch; a failed one publishes its red gate without it.
   summary:
     needs: [facts, draft, defer, detect, plan, retarget]
     # The fork clause yields to no trigger; it alone guards App-key exposure over fork-authored
@@ -329,10 +323,9 @@ jobs:
           path: cell-errors
       - uses: $/actions/summary
         id: summary
-        # `scripts/doctor`'s probes need the engine slug, and `scripts/rerun-autoplan` the slug and
-        # this run's engine sha. `job` is unavailable in a job-level `env:` (GitHub rejects the
-        # file) and `github.action_repository` is empty for a `$/` action, so the step passes them;
-        # composite `run` steps inherit the caller's env.
+        # doctor needs the engine slug and rerun-autoplan the slug and sha. `job` is unavailable in
+        # a job-level `env:` (GitHub rejects the file) and `github.action_repository` is empty for
+        # a `$/` action, so the step passes both; composite `run` steps inherit the caller's env.
         env:
           SHIPMATE_ENGINE_REPO: ${{ job.workflow_repository }}
           SHIPMATE_ENGINE_SHA: ${{ job.workflow_sha }}
