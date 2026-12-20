@@ -48,7 +48,8 @@ select = [
 ]
 
 [tool.ruff.lint.mccabe]
-# Complexity is the budgeted resource: split a function before raising this.
+# Complexity is the budgeted resource: split a function before raising this. It applies
+# to tests too: per-file-ignores does not exempt them.
 max-complexity = 8
 
 [tool.ruff.lint.per-file-ignores]

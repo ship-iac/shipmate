@@ -315,7 +315,7 @@ def _review_rule_warnings(ctx):
     under review is held only where a code-owner review is required for the changed files
     (`_no_review_findings`). With code-owner review on it names the environments under review,
     since a non-owner's pull request changing owned files still needs an owner's review; with
-    it off it is a warning beside the code-owner warning. Count 0 with
+    it off it sits beside the code-owner warning. Count 0 with
     `require_last_push_approval` on is a warning whatever else is set: a sole maintainer
     cannot approve their own last push, so cannot merge, and the sole-maintainer note is then
     omitted.
@@ -1466,8 +1466,9 @@ def _fork_trigger_warnings(ctx):
                     "the base ref with this repository's secrets, and on a pull request "
                     "into the default branch that is the ref `shipmate-engine`'s branch "
                     "policy trusts, so a fork can reach them. shipmate's own `shipmate.yml` "
-                    "uses this trigger safely because the engine jobs that bind "
-                    "`shipmate-engine` run no *consumer* repository content. If this "
+                    "uses this trigger safely because `detect` refuses a fork's head before "
+                    "any checkout and the engine jobs that bind `shipmate-engine` run no "
+                    "*consumer* repository content. If this "
                     "workflow checks out or acts on the pull request's own code in a job "
                     "binding a CREDENTIALED environment (one holding the App key or cloud "
                     "credentials), it does not have that property. Remove the trigger or "

@@ -641,7 +641,7 @@ def gh_json(path, run=None, *, retry=True):
     with the tool's stderr in the message, from a single definition, so no caller repeats the
     `json.loads(_run(...))` pair. A transient failure is retried (`retried`); `retry=False`
     reads once, for a read that degrades per item inside a loop, where retries would hold the
-    caller for their sleeps.
+    caller, the plan summary among them, for their sleeps.
 
     Homed beside `_run` for the same reason.
     """
