@@ -4648,7 +4648,7 @@ triggers no exception.
   leave it no room under the 65,536-character cap, it is left out with a
   warning.
 - **Lost pairs line.** `⚪ N stack / environment pair(s) lost their env/* tag
-  in this pull request and are no longer planned or deployed: <pairs>`, each
+  in this pull request and are no longer planned or applied: <pairs>`, each
   `<stack> / <env>`, for the stacks that keep another `env/*` tag; a stack that
   lost its last tag is on the unmanaged line instead, or on neither when it is
   local, so no stack is named on both. Same caps and fallback as the unmanaged

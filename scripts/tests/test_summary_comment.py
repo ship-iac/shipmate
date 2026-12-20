@@ -1134,7 +1134,7 @@ def test_main_renders_the_doctor_line_from_the_doctor_warnings_count(
 
 _LOST_LEAD = (
     "⚪ {} stack / environment pair(s) lost their env/* tag in this pull request and are no "
-    "longer planned or deployed"
+    "longer planned or applied"
 )
 
 
