@@ -3842,7 +3842,8 @@ while the run's `ubuntu-slim` jobs, if it has any, complete. No step of the queu
 runs, so nothing reports it.
 
 The `runs_on` label is one the account or the self-hosted runner pool lacks.
-The default, `ubuntu-26.04-arm`, is a GitHub-hosted arm64 label. Set the
+The fences' label, and `drift.yml`'s default, `ubuntu-26.04-arm`, is a
+GitHub-hosted arm64 label. Set the
 `runs_on:` on `shipmate.yml`'s `shipmate` job, or the drift file's
 `runs_on:`, to a label the account has, such as `ubuntu-latest` for x64.
 Cancel the queued run and start a new one once the change is on the default
