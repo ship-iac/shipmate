@@ -2615,9 +2615,10 @@ the blocker's environment is held or ordered by `needs`, because the targeted fo
 receives no held or skipped environments. A run with no cell result rows, not even
 `not attempted` ones, reads the first of these verdicts that holds:
 
-- `🔴 refused`: `detect` refused by rule: a cell is behind the base, a
-  targeted apply's environment is held for review, or a `shipmate plan` run is
-  still live after its wait or replanned during it.
+- `🔴 refused`: `detect` or the lock job refused by rule: a cell is behind the
+  base, a targeted apply's environment is held for review, a `shipmate plan` run
+  is still live after its wait or replanned during it, or another pull request
+  or an unknown holder locks a cell.
 - `🔴 cancelled`: a job ended `cancelled` and none failed: `detect` ended
   `cancelled`, for example on a job timeout.
 - `🔴 failed`: the run failed for any other cause.
