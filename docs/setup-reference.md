@@ -180,9 +180,9 @@ except `split`, `apply_mode`, `review`, `max_parallel`, `command_hints` and `too
 ([`../CONTRACT.md`](../CONTRACT.md) §Variable references), and define the
 name as a repository or organization variable. A resolved value is printed in job
 outputs and logs, so reference variables only, never secrets. Never define it
-on `shipmate-engine`: comment-ops and the plan summary bind that Environment,
-so a variable of the same name there shadows the repository value in those
-two jobs only. Run `shipmate doctor` on the pull request that adds a
+on `shipmate-engine`: comment-ops and the plan `summary` and `defer-auto` jobs
+bind that Environment, so a variable of the same name there shadows the
+repository value in those three jobs only. Run `shipmate doctor` on the pull request that adds a
 reference. [`../CONTRACT.md`](../CONTRACT.md) §Variable references has the
 scope, the shadowing rule and what a changed value does to a pending apply.
 
