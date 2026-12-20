@@ -90,14 +90,11 @@ def _records(tmp_path, *outcomes, cells=_CELLS):
             _write(tmp_path, f"shipmate-unlock-{i}", json.dumps(_rec(i, outcome, cells)))
 
 
-def _body(outcome, text):
+def _post(outcome, text):
     foot = _HINT_FOOT if outcome == "failed" else _FOOT
     circle = "🔴 failed: " if outcome == "failed" else "⚪ "
-    return f"### shipmate unlock dev-eu\n\n{circle}{text}\n\n{_BARE}\n\n{foot}"
-
-
-def _post(outcome, text):
-    return [("repos/org/repo/issues/9/comments", _body(outcome, text))]
+    body = f"### shipmate unlock dev-eu\n\n{circle}{text}\n\n{_BARE}\n\n{foot}"
+    return [("repos/org/repo/issues/9/comments", body)]
 
 
 def test_released_cells_are_listed_with_their_lock_ids(gh, tmp_path):
