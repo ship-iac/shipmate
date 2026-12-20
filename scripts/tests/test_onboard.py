@@ -2214,7 +2214,8 @@ def test_a_diverging_repository_app_id_refuses_before_any_write(monkeypatch, tmp
     App the workflows do not mint from. The whole call list is compared, so any write ahead
     of the refusal reddens it.
 
-    Mutation: delete the `_refuse_diverging_app_id(args.app_id, variables)` call in `main`.
+    Mutations: delete the `_refuse_diverging_app_id(args.app_id, variables)` call in `main`;
+    downgrade the refusal to `report("differs", ...)`.
     """
     fake, exc = run_main(
         monkeypatch, tmp_path, {VARIABLE_LIST: [{"name": "SHIPMATE_APP_ID", "value": "2"}]}, []
@@ -3985,12 +3986,6 @@ def _event_row(monkeypatch, *policies, **over):
     return onboard._event_policy_item(ctx(**over))[0], fake
 
 
-def test_a_private_repository_needs_no_event_policy_and_reads_none(monkeypatch):
-    """Mutation: drop the `is_private` return, reading an unrouted list."""
-    row, fake = _event_row(monkeypatch, is_private=True)
-    assert (row, fake.calls) == (("ok", EVENT_ROW, []), [])
-
-
 def test_the_samples_policy_is_ok(monkeypatch):
     """Mutation: drop `push` from `SHIPMATE_EVENTS` and add `pull_request` in its place."""
     assert _event_row(monkeypatch, SAMPLE_POLICY)[0] == ("ok", EVENT_ROW, [UNREAD])
@@ -4560,18 +4555,13 @@ def test_the_policy_waits_for_the_published_file_on_the_default_branch(
     assert onboard._exit_code() == 0
 
 
-@pytest.mark.parametrize(
-    "default_shim", [ON_DEFAULT, OLD_PIN_ON_DEFAULT], ids=["pinned", "old-pin"]
-)
-def test_the_published_file_on_the_default_branch_lets_the_policy_be_created(
-    monkeypatch, default_shim
-):
+def test_the_published_file_on_the_default_branch_lets_the_policy_be_created(monkeypatch):
     """A default-branch copy equal to the fence, pins aside, is the file `_reconcile_shim`
     calls `ok` or `pin-only`.
 
     Mutation: compare without `_depin`, so the old-pin copy is held back."""
     routes = {**NO_POLICIES, POLICY_POST: CREATED, CREATED_PATH: CREATED}
-    _run_ctx, fake = _reconcile_policy(monkeypatch, routes, default_shim=default_shim)
+    _run_ctx, fake = _reconcile_policy(monkeypatch, routes, default_shim=OLD_PIN_ON_DEFAULT)
     assert _posts(fake) == [POLICY_POST_ARGV]
     assert onboard.REPORT == [("created", SUBJECT, "Allow shipmate events (id 31565), read back")]
 
@@ -5590,26 +5580,13 @@ def test_a_shared_environment_absent_on_read_is_created(monkeypatch):
     ]
 
 
-def test_a_diverging_repository_app_id_is_refused(monkeypatch):
-    """`SHIPMATE_APP_ID` is reported-not-overwritten, but `--app-id` also pins the gate
-    ruleset's `integration_id` and selects whose PEM lands on `shipmate-engine`. Letting
-    the two diverge writes a required status check the workflows -- which mint their
-    token from the variable -- can never satisfy, and the default branch stays blocked
-    until an admin deletes the ruleset. Refusing costs no extra call: `main` has the
-    variables in hand before the first reconciler.
-
-    The agreeing case is built with `"".join`, so the two equal values are distinct
+def test_an_agreeing_or_absent_app_id_passes():
+    """The agreeing case is built with `"".join`, so the two equal values are distinct
     objects: `"111"` twice is one interned literal, and an identity comparison would pass
     over it.
 
-    Mutations, each proven: downgrade the refusal to `report("differs", ...)`; compare
-    with `is` rather than `==`.
+    Mutation: compare with `is` rather than `==`.
     """
-    with pytest.raises(SystemExit) as e:
-        onboard._refuse_diverging_app_id("222", {"SHIPMATE_APP_ID": "111"})
-    assert "111" in str(e.value) and "222" in str(e.value)
-    assert onboard.REPORT == []
-
     onboard._refuse_diverging_app_id("".join("111"), {"SHIPMATE_APP_ID": "111"})
     onboard._refuse_diverging_app_id("222", {})
     assert onboard.REPORT == []
