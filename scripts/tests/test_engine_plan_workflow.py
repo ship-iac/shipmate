@@ -151,8 +151,8 @@ def test_every_checkout_takes_the_head_its_job_planned():
 
 
 def test_the_cell_binds_the_environment_detect_resolved():
-    """Hand-written whole value. A literal env name here is the thing CLAUDE.md forbids
-    outright. Mutation: replace it with a literal `dev-eu`.
+    """Hand-written whole value: no environment name in workflow YAML. Mutation: replace it
+    with a literal `dev-eu`.
     """
     assert workflow_jobs(WF)["plan"]["environment"] == "${{ matrix.env_binding }}"
 

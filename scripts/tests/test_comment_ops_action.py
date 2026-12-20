@@ -319,8 +319,8 @@ _ACCESS_RUN = 'python3 "$GITHUB_ACTION_PATH/../../scripts/authorize" --permissio
 
 
 def test_the_permission_is_read_and_decided_exactly_once():
-    """One read and one decision serve `plan`, `doctor`, `apply` and `unlock`; a second copy is
-    how the four routes' rules drift apart, and `help` makes no call at all.
+    """One read and one decision serve `plan`, `doctor`, `apply`, `unlock` and `evict`; a second
+    copy is how the five routes' rules drift apart, and `help` makes no call at all.
 
     Mutations: copy the read into `gather` (`collaborators/` appears twice); change
     `!= 'help'` to `!= 'doctor'` in either `if:`; drop `steps.parse.outputs.route != '' && `
