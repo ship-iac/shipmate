@@ -153,9 +153,11 @@ both paths instead (CONTRACT.md §Env model). On such an environment:
   row 17 exists for. A protected-branches policy refuses the plan cells when the
   default branch has no branch protection rules while another branch has; when
   the repository has no branch protection rules, it admits every branch and
-  gives none of row 17's protection. GitHub does not document whether rulesets
-  count as branch protection rules for this option. The apply pre-flight checks
-  only that a shared environment has a deployment branch policy.
+  gives none of row 17's protection. On a repository that protects its default
+  branch with a ruleset only, a protected-branches policy admitted a branch no
+  rule covers. The apply and unlock pre-flight therefore refuses a shared
+  environment whose policy is not a custom policy; it does not read which
+  branches the custom policy names.
 
 ### Plan prerequisites
 
@@ -539,7 +541,12 @@ own YAML is handed that environment's secrets directly on push, bypassing
 comment-ops, the gate, and everything else in this list — the same path row 16
 closes for the App key. Set it on every `<env>-apply`, restricted to the default
 branch, and do count it as a control: the apply and unlock pre-flight refuses an
-environment with no policy.
+environment with no policy or with one that is not a custom policy. A
+protected-branches policy does not hold this line: on a repository that protects
+its default branch with a ruleset only, it admitted a branch no rule covers. The
+pre-flight does not read which branches a custom policy names, so one that also
+names other branches passes; `scripts/onboard` keeps entries it did not write
+and reports them `differs`.
 
 ## 7–9. Credentials
 
@@ -954,8 +961,9 @@ and on demand; it cannot check the third:
 - its deployment branch policy is a custom policy naming the default
   branch — not merely present, and not the "protected branches" mode, which
   admits the branches with branch protection rules, and every branch when the
-  repository has none (GitHub does not document whether rulesets count), rather
-  than the default branch specifically;
+  repository has none (on a repository that protects its default branch with a
+  ruleset only, it admitted a branch no rule covers), rather than the default
+  branch specifically;
 - no repository (or organization) secret named `SHIPMATE_APP_PRIVATE_KEY`
   remains. An environment secret is released only to a job that *names* the
   environment. A repository secret of the same name is readable by any workflow
