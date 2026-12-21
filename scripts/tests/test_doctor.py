@@ -393,7 +393,8 @@ _MISSING_SHARED = (
     (
         "GitHub Environment `dev-eu` does not exist: the plan jobs for stacks tagged "
         "`env:dev-eu` run in an environment GitHub auto-creates empty, with no secrets and none "
-        "of its protection rules, and their apply then runs in it too. Create it."
+        "of its protection rules, and their apply is refused until it exists with a custom "
+        "deployment branch policy. Create it."
     ),
 )
 #: The NOTICE for a shared bare `dev-eu` with no approval rules.
@@ -438,11 +439,12 @@ def _non_custom(name):
         doctor.WARNING,
         (
             f"GitHub Environment `{name}`'s deployment branch policy is not a custom policy, so "
-            "every apply and unlock binding it is refused before it runs: on a repository that "
-            "protects its default branch with a ruleset only, a protected-branches policy admits "
-            "a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), which "
-            "replaces it with a custom policy naming the default branch, or switch it to "
-            "selected branches in the environment's settings."
+            "an apply or unlock that binds it is refused at its pre-flight, after any earlier "
+            "stage has applied: on a repository that protects its default branch with a ruleset "
+            "only, a protected-branches policy admits a branch no rule covers. Run "
+            "`scripts/onboard` (docs/getting-started.md), which replaces it with a custom policy "
+            "naming the default branch, or switch it to selected branches in the environment's "
+            "settings."
         ),
     )
 
@@ -1410,19 +1412,18 @@ def test_engine_environment_with_a_non_custom_policy_warns(monkeypatch):
     assert "custom policy" in out[0][1]
 
 
-def test_engine_environment_with_a_string_custom_flag_warns(monkeypatch):
-    """Only `custom_branch_policies` `True` is a custom policy; the string `"true"` is not.
+@pytest.mark.parametrize("policy", [{"custom_branch_policies": "true"}, {}])
+def test_engine_environment_with_a_malformed_policy_warns_non_custom(monkeypatch, policy):
+    """Only `custom_branch_policies` `True` is a custom policy: the string `"true"` is not, and
+    an empty mapping is a policy that is not custom, not a missing one.
 
-    Mutation: test `policy.get("custom_branch_policies")` truthily -- the probe goes on to the
-    policy entries and reports a different finding."""
+    Mutations: test `policy.get("custom_branch_policies")` truthily -- the `"true"` case
+    reddens; key the no-policy WARNING on `not policy` -- the `{}` case reddens."""
     monkeypatch.setattr(
         doctor,
         "_gh_json",
         _engine_env_responses(
-            env={
-                "name": "shipmate-engine",
-                "deployment_branch_policy": {"custom_branch_policies": "true"},
-            },
+            env={"name": "shipmate-engine", "deployment_branch_policy": policy},
         ),
     )
     assert doctor._engine_environment_warnings(_ctx(default_branch="main")) == [

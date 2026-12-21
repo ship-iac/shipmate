@@ -76,12 +76,12 @@ combining fourteen live probes.
   that every run binds from; when that copy cannot be read or is invalid, these
   environment probes are skipped with a note. A shared environment carrying
   approval rules warns that they stall the plan cells and every drift sweep
-  covering it; its missing approval rules are a note, and so is its deployment
-  branch policy, which must admit the default branch because shipmate runs
-  plan cells there. An apply or shared environment with no deployment branch
+  covering it; its missing approval rules are a note, and so is its custom
+  deployment branch policy, which must admit the default branch because
+  shipmate runs plan cells there. An apply or shared environment with no deployment branch
   policy warns, because every apply and unlock binding it refuses. So does one
   whose policy is not a custom policy:
-  ``GitHub Environment `<name>`'s deployment branch policy is not a custom policy, so every apply and unlock binding it is refused before it runs: on a repository that protects its default branch with a ruleset only, a protected-branches policy admits a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), which replaces it with a custom policy naming the default branch, or switch it to selected branches in the environment's settings.``
+  ``GitHub Environment `<name>`'s deployment branch policy is not a custom policy, so an apply or unlock that binds it is refused at its pre-flight, after any earlier stage has applied: on a repository that protects its default branch with a ruleset only, a protected-branches policy admits a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), which replaces it with a custom policy naming the default branch, or switch it to selected branches in the environment's settings.``
   Run `scripts/onboard`: it reports `update <name>` and replaces the policy
   with a custom one naming the default branch.
 - **The secrets a plan environment holds, names only.** The API never returns a
@@ -846,7 +846,7 @@ reports nothing: doctor does not read a plan or shared environment's policy
 entries. On a shared bare `<env>`, `scripts/onboard` replaces a
 protected-branches policy with a custom one and adds the default branch to it;
 until then `shipmate doctor` warns and every apply and unlock binding it is
-refused ([`this apply would bind GitHub Environment(s) that do not exist`](#this-apply-would-bind-github-environments-that-do-not-exist)).
+refused ([`have a deployment branch policy that is not a custom policy`](#this-apply-would-bind-github-environments-that-do-not-exist)).
 
 ### `.github/shipmate-config.yml` is rejected, or its settings do not take effect
 

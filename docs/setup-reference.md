@@ -300,7 +300,9 @@ Settings → Environments → `<name>` (or the API):
   branch.** Closes the direct-branch-secret path
   ([`hardening.md`](hardening.md) #17). This is the baseline: an apply or
   unlock that would bind an environment with no branch policy, or with one that
-  is not a custom policy, is refused before it starts. Use a custom policy
+  is not a custom policy, is refused at the pre-flight of the stage or unlock
+  that binds it; a bare apply's earlier env-levels may already have applied.
+  Use a custom policy
   (selected branches) naming the default branch; one that also names other
   branches passes, and `scripts/onboard` keeps entries it did not write. It is not a reviewer gate: the secrets are released without a
   human seeing the deployment. A shared env has no `<env>-apply`; the policy

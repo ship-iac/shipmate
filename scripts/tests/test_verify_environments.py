@@ -268,7 +268,8 @@ POLICY_WAVES = {
 def test_a_binding_with_no_branch_policy_fails_the_run_naming_every_one(tmp_path):
     """A plan environment with no policy is not a binding here, so it is not named.
 
-    Mutation: delete the `is None` refusal in `main` (the run passes)."""
+    Mutation: delete the `is None` refusal in `main` -- the non-custom refusal names them
+    instead, red."""
     listing = _listing(
         ["dev-eu-plan", "dev-eu-apply", "prod", "stg-apply"],
         policies={"dev-eu-plan": None, "dev-eu-apply": None, "prod": None},

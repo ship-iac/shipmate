@@ -530,8 +530,9 @@ def _env_noun(role):
 def _missing(name, env, role):
     """One absent environment of the selected naming, said per role: a plan job runs in
     the environment GitHub auto-creates empty, and `verify-environments` refuses an
-    apply binding it before any wave. A shared environment is one name on both paths, so
-    its plan job creates it empty and the apply then runs in it."""
+    apply binding it before any wave. A shared environment is one name on both paths: its
+    plan job creates it empty, with no branch policy, so `verify-environments` refuses its
+    apply until it exists with a custom one."""
     plan = (
         f"the plan jobs for stacks tagged `env:{env}` run in an environment GitHub "
         "auto-creates empty, with no secrets and none of its protection rules"
@@ -540,7 +541,8 @@ def _missing(name, env, role):
         "plan": plan,
         "apply": f"an apply of stacks tagged `env:{env}` is refused before any wave until "
         "it exists",
-        "shared": f"{plan}, and their apply then runs in it too",
+        "shared": f"{plan}, and their apply is refused until it exists with a custom "
+        "deployment branch policy",
     }[role]
     return f"GitHub Environment `{name}` does not exist: {effect}. Create it."
 
@@ -740,12 +742,13 @@ def _env_protection_warnings(ctx):
                     WARNING,
                     (
                         f"GitHub Environment `{name}`'s deployment branch policy is not a "
-                        "custom policy, so every apply and unlock binding it is refused before "
-                        "it runs: on a repository that protects its default branch with a "
-                        "ruleset only, a protected-branches policy admits a branch no rule "
-                        "covers. Run `scripts/onboard` (docs/getting-started.md), which replaces "
-                        "it with a custom policy naming the default branch, or switch it to "
-                        "selected branches in the environment's settings."
+                        "custom policy, so an apply or unlock that binds it is refused at its "
+                        "pre-flight, after any earlier stage has applied: on a repository that "
+                        "protects its default branch with a ruleset only, a protected-branches "
+                        "policy admits a branch no rule covers. Run `scripts/onboard` "
+                        "(docs/getting-started.md), which replaces it with a custom policy "
+                        "naming the default branch, or switch it to selected branches in the "
+                        "environment's settings."
                     ),
                 )
             )
@@ -798,7 +801,7 @@ def _engine_environment_warnings(ctx):
             )
         ]
     policy = env.get("deployment_branch_policy")
-    if not policy:
+    if policy is None:
         return [
             (
                 WARNING,
