@@ -307,7 +307,9 @@ Settings → Environments → `<name>` (or the API):
   naming the default branch admits them. A protected-branches policy refuses
   them when the default branch has no branch protection rules while another
   branch has, and with no branch protection rules in the repository the policy
-  admits every branch and restricts nothing ([`hardening.md`](hardening.md) #6).
+  admits every branch and restricts nothing. GitHub does not document whether
+  rulesets count as branch protection rules for this option
+  ([`hardening.md`](hardening.md) #6).
 - **Required reviewers and "Prevent self-review" — per environment, your
   call.** This applies to every env that has an `<env>-apply`. A shared env is
   not one of

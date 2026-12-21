@@ -146,16 +146,16 @@ both paths instead (CONTRACT.md §Env model). On such an environment:
   not relocated, it is gone, and rows 7 and 18 then place credentials on an
   environment plan-time code reaches.
 - **Row 17 still works, conditionally (§6).** A custom deployment branch policy
-  naming the default branch admits plan cells (shipmate runs them at the default
-  branch, whatever the pull request's base), a drift sweep covering it when
-  scheduled or dispatched at the default branch, and the apply, while still
+  naming only the default branch admits plan cells (shipmate runs them at the
+  default branch, whatever the pull request's base), a drift sweep covering it
+  when scheduled or dispatched at the default branch, and the apply, while still
   refusing a branch-authored workflow that names the environment — the control
-  row 17 exists for. A protected-branches policy admits only branches with
-  branch protection rules, so it refuses the plan cells when the default branch
-  has none while another branch has; with no branch protection rules in the
-  repository, a protected-branches policy admits every branch and gives none of
-  row 17's protection. The apply pre-flight checks only that a shared
-  environment has a deployment branch policy.
+  row 17 exists for. A protected-branches policy refuses the plan cells when the
+  default branch has no branch protection rules while another branch has; when
+  the repository has no branch protection rules, it admits every branch and
+  gives none of row 17's protection. GitHub does not document whether rulesets
+  count as branch protection rules for this option. The apply pre-flight checks
+  only that a shared environment has a deployment branch policy.
 
 ### Plan prerequisites
 
@@ -662,21 +662,22 @@ no split of its own.
   (`shipmate doctor` warns; see `docs/troubleshooting.md`). shipmate runs plan
   cells at the default branch, whatever the pull request's base, so a branch
   policy that does not admit the default branch refuses every autoplan, every
-  plan shipmate dispatches and every drift cell binding the environment. Either
-  leaves the gate red until it is fixed. A protected-branches policy refuses
-  those cells when the default branch has no branch protection rules while
-  another branch has. A default-branch-only policy stops other branches'
-  workflows binding the environment directly; plan-time code from the pull
-  request head still reaches its credentials. On a shared environment a custom
-  policy naming only the default branch is the recommended control, row 17
-  doing real work; the apply pre-flight checks only that a policy is present,
-  and doctor notes the policy rather than warning. The approval-rule half is
-  absolute in both namings. That constraint is not negotiable, so treat a plan
-  environment as readable by anyone with push access: a plan cell runs
-  `terramate`/`tofu` over branch code, which is arbitrary code execution with
-  whatever that environment holds. Read-only, blast-radius-free credentials
-  only. Assume `SHIPMATE_ENCRYPTION_KEY` is readable by the same people for the
-  same reason, and with it every plan artifact and cached state entry.
+  plan shipmate dispatches and every drift cell binding the environment, and a
+  protected-branches policy refuses those cells when the default branch has no
+  branch protection rules while another branch has (GitHub does not document
+  whether rulesets count as such rules). Each leaves the gate red until it is
+  fixed. A default-branch-only policy stops other branches' workflows binding
+  the environment directly; plan-time code from the pull request head still
+  reaches its credentials. On a shared environment a custom policy naming only
+  the default branch is the recommended control, row 17 doing real work; the
+  apply pre-flight checks only that a policy is present, and doctor notes the
+  policy rather than warning. The approval-rule half is absolute in both
+  namings. That constraint is not negotiable, so treat a plan environment as
+  readable by anyone with push access: a plan cell runs `terramate`/`tofu` over
+  branch code, which is arbitrary code execution with whatever that environment
+  holds. Read-only, blast-radius-free credentials only. Assume
+  `SHIPMATE_ENCRYPTION_KEY` is readable by the same people for the same reason,
+  and with it every plan artifact and cached state entry.
 
   The strongest version of this control is a plan environment with no secret in
   it at all, and it is reachable: name a read-only OIDC role in the
