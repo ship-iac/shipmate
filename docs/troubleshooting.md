@@ -760,9 +760,6 @@ are the only controls.
 
 Two fixes, and the error names both because either can be the right one:
 
-Either way, the bound environment needs a custom deployment branch policy, or
-the next pre-flight refuses it; `scripts/onboard` creates the environments with one.
-
 - **Create each environment named.** The apply path binds `<env>-apply` for a
   split env and the bare `<env>` for one whose `environments.<env>` entry holds
   `split: false`. Existence is matched case-exactly against the stack's env
@@ -778,7 +775,11 @@ the next pre-flight refuses it; `scripts/onboard` creates the environments with 
   env, which naming the default branch's table selects and which environments of
   it are missing, which is the fastest way to see which side is wrong.
 
-Three neighbouring failures from the same step, all also fail-closed:
+Either way, the bound environment needs a custom deployment branch policy, or
+the next pre-flight refuses it; `scripts/onboard` creates each environment the
+apply binds with one.
+
+Four neighbouring failures from the same step, all also fail-closed:
 
 - **`could not list this repository's GitHub Environments`.** The check did not
   happen, so the applies are refused rather than permitted. Every engine job
