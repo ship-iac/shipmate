@@ -206,6 +206,8 @@ def _secrets(*names, total=None):
 
 #: The deployment branch policy `scripts/onboard` sets on every apply-path environment.
 _SCOPED = {"protected_branches": False, "custom_branch_policies": True}
+#: The policy a "Protected branches" choice in an environment's settings produces.
+_PROTECTED = {"protected_branches": True, "custom_branch_policies": False}
 
 
 def _env(name, rules=(), branch_policy=None):
@@ -428,6 +430,21 @@ _UNSCOPED_APPLY = (
         "environment's settings."
     ),
 )
+
+
+def _non_custom(name):
+    """The WARNING for apply-path environment `name` whose branch policy is not custom."""
+    return (
+        doctor.WARNING,
+        (
+            f"GitHub Environment `{name}`'s deployment branch policy is not a custom policy, so "
+            "every apply and unlock binding it is refused before it runs: on a repository that "
+            "protects its default branch with a ruleset only, a protected-branches policy admits "
+            "a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), which "
+            "replaces it with a custom policy naming the default branch, or switch it to "
+            "selected branches in the environment's settings."
+        ),
+    )
 
 
 def _env_findings(monkeypatch, table, *envs):
@@ -1051,7 +1068,7 @@ def test_apply_env_with_only_a_branch_policy_is_still_noted(monkeypatch):
     Keying the note on the raw rule list reports it as protected, inverting the finding."""
     responses = _protection(
         _env("dev-eu-plan"),
-        _env("dev-eu-apply", branch_policy={"protected_branches": True}),
+        _env("dev-eu-apply", branch_policy=_SCOPED),
     )
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
     out = doctor._env_protection_warnings(_ctx())
@@ -1086,20 +1103,21 @@ def test_apply_env_with_an_approval_rule_and_a_branch_policy_is_silent(monkeypat
         _env(
             "dev-eu-apply",
             rules=("required_reviewers",),
-            branch_policy={"protected_branches": True},
+            branch_policy=_SCOPED,
         ),
     )
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
     assert doctor._env_protection_warnings(_ctx()) == []
 
 
-@pytest.mark.parametrize("policy", [{"protected_branches": True}, _SCOPED])
+@pytest.mark.parametrize("policy", [_PROTECTED, _SCOPED])
 def test_a_plan_env_branch_policy_is_no_finding(monkeypatch, policy):
     """shipmate runs plan cells at the default branch, so a policy that admits it is correct and
     one that does not is refused by GitHub at job start. Doctor does not read a plan
     environment's policy entries, so it has nothing true to report on either shape.
 
-    Mutation: restore the plan-role WARNING on `policy` in `_env_shape_findings`."""
+    Mutations: restore the plan-role WARNING on `policy` in `_env_shape_findings`; add `"plan"`
+    to the role tuple of the non-custom WARNING in `_env_protection_warnings`."""
     responses = _protection(
         _env("dev-eu-plan", branch_policy=policy),
         _env("dev-eu-apply", rules=("required_reviewers",), branch_policy=_SCOPED),
@@ -1130,9 +1148,7 @@ def test_shared_env_with_a_branch_policy_is_a_notice_naming_the_default_branch(m
     policy that admits it is correct and a WARNING would be unclearable.
 
     Mutation: restore the old remedy "add the branches they target to its policy"."""
-    responses = _protection(
-        _env("dev-eu", branch_policy={"protected_branches": True}), table=_SHARED_TABLE
-    )
+    responses = _protection(_env("dev-eu", branch_policy=_SCOPED), table=_SHARED_TABLE)
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
     out = doctor._env_protection_warnings(_ctx())
     assert [lvl for lvl, _ in out] == [doctor.NOTICE, doctor.NOTICE]
@@ -1168,6 +1184,37 @@ def test_an_apply_env_with_no_branch_policy_warns_naming_onboard(monkeypatch):
     )
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
     assert doctor._env_protection_warnings(_ctx()) == [_UNSCOPED_APPLY]
+
+
+@pytest.mark.parametrize(
+    "policy", [_PROTECTED, {"custom_branch_policies": "true"}, {}, {"protected_branches": True}]
+)
+def test_an_apply_env_with_a_non_custom_policy_warns_naming_onboard(monkeypatch, policy):
+    """The state verify-environments refuses on every apply and unlock binding, named before
+    the run. A custom policy is silent:
+    `test_apply_env_with_an_approval_rule_and_a_branch_policy_is_silent`.
+
+    Mutations: delete the warning from `_env_protection_warnings` -- red; read
+    `custom_branch_policies` truthily -- the `"true"` case reddens."""
+    responses = _protection(
+        _env("dev-eu-plan"),
+        _env("dev-eu-apply", rules=("required_reviewers",), branch_policy=policy),
+    )
+    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    assert doctor._env_protection_warnings(_ctx()) == [_non_custom("dev-eu-apply")]
+
+
+def test_a_shared_env_with_a_protected_branches_policy_warns_and_gets_no_policy_notice(
+    monkeypatch,
+):
+    """A shared bare environment is an apply binding, so a protected-branches policy on it is
+    refused like one on `<env>-apply`; the shared-policy NOTICE is for a custom policy only.
+
+    Mutations: drop `"shared"` from the role tuple of the non-custom WARNING -- red; key the
+    shared-policy NOTICE on `policy` instead of `custom_branch_policy(policy)` -- red."""
+    responses = _protection(_env("dev-eu", branch_policy=_PROTECTED), table=_SHARED_TABLE)
+    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    assert doctor._env_protection_warnings(_ctx()) == [_SHARED_UNREVIEWED, _non_custom("dev-eu")]
 
 
 def test_the_protection_probe_reads_only_the_selected_naming(monkeypatch):
@@ -1361,6 +1408,33 @@ def test_engine_environment_with_a_non_custom_policy_warns(monkeypatch):
     assert len(out) == 1
     assert out[0][0] == doctor.WARNING
     assert "custom policy" in out[0][1]
+
+
+def test_engine_environment_with_a_string_custom_flag_warns(monkeypatch):
+    """Only `custom_branch_policies` `True` is a custom policy; the string `"true"` is not.
+
+    Mutation: test `policy.get("custom_branch_policies")` truthily -- the probe goes on to the
+    policy entries and reports a different finding."""
+    monkeypatch.setattr(
+        doctor,
+        "_gh_json",
+        _engine_env_responses(
+            env={
+                "name": "shipmate-engine",
+                "deployment_branch_policy": {"custom_branch_policies": "true"},
+            },
+        ),
+    )
+    assert doctor._engine_environment_warnings(_ctx(default_branch="main")) == [
+        (
+            doctor.WARNING,
+            (
+                "GitHub Environment `shipmate-engine`'s deployment branch policy does not use a "
+                "custom policy naming `main`, so its actual scope could not be confirmed as "
+                "default-branch-only."
+            ),
+        )
+    ]
 
 
 def test_engine_environment_branch_policy_missing_default_branch_warns(monkeypatch):

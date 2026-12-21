@@ -71,6 +71,7 @@ from _shipmate import (
     code_owner_review,
     command_data,
     current_run_url,
+    custom_branch_policy,
     first_codeowners,
     gate_check,
     gh_deadline,
@@ -653,7 +654,7 @@ def _env_shape_findings(name, env, data, role):
                 ),
             )
         )
-    if role == "shared" and policy:
+    if role == "shared" and custom_branch_policy(policy):
         # NOTICE, not WARNING: on a shared environment the policy is a real control over which
         # branches may claim its secrets, and a consumer is right to set it. A WARNING nobody can
         # clear is noise.
@@ -693,7 +694,11 @@ def _env_protection_warnings(ctx):
     starting when they should: no error, only a stalled matrix — the hardest
     shipmate misconfiguration to diagnose. An APPLY env with no approval
     rule is the mirror problem: applies to it wait for no reviewer or timer. A SHARED
-    env is both at once, so it can have neither."""
+    env is both at once, so it can have neither.
+
+    An APPLY or SHARED env with no deployment branch policy, or with one that is not a
+    custom policy, is a WARNING: `verify-environments` refuses every apply and unlock
+    binding it."""
     out = []
     for env, name, role in _probed_bindings(ctx):
         try:
@@ -712,9 +717,10 @@ def _env_protection_warnings(ctx):
             )
             continue
         out.extend(_env_shape_findings(name, env, data, role))
-        # The binding verify-environments refuses. Not in `_env_shape_findings`: onboard
-        # shares that function and repairs a missing policy itself.
-        if role in ("apply", "shared") and data.get("deployment_branch_policy") is None:
+        # The bindings verify-environments refuses. Not in `_env_shape_findings`: onboard
+        # shares that function and repairs both policy shapes itself.
+        policy = data.get("deployment_branch_policy")
+        if role in ("apply", "shared") and policy is None:
             out.append(
                 (
                     WARNING,
@@ -725,6 +731,21 @@ def _env_protection_warnings(ctx):
                         "`scripts/onboard` (docs/getting-started.md), which scopes each apply "
                         "environment to the default branch, or set the policy in the "
                         "environment's settings."
+                    ),
+                )
+            )
+        elif role in ("apply", "shared") and not custom_branch_policy(policy):
+            out.append(
+                (
+                    WARNING,
+                    (
+                        f"GitHub Environment `{name}`'s deployment branch policy is not a "
+                        "custom policy, so every apply and unlock binding it is refused before "
+                        "it runs: on a repository that protects its default branch with a "
+                        "ruleset only, a protected-branches policy admits a branch no rule "
+                        "covers. Run `scripts/onboard` (docs/getting-started.md), which replaces "
+                        "it with a custom policy naming the default branch, or switch it to "
+                        "selected branches in the environment's settings."
                     ),
                 )
             )
@@ -788,7 +809,7 @@ def _engine_environment_warnings(ctx):
                 ),
             )
         ]
-    if not policy.get("custom_branch_policies"):
+    if not custom_branch_policy(policy):
         # protected_branches-only admits the branches branch protection covers,
         # and every branch when none is protected -- not the default-branch-only
         # guarantee this probe exists to confirm.
