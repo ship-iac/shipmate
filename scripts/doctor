@@ -528,7 +528,7 @@ def _env_noun(role):
 
 
 #: The timing clause every apply-path environment finding ends its refusal with.
-_EARLIER_LEVELS = "earlier env-levels of the same apply may already have applied"
+_EARLIER_LEVELS = "in an apply, earlier stages may already have applied"
 
 
 def _missing(name, env, role):
@@ -545,8 +545,8 @@ def _missing(name, env, role):
         "plan": plan,
         "apply": f"an apply or unlock of stacks tagged `env:{env}` is refused before any cell "
         f"binds it until it exists; {_EARLIER_LEVELS}",
-        "shared": f"{plan}, and an apply or unlock of them is refused before any cell binds it "
-        f"until it exists with a custom deployment branch policy; {_EARLIER_LEVELS}",
+        "shared": f"{plan}, and an apply or unlock of those stacks is refused before any cell "
+        f"binds it until it exists with a custom deployment branch policy; {_EARLIER_LEVELS}",
     }[role]
     return f"GitHub Environment `{name}` does not exist: {effect}. Create it."
 

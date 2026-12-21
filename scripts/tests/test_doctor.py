@@ -385,8 +385,8 @@ _MISSING_APPLY = (
     doctor.WARNING,
     (
         "GitHub Environment `dev-eu-apply` does not exist: an apply or unlock of stacks tagged "
-        "`env:dev-eu` is refused before any cell binds it until it exists; earlier env-levels "
-        "of the same apply may already have applied. Create it."
+        "`env:dev-eu` is refused before any cell binds it until it exists; in an apply, earlier "
+        "stages may already have applied. Create it."
     ),
 )
 _MISSING_SHARED = (
@@ -394,9 +394,9 @@ _MISSING_SHARED = (
     (
         "GitHub Environment `dev-eu` does not exist: the plan jobs for stacks tagged "
         "`env:dev-eu` run in an environment GitHub auto-creates empty, with no secrets and none "
-        "of its protection rules, and an apply or unlock of them is refused before any cell "
-        "binds it until it exists with a custom deployment branch policy; earlier env-levels of "
-        "the same apply may already have applied. Create it."
+        "of its protection rules, and an apply or unlock of those stacks is refused before any "
+        "cell binds it until it exists with a custom deployment branch policy; in an apply, "
+        "earlier stages may already have applied. Create it."
     ),
 )
 #: The NOTICE for a shared bare `dev-eu` with no approval rules.
@@ -418,8 +418,8 @@ _UNSCOPED_SHARED = (
     (
         "GitHub Environment `dev-eu` has no deployment branch policy, so a workflow on any "
         "branch can bind it and reach its secrets and OIDC role, and an apply or unlock that "
-        "binds it is refused before any cell binds it; earlier env-levels of the same apply "
-        "may already have applied. Run `scripts/onboard` (docs/getting-started.md), which "
+        "binds it is refused before any cell binds it; in an apply, earlier stages may already "
+        "have applied. Run `scripts/onboard` (docs/getting-started.md), which "
         "scopes each apply environment to the default branch, or set the policy in the "
         "environment's settings."
     ),
@@ -429,8 +429,8 @@ _UNSCOPED_APPLY = (
     (
         "GitHub Environment `dev-eu-apply` has no deployment branch policy, so a workflow on any "
         "branch can bind it and reach its secrets and OIDC role, and an apply or unlock that "
-        "binds it is refused before any cell binds it; earlier env-levels of the same apply "
-        "may already have applied. Run `scripts/onboard` (docs/getting-started.md), which "
+        "binds it is refused before any cell binds it; in an apply, earlier stages may already "
+        "have applied. Run `scripts/onboard` (docs/getting-started.md), which "
         "scopes each apply environment to the default branch, or set the policy in the "
         "environment's settings."
     ),
@@ -443,8 +443,8 @@ def _non_custom(name):
         doctor.WARNING,
         (
             f"GitHub Environment `{name}`'s deployment branch policy is not a custom policy, so "
-            "an apply or unlock that binds it is refused before any cell binds it; earlier "
-            "env-levels of the same apply may already have applied. On a repository that "
+            "an apply or unlock that binds it is refused before any cell binds it; in an apply, "
+            "earlier stages may already have applied. On a repository that "
             "protects its default branch with a ruleset only, a protected-branches policy admits "
             "a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), which "
             "replaces it with a custom policy naming the default branch, or switch it to "
