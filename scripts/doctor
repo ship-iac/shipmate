@@ -544,7 +544,7 @@ def _missing(name, env, role):
     effect = {
         "plan": plan,
         "apply": f"an apply or unlock of stacks tagged `env:{env}` is refused before any cell "
-        f"binds it until it exists; {_EARLIER_STAGES}",
+        f"binds it until it exists with a custom deployment branch policy; {_EARLIER_STAGES}",
         "shared": f"{plan}, and an apply or unlock of those stacks is refused before any cell "
         f"binds it until it exists with a custom deployment branch policy; {_EARLIER_STAGES}",
     }[role]

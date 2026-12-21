@@ -165,8 +165,8 @@ Beyond the schema:
   must have no account beside it.
 - **The credentials step authenticates against the identity's `aws.region`.**
   An identity without one is refused. The step exports it as `AWS_REGION` and
-  `AWS_DEFAULT_REGION`, so every environment naming the identity runs with that
-  one region: set the region explicitly on every provider and backend, and give
+  `AWS_DEFAULT_REGION`, so every cell that authenticates through the identity runs
+  with that one region: set the region explicitly on every provider and backend, and give
   environments that authenticate in different regions different identities. A
   change to `aws.region` between plan and apply is outside the apply-match
   fingerprint and reaches the apply with no re-plan.

@@ -385,8 +385,9 @@ _MISSING_APPLY = (
     doctor.WARNING,
     (
         "GitHub Environment `dev-eu-apply` does not exist: an apply or unlock of stacks tagged "
-        "`env:dev-eu` is refused before any cell binds it until it exists; in an apply, earlier "
-        "stages may already have applied. Create it."
+        "`env:dev-eu` is refused before any cell binds it until it exists with a custom "
+        "deployment branch policy; in an apply, earlier stages may already have applied. "
+        "Create it."
     ),
 )
 _MISSING_SHARED = (

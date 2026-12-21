@@ -283,7 +283,7 @@ def test_workspace_derives_the_workspace_name():
 
 
 def test_folder_derives_nothing():
-    """Mutation: fall through to the tf_vars derivation -- folders inject nothing at plan
+    """Mutation: fall through to the workspace derivation -- folders inject nothing at plan
     and apply alike, and injecting here would change the fingerprint on one side."""
     assert _layout("folder") == {
         "role_arn": "",
@@ -497,8 +497,8 @@ def test_vars_overrides_the_derived_value():
 
 
 def test_vars_extends_the_derived_set():
-    """Mutation: ignore `vars` -- this reds while the override case stays green under a
-    merge-order mutation, which is why the two are written separately."""
+    """Mutation: ignore `vars`. A merge-order mutation leaves this green and reds the
+    override case, which is why the two are written separately."""
     assert _with_vars({"TF_VAR_team": "core"}) == {
         "TF_WORKSPACE": "dev-eu",
         "TF_VAR_team": "core",
