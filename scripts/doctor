@@ -527,8 +527,8 @@ def _env_noun(role):
     return "plan environment" if role == "plan" else "environment"
 
 
-#: The timing clause every apply-path environment finding ends its refusal with.
-_EARLIER_LEVELS = "in an apply, earlier stages may already have applied"
+#: When an apply-path environment finding refuses, relative to the cells that already applied.
+_EARLIER_STAGES = "in an apply, earlier stages may already have applied"
 
 
 def _missing(name, env, role):
@@ -544,9 +544,9 @@ def _missing(name, env, role):
     effect = {
         "plan": plan,
         "apply": f"an apply or unlock of stacks tagged `env:{env}` is refused before any cell "
-        f"binds it until it exists; {_EARLIER_LEVELS}",
+        f"binds it until it exists; {_EARLIER_STAGES}",
         "shared": f"{plan}, and an apply or unlock of those stacks is refused before any cell "
-        f"binds it until it exists with a custom deployment branch policy; {_EARLIER_LEVELS}",
+        f"binds it until it exists with a custom deployment branch policy; {_EARLIER_STAGES}",
     }[role]
     return f"GitHub Environment `{name}` does not exist: {effect}. Create it."
 
@@ -734,7 +734,7 @@ def _env_protection_warnings(ctx):
                         f"GitHub Environment `{name}` has no deployment branch policy, so a "
                         "workflow on any branch can bind it and reach its secrets and OIDC "
                         "role, and an apply or unlock that binds it is refused before any cell "
-                        f"binds it; {_EARLIER_LEVELS}. Run `scripts/onboard` "
+                        f"binds it; {_EARLIER_STAGES}. Run `scripts/onboard` "
                         "(docs/getting-started.md), which scopes each apply environment to the "
                         "default branch, or set the policy in the environment's settings."
                     ),
@@ -747,7 +747,7 @@ def _env_protection_warnings(ctx):
                     (
                         f"GitHub Environment `{name}`'s deployment branch policy is not a "
                         "custom policy, so an apply or unlock that binds it is refused before any "
-                        f"cell binds it; {_EARLIER_LEVELS}. On a repository that protects its "
+                        f"cell binds it; {_EARLIER_STAGES}. On a repository that protects its "
                         "default branch with a ruleset only, a protected-branches policy admits "
                         "a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), "
                         "which replaces it with a custom policy naming the default branch, or "
