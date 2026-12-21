@@ -1049,10 +1049,14 @@ holding only `layout: workspace` is a complete, warning-free table.
 one stack directory once per environment and derives no variable, so two checks
 guard the table:
 
-- **Coverage.** Every environment the run plans needs an entry whose `vars`
-  holds a non-empty value. Detect refuses a planned environment with no entry, or
-  with an entry whose `vars` holds no non-empty value; a staged entry passes until
-  a run plans its environment.
+- **Coverage.** Every environment a run checks needs an entry whose `vars`
+  holds a non-empty value. Detect refuses one with no entry, or with an entry
+  whose `vars` holds no non-empty value. A plan checks every environment of the
+  stacks it changed; an apply, unlock or post-merge run checks the environments
+  of the cells it reads; a drift sweep checks every environment a stack in the
+  whole tree tags, before its `tags` filter narrows the cells. `scripts/onboard`
+  also checks the table entries no stack tags yet. A staged entry passes every
+  run but onboard until a stack tags its environment.
 - **Distinctness.** No two entries holding non-empty `vars` may set the same
   `vars`. Empty values are dropped before the compare, as the fingerprint drops
   them (§Apply-match fingerprint). The check runs wherever the file is

@@ -205,7 +205,8 @@ selects:
   a pair only when it changes both.
 - A stack with an `env/*` tag carrying two `workload/*` tags fails the sweep.
 - Under `layout: tf_vars`, an environment a stack tags with no entry in the
-  environment table fails the sweep.
+  environment table, or with an entry whose `vars` holds no non-empty value,
+  fails the sweep.
 - The unused-entry warnings above name what the table declares and no stack
   tags.
 
