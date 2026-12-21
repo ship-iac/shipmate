@@ -840,28 +840,31 @@ max_parallel: 10                   # jobs one plan, drift or warm matrix runs at
 identities:
   dev:
     aws:
+      region: eu-west-1            # the region the credentials step authenticates in
       account: 111111111111        # a role name below becomes arn:aws:iam::<account>:role/<name>
       plan: shipmate-plan-{workload}
       apply: shipmate-apply-{workload}
   prod:
     aws:
+      region: eu-west-1
       apply: arn:aws:iam::4402:role/shipmate-apply   # a full ARN is used as written
 
 environments:
   dev-eu:
-    region: eu-west-1              # the layout's TF_VAR_region and the credentials step's region
+    vars: {TF_VAR_env: dev-eu, TF_VAR_region: eu-west-1}   # the cell's TF_VAR_*
     identity: dev
     workloads: [core, net-edge]    # the workload tags this environment admits
     review: false                  # applies without an approving review
   prod:
-    region: eu-west-1
     identity: prod
     needs: [dev-eu]                # dev-eu fully applies first
     apply_mode: targeted           # a bare `shipmate apply` skips it
     vars:
-      TF_VAR_account: 4402         # merged over the layout's TF_VAR_*
+      TF_VAR_env: prod
+      TF_VAR_region: eu-west-1
+      TF_VAR_account: 4402
   sbx:
-    region: eu-west-1
+    vars: {TF_VAR_env: sbx, TF_VAR_region: eu-west-1}
     split: false                   # one bare `sbx` Environment on both paths
 ```
 
@@ -1055,14 +1058,15 @@ layout: tf_vars
 identities:
   prod:
     aws:
+      region: {vars: PROD_REGION}
       apply: {vars: PROD_APPLY_ROLE}
 
 environments:
   prod:
     needs: [{vars: FIRST_ENV}]
-    region: {vars: PROD_REGION}
     identity: prod
     vars:
+      TF_VAR_env: prod
       TF_VAR_account: {vars: PROD_ACCOUNT}
 ```
 
@@ -2400,7 +2404,7 @@ layout: tf_vars
 
 environments:
   dev-eu:
-    region: eu-west-1
+    vars: {TF_VAR_env: dev-eu, TF_VAR_region: eu-west-1}
     review: false
 ```
 

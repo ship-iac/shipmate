@@ -68,12 +68,13 @@ layout: tf_vars   # or workspace, or folder
 identities:
   dev:
     aws:
+      region: eu-west-1
       plan: arn:aws:iam::9817:role/shipmate-plan
       apply: arn:aws:iam::9817:role/shipmate-apply
 
 environments:
   dev-eu:
-    region: eu-west-1
+    vars: {TF_VAR_env: dev-eu, TF_VAR_region: eu-west-1}
     identity: dev
 ```
 

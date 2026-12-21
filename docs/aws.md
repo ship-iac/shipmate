@@ -140,6 +140,7 @@ layout: tf_vars
 identities:
   dev:
     aws:
+      region: eu-west-1
       plan: arn:aws:iam::9817:role/shipmate-plan
       apply:
         app: arn:aws:iam::9817:role/shipmate-apply
@@ -147,7 +148,7 @@ identities:
 
 environments:
   dev-eu:
-    region: eu-west-1
+    vars: {TF_VAR_env: dev-eu, TF_VAR_region: eu-west-1}
     identity: dev
     workloads: [app, net-edge]
 ```
@@ -197,12 +198,13 @@ Beyond the schema:
   identities:
     management:
       aws:
+        region: eu-west-1
         plan: arn:aws:iam::4402:role/shipmate-plan
         apply: arn:aws:iam::4402:role/shipmate-apply
 
   environments:
     mgmt:
-      region: eu-west-1
+      vars: {TF_VAR_env: mgmt, TF_VAR_region: eu-west-1}
       identity: management
   ```
 

@@ -1,6 +1,7 @@
 """Guards every config fence in CONTRACT.md, README.md and docs/*.md: a ```yaml fence whose first
 line is `# .github/shipmate-config.yml`. Each must parse with `env-config.load_config` and pass
-`validate_structure`, so a documented example is one a consumer can copy into the file and merge.
+`validate_structure`, and a `tf_vars` fence also `validate` over all of its environments, so a
+documented example is one a consumer can copy into the file, merge and plan every entry of.
 
 Threat model: the realistic failure is an example that is wrong in a way a reviewer reading
 prose does not reliably see -- a duplicate key, a mis-indented entry, a flag written `True` --
@@ -19,8 +20,9 @@ the example. A snippet worth publishing for this file is a snippet worth being a
 A fence holding `{vars: NAME}` references is validated with every referenced variable set to a
 placeholder its position accepts, so the example is judged on its shape rather than on this
 runner's variables: `_ROLE_PLACEHOLDER` at an `aws.plan` or `aws.apply` position, because a role
-name there needs an `aws.account` and a fence must not add one for the placeholder's sake, and
-`_PLACEHOLDER` everywhere else.
+name there needs an `aws.account` and a fence must not add one for the placeholder's sake; the
+lowercased variable name at an `environments.<env>.vars` position, so two entries referencing
+different variables do not read as the same `vars`; and `_PLACEHOLDER` everywhere else.
 
 Sibling of `test_docs_yaml_parses.py`, which skips config fences; both discover fences through
 `_loader.doc_fences` with `onboard._FENCE`.
@@ -49,14 +51,25 @@ _PLACEHOLDER = "dev"
 #: A role a consumer's variable would hold: a full ARN, which needs no `aws.account`.
 _ROLE_PLACEHOLDER = "arn:aws:iam::111111111111:role/dev"
 _ROLE_POSITION = re.compile(r"\.aws\.(plan|apply)(\.|$)")
+_VARS_POSITION = re.compile(r"^environments\.[^.]+\.vars\.")
+
+
+def _placeholder(path, name):
+    if _ROLE_POSITION.search(path):
+        return _ROLE_PLACEHOLDER
+    return name.lower() if _VARS_POSITION.search(path) else _PLACEHOLDER
 
 
 def _placeholders(body):
     """`{NAME: value}` for every reference in `body`, by the position it sits at."""
-    return {
-        name: _ROLE_PLACEHOLDER if _ROLE_POSITION.search(path) else _PLACEHOLDER
-        for path, name in ec.references(ec.load_config(body))
-    }
+    return {name: _placeholder(path, name) for path, name in ec.references(ec.load_config(body))}
+
+
+def _validate(table):
+    """What a run checks: the structure, and under `tf_vars` coverage of every entry planned."""
+    ec.validate_structure(table)
+    if table["layout"] == "tf_vars":
+        ec.validate(table, set(table.get("environments", {})))
 
 
 def _where(page, line):
@@ -117,7 +130,8 @@ def test_config_fence_is_a_configuration_a_consumer_could_merge(page, line, body
     Mutations: give one fence a second `prod:` under `environments`, the Yes/No shape that
     shipped -- the loader refuses the duplicate key; give the role positions `_PLACEHOLDER`
     again -- the variable-reference fence in CONTRACT.md, whose `aws.apply` is a reference
-    beside no account, refuses as a role name with no account.
+    beside no account, refuses as a role name with no account; drop `vars` from CONTRACT.md's
+    review-exemption fence -- `validate_structure` passes it and `validate` refuses it.
     """
     try:
         table = ec.parse_table(body, _placeholders(body))
@@ -127,7 +141,7 @@ def test_config_fence_is_a_configuration_a_consumer_could_merge(page, line, body
             f"{str(exc).removeprefix('::error::')}"
         )
     try:
-        ec.validate_structure(table)
+        _validate(table)
     except SystemExit as exc:
         pytest.fail(
             f"{_where(page, line)} config fence parses but the engine refuses it: "
@@ -136,11 +150,25 @@ def test_config_fence_is_a_configuration_a_consumer_could_merge(page, line, body
         )
 
 
+def test_a_vars_reference_resolves_to_its_own_lowercased_name():
+    """Two entries referencing different variables in `vars` must not resolve to equal `vars`,
+    which `validate_structure` refuses under `tf_vars`.
+
+    Mutation: give `environments.<env>.vars` positions `_PLACEHOLDER` -- both read `dev`.
+    """
+    body = (
+        "layout: tf_vars\nenvironments:\n"
+        "  a:\n    vars: {TF_VAR_env: {vars: ENV_A}}\n"
+        "  b:\n    vars: {TF_VAR_env: {vars: ENV_B}}\n"
+    )
+    assert _placeholders(body) == {"ENV_A": "env_a", "ENV_B": "env_b"}
+
+
 @pytest.mark.parametrize("layout", ("tf_vars", "workspace", "folder"))
 def test_the_getting_started_table_holds_under_each_layout(layout):
     """The getting-started fence offers every layout on its `layout:` line, so it must hold
     under each. Mutations, each red: `folder` replaced by `stacks` in the tuple -- not a layout;
-    `region` dropped from the fence's `dev-eu` -- refused under every layout."""
+    `vars` dropped from the fence's `dev-eu` -- refused under `tf_vars` alone."""
     (body,) = [body for page, _, body in _FENCES if page.name == "getting-started.md"]
     body = re.sub(r"(?m)^layout:.*$", f"layout: {layout}", body)
-    ec.validate_structure(ec.parse_table(body, {}))
+    _validate(ec.parse_table(body, {}))

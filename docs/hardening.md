@@ -633,12 +633,13 @@ no split of its own.
   identities:
     prod:
       aws:
+        region: eu-west-1
         plan: arn:aws:iam::9817:role/prod-plan
         apply: arn:aws:iam::9817:role/prod-apply
 
   environments:
     prod:
-      region: eu-west-1
+      vars: {TF_VAR_env: prod, TF_VAR_region: eu-west-1}
       identity: prod
   ```
 
@@ -651,12 +652,13 @@ no split of its own.
   identities:
     prod:
       aws:
+        region: eu-west-1
         plan: arn:aws:iam::9817:role/prod-apply
         apply: arn:aws:iam::9817:role/prod-apply
 
   environments:
     prod:
-      region: eu-west-1
+      vars: {TF_VAR_env: prod, TF_VAR_region: eu-west-1}
       identity: prod
   ```
 

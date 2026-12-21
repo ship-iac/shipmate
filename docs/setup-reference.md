@@ -754,7 +754,7 @@ layout: tf_vars
 
 environments:
   dev-eu:
-    region: eu-west-1
+    vars: {TF_VAR_env: dev-eu, TF_VAR_region: eu-west-1}
     review: false
 ```
 
@@ -780,7 +780,7 @@ layout: tf_vars
 
 environments:
   dev-eu:
-    region: eu-west-1
+    vars: {TF_VAR_env: dev-eu, TF_VAR_region: eu-west-1}
     review: false
     apply_mode: auto
 ```
