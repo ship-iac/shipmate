@@ -1095,9 +1095,9 @@ def test_apply_env_with_an_approval_rule_and_a_branch_policy_is_silent(monkeypat
 
 @pytest.mark.parametrize("policy", [{"protected_branches": True}, _SCOPED])
 def test_a_plan_env_branch_policy_is_no_finding(monkeypatch, policy):
-    """Plan cells run at the default branch, so a policy that admits it is correct and one that
-    does not is refused by GitHub at job start. Doctor reads no plan environment's policy
-    entries, so it has nothing true to report on either shape.
+    """shipmate runs plan cells at the default branch, so a policy that admits it is correct and
+    one that does not is refused by GitHub at job start. Doctor does not read a plan
+    environment's policy entries, so it has nothing true to report on either shape.
 
     Mutation: restore the plan-role WARNING on `policy` in `_env_shape_findings`."""
     responses = _protection(
@@ -1126,8 +1126,8 @@ def test_shared_env_with_reviewers_warns_about_plan_cells_and_drift(monkeypatch)
 
 def test_shared_env_with_a_branch_policy_is_a_notice_naming_the_default_branch(monkeypatch):
     """NOTICE, not WARNING: on a shared environment the policy is a real control over which
-    branches may claim its secrets, and plan cells run at the default branch, so a policy that
-    admits it is correct and a WARNING would be unclearable.
+    branches may claim its secrets, and shipmate runs plan cells at the default branch, so a
+    policy that admits it is correct and a WARNING would be unclearable.
 
     Mutation: restore the old remedy "add the branches they target to its policy"."""
     responses = _protection(
@@ -1140,9 +1140,9 @@ def test_shared_env_with_a_branch_policy_is_a_notice_naming_the_default_branch(m
     assert policy == (
         "GitHub Environment `dev-eu` (shared between plan and apply by `split: false` in its "
         "`environments.dev-eu` entry) has a deployment branch policy. On a shared environment "
-        "that policy is what scopes which branches may claim its secrets. Plan cells run at the "
-        "default branch, whatever the pull request's base, so the policy must admit the default "
-        "branch."
+        "that policy is what scopes which branches may claim its secrets. shipmate runs plan cells "
+        "at the default branch, whatever the pull request's base, so the policy must admit the "
+        "default branch."
     )
 
 

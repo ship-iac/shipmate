@@ -119,7 +119,7 @@ the file pins the engine commit doctor runs from. See
 | 5 | Block force-push and deletion on the default branch | Branch ruleset | History rewrite after apply |
 | 6 | Required reviewers + "Prevent self-review" on the `<env>-apply` environments you decide to gate (§6 states the trade-off; the choice is yours) — on a private repository this rule needs Enterprise, see "Plan prerequisites" | Environment | Unforgeable at apply time, on each environment you apply it to |
 | 7 | Cloud credentials scoped to the environment that needs them — the OIDC path's role named by the identity each environment's entry names in the environment table; any residual static key as an environment secret — never repo- or org-level | Environment table (role); Environment (secret) | Repo-wide exposure (for a secret, bounded *only* on an environment that also carries row 6; for the role the table's resolution rule is the scoping — see §7–9) |
-| 8 | Plan environments (`<env>-plan`; under `split: false` the bare `<env>`, which must hold the apply role instead — §7–9) hold read-only, blast-radius-free credentials and no approval rules; any branch policy must admit the default branch, where plan cells run — a shared environment must carry one: it is row 17 doing real work (see below) — ideally no secret at all (`shipmate doctor` reports what it finds) | Environment | Plan-time code execution |
+| 8 | Plan environments (`<env>-plan`; under `split: false` the bare `<env>`, which must hold the apply role instead — §7–9) hold read-only, blast-radius-free credentials and no approval rules; any branch policy must admit the default branch, where shipmate runs plan cells — a shared environment must carry one: a custom policy naming the default branch is row 17 doing real work (see below) — ideally no secret at all (`shipmate doctor` reports what it finds) | Environment | Plan-time code execution |
 | 9 | OIDC with an `environment:` claim condition instead of static keys | Cloud IdP | Long-lived credential theft — and, since every cell-running job (plan, drift, apply, unlock) mints OIDC tokens unconditionally, this claim condition is the only thing that decides which role any of them may assume (see §7–9). Under `split: false` it separates nothing: both tokens carry the same `environment:` claim |
 | 10 | Default `GITHUB_TOKEN` = read-only; Actions may not approve PRs | Settings → Actions | Token privilege creep |
 | 11 | Require approval for all outside collaborators' workflow runs | Settings → Actions | Drive-by fork execution |
@@ -145,12 +145,13 @@ both paths instead (CONTRACT.md §Env model). On such an environment:
   and every drift sweep covering it just as a reviewer does (§6). The reviewer gate is
   not relocated, it is gone, and rows 7 and 18 then place credentials on an
   environment plan-time code reaches.
-- **Row 17 still works, conditionally (§6).** A deployment branch policy naming
-  the default branch admits plan cells (they run at the default branch, whatever
-  the pull request's base), a drift sweep covering it when scheduled or
-  dispatched at the default branch, and the apply, while still refusing a
-  branch-authored workflow that names the environment — the control row 17
-  exists for. The apply pre-flight refuses a shared environment with no policy.
+- **Row 17 still works, conditionally (§6).** A custom deployment branch policy
+  naming the default branch admits plan cells (shipmate runs them at the default
+  branch, whatever the pull request's base), a drift sweep covering it when
+  scheduled or dispatched at the default branch, and the apply, while still
+  refusing a branch-authored workflow that names the environment — the control
+  row 17 exists for; a protected-branches policy admits it only while GitHub treats the default branch as protected. The apply pre-flight refuses a shared
+  environment with no policy.
 
 ### Plan prerequisites
 
@@ -654,14 +655,14 @@ no split of its own.
 - **Plan environments must have no approval-type protection rules (required
   reviewers, wait timers), and any deployment branch policy on them must admit
   the default branch.** An approval rule blocks every plan cell outright
-  (`shipmate doctor` warns; see `docs/troubleshooting.md`). Plan cells run at the
-  default branch, whatever the pull request's base, so a branch policy that does
-  not admit it refuses every autoplan, every plan shipmate dispatches and every
-  drift cell binding the environment. Either leaves the gate red until it is fixed. A
-  default-branch-only policy stops other branches' workflows binding the
-  environment directly; plan-time code from the pull request head still reaches
-  its credentials. On a shared environment a default-branch policy is row 17
-  doing real work, the apply pre-flight refuses the environment without one,
+  (`shipmate doctor` warns; see `docs/troubleshooting.md`). shipmate runs plan
+  cells at the default branch, whatever the pull request's base, so a branch
+  policy that does not admit it refuses every autoplan, every plan shipmate
+  dispatches and every drift cell binding the environment; a protected-branches policy admits it only while GitHub treats the default branch as protected.
+  Either leaves the gate red until it is fixed. A default-branch-only policy
+  stops other branches' workflows binding the environment directly; plan-time
+  code from the pull request head still reaches its credentials. On a shared
+  environment a custom policy naming the default branch is row 17 doing real work, the apply pre-flight refuses the environment without one,
   and doctor notes it rather than warning. The approval-rule half is absolute in
   both namings. That constraint is not negotiable, so treat a plan environment as readable by anyone
   with push access: a plan cell runs `terramate`/`tofu` over branch code, which

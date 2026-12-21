@@ -65,21 +65,21 @@ combining fourteen live probes.
   `<env>`) is missing for a tagged-in environment.**
 - **The plan/apply environment protection shape.** A plan environment must have
   no approval-type protection rules — required reviewers or wait timers. A
-  deployment branch policy on it is not reported: doctor does not read what a
-  plan environment's policy admits (§A plan or drift cell is refused before its
-  first step). An
-  apply environment with no approval rule is only a note, and "no approval rule" is deliberately not "no protection rules":
+  deployment branch policy on it is not reported: doctor does not read a plan
+  or shared environment's policy entries (§A plan or drift cell is refused
+  before its first step). An apply environment with no approval rule is only a
+  note, and "no approval rule" is deliberately not "no protection rules":
   GitHub synthesizes a `branch_policy` protection rule for any environment with
-  a deployment branch policy, and a branch policy is not a review. The role each
-  environment plays comes from `split: false` in its `environments.<env>`
-  entry of `.github/shipmate-config.yml`, read from the default branch's copy that every
-  run binds from; when that copy cannot be read or is invalid, these environment
-  probes are skipped with a note. A shared environment carrying approval rules warns that they stall the plan
-  cells and every drift sweep covering it; its missing approval rules are a note,
-  and so is its deployment branch policy, which must admit the default branch
-  because plan cells run there. An apply or shared environment with
-  no deployment branch policy warns, because every apply and unlock binding it
-  refuses.
+  a deployment branch policy, and a branch policy is not a review. The role
+  each environment plays comes from `split: false` in its `environments.<env>`
+  entry of `.github/shipmate-config.yml`, read from the default branch's copy
+  that every run binds from; when that copy cannot be read or is invalid, these
+  environment probes are skipped with a note. A shared environment carrying
+  approval rules warns that they stall the plan cells and every drift sweep
+  covering it; its missing approval rules are a note, and so is its deployment
+  branch policy, which must admit the default branch because shipmate runs
+  plan cells there. An apply or shared environment with no deployment branch
+  policy warns, because every apply and unlock binding it refuses.
 - **The secrets a plan environment holds, names only.** The API never returns a
   value. A plan cell runs branch code with whatever that environment releases
   and control 8 forbids approval rules on it, so the finding is a note giving the count
@@ -798,23 +798,30 @@ it.
 
 ### A plan or drift cell is refused before its first step
 
-The cell's job fails before any step runs, and GitHub's refusal names the
-environment's protection rules. A plan environment, or a shared bare `<env>`
-whose policy does not name the default branch, can cause it.
+The cell's job fails before any step runs, with GitHub's refusal:
 
-- Cause: the environment's deployment branch policy does not admit the default
-  branch. A `pull_request_target` run executes the default branch's workflow at
-  the default-branch ref, whatever the pull request's base, plans shipmate
-  dispatches run at the default branch, and so does a drift sweep. A policy
-  that does not admit it refuses every autoplan, shipmate-dispatched plan and
-  drift cell binding the environment.
-- Remedy: admit the default branch in the environment's policy (Settings →
-  Environments). Adding the branches pull requests target admits nothing these
-  cells run at.
+```text
+Branch "<branch>" is not allowed to deploy to <environment> due to environment protection rules.
+The deployment was rejected or didn't satisfy other protection rules.
+```
+
+shipmate runs autoplan, shipmate-dispatched plan and drift cells at the
+default branch: a `pull_request_target` run executes the default branch's
+workflow at the default-branch ref, whatever the pull request's base. A plan
+environment or a shared bare `<env>` whose deployment branch policy does not
+admit the default branch refuses every such cell binding it. Two causes:
+
+- A custom policy that does not name the default branch. Remedy: add the
+  default branch to the policy (Settings → Environments). Adding the branches
+  pull requests target admits nothing these cells run at.
+- A protected-branches policy while the default branch is not protected. That
+  policy admits the default branch only while GitHub treats it as protected.
+  Remedy: protect the default branch, or switch to a custom policy naming it.
 
 For a plan environment, `scripts/onboard` reports `ok` and `shipmate doctor`
-reports nothing: neither checks what a plan environment's policy admits. On a
-shared bare `<env>`, `scripts/onboard` adds the default branch to the policy.
+reports nothing: doctor does not read a plan or shared environment's policy
+entries. On a shared bare `<env>`, `scripts/onboard` replaces a
+protected-branches policy with a custom one and adds the default branch to it.
 
 ### `.github/shipmate-config.yml` is rejected, or its settings do not take effect
 

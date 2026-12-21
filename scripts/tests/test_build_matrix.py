@@ -1381,7 +1381,7 @@ def test_main_refuses_a_run_that_states_no_head(monkeypatch, tmp_path):
 
 def test_main_refuses_a_dispatched_run_whose_checkout_is_not_the_stated_head(monkeypatch, tmp_path):
     """The leg the event-keyed version made no check on: `actions/checkout` takes the dispatch
-    ref here, so a wrapper that adds the trigger and forgets `ref:` plans the dispatch ref
+    ref here, so an engine checkout that does not name the head plans the dispatch ref
     against the base; an empty result skips the plan job and greens the gate with nothing
     queued. Held at main(): re-keying the guard cannot help if the call site keys on events."""
     called = []

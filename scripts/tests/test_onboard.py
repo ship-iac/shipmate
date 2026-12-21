@@ -979,7 +979,7 @@ SHARED_RULES_WARNING = (
 
 
 def test_plan_environment_carrying_a_policy_is_ok_and_not_stripped(monkeypatch):
-    """Plan cells run at the default branch, so a policy that admits it is correct, and
+    """shipmate runs plan cells at the default branch, so a policy that admits it is correct, and
     removing a consumer's policy is not this script's call: the plan half is reported `ok`
     and left untouched, and the run exits 0.
 

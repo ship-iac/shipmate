@@ -100,8 +100,9 @@ It writes:
   the default branch, with the App key on `shipmate-engine` and any
   repository-level copy of that key deleted. An environment whose entry in the
   checkout's `.github/shipmate-config.yml` holds `split: false` gets one bare `<env>`
-  instead, under the same default-branch policy, which admits its plan cells
-  because they run at the default branch whatever the pull request's base (an
+  instead, under the same custom policy naming the default branch, which admits
+  its plan cells because shipmate runs them at the default branch whatever the
+  pull request's base (an
   apply refuses the environment with no policy at all;
   [`hardening.md`](hardening.md) rows 8 and 17, §7–9);
 - the `SHIPMATE_APP_ID` repository variable;
@@ -269,9 +270,9 @@ creates all of them, including `shipmate-engine` and its branch policy:
   meant to give.
 - **`<env>-plan`** (plan): no reviewers, and `scripts/onboard` sets no
   deployment branch policy — reviewers block every plan cell (`shipmate doctor`
-  warns), and plan cells run at the default branch whatever the pull request's
-  base, so a branch policy, if you add one, must admit the default branch
-  ([`hardening.md`](hardening.md) #8). Plan-time cloud credentials are not
+  warns), and shipmate runs plan cells at the default branch whatever the pull
+  request's base, so a branch policy, if you add one, must admit the default
+  branch; a protected-branches policy admits it only while GitHub treats the default branch as protected ([`hardening.md`](hardening.md) #8). Plan-time cloud credentials are not
   configured here: a plan cell's role is the `aws.plan` of the identity the
   environment names in the table (`aws.apply` for an entry holding `split: false`)
   ([`aws.md`](aws.md) §"The environment
@@ -299,9 +300,9 @@ Settings → Environments → `<name>` (or the API):
   unlock that would bind an environment with no branch policy is refused before
   it starts. It is not a reviewer gate: the secrets are released without a
   human seeing the deployment. A shared env has no `<env>-apply`; the policy goes on its bare
-  `<env>`, where it is the one control of this set that still applies; plan
-  cells run at the default branch, so a policy restricted to it admits them
-  ([`hardening.md`](hardening.md) #6).
+  `<env>`, where it is the one control of this set that still applies; shipmate
+  runs plan cells at the default branch, so a custom policy naming it admits
+  them, and a protected-branches policy admits them only while GitHub treats the default branch as protected ([`hardening.md`](hardening.md) #6).
 - **Required reviewers and "Prevent self-review" — per environment, your
   call.** This applies to every env that has an `<env>-apply`. A shared env is
   not one of

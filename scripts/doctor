@@ -663,8 +663,8 @@ def _env_shape_findings(name, env, data, role):
                 (
                     f"{_shared_intro(env)} has a "
                     "deployment branch policy. On a shared environment that policy is what "
-                    "scopes which branches may claim its secrets. Plan cells run at the "
-                    "default branch, whatever the pull request's base, so the policy must "
+                    "scopes which branches may claim its secrets. shipmate runs plan cells at "
+                    "the default branch, whatever the pull request's base, so the policy must "
                     "admit the default branch."
                 ),
             )
