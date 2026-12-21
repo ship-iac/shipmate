@@ -10,27 +10,28 @@ section below names the SHA the release tags.
 
 ## [0.67.0] — 2026-12-21
 
-Re-pin with `python <engine>/scripts/repin <consumer> v0.67.0`, and make the table edits Changed — BREAKING names in the same commit. Re-plan open pull requests after the re-pin merges. The fence does not change.
+Re-pin with `python <engine>/scripts/repin <consumer> v0.67.0`, make the table edits in the same commit, and re-plan open pull requests after it merges (Changed — BREAKING below). The fence does not change.
 
 ### Changed — BREAKING
 
-- **`environments.<env>.region` is gone; the credentials region is `identities.<name>.aws.region`, which every identity requires.** An entry that still sets `region` is refused as a key this engine does not implement. Environments that authenticate in different regions name different identities.
-- **`layout: tf_vars` derives no variable.** `TF_VAR_env` and `TF_VAR_region` no longer come from the entry's key and region: set the variables that tell each environment apart in its `vars`, for example `vars: {TF_VAR_env: dev-eu, TF_VAR_region: eu-west-1}`. `detect` refuses an environment the run checks whose entry is missing or holds no non-empty `vars` (`layout: tf_vars derives no variable, so the entry of each environment the run checks must set the variables that tell it apart in vars, and <env> has …`), and every structural validation refuses two entries with equal `vars` (`… set the same vars, so a stack tagged with both runs twice on identical variables`).
-- **`TF_VAR_env` and `TF_VAR_region` are ordinary names unless an environment's `vars` sets them.** They now reach a cell from GitHub variables, `SHIPMATE_VARS` and `SHIPMATE_SECRETS`, and a `run.env` assignment to them loses its read-back check. `TF_WORKSPACE` stays reserved everywhere.
-- **`AWS_REGION` and `AWS_DEFAULT_REGION` are the identity's region.** A provider or backend that names no region uses it, with no error: set the region on every provider and backend.
-- **Re-plan open pull requests after the re-pin.** A plan whose variables changed refuses at apply as a fingerprint mismatch. A change to `aws.region` alone is outside the fingerprint and reaches the apply with no re-plan.
+- **`environments.<env>.region` is gone; the credentials region is `identities.<name>.aws.region`, which every identity requires.** An entry that still sets `region` is refused as a key this engine does not implement. An identity with no `aws.region`, or one that is empty, not a string or holds a brace, is refused (`identities.<name> sets no aws.region, and the credentials step requires one`, `identities.<name>.aws.region is empty`, `… must be a string, got …`, `… holds a brace; a region takes no placeholder.`). Environments that authenticate in different regions name different identities.
+- **`layout: tf_vars` derives no variable.** `TF_VAR_env` and `TF_VAR_region` no longer come from the entry's key and region: set the variables that tell each environment apart in its `vars`, for example `vars: {TF_VAR_env: dev-eu, TF_VAR_region: eu-west-1}`. `detect` refuses an environment the run checks whose entry is missing or holds no non-empty `vars` (`layout: tf_vars derives no variable, so the entry of each environment the run checks must set the variables that tell it apart in vars, and <env> has …`). Every structural validation refuses two entries whose non-empty `vars` are equal, empty values dropped (`… set the same vars, so a stack tagged with both runs twice on identical variables`).
+- **`TF_VAR_env` and `TF_VAR_region` are ordinary names unless an environment's `vars` sets them.** They now reach a cell from GitHub variables, `SHIPMATE_VARS` and `SHIPMATE_SECRETS`, and a `terramate.config.run.env` assignment to them loses its read-back check. `TF_WORKSPACE` stays reserved in GitHub variables and both envelopes.
+- **A cell that authenticates through an identity gets that identity's region as `AWS_REGION` and `AWS_DEFAULT_REGION`.** A provider or backend that names no region uses it, with no error: set the region on every provider and backend.
+- **An open pull request planned before the re-pin refuses at apply** as a fingerprint mismatch when its non-empty `TF_VAR_*` values change, as they do when `vars` replaces the derivation with different values. A change to `aws.region` alone is outside the fingerprint and reaches the apply with no re-plan.
 - **An apply or unlock binding needs a custom deployment branch policy.** The environment pre-flight refuses a binding whose policy is not custom, after the missing-environment and no-policy refusals: `GitHub Environment(s) <names> have a deployment branch policy that is not a custom policy. …`. On a repository that protects its default branch with a ruleset only, a protected-branches policy admitted a branch no rule covers. Run `scripts/onboard`, which replaces the policy with a custom one naming the default branch, or switch the environment to selected branches naming the default branch.
 
 ### Changed
 
 - **`role` and `region` are ordinary workload names;** `vars` stays reserved.
-- **`shipmate doctor` warns on an apply or shared environment whose branch policy is not custom,** and its shared-environment branch-policy notice fires for a custom policy only. Its configuration check reads "non-empty effective `vars`" and covers the environments each run checks.
-- **The missing-environment remedies name the policy:** the pre-flight refusal ends `Either way, the bound environment needs a custom deployment branch policy.`, and doctor's missing apply environment finding says the apply is refused `until it exists with a custom deployment branch policy`.
+- **`shipmate doctor` warns on an apply or shared environment whose branch policy is not custom,** and its shared-environment branch-policy notice fires for a custom policy only. Its configuration verdict names the distinct-`vars` check it runs and the `tf_vars` coverage it leaves to `detect` and `scripts/onboard`.
+- **The missing-environment remedies name the policy.** The pre-flight refusal ends `Either way, the bound environment needs a custom deployment branch policy.` Doctor's missing apply and shared environment findings say an apply or unlock is refused `before any cell binds it until it exists with a custom deployment branch policy`; the shared one said its apply ran in the auto-created environment. These findings and the no-policy warning name unlock, say `before any cell binds it` where they said `before any wave` or `before its first wave`, and add `in an apply, earlier stages may already have applied`.
 - **The pre-flight steps are named for the custom policy:** `Verify the apply-path environments exist and carry a custom branch policy` and `Verify the unlock-path environment exists and carries a custom branch policy`.
 
 ### Fixed
 
 - **`scripts/onboard` no longer fails with `KeyError: 'environments'`** on a `workspace` or `folder` table that has no `environments` key.
+- **A stack-local `json.py` no longer breaks the `terramate.config.run.env` read-back check:** the check's Python child runs isolated from the stack directory.
 
 ## [0.66.0] — 2026-12-21
 
