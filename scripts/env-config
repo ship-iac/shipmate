@@ -971,8 +971,8 @@ def _check_dry_coverage(environments, matrix_envs):
 def _check_distinct_vars(environments, errors):
     """One refusal per group of `tf_vars` entries whose effective `vars` are equal: a copied
     entry runs a stack tagged with both on identical variables. Entries with no effective
-    `vars` are skipped (coverage refuses them once a run checks them), and so are malformed ones, which
-    already carry a refusal. No value is quoted."""
+    `vars` are skipped (coverage refuses them once a run checks them), and so are malformed
+    ones, which already carry a refusal. No value is quoted."""
     groups = {}
     for env, entry in sorted(environments.items()):
         env_vars = entry.get("vars") if isinstance(entry, dict) else None
