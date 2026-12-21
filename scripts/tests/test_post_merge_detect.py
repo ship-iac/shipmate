@@ -1564,7 +1564,10 @@ def test_main_passes_an_unmanaged_stack_with_no_open_apply_check(tmp_path, monke
 #: A lock naming one provider; `_LOCK_B` another, so the two digest differently.
 _LOCK_A = 'provider "registry.opentofu.org/hashicorp/null" {\n  version = "3.2.4"\n}\n'
 _LOCK_B = 'provider "registry.opentofu.org/hashicorp/random" {\n  version = "3.9.1"\n}\n'
-_TF_VARS_TABLE = {"layout": "tf_vars", "environments": {"dev": {"region": "eu-west-1"}}}
+_TF_VARS_TABLE = {
+    "layout": "tf_vars",
+    "environments": {"dev": {"vars": {"TF_VAR_env": "dev", "TF_VAR_region": "eu-west-1"}}},
+}
 
 
 def _tree(tmp_path, monkeypatch, locks):
@@ -1578,8 +1581,10 @@ def _tree(tmp_path, monkeypatch, locks):
 def test_warm_takes_one_managed_stack_per_distinct_lock(tmp_path, monkeypatch):
     """Changed or not, every managed stack is a candidate; the first per digest in path order
     wins, with the tf_vars the table resolves for its first environment by name. Unmanaged,
-    local and lock-less stacks are left out. Mutations: drop the `LOCAL_TAG` clause; drop the
-    `not envs` clause; key `rows` on the stack instead of the digest; take `envs[-1]`."""
+    local and lock-less stacks are left out. An environment the table lacks resolves no
+    `tf_vars`. Mutations: drop the `LOCAL_TAG` clause; drop the `not envs` clause; key `rows`
+    on the stack instead of the digest; take `envs[-1]`; derive `TF_VAR_env` under `tf_vars`
+    in `env_config._derived`."""
     _tree(
         tmp_path,
         monkeypatch,
@@ -1603,7 +1608,7 @@ def test_warm_takes_one_managed_stack_per_distinct_lock(tmp_path, monkeypatch):
     }
     assert dd.warm_cells(tag_map, _TF_VARS_TABLE) == [
         {"stack": "a", "tf_vars": {"TF_VAR_env": "dev", "TF_VAR_region": "eu-west-1"}},
-        {"stack": "c", "tf_vars": {"TF_VAR_env": "prd", "TF_VAR_region": ""}},
+        {"stack": "c", "tf_vars": {}},
     ]
 
 
@@ -1662,7 +1667,9 @@ def test_main_writes_the_warm_list(tmp_path, monkeypatch):
         table={
             "layout": "tf_vars",
             "max_parallel": "4",
-            "environments": {"dev-eu": {"region": "eu-west-1"}},
+            "environments": {
+                "dev-eu": {"vars": {"TF_VAR_env": "dev-eu", "TF_VAR_region": "eu-west-1"}}
+            },
         },
     )
     assert (parsed["warm"], parsed["max_parallel"]) == (

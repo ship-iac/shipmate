@@ -352,9 +352,10 @@ def contents_text(path, fetch):
 _LAYOUTS = ("tf_vars", "workspace", "folder")
 _ENV_KEYS = ("vars", "identity", "workloads", "split", "needs", "apply_mode", "review")
 
-#: An identity's role fields, all under `aws`. Each is a string or a map keyed by workload.
+#: The per-workload fields `_check_field` validates, all under `aws`. Each is a string or a
+#: map keyed by workload.
 _ID_FIELDS = ("account", "plan", "apply")
-#: Every field `aws` may hold: the role fields and the credentials region, a plain string.
+#: Every field `aws` may hold: the per-workload fields and the credentials region, a plain string.
 _AWS_FIELDS = ("region", "account", "plan", "apply")
 _ROLE_FIELDS = ("plan", "apply")
 

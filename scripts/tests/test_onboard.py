@@ -306,7 +306,7 @@ def write_table(root, entry):
     which is indented as the file needs it."""
     (root / ".github").mkdir(exist_ok=True)
     (root / ".github" / "shipmate-config.yml").write_text(
-        f"layout: tf_vars\n\nenvironments:\n  dev-eu:\n    region: eu-west-1\n{entry}",
+        f"layout: tf_vars\n\nenvironments:\n  dev-eu:\n    vars: {{TF_VAR_env: dev-eu}}\n{entry}",
         encoding="utf-8",
         newline="\n",
     )
@@ -2180,10 +2180,12 @@ def test_an_invalid_table_refuses_before_any_write(monkeypatch, tmp_path):
 
 
 def write_referencing_table(root):
-    """A `.github/shipmate-config.yml` whose shared `dev-eu` takes its region from DEV_EU_REGION."""
+    """A `.github/shipmate-config.yml` whose shared `dev-eu` takes `TF_VAR_region` from
+    DEV_EU_REGION."""
     (root / ".github").mkdir(exist_ok=True)
     (root / ".github" / "shipmate-config.yml").write_text(
-        "layout: tf_vars\n\nenvironments:\n  dev-eu:\n    region: {vars: DEV_EU_REGION}\n"
+        "layout: tf_vars\n\nenvironments:\n  dev-eu:\n"
+        "    vars: {TF_VAR_region: {vars: DEV_EU_REGION}}\n"
         "    split: false\n",
         encoding="utf-8",
         newline="\n",
@@ -2237,8 +2239,9 @@ def test_a_failed_organization_read_names_the_table_reference(monkeypatch, tmp_p
     assert str(excinfo.value) == (
         "could not read the organization variables reaching o/r: gh: Forbidden (HTTP 403)\n"
         "A fine-grained token needs this repository's Variables read permission, and "
-        "`--slurp` needs a recent `gh`. .github/shipmate-config.yml environments.dev-eu.region "
-        "references GitHub variable DEV_EU_REGION, and onboard resolves a reference from "
+        "`--slurp` needs a recent `gh`. .github/shipmate-config.yml "
+        "environments.dev-eu.vars.TF_VAR_region references GitHub variable DEV_EU_REGION, and "
+        "onboard resolves a reference from "
         "these variables and the repository's."
     )
 
@@ -2249,7 +2252,10 @@ def test_resolve_shared_returns_the_table_it_validated(tmp_path):
     assert onboard._resolve_shared(tmp_path, "o/r", {}) == (None, set())
     write_table(tmp_path, "    split: false\n")
     assert onboard._resolve_shared(tmp_path, "o/r", {}) == (
-        {"layout": "tf_vars", "environments": {"dev-eu": {"region": "eu-west-1", "split": False}}},
+        {
+            "layout": "tf_vars",
+            "environments": {"dev-eu": {"vars": {"TF_VAR_env": "dev-eu"}, "split": False}},
+        },
         {"dev-eu"},
     )
 
@@ -3190,7 +3196,7 @@ def test_the_checklist_of_a_configured_public_repository(monkeypatch, tmp_path, 
     (tmp_path / ".github" / "workflows" / "drift.yml").write_bytes(FOLDERS_DRIFT)
     (tmp_path / ".github" / "CODEOWNERS").write_text("* @o/ops\n", encoding="utf-8")
     (tmp_path / ".github" / "shipmate-config.yml").write_text(
-        "layout: tf_vars\n\nenvironments:\n  dev-eu:\n    region: eu-west-1\n",
+        "layout: tf_vars\n\nenvironments:\n  dev-eu:\n    vars: {TF_VAR_env: dev-eu}\n",
         encoding="utf-8",
         newline="\n",
     )
@@ -3523,7 +3529,8 @@ def test_the_checklist_reports_an_enabled_custom_rule(monkeypatch, tmp_path, cap
 
 def test_a_table_failing_tf_vars_coverage_is_todo_naming_the_refusal():
     """The checkout's table already passed `validate_structure` in `_resolve_shared`; only
-    `validate` sees an environment with no region, which every `tf_vars` cell refuses.
+    `validate` sees a planned environment with no non-empty `vars`, which every `tf_vars`
+    cell refuses.
 
     Mutation: call `ec.validate_structure` instead of `ec.validate`.
     """
@@ -3533,8 +3540,9 @@ def test_a_table_failing_tf_vars_coverage_is_todo_naming_the_refusal():
         "`.github/shipmate-config.yml`",
         [
             (
-                "layout: tf_vars derives TF_VAR_env and TF_VAR_region from the environment "
-                "table, and dev-eu has an entry with no region."
+                "layout: tf_vars derives no variable, so each planned environment's entry must "
+                "set the variables that tell it apart in vars, and dev-eu has an entry with no "
+                "non-empty vars. Add them, for example vars: {TF_VAR_env: dev-eu}."
             )
         ],
     )
@@ -5072,7 +5080,7 @@ def test_a_table_entry_no_stack_tags_is_named_on_the_table_item(monkeypatch, tmp
     Mutation: restore a `len(untagged) == 1` branch with its own wording -- the lines differ.
     Mutation: pass `tagged` to `_table_item`'s `ec.validate` again -- the warning prints.
     """
-    write_table(tmp_path, "  prdo:\n    region: eu-west-1\n")
+    write_table(tmp_path, "  prdo:\n    vars: {TF_VAR_env: prdo}\n")
     run_main(monkeypatch, tmp_path, PRDO_ROUTES, ["--dry-run"])
     out = capsys.readouterr().out
     assert checklist_items(checklist_of(out))["`.github/shipmate-config.yml`"] == (
@@ -5088,7 +5096,7 @@ def test_a_table_entry_no_stack_tags_is_named_on_the_table_item(monkeypatch, tmp
 
 def _table_only_detail(*names):
     """`_table_item`'s detail for a tagged `dev-eu` plus table-only `names`."""
-    entries = "".join(f"  {n}:\n    region: eu-west-1\n" for n in ("dev-eu", *names))
+    entries = "".join(f"  {n}:\n    vars: {{TF_VAR_env: {n}}}\n" for n in ("dev-eu", *names))
     table = ec.parse_table(f"layout: tf_vars\nenvironments:\n{entries}")
     verdict, _, details = onboard._table_item(ctx(table=table, envs=sorted(["dev-eu", *names])))
     assert verdict == "ok"
@@ -5130,7 +5138,9 @@ def test_the_table_only_detail_wraps_the_whole_sentence_at_80(names, sentence):
 
 def test_a_table_whose_entries_are_all_tagged_has_no_detail():
     """Mutation: name every environment, tagged or not -- `dev-eu` is listed."""
-    table = ec.parse_table("layout: tf_vars\n\nenvironments:\n  dev-eu:\n    region: eu-west-1\n")
+    table = ec.parse_table(
+        "layout: tf_vars\n\nenvironments:\n  dev-eu:\n    vars: {TF_VAR_env: dev-eu}\n"
+    )
     assert onboard._table_item(ctx(table=table)) == ("ok", "`.github/shipmate-config.yml`", [])
 
 
@@ -5143,7 +5153,7 @@ def test_a_table_entry_is_provisioned_before_any_stack_tags_it(monkeypatch, tmp_
     """
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "shipmate-config.yml").write_text(
-        "layout: tf_vars\n\nenvironments:\n  prod:\n    region: eu-west-1\n",
+        "layout: tf_vars\n\nenvironments:\n  prod:\n    vars: {TF_VAR_env: prod}\n",
         encoding="utf-8",
         newline="\n",
     )
@@ -5233,9 +5243,9 @@ def test_a_stack_with_two_workload_tags_is_a_stack_tags_line(monkeypatch, tmp_pa
     """
     (tmp_path / ".github").mkdir()
     (tmp_path / ".github" / "shipmate-config.yml").write_text(
-        "layout: tf_vars\n\nidentities:\n  dev:\n    aws:\n"
+        "layout: tf_vars\n\nidentities:\n  dev:\n    aws:\n      region: eu-west-1\n"
         "      apply: arn:aws:iam::111111111111:role/apply\n\n"
-        "environments:\n  dev-eu:\n    region: eu-west-1\n    identity: dev\n"
+        "environments:\n  dev-eu:\n    vars: {TF_VAR_env: dev-eu}\n    identity: dev\n"
         "    workloads: [core]\n",
         encoding="utf-8",
         newline="\n",
@@ -5295,10 +5305,11 @@ def _listing(**workloads):
     """A table whose entries each name an identity and list `workloads[env]`."""
     return {
         "layout": "folder",
-        "identities": {"dev": {"aws": {"apply": "arn:aws:iam::111111111111:role/apply"}}},
+        "identities": {
+            "dev": {"aws": {"region": "eu-west-1", "apply": "arn:aws:iam::111111111111:role/apply"}}
+        },
         "environments": {
-            env: {"region": "eu-west-1", "identity": "dev", "workloads": names}
-            for env, names in workloads.items()
+            env: {"identity": "dev", "workloads": names} for env, names in workloads.items()
         },
     }
 

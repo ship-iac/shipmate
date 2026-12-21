@@ -201,8 +201,8 @@ def test_staged_entries_with_no_effective_vars_pass_until_planned():
 @pytest.mark.parametrize("layout", ["workspace", "folder"])
 @pytest.mark.parametrize("env_vars", [{"TF_VAR_env": "a"}, None], ids=["equal-vars", "no-vars"])
 def test_other_layouts_check_neither_distinctness_nor_coverage(layout, env_vars):
-    """Mutation: drop the `tf_vars` condition on the distinctness check -- the `equal-vars`
-    cases refuse."""
+    """Mutations: drop the `tf_vars` condition on the distinctness check -- the `equal-vars`
+    cases refuse; run the coverage check under every layout -- the `no-vars` cases refuse."""
     entry = {} if env_vars is None else {"vars": env_vars}
     table = {"layout": layout, "environments": {"dev-eu": entry, "dev-us": dict(entry)}}
     assert env_config.validate(table, ("dev-eu", "dev-us")) is table
