@@ -343,7 +343,7 @@ layout: tf_vars
 
 environments:
   dev-eu:
-    region: eu-west-1
+    vars: {TF_VAR_env: dev-eu}
     split: false
 """
 _UNSHARED_TABLE = """\
@@ -351,7 +351,7 @@ layout: tf_vars
 
 environments:
   dev-eu:
-    region: eu-west-1
+    vars: {TF_VAR_env: dev-eu}
     split: true
 """
 #: Well-formed YAML that `validate_structure` refuses: an entry that is not a mapping.
@@ -3268,14 +3268,15 @@ def test_a_long_auto_list_is_cut_between_env_names():
 
 
 def test_the_config_valid_row_keeps_the_onboard_placeholder():
-    """Mutation: drop `CONFIG_VALID`'s `_Rendered` -- `&lt;id&gt;` shows in the code span."""
+    """Mutations: drop `CONFIG_VALID`'s `_Rendered` -- `&lt;id&gt;` shows in the code span;
+    drop the `tf_vars` distinctness clause."""
     assert doctor._finding_row(doctor.NOTICE, doctor.CONFIG_VALID) == (
         f"- {doctor._LEVEL_EMOJI[doctor.NOTICE]} `.github/shipmate-config.yml` at the commit "
         "under examination parses, and passes every check a file can be judged on by itself: "
         "its top-level keys, `layout`, `max_parallel`, `command_hints`, `tools`, the identities "
-        "and the "
-        "environment "
-        "entries. Not checked here, for want of a plan matrix and a whole-tree environment "
+        "and the environment entries, including, under `tf_vars`, that no two entries with "
+        "non-empty `vars` set the same `vars`. Not checked here, for want of a plan matrix "
+        "and a whole-tree environment "
         "scan: `tf_vars`-layout coverage of the planned environments, entries that no stack "
         "tags, workload tags "
         "outside an environment's `workloads` and listed workloads no stack tags. `detect` "
@@ -5716,9 +5717,9 @@ layout: tf_vars
 
 environments:
   dev-eu:
-    region: eu-west-1
+    vars: {TF_VAR_env: dev-eu}
   sandbox:
-    region: eu-west-1
+    vars: {TF_VAR_env: sandbox}
     review: false
 """
 _ALL_EXEMPT_TABLE = """\
@@ -5726,7 +5727,7 @@ layout: tf_vars
 
 environments:
   dev-eu:
-    region: eu-west-1
+    vars: {TF_VAR_env: dev-eu}
     review: false
 """
 
@@ -6465,7 +6466,7 @@ def test_declared_envs_reads_every_run_directory_of_comment_ops_download(tmp_pat
 MISINDENTED_CONTROL = """\
 environments:
   prod:
-    region: eu-west-1
+    apply_mode: bare
     layout: folder                 # intended as a top-level setting
 """
 
@@ -6477,11 +6478,11 @@ _MISINDENTED_FINDING = (
     doctor.WARNING,
     (
         "`.github/shipmate-config.yml` at the commit under examination is not valid: "
-        ".github/shipmate-config.yml declares no layout, so no cell can resolve its environment "
-        "identity. Declare layout: tf_vars, layout: workspace or layout: folder on the default "
-        "branch, which is where this table is read from. "
-        "environment prod: layout is not a key this engine implements. An environment "
-        "holds region, vars, identity, workloads, split, needs, apply_mode, review. Merging it "
+        ".github/shipmate-config.yml declares no layout. layout selects the repository's "
+        "environment model and the checks that go with it. Declare layout: tf_vars, layout: "
+        "workspace or layout: folder on the default branch, which is where this table is read "
+        "from. environment prod: layout is not a key this engine implements. An environment "
+        "holds vars, identity, workloads, split, needs, apply_mode, review. Merging it "
         "refuses every "
         "operation that reads the table. Execution still reads the default branch's copy, which "
         "this says nothing about."
@@ -6556,7 +6557,7 @@ def test_a_refusal_naming_three_errors_is_one_finding_naming_all_three(monkeypat
             (
                 "`.github/shipmate-config.yml` at the commit under examination is not valid: "
                 "environment dev-eu: regoin is not a key this engine implements. An environment "
-                "holds region, vars, identity, workloads, split, needs, apply_mode, review. "
+                "holds vars, identity, workloads, split, needs, apply_mode, review. "
                 "environments.dev-eu.review must be true or false, got 'False'. "
                 "needs is cyclic: dev-eu -> dev-eu: each of those must fully apply before the "
                 "next, so the ordering has no first environment and no apply path can sort it. "
@@ -6677,7 +6678,8 @@ def test_a_valid_verdict_names_the_checks_it_did_not_run(monkeypatch):
     "this will run". It also states that execution reads the default branch's copy, without
     which the report reads as a verdict on what the pull request will do.
 
-    Mutation: shorten the verdict to "parses and is valid"; or return it from
+    Mutation: shorten the verdict to "parses and is valid"; or drop its `tf_vars`
+    distinctness clause; or return it from
     `_config_warnings` again, which reddens the `== []` line here and the end-to-end
     all-clear guard; or emit the variable-references notice with an empty list for a file
     holding no reference. Swapping `validate_structure` for `validate` is NOT a mutation that reds
@@ -6697,9 +6699,9 @@ def test_a_valid_verdict_names_the_checks_it_did_not_run(monkeypatch):
                 "`.github/shipmate-config.yml` at the commit under examination parses, and passes "
                 "every check a file can be judged on by itself: its top-level keys, "
                 "`layout`, `max_parallel`, `command_hints`, `tools`, the identities and the "
-                "environment "
-                "entries. Not "
-                "checked here, for want of a plan matrix and a whole-tree environment scan: "
+                "environment entries, including, under `tf_vars`, that no two entries with "
+                "non-empty `vars` set the same `vars`. Not checked here, for want of a plan "
+                "matrix and a whole-tree environment scan: "
                 "`tf_vars`-layout coverage of "
                 "the planned environments, entries "
                 "that no stack tags, workload tags outside an environment's `workloads` and listed "
@@ -6776,12 +6778,12 @@ _REFERENCED = """layout: folder
 identities:
   dev:
     aws:
+      region: eu-west-1
       plan: {vars: DEV_PLAN_ROLE}
       apply: arn:aws:iam::981781037707:role/shipmate-apply
 
 environments:
   dev:
-    region: eu-west-1
     identity: dev
   prod:
     apply_mode: targeted
@@ -6970,29 +6972,26 @@ _ROLES_TABLE = """layout: folder
 identities:
   app:
     aws:
+      region: eu-west-1
       account: 111111111111
       plan: "{workload}-plan"
       apply: {core: core-apply, network: net-apply}
   ops:
     aws:
+      region: eu-west-1
       apply: arn:aws:iam::333333333333:role/ops-apply
 
 environments:
   dev:
-    region: eu-west-1
     identity: app
     workloads: [network, core]
   ops:
-    region: eu-west-1
     identity: ops
     split: false
-  plain:
-    region: eu-west-1
+  plain: {}
   stage:
-    region: eu-west-1
     identity: ops
   tools:
-    region: eu-west-1
     identity: ops
     workloads: [ci]
 """
@@ -7104,15 +7103,14 @@ def _wide_roles_table(*envs):
         "identities": {
             "wide": {
                 "aws": {
+                    "region": "eu-west-1",
                     "account": "111111111111",
                     "plan": _LONG_ROLE,
                     "apply": {w: _LONG_ROLE for w in workloads},
                 }
             }
         },
-        "environments": {
-            env: {"region": "eu-west-1", "identity": "wide", "workloads": workloads} for env in envs
-        },
+        "environments": {env: {"identity": "wide", "workloads": workloads} for env in envs},
     }
 
 
@@ -7158,13 +7156,11 @@ def test_a_heading_over_the_budget_shows_no_items_and_stops():
 
     Mutation: remove the `break` after the count notice -- `zz`'s notice follows it.
     """
-    narrow = {"aws": {"account": "222222222222", "plan": "zz-plan"}}
+    narrow = {"aws": {"region": "eu-west-1", "account": "222222222222", "plan": "zz-plan"}}
     table = {
         "layout": "folder",
         "identities": {"narrow": narrow},
-        "environments": {
-            env: {"region": "eu-west-1", "identity": "narrow"} for env in ("e" * 8000, "zz")
-        },
+        "environments": {env: {"identity": "narrow"} for env in ("e" * 8000, "zz")},
     }
     assert doctor._config_roles(doctor.ec.validate_structure(table)) == [
         (
@@ -7191,8 +7187,10 @@ def test_a_later_environment_over_the_budget_is_cut_against_what_is_left():
     runs past what `aa` left, and is only counted (observed).
     """
     table = _wide_roles_table("dev")
-    table["identities"]["narrow"] = {"aws": {"account": "222222222222", "plan": "aa-plan"}}
-    table["environments"]["aa"] = {"region": "eu-west-1", "identity": "narrow"}
+    table["identities"]["narrow"] = {
+        "aws": {"region": "eu-west-1", "account": "222222222222", "plan": "aa-plan"}
+    }
+    table["environments"]["aa"] = {"identity": "narrow"}
     roles = doctor._config_roles(doctor.ec.validate_structure(table))
     arn = f"`arn:aws:iam::111111111111:role/{_LONG_ROLE}`"
     items = [f"plan w{i:03}: {arn}" for i in range(256)] + [
@@ -7236,6 +7234,7 @@ def test_each_subject_names_the_accounts_its_roles_reach_once_and_sorted():
         "identities": {
             "app": {
                 "aws": {
+                    "region": "eu-west-1",
                     "plan": "arn:aws:iam::999999999999:role/plan",
                     "apply": {
                         "a": arn.format("333333333333"),
@@ -7246,9 +7245,7 @@ def test_each_subject_names_the_accounts_its_roles_reach_once_and_sorted():
                 }
             }
         },
-        "environments": {
-            "dev": {"region": "eu-west-1", "identity": "app", "workloads": ["a", "b", "c", "d"]}
-        },
+        "environments": {"dev": {"identity": "app", "workloads": ["a", "b", "c", "d"]}},
     }
     assert doctor._subject_accounts(doctor.ec.validate_structure(table)) == [
         _accounts_line("dev-plan", "999999999999"),
@@ -7269,12 +7266,13 @@ def test_a_shared_environment_has_one_subject_reaching_the_apply_accounts():
         "identities": {
             "ops": {
                 "aws": {
+                    "region": "eu-west-1",
                     "plan": "arn:aws:iam::888888888888:role/plan",
                     "apply": "arn:aws:iam::777777777777:role/apply",
                 }
             }
         },
-        "environments": {"ops": {"region": "eu-west-1", "identity": "ops", "split": False}},
+        "environments": {"ops": {"identity": "ops", "split": False}},
     }
     assert doctor._subject_accounts(table) == [_accounts_line("ops", "777777777777")]
 
@@ -7284,8 +7282,10 @@ def test_a_subject_with_no_role_gets_no_accounts_line():
     after the colon)."""
     table = {
         "layout": "folder",
-        "identities": {"app": {"aws": {"apply": "arn:aws:iam::111111111111:role/apply"}}},
-        "environments": {"dev": {"region": "eu-west-1", "identity": "app"}},
+        "identities": {
+            "app": {"aws": {"region": "eu-west-1", "apply": "arn:aws:iam::111111111111:role/apply"}}
+        },
+        "environments": {"dev": {"identity": "app"}},
     }
     assert doctor._subject_accounts(doctor.ec.validate_structure(table)) == [
         _accounts_line("dev-apply", "111111111111")
@@ -7303,17 +7303,16 @@ def test_an_arn_without_an_account_field_contributes_no_account():
         "identities": {
             "app": {
                 "aws": {
+                    "region": "eu-west-1",
                     "apply": {
                         "a": "arn:aws:iam",
                         "b": "arn:aws:iam:::role/x",
                         "c": "arn:aws:iam::111111111111:role/apply",
-                    }
+                    },
                 }
             }
         },
-        "environments": {
-            "dev": {"region": "eu-west-1", "identity": "app", "workloads": ["a", "b", "c"]}
-        },
+        "environments": {"dev": {"identity": "app", "workloads": ["a", "b", "c"]}},
     }
     assert doctor._subject_accounts(doctor.ec.validate_structure(table)) == [
         _accounts_line("dev-apply", "111111111111")
@@ -7334,16 +7333,16 @@ def test_the_account_lines_keep_their_own_budget():
         "identities": {
             "wide": {
                 "aws": {
+                    "region": "eu-west-1",
                     "apply": {
                         w: f"arn:aws:iam::{a}:role/apply"
                         for w, a in zip(workloads, accounts, strict=True)
-                    }
+                    },
                 }
             }
         },
         "environments": {
-            env: {"region": "eu-west-1", "identity": "wide", "workloads": workloads}
-            for env in ("dev", "prod", "stage")
+            env: {"identity": "wide", "workloads": workloads} for env in ("dev", "prod", "stage")
         },
     }
     assert doctor._subject_accounts(doctor.ec.validate_structure(table)) == [
