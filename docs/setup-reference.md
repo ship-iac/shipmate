@@ -155,9 +155,8 @@ repository needs `shipmate-engine` once: four split environments need nine.
 
 The environment identity your layout injects comes from the environment table,
 `.github/shipmate-config.yml` on your repository's default branch
-([`../CONTRACT.md`](../CONTRACT.md) §Environment table). It is required: a
-repository without one has nothing for its cells to run as, and every run
-refuses. `layout` selects the environment model — `tf_vars` derives no
+([`../CONTRACT.md`](../CONTRACT.md) §Environment table). It is required: every
+run refuses without one. `layout` selects the environment model — `tf_vars` derives no
 variable, so each environment sets the variables that tell it apart in its
 `vars` (`TF_VAR_env`, `TF_VAR_region`, whatever the backend key reads),
 `workspace` derives `TF_WORKSPACE`, and `folder` derives nothing, its leaves

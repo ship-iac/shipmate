@@ -1050,8 +1050,9 @@ one stack directory once per environment and derives no variable, so two checks
 guard the table:
 
 - **Coverage.** Every environment the run plans needs an entry whose `vars`
-  holds a non-empty value. Detect refuses a planned environment with no entry or
-  with none; a staged entry no stack tags yet passes until a stack tags it.
+  holds a non-empty value. Detect refuses a planned environment with no entry, or
+  with an entry whose `vars` holds no non-empty value; a staged entry passes until
+  a run plans its environment.
 - **Distinctness.** No two entries holding non-empty `vars` may set the same
   `vars`. Empty values are dropped before the compare, as the fingerprint drops
   them (§Apply-match fingerprint). The check runs wherever the file is
