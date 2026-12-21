@@ -76,10 +76,14 @@ combining fourteen live probes.
   that every run binds from; when that copy cannot be read or is invalid, these
   environment probes are skipped with a note. A shared environment carrying
   approval rules warns that they stall the plan cells and every drift sweep
-  covering it; its missing approval rules are a note, and so is its deployment
-  branch policy, which must admit the default branch because shipmate runs
-  plan cells there. An apply or shared environment with no deployment branch
-  policy warns, because every apply and unlock binding it refuses.
+  covering it; its missing approval rules are a note, and so is its custom
+  deployment branch policy, which must admit the default branch because
+  shipmate runs plan cells there. An apply or shared environment with no deployment branch
+  policy warns, because every apply and unlock binding it refuses. So does one
+  whose policy is not a custom policy:
+  ``GitHub Environment `<name>`'s deployment branch policy is not a custom policy, so an apply or unlock that binds it is refused before any cell binds it; in an apply, earlier stages may already have applied. On a repository that protects its default branch with a ruleset only, a protected-branches policy admits a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), which replaces it with a custom policy naming the default branch, or switch it to selected branches in the environment's settings.``
+  Run `scripts/onboard`: it reports `update <name>` and replaces the policy
+  with a custom one naming the default branch.
 - **The secrets a plan environment holds, names only.** The API never returns a
   value. A plan cell runs branch code with whatever that environment releases
   and control 8 forbids approval rules on it, so the finding is a note giving the count
@@ -745,12 +749,14 @@ every environment the applies would have bound that the repository does not have
 Why the pre-flight refuses instead of warning: GitHub creates a missing environment
 on demand, with no reviewers, no wait timer and no deployment branch policy, and
 the apply then runs inside it. An existing environment with no branch policy is
-open the same way: a workflow on any branch can bind it. Nothing else catches
+open the same way: a workflow on any branch can bind it. One with a
+protected-branches policy can be: on a repository that protects its default
+branch with a ruleset only, such a policy admitted a branch no rule covers. Nothing else catches
 either: a cell's variables come from the environment table and
 `matrix.environment`, so plan and apply hash identically whatever environment the
 job actually bound, and the apply-match fingerprint pins nothing about the
-binding. Existence and a branch policy, both checked before each stage, are the
-only controls.
+binding. Existence and a custom branch policy, both checked before each stage,
+are the only controls.
 
 Two fixes, and the error names both because either can be the right one:
 
@@ -785,14 +791,26 @@ Three neighbouring failures from the same step, all also fail-closed:
   environment exists, but a workflow on any branch can bind it and reach its
   secrets and OIDC role; `shipmate doctor` warns on each one before an apply
   reaches it. Run `scripts/onboard`, which scopes each apply environment to the
-  default branch, or set a policy in the environment's settings; either kind
-  (selected branches or protected branches) passes.
+  default branch, or set a policy in the environment's settings. Only a custom
+  (selected branches) policy passes: the next refusal follows on a run that
+  fixes this one with a protected-branches policy.
+- **`GitHub Environment(s) ... have a deployment branch policy that is not a custom policy`.**
+  The full text:
+  ``GitHub Environment(s) `<name>`, … have a deployment branch policy that is not a custom policy. On a repository that protects its default branch with a ruleset only, a protected-branches policy admits a branch no rule covers, so a workflow on any branch could bind them and reach their secrets and OIDC role. Run `scripts/onboard` (docs/getting-started.md), which replaces the policy with a custom one naming the default branch, or switch the environment to selected branches naming the default branch in its settings.``
+  Each named environment has a protected-branches policy, or one GitHub
+  returned without `custom_branch_policies: true`. `shipmate doctor` warns on
+  each one before an apply reaches it. Run `scripts/onboard`, which reports
+  `update <name>` and writes a custom policy naming the default branch, or
+  switch the environment to selected branches naming the default branch. The
+  pre-flight does not read which branches a custom policy names: one that also
+  names other branches passes, and onboard keeps the entries it did not write
+  and reports them `differs`.
 
 What this does not cover, deliberately: the plan and drift bindings (those jobs
 bind the row's `env_binding`; detect refuses an unusable one, but nothing on those
-paths checks that the environment exists), an environment whose branch policy
-names the wrong branches (nothing checks it; `shipmate doctor` warns on a missing
-policy only), an environment with no approval rules (`shipmate doctor` notes
+paths checks that the environment exists), an environment whose custom branch
+policy names the wrong branches (nothing checks it; `shipmate doctor` warns on a
+missing or non-custom policy only), an environment with no approval rules (`shipmate doctor` notes
 it), and an environment deleted between the pre-flight and the wave that binds
 it.
 
@@ -818,14 +836,17 @@ admit the default branch refuses every such cell binding it. Two causes:
   protection rules and another branch has. GitHub's "Deployment branches and
   tags" documentation: "Only branches with branch protection rules enabled can
   deploy to the environment. If no branch protection rules are defined for any
-  branch in the repository, then all branches can deploy." It does not say
-  whether rulesets count as branch protection rules for this option. Remedy:
+  branch in the repository, then all branches can deploy." On a repository
+  that protects its default branch with a ruleset only, a protected-branches
+  policy admitted a branch no rule covers. Remedy:
   switch to a custom policy naming the default branch.
 
 For a plan environment, `scripts/onboard` reports `ok` and `shipmate doctor`
 reports nothing: doctor does not read a plan or shared environment's policy
 entries. On a shared bare `<env>`, `scripts/onboard` replaces a
-protected-branches policy with a custom one and adds the default branch to it.
+protected-branches policy with a custom one and adds the default branch to it;
+until then `shipmate doctor` warns and every apply and unlock binding it is
+refused ([`have a deployment branch policy that is not a custom policy`](#this-apply-would-bind-github-environments-that-do-not-exist)).
 
 ### `.github/shipmate-config.yml` is rejected, or its settings do not take effect
 

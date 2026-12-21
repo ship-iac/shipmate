@@ -7,7 +7,8 @@ otherwise have landed fail-open, so each has its own test:
 - a listing that could not be read fails the run, in the action's bash, with text saying a
   transient failure clears on a re-run;
 - a listing whose `total_count` exceeds what was read fails the run;
-- a binding whose environment has no deployment branch policy fails the run, naming every one.
+- a binding whose environment has no deployment branch policy fails the run, naming every one;
+- a binding whose policy is not a custom policy fails the run, naming every one.
 
 The bash tests execute the real, unmodified action step with `gh` replaced by a bash function and
 `python3` pointed at the interpreter running pytest, so the whole chain -- listing, refusal text,
@@ -92,7 +93,7 @@ def test_a_complete_listing_yields_each_name_with_its_policy():
     }
 
 
-def _run_step(tmp_path, listing, waves_json, gh_exit=0, key="", bindings=""):
+def _run_step(tmp_path, listing, waves_json, gh_exit=0, key="", bindings="", stage=""):
     stub = (
         "gh() { "
         f'[ "{gh_exit}" = 0 ] || return {gh_exit}; '
@@ -114,6 +115,7 @@ def _run_step(tmp_path, listing, waves_json, gh_exit=0, key="", bindings=""):
             "FAKE_LISTING": json.dumps(listing),
             "SHIPMATE_WAVES_JSON": waves_json,
             "SHIPMATE_STAGE_KEY": key,
+            "SHIPMATE_STAGE": stage,
             "SHIPMATE_BINDINGS": bindings,
             "PYTHON": sys.executable,
             # The refusals carry an em dash; pinned both ends so the host locale cannot garble it.
@@ -216,13 +218,43 @@ def test_a_shared_env_is_satisfied_by_the_bare_environment(tmp_path):
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
 
 
-#: The refusal for bindings with no deployment branch policy, hand-written.
-NO_POLICY_REASON = (
-    "::error::GitHub Environment(s) `dev-eu-apply`, `prod` have no deployment branch policy, "
-    "so a workflow on any branch can bind them and reach their secrets and OIDC role. Run "
-    "`scripts/onboard` (docs/getting-started.md), which scopes each apply environment to the "
-    "default branch, or set the policy in the environment's settings.\n"
-)
+def _no_policy(names):
+    """The refusal for bindings `names` (rendered) with no deployment branch policy,
+    hand-written."""
+    return (
+        f"GitHub Environment(s) {names} have no deployment branch policy, so a workflow on any "
+        "branch can bind them and reach their secrets and OIDC role. Run `scripts/onboard` "
+        "(docs/getting-started.md), which scopes each apply environment to the default branch, "
+        "or set the policy in the environment's settings."
+    )
+
+
+NO_POLICY_REASON = f"::error::{_no_policy('`dev-eu-apply`, `prod`')}\n"
+
+
+def _non_custom(names):
+    """The refusal for bindings `names` (rendered) whose policy is not a custom policy,
+    hand-written."""
+    return (
+        f"GitHub Environment(s) {names} have a deployment branch policy that is not a custom "
+        "policy. On a repository that protects its default branch with a ruleset only, a "
+        "protected-branches policy admits a branch no rule covers, so a workflow on any branch "
+        "could bind them and reach their secrets and OIDC role. Run `scripts/onboard` "
+        "(docs/getting-started.md), which replaces the policy with a custom one naming the "
+        "default branch, or switch the environment to selected branches naming the default "
+        "branch in its settings."
+    )
+
+
+def _assert_refused(proc, tmp_path, refusal):
+    """The step failed with `refusal` alone on stderr and as its `refusal` output."""
+    assert (proc.returncode, proc.stderr, _written(tmp_path)) == (
+        1,
+        f"::error::{refusal}\n",
+        f"refusal={refusal}\n",
+    ), proc.stdout
+
+
 POLICY_WAVES = {
     "L0-W0": [
         {"stack": "a", "environment": "dev-eu", "env_binding": "dev-eu-apply"},
@@ -236,7 +268,8 @@ POLICY_WAVES = {
 def test_a_binding_with_no_branch_policy_fails_the_run_naming_every_one(tmp_path):
     """A plan environment with no policy is not a binding here, so it is not named.
 
-    Mutation: delete the `is None` refusal in `main` (the run passes)."""
+    Mutation: delete the `is None` refusal in `main` -- the non-custom refusal names them
+    instead, red."""
     listing = _listing(
         ["dev-eu-plan", "dev-eu-apply", "prod", "stg-apply"],
         policies={"dev-eu-plan": None, "dev-eu-apply": None, "prod": None},
@@ -247,19 +280,111 @@ def test_a_binding_with_no_branch_policy_fails_the_run_naming_every_one(tmp_path
 
 
 @bash_only
-@pytest.mark.parametrize("policy", [CUSTOM, PROTECTED], ids=["custom", "protected"])
-def test_a_custom_or_protected_branches_policy_passes(tmp_path, policy):
-    """Mutation: refuse unless `custom_branch_policies` is truthy, in place of `is None` (the
-    protected-branches case fails)."""
-    listing = _listing(
-        ["dev-eu-apply", "prod", "stg-apply"],
-        policies={name: policy for name in ("dev-eu-apply", "prod", "stg-apply")},
-    )
+def test_a_custom_policy_passes(tmp_path):
+    """Mutation: refuse a custom policy (`if custom_branch_policy(...)` in `main`) -- red."""
+    listing = _listing(["dev-eu-apply", "prod", "stg-apply"])
     proc = _run_step(tmp_path, listing, json.dumps(POLICY_WAVES))
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
     assert proc.stdout == (
         "::notice::apply-path environments verified: dev-eu-apply, prod, stg-apply\n"
     )
+
+
+@bash_only
+def test_a_protected_branches_policy_fails_the_run_naming_every_one(tmp_path):
+    """Cells and listing are both out of name order. Mutations: refuse only an `is None` policy
+    -- the run passes, red; `required_bindings` keeps cell order -- the names are unsorted,
+    red."""
+    listing = _listing(
+        ["stg-apply", "prod", "dev-eu-apply"],
+        policies={name: PROTECTED for name in ("dev-eu-apply", "prod", "stg-apply")},
+    )
+    waves = {"L0-W0": POLICY_WAVES["L0-W0"][::-1]}
+    proc = _run_step(tmp_path, listing, json.dumps(waves))
+    _assert_refused(proc, tmp_path, _non_custom("`dev-eu-apply`, `prod`, `stg-apply`"))
+
+
+@bash_only
+@pytest.mark.parametrize(
+    "policy",
+    [{}, {"protected_branches": True}, {"custom_branch_policies": "true"}, "custom"],
+    ids=["empty", "no-custom-key", "string-true", "non-mapping"],
+)
+def test_a_malformed_policy_fails_the_run_as_not_custom(tmp_path, policy):
+    """Mutation: refuse unless `policy.get("custom_branch_policies")` is truthy, in place of the
+    predicate -- `string-true` passes, red."""
+    listing = _listing(["dev-eu-apply"], policies={"dev-eu-apply": policy})
+    proc = _run_step(tmp_path, listing, json.dumps(WAVES))
+    _assert_refused(proc, tmp_path, _non_custom("`dev-eu-apply`"))
+
+
+@bash_only
+def test_an_unscoped_binding_is_refused_before_a_non_custom_one(tmp_path):
+    """One cause per run: `refusal` carries only the first `::error::` line. Mutation: check
+    non-custom before null -- the non-custom refusal names both, red."""
+    listing = _listing(["dev-eu-apply", "prod"], policies={"dev-eu-apply": None, "prod": PROTECTED})
+    waves = {"L0-W0": POLICY_WAVES["L0-W0"][:2]}
+    proc = _run_step(tmp_path, listing, json.dumps(waves))
+    _assert_refused(proc, tmp_path, _no_policy("`dev-eu-apply`"))
+
+
+#: One level: `L0-W0` and `L0-W2` bind custom environments; `L0-W1` binds the shared `prod`,
+#: protected-branches.
+PROTECTED_STAGES = {
+    "L0-W0": [{"stack": "a", "environment": "dev-eu", "env_binding": "dev-eu-apply"}],
+    "L0-W1": [{"stack": "b", "environment": "prod", "env_binding": "prod"}],
+    "L0-W2": [{"stack": "c", "environment": "stg", "env_binding": "stg-apply"}],
+}
+PROTECTED_PROD = _listing(["dev-eu-apply", "prod", "stg-apply"], policies={"prod": PROTECTED})
+
+
+@bash_only
+def test_a_levels_first_stage_refuses_a_later_stages_protected_binding(tmp_path):
+    """`stage.yml`'s first stage: empty `key`, `stage` the level's first key. Mutation: narrow
+    the empty-key path to `SHIPMATE_STAGE` -- the run passes, red."""
+    proc = _run_step(tmp_path, PROTECTED_PROD, json.dumps(PROTECTED_STAGES), stage="L0-W0")
+    _assert_refused(proc, tmp_path, _non_custom("`prod`"))
+
+
+@bash_only
+def test_a_later_stage_passes_when_the_protected_binding_is_in_another_stage(tmp_path):
+    """`stage.yml`'s later stage: `key` and `stage` both its own. Mutation: ignore
+    `SHIPMATE_STAGE_KEY` and verify the whole map -- `prod` refuses, red."""
+    proc = _run_step(
+        tmp_path, PROTECTED_PROD, json.dumps(PROTECTED_STAGES), key="L0-W2", stage="L0-W2"
+    )
+    assert (proc.returncode, proc.stdout) == (
+        0,
+        "::notice::apply-path environments verified: stg-apply\n",
+    ), proc.stderr
+
+
+@bash_only
+def test_a_shared_bare_binding_with_a_protected_policy_refuses(tmp_path):
+    """`prod` is shared, so its bare name is the binding; `stage.yml`'s later-stage shape.
+    Mutation: check the policy only on `-apply` bindings -- the run passes, red."""
+    proc = _run_step(
+        tmp_path, PROTECTED_PROD, json.dumps(PROTECTED_STAGES), key="L0-W1", stage="L0-W1"
+    )
+    _assert_refused(proc, tmp_path, _non_custom("`prod`"))
+
+
+@bash_only
+def test_the_lock_binding_list_refuses_a_protected_binding(tmp_path):
+    """`apply-run.yml`'s `lock`: `bindings` alone. Mutation: skip the policy check when
+    `SHIPMATE_BINDINGS` is set -- the run passes, red."""
+    proc = _run_step(tmp_path, PROTECTED_PROD, "", bindings='["prod", "dev-eu-apply"]')
+    _assert_refused(proc, tmp_path, _non_custom("`prod`"))
+
+
+@bash_only
+def test_an_unlock_into_a_protected_binding_refuses_as_an_apply_does(tmp_path):
+    """`unlock.yml`'s shape: `{"wave0": <queue>}`, neither stage input. Mutation: skip the policy
+    check on the `waves-json` path -- the run passes, red."""
+    queue = [{"stack": "a", "environment": "dev-eu", "env_binding": "dev-eu-apply"}]
+    listing = _listing(["dev-eu-apply"], policies={"dev-eu-apply": PROTECTED})
+    proc = _run_step(tmp_path, listing, json.dumps({"wave0": queue}))
+    _assert_refused(proc, tmp_path, _non_custom("`dev-eu-apply`"))
 
 
 @bash_only

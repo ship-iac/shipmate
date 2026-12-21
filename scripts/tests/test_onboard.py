@@ -1013,6 +1013,99 @@ def test_plan_environment_carrying_a_policy_is_ok_and_not_stripped(monkeypatch):
     assert onboard._exit_code() == 0
 
 
+APPLY_PUT = ["gh", "api", "-X", "PUT", "repos/o/r/environments/dev-eu-apply", "--input", "-"]
+
+
+def _apply_policy_routes(policy):
+    """A split pair whose plan half conforms and whose reviewed apply half carries `policy`
+    and no policy entry."""
+    return {
+        "repos/o/r/environments/dev-eu": SystemExit("gh: Not Found (HTTP 404)"),
+        "repos/o/r/environments/dev-eu-plan": {"deployment_branch_policy": None},
+        "repos/o/r/environments/dev-eu-apply": {
+            "deployment_branch_policy": policy,
+            "protection_rules": [{"type": "required_reviewers"}, {"type": "branch_policy"}],
+        },
+        "repos/o/r/environments/dev-eu-apply/deployment-branch-policies": {
+            "total_count": 0,
+            "branch_policies": [],
+        },
+    }
+
+
+#: The reads `_reconcile_envs` makes over `_apply_policy_routes`, in order.
+APPLY_POLICY_READS = [
+    ["gh", "api", "repos/o/r/environments/dev-eu"],
+    ["gh", "api", "repos/o/r/environments/dev-eu-plan"],
+    ["gh", "api", "repos/o/r/environments/dev-eu-apply"],
+]
+APPLY_POLICY_ENTRIES = [
+    "gh",
+    "api",
+    "repos/o/r/environments/dev-eu-apply/deployment-branch-policies",
+]
+APPLY_POLICY_POST = [
+    "gh",
+    "api",
+    "-X",
+    "POST",
+    "repos/o/r/environments/dev-eu-apply/deployment-branch-policies",
+    "-f",
+    "name=main",
+]
+
+
+@pytest.mark.parametrize("dry", [True, False])
+def test_a_protected_branches_apply_environment_is_replaced_with_a_custom_policy(monkeypatch, dry):
+    """verify-environments refuses a protected-branches policy on an apply binding, and doctor
+    warns on it; onboard repairs it like a null policy, as an `update`, never a `differs` line.
+    The dry run reports the same verbs and runs no write.
+
+    Mutation: move doctor's non-custom WARNING into `_env_shape_findings` -- a `differs` line
+    appears and the run exits 2."""
+    fake = make_gh(
+        _apply_policy_routes({"protected_branches": True, "custom_branch_policies": False})
+    )
+    monkeypatch.setattr(onboard, "_run", fake)
+    monkeypatch.setattr(onboard, "_DRY", dry)
+    onboard._reconcile_envs(ctx())
+    if dry:
+        assert fake.calls == [*APPLY_POLICY_READS, APPLY_POLICY_ENTRIES]
+    else:
+        assert fake.calls == [
+            *APPLY_POLICY_READS,
+            APPLY_PUT,
+            APPLY_POLICY_ENTRIES,
+            APPLY_POLICY_POST,
+        ]
+        assert body_of(fake, APPLY_PUT) == {"deployment_branch_policy": CUSTOM_POLICY}
+    update, create = ("would update", "would create") if dry else ("update", "create")
+    expected = [
+        ("ok", "dev-eu-plan", ""),
+        (update, "dev-eu-apply", ""),
+        (create, "dev-eu-apply branch policy", "main"),
+    ]
+    assert expected == onboard.REPORT
+    assert onboard._exit_code() == 0
+
+
+def test_a_string_custom_flag_is_not_a_custom_policy(monkeypatch):
+    """Only `custom_branch_policies` `True` is custom, as verify-environments reads it; a
+    string `"true"` would be refused there, so onboard must repair it, not report it `ok`.
+
+    Mutation: test `custom_branch_policies` truthily in `_reconcile_env` -- the apply half
+    reports `ok` and no PUT runs."""
+    fake = make_gh(_apply_policy_routes({"custom_branch_policies": "true"}))
+    monkeypatch.setattr(onboard, "_run", fake)
+    onboard._reconcile_envs(ctx())
+    assert fake.calls == [*APPLY_POLICY_READS, APPLY_PUT, APPLY_POLICY_ENTRIES, APPLY_POLICY_POST]
+    assert onboard.REPORT == [
+        ("ok", "dev-eu-plan", ""),
+        ("update", "dev-eu-apply", ""),
+        ("create", "dev-eu-apply branch policy", "main"),
+    ]
+
+
 #: The one `differs` line `_naming_conflict` writes, per mode. Hand-written, not built
 #: from the module: a detail derived from the code it checks says whatever the code says.
 SPLIT_CONFLICT = (

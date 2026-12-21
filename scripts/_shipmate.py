@@ -989,6 +989,13 @@ def cell_summaries(cells_dir, keys, skew):
         yield p, cell
 
 
+def custom_branch_policy(policy):
+    """Whether `policy`, an environment's `deployment_branch_policy`, is a custom policy: a
+    mapping whose `custom_branch_policies` is `True`. A string, a missing key or a non-mapping
+    is not, so a malformed policy reads as a protected-branches one, never as custom."""
+    return isinstance(policy, dict) and policy.get("custom_branch_policies") is True
+
+
 def is_pr_number(value):
     """Whether `value` is a pull-request number as GitHub numbers them.
 
@@ -1077,10 +1084,8 @@ LIVE_RUN_STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
 #: GitHub's page size cap; a listing longer than `_MAX_PAGES` pages counts as incomplete.
 _PAGE = 100
 _MAX_PAGES = 10
-#: Worst apply-run attempt, from the workflow files' job lists: 2 x 256 cell jobs + 2 x 256 stage
-#: jobs + 8 fixed apply jobs + the consumer's 6 other route jobs = 1,038. `filter=all` lists every
-#: attempt, so 78 pages (at most 7,799 jobs) cover 7 attempts (7,266); more reads as unreadable.
-#: The same bound covers the all-attempt holder read and the `state-save` read.
+#: Pages of a jobs listing: 7 worst-case apply-run attempts (`test_apply_runs.py` derives the
+#: bound); more reads as unreadable. It also bounds the all-attempt holder and `state-save` reads.
 JOB_PAGES = 78
 #: Pages a `--paginate` call's timeout covers: that of the longest listing, the jobs listing.
 PAGINATE_PAGES = JOB_PAGES

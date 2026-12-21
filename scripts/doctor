@@ -71,6 +71,7 @@ from _shipmate import (
     code_owner_review,
     command_data,
     current_run_url,
+    custom_branch_policy,
     first_codeowners,
     gate_check,
     gh_deadline,
@@ -526,20 +527,26 @@ def _env_noun(role):
     return "plan environment" if role == "plan" else "environment"
 
 
+#: When an apply-path environment finding refuses, relative to the cells that already applied.
+_EARLIER_STAGES = "in an apply, earlier stages may already have applied"
+
+
 def _missing(name, env, role):
     """One absent environment of the selected naming, said per role: a plan job runs in
-    the environment GitHub auto-creates empty, and `verify-environments` refuses an
-    apply binding it before any wave. A shared environment is one name on both paths, so
-    its plan job creates it empty and the apply then runs in it."""
+    the environment GitHub auto-creates empty, and `verify-environments` refuses an apply
+    or unlock binding it before any cell binds it. A shared environment is one name on both
+    paths: its plan job creates it empty, with no branch policy, so `verify-environments`
+    refuses its apply or unlock until it exists with a custom one."""
     plan = (
         f"the plan jobs for stacks tagged `env:{env}` run in an environment GitHub "
         "auto-creates empty, with no secrets and none of its protection rules"
     )
     effect = {
         "plan": plan,
-        "apply": f"an apply of stacks tagged `env:{env}` is refused before any wave until "
-        "it exists",
-        "shared": f"{plan}, and their apply then runs in it too",
+        "apply": f"an apply or unlock of stacks tagged `env:{env}` is refused before any cell "
+        f"binds it until it exists; {_EARLIER_STAGES}",
+        "shared": f"{plan}, and an apply or unlock of those stacks is refused before any cell "
+        f"binds it until it exists with a custom deployment branch policy; {_EARLIER_STAGES}",
     }[role]
     return f"GitHub Environment `{name}` does not exist: {effect}. Create it."
 
@@ -653,7 +660,7 @@ def _env_shape_findings(name, env, data, role):
                 ),
             )
         )
-    if role == "shared" and policy:
+    if role == "shared" and custom_branch_policy(policy):
         # NOTICE, not WARNING: on a shared environment the policy is a real control over which
         # branches may claim its secrets, and a consumer is right to set it. A WARNING nobody can
         # clear is noise.
@@ -693,7 +700,11 @@ def _env_protection_warnings(ctx):
     starting when they should: no error, only a stalled matrix — the hardest
     shipmate misconfiguration to diagnose. An APPLY env with no approval
     rule is the mirror problem: applies to it wait for no reviewer or timer. A SHARED
-    env is both at once, so it can have neither."""
+    env is both at once, so it can have neither.
+
+    An APPLY or SHARED env with no deployment branch policy, or with one that is not a
+    custom policy, is a WARNING: `verify-environments` refuses every apply and unlock
+    binding it."""
     out = []
     for env, name, role in _probed_bindings(ctx):
         try:
@@ -712,19 +723,35 @@ def _env_protection_warnings(ctx):
             )
             continue
         out.extend(_env_shape_findings(name, env, data, role))
-        # The binding verify-environments refuses. Not in `_env_shape_findings`: onboard
-        # shares that function and repairs a missing policy itself.
-        if role in ("apply", "shared") and data.get("deployment_branch_policy") is None:
+        # The bindings verify-environments refuses. Not in `_env_shape_findings`: onboard
+        # shares that function and repairs both policy shapes itself.
+        policy = data.get("deployment_branch_policy")
+        if role in ("apply", "shared") and policy is None:
             out.append(
                 (
                     WARNING,
                     (
                         f"GitHub Environment `{name}` has no deployment branch policy, so a "
                         "workflow on any branch can bind it and reach its secrets and OIDC "
-                        "role, and every apply to it is refused before its first wave. Run "
-                        "`scripts/onboard` (docs/getting-started.md), which scopes each apply "
-                        "environment to the default branch, or set the policy in the "
-                        "environment's settings."
+                        "role, and an apply or unlock that binds it is refused before any cell "
+                        f"binds it; {_EARLIER_STAGES}. Run `scripts/onboard` "
+                        "(docs/getting-started.md), which scopes each apply environment to the "
+                        "default branch, or set the policy in the environment's settings."
+                    ),
+                )
+            )
+        elif role in ("apply", "shared") and not custom_branch_policy(policy):
+            out.append(
+                (
+                    WARNING,
+                    (
+                        f"GitHub Environment `{name}`'s deployment branch policy is not a "
+                        "custom policy, so an apply or unlock that binds it is refused before any "
+                        f"cell binds it; {_EARLIER_STAGES}. On a repository that protects its "
+                        "default branch with a ruleset only, a protected-branches policy admits "
+                        "a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), "
+                        "which replaces it with a custom policy naming the default branch, or "
+                        "switch it to selected branches in the environment's settings."
                     ),
                 )
             )
@@ -777,7 +804,7 @@ def _engine_environment_warnings(ctx):
             )
         ]
     policy = env.get("deployment_branch_policy")
-    if not policy:
+    if policy is None:
         return [
             (
                 WARNING,
@@ -788,7 +815,7 @@ def _engine_environment_warnings(ctx):
                 ),
             )
         ]
-    if not policy.get("custom_branch_policies"):
+    if not custom_branch_policy(policy):
         # protected_branches-only admits the branches branch protection covers,
         # and every branch when none is protected -- not the default-branch-only
         # guarantee this probe exists to confirm.

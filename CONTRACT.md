@@ -627,15 +627,15 @@ the head (§Plan comment).
   doctor`, which reports a naming mismatch advisorily on a pull request.
 
   That is the reason for the symmetric `-plan` / `-apply` naming: the pre-flight
-  refuses only a binding that names nothing or names an environment with no
-  deployment branch policy, and under an asymmetric naming the dangerous
+  refuses only a binding that names nothing or names an environment without a
+  custom deployment branch policy, and under an asymmetric naming the dangerous
   direction names something: an apply wave bound to the live plan environment
   binds one that exists, and is refused only while that environment carries no
-  branch policy. A cell that applies
+  custom branch policy. A cell that applies
   inside an auto-created environment holds no reviewers, no wait timer and no
   deployment branch policy, against the right code and the right state.
-- **A binding that names no existing environment, or one with no deployment
-  branch policy, is refused before any cell binds it.** The pre-flight runs:
+- **A binding that names no existing environment, or one without a custom
+  deployment branch policy, is refused before any cell binds it.** The pre-flight runs:
   - in `apply-run.yml`'s `lock`, over every cell of an apply run's first
     populated env-level, in every lane, when the run has more than one lane;
   - in `stage.yml`'s `entry` at a lane's first stage of an env-level, over the
@@ -650,10 +650,16 @@ the head (§Plan comment).
   both ways to fix it: create that environment, or correct the environment's
   entry in `.github/shipmate-config.yml`. It then fails the run naming every
   binding whose `deployment_branch_policy` is null: a workflow on any branch can
-  bind such an environment and reach its secrets and OIDC role. Which kind of
-  policy (custom branches or protected branches) is the consumer's choice. It is
+  bind such an environment and reach its secrets and OIDC role. It then fails
+  the run naming every binding whose policy is not a custom policy
+  (`custom_branch_policies: true`): on a repository that protects its default
+  branch with a ruleset only, a protected-branches policy admitted a branch no
+  rule covers. One cause per run, in that order: a run that binds a
+  null-policy environment and a protected-branches one names only the first.
+  It does not read which branches a custom policy names, so a custom policy that
+  also names other branches passes. It is
   what refuses a binding naming no environment: it compares existence and the
-  presence of a branch policy, not table content, and a cell resolves its variables
+  kind of branch policy, not table content, and a cell resolves its variables
   from the table whatever it bound. A run can therefore
   have completed earlier stages' applies before a later stage is refused — a
   partial deploy, not an unverified apply: every stage's environments are
@@ -676,9 +682,9 @@ the head (§Plan comment).
     job (`lock` for the first level of an apply run of more than one lane, and each stage's `entry`) before its stage.
   - Deliberately out of scope, so what it promises stays readable: the
     plan-side environments, which engine `plan.yml` and `drift.yml` bind but
-    this pre-flight does not enumerate; an environment whose branch policy names
-    the wrong branches, which nothing checks (`shipmate doctor` warns on a
-    missing policy only); an environment with no approval rules, which `shipmate
+    this pre-flight does not enumerate; an environment whose custom branch policy
+    names the wrong branches, which nothing checks (`shipmate doctor` warns on a
+    missing or non-custom policy only); an environment with no approval rules, which `shipmate
     doctor` notes; and an environment created or deleted in the window between
     the pre-flight and the cell jobs.
 - **No env names in workflow YAML — ever.** Workflow files must not
@@ -2514,7 +2520,7 @@ reads as "still computing" — so keeping them would leave a merged pull
 request's state lock unreleasable.
 
 Because that environment is part of the authorization, the run refuses when it
-does not exist or has no deployment branch policy — the same pre-flight the
+does not exist or has no custom deployment branch policy — the same pre-flight the
 apply path runs before its first wave, on the unlock queue. GitHub would
 otherwise create the environment on demand with no reviewers, no wait timer and
 no branch policy, and keep it: an unlock into a missing environment would retire

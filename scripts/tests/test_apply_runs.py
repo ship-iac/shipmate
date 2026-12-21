@@ -285,7 +285,10 @@ def _full_jobs(pages):
 
 
 def test_listed_jobs_reads_up_to_seventy_eight_pages():
-    """77 full pages and a short 78th are 7,799 jobs. Mutation: `JOB_PAGES = 77` -- red."""
+    """77 full pages and a short 78th are 7,799 jobs. The bound: the worst apply-run attempt,
+    from the workflow files' job lists, is 2 x 256 cell jobs + 2 x 256 stage jobs + 8 fixed apply
+    jobs + the consumer's 6 other route jobs = 1,038, and `filter=all` lists every attempt, so 78
+    pages cover 7 attempts (7,266). Mutation: `JOB_PAGES = 77` -- red."""
     pages = _full_jobs(77)
     pages[_jobs(78)] = {"jobs": [{"name": f"j78-{i}", "status": "completed"} for i in range(99)]}
     got = _shipmate.listed_jobs("o/r", 5, run=_Gh(pages))

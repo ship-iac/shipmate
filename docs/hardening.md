@@ -49,8 +49,9 @@ Beyond those dispatches, two things a branch-pushed workflow *can* still do,
 absent the rest of this checklist:
 
 - declare `environment: <env>-apply` itself and claim that environment's cloud
-  credentials directly, if that environment carries no deployment branch policy
-  of its own (row 17 closes this);
+  credentials directly, whenever that environment's deployment branch policy
+  admits a branch other than the default branch (row 17 restricts it to the
+  default branch alone);
 - run arbitrary code inside whatever a *plan* environment holds, since a plan
   job executes branch content by design regardless of anything below (§7–9,
   "What none of this fixes").
@@ -153,9 +154,11 @@ both paths instead (CONTRACT.md §Env model). On such an environment:
   row 17 exists for. A protected-branches policy refuses the plan cells when the
   default branch has no branch protection rules while another branch has; when
   the repository has no branch protection rules, it admits every branch and
-  gives none of row 17's protection. GitHub does not document whether rulesets
-  count as branch protection rules for this option. The apply pre-flight checks
-  only that a shared environment has a deployment branch policy.
+  gives none of row 17's protection. On a repository that protects its default
+  branch with a ruleset only, a protected-branches policy admitted a branch no
+  rule covers. The apply and unlock pre-flight therefore refuses a shared
+  environment whose policy is not a custom policy; it does not read which
+  branches the custom policy names.
 
 ### Plan prerequisites
 
@@ -539,7 +542,12 @@ own YAML is handed that environment's secrets directly on push, bypassing
 comment-ops, the gate, and everything else in this list — the same path row 16
 closes for the App key. Set it on every `<env>-apply`, restricted to the default
 branch, and do count it as a control: the apply and unlock pre-flight refuses an
-environment with no policy.
+environment with no policy or with one that is not a custom policy. A
+protected-branches policy does not hold this line: on a repository that protects
+its default branch with a ruleset only, it admitted a branch no rule covers. The
+pre-flight does not read which branches a custom policy names, so one that also
+names other branches passes; `scripts/onboard` keeps entries it did not write
+and reports them `differs`.
 
 ## 7–9. Credentials
 
@@ -664,14 +672,15 @@ no split of its own.
   policy that does not admit the default branch refuses every autoplan, every
   plan shipmate dispatches and every drift cell binding the environment, and a
   protected-branches policy refuses those cells when the default branch has no
-  branch protection rules while another branch has (GitHub does not document
-  whether rulesets count as such rules). Each leaves the gate red until it is
+  branch protection rules while another branch has (on a repository that
+  protects its default branch with a ruleset only, a protected-branches policy
+  admitted a branch no rule covers). Each leaves the gate red until it is
   fixed. A default-branch-only policy stops other branches' workflows binding
   the environment directly; plan-time code from the pull request head still
   reaches its credentials. On a shared environment a custom policy naming only
   the default branch is the recommended control, row 17 doing real work; the
-  apply pre-flight checks only that a policy is present, and doctor notes the
-  policy rather than warning. The approval-rule half is absolute in both
+  apply and unlock pre-flight refuses a policy that is not a custom policy, and
+  doctor warns on one. The approval-rule half is absolute in both
   namings. That constraint is not negotiable, so treat a plan environment as
   readable by anyone with push access: a plan cell runs `terramate`/`tofu` over
   branch code, which is arbitrary code execution with whatever that environment
@@ -954,8 +963,9 @@ and on demand; it cannot check the third:
 - its deployment branch policy is a custom policy naming the default
   branch — not merely present, and not the "protected branches" mode, which
   admits the branches with branch protection rules, and every branch when the
-  repository has none (GitHub does not document whether rulesets count), rather
-  than the default branch specifically;
+  repository has none (on a repository that protects its default branch with a
+  ruleset only, it admitted a branch no rule covers), rather than the default
+  branch specifically;
 - no repository (or organization) secret named `SHIPMATE_APP_PRIVATE_KEY`
   remains. An environment secret is released only to a job that *names* the
   environment. A repository secret of the same name is readable by any workflow
