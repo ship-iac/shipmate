@@ -121,7 +121,7 @@ def test_every_checkout_takes_the_head_its_job_planned():
     """Both jobs that check out, every checkout compared whole and in order: `detect` its own
     `pr-facts` head, `plan` the `facts` head, which its `if:` requires equal. plan-cell refuses a
     checkout that is not `expected-head`, so its cell and its checkout must agree; `detect` has
-    no such refusal, and a `github.sha` there builds the matrix from base-branch content while
+    no such refusal, and a `github.sha` there builds the matrix from default-branch content while
     build-matrix's own refusals still pass, because they read `detect`'s own facts.
     `fetch-depth: 0` is load-bearing in `detect` only: without the full history
     `terramate list --changed` and `lost_env_tags`' `git diff` find nothing and report it as no

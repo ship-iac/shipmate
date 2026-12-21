@@ -28,7 +28,7 @@ Probes:
 - `CODEOWNERS`: while code-owner review is required, the default branch's file owns a path.
 - GitHub Environments exist for every planned env: the <env>-plan/<env>-apply
   pair, or a single shared <env>.
-- protection shape of those: plan envs open, apply envs reviewed, a shared env
+- protection shape of those: plan envs without approval rules, apply envs reviewed, a shared env
   open and therefore unreviewed; an apply or shared env without a deployment branch
   policy warns.
 - `shipmate-engine`: exists, with a branch policy naming the default branch.
@@ -626,19 +626,6 @@ def _env_shape_findings(name, env, data, role):
                 ),
             )
         )
-    if role == "plan" and policy:
-        out.append(
-            (
-                WARNING,
-                (
-                    f"GitHub Environment `{name}` is a plan environment but has a "
-                    "deployment branch policy. Plan jobs run at the pull request's "
-                    "base ref, so a policy that does not name every branch pull "
-                    "requests target refuses those plan cells; plan environments "
-                    "must allow all branches."
-                ),
-            )
-        )
     if role == "apply" and not set(approval) - {"?"}:
         # NOTICE, not WARNING: legitimate for dev-tier envs. A typeless `?` rule
         # confirms no review; "approval", not "protection", rules because a
@@ -667,19 +654,18 @@ def _env_shape_findings(name, env, data, role):
             )
         )
     if role == "shared" and policy:
-        # NOTICE, not the plan environment's WARNING: on a shared environment the policy is a real
-        # control over which branches may claim its secrets, and a consumer whose pull requests all
-        # target the default branch is right to set it. A WARNING nobody can clear is noise.
+        # NOTICE, not WARNING: on a shared environment the policy is a real control over which
+        # branches may claim its secrets, and a consumer is right to set it. A WARNING nobody can
+        # clear is noise.
         out.append(
             (
                 NOTICE,
                 (
                     f"{_shared_intro(env)} has a "
                     "deployment branch policy. On a shared environment that policy is what "
-                    "scopes which branches may claim its secrets, and it is also what refuses "
-                    "plan cells whose base ref it does not name. Correct while every pull "
-                    "request targets a branch it names. If some do not, add the branches they "
-                    f"target to its policy, or split into `{env}-plan` and `{env}-apply`."
+                    "scopes which branches may claim its secrets. shipmate runs plan cells at "
+                    "the default branch, whatever the pull request's base, so the policy must "
+                    "admit the default branch."
                 ),
             )
         )
@@ -932,12 +918,9 @@ def _app_key_findings(env, names, total, noun):
 
 
 def _secret_finding(name, role, count, shown):
-    """The plan-side secret NOTICE, forked by role.
-
-    The shared variant does not repeat control 8's "no approval rules and no
-    deployment branch policy" rule: on a shared environment a branch policy is a
-    legitimate secret-release control, so stating it as a requirement would
-    contradict `_env_protection_warnings`' NOTICE about the same setting."""
+    """The plan-side secret NOTICE, forked by role: a shared environment is the
+    apply environment too, so what it holds for applying is what plan-time code
+    reaches."""
     if role == "shared":
         return (
             f"{_shared_intro(name)} holds {count} secret(s) ({shown}). It is the apply "
@@ -953,18 +936,18 @@ def _secret_finding(name, role, count, shown):
         f"{_env_noun(role)} `{name}` holds {count} secret(s) ({shown}). A plan "
         "cell runs the pull request branch's own code with whatever this "
         "environment releases to it, and a plan environment must have no "
-        "approval rules and no deployment branch policy for its plan cells to "
-        "run at all, so treat anything it holds as readable by anyone who can "
-        "push a branch. Keep them read-only and blast-radius-free, or move to "
-        "OIDC (docs/hardening.md control 8)."
+        "approval rules for its plan cells to run at all, so treat anything it "
+        "holds as readable by anyone who can push a branch. Keep them read-only "
+        "and blast-radius-free, or move to OIDC (docs/hardening.md control 8)."
     )
 
 
 def _plan_env_secret_warnings(ctx):
     """What a plan environment holds is the whole blast radius of plan-time code
     execution. `docs/hardening.md` control 8 pins plan environments open by
-    construction -- no approval rules, no branch policy, or every plan cell
-    stalls -- so anything in one is readable by anyone who can push a branch.
+    construction -- no approval rules, or every plan cell stalls -- and a plan
+    cell runs the pull request branch's code, so anything in one is readable by
+    anyone who can push a branch.
 
     A plan environment's baseline is zero secrets, so any name this returns is a
     consumer credential and no name-pattern matching is needed -- a deny list
@@ -1412,20 +1395,21 @@ def _unsafe_checkout_warnings(doc, name):
                 f"`{name}` sets `allow-unsafe-pr-checkout` to something other than `false`: "
                 "that input turns off `actions/checkout`'s own refusal to check out a fork's "
                 "head, which is the outermost guard on shipmate's plan path. Under "
-                "`pull_request_target` the job runs at the base ref and may hold this "
-                "repository's secrets, so the checked-out code runs alongside them. Under "
-                "`pull_request` a fork's run is handed no secrets, and the input is still "
-                "reported: it holds nothing back the day this workflow gains a "
-                "`pull_request_target` trigger. Remove the input or set it to `false` "
-                "(see docs/hardening.md)."
+                "`pull_request_target` the job runs at the default-branch ref, whatever the "
+                "pull request's base, and may hold this repository's secrets, so the "
+                "checked-out code runs alongside them. Under `pull_request` a fork's run is "
+                "handed no secrets, and the input is still reported: it holds nothing back "
+                "the day this workflow gains a `pull_request_target` trigger. Remove the "
+                "input or set it to `false` (see docs/hardening.md)."
             ),
         )
     ]
 
 
 def _fork_trigger_warnings(ctx):
-    """`pull_request_target` runs at the base ref, so it is handed the
-    repository's secrets — and the base ref is exactly what `shipmate-engine`'s
+    """`pull_request_target` runs the default branch's workflow at the
+    default-branch ref, whatever the pull request's base, so it is handed the
+    repository's secrets — and that ref is exactly what `shipmate-engine`'s
     default-branch-only policy trusts, so a job declaring that environment would
     be handed the App key too — while checking out and acting on content the pull
     request author controls. That is the fork-reachable form of the
@@ -1463,12 +1447,14 @@ def _fork_trigger_warnings(ctx):
                 WARNING,
                 (
                     f"`{name}` triggers on `pull_request_target`. That trigger runs at "
-                    "the base ref with this repository's secrets, and on a pull request "
-                    "into the default branch that is the ref `shipmate-engine`'s branch "
-                    "policy trusts, so a fork can reach them. shipmate's own `shipmate.yml` "
-                    "uses this trigger safely because `detect` refuses a fork's head before "
-                    "any checkout and the engine jobs that bind `shipmate-engine` run no "
-                    "*consumer* repository content. If this "
+                    "the default-branch ref with this repository's secrets, whatever the "
+                    "pull request's base, and that is the ref `shipmate-engine`'s branch "
+                    "policy trusts: a fork's pull request into any branch can start this "
+                    "workflow there, where a job declaring that environment is admitted. "
+                    "Trigger filters, job conditions and protection rules still apply. "
+                    "shipmate's own `shipmate.yml` uses this trigger safely because `detect` "
+                    "refuses a fork's head before any checkout and the engine jobs that bind "
+                    "`shipmate-engine` run no *consumer* repository content. If this "
                     "workflow checks out or acts on the pull request's own code in a job "
                     "binding a CREDENTIALED environment (one holding the App key or cloud "
                     "credentials), it does not have that property. Remove the trigger or "

@@ -122,8 +122,8 @@ def test_the_cell_workflow_reaches_the_app_key_only_in_these_steps():
 
 
 def test_plan_workflow_key_holders_are_exactly_these_and_check_out_nothing():
-    """Under `pull_request_target` a checkout takes the pull request head, so a key holder that
-    checks out runs fork-authored or branch content beside the key. Mutations: add an
+    """`plan.yml`'s checkouts name the pull request head, so a key holder that checks out runs
+    fork-authored or branch content beside the key. Mutations: add an
     `actions/checkout` step to `defer`; pass the key to `detect`; add
     `env: { K: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }} }` to the `plan` job."""
     jobs = workflow_jobs(PLAN_WF)
@@ -192,8 +192,8 @@ def test_exactly_these_jobs_bind_the_engine_environment_and_create_no_deployment
     """Whole map over every engine workflow, so a new job holding the App key is a decision this
     test is edited for. Each binding is the whole `ENGINE_ENVIRONMENT` mapping: a plain
     `environment: shipmate-engine` creates a deployment on every run. `shipmate-engine` holds the
-    App key and its branch policy trusts the base ref -- exactly the ref `pull_request_target` runs
-    at -- so a plan.yml job that binds it and checks out the pull request head is the canonical
+    App key and its branch policy trusts the default branch -- exactly the ref `pull_request_target`
+    runs at -- so a plan.yml job that binds it and checks out the pull request head is the canonical
     pull_request_target vulnerability.
 
     Mutations: set `environment: shipmate-engine` on plan.yml's `detect`; drop `entry`'s binding;

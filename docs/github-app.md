@@ -358,8 +358,8 @@ actual work here:
 
 - **On the plan path the workflow file holds the line, not the deployment branch
   policy.** Under `pull_request_target` *every* job in the plan run, the
-  checkout-bearing `plan` matrix job included, evaluates at
-  `refs/heads/<base>` and therefore satisfies the policy. And the `plan` job's
+  checkout-bearing `plan` matrix job included, evaluates at the default-branch
+  ref, whatever the pull request's base, and therefore satisfies the policy. And the `plan` job's
   `environment:` is branch-authored data: it is `matrix.env_binding`, which
   `build-matrix` derives from `env/*` Terramate tags in the head checkout, so a
   pull request picks the environment its plan cells bind (`<env>-plan`, or the
@@ -369,12 +369,12 @@ actual work here:
   is named only in the `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs of engine `plan.yml`,
   none of which checks anything out, and a branch author cannot edit that file. The consumer's `shipmate.yml`
   names the secret in the `shipmate` job's `secrets:` block, and
-  `pull_request_target` runs the base copy of that file rather than the pull
-  request's own. A dispatched `shipmate plan` is the same shape one ref along:
+  `pull_request_target` runs the default branch's copy of that file rather than
+  the pull request's own. A dispatched `shipmate plan` is the same shape:
   every job evaluates at the ref the dispatch named (the default branch) and
   runs that copy of the file. That one file holds every trigger, so which engine
   job runs is decided by `entry.yml`'s `if:` expressions at the engine commit the
-  base or default-branch copy pins — never by anything the pull request writes.
+  default-branch copy pins — never by anything the pull request writes.
 
   **The constraint that follows: no job in engine `plan.yml` other than
   `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` may reference a `shipmate-engine` secret.** Adding one hands it to a
@@ -390,7 +390,8 @@ actual work here:
   the policy, which is why the plan path's trust conditions are engine-owned.
 - **The jobs that can reach the key all run at the default-branch ref.** The
   autoplan reaches the `plan` job through `pull_request_target`, which evaluates
-  at the base branch ref rather than the pull request head, so its trusted
+  at the default-branch ref, whatever the pull request's base, rather than the
+  pull request head, so its trusted
   `summary` job — inside the engine's reusable `.github/workflows/plan.yml` —
   satisfies the policy. The other trigger that reaches it, the
   `workflow_dispatch` a commented `shipmate plan` sends, is dispatched on the
@@ -406,7 +407,7 @@ actual work here:
   default branch's workflow code, and `apply-run.yml`'s `review` job binds an apply
   dispatch's inputs to its pull request (`CONTRACT.md` §Comment-ops). The unlock
   dispatch reaches no key (`docs/hardening.md` names its residual). The
-  `release` job reaches it on `pull_request_target` `closed`, at the base branch
+  `release` job reaches it on `pull_request_target` `closed`, at the default-branch
   ref like the autoplan, and checks out nothing either: it reads only the event
   payload (`docs/hardening.md` §Contributors without push access). Comment-ops'
   `ops` job reaches it on `issue_comment`, which evaluates at the default
@@ -454,7 +455,7 @@ actual work here:
   refuses too; no trigger rescues either. The head repository is produced one
   job earlier in the same engine-owned file, so nothing a consumer writes can
   weaken it. Under `pull_request_target` a fork's pull request *does* reach the
-  base ref, so nothing else would stop that job. Being on the job, a refusal
+  default-branch ref, so nothing else would stop that job. Being on the job, a refusal
   never enters the environment.
 - A draft is not refused there. A draft's autoplan skips its plan jobs, enters
   `shipmate-engine` like any other plan run, and the `summary` job writes

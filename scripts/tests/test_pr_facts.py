@@ -221,15 +221,15 @@ def test_a_head_without_a_repo_key_is_refused_as_an_incomplete_read():
     """An absent `head.repo` is a partial object, not a deleted fork, so it gets the
     incomplete-read refusal and not the deleted-fork remedy of closing a valid pull request.
     Mutation: treat an absent `head.repo` as null (`head.get("repo") is None`), which refuses
-    it as a deleted fork."""
+    it as a deleted fork; restore the old checkout clause "the checkout stays on the base" to the
+    message."""
     pr = dict(_PAYLOAD_PR, head={"sha": "a" * 40, "ref": "feat-a"})
     with pytest.raises(SystemExit) as exc:
         pf._facts(pr, "false")
     assert str(exc.value) == (
         "::error::this run's pull request is missing head_repo. Every pull request has them, so "
-        "the event payload was unreadable or the API answered a partial object. Nothing else "
-        "names the commit to plan: without it the checkout stays on the base, the matrix comes "
-        "out empty, and the gate greens with nothing queued to apply. Re-run the workflow."
+        "the event payload was unreadable or the API answered a partial object. Re-run the "
+        "workflow."
     )
 
 
@@ -248,10 +248,10 @@ def test_a_head_without_a_repo_key_is_refused_as_an_incomplete_read():
     ],
 )
 def test_a_missing_fact_is_refused_and_named(patch, named, unnamed):
-    """Each absent fact is refused by name: an empty head SHA would leave the checkout on the
-    base and green a gate over a pull request nobody planned. An absent base branch leaves
-    `build-matrix` unable to tell which cells the base changed. Mutation: default `base_ref` to
-    `""` without refusing -- the `base_ref` rows are not refused."""
+    """Each absent fact is refused by name: an empty head SHA would leave the checkout off the
+    pull request head and green a gate over a pull request nobody planned. An absent base
+    branch leaves `build-matrix` unable to tell which cells the base changed. Mutation: default
+    `base_ref` to `""` without refusing -- the `base_ref` rows are not refused."""
     with pytest.raises(SystemExit) as exc:
         pf._facts(dict(_PAYLOAD_PR, **patch), "false")
     message = str(exc.value)

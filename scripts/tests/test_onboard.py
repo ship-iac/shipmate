@@ -867,9 +867,8 @@ def test_split_false_binds_one_bare_environment(monkeypatch):
 
 
 def test_plan_environment_gets_no_branch_policy(monkeypatch):
-    """A plan environment must admit every branch: a branch policy there stops the
-    autoplan on a pull request. Its PUT body sets `deployment_branch_policy` to null
-    and no POST follows it.
+    """Onboard writes no branch policy on a plan environment: its PUT body sets
+    `deployment_branch_policy` to null and no POST follows it.
 
     Mutation: reuse `_APPLY_BODY` for the plan half.
     """
@@ -964,12 +963,6 @@ def test_existing_policy_naming_another_branch_is_reported_not_edited(monkeypatc
 
 #: doctor's WARNING sentences `_reconcile_env` reports as `differs` details. Hand-written:
 #: a detail derived from the code it checks says whatever the code says.
-PLAN_POLICY_WARNING = (
-    "GitHub Environment `dev-eu-plan` is a plan environment but has a deployment branch "
-    "policy. Plan jobs run at the pull request's base ref, so a policy that does not name "
-    "every branch pull requests target refuses those plan cells; plan environments must "
-    "allow all branches."
-)
 PLAN_RULES_WARNING = (
     "GitHub Environment `dev-eu-plan` is a plan environment but has protection rules "
     "(required_reviewers, wait_timer), so plan jobs will not start immediately; put "
@@ -985,12 +978,13 @@ SHARED_RULES_WARNING = (
 )
 
 
-def test_plan_environment_carrying_a_policy_is_reported_not_stripped(monkeypatch):
-    """Removing a consumer's protection is not this script's call, and doctor already
-    warns on it: the plan half is reported as differing and left untouched.
+def test_plan_environment_carrying_a_policy_is_ok_and_not_stripped(monkeypatch):
+    """shipmate runs plan cells at the default branch, so a policy that admits it is correct, and
+    removing a consumer's policy is not this script's call: the plan half is reported `ok`
+    and left untouched, and the run exits 0.
 
-    Mutation: PUT `_PLAN_BODY` over a drifting plan environment in place of the `ok` report
-    branch.
+    Mutations: PUT `_PLAN_BODY` over the plan environment in place of the `ok` report branch;
+    restore doctor's plan-role WARNING on a branch policy.
     """
     fake = make_gh(
         {
@@ -1012,11 +1006,11 @@ def test_plan_environment_carrying_a_policy_is_reported_not_stripped(monkeypatch
         ["gh", "api", "repos/o/r/environments/dev-eu-apply/deployment-branch-policies"],
     ]
     assert onboard.REPORT == [
-        ("differs", "dev-eu-plan", PLAN_POLICY_WARNING),
+        ("ok", "dev-eu-plan", ""),
         ("ok", "dev-eu-apply", ""),
         ("ok", "dev-eu-apply branch policy", "main"),
     ]
-    assert onboard._exit_code() == 2
+    assert onboard._exit_code() == 0
 
 
 #: The one `differs` line `_naming_conflict` writes, per mode. Hand-written, not built
@@ -5303,15 +5297,15 @@ def test_onboard_and_env_config_share_one_table_rule(monkeypatch):
     ]
 
 
-def test_a_plan_environment_with_a_branch_policy_reports_the_policy_alone(monkeypatch):
+def test_a_plan_environment_with_a_branch_policy_reports_no_protection_rules(monkeypatch):
     """GitHub synthesizes a `branch_policy` protection rule for any environment that has
     a deployment branch policy. Counted, it makes every policy-carrying plan environment
-    also report protection rules (branch_policy) -- false, because a branch policy
+    report protection rules (branch_policy) -- false, because a branch policy
     refuses the cell rather than delaying it, and it names a rule the consumer cannot
     find in the UI.
 
-    Mutation: remove `- {"branch_policy"}` from `_shipmate.approval_rules`, which adds a
-    second `differs` line.
+    Mutation: remove `- {"branch_policy"}` from `_shipmate.approval_rules`, which turns the
+    plan environment's `ok` line into a `differs` line.
     """
     fake = make_gh(
         {
@@ -5330,7 +5324,7 @@ def test_a_plan_environment_with_a_branch_policy_reports_the_policy_alone(monkey
     monkeypatch.setattr(onboard, "_run", fake)
     onboard._reconcile_envs(ctx())
     assert onboard.REPORT == [
-        ("differs", "dev-eu-plan", PLAN_POLICY_WARNING),
+        ("ok", "dev-eu-plan", ""),
         ("ok", "dev-eu-apply", ""),
         ("ok", "dev-eu-apply branch policy", "main"),
     ]
@@ -5445,8 +5439,8 @@ def test_a_split_apply_environments_reviewers_are_not_reported(monkeypatch):
     asks for, not drift: only a *shared* bare environment's rules stall the plan path.
 
     Mutation: pass `"plan"` instead of `role` to `_env_shape_findings` for an apply
-    environment; the reviewers and the branch policy then raise both plan WARNINGs as two
-    `differs` lines.
+    environment; the reviewers then raise the plan protection-rules WARNING as a `differs`
+    line.
     """
     fake = make_gh(
         {
@@ -5500,11 +5494,12 @@ def test_a_shared_environment_with_only_a_branch_policy_is_ok(monkeypatch):
     assert onboard._exit_code() == 0
 
 
-def test_a_plan_environment_with_a_policy_and_protection_rules_reports_both(monkeypatch):
-    """Each `doctor` WARNING is its own `differs` line under the one subject, so neither
-    remedy hides behind the other.
+def test_a_plan_environment_with_a_policy_and_protection_rules_reports_the_rules(monkeypatch):
+    """The protection rules are the one WARNING: the branch policy beside them adds no
+    `differs` line.
 
-    Mutation: report `drift[:1]` instead of `drift` in `_reconcile_env`.
+    Mutation: restore doctor's plan-role WARNING on a branch policy, which adds a second
+    `differs` line.
     """
     fake = make_gh(
         {
@@ -5528,7 +5523,6 @@ def test_a_plan_environment_with_a_policy_and_protection_rules_reports_both(monk
     onboard._reconcile_envs(ctx())
     assert onboard.REPORT == [
         ("differs", "dev-eu-plan", PLAN_RULES_WARNING),
-        ("differs", "dev-eu-plan", PLAN_POLICY_WARNING),
         ("ok", "dev-eu-apply", ""),
         ("ok", "dev-eu-apply branch policy", "main"),
     ]

@@ -235,8 +235,8 @@ jobs:
 
 Commit `.github/workflows/shipmate.yml`, `.github/shipmate-config.yml` and `.gitignore` on a branch
 and open a pull request that changes no stack; branch, commit, push and pull request are yours. The
-pull request runs no shipmate job, because `pull_request_target` runs the base branch's workflow,
-which has no `shipmate.yml` yet, and it merges normally, because no ruleset requires
+pull request runs no shipmate job, because `pull_request_target` runs the default branch's
+workflow, which has no `shipmate.yml` yet, and it merges normally, because no ruleset requires
 `shipmate / gate` yet. Its merge pushes to the default branch and runs the post-merge run, which
 refuses a changed stack that was never planned or applied. The engine reads the table
 from the default branch, so the first plan needs this merge.

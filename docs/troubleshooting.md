@@ -64,21 +64,25 @@ combining fourteen live probes.
 - **A GitHub Environment (`<env>-plan` / `<env>-apply`, or a single shared
   `<env>`) is missing for a tagged-in environment.**
 - **The plan/apply environment protection shape.** A plan environment must have
-  no approval-type protection rules — required reviewers or wait timers — and
-  no deployment branch policy. An apply environment with no approval rule is
-  only a note, and "no approval rule" is deliberately not "no protection rules":
+  no approval-type protection rules — required reviewers or wait timers. A
+  deployment branch policy on it is not reported: doctor does not read a plan
+  or shared environment's policy entries (§A plan or drift cell is refused
+  before its first step). An apply environment with no approval rule is only a
+  note, and "no approval rule" is deliberately not "no protection rules":
   GitHub synthesizes a `branch_policy` protection rule for any environment with
-  a deployment branch policy, and a branch policy is not a review. The role each
-  environment plays comes from `split: false` in its `environments.<env>`
-  entry of `.github/shipmate-config.yml`, read from the default branch's copy that every
-  run binds from; when that copy cannot be read or is invalid, these environment
-  probes are skipped with a note. A shared environment carrying approval rules warns that they stall the plan
-  cells and every drift sweep covering it; its missing approval rules are a note. An apply or shared environment with
-  no deployment branch policy warns, because every apply and unlock binding it
-  refuses.
+  a deployment branch policy, and a branch policy is not a review. The role
+  each environment plays comes from `split: false` in its `environments.<env>`
+  entry of `.github/shipmate-config.yml`, read from the default branch's copy
+  that every run binds from; when that copy cannot be read or is invalid, these
+  environment probes are skipped with a note. A shared environment carrying
+  approval rules warns that they stall the plan cells and every drift sweep
+  covering it; its missing approval rules are a note, and so is its deployment
+  branch policy, which must admit the default branch because shipmate runs
+  plan cells there. An apply or shared environment with no deployment branch
+  policy warns, because every apply and unlock binding it refuses.
 - **The secrets a plan environment holds, names only.** The API never returns a
   value. A plan cell runs branch code with whatever that environment releases
-  and control 8 forbids protecting it, so the finding is a note giving the count
+  and control 8 forbids approval rules on it, so the finding is a note giving the count
   — exact unless the listing was too long to read whole — and a capped list of
   the names. A crowded environment's later names are not printed, so that one
   finding cannot spend the whole report's size budget.
@@ -95,7 +99,8 @@ combining fourteen live probes.
   even when the listing does not reach it. The probes below skip such a file and
   still check every file that parses.
 - **A workflow file other than `shipmate.yml` declares the `pull_request_target`
-  trigger.** It runs at the base ref with the repository's secrets, and a
+  trigger.** It runs at the default-branch ref, whatever the pull request's
+  base, with the repository's secrets, and a
   workflow that also acts on content the pull request author controls from a job
   naming an environment hands those secrets to a fork (`hardening.md`).
   `shipmate.yml` is exempt by exact name because it uses the trigger in the one
@@ -349,7 +354,6 @@ mandate. Each one names what to do.
 | `differs` line | What it means |
 | --- | --- |
 | `<name> branch policy` — also permits other branches | the environment — `shipmate-engine`, an `<env>-apply`, or a shared bare `<env>` — has a deployment branch policy naming branches besides the default one, so a workflow on any of them can still claim what that environment scopes. Delete the extra entries in Settings → Environments if they were not deliberate. |
-| `<env>-plan` — GitHub Environment `<env>-plan` is a plan environment but has a deployment branch policy | a plan environment must have none: plan cells evaluate at the pull request's base ref, so a policy blocks every cell whose pull request targets a branch it does not name ([`hardening.md`](hardening.md) #8). Remove the policy. A plan environment that also has protection rules prints two `differs` lines: the protection-rules one below first, then this one. |
 | `<env>-plan` — GitHub Environment `<env>-plan` is a plan environment but has protection rules | required reviewers or a wait timer on a plan environment stall that environment's plan cells and every drift sweep covering it. Remove them ([`hardening.md`](hardening.md) #6). |
 | `<env>` — GitHub Environment `<env>` (shared between plan and apply …) has protection rules | a shared bare `<env>` is bound by the plan cells and every drift sweep covering it as well as the applies, and GitHub offers no per-job filter, so a protection rule there stalls all three. To gate applies alone, split it into `<env>-plan` / `<env>-apply` and drop `split: false` from `environments.<env>`. |
 | `<env>` — the naming the engine does not bind is also present | the naming that `environments.<env>`'s `split` value does not select already exists: a bare `<env>` where the engine binds the `<env>-plan` / `<env>-apply` pair, or either half where it binds the bare `<env>`. Nothing binds the unused naming, so the run creates and changes nothing for that environment — including the naming it does bind, which is why it is reported rather than half-written. Delete the unused naming, or move the environment to the other one by setting or dropping `split: false` in its entry of the checkout's `.github/shipmate-config.yml`. |
@@ -591,11 +595,11 @@ Each check refuses:
   `expected-head: ${{ needs.facts.outputs.head-sha }}` to the `plan-cell` step.
 - **The commit checked out is not the commit the run says it is planning.**
   Neither plan trigger checks out the pull request's head — `pull_request_target`
-  takes the base branch, `workflow_dispatch` the dispatch ref — so engine
+  takes the default branch, `workflow_dispatch` the dispatch ref — so engine
   `plan.yml`'s `detect` job names `ref: ${{ steps.facts.outputs.head-sha }}`
   and its `plan` job `ref: ${{ needs.facts.outputs.head-sha }}` on their
   checkout. Without it
-  the cell would plan the base and report a clean plan for a pull request it
+  the cell would plan another tree and report a clean plan for a pull request it
   never read, so the mismatch is refused. `build-matrix` holds the same line
   one job earlier, in `detect`, and states its half of it two ways:
   `this run checked out <sha>, which is not the commit it is planning` when the
@@ -782,9 +786,7 @@ Three neighbouring failures from the same step, all also fail-closed:
   secrets and OIDC role; `shipmate doctor` warns on each one before an apply
   reaches it. Run `scripts/onboard`, which scopes each apply environment to the
   default branch, or set a policy in the environment's settings; either kind
-  (selected branches or protected branches) passes. A shared bare `<env>` whose
-  pull requests target branches besides the default one needs those branches
-  added to its policy, not the policy removed.
+  (selected branches or protected branches) passes.
 
 What this does not cover, deliberately: the plan and drift bindings (those jobs
 bind the row's `env_binding`; detect refuses an unusable one, but nothing on those
@@ -793,6 +795,37 @@ names the wrong branches (nothing checks it; `shipmate doctor` warns on a missin
 policy only), an environment with no approval rules (`shipmate doctor` notes
 it), and an environment deleted between the pre-flight and the wave that binds
 it.
+
+### A plan or drift cell is refused before its first step
+
+The cell's job fails before any step runs, with GitHub's refusal:
+
+```text
+Branch "<branch>" is not allowed to deploy to <environment> due to environment protection rules.
+The deployment was rejected or didn't satisfy other protection rules.
+```
+
+shipmate runs autoplan, shipmate-dispatched plan and drift cells at the
+default branch: a `pull_request_target` run executes the default branch's
+workflow at the default-branch ref, whatever the pull request's base. A plan
+environment or a shared bare `<env>` whose deployment branch policy does not
+admit the default branch refuses every such cell binding it. Two causes:
+
+- A custom policy that does not name the default branch. Remedy: add the
+  default branch to the policy (Settings → Environments). Adding the branches
+  pull requests target admits nothing these cells run at.
+- A protected-branches policy while the default branch has no branch
+  protection rules and another branch has. GitHub's "Deployment branches and
+  tags" documentation: "Only branches with branch protection rules enabled can
+  deploy to the environment. If no branch protection rules are defined for any
+  branch in the repository, then all branches can deploy." It does not say
+  whether rulesets count as branch protection rules for this option. Remedy:
+  switch to a custom policy naming the default branch.
+
+For a plan environment, `scripts/onboard` reports `ok` and `shipmate doctor`
+reports nothing: doctor does not read a plan or shared environment's policy
+entries. On a shared bare `<env>`, `scripts/onboard` replaces a
+protected-branches policy with a custom one and adds the default branch to it.
 
 ### `.github/shipmate-config.yml` is rejected, or its settings do not take effect
 

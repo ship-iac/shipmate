@@ -275,9 +275,8 @@ def _variables():
 _APPLY_BODY = {
     "deployment_branch_policy": {"protected_branches": False, "custom_branch_policies": True}
 }
-#: A plan environment takes no branch policy: plan cells evaluate at the pull request's
-#: base ref, so a policy blocks every cell whose pull request targets a branch it does
-#: not name (docs/hardening.md row 8).
+#: A plan environment takes no branch policy: onboard has no reason to write one, and a
+#: policy that does not admit the default branch refuses every autoplan cell binding it.
 _PLAN_BODY = {"deployment_branch_policy": None}
 
 

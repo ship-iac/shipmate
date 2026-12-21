@@ -1062,11 +1062,13 @@ def head_checkout_error(head_sha, sweep: bool):
 
     Keyed on the head SHA the WRAPPER states, like the fork refusal beside it,
     and not on the event name. Both plan triggers check out something else by
-    default -- `pull_request_target` the base branch, `workflow_dispatch` the
-    dispatch ref -- so a checkout that does not name the head plans a stranger,
-    diffs it against the base, comes out with an empty matrix, skips the plan
-    job and greens the gate with no pending apply checks, so the merge leaves the
-    reviewed stacks unapplied.
+    default -- `pull_request_target` the default branch, `workflow_dispatch` the
+    dispatch ref -- so a checkout that does not name the head plans a stranger
+    and diffs it against the base, which can report no changes or the wrong
+    cells. An empty matrix skips the plan job and greens the gate with no pending
+    apply checks, so the merge leaves the reviewed stacks unapplied. Engine
+    `plan.yml` names the head on its checkout, so no consumer setting causes this
+    refusal.
 
     REFUSES BY DEFAULT. A caller with no pull request at all (a drift sweep)
     says so with `sweep`; anything else that omits `head-sha` is
@@ -1096,11 +1098,12 @@ def head_checkout_error(head_sha, sweep: bool):
         return ""
     return (
         f"::error::this run checked out {checked_out}, which is not the commit it is planning "
-        f"({head_sha}). `actions/checkout` takes the base branch under "
+        f"({head_sha}). `actions/checkout` takes the default branch under "
         "`pull_request_target` and the dispatch ref under `workflow_dispatch` unless its "
-        "`ref:` names the head SHA. Add it to every checkout in "
-        f"`{PLAN_WORKFLOW}`; without it planning diffs the wrong tree against the "
-        "base, silently reports no changes, and the gate greens with nothing queued to apply."
+        "`ref:` names the head SHA, so this run can diff the wrong tree against the base and "
+        "report no changes or the wrong cells. The engine's plan workflow names the head, so "
+        "no consumer setting causes this. Report it with this run's link through the bug "
+        "report template."
     )
 
 
