@@ -272,7 +272,9 @@ creates all of them, including `shipmate-engine` and its branch policy:
   deployment branch policy — reviewers block every plan cell (`shipmate doctor`
   warns), and shipmate runs plan cells at the default branch whatever the pull
   request's base, so a branch policy, if you add one, must admit the default
-  branch; a protected-branches policy admits it only while GitHub treats the default branch as protected ([`hardening.md`](hardening.md) #8). Plan-time cloud credentials are not
+  branch. A protected-branches policy refuses the plan cells when the default
+  branch has no branch protection rules while another branch has
+  ([`hardening.md`](hardening.md) #8). Plan-time cloud credentials are not
   configured here: a plan cell's role is the `aws.plan` of the identity the
   environment names in the table (`aws.apply` for an entry holding `split: false`)
   ([`aws.md`](aws.md) §"The environment
@@ -299,10 +301,13 @@ Settings → Environments → `<name>` (or the API):
   ([`hardening.md`](hardening.md) #17). This is the baseline: an apply or
   unlock that would bind an environment with no branch policy is refused before
   it starts. It is not a reviewer gate: the secrets are released without a
-  human seeing the deployment. A shared env has no `<env>-apply`; the policy goes on its bare
-  `<env>`, where it is the one control of this set that still applies; shipmate
-  runs plan cells at the default branch, so a custom policy naming it admits
-  them, and a protected-branches policy admits them only while GitHub treats the default branch as protected ([`hardening.md`](hardening.md) #6).
+  human seeing the deployment. A shared env has no `<env>-apply`; the policy
+  goes on its bare `<env>`, where it is the one control of this set that still
+  applies. shipmate runs plan cells at the default branch, so a custom policy
+  naming the default branch admits them. A protected-branches policy refuses
+  them when the default branch has no branch protection rules while another
+  branch has, and with no branch protection rules in the repository the policy
+  admits every branch and restricts nothing ([`hardening.md`](hardening.md) #6).
 - **Required reviewers and "Prevent self-review" — per environment, your
   call.** This applies to every env that has an `<env>-apply`. A shared env is
   not one of

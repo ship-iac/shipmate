@@ -814,9 +814,13 @@ admit the default branch refuses every such cell binding it. Two causes:
 - A custom policy that does not name the default branch. Remedy: add the
   default branch to the policy (Settings → Environments). Adding the branches
   pull requests target admits nothing these cells run at.
-- A protected-branches policy while the default branch is not protected. That
-  policy admits the default branch only while GitHub treats it as protected.
-  Remedy: protect the default branch, or switch to a custom policy naming it.
+- A protected-branches policy while the default branch has no branch
+  protection rules and another branch has. GitHub's "Deployment branches and
+  tags" documentation: "Only branches with branch protection rules enabled can
+  deploy to the environment. If no branch protection rules are defined for any
+  branch in the repository, then all branches can deploy." It does not say
+  whether rulesets count as branch protection rules for this option. Remedy:
+  switch to a custom policy naming the default branch.
 
 For a plan environment, `scripts/onboard` reports `ok` and `shipmate doctor`
 reports nothing: doctor does not read a plan or shared environment's policy
