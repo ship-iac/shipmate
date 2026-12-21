@@ -78,13 +78,14 @@ environments:
     identity: dev
 ```
 
-`tf_vars` derives `TF_VAR_env` and `TF_VAR_region` from each environment's key and region,
-`workspace` derives `TF_WORKSPACE`, and `folder` derives nothing, its leaves fixing environment and
-region by path.
+`tf_vars` derives no variable: each environment sets the variables that tell it apart in its
+`vars`. `workspace` derives `TF_WORKSPACE`, and `folder` derives nothing, its leaves fixing
+environment and region by path. `aws.region` is the region the credentials step authenticates in;
+it becomes the cell's `AWS_REGION`, so set the region explicitly on every provider and backend.
 
-Under `tf_vars`, a stack tagged into an environment with no entry, or with an entry that has
-no region, is refused; under `workspace` or `folder` an `env/<name>` stack tag alone
-makes an environment.
+Under `tf_vars`, a stack tagged into an environment with no entry, or with an entry whose `vars`
+holds no non-empty value, is refused, and so are two entries setting the same `vars`; under
+`workspace` or `folder` an `env/<name>` stack tag alone makes an environment.
 
 Give the plan and apply paths separate roles: the plan path is reachable from
 any branch ([`hardening.md`](hardening.md) §7–9).

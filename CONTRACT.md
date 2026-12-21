@@ -531,7 +531,7 @@ the head (§Plan comment).
 
   | Repo layout | Env identity injected | Mechanism |
   |-------------|--------------------------------------------------|-----------|
-  | **Variable-driven backend**, `layout: tf_vars` (one stack config deployed N×; backend path `…/${var.env}/${var.region}/…`) | `TF_VAR_env`, `TF_VAR_region` | OpenTofu variables drive the backend path and resources |
+  | **Variable-driven backend**, `layout: tf_vars` (one stack config deployed N×; backend path `…/${var.env}/${var.region}/…`) | the `TF_VAR_*` names the environment's `vars` sets, such as `TF_VAR_env` and `TF_VAR_region`; the layout derives none | OpenTofu variables drive the backend path and resources |
   | **Workspace-per-env** | `TF_WORKSPACE` | OpenTofu auto-selects (and auto-creates) the named workspace |
   | **Folder-per-env/region** (leaf per env×region, hardcoded state) | *none* | env/region are fixed by the leaf's path; each leaf owns its state |
 
@@ -554,8 +554,8 @@ the head (§Plan comment).
   secrets into that same write, and refuses any name two channels supply, so
   there is no precedence rule. `terramate.config.run.env` is applied after it,
   inside `terramate run`; the `run.env` rule below says which names it may set.
-  - **The injected names are lowercase after the prefix.** `TF_VAR_ENV` is a
-    different variable from the `TF_VAR_env` OpenTofu reads, and the table's
+  - **OpenTofu reads the name exactly as its variable is declared.** `TF_VAR_ENV` is a
+    different variable from the `TF_VAR_env` a variable `env` reads, and the table's
     `vars` allowlist accepts either spelling. Nothing refuses the mis-cased one:
     plan and apply resolve it from the same table, so it hashes identically on
     both sides. The variable simply never reaches OpenTofu, and the stack runs on
@@ -730,8 +730,8 @@ the head (§Plan comment).
   state to that environment's deployment branch policy and protection rules: a
   `save` job they reject fails before `Save the cell's state`, and a cell
   whose apply may have run is held (§Apply check lifecycle).
-- For every name in the row's `tf_vars` — the layout's derived names plus the
-  environment's own `vars` — the value `tofu` receives is the table's. A
+- For every name in the row's `tf_vars` — the environment's own `vars`, plus
+  `TF_WORKSPACE` under `layout: workspace` — the value `tofu` receives is the table's. A
   consuming repository's `terramate.config.run.env` may read any name, and may
   set any name the row does not hold. Terramate applies `run.env` to the child
   process after the ambient environment, so an assignment to one of the row's
@@ -743,7 +743,7 @@ the head (§Plan comment).
   chain — `tm_try(env.TF_VAR_env, env.env, "dev")`. To let `run.env` own a
   variable, leave it out of the environment's `vars`.
   - What the row does not hold stays the consumer's. `TF_VAR_env` is an
-    ordinary variable under `layout: folder`, and `TF_WORKSPACE` is the
+    ordinary variable wherever the environment's `vars` does not name it, and `TF_WORKSPACE` is the
     table's only under `workspace` or through a `vars` entry. Under the
     `tf_vars` and `folder` layouts, a `run.env` `TF_WORKSPACE` selects the same
     workspace at plan and apply, and the cell actions run `scripts/state-path`
@@ -775,11 +775,10 @@ the head (§Plan comment).
 
 ## Environment table
 
-A repository declares its environments, their regions and the credentials they
+A repository declares its environments, their variables and the credentials they
 name in `.github/shipmate-config.yml`, a YAML file read with PyYAML.
-The file is required, and so is `layout`: it is the only source of a cell's
-environment identity (the layout's variables), so a repository without one has
-nothing for its cells to run as. Both absences refuse at detect (§Refusals): a
+The file is required, and so is `layout`: it selects the repository's environment
+model and the checks that go with it. Both absences refuse at detect (§Refusals): a
 file absent from the default branch, and a file that parses but declares no
 `layout`.
 
@@ -868,7 +867,7 @@ environments:
     split: false                   # one bare `sbx` Environment on both paths
 ```
 
-An environment entry holds `region`, `vars`, `identity`, `workloads`,
+An environment entry holds `vars`, `identity`, `workloads`,
 `split`, `needs`, `apply_mode` and `review`, and nothing else. `split: false`
 binds the environment
 as one bare `<env>` on both paths instead of the `<env>-plan` / `<env>-apply` pair
@@ -956,21 +955,26 @@ is quoted (`"{workload}-plan"`). Unquoted, YAML reads the character as syntax:
 alias, anchor or tag, each refused; and `#` a comment that empties the value. Only a
 `vars` value may be empty, so only there is a `#`-led value not refused.
 
-**An identity names credentials once.** `identities.<name>` holds three
-fields, each optional, all under `aws`:
+**An identity names credentials once.** `identities.<name>` holds four
+fields, all under `aws`; only `aws.region` is required:
 
 | Field | Holds |
 | --- | --- |
+| `aws.region` | the region the credentials step authenticates in: a non-empty string with no brace, never a map |
 | `aws.account` | the 12-digit account id |
 | `aws.plan` | the plan path's role |
 | `aws.apply` | the apply path's role |
 
-- **A field is a string or a map keyed by workload**
+- **`aws.account`, `aws.plan` and `aws.apply` are each a string or a map keyed by workload**
   (`{core: 111111111111, network: 222222222222}`). A workload name, as a
   map key or a `workloads` element, follows the environment-name charset, and
-  `vars`, `role` and `region` are reserved: `{vars: …}` is a variable
-  reference, and a `role` or `region` key would read as a setting of the field
-  rather than as a workload.
+  `vars` is reserved: `{vars: …}` is a variable reference.
+- **`aws.region` sets `AWS_REGION` in the cell.** The credentials step exports
+  the identity's region as `AWS_REGION` and `AWS_DEFAULT_REGION`, so every
+  environment naming one identity runs with that one region. A provider or
+  backend that names no region uses it, with no error: set every provider's and
+  backend's region explicitly. Environments that authenticate in different
+  regions name different identities.
 - **A role is a role name or a full ARN.** A name (`shipmate-plan`, or under an
   IAM path `ci/shipmate-plan`) becomes `arn:aws:iam::<account>:role/<name>`. A
   value starting `arn:` is used as written, which covers a third account,
@@ -989,8 +993,7 @@ fields, each optional, all under `aws`:
   refuses.
 
 **An environment names one identity** with `identity: <name>`, and the
-credentials step then authenticates against the environment's `region`, which
-such an entry must set. An identity varies by workload when any field is a map
+credentials step then authenticates against the identity's `aws.region`. An identity varies by workload when any field is a map
 or a role carries `{workload}`. `workloads` lists the workload tags the
 environment admits, and it is the one membership rule:
 
@@ -1014,7 +1017,7 @@ tags, no functions, no way to derive one entry from another. The file has two
 indirections, a variable reference (§Variable references) and one placeholder,
 `{workload}`; each fills a value from a closed source (a named variable; the
 environment's `workloads`), and neither derives one entry from another. A repository with many environments
-repeats `identity`, `workloads`, `region` and its flags on each entry,
+repeats `identity`, `workloads`, `vars` and its flags on each entry,
 deliberately — an audit of one environment reads one entry. There is no
 `defaults` entry and no merge rule between environments: an environment holds
 no credential field, the identity it names arrives whole, and an identity reaches
@@ -1038,9 +1041,31 @@ holding only `layout: workspace` is a complete, warning-free table.
 
 | `layout` | Injected |
 |---|---|
-| `tf_vars` | `TF_VAR_env = <environment key>`, `TF_VAR_region = <region>` |
+| `tf_vars` | nothing |
 | `workspace` | `TF_WORKSPACE = <environment key>` |
 | `folder` | nothing |
+
+**Under `tf_vars`, each environment's `vars` tells it apart.** The layout runs
+one stack directory once per environment and derives no variable, so two checks
+guard the table:
+
+- **Coverage.** Every environment the run plans needs an entry whose `vars`
+  holds a non-empty value. Detect refuses a planned environment with no entry or
+  with none; a staged entry no stack tags yet passes until a stack tags it.
+- **Distinctness.** No two entries holding non-empty `vars` may set the same
+  `vars`. Empty values are dropped before the compare, as the fingerprint drops
+  them (§Apply-match fingerprint). The check runs wherever the file is
+  validated: detect, comment-ops, `shipmate doctor` and `scripts/onboard`. The
+  refusal names the environments and quotes no value.
+
+Both checks read the table alone. These stay the repository's to get right:
+
+- Which variables the backend key reads. Two entries that differ only in a
+  variable the backend ignores pass, and share a state key.
+- A mis-cased name such as `TF_VAR_ENV`, which never reaches OpenTofu (§Env model);
+  a stack with a default then runs every environment on the default.
+- Values set through GitHub variables, `SHIPMATE_VARS` or `run.env` rather than
+  the table.
 
 `vars` accepts only `TF_VAR_*` and `TF_WORKSPACE` names and only string values.
 Without that allowlist the table would be a general environment injector and
@@ -1113,11 +1138,11 @@ environments:
   contract. A variable edit takes effect on the next run.
 - **Plan and apply.** A cell's role and credentials region are outside the
   apply-match fingerprint (§Apply-match fingerprint): a variable feeding either,
-  changed between plan and apply, reaches the apply with no re-plan. A
-  referenced `environments.<env>.vars` value is inside it, and so is
-  `region` under the `tf_vars` layout, which derives `TF_VAR_region`: changing
-  that variable between plan and apply refuses the apply as stale, and a re-plan
-  clears it.
+  changed between plan and apply, reaches the apply with no re-plan; a changed
+  region arrives as the apply's `AWS_REGION`. A stack that sets its region explicitly
+  is unaffected. A referenced `environments.<env>.vars` value is inside the
+  fingerprint: changing that variable between plan and apply refuses the apply
+  as stale, and a re-plan clears it.
 
 ### Refusals
 
@@ -1132,15 +1157,14 @@ variable rows depend on the run as well as the file, so they are not structural.
 | `.github/shipmate-config.yml` is absent from the default branch, or unreadable | absence and a failed read cannot be told apart, so neither may be read as "this repository has no table" |
 | The file is not valid YAML, or holds a duplicate key, an anchor, an alias, a tag or tab indentation | the parser's message, with its line and column, is the refusal. A duplicate key would otherwise win silently, and the file gains nothing from anchors, aliases or tags |
 | The runner's Python is older than 3.12, or cannot import PyYAML | §Runner prerequisites requires both; the refusal names the missing one, and the version found |
-| The table declares no `layout` | it is the only source of a cell's environment identity, and a `layout` indented under another key lands inside it rather than at the top level, so a misplaced `layout` arrives here as an undeclared one |
+| The table declares no `layout` | it selects the repository's environment model and the checks that go with it, and a `layout` indented under another key lands inside it rather than at the top level, so a misplaced `layout` arrives here as an undeclared one |
 | `layout` is not `tf_vars`, `workspace` or `folder` | a typo would silently disable injection. A referenced `layout` is named by its variable, never its value |
-| `layout: tf_vars` and a matrix environment has no entry, or an entry with no region | the layout cannot derive its variables |
-| An empty `region` (`region:`, or `region: #eu-west-1`, which YAML reads as empty) | an empty region derives no `TF_VAR_region` the fingerprint can tell apart, and the credentials step needs one |
+| `layout: tf_vars` and a matrix environment has no entry, or an entry whose `vars` holds no non-empty value | the layout derives no variable, so the environment's cells would run on nothing that tells them apart from another environment's |
+| `layout: tf_vars` and two entries holding non-empty `vars` set the same `vars`, empty values dropped | a stack tagged with both would run twice on identical variables. One refusal per group names its environments and quotes no value |
 | A cell's `workload/<name>` tag its environment's `workloads` does not list | a listed workload is the only one the default branch grants a role to. One refusal names every such cell. Checked only for the cells the run plans, applies or unlocks: a completed, excluded or held cell is not refused, and neither is an untagged cell, a tag in an environment naming no identity, or one in an environment writing no list |
 | An environment name outside the env-name charset, carrying a `-plan`/`-apply` suffix, or `shipmate-engine` | the name is matched against the bare logical env name from a stack's tag, so such an entry resolves for nothing, and anything it declares orders nothing. A `split: false` entry named `shipmate-engine` would bind the engine's own environment, which holds the App private key, so that name is refused as a table entry, a `needs` item, a stack tag and a dispatched environment |
-| An environment key other than `region`, `vars`, `identity`, `workloads`, `split`, `needs`, `apply_mode`, `review` | catches a misspelled key and a top-level setting indented under an entry; credentials live in `identities.<name>`, never in an entry |
+| An environment key other than `vars`, `identity`, `workloads`, `split`, `needs`, `apply_mode`, `review` | catches a misspelled key and a top-level setting indented under an entry; credentials live in `identities.<name>`, never in an entry |
 | `identity` that is not a string, or names no `identities.<name>` entry | the refusal lists the identities the file declares |
-| An environment naming an identity with no non-empty string `region` | the credentials step authenticates against the environment's region and requires one |
 | `workloads` on an environment naming no identity | without an identity a workload tag is inert, so the list would admit nothing |
 | `workloads` that is not a non-empty list of distinct strings | membership is read from this list alone, so a shape it cannot mean is refused rather than guessed at |
 | An environment naming an identity whose roles vary by workload, with no `workloads` | a varying identity grants a role only to a listed workload, so the environment must say which |
@@ -1153,11 +1177,12 @@ variable rows depend on the run as well as the file, so they are not structural.
 | A `split: false` environment naming an identity that sets `aws.plan` | a shared environment is one GitHub Environment, and it resolves `aws.apply` on both paths; the file would read as a read-only plan role while every plan cell assumes the apply role |
 | `vars` naming anything outside `TF_VAR_*` / `TF_WORKSPACE`, or holding a non-string | see the allowlist above |
 | Malformed shape | a string where a mapping is required, and the reverse |
-| An identity key other than `aws`, or an `aws` field other than `account`, `plan`, `apply` | an identity holds only `aws.account`, `aws.plan` and `aws.apply`, and the refusal names them |
+| An identity key other than `aws`, or an `aws` field other than `region`, `account`, `plan`, `apply` | an identity holds only `aws.region`, `aws.account`, `aws.plan` and `aws.apply`, and the refusal names them |
+| An identity with no `aws.region`, or one that is not a string, is empty, or holds a brace | the credentials step authenticates in one region and requires it; a region is one value, so it takes no workload map and no placeholder |
 | An identity setting neither `aws.plan` nor `aws.apply` | it grants no credential; apply-only is legal, all-empty is not |
-| An identity field that is neither a string nor a map keyed by workload, or a map value that is not a string | a field resolves to one string per cell, so no other shape has a meaning |
-| A workload name, as a map key or a `workloads` element, outside the env-name charset, or `vars`, `role` or `region` | a workload name is a Terramate tag; `{vars: …}` is a variable reference, and a `role` or `region` key would read as a setting of the field rather than as a workload |
-| An empty string or an empty map in an identity field | that resolves to a skipped credentials step, not to a credential |
+| An `aws.account`, `aws.plan` or `aws.apply` field that is neither a string nor a map keyed by workload, or a map value that is not a string | a field resolves to one string per cell, so no other shape has a meaning |
+| A workload name, as a map key or a `workloads` element, outside the env-name charset, or `vars` | a workload name is a Terramate tag, and `{vars: …}` is a variable reference |
+| An empty string or an empty map in `aws.account`, `aws.plan` or `aws.apply` | that resolves to a skipped credentials step, not to a credential |
 | `aws.account` that is not 12 digits | an AWS account id is exactly 12 digits, a leading `0` included |
 | A brace in a role outside `{workload}` | `{workload}` is the only placeholder |
 | `max_parallel` that is not a whole number from 1 to 256, or holds a variable reference | GitHub runs a matrix with `max-parallel: 0` unbounded and fails the run on an empty or non-numeric value; the cap is written into the file, like the flags |
@@ -1178,8 +1203,8 @@ no identity, a path the identity sets no role for, a tag outside the entry's
 `workloads`, and an untagged cell whose identity varies by workload each resolve
 an empty role, and the cell's credentials step is skipped explicitly. A
 `split: false` environment resolves `aws.apply` on both paths. Each row carries
-what its detect resolved: `role_arn`, `cred_region` (the entry's `region` when it
-names an identity, else empty), `tf_vars`, `config_path` — the path actually
+what its detect resolved: `role_arn`, `cred_region` (the named identity's
+`aws.region` when `role_arn` is non-empty, else empty), `tf_vars`, `config_path` — the path actually
 consulted, which is diagnostic and read by nothing — and `env_binding`, the
 GitHub Environment the cell's job binds: the bare `<env>` when shared,
 `<env>-plan` or `<env>-apply` for the calling path otherwise.
@@ -5394,7 +5419,10 @@ run that already ended without its result.
 Each plan stores a fingerprint (`fingerprint.txt` in the artifact):
 `sha256` over the sorted JSON of every non-empty
 `TF_VAR_*` environment variable (name→value) plus `TF_WORKSPACE` when it is set.
-Ephemeral credential vars (`AWS_*`, etc.) are excluded. A set-but-empty
+Ephemeral credential vars (`AWS_*`, etc.) are excluded, and so are the cell's
+role and credentials region: a change to an identity's role or `aws.region`
+between plan and apply reaches the apply with no re-plan, and the apply runs
+with the new `AWS_REGION`. A set-but-empty
 `TF_VAR_*` is excluded from the payload, so it hashes identically to that
 variable being absent altogether — a flavor that injects nothing and a flavor
 that injects an empty string for the same name fingerprint the same way.
@@ -5524,10 +5552,11 @@ reaches the process.
   `TF_DATA_DIR`, `TF_PLUGIN_CACHE_DIR`, `PATH`, `LD_PRELOAD` and
   `LD_LIBRARY_PATH`, the prefixes `TF_CLI_ARGS_`, `AWS_`, `SHIPMATE_`,
   `GITHUB_` and `RUNNER_`, and — **per cell** — every name the environment
-  table resolves for that cell: the layout's identity variables and the
-  environment's `vars`. A `folder` layout derives no identity variable, so
-  `TF_VAR_env` is an ordinary consumer variable there unless the environment's
-  `vars` names it.
+  table resolves for that cell: the environment's `vars`, plus `TF_WORKSPACE`
+  under `layout: workspace`. A name the entry's `vars` does not hold, such as a
+  `TF_VAR_env` or `TF_VAR_region` the backend key reads, is an ordinary consumer
+  variable: another channel may set it, and `run.env` may assign it with no
+  read-back check. Write every variable the backend key reads into `vars`.
 - **Same set, two responses.** The enumeration **skips** a reserved name
   silently; an envelope key that names one is **refused**. Four enumerated names
   are **refused** rather than skipped: `SHIPMATE_SECRETS`,

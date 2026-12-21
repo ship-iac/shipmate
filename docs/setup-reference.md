@@ -64,8 +64,8 @@ while still planning fine locally. See [`aws.md`](aws.md).
 
 **`terramate.config.run.env` rewriting `TF_VAR_*`.** Terramate applies `run.env`
 after the ambient environment, so an assignment to a name the environment table
-resolves for a cell — `TF_VAR_env` and `TF_VAR_region` under the `tf_vars` layout,
-`TF_WORKSPACE` under `workspace`, any name in an environment's `vars` — wins
+resolves for a cell — any name in the environment's `vars`, and
+`TF_WORKSPACE` under `workspace` — wins
 over whatever the cell was given, invisibly, because the fingerprint is computed
 outside `terramate run` and so agrees on both sides. Each plan, apply, drift and
 unlock cell reads those names back through `terramate run` before `tofu init`
@@ -127,8 +127,8 @@ It writes:
   [`getting-started.md`](getting-started.md#the-workflow-file) and pinned to the engine checkout's release.
 
 It then prints a checklist of what it does not set, because those values are
-yours: the table with the cloud role, region and env identity your layout
-injects, adding the repository to the App installation, an approving review
+yours: the table with the cloud role, credentials region and the variables each
+environment sets, adding the repository to the App installation, an approving review
 before apply, a `CODEOWNERS` entry, a git-tracked `.terraform.lock.hcl` in each
 stack, the repository's Actions settings ([`hardening.md`](hardening.md) §10–12
 and 20 lists the rows it checks), on a public repository an Actions event
@@ -157,10 +157,15 @@ The environment identity your layout injects comes from the environment table,
 `.github/shipmate-config.yml` on your repository's default branch
 ([`../CONTRACT.md`](../CONTRACT.md) §Environment table). It is required: a
 repository without one has nothing for its cells to run as, and every run
-refuses. `layout` is the discriminator — `tf_vars` derives `TF_VAR_env` and
-`TF_VAR_region` from each environment's key and its region, `workspace`
-derives `TF_WORKSPACE`, and `folder` derives nothing, its leaves fixing env
-and region by path. `scripts/env-inject` is the cell's one writer of the job
+refuses. `layout` selects the environment model — `tf_vars` derives no
+variable, so each environment sets the variables that tell it apart in its
+`vars` (`TF_VAR_env`, `TF_VAR_region`, whatever the backend key reads),
+`workspace` derives `TF_WORKSPACE`, and `folder` derives nothing, its leaves
+fixing env and region by path. Under `tf_vars`, detect refuses a planned
+environment whose entry sets no non-empty `vars`, and every reader of the file
+refuses two entries setting the same `vars`; which variables the backend key
+reads stays yours to check. The credentials region is the identity's
+`aws.region`. `scripts/env-inject` is the cell's one writer of the job
 environment: it writes what the table resolved under the names OpenTofu reads,
 and composes your own variables and secrets (§Variables and secrets your stacks
 need) into the same write, refusing any name two channels supply.
