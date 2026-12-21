@@ -1258,15 +1258,22 @@ def test_a_stated_head_equal_to_the_checkout_is_planned(monkeypatch):
 
 
 def test_a_checkout_that_is_not_the_stated_head_is_refused_naming_both(monkeypatch):
-    """What both plan triggers leave checked out by default: the base branch under
+    """What both plan triggers leave checked out by default: the default branch under
     `pull_request_target`, the dispatch ref under `workflow_dispatch`. Either way terramate
-    diffs the wrong tree against the base and reports nothing changed. Both SHAs are asserted
-    because the message is the only place naming the tree planned and the one that should be."""
-    monkeypatch.setattr(bm, "_run", lambda args: "basebase\n")
-    err = bm.head_checkout_error("cafe1234", False)
-    assert err.startswith("::error::")
-    assert "cafe1234" in err and "basebase" in err
-    assert "nothing queued to apply" in err
+    diffs the wrong tree against the base. Both SHAs are named because the message is the only
+    place naming the tree planned and the one that should be, and the remedy is the bug report:
+    engine `plan.yml` names the head, so no consumer file holds the missing `ref:`.
+
+    Mutation: restore the old remedy "Add it to every checkout in" the plan workflow."""
+    monkeypatch.setattr(bm, "_run", lambda args: "defaultb\n")
+    assert bm.head_checkout_error("cafe1234", False) == (
+        "::error::this run checked out defaultb, which is not the commit it is planning "
+        "(cafe1234). `actions/checkout` takes the default branch under `pull_request_target` "
+        "and the dispatch ref under `workflow_dispatch` unless its `ref:` names the head SHA, "
+        "so this run can diff the wrong tree against the base and report no changes or the "
+        "wrong cells. The engine's plan workflow names the head, so no consumer setting causes "
+        "this. Report it with this run's link through the bug report template."
+    )
 
 
 def test_an_unstated_head_is_refused_naming_the_input(monkeypatch):
@@ -1374,8 +1381,8 @@ def test_main_refuses_a_run_that_states_no_head(monkeypatch, tmp_path):
 
 def test_main_refuses_a_dispatched_run_whose_checkout_is_not_the_stated_head(monkeypatch, tmp_path):
     """The leg the event-keyed version made no check on: `actions/checkout` takes the dispatch
-    ref here, so a wrapper that adds the trigger and forgets `ref:` plans the default branch
-    against the base, comes out empty, skips the plan job and greens the gate with nothing
+    ref here, so a wrapper that adds the trigger and forgets `ref:` plans the dispatch ref
+    against the base; an empty result skips the plan job and greens the gate with nothing
     queued. Held at main(): re-keying the guard cannot help if the call site keys on events."""
     called = []
     monkeypatch.setattr(bm, "_run", lambda args: "defaultbranch\n")

@@ -66,10 +66,11 @@ refuses by default when the head repository could not be read at all (see
 
 **The question is never the trigger but the shape.** `pull_request_target` is
 how the engine reaches the App key. `entry.yml`'s `plan` job runs on
-`pull_request_target`, which evaluates at the base ref — a ref
+`pull_request_target`, which runs the default branch's workflow at the
+default-branch ref, whatever the pull request's base — the ref
 `shipmate-engine`'s default-branch-only policy trusts. (The other trigger that
-reaches it, the `workflow_dispatch` a commented `shipmate plan` sends, evaluates
-at the default branch itself and raises the same question with the same answer;
+reaches it, the `workflow_dispatch` a commented `shipmate plan` sends, also
+evaluates at the default branch and raises the same question with the same answer;
 see "Contributors without push access".) That ref choice is deliberate: it is
 what lets the plan run's trusted `summary` job mint an App token and write the
 `shipmate / gate` status. What makes it safe is a property of that job, not of
@@ -118,7 +119,7 @@ the file pins the engine commit doctor runs from. See
 | 5 | Block force-push and deletion on the default branch | Branch ruleset | History rewrite after apply |
 | 6 | Required reviewers + "Prevent self-review" on the `<env>-apply` environments you decide to gate (§6 states the trade-off; the choice is yours) — on a private repository this rule needs Enterprise, see "Plan prerequisites" | Environment | Unforgeable at apply time, on each environment you apply it to |
 | 7 | Cloud credentials scoped to the environment that needs them — the OIDC path's role named by the identity each environment's entry names in the environment table; any residual static key as an environment secret — never repo- or org-level | Environment table (role); Environment (secret) | Repo-wide exposure (for a secret, bounded *only* on an environment that also carries row 6; for the role the table's resolution rule is the scoping — see §7–9) |
-| 8 | Plan environments (`<env>-plan`; under `split: false` the bare `<env>`, which must hold the apply role instead — §7–9) hold read-only, blast-radius-free credentials, no approval rules, and no branch policy — except on a shared environment, which must carry one: it is row 17 doing real work, plan cells pass a default-branch policy at their base ref, and pull requests targeting another branch need that branch added (see below) — ideally no secret at all (`shipmate doctor` reports what it finds) | Environment | Plan-time code execution |
+| 8 | Plan environments (`<env>-plan`; under `split: false` the bare `<env>`, which must hold the apply role instead — §7–9) hold read-only, blast-radius-free credentials and no approval rules; any branch policy must admit the default branch, where plan cells run — a shared environment must carry one: it is row 17 doing real work (see below) — ideally no secret at all (`shipmate doctor` reports what it finds) | Environment | Plan-time code execution |
 | 9 | OIDC with an `environment:` claim condition instead of static keys | Cloud IdP | Long-lived credential theft — and, since every cell-running job (plan, drift, apply, unlock) mints OIDC tokens unconditionally, this claim condition is the only thing that decides which role any of them may assume (see §7–9). Under `split: false` it separates nothing: both tokens carry the same `environment:` claim |
 | 10 | Default `GITHUB_TOKEN` = read-only; Actions may not approve PRs | Settings → Actions | Token privilege creep |
 | 11 | Require approval for all outside collaborators' workflow runs | Settings → Actions | Drive-by fork execution |
@@ -145,14 +146,11 @@ both paths instead (CONTRACT.md §Env model). On such an environment:
   not relocated, it is gone, and rows 7 and 18 then place credentials on an
   environment plan-time code reaches.
 - **Row 17 still works, conditionally (§6).** A deployment branch policy naming
-  the default branch admits plan cells (they evaluate at the pull request's
-  *base* ref), a drift sweep covering it when scheduled or dispatched at the
-  default branch, and the apply, while still refusing a
+  the default branch admits plan cells (they run at the default branch, whatever
+  the pull request's base), a drift sweep covering it when scheduled or
+  dispatched at the default branch, and the apply, while still refusing a
   branch-authored workflow that names the environment — the control row 17
-  exists for. The apply pre-flight refuses a shared environment with no policy,
-  so a repository whose pull requests target release branches adds those
-  branches to the policy; each added branch can then claim the environment's
-  secrets too.
+  exists for. The apply pre-flight refuses a shared environment with no policy.
 
 ### Plan prerequisites
 
@@ -496,8 +494,7 @@ reviewer costs, so the choice is made with the price visible:
   without splitting the environment again. The same environment is what plan-time
   branch code runs inside, so control 7's scoping buys nothing against that code
   and the OIDC claim condition in §7–9 can no longer tell a plan token from an
-  apply one. Row 17's branch policy is the one control that survives, and only
-  while every pull request targets a branch it names. Who may flip this posture
+  apply one. Row 17's branch policy is the one control that survives. Who may flip this posture
   on is a separate question from what it costs — see §7–9.
 
 Pair every environment you gate with `apply_mode: targeted` on its entry in
@@ -655,16 +652,18 @@ no split of its own.
   tell the two intents apart. Decide it here, in the file, and pin it with a
   `CODEOWNERS` entry over `/.github/shipmate-config.yml` (§3–5).
 - **Plan environments must have no approval-type protection rules (required
-  reviewers, wait timers) and no deployment branch policy.** An approval rule
-  blocks every plan cell outright, and a branch policy blocks every plan cell
-  whose pull request targets a branch the policy does not name (plan jobs run at
-  the pull request's *base* ref). Either leaves the gate red until it is removed
-  (`shipmate doctor` warns; see `docs/troubleshooting.md`). One carve-out, and
-  only for the branch policy: on a shared environment a default-branch policy is
-  row 17 doing real work, plan cells pass it at the base ref, the apply
-  pre-flight refuses the environment without one, and doctor notes it rather
-  than warning. The approval-rule half is absolute in both namings. That
-  constraint is not negotiable, so treat a plan environment as readable by anyone
+  reviewers, wait timers), and any deployment branch policy on them must admit
+  the default branch.** An approval rule blocks every plan cell outright
+  (`shipmate doctor` warns; see `docs/troubleshooting.md`). Plan cells run at the
+  default branch, whatever the pull request's base, so a branch policy that does
+  not admit it refuses every autoplan, every plan shipmate dispatches and every
+  drift cell binding the environment. Either leaves the gate red until it is fixed. A
+  default-branch-only policy stops other branches' workflows binding the
+  environment directly; plan-time code from the pull request head still reaches
+  its credentials. On a shared environment a default-branch policy is row 17
+  doing real work, the apply pre-flight refuses the environment without one,
+  and doctor notes it rather than warning. The approval-rule half is absolute in
+  both namings. That constraint is not negotiable, so treat a plan environment as readable by anyone
   with push access: a plan cell runs `terramate`/`tofu` over branch code, which
   is arbitrary code execution with whatever that environment holds. Read-only,
   blast-radius-free credentials only. Assume `SHIPMATE_ENCRYPTION_KEY` is
@@ -974,12 +973,14 @@ warns that the environment does not exist.
 **Measured, not inferred.** The branch policy is evaluated against the ref the
 run itself is at, and a job that declares this environment from a non-default
 ref is refused *before its first step* — no runner, nothing handed over. The
-same job on `pull_request_target` is admitted, because that trigger evaluates at
-the base branch ref. Both halves were run against a live repository rather than
+same job on `pull_request_target` is admitted, because that trigger runs at the
+default-branch ref, whatever the pull request's base. Both halves were run
+against a live repository rather than
 read out of documentation, with the plain `environment: shipmate-engine`
 binding that preceded `deployment: false`; they are what the plan path's trusted
 `summary` job rests on. With `deployment: false`, the non-default-branch refusal
-was re-probed on 2026-10-12; the admitted half was not.
+was re-probed on 2026-10-12, and the admitted half on 2026-12-21, on a pull
+request into a branch other than the default branch.
 
 **No deployment, and no custom deployment protection rule.** Every engine job
 binds this environment as `{ name: shipmate-engine, deployment: false }`, so a
@@ -1049,7 +1050,7 @@ Across an organization boundary `inherit` delivers nothing
 
 A plan is only worth gating on if it planned the pull request's own head, and
 no plan trigger checks that head out by itself: `pull_request_target` takes
-the base branch, `workflow_dispatch` takes the ref it was dispatched on. So the
+the default branch, `workflow_dispatch` takes the ref it was dispatched on. So the
 engine *states* the commit it is planning — `head-sha` on the `build-matrix`
 step, from `detect`'s own read of the pull request, and `expected-head` on each
 `plan-cell`, from the `facts` job; the cells run only when the two name one
@@ -1061,10 +1062,10 @@ Both refuse by default: a run that states no commit at all is refused, not
 planned (the one exception is `sweep: "true"`, which only engine
 `drift.yml` passes, for a drift sweep that has no pull request to state
 anything about). The direction is the point. A plan workflow that forgot the
-`ref:` would plan the base branch, report no changes for a pull request it had
-never read, and green `shipmate / gate` with nothing queued to apply — a silent,
-reviewable-looking pass over unreviewed code. That is a red `detect` naming the
-input, and the `ref:` lives in SHA-pinned engine YAML rather than in a file
+`ref:` would plan another tree against the base and could report no changes for
+a pull request it had never read, greening `shipmate / gate` with nothing queued
+to apply — a silent, reviewable-looking pass over unreviewed code. That is a red
+`detect` naming the input, and the `ref:` lives in SHA-pinned engine YAML rather than in a file
 each consumer writes.
 
 The stated commit is not something a commenter or a dispatcher supplies: it comes

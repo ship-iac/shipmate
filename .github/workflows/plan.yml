@@ -199,7 +199,7 @@ jobs:
       - id: facts
         uses: $/actions/pr-facts
         with: { refuse-fork: "true" }
-      # Both triggers check out something else by default -- the base branch under
+      # Both triggers check out something else by default -- the default branch under
       # `pull_request_target`, the dispatch ref under `workflow_dispatch`. Naming the head SHA is
       # what makes this a plan of the pull request.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

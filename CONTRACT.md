@@ -5685,9 +5685,10 @@ environment, and a plan cell names its own plan environment. The same value on b
   (`docs/troubleshooting.md` §`plan artifact ... failed authentication` has
   the remedy).
 
-Scoping it to a plan environment buys nothing either — those must have no
-branch policy at all (`docs/hardening.md` §6), so any branch's workflow can
-name one and read it.
+Scoping it to a plan environment buys nothing either. `scripts/onboard`
+creates plan environments with no branch policy, so any branch's workflow can
+name one and read it; a default-branch-only policy stops that, but plan-time
+code from the pull request head still reaches it (`docs/hardening.md` §6).
 Unlike the App private key, this secret must be readable wherever plans are
 produced, which is any branch; `docs/hardening.md` #7–9 says to treat it so.
 

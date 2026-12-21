@@ -1096,8 +1096,8 @@ def test_apply_env_with_an_approval_rule_and_a_branch_policy_is_silent(monkeypat
 @pytest.mark.parametrize("policy", [{"protected_branches": True}, _SCOPED])
 def test_a_plan_env_branch_policy_is_no_finding(monkeypatch, policy):
     """Plan cells run at the default branch, so a policy that admits it is correct and one that
-    does not is refused by GitHub at job start. Doctor reads no patterns, so it has nothing true
-    to report on either shape.
+    does not is refused by GitHub at job start. Doctor reads no plan environment's policy
+    entries, so it has nothing true to report on either shape.
 
     Mutation: restore the plan-role WARNING on `policy` in `_env_shape_findings`."""
     responses = _protection(

@@ -100,9 +100,8 @@ It writes:
   the default branch, with the App key on `shipmate-engine` and any
   repository-level copy of that key deleted. An environment whose entry in the
   checkout's `.github/shipmate-config.yml` holds `split: false` gets one bare `<env>`
-  instead, under the same default-branch policy, so set it only where every
-  pull request targets the default branch, or add each other branch they target
-  to its policy (plan cells for a base it does not name are refused, and an
+  instead, under the same default-branch policy, which admits its plan cells
+  because they run at the default branch whatever the pull request's base (an
   apply refuses the environment with no policy at all;
   [`hardening.md`](hardening.md) rows 8 and 17, §7–9);
 - the `SHIPMATE_APP_ID` repository variable;
@@ -268,19 +267,19 @@ creates all of them, including `shipmate-engine` and its branch policy:
   the App key to trusted workflow runs, not gating a human decision. Reviewers
   here would stall every plan and apply run waiting for an approval nobody is
   meant to give.
-- **`<env>-plan`** (plan): no reviewers, no deployment branch policy at all —
-  reviewers block every plan cell, and a branch policy blocks every plan cell
-  whose pull request targets a branch it does not name (plan jobs run at the
-  pull request's *base* ref) ([`hardening.md`](hardening.md) #8;
-  `shipmate doctor` warns on either). Plan-time cloud credentials are not
+- **`<env>-plan`** (plan): no reviewers, and `scripts/onboard` sets no
+  deployment branch policy — reviewers block every plan cell (`shipmate doctor`
+  warns), and plan cells run at the default branch whatever the pull request's
+  base, so a branch policy, if you add one, must admit the default branch
+  ([`hardening.md`](hardening.md) #8). Plan-time cloud credentials are not
   configured here: a plan cell's role is the `aws.plan` of the identity the
   environment names in the table (`aws.apply` for an entry holding `split: false`)
   ([`aws.md`](aws.md) §"The environment
   table"), and nothing but that table, a literal or a variable reference in it,
   can supply one. A plan
-  environment can have no protection at all, so anyone who can push a branch
-  can reach whatever role a plan cell resolves; what refuses it is that role's
-  own trust-policy claim condition ([`hardening.md`](hardening.md) §7–9).
+  environment can have no approval rules, and plan-time code from the pull
+  request head runs in it, so anyone who can push a branch can reach whatever
+  role a plan cell resolves; what refuses it is that role's own trust-policy claim condition ([`hardening.md`](hardening.md) §7–9).
 
 `.github/shipmate-config.yml` names these environments and what each cell runs
 as: §The environment table.
@@ -300,9 +299,9 @@ Settings → Environments → `<name>` (or the API):
   unlock that would bind an environment with no branch policy is refused before
   it starts. It is not a reviewer gate: the secrets are released without a
   human seeing the deployment. A shared env has no `<env>-apply`; the policy goes on its bare
-  `<env>`, where it is the one control of this set that still applies — and,
-  because plan cells run at the pull request's base ref, it also refuses any
-  plan cell whose base ref it does not name ([`hardening.md`](hardening.md) #6).
+  `<env>`, where it is the one control of this set that still applies; plan
+  cells run at the default branch, so a policy restricted to it admits them
+  ([`hardening.md`](hardening.md) #6).
 - **Required reviewers and "Prevent self-review" — per environment, your
   call.** This applies to every env that has an `<env>-apply`. A shared env is
   not one of
@@ -363,8 +362,9 @@ other three, `apply`, `auto` and `unlock`, need the environments and secrets of
 The plan triggers are `pull_request_target` for the automatic plan on every push
 to a pull request, and `workflow_dispatch` with `verb: plan` for the plan a
 reviewer asks for by comment. Neither checks out the pull request's head by
-default — `pull_request_target` runs at the *base* ref, a dispatched run at the
-dispatch ref — and a dispatched run carries no pull request in its event payload
+default — `pull_request_target` runs at the default-branch ref, whatever the
+pull request's base, a dispatched run at the dispatch ref — and a dispatched
+run carries no pull request in its event payload
 at all. The engine's `facts` job resolves the pull request, from the event
 payload on a pull-request event and from the API by the dispatched `pr_number`
 otherwise. `detect` resolves it the same way itself. When `detect` succeeds, the

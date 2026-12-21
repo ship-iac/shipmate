@@ -431,7 +431,7 @@ to a branch commit.
 
 **A re-pin pull request changes no stack.** Bump `global.version` in a follow-up pull
 request. A re-pin-only pull request produces no apply checks, and its autoplan runs the
-previous engine, because `pull_request_target` takes the workflow from the base branch,
+previous engine, because `pull_request_target` takes the workflow from the default branch,
 which still carries the old pin; a comment's dispatch before the re-pin lands also runs
 the previous pin from the default branch. The follow-up's plan and apply exercise the new
 engine.
