@@ -648,7 +648,8 @@ the head (§Plan comment).
   every cell it covers, lists the repository's environments once,
   and fails the run naming every binding the repository does not have, plus
   both ways to fix it: create that environment, or correct the environment's
-  entry in `.github/shipmate-config.yml`. It then fails the run naming every
+  entry in `.github/shipmate-config.yml`; either way the bound environment needs a
+  custom branch policy. It then fails the run naming every
   binding whose `deployment_branch_policy` is null: a workflow on any branch can
   bind such an environment and reach its secrets and OIDC role. It then fails
   the run naming every binding whose policy is not a custom policy

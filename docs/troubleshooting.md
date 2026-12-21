@@ -760,6 +760,9 @@ are the only controls.
 
 Two fixes, and the error names both because either can be the right one:
 
+Either way, the bound environment needs a custom deployment branch policy, or
+the next pre-flight refuses it; `scripts/onboard` creates the environments with one.
+
 - **Create each environment named.** The apply path binds `<env>-apply` for a
   split env and the bare `<env>` for one whose `environments.<env>` entry holds
   `split: false`. Existence is matched case-exactly against the stack's env
@@ -887,7 +890,7 @@ merge it through a bypass actor.
 | `environments.<env>.apply_mode is auto, which requires review: false on the same entry` | an `auto` apply starts after an autoplan, so it has no approving review to wait for. Add `review: false` to the entry, or choose `targeted` or `bare` |
 | `identities.<name> sets no aws.region, and the credentials step requires one` | every identity names the region its roles authenticate in. Add `region:` under the identity's `aws` |
 | `identities.<name>.aws.region is empty` | `region:` with nothing after it, or `region: #eu-west-1`, which YAML reads as a comment. Write the region |
-| `identities.<name>.aws.region must be a string, got …` | the region is one value for every environment naming the identity, never a map keyed by workload. Write one region, or a `{vars: NAME}` reference |
+| `identities.<name>.aws.region must be a string, got …` | the region is one value for the whole identity, never a map keyed by workload. Write one region, or a `{vars: NAME}` reference |
 | `identities.<name>.aws.region holds a brace; a region takes no placeholder.` | `{workload}` fills roles only. Write the region as it is |
 | `layout: tf_vars derives no variable, so the entry of each environment the run checks must set the variables that tell it apart in vars, and <env> has …` | a stack is tagged into `<env>` and its entry is missing or holds no non-empty `vars`. Merge an entry with `vars` naming what the backend key reads, such as `vars: {TF_VAR_env: <env>}`, on its own pull request first; the plan reads the default branch's table |
 | `layout: tf_vars runs one stack directory once per environment, and environments <a> and <b> set the same vars` | a copied entry: a stack tagged with both would run twice on identical variables and share one state key. Make each environment's `vars` tell it apart. The check compares the table only: two entries differing in a variable the backend key ignores pass, and still share a state key |

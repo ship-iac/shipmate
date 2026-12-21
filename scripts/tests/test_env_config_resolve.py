@@ -284,7 +284,7 @@ def test_workspace_derives_the_workspace_name():
 
 def test_folder_derives_nothing():
     """Mutation: fall through to the workspace derivation -- folders inject nothing at plan
-    and apply alike, and injecting here would change the fingerprint on one side."""
+    and apply alike."""
     assert _layout("folder") == {
         "role_arn": "",
         "cred_region": "",
