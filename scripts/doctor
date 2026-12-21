@@ -527,22 +527,26 @@ def _env_noun(role):
     return "plan environment" if role == "plan" else "environment"
 
 
+#: The timing clause every apply-path environment finding ends its refusal with.
+_EARLIER_LEVELS = "earlier env-levels of the same apply may already have applied"
+
+
 def _missing(name, env, role):
     """One absent environment of the selected naming, said per role: a plan job runs in
-    the environment GitHub auto-creates empty, and `verify-environments` refuses an
-    apply binding it before any wave. A shared environment is one name on both paths: its
-    plan job creates it empty, with no branch policy, so `verify-environments` refuses its
-    apply until it exists with a custom one."""
+    the environment GitHub auto-creates empty, and `verify-environments` refuses an apply
+    or unlock binding it before any cell binds it. A shared environment is one name on both
+    paths: its plan job creates it empty, with no branch policy, so `verify-environments`
+    refuses its apply or unlock until it exists with a custom one."""
     plan = (
         f"the plan jobs for stacks tagged `env:{env}` run in an environment GitHub "
         "auto-creates empty, with no secrets and none of its protection rules"
     )
     effect = {
         "plan": plan,
-        "apply": f"an apply of stacks tagged `env:{env}` is refused before any wave until "
-        "it exists",
-        "shared": f"{plan}, and their apply is refused until it exists with a custom "
-        "deployment branch policy",
+        "apply": f"an apply or unlock of stacks tagged `env:{env}` is refused before any cell "
+        f"binds it until it exists; {_EARLIER_LEVELS}",
+        "shared": f"{plan}, and an apply or unlock of them is refused before any cell binds it "
+        f"until it exists with a custom deployment branch policy; {_EARLIER_LEVELS}",
     }[role]
     return f"GitHub Environment `{name}` does not exist: {effect}. Create it."
 
@@ -729,10 +733,10 @@ def _env_protection_warnings(ctx):
                     (
                         f"GitHub Environment `{name}` has no deployment branch policy, so a "
                         "workflow on any branch can bind it and reach its secrets and OIDC "
-                        "role, and every apply to it is refused before its first wave. Run "
-                        "`scripts/onboard` (docs/getting-started.md), which scopes each apply "
-                        "environment to the default branch, or set the policy in the "
-                        "environment's settings."
+                        "role, and an apply or unlock that binds it is refused before any cell "
+                        f"binds it; {_EARLIER_LEVELS}. Run `scripts/onboard` "
+                        "(docs/getting-started.md), which scopes each apply environment to the "
+                        "default branch, or set the policy in the environment's settings."
                     ),
                 )
             )
@@ -742,13 +746,12 @@ def _env_protection_warnings(ctx):
                     WARNING,
                     (
                         f"GitHub Environment `{name}`'s deployment branch policy is not a "
-                        "custom policy, so an apply or unlock that binds it is refused at its "
-                        "pre-flight, after any earlier stage has applied: on a repository that "
-                        "protects its default branch with a ruleset only, a protected-branches "
-                        "policy admits a branch no rule covers. Run `scripts/onboard` "
-                        "(docs/getting-started.md), which replaces it with a custom policy "
-                        "naming the default branch, or switch it to selected branches in the "
-                        "environment's settings."
+                        "custom policy, so an apply or unlock that binds it is refused before any "
+                        f"cell binds it; {_EARLIER_LEVELS}. On a repository that protects its "
+                        "default branch with a ruleset only, a protected-branches policy admits "
+                        "a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), "
+                        "which replaces it with a custom policy naming the default branch, or "
+                        "switch it to selected branches in the environment's settings."
                     ),
                 )
             )

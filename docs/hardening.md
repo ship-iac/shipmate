@@ -49,8 +49,9 @@ Beyond those dispatches, two things a branch-pushed workflow *can* still do,
 absent the rest of this checklist:
 
 - declare `environment: <env>-apply` itself and claim that environment's cloud
-  credentials directly, if that environment carries no custom deployment branch
-  policy naming the default branch (row 17 closes this);
+  credentials directly, whenever that environment's deployment branch policy
+  admits a branch other than the default branch (row 17 restricts it to the
+  default branch alone);
 - run arbitrary code inside whatever a *plan* environment holds, since a plan
   job executes branch content by design regardless of anything below (§7–9,
   "What none of this fixes").

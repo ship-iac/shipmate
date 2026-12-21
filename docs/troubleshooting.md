@@ -81,7 +81,7 @@ combining fourteen live probes.
   shipmate runs plan cells there. An apply or shared environment with no deployment branch
   policy warns, because every apply and unlock binding it refuses. So does one
   whose policy is not a custom policy:
-  ``GitHub Environment `<name>`'s deployment branch policy is not a custom policy, so an apply or unlock that binds it is refused at its pre-flight, after any earlier stage has applied: on a repository that protects its default branch with a ruleset only, a protected-branches policy admits a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), which replaces it with a custom policy naming the default branch, or switch it to selected branches in the environment's settings.``
+  ``GitHub Environment `<name>`'s deployment branch policy is not a custom policy, so an apply or unlock that binds it is refused before any cell binds it; earlier env-levels of the same apply may already have applied. On a repository that protects its default branch with a ruleset only, a protected-branches policy admits a branch no rule covers. Run `scripts/onboard` (docs/getting-started.md), which replaces it with a custom policy naming the default branch, or switch it to selected branches in the environment's settings.``
   Run `scripts/onboard`: it reports `update <name>` and replaces the policy
   with a custom one naming the default branch.
 - **The secrets a plan environment holds, names only.** The API never returns a

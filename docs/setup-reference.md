@@ -300,15 +300,15 @@ Settings → Environments → `<name>` (or the API):
   branch.** Closes the direct-branch-secret path
   ([`hardening.md`](hardening.md) #17). This is the baseline: an apply or
   unlock that would bind an environment with no branch policy, or with one that
-  is not a custom policy, is refused at the pre-flight of the stage or unlock
-  that binds it; a bare apply's earlier env-levels may already have applied.
-  Use a custom policy
+  is not a custom policy, is refused before any cell binds it; earlier
+  env-levels of the same apply may already have applied. Use a custom policy
   (selected branches) naming the default branch; one that also names other
-  branches passes, and `scripts/onboard` keeps entries it did not write. It is not a reviewer gate: the secrets are released without a
-  human seeing the deployment. A shared env has no `<env>-apply`; the policy
-  goes on its bare `<env>`, where it is the one control of this set that still
-  applies. shipmate runs plan cells at the default branch, so a custom policy
-  naming the default branch admits them. A protected-branches policy refuses
+  branches passes, and `scripts/onboard` keeps entries it did not write. It is
+  not a reviewer gate: the secrets are released without a human seeing the
+  deployment. A shared env has no `<env>-apply`; the policy goes on its bare
+  `<env>`, where it is the one control of this set that still applies.
+  shipmate runs plan cells at the default branch, so a custom policy naming the
+  default branch admits them. A protected-branches policy refuses
   them when the default branch has no branch protection rules while another
   branch has, and with no branch protection rules in the repository the policy
   admits every branch and restricts nothing. On a repository that protects its
