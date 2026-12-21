@@ -1,8 +1,8 @@
 """`scripts/env-inject`'s check that `terramate.config.run.env` leaves the table's values alone.
 
 The stubbed cases hand `check_run_env` a `run` that returns a hand-written `terramate run` result,
-so each refusal is compared whole. One case runs the real `terramate` against a two-stack repo;
-it skips where `terramate` is not on `PATH`, which is CI's shape.
+so each refusal is compared whole. Two cases run the real `terramate` against a small repo;
+they skip where `terramate` is not on `PATH`, which is CI's shape.
 """
 
 import json
@@ -97,7 +97,7 @@ def test_an_absent_name_refuses_saying_unset(report):
 
 
 def test_a_vars_only_name_is_checked():
-    """The environment's own `vars` are in the checked set, not only the layout's derived names.
+    """The checked set is every name the table row holds, the environment's own `vars` included.
 
     Mutation: loop over `("TF_VAR_env", "TF_VAR_region", "TF_WORKSPACE")` instead of the table.
     """
@@ -178,9 +178,11 @@ def test_an_empty_stack_refuses():
 
 
 def test_the_child_runs_the_engine_command_under_the_cells_environment():
-    """Mutations: drop `--no-recursive`; drop `--quiet`; drop `**pairs` from the child environment.
+    """Mutations: drop `--no-recursive`; drop `--quiet`; drop `**pairs` from the child environment;
+    drop `-I`.
 
     `sys.executable` is absolute, so a `run.env` rewriting `PATH` cannot swap the interpreter.
+    `-I` keeps the stack directory off the child's `sys.path`.
     """
     run = _reporting(TABLE)
     env_inject.check_run_env(TABLE, PAIRS, ENVIRON, run=run)
@@ -196,6 +198,7 @@ def test_the_child_runs_the_engine_command_under_the_cells_environment():
                 "stacks/app",
                 "--",
                 sys.executable,
+                "-I",
                 "-c",
                 REPORT,
                 "TF_VAR_env",
@@ -292,27 +295,56 @@ def _git_env(tmp_path):
     )
 
 
-@pytest.mark.skipif(shutil.which("terramate") is None, reason="terramate not installed")
-def test_real_terramate_refuses_only_the_stack_its_run_env_rewrites(tmp_path, monkeypatch):
-    """A stack-conditional `run.env`: stack `a` passes the ambient value through, `b` rewrites it.
-
-    Mutation: `continue` for every name in the refusal loop, which lets `b` pass.
-    """
+def _repo(tmp_path, monkeypatch, files):
+    """A committed git repository holding `files` (`{path: text}`), made the cwd; its git env."""
     repo = tmp_path / "repo"
-    for path, text in {
-        "terramate.tm.hcl": _ROOT_TM,
-        "a/stack.tm.hcl": 'stack {\n  name = "a"\n}\n',
-        "b/stack.tm.hcl": 'stack {\n  name = "b"\n}\n',
-    }.items():
+    for path, text in files.items():
         (repo / path).parent.mkdir(parents=True, exist_ok=True)
         (repo / path).write_bytes(text.encode())
     env = _git_env(tmp_path)
     for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "init"]):
         subprocess.run(["git", *args], cwd=repo, env=env, check=True)
     monkeypatch.chdir(repo)
+    return env
+
+
+@pytest.mark.skipif(shutil.which("terramate") is None, reason="terramate not installed")
+def test_real_terramate_refuses_only_the_stack_its_run_env_rewrites(tmp_path, monkeypatch):
+    """A stack-conditional `run.env`: stack `a` passes the ambient value through, `b` rewrites it.
+
+    Mutation: `continue` for every name in the refusal loop, which lets `b` pass.
+    """
+    env = _repo(
+        tmp_path,
+        monkeypatch,
+        {
+            "terramate.tm.hcl": _ROOT_TM,
+            "a/stack.tm.hcl": 'stack {\n  name = "a"\n}\n',
+            "b/stack.tm.hcl": 'stack {\n  name = "b"\n}\n',
+        },
+    )
     table = {"TF_VAR_env": "dev-eu"}
 
     env_inject.check_run_env(table, table, {**env, "STACK": "a"})
     with pytest.raises(SystemExit) as excinfo:
         env_inject.check_run_env(table, table, {**env, "STACK": "b"})
     assert str(excinfo.value) == OVERRIDE.replace("stacks/app", "b")
+
+
+@pytest.mark.skipif(shutil.which("terramate") is None, reason="terramate not installed")
+def test_real_terramate_a_stacks_json_py_does_not_shadow_the_childs_stdlib(tmp_path, monkeypatch):
+    """The child runs in the stack directory, which `python -c` puts first on `sys.path`.
+
+    Mutation: drop `-I` from the child's command, which imports the stack's `json.py`.
+    """
+    env = _repo(
+        tmp_path,
+        monkeypatch,
+        {
+            "terramate.tm.hcl": "terramate {\n}\n",
+            "a/stack.tm.hcl": 'stack {\n  name = "a"\n}\n',
+            "a/json.py": 'raise SystemExit("the stack\'s json.py ran")\n',
+        },
+    )
+    table = {"TF_VAR_env": "dev-eu"}
+    env_inject.check_run_env(table, table, {**env, "STACK": "a"})

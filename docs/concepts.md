@@ -82,7 +82,7 @@ is not a draft, or a `shipmate plan` comment, plans the changed stacks, one cell
 stack × environment, and each cell is its own `shipmate / plan / <env> / <stack>`
 check. The shape is the same across repo layouts and across repositories.
 What differs per layout is which identity variables a cell's job environment
-carries (`TF_VAR_env` and `TF_VAR_region`, `TF_WORKSPACE`, or nothing) and
+carries (the environment's `vars`, plus `TF_WORKSPACE` under `workspace`) and
 whether a role is named for that environment at all. Both come from the
 repository's environment table on the default branch.
 

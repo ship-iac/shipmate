@@ -796,7 +796,9 @@ def _table_item(ctx):
         )
     # A declared, untagged predecessor is the provisioned-ahead order named above; only a
     # name that is neither an entry nor tagged orders nothing while reading as ordering.
-    stale = ec.stale_needs(ctx["table"], set(ctx["tagged"]) | set(ctx["table"]["environments"]))
+    stale = ec.stale_needs(
+        ctx["table"], set(ctx["tagged"]) | set(ctx["table"].get("environments", {}))
+    )
     if stale:
         lines += textwrap.wrap(
             f"`needs` names {', '.join(stale)}, which no entry declares and no stack tags, so "

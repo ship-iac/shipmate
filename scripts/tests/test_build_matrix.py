@@ -20,8 +20,8 @@ from _shipmate import run_annotated
 
 bm = load_script("build-matrix")
 
-#: What a detect reads when a test names no table. `layout` is required, and `folder`
-#: derives no identity variables, so a row carries only the stamp and the tier.
+#: What a detect reads when a test names no table. `layout` is required, and with no entry
+#: `folder` resolves no `tf_vars`, so a row carries only the stamp and the tier.
 _MINIMAL_TABLE = {"layout": "folder"}
 
 
@@ -1739,8 +1739,8 @@ def test_the_plan_workflow_path_is_the_one_consumer_file():
 _TWO_ENV_TABLE = {
     "layout": "folder",
     "environments": {
-        "dev-eu": {"region": "eu-west-1"},
-        "dev-us": {"region": "us-east-1"},
+        "dev-eu": {},
+        "dev-us": {},
     },
 }
 _UNUSED_DEV_US = (
@@ -1804,10 +1804,12 @@ _WORKLOAD_TREE = {
 }
 _LISTING_TABLE = {
     "layout": "folder",
-    "identities": {"dev": {"aws": {"apply": "arn:aws:iam::111111111111:role/apply"}}},
+    "identities": {
+        "dev": {"aws": {"region": "eu-west-1", "apply": "arn:aws:iam::111111111111:role/apply"}}
+    },
     "environments": {
-        "dev-eu": {"region": "eu-west-1", "identity": "dev", "workloads": ["app", "net"]},
-        "dev-us": {"region": "us-east-1"},
+        "dev-eu": {"identity": "dev", "workloads": ["app", "net"]},
+        "dev-us": {},
     },
 }
 
@@ -1843,8 +1845,8 @@ def test_a_plan_passes_no_workload_map(monkeypatch, tmp_path):
 def test_a_supplied_table_is_validated_exactly_as_a_read_one_is(monkeypatch):
     """`table=` exists to spare a second read, not to skip the checks. `validate_structure`
     alone does not supply `_check_dry_coverage`, so a supplied `layout: tf_vars`
-    table with no entry for a cell's environment would derive neither identity variable and
-    the cell would plan undistinguished from every other environment's.
+    table with no entry for a cell's environment would set no variable and the cell would
+    plan undistinguished from every other environment's.
 
     Mutation: on the supplied-table branch return `ec.validate_structure(table)` instead of
     routing through `ec.validate`.
@@ -1853,7 +1855,12 @@ def test_a_supplied_table_is_validated_exactly_as_a_read_one_is(monkeypatch):
     cells = [{"stack": "stacks/app", "environment": "dev-eu", "workload": ""}]
     with pytest.raises(SystemExit) as exc:
         bm.env_config(cells, table={"layout": "tf_vars", "environments": {}})
-    assert "dev-eu" in str(exc.value) and "no entry in it" in str(exc.value)
+    assert str(exc.value) == (
+        "::error::layout: tf_vars derives no variable, so the entry of each environment the "
+        "run checks must set the variables that tell it apart in vars, "
+        "and dev-eu has no entry in the environment "
+        "table. Add them, for example vars: {TF_VAR_env: dev-eu}."
+    )
 
 
 _MISSING = object()
@@ -2028,10 +2035,14 @@ def test_an_exit_that_is_not_a_refusal_writes_no_refusal(monkeypatch, tmp_path, 
 #: `dev-eu` lists `core` and `net`; `prod` names no identity, so a tag there is inert.
 _LISTED = {
     "layout": "folder",
-    "identities": {"dev": {"aws": {"account": "111111111111", "apply": "deploy-{workload}"}}},
+    "identities": {
+        "dev": {
+            "aws": {"region": "eu-west-1", "account": "111111111111", "apply": "deploy-{workload}"}
+        }
+    },
     "environments": {
-        "dev-eu": {"region": "eu-west-1", "identity": "dev", "workloads": ["net", "core"]},
-        "prod": {"region": "eu-west-1"},
+        "dev-eu": {"identity": "dev", "workloads": ["net", "core"]},
+        "prod": {},
     },
 }
 
@@ -2065,10 +2076,14 @@ _PLAN_ENV = {
 #: Both environments name an identity and list only `core`, so every other tag is outside.
 _CORE_ONLY = {
     "layout": "folder",
-    "identities": {"dev": {"aws": {"account": "111111111111", "apply": "deploy-{workload}"}}},
+    "identities": {
+        "dev": {
+            "aws": {"region": "eu-west-1", "account": "111111111111", "apply": "deploy-{workload}"}
+        }
+    },
     "environments": {
-        "dev": {"region": "eu-west-1", "identity": "dev", "workloads": ["core"]},
-        "prod": {"region": "eu-west-1", "identity": "dev", "workloads": ["core"]},
+        "dev": {"identity": "dev", "workloads": ["core"]},
+        "prod": {"identity": "dev", "workloads": ["core"]},
     },
 }
 _TWO_TAG_A = (
@@ -2151,7 +2166,7 @@ def test_a_cell_the_table_no_longer_lists_stamps_with_no_role():
             "environment": "dev-eu",
             "workload": "db",
             "role_arn": "",
-            "cred_region": "eu-west-1",
+            "cred_region": "",
             "tf_vars": {},
             "config_path": "apply",
             "env_binding": "dev-eu-apply",
@@ -2532,12 +2547,17 @@ def test_a_filtered_sweep_still_checks_every_environment_against_a_tf_vars_table
             monkeypatch,
             tmp_path,
             {**_DRIFT_ENV, "SHIPMATE_TAGS": "env/dev-eu"},
-            table={"layout": "tf_vars", "environments": {"dev-eu": {"region": "eu-west-1"}}},
+            table={
+                "layout": "tf_vars",
+                "environments": {"dev-eu": {"vars": {"TF_VAR_env": "dev-eu"}}},
+            },
             stacks=_MULTI_ENV_TREE,
         )
     assert str(exc.value) == (
-        "::error::layout: tf_vars derives TF_VAR_env and TF_VAR_region from the "
-        "environment table, and dev-us has no entry in it."
+        "::error::layout: tf_vars derives no variable, so the entry of each environment the "
+        "run checks must set the variables that tell it apart in vars, "
+        "and dev-us has no entry in the environment "
+        "table. Add them, for example vars: {TF_VAR_env: dev-us}."
     )
 
 
@@ -2660,12 +2680,17 @@ def test_an_env_tag_naming_no_table_entry_still_refuses_under_tf_vars(monkeypatc
             monkeypatch,
             tmp_path,
             _DRIFT_ENV,
-            table={"layout": "tf_vars", "environments": {"dev-eu": {"region": "eu-west-1"}}},
+            table={
+                "layout": "tf_vars",
+                "environments": {"dev-eu": {"vars": {"TF_VAR_env": "dev-eu"}}},
+            },
             stacks={"stacks/app": ["env/dev-eu"], "stacks/typo": ["env/nope"]},
         )
     assert str(exc.value) == (
-        "::error::layout: tf_vars derives TF_VAR_env and TF_VAR_region from the "
-        "environment table, and nope has no entry in it."
+        "::error::layout: tf_vars derives no variable, so the entry of each environment the "
+        "run checks must set the variables that tell it apart in vars, "
+        "and nope has no entry in the environment "
+        "table. Add them, for example vars: {TF_VAR_env: nope}."
     )
 
 

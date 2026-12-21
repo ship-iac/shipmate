@@ -30,8 +30,8 @@ _ROLE = "arn:aws:iam::1:role/net"
 #: `dev-eu` admits only `net`, so a `workload/app` cell is outside its list.
 _GAP = {
     "layout": "folder",
-    "identities": {"dev": {"aws": {"apply": _ROLE}}},
-    "environments": {"dev-eu": {"region": "eu-west-1", "identity": "dev", "workloads": ["net"]}},
+    "identities": {"dev": {"aws": {"region": "eu-west-1", "apply": _ROLE}}},
+    "environments": {"dev-eu": {"identity": "dev", "workloads": ["net"]}},
 }
 
 _GAP_ERROR = (
@@ -197,13 +197,14 @@ def test_the_bare_apply_refuses_over_the_runnable_cells_only(monkeypatch, tmp_pa
                 "identities": {
                     "dev": {
                         "aws": {
+                            "region": "eu-west-1",
                             "plan": "arn:aws:iam::1:role/plan",
                             "apply": "arn:aws:iam::1:role/apply",
                         }
                     }
                 },
                 "environments": {
-                    "dev-eu": {"region": "eu-west-1", "identity": "dev"},
+                    "dev-eu": {"identity": "dev"},
                     "prod-eu": {"apply_mode": "targeted"},
                 },
             },

@@ -48,12 +48,14 @@ _PLAN_ROLE = "arn:aws:iam::1:role/plan"
 _APPLY_ROLE = "arn:aws:iam::1:role/apply"
 
 #: A table whose two paths hold distinct roles, so a detect resolving the wrong path is a
-#: different value rather than the same one. `layout: folder` derives no `tf_vars`, so an
-#: empty `tf_vars` on a stamped row is legitimate and is not evidence of a missing stamp.
+#: different value rather than the same one. An entry with no `vars` resolves no `tf_vars`, so
+#: an empty `tf_vars` on a stamped row is legitimate and is not evidence of a missing stamp.
 _TABLE = {
     "layout": "folder",
-    "identities": {"dev": {"aws": {"plan": _PLAN_ROLE, "apply": _APPLY_ROLE}}},
-    "environments": {"dev-eu": {"region": "eu-west-1", "identity": "dev"}},
+    "identities": {
+        "dev": {"aws": {"region": "eu-west-1", "plan": _PLAN_ROLE, "apply": _APPLY_ROLE}}
+    },
+    "environments": {"dev-eu": {"identity": "dev"}},
 }
 
 
@@ -191,8 +193,8 @@ def test_a_shared_environment_resolves_the_apply_tier_on_the_plan_path(monkeypat
     """
     shared = {
         "layout": "folder",
-        "identities": {"dev": {"aws": {"apply": _APPLY_ROLE}}},
-        "environments": {"dev-eu": {"region": "eu-west-1", "split": False, "identity": "dev"}},
+        "identities": {"dev": {"aws": {"region": "eu-west-1", "apply": _APPLY_ROLE}}},
+        "environments": {"dev-eu": {"split": False, "identity": "dev"}},
     }
     outputs, _ = tbm._run_main(monkeypatch, tmp_path, _PLAN_ENV, head_sha="cafe1234", table=shared)
     assert json.loads(outputs["matrix"])["include"] == [

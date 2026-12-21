@@ -2,7 +2,8 @@
 
 Reddens on: accepting a key `$GITHUB_ENV` cannot hold, dropping `TF_WORKSPACE`, the
 `AWS_` prefix, the `TF_CLI_ARGS_` prefix or the per-cell table comparison from the
-reserved set, refusing a table-derived name on a cell whose table does not derive it,
+reserved set, refusing a table name on a cell whose table does not hold it, skipping
+an enumerated `TF_VAR_region` on a cell whose `vars` do not name it,
 refusing an absent envelope, accepting `null` in an envelope, refusing `null` or `''`
 from the enumeration, exporting a name two channels supply, lowercasing an envelope key,
 not lowercasing an enumerated `TF_VAR_*` suffix, refusing an enumerated reserved name
@@ -43,7 +44,7 @@ RESERVED = (
     "identity variables, its credentials, and OpenTofu's execution controls."
 )
 
-#: The identity a `tf_vars` cell derives; a `folder` cell derives none.
+#: A `tf_vars` cell whose `vars` set both names; a `folder` cell with no `vars` holds none.
 DRY_TABLE = {"TF_VAR_env": "dev-eu", "TF_VAR_region": "eu-west-1"}
 
 #: The static half of the reserved set, hand-written. The behavioural guards below cover
@@ -104,8 +105,8 @@ def test_tf_workspace_from_an_envelope_is_refused():
     )
 
 
-def test_a_folder_cell_accepts_a_name_its_table_does_not_derive():
-    """The protected identity set is per-cell: a `folder` layout derives nothing, so
+def test_a_folder_cell_accepts_a_name_its_table_does_not_hold():
+    """The protected identity set is per-cell: a cell with no `vars` holds nothing, so
     `TF_VAR_env` is an ordinary consumer variable there when the environment's `vars`
     does not name it.
 
@@ -114,6 +115,19 @@ def test_a_folder_cell_accepts_a_name_its_table_does_not_derive():
     """
     assert env_inject.envelope_exports('{"TF_VAR_env": "mine"}', VARS, {}) == {"TF_VAR_env": "mine"}
     assert _refusal('{"TF_VAR_env": "mine"}') == RESERVED.format(source=VARS, name="TF_VAR_env")
+
+
+def test_an_enumerated_tf_var_region_reaches_a_cell_whose_vars_do_not_name_it():
+    """`TF_VAR_region` is reserved on a cell only when its `vars` name it.
+
+    Mutation: `or name in table` -> `or name in table or name == "TF_VAR_region"`, which
+    skips it on the cell whose `vars` hold only `TF_VAR_env`.
+    """
+    enumerated = {"TF_VAR_REGION": "us-east-1"}
+    assert env_inject.filter_enumeration(enumerated, {"TF_VAR_env": "dev-eu"}) == {
+        "TF_VAR_region": "us-east-1"
+    }
+    assert env_inject.filter_enumeration(enumerated, DRY_TABLE) == {}
 
 
 def test_aws_names_from_an_envelope_are_refused():
@@ -273,10 +287,10 @@ def test_no_envelope_refusal_carries_a_byte_of_the_value(raw, message):
     assert "s3cr3t" not in refusal
 
 
-def test_a_table_derived_pair_is_never_filtered():
+def test_a_table_pair_is_never_filtered():
     """The table is the engine's own identity, so the reserved set -- which exists to keep a
     consumer from writing those very names -- must not be applied to it. A `workspace` cell
-    derives `TF_WORKSPACE`, which is reserved.
+    holds `TF_WORKSPACE`, which is reserved.
 
     Mutation: pass the table through `filter_enumeration` in `compose`, which drops the cell's
     own workspace and runs it against the default one.

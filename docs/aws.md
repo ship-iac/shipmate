@@ -37,8 +37,10 @@ generate_hcl "_backend.tf" {
 ```
 
 The `key` is what makes this one state file per stack × environment: it embeds
-`var.env`, `var.region` and the stack's absolute Terramate path, all from the
-same values the fan-out already carries. `profile` is for running by hand. In CI
+`var.env`, `var.region` and the stack's absolute Terramate path; each
+environment's `vars` in the table sets `TF_VAR_env` and `TF_VAR_region`, since
+`layout: tf_vars` derives no variable. The backend names its own `region`
+rather than reading the credentials region from `AWS_REGION`. `profile` is for running by hand. In CI
 `var.use_profile` defaults to `false` and the SDK reads the ambient OIDC session.
 
 The other `generate_hcl "_backend.tf"` block is guarded on
@@ -127,7 +129,7 @@ repository renamed or recreated under an old name cannot inherit the trust.
 
 A cell resolves its role from the environment table — `.github/shipmate-config.yml` —
 and from nothing else. An `identities.<name>` entry names the roles once, and
-each environment's entry names an identity and carries its region. The engine
+each environment's entry names an identity and sets its variables in `vars`. The engine
 reads the file from the repository's default branch, so a pull request cannot
 choose which role its own plan assumes.
 [`../CONTRACT.md`](../CONTRACT.md) §Environment table is the schema of record;
@@ -140,6 +142,7 @@ layout: tf_vars
 identities:
   dev:
     aws:
+      region: eu-west-1
       plan: arn:aws:iam::9817:role/shipmate-plan
       apply:
         app: arn:aws:iam::9817:role/shipmate-apply
@@ -147,7 +150,7 @@ identities:
 
 environments:
   dev-eu:
-    region: eu-west-1
+    vars: {TF_VAR_env: dev-eu, TF_VAR_region: eu-west-1}
     identity: dev
     workloads: [app, net-edge]
 ```
@@ -160,8 +163,13 @@ Beyond the schema:
 - **A role is a role name or a full ARN.** A name needs `aws.account` and becomes
   `arn:aws:iam::<account>:role/<name>`; an ARN, as above, is used as written and
   must have no account beside it.
-- **The credentials step authenticates against the environment's `region`.** An
-  environment naming an identity without a region is refused.
+- **The credentials step authenticates against the identity's `aws.region`.**
+  An identity without one is refused. The step exports it as `AWS_REGION` and
+  `AWS_DEFAULT_REGION`, so every environment naming the identity runs with that
+  one region: set the region explicitly on every provider and backend, and give
+  environments that authenticate in different regions different identities. A
+  change to `aws.region` between plan and apply is outside the apply-match
+  fingerprint and reaches the apply with no re-plan.
 - **`aws.apply` above varies by workload**, so `dev-eu` must list the workloads
   it admits. A stack tagged `workload/app` assumes the first role on the apply
   path, one tagged `workload/net-edge` the second, and both assume the one plan
@@ -197,12 +205,13 @@ Beyond the schema:
   identities:
     management:
       aws:
+        region: eu-west-1
         plan: arn:aws:iam::4402:role/shipmate-plan
         apply: arn:aws:iam::4402:role/shipmate-apply
 
   environments:
     mgmt:
-      region: eu-west-1
+      vars: {TF_VAR_env: mgmt, TF_VAR_region: eu-west-1}
       identity: management
   ```
 

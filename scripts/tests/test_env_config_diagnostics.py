@@ -38,8 +38,8 @@ UNUSED_TWO = (
 TABLE: dict[str, Any] = {
     "layout": "folder",
     "environments": {
-        "dev-eu": {"region": "eu-west-1"},
-        "dev-us": {"region": "us-east-1"},
+        "dev-eu": {},
+        "dev-us": {},
     },
 }
 
@@ -132,19 +132,21 @@ def test_a_tagged_environment_missing_from_the_table_refuses_without_a_scan(caps
 
     Mutation: gate `_check_dry_coverage` on `tagged is not None`. Every path without a
     whole-tree scan then stops refusing."""
-    table = {"layout": "tf_vars", "environments": {"dev-eu": {"region": "eu-west-1"}}}
+    table = {"layout": "tf_vars", "environments": {"dev-eu": {"vars": {"TF_VAR_env": "dev-eu"}}}}
     with pytest.raises(SystemExit) as excinfo:
         _validate(table, matrix_envs=("dev-eu", "prod-us"), tagged=None)
     assert str(excinfo.value) == (
-        "::error::layout: tf_vars derives TF_VAR_env and TF_VAR_region from the "
-        "environment table, and prod-us has no entry in it."
+        "::error::layout: tf_vars derives no variable, so the entry of each environment the "
+        "run checks must set the variables that tell it apart in vars, "
+        "and prod-us has no entry in the "
+        "environment table. Add them, for example vars: {TF_VAR_env: prod-us}."
     )
 
 
 def test_the_refusal_precedes_the_unused_warning(capsys):
     """A table that is both incomplete and over-complete refuses; it does not warn and
     continue. Mutation: run the diagnostic before the coverage check."""
-    table = {"layout": "tf_vars", "environments": {"dev-us": {"region": "us-east-1"}}}
+    table = {"layout": "tf_vars", "environments": {"dev-us": {"vars": {"TF_VAR_env": "dev-us"}}}}
     with pytest.raises(SystemExit):
         _validate(table, matrix_envs=("dev-eu",), tagged=_scan("dev-eu"))
     assert capsys.readouterr().out == ""
@@ -205,10 +207,10 @@ def test_a_reference_key_warns_only_under_a_whole_tree_scan(capsys):
 #: One identity, one entry listing `core` and `net`. Hand-written, whole.
 _LISTING = {
     "layout": "folder",
-    "identities": {"dev": {"aws": {"apply": "arn:aws:iam::111111111111:role/apply"}}},
-    "environments": {
-        "dev-eu": {"region": "eu-west-1", "identity": "dev", "workloads": ["core", "net"]}
+    "identities": {
+        "dev": {"aws": {"region": "eu-west-1", "apply": "arn:aws:iam::111111111111:role/apply"}}
     },
+    "environments": {"dev-eu": {"identity": "dev", "workloads": ["core", "net"]}},
 }
 UNTAGGED_NET = (
     "::warning::environments.dev-eu.workloads lists net, which no stack in dev-eu tags. "

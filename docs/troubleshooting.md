@@ -544,13 +544,13 @@ request's current head records, refusing the command when that head names none.
 These fail-safes are defence in depth behind that control, not the only thing
 behind it.
 
-**If the mismatch names only variables the table derives — `TF_VAR_env` and
-`TF_VAR_region` under the `tf_vars` layout, `TF_WORKSPACE` under `workspace` — look at the
+**If the mismatch names only variables the table holds — names in the environment's
+`vars`, and `TF_WORKSPACE` under `workspace` — look at the
 environment table rather than the plan.** These come from `matrix.environment`
 and the table on the default branch, and both sides resolve them from that one
 table, so they hash identically whatever environment the job bound. What moves
 the whole set is the table changing between the plan and the apply — an
-environment's `vars`, its `region`, or the `layout` itself, edited on the
+environment's `vars`, a variable a `vars` value references, or the `layout` itself, edited on the
 default branch in between. A re-plan is the fix, as above.
 
 **If it names a variable you set yourself, look at the consumer channels.** What
@@ -885,7 +885,12 @@ merge it through a bypass actor.
 | `environments.<env>.apply_mode must be targeted, bare or auto, got …` | `apply_mode` holds `targeted`, `bare` or `auto`. Any other value, `true` and `Targeted` included, would otherwise resolve as `bare` and put the environment on a bare `shipmate apply` |
 | `environments.<env>.apply_mode holds a variable reference, and it accepts none` | `apply_mode` is written into the file, so which environments a bare `shipmate apply` skips stays a merged commit. Write `targeted`, `bare` or `auto` |
 | `environments.<env>.apply_mode is auto, which requires review: false on the same entry` | an `auto` apply starts after an autoplan, so it has no approving review to wait for. Add `review: false` to the entry, or choose `targeted` or `bare` |
-| `environment <env>: region is empty` | `region:` with nothing after it, or `region: #eu-west-1`, which YAML reads as a comment. Write the region, or remove the key |
+| `identities.<name> sets no aws.region, and the credentials step requires one` | every identity names the region its roles authenticate in. Add `region:` under the identity's `aws` |
+| `identities.<name>.aws.region is empty` | `region:` with nothing after it, or `region: #eu-west-1`, which YAML reads as a comment. Write the region |
+| `identities.<name>.aws.region must be a string, got …` | the region is one value for every environment naming the identity, never a map keyed by workload. Write one region, or a `{vars: NAME}` reference |
+| `identities.<name>.aws.region holds a brace; a region takes no placeholder.` | `{workload}` fills roles only. Write the region as it is |
+| `layout: tf_vars derives no variable, so the entry of each environment the run checks must set the variables that tell it apart in vars, and <env> has …` | a stack is tagged into `<env>` and its entry is missing or holds no non-empty `vars`. Merge an entry with `vars` naming what the backend key reads, such as `vars: {TF_VAR_env: <env>}`, on its own pull request first; the plan reads the default branch's table |
+| `layout: tf_vars runs one stack directory once per environment, and environments <a> and <b> set the same vars` | a copied entry: a stack tagged with both would run twice on identical variables and share one state key. Make each environment's `vars` tell it apart. The check compares the table only: two entries differing in a variable the backend key ignores pass, and still share a state key |
 | `layout references GitHub variable <NAME>, whose value is not one of …` | the variable holds something other than `tf_vars`, `workspace` or `folder`. Fix the variable; the refusal names it rather than quoting its value |
 | `environment <env>: identity names no entry under identities` | the entry names an identity the file does not declare; the message lists the ones it does. A misspelled name lands here |
 | `environment <env> names identity <name>, whose roles vary by workload, and lists no workloads` | the identity's roles depend on the workload tag, so the entry must list the workloads it admits: `workloads: […]` |
@@ -920,9 +925,9 @@ the entry the key fell under. The second line is the diagnosis:
 
 | Where it landed | The second line |
 | --- | --- |
-| under `environments.dev-eu` | `environment dev-eu: layout is not a key this engine implements. An environment holds region, vars, identity, workloads, split, needs, apply_mode, review.` |
-| under `identities.dev` | `identities.dev.layout is not a key this engine implements. An identity holds aws.account, aws.plan and aws.apply.` |
-| under `identities.dev.aws` | `identities.dev.aws.layout is not a field this engine implements. An identity holds aws.account, aws.plan and aws.apply.` |
+| under `environments.dev-eu` | `environment dev-eu: layout is not a key this engine implements. An environment holds vars, identity, workloads, split, needs, apply_mode, review.` |
+| under `identities.dev` | `identities.dev.layout is not a key this engine implements. An identity holds aws.region, aws.account, aws.plan and aws.apply.` |
+| under `identities.dev.aws` | `identities.dev.aws.layout is not a field this engine implements. An identity holds aws.region, aws.account, aws.plan and aws.apply.` |
 
 The fix in every case is the same: write the top-level settings at column 1.
 
@@ -946,8 +951,8 @@ request, then merge it — that is what makes it take effect.
 
 The credentials step is skipped and the cell fails at `tofu init` with no role
 assumed. Under the `tf_vars` layout an environment with no entry does not get
-this far: `detect` refuses first, because that layout needs an entry with a
-region for every environment in the matrix.
+this far: `detect` refuses first, because that layout needs an entry with
+non-empty `vars` for every environment in the matrix.
 
 Four causes, in the order they are worth checking:
 

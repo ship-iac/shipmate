@@ -41,19 +41,20 @@ def test_a_non_string_layout_refuses():
 
 
 NO_LAYOUT = (
-    "::error::.github/shipmate-config.yml declares no layout, so no cell can resolve its "
-    "environment identity. Declare layout: tf_vars, layout: workspace or layout: folder on the "
-    "default branch, which is where this table is read from."
+    "::error::.github/shipmate-config.yml declares no layout. layout selects the repository's "
+    "environment model and the checks that go with it. Declare layout: tf_vars, layout: "
+    "workspace or layout: folder on the default branch, which is where this table is read from."
 )
 
 
 def test_a_table_with_no_layout_refuses():
-    """Without a layout no cell has an identity to run with, so the file is refused rather
-    than read as a repository that injects nothing.
+    """Without a layout the engine cannot tell which environment model and checks apply, so
+    the file is refused rather than read as a repository that injects nothing.
 
-    Mutation: restore `if "layout" not in table: return table`.
+    Mutations: restore `if "layout" not in table: return table`; restore the refusal text that
+    called layout the source of a cell's environment identity -- red.
     """
-    assert _refusal({"environments": {"dev-eu": {"region": "eu-west-1"}}}) == NO_LAYOUT
+    assert _refusal({"environments": {"dev-eu": {}}}) == NO_LAYOUT
 
 
 def test_a_file_holding_only_an_ordering_refuses():
@@ -66,41 +67,200 @@ def test_a_file_holding_only_an_ordering_refuses():
     assert _refusal(table) == NO_LAYOUT
 
 
-# --- 2: tf_vars needs an entry with a region for every matrix environment -----------------
+# --- 2: tf_vars needs an entry with non-empty vars for every matrix environment ----------
+
+
+def _coverage(env, missing):
+    return (
+        "::error::layout: tf_vars derives no variable, so the entry of each environment the "
+        "run checks must set the variables that tell it apart in vars, "
+        f"and {env} has {missing}. Add them, for "
+        f"example vars: {{TF_VAR_env: {env}}}."
+    )
 
 
 def test_tf_vars_refuses_a_matrix_environment_with_no_entry():
-    """Mutation: drop the coverage check -- the layout cannot derive its variables."""
-    table = {"layout": "tf_vars", "environments": {"dev-eu": {"region": "eu-west-1"}}}
-    assert _refusal(table, matrix_envs=("dev-eu", "prod-us")) == (
-        "::error::layout: tf_vars derives TF_VAR_env and TF_VAR_region from the "
-        "environment table, and prod-us has no entry in it."
+    """Mutation: drop the coverage check -- the table validates."""
+    table = {"layout": "tf_vars", "environments": {"dev-eu": {"vars": {"TF_VAR_env": "dev-eu"}}}}
+    assert _refusal(table, matrix_envs=("dev-eu", "prod-us")) == _coverage(
+        "prod-us", "no entry in the environment table"
     )
 
 
-def test_tf_vars_refuses_an_entry_with_no_region():
-    """Mutation: check only that the entry exists, not that it carries a region."""
-    table = {"layout": "tf_vars", "environments": {"dev-eu": {}}}
-    assert _refusal(table, matrix_envs=("dev-eu",)) == (
-        "::error::layout: tf_vars derives TF_VAR_env and TF_VAR_region from the "
-        "environment table, and dev-eu has an entry with no region."
-    )
+@pytest.mark.parametrize(
+    "entry",
+    [{}, {"vars": {}}, {"vars": {"TF_VAR_env": "", "TF_VAR_region": ""}}],
+    ids=["absent", "empty", "all-empty-values"],
+)
+def test_tf_vars_refuses_an_entry_with_no_non_empty_vars(entry):
+    """An empty value drops out of the plan fingerprint, so it tells no cell apart.
 
-
-@pytest.mark.parametrize("layout", ["tf_vars", "folder"])
-@pytest.mark.parametrize("written", ["", " #eu-west-1", ' ""'], ids=["bare", "comment", "quoted"])
-def test_an_empty_region_refuses_in_every_layout(layout, written):
-    """`region:` and `region: #eu-west-1` load as the empty string. An empty TF_VAR_region
-    drops out of the plan fingerprint, and the credentials step needs a region, so an empty one
-    is no region in any layout.
-
-    Mutation: delete the empty-region check in `_check_environment` -- the `tf_vars` cases
-    refuse as an entry with no region instead, and the `folder` cases validate.
+    Mutation: test `entry.get("vars")` for truthiness without dropping empty values -- the
+    `all-empty-values` case validates.
     """
-    text = f"layout: {layout}\nenvironments:\n  dev-eu:\n    region:{written}\n"
-    assert _refusal(env_config.load_config(text), matrix_envs=("dev-eu",)) == (
-        "::error::environment dev-eu: region is empty. Give it a value, or remove the key."
+    table = {"layout": "tf_vars", "environments": {"dev-eu": entry}}
+    assert _refusal(table, matrix_envs=("dev-eu",)) == _coverage(
+        "dev-eu", "an entry with no non-empty vars"
     )
+
+
+def test_tf_vars_accepts_an_entry_setting_only_tf_workspace():
+    """Coverage asks for a non-empty value, of any name `vars` admits.
+
+    Mutation: require a `TF_VAR_*` name among the effective `vars` -- this refuses.
+    """
+    table = {"layout": "tf_vars", "environments": {"dev-eu": {"vars": {"TF_WORKSPACE": "x"}}}}
+    assert env_config.validate(table, ("dev-eu",)) == table
+
+
+def test_coverage_reads_only_the_planned_environments():
+    """A staged entry with no vars is refused only once a stack tags it.
+
+    Mutation: check every table entry instead of the matrix -- `dev-us` refuses.
+    """
+    table = {
+        "layout": "tf_vars",
+        "environments": {"dev-eu": {"vars": {"TF_VAR_env": "dev-eu"}}, "dev-us": {}},
+    }
+    assert env_config.validate(table, ("dev-eu",)) == table
+
+
+# --- 2b: tf_vars entries set distinct vars ----------------------------------------------
+
+
+def _same_vars(listed):
+    return (
+        "::error::layout: tf_vars runs one stack directory once per environment, and "
+        f"environments {listed} set the same vars, so a stack tagged with both runs twice on "
+        "identical variables. Make each environment's vars tell it apart."
+    )
+
+
+def _structural_refusal(table):
+    with pytest.raises(SystemExit) as excinfo:
+        env_config.validate_structure(table)
+    return str(excinfo.value)
+
+
+def test_entries_differing_only_by_an_empty_value_refuse_as_the_same_vars():
+    """An empty value drops out of the plan fingerprint, so it tells no entry apart.
+
+    Mutation: compare `vars` without dropping empty values -- the table validates.
+    """
+    table = {
+        "layout": "tf_vars",
+        "environments": {
+            "dev-eu": {"vars": {"TF_VAR_env": "a", "TF_VAR_x": ""}},
+            "dev-us": {"vars": {"TF_VAR_env": "a"}},
+        },
+    }
+    assert _structural_refusal(table) == _same_vars("dev-eu and dev-us")
+
+
+_TWO_REFERENCES = """\
+layout: tf_vars
+environments:
+  dev-eu:
+    vars: {TF_VAR_env: {vars: EU_ENV}}
+  dev-us:
+    vars: {TF_VAR_env: {vars: US_ENV}}
+"""
+
+
+def test_two_references_holding_one_value_refuse_without_quoting_it():
+    """The refusal names the environments, never a variable or its value.
+
+    Mutation: drop the `_check_distinct_vars` call -- the table validates.
+    """
+    table = env_config.parse_table(_TWO_REFERENCES, {"EU_ENV": "shared", "US_ENV": "shared"})
+    assert _structural_refusal(table) == _same_vars("dev-eu and dev-us")
+
+
+def test_staged_entries_with_no_effective_vars_pass_until_planned():
+    """Two staged entries with no usable `vars` beside a valid one: the structure passes, and
+    coverage refuses either once a stack tags it.
+
+    Mutation: drop the skip of entries with no effective `vars` -- the two staged entries
+    refuse as the same vars.
+    """
+    table = {
+        "layout": "tf_vars",
+        "environments": {
+            "dev-eu": {"vars": {"TF_VAR_env": "dev-eu"}},
+            "stage-a": {"vars": {}},
+            "stage-b": {"vars": {"TF_VAR_x": ""}},
+        },
+    }
+    assert env_config.validate_structure(table) is table
+    assert env_config.validate(table, ("dev-eu",)) is table
+    for staged in ("stage-a", "stage-b"):
+        assert _refusal(table, matrix_envs=("dev-eu", staged)) == _coverage(
+            staged, "an entry with no non-empty vars"
+        )
+
+
+@pytest.mark.parametrize("layout", ["workspace", "folder"])
+@pytest.mark.parametrize("env_vars", [{"TF_VAR_env": "a"}, None], ids=["equal-vars", "no-vars"])
+def test_other_layouts_check_neither_distinctness_nor_coverage(layout, env_vars):
+    """Mutations: drop the `tf_vars` condition on the distinctness check -- the `equal-vars`
+    cases refuse; run the coverage check under every layout -- the `no-vars` cases refuse."""
+    entry = {} if env_vars is None else {"vars": env_vars}
+    table = {"layout": layout, "environments": {"dev-eu": entry, "dev-us": dict(entry)}}
+    assert env_config.validate(table, ("dev-eu", "dev-us")) is table
+
+
+def test_three_entries_with_the_same_vars_refuse_as_one_line():
+    """Mutation: join every name with " and " -- the line reads `a and b and c`."""
+    same = {"vars": {"TF_VAR_env": "a"}}
+    table = {"layout": "tf_vars", "environments": {"c": same, "a": same, "b": same}}
+    assert _structural_refusal(table) == _same_vars("a, b and c")
+
+
+def test_two_groups_refuse_as_two_lines_in_name_order():
+    """Groups come in the order of their first name.
+
+    Mutation: sort the groups in reverse -- the `b and d` line comes first.
+    """
+    table = {
+        "layout": "tf_vars",
+        "environments": {
+            "d": {"vars": {"TF_VAR_env": "x"}},
+            "a": {"vars": {"TF_VAR_env": "y"}},
+            "b": {"vars": {"TF_VAR_env": "x"}},
+            "c": {"vars": {"TF_VAR_env": "y"}},
+        },
+    }
+    assert _structural_refusal(table) == (_same_vars("a and c") + "\n" + _same_vars("b and d"))
+
+
+def test_a_distinctness_refusal_lists_beside_another_structural_error():
+    """Mutation: run the distinctness check only when no other check refused -- its line
+    disappears."""
+    same = {"vars": {"TF_VAR_env": "a"}}
+    table = {"layout": "tf_vars", "max_parallel": "0", "environments": {"a": same, "b": same}}
+    assert _structural_refusal(table) == (
+        "::error::max_parallel is '0'; it must be a whole number from 1 to 256 (the most jobs a "
+        "plan, drift or warm matrix runs at once).\n" + _same_vars("a and b")
+    )
+
+
+# --- 3: an entry's region is not a key ----------------------------------------------------
+
+_NOT_AN_ENV_KEY = (
+    "::error::environment dev-eu: region is not a key this engine implements. An environment "
+    "holds vars, identity, workloads, split, needs, apply_mode, review."
+)
+
+
+@pytest.mark.parametrize("region", ["eu-west-1", "", {"a": "b"}], ids=["value", "empty", "map"])
+def test_an_environment_region_is_an_unimplemented_key(region):
+    """The one line, whatever the value holds.
+
+    Mutations: keep `region` in `_ENV_KEYS` -- the `value` case validates; restore the entry
+    region's string-and-empty check -- the `empty` and `map` cases gain a second line.
+    """
+    table = {"layout": "folder", "environments": {"dev-eu": {"region": region}}}
+    assert _refusal(table) == _NOT_AN_ENV_KEY
 
 
 def test_a_non_tf_vars_layout_needs_no_entry():
@@ -120,7 +280,7 @@ def test_an_unimplemented_provider_key_refuses():
     }
     assert _refusal(table) == (
         "::error::environment dev-eu: azure is not a key this engine implements. "
-        "An environment holds region, vars, identity, workloads, split, needs, apply_mode, review."
+        "An environment holds vars, identity, workloads, split, needs, apply_mode, review."
     )
 
 
@@ -132,14 +292,13 @@ def test_a_misspelled_environment_key_refuses():
     table = {"layout": "folder", "environments": {"dev-eu": {"regoin": "eu-west-1"}}}
     assert _refusal(table) == (
         "::error::environment dev-eu: regoin is not a key this engine implements. "
-        "An environment holds region, vars, identity, workloads, split, needs, apply_mode, review."
+        "An environment holds vars, identity, workloads, split, needs, apply_mode, review."
     )
 
 
 def test_the_environment_keys_and_flags_are_exactly_these():
     """Mutation: put `tf_vars` back in `_ENV_KEYS`, or `gated` in `_FLAGS` -- red."""
     assert env_config._ENV_KEYS == (
-        "region",
         "vars",
         "identity",
         "workloads",
@@ -409,10 +568,6 @@ _MALFORMED = [
         "::error::environment dev-eu must be a mapping, got str.",
     ),
     (
-        {"layout": "folder", "environments": {"dev-eu": {"region": {"name": "eu"}}}},
-        "::error::environment dev-eu: region must be a string, got dict.",
-    ),
-    (
         {"layout": "folder", "environments": {"dev-eu": {"vars": "TF_VAR_x"}}},
         "::error::environment dev-eu: vars must be a mapping, got str.",
     ),
@@ -459,6 +614,7 @@ def test_a_whole_table_is_returned_unchanged():
         "identities": {
             "dev": {
                 "aws": {
+                    "region": "eu-west-1",
                     "account": "981700000000",
                     "plan": "shipmate-plan",
                     "apply": {"app": "shipmate-apply", "net-edge": "net-edge"},
@@ -467,7 +623,6 @@ def test_a_whole_table_is_returned_unchanged():
         },
         "environments": {
             "dev-eu": {
-                "region": "eu-west-1",
                 "needs": ["prod-us"],
                 "vars": {"TF_VAR_team": "core"},
                 "identity": "dev",
@@ -480,6 +635,7 @@ def test_a_whole_table_is_returned_unchanged():
         "identities": {
             "dev": {
                 "aws": {
+                    "region": "eu-west-1",
                     "account": "981700000000",
                     "plan": "shipmate-plan",
                     "apply": {"app": "shipmate-apply", "net-edge": "net-edge"},
@@ -488,7 +644,6 @@ def test_a_whole_table_is_returned_unchanged():
         },
         "environments": {
             "dev-eu": {
-                "region": "eu-west-1",
                 "needs": ["prod-us"],
                 "vars": {"TF_VAR_team": "core"},
                 "identity": "dev",
@@ -881,7 +1036,7 @@ def test_env_order_reads_needs_off_every_entry_holding_it():
     table = {
         "layout": "folder",
         "environments": {
-            "c": {"region": "eu-west-1"},
+            "c": {},
             "a": {"needs": ["x", "y"]},
             "b": {"needs": []},
         },
@@ -943,9 +1098,7 @@ def test_an_entry_name_no_environment_can_take_refuses(name, message):
     suffix message; change `ENGINE_ENV`'s value -- both validate; compare `e` alone, without
     removing the suffix -- `shipmate-engine-apply` gets the suffix message.
     """
-    assert _refusal({"layout": "folder", "environments": {name: {"region": "eu-west-1"}}}) == (
-        message
-    )
+    assert _refusal({"layout": "folder", "environments": {name: {}}}) == (message)
 
 
 @pytest.mark.parametrize("name", ["shipmate-engineer", "shipmate-engine2"])
@@ -955,44 +1108,44 @@ def test_a_name_extending_the_engine_environment_is_accepted(name):
 
     Mutation: refuse `e.startswith(ENGINE_ENV)` in `check_env_name` -- both refuse.
     """
-    table = {"layout": "folder", "environments": {name: {"region": "eu-west-1"}}}
+    table = {"layout": "folder", "environments": {name: {}}}
     assert env_config.validate(table, ()) == table
 
 
 # --- 12: the tf_vars layout, the entry's vars table, the vars reference -------------
 
 
-def test_the_tf_vars_layout_derives_both_identity_variables():
-    """Mutation: leave `_derived` switching on `"dry"` -- the layout then derives nothing."""
-    table = {"layout": "tf_vars", "environments": {"dev-eu": {"region": "eu-west-1"}}}
+def test_the_tf_vars_layout_derives_nothing():
+    """Mutation: restore the `tf_vars` branch deriving `TF_VAR_env` and `TF_VAR_region` --
+    the row carries both."""
+    table = {"layout": "tf_vars", "environments": {"dev-eu": {}}}
     assert env_config.resolve(table, "dev-eu", "plan", "") == {
         "role_arn": "",
         "cred_region": "",
-        "tf_vars": {"TF_VAR_env": "dev-eu", "TF_VAR_region": "eu-west-1"},
+        "tf_vars": {},
         "config_path": "plan",
         "env_binding": "dev-eu-plan",
     }
 
 
 def test_the_entry_vars_table_reaches_the_row():
-    """Mutation: `resolve` reads `entry.get("tf_vars")` -- the row then carries only the
-    derivation."""
+    """Mutation: `resolve` reads `entry.get("tf_vars")` -- the row then carries nothing."""
     table = {
         "layout": "tf_vars",
-        "environments": {"dev-eu": {"region": "eu-west-1", "vars": {"TF_VAR_x": "y"}}},
+        "environments": {"dev-eu": {"vars": {"TF_VAR_env": "dev-eu", "TF_VAR_x": "y"}}},
     }
     assert env_config.resolve(table, "dev-eu", "apply", "") == {
         "role_arn": "",
         "cred_region": "",
-        "tf_vars": {"TF_VAR_env": "dev-eu", "TF_VAR_region": "eu-west-1", "TF_VAR_x": "y"},
+        "tf_vars": {"TF_VAR_env": "dev-eu", "TF_VAR_x": "y"},
         "config_path": "apply",
         "env_binding": "dev-eu-apply",
     }
 
 
 _ROLE_TEXT = (
-    "layout: folder\n\nidentities:\n  prod:\n    aws:\n      apply: {}\n\n"
-    "environments:\n  prod:\n    region: eu-west-1\n    identity: prod\n"
+    "layout: folder\n\nidentities:\n  prod:\n    aws:\n      region: eu-west-1\n"
+    "      apply: {}\n\nenvironments:\n  prod:\n    identity: prod\n"
 )
 
 
@@ -1003,8 +1156,10 @@ def test_a_vars_reference_resolves():
     )
     assert table == {
         "layout": "folder",
-        "identities": {"prod": {"aws": {"apply": "arn:aws:iam::9817:role/r"}}},
-        "environments": {"prod": {"region": "eu-west-1", "identity": "prod"}},
+        "identities": {
+            "prod": {"aws": {"region": "eu-west-1", "apply": "arn:aws:iam::9817:role/r"}}
+        },
+        "environments": {"prod": {"identity": "prod"}},
     }
     assert env_config.validate_structure(table) == table
 
@@ -1070,7 +1225,7 @@ def test_three_independent_errors_refuse_as_three_lines():
     )
     assert _structural(table) == (
         "::error::environment dev-eu: regoin is not a key this engine implements. An "
-        "environment holds region, vars, identity, workloads, split, needs, apply_mode, review.\n"
+        "environment holds vars, identity, workloads, split, needs, apply_mode, review.\n"
         "::error::environments.dev-eu.review must be true or false, got 'False'.\n"
         "::error::needs is cyclic: dev-eu -> dev-eu: each of those must fully apply before "
         "the next, so the ordering has no first environment and no apply path can sort it. "
@@ -1094,7 +1249,7 @@ def test_the_lines_come_in_check_order():
         ".github/shipmate-config.yml holds layout, identities, environments, max_parallel, "
         "command_hints, tools.\n" + NO_LAYOUT + "\n"
         "::error::environment dev: regoin is not a key this engine implements. An environment "
-        "holds region, vars, identity, workloads, split, needs, apply_mode, review."
+        "holds vars, identity, workloads, split, needs, apply_mode, review."
     )
 
 
@@ -1118,7 +1273,7 @@ def test_a_non_mapping_entry_skips_only_its_own_checks(value, kind):
     assert _structural(table) == (
         f"::error::environment dev must be a mapping, got {kind}.\n"
         "::error::environment prod: regoin is not a key this engine implements. An environment "
-        "holds region, vars, identity, workloads, split, needs, apply_mode, review."
+        "holds vars, identity, workloads, split, needs, apply_mode, review."
     )
 
 
