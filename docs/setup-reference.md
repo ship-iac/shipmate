@@ -162,8 +162,9 @@ variable, so each environment sets the variables that tell it apart in its
 `workspace` derives `TF_WORKSPACE`, and `folder` derives nothing, its leaves
 fixing env and region by path. Under `tf_vars`, detect refuses a planned
 environment whose entry sets no non-empty `vars`, and every structural
-validation of the file refuses two entries setting the same `vars`; which variables the backend key
-reads stays yours to check. The credentials region is the identity's
+validation of the file refuses two entries with the same non-empty effective
+`vars` (empty values dropped); which variables the backend key reads stays
+yours to check. The credentials region is the identity's
 `aws.region`. `scripts/env-inject` is the cell's one writer of the job
 environment: it writes what the table resolved under the names OpenTofu reads,
 and composes your own variables and secrets (§Variables and secrets your stacks

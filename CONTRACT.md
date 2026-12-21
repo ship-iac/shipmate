@@ -1054,7 +1054,7 @@ guard the table:
   whose `vars` holds no non-empty value. A plan checks every environment of the
   stacks it changed; an apply, unlock or post-merge run checks the environments
   of the cells it reads; a drift sweep checks every environment a stack in the
-  whole tree tags, before its `tags` filter narrows the cells. `scripts/onboard`
+  whole tree tags, regardless of its `tags` filter. `scripts/onboard`
   also checks the table entries no stack tags yet. A staged entry passes every
   run but onboard until a stack tags its environment.
 - **Distinctness.** No two entries holding non-empty `vars` may set the same
