@@ -789,9 +789,9 @@ def _engine_environment_warnings(ctx):
             )
         ]
     if not policy.get("custom_branch_policies"):
-        # protected_branches-only restricts deploys to whatever branch
-        # protection covers, which is not necessarily the default branch alone
-        # -- not the specific guarantee this probe exists to confirm.
+        # protected_branches-only admits the branches branch protection covers,
+        # and every branch when none is protected -- not the default-branch-only
+        # guarantee this probe exists to confirm.
         return [
             (
                 WARNING,
