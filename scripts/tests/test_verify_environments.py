@@ -280,6 +280,7 @@ def test_a_binding_with_no_branch_policy_fails_the_run_naming_every_one(tmp_path
 
 @bash_only
 def test_a_custom_policy_passes(tmp_path):
+    """Mutation: refuse a custom policy (`if custom_branch_policy(...)` in `main`) -- red."""
     listing = _listing(["dev-eu-apply", "prod", "stg-apply"])
     proc = _run_step(tmp_path, listing, json.dumps(POLICY_WAVES))
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
@@ -290,12 +291,15 @@ def test_a_custom_policy_passes(tmp_path):
 
 @bash_only
 def test_a_protected_branches_policy_fails_the_run_naming_every_one(tmp_path):
-    """Mutation: refuse only an `is None` policy -- the run passes, red."""
+    """Cells and listing are both out of name order. Mutations: refuse only an `is None` policy
+    -- the run passes, red; `required_bindings` keeps cell order -- the names are unsorted,
+    red."""
     listing = _listing(
         ["stg-apply", "prod", "dev-eu-apply"],
         policies={name: PROTECTED for name in ("dev-eu-apply", "prod", "stg-apply")},
     )
-    proc = _run_step(tmp_path, listing, json.dumps(POLICY_WAVES))
+    waves = {"L0-W0": POLICY_WAVES["L0-W0"][::-1]}
+    proc = _run_step(tmp_path, listing, json.dumps(waves))
     _assert_refused(proc, tmp_path, _non_custom("`dev-eu-apply`, `prod`, `stg-apply`"))
 
 
@@ -323,39 +327,43 @@ def test_an_unscoped_binding_is_refused_before_a_non_custom_one(tmp_path):
     _assert_refused(proc, tmp_path, _no_policy("`dev-eu-apply`"))
 
 
-#: `L0-W0` binds `prod`, protected-branches; `L0-W1` binds `dev-eu-apply`, custom.
+#: One level: `L0-W0` and `L0-W2` bind custom environments; `L0-W1` binds the shared `prod`,
+#: protected-branches.
 PROTECTED_STAGES = {
-    "L0-W0": [{"stack": "a", "environment": "prod", "env_binding": "prod"}],
-    "L0-W1": [{"stack": "b", "environment": "dev-eu", "env_binding": "dev-eu-apply"}],
+    "L0-W0": [{"stack": "a", "environment": "dev-eu", "env_binding": "dev-eu-apply"}],
+    "L0-W1": [{"stack": "b", "environment": "prod", "env_binding": "prod"}],
+    "L0-W2": [{"stack": "c", "environment": "stg", "env_binding": "stg-apply"}],
 }
-PROTECTED_PROD = _listing(["dev-eu-apply", "prod"], policies={"prod": PROTECTED})
+PROTECTED_PROD = _listing(["dev-eu-apply", "prod", "stg-apply"], policies={"prod": PROTECTED})
 
 
 @bash_only
 def test_a_levels_first_stage_refuses_a_later_stages_protected_binding(tmp_path):
-    """`stage.yml`'s first stage: empty `key`, `stage` set. Mutation: narrow the empty-key path
-    to `SHIPMATE_STAGE` -- the run passes, red."""
-    proc = _run_step(tmp_path, PROTECTED_PROD, json.dumps(PROTECTED_STAGES), stage="L0-W1")
+    """`stage.yml`'s first stage: empty `key`, `stage` the level's first key. Mutation: narrow
+    the empty-key path to `SHIPMATE_STAGE` -- the run passes, red."""
+    proc = _run_step(tmp_path, PROTECTED_PROD, json.dumps(PROTECTED_STAGES), stage="L0-W0")
     _assert_refused(proc, tmp_path, _non_custom("`prod`"))
 
 
 @bash_only
 def test_a_later_stage_passes_when_the_protected_binding_is_in_another_stage(tmp_path):
-    """`stage.yml`'s later stage: `key` and `stage` both its own."""
+    """`stage.yml`'s later stage: `key` and `stage` both its own. Mutation: ignore
+    `SHIPMATE_STAGE_KEY` and verify the whole map -- `prod` refuses, red."""
     proc = _run_step(
-        tmp_path, PROTECTED_PROD, json.dumps(PROTECTED_STAGES), key="L0-W1", stage="L0-W1"
+        tmp_path, PROTECTED_PROD, json.dumps(PROTECTED_STAGES), key="L0-W2", stage="L0-W2"
     )
     assert (proc.returncode, proc.stdout) == (
         0,
-        "::notice::apply-path environments verified: dev-eu-apply\n",
+        "::notice::apply-path environments verified: stg-apply\n",
     ), proc.stderr
 
 
 @bash_only
 def test_a_shared_bare_binding_with_a_protected_policy_refuses(tmp_path):
-    """`prod` is shared, so its bare name is the binding; `stage.yml`'s shape."""
+    """`prod` is shared, so its bare name is the binding; `stage.yml`'s later-stage shape.
+    Mutation: check the policy only on `-apply` bindings -- the run passes, red."""
     proc = _run_step(
-        tmp_path, PROTECTED_PROD, json.dumps(PROTECTED_STAGES), key="L0-W0", stage="L0-W0"
+        tmp_path, PROTECTED_PROD, json.dumps(PROTECTED_STAGES), key="L0-W1", stage="L0-W1"
     )
     _assert_refused(proc, tmp_path, _non_custom("`prod`"))
 
