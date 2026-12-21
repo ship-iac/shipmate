@@ -38,6 +38,7 @@ from _shipmate import (
     command_data,
     command_property,
     create_retried,
+    custom_branch_policy,
     event_action,
     event_payload,
     evict_release,
@@ -171,6 +172,33 @@ def test_approval_rules_report_a_typeless_rule_as_unknown():
     typeless rules vanish."""
     env = {"protection_rules": [{"type": "wait_timer"}, {}, {"type": ""}, {"type": None}]}
     assert approval_rules(env) == ["?", "wait_timer"]
+
+
+def test_only_a_custom_branch_policy_is_custom():
+    """Mutation: `bool(policy.get("custom_branch_policies"))` in place of `is True` (the string
+    and `1` cases red)."""
+    table = {
+        "custom": {"protected_branches": False, "custom_branch_policies": True},
+        "none": None,
+        "empty": {},
+        "protected": {"protected_branches": True, "custom_branch_policies": False},
+        "protected-only": {"protected_branches": True},
+        "string": {"custom_branch_policies": "true"},
+        "one": {"custom_branch_policies": 1},
+        "str-value": "custom",
+        "list": [],
+    }
+    assert {k: custom_branch_policy(v) for k, v in table.items()} == {
+        "custom": True,
+        "none": False,
+        "empty": False,
+        "protected": False,
+        "protected-only": False,
+        "string": False,
+        "one": False,
+        "str-value": False,
+        "list": False,
+    }
 
 
 def test_is_pr_number_accepts_github_numbers_only():
