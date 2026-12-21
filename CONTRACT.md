@@ -648,7 +648,8 @@ the head (§Plan comment).
   every cell it covers, lists the repository's environments once,
   and fails the run naming every binding the repository does not have, plus
   both ways to fix it: create that environment, or correct the environment's
-  entry in `.github/shipmate-config.yml`. It then fails the run naming every
+  entry in `.github/shipmate-config.yml`; either way the bound environment needs a
+  custom branch policy. It then fails the run naming every
   binding whose `deployment_branch_policy` is null: a workflow on any branch can
   bind such an environment and reach its secrets and OIDC role. It then fails
   the run naming every binding whose policy is not a custom policy
@@ -971,7 +972,7 @@ fields, all under `aws`; only `aws.region` is required:
   `vars` is reserved: `{vars: …}` is a variable reference.
 - **`aws.region` sets `AWS_REGION` in the cell.** The credentials step exports
   the identity's region as `AWS_REGION` and `AWS_DEFAULT_REGION`, so every
-  environment naming one identity runs with that one region. A provider or
+  cell that authenticates through one identity runs with that one region. A provider or
   backend that names no region uses it, with no error: set every provider's and
   backend's region explicitly. Environments that authenticate in different
   regions name different identities.

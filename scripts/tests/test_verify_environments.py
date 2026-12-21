@@ -154,7 +154,8 @@ def _missing(names):
         "environment is meant to carry. Two ways to fix it: create each environment named "
         "above, or correct the environment's entry in `.github/shipmate-config.yml` so the "
         "apply binds the environments you did create (`split: false` binds the bare <env>, "
-        "anything else binds <env>-apply)."
+        "anything else binds <env>-apply). Either way, the bound environment needs a custom "
+        "deployment branch policy."
     )
 
 
