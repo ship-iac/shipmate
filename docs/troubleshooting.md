@@ -836,8 +836,9 @@ admit the default branch refuses every such cell binding it. Two causes:
   protection rules and another branch has. GitHub's "Deployment branches and
   tags" documentation: "Only branches with branch protection rules enabled can
   deploy to the environment. If no branch protection rules are defined for any
-  branch in the repository, then all branches can deploy." It does not say
-  whether rulesets count as branch protection rules for this option. Remedy:
+  branch in the repository, then all branches can deploy." On a repository
+  that protects its default branch with a ruleset only, a protected-branches
+  policy admitted a branch no rule covers. Remedy:
   switch to a custom policy naming the default branch.
 
 For a plan environment, `scripts/onboard` reports `ok` and `shipmate doctor`

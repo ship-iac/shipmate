@@ -671,14 +671,15 @@ no split of its own.
   policy that does not admit the default branch refuses every autoplan, every
   plan shipmate dispatches and every drift cell binding the environment, and a
   protected-branches policy refuses those cells when the default branch has no
-  branch protection rules while another branch has (GitHub does not document
-  whether rulesets count as such rules). Each leaves the gate red until it is
+  branch protection rules while another branch has (on a repository that
+  protects its default branch with a ruleset only, a protected-branches policy
+  admitted a branch no rule covers). Each leaves the gate red until it is
   fixed. A default-branch-only policy stops other branches' workflows binding
   the environment directly; plan-time code from the pull request head still
   reaches its credentials. On a shared environment a custom policy naming only
   the default branch is the recommended control, row 17 doing real work; the
-  apply pre-flight checks only that a policy is present, and doctor notes the
-  policy rather than warning. The approval-rule half is absolute in both
+  apply and unlock pre-flight refuses a policy that is not a custom policy, and
+  doctor warns on one. The approval-rule half is absolute in both
   namings. That constraint is not negotiable, so treat a plan environment as
   readable by anyone with push access: a plan cell runs `terramate`/`tofu` over
   branch code, which is arbitrary code execution with whatever that environment
