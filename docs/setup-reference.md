@@ -160,8 +160,8 @@ run refuses without one. `layout` selects the environment model — `tf_vars` de
 variable, so each environment sets the variables that tell it apart in its
 `vars` (`TF_VAR_env`, `TF_VAR_region`, whatever the backend key reads),
 `workspace` derives `TF_WORKSPACE`, and `folder` derives nothing, its leaves
-fixing env and region by path. Under `tf_vars`, detect refuses a planned
-environment whose entry sets no non-empty `vars`, and every structural
+fixing env and region by path. Under `tf_vars`, detect refuses an environment
+the run checks with no entry or with no non-empty `vars`, and every structural
 validation of the file refuses two entries with the same non-empty effective
 `vars` (empty values dropped); which variables the backend key reads stays
 yours to check. The credentials region is the identity's

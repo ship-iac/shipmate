@@ -136,8 +136,9 @@ def test_a_tagged_environment_missing_from_the_table_refuses_without_a_scan(caps
     with pytest.raises(SystemExit) as excinfo:
         _validate(table, matrix_envs=("dev-eu", "prod-us"), tagged=None)
     assert str(excinfo.value) == (
-        "::error::layout: tf_vars derives no variable, so each planned environment's entry must "
-        "set the variables that tell it apart in vars, and prod-us has no entry in the "
+        "::error::layout: tf_vars derives no variable, so the entry of each environment the "
+        "run checks must set the variables that tell it apart in vars, "
+        "and prod-us has no entry in the "
         "environment table. Add them, for example vars: {TF_VAR_env: prod-us}."
     )
 

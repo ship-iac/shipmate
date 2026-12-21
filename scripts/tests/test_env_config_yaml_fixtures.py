@@ -144,7 +144,7 @@ def test_the_canonical_file_resolves_each_cell(env, path, workload, expected):
     """A file the real parser read, through the real validator, into whole cells compared
     against hand-written constants -- never against values derived from the file.
 
-    Mutations, each reddening one row: look the role map up by a fixed key (rows 0 and 1
+    Mutations, each reddening the rows named: look the role map up by a fixed key (rows 0 and 1
     resolve one role); resolve the plan field for an apply cell, or the reverse (rows 1 and 2
     swap roles); drop the environment's own `vars` from the merge (every `tf_vars`
     empties); take `cred_region` from the entry instead of the identity's `aws.region` (every

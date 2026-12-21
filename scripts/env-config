@@ -949,7 +949,7 @@ def _effective_vars(entry):
 
 
 def _check_dry_coverage(environments, matrix_envs):
-    """Under `tf_vars` every planned environment needs an entry whose effective `vars` is
+    """Under `tf_vars` every environment the run checks needs an entry whose effective `vars` is
     non-empty: the layout derives no variable, so a forgotten entry would run its cells on
     nothing that tells them apart from another environment's.
     """
@@ -962,9 +962,9 @@ def _check_dry_coverage(environments, matrix_envs):
         else:
             continue
         raise SystemExit(
-            "::error::layout: tf_vars derives no variable, so each planned environment's entry "
-            f"must set the variables that tell it apart in vars, and {env} has {missing}. Add "
-            f"them, for example vars: {{TF_VAR_env: {env}}}."
+            "::error::layout: tf_vars derives no variable, so the entry of each environment the "
+            "run checks must set the variables that tell it apart in vars, and "
+            f"{env} has {missing}. Add them, for example vars: {{TF_VAR_env: {env}}}."
         )
 
 

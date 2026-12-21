@@ -72,8 +72,9 @@ def test_a_file_holding_only_an_ordering_refuses():
 
 def _coverage(env, missing):
     return (
-        "::error::layout: tf_vars derives no variable, so each planned environment's entry must "
-        f"set the variables that tell it apart in vars, and {env} has {missing}. Add them, for "
+        "::error::layout: tf_vars derives no variable, so the entry of each environment the "
+        "run checks must set the variables that tell it apart in vars, "
+        f"and {env} has {missing}. Add them, for "
         f"example vars: {{TF_VAR_env: {env}}}."
     )
 

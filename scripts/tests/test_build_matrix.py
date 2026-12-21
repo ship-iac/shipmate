@@ -1856,8 +1856,9 @@ def test_a_supplied_table_is_validated_exactly_as_a_read_one_is(monkeypatch):
     with pytest.raises(SystemExit) as exc:
         bm.env_config(cells, table={"layout": "tf_vars", "environments": {}})
     assert str(exc.value) == (
-        "::error::layout: tf_vars derives no variable, so each planned environment's entry must "
-        "set the variables that tell it apart in vars, and dev-eu has no entry in the environment "
+        "::error::layout: tf_vars derives no variable, so the entry of each environment the "
+        "run checks must set the variables that tell it apart in vars, "
+        "and dev-eu has no entry in the environment "
         "table. Add them, for example vars: {TF_VAR_env: dev-eu}."
     )
 
@@ -2553,8 +2554,9 @@ def test_a_filtered_sweep_still_checks_every_environment_against_a_tf_vars_table
             stacks=_MULTI_ENV_TREE,
         )
     assert str(exc.value) == (
-        "::error::layout: tf_vars derives no variable, so each planned environment's entry must "
-        "set the variables that tell it apart in vars, and dev-us has no entry in the environment "
+        "::error::layout: tf_vars derives no variable, so the entry of each environment the "
+        "run checks must set the variables that tell it apart in vars, "
+        "and dev-us has no entry in the environment "
         "table. Add them, for example vars: {TF_VAR_env: dev-us}."
     )
 
@@ -2685,8 +2687,9 @@ def test_an_env_tag_naming_no_table_entry_still_refuses_under_tf_vars(monkeypatc
             stacks={"stacks/app": ["env/dev-eu"], "stacks/typo": ["env/nope"]},
         )
     assert str(exc.value) == (
-        "::error::layout: tf_vars derives no variable, so each planned environment's entry must "
-        "set the variables that tell it apart in vars, and nope has no entry in the environment "
+        "::error::layout: tf_vars derives no variable, so the entry of each environment the "
+        "run checks must set the variables that tell it apart in vars, "
+        "and nope has no entry in the environment "
         "table. Add them, for example vars: {TF_VAR_env: nope}."
     )
 
