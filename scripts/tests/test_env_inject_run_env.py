@@ -178,9 +178,11 @@ def test_an_empty_stack_refuses():
 
 
 def test_the_child_runs_the_engine_command_under_the_cells_environment():
-    """Mutations: drop `--no-recursive`; drop `--quiet`; drop `**pairs` from the child environment.
+    """Mutations: drop `--no-recursive`; drop `--quiet`; drop `**pairs` from the child environment;
+    drop `-I`.
 
     `sys.executable` is absolute, so a `run.env` rewriting `PATH` cannot swap the interpreter.
+    `-I` keeps the stack directory off the child's `sys.path`.
     """
     run = _reporting(TABLE)
     env_inject.check_run_env(TABLE, PAIRS, ENVIRON, run=run)
@@ -196,6 +198,7 @@ def test_the_child_runs_the_engine_command_under_the_cells_environment():
                 "stacks/app",
                 "--",
                 sys.executable,
+                "-I",
                 "-c",
                 REPORT,
                 "TF_VAR_env",
@@ -316,3 +319,25 @@ def test_real_terramate_refuses_only_the_stack_its_run_env_rewrites(tmp_path, mo
     with pytest.raises(SystemExit) as excinfo:
         env_inject.check_run_env(table, table, {**env, "STACK": "b"})
     assert str(excinfo.value) == OVERRIDE.replace("stacks/app", "b")
+
+
+@pytest.mark.skipif(shutil.which("terramate") is None, reason="terramate not installed")
+def test_real_terramate_a_stacks_json_py_does_not_shadow_the_childs_stdlib(tmp_path, monkeypatch):
+    """The child runs in the stack directory, which `python -c` puts first on `sys.path`.
+
+    Mutation: drop `-I` from the child's command, which imports the stack's `json.py`.
+    """
+    repo = tmp_path / "repo"
+    for path, text in {
+        "terramate.tm.hcl": "terramate {\n}\n",
+        "a/stack.tm.hcl": 'stack {\n  name = "a"\n}\n',
+        "a/json.py": 'raise SystemExit("the stack\'s json.py ran")\n',
+    }.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_bytes(text.encode())
+    env = _git_env(tmp_path)
+    for args in (["init", "-q", "-b", "main"], ["add", "-A"], ["commit", "-q", "-m", "init"]):
+        subprocess.run(["git", *args], cwd=repo, env=env, check=True)
+    monkeypatch.chdir(repo)
+    table = {"TF_VAR_env": "dev-eu"}
+    env_inject.check_run_env(table, table, {**env, "STACK": "a"})

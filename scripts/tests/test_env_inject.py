@@ -3,8 +3,8 @@
 Reddens on: writing `NAME=value` instead of a heredoc, accepting anything but a JSON object
 of strings as `SHIPMATE_TF_VARS`, refusing the empty table, and returning a fixed heredoc
 delimiter that a value's own text can collide with. Not on a name's casing: `resolve` passes
-the mapping through verbatim, so the names are `env_config._derived`'s, pinned by
-`test_env_config_resolve.py`.
+the mapping through verbatim, so the names are the table row's (`env_config.resolve`), pinned
+by `test_env_config_resolve.py`.
 """
 
 import json

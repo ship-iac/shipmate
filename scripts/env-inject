@@ -87,10 +87,11 @@ _RESERVED_PREFIXES = ("TF_CLI_ARGS_", "AWS_", "SHIPMATE_", "GITHUB_", "RUNNER_")
 def resolve(environ):
     """The identity variables this cell should carry, by injected name.
 
-    Only a JSON object of strings is accepted. `{}` is legitimate -- `layout =
-    "folder"` derives none -- but `null` is what `toJSON` renders for a matrix field
-    nothing stamped, and injecting nothing for it would authenticate the cell and then
-    run it against another environment's workspace.
+    Only a JSON object of strings is accepted. `{}` is legitimate -- a cell carries the
+    names its table row holds (its `vars`, plus `TF_WORKSPACE` under `workspace`), which
+    can be none -- but `null` is what `toJSON` renders for a matrix field nothing
+    stamped, and injecting nothing for it would authenticate the cell and then run it
+    against another environment's workspace.
     """
     raw = environ.get(_TABLE, "")
 
@@ -177,9 +178,9 @@ def envelope_exports(raw, source, table):
 def _is_reserved(name, table):
     """Whether shipmate owns `name` for a cell whose identity table is `table`.
 
-    The identity part is per-cell: a `folder` layout derives nothing, so `TF_VAR_env`
-    is an ordinary consumer variable there unless the environment's `vars` names it,
-    and a hardcoded list would refuse it.
+    The identity part is per-cell: the names the cell's table row holds (its `vars`, plus
+    `TF_WORKSPACE` under `workspace`). `TF_VAR_region` is an ordinary consumer variable
+    unless the environment's `vars` names it, and a hardcoded list would refuse it.
     """
     return name in _RESERVED_NAMES or name.startswith(_RESERVED_PREFIXES) or name in table
 
@@ -200,11 +201,11 @@ def filter_enumeration(parsed, table):
     Skipped, not refused: `toJSON(vars)` sweeps up the consumer's own engine
     configuration, which they never aimed at a cell, so refusing it fails every run
     on correct configuration. `_NEVER_VARIABLES` is the exception, below. Lowercasing runs
-    first, so an enumerated `TF_VAR_ENV` meets the lowercase name the table derived for
-    the same identity and is skipped as reserved, instead of passing the table
-    comparison under its stored spelling and colliding after export. A table entry
-    spelled `TF_VAR_ENV` is a different case, and CONTRACT.md states its outcome:
-    it never reaches OpenTofu, so nothing collides.
+    first, so an enumerated `TF_VAR_ENV` meets the lowercase name the cell's table row
+    holds (its `vars`, plus `TF_WORKSPACE` under `workspace`) and is skipped as reserved,
+    instead of passing the table comparison under its stored spelling and colliding after
+    export. A table entry spelled `TF_VAR_ENV` is a different case, and CONTRACT.md states
+    its outcome: it never reaches OpenTofu, so nothing collides.
     """
     for name, refusal in _NEVER_VARIABLES.items():
         if name in parsed:
@@ -356,6 +357,7 @@ def check_run_env(table, pairs, environ, run=subprocess.run):
             stack,
             "--",
             sys.executable,
+            "-I",
             "-c",
             _REPORT,
             *sorted(table),
