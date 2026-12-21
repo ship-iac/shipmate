@@ -1093,16 +1093,19 @@ def test_apply_env_with_an_approval_rule_and_a_branch_policy_is_silent(monkeypat
     assert doctor._env_protection_warnings(_ctx()) == []
 
 
-def test_plan_env_branch_policy_warned(monkeypatch):
+@pytest.mark.parametrize("policy", [{"protected_branches": True}, _SCOPED])
+def test_a_plan_env_branch_policy_is_no_finding(monkeypatch, policy):
+    """Plan cells run at the default branch, so a policy that admits it is correct and one that
+    does not is refused by GitHub at job start. Doctor reads no patterns, so it has nothing true
+    to report on either shape.
+
+    Mutation: restore the plan-role WARNING on `policy` in `_env_shape_findings`."""
     responses = _protection(
-        _env("dev-eu-plan", branch_policy={"protected_branches": True}),
+        _env("dev-eu-plan", branch_policy=policy),
         _env("dev-eu-apply", rules=("required_reviewers",), branch_policy=_SCOPED),
     )
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    out = doctor._env_protection_warnings(_ctx())
-    assert len(out) == 1
-    assert out[0][0] == doctor.WARNING
-    assert "branch policy" in out[0][1]
+    assert doctor._env_protection_warnings(_ctx()) == []
 
 
 def test_shared_env_with_reviewers_warns_about_plan_cells_and_drift(monkeypatch):
@@ -1121,14 +1124,12 @@ def test_shared_env_with_reviewers_warns_about_plan_cells_and_drift(monkeypatch)
     assert "drift" in out[0][1]
 
 
-def test_shared_env_with_a_branch_policy_is_a_notice_naming_the_trade_both_ways(monkeypatch):
-    """NOTICE, not the WARNING a split plan environment gets: on a shared environment the
-    policy is a real control over which branches may claim its secrets, and simultaneously
-    what refuses plan cells whose base ref it does not name. A consumer whose pull requests
-    all target the default branch is correct to set it, so a WARNING would be unclearable.
+def test_shared_env_with_a_branch_policy_is_a_notice_naming_the_default_branch(monkeypatch):
+    """NOTICE, not WARNING: on a shared environment the policy is a real control over which
+    branches may claim its secrets, and plan cells run at the default branch, so a policy that
+    admits it is correct and a WARNING would be unclearable.
 
-    Mutation: restore the remedy "open it up" (the apply pre-flight refuses a shared environment
-    with no policy, so removing it is no remedy)."""
+    Mutation: restore the old remedy "add the branches they target to its policy"."""
     responses = _protection(
         _env("dev-eu", branch_policy={"protected_branches": True}), table=_SHARED_TABLE
     )
@@ -1139,10 +1140,9 @@ def test_shared_env_with_a_branch_policy_is_a_notice_naming_the_trade_both_ways(
     assert policy == (
         "GitHub Environment `dev-eu` (shared between plan and apply by `split: false` in its "
         "`environments.dev-eu` entry) has a deployment branch policy. On a shared environment "
-        "that policy is what scopes which branches may claim its secrets, and it is also what "
-        "refuses plan cells whose base ref it does not name. Correct while every pull request "
-        "targets a branch it names. If some do not, add the branches they target to its "
-        "policy, or split into `dev-eu-plan` and `dev-eu-apply`."
+        "that policy is what scopes which branches may claim its secrets. Plan cells run at the "
+        "default branch, whatever the pull request's base, so the policy must admit the default "
+        "branch."
     )
 
 
@@ -3535,7 +3535,7 @@ _FORK_WARNED = [
     # Workflows written by hand put a column-0 comment block right above their events, and
     # it must not read as an empty trigger.
     pytest.param(
-        {"label.yml": "on:\n\n# runs at the base ref\n  pull_request_target:\n"},
+        {"label.yml": "on:\n\n# runs at the default branch\n  pull_request_target:\n"},
         ["label.yml"],
         id="a_blank_line_or_a_column_zero_comment_does_not_end_the_on_block",
     ),
@@ -3622,6 +3622,55 @@ def test_fork_trigger_warned(monkeypatch, files, needles):
     assert out[0][0] == doctor.WARNING
     for needle in needles:
         assert needle in out[0][1]
+
+
+def test_fork_trigger_warning_states_the_default_branch_reach(monkeypatch):
+    """Whole text: a `pull_request_target` run is at the default-branch ref whatever the pull
+    request's base, so a fork's pull request into any branch reaches `shipmate-engine`'s policy.
+
+    Mutation: restore "on a pull request into the default branch" to the message."""
+    responses = _fork_responses({"label.yml": "on:\n  pull_request_target:\n"})
+    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    expected = (
+        "`label.yml` triggers on `pull_request_target`. That trigger runs at the "
+        "default-branch ref with this repository's secrets, whatever the pull request's "
+        "base, and that is the ref `shipmate-engine`'s branch policy trusts: a fork's pull "
+        "request into any branch can start this workflow there, where a job declaring that "
+        "environment is admitted. Trigger filters, job conditions and protection rules still "
+        "apply. shipmate's own `shipmate.yml` uses this trigger safely because `detect` "
+        "refuses a fork's head before any checkout and the engine jobs that bind "
+        "`shipmate-engine` run no *consumer* repository content. If this workflow checks out "
+        "or acts on the pull request's own code in a job binding a CREDENTIALED environment "
+        "(one holding the App key or cloud credentials), it does not have that property. "
+        "Remove the trigger or split those two things apart (see docs/hardening.md)."
+    )
+    assert doctor._fork_trigger_warnings(_ctx()) == [(doctor.WARNING, expected)]
+
+
+def test_unsafe_checkout_warning_states_the_default_branch_ref(monkeypatch):
+    """Whole text, on a `pull_request`-only file: the message must stay true of a run handed
+    no secrets, and name the default-branch ref for the `pull_request_target` case.
+
+    Mutation: restore "runs at the base ref" to the message."""
+    responses = _fork_responses(
+        {
+            "label.yml": "on:\n  pull_request:\njobs:\n  x:\n    steps:\n"
+            "      - uses: actions/checkout@v7\n"
+            "        with:\n          allow-unsafe-pr-checkout: true\n"
+        }
+    )
+    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    expected = (
+        "`label.yml` sets `allow-unsafe-pr-checkout` to something other than `false`: that "
+        "input turns off `actions/checkout`'s own refusal to check out a fork's head, which "
+        "is the outermost guard on shipmate's plan path. Under `pull_request_target` the job "
+        "runs at the default-branch ref, whatever the pull request's base, and may hold this "
+        "repository's secrets, so the checked-out code runs alongside them. Under "
+        "`pull_request` a fork's run is handed no secrets, and the input is still reported: "
+        "it holds nothing back the day this workflow gains a `pull_request_target` trigger. "
+        "Remove the input or set it to `false` (see docs/hardening.md)."
+    )
+    assert doctor._fork_trigger_warnings(_ctx()) == [(doctor.WARNING, expected)]
 
 
 _FORK_SILENT = [
@@ -5942,7 +5991,9 @@ def test_the_notice_states_the_rule_and_never_that_this_env_is_unprotected(monke
     """The sibling `_env_protection_warnings` reports a plan environment that *does* carry
     protection rules, so one report can hold both findings: a NOTICE asserting a plan
     environment cannot have approval rules would contradict it. State control 8's requirement,
-    settled without the sibling's protection read, so one failure cannot silence the other."""
+    settled without the sibling's protection read, so one failure cannot silence the other.
+
+    Mutation: restore "and no deployment branch policy" after "no approval rules"."""
     responses = {
         f"repos/{_REPO}/environments?per_page=100": _environments("dev-eu-plan"),
         _CONFIG_ON_DEFAULT: _wf_file(CANONICAL),
@@ -5958,8 +6009,13 @@ def test_the_notice_states_the_rule_and_never_that_this_env_is_unprotected(monke
 
     monkeypatch.setattr(doctor, "_gh_json", fake)
     text = doctor._plan_env_secret_warnings(_ctx())[0][1]
-    assert "must have no approval rules and no deployment branch policy" in text
-    assert "control 8" in text
+    assert text == (
+        "plan environment `dev-eu-plan` holds 1 secret(s) (`AWS_ACCESS_KEY_ID`). A plan cell "
+        "runs the pull request branch's own code with whatever this environment releases to it, "
+        "and a plan environment must have no approval rules for its plan cells to run at all, so "
+        "treat anything it holds as readable by anyone who can push a branch. Keep them "
+        "read-only and blast-radius-free, or move to OIDC (docs/hardening.md control 8)."
+    )
     for claimed in ("cannot have approval", "has no approval", "is unprotected", "no protection"):
         assert claimed not in text, f"the notice asserts this environment {claimed!r}"
     assert not [p for p in asked if "deployment-branch-policies" in p], asked
