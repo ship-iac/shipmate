@@ -5136,6 +5136,16 @@ def test_the_table_only_detail_wraps_the_whole_sentence_at_80(names, sentence):
     assert " ".join(details) == sentence
 
 
+@pytest.mark.parametrize("layout", ["workspace", "folder"])
+def test_a_table_declaring_no_environments_is_ok(layout):
+    """Only `tf_vars` needs an entry per environment; the other layouts may declare none.
+
+    Mutation: read `ctx["table"]["environments"]` by subscript again -- `KeyError`.
+    """
+    table = ec.parse_table(f"layout: {layout}\n")
+    assert onboard._table_item(ctx(table=table)) == ("ok", "`.github/shipmate-config.yml`", [])
+
+
 def test_a_table_whose_entries_are_all_tagged_has_no_detail():
     """Mutation: name every environment, tagged or not -- `dev-eu` is listed."""
     table = ec.parse_table(
