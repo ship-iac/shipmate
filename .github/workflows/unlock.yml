@@ -57,7 +57,7 @@ jobs:
       # The `unlock` job binds the same environment as the apply cells, so it needs the same
       # pre-flight that apply-run.yml's `lock` and stage.yml's `entry` run. A
       # failure fails `detect`, which `unlock`'s `!failure()` reads as "do not run".
-      - name: Verify the unlock-path environment exists and carries a branch policy
+      - name: Verify the unlock-path environment exists and carries a custom branch policy
         if: ${{ steps.d.outputs.cells != '[]' }}
         # GitHub creates a missing environment on demand with no reviewers, no wait timer and no
         # branch policy, and keeps it -- so an unlock into a missing one silently retires that
