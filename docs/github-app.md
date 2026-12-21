@@ -412,7 +412,8 @@ actual work here:
   payload (`docs/hardening.md` §Contributors without push access). Comment-ops'
   `ops` job reaches it on `issue_comment`, which evaluates at the default
   branch's tip, never a pull request head. The drift `issues` job reaches it on
-  a scheduled or manually dispatched run, which evaluates at the default branch.
+  a scheduled run, or a run dispatched at the default branch; it runs only when
+  the run's ref is the default branch.
 - **The plan-run jobs that hold the key run no consumer repository content.**
   `claim`, which runs only on a commented `shipmate plan` dispatch, `progress`,
   which runs only on a `workflow_dispatch` and carries `summary`'s fork clause, `defer`,

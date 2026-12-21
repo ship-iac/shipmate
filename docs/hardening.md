@@ -953,8 +953,8 @@ and on demand; it cannot check the third:
 - the `shipmate-engine` environment exists;
 - its deployment branch policy is a custom policy naming the default
   branch — not merely present, and not the "protected branches" mode, which
-  restricts to whatever branch protection covers rather than the default
-  branch specifically;
+  admits the branches with branch protection rules, and every branch when the
+  repository has none, rather than the default branch specifically;
 - no repository (or organization) secret named `SHIPMATE_APP_PRIVATE_KEY`
   remains. An environment secret is released only to a job that *names* the
   environment. A repository secret of the same name is readable by any workflow

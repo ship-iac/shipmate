@@ -1344,9 +1344,9 @@ def test_engine_environment_without_a_branch_policy_warns(monkeypatch):
 
 
 def test_engine_environment_with_a_non_custom_policy_warns(monkeypatch):
-    # protected_branches-only restricts to whatever branch protection covers --
-    # not necessarily only the default branch -- so it can't be confirmed as
-    # the specific guarantee this probe exists to check.
+    # protected_branches-only admits the branches branch protection covers, and
+    # every branch when none is protected, so it can't be confirmed as the
+    # default-branch-only guarantee this probe exists to check.
     monkeypatch.setattr(
         doctor,
         "_gh_json",

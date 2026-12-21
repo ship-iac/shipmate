@@ -599,8 +599,8 @@ Each check refuses:
   `plan.yml`'s `detect` job names `ref: ${{ steps.facts.outputs.head-sha }}`
   and its `plan` job `ref: ${{ needs.facts.outputs.head-sha }}` on their
   checkout. Without it
-  the cell would plan another tree and report a clean plan for a pull request it
-  never read, so the mismatch is refused. `build-matrix` holds the same line
+  the cell would plan another tree and report a clean plan or the wrong cells
+  for a pull request it never read, so the mismatch is refused. `build-matrix` holds the same line
   one job earlier, in `detect`, and states its half of it two ways:
   `this run checked out <sha>, which is not the commit it is planning` when the
   `ref:` is missing, and `this run did not state the commit it is planning` when
@@ -811,8 +811,8 @@ workflow at the default-branch ref, whatever the pull request's base. A plan
 environment or a shared bare `<env>` whose deployment branch policy does not
 admit the default branch refuses every such cell binding it. Two causes:
 
-- A custom policy that does not name the default branch. Remedy: add the
-  default branch to the policy (Settings → Environments). Adding the branches
+- A custom policy none of whose names or patterns matches the default branch.
+  Remedy: add the default branch to the policy (Settings → Environments). Adding the branches
   pull requests target admits nothing these cells run at.
 - A protected-branches policy while the default branch has no branch
   protection rules and another branch has. GitHub's "Deployment branches and
