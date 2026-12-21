@@ -46,7 +46,7 @@ environments:
     workloads: [app, net-edge]     # the workload tags prod admits
     vars:                          # under tf_vars, the variables that tell prod apart
       TF_VAR_env: prod
-      TF_VAR_region: eu-west-1
+      TF_VAR_region: eu-central-1  # the workload's region, apart from the credentials one
       TF_VAR_tier: core
 """
 
@@ -73,7 +73,7 @@ _CELLS = [
             "cred_region": "eu-west-1",
             "tf_vars": {
                 "TF_VAR_env": "prod",
-                "TF_VAR_region": "eu-west-1",
+                "TF_VAR_region": "eu-central-1",
                 "TF_VAR_tier": "core",
             },
             "config_path": "apply",
@@ -89,7 +89,7 @@ _CELLS = [
             "cred_region": "eu-west-1",
             "tf_vars": {
                 "TF_VAR_env": "prod",
-                "TF_VAR_region": "eu-west-1",
+                "TF_VAR_region": "eu-central-1",
                 "TF_VAR_tier": "core",
             },
             "config_path": "apply",
@@ -105,7 +105,7 @@ _CELLS = [
             "cred_region": "eu-west-1",
             "tf_vars": {
                 "TF_VAR_env": "prod",
-                "TF_VAR_region": "eu-west-1",
+                "TF_VAR_region": "eu-central-1",
                 "TF_VAR_tier": "core",
             },
             "config_path": "plan",
@@ -148,7 +148,8 @@ def test_the_canonical_file_resolves_each_cell(env, path, workload, expected):
     resolve one role); resolve the plan field for an apply cell, or the reverse (rows 1 and 2
     swap roles); drop the environment's own `vars` from the merge (every `tf_vars`
     empties); take `cred_region` from the entry instead of the identity's `aws.region` (every
-    `cred_region` empties).
+    `cred_region` empties); take `cred_region` from the entry's `vars.TF_VAR_region` when set
+    (rows 0-2 read `eu-central-1`).
     """
     table = ec.validate(ec.parse_table(CANONICAL), ("dev-eu", "prod"))
     assert ec.resolve(table, env, path, workload) == expected
