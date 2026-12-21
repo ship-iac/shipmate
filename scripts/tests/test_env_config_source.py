@@ -65,10 +65,10 @@ def test_the_table_is_returned_as_parsed(monkeypatch):
     """Reddens on returning the raw stdout rather than the mapping parsed from it. The whole
     mapping is compared, so a partial parse reddens here too."""
     _env(monkeypatch)
-    _fake_run(monkeypatch, "layout: tf_vars\n\nenvironments:\n  dev-eu:\n    region: eu-west-1\n")
+    _fake_run(monkeypatch, "layout: tf_vars\n\nenvironments:\n  dev-eu:\n    apply_mode: bare\n")
     assert ec.read_table() == {
         "layout": "tf_vars",
-        "environments": {"dev-eu": {"region": "eu-west-1"}},
+        "environments": {"dev-eu": {"apply_mode": "bare"}},
     }
 
 
@@ -174,7 +174,7 @@ def test_a_non_base64_table_refuses(monkeypatch):
     assert str(exc.value) == _UNREADABLE
 
 
-_DUPLICATE = "layout: tf_vars\nenvironments:\n  dev-eu:\n    region: eu-west-1\n  dev-eu: {}\n"
+_DUPLICATE = "layout: tf_vars\nenvironments:\n  dev-eu:\n    apply_mode: bare\n  dev-eu: {}\n"
 
 
 def test_invalid_yaml_refuses_with_the_parser_line_and_column(monkeypatch):
@@ -263,7 +263,7 @@ _SHARED_TEXT = (
     "\n"
     "environments:\n"
     "  dev-eu:\n"
-    "    region: eu-west-1\n"
+    "    apply_mode: bare\n"
     "    note: |\n"
     "      indented\n"
     "\n"

@@ -13,6 +13,7 @@ ec = load_script("env-config")
 
 _ARN = "arn:aws:iam::111111111111:role/apply"
 _ACCOUNT = "111111111111"
+_REGION = "eu-west-1"
 
 
 def _refusal(table):
@@ -22,13 +23,14 @@ def _refusal(table):
 
 
 def _identity(aws, **environments):
-    """A folder-layout table holding one identity `dev` and the given entries."""
+    """A folder-layout table holding one identity `dev`, in eu-west-1, and the given entries."""
+    aws = {"region": _REGION, **aws}
     return {"layout": "folder", "identities": {"dev": {"aws": aws}}, "environments": environments}
 
 
 def _named(aws, **entry):
-    """`_identity` with one entry `dev-eu` naming `dev`, in eu-west-1."""
-    return _identity(aws, **{"dev-eu": {"region": "eu-west-1", "identity": "dev", **entry}})
+    """`_identity` with one entry `dev-eu` naming `dev`."""
+    return _identity(aws, **{"dev-eu": {"identity": "dev", **entry}})
 
 
 # --- an environment entry holds no credentials --------------------------------------------
@@ -38,11 +40,11 @@ def test_an_environment_aws_key_is_an_unknown_key():
     """Mutation: drop the unknown-key refusal from the entry key loop -- the table validates."""
     table = {
         "layout": "folder",
-        "environments": {"dev-eu": {"region": "eu-west-1", "aws": {"apply": _ARN}}},
+        "environments": {"dev-eu": {"aws": {"apply": _ARN}}},
     }
     assert _refusal(table) == (
         "::error::environment dev-eu: aws is not a key this engine implements. An environment "
-        "holds region, vars, identity, workloads, split, needs, apply_mode, review."
+        "holds vars, identity, workloads, split, needs, apply_mode, review."
     )
 
 
@@ -66,7 +68,7 @@ def test_a_non_mapping_identity_level_is_one_message(identities, message):
     table = {
         "layout": "folder",
         "identities": identities,
-        "environments": {"dev-eu": {"region": "eu-west-1", "identity": "dev"}},
+        "environments": {"dev-eu": {"identity": "dev"}},
     }
     assert _refusal(table) == message
 
@@ -75,20 +77,20 @@ def test_an_identity_key_other_than_aws_refuses():
     """Mutation: drop the identity key loop -- the table validates."""
     table = {
         "layout": "folder",
-        "identities": {"dev": {"aws": {"apply": _ARN}, "region": "eu-west-1"}},
+        "identities": {"dev": {"aws": {"region": _REGION, "apply": _ARN}, "region": "eu-west-1"}},
     }
     assert _refusal(table) == (
         "::error::identities.dev.region is not a key this engine implements. An identity holds "
-        "aws.account, aws.plan and aws.apply."
+        "aws.region, aws.account, aws.plan and aws.apply."
     )
 
 
-@pytest.mark.parametrize("key", ["role", "region", "client_id"])
+@pytest.mark.parametrize("key", ["role", "client_id"])
 def test_an_aws_field_the_identity_does_not_hold_refuses(key):
     """Mutation: drop the unknown-field refusal -- every case validates."""
     assert _refusal(_identity({"apply": _ARN, key: "x"})) == (
         f"::error::identities.dev.aws.{key} is not a field this engine implements. An "
-        "identity holds aws.account, aws.plan and aws.apply."
+        "identity holds aws.region, aws.account, aws.plan and aws.apply."
     )
 
 
@@ -139,24 +141,17 @@ def test_a_map_value_that_is_not_a_string_refuses(value, kind):
     assert _refusal(_identity({"apply": value})) == f"::error::identities.dev.aws.apply.{kind}."
 
 
-@pytest.mark.parametrize("field", ["plan", "account"])
-@pytest.mark.parametrize("key", ["role", "region"])
-def test_role_and_region_are_not_workload_names(field, key):
-    """`plan: {role: …}` parses as a map keyed `role`, which would otherwise validate as the
-    role of a workload named `role`.
-
-    Mutation: drop `role` or `region` from the reserved names -- its cases validate.
-    """
-    value = _ACCOUNT if field == "account" else _ARN
-    assert _refusal(_identity({"apply": _ARN, field: {key: value}})) == (
-        f"::error::identities.dev.aws.{field}.{key} is not a workload name: lowercase letters, "
-        "digits, '-' and '_', starting with a letter or digit, and not vars, role or region."
-    )
+@pytest.mark.parametrize("name", ["role", "region"])
+def test_role_and_region_are_ordinary_workload_names(name):
+    """Mutations, each run alone: put `role` back in the reserved names -- the `role` case
+    refuses; put `region` back -- the `region` case refuses."""
+    table = ec.validate_structure(_named({"apply": {name: _ARN}}, workloads=[name]))
+    assert ec.resolve(table, "dev-eu", "apply", name)["role_arn"] == _ARN
 
 
 _WORKLOAD_RULE = (
     "is not a workload name: lowercase letters, digits, '-' and '_', starting with a letter or "
-    "digit, and not vars, role or region."
+    "digit, and not vars."
 )
 _NOT_WORKLOADS = ["vars", "Core", "a b", "-x"]
 
@@ -171,7 +166,7 @@ def test_a_map_key_that_is_not_a_workload_name_refuses(name):
     assert _refusal(table) == f"::error::identities.dev.aws.apply.{name} {_WORKLOAD_RULE}"
 
 
-@pytest.mark.parametrize("name", [*_NOT_WORKLOADS, "role", "region"])
+@pytest.mark.parametrize("name", _NOT_WORKLOADS)
 def test_a_list_element_that_is_not_a_workload_name_refuses(name):
     """Mutation: drop the charset check on `workloads` elements -- every case validates."""
     table = _named({"apply": _ARN}, workloads=[name])
@@ -189,8 +184,7 @@ def test_vars_as_a_list_element_refuses():
     table = _named({"apply": _ARN}, workloads=["core", "vars"])
     assert _refusal(table) == (
         "::error::environments.dev-eu.workloads entry 'vars' is not a workload name: lowercase "
-        "letters, digits, '-' and '_', starting with a letter or digit, and not vars, role or "
-        "region."
+        "letters, digits, '-' and '_', starting with a letter or digit, and not vars."
     )
 
 
@@ -227,11 +221,11 @@ layout: folder
 identities:
   dev:
     aws:
+      region: eu-west-1
       account: 012345670123
       apply: shipmate-apply
 environments:
   dev-eu:
-    region: eu-west-1
     identity: dev
 """
 
@@ -267,9 +261,16 @@ def test_a_brace_outside_the_placeholder_refuses(aws, where):
 @pytest.mark.parametrize(
     ("identities", "identity", "names"),
     [
-        ({"dev": {"aws": {"apply": _ARN}}}, "prod", "dev"),
+        ({"dev": {"aws": {"region": _REGION, "apply": _ARN}}}, "prod", "dev"),
         ({}, "dev", "none"),
-        ({"b": {"aws": {"apply": _ARN}}, "a": {"aws": {"apply": _ARN}}}, 7, "a, b"),
+        (
+            {
+                "b": {"aws": {"region": _REGION, "apply": _ARN}},
+                "a": {"aws": {"region": _REGION, "apply": _ARN}},
+            },
+            7,
+            "a, b",
+        ),
     ],
     ids=["unknown", "none-declared", "not-a-string"],
 )
@@ -278,7 +279,7 @@ def test_an_identity_that_names_nothing_refuses(identities, identity, names):
     table = {
         "layout": "folder",
         "identities": identities,
-        "environments": {"dev-eu": {"region": "eu-west-1", "identity": identity}},
+        "environments": {"dev-eu": {"identity": identity}},
     }
     assert _refusal(table) == (
         "::error::environment dev-eu: identity names no entry under identities; the file "
@@ -286,19 +287,92 @@ def test_an_identity_that_names_nothing_refuses(identities, identity, names):
     )
 
 
-@pytest.mark.parametrize("region", [None, ""], ids=["absent", "empty"])
-def test_an_identity_without_a_region_refuses(region):
-    """An empty region is also refused as empty, ahead of this message.
+# --- the credentials region, aws.region ----------------------------------------------------
 
-    Mutation: drop the region check -- the absent case validates, and the credentials step
-    fails mid-run."""
-    entry = {"identity": "dev"} if region is None else {"identity": "dev", "region": region}
-    empty = "::error::environment dev-eu: region is empty. Give it a value, or remove the key.\n"
-    assert _refusal(_identity({"apply": _ARN}, **{"dev-eu": entry})) == (
-        ("" if region is None else empty)
-        + "::error::environment dev-eu names identity dev but sets no region, and the "
-        "credentials step requires one. Set region."
+
+def test_an_identity_without_a_region_refuses():
+    """Mutation: drop the absent-key refusal from `_check_region` -- the table validates."""
+    table = {"layout": "folder", "identities": {"dev": {"aws": {"apply": _ARN}}}}
+    assert _refusal(table) == (
+        "::error::identities.dev sets no aws.region, and the credentials step requires one. Set "
+        "aws.region to the region the identity's roles authenticate in."
     )
+
+
+@pytest.mark.parametrize(
+    ("region", "kind"), [({"core": "eu-west-1"}, "dict"), (["eu-west-1"], "list")]
+)
+def test_a_region_that_is_not_a_string_refuses(region, kind):
+    """Mutation: check `aws.region` through `_check_field` -- the map case validates as a
+    region for workload `core`."""
+    assert _refusal(_identity({"apply": _ARN, "region": region})) == (
+        f"::error::identities.dev.aws.region must be a string, got {kind}."
+    )
+
+
+def test_an_empty_region_refuses():
+    """Mutation: drop the empty check from `_check_region` -- the table validates."""
+    assert _refusal(_identity({"apply": _ARN, "region": ""})) == (
+        "::error::identities.dev.aws.region is empty. Set it to the region the identity's roles "
+        "authenticate in."
+    )
+
+
+def test_a_region_holding_a_brace_refuses():
+    """Mutation: drop the brace check from `_check_region` -- the table validates."""
+    assert _refusal(_identity({"apply": _ARN, "region": "{workload}"})) == (
+        "::error::identities.dev.aws.region holds a brace; a region takes no placeholder."
+    )
+
+
+_REFERENCED_REGION = """\
+layout: folder
+identities:
+  dev:
+    aws:
+      region: {vars: DEV_REGION}
+      apply: arn:aws:iam::111111111111:role/apply
+environments:
+  dev-eu:
+    identity: dev
+"""
+
+
+def test_a_region_reference_resolves_to_the_credentials_region():
+    """Mutation: take `cred_region` from the entry -- it empties."""
+    table = ec.validate_structure(ec.parse_table(_REFERENCED_REGION, {"DEV_REGION": "us-east-2"}))
+    assert ec.resolve(table, "dev-eu", "apply", "")["cred_region"] == "us-east-2"
+
+
+@pytest.mark.parametrize(
+    ("variables", "tail"),
+    [({}, "which is not set. A reference reads"), ({"DEV_REGION": ""}, "")],
+    ids=["unset", "empty"],
+)
+def test_a_region_reference_to_no_value_refuses(variables, tail):
+    """`_lookup` refuses both before `_check_region` reads the value.
+
+    Mutation: let `_lookup` return an empty value -- the `empty` case parses.
+    """
+    with pytest.raises(SystemExit) as exc:
+        ec.parse_table(_REFERENCED_REGION, variables)
+    where = (
+        "::error::.github/shipmate-config.yml identities.dev.aws.region references GitHub "
+        "variable DEV_REGION, "
+    )
+    assert str(exc.value) == where + (
+        "which is not set. A reference reads repository and organization variables; the "
+        "variables of a cell's <env>-plan, <env>-apply or shared <env> Environment are never "
+        "read."
+        if tail
+        else "which is set to an empty value."
+    )
+
+
+def test_an_entry_naming_an_identity_needs_no_region_of_its_own():
+    """Mutation: restore the entry-region requirement in `_check_identity_use` -- refuses."""
+    table = _named({"apply": _ARN})
+    assert ec.validate_structure(table) is table
 
 
 def test_workloads_without_an_identity_refuses():
@@ -453,8 +527,8 @@ def test_each_workload_stops_at_its_first_refusal_and_the_rest_go_on():
     table = _identity(
         {"plan": {"core": "shipmate-plan"}},
         **{
-            "dev-eu": {"region": "eu-west-1", "identity": "dev", "workloads": ["core", "net"]},
-            "dev-us": {"region": "us-east-1", "identity": "dev", "workloads": ["core"]},
+            "dev-eu": {"identity": "dev", "workloads": ["core", "net"]},
+            "dev-us": {"identity": "dev", "workloads": ["core"]},
         },
     )
     no_account = (
@@ -482,17 +556,17 @@ def test_errors_across_identities_and_environments_refuse_as_one():
     table = {
         "layout": "folder",
         "identities": {
-            "b": {"aws": {"apply": "x-{env}"}},
-            "a": {"aws": {"apply": _ARN, "account": "12"}, "region": "eu-west-1"},
+            "b": {"aws": {"region": _REGION, "apply": "x-{env}"}},
+            "a": {"aws": {"region": _REGION, "apply": _ARN, "account": "12"}, "region": _REGION},
         },
         "environments": {
             "prod": {"workloads": ["core"]},
-            "dev": {"region": "eu-west-1", "identity": "c"},
+            "dev": {"identity": "c"},
         },
     }
     assert _refusal(table) == (
         "::error::identities.a.region is not a key this engine implements. An identity holds "
-        "aws.account, aws.plan and aws.apply.\n"
+        "aws.region, aws.account, aws.plan and aws.apply.\n"
         "::error::identities.a.aws.account is not a 12-digit AWS account id.\n"
         "::error::identities.b.aws.apply holds a brace outside {workload}, the only "
         "placeholder.\n"
@@ -513,7 +587,7 @@ def test_an_environment_naming_a_refused_identity_skips_its_role_checks():
     table = _named({"plan": "shipmate-plan", "role": "x"})
     assert _refusal(table) == (
         "::error::identities.dev.aws.role is not a field this engine implements. An "
-        "identity holds aws.account, aws.plan and aws.apply."
+        "identity holds aws.region, aws.account, aws.plan and aws.apply."
     )
 
 
@@ -525,11 +599,11 @@ layout: folder
 identities:
   dev:
     aws:
+      region: eu-west-1
       apply: {vars: DEV_APPLY_ROLE}
 
 environments:
   dev-eu:
-    region: eu-west-1
     identity: dev
 """
 
@@ -575,6 +649,7 @@ layout: tf_vars
 identities:
   dev:
     aws:
+      region: eu-central-1
       account:
         core: 111111111111
         network: 222222222222
@@ -584,11 +659,9 @@ identities:
 
 environments:
   dev-eu:
-    region: eu-central-1
     identity: dev
     workloads: [core, network, product]
   dev-us:
-    region: us-east-1
     identity: dev
     workloads: [network, product]
     needs: [dev-eu]
@@ -646,13 +719,15 @@ def test_resolved_roles_lists_every_environment_path_and_workload():
     table = {
         "layout": "folder",
         "identities": {
-            "stage": {"aws": {"account": _ACCOUNT, "apply": "deploy-{workload}"}},
-            "sbx": {"aws": {"apply": _ARN}},
+            "stage": {
+                "aws": {"region": _REGION, "account": _ACCOUNT, "apply": "deploy-{workload}"}
+            },
+            "sbx": {"aws": {"region": _REGION, "apply": _ARN}},
         },
         "environments": {
-            "dev": {"region": "eu-west-1", "identity": "stage", "workloads": ["network", "core"]},
-            "sbx": {"region": "eu-west-1", "identity": "sbx", "split": False},
-            "free": {"region": "eu-west-1"},
+            "dev": {"identity": "stage", "workloads": ["network", "core"]},
+            "sbx": {"identity": "sbx", "split": False},
+            "free": {},
         },
     }
     assert ec.resolved_roles(ec.validate_structure(table)) == [

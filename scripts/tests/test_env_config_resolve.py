@@ -1,4 +1,4 @@
-"""`env-config` resolves one cell's identity, credential and region from the table.
+"""`env-config` resolves one cell's identity, credential and credentials region from the table.
 
 Resolution turns a validated table plus a cell's coordinates -- environment, path,
 workload -- into the five values the row carries. Three things here are load-bearing and
@@ -21,24 +21,43 @@ _ACCOUNT = "111111111111"
 _ROLES = {
     "layout": "folder",
     "identities": {
-        "named": {"aws": {"account": _ACCOUNT, "plan": "shipmate-plan", "apply": "shipmate-apply"}},
-        "templ": {"aws": {"account": _ACCOUNT, "apply": "shipmate-apply-{workload}"}},
-        "mapped": {
-            "aws": {"account": {"core": _ACCOUNT, "net": "222222222222"}, "apply": "shipmate-apply"}
+        "named": {
+            "aws": {
+                "region": "eu-west-1",
+                "account": _ACCOUNT,
+                "plan": "shipmate-plan",
+                "apply": "shipmate-apply",
+            }
         },
-        "full": {"aws": {"apply": "arn:aws:iam::333333333333:role/full"}},
-        "pathed": {"aws": {"account": _ACCOUNT, "plan": "ci/shipmate-plan"}},
-        "shared": {"aws": {"apply": "arn:aws:iam::444444444444:role/shared"}},
+        "templ": {
+            "aws": {
+                "region": "eu-west-1",
+                "account": _ACCOUNT,
+                "apply": "shipmate-apply-{workload}",
+            }
+        },
+        "mapped": {
+            "aws": {
+                "region": "eu-west-1",
+                "account": {"core": _ACCOUNT, "net": "222222222222"},
+                "apply": "shipmate-apply",
+            }
+        },
+        "full": {"aws": {"region": "eu-west-1", "apply": "arn:aws:iam::333333333333:role/full"}},
+        "pathed": {"aws": {"region": "eu-west-1", "account": _ACCOUNT, "plan": "ci/shipmate-plan"}},
+        "shared": {
+            "aws": {"region": "eu-west-1", "apply": "arn:aws:iam::444444444444:role/shared"}
+        },
     },
     "environments": {
-        "bare": {"region": "eu-west-1"},
-        "named": {"region": "eu-west-1", "identity": "named"},
-        "listed": {"region": "eu-west-1", "identity": "named", "workloads": ["net", "core"]},
-        "templ": {"region": "eu-west-1", "identity": "templ", "workloads": ["core"]},
-        "mapped": {"region": "eu-west-1", "identity": "mapped", "workloads": ["core", "net"]},
-        "full": {"region": "eu-west-1", "identity": "full"},
-        "pathed": {"region": "eu-west-1", "identity": "pathed"},
-        "sbx": {"region": "eu-west-1", "identity": "shared", "split": False},
+        "bare": {},
+        "named": {"identity": "named"},
+        "listed": {"identity": "named", "workloads": ["net", "core"]},
+        "templ": {"identity": "templ", "workloads": ["core"]},
+        "mapped": {"identity": "mapped", "workloads": ["core", "net"]},
+        "full": {"identity": "full"},
+        "pathed": {"identity": "pathed"},
+        "sbx": {"identity": "shared", "split": False},
     },
 }
 
@@ -76,7 +95,7 @@ _RESOLVED = [
             "arn:aws:iam::111111111111:role/shipmate-apply", "eu-west-1", "apply", "listed-apply"
         ),
     ),
-    ("listed", "apply", "app", _cell("", "eu-west-1", "apply", "listed-apply")),
+    ("listed", "apply", "app", _cell("", "", "apply", "listed-apply")),
     (
         "templ",
         "apply",
@@ -88,8 +107,8 @@ _RESOLVED = [
             "templ-apply",
         ),
     ),
-    ("templ", "apply", "app", _cell("", "eu-west-1", "apply", "templ-apply")),
-    ("templ", "apply", "", _cell("", "eu-west-1", "apply", "templ-apply")),
+    ("templ", "apply", "app", _cell("", "", "apply", "templ-apply")),
+    ("templ", "apply", "", _cell("", "", "apply", "templ-apply")),
     (
         "mapped",
         "apply",
@@ -118,7 +137,7 @@ _RESOLVED = [
         "",
         _cell("arn:aws:iam::444444444444:role/shared", "eu-west-1", "apply", "sbx"),
     ),
-    ("full", "plan", "", _cell("", "eu-west-1", "plan", "full-plan")),
+    ("full", "plan", "", _cell("", "", "plan", "full-plan")),
 ]
 
 _IDS = [
@@ -179,16 +198,15 @@ _COLLIDING = {
     "identities": {
         "dev": {
             "aws": {
+                "region": "eu-west-1",
                 "apply": {
                     "net-edge": "arn:aws:iam::9817:role/hyphen",
                     "net_edge": "arn:aws:iam::9817:role/underscore",
-                }
+                },
             }
         }
     },
-    "environments": {
-        "dev-eu": {"region": "eu-west-1", "identity": "dev", "workloads": ["net-edge", "net_edge"]}
-    },
+    "environments": {"dev-eu": {"identity": "dev", "workloads": ["net-edge", "net_edge"]}},
 }
 
 
@@ -215,20 +233,41 @@ def test_two_workloads_differing_only_in_separator_resolve_separately():
 
 
 def _layout(layout, entry=None):
-    entry = {"region": "eu-west-1"} if entry is None else entry
+    entry = {} if entry is None else entry
     table = {"layout": layout, "environments": {"dev-eu": entry}}
     return env_config.resolve(table, "dev-eu", "plan", "")
 
 
-def test_tf_vars_derives_both_identity_variables():
-    """Mutation: emit a constant instead of the environment key -- every cell then
-    fingerprints identically and applies against the wrong state."""
+def test_tf_vars_derives_nothing():
+    """Mutation: restore the `tf_vars` branch deriving `TF_VAR_env` and `TF_VAR_region` --
+    the row carries both."""
     assert _layout("tf_vars") == {
         "role_arn": "",
         "cred_region": "",
-        "tf_vars": {"TF_VAR_env": "dev-eu", "TF_VAR_region": "eu-west-1"},
+        "tf_vars": {},
         "config_path": "plan",
         "env_binding": "dev-eu-plan",
+    }
+
+
+def test_tf_vars_carries_exactly_the_entry_vars():
+    """Mutation: restore the `tf_vars` derivation -- `TF_VAR_region` joins the row."""
+    entry = {"vars": {"TF_VAR_env": "dev", "TF_VAR_x": ""}}
+    assert _layout("tf_vars", entry)["tf_vars"] == {"TF_VAR_env": "dev", "TF_VAR_x": ""}
+
+
+def test_an_environment_absent_from_a_tf_vars_table_resolves_nothing():
+    """`resolve` never raises for a cell the table no longer lists.
+
+    Mutation: index the entry with `environments[env]` -- `KeyError`.
+    """
+    table = {"layout": "tf_vars", "environments": {}}
+    assert env_config.resolve(table, "prod-us", "apply", "app") == {
+        "role_arn": "",
+        "cred_region": "",
+        "tf_vars": {},
+        "config_path": "apply",
+        "env_binding": "prod-us-apply",
     }
 
 
@@ -259,8 +298,10 @@ def test_folder_derives_nothing():
 
 _SHARED = {
     "layout": "folder",
-    "identities": {"dev": {"aws": {"apply": "arn:aws:iam::9817:role/apply"}}},
-    "environments": {"dev-eu": {"region": "eu-west-1", "split": False, "identity": "dev"}},
+    "identities": {
+        "dev": {"aws": {"region": "eu-west-1", "apply": "arn:aws:iam::9817:role/apply"}}
+    },
+    "environments": {"dev-eu": {"split": False, "identity": "dev"}},
 }
 
 #: (the entry's `split` value, or None for absent; the requested path) -> (env_binding,
@@ -318,11 +359,11 @@ def test_an_unshared_environment_keeps_the_requested_path(monkeypatch):
     monkeypatch.setenv("SHIPMATE_SHARED_ENVS", "dev-eu")
     unshared = {
         **_SHARED,
-        "environments": {"dev-eu": {"region": "eu-west-1", "identity": "dev"}},
+        "environments": {"dev-eu": {"identity": "dev"}},
     }
     assert env_config.resolve(unshared, "dev-eu", "plan", "") == {
         "role_arn": "",
-        "cred_region": "eu-west-1",
+        "cred_region": "",
         "tf_vars": {},
         "config_path": "plan",
         "env_binding": "dev-eu-plan",
@@ -372,7 +413,7 @@ _FLAGGED = {
     "environments": {
         "held": {"apply_mode": "targeted", "review": True},
         "open": {"apply_mode": "bare", "review": False},
-        "plain": {"region": "eu-west-1"},
+        "plain": {},
         "mixed": {"apply_mode": "targeted", "review": False},
     },
 }
@@ -429,7 +470,7 @@ def test_an_environment_absent_from_the_table_resolves_no_credential(monkeypatch
     """
     monkeypatch.setenv("AWS_ROLE_ARN", "arn:aws:iam::9817:role/loose")
     monkeypatch.setenv("AWS_REGION", "us-east-1")
-    table = {"layout": "workspace", "environments": {"dev-eu": {"region": "eu-west-1"}}}
+    table = {"layout": "workspace", "environments": {"dev-eu": {}}}
     assert env_config.resolve(table, "prod-us", "plan", "") == {
         "role_arn": "",
         "cred_region": "",
@@ -483,22 +524,24 @@ def test_plan_and_apply_resolve_identical_tf_vars():
     """`plan-classify` hashes the process environment, so a variable that differs
     between the two paths fails every apply as "saved plan is stale".
 
-    Mutation: derive `TF_VAR_env` on the apply path from a second source -- the entry's
-    region, say, instead of the environment key.
+    Mutation: merge the entry's `vars` on the plan path only -- the apply row empties.
     """
     table = {
         "layout": "tf_vars",
         "identities": {
             "dev": {
                 "aws": {
+                    "region": "eu-west-1",
                     "plan": "arn:aws:iam::9817:role/plan",
                     "apply": "arn:aws:iam::9817:role/apply",
                 }
             }
         },
-        "environments": {"dev-eu": {"region": "eu-west-1", "identity": "dev"}},
+        "environments": {
+            "dev-eu": {"identity": "dev", "vars": {"TF_VAR_env": "dev-eu", "TF_VAR_x": "y"}}
+        },
     }
-    expected = {"TF_VAR_env": "dev-eu", "TF_VAR_region": "eu-west-1"}
+    expected = {"TF_VAR_env": "dev-eu", "TF_VAR_x": "y"}
     assert env_config.resolve(table, "dev-eu", "plan", "")["tf_vars"] == expected
     assert env_config.resolve(table, "dev-eu", "apply", "")["tf_vars"] == expected
 
@@ -509,9 +552,17 @@ def test_plan_and_apply_resolve_identical_tf_vars():
 _SHAPES = {
     "layout": "folder",
     "identities": {
-        "named": {"aws": {"account": "111111111111", "plan": "ci-plan", "apply": "ci-apply"}},
+        "named": {
+            "aws": {
+                "region": "eu-west-1",
+                "account": "111111111111",
+                "plan": "ci-plan",
+                "apply": "ci-apply",
+            }
+        },
         "keyed": {
             "aws": {
+                "region": "eu-west-1",
                 "account": {"core": "222222222222", "net": "333333333333"},
                 "plan": "{workload}-plan",
                 "apply": {"core": "core-apply", "net": "net-apply"},
@@ -519,17 +570,20 @@ _SHAPES = {
         },
         "full": {
             "aws": {
+                "region": "eu-west-1",
                 "plan": "arn:aws:iam::444444444444:role/full-plan",
                 "apply": "arn:aws:iam::444444444444:role/full-apply",
             }
         },
-        "shared": {"aws": {"apply": "arn:aws:iam::555555555555:role/shared"}},
+        "shared": {
+            "aws": {"region": "eu-west-1", "apply": "arn:aws:iam::555555555555:role/shared"}
+        },
     },
     "environments": {
-        "named": {"region": "eu-west-1", "identity": "named"},
-        "keyed": {"region": "eu-west-1", "identity": "keyed", "workloads": ["net", "core"]},
-        "full": {"region": "eu-west-1", "identity": "full"},
-        "sbx": {"region": "eu-west-1", "identity": "shared", "split": False},
+        "named": {"identity": "named"},
+        "keyed": {"identity": "keyed", "workloads": ["net", "core"]},
+        "full": {"identity": "full"},
+        "sbx": {"identity": "shared", "split": False},
     },
 }
 

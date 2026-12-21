@@ -350,20 +350,21 @@ def contents_text(path, fetch):
 
 #: The layouts a repository may declare, and the environment-level keys an entry may hold.
 _LAYOUTS = ("tf_vars", "workspace", "folder")
-_ENV_KEYS = ("region", "vars", "identity", "workloads", "split", "needs", "apply_mode", "review")
+_ENV_KEYS = ("vars", "identity", "workloads", "split", "needs", "apply_mode", "review")
 
-#: An identity's fields, all under `aws`. Each is a string or a map keyed by workload.
+#: An identity's role fields, all under `aws`. Each is a string or a map keyed by workload.
 _ID_FIELDS = ("account", "plan", "apply")
+#: Every field `aws` may hold: the role fields and the credentials region, a plain string.
+_AWS_FIELDS = ("region", "account", "plan", "apply")
 _ROLE_FIELDS = ("plan", "apply")
 
 #: The only placeholder a role may carry, filled with `str.replace` from a listed workload.
 _PLACEHOLDER = "{workload}"
 _ACCOUNT_ID = re.compile(r"[0-9]{12}")
 
-#: `vars` because a one-key `{vars: NAME}` is a reference; `role` and `region` because
-#: `plan: {role: x}` and `plan: {region: x}` parse as maps keyed by them, which would
-#: otherwise validate as a role for a workload of that name.
-_RESERVED_WORKLOADS = ("vars", "role", "region")
+#: `vars` because a one-key `{vars: NAME}` is a reference, so a map keyed by a workload
+#: `vars` alone would never reach validation as a map.
+_RESERVED_WORKLOADS = ("vars",)
 
 #: Everything the file may declare at its top level.
 _TOP_KEYS = ("layout", "identities", "environments", "max_parallel", "command_hints", "tools")
@@ -673,13 +674,6 @@ def _check_environment(entry, env, errors, identities):
                 f"::error::environment {env}: {key} is not a key this engine implements. "
                 f"An environment holds {', '.join(_ENV_KEYS)}."
             )
-    if "region" in entry:
-        with _gather(errors):
-            if _string(entry["region"], f"environment {env}: region") == "":
-                raise SystemExit(
-                    f"::error::environment {env}: region is empty. Give it a value, or remove "
-                    "the key."
-                )
     if "vars" in entry:
         _check_vars(entry, env, errors)
     _check_flags(entry, env, errors)
@@ -691,7 +685,7 @@ def _check_environment(entry, env, errors, identities):
 def _not_a_workload(where):
     return SystemExit(
         f"::error::{where} is not a workload name: lowercase letters, digits, '-' and '_', "
-        "starting with a letter or digit, and not vars, role or region."
+        "starting with a letter or digit, and not vars."
     )
 
 
@@ -762,7 +756,7 @@ def _check_identity(identity, name, errors):
         if key != "aws":
             errors.append(
                 f"::error::identities.{name}.{key} is not a key this engine implements. An "
-                "identity holds aws.account, aws.plan and aws.apply."
+                "identity holds aws.region, aws.account, aws.plan and aws.apply."
             )
     aws = identity.get("aws", {})
     with _gather(errors) as shape:
@@ -771,18 +765,39 @@ def _check_identity(identity, name, errors):
         return
     errors.extend(
         f"::error::identities.{name}.aws.{key} is not a field this engine implements. An "
-        "identity holds aws.account, aws.plan and aws.apply."
+        "identity holds aws.region, aws.account, aws.plan and aws.apply."
         for key in sorted(aws)
-        if key not in _ID_FIELDS
+        if key not in _AWS_FIELDS
     )
     if not any(field in aws for field in _ROLE_FIELDS):
         errors.append(
             f"::error::identities.{name} sets neither aws.plan nor aws.apply, so it grants no "
             "credential. Set one, or remove the identity."
         )
+    _check_region(name, aws.get("region"), errors)
     for field in _ID_FIELDS:
         if field in aws:
             _check_field(name, field, aws[field], errors)
+
+
+def _check_region(name, value, errors):
+    """`aws.region`, the region the identity's roles authenticate in: a required non-empty
+    string with no brace. `None` stands for an absent key. A reference resolved before this
+    runs, so any mapping here is data, never a reference."""
+    where = f"::error::identities.{name}.aws.region"
+    if value is None:
+        errors.append(
+            f"::error::identities.{name} sets no aws.region, and the credentials step requires "
+            "one. Set aws.region to the region the identity's roles authenticate in."
+        )
+    elif not isinstance(value, str):
+        errors.append(f"{where} must be a string, got {type(value).__name__}.")
+    elif value == "":
+        errors.append(
+            f"{where} is empty. Set it to the region the identity's roles authenticate in."
+        )
+    elif "{" in value or "}" in value:
+        errors.append(f"{where} holds a brace; a region takes no placeholder.")
 
 
 def _check_identities(identities, errors):
@@ -843,12 +858,6 @@ def _check_identity_use(entry, env, errors, declared, valid):
             f"file declares {', '.join(sorted(declared)) or 'none'}."
         )
         return
-    region = entry.get("region")
-    if not isinstance(region, str) or not region:
-        errors.append(
-            f"::error::environment {env} names identity {name} but sets no region, and the "
-            "credentials step requires one. Set region."
-        )
     if name in valid:
         _check_named_identity(entry, env, name, declared[name]["aws"], errors, listed_ok)
 
@@ -932,24 +941,51 @@ def _check_account_rule(env, name, aws, paths, workload):
         )
 
 
-def _check_dry_coverage(environments, matrix_envs):
-    """The `tf_vars` layout derives both identity variables from the table, so every cell
-    needs an entry.
+def _effective_vars(entry):
+    """The entry's `vars` without empty values: `plan-classify` hashes no empty `TF_VAR_*`,
+    so an empty value tells no cell apart."""
+    return {name: value for name, value in entry.get("vars", {}).items() if value != ""}
 
-    An empty region is no region: `plan-classify` excludes an empty `TF_VAR_*` from the
-    fingerprint, so the layout would derive nothing the cell could be distinguished by.
+
+def _check_dry_coverage(environments, matrix_envs):
+    """Under `tf_vars` every planned environment needs an entry whose effective `vars` is
+    non-empty: the layout derives no variable, so a forgotten entry would run its cells on
+    nothing that tells them apart from another environment's.
     """
     for env in sorted(matrix_envs):
         entry = environments.get(env)
         if entry is None:
-            missing = "no entry in it"
-        elif not _mapping(entry, f"environment {env}").get("region"):
-            missing = "an entry with no region"
+            missing = "no entry in the environment table"
+        elif not _effective_vars(_mapping(entry, f"environment {env}")):
+            missing = "an entry with no non-empty vars"
         else:
             continue
         raise SystemExit(
-            "::error::layout: tf_vars derives TF_VAR_env and TF_VAR_region from the "
-            f"environment table, and {env} has {missing}."
+            "::error::layout: tf_vars derives no variable, so each planned environment's entry "
+            f"must set the variables that tell it apart in vars, and {env} has {missing}. Add "
+            f"them, for example vars: {{TF_VAR_env: {env}}}."
+        )
+
+
+def _check_distinct_vars(environments, errors):
+    """One refusal per group of `tf_vars` entries whose effective `vars` are equal: a copied
+    entry runs a stack tagged with both on identical variables. Entries with no effective
+    `vars` are skipped (coverage refuses them once planned), and so are malformed ones, which
+    already carry a refusal. No value is quoted."""
+    groups = {}
+    for env, entry in sorted(environments.items()):
+        env_vars = entry.get("vars") if isinstance(entry, dict) else None
+        if not isinstance(env_vars, dict) or not all(isinstance(v, str) for v in env_vars.values()):
+            continue
+        effective = _effective_vars(entry)
+        if effective:
+            groups.setdefault(tuple(sorted(effective.items())), []).append(env)
+    for names in sorted(g for g in groups.values() if len(g) > 1):
+        listed = f"{', '.join(names[:-1])} and {names[-1]}"
+        errors.append(
+            "::error::layout: tf_vars runs one stack directory once per environment, and "
+            f"environments {listed} set the same vars, so a stack tagged with both runs twice on "
+            "identical variables. Make each environment's vars tell it apart."
         )
 
 
@@ -1147,8 +1183,9 @@ def validate_structure(table):
     non-mapping `identities` skips every identity check and every entry's `identity` and
     `workloads` checks, a refused identity the role checks of each entry naming it, a
     non-mapping `environments` skips every entry, a non-mapping entry its own checks and its
-    `needs`, a non-mapping `vars` its per-name checks, and a refused `needs` list the cycle
-    check. The role checks of one workload stop at its first refusal.
+    `needs`, a non-mapping `vars` its per-name checks and the distinctness check, and a
+    refused `needs` list the cycle check. The role checks of one workload stop at its first
+    refusal.
 
     Identities are checked before entries, each once, whatever the number of entries naming it.
 
@@ -1157,8 +1194,9 @@ def validate_structure(table):
     this alone: the rules left to `validate` need a matrix or a whole-tree environment scan,
     neither of which either of them has.
 
-    `layout` is required: it is the only source of a cell's environment identity, so a
-    table without one leaves every cell with nothing to run as.
+    `layout` is required: it selects the repository's environment model and the checks that
+    go with it. Under `tf_vars`, no two entries with non-empty effective `vars` may set the
+    same `vars`.
     """
     errors = [
         f"::error::{key} is not a setting this engine implements. "
@@ -1170,9 +1208,10 @@ def validate_structure(table):
     # no layout may hold, and must say so rather than read as undeclared.
     if "layout" not in table:
         errors.append(
-            f"::error::{CONFIG_PATH} declares no layout, so no cell can resolve its "
-            "environment identity. Declare layout: tf_vars, layout: workspace or layout: "
-            "folder on the default branch, which is where this table is read from."
+            f"::error::{CONFIG_PATH} declares no layout. layout selects the repository's "
+            "environment model and the checks that go with it. Declare layout: tf_vars, layout: "
+            "workspace or layout: folder on the default branch, which is where this table is "
+            "read from."
         )
     elif table["layout"] not in _LAYOUTS:
         errors.append(
@@ -1190,6 +1229,8 @@ def validate_structure(table):
         _mapping(environments, "environments")
     if shape.ok:
         _check_entries(environments, errors, identities)
+        if table.get("layout") == "tf_vars":
+            _check_distinct_vars(environments, errors)
     if errors:
         raise SystemExit("\n".join(errors))
     return table
@@ -1213,18 +1254,15 @@ def validate(table, matrix_envs, tagged=None):
     return table
 
 
-def _derived(layout, env, entry):
-    """The identity variables a layout derives for one environment.
+def _derived(layout, env):
+    """The variables a layout derives for one environment: `TF_WORKSPACE` under `workspace`,
+    none otherwise.
 
-    The names are lowercase after the `TF_VAR_` prefix, which is what OpenTofu reads.
-    A mis-cased name is not refused anywhere -- plan and apply derive it from the same
-    table, so it hashes identically on both sides -- it just never reaches OpenTofu.
+    The consumer names the variables in `vars`. A mis-cased name (`TF_VAR_ENV` for a variable
+    `env`) is not refused anywhere -- plan and apply read it from the same table, so it hashes
+    identically on both sides -- it just never reaches OpenTofu.
     """
-    if layout == "tf_vars":
-        return {"TF_VAR_env": env, "TF_VAR_region": entry.get("region", "")}
-    if layout == "workspace":
-        return {"TF_WORKSPACE": env}
-    return {}
+    return {"TF_WORKSPACE": env} if layout == "workspace" else {}
 
 
 def _consulted(table, env, path):
@@ -1289,8 +1327,9 @@ def resolve(table, env, path, workload):
     skips the credentials step: no entry, no identity, no role for the path, a tag outside
     the entry's `workloads`, or a varying identity and a tag it does not list. It never raises
     on a validated table, including for a completed cell the table no longer lists. The
-    workload is matched as written: `net-edge` and `net_edge` are two workloads. The
-    environment's own `vars` merges last, over the derivation.
+    workload is matched as written: `net-edge` and `net_edge` are two workloads.
+    `cred_region` is the named identity's `aws.region` when `role_arn` is non-empty, else "".
+    The environment's own `vars` merges last, over the derivation.
     """
     environments = _mapping(table.get("environments", {}), "environments")
     entry = _mapping(environments.get(env, {}), f"environment {env}")
@@ -1300,8 +1339,8 @@ def resolve(table, env, path, workload):
         role = _role(table["identities"][entry["identity"]], entry, config_path, workload)
     return {
         "role_arn": role,
-        "cred_region": entry.get("region", "") if "identity" in entry else "",
-        "tf_vars": {**_derived(table.get("layout"), env, entry), **entry.get("vars", {})},
+        "cred_region": table["identities"][entry["identity"]]["aws"]["region"] if role else "",
+        "tf_vars": {**_derived(table.get("layout"), env), **entry.get("vars", {})},
         "config_path": config_path,
         "env_binding": env_binding(env, shared, path),
     }

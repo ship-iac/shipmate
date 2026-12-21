@@ -19,6 +19,7 @@ layout: tf_vars
 identities:
   prod:
     aws:
+      region: eu-west-1
       plan: {vars: PROD_PLAN_ROLE}
       apply:
         app: arn:aws:iam::1:role/apply
@@ -27,7 +28,6 @@ identities:
 
 environments:
   prod:
-    region: eu-west-1
     needs: [{vars: FIRST_ENV}, stage]
 """
 
@@ -43,6 +43,7 @@ _RESOLVED = {
     "identities": {
         "prod": {
             "aws": {
+                "region": "eu-west-1",
                 "plan": "arn:aws:iam::1:role/plan",
                 "apply": {
                     "app": "arn:aws:iam::1:role/apply",
@@ -51,7 +52,7 @@ _RESOLVED = {
             }
         }
     },
-    "environments": {"prod": {"region": "eu-west-1", "needs": ["dev", "stage"]}},
+    "environments": {"prod": {"needs": ["dev", "stage"]}},
 }
 
 _ROLE_REF = "identities:\n  prod:\n    aws:\n      apply: {vars: PROD_APPLY_ROLE}\n"
@@ -108,11 +109,11 @@ def test_a_mapping_that_merely_contains_vars_is_data():
     """An environment named `vars`, and a two-key map holding `vars`, are ordinary data.
     Reddens on detecting a reference as "a dict containing `vars`"."""
     text = (
-        "environments:\n  vars:\n    region: eu-west-1\n"
+        "environments:\n  vars:\n    apply_mode: bare\n"
         "identities:\n  prod:\n    aws:\n      apply: {vars: r, core: s}\n"
     )
     assert ec.parse_table(text, {}) == {
-        "environments": {"vars": {"region": "eu-west-1"}},
+        "environments": {"vars": {"apply_mode": "bare"}},
         "identities": {"prod": {"aws": {"apply": {"vars": "r", "core": "s"}}}},
     }
 
@@ -121,8 +122,10 @@ def test_a_one_key_vars_mapping_holding_no_string_is_data():
     """The existing validation refuses it later. Reddens on treating any one-key `vars`
     mapping as a reference: the lookup then matches the list against the name charset and
     raises `TypeError`."""
-    text = "environments:\n  prod:\n    region: {vars: [a]}\n"
-    assert ec.parse_table(text, {}) == {"environments": {"prod": {"region": {"vars": ["a"]}}}}
+    text = "identities:\n  prod:\n    aws:\n      region: {vars: [a]}\n"
+    assert ec.parse_table(text, {}) == {
+        "identities": {"prod": {"aws": {"region": {"vars": ["a"]}}}}
+    }
 
 
 def _refusal(text, variables):

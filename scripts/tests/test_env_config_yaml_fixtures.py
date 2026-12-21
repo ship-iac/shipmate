@@ -20,11 +20,13 @@ layout: tf_vars                    # tf_vars | workspace | folder, required
 identities:
   dev:
     aws:
+      region: eu-west-1            # the region the credentials step authenticates in
       account: 981781037707
       plan: shipmate-plan          # a role name, under aws.account
       apply: shipmate-apply
   prod:
     aws:
+      region: eu-west-1
       plan: arn:aws:iam::981781037707:role/prod-plan
       apply:                       # a map gives each workload its own role
         app: arn:aws:iam::981781037707:role/prod-apply
@@ -32,19 +34,20 @@ identities:
 
 environments:
   dev-eu:
-    region: eu-west-1
+    vars: {TF_VAR_env: dev-eu, TF_VAR_region: eu-west-1}
     review: false                  # optional: a targeted apply needs no approving review
     identity: dev
   dev-us:
-    region: us-east-1
+    vars: {TF_VAR_env: dev-us, TF_VAR_region: us-east-1}
     needs: [dev-eu]                # optional: envs that must fully apply first
   prod:
-    region: eu-west-1
     apply_mode: targeted           # optional: a bare `shipmate apply` skips it
     identity: prod
     workloads: [app, net-edge]     # the workload tags prod admits
-    vars:
-      TF_VAR_tier: core            # optional, merged over the derived TF_VAR_*
+    vars:                          # under tf_vars, the variables that tell prod apart
+      TF_VAR_env: prod
+      TF_VAR_region: eu-west-1
+      TF_VAR_tier: core
 """
 
 
@@ -143,9 +146,9 @@ def test_the_canonical_file_resolves_each_cell(env, path, workload, expected):
 
     Mutations, each reddening one row: look the role map up by a fixed key (rows 0 and 1
     resolve one role); resolve the plan field for an apply cell, or the reverse (rows 1 and 2
-    swap roles); drop the environment's own `vars` from the merge (`TF_VAR_tier`
-    disappears); stop taking `cred_region` from the environment's region (every `cred_region`
-    empties).
+    swap roles); drop the environment's own `vars` from the merge (every `tf_vars`
+    empties); take `cred_region` from the entry instead of the identity's `aws.region` (every
+    `cred_region` empties).
     """
     table = ec.validate(ec.parse_table(CANONICAL), ("dev-eu", "prod"))
     assert ec.resolve(table, env, path, workload) == expected
