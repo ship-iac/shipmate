@@ -3529,7 +3529,7 @@ def test_the_checklist_reports_an_enabled_custom_rule(monkeypatch, tmp_path, cap
 
 def test_a_table_failing_tf_vars_coverage_is_todo_naming_the_refusal():
     """The checkout's table already passed `validate_structure` in `_resolve_shared`; only
-    `validate` sees a planned environment with no non-empty `vars`, which every `tf_vars`
+    `validate` sees a checked environment with no non-empty `vars`, which every `tf_vars`
     cell refuses.
 
     Mutation: call `ec.validate_structure` instead of `ec.validate`.
