@@ -744,7 +744,8 @@ before any cell bound it:
   unlocks and refuses with the same text.
 
 The error names
-every environment the run would have bound that the repository does not have.
+every environment that pre-flight checked and the repository does not have; a
+later stage's pre-flight can name more.
 It is the annotation of the run's failed step. An apply's result comment can
 carry it too; an unlock's reply never does and says `see the run`.
 

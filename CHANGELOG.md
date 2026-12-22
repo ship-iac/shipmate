@@ -15,7 +15,7 @@ Re-pin with `python <engine>/scripts/repin <consumer> v0.68.0 --write-fence`. Th
 ### Changed — BREAKING
 
 - **The published `run-name` carries the comment's id on comment runs.** The fence's line ends `comment=${{ inputs.comment_id || github.event.comment.id }}`, so an `issue_comment` run is titled `shipmate · created pr=<n> ref= comment=<id>`, and the run its command dispatches carries the same id. A `shipmate.yml` with the earlier line keeps working; `shipmate doctor` reports it until a re-pin with `--write-fence`. A filter on the whole earlier title of a comment run stops matching.
-- **`detect` refuses a file that `terramate run` calls outdated and `terramate generate` calls current:** a hand-written file named like a `generate_hcl` block that does not apply to its stack, because the block's `condition` is false or its `stack_filter` excludes the stack. A repository that holds one is refused on every pull request until the file or the block is renamed (`<n> file(s) refused by terramate run as outdated; rename them or their generate_hcl block: <files>`). Such a file already failed every cell of its stack.
+- **`detect` refuses a file that `terramate run` calls outdated and `terramate generate` calls current:** a hand-written file named like a `generate_hcl` block that does not apply to its stack, because the block's `condition` is false or its `stack_filter` excludes the stack. A repository that holds one is refused on every pull request until the file or the block is renamed (`<n> file(s) refused by terramate run as outdated; rename them or their generate_hcl block: <files>`). In a managed stack such a file already failed every cell; in a stack that runs no cells it failed nothing, and now refuses too.
 
 ### Added
 
