@@ -18,15 +18,22 @@ ruleset only, a protected-branches policy admits a branch no rule covers. Refusa
 first failure first (missing, then no policy, then not custom), one cause per run.
 The pre-flight does not check which branches a custom policy names.
 
-Scope: the apply-path and unlock bindings. Plan and drift cells are not
-checked here.
+The listing is this script's own read, retried on a transient failure and refused when it
+fails, after the bindings are read. Scope: the bindings of apply and unlock cells. Plan and
+drift cells are not checked here.
 """
 
 import json
 import os
-import sys
 
-from _shipmate import custom_branch_policy, run_annotated, selected_stage
+from _shipmate import (
+    custom_branch_policy,
+    exit_text,
+    gh_json,
+    one_line,
+    run_annotated,
+    selected_stage,
+)
 
 
 def required_bindings(waves):
@@ -37,7 +44,7 @@ def required_bindings(waves):
         raise SystemExit(
             f"::error::a wave matrix cell carries no {exc} key, so the environment it "
             "would bind could not be checked; this is a malformed hand-off rather than "
-            "an empty run; refusing to apply."
+            "an empty run; refusing to continue."
         ) from exc
     if not bindings:
         # The callers gate every route on a non-empty level, so a payload with no
@@ -45,7 +52,7 @@ def required_bindings(waves):
         # unreadable matrix the way to skip this check entirely.
         raise SystemExit(
             "::error::the wave matrices carry no cell, so no environment could be "
-            "checked; this workflow is only called when there is work to apply, so "
+            "checked; this check is only called when there is a cell to run, so "
             "this is a malformed hand-off rather than an empty run."
         )
     return sorted(bindings)
@@ -59,13 +66,13 @@ def given_bindings(raw):
     except ValueError as exc:
         raise SystemExit(
             f"::error::the binding list did not parse as JSON ({exc}), so no environment could "
-            "be checked; refusing to apply."
+            "be checked; refusing to continue."
         ) from exc
     if not (isinstance(names, list) and names and all(isinstance(n, str) and n for n in names)):
         raise SystemExit(
             "::error::the binding list is not a non-empty JSON list of environment names, so no "
             "environment could be checked; this is a malformed hand-off rather than an empty "
-            "run; refusing to apply."
+            "run; refusing to continue."
         )
     return sorted(set(names))
 
@@ -80,12 +87,30 @@ def selected_bindings():
         raise SystemExit(
             "::error::the pre-flight takes exactly one of the wave matrices and the binding "
             f"list, and got {'both' if raw_waves else 'neither'}; this is a malformed hand-off; "
-            "refusing to apply."
+            "refusing to continue."
         )
     if raw_bindings:
         return given_bindings(raw_bindings)
     key, stage = os.environ.get("SHIPMATE_STAGE_KEY", ""), os.environ.get("SHIPMATE_STAGE", "")
     return required_bindings(selected_stage(raw_waves, key, stage, subject="environment"))
+
+
+def environments_listing():
+    """One page of the repository's environments, unpaginated on purpose: `existing_names`
+    refuses a listing whose `total_count` exceeds what was read, because a missing page is
+    indistinguishable from a missing environment.
+
+    A failed listing refuses: a check that did not happen must not let a cell bind."""
+    try:
+        return gh_json(f"repos/{os.environ['GITHUB_REPOSITORY']}/environments?per_page=100")
+    except SystemExit as exc:
+        raise SystemExit(
+            "::error::could not list this repository's GitHub Environments, so the environment "
+            f"check did not run; refusing to continue: {one_line(exit_text(exc))}. A transient "
+            "failure (a 5xx, a rate limit) clears on a new run: start one with a `shipmate` "
+            "comment, not a re-run of this one. A persistent 403 means the token cannot read "
+            "environments."
+        ) from None
 
 
 def existing_names(listing):
@@ -103,25 +128,25 @@ def existing_names(listing):
         raise SystemExit(
             f"::error::the environments listing is truncated "
             f"({listing['total_count']} environments, {len(names)} read), so the "
-            "apply-path pre-flight cannot tell a missing environment from an unread "
-            "one; refusing to apply."
+            "check cannot tell a missing environment from an unread "
+            "one; refusing to continue."
         )
     return names
 
 
 def main():
     bindings = selected_bindings()
-    existing = existing_names(json.load(sys.stdin))
+    existing = existing_names(environments_listing())
     missing = [b for b in bindings if b not in existing]
     if missing:
         raise SystemExit(
-            "::error::this apply would bind GitHub Environment(s) that do not "
+            "::error::this run would bind GitHub Environment(s) that do not "
             f"exist: {', '.join(missing)}. GitHub creates a missing environment on "
             "demand with no reviewers, no wait timer and no deployment branch "
-            "policy, so the apply would run outside every control that environment "
+            "policy, so the run would proceed outside every control that environment "
             "is meant to carry. Two ways to fix it: create each environment named "
             "above, or correct the environment's entry in "
-            "`.github/shipmate-config.yml` so the apply binds the environments you did "
+            "`.github/shipmate-config.yml` so the run binds the environments you did "
             "create (`split: false` binds the bare <env>, anything else binds "
             "<env>-apply). Either way, the bound environment needs a custom deployment "
             "branch policy."
@@ -146,7 +171,7 @@ def main():
             "policy with a custom one naming the default branch, or switch the environment to "
             "selected branches naming the default branch in its settings."
         )
-    print(f"::notice::apply-path environments verified: {', '.join(bindings)}")
+    print(f"::notice::environments verified: {', '.join(bindings)}")
 
 
 if __name__ == "__main__":

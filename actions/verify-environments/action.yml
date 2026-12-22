@@ -24,7 +24,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - name: Verify the apply-path environments exist and carry a custom branch policy
+    - name: Verify the environments exist and carry a custom branch policy
       id: verify
       shell: bash
       env:
@@ -33,17 +33,4 @@ runs:
         SHIPMATE_STAGE_KEY: ${{ inputs.key }}
         SHIPMATE_STAGE: ${{ inputs.stage }}
         SHIPMATE_BINDINGS: ${{ inputs.bindings }}
-      # Unpaginated on purpose: the script refuses a listing whose total_count exceeds what it
-      # read, because a missing page is indistinguishable from a missing environment.
-      run: |
-        set -euo pipefail
-        # A failed listing exits non-zero rather than warning: a check that did not happen must
-        # not let the applies through.
-        gh api "repos/$GITHUB_REPOSITORY/environments?per_page=100" -H 'X-GitHub-Api-Version: 2026-03-10' \
-          > "$RUNNER_TEMP/environments.json" || {
-          msg="could not list this repository's GitHub Environments, so the apply-path environment pre-flight did not run; refusing to apply. A transient failure (a 5xx, a rate limit) clears on a re-run of this workflow; a persistent 403 means the token cannot read environments."
-          echo "refusal=$msg" >> "$GITHUB_OUTPUT"
-          echo "::error::$msg"
-          exit 1
-        }
-        python3 "$GITHUB_ACTION_PATH/../../scripts/verify-environments" < "$RUNNER_TEMP/environments.json"
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/verify-environments"
