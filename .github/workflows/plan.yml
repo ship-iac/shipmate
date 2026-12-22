@@ -42,7 +42,7 @@ jobs:
 
   # The producer of the facts `summary` publishes on. `detect` reads its own beside this job, and
   # `plan` and `summary` publish only when both name one head and base branch. Its own job: `detect`
-  # can fail on a fmt check or stale codegen, and `summary` must still be told which head to gate.
+  # can fail on an `hcl-check` failure, and `summary` must still be told which head to gate.
   facts:
     needs: [claim]
     # A status function, so a skipped `claim` does not skip this job; a failed one gates it closed.

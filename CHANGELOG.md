@@ -8,6 +8,27 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.68.0] — 2026-12-23
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.68.0 --write-fence`. The environment table does not change, and open pull requests need no re-plan.
+
+### Changed — BREAKING
+
+- **The published `run-name` carries the comment's id on comment runs.** The fence's line ends `comment=${{ inputs.comment_id || github.event.comment.id }}`, so an `issue_comment` run is titled `shipmate · created pr=<n> ref= comment=<id>`, and the run its command dispatches carries the same id. A `shipmate.yml` with the earlier line keeps working; `shipmate doctor` reports it until a re-pin with `--write-fence`. A filter on the whole earlier title of a comment run stops matching.
+- **`detect` refuses a file that `terramate run` calls outdated and `terramate generate` calls current:** a hand-written file named like a `generate_hcl` block that does not apply to its stack, because the block's `condition` is false or its `stack_filter` excludes the stack. A repository that holds one is refused on every pull request until the file or the block is renamed (`<n> file(s) refused by terramate run as outdated; rename them or their generate_hcl block: <files>`). In a managed stack such a file already failed every cell; in a stack that runs no cells it failed nothing, and now refuses too.
+
+### Added
+
+- **`hcl-check` runs `terramate run --dry-run` over the whole repository after a passing `terramate generate`.** It executes nothing and took about 0.2 s on 29 stacks. A dry run that fails for another reason passes with a notice, because `detect` has no cell variables. `disable_safeguards = ["outdated-code"]` turns the check off, as it does in the cells.
+
+### Changed
+
+- **The environment pre-flight's texts fit an apply and an unlock.** `this apply would bind GitHub Environment(s) that do not exist` is now `this run would bind GitHub Environment(s) that do not exist`, `refusing to apply` is `refusing to continue` (in the apply snapshot's stage refusals too), `apply-path environments verified:` is `environments verified:`, and the step is named `Verify the environments exist and carry a custom branch policy`.
+
+### Fixed
+
+- **A failed environments listing names its cause.** `could not list this repository's GitHub Environments, so the environment check did not run; refusing to continue: <cause>. …` The read is retried twice on a 5xx, a timeout and most connection errors. The remedy is a new command: it said to re-run the workflow, and a re-run of an apply applies nothing.
+
 ## [0.67.0] — 2026-12-22
 
 Tags `447fc71`.
