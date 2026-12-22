@@ -1611,11 +1611,20 @@ Removing one environment's tag from a stack that keeps others takes only that
 pair out; its plan comment and its plan run's warning name the `<stack> / <env>`
 pair.
 
-Every plan's `detect` still runs `terramate fmt --check` and
-`terramate generate --detailed-exit-code` over the whole repository, unmanaged
-stacks included, local ones too, in its `hcl-check` step. Keep an unmanaged
-stack formatted and its generated code current, or every plan's `detect` fails,
-naming the files.
+Every plan's `detect` still runs three commands over the whole repository,
+unmanaged stacks included, local ones too, in its `hcl-check` step:
+
+- `terramate fmt --check` refuses an unformatted file.
+- `terramate generate --detailed-exit-code` refuses stale generated code.
+- `terramate run --dry-run`, only when `generate` passes, executes nothing and
+  refuses a file `terramate run` calls outdated although `generate` calls the
+  tree current: a hand-written file named like a `generate_hcl` block whose
+  `condition` is false in that stack.
+
+Keep an unmanaged stack formatted, its generated code current and its
+hand-written files clear of those names, or every plan's `detect` fails, naming
+the files. A dry run that fails for another reason passes, with its output in
+the step's log.
 
 The stack's open drift Issues close on the next sweep that plans at least one
 cell, planned the default branch's current head, and whose tree list, the
@@ -5836,12 +5845,16 @@ safeguard the cells still have, and the engine cannot detect or override it.
 never reach them (see the table above); it still affects the consumer's own
 recursive `terramate run` invocations. The `detect` job's
 `terramate generate --detailed-exit-code` still catches stale codegen —
-`disable_safeguards` gates `terramate run`, not `generate` — and that step lives
-in engine `plan.yml`'s `detect` job, so it is an engine backstop a consumer
-cannot disable.
+`disable_safeguards` gates `terramate run`, not `generate` — and that command
+lives in engine `plan.yml`'s `detect` job, so it is an engine backstop a consumer
+cannot disable. The same step's `terramate run --dry-run` refuses a file
+`terramate run` calls outdated and `generate` does not;
+`disable_safeguards = ["outdated-code"]` (or `"all"`) turns that part off, as it
+does in the cells.
 
 **Consistency invariant.** The disabled-safeguard set is identical across
-every engine `terramate run` — exactly `{git-out-of-sync}`.
+every engine `terramate run`, the `detect` job's dry run included — exactly
+`{git-out-of-sync}`.
 
 **Consumer gitignore requirement.** A consuming repository must gitignore the
 per-run machine artifacts shipmate materializes in its working tree — the

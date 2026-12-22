@@ -1,5 +1,6 @@
-"""`scripts/hcl-check`: what it prints and writes for each `terramate fmt --check` and
-`terramate generate --detailed-exit-code` outcome, and the `detect` wiring that runs it.
+"""`scripts/hcl-check`: what it prints and writes for each `terramate fmt --check`,
+`terramate generate --detailed-exit-code` and `terramate run --dry-run` outcome, and the `detect`
+wiring that runs it.
 
 The `fmt-*` and `generate-*` fixtures are raw captures: Terramate 0.17.1 on Windows, in a clone
 of `repo-example-stacks`, cwd the clone's root, stdout and stderr redirected to separate files
@@ -8,15 +9,22 @@ byte changed: `fmt-two-files.stdout`'s `\\` separators became `/`, and in
 `generate-eval-error.stdout` and `fmt-parse-error.stderr` the Windows scratch-clone prefix became
 `/home/runner/work/ex/ex`, its `\\` separators `/`. The synthetic cases are built here.
 
-Every case drives `main` through `run_annotated`, with `subprocess.run` replaced by a double that
-takes the call the script makes and fails on any other argv, and compares the whole stderr and
-the whole `refusal` output against hand-written constants. The raw-output echo on stderr is
-pinned whole once, with the stop-commands token made deterministic, and cut from the rest.
+The `run-*` fixtures are raw captures of Terramate 0.17.1 running `RUN` in a scratch Git
+repository, stdout and stderr redirected to separate files (no TTY), `<name>.exit` the exit
+status. One substitution: the scratch path became `/tmp/repo`.
+
+Every case but the real-`terramate` one drives `main` through `run_annotated`, with
+`subprocess.run` replaced by a double that takes the call the script makes and fails on any other
+argv, and compares the whole stderr and the whole `refusal` output against hand-written constants.
+The raw-output echo on stderr is pinned whole in two cases, one for the first two commands and
+one for the dry run, with the stop-commands token made deterministic, and cut from the rest.
 """
 
 import os
 import pathlib
 import re
+import shutil
+import subprocess
 import types
 
 import pytest
@@ -27,9 +35,41 @@ hc = load_script("hcl-check")
 FIXTURES = pathlib.Path(__file__).parent / "fixtures"
 FMT = ("terramate", "fmt", "--check")
 GENERATE = ("terramate", "generate", "--detailed-exit-code")
+RUN = (
+    "terramate",
+    "run",
+    "--quiet",
+    "--log-fmt=json",
+    "--disable-safeguards=git-out-of-sync",
+    "--dry-run",
+    "--",
+    "true",
+)
 
 FMT_LINE = "not formatted; run terramate fmt"
 STALE_LINE = "generated code is stale; run terramate generate"
+OUTDATED_LINE = (
+    "terramate run refuses this file as outdated and terramate generate does not fix it: a "
+    "generate_hcl block whose condition is false here has the same name; rename one of them"
+)
+OUTDATED_ONE = (
+    "1 file(s) refused by terramate run as outdated; rename them or their generate_hcl block: "
+    "s/b/variables.tf"
+)
+OUTDATED_ONE_FILE = f"::error file=s/b/variables.tf::{OUTDATED_LINE}\n"
+OUTDATED_NO_FILE = (
+    "terramate run refuses the tree as outdated, which terramate generate does not fix; see the "
+    "hcl-check step's log"
+)
+#: The dry run's two marks of an outdated tree, as 0.17.1 prints them.
+JSON_MARKER = (
+    b'{"level":"error","action":"checkOutdatedGeneratedCode()","filename":"s/b/variables.tf",'
+    b'"time":1797976555,"message":"outdated code found"}\n'
+)
+TEXT_MARKER = (
+    b"Error: outdated generated code detected: please run: 'terramate generate' to update "
+    b"generated code\n"
+)
 FMT_TWO = (
     "2 file(s) not formatted; run terramate fmt and commit the result: "
     "stacks/app/globals.tm.hcl, stacks/dns/globals.tm.hcl"
@@ -82,16 +122,17 @@ def _twelve_unformatted():
     return 1, b"".join(b"f%02d.hcl\n" % i for i in range(1, 13)), b""
 
 
-def _run(monkeypatch, tmp_path, capsys, fmt, generate, exists=None):
+def _run(monkeypatch, tmp_path, capsys, fmt, generate, exists=None, dry_run=None):
     """(exit code or None, captured stdout and stderr, `refusal` or None when no output was
-    written) of one run; `fmt` and `generate` are each an (exit, stdout, stderr) answer or an
-    exception to raise. `exists` stands in for `isfile`; by default every non-empty line of
-    `fmt`'s stdout names a file."""
+    written) of one run; `fmt`, `generate` and `dry_run` are each an (exit, stdout, stderr) answer
+    or an exception to raise, `dry_run` by default the clean capture. The dry run must be called
+    exactly when `generate` exits 0. `exists` stands in for `isfile`; by default every non-empty
+    line of `fmt`'s stdout names a file."""
     if exists is None:
         listed = set() if isinstance(fmt, BaseException) else set(fmt[1].decode().splitlines())
         exists = listed.__contains__
     monkeypatch.setattr(hc, "isfile", exists)
-    answers = {FMT: fmt, GENERATE: generate}
+    answers = {FMT: fmt, GENERATE: generate, RUN: dry_run or _capture("run-clean")}
     calls = []
 
     def run(args, *, capture_output):
@@ -113,16 +154,24 @@ def _run(monkeypatch, tmp_path, capsys, fmt, generate, exists=None):
         code = None
     except SystemExit as exc:
         code = exc.code
-    assert calls == [FMT, GENERATE]
+    generated = not isinstance(generate, BaseException) and generate[0] == 0
+    assert calls == ([FMT, GENERATE, RUN] if generated else [FMT, GENERATE])
     refusal = github_outputs(outputs)["refusal"] if outputs.exists() else None
     return code, capsys.readouterr(), refusal
 
 
-def _check(monkeypatch, tmp_path, capsys, fmt, generate, exists=None):
+def _check(monkeypatch, tmp_path, capsys, fmt, generate, exists=None, dry_run=None):
     """`_run`, keeping stderr alone of the captured output, less the raw-output echo groups that
-    `test_each_commands_raw_output_is_echoed_in_a_group_with_workflow_commands_stopped` pins."""
-    code, captured, refusal = _run(monkeypatch, tmp_path, capsys, fmt, generate, exists)
+    `test_each_commands_raw_output_is_echoed_in_a_group_with_workflow_commands_stopped` and
+    `test_the_dry_runs_raw_output_is_echoed_in_a_group_of_its_own` pin."""
+    code, captured, refusal = _run(monkeypatch, tmp_path, capsys, fmt, generate, exists, dry_run)
     return code, _ECHO.sub("", captured.err), refusal
+
+
+def _check_dry_run(monkeypatch, tmp_path, capsys, dry_run):
+    """`_check` with `fmt` and `generate` clean."""
+    clean = _capture("fmt-clean"), _capture("generate-clean")
+    return _check(monkeypatch, tmp_path, capsys, *clean, dry_run=dry_run)
 
 
 def test_two_unformatted_files_each_get_an_annotation_and_one_summary(
@@ -144,7 +193,8 @@ def test_stale_generated_files_are_named_relative_to_the_repository(monkeypatch,
 
 
 def test_both_failing_run_both_and_the_refusal_is_fmts(monkeypatch, tmp_path, capsys):
-    """Mutation: skip `generate` when `fmt` failed -- red."""
+    """Mutations: skip `generate` when `fmt` failed; run the dry run although `generate`
+    failed -- each red."""
     result = _check(
         monkeypatch, tmp_path, capsys, _capture("fmt-two-files"), _capture("generate-stale")
     )
@@ -339,6 +389,151 @@ def test_an_fmt_stdout_line_that_is_not_a_file_is_the_generic_error(monkeypatch,
     )
 
 
+def test_an_outdated_file_generate_calls_current_refuses(monkeypatch, tmp_path, capsys):
+    """Mutation: return `(None, [])` from `_outdated` always -- red, exit None."""
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, _capture("run-outdated"))
+    assert result == (1, OUTDATED_ONE_FILE + f"::error::{OUTDATED_ONE}\n", OUTDATED_ONE)
+
+
+def test_a_dry_run_failing_on_run_env_passes(monkeypatch, tmp_path, capsys):
+    """`detect` has no cell variables, so a `run.env` reading one fails the dry run on a clean
+    tree. Mutation: return None from `_outdated` when no marker is found -- red, the generic
+    error."""
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, _capture("run-env-error"))
+    assert result == (None, "", None)
+
+
+def test_an_outdated_tree_with_a_failing_run_env_refuses(monkeypatch, tmp_path, capsys):
+    """Evidence that Terramate checks for outdated code before it evaluates `run.env`: the
+    capture equals `run-outdated` byte for byte, so no mutation reddens this test alone."""
+    capture = _capture("run-outdated-and-env")
+    assert capture == _capture("run-outdated")
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, capture)
+    assert result == (1, OUTDATED_ONE_FILE + f"::error::{OUTDATED_ONE}\n", OUTDATED_ONE)
+
+
+def test_a_marker_after_another_error_refuses(monkeypatch, tmp_path, capsys):
+    """Mutation: stop reading at the first line that is no marker -- red, exit None."""
+    err = _capture("run-env-error")[2] + JSON_MARKER
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, (1, b"", err))
+    assert result == (1, OUTDATED_ONE_FILE + f"::error::{OUTDATED_ONE}\n", OUTDATED_ONE)
+
+
+def test_a_line_break_in_an_outdated_files_name_starts_no_second_error(
+    monkeypatch, tmp_path, capsys
+):
+    """Mutation: drop `one_line` from the summary -- red, a second summary."""
+    err = b'{"filename":"s/a\\n::error::x","message":"outdated code found"}\n'
+    summary = (
+        "1 file(s) refused by terramate run as outdated; rename them or their generate_hcl "
+        "block: s/a | ::error::x"
+    )
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, (1, b"", err))
+    assert result == (
+        1,
+        f"::error file=s/a%0A%3A%3Aerror%3A%3Ax::{OUTDATED_LINE}\n::error::{summary}\n",
+        summary,
+    )
+
+
+def test_a_raw_line_separator_in_an_outdated_files_name_keeps_the_name(
+    monkeypatch, tmp_path, capsys
+):
+    """Mutation: split stderr with `splitlines` -- red, no file named."""
+    err = '{"filename":"s/a\u2028b.tf","message":"outdated code found"}\n'.encode()
+    summary = (
+        "1 file(s) refused by terramate run as outdated; rename them or their generate_hcl "
+        "block: s/a | b.tf"
+    )
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, (1, b"", err + TEXT_MARKER))
+    assert result == (
+        1,
+        f"::error file=s/a\u2028b.tf::{OUTDATED_LINE}\n::error::{summary}\n",
+        summary,
+    )
+
+
+def test_the_json_marker_alone_refuses_naming_the_file(monkeypatch, tmp_path, capsys):
+    """Mutations: require both markers; drop the JSON marker -- each red, exit None."""
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, (1, b"", JSON_MARKER))
+    assert result == (1, OUTDATED_ONE_FILE + f"::error::{OUTDATED_ONE}\n", OUTDATED_ONE)
+
+
+def test_the_text_marker_alone_refuses_naming_no_file(monkeypatch, tmp_path, capsys):
+    """Mutations: require both markers; drop the text marker -- each red, exit None."""
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, (1, b"", TEXT_MARKER))
+    assert result == (1, f"::error::{OUTDATED_NO_FILE}\n", OUTDATED_NO_FILE)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [b"{", b"[]", b"5", b'"outdated code found"', b'{"filename":"s/a.tf","message":"other"}'],
+)
+def test_a_line_that_is_no_marker_passes(monkeypatch, tmp_path, capsys, line):
+    """Mutations: parse with `json.loads` unguarded -- red on `{`; drop the object test -- red on
+    `[]`, `5` and the string; drop the `message` test -- red on the object."""
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, (1, b"", line + b"\n"))
+    assert result == (None, "", None)
+
+
+@pytest.mark.parametrize("filename", [b"", b'"filename":"",', b'"filename":5,'])
+def test_a_marker_without_a_file_name_refuses_naming_no_file(
+    monkeypatch, tmp_path, capsys, filename
+):
+    """Mutation: drop the `filename` type and emptiness test -- red."""
+    err = b"{" + filename + b'"message":"outdated code found"}\n'
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, (1, b"", err))
+    assert result == (1, f"::error::{OUTDATED_NO_FILE}\n", OUTDATED_NO_FILE)
+
+
+def test_a_dry_run_that_exits_0_passes_whatever_it_prints(monkeypatch, tmp_path, capsys):
+    """Mutation: read the output before the exit status -- red."""
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, (0, b"", JSON_MARKER + TEXT_MARKER))
+    assert result == (None, "", None)
+
+
+def test_an_outdated_file_is_reported_beside_an_unformatted_one(monkeypatch, tmp_path, capsys):
+    """Mutation: skip the dry run when `fmt` failed -- red."""
+    result = _check(
+        monkeypatch,
+        tmp_path,
+        capsys,
+        _capture("fmt-two-files"),
+        _capture("generate-clean"),
+        dry_run=_capture("run-outdated"),
+    )
+    assert result == (
+        1,
+        FMT_TWO_FILES + OUTDATED_ONE_FILE + f"::error::{FMT_TWO}\n::error::{OUTDATED_ONE}\n",
+        FMT_TWO,
+    )
+
+
+def test_a_dry_run_that_does_not_start_refuses(monkeypatch, tmp_path, capsys):
+    """Mutation: return `(None, [])` for an `OSError` -- red."""
+    first = "terramate run did not start; run it locally to see why"
+    missing = FileNotFoundError(2, "No such file or directory", "terramate")
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, missing)
+    assert result == (1, f"::error::{first}%0A  {MISSING}\n", f"{first} {MISSING}")
+
+
+def test_twelve_outdated_files_annotate_nine_and_the_summary_names_ten(
+    monkeypatch, tmp_path, capsys
+):
+    """Mutation: remove the annotation budget -- red."""
+    err = b"".join(
+        b'{"filename":"f%02d.tf","message":"outdated code found"}\n' % i for i in range(1, 13)
+    )
+    files = "".join(f"::error file=f{i:02d}.tf::{OUTDATED_LINE}\n" for i in range(1, 10))
+    summary = (
+        "12 file(s) refused by terramate run as outdated; rename them or their generate_hcl "
+        "block: f01.tf, f02.tf, f03.tf, f04.tf, f05.tf, f06.tf, f07.tf, f08.tf, f09.tf, f10.tf, "
+        "and 2 more"
+    )
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, (1, b"", err + TEXT_MARKER))
+    assert result == (1, files + f"::error::{summary}\n", summary)
+
+
 def test_each_commands_raw_output_is_echoed_in_a_group_with_workflow_commands_stopped(
     monkeypatch, tmp_path, capsys
 ):
@@ -373,6 +568,104 @@ def test_each_commands_raw_output_is_echoed_in_a_group_with_workflow_commands_st
         "::error::1 generated file(s) stale; run terramate generate and commit the result: "
         "stacks/app/::warning::x.tf\n"
     )
+
+
+def test_the_dry_runs_raw_output_is_echoed_in_a_group_of_its_own(monkeypatch, tmp_path, capsys):
+    """A dry run that fails without a marker passes, so the echo is the only trace of it.
+    Mutation: skip `_echo` for `RUN` -- red."""
+    monkeypatch.setattr("_shipmate._stop_token", lambda: "tok16")
+    code, captured, _ = _run(
+        monkeypatch,
+        tmp_path,
+        capsys,
+        (0, b"", b""),
+        (0, b"", b""),
+        dry_run=(1, b"", b"::warning::x\n"),
+    )
+    assert code is None
+    assert captured.out == ""
+    assert captured.err == (
+        "::group::terramate fmt --check\n"
+        "::stop-commands::tok16\n"
+        "::tok16::\n"
+        "::endgroup::\n"
+        "::group::terramate generate --detailed-exit-code\n"
+        "::stop-commands::tok16\n"
+        "::tok16::\n"
+        "::endgroup::\n"
+        "::group::terramate run --quiet --log-fmt=json --disable-safeguards=git-out-of-sync "
+        "--dry-run -- true\n"
+        "::stop-commands::tok16\n"
+        "::warning::x\n"
+        "::tok16::\n"
+        "::endgroup::\n"
+    )
+
+
+@pytest.mark.skipif(shutil.which("terramate") is None, reason="terramate not installed")
+def test_real_terramate_refuses_a_hand_written_file_named_like_a_generate_block(
+    tmp_path, monkeypatch, capsys
+):
+    """Stack `b` holds a `variables.tf` nobody generated, and the inherited `generate_hcl
+    "variables.tf"` has a false condition there: `generate` calls the tree current and `run`
+    refuses it. Without the file the same tree passes. When this fails on a new Terramate, its
+    outdated-code message changed and `_outdated` no longer reads it.
+
+    Mutation: misspell both markers in the script -- red, exit None."""
+    (tmp_path / "gitconfig").write_bytes(b"")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "shipmate tests")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "tests@example.invalid")
+    repo = tmp_path / "repo"
+    for path, text in {
+        "stacks/gen.tm.hcl": (
+            'generate_hcl "variables.tf" {\n'
+            '  condition = terramate.stack.name == "a"\n'
+            "  content {\n"
+            '    variable "x" {}\n'
+            "  }\n"
+            "}\n"
+        ),
+        "stacks/a/stack.tm.hcl": 'stack {\n  name = "a"\n}\n',
+        "stacks/b/stack.tm.hcl": 'stack {\n  name = "b"\n}\n',
+        "stacks/c/stack.tm.hcl": 'stack {\n  name = "c"\n}\n',
+        "stacks/b/variables.tf": 'variable "y" {}\n',
+    }.items():
+        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+        (repo / path).write_bytes(text.encode())
+    monkeypatch.chdir(repo)
+    outputs = tmp_path / "github-output"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(outputs))
+
+    def call(*argv):
+        subprocess.run(argv, check=True, capture_output=True)
+
+    def commit():
+        call("git", "add", "-A")
+        call("git", "commit", "-q", "-m", "tree")
+
+    call("git", "init", "-q", "-b", "main")
+    call("terramate", "generate")
+    commit()
+    call(*GENERATE)
+    with pytest.raises(SystemExit) as excinfo:
+        hc.run_annotated(hc.main, refusal_output=True)
+    summary = (
+        "1 file(s) refused by terramate run as outdated; rename them or their generate_hcl "
+        "block: stacks/b/variables.tf"
+    )
+    assert excinfo.value.code == 1
+    assert _ECHO.sub("", capsys.readouterr().err) == (
+        f"::error file=stacks/b/variables.tf::{OUTDATED_LINE}\n::error::{summary}\n"
+    )
+    assert github_outputs(outputs)["refusal"] == summary
+
+    (repo / "stacks/b/variables.tf").unlink()
+    commit()
+    hc.run_annotated(hc.main, refusal_output=True)
+    assert _ECHO.sub("", capsys.readouterr().err) == ""
 
 
 #: `detect`'s whole step list. `pr-facts` refuses a fork head before the checkout. `checks` has
