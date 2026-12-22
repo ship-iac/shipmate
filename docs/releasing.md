@@ -222,8 +222,8 @@ section, or the release ships pointing at a heading that no longer exists.
 The runbook's ordering is right — release first, samples after — but it also
 means the first time the release-pinned path runs the new engine code for real is
 after the tag exists. A sample that follows `main` runs that code before the tag,
-on its own triggers. For a feature whose whole surface is the release-pinned path,
-the release is therefore always cut on unexercised code. `v0.16.0` was tagged with an
+on its own triggers. For a feature whose whole surface is a live Actions path, the
+release is therefore cut on unexercised code unless such a sample has run it. `v0.16.0` was tagged with an
 action manifest GitHub could not parse (targeted apply and unlock dead), a
 dispatch that could not reach the engine at all (empty `required: true` input,
 HTTP 422), and a parser blind to the ANSI colour OpenTofu emits on a runner. All
