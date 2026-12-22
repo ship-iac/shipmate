@@ -9,9 +9,9 @@ byte changed: `fmt-two-files.stdout`'s `\\` separators became `/`, and in
 `generate-eval-error.stdout` and `fmt-parse-error.stderr` the Windows scratch-clone prefix became
 `/home/runner/work/ex/ex`, its `\\` separators `/`. The synthetic cases are built here.
 
-The `run-*` fixtures are raw captures of Terramate 0.17.1 running `RUN` in a scratch Git
-repository, stdout and stderr redirected to separate files (no TTY), `<name>.exit` the exit
-status. One substitution: the scratch path became `/tmp/repo`.
+The `run-clean`, `run-env-error` and `run-outdated` fixtures are raw captures of Terramate 0.17.1
+running `RUN` in a scratch Git repository, stdout and stderr redirected to separate files (no
+TTY), `<name>.exit` the exit status. One substitution: the scratch path became `/tmp/repo`.
 
 Every case but the real-`terramate` one drives `main` through `run_annotated`, with
 `subprocess.run` replaced by a double that takes the call the script makes and fails on any other
@@ -50,7 +50,7 @@ FMT_LINE = "not formatted; run terramate fmt"
 STALE_LINE = "generated code is stale; run terramate generate"
 OUTDATED_LINE = (
     "terramate run refuses this file as outdated and terramate generate does not fix it: a "
-    "generate_hcl block whose condition is false here has the same name; rename one of them"
+    "generate_hcl block that does not apply to this stack has the same name; rename one of them"
 )
 OUTDATED_ONE = (
     "1 file(s) refused by terramate run as outdated; rename them or their generate_hcl block: "
@@ -60,6 +60,10 @@ OUTDATED_ONE_FILE = f"::error file=s/b/variables.tf::{OUTDATED_LINE}\n"
 OUTDATED_NO_FILE = (
     "terramate run refuses the tree as outdated, which terramate generate does not fix; see the "
     "hcl-check step's log"
+)
+DRY_RUN_NOTICE = (
+    "::notice::terramate run --dry-run failed before it could report outdated files, so that "
+    "check did not run; see the hcl-check step's log\n"
 )
 #: The dry run's two marks of an outdated tree, as 0.17.1 prints them.
 JSON_MARKER = (
@@ -397,19 +401,10 @@ def test_an_outdated_file_generate_calls_current_refuses(monkeypatch, tmp_path, 
 
 def test_a_dry_run_failing_on_run_env_passes(monkeypatch, tmp_path, capsys):
     """`detect` has no cell variables, so a `run.env` reading one fails the dry run on a clean
-    tree. Mutation: return None from `_outdated` when no marker is found -- red, the generic
-    error."""
+    tree. Mutations: return None from `_outdated` when no marker is found -- red, the generic
+    error; drop the notice -- red."""
     result = _check_dry_run(monkeypatch, tmp_path, capsys, _capture("run-env-error"))
-    assert result == (None, "", None)
-
-
-def test_an_outdated_tree_with_a_failing_run_env_refuses(monkeypatch, tmp_path, capsys):
-    """Evidence that Terramate checks for outdated code before it evaluates `run.env`: the
-    capture equals `run-outdated` byte for byte, so no mutation reddens this test alone."""
-    capture = _capture("run-outdated-and-env")
-    assert capture == _capture("run-outdated")
-    result = _check_dry_run(monkeypatch, tmp_path, capsys, capture)
-    assert result == (1, OUTDATED_ONE_FILE + f"::error::{OUTDATED_ONE}\n", OUTDATED_ONE)
+    assert result == (None, DRY_RUN_NOTICE, None)
 
 
 def test_a_marker_after_another_error_refuses(monkeypatch, tmp_path, capsys):
@@ -471,9 +466,25 @@ def test_the_text_marker_alone_refuses_naming_no_file(monkeypatch, tmp_path, cap
 )
 def test_a_line_that_is_no_marker_passes(monkeypatch, tmp_path, capsys, line):
     """Mutations: parse with `json.loads` unguarded -- red on `{`; drop the object test -- red on
-    `[]`, `5` and the string; drop the `message` test -- red on the object."""
+    `[]`, `5` and the string; drop the `message` test -- red on the object; drop the
+    notice -- red on each."""
     result = _check_dry_run(monkeypatch, tmp_path, capsys, (1, b"", line + b"\n"))
-    assert result == (None, "", None)
+    assert result == (None, DRY_RUN_NOTICE, None)
+
+
+@pytest.mark.parametrize("line", [b"1" * 5000, b"[" * 200_000], ids=["digits", "nesting"])
+def test_a_line_python_refuses_to_parse_hides_no_marker(monkeypatch, tmp_path, capsys, line):
+    """Mutation: catch `json.JSONDecodeError` alone in `_shipmate.json_or_none` -- red on both, a
+    traceback."""
+    err = line + b"\n" + JSON_MARKER
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, (1, b"", err))
+    assert result == (1, OUTDATED_ONE_FILE + f"::error::{OUTDATED_ONE}\n", OUTDATED_ONE)
+
+
+def test_markers_on_stdout_refuse_nothing(monkeypatch, tmp_path, capsys):
+    """Mutation: read stdout and stderr -- red."""
+    result = _check_dry_run(monkeypatch, tmp_path, capsys, (1, JSON_MARKER + TEXT_MARKER, b""))
+    assert result == (None, DRY_RUN_NOTICE, None)
 
 
 @pytest.mark.parametrize("filename", [b"", b'"filename":"",', b'"filename":5,'])
@@ -571,7 +582,7 @@ def test_each_commands_raw_output_is_echoed_in_a_group_with_workflow_commands_st
 
 
 def test_the_dry_runs_raw_output_is_echoed_in_a_group_of_its_own(monkeypatch, tmp_path, capsys):
-    """A dry run that fails without a marker passes, so the echo is the only trace of it.
+    """A dry run that fails without a marker passes, and its notice points at the echo above it.
     Mutation: skip `_echo` for `RUN` -- red."""
     monkeypatch.setattr("_shipmate._stop_token", lambda: "tok16")
     code, captured, _ = _run(
@@ -598,7 +609,7 @@ def test_the_dry_runs_raw_output_is_echoed_in_a_group_of_its_own(monkeypatch, tm
         "::stop-commands::tok16\n"
         "::warning::x\n"
         "::tok16::\n"
-        "::endgroup::\n"
+        "::endgroup::\n" + DRY_RUN_NOTICE
     )
 
 
@@ -608,9 +619,10 @@ def test_real_terramate_refuses_a_hand_written_file_named_like_a_generate_block(
 ):
     """Stack `b` holds a `variables.tf` nobody generated, and the inherited `generate_hcl
     "variables.tf"` has a false condition there: `generate` calls the tree current and `run`
-    refuses it. Without the file the same tree passes. A failure on a new Terramate means its
-    outdated-code message or its verdict on this tree changed (`docs/releasing.md` §Bump
-    Terramate or OpenTofu).
+    refuses it, before it evaluates the `run.env` that reads an unset variable. Without the file
+    the same tree passes, with the notice that `run.env` failed the dry run. A failure on
+    a new Terramate means its outdated-code message or its verdict on this tree changed
+    (`docs/releasing.md` §Bump Terramate or OpenTofu).
 
     Mutation: misspell both markers in the script -- red, exit None."""
     (tmp_path / "gitconfig").write_bytes(b"")
@@ -620,7 +632,19 @@ def test_real_terramate_refuses_a_hand_written_file_named_like_a_generate_block(
         monkeypatch.setenv(f"GIT_{who}_NAME", "shipmate tests")
         monkeypatch.setenv(f"GIT_{who}_EMAIL", "tests@example.invalid")
     repo = tmp_path / "repo"
+    monkeypatch.delenv("SHIPMATE_TEST_UNSET", raising=False)
     for path, text in {
+        "terramate.tm.hcl": (
+            "terramate {\n"
+            "  config {\n"
+            "    run {\n"
+            "      env {\n"
+            "        X = env.SHIPMATE_TEST_UNSET\n"
+            "      }\n"
+            "    }\n"
+            "  }\n"
+            "}\n"
+        ),
         "stacks/gen.tm.hcl": (
             'generate_hcl "variables.tf" {\n'
             '  condition = terramate.stack.name == "a"\n'
@@ -666,7 +690,9 @@ def test_real_terramate_refuses_a_hand_written_file_named_like_a_generate_block(
     (repo / "stacks/b/variables.tf").unlink()
     commit()
     hc.run_annotated(hc.main, refusal_output=True)
-    assert _ECHO.sub("", capsys.readouterr().err) == ""
+    err = capsys.readouterr().err
+    assert "evaluating terramate.config.run.env attribute" in err
+    assert _ECHO.sub("", err) == DRY_RUN_NOTICE
 
 
 #: `detect`'s whole step list. `pr-facts` refuses a fork head before the checkout. `checks` has

@@ -2281,8 +2281,9 @@ For `not formatted` or `stale`:
 2. Commit the result and push. The push re-plans.
 
 For `refused by terramate run as outdated`, a hand-written file has the name of a
-`generate_hcl` block, often an inherited one, whose `condition` is false in that
-stack. Every `terramate run` in the stack refuses such a file, and running
+`generate_hcl` block, often an inherited one, that does not apply to that stack:
+its `condition` is false or its `stack_filter` excludes the stack. Every
+`terramate run` in the stack refuses such a file, and running
 `terramate generate` changes nothing, whatever Terramate's own error advises.
 
 1. Rename the file, or change the label of the `generate_hcl` block and run
@@ -2292,9 +2293,16 @@ stack. Every `terramate run` in the stack refuses such a file, and running
 The message that names no file means the dry run's output held none the check
 could read: the `hcl-check` step's log has that output.
 
-A dry run that fails before it reports outdated code passes the check, with its
-output in the same log. The plan or apply cell of that stack then refuses the
-file instead.
+A dry run that fails before it reports outdated code, such as on a `run.env` that
+reads a variable only a cell has, passes the check. The `detect` job then carries
+this notice, and the output is in the same log:
+
+```text
+terramate run --dry-run failed before it could report outdated files, so that check did not run; see the hcl-check step's log
+```
+
+An outdated file is then not refused here: the next cell that runs in that stack
+refuses it.
 
 When `terramate` itself fails, the message is `terramate fmt exited <code>` or
 `terramate generate exited <code>` with the tool's output, `terramate generate

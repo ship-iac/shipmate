@@ -49,6 +49,7 @@ from _shipmate import (
     is_head_sha,
     is_pr_number,
     is_transient,
+    json_or_none,
     kept_error_body,
     known_holders,
     named,
@@ -606,6 +607,18 @@ def test_cell_summaries_refuses_a_string_changed_in_a_plan_cell(tmp_path):
 def test_named_lists_cap_items_whole_and_counts_the_rest():
     """Mutation: `>=` for `>` in `named` -- red on the `len == cap` case."""
     assert [named(["a", "b"], 2), named(["a", "b", "c"], 2)] == ["a, b", "a, b, and 1 more"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "value"),
+    [('{"a": 1}', {"a": 1}), ("{", None), ("1" * 5000, None), ("[" * 200_000, None)],
+    ids=["object", "not-json", "digits", "nesting"],
+)
+def test_json_or_none_reads_json_or_none_and_never_raises(raw, value):
+    """`json.loads` raises a bare `ValueError` on an integer past Python's digit limit and a
+    `RecursionError` on deep nesting. Mutations: catch `json.JSONDecodeError` alone -- red on
+    both; drop either exception from the `except` -- red on its own case."""
+    assert json_or_none(raw) == value
 
 
 @pytest.mark.parametrize(

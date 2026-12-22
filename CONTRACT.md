@@ -1618,13 +1618,14 @@ unmanaged stacks included, local ones too, in its `hcl-check` step:
 - `terramate generate --detailed-exit-code` refuses stale generated code.
 - `terramate run --dry-run`, only when `generate` passes, executes nothing and
   refuses a file `terramate run` calls outdated although `generate` calls the
-  tree current: a hand-written file named like a `generate_hcl` block whose
-  `condition` is false in that stack.
+  tree current: a hand-written file named like a `generate_hcl` block that does
+  not apply to that stack, because its `condition` is false or its `stack_filter`
+  excludes the stack.
 
 Keep an unmanaged stack formatted, its generated code current and its
 hand-written files clear of those names, or every plan's `detect` fails, naming
-the files. A dry run that fails for another reason passes, with its output in
-the step's log.
+the files. A dry run that fails for another reason passes: the step prints a
+notice that the check did not run, and the output is in its log.
 
 The stack's open drift Issues close on the next sweep that plans at least one
 cell, planned the default branch's current head, and whose tree list, the

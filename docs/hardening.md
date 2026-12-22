@@ -1496,8 +1496,9 @@ The engine's own fork handling does not change: a fork's pull request starts `fa
   `git-uncommitted` safeguards do not run on a cell (see `CONTRACT.md`
   §Terramate safeguards), and `outdated-code` only checks files Terramate
   itself generates and hand-written files that carry the name of a `generate`
-  block. A stray `evil.tf` in a stack directory — left by an earlier
-  job on a self-hosted or otherwise reused runner, or written by a consumer
+  block, one that does not apply to the stack included (its `condition` is false
+  or its `stack_filter` excludes the stack). A stray `evil.tf` in a stack
+  directory — left by an earlier job on a self-hosted or otherwise reused runner, or written by a consumer
   workflow step that runs before `plan-cell` — is read by `tofu plan` and baked
   into the reviewed `.otplan` with nothing flagging it. On ephemeral
   GitHub-hosted runners the checkout is fresh each job and the only writer is

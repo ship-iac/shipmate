@@ -1557,10 +1557,11 @@ def named(items, cap):
 
 
 def json_or_none(raw):
-    """`raw` parsed as JSON, or None when it is not JSON."""
+    """`raw` parsed as JSON, or None when it is not JSON or Python refuses to parse it: an integer
+    past its digit limit (a bare `ValueError`) or nesting past the recursion limit."""
     try:
         return json.loads(raw)
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
         return None
 
 

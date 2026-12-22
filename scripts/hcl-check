@@ -20,12 +20,14 @@ two spaces so a line starting `::error::` cannot become an annotation of its own
 it, indented the same: never exit 0 and never a traceback. Exits 1 when any command got a summary.
 
 The dry run executes nothing and applies the outdated-code safeguard a cell's `terramate run`
-applies. It refuses a hand-written file named like a `generate_hcl` block whose condition is
-false in that stack, which `generate` calls current. Two markers on its stderr refuse, each on
-its own: a JSON log line whose `message` is `outdated code found`, which names the file, and a
-line starting `Error: outdated generated code detected`. Any other dry-run failure passes with
-its output in the log: `detect` has no cell variables, so a `run.env` that reads one fails here
-on a tree every cell accepts, and each cell's own `terramate run` still refuses.
+applies. It refuses a hand-written file named like a `generate_hcl` block that does not apply to
+that stack, because its `condition` is false or its `stack_filter` excludes the stack; `generate`
+calls such a tree current. Two markers on its stderr refuse, each on its own: a
+JSON log line whose `message` is `outdated code found`, which names the file, and a line starting
+`Error: outdated generated code detected`. Any other dry-run failure passes with one `::notice::`
+that the check did not run, its output in the log: `detect` has no cell variables, so a `run.env`
+that reads one fails here on a tree every cell accepts, and each cell's own `terramate run` still
+refuses.
 
 GitHub keeps 10 error annotations per step, so the per-file annotations stop at 10 less the
 summaries, `fmt`'s files first, and every summary keeps its annotation.
@@ -71,11 +73,15 @@ _OUTDATED_MESSAGE = "outdated code found"
 _OUTDATED_ERROR = "Error: outdated generated code detected"
 _OUTDATED_FILE = (
     "terramate run refuses this file as outdated and terramate generate does not fix it: a "
-    "generate_hcl block whose condition is false here has the same name; rename one of them"
+    "generate_hcl block that does not apply to this stack has the same name; rename one of them"
 )
 _OUTDATED_NO_FILE = (
     "terramate run refuses the tree as outdated, which terramate generate does not fix; see the "
     "hcl-check step's log"
+)
+_DRY_RUN_UNREAD = (
+    "terramate run --dry-run failed before it could report outdated files, so that check did not "
+    "run; see the hcl-check step's log"
 )
 LISTED = 10
 
@@ -126,7 +132,7 @@ def _generate(code, out, _err):
 
 def _outdated(_code, _out, err):
     """(summary, [(path, message)]) for a dry run that calls the tree outdated, or (None, []) for
-    any other failure, which passes."""
+    any other failure, which passes with one notice on stderr."""
     refused, files = False, []
     # A JSON string may hold U+2028 raw, and `splitlines` would cut a file name there.
     for line in err.split("\n"):
@@ -139,6 +145,7 @@ def _outdated(_code, _out, err):
         elif line.startswith(_OUTDATED_ERROR):
             refused = True
     if not refused:
+        sys.stderr.write(f"::notice::{_DRY_RUN_UNREAD}\n")
         return None, []
     if not files:
         return _OUTDATED_NO_FILE, []

@@ -1,2 +1,0 @@
-{"level":"error","action":"checkOutdatedGeneratedCode()","filename":"s/b/variables.tf","time":1797976555,"message":"outdated code found"}
-Error: outdated generated code detected: please run: 'terramate generate' to update generated code
