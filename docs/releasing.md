@@ -357,8 +357,8 @@ file's first dispatch or schedule after the re-pin merges.
 
 When the release refuses a key the default branch's table still holds, a `verb=plan`
 dispatch on the scratch branch, or that drift-file dispatch, stops at detect on that
-key: expected. That release's smoke is the `verb=apply` dispatch plus the check below on a
-sample that follows `main`. Otherwise a `verb=plan`
+key: expected. That release's smoke is the `verb=apply` dispatch plus the check below on the
+samples that follow `main`. Otherwise a `verb=plan`
 dispatch on the scratch branch, sent with `-f verb=plan -f pr_number=<n>` and
 no `comment_id` (the shape of the plan `summary`'s replan, which no claim
 gates; with one, `claim` refuses your login and no cell runs), runs the cells
@@ -374,17 +374,18 @@ gate status, the plan comment and the apply checks get their first live run afte
 tag; a sample that follows `main` runs them before it. Do not
 loosen the branch policy to smoke them: that hands the App key to every branch.
 
-**A release that refuses a key of the old table needs a second check**, on a sample that
-follows `main`. The `verb=apply` dispatch checks the consumer file's inputs, but it stops
+**A release that refuses a key of the old table needs a second check**, on the samples
+that follow `main`. The `verb=apply` dispatch checks the consumer file's inputs, but it stops
 at the bot check and reaches no table code.
 
-1. Before the engine change merges, open the sample's new-table pull request and get its
-   gate green. Afterwards the new engine refuses the default branch's old table on any
-   later plan of it.
-2. Merge the engine change, then that pull request at once, with no push or re-plan
-   between.
-3. With `main` at the release commit, open a pull request on the sample that changes at
-   least one stack. An empty plan or apply reads green and proves nothing.
+1. Before the engine change merges, open the new-table pull request of every sample that
+   follows `main` and get each gate green. Each sample reads its own default branch's
+   table, and afterwards the new engine refuses the old table on any later plan.
+2. Merge the engine change, then all those pull requests at once, with no push or re-plan
+   between. A push or re-plan in between turns that pull request's gate red: revert the
+   engine change on `main`, re-plan, and start over.
+3. With `main` at the release commit, open a pull request on one of the samples that
+   changes at least one stack. An empty plan or apply reads green and proves nothing.
 4. Expect the changed cell planned, applied and saved.
 
 Smoke proves the dispatch wiring resolves; acceptance proves the behaviour is
