@@ -793,7 +793,7 @@ Four neighbouring failures from the same step, all also fail-closed:
   token cannot read environments. When a transient failure has passed, comment
   the same command again, its environment included (`shipmate unlock` takes
   one). After an automatic apply, comment a bare `shipmate apply`: it keeps the
-  `needs` order and also takes the pending cells of the other environments. A
+  `needs` order and can also apply other environments' pending cells. A
   rate limit needs a wait before the next command. A re-run of an apply applies
   nothing.
 - **`the environments listing is truncated`.** One page did not cover the

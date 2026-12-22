@@ -676,7 +676,7 @@ the head (§Plan comment).
     and a rate limit refuses at once and needs a wait before the next command.
     The remedy is the same command again, its environment included, or a bare
     `shipmate apply` after an automatic apply, which keeps the `needs` order and
-    also takes the pending cells of the other environments; a re-run of an apply
+    can also apply other environments' pending cells; a re-run of an apply
     applies nothing (§Apply check lifecycle, "Re-runs").
   - It costs a caller nothing, but not because it needs nothing: listing
     environments needs `actions: read` — on a private repository the default

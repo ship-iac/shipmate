@@ -383,7 +383,7 @@ at the bot check and reaches no table code.
    table, and afterwards the new engine refuses the old table on any later plan.
 2. Merge the engine change, then all those pull requests at once, with no push or re-plan
    between. A push or re-plan in between turns that pull request's gate red: revert the
-   engine change on `main`, re-plan, and start over.
+   engine change and every new-table pull request already merged, then start over.
 3. With `main` at the release commit, open a pull request on one of the samples that
    changes at least one stack. An empty plan or apply reads green and proves nothing.
 4. Expect the changed cell planned, applied and saved.

@@ -218,9 +218,10 @@ def _unlisted(cause):
     return (
         "could not list this repository's GitHub Environments, so the environment check did not "
         f"run; refusing to continue: {cause}. When a transient failure (a 5xx, a rate limit) has "
-        "passed, comment the same command again, or `shipmate apply` after an automatic apply; a "
-        "re-run of an apply applies nothing. A persistent 403 that is no rate limit means the "
-        "token cannot read environments."
+        "passed, comment the same command again; after an automatic apply, comment `shipmate "
+        "apply`, which can also apply other environments' pending cells. A re-run of an apply "
+        "applies nothing. A persistent 403 that is no rate limit means the token cannot read "
+        "environments."
     )
 
 
