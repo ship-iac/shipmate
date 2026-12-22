@@ -100,16 +100,18 @@ def environments_listing():
     refuses a listing whose `total_count` exceeds what was read, because a missing page is
     indistinguishable from a missing environment.
 
-    A failed listing refuses: a check that did not happen must not let a cell bind."""
+    A listing that fails, cannot start or is not JSON refuses: a check that did not happen must
+    not let a cell bind."""
     try:
         return gh_json(f"repos/{os.environ['GITHUB_REPOSITORY']}/environments?per_page=100")
-    except SystemExit as exc:
+    except (SystemExit, OSError, ValueError) as exc:
+        cause = one_line(exit_text(exc) if isinstance(exc, SystemExit) else exc)
         raise SystemExit(
             "::error::could not list this repository's GitHub Environments, so the environment "
-            f"check did not run; refusing to continue: {one_line(exit_text(exc))}. A transient "
-            "failure (a 5xx, a rate limit) clears on a new run: start one with a `shipmate` "
-            "comment, not a re-run of this one. A persistent 403 means the token cannot read "
-            "environments."
+            f"check did not run; refusing to continue: {cause}. When a transient failure (a 5xx, a "
+            "rate limit) has passed, comment the same command again, or `shipmate apply` after an "
+            "automatic apply; a re-run of an apply applies nothing. A persistent 403 that is no "
+            "rate limit means the token cannot read environments."
         ) from None
 
 

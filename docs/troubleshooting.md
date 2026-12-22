@@ -785,22 +785,22 @@ Four neighbouring failures from the same step, all also fail-closed:
 
 - **`could not list this repository's GitHub Environments`.** The check did not
   happen, so the run is refused rather than permitted, and the message names
-  GitHub's error. A 5xx, a timeout or a transport error is retried twice first;
+  the cause. A 5xx, a timeout and most connection errors are retried twice;
   any other error, a rate limit included, refuses at once. Every engine job
   that lists them grants `checks: read` and `actions: read`, which a private
   repository needs; a `shipmate` job granting less fails to load and never
-  reaches this step, so a persistent 403 means the token cannot read
-  environments. A 5xx or a rate limit clears on a new run. After a commented
-  command, comment the same command again, its environment included
-  (`shipmate unlock` takes one). After an automatic apply, comment
-  `shipmate apply <env>` for each environment it was applying, in their `needs`
-  order: a bare `shipmate apply` also takes the pending cells of the other
-  environments, and a targeted one does not check the order. A re-run of an
-  apply applies nothing.
+  reaches this step, so a persistent 403 that is no rate limit means the
+  token cannot read environments. When a transient failure has passed, comment
+  the same command again, its environment included (`shipmate unlock` takes
+  one). After an automatic apply, comment a bare `shipmate apply`: it keeps the
+  `needs` order and also takes the pending cells of the other environments. A
+  rate limit needs a wait before the next command. A re-run of an apply applies
+  nothing.
 - **`the environments listing is truncated`.** One page did not cover the
   repository's environments, so a missing environment cannot be told from an
-  unread one. Reduce the number of environments: the limit is 100, and a re-run
-  reads the same page.
+  unread one. Reduce the environments to 100 or fewer, then start a new run
+  the same way: the same command again, or a bare `shipmate apply` after an
+  automatic apply.
 - **`GitHub Environment(s) ... have no deployment branch policy`.** Each named
   environment exists, but a workflow on any branch can bind it and reach its
   secrets and OIDC role; `shipmate doctor` warns on each one before a run

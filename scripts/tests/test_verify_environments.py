@@ -4,8 +4,8 @@ The check is fail-closed by design. The refusals that would otherwise land fail-
 their own test:
 
 - a binding no environment satisfies fails the run, naming every missing one;
-- a listing the script could not read fails the run, naming GitHub's error and saying a
-  transient failure clears on a new run;
+- a listing the script could not read fails the run, naming the cause and the command that starts
+  a new run;
 - a listing whose `total_count` exceeds what was read fails the run;
 - a binding whose environment has no deployment branch policy fails the run, naming every one;
 - a binding whose policy is not a custom policy fails the run, naming every one.
@@ -16,6 +16,7 @@ shim first on PATH, so the whole chain -- listing, refusal text, exit status -- 
 
 import json
 import os
+import subprocess
 
 import pytest
 from _loader import (
@@ -208,15 +209,18 @@ def test_a_missing_environment_fails_the_run_naming_every_one_and_both_fixes(tmp
     assert _written(tmp_path) == f"refusal={_missing('dev-eu-apply, prod-apply')}\n"
 
 
-def _unlisted(stderr):
-    """The refusal for a listing `gh` failed with `stderr` (rendered), hand-written. It names a
-    new run as the remedy: a re-run of an apply applies nothing."""
+#: `_shipmate.run`'s failure text ahead of `gh`'s stderr, on one line.
+_GH_FAILED = "command failed (1): gh api repos/acme/demo/environments?per_page=100 | "
+
+
+def _unlisted(cause):
+    """The refusal for a listing that could not be read because of `cause`, hand-written."""
     return (
         "could not list this repository's GitHub Environments, so the environment check did not "
-        "run; refusing to continue: command failed (1): gh api "
-        f"repos/acme/demo/environments?per_page=100 | {stderr}. A transient failure (a 5xx, a rate "
-        "limit) clears on a new run: start one with a `shipmate` comment, not a re-run of this "
-        "one. A persistent 403 means the token cannot read environments."
+        f"run; refusing to continue: {cause}. When a transient failure (a 5xx, a rate limit) has "
+        "passed, comment the same command again, or `shipmate apply` after an automatic apply; a "
+        "re-run of an apply applies nothing. A persistent 403 that is no rate limit means the "
+        "token cannot read environments."
     )
 
 
@@ -226,7 +230,7 @@ def test_a_failed_listing_fails_the_run_naming_githubs_error(tmp_path):
     `refusal_output=True` -- each red."""
     stderr = "gh: Resource not accessible by integration (HTTP 403)"
     proc, calls = _step_calls(tmp_path, _listing([]), json.dumps(WAVES), gh_stderr=stderr)
-    _assert_refused(proc, tmp_path, _unlisted(stderr))
+    _assert_refused(proc, tmp_path, _unlisted(_GH_FAILED + stderr))
     assert (proc.stdout, calls) == ("", [_LIST_CALL])
 
 
@@ -234,7 +238,7 @@ def test_a_failed_listing_fails_the_run_naming_githubs_error(tmp_path):
 def test_a_failed_listings_cause_starts_no_workflow_command(tmp_path):
     """Mutation: drop `one_line` -- the second line prints as its own annotation, red."""
     proc = _run_step(tmp_path, _listing([]), json.dumps(WAVES), gh_stderr="gh: a\n::error::x")
-    _assert_refused(proc, tmp_path, _unlisted("gh: a | ::error::x"))
+    _assert_refused(proc, tmp_path, _unlisted(f"{_GH_FAILED}gh: a | ::error::x"))
 
 
 _BAD_GATEWAY = (
@@ -243,13 +247,18 @@ _BAD_GATEWAY = (
 )
 
 
-def _main_with_listings(monkeypatch, *answers):
-    """Set `main`'s environment and answer its `gh` calls with `answers` in turn, raising an
-    `::error::` text; return the calls."""
+def _main_env(monkeypatch):
+    """Set `main`'s environment over `WAVES`."""
     monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
     monkeypatch.setenv("SHIPMATE_WAVES_JSON", json.dumps(WAVES))
     for name in ("SHIPMATE_BINDINGS", "SHIPMATE_STAGE_KEY", "SHIPMATE_STAGE"):
         monkeypatch.setenv(name, "")
+
+
+def _main_with_listings(monkeypatch, *answers):
+    """Set `main`'s environment and answer its `gh` calls with `answers` in turn, raising an
+    `::error::` text; return the calls."""
+    _main_env(monkeypatch)
     calls, left = [], list(answers)
 
     def run(args, stdin=None):
@@ -280,8 +289,37 @@ def test_a_listing_that_keeps_failing_refuses_after_two_retries(monkeypatch, sle
     calls = _main_with_listings(monkeypatch, *[_BAD_GATEWAY] * 3)
     with pytest.raises(SystemExit) as exc:
         vf.main()
-    assert str(exc.value) == f"::error::{_unlisted('gh: Bad Gateway (HTTP 502)')}"
+    assert str(exc.value) == f"::error::{_unlisted(_GH_FAILED + 'gh: Bad Gateway (HTTP 502)')}"
     assert (len(calls), sleeps) == (3, [2, 5])
+
+
+@pytest.mark.parametrize(
+    ("stdout", "cause"),
+    [
+        (None, "[Errno 2] No such file or directory: 'gh'"),
+        (b"<html>", "Expecting value: line 1 column 1 (char 0)"),
+    ],
+    ids=["gh-cannot-start", "not-json"],
+)
+def test_a_listing_with_no_readable_answer_refuses(monkeypatch, tmp_path, capsys, stdout, cause):
+    """`stdout` is what `gh` prints, None when it cannot start. Mutation: narrow the `except` to
+    `SystemExit` -- the exception escapes, both red."""
+
+    def run(args, **_):
+        if stdout is None:
+            raise FileNotFoundError(2, "No such file or directory", "gh")
+        return subprocess.CompletedProcess(args, 0, stdout, b"")
+
+    _main_env(monkeypatch)
+    monkeypatch.setattr("subprocess.run", run)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "github_output"))
+    with pytest.raises(SystemExit) as exc:
+        vf.run_annotated(vf.main, refusal_output=True)
+    assert (exc.value.code, capsys.readouterr(), _written(tmp_path)) == (
+        1,
+        ("", f"::error::{_unlisted(cause)}\n"),
+        f"refusal={_unlisted(cause)}\n",
+    )
 
 
 @bash_only

@@ -671,12 +671,13 @@ the head (§Plan comment).
   - Its own failures are fail-closed as well. A listing that could not be read,
     or one whose `total_count` exceeds the number of environments returned,
     fails the run rather than letting a cell bind — a check that did not
-    happen is not a passed check. An unread listing's refusal names GitHub's
-    error, after two retries of a 5xx, a timeout or a transport error, and its
-    remedy is a new run, started by commenting the same command again or, after
-    an automatic apply, `shipmate apply <env>` for each environment it was
-    applying, in their `needs` order, because a re-run of an apply applies
-    nothing (§Apply check lifecycle, "Re-runs").
+    happen is not a passed check. An unread listing's refusal names the
+    cause; a 5xx, a timeout and most connection errors are retried twice first,
+    and a rate limit refuses at once and needs a wait before the next command.
+    The remedy is the same command again, its environment included, or a bare
+    `shipmate apply` after an automatic apply, which keeps the `needs` order and
+    also takes the pending cells of the other environments; a re-run of an apply
+    applies nothing (§Apply check lifecycle, "Re-runs").
   - It costs a caller nothing, but not because it needs nothing: listing
     environments needs `actions: read` — on a private repository the default
     `GITHUB_TOKEN` gets a 403 with `checks: read` alone — and every apply route's
