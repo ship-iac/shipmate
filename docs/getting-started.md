@@ -163,7 +163,7 @@ arrives. [`aws.md`](aws.md) §Runner choice lists the jobs on each runner.
 
 ```yaml
 name: shipmate
-run-name: shipmate · ${{ inputs.verb || github.event.action || github.event_name }} pr=${{ inputs.pr_number || github.event.pull_request.number || github.event.issue.number }} ref=${{ inputs.ref }} comment=${{ inputs.comment_id }}
+run-name: shipmate · ${{ inputs.verb || github.event.action || github.event_name }} pr=${{ inputs.pr_number || github.event.pull_request.number || github.event.issue.number }} ref=${{ inputs.ref }} comment=${{ inputs.comment_id || github.event.comment.id }}
 on:
   pull_request_target:
     types: [opened, synchronize, reopened, edited, ready_for_review, closed]

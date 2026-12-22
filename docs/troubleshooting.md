@@ -3632,9 +3632,11 @@ or the listing's when the listing failed, and then the dispatch's failures are
 in the retry notices above it.
 
 Open the Actions tab and filter the runs of `shipmate.yml` created at the
-comment's time. A run whose title is `shipmate · <verb>` with this comment's id
-in its `comment=` slot (`CONTRACT.md` §Check names) means it started: wait for
-its answer on the pull request. When none is this command's, comment it again.
+comment's time. A run whose title is `shipmate · <verb> pr=…` with this comment's
+id in its `comment=` slot (`CONTRACT.md` §Check names) means it started: wait for
+its answer on the pull request. Ignore the run titled `shipmate · created pr=…`
+with the same id: it is the comment's own run, not the command's. When no run is
+the command's, comment it again.
 
 ### A dispatched verb produced a run in which every job was skipped
 

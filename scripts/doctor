@@ -1669,7 +1669,7 @@ RUN_NAME = (
     f"shipmate {_DOT} "
     "${{ inputs.verb || github.event.action || github.event_name }} "
     "pr=${{ inputs.pr_number || github.event.pull_request.number || github.event.issue.number }} "
-    "ref=${{ inputs.ref }} comment=${{ inputs.comment_id }}"
+    "ref=${{ inputs.ref }} comment=${{ inputs.comment_id || github.event.comment.id }}"
 )
 _RUN_NAME_REMEDY = (
     "so shipmate may fail to identify a dispatched run by its title; `CONTRACT.md` §Check names "
