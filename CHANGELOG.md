@@ -8,7 +8,9 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
-## [0.67.0] — 2026-12-21
+## [0.67.0] — 2026-12-22
+
+Tags `447fc71`.
 
 Re-pin with `python <engine>/scripts/repin <consumer> v0.67.0`, make the table edits in the same commit, and re-plan open pull requests after it merges (Changed — BREAKING below). The fence does not change.
 
