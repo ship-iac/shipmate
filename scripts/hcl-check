@@ -26,8 +26,8 @@ calls such a tree current. Two markers on its stderr refuse, each on its own: a
 JSON log line whose `message` is `outdated code found`, which names the file, and a line starting
 `Error: outdated generated code detected`. Any other dry-run failure passes with one `::notice::`
 that the check cannot tell, its output in the log: `detect` has no cell variables, so a `run.env`
-that reads one fails here on a tree every cell accepts, and each cell's own `terramate run` still
-refuses.
+that reads one fails here on a tree every cell accepts, and each cell's own `terramate run` applies
+the same safeguard.
 
 GitHub keeps 10 error annotations per step, so the per-file annotations stop at 10 less the
 summaries, `fmt`'s files first, and every summary keeps its annotation.

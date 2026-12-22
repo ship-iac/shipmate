@@ -147,7 +147,7 @@ checksum file at run time.
   test's tree and compare:
   - `terramate run` refuses the tree in other words: update the markers in `scripts/hcl-check`.
   - Only the `run.env` error prints: Terramate evaluates `run.env` first, and a failing one hides
-    an outdated file.
+    an outdated file. Hold the bump until `hcl-check` can read the tree another way.
   - `generate` reports the file, or `run` accepts the tree: re-check whether `hcl-check` still
     needs the dry run.
 

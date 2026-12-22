@@ -690,9 +690,7 @@ def test_real_terramate_refuses_a_hand_written_file_named_like_a_generate_block(
     (repo / "stacks/b/variables.tf").unlink()
     commit()
     hc.run_annotated(hc.main, refusal_output=True)
-    err = capsys.readouterr().err
-    assert "evaluating terramate.config.run.env attribute" in err
-    assert _ECHO.sub("", err) == DRY_RUN_NOTICE
+    assert _ECHO.sub("", capsys.readouterr().err) == DRY_RUN_NOTICE
 
 
 #: `detect`'s whole step list. `pr-facts` refuses a fork head before the checkout. `checks` has

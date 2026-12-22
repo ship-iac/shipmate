@@ -2301,8 +2301,9 @@ this notice, and the output is in the same log:
 terramate run --dry-run failed without reporting an outdated file, so hcl-check cannot tell whether there is one; see the hcl-check step's log
 ```
 
-If there is an outdated file, it is not refused here: the next cell that runs in that stack
-refuses it.
+If there is an outdated file, it is not refused here: the next cell that runs in that
+stack refuses it, unless the repository's `disable_safeguards` turns
+`outdated-code` off.
 
 When `terramate` itself fails, the message is `terramate fmt exited <code>` or
 `terramate generate exited <code>` with the tool's output, `terramate generate
