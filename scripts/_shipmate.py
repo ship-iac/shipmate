@@ -802,24 +802,24 @@ def selected_stage(raw, key, stage, *, subject="cell"):
     except ValueError as exc:
         raise SystemExit(
             f"::error::the wave matrices did not parse as JSON ({exc}), so no {subject} could be "
-            "checked; refusing to apply."
+            "checked; refusing to continue."
         ) from exc
     if not (isinstance(waves, dict) and waves):
         raise SystemExit(
             f"::error::the wave matrices hold no stage, so no {subject} could be checked; this is "
-            "a malformed hand-off rather than an empty run; refusing to apply."
+            "a malformed hand-off rather than an empty run; refusing to continue."
         )
     if stage and not waves.get(stage):
         raise SystemExit(
             f"::error::stage `{stage}` holds no cell in the wave matrices, so it cannot be "
-            "checked; this is a malformed hand-off rather than an empty run; refusing to apply."
+            "checked; this is a malformed hand-off rather than an empty run; refusing to continue."
         )
     if not key:
         return waves
     if key not in waves:
         raise SystemExit(
             f"::error::stage `{key}` is none of the {len(waves)} stages in the wave matrices, "
-            "so it cannot be checked alone; refusing to apply."
+            "so it cannot be checked alone; refusing to continue."
         )
     return {key: waves[key]}
 

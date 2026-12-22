@@ -556,7 +556,7 @@ _STAGES = {"L0-W0": [row("dns", "dev")], "L0-W1": [row("app", "dev")]}
 
 _NO_STAGE = (
     "::error::stage `L0-W9` is none of the 2 stages in the wave matrices, so it cannot be "
-    "checked alone; refusing to apply."
+    "checked alone; refusing to continue."
 )
 
 
@@ -633,7 +633,7 @@ _LEVEL = {"L0-W0": [], "L0-W1": [row("dns", "dev")]}
             "",
             (
                 "::error::the wave matrices did not parse as JSON (Expecting value: line 1 "
-                "column 1 (char 0)), so no cell could be checked; refusing to apply."
+                "column 1 (char 0)), so no cell could be checked; refusing to continue."
             ),
         ),
         (
@@ -641,7 +641,7 @@ _LEVEL = {"L0-W0": [], "L0-W1": [row("dns", "dev")]}
             "",
             (
                 "::error::the wave matrices hold no stage, so no cell could be checked; this is a "
-                "malformed hand-off rather than an empty run; refusing to apply."
+                "malformed hand-off rather than an empty run; refusing to continue."
             ),
         ),
         (
@@ -649,7 +649,8 @@ _LEVEL = {"L0-W0": [], "L0-W1": [row("dns", "dev")]}
             "L0-W0",
             (
                 "::error::stage `L0-W0` holds no cell in the wave matrices, so it cannot be "
-                "checked; this is a malformed hand-off rather than an empty run; refusing to apply."
+                "checked; this is a malformed hand-off rather than an empty run; refusing to "
+                "continue."
             ),
         ),
     ],

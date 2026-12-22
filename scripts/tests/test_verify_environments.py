@@ -1,26 +1,34 @@
 """`scripts/verify-environments` and the action step that runs it.
 
-The pre-flight is fail-closed by design, and three of its refusals are the ones that would
-otherwise have landed fail-open, so each has its own test:
+The check is fail-closed by design. The refusals that would otherwise land fail-open each have
+their own test:
 
 - a binding no environment satisfies fails the run, naming every missing one;
-- a listing that could not be read fails the run, in the action's bash, with text saying a
-  transient failure clears on a re-run;
+- a listing the script could not read fails the run, naming the cause and the command that starts
+  a new run;
 - a listing whose `total_count` exceeds what was read fails the run;
 - a binding whose environment has no deployment branch policy fails the run, naming every one;
 - a binding whose policy is not a custom policy fails the run, naming every one.
 
-The bash tests execute the real, unmodified action step with `gh` replaced by a bash function and
-`python3` pointed at the interpreter running pytest, so the whole chain -- listing, refusal text,
-exit status -- is what ships.
+The bash tests execute the real, unmodified action step with a recording `gh` stub and a `python3`
+shim first on PATH, so the whole chain -- listing, refusal text, exit status -- is what ships.
 """
 
 import json
 import os
-import sys
+import subprocess
 
 import pytest
-from _loader import ACTIONS, action_steps, action_yaml, bash_only, load_script, run_step
+from _loader import (
+    ACTIONS,
+    API_VERSION_ARGS,
+    _run_with_gh,
+    action_steps,
+    action_yaml,
+    bash_only,
+    load_script,
+    step_by,
+)
 
 vf = load_script("verify-environments")
 
@@ -62,15 +70,14 @@ def test_bindings_are_the_distinct_env_bindings_detect_resolved():
 
 
 def test_a_payload_with_no_cell_is_refused_rather_than_passed():
+    """Mutation: say `this workflow is only called when there is work to apply` -- red."""
     with pytest.raises(SystemExit) as exc:
         vf.required_bindings({"L0-W0": [], "L0-W1": None})
-    assert "no cell" in str(exc.value)
-
-
-def test_a_truncated_listing_is_refused():
-    with pytest.raises(SystemExit) as exc:
-        vf.existing_names(_listing(["dev-eu-apply"], total=200))
-    assert "truncated" in str(exc.value)
+    assert str(exc.value) == (
+        "::error::the wave matrices carry no cell, so no environment could be checked; this check "
+        "is only called when there is a cell to run, so this is a malformed hand-off rather than "
+        "an empty run."
+    )
 
 
 def test_a_listing_without_a_total_count_is_not_taken_as_complete():
@@ -93,36 +100,42 @@ def test_a_complete_listing_yields_each_name_with_its_policy():
     }
 
 
-def _run_step(tmp_path, listing, waves_json, gh_exit=0, key="", bindings="", stage=""):
-    stub = (
-        "gh() { "
-        f'[ "{gh_exit}" = 0 ] || return {gh_exit}; '
-        'printf "%s" "$FAKE_LISTING"; }\n'
-        'python3() { "$PYTHON" "$@"; }\n'
-    )
-    step = [s for s in action_steps("verify-environments") if s.get("shell") == "bash"]
-    assert len(step) == 1, f"expected exactly one bash step, got {len(step)}"
-    return run_step(
-        tmp_path,
-        stub + step[0]["run"],
-        {
-            **os.environ,
-            "GH_TOKEN": "x",
-            "GITHUB_REPOSITORY": "acme/demo",
-            "GITHUB_ACTION_PATH": str(ACTIONS / "verify-environments"),
-            "RUNNER_TEMP": str(tmp_path),
-            "GITHUB_OUTPUT": str(tmp_path / "github_output"),
-            "FAKE_LISTING": json.dumps(listing),
-            "SHIPMATE_WAVES_JSON": waves_json,
-            "SHIPMATE_STAGE_KEY": key,
-            "SHIPMATE_STAGE": stage,
-            "SHIPMATE_BINDINGS": bindings,
-            "PYTHON": sys.executable,
-            # The refusals carry an em dash; pinned both ends so the host locale cannot garble it.
-            "PYTHONIOENCODING": "utf-8",
-        },
-        timeout=60,
-    )
+#: Prints `$FAKE_LISTING`, or with `$FAKE_GH_STDERR` set prints that to stderr and exits 1. It
+#: records each call's argv as `_loader.read_calls` reads it.
+_GH = """\
+printf '%s\\n' "$@" -- >> "$CALLS"
+if [ -n "$FAKE_GH_STDERR" ]; then
+  printf '%s\\n' "$FAKE_GH_STDERR" >&2
+  exit 1
+fi
+printf '%s' "$FAKE_LISTING"
+"""
+
+#: The one `gh` call the step makes, hand-written.
+_LIST_CALL = ["api", "repos/acme/demo/environments?per_page=100", *API_VERSION_ARGS]
+
+
+def _step_calls(tmp_path, listing, waves_json, gh_stderr="", key="", bindings="", stage=""):
+    """Run the action's step; return (process, the argv after `gh` of each call)."""
+    env = {
+        **os.environ,
+        "GH_TOKEN": "x",
+        "GITHUB_REPOSITORY": "acme/demo",
+        "GITHUB_ACTION_PATH": str(ACTIONS / "verify-environments"),
+        "GITHUB_OUTPUT": str(tmp_path / "github_output"),
+        "SHIPMATE_WAVES_JSON": waves_json,
+        "SHIPMATE_STAGE_KEY": key,
+        "SHIPMATE_STAGE": stage,
+        "SHIPMATE_BINDINGS": bindings,
+    }
+    fake = {"FAKE_LISTING": json.dumps(listing), "FAKE_GH_STDERR": gh_stderr}
+    run = step_by("verify-environments", id="verify")["run"]
+    return _run_with_gh(tmp_path, run, env, _GH, fake)
+
+
+def _run_step(tmp_path, listing, waves_json, **kwargs):
+    """`_step_calls`'s process alone."""
+    return _step_calls(tmp_path, listing, waves_json, **kwargs)[0]
 
 
 def _written(tmp_path):
@@ -131,29 +144,50 @@ def _written(tmp_path):
     return path.read_text(encoding="utf-8") if path.exists() else ""
 
 
-def _out(proc):
-    """Both streams: the runner reads workflow commands from either, and the script's refusals
-    travel on stderr through SystemExit while the action's own `echo` goes to stdout."""
-    return proc.stdout + proc.stderr
+def test_the_action_runs_the_script_as_its_one_unconditional_step():
+    """`_step_calls` builds its own environment, so only this compare sees a skipped step or a
+    lost variable. Mutations: add `if: false`; drop `GH_TOKEN`; drop `SHIPMATE_STAGE` -- each
+    red."""
+    assert action_steps("verify-environments") == [
+        {
+            "name": "Verify the environments exist and carry a custom branch policy",
+            "id": "verify",
+            "shell": "bash",
+            "env": {
+                "GH_TOKEN": "${{ github.token }}",
+                "SHIPMATE_WAVES_JSON": "${{ inputs.waves-json }}",
+                "SHIPMATE_STAGE_KEY": "${{ inputs.key }}",
+                "SHIPMATE_STAGE": "${{ inputs.stage }}",
+                "SHIPMATE_BINDINGS": "${{ inputs.bindings }}",
+            },
+            "run": 'python3 "$GITHUB_ACTION_PATH/../../scripts/verify-environments"',
+        }
+    ]
 
 
 @bash_only
-def test_an_existing_apply_environment_passes(tmp_path):
-    proc = _run_step(tmp_path, _listing(["dev-eu-plan", "dev-eu-apply"]), json.dumps(WAVES))
-    assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert "::notice::" in _out(proc)
-    assert _written(tmp_path) == ""
+def test_an_existing_apply_environment_passes_on_one_listing_call(tmp_path):
+    """Mutations: drop `?per_page=100` from the path; call the listing twice -- each red."""
+    listing = _listing(["dev-eu-plan", "dev-eu-apply"])
+    proc, calls = _step_calls(tmp_path, listing, json.dumps(WAVES))
+    assert (proc.returncode, proc.stdout, proc.stderr, _written(tmp_path)) == (
+        0,
+        "::notice::environments verified: dev-eu-apply\n",
+        "",
+        "",
+    )
+    assert calls == [_LIST_CALL]
 
 
 def _missing(names):
     """The refusal for missing environments `names`, hand-written."""
     return (
-        f"this apply would bind GitHub Environment(s) that do not exist: {names}. GitHub "
+        f"this run would bind GitHub Environment(s) that do not exist: {names}. GitHub "
         "creates a missing environment on demand with no reviewers, no wait timer and no "
-        "deployment branch policy, so the apply would run outside every control that "
+        "deployment branch policy, so the run would proceed outside every control that "
         "environment is meant to carry. Two ways to fix it: create each environment named "
         "above, or correct the environment's entry in `.github/shipmate-config.yml` so the "
-        "apply binds the environments you did create (`split: false` binds the bare <env>, "
+        "run binds the environments you did create (`split: false` binds the bare <env>, "
         "anything else binds <env>-apply). Either way, the bound environment needs a custom "
         "deployment branch policy."
     )
@@ -161,9 +195,8 @@ def _missing(names):
 
 @bash_only
 def test_a_missing_environment_fails_the_run_naming_every_one_and_both_fixes(tmp_path):
-    """Whole text on stderr, where SystemExit writes it: the action's own `echo` is stdout. The
-    text is also the step's `refusal` output, which `lock` folds into its own. Mutation: drop
-    `refusal_output=True` from the script's `run_annotated` -> no output written."""
+    """The text is also the step's `refusal` output, which `lock` folds into its own. Mutation:
+    drop `refusal_output=True` from the script's `run_annotated` -> no output written."""
     waves = {
         "L0-W0": [
             {"stack": "a", "environment": "dev-eu", "env_binding": "dev-eu-apply"},
@@ -176,38 +209,156 @@ def test_a_missing_environment_fails_the_run_naming_every_one_and_both_fixes(tmp
     assert _written(tmp_path) == f"refusal={_missing('dev-eu-apply, prod-apply')}\n"
 
 
-#: The action's own refusal for a listing that could not be read, hand-written. It must say a
-#: re-run clears a transient failure: a refusal that reads as a bug invites a fix that softens it.
-_UNLISTED = (
-    "could not list this repository's GitHub Environments, so the apply-path environment "
-    "pre-flight did not run; refusing to apply. A transient failure (a 5xx, a rate limit) clears "
-    "on a re-run of this workflow; a persistent 403 means the token cannot read environments."
-)
+#: `_shipmate.run`'s failure text ahead of `gh`'s stderr, on one line.
+_GH_FAILED = "command failed (1): gh api repos/acme/demo/environments?per_page=100 | "
+
+
+def _unlisted(cause):
+    """The refusal for a listing that could not be read because of `cause`, hand-written."""
+    return (
+        "could not list this repository's GitHub Environments, so the environment check did not "
+        f"run; refusing to continue: {cause}. When a transient failure (a 5xx, a rate limit) has "
+        "passed, comment the same command again; after an automatic apply, comment `shipmate "
+        "apply`, which can also apply other environments' pending cells. A re-run of an apply "
+        "applies nothing. A persistent 403 that is no rate limit means the token cannot read "
+        "environments."
+    )
 
 
 @bash_only
-def test_a_failed_listing_fails_the_run_and_says_a_re_run_clears_it(tmp_path):
-    """Mutation: delete the branch's `refusal=` line -> no output written."""
-    proc = _run_step(tmp_path, _listing([]), json.dumps(WAVES), gh_exit=1)
-    assert (proc.stdout, _written(tmp_path)) == (
-        f"::error::{_UNLISTED}\n",
-        f"refusal={_UNLISTED}\n",
+def test_a_failed_listing_fails_the_run_naming_githubs_error(tmp_path):
+    """A 4xx is not retried. Mutations: drop the cause from the refusal; drop
+    `refusal_output=True` -- each red."""
+    stderr = "gh: Resource not accessible by integration (HTTP 403)"
+    proc, calls = _step_calls(tmp_path, _listing([]), json.dumps(WAVES), gh_stderr=stderr)
+    _assert_refused(proc, tmp_path, _unlisted(_GH_FAILED + stderr))
+    assert (proc.stdout, calls) == ("", [_LIST_CALL])
+
+
+@bash_only
+def test_a_failed_listings_cause_starts_no_workflow_command(tmp_path):
+    """Mutation: drop `one_line` -- the second line prints as its own annotation, red."""
+    proc = _run_step(tmp_path, _listing([]), json.dumps(WAVES), gh_stderr="gh: a\n::error::x")
+    _assert_refused(proc, tmp_path, _unlisted(f"{_GH_FAILED}gh: a | ::error::x"))
+
+
+_BAD_GATEWAY = (
+    "::error::command failed (1): gh api repos/acme/demo/environments?per_page=100\n"
+    "gh: Bad Gateway (HTTP 502)"
+)
+
+
+def _main_env(monkeypatch):
+    """Set `main`'s environment over `WAVES`."""
+    monkeypatch.setenv("GITHUB_REPOSITORY", "acme/demo")
+    monkeypatch.setenv("SHIPMATE_WAVES_JSON", json.dumps(WAVES))
+    for name in ("SHIPMATE_BINDINGS", "SHIPMATE_STAGE_KEY", "SHIPMATE_STAGE"):
+        monkeypatch.setenv(name, "")
+
+
+def _main_with_listings(monkeypatch, *answers):
+    """Set `main`'s environment and answer its `gh` calls with `answers` in turn, raising an
+    `::error::` text; return the calls."""
+    _main_env(monkeypatch)
+    calls, left = [], list(answers)
+
+    def run(args, stdin=None):
+        calls.append(args)
+        answer = left.pop(0)
+        if answer.startswith("::error::"):
+            raise SystemExit(answer)
+        return answer
+
+    monkeypatch.setattr("_shipmate._run", run)
+    return calls
+
+
+def test_a_transient_listing_failure_is_retried_twice(monkeypatch, sleeps, capsys):
+    """Mutation: pass `retry=False` to `gh_json` -- the first 502 refuses, red."""
+    listing = json.dumps(_listing(["dev-eu-apply"]))
+    calls = _main_with_listings(monkeypatch, _BAD_GATEWAY, _BAD_GATEWAY, listing)
+    vf.main()
+    assert capsys.readouterr().out == "::notice::environments verified: dev-eu-apply\n"
+    assert (calls, sleeps) == (
+        [["gh", "api", "repos/acme/demo/environments?per_page=100"]] * 3,
+        [2, 5],
     )
-    assert proc.returncode != 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
+
+
+def test_a_listing_that_keeps_failing_refuses_after_two_retries(monkeypatch, sleeps):
+    """Mutation: pass `retry=False` to `gh_json` -- one call, red."""
+    calls = _main_with_listings(monkeypatch, *[_BAD_GATEWAY] * 3)
+    with pytest.raises(SystemExit) as exc:
+        vf.main()
+    assert str(exc.value) == f"::error::{_unlisted(_GH_FAILED + 'gh: Bad Gateway (HTTP 502)')}"
+    assert (len(calls), sleeps) == (3, [2, 5])
+
+
+@pytest.mark.parametrize(
+    ("stdout", "cause"),
+    [
+        (None, "[Errno 2] No such file or directory: 'gh'"),
+        (b"<html>", "Expecting value: line 1 column 1 (char 0)"),
+    ],
+    ids=["gh-cannot-start", "not-json"],
+)
+def test_a_listing_with_no_readable_answer_refuses(monkeypatch, tmp_path, capsys, stdout, cause):
+    """`stdout` is what `gh` prints, None when it cannot start. Mutation: narrow the `except` to
+    `SystemExit` -- the exception escapes, both red."""
+
+    def run(args, **_):
+        if stdout is None:
+            raise FileNotFoundError(2, "No such file or directory", "gh")
+        return subprocess.CompletedProcess(args, 0, stdout, b"")
+
+    _main_env(monkeypatch)
+    monkeypatch.setattr("subprocess.run", run)
+    monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "github_output"))
+    with pytest.raises(SystemExit) as exc:
+        vf.run_annotated(vf.main, refusal_output=True)
+    assert (exc.value.code, capsys.readouterr(), _written(tmp_path)) == (
+        1,
+        ("", f"::error::{_unlisted(cause)}\n"),
+        f"refusal={_unlisted(cause)}\n",
+    )
 
 
 @bash_only
 def test_a_truncated_listing_fails_the_run_through_the_step(tmp_path):
+    """Mutation: say `the apply-path pre-flight cannot tell` -- red."""
     proc = _run_step(tmp_path, _listing(["dev-eu-apply"], total=200), json.dumps(WAVES))
-    assert proc.returncode != 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert "truncated" in _out(proc)
+    _assert_refused(
+        proc,
+        tmp_path,
+        "the environments listing is truncated (200 environments, 1 read), so the check cannot "
+        "tell a missing environment from an unread one; refusing to continue.",
+    )
 
 
 @bash_only
 def test_unparseable_waves_json_fails_the_run(tmp_path):
     proc = _run_step(tmp_path, _listing(["dev-eu-apply"]), "not json")
-    assert proc.returncode != 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert "did not parse as JSON" in _out(proc)
+    _assert_refused(
+        proc,
+        tmp_path,
+        "the wave matrices did not parse as JSON (Expecting value: line 1 column 1 (char 0)), so "
+        "no environment could be checked; refusing to continue.",
+    )
+
+
+@bash_only
+def test_a_binding_list_that_is_not_json_refuses_before_the_listing(tmp_path):
+    """Mutations: ask for the listing before reading the bindings -- one call, red; say
+    `refusing to apply` -- red."""
+    proc, calls = _step_calls(tmp_path, _listing(["dev-eu-apply"]), "", bindings="{")
+    _assert_refused(
+        proc,
+        tmp_path,
+        "the binding list did not parse as JSON (Expecting property name enclosed in double "
+        "quotes: line 1 column 2 (char 1)), so no environment could be checked; refusing to "
+        "continue.",
+    )
+    assert calls == []
 
 
 @bash_only
@@ -286,9 +437,7 @@ def test_a_custom_policy_passes(tmp_path):
     listing = _listing(["dev-eu-apply", "prod", "stg-apply"])
     proc = _run_step(tmp_path, listing, json.dumps(POLICY_WAVES))
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert proc.stdout == (
-        "::notice::apply-path environments verified: dev-eu-apply, prod, stg-apply\n"
-    )
+    assert proc.stdout == ("::notice::environments verified: dev-eu-apply, prod, stg-apply\n")
 
 
 @bash_only
@@ -356,7 +505,7 @@ def test_a_later_stage_passes_when_the_protected_binding_is_in_another_stage(tmp
     )
     assert (proc.returncode, proc.stdout) == (
         0,
-        "::notice::apply-path environments verified: stg-apply\n",
+        "::notice::environments verified: stg-apply\n",
     ), proc.stderr
 
 
@@ -427,7 +576,7 @@ def test_a_stage_key_verifies_only_that_stage(tmp_path):
     red."""
     proc = _run_step(tmp_path, _listing(["dev-eu-apply"]), json.dumps(STAGES), key="L0-W0")
     assert proc.returncode == 0, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
-    assert proc.stdout == "::notice::apply-path environments verified: dev-eu-apply\n"
+    assert proc.stdout == "::notice::environments verified: dev-eu-apply\n"
 
 
 @bash_only
@@ -447,7 +596,7 @@ def test_a_stage_key_the_map_lacks_refuses(tmp_path):
     assert proc.returncode == 1, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
     assert proc.stderr == (
         "::error::stage `L0-W9` is none of the 2 stages in the wave matrices, so it cannot be "
-        "checked alone; refusing to apply.\n"
+        "checked alone; refusing to continue.\n"
     )
 
 
@@ -464,8 +613,8 @@ def test_the_waves_json_input_names_the_projection():
     }
 
 
-def test_the_key_input_reaches_the_script():
-    """Mutation: rename the step's `SHIPMATE_STAGE_KEY` env -- red."""
+def test_the_key_input_is_declared_exactly():
+    """Mutation: default `key` to `L0-W0` -- red."""
     assert action_yaml("verify-environments")["inputs"]["key"] == {
         "description": (
             "One stage key of `waves-json` to verify alone; empty verifies every stage. A key "
@@ -474,8 +623,6 @@ def test_the_key_input_reaches_the_script():
         "required": False,
         "default": "",
     }
-    step = next(s for s in action_steps("verify-environments") if s.get("id") == "verify")
-    assert step["env"]["SHIPMATE_STAGE_KEY"] == "${{ inputs.key }}"
 
 
 @bash_only
@@ -496,7 +643,7 @@ def test_a_binding_list_of_existing_environments_passes(tmp_path):
     )
     assert (proc.returncode, proc.stdout) == (
         0,
-        "::notice::apply-path environments verified: dev-eu-apply, prod\n",
+        "::notice::environments verified: dev-eu-apply, prod\n",
     ), proc.stderr
 
 
@@ -514,7 +661,7 @@ def test_exactly_one_of_waves_json_and_bindings_is_set(tmp_path, waves_json, bin
     assert proc.returncode == 1, f"stdout={proc.stdout!r} stderr={proc.stderr!r}"
     assert proc.stderr == (
         "::error::the pre-flight takes exactly one of the wave matrices and the binding list, "
-        f"and got {got}; this is a malformed hand-off; refusing to apply.\n"
+        f"and got {got}; this is a malformed hand-off; refusing to continue.\n"
     )
 
 
@@ -531,16 +678,14 @@ def test_a_binding_list_that_names_no_environment_refuses(tmp_path, bindings):
     assert proc.stderr == (
         "::error::the binding list is not a non-empty JSON list of environment names, so no "
         "environment could be checked; this is a malformed hand-off rather than an empty run; "
-        "refusing to apply.\n"
+        "refusing to continue.\n"
     )
 
 
-def test_the_bindings_input_reaches_the_script():
-    """Mutation: rename the step's `SHIPMATE_BINDINGS` env -- red."""
+def test_the_bindings_input_is_optional_and_empty_by_default():
+    """Mutation: default `bindings` to `[]` -- red."""
     inputs = action_yaml("verify-environments")["inputs"]
     assert (inputs["bindings"]["required"], inputs["bindings"]["default"]) == (False, "")
-    step = next(s for s in action_steps("verify-environments") if s.get("id") == "verify")
-    assert step["env"]["SHIPMATE_BINDINGS"] == "${{ inputs.bindings }}"
 
 
 def _selected(monkeypatch, raw, stage=""):
@@ -559,7 +704,7 @@ _LEVEL = {
 }
 _NO_STAGE_MAP = (
     "::error::the wave matrices hold no stage, so no environment could be checked; this is a "
-    "malformed hand-off rather than an empty run; refusing to apply."
+    "malformed hand-off rather than an empty run; refusing to continue."
 )
 
 
@@ -571,7 +716,7 @@ _NO_STAGE_MAP = (
             "L0-W0",
             (
                 "::error::the pre-flight takes exactly one of the wave matrices and the binding "
-                "list, and got neither; this is a malformed hand-off; refusing to apply."
+                "list, and got neither; this is a malformed hand-off; refusing to continue."
             ),
         ),
         ("{}", "", _NO_STAGE_MAP),
@@ -581,7 +726,7 @@ _NO_STAGE_MAP = (
             (
                 "::error::the wave matrices did not parse as JSON (Expecting property name "
                 "enclosed in double quotes: line 1 column 2 (char 1)), so no environment could be "
-                "checked; refusing to apply."
+                "checked; refusing to continue."
             ),
         ),
         (
@@ -589,7 +734,8 @@ _NO_STAGE_MAP = (
             "L0-W9",
             (
                 "::error::stage `L0-W9` holds no cell in the wave matrices, so it cannot be "
-                "checked; this is a malformed hand-off rather than an empty run; refusing to apply."
+                "checked; this is a malformed hand-off rather than an empty run; refusing to "
+                "continue."
             ),
         ),
         (
@@ -597,7 +743,8 @@ _NO_STAGE_MAP = (
             "L0-W0",
             (
                 "::error::stage `L0-W0` holds no cell in the wave matrices, so it cannot be "
-                "checked; this is a malformed hand-off rather than an empty run; refusing to apply."
+                "checked; this is a malformed hand-off rather than an empty run; refusing to "
+                "continue."
             ),
         ),
     ],
@@ -625,7 +772,7 @@ def test_a_projected_row_without_its_binding_refuses(monkeypatch):
     assert str(exc.value) == (
         "::error::a wave matrix cell carries no 'env_binding' key, so the environment it would "
         "bind could not be checked; this is a malformed hand-off rather than an empty run; "
-        "refusing to apply."
+        "refusing to continue."
     )
 
 
@@ -646,8 +793,8 @@ def test_the_projection_detect_writes_carries_the_binding(monkeypatch):
     assert _selected(monkeypatch, projection, "L0-W0") == ["dev-apply"]
 
 
-def test_the_stage_input_reaches_the_script():
-    """Mutation: rename the step's `SHIPMATE_STAGE` env -- red."""
+def test_the_stage_input_is_declared_exactly():
+    """Mutation: default `stage` to `L0-W0` -- red."""
     assert action_yaml("verify-environments")["inputs"]["stage"] == {
         "description": (
             "The calling stage's key; refuses unless `waves-json` holds it with at least one "
@@ -656,5 +803,3 @@ def test_the_stage_input_reaches_the_script():
         "required": False,
         "default": "",
     }
-    step = next(s for s in action_steps("verify-environments") if s.get("id") == "verify")
-    assert step["env"]["SHIPMATE_STAGE"] == "${{ inputs.stage }}"

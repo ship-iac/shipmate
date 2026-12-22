@@ -2258,7 +2258,7 @@ def test_selected_stage_refuses_text_that_does_not_parse(raw):
         selected_stage(raw, "", "")
     assert str(exc.value) == (
         "::error::the wave matrices did not parse as JSON (Expecting value: line 1 column 1 "
-        "(char 0)), so no cell could be checked; refusing to apply."
+        "(char 0)), so no cell could be checked; refusing to continue."
     )
 
 
@@ -2269,7 +2269,7 @@ def test_selected_stage_refuses_anything_but_a_non_empty_object(raw):
         selected_stage(raw, "", "")
     assert str(exc.value) == (
         "::error::the wave matrices hold no stage, so no cell could be checked; this is a "
-        "malformed hand-off rather than an empty run; refusing to apply."
+        "malformed hand-off rather than an empty run; refusing to continue."
     )
 
 
@@ -2280,7 +2280,7 @@ def test_selected_stage_refuses_a_calling_stage_without_a_cell(stage):
         selected_stage(json.dumps(_LEVEL), "", stage)
     assert str(exc.value) == (
         f"::error::stage `{stage}` holds no cell in the wave matrices, so it cannot be checked; "
-        "this is a malformed hand-off rather than an empty run; refusing to apply."
+        "this is a malformed hand-off rather than an empty run; refusing to continue."
     )
 
 

@@ -37,7 +37,7 @@ def test_no_engine_file_names_merge_commit_sha():
 HEADER = ["-H", "X-GitHub-Api-Version: 2026-03-10"]
 
 #: Read by hand from `grep -rn 'gh api' actions/ .github/workflows/`, never from the finder.
-SITES = {"rest": 13, "graphql": 2}
+SITES = {"rest": 12, "graphql": 2}
 
 _OPERATOR = re.compile(r"[();<>|&]+")
 
@@ -79,7 +79,7 @@ def _invocations():
 
 def test_every_rest_gh_api_step_command_sends_the_api_version():
     """Mutations: drop the header from `apply-summary`'s jobs listing, from the continued
-    `comment-ops` eyes reaction or from `verify-environments`' listing; add a `gh api` line
+    `comment-ops` eyes reaction or from `drift.yml`'s default-branch read; add a `gh api` line
     without it; add it to `apply-pr-read`'s GraphQL read; make the finder return nothing."""
     found = list(_invocations())
     missing = [
