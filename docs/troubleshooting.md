@@ -572,7 +572,7 @@ same reason. Setting `split: false` on an env swaps its two split environments
 for the bare one, so a cell planned before the change and applied
 after it reads its variables and its envelope from a different environment.
 Re-plan after such a change. A mis-binding is a separate failure, refused by the
-pre-flight of §`this apply would bind GitHub Environment(s) that do not exist`
+pre-flight of §`this run would bind GitHub Environment(s) that do not exist`
 before the stage that binds it applies.
 
 ### `plan-cell needs the expected-head input`, or `The plan would describe a tree nobody reviewed`
@@ -729,7 +729,7 @@ invalidates every plan awaiting apply. Re-plan (comment `shipmate plan` or push 
 an open pull request), or after the merge open a new pull request touching the
 stack.
 
-### `this apply would bind GitHub Environment(s) that do not exist`
+### `this run would bind GitHub Environment(s) that do not exist`
 
 An apply run or unlock run stopped in an environment pre-flight,
 before any cell bound it:
@@ -744,23 +744,25 @@ before any cell bound it:
   unlocks and refuses with the same text.
 
 The error names
-every environment the applies would have bound that the repository does not have.
+every environment the run would have bound that the repository does not have.
+It is the annotation of the run's failed step. An apply's result comment can
+carry it too; an unlock's reply never does and says `see the run`.
 
 Why the pre-flight refuses instead of warning: GitHub creates a missing environment
 on demand, with no reviewers, no wait timer and no deployment branch policy, and
-the apply then runs inside it. An existing environment with no branch policy is
+the run then proceeds inside it. An existing environment with no branch policy is
 open the same way: a workflow on any branch can bind it. One with a
 protected-branches policy can be: on a repository that protects its default
 branch with a ruleset only, such a policy admitted a branch no rule covers. Nothing else catches
 either: a cell's variables come from the environment table and
 `matrix.environment`, so plan and apply hash identically whatever environment the
 job actually bound, and the apply-match fingerprint pins nothing about the
-binding. Existence and a custom branch policy, both checked before each stage,
-are the only controls.
+binding. Existence and a custom branch policy, both checked before any cell
+binds the environment, are the only controls.
 
 Two fixes, and the error names both because either can be the right one:
 
-- **Create each environment named.** The apply path binds `<env>-apply` for a
+- **Create each environment named.** Apply and unlock cells bind `<env>-apply` for a
   split env and the bare `<env>` for one whose `environments.<env>` entry holds
   `split: false`. Existence is matched case-exactly against the stack's env
   tag, so an environment differing from the named binding only in case does not
@@ -776,24 +778,32 @@ Two fixes, and the error names both because either can be the right one:
   it are missing, which is the fastest way to see which side is wrong.
 
 Either way, the bound environment needs a custom deployment branch policy, or
-the next pre-flight refuses it; `scripts/onboard` creates each environment the
-apply binds with one.
+the next pre-flight refuses it; `scripts/onboard` creates each environment
+these cells bind with one.
 
 Four neighbouring failures from the same step, all also fail-closed:
 
 - **`could not list this repository's GitHub Environments`.** The check did not
-  happen, so the applies are refused rather than permitted. Every engine job
+  happen, so the run is refused rather than permitted, and the message names
+  GitHub's error. A 5xx, a timeout or a transport error is retried twice first;
+  any other error, a rate limit included, refuses at once. Every engine job
   that lists them grants `checks: read` and `actions: read`, which a private
   repository needs; a `shipmate` job granting less fails to load and never
   reaches this step, so a persistent 403 means the token cannot read
-  environments. A 5xx or a rate limit clears on a re-run of the workflow.
+  environments. A 5xx or a rate limit clears on a new run. After a commented
+  command, comment the same command again, its environment included
+  (`shipmate unlock` takes one). After an automatic apply, comment
+  `shipmate apply <env>` for each environment it was applying, in their `needs`
+  order: a bare `shipmate apply` also takes the pending cells of the other
+  environments, and a targeted one does not check the order. A re-run of an
+  apply applies nothing.
 - **`the environments listing is truncated`.** One page did not cover the
   repository's environments, so a missing environment cannot be told from an
-  unread one. Reduce the number of environments, or re-run — this is a hard
-  ceiling around 100 environments, not a transient.
+  unread one. Reduce the number of environments: the limit is 100, and a re-run
+  reads the same page.
 - **`GitHub Environment(s) ... have no deployment branch policy`.** Each named
   environment exists, but a workflow on any branch can bind it and reach its
-  secrets and OIDC role; `shipmate doctor` warns on each one before an apply
+  secrets and OIDC role; `shipmate doctor` warns on each one before a run
   reaches it. Run `scripts/onboard`, which scopes each apply environment to the
   default branch, or set a policy in the environment's settings. Only a custom
   (selected branches) policy passes: the next refusal follows on a run that
@@ -803,7 +813,7 @@ Four neighbouring failures from the same step, all also fail-closed:
   ``GitHub Environment(s) `<name>`, … have a deployment branch policy that is not a custom policy. On a repository that protects its default branch with a ruleset only, a protected-branches policy admits a branch no rule covers, so a workflow on any branch could bind them and reach their secrets and OIDC role. Run `scripts/onboard` (docs/getting-started.md), which replaces the policy with a custom one naming the default branch, or switch the environment to selected branches naming the default branch in its settings.``
   Each named environment has a protected-branches policy, or one GitHub
   returned without `custom_branch_policies: true`. `shipmate doctor` warns on
-  each one before an apply reaches it. Run `scripts/onboard`, which reports
+  each one before a run reaches it. Run `scripts/onboard`, which reports
   `update <name>` and writes a custom policy naming the default branch, or
   switch the environment to selected branches naming the default branch. The
   pre-flight does not read which branches a custom policy names: one that also
@@ -815,7 +825,7 @@ bind the row's `env_binding`; detect refuses an unusable one, but nothing on tho
 paths checks that the environment exists), an environment whose custom branch
 policy names the wrong branches (nothing checks it; `shipmate doctor` warns on a
 missing or non-custom policy only), an environment with no approval rules (`shipmate doctor` notes
-it), and an environment deleted between the pre-flight and the wave that binds
+it), and an environment deleted between the pre-flight and the cell that binds
 it.
 
 ### A plan or drift cell is refused before its first step
@@ -850,7 +860,7 @@ reports nothing: doctor does not read a plan or shared environment's policy
 entries. On a shared bare `<env>`, `scripts/onboard` replaces a
 protected-branches policy with a custom one and adds the default branch to it;
 until then `shipmate doctor` warns and every apply and unlock binding it is
-refused ([`have a deployment branch policy that is not a custom policy`](#this-apply-would-bind-github-environments-that-do-not-exist)).
+refused ([`have a deployment branch policy that is not a custom policy`](#this-run-would-bind-github-environments-that-do-not-exist)).
 
 ### `.github/shipmate-config.yml` is rejected, or its settings do not take effect
 
