@@ -608,8 +608,9 @@ def test_real_terramate_refuses_a_hand_written_file_named_like_a_generate_block(
 ):
     """Stack `b` holds a `variables.tf` nobody generated, and the inherited `generate_hcl
     "variables.tf"` has a false condition there: `generate` calls the tree current and `run`
-    refuses it. Without the file the same tree passes. When this fails on a new Terramate, its
-    outdated-code message changed and `_outdated` no longer reads it.
+    refuses it. Without the file the same tree passes. A failure on a new Terramate means its
+    outdated-code message or its verdict on this tree changed (`docs/releasing.md` §Bump
+    Terramate or OpenTofu).
 
     Mutation: misspell both markers in the script -- red, exit None."""
     (tmp_path / "gitconfig").write_bytes(b"")

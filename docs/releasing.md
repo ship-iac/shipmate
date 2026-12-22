@@ -143,9 +143,11 @@ checksum file at run time.
   older version keeps installing it after the re-pin.
 - After changing `terramate=`, put the new version on `PATH` and run
   `uv run pytest scripts/tests/test_hcl_check.py -k real_terramate`. The test must pass, not
-  skip; CI has no `terramate` and skips it. A failure means Terramate changed its
-  outdated-code message, and `hcl-check` no longer sees it: update the markers in
-  `scripts/hcl-check`.
+  skip; CI has no `terramate` and skips it. On a failure, read which command answered
+  differently. When `terramate run` still refuses the tree, its outdated-code message changed:
+  update the markers in `scripts/hcl-check`. When `generate` now reports the file or `run`
+  accepts the tree, Terramate changed the behavior the dry run covers: re-check whether
+  `hcl-check` still needs it.
 
 A default bump moves the OpenTofu version of every consumer without `tools.tofu`, so its
 re-pin invalidates every plan awaiting apply (`CONTRACT.md` §Apply-match fingerprint).

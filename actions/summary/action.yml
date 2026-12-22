@@ -413,7 +413,7 @@ runs:
         SHIPMATE_AUTO_ENVS_TABLE: ${{ inputs.auto-envs }}
         SHIPMATE_TARGETED_ENVS: ${{ inputs.targeted-envs }}
         SHIPMATE_IS_DRAFT: ${{ inputs.is-draft }}
-        # The cells named in `missing`: none unless detect succeeded, since a fmt or codegen
+        # The cells named in `missing`: none unless detect succeeded, since an `hcl-check`
         # failure still carries a full list.
         SHIPMATE_PLANNED_CELLS_NAMES: ${{ inputs.planned-cell-names }}
         SHIPMATE_DETECT_RESULT: ${{ inputs.detect-result }}
