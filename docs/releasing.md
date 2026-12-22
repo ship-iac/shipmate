@@ -220,9 +220,10 @@ section, or the release ships pointing at a heading that no longer exists.
 ### Smoke the live path before the tag
 
 The runbook's ordering is right — release first, samples after — but it also
-means the first time anything runs the new engine code for real is after the
-tag exists. For a feature whose whole surface is a live Actions path, the
-release is therefore always cut on unexercised code. `v0.16.0` was tagged with an
+means the first time the release-pinned path runs the new engine code for real is
+after the tag exists. A sample that follows `main` runs that code before the tag,
+on its own triggers. For a feature whose whole surface is the release-pinned path,
+the release is therefore always cut on unexercised code. `v0.16.0` was tagged with an
 action manifest GitHub could not parse (targeted apply and unlock dead), a
 dispatch that could not reach the engine at all (empty `required: true` input,
 HTTP 422), and a parser blind to the ANSI colour OpenTofu emits on a runner. All
@@ -356,7 +357,8 @@ file's first dispatch or schedule after the re-pin merges.
 
 When the release refuses a key the default branch's table still holds, a `verb=plan`
 dispatch on the scratch branch, or that drift-file dispatch, stops at detect on that
-key: expected, and that release's smoke is the `verb=apply` dispatch alone. Otherwise a `verb=plan`
+key: expected. That release's smoke is the `verb=apply` dispatch plus the check below on a
+sample that follows `main`. Otherwise a `verb=plan`
 dispatch on the scratch branch, sent with `-f verb=plan -f pr_number=<n>` and
 no `comment_id` (the shape of the plan `summary`'s replan, which no claim
 gates; with one, `claim` refuses your login and no cell runs), runs the cells
@@ -367,9 +369,23 @@ default branch only, so the job fails at startup: zero steps, no log, and the
 reason only in the check-run annotations — `Branch "smoke/vX.Y.Z" is not
 allowed to deploy to shipmate-engine due to environment protection rules.`
 Read that run as green when every cell job succeeded and `summary` carries this
-annotation; any other `summary` failure is a finding. The gate status, the plan
-comment and the apply checks get their first live run after the tag. Do not
+annotation; any other `summary` failure is a finding. On the release-pinned path the
+gate status, the plan comment and the apply checks get their first live run after the
+tag; a sample that follows `main` runs them before it. Do not
 loosen the branch policy to smoke them: that hands the App key to every branch.
+
+**A release that refuses a key of the old table needs a second check**, on a sample that
+follows `main`. The `verb=apply` dispatch checks the consumer file's inputs, but it stops
+at the bot check and reaches no table code.
+
+1. Before the engine change merges, open the sample's new-table pull request and get its
+   gate green. Afterwards the new engine refuses the default branch's old table on any
+   later plan of it.
+2. Merge the engine change, then that pull request at once, with no push or re-plan
+   between.
+3. With `main` at the release commit, open a pull request on the sample that changes at
+   least one stack. An empty plan or apply reads green and proves nothing.
+4. Expect the changed cell planned, applied and saved.
 
 Smoke proves the dispatch wiring resolves; acceptance proves the behaviour is
 right.
