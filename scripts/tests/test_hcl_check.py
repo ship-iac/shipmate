@@ -62,8 +62,8 @@ OUTDATED_NO_FILE = (
     "hcl-check step's log"
 )
 DRY_RUN_NOTICE = (
-    "::notice::terramate run --dry-run failed before it could report outdated files, so that "
-    "check did not run; see the hcl-check step's log\n"
+    "::notice::terramate run --dry-run failed without reporting an outdated file, so hcl-check "
+    "cannot tell whether there is one; see the hcl-check step's log\n"
 )
 #: The dry run's two marks of an outdated tree, as 0.17.1 prints them.
 JSON_MARKER = (

@@ -25,7 +25,7 @@ that stack, because its `condition` is false or its `stack_filter` excludes the 
 calls such a tree current. Two markers on its stderr refuse, each on its own: a
 JSON log line whose `message` is `outdated code found`, which names the file, and a line starting
 `Error: outdated generated code detected`. Any other dry-run failure passes with one `::notice::`
-that the check did not run, its output in the log: `detect` has no cell variables, so a `run.env`
+that the check cannot tell, its output in the log: `detect` has no cell variables, so a `run.env`
 that reads one fails here on a tree every cell accepts, and each cell's own `terramate run` still
 refuses.
 
@@ -80,8 +80,8 @@ _OUTDATED_NO_FILE = (
     "hcl-check step's log"
 )
 _DRY_RUN_UNREAD = (
-    "terramate run --dry-run failed before it could report outdated files, so that check did not "
-    "run; see the hcl-check step's log"
+    "terramate run --dry-run failed without reporting an outdated file, so hcl-check cannot tell "
+    "whether there is one; see the hcl-check step's log"
 )
 LISTED = 10
 

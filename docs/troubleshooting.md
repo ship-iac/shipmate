@@ -2293,15 +2293,15 @@ its `condition` is false or its `stack_filter` excludes the stack. Every
 The message that names no file means the dry run's output held none the check
 could read: the `hcl-check` step's log has that output.
 
-A dry run that fails before it reports outdated code, such as on a `run.env` that
+A dry run that fails without reporting outdated code, such as on a `run.env` that
 reads a variable only a cell has, passes the check. The `detect` job then carries
 this notice, and the output is in the same log:
 
 ```text
-terramate run --dry-run failed before it could report outdated files, so that check did not run; see the hcl-check step's log
+terramate run --dry-run failed without reporting an outdated file, so hcl-check cannot tell whether there is one; see the hcl-check step's log
 ```
 
-An outdated file is then not refused here: the next cell that runs in that stack
+If there is an outdated file, it is not refused here: the next cell that runs in that stack
 refuses it.
 
 When `terramate` itself fails, the message is `terramate fmt exited <code>` or

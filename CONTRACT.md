@@ -1625,7 +1625,7 @@ unmanaged stacks included, local ones too, in its `hcl-check` step:
 Keep an unmanaged stack formatted, its generated code current and its
 hand-written files clear of those names, or every plan's `detect` fails, naming
 the files. A dry run that fails for another reason passes: the step prints a
-notice that the check did not run, and the output is in its log.
+notice that it cannot tell whether a file is outdated, and the output is in its log.
 
 The stack's open drift Issues close on the next sweep that plans at least one
 cell, planned the default branch's current head, and whose tree list, the
