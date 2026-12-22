@@ -1277,9 +1277,9 @@ separate steps; today they are one `hcl-check` step), and the trusted `summary`
 job never started. Engine
 `plan.yml`'s `detect` therefore refuses a fork in `actions/pr-facts` before
 the checkout, so the fork's head is never fetched, and runs `build-matrix`
-before the `hcl-check` step, which runs `terramate fmt --check`
-and `terramate generate`, so a fork is turned away before either evaluates the
-tree it wrote. Keep that order: reversed, a fork past the `actions/pr-facts` refusal would
+before the `hcl-check` step, which runs `terramate fmt --check`,
+`terramate generate` and `terramate run --dry-run`, so a fork is turned away
+before any of them evaluates the tree it wrote. Keep that order: reversed, a fork past the `actions/pr-facts` refusal would
 have its HCL evaluated (and generated from) by the `hcl-check` step first. What the reversed order would cost is
 bounded — `detect` holds `contents: read` and no App key, binds no
 environment, runs no `tofu`, and only a commenter with `write` or `admin`
@@ -1495,8 +1495,10 @@ The engine's own fork handling does not change: a fork's pull request starts `fa
 - **A `.tf` file nobody committed.** Terramate's `git-untracked` /
   `git-uncommitted` safeguards do not run on a cell (see `CONTRACT.md`
   §Terramate safeguards), and `outdated-code` only checks files Terramate
-  itself generates. A stray `evil.tf` in a stack directory — left by an earlier
-  job on a self-hosted or otherwise reused runner, or written by a consumer
+  itself generates and hand-written files that carry the name of a `generate`
+  block, one that does not apply to the stack included (its `condition` is false
+  or its `stack_filter` excludes the stack). A stray `evil.tf` in a stack
+  directory — left by an earlier job on a self-hosted or otherwise reused runner, or written by a consumer
   workflow step that runs before `plan-cell` — is read by `tofu plan` and baked
   into the reviewed `.otplan` with nothing flagging it. On ephemeral
   GitHub-hosted runners the checkout is fresh each job and the only writer is

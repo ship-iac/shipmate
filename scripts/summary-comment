@@ -1183,8 +1183,8 @@ def missing_cells(planned, cells):
 
 
 def _missing(cells):
-    """`missing_cells` of the `planned-cell-names` input, or none unless detect succeeded: a fmt
-    or codegen failure still carries the full list. A value that is not a list of names warns."""
+    """`missing_cells` of the `planned-cell-names` input, or none unless detect succeeded: an
+    `hcl-check` failure still carries the full list. A value that is not a list of names warns."""
     raw = os.environ.get("SHIPMATE_PLANNED_CELLS_NAMES", "")
     planned = cell_names(raw) if raw else []
     if planned is None:

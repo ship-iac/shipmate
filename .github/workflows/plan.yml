@@ -213,7 +213,7 @@ jobs:
         uses: $/actions/setup
         with: { tofu: "false", resolve: "true" }
       # Before the `hcl-check` step, not after: this step refuses a fork's pull request too, and
-      # `terramate fmt`/`generate` evaluate the checked-out HCL.
+      # `terramate fmt`, `generate` and `run --dry-run` evaluate the checked-out HCL.
       - id: matrix
         uses: $/actions/build-matrix
         with:

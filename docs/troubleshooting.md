@@ -2252,7 +2252,7 @@ safeguards, "Lock files and the provider cache").
 3. Otherwise re-run the `warm` leg, or wait for the next post-merge run, whose
    `warm` saves the entry.
 
-### `detect failed: <n> file(s) not formatted`, or `<n> generated file(s) stale`
+### `detect failed: <n> file(s) not formatted`, `<n> generated file(s) stale` or `<n> file(s) refused by terramate run as outdated`
 
 The held plan comment reads one of these, and the gate's description its first
 140 characters. When the merge of the base into the branch also conflicts, the
@@ -2262,18 +2262,48 @@ from <base>)` under it; update the branch from the base too.
 ```text
 detect failed: 2 file(s) not formatted; run terramate fmt and commit the result: stacks/app/globals.tm.hcl, stacks/dns/globals.tm.hcl
 detect failed: 2 generated file(s) stale; run terramate generate and commit the result: stacks/app/_variables.tf, stacks/dns/_variables.tf
+detect failed: 1 file(s) refused by terramate run as outdated; rename them or their generate_hcl block: stacks/app/variables.tf
+detect failed: terramate run refuses the tree as outdated, which terramate generate does not fix; see the hcl-check step's log
 ```
 
-The plan's `detect` job runs `terramate fmt --check` and
-`terramate generate --detailed-exit-code` over the whole repository, unmanaged
-stacks included, local ones too, and the pull request's head failed one or both.
+The plan's `detect` job runs `terramate fmt --check`,
+`terramate generate --detailed-exit-code` and, when `generate` passes,
+`terramate run --dry-run` over the whole repository, unmanaged stacks included,
+local ones too, and the pull request's head failed at least one.
 The message names the first ten files. Each file also carries its own annotation
 on the `detect` job. GitHub keeps ten error annotations per step and each
 failing command's summary takes one, so at most nine files are annotated, eight
-when both commands fail.
+when two commands fail.
+
+For `not formatted` or `stale`:
 
 1. Run `terramate fmt` or `terramate generate` (or both) at the repository root.
 2. Commit the result and push. The push re-plans.
+
+For `refused by terramate run as outdated`, a hand-written file has the name of a
+`generate_hcl` block, often an inherited one, that does not apply to that stack:
+its `condition` is false or its `stack_filter` excludes the stack. Every
+`terramate run` in the stack refuses such a file, and running
+`terramate generate` changes nothing, whatever Terramate's own error advises.
+
+1. Rename the file, or change the label of the `generate_hcl` block and run
+   `terramate generate`.
+2. Commit the result and push. The push re-plans.
+
+The message that names no file means the dry run's output held none the check
+could read: the `hcl-check` step's log has that output.
+
+A dry run that fails without reporting outdated code, such as on a `run.env` that
+reads a variable only a cell has, passes the check. The `detect` job then carries
+this notice, and the output is in the same log:
+
+```text
+terramate run --dry-run failed without reporting an outdated file, so hcl-check cannot tell whether there is one; see the hcl-check step's log
+```
+
+If there is an outdated file, it is not refused here: the next cell that runs in that
+stack refuses it, unless the repository's `disable_safeguards` turns
+`outdated-code` off.
 
 When `terramate` itself fails, the message is `terramate fmt exited <code>` or
 `terramate generate exited <code>` with the tool's output, `terramate generate

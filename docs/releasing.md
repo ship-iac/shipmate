@@ -141,6 +141,15 @@ checksum file at run time.
 - Raise `terramate_min=` or `tofu_min=` only when the engine starts relying on a feature of a
   newer release, or on a signer key rotation (§Rotate a signer key). A default bump leaves the floor alone, so a consumer whose `tools` names an
   older version keeps installing it after the re-pin.
+- After changing `terramate=`, put the new version on `PATH` and run
+  `uv run pytest scripts/tests/test_hcl_check.py -k real_terramate`. The test must pass, not
+  skip; CI has no `terramate` and skips it. On a failure, run the script's three commands on the
+  test's tree and compare:
+  - `terramate run` refuses the tree in other words: update the markers in `scripts/hcl-check`.
+  - Only the `run.env` error prints: Terramate evaluates `run.env` first, and a failing one hides
+    an outdated file. Hold the bump until `hcl-check` can read the tree another way.
+  - `generate` reports the file, or `run` accepts the tree: re-check whether `hcl-check` still
+    needs the dry run.
 
 A default bump moves the OpenTofu version of every consumer without `tools.tofu`, so its
 re-pin invalidates every plan awaiting apply (`CONTRACT.md` §Apply-match fingerprint).

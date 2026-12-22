@@ -1,19 +1,33 @@
 #!/usr/bin/env python3
-"""Check that the checkout's HCL is formatted and its generated code current.
+"""Check that the checkout's HCL is formatted, its generated code current, and that `terramate run`
+calls no file outdated.
 
 Runs `terramate fmt --check`, then `terramate generate --detailed-exit-code`, always both, from
-the checkout root. Each command's raw stdout and stderr go to stderr first, the stream the
-annotations use, in a `::group::<command>` with workflow commands stopped by a random token, so
-a branch-controlled file name cannot run one and no annotation lands inside the stopped window.
-Each file `fmt` lists (exit 1, every stdout line an existing file relative to the cwd), and
-each file `generate` reports stale, gets an `::error file=<path>::` annotation naming its
-remedy; then each failing command gets one `::error::` summary naming the remedy and the first
+the checkout root, then `terramate run --dry-run` when `generate` exited 0: a failed `generate`
+has its own remedy and may have rewritten the tree.
+
+Each command's raw stdout and stderr go to stderr first, the stream the annotations use, in a
+`::group::<command>` with workflow commands stopped by a random token, so a branch-controlled
+file name cannot run one and no annotation lands inside the stopped window. Each file `fmt` lists
+(exit 1, every stdout line an existing file relative to the cwd), each file `generate` reports
+stale and each file the dry run calls outdated gets an `::error file=<path>::` annotation naming
+its remedy; then each failing command gets one `::error::` summary naming the remedy and the first
 `LISTED` files: `fmt`'s first, so the step output `refusal` is the first failing command's
-summary. A tool exit this cannot read is the generic `terramate <subcommand> exited <code>`
-error with the tool's output under it, each line indented two spaces so a line starting
-`::error::` cannot become an annotation of its own, and a `terramate` that does not start is
-`terramate <subcommand> did not start` with the OS error under it, indented the same: never
-exit 0 and never a traceback. Exits 1 when either command failed.
+summary. An `fmt` or `generate` exit this cannot read is the generic
+`terramate <subcommand> exited <code>` error with the tool's output under it, each line indented
+two spaces so a line starting `::error::` cannot become an annotation of its own, and a
+`terramate` that does not start is `terramate <subcommand> did not start` with the OS error under
+it, indented the same: never exit 0 and never a traceback. Exits 1 when any command got a summary.
+
+The dry run executes nothing and applies the outdated-code safeguard a cell's `terramate run`
+applies. It refuses a hand-written file named like a `generate_hcl` block that does not apply to
+that stack, because its `condition` is false or its `stack_filter` excludes the stack; `generate`
+calls such a tree current. Two markers on its stderr refuse, each on its own: a
+JSON log line whose `message` is `outdated code found`, which names the file, and a line starting
+`Error: outdated generated code detected`. Any other dry-run failure passes with one `::notice::`
+that the check cannot tell, its output in the log: `detect` has no cell variables, so a `run.env`
+that reads one fails here on a tree every cell accepts, and each cell's own `terramate run` applies
+the same safeguard.
 
 GitHub keeps 10 error annotations per step, so the per-file annotations stop at 10 less the
 summaries, `fmt`'s files first, and every summary keeps its annotation.
@@ -32,7 +46,9 @@ from _shipmate import (
     ANNOTATION_CAP,
     command_data,
     command_property,
+    json_or_none,
     named,
+    one_line,
     run_annotated,
     utf8_output,
     write_stopped,
@@ -40,13 +56,37 @@ from _shipmate import (
 
 FMT = ["terramate", "fmt", "--check"]
 GENERATE = ["terramate", "generate", "--detailed-exit-code"]
+RUN = [
+    "terramate",
+    "run",
+    "--quiet",
+    "--log-fmt=json",
+    "--disable-safeguards=git-out-of-sync",
+    "--dry-run",
+    "--",
+    "true",
+]
 _STACK = re.compile(r"- (/.*)")
 _FILE = re.compile(r"\t\[[+~-]\] (.+)")
 _ERROR = "\terror: "
+_OUTDATED_MESSAGE = "outdated code found"
+_OUTDATED_ERROR = "Error: outdated generated code detected"
+_OUTDATED_FILE = (
+    "terramate run refuses this file as outdated and terramate generate does not fix it: a "
+    "generate_hcl block that does not apply to this stack has the same name; rename one of them"
+)
+_OUTDATED_NO_FILE = (
+    "terramate run refuses the tree as outdated, which terramate generate does not fix; see the "
+    "hcl-check step's log"
+)
+_DRY_RUN_UNREAD = (
+    "terramate run --dry-run failed without reporting an outdated file, so hcl-check cannot tell "
+    "whether there is one; see the hcl-check step's log"
+)
 LISTED = 10
 
 
-def _fmt(code, out):
+def _fmt(code, out, _err):
     """(summary, [(path, message)]) for `fmt --check`'s file list, or None when it lists none or
     a line that is not an existing file."""
     paths = [ln for ln in out.splitlines() if ln]
@@ -70,7 +110,7 @@ def _stale_files(lines):
     return files
 
 
-def _generate(code, out):
+def _generate(code, out, _err):
     """(summary, [(path, message)]) for a stale or failed `generate` report, or None when the
     report holds nothing this reads."""
     lines = out.splitlines()
@@ -88,6 +128,32 @@ def _generate(code, out):
             reason = first.removeprefix(_ERROR)
             return f"terramate generate failed; fix the first error it reports: {reason}", []
     return None
+
+
+def _outdated(_code, _out, err):
+    """(summary, [(path, message)]) for a dry run that calls the tree outdated, or (None, []) for
+    any other failure, which passes with one notice on stderr."""
+    refused, files = False, []
+    # A JSON string may hold U+2028 raw, and `splitlines` would cut a file name there.
+    for line in err.split("\n"):
+        entry = json_or_none(line)
+        if isinstance(entry, dict) and entry.get("message") == _OUTDATED_MESSAGE:
+            refused = True
+            name = entry.get("filename")
+            if isinstance(name, str) and name:
+                files.append(name)
+        elif line.startswith(_OUTDATED_ERROR):
+            refused = True
+    if not refused:
+        sys.stderr.write(f"::notice::{_DRY_RUN_UNREAD}\n")
+        return None, []
+    if not files:
+        return _OUTDATED_NO_FILE, []
+    summary = f"{len(files)} file(s) refused by terramate run as outdated; rename them or their "
+    return (
+        summary + f"generate_hcl block: {named([one_line(f) for f in files], LISTED)}",
+        [(f, _OUTDATED_FILE) for f in files],
+    )
 
 
 def _echo(argv, out, err):
@@ -115,7 +181,7 @@ def _check(argv, read):
     _echo(argv, out, err)
     if p.returncode == 0:
         return None, []
-    found = read(p.returncode, out)
+    found = read(p.returncode, out, err)
     if found:
         return found
     detail = _detail(err or out)
@@ -124,6 +190,8 @@ def _check(argv, read):
 
 def main():
     checks = [_check(FMT, _fmt), _check(GENERATE, _generate)]
+    if checks[1][0] is None:
+        checks.append(_check(RUN, _outdated))
     errors = [summary for summary, _ in checks if summary]
     files = [f for _, found in checks for f in found]
     for path, message in files[: ANNOTATION_CAP - len(errors)]:

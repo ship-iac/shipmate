@@ -1,0 +1,3 @@
+Error: one or more commands failed
+> /tmp/repo/c.tm.hcl:5,18-26: evaluating terramate.config.run.env attribute: eval expression: This object does not have an attribute named "NOT_SET".
+> /tmp/repo/c.tm.hcl:5,18-26: evaluating terramate.config.run.env attribute: eval expression: This object does not have an attribute named "NOT_SET".
