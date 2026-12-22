@@ -47,6 +47,7 @@ def test_a_dispatched_title_parses_into_every_slot(title, parsed):
         "shipmate · synchronize pr=7 ref= comment=",
         "shipmate · edited pr=7 ref= comment=",
         "shipmate · created pr=7 ref= comment=",
+        "shipmate · created pr=7 ref= comment=7750125624",
         "shipmate · push pr= ref= comment=",
         f"shipmate · apply pr=0422 ref={_SHA} comment=",
         f"shipmate · apply pr=0 ref={_SHA} comment=",
@@ -80,5 +81,6 @@ def test_a_title_outside_the_grammar_does_not_parse(title):
     `auto` comment, a `plan` ref, an `unlock` number and malformed spacing.
 
     Mutations: `re.search` for `fullmatch` -- red (trailing newline, leading space); `\\d` for
-    `[0-9]` in the comment id -- red (non-ASCII digit); drop the `auto` comment check -- red."""
+    `[0-9]` in the comment id -- red (non-ASCII digit); drop the `auto` comment check -- red;
+    admit `created` in the verb group and beside `plan` in the empty-ref conditions -- red."""
     assert _shipmate.parse_run_title(title) is None

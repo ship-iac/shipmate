@@ -105,7 +105,10 @@ a number and an empty `ref`; `unlock` a `ref` and an empty `pr`; `comment` is
 empty or a comment id, and always empty for `auto`. Any other run's `<word>` is
 GitHub's event action, such as `synchronize`, `closed` or `created`, or the
 event name when the event has none (`push`); its `pr` is the pull request's or
-issue's number, empty for a push, and its `ref` and `comment` are empty. A
+issue's number, empty for a push, and its `ref` is empty. A comment run's
+`comment` is the id of the comment that started it, so a command's run and the
+run it dispatches carry the same id; the id does not say that the comment was a
+command. Every other undispatched run's `comment` is empty. A
 base-branch change and a title or body edit are both titled `edited`:
 `entry.yml` routes by the event, not the title, and every route skips the title
 or body edit. The title is built from dispatch inputs, so anyone who can

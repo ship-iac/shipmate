@@ -7925,11 +7925,13 @@ def _render_title(template, ctx):
 
 def test_the_published_run_name_is_this_expression():
     """Mutations: restore the earlier ternary in both the fence and `RUN_NAME` -- red; change
-    `comment=` to `comments=` in the fence alone -- red."""
+    `comment=` to `comments=` in the fence alone -- red; drop `|| github.event.comment.id`
+    from the fence alone, or from `RUN_NAME` alone -- red."""
     assert doctor.RUN_NAME == (
         "shipmate · ${{ inputs.verb || github.event.action || github.event_name }} "
         "pr=${{ inputs.pr_number || github.event.pull_request.number "
-        "|| github.event.issue.number }} ref=${{ inputs.ref }} comment=${{ inputs.comment_id }}"
+        "|| github.event.issue.number }} ref=${{ inputs.ref }} "
+        "comment=${{ inputs.comment_id || github.event.comment.id }}"
     )
     assert load_workflow_text(_documented_workflow_file())["run-name"] == doctor.RUN_NAME
 
@@ -7940,12 +7942,13 @@ def test_the_published_run_name_draws_no_finding():
     assert doctor._run_name_finding(doc, "shipmate.yml") == []
 
 
-def _event(name, action=None, pr=None, issue=None, **inputs):
+def _event(name, action=None, pr=None, issue=None, comment=None, **inputs):
     return {
         "github.event_name": name,
         "github.event.action": action,
         "github.event.pull_request.number": pr,
         "github.event.issue.number": issue,
+        "github.event.comment.id": comment,
         **{f"inputs.{k}": inputs.get(k) for k in ("verb", "pr_number", "ref", "comment_id")},
     }
 
@@ -7986,7 +7989,10 @@ def _dispatch(verb, pr_number="", ref="", comment_id=""):
                 "closed",
             )
         ],
-        (_event("issue_comment", "created", issue=182), "shipmate · created pr=182 ref= comment="),
+        (
+            _event("issue_comment", "created", issue=182, comment=7750125624),
+            "shipmate · created pr=182 ref= comment=7750125624",
+        ),
         (_event("push"), "shipmate · push pr= ref= comment="),
     ],
     ids=[
@@ -8008,7 +8014,9 @@ def test_the_published_run_name_titles_each_event_and_verb(ctx, title):
     """The fence's `run-name` rendered, whole, for every verb and every event the fence takes.
     Mutations: drop `github.event.action` from the fence's first term -- the
     `pull_request_target` rows read `pull_request_target`, red; drop
-    `github.event.issue.number` -- the `created` row reads `pr=`, red."""
+    `github.event.issue.number` -- the `created` row reads `pr=`, red; drop
+    `|| github.event.comment.id` from the fence and `RUN_NAME` -- the `created` row reads
+    `comment=`, red."""
     run_name = load_workflow_text(_documented_workflow_file())["run-name"]
     assert _render_title(run_name, ctx) == title
 
