@@ -1542,7 +1542,8 @@ _DUE = "${{ !cancelled() && steps.report.outputs.replan != '' }}"
 _DISPATCHED = "::notice title=re-plan::dispatched shipmate plan for drift pull request #7"
 _UNCONFIRMED = (
     "::error::could not confirm a plan dispatch for drift pull request #7; the next sweep checks "
-    "it again, or comment shipmate plan on it"
+    "it again. To plan it sooner, look for its plan run in the Actions tab, then comment shipmate "
+    "plan on it if there is none"
 )
 
 
@@ -1590,7 +1591,7 @@ def test_the_action_reports_then_mints_and_dispatches_when_a_plan_is_due():
     [(1, 1, _UNCONFIRMED), (3, 0, _DISPATCHED), (4, 1, _UNCONFIRMED)],
 )
 def test_a_failed_dispatch_does_not_stop_the_next(tmp_path, failing, status, line):
-    """Exit 3 found the run it started; exit 4 found none and cannot rule one out. Mutations: exit
+    """Exit 3 found a matching run; exit 4 found none and cannot rule one out. Mutations: exit
     at the first failure; exit 0 at the end; fail on 3; pass 4 -- each red."""
     shim = tmp_path / "bin" / "python3"
     shim.parent.mkdir()

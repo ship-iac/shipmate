@@ -84,11 +84,11 @@ runs:
           # Exit codes are documented in scripts/dispatch-body, which writes the cause to stderr.
           rc=0
           PR_NUMBER=$pr python3 "$GITHUB_ACTION_PATH/../../scripts/dispatch-body" >/dev/null || rc=$?
-          # On 3 the attempt failed but the run it started is listed.
+          # On 3 the attempt failed but a matching plan run is listed.
           if [ "$rc" -eq 0 ] || [ "$rc" -eq 3 ]; then
             echo "::notice title=re-plan::dispatched shipmate plan for drift pull request #$pr"
           else
-            echo "::error::could not confirm a plan dispatch for drift pull request #$pr; the next sweep checks it again, or comment shipmate plan on it"
+            echo "::error::could not confirm a plan dispatch for drift pull request #$pr; the next sweep checks it again. To plan it sooner, look for its plan run in the Actions tab, then comment shipmate plan on it if there is none"
             failed=1
           fi
         done
