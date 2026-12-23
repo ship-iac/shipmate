@@ -1901,8 +1901,9 @@ run looked for the same way at once:
   `unlock` no pull request and this ref. A comment-less plan's title carries no
   comment id and is shared by every comment-less plan of the pull request, so
   its run must also be created at or after five seconds before the first
-  attempt, and the plan `summary`'s replan and the post-merge run's re-plan
-  landing in one window stop each other's retries; either plans the head.
+  attempt, and two of the plan `summary`'s replan, the post-merge run's re-plan
+  and the drift `report` job's re-plan landing in one window stop each other's
+  retries; either plans the head.
   Without the App's slug no run can be told to be this dispatch's, so the
   dispatch is refused before it is sent.
 - An `auto` dispatch stops when any `workflow_dispatch` run was created at or
