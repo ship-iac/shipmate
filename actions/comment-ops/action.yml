@@ -267,7 +267,6 @@ runs:
         permission-contents: write
         permission-checks: write
         permission-statuses: write
-        permission-issues: write
         permission-environments: read
 
     - name: "Doctor: gather head SHA, declared environments, annotations"

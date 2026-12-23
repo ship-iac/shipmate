@@ -212,7 +212,6 @@ _MINT_INPUTS = {
         contents="write",
         checks="write",
         statuses="write",
-        issues="write",
         environments="read",
     ),
     ("actions/comment-ops/action.yml", "evicttoken"): _composite(

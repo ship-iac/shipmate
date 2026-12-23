@@ -284,7 +284,7 @@ repository either (§2).
 ## Reference: what the App can and can't do
 
 - Permissions: `actions: write`, `pull_requests: write`, `contents: write`,
-  `checks: write`, `statuses: write`, `issues: write`, `environments: read`
+  `checks: write`, `statuses: write`, `environments: read`
   (doctor's plan-environment secret listing — names only; no GitHub API returns
   a secret's value, and this permission cannot write one).
 - `contents: write` writes the cell lock refs, `refs/shipmate/locks/…`

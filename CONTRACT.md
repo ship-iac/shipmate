@@ -2671,7 +2671,7 @@ that refuses (`docs/troubleshooting.md`).
 
 The GitHub App carries this permission set: `actions: write`,
 `pull_requests: write`, `contents: write`, `checks: write`,
-`statuses: write`, `issues: write`, `environments: read` — the last for
+`statuses: write`, `environments: read` — the last for
 `shipmate doctor`'s plan-environment secret listing (names only; no GitHub REST
 path returns a secret's value, and this permission cannot write one).
 `contents: write` is for the cell lock refs (§Cell locks) and the branches of drift
