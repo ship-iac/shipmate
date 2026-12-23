@@ -97,13 +97,15 @@ def test_these_jobs_resolve_pull_request_facts_with_these_inputs():
 def test_build_matrix_reads_detects_own_facts_and_states_no_constant():
     """The half that matters more than the summary call's: a wrong value here passes the fork
     refusal itself. Mutation: `head-repo: ${{ github.repository }}`. Mutation: drop the
-    `base-ref` line -- build-matrix refuses every plan. Mutation: read `needs.facts.outputs`
+    `base-ref` line -- build-matrix refuses every plan. Mutation: drop the `head-ref` line -- a
+    drift pull request plans no cell and greens its gate. Mutation: read `needs.facts.outputs`
     (`detect` no longer needs `facts`, so every value reads empty)."""
     assert step_using(WF, "detect", "actions/build-matrix")["with"] == {
         "base-sha": "${{ steps.facts.outputs.base-sha }}",
         "base-ref": "${{ steps.facts.outputs.base-ref }}",
         "head-repo": "${{ steps.facts.outputs.head-repo }}",
         "head-sha": "${{ steps.facts.outputs.head-sha }}",
+        "head-ref": "${{ steps.facts.outputs.head-ref }}",
         "github-vars": "${{ toJSON(vars) }}",
         "tools": "${{ steps.setup.outputs.tools }}",
     }

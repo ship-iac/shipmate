@@ -260,17 +260,33 @@ def test_a_missing_fact_is_refused_and_named(patch, named, unnamed):
 
 
 @pytest.mark.parametrize("ref", [None, "", 7, ["feat-a"]], ids=["missing", "empty", "int", "list"])
-def test_a_missing_or_non_string_head_ref_is_emitted_empty_and_refuses_nothing(
-    monkeypatch, tmp_path, ref
-):
-    """The head branch only decides whether a lock holder is stacked on this pull request, which
-    is reviewer-facing, so its absence degrades instead of refusing. Mutation: add `head_ref` to
-    the required facts -- the run refuses."""
+def test_a_missing_or_non_string_head_ref_is_refused(monkeypatch, tmp_path, ref):
+    """`build-matrix` recognizes a drift pull request by its head branch, and one read as an
+    ordinary pull request plans no cell and greens its gate. Mutation: leave `head_ref` out of the
+    required facts -- the run emits it empty, red."""
     head = {"sha": "a" * 40, "repo": {"full_name": "own/repo"}}
     if ref is not None:
         head["ref"] = ref
-    text, _ = _main(monkeypatch, tmp_path, {"pull_request": dict(_PAYLOAD_PR, head=head)})
-    assert text.splitlines()[2] == "head_ref="
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, {"pull_request": dict(_PAYLOAD_PR, head=head)})
+    assert str(exc.value) == (
+        "::error::this run's pull request is missing head_ref. Every pull request has them, so "
+        "the event payload was unreadable or the API answered a partial object. Re-run the "
+        "workflow."
+    )
+
+
+def test_an_api_answer_without_a_head_branch_is_refused(monkeypatch):
+    """The dispatched leg. Mutation: leave `head_ref` out of the required facts -- red."""
+    head = {"sha": "c" * 40, "repo": {"full_name": "own/repo"}}
+    monkeypatch.setattr(pf, "_gh_json", _api(dict(_API_PR, head=head)))
+    with pytest.raises(SystemExit) as exc:
+        pf.from_api("42", "own/repo")
+    assert str(exc.value) == (
+        "::error::this run's pull request is missing head_ref. Every pull request has them, so "
+        "the event payload was unreadable or the API answered a partial object. Re-run the "
+        "workflow."
+    )
 
 
 @pytest.mark.parametrize(
@@ -511,7 +527,9 @@ def test_refuse_fork_refuses_a_head_repository_differing_only_in_case(monkeypatc
     """Mutation: compare the head repository case-insensitively."""
     monkeypatch.setenv("SHIPMATE_REFUSE_FORK", "true")
     payload = {
-        "pull_request": dict(_PAYLOAD_PR, head={"sha": "a" * 40, "repo": {"full_name": "Own/Repo"}})
+        "pull_request": dict(
+            _PAYLOAD_PR, head={"sha": "a" * 40, "ref": "feat-a", "repo": {"full_name": "Own/Repo"}}
+        )
     }
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, payload)
