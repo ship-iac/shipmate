@@ -8,7 +8,8 @@ For each environment this sweep planned, or that has an open drift pull request,
 list the pull request should hold and `decide` the action that gets it there. A sweep never closes
 a pull request and never takes a cell off a list because it planned clean: only a green gate
 closes one, so an old or slow sweep can cost an extra plan but cannot hide drift. A cell whose
-plan failed counts as not swept, and one another open pull request has locked is not reported.
+plan failed counts as not swept, and one another open pull request has locked is not reported: a
+notice names it and the holder.
 
 Env: `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`,
 `GITHUB_SERVER_URL`; `SHIPMATE_APP_SLUG`, `SHIPMATE_APP_ID` and `SHIPMATE_DEFAULT_BRANCH`;
@@ -141,11 +142,12 @@ def decide(record, goal, observed, failed, head):
         return "none"
     if head["gate"] != "failure":
         return "replan" if head["gate"] != "pending" or _outdated(observed, head) else "none"
+    # A cell this sweep could not plan fails the pull request's plan too, on any head.
+    if failed or (record and not observed):
+        return "none"
     # A plan of the old head can refuse the same way every time, such as over an oversized behind
-    # report. On the tip, a cell this sweep could not plan would fail its plan there too.
-    if not head["on_tip"]:
-        return "rebuild"
-    return "replan" if not failed and (observed or not record) else "none"
+    # report.
+    return "replan" if head["on_tip"] else "rebuild"
 
 
 def load_cells(cells_dir):
@@ -223,15 +225,16 @@ def _record(repo, number, env):
 
 
 def _foreign(repo, env, cells, number):
-    """The stacks of `cells` that an open pull request other than `number` has locked in `env`. A
-    lock of a merged, closed or unknown holder is left out: that cell's drift is real."""
+    """`{stack: holder}` of those of `cells` that an open pull request other than `number` has
+    locked in `env`. A lock of a merged, closed or unknown holder is left out: that cell's drift is
+    real."""
     if not cells:
-        return set()
+        return {}
     names = [{"stack": c["stack"], "environment": env} for c in cells]
     held = cl.foreign(cl.read_locks(repo, [env], run=_run), names, number)
     holders = {h["holder"] for h in held} - {None}
     opened = {h for h in holders if cl._pr_state(repo, h, _run)[0] == "OPEN"}
-    return {h["stack"] for h in held if h["holder"] in opened}
+    return {h["stack"]: h["holder"] for h in held if h["holder"] in opened}
 
 
 def _now():
@@ -240,15 +243,21 @@ def _now():
 
 def _plan_age(lines, app_id, env, stacks):
     """Days since the oldest plan run behind the apply checks of `stacks`, None when a check
-    records none, 0 when `stacks` is empty: nothing of it can expire."""
+    records none or the oldest run was deleted, 0 when `stacks` is empty: nothing of it can expire.
+    Any other failed read raises."""
     records = ag.plan_records(lines, app_id)
     runs = {records.get(ag.check_name(s, env), (None,))[0] for s in stacks}
     if None in runs:
         return None
     if not runs:
         return 0
-    created = datetime.datetime.fromisoformat(gs._created_at(min(runs, key=int)))
-    return (_now() - created) / datetime.timedelta(days=1)
+    try:
+        created = gs._created_at(min(runs, key=int))
+    except SystemExit as exc:
+        if "HTTP 404" not in str(exc):
+            raise
+        return None
+    return (_now() - datetime.datetime.fromisoformat(created)) / datetime.timedelta(days=1)
 
 
 def _gate(sha):
@@ -281,12 +290,12 @@ def _head(sweep, env, pull, foreign):
     gate = _gate(sha)
     return {
         "unfinished": unfinished,
-        "behind": cl.evict_stacks(ag.behind_names(lines, app_id), env) - foreign,
+        "behind": cl.evict_stacks(ag.behind_names(lines, app_id), env) - foreign.keys(),
         "gate": gate,
         # Read for a failed gate alone, the one place `decide` looks at it.
         "on_tip": gate == "failure" and _on_tip(repo, sweep.tip, sha),
         "live_plan": bool(plans) or any(r["status"] != "completed" for r in autoplans),
-        "plan_age_days": _plan_age(lines, app_id, env, unfinished - foreign),
+        "plan_age_days": _plan_age(lines, app_id, env, unfinished - foreign.keys()),
     }, None
 
 
@@ -321,17 +330,16 @@ def _title(env, cells):
 def _body(env, cells, waiting, default, url):
     """The pull request's body; `waiting` counts the drifted stacks past `MAX_CELLS`."""
     rows = [f"| {_cell_text(c['stack'])} | {_changes(c)} |" for c in cells]
+    later = f" {waiting} more drifted stack(s) wait for a later sweep." if waiting else ""
 
     def render(n):
         table = ["| Stack | Changes |", "| --- | --- |", *rows[:n]]
         more = [f"and {len(rows) - n} more"] if n < len(rows) else []
-        later = [f"{waiting} more drifted stack(s) wait for a later sweep."] if waiting else []
         return "\n\n".join(
             [
                 f"Live infrastructure differs from `{_cell_text(default)}` in {env}:",
                 "\n".join(table),
                 *more,
-                *later,
                 (
                     f"Comment `shipmate apply {env}` to restore what git says. This pull request "
                     "changes no file and closes itself once nothing is left to apply for it."
@@ -340,7 +348,7 @@ def _body(env, cells, waiting, default, url):
                     "If the live value is right, change the code in a pull request of your own. "
                     "Until then, each sweep that still finds the drift opens a pull request again."
                 ),
-                f"Found by [drift sweep]({url}).",
+                f"Found by [drift sweep]({url}).{later}",
             ]
         )
 
@@ -402,17 +410,22 @@ def _open(sweep, env, cells, body):
 
 def _rebuild(sweep, env, pull, cells, added):
     """Point `pull` at a new commit that lists `cells`, naming the `added` stacks in a comment. The
-    comment goes first: a failure after it repeats it on the next sweep, never loses it."""
+    comment goes first: a failure after it repeats it on the next sweep, never loses it. Raises
+    when the pull request is closed after the move: a run of the old head can close it meanwhile."""
     repo, head = sweep.repo, pull["head"]
     sha = _commit(sweep, env, cells)
     if added:
         path = f"repos/{repo}/issues/{pull['number']}/comments"
         _send("POST", path, {"body": _new_drift(env, added)}, create_retried)
     _move(repo, head["ref"], head["sha"], sha, force=True)
+    if gh_json(f"repos/{repo}/pulls/{pull['number']}")["state"] != "open":
+        raise SystemExit(
+            "it closed during its rebuild; the next sweep that finds the drift opens a new one"
+        )
 
 
 def _comparable(body):
-    """`body` without its last line, whose run link changes with every sweep."""
+    """`body` without its last line, whose run link and waiting count change with the sweep."""
     return (body or "").replace("\r\n", "\n").rstrip().rpartition("\n")[0]
 
 
@@ -438,6 +451,7 @@ def _update(sweep, env, cells, pull):
         print(f"::notice::drift pull request #{number} is left alone: {reason}")
         return False
     goal = target(record, cells, sweep.tree and sweep.tree.get(env, set()), foreign)
+    _note_held(env, goal, cells, foreign)
     action = decide(record, goal, *compared(record, goal, cells, foreign), head)
     if action == "rebuild":
         added = sorted(_by_stack(goal).keys() - _by_stack(record).keys())
@@ -445,6 +459,16 @@ def _update(sweep, env, cells, pull):
     body = _body(env, goal, _waiting(goal, cells, foreign), sweep.default, sweep.url)
     _describe(sweep.repo, pull, _title(env, goal), body)
     return action == "replan"
+
+
+def _note_held(env, goal, cells, foreign):
+    """Name the drifted cells that `goal` leaves out because a pull request in `foreign` holds
+    them."""
+    held = sorted(foreign.keys() & _by_stack(drifted(cells, ())).keys() - _by_stack(goal).keys())
+    if held:
+        names = ", ".join(f"{s} (#{foreign[s]})" for s in held)
+        text = f"drift in {env} not reported, an open pull request holds the lock: {names}"
+        print(f"::notice::{command_data(one_line(text))}")
 
 
 def _waiting(goal, cells, foreign):
@@ -457,6 +481,7 @@ def _report(sweep, env, cells, pull):
         return _update(sweep, env, cells, pull)
     foreign = _foreign(sweep.repo, env, drifted(cells, ()), 0)
     goal = target(None, cells, None, foreign)
+    _note_held(env, goal, cells, foreign)
     if decide(None, goal, [], set(), None) == "open":
         body = _body(env, goal, _waiting(goal, cells, foreign), sweep.default, sweep.url)
         _open(sweep, env, goal, body)

@@ -121,6 +121,30 @@ _DECISIONS = {
         [],
         {"app"},
         _head(gate="failure", on_tip=False),
+        "none",
+    ),
+    "a failed gate off the tip, one cell planned and one failing": (
+        _listed("app", "dns"),
+        _listed("app", "dns"),
+        [_cell("app")],
+        {"dns"},
+        _head(gate="failure", on_tip=False),
+        "none",
+    ),
+    "a failed gate off the tip this sweep says nothing about": (
+        _listed("app"),
+        _listed("app"),
+        [],
+        set(),
+        _head(gate="failure", on_tip=False),
+        "none",
+    ),
+    "a failed gate off the tip over an empty list": (
+        [],
+        [],
+        [],
+        set(),
+        _head(gate="failure", on_tip=False),
         "rebuild",
     ),
     "a failed gate on the tip": (
@@ -202,11 +226,10 @@ def test_decide(name):
     """One case per rule, and one per pair of rules that can both match and disagree. Mutations,
     each red: answer `open` for an empty target, or `none` for drift; compare no list, no counts
     or no `behind`, or every `behind` stack; test `live_plan`, a failed gate or a green one before
-    the list; drop `live_plan`, or test any later rule before it; drop `on_tip`, or test `failed`
-    before it; answer `none`, or `replan`, for every failed gate on the tip; drop `not record`,
-    `observed` or `not failed`; answer `none` for a `missing`, `hold` or `success` gate; drop the
-    empty `unfinished`, the drifted or the clean half of the comparison, the age or its None;
-    `>=` for `>`."""
+    the list; drop `live_plan`, or test any later rule before it; drop `on_tip`, or test it before
+    `failed` and `observed`; drop `failed`, `record` or `observed`; answer `none` for a
+    `missing`, `hold` or `success` gate; drop the empty `unfinished`, the drifted or the clean
+    half of the comparison, the age or its None; `>=` for `>`."""
     *args, result = _DECISIONS[name]
     assert dp.decide(*args) == result
 
@@ -289,10 +312,12 @@ def test_a_locked_cell_that_fails_does_not_stop_a_replan():
 
 
 def test_a_cell_that_keeps_failing_is_not_planned_again():
-    """An unlisted failing cell says nothing about the pull request's plan. Mutations: leave
-    `failed` empty (first line); count unlisted stacks in it (second)."""
+    """Nor is its pull request rebuilt each time the default branch moves. An unlisted failing
+    cell says nothing about the pull request's plan. Mutations: leave `failed` empty (first two
+    lines); count unlisted stacks in it (third)."""
     cells = [_cell("app"), _cell("dns", plan_ok=False, drifted=False)]
     assert _swept(_listed("app", "dns"), cells, gate="failure") == "none"
+    assert _swept(_listed("app", "dns"), cells, gate="failure", on_tip=False) == "none"
     assert _swept(_listed("app"), cells, gate="failure") == "replan"
 
 
@@ -329,8 +354,8 @@ that still finds the drift opens a pull request again.
 Found by [drift sweep](https://github.com/acme/demo/actions/runs/1000)."""
 
 
-def _body(*rows, more=""):
-    return _BODY.format(rows="\n".join(rows), more=more)
+def _body(*rows, more="", later=""):
+    return _BODY.format(rows="\n".join(rows), more=more) + later
 
 
 def _message(*stacks, env="dev", change=1):
@@ -466,7 +491,8 @@ class _GitHub:
 
     def _listed(self, path, field, rows):
         total = len(rows) + (field in self.short)
-        return json.dumps({"total_count": total, field.split()[0]: rows})
+        end = 100 * int(path.rpartition("&page=")[2])
+        return json.dumps({"total_count": total, field.split()[0]: rows[end - 100 : end]})
 
     def _read(self, path):
         for pattern, answer in {
@@ -691,6 +717,32 @@ def test_a_refused_move_fails_the_environment_and_patches_nothing(github, tmp_pa
     )
 
 
+def test_a_pull_request_closed_during_its_rebuild_fails_the_environment(
+    github, tmp_path, monkeypatch, capsys
+):
+    """Its own run closed it before the move. Mutations: do not read it again; read it before the
+    move -- the body is patched, each red."""
+    github.add(_pull())
+    real = github._graphql
+
+    def closed_meanwhile(args, stdin):
+        github.pulls[7] = _pull(state="closed")
+        return real(args, stdin)
+
+    monkeypatch.setattr(github, "_graphql", closed_meanwhile)
+    assert _sweep(tmp_path, _cell("app", change=2)) == (
+        "::error::drift reporting failed for: dev (#7)",
+        "replan=\n",
+    )
+    assert github.writes == [_commit(_message("app", change=2)), _refs(_HEAD, _NEW, force=True)]
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        (
+            "::error::drift reporting failed for dev (#7): it closed during its rebuild; the next "
+            "sweep that finds the drift opens a new one"
+        )
+    ]
+
+
 def test_a_move_that_landed_under_a_failed_answer_is_done(github, tmp_path, monkeypatch):
     """Mutation: raise on any failed `updateRefs` in `_move` -- red."""
     github.add(_pull())
@@ -726,12 +778,15 @@ def test_a_move_that_did_not_land_is_sent_again(github, tmp_path, monkeypatch, w
     ("holder", "state", "opened"),
     [(41, "OPEN", False), (41, "MERGED", True), (41, "CLOSED", True), (None, None, True)],
 )
-def test_only_an_open_holders_cell_is_left_out(github, tmp_path, holder, state, opened):
+def test_only_an_open_holders_cell_is_left_out(github, tmp_path, capsys, holder, state, opened):
     """Mutations: read no lock (the open holder's cell is reported); treat every holder as open;
-    treat an unknown holder as open -- each red."""
+    treat an unknown holder as open; leave the notice out, or print it without a cell -- each
+    red."""
     github.locks, github.states = {("dev", "app"): holder}, {41: state}
     assert _sweep(tmp_path, _cell("app")) == (None, "replan=\n")
     assert (_OPEN in github.writes, bool(github.writes)) == (opened, opened)
+    notice = "::notice::drift in dev not reported, an open pull request holds the lock: app (#41)"
+    assert capsys.readouterr().out.splitlines()[1:] == ([] if opened else [notice])
 
 
 def test_an_unchanged_pull_request_gets_no_write(github, tmp_path, monkeypatch):
@@ -795,6 +850,55 @@ def test_the_head_of_the_pull_request_decides_a_replan(github, tmp_path, capsys,
     assert capsys.readouterr() == ("loaded 1 drift cell summaries\n", "")
 
 
+@pytest.mark.parametrize(
+    ("status", "answer"),
+    [
+        ("HTTP 404", (None, "replan=7\n")),
+        ("HTTP 403", ("::error::drift reporting failed for: dev (#7)", "replan=\n")),
+    ],
+)
+def test_only_a_deleted_plan_run_is_planned_again(github, tmp_path, monkeypatch, status, answer):
+    """Mutations: raise on a 404 too -- the environment fails on every sweep; read any failure as
+    deleted -- each red."""
+    github.add(_pull())
+    path = f"{_API}/actions/runs/500"
+
+    def refused(args, stdin="", **_):
+        if args[2] == path:
+            raise SystemExit(f"command failed (1): gh api {path}\ngh: refused ({status})")
+        return github(args, stdin)
+
+    monkeypatch.setattr(_shipmate, "run", refused)
+    assert _sweep(tmp_path, _cell("app")) == answer
+    assert github.writes == []
+
+
+def test_the_oldest_plan_run_sets_the_age(github, tmp_path):
+    """Run 500 is older than run 1000. Mutations: take the highest run; compare the ids as text --
+    each red."""
+    github.add(_pull(stacks=("app", "dns")), _message("app", "dns"))
+    github.checks = [_check("app", 1), _check("dns", 2, run=1000)]
+    github.created = "2026-01-04T23:59:59Z"
+    github.answers = {f"{_API}/actions/runs/1000": {"created_at": "2026-01-09T12:00:00Z"}}
+    assert _sweep(tmp_path, _cell("app"), _cell("dns")) == (None, "replan=7\n")
+
+
+def test_a_replan_writes_an_edited_title_again(github, tmp_path):
+    """Mutation: skip the `PATCH` on `replan` -- red."""
+    github.add(_pull(title="mine"))
+    github.gates = []
+    assert _sweep(tmp_path, _cell("app")) == (None, "replan=7\n")
+    text = {"title": "Drift in dev: 1 stack(s)", "body": _body(_ROW)}
+    assert github.writes == [("PATCH", f"{_API}/pulls/7", text)]
+
+
+def test_an_open_check_of_another_environment_is_not_this_ones(github, tmp_path):
+    """Mutation: keep every environment's stacks in `unfinished` -- no re-plan, red."""
+    github.add(_pull())
+    github.checks = [_check("app", 1, done=True), _check("app", 2, env="prod")]
+    assert _sweep(tmp_path, _cell("app")) == (None, "replan=7\n")
+
+
 def test_a_failed_gate_behind_the_live_head_rebuilds(github, tmp_path):
     """Mutation: read `on_tip` as always true -- a re-plan, red."""
     github.add(_pull())
@@ -821,6 +925,38 @@ def test_a_cell_another_open_pull_request_locks_since_is_not_compared(github, tm
     github.locks, github.states = {("dev", "app"): 41}, {41: "OPEN"}
     assert _sweep(tmp_path, _cell("app", change=9)) == (None, "replan=\n")
     assert github.writes == []
+
+
+def test_new_drift_another_open_pull_request_locks_is_not_added(github, tmp_path, capsys):
+    """The notice names it, not the listed `app`, which #42 has locked. Mutations: read the locks
+    of the listed cells alone (`dns` is added); name every locked cell; leave the notice out --
+    each red."""
+    github.add(_pull())
+    github.locks = {("dev", "app"): 42, ("dev", "dns"): 41}
+    github.states = {41: "OPEN", 42: "OPEN"}
+    assert _sweep(tmp_path, _cell("app"), _cell("dns")) == (None, "replan=\n")
+    assert github.writes == []
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        "::notice::drift in dev not reported, an open pull request holds the lock: dns (#41)"
+    ]
+
+
+@pytest.mark.parametrize(
+    ("cells", "check"),
+    [((_CLEAN,), _check("app", 1)), ((), _check("app", 1, behind=True))],
+    ids=["clean", "not visited"],
+)
+def test_a_listed_cell_another_open_pull_request_locks_causes_no_write(
+    github, tmp_path, capsys, cells, check
+):
+    """It would be planned again, or rebuilt. Mutation: read the locks of this sweep's drifted
+    cells alone -- both red."""
+    github.add(_pull())
+    github.checks = [check]
+    github.locks, github.states = {("dev", "app"): 41}, {41: "OPEN"}
+    assert _sweep(tmp_path, *cells) == (None, "replan=\n")
+    assert github.writes == []
+    assert len(capsys.readouterr().out.splitlines()) == 1
 
 
 def test_a_listed_cell_behind_the_default_branch_rebuilds(github, tmp_path):
@@ -988,29 +1124,42 @@ def test_the_lowest_of_two_pull_requests_is_kept(github, tmp_path, capsys):
 
 
 _LISTED = {"number": 7, "head": {"ref": _BRANCH}}
+_NOT_SHORT = f"ValueError('the pull requests from {_BRANCH} are not a short list')"
 
 
 @pytest.mark.parametrize(
-    ("fail", "answers"),
+    ("fail", "answers", "why"),
     [
-        ({"matching-refs/heads": None}, {}),
-        ({"GET repos/acme/demo/pulls?": None}, {}),
-        ({f"GET {_API}/pulls/7": None}, {}),
-        ({}, {_BRANCHES[1]: {"message": "moved"}}),
-        ({}, {_listing()[1]: {"message": "moved"}}),
-        ({}, {_listing()[1]: {}}),
-        ({}, {_listing()[1]: [_LISTED] * 100}),
-        ({}, {f"{_API}/pulls/7": {**_pull(), "changed_files": None}}),
+        ("matching-refs/heads", {}, None),
+        ("GET repos/acme/demo/pulls?", {}, None),
+        (f"GET {_API}/pulls/7", {}, None),
+        (
+            "",
+            {_BRANCHES[1]: {"message": "moved"}},
+            'matching-refs answered {"message": "moved"}, not a list',
+        ),
+        ("", {_listing()[1]: {"message": "moved"}}, _NOT_SHORT),
+        ("", {_listing()[1]: {}}, _NOT_SHORT),
+        ("", {_listing()[1]: [_LISTED] * 100}, _NOT_SHORT),
+        (
+            "",
+            {f"{_API}/pulls/7": {**_pull(), "changed_files": None}},
+            "ValueError('pull request #7 has no changed file count')",
+        ),
     ],
 )
-def test_an_unreadable_listing_opens_nothing_and_fails_the_run(github, tmp_path, fail, answers):
+def test_an_unreadable_listing_opens_nothing_and_fails_the_run(
+    github, tmp_path, fail, answers, why
+):
     """Drift in `prod` would open one. Mutations: read a failed listing as empty; drop the list
-    check; drop the full-page check; drop the changed file check -- each red."""
+    check; drop the full-page check; drop the changed file check; leave the cause out -- each
+    red."""
     github.add(_pull())
-    github.fail, github.answers = fail, answers
+    github.fail, github.answers = {fail: None} if fail else {}, answers
     code, replan = _sweep(tmp_path, _cell("app"), {**_cell("app"), "environment": "prod"})
-    assert code.startswith(
+    assert code == (
         "::error::the open drift pull requests could not be read, so no drift was reported: "
+        + (why or f"command failed (1): gh api | HTTP 422: {fail}")
     )
     assert (replan, github.writes) == (None, [])
 
@@ -1037,6 +1186,30 @@ def test_one_environments_failure_does_not_stop_the_next(github, tmp_path, fail,
         f"::error::drift reporting failed for: {failed}",
         "replan=8\n",
     )
+
+
+@pytest.mark.parametrize("path", ["issues/7/comments", "pulls"])
+@pytest.mark.parametrize(("why", "sent"), [("HTTP 502", 1), ("HTTP 403: secondary rate limit", 2)])
+def test_a_create_is_sent_again_only_after_a_rate_limit(
+    github, tmp_path, monkeypatch, path, why, sent
+):
+    """A 502 may hide a comment or pull request that was created. Mutations: send either through
+    `write_retried`, or with no retry -- each red."""
+    if path != "pulls":
+        github.add(_pull())
+    posts = []
+
+    def refused_once(args, stdin="", **_):
+        if args[2:5] == ["-X", "POST", f"{_API}/{path}"]:
+            posts.append(args)
+            if len(posts) == 1:
+                raise SystemExit(f"command failed (1): gh api\n{why}")
+        return github(args, stdin)
+
+    monkeypatch.setattr(_shipmate, "run", refused_once)
+    monkeypatch.setitem(_shipmate.rate_limit_spent, "waits", 0)
+    code, _ = _sweep(tmp_path, _cell("app"), _cell("dns"))
+    assert (code is None, len(posts)) == (sent == 2, sent)
 
 
 def _after_a_failed_create(github, tmp_path):
@@ -1131,9 +1304,28 @@ def test_drift_past_the_limit_is_counted(github, tmp_path):
         "title": "Drift in dev: 256 stack(s)",
         "body": _body(
             *[f"| {s} | +0 ~1 -0 |" for s in stacks[:256]],
-            more="2 more drifted stack(s) wait for a later sweep.\n\n",
+            later=" 2 more drifted stack(s) wait for a later sweep.",
         ),
     }
+
+
+def test_the_waiting_count_leaves_out_locked_cells_and_writes_nothing_alone(github, tmp_path):
+    """A second drift file sees another count. Mutations: ignore `foreign` in `_waiting` (`3 more`
+    on the open); put the count on a line of its own (the second sweep patches) -- each red."""
+    stacks = [f"s{i:03}" for i in range(259)]
+    github.locks, github.states = {("dev", stacks[258]): 41}, {41: "OPEN"}
+    _sweep(tmp_path, *[_cell(s) for s in stacks])
+    opened = github.writes[-1][2]
+    assert opened["body"].splitlines()[-1] == (
+        f"Found by [drift sweep]({_RUN_URL}). 2 more drifted stack(s) wait for a later sweep."
+    )
+    github.calls.clear()
+    github.refs.clear()
+    github.add(_pull(title=opened["title"], body=opened["body"]), _message(*stacks[:256]))
+    github.checks = [_check(s, i) for i, s in enumerate(stacks[:256], 1)]
+    (tmp_path / "drift" / "drift-summary.257" / "cell.json").unlink()
+    assert _sweep(tmp_path) == (None, "replan=\n" * 2)
+    assert github.writes == []
 
 
 def test_a_body_and_a_comment_past_githubs_limit_drop_names_from_the_end():

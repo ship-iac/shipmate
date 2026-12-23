@@ -50,8 +50,9 @@ For each environment it planned, and each one with an open drift pull request, t
 | An apply of the pull request is queued or running, or its runs cannot all be listed | Leaves it alone |
 | A new cell drifted, a listed cell's counts changed, or a listed cell is behind the default branch or no longer managed | Rebuilds it: a new commit on the default branch's head, with the new list. Comments only when a stack is new |
 | A plan of it is running | Waits for it |
+| Its gate failed, and this sweep failed to plan one of its cells, or it lists cells and this sweep planned none of them | Nothing: a cell that fails its plan here fails it there too |
 | Its gate failed, and the branch is not on the default branch's head | Rebuilds it |
-| Its gate failed on the default branch's head | Plans it again, unless this sweep planned none of its cells or failed to plan one |
+| Its gate failed on the default branch's head | Plans it again |
 | Its gate is missing, green, or still on the hold of a plan that ended without publishing | Plans it again |
 | Its gate is pending, but no apply check is open, an applied cell drifted again, a cell still to apply is clean, or its plan is more than 5 days old | Plans it again |
 | Anything else | Nothing |
@@ -63,7 +64,8 @@ For each environment it planned, and each one with an open drift pull request, t
   fresh plan before you apply.
 - A rebuild pushes a new head, so a ruleset that dismisses stale approvals dismisses
   them.
-- A sweep writes the title and body again when someone edited them.
+- A sweep writes the title and body again when someone edited them, except a change to
+  the body's last line alone.
 - A pull request someone pushed a file change to is an ordinary one. The next sweep
   that finds the drift opens a new drift pull request beside it.
 - One environment's failure does not stop the others. The job then fails, naming each
@@ -71,15 +73,16 @@ For each environment it planned, and each one with an open drift pull request, t
 - A run stopped between its writes can leave a `shipmate/drift/` branch with no pull
   request. Delete it.
 
-**A cell another open pull request has locked is not reported.** What the sweep
-saw may be that pull request's own apply. When the cell is already listed, it stays
-listed and the drift pull request stays open; leave the cell until the other pull
-request merges or closes. A cell locked by a merged or closed pull request, or by an
-unknown holder, is reported: comment `shipmate unlock <env> --evict` on the drift pull
-request, then `shipmate apply <env>`.
+**A cell another open pull request has locked is not reported.** A notice in the
+`report` job names it and that pull request. What the sweep saw may be that pull
+request's own apply. When the cell is already listed, it stays listed and the drift
+pull request stays open; leave the cell until the other pull request merges or closes.
+A cell locked by a merged or closed pull request, or by an unknown holder, is
+reported: comment `shipmate unlock <env> --evict` on the drift pull request, then
+`shipmate apply <env>`.
 
-**A list holds at most 256 cells.** Cells already listed come first, and the body says
-how many stacks wait for a later sweep.
+**A list holds at most 256 cells.** Cells already listed come first, and the body's
+last line says how many stacks wait for a later sweep.
 
 **A listed cell that is no longer managed leaves the list** on any sweep of the
 default branch's current head, whatever its query. Its stack or environment left the
