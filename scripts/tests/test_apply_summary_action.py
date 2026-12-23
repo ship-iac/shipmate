@@ -154,11 +154,12 @@ _SUMMARY_JOB_STEPS = [
     "Post apply result comment",
     "Complete gate if every apply check is done",
     "End the running apply check",
+    "Close a drift pull request whose gate is green",
 ]
 
 
 def test_the_downloads_precede_the_comment_that_reads_them():
-    """The comment posts before the gate refresh, and `finish` stays last: it can sleep.
+    """The comment posts before the gate refresh, `finish` follows both: it can sleep.
     Mutations: move `Download apply cell summaries` after `Post apply result comment`; move
     the gate step back first -- each red."""
     steps = workflow_jobs("apply-run.yml")["summary"]["steps"]

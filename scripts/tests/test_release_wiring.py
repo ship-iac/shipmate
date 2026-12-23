@@ -1,5 +1,6 @@
 """A closed pull request's cell locks are released by `release.yml` and by `post-merge.yml`'s
-`summary`, whose release step test_post_merge_summary.py compares whole.
+`summary`, whose release step test_post_merge_summary.py compares whole. `release.yml` also
+deletes a drift pull request's branch.
 
 Threat model: accidental regression in the wiring. A dropped `environment` leaves the mint with no
 App key; a checkout puts branch content beside the key; a dropped `SHIPMATE_*` variable refuses
@@ -40,7 +41,20 @@ RELEASE_WORKFLOW = {
                         "closed-at": "${{ github.event.pull_request.closed_at }}",
                         **_APP,
                     },
-                }
+                },
+                {
+                    "uses": "$/actions/drift-branch-delete",
+                    "if": (
+                        "${{ !cancelled() && startsWith(github.event.pull_request.head.ref, "
+                        "'shipmate/drift/') && github.event.pull_request.head.repo.id == "
+                        "github.event.repository.id }}"
+                    ),
+                    "with": {
+                        "pr-number": "${{ github.event.pull_request.number }}",
+                        "head-sha": "${{ github.event.pull_request.head.sha }}",
+                        **_APP,
+                    },
+                },
             ],
         }
     },
@@ -49,7 +63,8 @@ RELEASE_WORKFLOW = {
 
 def test_release_workflow_releases_the_closed_pull_requests_locks():
     """Mutations: remove `environment`; add an `actions/checkout` step; pass `merged` as
-    `'true'`; drop the `SHIPMATE_APP_PRIVATE_KEY` secret."""
+    `'true'`; drop the `SHIPMATE_APP_PRIVATE_KEY` secret; reduce the drift branch step's `if:` to
+    `startsWith(...)` alone, which skips it after a failed release and runs it for a fork."""
     assert workflow_yaml("release.yml") == RELEASE_WORKFLOW
 
 

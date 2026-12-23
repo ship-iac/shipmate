@@ -16,6 +16,7 @@ inputs:
     required: true
 outputs:
   decision: { description: "The pull request's `reviewDecision`, `NONE` when it has none; empty when the step refused.", value: "${{ steps.rd.outputs.decision }}" }
+  head-ref: { description: "The pull request's head branch name; empty when the step refused. The author chose it, so a reader uses it in an `if:` or passes it through `env:`.", value: "${{ steps.rd.outputs.head-ref }}" }
   unbound: { description: "`true` when no open pull request matched; empty otherwise.", value: "${{ steps.rd.outputs.unbound }}" }
   refusal: { description: "The refusal message without the `::error::` prefix, every CR and LF replaced by a space; empty when the step did not refuse. Set although the step fails. Carries the dispatcher-supplied `ref`, so a reader passes it through `env:`.", value: "${{ steps.rd.outputs.refusal }}" }
 runs:
@@ -43,9 +44,9 @@ runs:
         # adjacent tabs, so every @tsv field is non-empty.
         rc=0
         # shellcheck disable=SC2016 # $owner/$repo/$pr are GraphQL variables bound via -F.
-        pr=$(gh api graphql -f query='query($owner:String!,$repo:String!,$pr:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$pr){reviewDecision state isDraft isCrossRepository headRefOid}}}' \
+        pr=$(gh api graphql -f query='query($owner:String!,$repo:String!,$pr:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$pr){reviewDecision state isDraft isCrossRepository headRefOid headRefName}}}' \
           -F owner="$OWNER" -F repo="${GITHUB_REPOSITORY#*/}" -F pr="$PR_NUMBER" \
-          --jq '.data.repository.pullRequest | select(. != null) | [.state, .isDraft, .isCrossRepository, .headRefOid, (.reviewDecision // "NONE")] | @tsv') || rc=$?
+          --jq '.data.repository.pullRequest | select(. != null) | [.state, .isDraft, .isCrossRepository, .headRefOid, (.reviewDecision // "NONE"), .headRefName] | @tsv') || rc=$?
         if [[ "$rc" -ne 0 && "$pr" == *'"type":"NOT_FOUND"'* ]]; then
           echo "unbound=true" >> "$GITHUB_OUTPUT"
           refuse "Pull request #$PR_NUMBER does not exist in this repository; nothing applies."
@@ -57,7 +58,7 @@ runs:
           echo "unbound=true" >> "$GITHUB_OUTPUT"
           refuse "Pull request #$PR_NUMBER does not exist in this repository; nothing applies."
         fi
-        IFS=$'\t' read -r state draft cross head rd <<< "$pr"
+        IFS=$'\t' read -r state draft cross head rd branch <<< "$pr"
         if [[ "$state" == MERGED ]]; then
           echo "unbound=true" >> "$GITHUB_OUTPUT"
           refuse "Pull request #$PR_NUMBER is MERGED, not OPEN; nothing applies. A merged pull request's plans no longer apply: follow docs/troubleshooting.md section post-merge refused: not applied before this merge."
@@ -77,3 +78,5 @@ runs:
         fi
         # NONE: no review rule, or code-owner review owns no changed file.
         echo "decision=$rd" >> "$GITHUB_OUTPUT"
+        # @tsv escapes a newline, so the name stays one output line.
+        echo "head-ref=$branch" >> "$GITHUB_OUTPUT"

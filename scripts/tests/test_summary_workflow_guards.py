@@ -63,6 +63,7 @@ EXPECTED_STEPS = [
     "true",
     "true",
     local_action("apply-run-check"),
+    local_action("drift-close"),
 ]
 #: The two steps after the summary action whose conclusions `gate-status published` reads,
 #: hand-written.
@@ -197,7 +198,7 @@ def test_the_auto_environment_steps_follow_the_summary_action_exactly():
     `AUTO_STEP_YES` and `AUTO_STEP_NO`. Mutations: rename a step in `plan.yml` only; swap the
     two `if:` values."""
     job, _ = _summary_job()
-    assert job["steps"][-3:-1] == EXPECTED_AUTO_STEPS
+    assert job["steps"][-4:-2] == EXPECTED_AUTO_STEPS
     assert (gs.AUTO_STEP_YES, gs.AUTO_STEP_NO) == (
         "An auto environment changed",
         "No auto environment changed",
@@ -214,7 +215,7 @@ def test_one_pair_of_words_says_whether_an_auto_environment_changed():
     cell = {"environment": "dev-eu", "changed": True}
     written = (sc.auto_change([cell], '["dev-eu"]'), sc.auto_change([cell], "[]"))
     job, doc = _summary_job()
-    compared = tuple(s["if"].split("'")[1] for s in job["steps"][-3:-1])
+    compared = tuple(s["if"].split("'")[1] for s in job["steps"][-4:-2])
 
     def state(name):
         jobs = [
@@ -407,7 +408,7 @@ def test_the_summary_job_passes_the_action_outputs_on():
         "upsert": "${{ steps.summary.outputs.upsert }}",
         "superseded": "${{ steps.summary.outputs.superseded }}",
     }
-    assert [s.get("id") for s in job["steps"]] == [None, None, "summary", None, None, None]
+    assert [s.get("id") for s in job["steps"]] == [None, None, "summary"] + [None] * 4
 
 
 #: The `base-ref` input, hand-written.

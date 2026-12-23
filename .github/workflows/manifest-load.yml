@@ -61,7 +61,11 @@ jobs:
       - if: false
         uses: ship-iac/shipmate/actions/dispatch@main
       - if: false
+        uses: ship-iac/shipmate/actions/drift-branch-delete@main
+      - if: false
         uses: ship-iac/shipmate/actions/drift-cell@main
+      - if: false
+        uses: ship-iac/shipmate/actions/drift-close@main
       - if: false
         uses: ship-iac/shipmate/actions/drift-issues@main
       - if: false

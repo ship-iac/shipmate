@@ -1326,8 +1326,8 @@ states its `ubuntu-slim` runner's own 15-minute cap explicitly. The running step
 ends `cancelled`; a later step runs only when its `if:` uses `always()` or
 `cancelled()`, and one under `!cancelled()` or `failure()` skips. No later step
 of these jobs uses `always()` or `cancelled()`: the post-merge run's `Release the merged
-pull request's cell locks` (`!cancelled()`) and the comment-ops evict replies
-(`!cancelled()`, `failure()`) do not run. Locks the job created stay held. What
+pull request's cell locks` (`!cancelled()`), the `release` job's drift branch deletion
+(`!cancelled()`) and the comment-ops evict replies (`!cancelled()`, `failure()`) do not run. Locks the job created stay held. What
 each stop leaves:
 
 - **Stage `entry`.** Stopped once its stage release began (phase `releasing`),

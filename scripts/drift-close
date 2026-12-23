@@ -1,0 +1,193 @@
+#!/usr/bin/env python3
+"""Close a drift pull request once nothing is left to apply for it, and delete its branch.
+
+    drift-close                close the pull request this run greened the gate of
+    drift-close delete-branch  delete the branch of a closed one
+
+Env of both: `GH_TOKEN`, `GITHUB_REPOSITORY`, `SHIPMATE_PR_NUMBER` and `SHIPMATE_HEAD_SHA`, the
+head this run wrote the gate for, or the head the close event names, and `SHIPMATE_APP_SLUG`; an
+empty slug refuses. A close also reads `GITHUB_RUN_ID`. A failed read or write exits 1 with one
+`::error::` line.
+
+It closes only while all of these hold, each read now; otherwise it prints one `::notice::` and
+exits 0:
+
+1. the pull request is open at that head, is a drift pull request (`drift-record.is_drift_pull`)
+   and the App opened it;
+2. the newest `shipmate / gate` on the head is `success` and this run wrote it: a green gate
+   another run wrote is older, so this run's own publication was superseded, moved or failed;
+3. no other apply run the App dispatched for it is live, and the runs could all be listed.
+
+GitHub has no conditional close, so the pull request is read once more after it: a head that
+moved or a changed file reopens it with a warning and posts no comment. A pull request left open
+by any of this is closed by a later plan of it.
+
+`delete-branch` deletes only while the pull request is closed at that head, is a drift pull
+request, the App opened it, and no open pull request is based on the branch: GitHub closes those
+when their base is deleted. Otherwise it prints one `::notice::` and exits 0. The delete is
+conditional on that head, so a branch pushed to since stays. A failed one is sent again after each
+of `DELETE_DELAYS`, every condition read again first.
+"""
+
+import os
+import sys
+from urllib.parse import quote
+
+from _shipmate import (
+    _load,
+    _run,
+    apply_runs,
+    create_retried,
+    env_pr_number,
+    gh_json,
+    is_rate_limited,
+    note_retry,
+    one_line,
+    rate_limit_wait,
+    run_annotated,
+    sleep,
+    validate_head_sha,
+    warn,
+    write_retried,
+)
+
+cl = _load("cell-lock")
+dr = _load("drift-record")
+gs = _load("gate-status")
+
+DELETE_DELAYS = (2, 5, 10, 20, 30)
+
+
+def _pull(repo, number):
+    return gh_json(f"repos/{repo}/pulls/{number}")
+
+
+def _is_drift_pull(pull, repo):
+    default = ((pull.get("base") or {}).get("repo") or {}).get("default_branch")
+    return dr.is_drift_pull(pull, repo, default)
+
+
+def _set_state(repo, number, state):
+    args = ["gh", "api", "-X", "PATCH", f"repos/{repo}/pulls/{number}", "-f", f"state={state}"]
+    write_retried(lambda: _run(args))
+
+
+def _not_this_one(repo, pull, head, slug):
+    """Why `pull` is not the App's open drift pull request at `head`, or None."""
+    if pull.get("state") != "open":
+        return "it is not open"
+    if not _is_drift_pull(pull, repo):
+        return "it is not a drift pull request"
+    if not dr.is_ours(pull, slug):
+        return "the shipmate App did not open it"
+    if pull["head"]["sha"] != head:
+        return "its head moved"
+    return None
+
+
+def _not_done(repo, number, head, own, slug):
+    """Why run `own` has not shown that nothing is left to apply at `head`, or None."""
+    gate = gs.newest_gate(head)
+    if gate is None or gate[0] != "success":
+        return "its gate is not green"
+    if gate[1] != str(own):
+        return "another run wrote its green gate"
+    runs, complete = apply_runs(repo, number, slug, counted=True)
+    if not complete:
+        return "its live apply runs could not all be listed"
+    if any(r["by_app"] and r["id"] != own for r in runs):
+        return "another apply run of it is live"
+    return None
+
+
+def close(repo, number, head):
+    # Before the pull request is read: with an empty slug it reads as opened by someone else.
+    slug, own = gs._require_slug(), gs._this_run()
+    pull = _pull(repo, number)
+    reason = _not_this_one(repo, pull, head, slug) or _not_done(repo, number, head, own, slug)
+    if reason:
+        print(f"::notice::pull request #{number} is not closed: {reason}")
+        return
+    _set_state(repo, number, "closed")
+    after = _pull(repo, number)
+    if after["head"]["sha"] != head or after["changed_files"] != 0:
+        _set_state(repo, number, "open")
+        warn(f"pull request #{number} is open again: a push arrived while it was being closed")
+        return
+    env = dr.branch_env(pull["head"]["ref"])
+    body = f"Closed: this pull request has nothing left to apply for `{env}`."
+    args = ["gh", "api", f"repos/{repo}/issues/{number}/comments", "-f", f"body={body}"]
+    create_retried(lambda: _run(args))
+
+
+def _is_a_base(repo, branch):
+    rows = gh_json(f"repos/{repo}/pulls?state=open&base={quote(branch, safe='')}&per_page=100")
+    return any(row["base"]["ref"] == branch for row in rows)
+
+
+def _kept(pull, repo, head, slug):
+    """Why the branch of `pull` is not to be deleted, or None."""
+    if pull.get("state") != "closed":
+        return "the pull request is not closed"
+    if not _is_drift_pull(pull, repo):
+        return "it is not a drift pull request"
+    if not dr.is_ours(pull, slug):
+        return "the shipmate App did not open it"
+    if pull["head"]["sha"] != head:
+        return "its head moved"
+    if _is_a_base(repo, pull["head"]["ref"]):
+        return "an open pull request is based on it"
+    return None
+
+
+def _delete(repo, ref, head):
+    """Delete `ref` at `head` once. The failure while `ref` still sits there, else None: GitHub
+    deleted it, or a push moved it and it stays. A rate-limited call changed nothing, and a read
+    right after it would be refused too."""
+    try:
+        cl._batch(
+            repo, [{"name": ref, "beforeOid": head, "afterOid": cl.ZERO, "force": False}], _run
+        )
+    except SystemExit as exc:
+        if is_rate_limited(exc) or cl._ref_sha(repo, ref, _run) == head:
+            return exc
+    return None
+
+
+def delete_branch(repo, number, head):
+    slug = gs._require_slug()
+    for delay in (*DELETE_DELAYS, None):
+        pull = _pull(repo, number)
+        if reason := _kept(pull, repo, head, slug):
+            print(f"::notice::the branch of pull request #{number} is kept: {reason}")
+            return
+        failure = _delete(repo, f"refs/heads/{pull['head']['ref']}", head)
+        if failure is None:
+            return
+        if delay is None:
+            raise failure
+        note_retry(failure)
+        if not rate_limit_wait(failure):
+            sleep(delay)
+
+
+COMMANDS = {(): close, ("delete-branch",): delete_branch}
+
+
+def main():
+    command = COMMANDS.get(tuple(sys.argv[1:]))
+    if command is None:
+        raise SystemExit("::error::usage: drift-close [delete-branch]")
+    number, head = env_pr_number(), os.environ.get("SHIPMATE_HEAD_SHA", "")
+    validate_head_sha(head)
+    try:
+        command(os.environ["GITHUB_REPOSITORY"], number, head)
+    except (LookupError, TypeError, ValueError, AttributeError) as exc:
+        raise SystemExit(
+            f"::error::GitHub's answer on pull request #{number} is unreadable: "
+            f"{one_line(repr(exc))}"
+        ) from None
+
+
+if __name__ == "__main__":
+    run_annotated(main)

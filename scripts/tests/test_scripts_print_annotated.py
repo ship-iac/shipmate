@@ -35,6 +35,7 @@ SCRIPTS_EXPECTED = [
     "dispatch-body",
     "doctor",
     "drift-cell-summary",
+    "drift-close",
     "drift-issues",
     "drift-record",
     "env-config",

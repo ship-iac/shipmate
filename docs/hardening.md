@@ -902,14 +902,14 @@ trust to all of them.
   `docs/github-app.md` §7. Anyone who had push access could have copied the
   PEM out of a workflow run, and revoking their access does not invalidate it.
 
-**The App holds `contents: write`, for the cell locks.** A key holder can
+**The App holds `contents: write`, for the cell locks and the drift branches.** A key holder can
 therefore mint a token that writes any ref the repository's rulesets leave
 open: that is the scope GitHub documents for `contents: write`, not something
 probed here. Two limits were probed on 2026-10-24: such a token cannot add a file under
 `.github/workflows` (403) and cannot move the default branch under its ruleset
 (422). The engine requests `contents: write`
-only in jobs bound to `shipmate-engine`: those that write a cell lock, and
-`shipmate doctor`'s probe of the whole permission set, whose token nothing reads
+only in jobs bound to `shipmate-engine`: those that write a cell lock, the
+`release` job deleting a closed drift pull request's branch, and `shipmate doctor`'s probe of the whole permission set, whose token nothing reads
 (`docs/github-app.md` §Reference).
 
 **The multi-repo cost, stated plainly.** GitHub has no org-level environment
@@ -1225,14 +1225,16 @@ loosen it.
 **The `release` job holds the key on a fork's close too.** `entry.yml`'s
 `release` job runs on `pull_request_target` `closed` with no fork clause, and
 engine `release.yml` binds `shipmate-engine` and mints a `contents: write`
-token. Three things bound it: the job checks nothing out, so it runs only engine
+token to release the locks. Three things bound that step: the job checks nothing out, so it runs only engine
 code; every value it reads is the event payload GitHub writes (the pull
 request's number, head SHA, `merged` and `closed_at`), none of which the fork
-can use to steer what is deleted, because the head SHA is read only on the
+can use to steer what is deleted, because the lock release reads the head SHA only on the
 merged path, which a maintainer controls; and it deletes only cell locks held
 by that pull request's number, which a fork never holds: `shipmate apply` refuses a head branch outside this
 repository (the same-repository apply requirement, `CONTRACT.md`
-§Comment-ops), so no `lock` job or acquiring `entry` ever runs for a fork.
+§Comment-ops), so no `lock` job or acquiring `entry` ever runs for a fork. Its other
+step, which deletes a closed drift pull request's branch, runs only when the head
+repository's id is this repository's.
 
 **`workflow_dispatch` keeps every fact out of a dispatcher's hands.** A commented
 `shipmate plan` `workflow_dispatch`es the same `shipmate.yml` the autoplan runs
