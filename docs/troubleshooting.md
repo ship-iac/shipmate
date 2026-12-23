@@ -3451,12 +3451,14 @@ refuses before any cell starts. The gate's description is `detect failed: `
 followed by the start of this refusal, cut to the 140 characters a commit status
 holds; git's own error is in the `detect` annotation after the colon.
 
-1. Comment `shipmate plan`, or push. Either starts a run that reads the pull
-   request's current base. Re-running the failed run reuses its event's base
-   SHA, so it helps only against a transient git failure.
-2. If the new plan refuses again, the base commit is not reachable from the
-   checkout; it may have been force-pushed away from the base branch. Update the
-   branch from the base and push.
+1. Re-run the failed run, comment `shipmate plan`, or push. Each reads the tip
+   of the base branch again.
+2. If the plan refuses again, the base tip is not reachable from the checkout.
+   Update the branch from the base and push.
+
+A base tip missing from the checkout that cannot be fetched into it refuses the
+plan with `could not fetch the base tip <sha> (<why>). Update the branch from the
+base and push.`
 
 Every apply's `detect` with a cell to apply computes the same merge base, between the base tip
 and the head, to tell whether the base changed any file since the branch left

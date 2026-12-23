@@ -304,18 +304,15 @@ def _fetch_tip(tip):
             )
 
 
-def drift_record(head_ref, base_ref, default_branch):
+def drift_record(head_ref, base_ref, default_branch, tip):
     """The record (`drift-record.read`) of the drift pull request checked out at `HEAD`, or None
     for an ordinary one: another branch name, another base than `default_branch`, or a tree that
-    differs from the tree of every merge base with the live tip of the base. The tip comes from the
-    branch ref (`apply-gate.branch_tip`), since a pull request's `base.sha` lags a push: an old
-    base hides the record after "Update branch", and takes a revert of merged code for no change.
-    An ordinary pull request reads no tip here.
+    differs from the tree of every merge base with `tip`, the live tip of the base branch.
 
     With the tree equal, never None: a plan of the changed stacks would be empty and green the
     gate. It refuses when the merge base is not unique, since an equal tree can then hide a
-    revert, or is not on the first-parent line of the tip, since the default branch never held
-    that state; and when no commit since the merge base holds a record of the branch's
+    revert, or is not on the first-parent line of the tip, where a merged branch's own commits
+    are not; and when no commit since the merge base holds a record of the branch's
     environment. The newest such record wins, so a merge commit on top of it hides nothing. An
     empty `default_branch` and a failed git call refuse too."""
     env = dr.branch_env(head_ref)
@@ -328,8 +325,6 @@ def drift_record(head_ref, base_ref, default_branch):
         )
     if base_ref != default_branch:
         return None
-    tip = ag.branch_tip(os.environ.get("GITHUB_REPOSITORY", ""), base_ref, run=_run)
-    _fetch_tip(tip)
     bases = merge_base(tip, flags=("--all",)).split()
     trees = [f"{commit}^{{tree}}" for commit in ("HEAD", *bases)]
     head_tree, *base_trees = _run(["git", "rev-parse", *trees]).split()
@@ -617,9 +612,9 @@ def _subject(subject):
     return head[:cut].rstrip() + "…"
 
 
-def behind_report(base_ref, cells, stacks):
-    """The `behind` output for the changed `cells` of a plan against the tip of branch
-    `base_ref` (`apply-gate.branch_tip`): `{base, tip, since, commits, cells}`. A cell is behind,
+def behind_report(base_ref, tip, cells, stacks):
+    """The `behind` output for the changed `cells` of a plan against `tip`, the live tip of
+    branch `base_ref`: `{base, tip, since, commits, cells}`. A cell is behind,
     cause `changed`, when `base_changed_stacks` returns its stack; when the merge of the tip into
     the head conflicts (`MergeConflict`), every cell is, cause `conflict`. Any other failure
     refuses. Each behind cell lists `shas`, up to `BEHIND_SHAS` commits of `since..tip` under
@@ -628,11 +623,10 @@ def behind_report(base_ref, cells, stacks):
     shas to their subjects (`_subject`). `shas` is empty for a conflict and
     when no base commit touched the stack's own files: a module it sources, a `watch` file or
     the removal of a whole stack nested in it changed it. With no behind cell `tip` and `since`
-    are empty; no `cells` reads no tip."""
+    are empty; no `cells` merges nothing."""
     report = {"base": base_ref, "tip": "", "since": "", "commits": {}, "cells": []}
     if not cells:
         return report
-    tip = ag.branch_tip(os.environ.get("GITHUB_REPOSITORY", ""), base_ref, run=_run)
     try:
         changed = base_changed_stacks(tip, {c["stack"] for c in cells}, stacks)
         held, cause = [c for c in cells if c["stack"] in changed], "changed"
@@ -878,7 +872,7 @@ def warn_lost_env_tags(all_stacks, base, unmanaged, tree):
 
     Plan detect only: post-merge-detect's base is the push's `before`, which would warn about the
     same removal again on the merge, and a drift sweep scans the whole tree with no base."""
-    if all_stacks or not base or base == _ZERO_SHA:
+    if all_stacks:
         return None
     head_envs = {s: set() for s in unmanaged}
     for c in tree:
@@ -1351,7 +1345,6 @@ def tree_list(tree, held, sweep):
 
 def main():
     sweep = os.environ.get("SHIPMATE_SWEEP", "") == "true"
-    base = os.environ.get("SHIPMATE_BASE_SHA", "")
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
     tags = os.environ.get("SHIPMATE_TAGS", "")
     base_ref = os.environ.get("SHIPMATE_BASE_REF", "")
@@ -1373,9 +1366,14 @@ def main():
     verify = changed_tools(os.environ.get("SHIPMATE_TOOLS", ""), sweep)
     head_ref = os.environ.get("SHIPMATE_HEAD_REF", "")
     default_branch = os.environ.get("SHIPMATE_DEFAULT_BRANCH", "")
-    record = None if sweep else drift_record(head_ref, base_ref, default_branch)
-    if not sweep and base and base != _ZERO_SHA:
-        base = merge_base(base)
+    base, tip, record = "", "", None
+    if not sweep:
+        # Never the event's `base.sha`, which lags a push to the base: a head that merged newer
+        # base commits and reverted them would equal the old base and plan nothing.
+        tip = ag.branch_tip(os.environ.get("GITHUB_REPOSITORY", ""), base_ref, run=_run)
+        _fetch_tip(tip)
+        record = drift_record(head_ref, base_ref, default_branch, tip)
+        base = merge_base(tip)
     errors = []
     tag_map = all_tags()
     tagged, cells, tree, _, unmanaged = compute_cells(sweep, base, tags, errors, tag_map, record)
@@ -1396,13 +1394,11 @@ def main():
     behind, held = "", set()
     if not sweep:
         # After the inversion check, which reads every changed cell, behind ones included.
-        report = behind_report(base_ref, cells if base and base != _ZERO_SHA else [], tag_map)
+        report = behind_report(base_ref, tip, cells, tag_map)
         behind = behind_output(report)
         held = {(c["stack"], c["environment"]) for c in report["cells"]}
     planned = [c for c in cells if (c["stack"], c["environment"]) not in held]
-    # A drift pull request untags nothing, but a diff from the event's old base could show what
-    # the default branch untagged since.
-    pairs = warn_lost_env_tags(sweep or record is not None, base, unmanaged, tree)
+    pairs = warn_lost_env_tags(sweep, base, unmanaged, tree)
     # Before the write: a refusal after `matrix=` would leave a matrix with no cap.
     cap = ec.max_parallel(table)
     hints = ec.command_hints(table)

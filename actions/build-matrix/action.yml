@@ -3,14 +3,15 @@ description: Compute the plan matrix of the changed stacks x their environments,
 inputs:
   base-sha:
     description: >-
-      The pull request's base commit. Detect diffs from the merge base of it and the
-      checked-out head. A sweep leaves it empty.
+      Not read. Outside a sweep detect diffs from the merge base of the checked-out head and the
+      live tip of `base-ref`, because a pull request's base commit can lag a push to the base.
     required: false
     default: ""
   base-ref:
     description: >-
-      The pull request's base branch name. Outside a sweep, detect reads its tip and marks each
-      changed cell whose stack the merge of that tip into the head changes behind; empty refuses.
+      The pull request's base branch name. Outside a sweep, detect reads its tip once, plans
+      the changes since the head's merge base with it, and marks each changed cell whose stack the
+      merge of that tip into the head changes behind; empty, or a failed read, refuses.
       A sweep leaves it empty.
     required: false
     default: ""
@@ -99,7 +100,7 @@ outputs:
     description: 'JSON {"count": N, "paths": [...]}: how many scanned stacks carry no `env/*` tag and no `shipmate/local` tag, and the first ten of their paths, sorted; {"count": 0, "paths": []} when none, and on a drift pull request, which changes no stack. Shipmate plans, applies and sweeps none of them or of the `shipmate/local` stacks, but the plan''s repo-wide fmt and stale-codegen checks still cover both. Read by the plan summary for its comment line.'
     value: ${{ steps.build.outputs.unmanaged }}
   lost:
-    description: 'JSON {"count": N, "pairs": [...]}: how many `<stack> / <env>` pairs this pull request untagged on stacks that keep another `env/*` tag, and the first ten, sorted; a stack that lost its last tag is in `unmanaged` instead, unless it carries `shipmate/local`. Empty on a drift sweep, on a drift pull request, or with no pull-request base. Read by the plan summary for its comment line.'
+    description: 'JSON {"count": N, "pairs": [...]}: how many `<stack> / <env>` pairs this pull request untagged on stacks that keep another `env/*` tag, and the first ten, sorted; a stack that lost its last tag is in `unmanaged` instead, unless it carries `shipmate/local`. Empty on a drift sweep. Read by the plan summary for its comment line.'
     value: ${{ steps.build.outputs.lost }}
   refusal:
     description: The first error of the `::error::` message that failed `Compute plan matrix` or `Verify changed tools` (a refusal, a failed tool or API call, or a tool release that did not verify), without the prefix, its lines joined into one; empty when neither raised one. Set although the step fails, and read by the trusted summary job for the gate description. Branch-controlled text (it can name a stack path), so a reader passes it through `env:`.
@@ -120,7 +121,7 @@ outputs:
       rest, and `commits` holds exactly the listed ones; `shas` is empty for a conflict and for a
       stack with no base commit under its own files (a module it sources, a `watch` file, removal of
       a whole stack nested in it). With no behind cell, `tip` and `since` are empty and `commits`
-      and `cells` are too; a plan with no changed cell reads no tip. A value over 100 KiB refuses.
+      and `cells` are too. A value over 100 KiB refuses.
       Empty on a sweep.
     value: ${{ steps.build.outputs.behind }}
 runs:
@@ -134,7 +135,6 @@ runs:
         # The environment table is read from the default branch through the contents API, and
         # the base tip from its ref; no permission beyond the job's own contents: read.
         GH_TOKEN: ${{ github.token }}
-        SHIPMATE_BASE_SHA: ${{ inputs.base-sha }}
         SHIPMATE_BASE_REF: ${{ inputs.base-ref }}
         SHIPMATE_HEAD_REPO: ${{ inputs.head-repo }}
         SHIPMATE_HEAD_SHA: ${{ inputs.head-sha }}
