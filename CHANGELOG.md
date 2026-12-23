@@ -10,6 +10,8 @@ section below names the SHA the release tags.
 
 ## [0.68.0] — 2026-12-23
 
+Tags `52b08e7`.
+
 Re-pin with `python <engine>/scripts/repin <consumer> v0.68.0 --write-fence`. The environment table does not change, and open pull requests need no re-plan.
 
 ### Changed — BREAKING
