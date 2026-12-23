@@ -890,9 +890,10 @@ def wait_mergeable(repo, pr_number, head):
     computed `mergeable` or `_MERGEABLE_READS` reads are spent, then refusing as
     `authorize.decide` does on its head repository, draft and mergeable state. Every read
     refuses when the head moved: the new head's autoplan decides its own apply. A drift pull
-    request (`drift-record.is_drift_pull`) refuses on the first read, as does a drift branch whose
-    read names no default branch, since nothing then tells whether it is one. The base tip is
-    the base branch's (`apply-gate.base_tip`); one that cannot be read refuses."""
+    request (`drift-record.is_drift_pull`) refuses on the first read, as does a read that cannot
+    tell: one with no head branch, or, on a drift branch, with no default branch or no integer
+    `changed_files`. The base tip is the base branch's (`apply-gate.base_tip`); one that cannot be
+    read refuses."""
     for i in range(_MERGEABLE_READS):
         if i:
             _sleep(_MERGEABLE_WAIT)
@@ -904,16 +905,20 @@ def wait_mergeable(repo, pr_number, head):
                 f"run applies {head}. The new head's autoplan decides its own apply."
             )
         default = ((pr.get("base") or {}).get("repo") or {}).get("default_branch")
-        if not default and dr.branch_env((pr.get("head") or {}).get("ref") or ""):
+        ref = (pr.get("head") or {}).get("ref")
+        if (
+            not isinstance(ref, str)
+            or dr.branch_env(ref)
+            and not (default and type(pr.get("changed_files")) is int)
+        ):
             raise SystemExit(
-                f"::error::auto apply refused: the read of pull request #{pr_number} names no "
-                "default branch, so shipmate cannot tell whether it is a drift pull request. "
-                f"{_AUTO_REMEDY}"
+                "::error::auto apply refused: shipmate could not tell whether pull request "
+                f"#{pr_number} is a drift pull request. {_AUTO_REMEDY}"
             )
         if dr.is_drift_pull(pr, repo, default):
             raise SystemExit(
                 "::error::auto apply refused: a drift pull request applies only on a comment; "
-                f"comment `shipmate apply {dr.branch_env(pr['head']['ref'])}`."
+                f"comment `shipmate apply {dr.branch_env(ref)}`."
             )
         if pr.get("mergeable") is not None:
             break

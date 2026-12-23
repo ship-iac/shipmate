@@ -412,8 +412,7 @@ def test_the_defer_auto_job_is_wired_exactly():
     fails the run, and `_deferred_run` stops reading it past); drop its comment; drop `detect`
     from `needs` (the auto run can read `detect` pending and the run as not deferred); compare
     `needs.defer.outputs.auto == 'yes'` (an empty or `unread` answer skips the decision); drop
-    the `auto` clause (a published `no` still starts it); drop the `startsWith` clause (a drift pull
-    request marked ready dispatches an auto apply); drop the `auto-change` input. The
+    the `auto` clause (a published `no` still starts it); drop the `auto-change` input. The
     `!cancelled()` lead lets it run past the `detect` that a deferring run skips."""
     assert workflow_jobs(WF)["defer-auto"] == {
         "needs": ["facts", "defer", "detect"],
@@ -422,7 +421,6 @@ def test_the_defer_auto_job_is_wired_exactly():
             "github.event.action == 'ready_for_review' && github.run_attempt == '1' && "
             "needs.facts.result == 'success' && needs.facts.outputs.is-draft == 'false' && "
             "needs.facts.outputs.head-repo == github.repository && "
-            "!startsWith(needs.facts.outputs.head-ref, 'shipmate/drift/') && "
             "needs.defer.result == 'success' && needs.defer.outputs.run != '' && "
             "needs.defer.outputs.auto != 'no' }}"
         ),

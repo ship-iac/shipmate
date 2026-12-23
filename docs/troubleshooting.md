@@ -1117,7 +1117,10 @@ nothing.
   request, eviction refuses (§`shipmate unlock <env> --evict` is refused: `#<h>
   is stacked on this pull request`), and when `#<n>`'s walk ran out of pages it
   refuses too (§`shipmate unlock <env> --evict` is refused: `its chain of base
-  branches needs more than 20 pages of pull requests`); while a run of `#<n>` may
+  branches needs more than 20 pages of pull requests`). When this is a drift pull
+  request (head branch `shipmate/drift/<env>/<run id>-<attempt>`) and `#<n>` is
+  open, eviction refuses with `` #<n> is open and holds <k> of this drift pull
+  request's cell(s) in <env> ``: wait until `#<n>` merges or closes. While a run of `#<n>` may
   still apply, it fails (§`shipmate unlock <env> --evict` failed: `a holder's
   run may still apply`).
 - After the lock step form, comment `shipmate apply` again: the new run leaves
@@ -3185,6 +3188,10 @@ wording, with these remedies:
 - ``this pull request's head is in `<repository>`; shipmate applies and unlocks
   only branches of this repository`` (or `in a deleted repository`): see
   §`shipmate applies and unlocks only branches of this repository`.
+- ``auto apply refused: a drift pull request applies only on a comment; comment
+  `shipmate apply <env>`.``: comment it to apply the plan.
+- `auto apply refused: shipmate could not tell whether pull request #<n> is a
+  drift pull request.`: GitHub's answer left out a field. Comment `shipmate apply`.
 - ``auto apply refused: could not read the base tip of pull request #<n>
   (<why>)``: the base branch's ref could not be read. Comment `shipmate apply`,
   or push.

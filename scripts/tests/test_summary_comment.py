@@ -2773,18 +2773,18 @@ def test_a_256_cell_plan_with_a_20_link_chain_stays_under_the_hard_cap():
 
 
 def test_the_open_lines_name_each_open_holder_once_lowest_first():
-    """#7 holds two changed cells, #5 one, #3 an unchanged one, #9 is not open. Mutations: count
-    the locks in place of the changed cells -- #3 renders, red; drop `sorted` -- #7 first, red;
-    `len(held)` in place of `held.count(h)` -- red."""
+    """#8 holds two changed cells, #1 one, #3 an unchanged one, #9 is not open. Mutations: count
+    the locks in place of the changed cells -- #3 renders, red; drop `sorted` -- #8 first (the
+    set order of 8 and 1), red; `len(held)` in place of `held.count(h)` -- red."""
     cells = [_cell(stack=s) for s in ("a", "b", "c", "e")] + [_cell(stack="d", changed=False)]
-    locks = {"a / dev-eu": 7, "b / dev-eu": 7, "c / dev-eu": 5, "d / dev-eu": 3, "e / dev-eu": 9}
-    assert sc.open_lines(cells, locks, {3, 5, 7}) == [
+    locks = {"a / dev-eu": 8, "b / dev-eu": 8, "c / dev-eu": 1, "d / dev-eu": 3, "e / dev-eu": 9}
+    assert sc.open_lines(cells, locks, {1, 3, 8}) == [
         (
-            "🔒 #5 is open and holds 1 of the changed cell(s). Leave them until #5 merges or "
+            "🔒 #1 is open and holds 1 of the changed cell(s). Leave them until #1 merges or "
             "closes: this plan would undo what it applied."
         ),
         (
-            "🔒 #7 is open and holds 2 of the changed cell(s). Leave them until #7 merges or "
+            "🔒 #8 is open and holds 2 of the changed cell(s). Leave them until #8 merges or "
             "closes: this plan would undo what it applied."
         ),
     ]

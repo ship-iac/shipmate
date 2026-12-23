@@ -3909,12 +3909,13 @@ def test_evict_and_marks_from_another_branch_read_no_holder_state(monkeypatch, t
 
 
 def test_marks_from_a_drift_branch_writes_the_open_holders(monkeypatch, tmp_path, capsys, sleeps):
-    """#12 is open on `main`, #9 stacked, and #5's state cannot be read, once: the summary does not
-    wait for retries. Mutations: leave the open holders out of `blocking` -- red; leave the unread
-    one out -- red; drop its warning -- red; add the open holders to `stacked` -- red; read outside
-    `no_retries` -- unexpected call."""
+    """#12 is open and its pull request read fails, #9 is stacked, and #5's state cannot be read,
+    once: the summary does not wait for retries. Mutations: keep the unknown walk on a drift branch
+    -- #12 in `stacked_unknown`, red; leave the open holders out of `blocking` -- red;
+    leave the unread one out -- red; drop its warning -- red;
+    add the open holders to `stacked` -- red; read outside `no_retries` -- unexpected call."""
     gh = _three_holders()
-    gh.on(pull_read(12), pull("main")).on(pull_read(9), pull(DRIFT)).on(pull_read(5), pull("main"))
+    gh.on(pull_read(12), FAIL).on(pull_read(9), pull(DRIFT)).on(pull_read(5), pull("main"))
     gh.on(state_read(12), OPEN).on(state_read(5), BAD_GATEWAY)
     assert _marks(monkeypatch, tmp_path, gh, [AUTH, DNS, APP], DRIFT) == {
         "locks": json.dumps(

@@ -53,10 +53,11 @@ Subcommands, each reading the environment, printing `::notice::` lines and refus
   `SHIPMATE_CELLS` another pull request (or an unknown holder, `null`) holds; `stacked`,
   `{"<holder>": [chain]}` for those holders stacked on `SHIPMATE_HEAD_REF` (`_chain`);
   `stacked_unknown`, `{"<holder>": "<reason>"}` for those whose walk was cut short, each with a
-  `::warning::`; `open_holders`, the sorted JSON list of the open holders not in `stacked`, empty
-  unless `SHIPMATE_HEAD_REF` is a drift branch (`_read_open`); and `blocking`, the sorted JSON list
-  of the holders an `evict` refuses: `blocking`'s, `open_holders`, and each whose state could not
-  be read, with a `::warning::`. `SHIPMATE_HEAD_REF` or `SHIPMATE_DEFAULT_BRANCH` empty walks none.
+  `::warning::`, empty on a drift branch; `open_holders`, the sorted JSON list of the open holders
+  not in `stacked`, empty unless `SHIPMATE_HEAD_REF` is a drift branch (`_read_open`); and
+  `blocking`, the sorted JSON list of the holders an `evict` refuses: `blocking`'s,
+  `open_holders`, and each whose state could not be read, with a `::warning::`.
+  `SHIPMATE_HEAD_REF` or `SHIPMATE_DEFAULT_BRANCH` empty walks none.
 - `verify`: the pre-apply check, read-only; refuses unless the pull request holds the lock on
   `STACK` in `SHIPMATE_ENV`, is open at `SHIPMATE_HEAD_SHA`, `GITHUB_RUN_ATTEMPT` is `1`, the
   base tip is still `SHIPMATE_BASE_SHA`, and the cell's newest apply check records plan run
@@ -1279,10 +1280,13 @@ def _stacked(repo, holders, head_ref, default_branch, run):
     """`_read_stacked` of `holders` read once each, `({}, {})` when either branch is empty.
     Reviewer-facing, so an unknown holder warns and never blocks. Walked per holder in every plan
     summary, so it reads with `retry=False`: a failure reads as unknown at once rather than
-    holding the summary for the retries."""
+    holding the summary for the retries. On a drift branch no holder is unknown: its state decides
+    (`_read_open`)."""
     if not (head_ref and default_branch):
         return {}, {}
     stacked, unknown = _read_stacked(repo, holders, head_ref, default_branch, run, retry=False)
+    if dr.branch_env(head_ref):
+        return stacked, {}
     for holder, walk in unknown.items():
         print(
             f"::warning::could not tell whether #{holder} is stacked on this pull request "

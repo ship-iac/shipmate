@@ -44,7 +44,7 @@ REMEDY = "Comment `shipmate apply` on the pull request to apply it."
 LISTING = autoplans_read("o/r", HEAD)
 REPO = {"full_name": "o/r"}
 PULL_OK = {
-    "head": {"sha": HEAD, "repo": REPO},
+    "head": {"sha": HEAD, "repo": REPO, "ref": "feat-a"},
     "base": {"sha": BASE, "ref": "main", "repo": REPO},
     "mergeable": True,
     "mergeable_state": "clean",
@@ -592,7 +592,7 @@ def test_a_read_whose_head_moved_refuses(tmp_path, monkeypatch):
 
 def test_a_fork_head_refuses(tmp_path, monkeypatch):
     """Mutation: drop `_head_repo_reason` from the final refusal -- the run applies."""
-    fork = {**PULL_OK, "head": {"sha": HEAD, "repo": {"full_name": "fork/r"}}}
+    fork = {**PULL_OK, "head": {**PULL_OK["head"], "repo": {"full_name": "fork/r"}}}
     assert _refusal(tmp_path, monkeypatch, pulls=[fork]) == (
         "::error::this pull request's head is in `fork/r`; shipmate applies and unlocks only "
         "branches of this repository."
@@ -788,15 +788,31 @@ def test_a_drift_pull_request_refuses_before_any_lock_read_or_output(tmp_path, m
     assert (sleeps, reads, (tmp_path / "out").exists()) == ([], [], False)
 
 
-@pytest.mark.parametrize("repo", [REPO, {**REPO, "default_branch": ""}, None])
-def test_a_drift_branch_with_no_default_branch_in_its_read_refuses(tmp_path, monkeypatch, repo):
-    """Mutation: drop the empty default branch check from `wait_mergeable` -- the run applies,
-    red."""
-    pull = {**DRIFT_PULL, "base": {"sha": BASE, "ref": "main", "repo": repo}}
+_DRIFT_BASE = DRIFT_PULL["base"]
+
+
+@pytest.mark.parametrize(
+    "pull",
+    [
+        pytest.param({**PULL_OK, "head": {"sha": HEAD, "repo": REPO}}, id="no-ref"),
+        pytest.param({**PULL_OK, "head": {**PULL_OK["head"], "ref": None}}, id="null-ref"),
+        pytest.param({**DRIFT_PULL, "base": {**_DRIFT_BASE, "repo": REPO}}, id="no-default"),
+        pytest.param({**DRIFT_PULL, "base": {**_DRIFT_BASE, "repo": None}}, id="no-base-repo"),
+        pytest.param(
+            {k: v for k, v in DRIFT_PULL.items() if k != "changed_files"}, id="no-changed-files"
+        ),
+        pytest.param({**DRIFT_PULL, "changed_files": None}, id="null-changed-files"),
+        pytest.param({**DRIFT_PULL, "changed_files": False}, id="bool-changed-files"),
+    ],
+)
+def test_a_read_that_cannot_tell_a_drift_pull_request_refuses(tmp_path, monkeypatch, pull):
+    """`PULL_OK` holds no `changed_files`, so an ordinary branch applies without it. Mutations:
+    drop the `ref` check -- both ref cases red; drop the `default` check -- both base cases apply,
+    red; drop the `changed_files` check -- its three cases apply, red; `isinstance` for `type` --
+    the bool case applies, red; drop the `branch_env` condition -- ordinary branches refuse, red."""
     assert _refusal(tmp_path, monkeypatch, pulls=[pull]) == (
-        f"::error::auto apply refused: the read of pull request #{PR_NUMBER} names no default "
-        "branch, so shipmate cannot tell whether it is a drift pull request. Comment `shipmate "
-        "apply` on the pull request to apply it."
+        f"::error::auto apply refused: shipmate could not tell whether pull request #{PR_NUMBER} "
+        "is a drift pull request. Comment `shipmate apply` on the pull request to apply it."
     )
 
 
