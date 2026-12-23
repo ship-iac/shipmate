@@ -354,9 +354,10 @@ def test_a_failed_delete_of_a_branch_that_is_gone_or_moved_succeeds(github, monk
 def test_a_failed_delete_of_a_branch_still_at_its_head_is_sent_again(
     github, monkeypatch, sleeps, answer, waits
 ):
-    """Mutations: return after one failure; drop `rate_limit_wait` -- each red."""
+    """A rate-limited call is not read back. Mutations: return after one failure; drop
+    `rate_limit_wait`; read back after a rate limit -- each red."""
     github.pulls, github.answer = [_pull(state="closed")], [answer, _APPLIED]
-    github.refs = [_listed(_HEAD)]
+    github.refs = [] if answer is _LIMITED else [_listed(_HEAD)]
     _main(monkeypatch, "delete-branch")
     assert (github.sent, sleeps) == ([_DELETE, _DELETE], waits)
 
@@ -380,7 +381,7 @@ def test_a_delete_refused_every_time_is_an_error(github, monkeypatch, sleeps):
     github.refs = [_listed(_HEAD)]
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, "delete-branch")
-    assert exc.value.code.startswith("::error::updateRefs answered ")
+    assert str(exc.value.code).startswith("::error::updateRefs answered ")
     assert (github.sent, sleeps) == ([_DELETE] * 6, [2, 5, 10, 20, 30])
 
 

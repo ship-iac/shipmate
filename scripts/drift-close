@@ -40,6 +40,7 @@ from _shipmate import (
     create_retried,
     env_pr_number,
     gh_json,
+    is_rate_limited,
     note_retry,
     one_line,
     rate_limit_wait,
@@ -141,13 +142,14 @@ def _kept(pull, repo, head, slug):
 
 def _delete(repo, ref, head):
     """Delete `ref` at `head` once. The failure while `ref` still sits there, else None: GitHub
-    deleted it, or a push moved it and it stays."""
+    deleted it, or a push moved it and it stays. A rate-limited call changed nothing, and a read
+    right after it would be refused too."""
     try:
         cl._batch(
             repo, [{"name": ref, "beforeOid": head, "afterOid": cl.ZERO, "force": False}], _run
         )
     except SystemExit as exc:
-        if cl._ref_sha(repo, ref, _run) == head:
+        if is_rate_limited(exc) or cl._ref_sha(repo, ref, _run) == head:
             return exc
     return None
 

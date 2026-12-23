@@ -2,7 +2,7 @@ name: shipmate drift-branch-delete
 description: >-
   Delete the branch of a closed drift pull request the App opened through scripts/drift-close, only
   while its tip is the head it closed at, it changes no file and no open pull request is based on
-  it. Any other branch is kept with a notice. Mints its own App token with contents:write and pull-requests:read.
+  it. Any other branch is kept. Mints its own App token with contents:write and pull-requests:read.
 inputs:
   pr-number:
     description: The closed pull request.

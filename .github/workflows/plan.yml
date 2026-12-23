@@ -381,7 +381,7 @@ jobs:
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
       # The gate is written, so nothing depends on this step: the next plan of a pull request it
       # leaves open closes it. 3 minutes: about 12 API calls of a second each and two secondary
-      # rate limit waits of a minute each; more would near the job's 15-minute `ubuntu-slim` cap.
+      # rate limit waits of a minute each; a hung call is cut off.
       - name: Close a drift pull request whose gate is green
         if: ${{ success() && github.run_attempt == '1' && startsWith(needs.facts.outputs.head-ref, 'shipmate/drift/') }}
         uses: $/actions/drift-close
