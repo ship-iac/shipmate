@@ -92,6 +92,8 @@ def test_a_malformed_record_reads_as_none(case):
 
 
 def test_the_malformed_cases_start_from_a_record():
+    """Otherwise every case above could read as None for another reason. Mutation: break one field
+    of `_line` -- red."""
     assert dr.read(json.dumps(_line())) == _line()
 
 

@@ -83,7 +83,8 @@ reported: comment `shipmate unlock <env> --evict` on the drift pull request, the
 `shipmate apply <env>`.
 
 **A list holds at most 256 cells.** Cells already listed come first, and the body's
-last line says how many stacks wait for a later sweep.
+last line says how many more were waiting when the body was last written: a change in
+that number alone does not rewrite it.
 
 **A listed cell that is no longer managed leaves the list** on any sweep of the
 default branch's current head, whatever its query. Its stack or environment left the
