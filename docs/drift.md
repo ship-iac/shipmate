@@ -71,8 +71,8 @@ For each environment it planned, and each one with an open drift pull request, t
   that finds the drift opens a new drift pull request beside it.
 - One environment's failure does not stop the others. The job then fails, naming each
   environment that failed, and the next sweep tries again.
-- The `report` job stops after 60 minutes, before it dispatches any plan. The next sweep
-  starts over with what is left.
+- The `report` job stops after 60 minutes. The next sweep picks up what it did not
+  reach, the plans it had not dispatched included.
 - A run stopped between its writes can leave a `shipmate/drift/` branch with no pull
   request. Delete it.
 
