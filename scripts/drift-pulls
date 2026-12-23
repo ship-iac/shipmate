@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Decide what a drift sweep does with the drift pull request of one environment.
+
+`target` is the list the pull request should hold and `decide` the action that gets it there. A
+sweep never closes a pull request and never takes a cell off a list because it planned clean: only
+a green gate closes one, so an old or slow sweep can cost an extra plan but cannot hide drift.
+"""
+
+#: The most cells one list holds: a plan matrix runs at most that many.
+MAX_CELLS = 256
+#: Days after which a pending plan is made again: its artifact expires after 7.
+MAX_PLAN_AGE = 5
+COUNTS = ("add", "change", "destroy")
+
+
+def _by_stack(rows):
+    return {r["stack"]: tuple(r[k] for k in COUNTS) for r in rows}
+
+
+def drifted(cells, foreign):
+    """The rows of `cells` that planned and drifted, less the stacks in `foreign`."""
+    return [c for c in cells if c["plan_ok"] and c["drifted"] and c["stack"] not in foreign]
+
+
+def target(record, cells, tree, foreign):
+    """The cells the environment's drift pull request should list, `{stack, add, change, destroy}`
+    sorted by stack: those of `record` plus this sweep's drifted ones, with this sweep's counts
+    where it has them.
+
+    `record` is the open pull request's list, or None when none is open; `cells` this sweep's
+    `cell.json` rows of the environment; `tree` the stacks it manages, or None when unknown;
+    `foreign` the stacks another open pull request has locked. A listed cell leaves only when a
+    known `tree` lacks it. Past `MAX_CELLS` the listed cells go first."""
+    found = _by_stack(drifted(cells, foreign))
+    listed = {s: c for s, c in _by_stack(record or []).items() if tree is None or s in tree}
+    kept = [*sorted(listed), *sorted(found.keys() - listed.keys())][:MAX_CELLS]
+    counts = {**listed, **found}
+    return [{"stack": s, **dict(zip(COUNTS, counts[s], strict=True))} for s in sorted(kept)]
+
+
+def compared(record, goal, cells, foreign):
+    """`(observed, failed)` for `decide`: this sweep's planned rows of the stacks in `goal`, and
+    the stacks of `record` whose plan failed in it, both less `foreign`."""
+    listed, mine = _by_stack(goal), [c for c in cells if c["stack"] not in foreign]
+    observed = [c for c in mine if c["plan_ok"] and c["stack"] in listed]
+    return observed, {c["stack"] for c in mine if not c["plan_ok"]} & _by_stack(record).keys()
+
+
+def _outdated(observed, head):
+    """Whether the pending plan of `head` no longer matches what the sweep saw, or is too old."""
+    unfinished, age = head["unfinished"], head["plan_age_days"]
+    return (
+        # Every check is done under a pending gate: its last refresh failed.
+        not unfinished
+        or any(c["drifted"] != (c["stack"] in unfinished) for c in observed)
+        or age is None
+        or age > MAX_PLAN_AGE
+    )
+
+
+def decide(record, goal, observed, failed, head):
+    """`"open"`, `"rebuild"`, `"replan"` or `"none"` for one environment; the first match wins.
+
+    `record` and `goal` are `target`'s argument and result, `observed` and `failed` are
+    `compared`'s. `head`, read only when `record` is not None, describes the pull request's head:
+    `unfinished`, the stacks of its apply checks that are not done; `behind`, the stacks its plan
+    found behind the default branch; `gate`, `"missing"`, `"pending"`, `"hold"` (a publish hold),
+    `"failure"` or `"success"`; `on_tip`, whether it sits on the default branch's live head;
+    `live_plan`, whether a plan of it is running; and `plan_age_days`, None when unknown."""
+    if record is None:
+        return "open" if goal else "none"
+    if _by_stack(goal) != _by_stack(record) or _by_stack(record).keys() & head["behind"]:
+        return "rebuild"
+    if head["live_plan"]:
+        return "none"
+    if head["gate"] != "failure":
+        return "replan" if head["gate"] != "pending" or _outdated(observed, head) else "none"
+    # A plan of the old head can refuse the same way every time, such as over an oversized behind
+    # report. On the tip, a cell this sweep could not plan would fail its plan there too.
+    if not head["on_tip"]:
+        return "rebuild"
+    return "replan" if not failed and (observed or not record) else "none"
