@@ -2677,8 +2677,9 @@ The GitHub App carries this permission set: `actions: write`,
 `statuses: write`, `issues: write`, `environments: read` — the last for
 `shipmate doctor`'s plan-environment secret listing (names only; no GitHub REST
 path returns a secret's value, and this permission cannot write one).
-`contents: write` is for the cell lock refs alone (§Cell locks): only the mints
-that write a lock request it, and comment-ops' doctor probe, which requests the
+`contents: write` is for the cell lock refs (§Cell locks) and for deleting a closed
+drift pull request's branch, `shipmate/drift/<env>/<run>-<attempt>`: only the mints
+that write a lock or delete that branch request it, and comment-ops' doctor probe, which requests the
 whole set to detect an installation missing a permission and reads nothing
 with that token. Every other mint names the permissions it needs, `contents:
 write` never among them.

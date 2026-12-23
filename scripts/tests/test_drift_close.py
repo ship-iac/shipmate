@@ -34,6 +34,19 @@ _COMMENT = [
 ]
 
 
+_APPLIED = '{"data":{"updateRefs":{"clientMutationId":null}}}'
+_DELETE = {
+    "repo": "R_1",
+    "updates": [
+        {"name": f"refs/heads/{_REF}", "beforeOid": _HEAD, "afterOid": "0" * 40, "force": False}
+    ],
+}
+
+
+#: The App's bot user, and the repository's `--jq .node_id`.
+_STATIC = {"users/shipmate-test%5Bbot%5D": '{"id": 306306466}', f"repos/{_REPO}": "R_1\n"}
+
+
 def _pull(**changes):
     return {
         "state": "open",
@@ -74,12 +87,14 @@ class _GitHub:
     """A `run` answering each `gh` call from its fields and recording every call but the reads.
     `pulls` are the pull request's successive reads, the last one repeated. `runs` is the
     `in_progress` listing, whose `total_count` is `total`, by default its length. A call holding a
-    string of `fail` exits non-transiently."""
+    string of `fail` exits non-transiently. `refs` is the drift branch's listing, `answer` what
+    `updateRefs` prints, `sent` each body it was sent."""
 
     def __init__(self):
         self.pulls, self.gates = [_pull()], [_gate()]
         self.runs, self.total = [_apply_run(_OWN)], None
         self.fail, self.writes = (), []
+        self.refs, self.answer, self.sent = [], _APPLIED, []
 
     def __call__(self, args, stdin="", **_):
         assert args[:2] == ["gh", "api"], args
@@ -88,14 +103,19 @@ class _GitHub:
         if args == ["gh", "api", _PULL]:
             pull = self.pulls.pop(0) if len(self.pulls) > 1 else self.pulls[0]
             return json.dumps(pull)
-        if args == ["gh", "api", "users/shipmate-test%5Bbot%5D"]:
-            return json.dumps({"id": 306306466})
+        if args[2] in _STATIC:
+            return _STATIC[args[2]]
         if args[2:4] == ["--paginate", f"repos/{_REPO}/commits/{_HEAD}/statuses?per_page=100"]:
             return "".join(json.dumps(g) + "\n" for g in self.gates)
         if listed := re.search(r"/shipmate\.yml/runs\?.*status=(\w+)", args[2]):
             rows = self.runs if listed[1] == "in_progress" else []
             total = len(rows) if self.total is None or not rows else self.total
             return json.dumps({"total_count": total, "workflow_runs": rows})
+        if args[2] == f"repos/{_REPO}/git/matching-refs/heads/{_REF}":
+            return json.dumps(self.refs)
+        if args == ["gh", "api", "graphql", "-H", "Content-Type: application/json", "--input", "-"]:
+            self.sent.append(json.loads(stdin)["variables"])
+            return self.answer
         self.writes.append(args)
         return "{}"
 
@@ -243,6 +263,84 @@ def test_an_unreadable_answer_is_an_error(github, monkeypatch):
     )
 
 
+def test_an_unknown_argument_refuses(github, monkeypatch):
+    """Mutation: run `close` on any argument -- red."""
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, "delete")
+    assert (exc.value.code, github.writes) == ("::error::usage: drift-close [delete-branch]", [])
+
+
+def test_a_closed_drift_pull_requests_branch_is_deleted_at_the_events_head(
+    github, monkeypatch, capsys
+):
+    """A person may have opened it: the branch holds no code. Mutations: require `is_ours` -- red;
+    send a zero `beforeOid` -- red."""
+    github.pulls = [_pull(state="closed", user={"login": "octocat"})]
+    _main(monkeypatch, "delete-branch")
+    assert (github.sent, github.writes) == ([_DELETE], [])
+    assert capsys.readouterr() == ("", "")
+
+
+@pytest.mark.parametrize(
+    ("pull", "reason"),
+    [
+        (_pull(), "the pull request is not closed"),
+        (_pull(state="closed", changed_files=1), "it is not a drift pull request"),
+        (_pull(state="closed", head=_head(ref="feat/x")), "it is not a drift pull request"),
+        (_pull(state="closed", head=_head(sha=_MOVED)), "its head moved"),
+    ],
+    ids=["reopened", "a changed file", "another branch", "a moved head"],
+)
+def test_any_other_pull_request_keeps_its_branch(github, monkeypatch, capsys, pull, reason):
+    """Mutations: drop the state check; drop `is_drift_pull`; drop the head check -- each red."""
+    github.pulls = [pull]
+    _main(monkeypatch, "delete-branch")
+    assert github.sent == []
+    assert capsys.readouterr().out == (
+        f"::notice::the branch of pull request #7 is kept: {reason}\n"
+    )
+
+
+def _listed(sha, ref=_REF):
+    return {"ref": f"refs/heads/{ref}", "object": {"type": "commit", "sha": sha}}
+
+
+_REFUSED = '{"data":{"updateRefs":null},"errors":[{"message":"Something went wrong"}]}'
+_NOT_APPLIED = (
+    '::error::updateRefs answered \'{"data":{"updateRefs":null},"errors":[{"message":'
+    '"Something went wrong"}]}\', not its success body'
+)
+
+
+@pytest.mark.parametrize(
+    ("refs", "said"),
+    [
+        ([], ""),
+        # The listing is a prefix match, so another branch can stand in it.
+        ([_listed(_HEAD, f"{_REF}0")], ""),
+        ([_listed(_MOVED)], "::notice::the branch of pull request #7 is kept: it moved\n"),
+    ],
+    ids=["absent", "absent beside a longer name", "moved"],
+)
+def test_a_failed_delete_of_a_branch_that_is_gone_or_moved_succeeds(
+    github, monkeypatch, capsys, refs, said
+):
+    """GitHub may have deleted the branch at the merge. Mutation: raise whatever the ref holds --
+    red."""
+    github.pulls, github.answer, github.refs = [_pull(state="closed")], _REFUSED, refs
+    _main(monkeypatch, "delete-branch")
+    assert (github.sent, capsys.readouterr().out) == ([_DELETE], said)
+
+
+def test_a_failed_delete_of_a_branch_still_at_its_head_is_an_error(github, monkeypatch):
+    """Mutation: drop the `raise` -- red."""
+    github.pulls, github.answer = [_pull(state="closed")], _REFUSED
+    github.refs = [_listed(_HEAD)]
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, "delete-branch")
+    assert (exc.value.code, github.sent) == (_NOT_APPLIED, [_DELETE])
+
+
 def _action_steps(run_name, run, env, **permissions):
     """A mint-and-run composite's whole step list."""
     return [
@@ -292,6 +390,17 @@ def test_the_close_action_runs_the_script_with_its_inputs():
         },
     )
     assert set(action_yaml("drift-close")["inputs"]) == _INPUTS
+
+
+def test_the_branch_delete_action_runs_the_subcommand_with_its_inputs():
+    """Mutations: drop `delete-branch`; drop `permission-contents` -- each red."""
+    assert action_steps("drift-branch-delete") == _action_steps(
+        "Delete the drift branch",
+        'exec python3 "$GITHUB_ACTION_PATH/../../scripts/drift-close" delete-branch',
+        {},
+        **{"permission-contents": "write", "permission-pull-requests": "read"},
+    )
+    assert set(action_yaml("drift-branch-delete")["inputs"]) == _INPUTS
 
 
 #: `(head branch, pull request number, head SHA)` as each workflow's `summary` reads them.

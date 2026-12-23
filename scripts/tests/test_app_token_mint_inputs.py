@@ -137,12 +137,13 @@ def test_every_mint_names_a_permission():
 _CONTENTS_WRITERS = {
     ("actions/lock-acquire/action.yml", "token"),
     ("actions/lock-release/action.yml", "token"),
+    ("actions/drift-branch-delete/action.yml", "token"),
     ("actions/comment-ops/action.yml", "evicttoken"),
     ("actions/comment-ops/action.yml", "fullmint"),
 }
 
 
-def test_only_the_lock_writers_mint_contents_write():
+def test_only_the_ref_writers_mint_contents_write():
     """Mutation: add `permission-contents: write` to `actions/gate-refresh`."""
     writers = {
         (label, step.get("id"))
@@ -218,6 +219,9 @@ _MINT_INPUTS = {
     ),
     ("actions/comment-ops/action.yml", "apptoken"): _composite(checks="read"),
     ("actions/dispatch/action.yml", "token"): _composite(actions="write"),
+    ("actions/drift-branch-delete/action.yml", "token"): _composite(
+        contents="write", pull_requests="read"
+    ),
     ("actions/drift-close/action.yml", "token"): _composite(
         pull_requests="write", statuses="read", actions="read"
     ),

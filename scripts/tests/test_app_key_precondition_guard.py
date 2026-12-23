@@ -103,6 +103,7 @@ _SITES = {
     ACTIONS / "apply-snapshot" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     ACTIONS / "gate-refresh" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     ACTIONS / "dispatch" / "action.yml": (("runs", "steps"), _ACTION_WITH),
+    ACTIONS / "drift-branch-delete" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     ACTIONS / "drift-close" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     ACTIONS / "drift-issues" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     ACTIONS / "lock-acquire" / "action.yml": (("runs", "steps"), _ACTION_WITH),

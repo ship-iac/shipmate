@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Close a drift pull request once its environment matches git again.
+"""Close a drift pull request once its environment matches git again, and delete its branch.
 
-Env: `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`, `SHIPMATE_PR_NUMBER`, `SHIPMATE_HEAD_SHA`
-(the head this run wrote the gate for) and `SHIPMATE_APP_SLUG`; an empty slug refuses. Takes no
-argument.
+    drift-close                close the pull request this run greened the gate of
+    drift-close delete-branch  delete the branch of a closed one
 
-Closes only while all of these hold, each read now; otherwise it prints one `::notice::` and
+Env of both: `GH_TOKEN`, `GITHUB_REPOSITORY`, `SHIPMATE_PR_NUMBER` and `SHIPMATE_HEAD_SHA`, the
+head this run wrote the gate for, or the head the close event names. A close also reads
+`GITHUB_RUN_ID` and `SHIPMATE_APP_SLUG`; an empty slug refuses. A failed read or write exits 1
+with one `::error::` line.
+
+It closes only while all of these hold, each read now; otherwise it prints one `::notice::` and
 exits 0:
 
 1. the pull request is open at that head, is a drift pull request (`drift-record.is_drift_pull`)
@@ -15,12 +19,17 @@ exits 0:
 3. no other apply run the App dispatched for it is live, and the runs could all be listed.
 
 GitHub has no conditional close, so the pull request is read once more after it: a head that
-moved or a changed file reopens it with a warning and posts no comment. A failed read or write
-exits 1 with one `::error::` line. A pull request left open by any of this is closed by a later
-plan of it.
+moved or a changed file reopens it with a warning and posts no comment. A pull request left open
+by any of this is closed by a later plan of it.
+
+`delete-branch` deletes only while the pull request is closed at that head and is a drift pull
+request, whoever opened or closed it: such a branch holds no code. Otherwise it prints one
+`::notice::` and exits 0. The delete is conditional on that head, so a branch pushed to since
+stays.
 """
 
 import os
+import sys
 
 from _shipmate import (
     _load,
@@ -36,6 +45,7 @@ from _shipmate import (
     write_retried,
 )
 
+cl = _load("cell-lock")
 dr = _load("drift-record")
 gs = _load("gate-status")
 
@@ -101,11 +111,46 @@ def close(repo, number, head):
     create_retried(lambda: _run(args))
 
 
+def _kept(pull, repo, head):
+    """Why the branch of `pull` is not to be deleted, or None."""
+    if pull.get("state") != "closed":
+        return "the pull request is not closed"
+    if not _is_drift_pull(pull, repo):
+        return "it is not a drift pull request"
+    if pull["head"]["sha"] != head:
+        return "its head moved"
+    return None
+
+
+def delete_branch(repo, number, head):
+    pull = _pull(repo, number)
+    if reason := _kept(pull, repo, head):
+        print(f"::notice::the branch of pull request #{number} is kept: {reason}")
+        return
+    ref = f"refs/heads/{pull['head']['ref']}"
+    update = {"name": ref, "beforeOid": head, "afterOid": cl.ZERO, "force": False}
+    try:
+        cl._batch(repo, [update], _run)
+    except SystemExit:
+        # `updateRefs` gives no reason, so the ref says whether the delete is still owed.
+        sha = cl._ref_sha(repo, ref, _run)
+        if sha == head:
+            raise
+        if sha is not None:
+            print(f"::notice::the branch of pull request #{number} is kept: it moved")
+
+
+COMMANDS = {(): close, ("delete-branch",): delete_branch}
+
+
 def main():
+    command = COMMANDS.get(tuple(sys.argv[1:]))
+    if command is None:
+        raise SystemExit("::error::usage: drift-close [delete-branch]")
     number, head = env_pr_number(), os.environ.get("SHIPMATE_HEAD_SHA", "")
     validate_head_sha(head)
     try:
-        close(os.environ["GITHUB_REPOSITORY"], number, head)
+        command(os.environ["GITHUB_REPOSITORY"], number, head)
     except (LookupError, TypeError, ValueError, AttributeError) as exc:
         raise SystemExit(
             f"::error::GitHub's answer on pull request #{number} is unreadable: "
@@ -114,4 +159,4 @@ def main():
 
 
 if __name__ == "__main__":
-    run_annotated(main, usage="drift-close")
+    run_annotated(main)

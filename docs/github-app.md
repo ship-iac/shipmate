@@ -288,8 +288,9 @@ repository either (§2).
   (doctor's plan-environment secret listing — names only; no GitHub API returns
   a secret's value, and this permission cannot write one).
 - `contents: write` writes the cell lock refs, `refs/shipmate/locks/…`
-  ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks). Only the mints that write a
-  lock request it, plus `shipmate doctor`'s probe of the whole permission set,
+  ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), and deletes a closed drift
+  pull request's branch under `shipmate/drift/`. Only the mints that do either
+  request it, plus `shipmate doctor`'s probe of the whole permission set,
   whose token nothing reads. A token holding it cannot add a file under
   `.github/workflows` (the contents API and a git-data tree both answer 403) and
   cannot move the default branch under its ruleset (422); probed 2026-10-24.
