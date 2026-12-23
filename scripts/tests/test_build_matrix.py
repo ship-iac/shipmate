@@ -5288,8 +5288,17 @@ def _on_drift_branch():
     return base
 
 
-def _read_record(base, head_ref=_DRIFT_REF, base_ref="main", default="main"):
-    return bm.drift_record(head_ref, base_ref, default, base)
+@pytest.fixture
+def drift_repo(git_repo, monkeypatch):
+    """`git_repo` whose base tip read answers its own `main`."""
+    monkeypatch.setattr(
+        bm.ag, "branch_tip", lambda repo, branch, *, run: _git("rev-parse", branch).strip()
+    )
+    return git_repo
+
+
+def _read_record(head_ref=_DRIFT_REF, base_ref="main", default="main"):
+    return bm.drift_record(head_ref, base_ref, default)
 
 
 def _listed(record):
@@ -5318,47 +5327,48 @@ def _no_git(monkeypatch):
     monkeypatch.setattr(bm.subprocess, "run", no_git)
 
 
-def test_drift_record_reads_no_git_for_another_branch_or_base(monkeypatch):
-    """An ordinary pull request costs no git call, and neither does a drift branch into another
-    base, whose configuration nobody merged to the default branch.
+def test_drift_record_reads_no_tip_and_no_git_for_another_branch_or_base(monkeypatch):
+    """An ordinary pull request costs no API or git call, and neither does a drift branch into
+    another base, whose configuration nobody merged to the default branch.
 
-    Mutations: drop the `branch_env` return; drop the base comparison -- `git` runs, red."""
+    Mutations: drop the `branch_env` return; drop the base comparison;
+    read the tip first -- a call runs, red."""
     _no_git(monkeypatch)
-    assert _read_record("b" * 40, head_ref="feature") is None
-    assert _read_record("b" * 40, head_ref="feature", default="") is None
-    assert _read_record("b" * 40, base_ref="release") is None
+    assert _read_record(head_ref="feature") is None
+    assert _read_record(head_ref="feature", default="") is None
+    assert _read_record(base_ref="release") is None
 
 
 def test_a_drift_branch_with_no_default_branch_refuses():
     """Mutation: drop the check -- the drift branch reads as an ordinary pull request, red."""
     with pytest.raises(SystemExit) as exc:
-        _read_record("b" * 40, default="")
+        _read_record(default="")
     assert str(exc.value) == (
         "::error::the event names no default branch, so shipmate cannot tell whether this drift "
         "pull request re-applies it. Re-run the workflow."
     )
 
 
-def test_drift_record_takes_the_newest_record_of_the_branchs_environment(git_repo):
+def test_drift_record_takes_the_newest_record_of_the_branchs_environment(drift_repo):
     """Three records: `old` for dev, `new` for dev, and one for prod on top, then a commit with
     no record. Mutations: drop the environment comparison -- prod's, red; read `HEAD`'s message
     alone -- refused, red; `git log --reverse` -- `old`, red."""
-    base = _on_drift_branch()
+    _on_drift_branch()
     for message in (_record("old"), _record("new"), _record("p", env="prod"), "note"):
         _commit_empty(message)
-    assert _listed(_read_record(base)) == ("dev", ["new"])
+    assert _listed(_read_record()) == ("dev", ["new"])
 
 
-def test_drift_record_survives_an_update_branch_merge(git_repo):
+def test_drift_record_survives_an_update_branch_merge(drift_repo):
     """GitHub's "Update branch" merges the moved base on top of the record commit: the tree is
     the new merge base's. Mutation: read `HEAD`'s message alone -- refused, red."""
     _on_drift_branch()
     _commit_empty(_record("stacks/a"))
     _git("checkout", "-q", "main")
-    base = _commit({"stacks/b/main.tf": "b2\n"}, "moved")
+    _commit({"stacks/b/main.tf": "b2\n"}, "moved")
     _git("checkout", "-q", _DRIFT_REF)
     _git("merge", "-q", "--no-ff", "-m", "Merge branch 'main'", "main")
-    assert _listed(_read_record(base)) == ("dev", ["stacks/a"])
+    assert _listed(_read_record()) == ("dev", ["stacks/a"])
 
 
 @pytest.mark.parametrize(
@@ -5366,22 +5376,22 @@ def test_drift_record_survives_an_update_branch_merge(git_repo):
     ["no record", _record("stacks/a", env="prod")],
     ids=["none", "another-environment"],
 )
-def test_a_drift_branch_with_no_record_for_its_environment_refuses(git_repo, message):
+def test_a_drift_branch_with_no_record_for_its_environment_refuses(drift_repo, message):
     """Mutations: return None in place of the refusal -- red; drop the environment comparison --
     `another-environment` is accepted, red."""
-    base = _on_drift_branch()
+    _on_drift_branch()
     _commit_empty(message)
     with pytest.raises(SystemExit) as exc:
-        _read_record(base)
+        _read_record()
     assert str(exc.value) == _no_record_refusal()
 
 
-def test_a_drift_branch_with_a_changed_file_has_no_record(git_repo):
+def test_a_drift_branch_with_a_changed_file_has_no_record(drift_repo):
     """Mutation: drop the tree comparison -- the record is taken, red."""
-    base = _on_drift_branch()
+    _on_drift_branch()
     _commit_empty(_record("stacks/a"))
     _commit({"stacks/b/main.tf": "pushed\n"}, "code")
-    assert _read_record(base) is None
+    assert _read_record() is None
 
 
 def _criss_cross(monkeypatch, tree_of):
@@ -5407,20 +5417,20 @@ def _criss_cross(monkeypatch, tree_of):
 
 @pytest.mark.parametrize("tree_of", ["x", "y"])
 @pytest.mark.parametrize("stacks", [("stacks/a",), ()], ids=["listed", "empty"])
-def test_a_drift_branch_with_two_merge_bases_refuses(git_repo, monkeypatch, tree_of, stacks):
+def test_a_drift_branch_with_two_merge_bases_refuses(drift_repo, monkeypatch, tree_of, stacks):
     """The head reverts what the other merge base changed, so its equal tree is no state to
     re-apply, and an empty record there would green the gate over that revert.
 
     Mutation: read one merge base only (drop `--all`) -- `x` takes the record and `y` reads as an
     ordinary pull request, all four red."""
-    tip = _criss_cross(monkeypatch, tree_of)
+    _criss_cross(monkeypatch, tree_of)
     _commit_empty(_record(*stacks))
     with pytest.raises(SystemExit) as exc:
-        _read_record(tip)
+        _read_record()
     assert str(exc.value) == _NO_BASE_REFUSAL
 
 
-def test_a_merge_base_off_the_first_parent_line_refuses(git_repo):
+def test_a_merge_base_off_the_first_parent_line_refuses(drift_repo):
     """`main` reaches the merge base only as the second parent of a merge: the commit of a merged
     branch, never the default branch's own state. Mutation: drop the first-parent check -- the
     record is taken, red."""
@@ -5435,15 +5445,30 @@ def test_a_merge_base_off_the_first_parent_line_refuses(git_repo):
     _commit_empty(_record("stacks/a"))
     assert _git("merge-base", "--all", tip, "HEAD").split() == [side]
     with pytest.raises(SystemExit) as exc:
-        _read_record(tip)
+        _read_record()
     assert str(exc.value) == _NO_BASE_REFUSAL
 
 
-@pytest.mark.parametrize("call", ["merge-base", "rev-parse", "rev-list", "log"])
-def test_a_failed_git_call_refuses_a_drift_branch(git_repo, monkeypatch, call):
+_FAILED_GIT = {
+    "merge-base": (
+        "::error::could not resolve the merge base of the pull request's base {tip} and its head: "
+        "fatal: broken. Re-run the workflow; if it fails again, the base commit is not reachable "
+        "from this checkout."
+    ),
+    "rev-parse": (
+        "::error::command failed (128): git rev-parse HEAD^{{tree}} {tip}^{{tree}}\nfatal: broken"
+    ),
+    "rev-list": ("::error::command failed (128): git rev-list --first-parent {tip}\nfatal: broken"),
+    "log": "::error::command failed (128): git log --format=%B%x00 {tip}..HEAD\nfatal: broken",
+}
+
+
+@pytest.mark.parametrize("call", list(_FAILED_GIT))
+def test_a_failed_git_call_refuses_a_drift_branch(drift_repo, monkeypatch, call):
     """Mutation: return None when a git call in `drift_record` fails -- the pull request reads as
     an ordinary one, red."""
-    base = _on_drift_branch()
+    tip = _on_drift_branch()
+    monkeypatch.setattr(bm.ag, "branch_tip", lambda repo, branch, *, run: tip)
     _commit_empty(_record("stacks/a"))
     real = subprocess.run
 
@@ -5457,10 +5482,26 @@ def test_a_failed_git_call_refuses_a_drift_branch(git_repo, monkeypatch, call):
 
     monkeypatch.setattr(bm.subprocess, "run", failing)
     with pytest.raises(SystemExit) as exc:
-        _read_record(base)
-    text = str(exc.value)
-    assert text.startswith("::error::")
-    assert "fatal: broken" in text
+        _read_record()
+    assert str(exc.value) == _FAILED_GIT[call].format(tip=tip)
+
+
+def test_a_tip_the_clone_lacks_is_fetched_for_a_drift_branch(git_repo, monkeypatch, tmp_path):
+    """The base gained the tip after the checkout. Mutation: drop the `_fetch_tip` call --
+    `merge_base` refuses, red."""
+    _on_drift_branch()
+    _commit_empty(_record("stacks/a"))
+    _git("checkout", "-q", "main")
+    tip = _commit({"stacks/b/main.tf": "b2\n"}, "moved")
+    _git("config", "uploadpack.allowAnySHA1InWant", "true")
+    clone = tmp_path / "clone"
+    _git(
+        "clone", "-q", "--no-local", "--single-branch", "-b", _DRIFT_REF, str(git_repo), str(clone)
+    )
+    monkeypatch.chdir(clone)
+    assert subprocess.run(["git", "cat-file", "-e", tip], capture_output=True).returncode
+    monkeypatch.setattr(bm.ag, "branch_tip", lambda repo, branch, *, run: tip)
+    assert _listed(_read_record()) == ("dev", ["stacks/a"])
 
 
 #: `dev` applies on its own and `prod` is targeted, so a drift pull request's `auto_envs` and
@@ -5477,9 +5518,11 @@ _BOTH = ["env/dev", "env/prod"]
 
 def _drift_main(monkeypatch, repo, base, stacks, env=None, **kwargs):
     """`_run_main` over the checked-out drift branch with git real: `head_sha` stays unset, which
-    would replace every `_run` answer, and the head is stated through the environment. Returns the
-    parsed outputs and the `terramate list` argvs."""
+    would replace every `_run` answer, and the head is stated through the environment. `base` is
+    the event's; the base tip is `main`'s own. Returns the parsed outputs and the `terramate list`
+    argvs."""
     listed = []
+    kwargs.setdefault("tip", _git("rev-parse", "main").strip())
     outputs, _ = _run_main(
         monkeypatch,
         repo,
@@ -5548,6 +5591,68 @@ def test_a_drift_branch_into_another_base_plans_the_changed_stacks(git_repo, mon
     )
     assert listed == [["terramate", "list", "--changed", "-B", base]]
     assert _planned(outputs) == [("stacks/a", "dev"), ("stacks/a", "prod")]
+
+
+def _updated_from_main():
+    """The drift branch with its record, `main` moved on by a commit that edits `stacks/b` and
+    takes `stacks/a`'s `prod` tag, and `main` merged into the branch. Returns `main`'s old tip,
+    which the event still names as the base."""
+    _commit({"stacks/a/stack.tm.hcl": _stack('["env/dev", "env/prod"]')}, "tagged")
+    old = _on_drift_branch()
+    _commit_empty(_record("stacks/a"))
+    _git("checkout", "-q", "main")
+    _commit({"stacks/b/main.tf": "b2\n", "stacks/a/stack.tm.hcl": _stack('["env/dev"]')}, "moved")
+    _git("checkout", "-q", _DRIFT_REF)
+    _git("merge", "-q", "--no-ff", "-m", "Merge branch 'main'", "main")
+    return old
+
+
+def test_an_updated_branch_plans_its_list_while_the_event_names_the_old_base(
+    git_repo, monkeypatch, capsys
+):
+    """The event's base lags the push that "Update branch" merged. The tag `main` took is no
+    change of this pull request, so none is reported lost.
+
+    Mutations: resolve the merge base from the event's base -- the changed stacks are planned,
+    red; pass `sweep` alone to `warn_lost_env_tags` -- `stacks/a / prod` reads as lost, red."""
+    old = _updated_from_main()
+    tips = []
+    outputs, listed = _drift_main(
+        monkeypatch, git_repo, old, {"stacks/a": ["env/dev"]}, tip_reads=tips
+    )
+    assert listed == [["terramate", "list"]]
+    assert _planned(outputs) == [("stacks/a", "dev")]
+    assert outputs["lost"] == ""
+    assert _warnings(capsys) == []
+    # One read for the record, one for the behind report.
+    assert tips == [("acme/iac", "main")] * 2
+
+
+def test_a_head_reverting_merged_code_is_an_ordinary_plan_under_an_old_event_base(
+    git_repo, monkeypatch
+):
+    """The branch merged `main`'s newer commit and went back to the old base's tree: equal to the
+    event's base, but a revert of `main`. Mutation: resolve the merge base from the event's base
+    -- the record is taken, red."""
+    old = _updated_from_main()
+    _git("checkout", "-q", old, "--", ".")
+    _git("commit", "-q", "-m", "back to the old tree")
+    assert _git("diff", old, "HEAD") == ""
+    outputs, listed = _drift_main(monkeypatch, git_repo, old, {"stacks/a": _BOTH})
+    assert listed == [["terramate", "list", "--changed", "-B", old]]
+    assert _planned(outputs) == [("stacks/a", "dev"), ("stacks/a", "prod")]
+
+
+@pytest.mark.parametrize("tree_of", ["x", "y"])
+def test_a_plan_of_a_drift_branch_with_two_merge_bases_refuses(git_repo, monkeypatch, tree_of):
+    """`main()` hands the check the tip, not one merge base of it. Mutation: resolve the merge
+    bases from the single merge base -- the record is taken (`x`) or the changed stacks are
+    planned (`y`), red."""
+    tip = _criss_cross(monkeypatch, tree_of)
+    _commit_empty(_record("stacks/a"))
+    with pytest.raises(SystemExit) as exc:
+        _drift_main(monkeypatch, git_repo, tip, {"stacks/a": _BOTH})
+    assert str(exc.value) == _NO_BASE_REFUSAL
 
 
 def test_an_unreadable_record_writes_the_refusal_and_no_selection(git_repo, monkeypatch):
@@ -5628,7 +5733,14 @@ def test_a_forks_drift_branch_is_refused_before_any_git_call(monkeypatch, tmp_pa
     }
     with pytest.raises(SystemExit) as exc:
         _run_main(monkeypatch, tmp_path, env, merge_base=bm.merge_base)
-    assert str(exc.value) == bm.fork_pr_error("acme/iac", "evil/iac", False)
+    assert str(exc.value) == (
+        "::error::fork pull requests are not supported: this run's stated head repository "
+        "(`evil/iac`) is not `acme/iac`. Planning it would run the pull request's own "
+        "Terramate/OpenTofu code on your runners with your plan environment's variables, and no "
+        "`shipmate / gate` status is ever written for a fork head, so the pull request could not "
+        "merge either way. Push the branch to this repository (`gh pr checkout` then push) and "
+        "open the pull request there."
+    )
 
 
 def test_a_sweep_ignores_the_head_branch(git_repo, monkeypatch):

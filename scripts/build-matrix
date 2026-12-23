@@ -285,14 +285,36 @@ def merge_base(base, retry="Re-run the workflow", flags=()):
     raise SystemExit("::error::" + message)
 
 
-def drift_record(head_ref, base_ref, default_branch, base_sha):
+_BASE_REMEDY = "Update the branch from the base and push"
+
+
+def _fetch_tip(tip):
+    """Fetch the base tip `tip` from `origin` when the clone lacks it, as when the base gained it
+    after the checkout. A failed fetch refuses."""
+    # S603/S607: fixed argvs, git from PATH as every other call here.
+    present = ["git", "cat-file", "-e", f"{tip}^{{commit}}"]  # noqa: S607
+    if subprocess.run(present, capture_output=True).returncode:  # noqa: S603
+        fetch = ["git", "fetch", "--quiet", "--no-tags", "origin", tip]  # noqa: S607
+        p = subprocess.run(fetch, capture_output=True, encoding="utf-8", errors="replace")  # noqa: S603
+        if p.returncode:
+            error = _joined(p.stderr.splitlines())
+            raise SystemExit(
+                f"::error::could not fetch the base tip {tip} ({error or p.returncode}). "
+                f"{_BASE_REMEDY}."
+            )
+
+
+def drift_record(head_ref, base_ref, default_branch):
     """The record (`drift-record.read`) of the drift pull request checked out at `HEAD`, or None
     for an ordinary one: another branch name, another base than `default_branch`, or a tree that
-    differs from the tree of every merge base of `base_sha`, the base commit as the event gave it.
+    differs from the tree of every merge base with the live tip of the base. The tip comes from the
+    branch ref (`apply-gate.branch_tip`), since a pull request's `base.sha` lags a push: an old
+    base hides the record after "Update branch", and takes a revert of merged code for no change.
+    An ordinary pull request reads no tip here.
 
     With the tree equal, never None: a plan of the changed stacks would be empty and green the
     gate. It refuses when the merge base is not unique, since an equal tree can then hide a
-    revert, or is not on the first-parent line of `base_sha`, since the default branch never held
+    revert, or is not on the first-parent line of the tip, since the default branch never held
     that state; and when no commit since the merge base holds a record of the branch's
     environment. The newest such record wins, so a merge commit on top of it hides nothing. An
     empty `default_branch` and a failed git call refuse too."""
@@ -306,13 +328,15 @@ def drift_record(head_ref, base_ref, default_branch, base_sha):
         )
     if base_ref != default_branch:
         return None
-    bases = merge_base(base_sha, flags=("--all",)).split()
+    tip = ag.branch_tip(os.environ.get("GITHUB_REPOSITORY", ""), base_ref, run=_run)
+    _fetch_tip(tip)
+    bases = merge_base(tip, flags=("--all",)).split()
     trees = [f"{commit}^{{tree}}" for commit in ("HEAD", *bases)]
     head_tree, *base_trees = _run(["git", "rev-parse", *trees]).split()
     if head_tree not in base_trees:
         return None
     since = bases[0]
-    if len(bases) > 1 or since not in _run(["git", "rev-list", "--first-parent", base_sha]).split():
+    if len(bases) > 1 or since not in _run(["git", "rev-list", "--first-parent", tip]).split():
         raise SystemExit(
             f"::error::shipmate cannot tell which commit of {default_branch} this drift pull "
             "request re-applies. Close it; the next drift sweep opens a new one while the drift "
@@ -352,7 +376,6 @@ def offered_envs(table, record):
     return ec.mode_envs(table, "auto"), ec.mode_envs(table, "targeted")
 
 
-_BASE_REMEDY = "Update the branch from the base and push"
 # Pinned against repository config so it cannot change which stacks are held. Empty
 # `core.attributesFile` also drops XDG attributes; `safe.directory=*` disables the ownership check
 # for this step, because isolation drops the runner's exemption.
@@ -402,17 +425,7 @@ def base_changed_stacks(base_ref, candidates, stacks):
     a failed merge step, the diff from `HEAD` to the merge included, refuses with its error. A
     `base_ref` the clone lacks, a tip the base gained after the checkout, is fetched from
     `origin` first; a failed fetch refuses."""
-    # S603/S607: fixed argvs, git from PATH as every other call here.
-    present = ["git", "cat-file", "-e", f"{base_ref}^{{commit}}"]  # noqa: S607
-    if subprocess.run(present, capture_output=True).returncode:  # noqa: S603
-        fetch = ["git", "fetch", "--quiet", "--no-tags", "origin", base_ref]  # noqa: S607
-        p = subprocess.run(fetch, capture_output=True, encoding="utf-8", errors="replace")  # noqa: S603
-        if p.returncode:
-            error = _joined(p.stderr.splitlines())
-            raise SystemExit(
-                f"::error::could not fetch the base tip {base_ref} ({error or p.returncode}). "
-                f"{_BASE_REMEDY}."
-            )
+    _fetch_tip(base_ref)
     since = merge_base(base_ref, retry=_BASE_REMEDY)
     return _merge_stacks(base_ref, candidates, stacks) if _diff_records(since, base_ref) else set()
 
@@ -1360,16 +1373,16 @@ def main():
     verify = changed_tools(os.environ.get("SHIPMATE_TOOLS", ""), sweep)
     head_ref = os.environ.get("SHIPMATE_HEAD_REF", "")
     default_branch = os.environ.get("SHIPMATE_DEFAULT_BRANCH", "")
-    record = None if sweep else drift_record(head_ref, base_ref, default_branch, base)
+    record = None if sweep else drift_record(head_ref, base_ref, default_branch)
     if not sweep and base and base != _ZERO_SHA:
         base = merge_base(base)
     errors = []
     tag_map = all_tags()
     tagged, cells, tree, _, unmanaged = compute_cells(sweep, base, tags, errors, tag_map, record)
     with ec._gather(errors):
-        # Outside a sweep `tagged` covers the changed stacks alone, so passing it would warn
-        # every unchanged environment unused on every plan. The table is checked against
-        # `tree`, so a `tags` filter cannot hide an uncovered env.
+        # Only a sweep warns about unused entries: an ordinary plan's `tagged` covers the changed
+        # stacks alone, which would show every other environment unused. The table is checked
+        # against `tree`, so a `tags` filter cannot hide an uncovered env.
         table = env_config(tree, tagged if sweep else None)
         cells = check_cells(cells, table)
     if errors:
@@ -1387,7 +1400,9 @@ def main():
         behind = behind_output(report)
         held = {(c["stack"], c["environment"]) for c in report["cells"]}
     planned = [c for c in cells if (c["stack"], c["environment"]) not in held]
-    pairs = warn_lost_env_tags(sweep, base, unmanaged, tree)
+    # A drift pull request untags nothing, but a diff from the event's old base could show what
+    # the default branch untagged since.
+    pairs = warn_lost_env_tags(sweep or record is not None, base, unmanaged, tree)
     # Before the write: a refusal after `matrix=` would leave a matrix with no cap.
     cap = ec.max_parallel(table)
     hints = ec.command_hints(table)

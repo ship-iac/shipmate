@@ -75,6 +75,7 @@ _MALFORMED = {
     "cell extra key": json.dumps(_line(cells=[{**_cell("a"), "drifted": True}])),
     "stack not a string": json.dumps(_line(cells=[_cell(7)])),
     "empty stack": json.dumps(_line(cells=[_cell("")])),
+    "stack not UTF-8": json.dumps(_line(cells=[_cell("a\ud800")])),
     "stack listed twice": json.dumps(_line(cells=[_cell("a"), _cell("a", add=1)])),
     "negative count": json.dumps(_line(cells=[_cell("a", add=-1)])),
     "bool count": json.dumps(_line(cells=[_cell("a", change=True)])),
