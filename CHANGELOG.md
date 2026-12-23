@@ -10,6 +10,8 @@ section below names the SHA the release tags.
 
 ## [0.69.0] — 2026-12-23
 
+Tags `5d95658`.
+
 Re-pin with `python <engine>/scripts/repin <consumer> v0.69.0`. The fences and the environment table do not change. Comment `shipmate plan` on each open pull request that reverts a change of its base branch; no other needs a re-plan.
 
 ### Changed — BREAKING
