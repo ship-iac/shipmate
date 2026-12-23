@@ -788,6 +788,18 @@ def test_a_drift_pull_request_refuses_before_any_lock_read_or_output(tmp_path, m
     assert (sleeps, reads, (tmp_path / "out").exists()) == ([], [], False)
 
 
+@pytest.mark.parametrize("repo", [REPO, {**REPO, "default_branch": ""}, None])
+def test_a_drift_branch_with_no_default_branch_in_its_read_refuses(tmp_path, monkeypatch, repo):
+    """Mutation: drop the empty default branch check from `wait_mergeable` -- the run applies,
+    red."""
+    pull = {**DRIFT_PULL, "base": {"sha": BASE, "ref": "main", "repo": repo}}
+    assert _refusal(tmp_path, monkeypatch, pulls=[pull]) == (
+        f"::error::auto apply refused: the read of pull request #{PR_NUMBER} names no default "
+        "branch, so shipmate cannot tell whether it is a drift pull request. Comment `shipmate "
+        "apply` on the pull request to apply it."
+    )
+
+
 def test_a_drift_branch_with_a_code_change_applies_as_any_other(tmp_path, monkeypatch):
     """Mutation: refuse on `branch_env` alone -- red."""
     pull = {**DRIFT_PULL, "changed_files": 1}

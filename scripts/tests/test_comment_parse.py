@@ -358,7 +358,8 @@ _HELP = (
     "environment. It refuses the whole command and releases nothing, naming each cause, when "
     "a holder is stacked on this pull request (an open pull request whose base branch leads "
     "to this pull request's head branch through any chain of open or merged pull requests), "
-    "when a holder's walk ran out of pages (commenting again will not change it), when a "
+    "when a holder's walk ran out of pages (commenting again will not change it), when this is "
+    "a drift pull request and a holder is open (wait until the holder merges or closes), when a "
     "holder's read failed, or when a holder's apply or auto run may still apply (for "
     "these two, comment again). "
     "`doctor` and `help` are read-only, and `plan` changes no infrastructure. `help` answers "
@@ -374,7 +375,7 @@ def test_help_carries_the_shared_header_and_a_footer_without_the_hint():
 
     Mutations: render the footer with the hint; restore `### shipmate commands`; drop
     "including on a draft" from `plan`'s description; drop "and a pull request from this
-    repository" from the unlock sentence.
+    repository" from the unlock sentence; drop the drift pull request clause.
     """
     assert cp.help_markdown(_RUN_URL) == _HELP
 

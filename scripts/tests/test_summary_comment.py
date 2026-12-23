@@ -2945,13 +2945,13 @@ def test_main_renders_the_unknown_line_and_offers_no_eviction(tmp_path, monkeypa
 
 _BLOCKING_UNREAD = (
     "::warning::the blocking lock holders are not a JSON list of pull request numbers; the plan "
-    "comment treats only the stacked holders as blocking\n"
+    "comment treats only the stacked and open holders as blocking\n"
 )
 
 
 def test_main_reads_an_unreadable_blocking_as_the_stacked_holders(tmp_path, monkeypatch, capsys):
     """#12 is stacked and `blocking` is malformed: a stacked holder always blocks, so dev-eu
-    has no evict line, with one warning. Mutation: return `set()` in place of `set(stacked)`
+    has no evict line, with one warning. Mutation: return `set()` in place of the fallback
     -- the evict line renders, red."""
     monkeypatch.setenv("SHIPMATE_LOCKS", '{"stacks/app / dev-eu": 12}')
     monkeypatch.setenv("SHIPMATE_STACKED", '{"12": []}')
@@ -2962,6 +2962,19 @@ def test_main_reads_an_unreadable_blocking_as_the_stacked_holders(tmp_path, monk
     assert (tmp_path / "comment.md").read_text(encoding="utf-8") == (
         f"{_STACKED_LOCK_BODY}\n\n{COMMANDS}"
     )
+    assert capsys.readouterr().out == _BLOCKING_UNREAD
+
+
+def test_main_reads_an_unreadable_blocking_as_the_open_holders(tmp_path, monkeypatch, capsys):
+    """An open holder of a drift pull request's cells always blocks too. Mutation: return
+    `set(stacked)` from `blocking_marks` -- the evict line renders, red."""
+    monkeypatch.setenv("SHIPMATE_LOCKS", '{"stacks/app / dev-eu": 12}')
+    monkeypatch.setenv("SHIPMATE_OPEN_HOLDERS", "[12]")
+    monkeypatch.setenv("SHIPMATE_BLOCKING", '["12"]')
+    monkeypatch.setenv("SHIPMATE_COMMAND_HINTS", "true")
+    _run_main(tmp_path, monkeypatch, [_cell()])
+    body = (tmp_path / "comment.md").read_text(encoding="utf-8")
+    assert body.endswith(f"</details>\n\n{COMMANDS}")
     assert capsys.readouterr().out == _BLOCKING_UNREAD
 
 

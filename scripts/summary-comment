@@ -1308,11 +1308,11 @@ def open_marks(raw):
     return holders
 
 
-def blocking_marks(raw, stacked):
+def blocking_marks(raw, stacked, open_holders=()):
     """`cell-lock marks`' `blocking` output `raw`, a JSON list of the holders an eviction
     refuses, as a set: empty when `raw` is empty. When it is not a list of pull request
-    numbers, the holders of `stacked` (`stacked_marks`), which always block, with one
-    warning."""
+    numbers, the holders of `stacked` (`stacked_marks`) and `open_holders` (`open_marks`), which
+    always block, with one warning."""
     if not raw:
         return set()
     holders = _holder_set(raw)
@@ -1320,9 +1320,9 @@ def blocking_marks(raw, stacked):
         return holders
     print(
         "::warning::the blocking lock holders are not a JSON list of pull request numbers; the "
-        "plan comment treats only the stacked holders as blocking"
+        "plan comment treats only the stacked and open holders as blocking"
     )
-    return set(stacked)
+    return {*stacked, *open_holders}
 
 
 CELL_ERROR_KEYS = {"stack", "environment", "error", "attempt"}
@@ -1450,7 +1450,8 @@ def main():
     locks = lock_marks(os.environ.get("SHIPMATE_LOCKS", ""))
     stacked = stacked_marks(os.environ.get("SHIPMATE_STACKED", ""))
     unknown = unknown_marks(os.environ.get("SHIPMATE_STACKED_UNKNOWN", ""))
-    blocking = blocking_marks(os.environ.get("SHIPMATE_BLOCKING", ""), stacked)
+    open_holders = open_marks(os.environ.get("SHIPMATE_OPEN_HOLDERS", ""))
+    blocking = blocking_marks(os.environ.get("SHIPMATE_BLOCKING", ""), stacked, open_holders)
     default_branch = os.environ.get("SHIPMATE_DEFAULT_BRANCH", "")
     # Reviewer-facing here: `gate-state` and `pending-checks` hold the gate on an unread value.
     raw = os.environ.get("SHIPMATE_BEHIND", "")
@@ -1485,7 +1486,7 @@ def main():
         unknown=unknown,
         blocking=blocking,
         behind=behind,
-        open_holders=open_marks(os.environ.get("SHIPMATE_OPEN_HOLDERS", "")),
+        open_holders=open_holders,
         autos=auto_follows(
             [c for c, _ in cells],
             auto,

@@ -141,10 +141,9 @@ jobs:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # Dispatches the auto apply of the plan `defer` named, authorized as this run's actor, the
-  # ready-for-review clicker. Holds the App key but checks nothing out. It skips on a drift branch,
-  # which applies only on a comment, and on a published `no`: an empty or `unread` answer starts
-  # it, and `auto-dispatch deferred` decides.
+  # Dispatches the plan `defer` named as this run's actor, the ready-for-review clicker, with the App
+  # key and no checkout. It skips on a drift branch and on a published `no`; an empty or `unread`
+  # answer starts it, and `auto-dispatch deferred` decides.
   defer-auto:
     # `detect` resolves before this job starts, so the jobs listing that the auto run's
     # `deferred` reads shows it `skipped`, not pending.

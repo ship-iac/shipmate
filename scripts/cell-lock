@@ -7,7 +7,7 @@ requests leads from its base branch to that pull request's head branch, at any d
 
 On a drift pull request (`drift-record.branch_env` of its head branch), every holder whose pull
 request is open blocks an eviction, stacked or not: its applied cells differ from the default
-branch, which the drift pull request re-applies. From any other branch no holder's state is read.
+branch, which the drift pull request re-applies. From any other branch only stacking decides.
 
 A cell `<stack>` in `<env>` is locked by the ref `refs/shipmate/locks/<env>/<cell_key(stack)>`,
 which targets a parentless commit whose message is one line of JSON, `{"pr": <int>,

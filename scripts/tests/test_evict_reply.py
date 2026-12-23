@@ -246,7 +246,7 @@ _UNREAD = "could not tell whether #12 is stacked on this pull request: command f
     ],
     ids=["stacked", "out-of-pages", "open", "unread"],
 )
-def test_each_stacked_refusal_gets_its_reply(monkeypatch, posts, refusal, flag, reply):
+def test_each_eviction_refusal_gets_its_reply(monkeypatch, posts, refusal, flag, reply):
     """`cell-lock evict` writes `blocked` for the first three (pinned in test_cell_lock), which
     comment-ops routes to `--refused`: no "comment again". Mutation: route `--refused` to the
     failure reply -- the first three say "comment again", red."""
