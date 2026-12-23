@@ -453,7 +453,7 @@ environment with `review: false`.
 
 **Let the App write `shipmate/drift/**`.** A sweep creates and force-moves these
 branches and the `release` job deletes them. A branch ruleset that restricts
-creating, updating or deleting them must name the App in its `bypass_actors`, as
+creating, updating or deleting them, or blocks force pushes to them, must name the App in its `bypass_actors`, as
 `{ "actor_id": <APP_ID>, "actor_type": "Integration", "bypass_mode": "always" }`.
 The entry bypasses every rule of that ruleset, so do not add it to the one that
 protects the default branch.
