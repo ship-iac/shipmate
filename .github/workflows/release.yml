@@ -4,8 +4,8 @@ on:
     inputs:
       runs_on: { required: false, default: ubuntu-26.04-arm, type: string }
     secrets:
-      # Feeds the App-token mint for the lock release. Consumers map it by name: a called workflow
-      # sees an environment secret only when its caller passes it.
+      # Feeds the App-token mints for the lock release and the drift branch deletion. Consumers map
+      # it by name: a called workflow sees an environment secret only when its caller passes it.
       SHIPMATE_APP_PRIVATE_KEY: { required: false }
 # Floor, not a default to inherit from: see plan.yml.
 permissions: {}

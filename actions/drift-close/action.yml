@@ -1,8 +1,8 @@
 name: shipmate drift-close
 description: >-
   Close an open drift pull request through scripts/drift-close once this run greened its gate and
-  no other apply of it is live, and comment that its environment matches git again. A pull request
-  that does not qualify is left open with a notice. Mints its own App token with
+  no other apply of it is live, and comment that nothing is left to apply. A pull request that does
+  not qualify is left open with a notice. Mints its own App token with
   pull-requests:write, statuses:read and actions:read.
 inputs:
   pr-number:
