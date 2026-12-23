@@ -71,6 +71,8 @@ For each environment it planned, and each one with an open drift pull request, t
   that finds the drift opens a new drift pull request beside it.
 - One environment's failure does not stop the others. The job then fails, naming each
   environment that failed, and the next sweep tries again.
+- The `report` job stops after 60 minutes. The next sweep checks every open
+  drift pull request again and dispatches the plans still due.
 - A run stopped between its writes can leave a `shipmate/drift/` branch with no pull
   request. Delete it.
 
@@ -83,7 +85,8 @@ reported: comment `shipmate unlock <env> --evict` on the drift pull request, the
 `shipmate apply <env>`.
 
 **A list holds at most 256 cells.** Cells already listed come first, and the body's
-last line says how many stacks wait for a later sweep.
+last line says how many more were waiting when the body was last written: a change in
+that number alone does not rewrite it.
 
 **A listed cell that is no longer managed leaves the list** on any sweep of the
 default branch's current head, whatever its query. Its stack or environment left the

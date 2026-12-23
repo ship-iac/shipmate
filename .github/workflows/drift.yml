@@ -97,6 +97,9 @@ jobs:
     # pattern download succeeds.
     if: ${{ always() && needs.detect.outputs.empty == 'false' && github.ref == format('refs/heads/{0}', needs.detect.outputs.default_branch) }}
     runs-on: ${{ inputs.runs_on }}
+    # Every sweep's report waits in one queue, so a hung one holds up all of them. One cut off while
+    # it still reads and writes pull requests dispatches no plan.
+    timeout-minutes: 60
     environment: { name: shipmate-engine, deployment: false }
     # Two sweeps that read "none open" at once would each open a pull request for one environment.
     # Without `queue: max`, a third report evicts the one already waiting.

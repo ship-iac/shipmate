@@ -1395,7 +1395,7 @@ def test_the_whole_body_of_an_awkward_stack(github, tmp_path):
     assert _sweep(tmp_path, *cells) == (None, "replan=\n")
     assert github.writes[-1][2]["body"] == _body(
         "| a&#124;b&#96;c&#92;&#124;d e@<!-- -->octocat | +1 ~2 -3 |",
-        "| out | outputs or imports only |",
+        "| out | no add, change or destroy: see the plan |",
     )
 
 
@@ -1539,6 +1539,14 @@ def test_a_malformed_cell_refuses_before_any_call(github, tmp_path, cell, proble
 _DUE = "${{ !cancelled() && steps.report.outputs.replan != '' }}"
 
 
+_DISPATCHED = "::notice title=re-plan::dispatched shipmate plan for drift pull request #7"
+_UNCONFIRMED = (
+    "::error::could not confirm a plan dispatch for drift pull request #7; the next sweep checks "
+    "it again. To plan it sooner, look for its plan run in the Actions tab, then comment shipmate "
+    "plan on it if there is none"
+)
+
+
 def test_the_action_reports_then_mints_and_dispatches_when_a_plan_is_due():
     """Both conditional steps run after a report that failed for one environment. The mints are
     pinned in `test_app_token_mint_inputs.py`. Mutations: `success()` for `!cancelled()` on either
@@ -1578,10 +1586,13 @@ def test_the_action_reports_then_mints_and_dispatches_when_a_plan_is_due():
 
 
 @bash_only
-@pytest.mark.parametrize("failing", [1, 3, 4])
-def test_a_failed_dispatch_does_not_stop_the_next_and_fails_the_step(tmp_path, failing):
-    """Exits 3 and 4 may have started a run, which nobody has confirmed. Mutations: exit at the
-    first failure; exit 0 at the end; pass 3 as success -- each red."""
+@pytest.mark.parametrize(
+    ("failing", "status", "line"),
+    [(1, 1, _UNCONFIRMED), (3, 0, _DISPATCHED), (4, 1, _UNCONFIRMED)],
+)
+def test_a_failed_dispatch_does_not_stop_the_next(tmp_path, failing, status, line):
+    """Exit 3 found a matching run; exit 4 found none and cannot rule one out. Mutations: exit
+    at the first failure; exit 0 at the end; fail on 3; pass 4 -- each red."""
     shim = tmp_path / "bin" / "python3"
     shim.parent.mkdir()
     shim.write_text(
@@ -1599,11 +1610,9 @@ def test_a_failed_dispatch_does_not_stop_the_next_and_fails_the_step(tmp_path, f
     }
     proc = run_step(tmp_path, action_steps("drift-pulls")[-1]["run"], env)
     sent = (tmp_path / "sent").read_text(encoding="utf-8")
-    assert (proc.returncode, sent) == (1, "7 dispatch-body\n8 dispatch-body\n")
+    assert (proc.returncode, sent) == (status, "7 dispatch-body\n8 dispatch-body\n")
     assert proc.stdout == (
-        "::error::could not confirm a plan dispatch for drift pull request #7; the next sweep "
-        "checks it again, or comment shipmate plan on it\n"
-        "::notice title=re-plan::dispatched shipmate plan for drift pull request #8\n"
+        f"{line}\n::notice title=re-plan::dispatched shipmate plan for drift pull request #8\n"
     )
 
 

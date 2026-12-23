@@ -23,7 +23,8 @@ branch's live head: a stale sweep, or a `null` tree, says nothing about removed 
 A failed read of the open drift pull requests refuses the whole run, since a missed one would be
 opened twice. Any later failure stops its own environment: the others go on, the numbers of the
 pull requests to plan again are written to the output `replan`, space-separated, and the run then
-exits 1 naming each environment that failed. Each write leaves a state the next sweep repairs.
+exits 1 naming each environment that failed. Each write leaves a state the next sweep
+repairs, except a branch with no pull request, which a run stopped between the two leaves behind.
 """
 
 import datetime
@@ -324,7 +325,9 @@ def _fitted(n, render):
 
 def _changes(cell):
     counts = tuple(cell[k] for k in COUNTS)
-    return "+{} ~{} -{}".format(*counts) if any(counts) else "outputs or imports only"
+    return (
+        "+{} ~{} -{}".format(*counts) if any(counts) else "no add, change or destroy: see the plan"
+    )
 
 
 def _title(env, cells):
