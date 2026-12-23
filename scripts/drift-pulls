@@ -1,11 +1,76 @@
 #!/usr/bin/env python3
-"""Decide what a drift sweep does with the drift pull request of one environment.
+"""Open and update the drift pull requests from every drift cell's uploaded `cell.json`.
 
-`target` is the list the pull request should hold and `decide` the action that gets it there. A
-sweep never closes a pull request and never takes a cell off a list because it planned clean: only
-a green gate closes one, so an old or slow sweep can cost an extra plan but cannot hide drift.
+Runs in the drift workflow's `report` job, the only one on the drift path that holds the App key:
+a job that plans is reachable from a feature branch, so it writes nothing but its artifact.
+
+For each environment this sweep planned, or that has an open drift pull request, `target` is the
+list the pull request should hold and `decide` the action that gets it there. A sweep never closes
+a pull request and never takes a cell off a list because it planned clean: only a green gate
+closes one, so an old or slow sweep can cost an extra plan but cannot hide drift. A cell whose
+plan failed counts as not swept, and one another open pull request has locked is not reported.
+
+Env: `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_SHA`, `GITHUB_RUN_ID` and `GITHUB_RUN_ATTEMPT`,
+`GITHUB_SERVER_URL`; `SHIPMATE_APP_SLUG`, `SHIPMATE_APP_ID` and `SHIPMATE_DEFAULT_BRANCH`;
+`SHIPMATE_TREE_CELLS`, every cell of the scanned tree or `null` past what one environment variable
+carries; `SHIPMATE_CELLS_DIR`, by default `drift`. An empty slug, an App id that is not decimal
+and an unusable tree refuse before any call.
+
+A listed cell leaves a list only when the tree lacks it and this sweep planned the default
+branch's live head: a stale sweep, or a `null` tree, says nothing about removed cells.
+
+A failed read of the open drift pull requests refuses the whole run, since a missed one would be
+opened twice. Any later failure stops its own environment: the others go on, the numbers of the
+pull requests to plan again are written to the output `replan`, space-separated, and the run then
+exits 1 naming each environment that failed. Each write leaves a state the next sweep repairs.
 """
 
+import datetime
+import json
+import os
+import types
+from urllib.parse import quote
+
+from _shipmate import (
+    READ_ERRORS,
+    SHIPMATE_WORKFLOW,
+    _load,
+    _pages,
+    _run,
+    app_check_runs,
+    apply_runs,
+    cell_names,
+    cell_summaries,
+    command_data,
+    create_retried,
+    current_run_url,
+    exit_text,
+    gh_json,
+    live_plan_runs,
+    named,
+    one_line,
+    require_app_id,
+    run_annotated,
+    warn,
+    write_outputs,
+    write_retried,
+)
+
+ag = _load("apply-gate")
+cl = _load("cell-lock")
+dr = _load("drift-record")
+gs = _load("gate-status")
+sc = _load("summary-comment")
+
+CELL_KEYS = {
+    "stack": str,
+    "environment": str,
+    "plan_ok": bool,
+    "drifted": bool,
+    "add": int,
+    "change": int,
+    "destroy": int,
+}
 #: The most cells one list holds: a plan matrix runs at most that many.
 MAX_CELLS = 256
 #: Days after which a pending plan is made again: its artifact expires after 7.
@@ -43,7 +108,8 @@ def compared(record, goal, cells, foreign):
     the stacks of `record` whose plan failed in it, both less `foreign`."""
     listed, mine = _by_stack(goal), [c for c in cells if c["stack"] not in foreign]
     observed = [c for c in mine if c["plan_ok"] and c["stack"] in listed]
-    return observed, {c["stack"] for c in mine if not c["plan_ok"]} & _by_stack(record).keys()
+    stacks = _by_stack(record or []).keys()
+    return observed, {c["stack"] for c in mine if not c["plan_ok"]} & stacks
 
 
 def _outdated(observed, head):
@@ -80,3 +146,373 @@ def decide(record, goal, observed, failed, head):
     if not head["on_tip"]:
         return "rebuild"
     return "replan" if not failed and (observed or not record) else "none"
+
+
+def load_cells(cells_dir):
+    """Every downloaded `cell.json`, sorted by path. One missing a key, or holding one of another
+    type, refuses: its cell's drift would go unreported."""
+    skew = "-- drift-cell and this script must be pinned at the same engine SHA"
+    return [cell for _, cell in cell_summaries(cells_dir, CELL_KEYS, skew)]
+
+
+def tree_stacks():
+    """`{environment: stacks}` of the scanned tree from `SHIPMATE_TREE_CELLS`, or None for a
+    `null` list. Refuses an unset, unparseable or empty value: every listed cell would read as no
+    longer managed."""
+    raw = os.environ.get("SHIPMATE_TREE_CELLS", "")
+    if raw == "null":
+        return None
+    cells = cell_names(raw)
+    if not cells:
+        raise SystemExit(
+            "::error::drift-pulls needs every cell of the scanned tree as a non-empty JSON "
+            f"list in SHIPMATE_TREE_CELLS, got {raw!r}"
+        )
+    tree = {}
+    for c in cells:
+        tree.setdefault(c["environment"], set()).add(c["stack"])
+    return tree
+
+
+def _pulls_on(repo, branch, default):
+    """The numbers of the open pull requests from `branch` into `default`. GitHub allows one, and
+    ignores a malformed filter, so a full page refuses and a row of another branch is dropped."""
+    head = quote(f"{repo.split('/')[0]}:{branch}", safe="")
+    query = f"state=open&head={head}&base={quote(default, safe='')}&per_page=100"
+    rows = gh_json(f"repos/{repo}/pulls?{query}")
+    if not isinstance(rows, list) or len(rows) >= 100:
+        raise ValueError(f"the pull requests from {branch} are not a short list")
+    return [row["number"] for row in rows if row["head"]["ref"] == branch]
+
+
+def open_pulls(repo, default, slug):
+    """`{environment: pull request}` of the open drift pull requests the App opened, the lowest
+    number when an environment has two. Raises one of `READ_ERRORS` on any failed or malformed
+    read."""
+    found = {}
+    for ref in cl._refs(repo, f"heads/{dr.PREFIX}", _run):
+        branch = ref.removeprefix("refs/heads/")
+        env = dr.branch_env(branch)
+        for number in _pulls_on(repo, branch, default) if env else ():
+            pull = gh_json(f"repos/{repo}/pulls/{number}")
+            if type(pull["changed_files"]) is not int:
+                raise ValueError(f"pull request #{number} has no changed file count")
+            ours = dr.is_drift_pull(pull, repo, default) and dr.is_ours(pull, slug)
+            if pull["state"] == "open" and ours:
+                found.setdefault(env, {})[number] = pull
+    for env, pulls in found.items():
+        kept, *rest = sorted(pulls)
+        if rest:
+            warn(
+                f"{env} has two open drift pull requests; only #{kept} is kept up to date, "
+                f"close {', '.join(f'#{n}' for n in rest)}"
+            )
+    return {env: pulls[min(pulls)] for env, pulls in found.items()}
+
+
+def _record(repo, number, env):
+    """The cells the newest record commit of pull request `number` lists, or None."""
+    rows = []
+    # GitHub lists at most 250 commits of a pull request, oldest first.
+    for page in (1, 2, 3):
+        rows += gh_json(f"repos/{repo}/pulls/{number}/commits?per_page=100&page={page}")
+        if len(rows) < 100 * page:
+            break
+    record = dr.newest((row["commit"]["message"] for row in reversed(rows)), env)
+    return record and record["cells"]
+
+
+def _foreign(repo, env, cells, number):
+    """The stacks of `cells` that an open pull request other than `number` has locked in `env`. A
+    lock of a merged, closed or unknown holder is left out: that cell's drift is real."""
+    if not cells:
+        return set()
+    names = [{"stack": c["stack"], "environment": env} for c in cells]
+    held = cl.foreign(cl.read_locks(repo, [env], run=_run), names, number)
+    holders = {h["holder"] for h in held} - {None}
+    opened = {h for h in holders if cl._pr_state(repo, h, _run)[0] == "OPEN"}
+    return {h["stack"] for h in held if h["holder"] in opened}
+
+
+def _now():
+    return datetime.datetime.now(datetime.UTC)
+
+
+def _plan_age(lines, app_id, env, stacks):
+    """Days since the oldest plan run behind the apply checks of `stacks`, None when a check
+    records none, 0 when `stacks` is empty: nothing of it can expire."""
+    records = ag.plan_records(lines, app_id)
+    runs = {records.get(ag.check_name(s, env), (None,))[0] for s in stacks}
+    if None in runs:
+        return None
+    if not runs:
+        return 0
+    created = datetime.datetime.fromisoformat(gs._created_at(min(runs, key=int)))
+    return (_now() - created) / datetime.timedelta(days=1)
+
+
+def _gate(sha):
+    gate = gs.newest_gate(sha)
+    if gate is None:
+        return "missing"
+    return "hold" if gate[0] == "pending" and gs.is_hold(gate) else gate[0]
+
+
+def _head(sweep, env, pull, foreign):
+    """`(head, None)` with `decide`'s `head` of `pull`, or `(None, reason)` when the pull request
+    is to be left alone: an apply of it is live, or its runs could not all be listed. Stacks in
+    `foreign` are not `behind`, and their plans do not age."""
+    repo, number, sha = sweep.repo, str(pull["number"]), pull["head"]["sha"]
+    applies, applies_whole = apply_runs(repo, number, sweep.slug, counted=True)
+    plans, plans_whole = live_plan_runs(repo, number, counted=True)
+    query = f"event=pull_request_target&head_sha={sha}"
+    autoplans = _pages(
+        f"repos/{repo}/actions/workflows/{SHIPMATE_WORKFLOW}/runs?{query}",
+        "workflow_runs",
+        None,
+        counted=True,
+    )
+    if applies:
+        return None, "an apply of it is live"
+    if autoplans is None or not (applies_whole and plans_whole):
+        return None, "its runs could not all be listed"
+    lines, app_id = app_check_runs(repo, sha)
+    unfinished = cl.evict_stacks(cl.pending_names(lines, app_id), env)
+    gate = _gate(sha)
+    return {
+        "unfinished": unfinished,
+        "behind": cl.evict_stacks(ag.behind_names(lines, app_id), env) - foreign,
+        "gate": gate,
+        # Read for a failed gate alone, the one place `decide` looks at it.
+        "on_tip": gate == "failure" and _on_tip(repo, sweep.tip, sha),
+        "live_plan": bool(plans) or any(r["status"] != "completed" for r in autoplans),
+        "plan_age_days": _plan_age(lines, app_id, env, unfinished - foreign),
+    }, None
+
+
+def _on_tip(repo, tip, sha):
+    """Whether commit `sha` holds all of `tip`, the default branch's live head."""
+    answer = gh_json(f"repos/{repo}/compare/{tip}...{sha}?per_page=1")
+    return answer["merge_base_commit"]["sha"] == tip
+
+
+def _cell_text(text):
+    """`summary-comment._md_name` with a backslash, a backtick and a `|` as entities too: a name
+    here also sits in a table cell, where each could break the cell or unescape the next one."""
+    return sc._md_name(text).replace("\\", "&#92;").replace("`", "&#96;").replace("|", "&#124;")
+
+
+def _fitted(n, render):
+    """`render(n)`, a text of `n` items, with items dropped until it fits a GitHub body."""
+    while len(text := render(n)) > sc.HARD_CAP:
+        n -= 1
+    return text
+
+
+def _changes(cell):
+    counts = tuple(cell[k] for k in COUNTS)
+    return "+{} ~{} -{}".format(*counts) if any(counts) else "outputs or imports only"
+
+
+def _title(env, cells):
+    return f"Drift in {env}: {len(cells)} stack(s)"
+
+
+def _body(env, cells, waiting, default, url):
+    """The pull request's body; `waiting` counts the drifted stacks past `MAX_CELLS`."""
+    rows = [f"| {_cell_text(c['stack'])} | {_changes(c)} |" for c in cells]
+
+    def render(n):
+        table = ["| Stack | Changes |", "| --- | --- |", *rows[:n]]
+        more = [f"and {len(rows) - n} more"] if n < len(rows) else []
+        later = [f"{waiting} more drifted stack(s) wait for a later sweep."] if waiting else []
+        return "\n\n".join(
+            [
+                f"Live infrastructure differs from `{_cell_text(default)}` in {env}:",
+                "\n".join(table),
+                *more,
+                *later,
+                (
+                    f"Comment `shipmate apply {env}` to restore what git says. This pull request "
+                    "changes no file and closes itself once nothing is left to apply for it."
+                ),
+                (
+                    "If the live value is right, change the code in a pull request of your own. "
+                    "Until then, each sweep that still finds the drift opens a pull request again."
+                ),
+                f"Found by [drift sweep]({url}).",
+            ]
+        )
+
+    return _fitted(len(rows), render)
+
+
+def _new_drift(env, stacks):
+    names = [_cell_text(s) for s in stacks]
+    return _fitted(len(names), lambda n: f"New drift in {env}: {named(names, n)}.")
+
+
+def _send(method, path, body, retry):
+    """The parsed answer of `gh api -X method path` with JSON `body`, sent through `retry`."""
+    args = ["gh", "api", "-X", method, path, "-H", "Content-Type: application/json"]
+    args += ["--input", "-"]
+    return json.loads(retry(lambda: _run(args, stdin=json.dumps(body))))
+
+
+def _commit(sweep, env, cells):
+    """A new commit on the default branch's live head, with its tree, that records `cells`. An
+    unreferenced commit is harmless, so the write may repeat."""
+    repo = sweep.repo
+    tip = ag.branch_tip(repo, sweep.default, run=_run)
+    tree = gh_json(f"repos/{repo}/git/commits/{tip}")["tree"]["sha"]
+    body = {"message": dr.message(env, cells), "tree": tree, "parents": [tip]}
+    return _send("POST", f"repos/{repo}/git/commits", body, write_retried)["sha"]
+
+
+def _move(repo, branch, before, after, *, force=False):
+    """Move `branch` from `before` to `after` (`cell-lock.update_ref`), or raise."""
+
+    def attempt():
+        failure, now = cl.update_ref(repo, f"refs/heads/{branch}", before, after, _run, force=force)
+        if failure and now != after:
+            raise failure
+
+    write_retried(attempt)
+
+
+def _open(sweep, env, cells, body):
+    """Open the drift pull request of `env`. When the create fails and a read shows none, its
+    branch is deleted again; when that cannot be told, the branch stays and the error names it."""
+    repo, default = sweep.repo, sweep.default
+    sha = _commit(sweep, env, cells)
+    branch = dr.branch_name(env, os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"])
+    _move(repo, branch, cl.ZERO, sha)
+    pull = {"title": _title(env, cells), "head": branch, "base": default, "body": body}
+    try:
+        _send("POST", f"repos/{repo}/pulls", pull, create_retried)
+    except READ_ERRORS as exc:
+        try:
+            if _pulls_on(repo, branch, default):
+                return
+            _move(repo, branch, sha, cl.ZERO)
+        except READ_ERRORS as left:
+            raise SystemExit(f"{_text(exc)}; branch {branch} is left: {_text(left)}") from None
+        raise
+
+
+def _rebuild(sweep, env, pull, cells, added):
+    """Point `pull` at a new commit that lists `cells`, naming the `added` stacks in a comment. The
+    comment goes first: a failure after it repeats it on the next sweep, never loses it."""
+    repo, head = sweep.repo, pull["head"]
+    sha = _commit(sweep, env, cells)
+    if added:
+        path = f"repos/{repo}/issues/{pull['number']}/comments"
+        _send("POST", path, {"body": _new_drift(env, added)}, create_retried)
+    _move(repo, head["ref"], head["sha"], sha, force=True)
+
+
+def _comparable(body):
+    """`body` without its last line, whose run link changes with every sweep."""
+    return (body or "").replace("\r\n", "\n").rstrip().rpartition("\n")[0]
+
+
+def _describe(repo, pull, title, body):
+    if pull["title"] != title or _comparable(pull["body"]) != _comparable(body):
+        path = f"repos/{repo}/pulls/{pull['number']}"
+        _send("PATCH", path, {"title": title, "body": body}, write_retried)
+
+
+def _update(sweep, env, cells, pull):
+    """Bring the open drift pull request `pull` up to date; whether it needs a new plan."""
+    number = pull["number"]
+    record = _record(sweep.repo, number, env)
+    if record is None:
+        warn(
+            f"drift pull request #{number} holds no readable drift record for {env}, so it is "
+            "left alone; its plan names the remedy"
+        )
+        return False
+    foreign = _foreign(sweep.repo, env, [*record, *drifted(cells, ())], number)
+    head, reason = _head(sweep, env, pull, foreign)
+    if reason:
+        print(f"::notice::drift pull request #{number} is left alone: {reason}")
+        return False
+    goal = target(record, cells, sweep.tree and sweep.tree.get(env, set()), foreign)
+    action = decide(record, goal, *compared(record, goal, cells, foreign), head)
+    if action == "rebuild":
+        added = sorted(_by_stack(goal).keys() - _by_stack(record).keys())
+        _rebuild(sweep, env, pull, goal, added)
+    body = _body(env, goal, _waiting(goal, cells, foreign), sweep.default, sweep.url)
+    _describe(sweep.repo, pull, _title(env, goal), body)
+    return action == "replan"
+
+
+def _waiting(goal, cells, foreign):
+    return len(_by_stack(drifted(cells, foreign)).keys() - _by_stack(goal).keys())
+
+
+def _report(sweep, env, cells, pull):
+    """Report the drift of `env`; whether its pull request `pull` needs a new plan."""
+    if pull is not None:
+        return _update(sweep, env, cells, pull)
+    foreign = _foreign(sweep.repo, env, drifted(cells, ()), 0)
+    goal = target(None, cells, None, foreign)
+    if decide(None, goal, [], set(), None) == "open":
+        body = _body(env, goal, _waiting(goal, cells, foreign), sweep.default, sweep.url)
+        _open(sweep, env, goal, body)
+    return False
+
+
+def _text(exc):
+    return one_line(exit_text(exc) if isinstance(exc, SystemExit) else repr(exc))
+
+
+def _failed(label, exc):
+    print("::error::" + command_data(f"drift reporting failed for {label}: {_text(exc)}"))
+    return label
+
+
+def _live_tree(sweep, tree):
+    """Set `sweep.tip` to the default branch's live head and `sweep.tree` to `tree` when this
+    sweep planned that head."""
+    sweep.tip = ag.branch_tip(sweep.repo, sweep.default, run=_run)
+    if sweep.tip == os.environ["GITHUB_SHA"]:
+        sweep.tree = tree
+
+
+def main():
+    slug, default = gs._require_slug(), os.environ["SHIPMATE_DEFAULT_BRANCH"]
+    require_app_id()
+    cells = load_cells(os.environ.get("SHIPMATE_CELLS_DIR", "drift"))
+    print(f"loaded {len(cells)} drift cell summaries")
+    tree, repo = tree_stacks(), os.environ["GITHUB_REPOSITORY"]
+    try:
+        pulls = open_pulls(repo, default, slug)
+    except READ_ERRORS as exc:
+        raise SystemExit(
+            "::error::the open drift pull requests could not be read, so no drift was reported: "
+            + _text(exc)
+        ) from None
+    sweep = types.SimpleNamespace(
+        repo=repo, default=default, slug=slug, url=current_run_url(), tip=None, tree=None
+    )
+    failed, replan = [], []
+    if pulls:
+        try:
+            _live_tree(sweep, tree)
+        except READ_ERRORS as exc:
+            failed.append(_failed("the default branch head", exc))
+    for env in sorted({c["environment"] for c in cells} | pulls.keys()):
+        pull = pulls.get(env)
+        try:
+            if _report(sweep, env, [c for c in cells if c["environment"] == env], pull):
+                replan.append(str(pull["number"]))
+        except READ_ERRORS as exc:
+            failed.append(_failed(f"{env} (#{pull['number']})" if pull else env, exc))
+    write_outputs(replan=" ".join(replan))
+    if failed:
+        raise SystemExit("::error::drift reporting failed for: " + "; ".join(failed))
+
+
+if __name__ == "__main__":
+    run_annotated(main)

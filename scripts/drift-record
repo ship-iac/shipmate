@@ -77,6 +77,13 @@ def read(message):
     return record
 
 
+def newest(messages, env):
+    """The first record of `env` that `read` accepts in `messages`, newest commit first, or None.
+    A merge commit on top of the record commit so hides nothing."""
+    records = (read(m) for m in messages)
+    return next((r for r in records if r and r["environment"] == env), None)
+
+
 def is_drift_pull(pull, repo, default_branch):
     """Whether `pull`, a REST pull request object, is a drift pull request: its head is in `repo`
     (case ignored) on a `branch_name` branch, its base is `default_branch`, and it changes no file.

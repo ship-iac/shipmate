@@ -36,7 +36,6 @@ SCRIPTS_EXPECTED = [
     "doctor",
     "drift-cell-summary",
     "drift-close",
-    "drift-issues",
     "drift-pulls",
     "drift-record",
     "env-config",
@@ -128,7 +127,7 @@ BLOCKS = {
 TERMINAL = {"onboard", "register-app", "repin"}
 TERMINAL_BLOCK = "if __name__ == '__main__':\n    utf8_output()\n    main()"
 #: Imported by other scripts, never run.
-LIBRARIES = {"drift-pulls", "drift-record", "env-config", "waves"}
+LIBRARIES = {"drift-record", "env-config", "waves"}
 
 
 def _blocks(script):

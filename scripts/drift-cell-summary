@@ -2,8 +2,8 @@
 """Write a drift cell's $RUNNER_TEMP/cell.json, the only channel by which its drift is visible.
 
 Used by actions/drift-cell's `Compose cell summary` step, which runs on always(): a state
-restore or the plan itself may have failed, and drift-issues must never auto-close an Issue for
-a stack x env whose plan attempt did not succeed.
+restore or the plan itself may have failed, and drift-pulls must not read a stack x env whose plan
+attempt did not succeed as clean.
 """
 
 import json
@@ -14,8 +14,8 @@ from _shipmate import run_annotated
 
 def main():
     # plan_ok is false whenever `Plan + classify drift` did not conclude with success,
-    # 'skipped' included. drift-issues treats such a cell as unknown and leaves its Issue
-    # state untouched, rather than reading a missing or blank DRIFTED output as "clean".
+    # 'skipped' included. drift-pulls treats such a cell as not swept, rather than reading a
+    # missing or blank DRIFTED output as "clean".
     plan_ok = os.environ["PLAN_OUTCOME"] == "success"
     cell = {
         "stack": os.environ["STACK"],

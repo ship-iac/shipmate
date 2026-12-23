@@ -3925,7 +3925,7 @@ All twenty-two jobs that bind `shipmate-engine` fail before any step runs: `plan
 `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome`, `comment-ops.yml` `ops`, `apply.yml` `queue` and `outcome`,
 `apply-run.yml` `review`, `waiters`, `lock` and `summary`, `stage.yml` `entry`
 and `complete`, `cell.yml` `save`, `post-merge.yml` `summary` and `replan`,
-`drift.yml` `issues` and `release.yml` `release`. No `shipmate / gate` status,
+`drift.yml` `report` and `release.yml` `release`. No `shipmate / gate` status,
 plan, doctor or apply comment, or comment reply is written, and no cell lock is released.
 
 `shipmate-engine` has an enabled custom deployment protection rule. Every engine

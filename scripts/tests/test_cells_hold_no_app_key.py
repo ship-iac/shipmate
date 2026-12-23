@@ -175,7 +175,7 @@ ENGINE_BOUND_JOBS = {
     ("comment-ops.yml", "ops"),
     ("post-merge.yml", "summary"),
     ("post-merge.yml", "replan"),
-    ("drift.yml", "issues"),
+    ("drift.yml", "report"),
     ("plan.yml", "claim"),
     ("plan.yml", "retarget"),
     ("plan.yml", "defer"),

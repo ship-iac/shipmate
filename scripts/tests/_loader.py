@@ -68,10 +68,10 @@ _APP_KEY_ENCRYPTION_KEY_AND_SECRETS = {
 #: delivers nothing across an organization boundary and suppresses what the callee's
 #: `environment:` would otherwise supply. Mapping a secret the callee does not declare is a
 #: load-time failure, which is why each entry is the callee's exact declaration set: `plan.yml`
-#: encrypts plan artifacts and mints the gate, and `drift.yml` mints Issue tokens and decrypts
-#: restored local state, so both take both engine secrets; `comment-ops.yml` and `release.yml`
-#: run no cell and take the App key alone; a callee that runs a cell takes `SHIPMATE_SECRETS`,
-#: which is how a consumer's own secrets reach it.
+#: encrypts plan artifacts and mints the gate, and `drift.yml` mints for the drift pull requests
+#: and decrypts restored local state, so both take both engine secrets; `comment-ops.yml` and
+#: `release.yml` run no cell and take the App key alone; a callee that runs a cell takes
+#: `SHIPMATE_SECRETS`, which is how a consumer's own secrets reach it.
 ENGINE_CALL_SECRETS = {
     "entry.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "plan.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,

@@ -4,7 +4,7 @@ handoff that must fail rather than go quiet.
 Two properties carried most of the risk when this graph lived in consumer YAML. The two jobs
 that run cells and mint tokens gate on the API-resolved default branch, not on
 `github.event.repository.default_branch` -- whether that field is populated under `schedule` is
-the question the gate must not depend on. And the `issues` job's `if:` skips an empty sweep, so
+the question the gate must not depend on. And the `report` job's `if:` skips an empty sweep, so
 the App key is never minted for a run with no cell to report.
 """
 
@@ -33,7 +33,7 @@ _BRANCH_GATE = "github.ref == format('refs/heads/{0}', needs.detect.outputs.defa
 #: check over either survives `&&` -> `||`, which keeps every word and inverts the gate.
 _GATED_IF = {
     "drift": "${{ needs.detect.outputs.empty == 'false' && " + _BRANCH_GATE + " }}",
-    "issues": "${{ always() && needs.detect.outputs.empty == 'false' && " + _BRANCH_GATE + " }}",
+    "report": "${{ always() && needs.detect.outputs.empty == 'false' && " + _BRANCH_GATE + " }}",
 }
 
 
@@ -62,30 +62,49 @@ def test_the_workflow_call_secrets_are_exactly_these():
     }
 
 
-def test_the_issues_job_is_one_drift_issues_step_with_the_app_id_and_key():
-    """The download step ahead of the action is pinned whole in `test_drift_issues.py`; nothing
-    else runs. Mutations: add an `actions/checkout` step; re-add
-    `slack-webhook: ${{ secrets.SHIPMATE_SLACK_WEBHOOK }}`; point
-    `private-key` at `vars.`, which every plan cell exports and the run log prints; drop
-    `cells`, which `actions/drift-issues` then refuses as unset; drop `default-branch`, and no
-    Issue of a removed cell is ever closed."""
-    steps = workflow_jobs(WF)["issues"]["steps"]
-    assert steps[0]["name"] == "Download drift cell summaries"
-    assert steps[1:] == [
-        {
-            "uses": local_action("drift-issues"),
-            "with": {
-                "app-id": "${{ vars.SHIPMATE_APP_ID }}",
-                "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
-                "cells": "${{ needs.detect.outputs.cells }}",
-                "default-branch": "${{ needs.detect.outputs.default_branch }}",
+def test_the_report_job_is_this_whole_mapping():
+    """Without the download failing on an artifact-API error, that error reads as no drift; five
+    minutes outlasts the 180 s a retried download holds the job. Without the queue, two sweeps
+    open two pull requests for one environment, or a third evicts the one waiting. `private-key`
+    at `vars.` is exported by every plan cell and printed by the run log.
+
+    Mutations: `queue: single`; `cancel-in-progress: true`; drop the group; add
+    `continue-on-error: true` to the download, change its `path` or drop its timeout; add a
+    checkout; point `private-key` at `vars.`; drop `cells` or `default-branch`; drop
+    `actions: read`."""
+    assert workflow_jobs(WF)["report"] == {
+        "needs": ["detect", "drift"],
+        "if": _GATED_IF["report"],
+        "runs-on": "${{ inputs.runs_on }}",
+        "environment": ENGINE_ENVIRONMENT,
+        "concurrency": {
+            "group": "shipmate-drift-report",
+            "cancel-in-progress": False,
+            "queue": "max",
+        },
+        "permissions": {"actions": "read", "contents": "read"},
+        "steps": [
+            {
+                "name": "Download drift cell summaries",
+                "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+                "timeout-minutes": 5,
+                "with": {"pattern": "drift-summary.*", "path": "drift"},
             },
-        }
-    ]
+            {
+                "uses": local_action("drift-pulls"),
+                "with": {
+                    "app-id": "${{ vars.SHIPMATE_APP_ID }}",
+                    "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
+                    "cells": "${{ needs.detect.outputs.cells }}",
+                    "default-branch": "${{ needs.detect.outputs.default_branch }}",
+                },
+            },
+        ],
+    }
 
 
 def test_the_detect_job_outputs_exactly_these_expressions():
-    """Mutations: drop `cells` from detect's `outputs:`, and the issues job receives an empty
+    """Mutations: drop `cells` from detect's `outputs:`, and the report job receives an empty
     string; drop `tools`, and every drift cell refuses."""
     assert workflow_jobs(WF)["detect"]["outputs"] == {
         "matrix": "${{ steps.m.outputs.matrix }}",
@@ -99,14 +118,14 @@ def test_the_detect_job_outputs_exactly_these_expressions():
 
 def test_the_jobs_are_exactly_these():
     """Each job id is also a check-run name segment."""
-    assert list(workflow_jobs(WF)) == ["detect", "drift", "issues"]
+    assert list(workflow_jobs(WF)) == ["detect", "drift", "report"]
 
 
-def test_the_cell_and_issue_jobs_gate_on_the_api_resolved_default_branch():
+def test_the_cell_and_report_jobs_gate_on_the_api_resolved_default_branch():
     """Both `if:` values compared whole. Mutations, each on either job: delete the branch
     clause; read `github.event.repository.default_branch` instead; turn a `&&` into `||`.
-    On `issues` also: dropping `always()` leaves no status function, so GHA adds the implicit
-    `success()` and a failed cell skips the job -- exactly when an Issue is owed; dropping the
+    On `report` also: dropping `always()` leaves no status function, so GHA adds the implicit
+    `success()` and a failed cell skips the job -- exactly when a report is owed; dropping the
     emptiness clause runs the job on an empty sweep, minting the App token to download nothing.
     """
     jobs = workflow_jobs(WF)
@@ -135,23 +154,22 @@ def test_the_sweep_call_states_sweep_and_its_query():
     }
 
 
-def test_only_the_issues_job_holds_the_app_key():
+def test_only_the_report_job_holds_the_app_key():
     """Mutation: reference the key from the `drift` job, which runs repository content."""
     jobs = workflow_jobs(WF)
     holders = [
         job_id for job_id, job in jobs.items() if "SHIPMATE_APP_PRIVATE_KEY" in yaml.safe_dump(job)
     ]
-    assert holders == ["issues"]
+    assert holders == ["report"]
 
 
 def test_every_job_declares_its_own_permissions():
     """Whole map. Mutations: delete the `drift` job's block, and it silently gets the floor
-    instead of the `id-token: write` its OIDC step needs; drop `contents: read` from `issues`,
-    and its read of the default branch head fails on a private repository."""
+    instead of the `id-token: write` its OIDC step needs; drop `actions: read` from `report`."""
     assert {j: v.get("permissions") for j, v in workflow_jobs(WF).items()} == {
         "detect": {"contents": "read"},
         "drift": {"contents": "read", "id-token": "write"},
-        "issues": {"actions": "read", "contents": "read"},
+        "report": {"actions": "read", "contents": "read"},
     }
 
 
@@ -162,10 +180,10 @@ def test_every_job_binds_the_environment_it_should_and_no_other():
     CLAUDE.md forbids outright.
 
     Mutations: `drift` bound to `shipmate-engine`; `drift`'s expression replaced by a literal
-    `dev-eu`; `detect` given an `environment:`; `issues` moved off `shipmate-engine`.
+    `dev-eu`; `detect` given an `environment:`; `report` moved off `shipmate-engine`.
     """
     parsed = {j: v.get("environment") for j, v in workflow_jobs(WF).items()}
-    assert parsed == {"detect": None, "drift": _CELL_ENV, "issues": ENGINE_ENVIRONMENT}
+    assert parsed == {"detect": None, "drift": _CELL_ENV, "report": ENGINE_ENVIRONMENT}
 
 
 def test_every_checkout_takes_no_with_block():

@@ -1499,6 +1499,17 @@ APP_CHECK_PAGES = 50
 APP_CHECK_REREADS = 2
 
 
+def require_app_id():
+    """`SHIPMATE_APP_ID`, or an `::error::` exit when it is not a decimal id."""
+    app_id = os.environ.get(APP_ID_VAR, "")
+    if not re.fullmatch(r"[1-9][0-9]*", app_id):
+        raise SystemExit(
+            f"::error::SHIPMATE_APP_ID must be the shipmate App's decimal id (got: {app_id!r}); "
+            "see docs/github-app.md"
+        )
+    return app_id
+
+
 def app_check_runs(repo, sha, run=None, name=None):
     """`(lines, app_id)`: the shipmate App's check runs on `sha`, or only those named `name`,
     as JSONL lines, and the App id `SHIPMATE_APP_ID` holds.
@@ -1512,12 +1523,7 @@ def app_check_runs(repo, sha, run=None, name=None):
     holding a str or null: `apply-gate.from_app` would drop the first, `latest_by_name` read
     an id of 0 as missing and skip a blank name, and any dropped row can be the newest of its
     name."""
-    app_id = os.environ.get(APP_ID_VAR, "")
-    if not re.fullmatch(r"[1-9][0-9]*", app_id):
-        raise SystemExit(
-            f"::error::SHIPMATE_APP_ID must be the shipmate App's decimal id (got: {app_id!r}); "
-            "see docs/github-app.md"
-        )
+    app_id = require_app_id()
     lines = check_runs(
         repo,
         sha,

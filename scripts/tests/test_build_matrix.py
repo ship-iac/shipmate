@@ -439,8 +439,8 @@ def test_compute_cells_refuses_a_changed_stacks_env_tag_no_environment_can_take(
 
 
 def test_compute_cells_leaves_an_unmanaged_stack_out_of_cells_and_tree(monkeypatch):
-    """The fourth element lists it, and no cell or tree entry names it, so drift closes its
-    Issues. Mutation: add unmanaged stacks to `tree`."""
+    """The fourth element lists it, and no cell or tree entry names it, so a sweep drops it
+    from a drift pull request's list. Mutation: add unmanaged stacks to `tree`."""
     monkeypatch.setattr(bm, "_list_stacks", lambda all_stacks, base: list(_UNMANAGED_TREE))
     monkeypatch.setattr(bm, "all_tags", lambda: _UNMANAGED_TREE)
     _, cells, tree, unmanaged, _ = bm.compute_cells(all_stacks=True)
@@ -1583,9 +1583,9 @@ def test_build_matrix_action_declares_the_outputs_the_gate_reads():
 
 
 def test_the_cells_output_is_the_scanned_tree_not_the_matrix(monkeypatch, tmp_path):
-    """`cells` is the tree `compute_cells` returns, names alone, in its order: drift-issues closes
-    the Issue of every cell missing from it, so the filtered matrix there would close the Issues
-    of every cell outside the query. Mutations: write `cells` from the matrix rows' names;
+    """`cells` is the tree `compute_cells` returns, names alone, in its order: drift-pulls takes
+    every cell missing from it off its drift pull request, so the filtered matrix there would take
+    off every cell outside the query. Mutations: write `cells` from the matrix rows' names;
     emit the tree reversed."""
     outputs, _ = _run_main(
         monkeypatch,
@@ -1622,15 +1622,15 @@ def _tree_of(size):
 def test_a_sweep_writes_a_tree_list_past_one_environment_variable_as_null(
     monkeypatch, tmp_path, capsys
 ):
-    """drift-issues reads `cells` from one environment variable, which fails at exec past its
-    limit with no reason; `null` tells it to skip the removed-cell close instead. Mutation: return
+    """drift-pulls reads `cells` from one environment variable, which fails at exec past its
+    limit with no reason; `null` tells it to drop no removed cell instead. Mutation: return
     the list unchanged past the limit."""
     outputs, _ = _run_main(monkeypatch, tmp_path, _DRIFT_ENV, tree=_tree_of(120_001))
     assert outputs["cells"] == "null"
     assert (
         "::warning::the scanned tree's cell list is 120001 bytes (> 120000), past what one "
-        "environment variable carries, so drift-issues closes no Issue of a cell that is no "
-        "longer managed"
+        "environment variable carries, so this sweep takes no cell that is no longer "
+        "managed off a drift pull request"
     ) in capsys.readouterr().out.splitlines()
 
 
@@ -2485,7 +2485,7 @@ _MULTI_ENV_CELLS = [
 
 def test_a_one_env_query_plans_that_env_and_outputs_the_whole_tree(monkeypatch, tmp_path):
     """`env/dev-eu` plans the dev-eu cells alone, and `cells` still names the dev-us ones, so
-    drift-issues does not close their Issues.
+    drift-pulls does not take them off their drift pull request.
 
     Mutations: write `cells` from the filtered list in `main`; build the tree from the filtered
     cells in `compute_cells`; `_cell_tags` returns the raw stack tags (the dev-us `stacks/app`
@@ -2527,7 +2527,7 @@ def test_a_detect_runs_the_shared_sweep_chain_once_each(monkeypatch, tmp_path):
 
 def test_a_query_matching_no_cell_is_an_empty_sweep_with_a_notice(monkeypatch, tmp_path, capsys):
     """Exit 0 with an empty matrix: a drift file may precede its first tagged stack. `cells`
-    stays the whole tree, so no Issue is closed for a cell the query never planned.
+    stays the whole tree, so no cell the query never planned reads as removed.
 
     Mutations: refuse a no-match query with `SystemExit` as before; drop the ` No stack carries`
     clause. The whole stdout is compared, so a second notice or a lost sentence reddens too.

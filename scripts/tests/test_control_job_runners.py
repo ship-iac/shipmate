@@ -1,7 +1,7 @@
 """Every engine job's `runs-on:`, whole map.
 
 Jobs that run `terramate` or `tofu`, `plan.yml`'s `summary` and `comment-ops.yml`'s `ops` (both
-parse YAML), and every `drift.yml` job take the consumer's `runs_on:` input. `drift.yml`'s `issues`
+parse YAML), and every `drift.yml` job take the consumer's `runs_on:` input. `drift.yml`'s `report`
 runs neither tool and parses no YAML; it follows the file's one runner by choice. `apply-run.yml`'s
 `lock` and `release.yml`'s `release` run neither either, but take the input because their API calls
 grow with the cell count and an `ubuntu-slim` job stops at 15 minutes; `post-merge.yml`'s `replan`
@@ -53,7 +53,7 @@ EXPECTED = {
     ("post-merge.yml", "warm"): INPUT,
     ("drift.yml", "detect"): INPUT,
     ("drift.yml", "drift"): INPUT,
-    ("drift.yml", "issues"): INPUT,
+    ("drift.yml", "report"): INPUT,
     ("manifest-load.yml", "load"): LATEST,
     ("pages.yml", "build"): LATEST,
     ("pages.yml", "deploy"): SLIM,
