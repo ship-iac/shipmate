@@ -26,7 +26,7 @@ outputs:
     description: The pull request's head branch name; a pull request that names none is refused. What build-matrix recognizes a drift pull request by, and where the summary job's lock marks end a walk of a holder's base branches.
     value: ${{ steps.facts.outputs.head_ref }}
   base-ref:
-    description: The pull request's base branch name. Detect reads its tip to find the cells the base changed since the branch left it.
+    description: The pull request's base branch name. Detect reads its tip, plans the changes since the head's merge base with it, and finds the cells the base changed since the branch left it.
     value: ${{ steps.facts.outputs.base_ref }}
   pr-number:
     description: The pull request's number.

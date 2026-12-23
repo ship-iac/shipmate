@@ -13,8 +13,9 @@ inputs:
       pull request when a chain of open or merged pull requests leads from its base branch to
       this one, at any depth; the plan comment and a pending gate say to retarget it to the
       default branch, and a holder whose walk is cut short is named as one it cannot tell. Empty
-      finds no holder stacked. On a drift pull request's branch the plan comment also says to leave
-      the cells of each open holder until it merges or closes.
+      finds no holder stacked. On a drift pull request's branch no holder is named as one it cannot
+      tell; the plan comment says to leave the cells of each open holder that is not stacked until
+      it merges or closes.
     required: false
     default: ""
   base-ref:

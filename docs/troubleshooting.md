@@ -1118,8 +1118,9 @@ nothing.
   is stacked on this pull request`), and when `#<n>`'s walk ran out of pages it
   refuses too (§`shipmate unlock <env> --evict` is refused: `its chain of base
   branches needs more than 20 pages of pull requests`). When this is a drift pull
-  request (head branch `shipmate/drift/<env>/<run id>-<attempt>`) and `#<n>` is
-  open, eviction refuses with `` #<n> is open and holds <k> of this drift pull
+  request (head branch `shipmate/drift/<env>/<run id>-<attempt>`), `#<n>`'s state
+  decides instead of its walk: when it is open and not stacked, eviction
+  refuses with `` #<n> is open and holds <k> of this drift pull
   request's cell(s) in <env> ``: wait until `#<n>` merges or closes. While a run of `#<n>` may
   still apply, it fails (§`shipmate unlock <env> --evict` failed: `a holder's
   run may still apply`).
@@ -2864,7 +2865,9 @@ bare or targeted `shipmate apply` also applies it. Look in this order:
    `CONTRACT.md` §`apply_mode: auto`); an empty listing replies ``auto apply not started: no autoplan run
    of <head> is listed yet; comment `shipmate apply` ``. `defer-auto` is skipped
    when this run's plan published that no `auto` environment changed (its
-   `shipmate / plan / summary` step `No auto environment changed` succeeded). A read that fails
+   `shipmate / plan / summary` step `No auto environment changed` succeeded), and, on a
+   branch whose name starts `shipmate/drift/`, when it did not publish that one
+   changed. A read that fails
    in its decision, or a failed `python-yaml` step, replies ``auto apply not
    started: what decides it for this ready-for-review run could not be read;
    comment `shipmate apply` `` when the plan published `An auto environment changed`, and
@@ -3798,7 +3801,8 @@ notice reads `plan run <id> planned and published <sha> (auto environment
 changed: <state>); this ready-for-review run plans nothing`: the push run of that head
 was planning when the pull request was marked ready, and its plan comment,
 apply checks and `shipmate / gate` stand. `<state>` is `yes`, `no` or
-`unread` (`CONTRACT.md` §Post-plan topology, `defer`); unless it is `no`,
+`unread` (`CONTRACT.md` §Post-plan topology, `defer`); unless it is `no`, or not `yes`
+on a branch whose name starts `shipmate/drift/`,
 `shipmate / plan / defer-auto` decides the `auto` apply of that plan (§An
 `apply_mode: auto` environment did not apply after its autoplan). To plan the
 head again, comment `shipmate plan`. A re-run of the ready-for-review run defers

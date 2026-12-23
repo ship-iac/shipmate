@@ -4799,8 +4799,8 @@ def test_a_sweep_writes_no_behind_value_and_needs_no_base_branch(monkeypatch, tm
 
 
 def test_a_plan_with_no_base_branch_refuses_before_any_read(monkeypatch, tmp_path):
-    """An empty base branch cannot be checked for behind cells, so the plan refuses instead of
-    treating every cell as current.
+    """An empty base branch leaves no tip to diff from or to check for behind cells, so the plan
+    refuses.
 
     Mutation: return "" from `base_ref_error`, so the overlap is skipped -- the plan writes a
     matrix, red."""
@@ -4814,8 +4814,8 @@ def test_a_plan_with_no_base_branch_refuses_before_any_read(monkeypatch, tmp_pat
             called=called,
         )
     assert e.value.code == (
-        "::error::build-matrix's base-ref input is empty, so this plan cannot tell which changed "
-        "stacks the base changed since the branch left it. Wire "
+        "::error::build-matrix's base-ref input is empty, so this plan cannot tell which "
+        "stacks this branch changed, or which of them the base changed since it left. Wire "
         "`base-ref: ${{ needs.facts.outputs.base-ref }}` into the build-matrix step."
     )
     assert called == []

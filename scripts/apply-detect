@@ -908,6 +908,7 @@ def wait_mergeable(repo, pr_number, head):
         ref = (pr.get("head") or {}).get("ref")
         if (
             not isinstance(ref, str)
+            or not ref
             or dr.branch_env(ref)
             and not (default and type(pr.get("changed_files")) is int)
         ):

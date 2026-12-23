@@ -2934,8 +2934,8 @@ call that fails itself adds its own error after gh's.
 | merge | `entry.yml` `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `shipmate / apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the post-merge run refuses the cell, and the next pull request's `--evict` releases it. A listing of the head's App checks that is short of its count, cannot be read, or holds a row that is not the App's or has no valid id, name, status or conclusion keeps every lock and refuses, with `` the check-run listing on <sha> is incomplete `` or `` the check-run listing on <sha> holds a row that is not the shipmate App's or has no valid id, name, status or conclusion ``. A listing past 50 pages (more than 4,999 App check runs) refuses every re-run on the same merged head; `shipmate unlock <env> --evict` (§Comment-ops) releases those locks, once for each environment of a held cell, from a pull request that planned the held cells: each needs a pending apply check on its head whose plan is not behind its base, and the eviction refuses while a run of the merged pull request that may still apply is live |
 | post-merge run | `post-merge.yml` `summary` | Deletes every lock the merged pull request holds whose cell has no pending apply check, whether or not `detect` refused. A cell the merge left unapplied keeps its lock through its open check. A check listing that fails as on merge keeps every lock and refuses |
 | close without merge | `entry.yml` `release` job (`release.yml`) | Lists the pull request's locks, then reads its state. Still closed, it deletes every one of them; merged since, it applies the merge rule: every one but those whose `shipmate / apply / <env> / <stack>` check is still pending on the head it merged at; reopened since, only those whose commit is no newer than the close. A state that cannot be read, a merged head that is not a commit SHA included, refuses and deletes none, and so does a merged head's check listing that fails as on merge |
-| `shipmate unlock <env> --evict` | comment-ops `ops` | Deletes the other pull requests' locks on this pull request's cells in `<env>` whose apply check is pending on its head and is no behind record, a cell this pull request cannot apply; refuses, deleting none and naming every such holder in the run log (the reply may summarise past 4,000 characters), when a holder is stacked on this pull request at any depth, its walk is cut short or it cannot be read, when a holder of a drift pull request's cells is open, or while a run that may still apply a holder's cells is live or the runs cannot all be read (§Comment-ops). A listing of its head's checks that fails as on merge refuses before any lock is read |
-| plan | `plan.yml` `summary` | Ends each changed cell's plan comment line that another pull request locks with `🔒 locked by #<n>` (`🔒 locked by an unknown holder` for an unknown holder). When `#<n>` is stacked on this pull request, the marker goes on `, stacked on this pull request`, one line under the verdict per stacked holder names its chain and says to retarget it to `<default branch>` and merge it first, and a pending gate reads `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first`; a holder whose walk is cut short gets a `could not tell` line instead and leaves the gate alone. On a drift pull request, an open holder that is not stacked gets a line saying to leave its cells until it merges or closes (§Plan comment) |
+| `shipmate unlock <env> --evict` | comment-ops `ops` | Deletes the other pull requests' locks on this pull request's cells in `<env>` whose apply check is pending on its head and is no behind record, a cell this pull request cannot apply; refuses, deleting none and naming every such holder in the run log (the reply may summarise past 4,000 characters), when a holder is stacked on this pull request at any depth, its walk is cut short or it cannot be read (on a drift pull request, when a holder is stacked or open, or its state cannot be read), or while a run that may still apply a holder's cells is live or the runs cannot all be read (§Comment-ops). A listing of its head's checks that fails as on merge refuses before any lock is read |
+| plan | `plan.yml` `summary` | Ends each changed cell's plan comment line that another pull request locks with `🔒 locked by #<n>` (`🔒 locked by an unknown holder` for an unknown holder). When `#<n>` is stacked on this pull request, the marker goes on `, stacked on this pull request`, one line under the verdict per stacked holder names its chain and says to retarget it to `<default branch>` and merge it first, and a pending gate reads `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first`; a holder whose walk is cut short gets a `could not tell` line instead and leaves the gate alone. On a drift pull request no holder gets a `could not tell` line; an open one that is not stacked gets a line saying to leave its cells until it merges or closes (§Plan comment) |
 
 **Acquisition.** The lock step acquires. In an apply run of more than one lane it
 is `apply-run.yml`'s `lock` job. A run of one lane skips `lock`: the `entry` of
@@ -3109,7 +3109,8 @@ the `release` job, the post-merge run's release step (whose failure fails the po
 `summary`) and `--evict`. A holder's pull request read or a listing read its
 walk needs that fails refuses `--evict` before any delete, unless the pull
 request's head branch is the default branch, where no holder is read for
-stacking; a runs listing of the live-run check, or that check's own holder
+stacking, or it is a drift pull request, where a failed read of the holder's state
+refuses instead; a runs listing of the live-run check, or that check's own holder
 read, that fails refuses too. A release and an eviction continue past a delete
 that refuses, then fail naming each lock left held. A failed release stays owed
 until a re-run of that job succeeds, except one refused over a merged head's
@@ -3117,8 +3118,8 @@ App check listing past 50 pages, which every re-run refuses again (Lifecycle,
 `merge`). The plan comment's marker alone degrades: a lock read that fails
 there warns, and the comment marks no cell; a holder whose walk
 is cut short warns, and the comment says it cannot tell whether it is stacked. On
-a drift pull request, a holder whose state cannot be read warns, and the comment
-offers no eviction where it holds a changed cell.
+a drift pull request only a holder whose state cannot be read warns, and the
+comment offers no eviction where it holds a changed cell.
 
 **Permissions.** `apply-run.yml`'s `detect` and each apply cell
 read locks with their `GITHUB_TOKEN` at `contents: read`. `plan.yml`'s `summary`
@@ -3194,7 +3195,8 @@ same body for that plan when all of these hold:
 - the run is the first attempt of a `pull_request_target` `ready_for_review`
   run of a pull request that is not a draft and not from a fork, its `defer`
   named the earlier plan run, and that plan's `summary` did not record that no
-  `auto` cell changed (§Post-plan topology, `summary`);
+  `auto` cell changed (§Post-plan topology, `summary`). On a branch whose name
+  starts `shipmate/drift/`, that `summary` recorded that one did;
 - the head's newest `shipmate / gate` is `pending`, names that plan run, and is
   not that run's publish hold;
 - a queued apply check of that plan run that is no behind record and names the
@@ -3867,12 +3869,14 @@ writes nothing. The plan comment is left as it is.
   `summary` published: `yes` or `no` when exactly one of its two steps
   succeeded, `unread` for any other shape.
   That run's plan comment, apply checks and gate stand, and `defer-auto` decides
-  its `auto` apply unless `<state>` is `no`. A re-run of this run defers
+  its `auto` apply unless `<state>` is `no`, or, on a branch whose name starts
+  `shipmate/drift/`, is not `yes`. A re-run of this run defers
   again, so the earlier plan stays; a push plans the new head. When it cannot
   tell, a missing App key or a failed read included, it warns and the run
   plans.
 - **`defer-auto`** (the first attempt of a `ready_for_review` run whose
-  `defer` named an earlier plan run and did not read `no`) — decides whether
+  `defer` named an earlier plan run and did not read `no`, and read `yes` on a
+  branch whose name starts `shipmate/drift/`) — decides whether
   that plan's `apply_mode: auto` environments get an `auto` apply, and
   dispatches it (§`apply_mode: auto`, "Deferred dispatch"). Only a failed
   `verify-app-key` or `python-yaml` step ends this job `failure`, and the run
@@ -4565,8 +4569,8 @@ holder blocks the eviction gets no paragraph, because the eviction would refuse
 (§Comment-ops): a holder blocks when it is stacked on this pull request (§Cell
 line) or its walk ran out of pages, for `--evict` and the plan comment alike,
 and a holder whose read failed does not block, so it keeps the paragraph. On a
-drift pull request an open holder blocks as well, and one whose state could not be
-read gets no paragraph either. A
+drift pull request a stacked or open holder blocks, and one whose state could not
+be read gets no paragraph. Elsewhere a
 holder the cell line does not mark stacked leaves the paragraph in place. A
 summary re-run after a partial apply still counts an applied cell as changed,
 so the paragraph can name a lock whose cell already applied; the eviction then
@@ -4693,8 +4697,8 @@ triggers no exception.
   `<stack> / <env>`, for the stacks that keep another `env/*` tag; a stack that
   lost its last tag is on the unmanaged line instead, or on neither when it is
   local, so no stack is named on both. Same caps and fallback as the unmanaged
-  line, ending `; their pairs are too long to list here.` A drift sweep and a
-  run with no pull-request base have no such line. On both lines each name is
+  line, ending `; their pairs are too long to list here.` A drift sweep has
+  no such line. On both lines each name is
   escaped like a cell line's stack, `@` included.
 - **Environment heading.** `#### <env>: N cells, M changed` (`1 cell` for one),
   with a blank line on both sides, `<env>` escaped like a cell line's.

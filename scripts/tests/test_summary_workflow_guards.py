@@ -206,7 +206,7 @@ def test_the_auto_environment_steps_follow_the_summary_action_exactly():
 
 def test_one_pair_of_words_says_whether_an_auto_environment_changed():
     """`summary-comment` writes `yes` or `no`, the `plan.yml` steps compare them,
-    `gate-status published` prints them from those steps, `defer-auto` skips on `no`, and
+    `gate-status published` prints them from those steps, `defer-auto` compares both, and
     `actions/auto-dispatch` replies on `yes` in its decision and its failure reply;
     `plan-defer` passes the word on unchanged (`test_plan_defer`). Mutations: rename `no` in
     `_auto_state` only; rename `yes` in the decision's `AUTO_CHANGE` test only; rename `yes`
@@ -226,7 +226,7 @@ def test_one_pair_of_words_says_whether_an_auto_environment_changed():
         return gs._auto_state(jobs)
 
     printed = (state(gs.AUTO_STEP_YES), state(gs.AUTO_STEP_NO))
-    skipped = doc["jobs"]["defer-auto"]["if"].split("'")[-2]
+    skipped = re.findall(r"outputs\.auto (..) '(\w+)'", doc["jobs"]["defer-auto"]["if"])
     decide = step_by("auto-dispatch", id="decide")["run"]
     reply_if = step_by("auto-dispatch", name="Reply that the deferred decision failed")["if"]
     replied = (re.findall(r'"\$AUTO_CHANGE" = (\S+) \]', decide), reply_if.split("'")[-2])
@@ -234,7 +234,7 @@ def test_one_pair_of_words_says_whether_an_auto_environment_changed():
         ("yes", "no"),
         ("yes", "no"),
         ("yes", "no"),
-        "no",
+        [("!=", "no"), ("==", "yes")],
         (["yes"], "yes"),
     )
 

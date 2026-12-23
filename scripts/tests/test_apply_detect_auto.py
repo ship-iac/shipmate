@@ -797,6 +797,7 @@ _DRIFT_BASE = DRIFT_PULL["base"]
     [
         pytest.param({**PULL_OK, "head": {"sha": HEAD, "repo": REPO}}, id="no-ref"),
         pytest.param({**PULL_OK, "head": {**PULL_HEAD, "ref": None}}, id="null-ref"),
+        pytest.param({**PULL_OK, "head": {**PULL_HEAD, "ref": ""}}, id="empty-ref"),
         pytest.param({**DRIFT_PULL, "base": {**_DRIFT_BASE, "repo": REPO}}, id="no-default"),
         pytest.param({**DRIFT_PULL, "base": {**_DRIFT_BASE, "repo": None}}, id="no-base-repo"),
         pytest.param(
@@ -808,9 +809,10 @@ _DRIFT_BASE = DRIFT_PULL["base"]
 )
 def test_a_read_that_cannot_tell_a_drift_pull_request_refuses(tmp_path, monkeypatch, pull):
     """`PULL_OK` holds no `changed_files`, so an ordinary branch applies without it. Mutations:
-    drop the `ref` check -- both ref cases red; drop the `default` check -- both base cases apply,
-    red; drop the `changed_files` check -- its three cases apply, red; `isinstance` for `type` --
-    the bool case applies, red; drop the `branch_env` condition -- ordinary branches refuse, red."""
+    drop the `isinstance` check -- the null case raises, red; drop the `not ref` check -- the empty
+    case applies, red; drop the `default` check -- both base cases apply, red; drop the
+    `changed_files` check -- its three cases apply, red; `isinstance` for `type` -- the bool case
+    applies, red; drop the `branch_env` condition -- ordinary branches refuse, red."""
     assert _refusal(tmp_path, monkeypatch, pulls=[pull]) == (
         f"::error::auto apply refused: shipmate could not tell whether pull request #{PR_NUMBER} "
         "is a drift pull request. Comment `shipmate apply` on the pull request to apply it."

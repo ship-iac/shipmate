@@ -141,14 +141,14 @@ jobs:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # Dispatches the auto apply of the plan `defer` named, authorized as this run's actor, the
-  # ready-for-review clicker. Holds the App key but checks nothing out. It skips only on a
-  # published `no`: an empty or `unread` answer starts it, and `auto-dispatch deferred` decides.
+  # Dispatches the auto apply of the plan `defer` named as this run's actor, the ready clicker. Holds
+  # the App key, checks nothing out. An empty or `unread` answer starts it, except on a drift branch,
+  # whose drift pull request never publishes `yes`; `auto-dispatch deferred` decides.
   defer-auto:
     # `detect` resolves before this job starts, so the jobs listing that the auto run's
     # `deferred` reads shows it `skipped`, not pending.
     needs: [facts, defer, detect]
-    if: ${{ !cancelled() && github.event_name == 'pull_request_target' && github.event.action == 'ready_for_review' && github.run_attempt == '1' && needs.facts.result == 'success' && needs.facts.outputs.is-draft == 'false' && needs.facts.outputs.head-repo == github.repository && needs.defer.result == 'success' && needs.defer.outputs.run != '' && needs.defer.outputs.auto != 'no' }}
+    if: ${{ !cancelled() && github.event_name == 'pull_request_target' && github.event.action == 'ready_for_review' && github.run_attempt == '1' && needs.facts.result == 'success' && needs.facts.outputs.is-draft == 'false' && needs.facts.outputs.head-repo == github.repository && needs.defer.result == 'success' && needs.defer.outputs.run != '' && needs.defer.outputs.auto != 'no' && (needs.defer.outputs.auto == 'yes' || !startsWith(needs.facts.outputs.head-ref, 'shipmate/drift/')) }}
     runs-on: ubuntu-slim
     environment: { name: shipmate-engine, deployment: false }
     permissions: {}
