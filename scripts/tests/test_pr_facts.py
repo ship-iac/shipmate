@@ -88,7 +88,7 @@ def _api(pr):
 
 
 def test_payload_leg_reads_the_payload_and_makes_no_api_call(monkeypatch, tmp_path):
-    """A `pull_request` payload that is not a draft supplies all eight facts, with zero API
+    """A `pull_request` payload that is not a draft supplies all seven facts, with zero API
     calls. Mutations: emit `base.ref` as `head_ref`; re-read the draft flag on every payload;
     drop `base_ref` from the facts."""
     text, calls = _main(monkeypatch, tmp_path, {"pull_request": _PAYLOAD_PR})
@@ -97,7 +97,6 @@ def test_payload_leg_reads_the_payload_and_makes_no_api_call(monkeypatch, tmp_pa
         f"head_sha={'a' * 40}",
         "head_repo=own/repo",
         "head_ref=feat-a",
-        f"base_sha={'b' * 40}",
         "base_ref=main",
         "pr_number=7",
         "is_draft=false",
@@ -135,7 +134,6 @@ def test_dispatch_leg_resolves_the_inputs_number_through_one_api_path(monkeypatc
         f"head_sha={'c' * 40}",
         "head_repo=own/repo",
         "head_ref=feat-b",
-        f"base_sha={'d' * 40}",
         "base_ref=feat-a",
         "pr_number=42",
         "is_draft=true",
@@ -239,12 +237,11 @@ def test_a_head_without_a_repo_key_is_refused_as_an_incomplete_read():
         (
             {"head": {"repo": {"full_name": "own/repo"}}},
             ["head_sha"],
-            ["base_sha", "base_ref", "pr_number"],
+            ["base_ref", "pr_number"],
         ),
-        ({"base": {}}, ["base_sha", "base_ref"], ["head_sha", "pr_number"]),
-        ({"base": {"sha": "b" * 40}}, ["base_ref"], ["head_sha", "base_sha", "pr_number"]),
+        ({"base": {"sha": "b" * 40}}, ["base_ref"], ["head_sha", "pr_number"]),
         ({"base": {"sha": "b" * 40, "ref": 7}}, ["base_ref"], ["head_sha", "pr_number"]),
-        ({"number": 0}, ["pr_number"], ["head_sha", "base_sha", "base_ref"]),
+        ({"number": 0}, ["pr_number"], ["head_sha", "base_ref"]),
     ],
 )
 def test_a_missing_fact_is_refused_and_named(patch, named, unnamed):
@@ -301,7 +298,7 @@ def test_is_draft_is_the_string_the_guards_compare_against(draft, expected):
     assert isinstance(value, str)
 
 
-def test_the_actions_outputs_are_exactly_the_nine_step_outputs():
+def test_the_actions_outputs_are_exactly_the_eight_step_outputs():
     """Hand-written, whole-mapping: the action's kebab-case outputs and the script's snake_case
     GITHUB_OUTPUT keys are two spellings of one list, and a rename on either side leaves the
     other reading an empty string. Mutation: delete the `refusal` output."""
@@ -310,7 +307,6 @@ def test_the_actions_outputs_are_exactly_the_nine_step_outputs():
         "head-sha": "${{ steps.facts.outputs.head_sha }}",
         "head-repo": "${{ steps.facts.outputs.head_repo }}",
         "head-ref": "${{ steps.facts.outputs.head_ref }}",
-        "base-sha": "${{ steps.facts.outputs.base_sha }}",
         "base-ref": "${{ steps.facts.outputs.base_ref }}",
         "pr-number": "${{ steps.facts.outputs.pr_number }}",
         "is-draft": "${{ steps.facts.outputs.is_draft }}",
@@ -422,7 +418,6 @@ def test_a_draft_payload_takes_the_draft_flag_from_one_api_read(monkeypatch, tmp
         f"head_sha={'a' * 40}",
         "head_repo=own/repo",
         "head_ref=feat-a",
-        f"base_sha={'b' * 40}",
         "base_ref=main",
         "pr_number=7",
         "is_draft=false",
@@ -515,7 +510,6 @@ def test_refuse_fork_refuses_a_fork_head_after_writing_every_output(monkeypatch,
         "head_sha": "a" * 40,
         "head_repo": "evil/repo",
         "head_ref": "feat-a",
-        "base_sha": "b" * 40,
         "base_ref": "main",
         "pr_number": "7",
         "is_draft": "false",

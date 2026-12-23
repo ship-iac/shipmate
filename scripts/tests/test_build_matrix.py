@@ -1518,7 +1518,6 @@ def test_build_matrix_action_declares_its_inputs():
     `no-pull-request` as a second input. Mutation: drop the `base-ref` or `head-ref` input."""
     doc = action_yaml("build-matrix")
     assert {name: spec.get("default") for name, spec in doc["inputs"].items()} == {
-        "base-sha": "",
         "base-ref": "",
         "sweep": "false",
         "head-repo": "",

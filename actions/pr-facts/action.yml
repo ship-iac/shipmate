@@ -1,7 +1,7 @@
 name: shipmate pr-facts
 description: >-
-  Resolve the pull request's facts (head SHA, head repository, head branch, base SHA, base
-  branch, number, draft flag) for either plan trigger: from the event payload on a pull-request event, from the
+  Resolve the pull request's facts (head SHA, head repository, head branch, base branch,
+  number, draft flag) for either plan trigger: from the event payload on a pull-request event, from the
   API by the dispatched pr_number otherwise. Four plan jobs run it: `facts`, whose outputs decide
   what `summary` publishes; `detect` (refuse-fork, before its checkout), which reads the same facts itself;
   `draft` (strict-draft); and `defer` (refuse-fork). A `detect` that succeeded on a head or base
@@ -25,9 +25,6 @@ outputs:
   head-ref:
     description: The pull request's head branch name; a pull request that names none is refused. What build-matrix recognizes a drift pull request by, and where the summary job's lock marks end a walk of a holder's base branches.
     value: ${{ steps.facts.outputs.head_ref }}
-  base-sha:
-    description: The pull request's base commit as the event or the API names it, which can lag a push to the base; detect diffs from the live tip of `base-ref` instead.
-    value: ${{ steps.facts.outputs.base_sha }}
   base-ref:
     description: The pull request's base branch name. Detect reads its tip to find the cells the base changed since the branch left it.
     value: ${{ steps.facts.outputs.base_ref }}

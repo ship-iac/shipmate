@@ -1,12 +1,6 @@
 name: shipmate build-matrix
 description: Compute the plan matrix of the changed stacks x their environments, or of the cells a drift pull request's commit message lists (fails above 256 cells), and verify the signed checksum file of each tool version a pull request's `tools` changes.
 inputs:
-  base-sha:
-    description: >-
-      Not read. Outside a sweep detect diffs from the merge base of the checked-out head and the
-      live tip of `base-ref`, because a pull request's base commit can lag a push to the base.
-    required: false
-    default: ""
   base-ref:
     description: >-
       The pull request's base branch name. Outside a sweep, detect reads its tip once, plans

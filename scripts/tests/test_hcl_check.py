@@ -715,7 +715,6 @@ DETECT_STEPS = [
         "id": "matrix",
         "uses": "$/actions/build-matrix",
         "with": {
-            "base-sha": "${{ steps.facts.outputs.base-sha }}",
             "base-ref": "${{ steps.facts.outputs.base-ref }}",
             "head-repo": "${{ steps.facts.outputs.head-repo }}",
             "head-sha": "${{ steps.facts.outputs.head-sha }}",

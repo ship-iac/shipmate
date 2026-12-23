@@ -101,7 +101,6 @@ def test_build_matrix_reads_detects_own_facts_and_states_no_constant():
     drift pull request plans no cell and greens its gate. Mutation: read `needs.facts.outputs`
     (`detect` no longer needs `facts`, so every value reads empty)."""
     assert step_using(WF, "detect", "actions/build-matrix")["with"] == {
-        "base-sha": "${{ steps.facts.outputs.base-sha }}",
         "base-ref": "${{ steps.facts.outputs.base-ref }}",
         "head-repo": "${{ steps.facts.outputs.head-repo }}",
         "head-sha": "${{ steps.facts.outputs.head-sha }}",
