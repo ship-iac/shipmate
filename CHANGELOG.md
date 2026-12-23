@@ -8,6 +8,31 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.69.0] — 2026-12-23
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.69.0`. The fences and the environment table do not change. Comment `shipmate plan` on each open pull request that reverts a change of its base branch; no other needs a re-plan.
+
+### Changed — BREAKING
+
+- **A drift sweep opens a pull request per drifted environment and writes no Issue.** Close the open drift Issues by hand; no engine code reads them. The pull request, `Drift in <env>: <n> stack(s)`, comes from the App on a `shipmate/drift/<env>/<run id>-<attempt>` branch and changes no file. Its plan covers the drifted cells, `shipmate apply <env>` on it applies the default branch again, and the App closes it once nothing is left to apply. It asks no code owner, since it changes no file (`docs/hardening.md`). See `docs/drift.md`.
+- **A branch ruleset that stops the App from creating, force-pushing or deleting `shipmate/drift/**` must name it in `bypass_actors`,** a `pull_request` rule on `~ALL` included (`docs/hardening.md`). A ruleset on the default branch alone needs no change.
+- **`drift.yml`'s `issues` job is now `report`.** Change a filter or alert on the old name.
+- **In Slack, drift arrives through the `pulls` subscription, not `issues`:** `/github subscribe <owner>/<repo> pulls workflows`.
+
+### Added
+
+- **The sweep keeps an open drift pull request up to date.** It adds newly drifted stacks with a comment, points the pull request at the default branch's head when a listed stack is behind it, and plans it again when its plan is missing or more than 5 days old, or failed and this sweep planned every stack it lists. After a failure that no sweep covers whole, comment `shipmate plan` on it. An unchanged sweep writes nothing. Each drifted cell is planned a second time on the pull request.
+- **A drift pull request applies only on a comment,** in an `apply_mode: auto` environment too, and `shipmate unlock <env> --evict` on it refuses while an open pull request holds one of its cells. A sweep does not report a cell another open pull request has locked; a notice names both.
+- **The `report` jobs of one repository's sweeps run one at a time,** so a sweep can end later while another one reports. The job stops after 60 minutes.
+
+### Changed
+
+- **A plan finds the changed stacks against the live tip of the base branch,** from its merge base with the pull request's head. GitHub's event can name an older base, and a head that took a newer change from the base and reverted it then planned nothing.
+
+### Removed
+
+- **The App's `issues: write` permission.** No engine code uses it. An App that still holds it keeps working. Remove it in the App's settings once every repository the App serves is on this release: v0.68.0 and earlier still ask for it.
+
 ## [0.68.0] — 2026-12-23
 
 Tags `52b08e7`.
