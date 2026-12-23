@@ -10,7 +10,7 @@ section below names the SHA the release tags.
 
 ## [0.69.0] — 2026-12-23
 
-Re-pin with `python <engine>/scripts/repin <consumer> v0.69.0`. The fences and the environment table do not change, and open pull requests need no re-plan.
+Re-pin with `python <engine>/scripts/repin <consumer> v0.69.0`. The fences and the environment table do not change. Comment `shipmate plan` on an open pull request that merged its base branch and then reverted part of it; no other needs a re-plan.
 
 ### Changed — BREAKING
 
@@ -22,7 +22,7 @@ Re-pin with `python <engine>/scripts/repin <consumer> v0.69.0`. The fences and t
 
 - **The sweep keeps an open drift pull request up to date.** It adds newly drifted stacks with a comment, points the pull request at the default branch's head when a listed stack changed there, and plans it again when its plan is missing, failed or more than 5 days old. An unchanged sweep writes nothing. Each drifted cell is planned a second time on the pull request.
 - **A drift pull request applies only on a comment,** in an `apply_mode: auto` environment too, and `shipmate unlock <env> --evict` on it refuses while an open pull request holds one of its cells. A sweep does not report a cell another open pull request has locked; a notice names both.
-- **The `report` jobs of one repository's sweeps run one at a time,** so a sweep can end later while another one reports.
+- **The `report` jobs of one repository's sweeps run one at a time,** so a sweep can end later while another one reports. The job stops after 60 minutes.
 
 ### Changed
 
@@ -30,7 +30,7 @@ Re-pin with `python <engine>/scripts/repin <consumer> v0.69.0`. The fences and t
 
 ### Removed
 
-- **The App's `issues: write` permission.** No engine code uses it. An App that still holds it keeps working; remove it in the App's settings.
+- **The App's `issues: write` permission.** No engine code uses it. An App that still holds it keeps working. Remove it in the App's settings once every repository the App serves is on this release: v0.68.0 and earlier still ask for it.
 
 ## [0.68.0] — 2026-12-23
 
