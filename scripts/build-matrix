@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Compute the plan matrix: changed stacks x their env tags -> cells.
+"""Compute the plan matrix: changed stacks x their env tags -> cells. A drift pull request
+(`drift_record`) plans the cells its commit message lists instead.
 
 Pure core (full_tree, cap_cells) is unit-tested; main() gathers inputs from terramate
 (the changed stack set + each stack's tags) and writes GitHub Actions job
@@ -34,6 +35,7 @@ from _shipmate import (
 )
 
 ag = _load("apply-gate")
+dr = _load("drift-record")
 ec = _load("env-config")
 wv = _load("waves")
 
@@ -251,15 +253,16 @@ def _joined(lines):
     return " | ".join(x.strip() for x in lines if x.strip())
 
 
-def merge_base(base, retry="Re-run the workflow"):
+def merge_base(base, retry="Re-run the workflow", flags=()):
     """The merge base of `base` and `HEAD`, which plan detect diffs from, so a branch behind its
     base plans only the stacks its own commits change. Refuses when the two share no history
     (exit 1, no output) with that cause and its remedy, and on any other git failure, such as a
     base missing from the clone, with git's error on one line and `retry` as the remedy.
+    `flags` go to `git merge-base`; with `--all` the answer is every merge base, one a line.
     """
     # Not `_run`: the refusal depends on git's exit status, which `run` folds into its message.
     # S603/S607: a fixed argv, git from PATH as every other call here.
-    args = ["git", "merge-base", base, "HEAD"]  # noqa: S607
+    args = ["git", "merge-base", *flags, base, "HEAD"]  # noqa: S607
     p = subprocess.run(args, capture_output=True, encoding="utf-8", errors="replace")  # noqa: S603
     if p.returncode == 0:
         return p.stdout.strip()
@@ -283,6 +286,91 @@ def merge_base(base, retry="Re-run the workflow"):
 
 
 _BASE_REMEDY = "Update the branch from the base and push"
+
+
+def _fetch_tip(tip):
+    """Fetch the base tip `tip` from `origin` when the clone lacks it, as when the base gained it
+    after the checkout. A failed fetch refuses."""
+    # S603/S607: fixed argvs, git from PATH as every other call here.
+    present = ["git", "cat-file", "-e", f"{tip}^{{commit}}"]  # noqa: S607
+    if subprocess.run(present, capture_output=True).returncode:  # noqa: S603
+        fetch = ["git", "fetch", "--quiet", "--no-tags", "origin", tip]  # noqa: S607
+        p = subprocess.run(fetch, capture_output=True, encoding="utf-8", errors="replace")  # noqa: S603
+        if p.returncode:
+            error = _joined(p.stderr.splitlines())
+            raise SystemExit(
+                f"::error::could not fetch the base tip {tip} ({error or p.returncode}). "
+                f"{_BASE_REMEDY}."
+            )
+
+
+def drift_record(head_ref, base_ref, default_branch, tip):
+    """The record (`drift-record.read`) of the drift pull request checked out at `HEAD`, or None
+    for an ordinary one: another branch name, another base than `default_branch`, or a tree that
+    differs from the tree of every merge base with `tip`, the live tip of the base branch.
+
+    With the tree equal, never None: a plan of the changed stacks would be empty and green the
+    gate. It refuses when the merge base is not unique, since an equal tree can then hide a
+    revert, or is not on the first-parent line of the tip, where a merged branch's own commits
+    are not; and when no commit since the merge base holds a record of the branch's
+    environment. The newest such record wins, so a merge commit on top of it hides nothing. An
+    empty `default_branch` and a failed git call refuse too."""
+    env = dr.branch_env(head_ref)
+    if env is None:
+        return None
+    if not default_branch:
+        raise SystemExit(
+            "::error::the event names no default branch, so shipmate cannot tell whether this "
+            "drift pull request re-applies it. Re-run the workflow."
+        )
+    if base_ref != default_branch:
+        return None
+    bases = merge_base(tip, flags=("--all",)).split()
+    trees = [f"{commit}^{{tree}}" for commit in ("HEAD", *bases)]
+    head_tree, *base_trees = _run(["git", "rev-parse", *trees]).split()
+    if head_tree not in base_trees:
+        return None
+    since = bases[0]
+    if len(bases) > 1 or since not in _run(["git", "rev-list", "--first-parent", tip]).split():
+        raise SystemExit(
+            f"::error::shipmate cannot tell which commit of {default_branch} this drift pull "
+            "request re-applies. Close it; the next drift sweep opens a new one while the drift "
+            "remains."
+        )
+    for text in _run(["git", "log", "--format=%B%x00", f"{since}..HEAD"]).split("\0"):
+        record = dr.read(text)
+        if record and record["environment"] == env:
+            return record
+    raise SystemExit(
+        "::error::this drift pull request's commits hold no readable drift record for "
+        f"{env}, so shipmate cannot tell which cells to plan. Close it; the next drift sweep "
+        "opens a new one while the drift remains."
+    )
+
+
+def listed_cells(full, record):
+    """The cells of `full` that `record` (`drift_record`) lists, in its one environment. The
+    listed stacks with no such cell are named in one `::notice::`."""
+    env = record["environment"]
+    listed = [c["stack"] for c in record["cells"]]
+    cells = [c for c in full if c["environment"] == env and c["stack"] in listed]
+    managed = {c["stack"] for c in cells}
+    dropped = [s for s in listed if s not in managed]
+    if dropped:
+        names = ", ".join(dropped)
+        print(f"::notice::{command_data(f'not planned, no longer managed in {env}: {names}')}")
+    return cells
+
+
+def offered_envs(table, record):
+    """The `auto_envs` and `targeted_envs` outputs: `table`'s, or for a drift pull request's
+    `record` none and its one environment, since it applies on a comment alone whatever the
+    environment's `apply_mode`."""
+    if record is not None:
+        return [], [record["environment"]]
+    return ec.mode_envs(table, "auto"), ec.mode_envs(table, "targeted")
+
+
 # Pinned against repository config so it cannot change which stacks are held. Empty
 # `core.attributesFile` also drops XDG attributes; `safe.directory=*` disables the ownership check
 # for this step, because isolation drops the runner's exemption.
@@ -332,17 +420,7 @@ def base_changed_stacks(base_ref, candidates, stacks):
     a failed merge step, the diff from `HEAD` to the merge included, refuses with its error. A
     `base_ref` the clone lacks, a tip the base gained after the checkout, is fetched from
     `origin` first; a failed fetch refuses."""
-    # S603/S607: fixed argvs, git from PATH as every other call here.
-    present = ["git", "cat-file", "-e", f"{base_ref}^{{commit}}"]  # noqa: S607
-    if subprocess.run(present, capture_output=True).returncode:  # noqa: S603
-        fetch = ["git", "fetch", "--quiet", "--no-tags", "origin", base_ref]  # noqa: S607
-        p = subprocess.run(fetch, capture_output=True, encoding="utf-8", errors="replace")  # noqa: S603
-        if p.returncode:
-            error = _joined(p.stderr.splitlines())
-            raise SystemExit(
-                f"::error::could not fetch the base tip {base_ref} ({error or p.returncode}). "
-                f"{_BASE_REMEDY}."
-            )
+    _fetch_tip(base_ref)
     since = merge_base(base_ref, retry=_BASE_REMEDY)
     return _merge_stacks(base_ref, candidates, stacks) if _diff_records(since, base_ref) else set()
 
@@ -534,9 +612,9 @@ def _subject(subject):
     return head[:cut].rstrip() + "…"
 
 
-def behind_report(base_ref, cells, stacks):
-    """The `behind` output for the changed `cells` of a plan against the tip of branch
-    `base_ref` (`apply-gate.branch_tip`): `{base, tip, since, commits, cells}`. A cell is behind,
+def behind_report(base_ref, tip, cells, stacks):
+    """The `behind` output for the changed `cells` of a plan against `tip`, the live tip of
+    branch `base_ref`: `{base, tip, since, commits, cells}`. A cell is behind,
     cause `changed`, when `base_changed_stacks` returns its stack; when the merge of the tip into
     the head conflicts (`MergeConflict`), every cell is, cause `conflict`. Any other failure
     refuses. Each behind cell lists `shas`, up to `BEHIND_SHAS` commits of `since..tip` under
@@ -545,11 +623,10 @@ def behind_report(base_ref, cells, stacks):
     shas to their subjects (`_subject`). `shas` is empty for a conflict and
     when no base commit touched the stack's own files: a module it sources, a `watch` file or
     the removal of a whole stack nested in it changed it. With no behind cell `tip` and `since`
-    are empty; no `cells` reads no tip."""
+    are empty; no `cells` merges nothing."""
     report = {"base": base_ref, "tip": "", "since": "", "commits": {}, "cells": []}
     if not cells:
         return report
-    tip = ag.branch_tip(os.environ.get("GITHUB_REPOSITORY", ""), base_ref, run=_run)
     try:
         changed = base_changed_stacks(tip, {c["stack"] for c in cells}, stacks)
         held, cause = [c for c in cells if c["stack"] in changed], "changed"
@@ -795,7 +872,7 @@ def warn_lost_env_tags(all_stacks, base, unmanaged, tree):
 
     Plan detect only: post-merge-detect's base is the push's `before`, which would warn about the
     same removal again on the merge, and a drift sweep scans the whole tree with no base."""
-    if all_stacks or not base or base == _ZERO_SHA:
+    if all_stacks:
         return None
     head_envs = {s: set() for s in unmanaged}
     for c in tree:
@@ -891,7 +968,7 @@ def tagged_workloads(stacks_by_env, tags_by_stack):
     }
 
 
-def compute_cells(all_stacks=False, base="", tags="", errors=None, tag_map=None):
+def compute_cells(all_stacks=False, base="", tags="", errors=None, tag_map=None, record=None):
     """(`tagged_workloads` of the scan, the cells to plan, the scanned tree's cell names, the
     scan's `unmanaged_stacks`, local stacks included, the scan's `reported_unmanaged`).
 
@@ -902,9 +979,18 @@ def compute_cells(all_stacks=False, base="", tags="", errors=None, tag_map=None)
     plan, and the matrix limit counts those. The caller's per-cell checks (`check_cells`) see
     only the returned cells.
     The tree is `[{environment, stack}]` in matrix order, uncapped. `errors` is `full_tree`'s.
-    `tag_map` goes to `tags_of`."""
-    stacks_by_env, tags_by_stack = env_membership(all_stacks, base, tag_map=tag_map)
+    `tag_map` goes to `tags_of`.
+
+    With `record`, a drift pull request's, every stack is scanned and checked, and the cells and
+    the tree are its `listed_cells`, so the matrix limit counts those. The reported unmanaged
+    stacks are then empty: the plan comment calls them changed, and the pull request changes
+    none."""
+    stacks_by_env, tags_by_stack = env_membership(
+        all_stacks or record is not None, base, tag_map=tag_map
+    )
     full = full_tree(sorted(stacks_by_env), stacks_by_env, tags_by_stack, errors)
+    if record is not None:
+        full = listed_cells(full, record)
     cells = select_cells(full, tags_by_stack, tags, all_stacks)
     tree = [{"environment": c["environment"], "stack": c["stack"]} for c in full]
     return (
@@ -912,7 +998,7 @@ def compute_cells(all_stacks=False, base="", tags="", errors=None, tag_map=None)
         cells,
         tree,
         unmanaged_stacks(tags_by_stack),
-        reported_unmanaged(tags_by_stack),
+        reported_unmanaged(tags_by_stack) if record is None else [],
     )
 
 
@@ -1134,12 +1220,13 @@ def plan_workflow_error(event_name):
 
 def base_ref_error(base_ref, sweep: bool):
     """The `::error::` line refusing an empty base branch outside a sweep, or "" when there is
-    one or this is a sweep: a plan with no base branch cannot tell which cells are behind it."""
+    one or this is a sweep: a plan with no base branch has no tip to diff from, and
+    cannot tell which cells are behind it."""
     if sweep is True or base_ref:
         return ""
     return (
-        "::error::build-matrix's base-ref input is empty, so this plan cannot tell which changed "
-        "stacks the base changed since the branch left it. Wire "
+        "::error::build-matrix's base-ref input is empty, so this plan cannot tell which "
+        "stacks this branch changed, or which of them the base changed since it left. Wire "
         "`base-ref: ${{ needs.facts.outputs.base-ref }}` into the build-matrix step."
     )
 
@@ -1259,7 +1346,6 @@ def tree_list(tree, held, sweep):
 
 def main():
     sweep = os.environ.get("SHIPMATE_SWEEP", "") == "true"
-    base = os.environ.get("SHIPMATE_BASE_SHA", "")
     event_name = os.environ.get("GITHUB_EVENT_NAME", "")
     tags = os.environ.get("SHIPMATE_TAGS", "")
     base_ref = os.environ.get("SHIPMATE_BASE_REF", "")
@@ -1279,15 +1365,23 @@ def main():
     if rejection:
         raise SystemExit(rejection)
     verify = changed_tools(os.environ.get("SHIPMATE_TOOLS", ""), sweep)
-    if not sweep and base and base != _ZERO_SHA:
-        base = merge_base(base)
+    head_ref = os.environ.get("SHIPMATE_HEAD_REF", "")
+    default_branch = os.environ.get("SHIPMATE_DEFAULT_BRANCH", "")
+    base, tip, record = "", "", None
+    if not sweep:
+        # Never the event's `base.sha`, which lags a push to the base: a head that merged newer
+        # base commits and reverted them would equal the old base and plan nothing.
+        tip = ag.branch_tip(os.environ.get("GITHUB_REPOSITORY", ""), base_ref, run=_run)
+        _fetch_tip(tip)
+        record = drift_record(head_ref, base_ref, default_branch, tip)
+        base = merge_base(tip)
     errors = []
     tag_map = all_tags()
-    tagged, cells, tree, _, unmanaged = compute_cells(sweep, base, tags, errors, tag_map)
+    tagged, cells, tree, _, unmanaged = compute_cells(sweep, base, tags, errors, tag_map, record)
     with ec._gather(errors):
-        # Outside a sweep `tagged` covers the changed stacks alone, so passing it would warn
-        # every unchanged environment unused on every plan. The table is checked against
-        # `tree`, so a `tags` filter cannot hide an uncovered env.
+        # Only a sweep warns about unused entries: an ordinary plan's `tagged` covers the changed
+        # stacks alone, which would show every other environment unused. The table is checked
+        # against `tree`, so a `tags` filter cannot hide an uncovered env.
         table = env_config(tree, tagged if sweep else None)
         cells = check_cells(cells, table)
     if errors:
@@ -1301,7 +1395,7 @@ def main():
     behind, held = "", set()
     if not sweep:
         # After the inversion check, which reads every changed cell, behind ones included.
-        report = behind_report(base_ref, cells if base and base != _ZERO_SHA else [], tag_map)
+        report = behind_report(base_ref, tip, cells, tag_map)
         behind = behind_output(report)
         held = {(c["stack"], c["environment"]) for c in report["cells"]}
     planned = [c for c in cells if (c["stack"], c["environment"]) not in held]
@@ -1309,6 +1403,7 @@ def main():
     # Before the write: a refusal after `matrix=` would leave a matrix with no cap.
     cap = ec.max_parallel(table)
     hints = ec.command_hints(table)
+    auto, targeted = offered_envs(table, record)
     named = {"count": len(unmanaged), "paths": unmanaged[:UNMANAGED_NAMES]}
     lost = ""
     if pairs is not None:
@@ -1319,8 +1414,8 @@ def main():
         count=len(planned),
         max_parallel=cap,
         command_hints=hints,
-        auto_envs=json.dumps(ec.mode_envs(table, "auto")),
-        targeted_envs=json.dumps(ec.mode_envs(table, "targeted")),
+        auto_envs=json.dumps(auto),
+        targeted_envs=json.dumps(targeted),
         cells=tree_list(tree, held, sweep),
         unmanaged=json.dumps(named),
         lost=lost,

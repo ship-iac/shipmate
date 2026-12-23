@@ -126,7 +126,7 @@ ahead rather than stale.
 
 ## What it costs
 
-`build-matrix` runs with `sweep: "true"` and an empty `base-sha`, so a
+`build-matrix` runs with `sweep: "true"`, so a
 sweep without a `tags` query plans every stack × environment in the repository,
 on every run — runner minutes scale with the whole tree, not the changed set. Each cell is a
 `tofu init` plus a `tofu plan` against real state, which also means real backend

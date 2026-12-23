@@ -902,7 +902,8 @@ neither targeted nor named by an `auto` line. The targeted and bare lines are
 each left out when they would apply a behind cell. Then come
 `shipmate unlock <env> --evict` for each environment holding a changed cell
 another pull request holds, unless one of those holders is stacked on this pull
-request or its walk ran out of pages (§Comment-ops), and `shipmate help`
+request, its walk ran out of pages or, on a drift pull request, it is open or its
+state could not be read (§Comment-ops), and `shipmate help`
 (§Plan comment). The `auto` lines show whatever `command_hints` is. It changes
 no plan or apply.
 
@@ -1727,11 +1728,24 @@ most 4,000 characters, and when the sentences would pass that, it keeps the
 leading whole sentences that fit and ends `and <n> more holder(s); the run log
 names every one`. When not even the first sentence fits beside that ending, the
 reply keeps the first sentence cut to fit and ending `...`, then the ending (`the
-run log has it in full` when it is the only sentence). With a stacked holder or a walk out
-of pages, the reply is the `🔴 refused:` one above; with only failed reads, it
+run log has it in full` when it is the only sentence). With a stacked holder, a walk out
+of pages or an open holder of a drift pull request's cells (below), the reply is the
+`🔴 refused:` one above; with only failed reads, it
 is ``🔴 failed: could not evict the cell locks in `<env>`. This run's log has
 the error; comment again.`` An empty head branch or
 default branch refuses the same way before any read.
+
+On a drift pull request, one whose head branch is
+`shipmate/drift/<env>/<run id>-<attempt>`, every holder whose pull request is open
+refuses the command, stacked or not: the drift pull request re-applies the default
+branch, so applying it would roll back what the holder applied. The branch name
+alone decides, so a commit pushed to the branch changes nothing here. A stacked
+holder keeps its sentence pair. Each other open holder gets, after them, lowest
+first: `#<h> is open and holds <n> of this drift pull request's cell(s) in <env>;
+applying after evicting it would roll back what it applied. Wait until #<h> merges
+or closes.` A holder whose state cannot be read refuses with `the state of pull
+request #<h> could not be read (<cause>)`. The other two sentences above do not
+apply: a merged or closed holder's lock is evicted whatever its walk answered.
 
 With no blocking holder and every holder read, while any known holder remains,
 it then refuses, releasing nothing, while a run of `shipmate.yml` (the file
@@ -2920,8 +2934,8 @@ call that fails itself adds its own error after gh's.
 | merge | `entry.yml` `release` job (`release.yml`) | Deletes every lock the pull request holds except those whose `shipmate / apply / <env> / <stack>` check is still pending on its head, including locks on cells the pull request applied and then dropped from its diff. A cell planned behind the base keeps its lock: its check stays open, the post-merge run refuses the cell, and the next pull request's `--evict` releases it. A listing of the head's App checks that is short of its count, cannot be read, or holds a row that is not the App's or has no valid id, name, status or conclusion keeps every lock and refuses, with `` the check-run listing on <sha> is incomplete `` or `` the check-run listing on <sha> holds a row that is not the shipmate App's or has no valid id, name, status or conclusion ``. A listing past 50 pages (more than 4,999 App check runs) refuses every re-run on the same merged head; `shipmate unlock <env> --evict` (§Comment-ops) releases those locks, once for each environment of a held cell, from a pull request that planned the held cells: each needs a pending apply check on its head whose plan is not behind its base, and the eviction refuses while a run of the merged pull request that may still apply is live |
 | post-merge run | `post-merge.yml` `summary` | Deletes every lock the merged pull request holds whose cell has no pending apply check, whether or not `detect` refused. A cell the merge left unapplied keeps its lock through its open check. A check listing that fails as on merge keeps every lock and refuses |
 | close without merge | `entry.yml` `release` job (`release.yml`) | Lists the pull request's locks, then reads its state. Still closed, it deletes every one of them; merged since, it applies the merge rule: every one but those whose `shipmate / apply / <env> / <stack>` check is still pending on the head it merged at; reopened since, only those whose commit is no newer than the close. A state that cannot be read, a merged head that is not a commit SHA included, refuses and deletes none, and so does a merged head's check listing that fails as on merge |
-| `shipmate unlock <env> --evict` | comment-ops `ops` | Deletes the other pull requests' locks on this pull request's cells in `<env>` whose apply check is pending on its head and is no behind record, a cell this pull request cannot apply; refuses, deleting none and naming every such holder in the run log (the reply may summarise past 4,000 characters), when a holder is stacked on this pull request at any depth, its walk is cut short or it cannot be read, or while a run that may still apply a holder's cells is live or the runs cannot all be read (§Comment-ops). A listing of its head's checks that fails as on merge refuses before any lock is read |
-| plan | `plan.yml` `summary` | Ends each changed cell's plan comment line that another pull request locks with `🔒 locked by #<n>` (`🔒 locked by an unknown holder` for an unknown holder). When `#<n>` is stacked on this pull request, the marker goes on `, stacked on this pull request`, one line under the verdict per stacked holder names its chain and says to retarget it to `<default branch>` and merge it first, and a pending gate reads `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first`; a holder whose walk is cut short gets a `could not tell` line instead and leaves the gate alone (§Plan comment) |
+| `shipmate unlock <env> --evict` | comment-ops `ops` | Deletes the other pull requests' locks on this pull request's cells in `<env>` whose apply check is pending on its head and is no behind record, a cell this pull request cannot apply; refuses, deleting none and naming every such holder in the run log (the reply may summarise past 4,000 characters), when a holder is stacked on this pull request at any depth, its walk is cut short or it cannot be read (on a drift pull request, when a holder is stacked or open, or its state cannot be read), or while a run that may still apply a holder's cells is live or the runs cannot all be read (§Comment-ops). A listing of its head's checks that fails as on merge refuses before any lock is read |
+| plan | `plan.yml` `summary` | Ends each changed cell's plan comment line that another pull request locks with `🔒 locked by #<n>` (`🔒 locked by an unknown holder` for an unknown holder). When `#<n>` is stacked on this pull request, the marker goes on `, stacked on this pull request`, one line under the verdict per stacked holder names its chain and says to retarget it to `<default branch>` and merge it first, and a pending gate reads `stacked #<n> holds <k> cell(s); retarget it to <default branch> and merge it first`; a holder whose walk is cut short gets a `could not tell` line instead and leaves the gate alone. On a drift pull request no holder gets a `could not tell` line; an open one that is not stacked gets a line saying to leave its cells until it merges or closes (§Plan comment) |
 
 **Acquisition.** The lock step acquires. In an apply run of more than one lane it
 is `apply-run.yml`'s `lock` job. A run of one lane skips `lock`: the `entry` of
@@ -3076,7 +3090,8 @@ on the evicting pull request's head (failed and cancelled included), so the
 comment comes after its plan has published them, and it releases a merged pull
 request's leftover locks on those cells too. It refuses with a `🔴 refused:`
 reply, releasing nothing, when a holder is stacked on the evicting pull request
-or its walk needs more than 20 pages, and with a `🔴 failed:` reply while a
+or its walk needs more than 20 pages, or when the evicting pull request is a drift
+pull request and a holder is open, and with a `🔴 failed:` reply while a
 holder's run that may still apply is live (§Comment-ops).
 
 **Release is reconciled, not queued.** On a merge, each run of the `release`
@@ -3094,14 +3109,17 @@ the `release` job, the post-merge run's release step (whose failure fails the po
 `summary`) and `--evict`. A holder's pull request read or a listing read its
 walk needs that fails refuses `--evict` before any delete, unless the pull
 request's head branch is the default branch, where no holder is read for
-stacking; a runs listing of the live-run check, or that check's own holder
+stacking, or it is a drift pull request, where a failed read of the holder's state
+refuses instead; a runs listing of the live-run check, or that check's own holder
 read, that fails refuses too. A release and an eviction continue past a delete
 that refuses, then fail naming each lock left held. A failed release stays owed
 until a re-run of that job succeeds, except one refused over a merged head's
 App check listing past 50 pages, which every re-run refuses again (Lifecycle,
 `merge`). The plan comment's marker alone degrades: a lock read that fails
 there warns, and the comment marks no cell; a holder whose walk
-is cut short warns, and the comment says it cannot tell whether it is stacked.
+is cut short warns, and the comment says it cannot tell whether it is stacked. On
+a drift pull request only a holder whose state cannot be read warns, and the
+comment offers no eviction where it holds a changed cell.
 
 **Permissions.** `apply-run.yml`'s `detect` and each apply cell
 read locks with their `GITHUB_TOKEN` at `contents: read`. `plan.yml`'s `summary`
@@ -3177,7 +3195,8 @@ same body for that plan when all of these hold:
 - the run is the first attempt of a `pull_request_target` `ready_for_review`
   run of a pull request that is not a draft and not from a fork, its `defer`
   named the earlier plan run, and that plan's `summary` did not record that no
-  `auto` cell changed (§Post-plan topology, `summary`);
+  `auto` cell changed (§Post-plan topology, `summary`). On a branch whose name
+  starts `shipmate/drift/`, that `summary` recorded that one did;
 - the head's newest `shipmate / gate` is `pending`, names that plan run, and is
   not that run's publish hold;
 - a queued apply check of that plan run that is no behind record and names the
@@ -3279,7 +3298,8 @@ left for a bare apply (`bare_envs`) and named in the result comment. Review
 holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
 
 `detect` refuses the run before any wave in these cases. Each refusal reading
-`auto apply refused:`, except the moved head's and a counted newer plan's, ends
+`auto apply refused:`, except the moved head's, a drift pull request's and a
+counted newer plan's, ends
 ``Comment `shipmate apply` on the pull request to apply it.``
 
 - **Actor.** The run's `github.actor` and `github.triggering_actor` must each
@@ -3297,7 +3317,13 @@ holds, cell locks, waiting cells and `targeted` exclusions are the bare form's.
   nor `targeted`, `detect` reads the pull request
   until GitHub reports `mergeable` as non-null, at most 12 reads 5 s apart.
   Every read refuses when the head is no longer `ref`: the new head's autoplan
-  decides its own apply. The same-repository, draft and mergeable apply
+  decides its own apply. A drift pull request (head branch
+  `shipmate/drift/<env>/<run id>-<attempt>`, base the default branch, no changed
+  file) refuses: ``auto apply refused: a drift pull request applies only on a
+  comment; comment `shipmate apply <env>`.`` A read with no head branch, or on such
+  a branch with no default branch or changed file count, refuses: `auto apply
+  refused: shipmate could not tell whether pull request #<n> is a drift pull
+  request.` The same-repository, draft and mergeable apply
   requirements then decide in their comment-time wording, except that the draft
   and still-computing refusals end ``comment `shipmate apply` ``. A `mergeable`
   still null after the last read refuses as still being computed.
@@ -3843,12 +3869,14 @@ writes nothing. The plan comment is left as it is.
   `summary` published: `yes` or `no` when exactly one of its two steps
   succeeded, `unread` for any other shape.
   That run's plan comment, apply checks and gate stand, and `defer-auto` decides
-  its `auto` apply unless `<state>` is `no`. A re-run of this run defers
+  its `auto` apply unless `<state>` is `no`, or, on a branch whose name starts
+  `shipmate/drift/`, is not `yes`. A re-run of this run defers
   again, so the earlier plan stays; a push plans the new head. When it cannot
   tell, a missing App key or a failed read included, it warns and the run
   plans.
 - **`defer-auto`** (the first attempt of a `ready_for_review` run whose
-  `defer` named an earlier plan run and did not read `no`) — decides whether
+  `defer` named an earlier plan run and did not read `no`, and read `yes` on a
+  branch whose name starts `shipmate/drift/`) — decides whether
   that plan's `apply_mode: auto` environments get an `auto` apply, and
   dispatches it (§`apply_mode: auto`, "Deferred dispatch"). Only a failed
   `verify-app-key` or `python-yaml` step ends this job `failure`, and the run
@@ -4540,7 +4568,9 @@ applied anything, so the line says only "may". An environment where any such
 holder blocks the eviction gets no paragraph, because the eviction would refuse
 (§Comment-ops): a holder blocks when it is stacked on this pull request (§Cell
 line) or its walk ran out of pages, for `--evict` and the plan comment alike,
-and a holder whose read failed does not block, so it keeps the paragraph. A
+and a holder whose read failed does not block, so it keeps the paragraph. On a
+drift pull request a stacked or open holder blocks, and one whose state could not
+be read gets no paragraph. Elsewhere a
 holder the cell line does not mark stacked leaves the paragraph in place. A
 summary re-run after a partial apply still counts an applied cell as changed,
 so the paragraph can name a lock whose cell already applied; the eviction then
@@ -4577,7 +4607,7 @@ triggers no exception.
   or removes files it owns. When the merge conflicts, every changed cell is
   behind. A behind cell is not planned; its lines name up to three base commits
   under its stack's own files (not a nested stack's). Under
-  the stacked holder lines, in order: ``⏪ <n> cell(s) are not planned: a plan
+  the stacked and open holder lines, in order: ``⏪ <n> cell(s) are not planned: a plan
   of this branch would leave out changes from <base> that affect them. Update the
   branch from <base>.``; one line per listed base commit, in order of first
   appearance, ``⏪ `<sha>` <subject> changed <cells> since this branch
@@ -4593,8 +4623,8 @@ triggers no exception.
   Subjects longer than 120 characters are cut at a word boundary and end `…`; a
   subject longer than 120 characters with no whitespace in its first 120 shows as
   `…` alone. The behind lines take, in order, the room under the comment cap left
-  after the lines above them (superseded autoplan, auto apply and stacked holder
-  lines) and the cell lines. When every behind cell is behind on a base change,
+  after the lines above them (superseded autoplan, auto apply, stacked holder and
+  open holder lines) and the cell lines. When every behind cell is behind on a base change,
   once a behind line does not fit, it and the rest of the behind lines are left
   out, with one warning. A report with a conflict leaves each line that does not
   fit out on its own, with a warning each. Each behind cell gets a
@@ -4640,7 +4670,14 @@ triggers no exception.
   commands section: with `command_hints` off, or the section left out over the
   size budget, the line still reads the same, and `shipmate unlock <env>
   --evict` still works where nothing blocks it. When the cell lines leave them
-  no room under the 65,536-character cap, they are left out with a warning.
+  no room under the 65,536-character cap, they are left out with a warning. A drift
+  pull request has no `could not tell` line.
+- **Open holder lines.** On a drift pull request (§Comment-ops), one line per open
+  lock holder that is not stacked and holds a changed cell, lowest first: `🔒 #<n>
+  is open and holds <k> of the changed cell(s). Leave them until #<n> merges or
+  closes: this plan would undo what it applied.` It never changes the gate. When
+  the cell lines leave them no room under the 65,536-character cap, they are left
+  out with a warning.
 - **Doctor line.** `⚠️ shipmate doctor found N warning(s) beyond repository
   settings and the engine release check in this run: see [the run](<run url>)`,
   under any verdict. `N` leaves out the repository-settings warnings and the
@@ -4660,8 +4697,8 @@ triggers no exception.
   `<stack> / <env>`, for the stacks that keep another `env/*` tag; a stack that
   lost its last tag is on the unmanaged line instead, or on neither when it is
   local, so no stack is named on both. Same caps and fallback as the unmanaged
-  line, ending `; their pairs are too long to list here.` A drift sweep and a
-  run with no pull-request base have no such line. On both lines each name is
+  line, ending `; their pairs are too long to list here.` A drift sweep has
+  no such line. On both lines each name is
   escaped like a cell line's stack, `@` included.
 - **Environment heading.** `#### <env>: N cells, M changed` (`1 cell` for one),
   with a blank line on both sides, `<env>` escaped like a cell line's.
@@ -4692,8 +4729,8 @@ triggers no exception.
   marks no cell; a closed or merged `#<n>`, or a run that cannot tell this pull
   request's head branch or the default branch, renders the plain marker, no
   stacked holder line and the generic pending description; a walk of `#<n>` cut
-  short renders the plain marker, a `could not tell` line and the generic
-  pending description.
+  short renders the plain marker, a `could not tell` line (none on a drift pull
+  request) and the generic pending description.
 - **Fold-out.** A changed cell with plan text renders as
   `<details><summary>` + its cell line + `</summary>`, then the rendered plan
   inside a `diff`-tagged code fence (change signs moved to column 0; `~` mapped

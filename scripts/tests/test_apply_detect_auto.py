@@ -43,8 +43,9 @@ RUN = "123456"
 REMEDY = "Comment `shipmate apply` on the pull request to apply it."
 LISTING = autoplans_read("o/r", HEAD)
 REPO = {"full_name": "o/r"}
+PULL_HEAD = {"sha": HEAD, "repo": REPO, "ref": "feat-a"}
 PULL_OK = {
-    "head": {"sha": HEAD, "repo": REPO},
+    "head": PULL_HEAD,
     "base": {"sha": BASE, "ref": "main", "repo": REPO},
     "mergeable": True,
     "mergeable_state": "clean",
@@ -592,7 +593,7 @@ def test_a_read_whose_head_moved_refuses(tmp_path, monkeypatch):
 
 def test_a_fork_head_refuses(tmp_path, monkeypatch):
     """Mutation: drop `_head_repo_reason` from the final refusal -- the run applies."""
-    fork = {**PULL_OK, "head": {"sha": HEAD, "repo": {"full_name": "fork/r"}}}
+    fork = {**PULL_OK, "head": {**PULL_HEAD, "repo": {"full_name": "fork/r"}}}
     assert _refusal(tmp_path, monkeypatch, pulls=[fork]) == (
         "::error::this pull request's head is in `fork/r`; shipmate applies and unlocks only "
         "branches of this repository."
@@ -765,6 +766,63 @@ def test_a_draft_refuses(tmp_path, monkeypatch):
         "::error::not authorized: this pull request is a draft. A draft can be planned but not "
         "applied. Mark it ready for review, then comment `shipmate apply`."
     )
+
+
+DRIFT_PULL = {
+    **PULL_OK,
+    "head": {"sha": HEAD, "repo": REPO, "ref": "shipmate/drift/dev-eu/900-1"},
+    "base": {"sha": BASE, "ref": "main", "repo": {**REPO, "default_branch": "main"}},
+    "changed_files": 0,
+}
+
+
+def test_a_drift_pull_request_refuses_before_any_lock_read_or_output(tmp_path, monkeypatch):
+    """`mergeable` is null: the first read decides, with no wait. Mutation: drop the
+    `is_drift_pull` check from `wait_mergeable` -- a merge-state refusal, red."""
+    sleeps, reads = [], []
+    monkeypatch.setattr(aad, "locked_cells", lambda *a: reads.append(a))
+    pull = {**DRIFT_PULL, "mergeable": None}
+    assert _refusal(tmp_path, monkeypatch, pulls=[pull] * 12, sleeps=sleeps) == (
+        "::error::auto apply refused: a drift pull request applies only on a comment; comment "
+        "`shipmate apply dev-eu`."
+    )
+    assert (sleeps, reads, (tmp_path / "out").exists()) == ([], [], False)
+
+
+_DRIFT_BASE = DRIFT_PULL["base"]
+
+
+@pytest.mark.parametrize(
+    "pull",
+    [
+        pytest.param({**PULL_OK, "head": {"sha": HEAD, "repo": REPO}}, id="no-ref"),
+        pytest.param({**PULL_OK, "head": {**PULL_HEAD, "ref": None}}, id="null-ref"),
+        pytest.param({**PULL_OK, "head": {**PULL_HEAD, "ref": ""}}, id="empty-ref"),
+        pytest.param({**DRIFT_PULL, "base": {**_DRIFT_BASE, "repo": REPO}}, id="no-default"),
+        pytest.param({**DRIFT_PULL, "base": {**_DRIFT_BASE, "repo": None}}, id="no-base-repo"),
+        pytest.param(
+            {k: v for k, v in DRIFT_PULL.items() if k != "changed_files"}, id="no-changed-files"
+        ),
+        pytest.param({**DRIFT_PULL, "changed_files": None}, id="null-changed-files"),
+        pytest.param({**DRIFT_PULL, "changed_files": False}, id="bool-changed-files"),
+    ],
+)
+def test_a_read_that_cannot_tell_a_drift_pull_request_refuses(tmp_path, monkeypatch, pull):
+    """`PULL_OK` holds no `changed_files`, so an ordinary branch applies without it. Mutations:
+    drop the `isinstance` check -- the null case raises, red; drop the `not ref` check -- the empty
+    case applies, red; drop the `default` check -- both base cases apply, red; drop the
+    `changed_files` check -- its three cases apply, red; `isinstance` for `type` -- the bool case
+    applies, red; drop the `branch_env` condition -- ordinary branches refuse, red."""
+    assert _refusal(tmp_path, monkeypatch, pulls=[pull]) == (
+        f"::error::auto apply refused: shipmate could not tell whether pull request #{PR_NUMBER} "
+        "is a drift pull request. Comment `shipmate apply` on the pull request to apply it."
+    )
+
+
+def test_a_drift_branch_with_a_code_change_applies_as_any_other(tmp_path, monkeypatch):
+    """Mutation: refuse on `branch_env` alone -- red."""
+    pull = {**DRIFT_PULL, "changed_files": 1}
+    assert _applied(_run_auto(tmp_path, monkeypatch, pulls=[pull])) == [("stacks/app", "dev-eu")]
 
 
 def test_a_locked_cell_stays_pending_as_on_a_bare_apply(tmp_path, monkeypatch):

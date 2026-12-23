@@ -1,0 +1,100 @@
+#!/usr/bin/env python3
+"""The drift pull request: its branch name, the record its commit message carries, and the one
+check that decides whether a pull request is one.
+
+The record is the message's last line: compact JSON naming one environment and each drifted
+stack with its add, change and destroy counts. A module, never a program.
+"""
+
+import json
+import re
+
+from _shipmate import _ENV_ENTRY, _login, is_env_name
+
+PREFIX = "shipmate/drift/"
+_BRANCH = re.compile(f"{re.escape(PREFIX)}({_ENV_ENTRY.pattern})/[0-9]+-[0-9]+")
+_COUNTS = ("add", "change", "destroy")
+
+
+def branch_name(env, run_id, attempt):
+    """The branch of a drift pull request for `env`, opened by attempt `attempt` of `run_id`."""
+    return f"{PREFIX}{env}/{run_id}-{attempt}"
+
+
+def branch_env(ref):
+    """The environment `branch_name` put in branch `ref`, or None for any other branch."""
+    match = _BRANCH.fullmatch(ref)
+    return match.group(1) if match else None
+
+
+def message(env, cells):
+    """The commit message recording `cells` of `env`, sorted by stack; keys of a cell other than
+    `stack`, `add`, `change` and `destroy` are left out."""
+    rows = [{k: c[k] for k in ("stack", *_COUNTS)} for c in sorted(cells, key=lambda c: c["stack"])]
+    record = json.dumps({"environment": env, "cells": rows}, separators=(",", ":"))
+    return f"drift: re-apply {env}\n\n{record}\n"
+
+
+def _is_path(value):
+    """A non-empty str that encodes as UTF-8: printing a lone surrogate raises."""
+    if not isinstance(value, str):
+        return False
+    try:
+        return value.encode() != b""
+    except UnicodeEncodeError:
+        return False
+
+
+def _is_cell(cell):
+    return (
+        isinstance(cell, dict)
+        and cell.keys() == {"stack", *_COUNTS}
+        and _is_path(cell["stack"])
+        and all(type(cell[k]) is int and cell[k] >= 0 for k in _COUNTS)
+    )
+
+
+def read(message):
+    """`{"environment", "cells": [{"stack", "add", "change", "destroy"}]}` from the last non-empty
+    line of a commit message, or None when that line is not exactly this shape: another key set, an
+    environment outside the name charset, a stack that is empty, repeated or not UTF-8, or a count
+    that is not a non-negative int. An empty `cells` list is a record. Never raises on a message's
+    text."""
+    lines = [line for line in message.split("\n") if line.strip()]
+    try:
+        record = json.loads(lines[-1]) if lines else None
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(record, dict) or record.keys() != {"environment", "cells"}:
+        return None
+    env, cells = record["environment"], record["cells"]
+    if not isinstance(env, str) or not is_env_name(env):
+        return None
+    if not isinstance(cells, list) or not all(_is_cell(c) for c in cells):
+        return None
+    if len({c["stack"] for c in cells}) != len(cells):
+        return None
+    return record
+
+
+def is_drift_pull(pull, repo, default_branch):
+    """Whether `pull`, a REST pull request object, is a drift pull request: its head is in `repo`
+    (case ignored) on a `branch_name` branch, its base is `default_branch`, and it changes no file.
+    A missing or malformed key is False. It does not read the author: a caller that writes to the
+    pull request also needs `is_ours`."""
+    try:
+        head, base, changed = pull["head"], pull["base"], pull["changed_files"]
+        return (
+            head["repo"]["full_name"].lower() == repo.lower()
+            and base["ref"] == default_branch
+            and branch_env(head["ref"]) is not None
+            and type(changed) is int
+            and changed == 0
+        )
+    except (LookupError, TypeError, AttributeError):
+        return False
+
+
+def is_ours(pull, app_slug):
+    """Whether the App `app_slug` opened `pull`. An empty slug is False."""
+    return bool(app_slug) and _login(pull.get("user")) == f"{app_slug}[bot]"

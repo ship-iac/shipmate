@@ -649,7 +649,8 @@ def _fake_run(head_sha, diffs, diff_calls, dot=None):
 def _answer_stack_list(monkeypatch, stacks, list_calls):
     """The changed set answered with `stacks`' paths: by a `_list_stacks` double, or, given
     `list_calls`, by `_run` answering `terramate list` and appending its argv there while every
-    other argv goes to the `_run` already in place."""
+    other argv goes to the `_run` already in place. `--changed -B <base>` is then answered with
+    the stacks holding a file git's own diff from `<base>` to `HEAD` names."""
     if list_calls is None:
         monkeypatch.setattr(bm, "_list_stacks", lambda all_stacks, base: list(stacks))
         return
@@ -659,7 +660,10 @@ def _answer_stack_list(monkeypatch, stacks, list_calls):
         if args[:2] != ["terramate", "list"]:
             return inner(args)
         list_calls.append(args)
-        return "\n".join(stacks)
+        if "--changed" not in args:
+            return "\n".join(stacks)
+        files = _git("diff", "--name-only", args[args.index("-B") + 1], "HEAD").split()
+        return "\n".join(s for s in stacks if any(f.startswith(f"{s}/") for f in files))
 
     monkeypatch.setattr(bm, "_run", list_run)
 
@@ -669,13 +673,15 @@ def _pinned_tools():
     return json.dumps({tool: pins[tool] for tool in bm.ec.TOOLS})
 
 
-def _stub_overlap(monkeypatch, overlap, tip_reads):
+def _stub_overlap(monkeypatch, overlap, tip_reads, tip):
     """`_run_main`'s base tip read and overlap doubles."""
     reads = [] if tip_reads is None else tip_reads
 
     def branch_tip(repo, branch, *, run):
         reads.append((repo, branch))
-        return "t" * 40
+        if isinstance(tip, BaseException):
+            raise tip
+        return tip
 
     monkeypatch.setattr(bm.ag, "branch_tip", branch_tip)
     monkeypatch.setattr(
@@ -706,6 +712,8 @@ def _run_main(
     list_calls=None,
     overlap=None,
     tip_reads=None,
+    tip="t" * 40,
+    fetch_tip=None,
 ):
     """main() with GITHUB_OUTPUT redirected, returning (parsed outputs, calls) where calls
     records compute_cells' arguments, so a rejection is observable as the stack enumeration
@@ -731,14 +739,14 @@ def _run_main(
     instead -- the read and the sort -- and answers its Terramate call; it needs `head_sha`.
     Each `all_tags` call appends the map it answers to `tag_reads` when one is given.
 
-    `merge_base` replaces the merge-base resolution, by default the identity, so a stated
-    base reaches `compute_cells` and the `git diff` unchanged. `list_calls`, with `stacks`,
-    keeps `_list_stacks` real: its `terramate list` argv is appended there and answered with
-    `stacks`' paths.
+    `merge_base` replaces the merge-base resolution, by default the identity, so the base tip
+    reaches `compute_cells` and the `git diff` unchanged. `fetch_tip` replaces `_fetch_tip`, by
+    default a no-op. `list_calls`, with `stacks`, keeps `_list_stacks` real
+    (`_answer_stack_list`).
 
-    `SHIPMATE_BASE_REF` is `main` unless `env` sets it. The base tip read answers `"t" * 40` and
-    appends `(repo, branch)` to `tip_reads` when given; `overlap`, by default answering no
-    stack, replaces `base_changed_stacks`."""
+    `SHIPMATE_BASE_REF` is `main` unless `env` sets it. The base tip read answers `tip`, or raises
+    it when it is an exception, and appends `(repo, branch)` to `tip_reads` when given;
+    `overlap`, by default answering no stack, replaces `base_changed_stacks`."""
     out = tmp_path / "out.txt"
     out.write_text("", encoding="utf-8")
     monkeypatch.setenv("GITHUB_OUTPUT", str(out))
@@ -758,11 +766,13 @@ def _run_main(
         "SHIPMATE_SWEEP",
         "SHIPMATE_TAGS",
         "SHIPMATE_BASE_SHA",
+        "SHIPMATE_HEAD_REF",
+        "SHIPMATE_DEFAULT_BRANCH",
         "SHIPMATE_TOOLS",
     ):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("SHIPMATE_BASE_REF", "main")
-    _stub_overlap(monkeypatch, overlap, tip_reads)
+    _stub_overlap(monkeypatch, overlap, tip_reads, tip)
     # The default branch's resolution equal to the pins, which a head without the file resolves
     # to: nothing to verify unless a test writes the head's file or sets its own `tools`.
     monkeypatch.setenv("SHIPMATE_TOOLS", _pinned_tools())
@@ -777,7 +787,7 @@ def _run_main(
         monkeypatch.setenv(k, v)
     called = [] if called is None else called
 
-    def fake_compute(all_stacks=False, base="", tags="", errors=None, tag_map=None):
+    def fake_compute(all_stacks=False, base="", tags="", errors=None, tag_map=None, record=None):
         called.append((all_stacks, base, tags))
         # The whole row `full_tree` emits, `workload` included: a double that omits a
         # key the real builder always adds cannot fail on a guard that pins the row shape.
@@ -802,7 +812,8 @@ def _run_main(
     fallback = bm.run_graph_deps if dot is not None else lambda: {}
     monkeypatch.setattr(bm, "run_graph_deps", graph or fallback)
     monkeypatch.setattr(bm.ec, "read_table", read_table or (lambda: dict(table or _MINIMAL_TABLE)))
-    monkeypatch.setattr(bm, "merge_base", merge_base or (lambda base: base))
+    monkeypatch.setattr(bm, "merge_base", merge_base or (lambda base, retry=None: base))
+    monkeypatch.setattr(bm, "_fetch_tip", fetch_tip or (lambda tip: None))
     bm.main()
     parsed = github_outputs(out)
     return parsed, called
@@ -918,7 +929,7 @@ def test_main_plans_a_same_repository_pull_request(monkeypatch, tmp_path):
         head_sha="cafe1234",
     )
     assert outputs["empty"] == "false"
-    assert called == [(False, "", "")]
+    assert called == [(False, "t" * 40, "")]
 
 
 def test_main_drift_run_is_unaffected(monkeypatch, tmp_path):
@@ -1329,7 +1340,7 @@ def test_main_parses_the_opt_out_once_for_all_three_guards(monkeypatch, tmp_path
     for name in ("fork_pr_error", "head_checkout_error", "tag_filter_error"):
         monkeypatch.setattr(bm, name, lambda *args, _n=name: seen.append((_n, args[-1])) or "")
     monkeypatch.setattr(bm, "changed_tools", lambda raw, sweep: seen.append(("tools", sweep)) or {})
-    _run_main(monkeypatch, tmp_path, {"SHIPMATE_SWEEP": value})
+    _run_main(monkeypatch, tmp_path, {"SHIPMATE_SWEEP": value}, head_sha="cafe1234")
     assert seen == [
         ("fork_pr_error", opted_out),
         ("head_checkout_error", opted_out),
@@ -1504,14 +1515,14 @@ def test_build_matrix_action_declares_its_inputs():
     forgotten input refuses (plan wrapper) or reddens the sweep (drift), never plans a fork.
 
     Hand-written, name -> default; descriptions are prose and not pinned. Mutation: restore
-    `no-pull-request` as a second input. Mutation: drop the `base-ref` input."""
+    `no-pull-request` as a second input. Mutation: drop the `base-ref` or `head-ref` input."""
     doc = action_yaml("build-matrix")
     assert {name: spec.get("default") for name, spec in doc["inputs"].items()} == {
-        "base-sha": "",
         "base-ref": "",
         "sweep": "false",
         "head-repo": "",
         "head-sha": "",
+        "head-ref": "",
         "tags": "",
         "github-vars": "",
         "tools": "",
@@ -1521,13 +1532,17 @@ def test_build_matrix_action_declares_its_inputs():
 def test_build_matrix_action_hands_the_script_the_names_it_reads():
     """The whole `env:` block against a hand-written constant: the script reads
     SHIPMATE_HEAD_REPO, SHIPMATE_HEAD_SHA and SHIPMATE_SWEEP by name, so a renamed
-    key here leaves every plan run unstated -- refused, but only in production."""
+    key here leaves every plan run unstated -- refused, but only in production.
+
+    Mutations: drop `SHIPMATE_HEAD_REF` or `SHIPMATE_DEFAULT_BRANCH`; hand over the event's base
+    commit, which lags a push to the base."""
     (step,) = [s for s in action_steps("build-matrix") if s.get("id") == "build"]
     assert step["env"] == {
-        "SHIPMATE_BASE_SHA": "${{ inputs.base-sha }}",
         "SHIPMATE_BASE_REF": "${{ inputs.base-ref }}",
         "SHIPMATE_HEAD_REPO": "${{ inputs.head-repo }}",
         "SHIPMATE_HEAD_SHA": "${{ inputs.head-sha }}",
+        "SHIPMATE_HEAD_REF": "${{ inputs.head-ref }}",
+        "SHIPMATE_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
         "SHIPMATE_SWEEP": "${{ inputs.sweep }}",
         "SHIPMATE_TAGS": "${{ inputs.tags }}",
         "SHIPMATE_GITHUB_VARS": "${{ inputs.github-vars }}",
@@ -1668,7 +1683,7 @@ def test_a_plan_measures_the_list_without_held_cells(monkeypatch, tmp_path):
     outputs, _ = _run_main(
         monkeypatch,
         tmp_path,
-        {**_PLAN_ENV, "SHIPMATE_BASE_SHA": "b" * 40},
+        _PLAN_ENV,
         head_sha="cafe1234",
         tree=tree,
         overlap=lambda base_ref, candidates, stacks: {"stacks/app"},
@@ -2744,7 +2759,7 @@ def test_a_pull_request_plan_writes_its_changed_unmanaged_stacks(monkeypatch, tm
         "targeted_envs": "[]",
         "cells": '[{"environment": "dev-eu", "stack": "stacks/app"}]',
         "unmanaged": '{"count": 1, "paths": ["stacks/new"]}',
-        "lost": "",
+        "lost": '{"count": 0, "pairs": []}',
         "env_order": '["dev-eu"]',
         "verify": "{}",
         "behind": '{"base":"main","tip":"","since":"","commits":{},"cells":[]}',
@@ -3109,8 +3124,8 @@ def test_merge_base_names_the_git_cause_raw_on_one_line(monkeypatch, returncode,
 
 def test_detect_lists_changed_stacks_from_the_branch_point(git_repo, monkeypatch):
     """A branch behind its base, through `main()` with the real `merge_base` and `_list_stacks`:
-    `main` changed `b` after the branch point, the branch changed `a`. Mutation: pass the raw
-    base to `compute_cells` -- `-B` names the base tip."""
+    `main` changed `b` after the branch point, the branch changed `a`, so `a` alone is planned.
+    Mutation: pass the raw tip to `compute_cells` -- `-B` names it and `b` is planned, red."""
     _commit({"a/stack.tm.hcl": _stack('["env/dev"]', "a")}, "a")
     point = _commit({"b/stack.tm.hcl": _stack('["env/dev"]', "b")}, "b")
     _git("checkout", "-q", "-b", "pr")
@@ -3119,16 +3134,18 @@ def test_detect_lists_changed_stacks_from_the_branch_point(git_repo, monkeypatch
     base = _commit({"b/stack.tm.hcl": _stack('["env/dev"]', "b2")}, "edit b")
     _git("checkout", "-q", "pr")
     list_calls = []
-    _run_main(
+    outputs, _ = _run_main(
         monkeypatch,
         git_repo,
-        {**_PR_ENV, "SHIPMATE_BASE_SHA": base},
+        _PR_ENV,
         head_sha=head,
-        stacks={"a": ["env/dev"]},
+        stacks={"a": ["env/dev"], "b": ["env/dev"]},
         list_calls=list_calls,
         merge_base=bm.merge_base,
+        tip=base,
     )
     assert list_calls == [["terramate", "list", "--changed", "-B", point]]
+    assert _planned(outputs) == [("a", "dev")]
 
 
 _LOST_ENV_WARNING = (
@@ -3142,7 +3159,6 @@ _PR_ENV = {
     "GITHUB_EVENT_NAME": "pull_request",
     "GITHUB_REPOSITORY": "acme/iac",
     "SHIPMATE_HEAD_REPO": "acme/iac",
-    "SHIPMATE_BASE_SHA": "b" * 40,
 }
 
 
@@ -3262,7 +3278,7 @@ def test_detect_diffs_every_scanned_stack_once(monkeypatch, tmp_path):
             "diff",
             "-U0",
             "--no-renames",
-            f"{'b' * 40}...HEAD",
+            f"{'t' * 40}...HEAD",
             "--",
             ":(glob)**/*.tm.hcl",
             ":(glob)**/*.tm",
@@ -3270,24 +3286,14 @@ def test_detect_diffs_every_scanned_stack_once(monkeypatch, tmp_path):
     ]
 
 
-@pytest.mark.parametrize(
-    "env",
-    [
-        {"SHIPMATE_SWEEP": "true"},
-        {"SHIPMATE_BASE_SHA": "0" * 40},
-        {"SHIPMATE_BASE_SHA": ""},
-    ],
-    ids=["sweep", "zero-base", "no-base"],
-)
-def test_detect_runs_no_diff_without_a_pull_request_base(monkeypatch, tmp_path, capsys, env):
-    """A drift sweep, a force-push or first push, and a run with no base; `stacks/app` loses
-    `prod` too, so both warnings are reachable. Mutation: drop each clause of the guard in turn
-    -- its case diffs and warns."""
+def test_a_sweep_runs_no_diff(monkeypatch, tmp_path, capsys):
+    """`stacks/app` loses `prod` too, so both warnings are reachable. Mutation: drop the guard of
+    `warn_lost_env_tags` -- it diffs and warns, red."""
     diff_calls = []
     outputs, _ = _run_main(
         monkeypatch,
         tmp_path,
-        {**_PR_ENV, **env},
+        {**_PR_ENV, "SHIPMATE_SWEEP": "true"},
         head_sha="cafe1234",
         unmanaged=["stacks/gone"],
         diffs={"stacks/gone": _REMOVED_ENV_LINE, "stacks/app": _REMOVED_PROD_LINE},
@@ -3298,8 +3304,8 @@ def test_detect_runs_no_diff_without_a_pull_request_base(monkeypatch, tmp_path, 
     assert outputs["lost"] == ""
 
 
-def test_detect_diffs_from_the_merge_base_of_base_and_head(monkeypatch, tmp_path):
-    """Mutations: pass the raw base to `compute_cells` -- red; pass it to `warn_lost_env_tags`
+def test_detect_diffs_from_the_merge_base_of_the_base_tip_and_head(monkeypatch, tmp_path):
+    """Mutations: pass the raw tip to `compute_cells` -- red; pass it to `warn_lost_env_tags`
     -- red."""
     resolved, diff_calls = [], []
 
@@ -3316,7 +3322,7 @@ def test_detect_diffs_from_the_merge_base_of_base_and_head(monkeypatch, tmp_path
         diff_calls=diff_calls,
         merge_base=merge_base,
     )
-    assert resolved == ["b" * 40]
+    assert resolved == ["t" * 40]
     assert called == [(False, "c" * 40, "")]
     assert diff_calls == [
         [
@@ -3332,28 +3338,19 @@ def test_detect_diffs_from_the_merge_base_of_base_and_head(monkeypatch, tmp_path
     ]
 
 
-@pytest.mark.parametrize(
-    "env",
-    [
-        {"SHIPMATE_SWEEP": "true"},
-        {"SHIPMATE_BASE_SHA": "0" * 40},
-        {"SHIPMATE_BASE_SHA": ""},
-    ],
-    ids=["sweep", "zero-base", "no-base"],
-)
-def test_detect_resolves_no_merge_base_without_a_pull_request_base(monkeypatch, tmp_path, env):
-    """The sweep case keeps `_PR_ENV`'s base. Mutation: drop each clause of the guard in turn --
-    its case resolves one."""
-    resolved = []
+def test_a_sweep_reads_no_tip_and_resolves_no_merge_base(monkeypatch, tmp_path):
+    """Mutation: read the tip on a sweep too -- red."""
+    resolved, tips = [], []
     _run_main(
         monkeypatch,
         tmp_path,
-        {**_PR_ENV, **env},
+        {**_PR_ENV, "SHIPMATE_SWEEP": "true"},
         head_sha="cafe1234",
         diffs={"stacks/app": ""},
         merge_base=lambda base: resolved.append(base) or base,
+        tip_reads=tips,
     )
-    assert resolved == []
+    assert (resolved, tips) == ([], [])
 
 
 def test_detect_writes_the_lost_pairs_and_leaves_out_an_untagged_stack(monkeypatch, tmp_path):
@@ -4570,10 +4567,9 @@ def _cells(*pairs):
     return [{"stack": s, "environment": e} for s, e in pairs]
 
 
-def _report_at(monkeypatch, tip, cells, stacks=("stacks/a", "stacks/b")):
-    """`behind_report` of `cells` against base `main`, whose tip read answers `tip`."""
-    monkeypatch.setattr(bm.ag, "branch_tip", lambda repo, branch, *, run: tip)
-    return bm.behind_report("main", cells, list(stacks))
+def _report_at(tip, cells, stacks=("stacks/a", "stacks/b")):
+    """`behind_report` of `cells` against the tip `tip` of base `main`."""
+    return bm.behind_report("main", tip, cells, list(stacks))
 
 
 def test_behind_report_marks_the_stacks_the_base_changed_since_the_branch(git_repo, monkeypatch):
@@ -4601,7 +4597,7 @@ def test_behind_report_marks_the_stacks_the_base_changed_since_the_branch(git_re
     cells = _cells(*((f"stacks/{s}", "dev") for s in "abcd"))
     stacks = [f"stacks/{s}" for s in "abcd"]
     changed = {"cause": "changed", "more": 0}
-    assert _report_at(monkeypatch, tip, cells, stacks) == {
+    assert _report_at(tip, cells, stacks) == {
         "base": "main",
         "tip": tip,
         "since": since,
@@ -4641,7 +4637,7 @@ def test_behind_report_lists_each_commit_once_and_counts_the_rest(git_repo, monk
     newest = [_short(s) for s in reversed(shas)]
     a_row = {"cause": "changed", "shas": newest[:3], "more": 2}
     b_row = {"cause": "changed", "shas": newest[:1], "more": 0}
-    assert _report_at(monkeypatch, tip, cells) == {
+    assert _report_at(tip, cells) == {
         "base": "main",
         "tip": tip,
         "since": since,
@@ -4664,7 +4660,7 @@ def test_behind_report_marks_every_changed_cell_on_a_conflict(git_repo, monkeypa
     since = _git("merge-base", tip, head).strip()
     cells = _cells(("stacks/a", "dev"), ("stacks/b", "dev"))
     row = {"cause": "conflict", "shas": [], "more": 0}
-    assert _report_at(monkeypatch, tip, cells) == {
+    assert _report_at(tip, cells) == {
         "base": "main",
         "tip": tip,
         "since": since,
@@ -4691,7 +4687,7 @@ def test_behind_report_holds_the_nested_stack_for_a_file_deleted_under_it(
     since, tip = _nested_base("infra/db/old.tf")
     _merge_stub(monkeypatch, lambda tree: "infra/db\n")
     cells = _cells(*((s, "dev") for s in cell_stacks))
-    report = _report_at(monkeypatch, tip, cells, ("infra", "infra/db"))
+    report = _report_at(tip, cells, ("infra", "infra/db"))
     if cell_stacks == ("infra",):
         assert report == {"base": "main", "tip": "", "since": "", "commits": {}, "cells": []}
         return
@@ -4712,15 +4708,14 @@ def test_behind_report_refuses_a_base_tip_it_cannot_fetch(git_repo, monkeypatch)
     Mutation: catch every `SystemExit` as a conflict -- a report, no refusal, red."""
     _commit({"stacks/a/main.tf": "a\n"}, "common")
     with pytest.raises(SystemExit) as e:
-        _report_at(monkeypatch, "f" * 40, _cells(("stacks/a", "dev")))
+        _report_at("f" * 40, _cells(("stacks/a", "dev")))
     assert type(e.value) is SystemExit
     assert str(e.value.code).startswith(f"::error::could not fetch the base tip {'f' * 40} (")
 
 
-def test_a_plan_with_no_changed_cell_reads_no_tip(monkeypatch, tmp_path):
-    """A docs-only plan reads neither the tip nor the merge, and writes the no-behind value.
-
-    Mutation: read the tip before the empty check in `behind_report` -- a read, red."""
+def test_a_plan_with_no_changed_cell_merges_nothing(monkeypatch, tmp_path):
+    """A docs-only plan reads the tip its diff needs, runs no merge, and writes the no-behind
+    value. Mutation: drop the empty check in `behind_report` -- the overlap runs, red."""
     tips, overlaps = [], []
 
     def overlap(base_ref, candidates, stacks):
@@ -4730,13 +4725,13 @@ def test_a_plan_with_no_changed_cell_reads_no_tip(monkeypatch, tmp_path):
     outputs, _ = _run_main(
         monkeypatch,
         tmp_path,
-        {**_PLAN_ENV, "SHIPMATE_BASE_SHA": "b" * 40},
+        _PLAN_ENV,
         cells=(),
         head_sha="cafe1234",
         tip_reads=tips,
         overlap=overlap,
     )
-    assert (tips, overlaps) == ([], [])
+    assert (tips, overlaps) == ([("acme/iac", "main")], [])
     assert outputs["behind"] == '{"base":"main","tip":"","since":"","commits":{},"cells":[]}'
 
 
@@ -4748,7 +4743,7 @@ def _behind_main(monkeypatch, tmp_path, cells=_BEHIND_CELLS, tips=None):
     return _run_main(
         monkeypatch,
         tmp_path,
-        {**_PLAN_ENV, "SHIPMATE_BASE_SHA": "b" * 40},
+        _PLAN_ENV,
         cells=cells,
         head_sha="cafe1234",
         tip_reads=tips,
@@ -4804,8 +4799,8 @@ def test_a_sweep_writes_no_behind_value_and_needs_no_base_branch(monkeypatch, tm
 
 
 def test_a_plan_with_no_base_branch_refuses_before_any_read(monkeypatch, tmp_path):
-    """An empty base branch cannot be checked for behind cells, so the plan refuses instead of
-    treating every cell as current.
+    """An empty base branch leaves no tip to diff from or to check for behind cells, so the plan
+    refuses.
 
     Mutation: return "" from `base_ref_error`, so the overlap is skipped -- the plan writes a
     matrix, red."""
@@ -4814,13 +4809,13 @@ def test_a_plan_with_no_base_branch_refuses_before_any_read(monkeypatch, tmp_pat
         _run_main(
             monkeypatch,
             tmp_path,
-            {**_PLAN_ENV, "SHIPMATE_BASE_SHA": "b" * 40, "SHIPMATE_BASE_REF": ""},
+            {**_PLAN_ENV, "SHIPMATE_BASE_REF": ""},
             head_sha="cafe1234",
             called=called,
         )
     assert e.value.code == (
-        "::error::build-matrix's base-ref input is empty, so this plan cannot tell which changed "
-        "stacks the base changed since the branch left it. Wire "
+        "::error::build-matrix's base-ref input is empty, so this plan cannot tell which "
+        "stacks this branch changed, or which of them the base changed since it left. Wire "
         "`base-ref: ${{ needs.facts.outputs.base-ref }}` into the build-matrix step."
     )
     assert called == []
@@ -5257,3 +5252,525 @@ def test_config_changed_stacks_drops_the_root_stack_listed_for_a_deleted_nested_
     records = [("D", "child/main.tf", None), ("D", "child/stack.tm.hcl", None)]
     result, _ = _compare(monkeypatch, records, _flat(".\nchild\n", ".\n", ".\n"))
     assert result == {"child"}
+
+
+_DRIFT_REF = "shipmate/drift/dev/12-1"
+
+
+def _record(*stacks, env="dev"):
+    counts = {"add": 0, "change": 1, "destroy": 0}
+    return bm.dr.message(env, [{"stack": s, **counts} for s in stacks])
+
+
+def _commit_empty(message):
+    _git("commit", "-q", "--allow-empty", "-m", message)
+    return _git("rev-parse", "HEAD").strip()
+
+
+def _on_drift_branch():
+    """`main` with `stacks/a` and `stacks/b`, and the drift branch checked out on its tip.
+    Returns that tip."""
+    base = _commit({"stacks/a/main.tf": "a\n", "stacks/b/main.tf": "b\n"}, "common")
+    _git("checkout", "-q", "-b", _DRIFT_REF)
+    return base
+
+
+def _read_record(tip="main", head_ref=_DRIFT_REF, base_ref="main", default="main"):
+    return bm.drift_record(head_ref, base_ref, default, tip)
+
+
+def _listed(record):
+    return record["environment"], [c["stack"] for c in record["cells"]]
+
+
+def _no_record_refusal(env="dev"):
+    return (
+        f"::error::this drift pull request's commits hold no readable drift record for {env}, so "
+        "shipmate cannot tell which cells to plan. Close it; the next drift sweep opens a new one "
+        "while the drift remains."
+    )
+
+
+_NO_BASE_REFUSAL = (
+    "::error::shipmate cannot tell which commit of main this drift pull request re-applies. "
+    "Close it; the next drift sweep opens a new one while the drift remains."
+)
+
+
+def _no_git(monkeypatch):
+    def no_git(*args, **kwargs):
+        raise AssertionError(f"git ran: {args}")
+
+    monkeypatch.setattr(bm, "_run", no_git)
+    monkeypatch.setattr(bm.subprocess, "run", no_git)
+
+
+def test_drift_record_reads_no_git_for_another_branch_or_base(monkeypatch):
+    """An ordinary pull request costs no git call, and neither does a drift branch into another
+    base, whose configuration nobody merged to the default branch.
+
+    Mutations: drop the `branch_env` return; drop the base comparison -- `git` runs, red."""
+    _no_git(monkeypatch)
+    assert _read_record(head_ref="feature") is None
+    assert _read_record(head_ref="feature", default="") is None
+    assert _read_record(base_ref="release") is None
+
+
+def test_a_drift_branch_with_no_default_branch_refuses():
+    """Mutation: drop the check -- the drift branch reads as an ordinary pull request, red."""
+    with pytest.raises(SystemExit) as exc:
+        _read_record(default="")
+    assert str(exc.value) == (
+        "::error::the event names no default branch, so shipmate cannot tell whether this drift "
+        "pull request re-applies it. Re-run the workflow."
+    )
+
+
+def test_drift_record_takes_the_newest_record_of_the_branchs_environment(git_repo):
+    """Three records: `old` for dev, `new` for dev, and one for prod on top, then a commit with
+    no record. Mutations: drop the environment comparison -- prod's, red; read `HEAD`'s message
+    alone -- refused, red; `git log --reverse` -- `old`, red."""
+    _on_drift_branch()
+    for message in (_record("old"), _record("new"), _record("p", env="prod"), "note"):
+        _commit_empty(message)
+    assert _listed(_read_record()) == ("dev", ["new"])
+
+
+def test_drift_record_survives_an_update_branch_merge(git_repo):
+    """GitHub's "Update branch" merges the moved base on top of the record commit: the tree is
+    the new merge base's. Mutation: read `HEAD`'s message alone -- refused, red."""
+    _on_drift_branch()
+    _commit_empty(_record("stacks/a"))
+    _git("checkout", "-q", "main")
+    _commit({"stacks/b/main.tf": "b2\n"}, "moved")
+    _git("checkout", "-q", _DRIFT_REF)
+    _git("merge", "-q", "--no-ff", "-m", "Merge branch 'main'", "main")
+    assert _listed(_read_record()) == ("dev", ["stacks/a"])
+
+
+@pytest.mark.parametrize(
+    "message",
+    ["no record", _record("stacks/a", env="prod")],
+    ids=["none", "another-environment"],
+)
+def test_a_drift_branch_with_no_record_for_its_environment_refuses(git_repo, message):
+    """Mutations: return None in place of the refusal -- red; drop the environment comparison --
+    `another-environment` is accepted, red."""
+    _on_drift_branch()
+    _commit_empty(message)
+    with pytest.raises(SystemExit) as exc:
+        _read_record()
+    assert str(exc.value) == _no_record_refusal()
+
+
+def test_a_drift_branch_with_a_changed_file_has_no_record(git_repo):
+    """Mutation: drop the tree comparison -- the record is taken, red."""
+    _on_drift_branch()
+    _commit_empty(_record("stacks/a"))
+    _commit({"stacks/b/main.tf": "pushed\n"}, "code")
+    assert _read_record() is None
+
+
+def _criss_cross(monkeypatch, tree_of):
+    """`main` and the drift branch each merge the other's first commit, so both `x` (on `main`)
+    and `y` are merge bases, and the head has `tree_of`'s tree. `x` is on `main`'s first-parent
+    line and is the merge base git prints first. Returns `main`'s tip."""
+    _on_drift_branch()
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-01T00:00:00Z")
+    y = _commit({"stacks/b/main.tf": "y\n"}, "y")
+    _git("checkout", "-q", "main")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-02T00:00:00Z")
+    x = _commit({"stacks/a/main.tf": "x\n"}, "x")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2026-01-03T00:00:00Z")
+    _git("merge", "-q", "--no-ff", "-m", "main takes y", y)
+    tip = _git("rev-parse", "HEAD").strip()
+    _git("checkout", "-q", _DRIFT_REF)
+    tree = {"x": x, "y": y}[tree_of]
+    head = _git("commit-tree", f"{tree}^{{tree}}", "-p", y, "-p", x, "-m", "takes x").strip()
+    _git("reset", "-q", "--hard", head)
+    assert _git("merge-base", "--all", tip, "HEAD").split() == [x, y]
+    return tip
+
+
+@pytest.mark.parametrize("tree_of", ["x", "y"])
+@pytest.mark.parametrize("stacks", [("stacks/a",), ()], ids=["listed", "empty"])
+def test_a_drift_branch_with_two_merge_bases_refuses(git_repo, monkeypatch, tree_of, stacks):
+    """The head reverts what the other merge base changed, so its equal tree is no state to
+    re-apply, and an empty record there would green the gate over that revert.
+
+    Mutation: read one merge base only (drop `--all`) -- `x` takes the record and `y` reads as an
+    ordinary pull request, all four red."""
+    _criss_cross(monkeypatch, tree_of)
+    _commit_empty(_record(*stacks))
+    with pytest.raises(SystemExit) as exc:
+        _read_record()
+    assert str(exc.value) == _NO_BASE_REFUSAL
+
+
+def test_a_merge_base_off_the_first_parent_line_refuses(git_repo):
+    """`main` reaches the merge base only as the second parent of a merge: the commit of a merged
+    branch, never the default branch's own state. Mutation: drop the first-parent check -- the
+    record is taken, red."""
+    _commit({"stacks/a/main.tf": "a\n"}, "common")
+    _git("checkout", "-q", "-b", _DRIFT_REF)
+    side = _commit({"stacks/b/main.tf": "side\n"}, "side")
+    _git("checkout", "-q", "main")
+    _commit({"stacks/a/main.tf": "a2\n"}, "main moves")
+    _git("merge", "-q", "--no-ff", "-m", "merge side", side)
+    tip = _git("rev-parse", "HEAD").strip()
+    _git("checkout", "-q", _DRIFT_REF)
+    _commit_empty(_record("stacks/a"))
+    assert _git("merge-base", "--all", tip, "HEAD").split() == [side]
+    with pytest.raises(SystemExit) as exc:
+        _read_record()
+    assert str(exc.value) == _NO_BASE_REFUSAL
+
+
+_FAILED_GIT = {
+    "merge-base": (
+        "::error::could not resolve the merge base of the pull request's base {tip} and its head: "
+        "fatal: broken. Re-run the workflow; if it fails again, the base commit is not reachable "
+        "from this checkout."
+    ),
+    "rev-parse": (
+        "::error::command failed (128): git rev-parse HEAD^{{tree}} {tip}^{{tree}}\nfatal: broken"
+    ),
+    "rev-list": ("::error::command failed (128): git rev-list --first-parent {tip}\nfatal: broken"),
+    "log": "::error::command failed (128): git log --format=%B%x00 {tip}..HEAD\nfatal: broken",
+}
+
+
+@pytest.mark.parametrize("call", list(_FAILED_GIT))
+def test_a_failed_git_call_refuses_a_drift_branch(git_repo, monkeypatch, call):
+    """Mutation: return None when a git call in `drift_record` fails -- the pull request reads as
+    an ordinary one, red."""
+    tip = _on_drift_branch()
+    _commit_empty(_record("stacks/a"))
+    real = subprocess.run
+
+    def failing(args, **kwargs):
+        if args[:2] != ["git", call]:
+            return real(args, **kwargs)
+        out, err = "", "fatal: broken"
+        if "encoding" not in kwargs:
+            out, err = out.encode(), err.encode()
+        return subprocess.CompletedProcess(args, 128, out, err)
+
+    monkeypatch.setattr(bm.subprocess, "run", failing)
+    with pytest.raises(SystemExit) as exc:
+        _read_record(tip)
+    assert str(exc.value) == _FAILED_GIT[call].format(tip=tip)
+
+
+#: `dev` applies on its own and `prod` is targeted, so a drift pull request's `auto_envs` and
+#: `targeted_envs` both differ from the table's.
+_MODES_TABLE = {
+    "layout": "folder",
+    "environments": {
+        "dev": {"apply_mode": "auto", "review": False},
+        "prod": {"apply_mode": "targeted"},
+    },
+}
+_BOTH = ["env/dev", "env/prod"]
+
+
+def _drift_main(monkeypatch, repo, base, stacks, env=None, **kwargs):
+    """`_run_main` over the checked-out drift branch with git real: `head_sha` stays unset, which
+    would replace every `_run` answer, and the head is stated through the environment. `base` is
+    the event's, which the script must not read; the base tip is `main`'s own. Returns the parsed
+    outputs and the `terramate list` argvs."""
+    listed = []
+    if "tip" not in kwargs:
+        kwargs["tip"] = _git("rev-parse", "main").strip()
+    outputs, _ = _run_main(
+        monkeypatch,
+        repo,
+        {
+            **_PLAN_ENV,
+            "SHIPMATE_BASE_SHA": base,
+            "SHIPMATE_HEAD_SHA": _git("rev-parse", "HEAD").strip(),
+            "SHIPMATE_HEAD_REF": _DRIFT_REF,
+            "SHIPMATE_DEFAULT_BRANCH": "main",
+            **(env or {}),
+        },
+        stacks=stacks,
+        table=_MODES_TABLE,
+        list_calls=listed,
+        merge_base=bm.merge_base,
+        fetch_tip=bm._fetch_tip,
+        **kwargs,
+    )
+    return outputs, listed
+
+
+def _planned(outputs):
+    return [(c["stack"], c["environment"]) for c in json.loads(outputs["matrix"])["include"]]
+
+
+def test_a_drift_pull_request_plans_exactly_the_listed_cells(git_repo, monkeypatch, capsys):
+    """`stacks/a`, listed, is in two environments; `stacks/b`, in the record's environment, is not
+    listed; `stacks/none` carries no tag. The whole tree is scanned, and the plan comment is told
+    of no unmanaged stack, since it would call `stacks/none` changed.
+
+    Mutations: select every environment of a listed stack; select every stack of the
+    environment; write `cells` from the scanned tree; write the table's `auto_envs`; write the
+    table's `targeted_envs`; report the scan's unmanaged stacks -- each red."""
+    base = _on_drift_branch()
+    _commit_empty(_record("stacks/a"))
+    tags = {"stacks/a": _BOTH, "stacks/b": ["env/dev"], "stacks/none": []}
+    outputs, listed = _drift_main(monkeypatch, git_repo, base, tags)
+    assert listed == [["terramate", "list"]]
+    assert _planned(outputs) == [("stacks/a", "dev")]
+    assert (outputs["count"], outputs["empty"]) == ("1", "false")
+    assert outputs["cells"] == '[{"environment": "dev", "stack": "stacks/a"}]'
+    assert outputs["env_order"] == '["dev"]'
+    assert outputs["auto_envs"] == "[]"
+    assert outputs["targeted_envs"] == '["dev"]'
+    assert outputs["unmanaged"] == '{"count": 0, "paths": []}'
+    assert "not planned" not in capsys.readouterr().out
+
+
+def test_a_drift_branch_with_code_plans_the_changed_stacks_everywhere(git_repo, monkeypatch):
+    """Mutation: drop the tree comparison -- `stacks/a` in `dev` alone, red."""
+    base = _on_drift_branch()
+    _commit_empty(_record("stacks/a"))
+    _commit({"stacks/a/main.tf": "pushed\n"}, "code")
+    outputs, listed = _drift_main(monkeypatch, git_repo, base, {"stacks/a": _BOTH})
+    assert listed == [["terramate", "list", "--changed", "-B", base]]
+    assert _planned(outputs) == [("stacks/a", "dev"), ("stacks/a", "prod")]
+    assert outputs["auto_envs"] == '["dev"]'
+    assert outputs["targeted_envs"] == '["prod"]'
+
+
+def test_a_drift_branch_into_another_base_plans_the_changed_stacks(git_repo, monkeypatch):
+    """No file changed, so none is listed. Mutation: drop the base comparison -- the whole tree is
+    listed and `stacks/a` planned in `dev`, red."""
+    base = _on_drift_branch()
+    _commit_empty(_record("stacks/a"))
+    outputs, listed = _drift_main(
+        monkeypatch, git_repo, base, {"stacks/a": _BOTH}, env={"SHIPMATE_BASE_REF": "release"}
+    )
+    assert listed == [["terramate", "list", "--changed", "-B", base]]
+    assert _planned(outputs) == []
+
+
+def _updated_from_main():
+    """The drift branch with its record, `main` moved on by a commit that edits `stacks/b` and
+    takes `stacks/a`'s `prod` tag, and `main` merged into the branch. Returns `main`'s old tip,
+    which the event still names as the base."""
+    _commit({"stacks/a/stack.tm.hcl": _stack('["env/dev", "env/prod"]')}, "tagged")
+    old = _on_drift_branch()
+    _commit_empty(_record("stacks/a"))
+    _git("checkout", "-q", "main")
+    _commit({"stacks/b/main.tf": "b2\n", "stacks/a/stack.tm.hcl": _stack('["env/dev"]')}, "moved")
+    _git("checkout", "-q", _DRIFT_REF)
+    _git("merge", "-q", "--no-ff", "-m", "Merge branch 'main'", "main")
+    return old
+
+
+def test_an_updated_branch_plans_its_list_while_the_event_names_the_old_base(
+    git_repo, monkeypatch, capsys
+):
+    """The event's base lags the push that "Update branch" merged. The tag `main` took is no
+    change of this pull request, so none is reported lost.
+
+    Mutations: resolve the merge base from the event's base -- the changed stacks are planned,
+    red; diff the lost tags from the event's base -- `stacks/a / prod` reads as lost, red."""
+    old = _updated_from_main()
+    tips = []
+    outputs, listed = _drift_main(
+        monkeypatch, git_repo, old, {"stacks/a": ["env/dev"]}, tip_reads=tips
+    )
+    assert listed == [["terramate", "list"]]
+    assert _planned(outputs) == [("stacks/a", "dev")]
+    assert outputs["lost"] == '{"count": 0, "pairs": []}'
+    assert _warnings(capsys) == []
+    assert tips == [("acme/iac", "main")]
+
+
+@pytest.mark.parametrize("head_ref", ["feature", _DRIFT_REF], ids=["ordinary", "drift"])
+def test_a_head_reverting_merged_code_plans_the_reverted_stacks(git_repo, monkeypatch, head_ref):
+    """The branch merged `main`'s newer commit and went back to the tree of the event's old base,
+    which reverts `main`. A diff from that base is empty and would green the gate over the revert.
+
+    Mutation: diff from the merge base with the event's base -- nothing is planned, or the record
+    is taken on the drift branch, red."""
+    old = _updated_from_main()
+    tip = _git("rev-parse", "main").strip()
+    _git("checkout", "-q", old, "--", ".")
+    _git("commit", "-q", "-m", "back to the old tree")
+    assert _git("diff", old, "HEAD") == ""
+    tags = {"stacks/a": _BOTH, "stacks/b": ["env/dev"], "stacks/c": ["env/dev"]}
+    tips = []
+    outputs, listed = _drift_main(
+        monkeypatch,
+        git_repo,
+        old,
+        tags,
+        env={"SHIPMATE_HEAD_REF": head_ref},
+        tip_reads=tips,
+        overlap=bm.base_changed_stacks,
+    )
+    assert listed == [["terramate", "list", "--changed", "-B", tip]]
+    assert _planned(outputs) == [("stacks/a", "dev"), ("stacks/b", "dev"), ("stacks/a", "prod")]
+    assert tips == [("acme/iac", "main")]
+
+
+def test_a_tip_the_clone_lacks_is_fetched_for_the_diff(git_repo, monkeypatch, tmp_path):
+    """The base gained the tip after the checkout. Mutation: drop `main`'s `_fetch_tip` call --
+    `merge_base` refuses, red."""
+    old = _on_drift_branch()
+    _commit({"stacks/a/main.tf": "edit\n"}, "edit")
+    _git("checkout", "-q", "main")
+    tip = _commit({"stacks/b/main.tf": "b2\n"}, "moved")
+    _git("config", "uploadpack.allowAnySHA1InWant", "true")
+    clone = tmp_path / "clone"
+    _git(
+        "clone", "-q", "--no-local", "--single-branch", "-b", _DRIFT_REF, str(git_repo), str(clone)
+    )
+    monkeypatch.chdir(clone)
+    assert subprocess.run(["git", "cat-file", "-e", tip], capture_output=True).returncode
+    tags = {"stacks/a": ["env/dev"], "stacks/b": ["env/dev"]}
+    env = {"SHIPMATE_HEAD_REF": "feature"}
+    outputs, listed = _drift_main(monkeypatch, clone, old, tags, env=env, tip=tip)
+    assert listed == [["terramate", "list", "--changed", "-B", old]]
+    assert _planned(outputs) == [("stacks/a", "dev")]
+
+
+_NO_ORIGIN = (
+    f"could not fetch the base tip {'f' * 40} (fatal: 'origin' does not appear to be a git "
+    "repository | fatal: Could not read from remote repository. | Please make sure you have the "
+    "correct access rights | and the repository exists.). Update the branch from the base and push."
+)
+_UNREADABLE_TIPS = {
+    "read": (
+        SystemExit("::error::command failed (1): gh api refs\nHTTP 502"),
+        "command failed (1): gh api refs HTTP 502",
+    ),
+    "fetch": ("f" * 40, _NO_ORIGIN),
+}
+
+
+@pytest.mark.parametrize("head_ref", ["feature", _DRIFT_REF], ids=["ordinary", "drift"])
+@pytest.mark.parametrize("step", list(_UNREADABLE_TIPS))
+def test_an_unreadable_base_tip_refuses_every_plan(git_repo, monkeypatch, step, head_ref):
+    """The event's base is present and readable, so a fallback to it would plan. Mutation: diff
+    from the event's base when the tip read or fetch fails -- outputs are written, red."""
+    base = _on_drift_branch()
+    _commit_empty(_record("stacks/a"))
+    tip, refusal = _UNREADABLE_TIPS[step]
+    _annotated(monkeypatch)
+    env = {"SHIPMATE_HEAD_REF": head_ref}
+    with pytest.raises(SystemExit):
+        _drift_main(monkeypatch, git_repo, base, {"stacks/a": _BOTH}, env=env, tip=tip)
+    assert github_outputs(git_repo / "out.txt") == {"refusal": refusal}
+
+
+@pytest.mark.parametrize("tree_of", ["x", "y"])
+def test_a_plan_of_a_drift_branch_with_two_merge_bases_refuses(git_repo, monkeypatch, tree_of):
+    """`main()` hands the check the tip, not one merge base of it. Mutation: resolve the merge
+    bases from the single merge base -- the record is taken (`x`) or the changed stacks are
+    planned (`y`), red."""
+    tip = _criss_cross(monkeypatch, tree_of)
+    _commit_empty(_record("stacks/a"))
+    with pytest.raises(SystemExit) as exc:
+        _drift_main(monkeypatch, git_repo, tip, {"stacks/a": _BOTH})
+    assert str(exc.value) == _NO_BASE_REFUSAL
+
+
+def test_an_unreadable_record_writes_the_refusal_and_no_selection(git_repo, monkeypatch):
+    """An empty matrix here would green the gate over the drift. Mutation: return None in place
+    of the refusal -- the changed stacks are planned, red."""
+    base = _on_drift_branch()
+    _commit_empty("no record")
+    _annotated(monkeypatch)
+    with pytest.raises(SystemExit):
+        _drift_main(monkeypatch, git_repo, base, {"stacks/a": _BOTH})
+    assert github_outputs(git_repo / "out.txt") == {
+        "refusal": _no_record_refusal().removeprefix("::error::")
+    }
+
+
+def test_the_matrix_limit_counts_the_listed_cells(git_repo, monkeypatch):
+    """Mutation: select the listed cells after the cap -- 257 cells refuse, red."""
+    base = _on_drift_branch()
+    _commit_empty(_record("s7"))
+    tree = {f"s{i}": ["env/dev"] for i in range(bm.MATRIX_LIMIT + 1)}
+    outputs, _ = _drift_main(monkeypatch, git_repo, base, tree)
+    assert _planned(outputs) == [("s7", "dev")]
+
+
+def test_a_listed_stack_no_longer_managed_is_dropped_with_one_notice(git_repo, monkeypatch, capsys):
+    """`gone` left the tree, `100%` lost its tag, `moved` is in another environment. Mutations:
+    refuse on a dropped stack; drop the notice; print it without `command_data` -- each red."""
+    base = _on_drift_branch()
+    _commit_empty(_record("100%", "gone", "moved", "stacks/a"))
+    tags = {"stacks/a": ["env/dev"], "moved": ["env/prod"], "100%": []}
+    outputs, _ = _drift_main(monkeypatch, git_repo, base, tags)
+    assert _planned(outputs) == [("stacks/a", "dev")]
+    assert [x for x in capsys.readouterr().out.splitlines() if "not planned" in x] == [
+        "::notice::not planned, no longer managed in dev: 100%25, gone, moved"
+    ]
+
+
+def test_a_drift_pull_request_with_every_stack_dropped_is_empty(git_repo, monkeypatch):
+    """Mutation: refuse on a dropped stack -- red."""
+    base = _on_drift_branch()
+    _commit_empty(_record("gone"))
+    outputs, _ = _drift_main(monkeypatch, git_repo, base, {"stacks/a": _BOTH})
+    assert (outputs["count"], outputs["empty"], outputs["cells"]) == ("0", "true", "[]")
+
+
+def test_a_listed_cell_whose_stack_the_base_changed_is_behind(git_repo, monkeypatch):
+    """The event's base is the branch point; the base tip changed `stacks/a` since. Git is real
+    and Terramate's merge listing a double. Mutation: skip `behind_report` for a record --
+    `stacks/a` is planned, red."""
+    base = _on_drift_branch()
+    _commit_empty(_record("stacks/a", "stacks/b"))
+    _git("checkout", "-q", "main")
+    tip = _commit({"stacks/a/main.tf": "a2\n"}, "base edits a")
+    _git("checkout", "-q", _DRIFT_REF)
+    _merge_stub(monkeypatch, _terramate_changed())
+    tags = {"stacks/a": _BOTH, "stacks/b": ["env/dev"]}
+    outputs, _ = _drift_main(
+        monkeypatch, git_repo, base, tags, tip=tip, overlap=bm.base_changed_stacks
+    )
+    assert _planned(outputs) == [("stacks/b", "dev")]
+    assert outputs["cells"] == '[{"environment": "dev", "stack": "stacks/b"}]'
+    row = {"cause": "changed", "shas": [_short(tip)], "more": 0}
+    assert json.loads(outputs["behind"])["cells"] == [
+        {"stack": "stacks/a", "environment": "dev", **row}
+    ]
+
+
+def test_a_forks_drift_branch_is_refused_before_any_git_call(monkeypatch, tmp_path):
+    """Mutation: read the record above `fork_pr_error` -- `git` runs, red."""
+    _no_git(monkeypatch)
+    env = {
+        **_PLAN_ENV,
+        "SHIPMATE_HEAD_REPO": "evil/iac",
+        "SHIPMATE_HEAD_SHA": "a" * 40,
+        "SHIPMATE_HEAD_REF": _DRIFT_REF,
+        "SHIPMATE_DEFAULT_BRANCH": "main",
+    }
+    with pytest.raises(SystemExit) as exc:
+        _run_main(monkeypatch, tmp_path, env, merge_base=bm.merge_base)
+    assert str(exc.value) == (
+        "::error::fork pull requests are not supported: this run's stated head repository "
+        "(`evil/iac`) is not `acme/iac`. Planning it would run the pull request's own "
+        "Terramate/OpenTofu code on your runners with your plan environment's variables, and no "
+        "`shipmate / gate` status is ever written for a fork head, so the pull request could not "
+        "merge either way. Push the branch to this repository (`gh pr checkout` then push) and "
+        "open the pull request there."
+    )
+
+
+def test_a_sweep_ignores_the_head_branch(git_repo, monkeypatch):
+    """The branch holds a readable record that a plan would take. Mutation: read the record on a
+    sweep -- `stacks/a` in `dev` alone, red."""
+    base = _on_drift_branch()
+    _commit_empty(_record("stacks/a"))
+    env = {"GITHUB_EVENT_NAME": "schedule", "SHIPMATE_SWEEP": "true"}
+    outputs, _ = _drift_main(monkeypatch, git_repo, base, {"stacks/a": _BOTH}, env=env)
+    assert _planned(outputs) == [("stacks/a", "dev"), ("stacks/a", "prod")]
+    assert outputs["auto_envs"] == '["dev"]'

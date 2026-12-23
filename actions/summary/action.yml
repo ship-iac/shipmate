@@ -1,5 +1,5 @@
 name: shipmate summary
-description: Read this run's plan cell summaries, which the calling job downloads into cells/ (and its failed cells' errors into cell-errors/), mint a shipmate App installation token and, as the App, hold the gate `pending` while it publishes, mirror an on-demand plan's own per-cell checks onto the pull request head, post the plan comment as a new comment and minimize this App's earlier ones as outdated (the plan, or why the gate is held; an on-demand plan posts it even when no cell changed), create the pending apply checks, and write the shipmate / gate commit status through scripts/gate-status, greening it when this run published no queued apply check and every apply check is already done. A run that sees its pull request moved past its head before the publish hold writes none of these on it; one that sees the move at the plan comment step leaves any `pending` publish hold it already wrote (whose text says to re-plan) and any mirrored checks, and writes no comment, apply check or final gate. Either run, when the pull request is open, the live head is not a draft, and no run of that head planned it or is about to, dispatches the plan verb to shipmate.yml for that head, warning with the remedy when that fails or may have started a run; the dispatched plan is on demand, so no auto apply follows it. After the gate is written, an autoplan's first attempt, started by a push onto a pull request that was not a draft, or by marking it ready (event action opened, synchronize or ready_for_review), whose gate is pending over a changed cell of an apply_mode auto environment, and that is the head's newest autoplan run, dispatches the auto verb to shipmate.yml through actions/auto-dispatch, replying on the pull request when that dispatch fails or may have started a run. Both dispatches go through scripts/dispatch-body, which retries a transient failure unless a listed shipmate.yml run may be this dispatch's or none can be ruled out (for the plan, an App-dispatched run with this pull request's comment-less plan title created at or after t0, five seconds before the first attempt; for the auto verb, any workflow_dispatch run created at or after t0); a dispatch that timed out is never sent again. After the gate is written, a successful on-demand plan re-runs, through scripts/rerun-autoplan, the failed plan cells of the head's newest autoplan run when that run is done and every condition the script lists holds, logging a notice naming the first that does not, and warning when the decision, the token mint or the re-run request fails.
+description: Read this run's plan cell summaries, which the calling job downloads into cells/ (and its failed cells' errors into cell-errors/), mint a shipmate App installation token and, as the App, hold the gate `pending` while it publishes, mirror an on-demand plan's own per-cell checks onto the pull request head, post the plan comment as a new comment and minimize this App's earlier ones as outdated (the plan, or why the gate is held; an on-demand plan posts it even when no cell changed), create the pending apply checks, and write the shipmate / gate commit status through scripts/gate-status, greening it when this run published no queued apply check and every apply check is already done. A run that sees its pull request moved past its head before the publish hold writes none of these on it; one that sees the move at the plan comment step leaves any `pending` publish hold it already wrote (whose text says to re-plan) and any mirrored checks, and writes no comment, apply check or final gate. Either run, when the pull request is open, the live head is not a draft, and no run of that head planned it or is about to, dispatches the plan verb to shipmate.yml for that head, warning with the remedy when that fails or may have started a run; the dispatched plan is on demand, so no auto apply follows it. After the gate is written, an autoplan's first attempt, started by a push onto a pull request that was not a draft, or by marking it ready (event action opened, synchronize or ready_for_review), whose gate is pending over a changed cell of an apply_mode auto environment (none on a drift pull request, which never applies on its own), and that is the head's newest autoplan run, dispatches the auto verb to shipmate.yml through actions/auto-dispatch, replying on the pull request when that dispatch fails or may have started a run. Both dispatches go through scripts/dispatch-body, which retries a transient failure unless a listed shipmate.yml run may be this dispatch's or none can be ruled out (for the plan, an App-dispatched run with this pull request's comment-less plan title created at or after t0, five seconds before the first attempt; for the auto verb, any workflow_dispatch run created at or after t0); a dispatch that timed out is never sent again. After the gate is written, a successful on-demand plan re-runs, through scripts/rerun-autoplan, the failed plan cells of the head's newest autoplan run when that run is done and every condition the script lists holds, logging a notice naming the first that does not, and warning when the decision, the token mint or the re-run request fails.
 inputs:
   pr-number:
     description: Pull request number.
@@ -13,7 +13,9 @@ inputs:
       pull request when a chain of open or merged pull requests leads from its base branch to
       this one, at any depth; the plan comment and a pending gate say to retarget it to the
       default branch, and a holder whose walk is cut short is named as one it cannot tell. Empty
-      finds no holder stacked.
+      finds no holder stacked. On a drift pull request's branch no holder is named as one it cannot
+      tell; the plan comment says to leave the cells of each open holder that is not stacked until
+      it merges or closes.
     required: false
     default: ""
   base-ref:
@@ -116,8 +118,8 @@ inputs:
       `targeted-envs` environment holding a changed cell, `shipmate apply` when a changed cell
       sits outside all of them, `shipmate unlock <env> --evict` for each environment holding a
       changed cell another pull request holds, unless `cell-lock marks`' `blocking` output names
-      a holder there (stacked on this pull request, or its walk ran out of pages: the holders
-      the eviction refuses on), and `shipmate help`, when a cell changed and the
+      a holder there (stacked on this pull request, its walk ran out of pages, or, on a drift pull
+      request, open or of unreadable state: the holders the eviction refuses on), and `shipmate help`, when a cell changed and the
       pull request is not a draft. Anything else (empty when detect is skipped) leaves it out,
       except the lines naming each changed `auto-envs` environment that applies on its own,
       which an autoplan started by a push or the ready-for-review click, on its first attempt,
@@ -129,7 +131,8 @@ inputs:
   auto-envs:
     description: >-
       build-matrix's `auto_envs` output: JSON [env, ...], the default branch table's
-      `apply_mode: auto` environments. The auto apply decision reads it, and the plan comment
+      `apply_mode: auto` environments, none on a drift pull request, which never applies on its
+      own. The auto apply decision reads it, and the plan comment
       says why no auto apply follows an autoplan that changed a cell of one, or, under an
       autoplan started by a push or the ready-for-review click, on its first attempt, of a pull
       request the run reads as not a draft (from the event, or from a re-read when the event
@@ -143,7 +146,8 @@ inputs:
   targeted-envs:
     description: >-
       build-matrix's `targeted_envs` output: JSON [env, ...], the default branch table's
-      `apply_mode: targeted` environments. The command section names `shipmate apply <env>` for
+      `apply_mode: targeted` environments, on a drift pull request its one environment whatever its
+      `apply_mode`. The command section names `shipmate apply <env>` for
       each one holding a changed cell. An empty (detect skipped) or unreadable value names no
       targeted environment, so the section offers the bare `shipmate apply`; an
       unreadable one warns once.
@@ -422,6 +426,7 @@ runs:
         SHIPMATE_STACKED: ${{ steps.marks.outputs.stacked }}
         SHIPMATE_STACKED_UNKNOWN: ${{ steps.marks.outputs.stacked_unknown }}
         SHIPMATE_BLOCKING: ${{ steps.marks.outputs.blocking }}
+        SHIPMATE_OPEN_HOLDERS: ${{ steps.marks.outputs.open_holders }}
         SHIPMATE_DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         SHIPMATE_PR_NUMBER: ${{ inputs.pr-number }}
         SHIPMATE_ON_DEMAND: ${{ inputs.on-demand }}

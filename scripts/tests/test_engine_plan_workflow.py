@@ -97,13 +97,14 @@ def test_these_jobs_resolve_pull_request_facts_with_these_inputs():
 def test_build_matrix_reads_detects_own_facts_and_states_no_constant():
     """The half that matters more than the summary call's: a wrong value here passes the fork
     refusal itself. Mutation: `head-repo: ${{ github.repository }}`. Mutation: drop the
-    `base-ref` line -- build-matrix refuses every plan. Mutation: read `needs.facts.outputs`
+    `base-ref` line -- build-matrix refuses every plan. Mutation: drop the `head-ref` line -- a
+    drift pull request plans no cell and greens its gate. Mutation: read `needs.facts.outputs`
     (`detect` no longer needs `facts`, so every value reads empty)."""
     assert step_using(WF, "detect", "actions/build-matrix")["with"] == {
-        "base-sha": "${{ steps.facts.outputs.base-sha }}",
         "base-ref": "${{ steps.facts.outputs.base-ref }}",
         "head-repo": "${{ steps.facts.outputs.head-repo }}",
         "head-sha": "${{ steps.facts.outputs.head-sha }}",
+        "head-ref": "${{ steps.facts.outputs.head-ref }}",
         "github-vars": "${{ toJSON(vars) }}",
         "tools": "${{ steps.setup.outputs.tools }}",
     }
@@ -407,11 +408,13 @@ def test_the_defer_auto_job_is_wired_exactly():
     Mutations: drop `github.run_attempt == '1'` (a re-run dispatches again); drop the
     `github.event_name` clause; drop the head-repo clause (the key reaches a fork's ready run);
     change `needs.defer.outputs.run != ''` to `==`; drop `continue-on-error` (a failed dispatch
-    fails the run, and `_deferred_run` stops reading it past); drop its comment; drop `detect`
-    from `needs` (the auto run can read `detect` pending and the run as not deferred); compare
-    `needs.defer.outputs.auto == 'yes'` (an empty or `unread` answer skips the decision); drop
-    the `auto` clause (a published `no` still starts it); drop the `auto-change` input. The
-    `!cancelled()` lead lets it run past the `detect` that a deferring run skips."""
+    fails the run, and `_deferred_run` stops reading it past); drop its comment; drop `detect` from
+    `needs` (the auto run can read `detect` pending and the run as not deferred); compare
+    `needs.defer.outputs.auto == 'yes'` (an empty or `unread` answer skips the decision); drop the
+    `auto` clause (a published `no` still starts it); drop the `== 'yes' ||` half (an ordinary pull
+    request on a drift-named branch loses its auto apply); drop the `startsWith` half (an ordinary
+    branch's `unread` answer skips the decision); drop the `auto-change` input. The `!cancelled()`
+    lead lets it run past the `detect` that a deferring run skips."""
     assert workflow_jobs(WF)["defer-auto"] == {
         "needs": ["facts", "defer", "detect"],
         "if": (
@@ -420,7 +423,8 @@ def test_the_defer_auto_job_is_wired_exactly():
             "needs.facts.result == 'success' && needs.facts.outputs.is-draft == 'false' && "
             "needs.facts.outputs.head-repo == github.repository && "
             "needs.defer.result == 'success' && needs.defer.outputs.run != '' && "
-            "needs.defer.outputs.auto != 'no' }}"
+            "needs.defer.outputs.auto != 'no' && (needs.defer.outputs.auto == 'yes' || "
+            "!startsWith(needs.facts.outputs.head-ref, 'shipmate/drift/')) }}"
         ),
         "runs-on": "ubuntu-slim",
         "environment": ENGINE_ENVIRONMENT,

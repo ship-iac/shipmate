@@ -88,7 +88,7 @@ def _api(pr):
 
 
 def test_payload_leg_reads_the_payload_and_makes_no_api_call(monkeypatch, tmp_path):
-    """A `pull_request` payload that is not a draft supplies all eight facts, with zero API
+    """A `pull_request` payload that is not a draft supplies all seven facts, with zero API
     calls. Mutations: emit `base.ref` as `head_ref`; re-read the draft flag on every payload;
     drop `base_ref` from the facts."""
     text, calls = _main(monkeypatch, tmp_path, {"pull_request": _PAYLOAD_PR})
@@ -97,7 +97,6 @@ def test_payload_leg_reads_the_payload_and_makes_no_api_call(monkeypatch, tmp_pa
         f"head_sha={'a' * 40}",
         "head_repo=own/repo",
         "head_ref=feat-a",
-        f"base_sha={'b' * 40}",
         "base_ref=main",
         "pr_number=7",
         "is_draft=false",
@@ -135,7 +134,6 @@ def test_dispatch_leg_resolves_the_inputs_number_through_one_api_path(monkeypatc
         f"head_sha={'c' * 40}",
         "head_repo=own/repo",
         "head_ref=feat-b",
-        f"base_sha={'d' * 40}",
         "base_ref=feat-a",
         "pr_number=42",
         "is_draft=true",
@@ -239,12 +237,11 @@ def test_a_head_without_a_repo_key_is_refused_as_an_incomplete_read():
         (
             {"head": {"repo": {"full_name": "own/repo"}}},
             ["head_sha"],
-            ["base_sha", "base_ref", "pr_number"],
+            ["base_ref", "pr_number"],
         ),
-        ({"base": {}}, ["base_sha", "base_ref"], ["head_sha", "pr_number"]),
-        ({"base": {"sha": "b" * 40}}, ["base_ref"], ["head_sha", "base_sha", "pr_number"]),
+        ({"base": {"sha": "b" * 40}}, ["base_ref"], ["head_sha", "pr_number"]),
         ({"base": {"sha": "b" * 40, "ref": 7}}, ["base_ref"], ["head_sha", "pr_number"]),
-        ({"number": 0}, ["pr_number"], ["head_sha", "base_sha", "base_ref"]),
+        ({"number": 0}, ["pr_number"], ["head_sha", "base_ref"]),
     ],
 )
 def test_a_missing_fact_is_refused_and_named(patch, named, unnamed):
@@ -260,17 +257,33 @@ def test_a_missing_fact_is_refused_and_named(patch, named, unnamed):
 
 
 @pytest.mark.parametrize("ref", [None, "", 7, ["feat-a"]], ids=["missing", "empty", "int", "list"])
-def test_a_missing_or_non_string_head_ref_is_emitted_empty_and_refuses_nothing(
-    monkeypatch, tmp_path, ref
-):
-    """The head branch only decides whether a lock holder is stacked on this pull request, which
-    is reviewer-facing, so its absence degrades instead of refusing. Mutation: add `head_ref` to
-    the required facts -- the run refuses."""
+def test_a_missing_or_non_string_head_ref_is_refused(monkeypatch, tmp_path, ref):
+    """`build-matrix` recognizes a drift pull request by its head branch, and one read as an
+    ordinary pull request plans no cell and greens its gate. Mutation: leave `head_ref` out of the
+    required facts -- the run emits it empty, red."""
     head = {"sha": "a" * 40, "repo": {"full_name": "own/repo"}}
     if ref is not None:
         head["ref"] = ref
-    text, _ = _main(monkeypatch, tmp_path, {"pull_request": dict(_PAYLOAD_PR, head=head)})
-    assert text.splitlines()[2] == "head_ref="
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, {"pull_request": dict(_PAYLOAD_PR, head=head)})
+    assert str(exc.value) == (
+        "::error::this run's pull request is missing head_ref. Every pull request has them, so "
+        "the event payload was unreadable or the API answered a partial object. Re-run the "
+        "workflow."
+    )
+
+
+def test_an_api_answer_without_a_head_branch_is_refused(monkeypatch):
+    """The dispatched leg. Mutation: leave `head_ref` out of the required facts -- red."""
+    head = {"sha": "c" * 40, "repo": {"full_name": "own/repo"}}
+    monkeypatch.setattr(pf, "_gh_json", _api(dict(_API_PR, head=head)))
+    with pytest.raises(SystemExit) as exc:
+        pf.from_api("42", "own/repo")
+    assert str(exc.value) == (
+        "::error::this run's pull request is missing head_ref. Every pull request has them, so "
+        "the event payload was unreadable or the API answered a partial object. Re-run the "
+        "workflow."
+    )
 
 
 @pytest.mark.parametrize(
@@ -285,7 +298,7 @@ def test_is_draft_is_the_string_the_guards_compare_against(draft, expected):
     assert isinstance(value, str)
 
 
-def test_the_actions_outputs_are_exactly_the_nine_step_outputs():
+def test_the_actions_outputs_are_exactly_the_eight_step_outputs():
     """Hand-written, whole-mapping: the action's kebab-case outputs and the script's snake_case
     GITHUB_OUTPUT keys are two spellings of one list, and a rename on either side leaves the
     other reading an empty string. Mutation: delete the `refusal` output."""
@@ -294,7 +307,6 @@ def test_the_actions_outputs_are_exactly_the_nine_step_outputs():
         "head-sha": "${{ steps.facts.outputs.head_sha }}",
         "head-repo": "${{ steps.facts.outputs.head_repo }}",
         "head-ref": "${{ steps.facts.outputs.head_ref }}",
-        "base-sha": "${{ steps.facts.outputs.base_sha }}",
         "base-ref": "${{ steps.facts.outputs.base_ref }}",
         "pr-number": "${{ steps.facts.outputs.pr_number }}",
         "is-draft": "${{ steps.facts.outputs.is_draft }}",
@@ -406,7 +418,6 @@ def test_a_draft_payload_takes_the_draft_flag_from_one_api_read(monkeypatch, tmp
         f"head_sha={'a' * 40}",
         "head_repo=own/repo",
         "head_ref=feat-a",
-        f"base_sha={'b' * 40}",
         "base_ref=main",
         "pr_number=7",
         "is_draft=false",
@@ -499,7 +510,6 @@ def test_refuse_fork_refuses_a_fork_head_after_writing_every_output(monkeypatch,
         "head_sha": "a" * 40,
         "head_repo": "evil/repo",
         "head_ref": "feat-a",
-        "base_sha": "b" * 40,
         "base_ref": "main",
         "pr_number": "7",
         "is_draft": "false",
@@ -511,7 +521,9 @@ def test_refuse_fork_refuses_a_head_repository_differing_only_in_case(monkeypatc
     """Mutation: compare the head repository case-insensitively."""
     monkeypatch.setenv("SHIPMATE_REFUSE_FORK", "true")
     payload = {
-        "pull_request": dict(_PAYLOAD_PR, head={"sha": "a" * 40, "repo": {"full_name": "Own/Repo"}})
+        "pull_request": dict(
+            _PAYLOAD_PR, head={"sha": "a" * 40, "ref": "feat-a", "repo": {"full_name": "Own/Repo"}}
+        )
     }
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, payload)
