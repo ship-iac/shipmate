@@ -646,8 +646,8 @@ AUTO_STEP_NO = "No auto environment changed"
 def _auto_state(jobs):
     """`yes` when the one `shipmate / plan / summary` job of `jobs` lists `AUTO_STEP_YES` once with
     conclusion `success` and `AUTO_STEP_NO` at most once and not `success`, `no` the other way
-    round, else `unread`. Only `no` skips the deferred auto apply decision, so every other
-    shape (neither step, both `success`, `steps` missing, a name listed twice) reads `unread`."""
+    round, else `unread`: every other shape (neither step, both `success`, `steps` missing, a
+    name listed twice) reads `unread`."""
     summary = next(j for j in jobs if j.get("name") == ag.CALLER_PREFIX + "summary")
     steps = summary.get("steps")
     if not isinstance(steps, list):
