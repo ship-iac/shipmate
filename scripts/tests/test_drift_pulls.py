@@ -334,7 +334,7 @@ _RUN_URL = "https://github.com/acme/demo/actions/runs/1000"
 _LISTED_RUNS = rf"{_API}/actions/workflows/shipmate.yml/runs\?event="
 _JSON = ["-H", "Content-Type: application/json", "--input", "-"]
 _BODY = """\
-Live infrastructure differs from main in dev:
+Live infrastructure differs from the default branch in dev:
 
 | Stack | Changes |
 | --- | --- |
@@ -1088,18 +1088,50 @@ def test_an_unread_default_head_fails_the_run_and_drops_no_cell(github, tmp_path
     assert github.writes == []
 
 
-def test_an_unread_default_head_is_not_compared_and_read_again_for_a_commit(github, tmp_path):
-    """Mutations: compare without a head (that call fails the environment); commit on the head
-    that was not read -- each red."""
+def test_an_unread_default_head_is_not_compared(github, tmp_path):
+    """Mutations: compare without a head (that call fails the environment); read an unknown head
+    as moved (a rebuild) -- each red."""
     github.add(_pull())
-    github.gates, github.on_tip = [_gate("failure")], True
-    github.fail = {"git/ref/heads/main": 1}
+    github.gates, github.fail = [_gate("failure")], {"git/ref/heads/main": 1}
     assert _sweep(tmp_path, _cell("app")) == (
+        "::error::drift reporting failed for: the default branch head",
+        "replan=7\n",
+    )
+    assert not [c for c in github.calls if "/compare/" in c[1]]
+    assert github.writes == []
+
+
+def test_an_unread_default_head_is_read_again_for_a_commit(github, tmp_path):
+    """Mutation: commit on the head that was not read -- red."""
+    github.add(_pull())
+    github.fail = {"git/ref/heads/main": 1}
+    assert _sweep(tmp_path, _cell("app", change=2)) == (
         "::error::drift reporting failed for: the default branch head",
         "replan=\n",
     )
-    assert not [c for c in github.calls if "/compare/" in c[1]]
-    assert github.writes == [_commit(_message("app")), _refs(_HEAD, _NEW, force=True)]
+    assert github.writes[0] == _commit(_message("app", change=2))
+
+
+@pytest.mark.parametrize(
+    ("cells", "autoplans", "said"),
+    [
+        (("app",), [], True),
+        (("app", "dns"), [], False),
+        (("app",), [{"id": 501, "status": "queued"}], False),
+    ],
+    ids=["part of the list", "the whole list", "a live plan"],
+)
+def test_a_failed_gate_left_alone_is_named(github, tmp_path, capsys, cells, autoplans, said):
+    """Mutations: drop the notice; drop `whole`, or `live_plan`, from its condition -- each red."""
+    github.add(_pull(stacks=("app", "dns")), _message("app", "dns"))
+    github.checks = [_check("app", 1), _check("dns", 2)]
+    github.gates, github.autoplans, github.on_tip = [_gate("failure")], autoplans, True
+    _sweep(tmp_path, *(_cell(c) for c in cells))
+    notice = (
+        "::notice::drift pull request #7 has a failed gate and is not planned again: this sweep "
+        "did not plan every stack it lists; comment shipmate plan on it\n"
+    )
+    assert (notice in capsys.readouterr().out) == said
 
 
 def test_a_rebuild_uses_the_default_head_already_read(github, tmp_path):
@@ -1367,15 +1399,6 @@ def test_the_whole_body_of_an_awkward_stack(github, tmp_path):
     )
 
 
-def test_the_default_branch_name_is_escaped_outside_a_code_span():
-    """An entity shows as written inside one. Mutations: put backticks round it; write it raw --
-    each red."""
-    body = dp._body("dev", _listed("app"), 0, "a`b@octocat", _RUN_URL)
-    assert body.splitlines()[0] == (
-        "Live infrastructure differs from a&#96;b@<!-- -->octocat in dev:"
-    )
-
-
 def test_the_new_drift_comment_escapes_its_names(github, tmp_path):
     """Mutation: write the raw names -- red."""
     github.add(_pull())
@@ -1421,7 +1444,7 @@ def test_a_body_and_a_comment_past_githubs_limit_drop_names_from_the_end():
     one dropped row too few -- each red."""
     stacks = [f"{i:03}{'@' * 60}" for i in range(256)]
     cells = _listed(*stacks)
-    body = dp._body("dev", cells, 0, "main", _RUN_URL)
+    body = dp._body("dev", cells, 0, _RUN_URL)
     kept = body.count("\n| ") - 2
     name = "@<!-- -->" * 60
     rows = [f"| {i:03}{name} | +0 ~1 -0 |" for i in range(kept + 1)]

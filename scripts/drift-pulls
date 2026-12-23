@@ -301,10 +301,10 @@ def _head(sweep, env, pull, foreign):
 
 
 def _on_tip(repo, tip, sha):
-    """Whether commit `sha` holds all of `tip`, the default branch's live head; False when that
-    head could not be read."""
+    """Whether commit `sha` holds all of `tip`, the default branch's live head. True when that
+    head could not be read: a new plan keeps the approvals a rebuild can dismiss."""
     if tip is None:
-        return False
+        return True
     answer = gh_json(f"repos/{repo}/compare/{tip}...{sha}?per_page=1")
     return answer["merge_base_commit"]["sha"] == tip
 
@@ -331,7 +331,7 @@ def _title(env, cells):
     return f"Drift in {env}: {len(cells)} stack(s)"
 
 
-def _body(env, cells, waiting, default, url):
+def _body(env, cells, waiting, url):
     """The pull request's body; `waiting` counts the drifted stacks past `MAX_CELLS`."""
     rows = [f"| {_cell_text(c['stack'])} | {_changes(c)} |" for c in cells]
     later = f" {waiting} more drifted stack(s) wait for a later sweep." if waiting else ""
@@ -341,7 +341,7 @@ def _body(env, cells, waiting, default, url):
         more = [f"and {len(rows) - n} more"] if n < len(rows) else []
         return "\n\n".join(
             [
-                f"Live infrastructure differs from {_cell_text(default)} in {env}:",
+                f"Live infrastructure differs from the default branch in {env}:",
                 "\n".join(table),
                 *more,
                 (
@@ -458,13 +458,19 @@ def _update(sweep, env, cells, pull):
         return
     goal = target(record, cells, sweep.tree and sweep.tree.get(env, set()), foreign)
     _note_held(env, goal, cells, foreign)
-    action = decide(record, goal, *compared(goal, cells, foreign), head)
+    observed, whole = compared(goal, cells, foreign)
+    action = decide(record, goal, observed, whole, head)
     if action == "rebuild":
         added = sorted(_by_stack(goal).keys() - _by_stack(record).keys())
         _rebuild(sweep, env, pull, goal, added)
     elif action == "replan":
         sweep.replan.append(str(number))
-    body = _body(env, goal, _waiting(goal, cells, foreign), sweep.default, sweep.url)
+    elif head["gate"] == "failure" and not (head["live_plan"] or whole):
+        print(
+            f"::notice::drift pull request #{number} has a failed gate and is not planned again: "
+            "this sweep did not plan every stack it lists; comment shipmate plan on it"
+        )
+    body = _body(env, goal, _waiting(goal, cells, foreign), sweep.url)
     _describe(sweep.repo, pull, _title(env, goal), body)
 
 
@@ -491,7 +497,7 @@ def _report(sweep, env, cells, pull):
     goal = target(None, cells, None, foreign)
     _note_held(env, goal, cells, foreign)
     if decide(None, goal, [], False, None) == "open":
-        body = _body(env, goal, _waiting(goal, cells, foreign), sweep.default, sweep.url)
+        body = _body(env, goal, _waiting(goal, cells, foreign), sweep.url)
         _open(sweep, env, goal, body)
 
 

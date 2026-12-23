@@ -3704,9 +3704,9 @@ stacks. `detect` refuses:
 **Apply.** It applies on a comment only, whatever the environment's `apply_mode`.
 Its plan publishes that no `auto` environment changed (§Post-plan topology,
 `summary`), and an `auto` run refuses it (§`apply_mode: auto`). With
-`command_hints: true` the plan comment names `shipmate apply <env>` when it holds a
-changed cell and none is behind the default branch (§Environment table). Reviews, cell
-locks and the gate work as on any pull request.
+`command_hints: true` the plan comment names `shipmate apply <env>` under the
+conditions of any pull request (§Environment table). Reviews, cell locks and the gate
+work as on any pull request.
 
 **Close.** The plan or apply run that turns its gate `success` closes it and
 comments ``Closed: this pull request has nothing left to apply for `<env>`.`` The
@@ -3719,8 +3719,8 @@ run closes it only when all of these hold, and otherwise leaves it open:
   listed.
 
 A later plan of it closes one left open. The next sweep that plans a cell dispatches
-that plan, unless an apply or a plan of it is queued or running or the sweep rebuilds
-it, which starts a plan too. A push the run sees right after closing reopens the pull
+that plan, unless an apply or a plan of it is queued or running, its runs cannot all
+be listed, or the sweep rebuilds it, which starts a plan too. A push the run sees right after closing reopens the pull
 request, with a warning in the run log and no comment.
 
 **Branch.** The `release` job deletes the branch of a closed drift pull request,
