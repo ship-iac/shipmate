@@ -465,7 +465,7 @@ def _update(sweep, env, cells, pull):
         _rebuild(sweep, env, pull, goal, added)
     elif action == "replan":
         sweep.replan.append(str(number))
-    elif head["gate"] == "failure" and not (head["live_plan"] or whole):
+    elif head["gate"] == "failure" and not head["live_plan"]:
         print(
             f"::notice::drift pull request #{number} has a failed gate and is not planned again: "
             "this sweep did not plan every stack it lists; comment shipmate plan on it"

@@ -1122,7 +1122,7 @@ def test_an_unread_default_head_is_read_again_for_a_commit(github, tmp_path):
     ids=["part of the list", "the whole list", "a live plan"],
 )
 def test_a_failed_gate_left_alone_is_named(github, tmp_path, capsys, cells, autoplans, said):
-    """Mutations: drop the notice; drop `whole`, or `live_plan`, from its condition -- each red."""
+    """Mutations: drop the notice; drop `live_plan` from its condition -- each red."""
     github.add(_pull(stacks=("app", "dns")), _message("app", "dns"))
     github.checks = [_check("app", 1), _check("dns", 2)]
     github.gates, github.autoplans, github.on_tip = [_gate("failure")], autoplans, True
