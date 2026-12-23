@@ -1539,14 +1539,10 @@ def test_a_malformed_cell_refuses_before_any_call(github, tmp_path, cell, proble
 _DUE = "${{ !cancelled() && steps.report.outputs.replan != '' }}"
 
 
-_FAILED_DISPATCH = (
-    "::error::the plan dispatch for drift pull request #7 failed; the next sweep checks it again, "
-    "or comment shipmate plan on it"
-)
-_UNSURE_DISPATCH = (
-    "::warning::the plan dispatch for drift pull request #7 answered with an error, so a plan may "
-    "have started; check the Actions tab before commenting shipmate plan on it. The next sweep "
-    "checks it again."
+_DISPATCHED = "::notice title=re-plan::dispatched shipmate plan for drift pull request #7"
+_UNCONFIRMED = (
+    "::error::could not confirm a plan dispatch for drift pull request #7; the next sweep checks "
+    "it again, or comment shipmate plan on it"
 )
 
 
@@ -1591,11 +1587,11 @@ def test_the_action_reports_then_mints_and_dispatches_when_a_plan_is_due():
 @bash_only
 @pytest.mark.parametrize(
     ("failing", "status", "line"),
-    [(1, 1, _FAILED_DISPATCH), (3, 0, _UNSURE_DISPATCH), (4, 0, _UNSURE_DISPATCH)],
+    [(1, 1, _UNCONFIRMED), (3, 0, _DISPATCHED), (4, 1, _UNCONFIRMED)],
 )
 def test_a_failed_dispatch_does_not_stop_the_next(tmp_path, failing, status, line):
-    """Exits 3 and 4 may have started a run. Mutations: exit at the first failure; exit 0 at the
-    end; treat 3 or 4 as a failure or as a success -- each red."""
+    """Exit 3 found the run it started; exit 4 found none and cannot rule one out. Mutations: exit
+    at the first failure; exit 0 at the end; fail on 3; pass 4 -- each red."""
     shim = tmp_path / "bin" / "python3"
     shim.parent.mkdir()
     shim.write_text(
