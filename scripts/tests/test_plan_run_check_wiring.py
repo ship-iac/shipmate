@@ -1,10 +1,11 @@
 """The `shipmate / plan run` check's wiring in `plan.yml` and `actions/summary`.
 
 `progress` starts the check on a dispatched plan of a same-repository head, beside `detect`.
-`summary`'s last step completes it with the conclusion the summary action's final step
-decided; when `summary` failed, was cancelled or skipped on a head or base mismatch, `gate-hold`'s
-last step completes it `failure`. No job waits for `progress` (test_engine_plan_workflow.py pins
-every plan job's `needs`), and no job runs after the plan jobs to finish it.
+`summary` completes it, just before the drift close, with the conclusion the summary action's
+final step decided; when `summary` failed, was cancelled or skipped on a head or base mismatch,
+`gate-hold`'s last step completes it `failure`. No job waits for `progress`
+(test_engine_plan_workflow.py pins every plan job's `needs`), and no job runs after the plan jobs
+to finish it.
 Threat model: accidental regression -- a clause of the eligibility checks dropped, a job moved
 onto the critical path, a grant widened, a conclusion that defaults to `success`. Jobs, steps
 and expressions are compared whole against hand-written constants; the `if:`s are also
@@ -67,7 +68,7 @@ PROGRESS = {
 #: (`hold` mode's empty one included) means no plan comment was written.
 UNPOSTED = '${{ !contains(fromJSON(\'["created", "updated"]\'), steps.summary.outputs.upsert) }}'
 
-#: `summary`'s last step: runs only while the job succeeds (no status function).
+#: `summary`'s last step but the drift close: runs only while the job succeeds (no status function).
 SUMMARY_FINISH = {
     "name": FINISH,
     "if": "${{ " + SHARED + " }}",
@@ -149,10 +150,10 @@ def test_no_job_finishes_the_check_after_the_plan_jobs():
     ]
 
 
-def test_summary_finishes_the_check_last():
+def test_summary_finishes_the_check_before_the_drift_close():
     """Mutations: `always() && ` in the `if:`; drop `continue-on-error`; `conclusion: success`;
     move the step before the auto environment steps; drop `unposted` -- each red."""
-    assert workflow_jobs("plan.yml")["summary"]["steps"][-1] == SUMMARY_FINISH
+    assert workflow_jobs("plan.yml")["summary"]["steps"][-2] == SUMMARY_FINISH
 
 
 @pytest.mark.parametrize(
@@ -174,7 +175,7 @@ def test_summary_finish_says_unposted_unless_the_comment_was_written(upsert, unp
     """GitHub's `contains` over an array compares each element whole, ignoring case. Mutations:
     the failure-list form `contains(fromJSON('["failed", "list-failed", "head-failed"]'), ...)`
     -- every row red, the empty one included; drop `updated` from the list -- the second."""
-    expr = workflow_jobs("plan.yml")["summary"]["steps"][-1]["with"]["unposted"]
+    expr = workflow_jobs("plan.yml")["summary"]["steps"][-2]["with"]["unposted"]
     m = re.fullmatch(
         r"\$\{\{ !contains\(fromJSON\('(.*)'\), steps\.summary\.outputs\.upsert\) \}\}", expr
     )
@@ -224,7 +225,7 @@ def test_each_finisher_runs_only_on_a_dispatched_plan(job, ctx, steps, expected)
     `summary`'s finisher skips after a failed step, `gate-hold`'s runs after one (a failed hold
     write). Mutations: `always() && ` on `summary`'s -- the second case; drop `always()` on
     `gate-hold`'s -- the fifth; drop either `event_name` clause -- the third or sixth."""
-    step = workflow_jobs("plan.yml")[job]["steps"][-1]
+    (step,) = [s for s in workflow_jobs("plan.yml")[job]["steps"] if s.get("name") == FINISH]
     assert _runs(step["if"], ctx, {"earlier steps": steps}) is expected
 
 

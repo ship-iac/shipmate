@@ -85,6 +85,25 @@ def test_a_failed_second_page_makes_the_listing_incomplete():
     assert got == ([], False)
 
 
+def test_a_counted_listing_short_of_its_total_count_is_incomplete():
+    """Uncounted, the same listing is complete: `apply-queue` reads it so. Mutations: drop
+    `counted=counted` -- red; pass `counted=True` always -- red."""
+    pages = {_listing("queued"): {"total_count": 2, "workflow_runs": [_apply(5)]}}
+    for status in ("requested", "pending", "waiting", "in_progress"):
+        pages[_listing(status)] = {"total_count": 0, "workflow_runs": []}
+    counted = _shipmate.apply_runs("o/r", "7", "shipmate-iac", run=_Gh(pages), counted=True)
+    assert (counted, _call(pages)) == (([], False), ([_row(5)], True))
+
+
+def test_an_int_pull_request_number_raises_before_any_read():
+    """A title's number is a str, so an int would match no run and read as none live. Mutation:
+    drop the `_pr_number_str` call -- red."""
+    run = _Gh({})
+    with pytest.raises(ValueError, match=r"^pull request number 7 is not a decimal str$"):
+        _shipmate.apply_runs("o/r", 7, "shipmate-iac", run=run)
+    assert run.calls == []
+
+
 def test_a_malformed_page_makes_the_listing_incomplete():
     """Mutations: drop the `isinstance(got, list)` check -- red (TypeError); drop the
     `all(isinstance(i, dict) ...)` check -- red (AttributeError)."""

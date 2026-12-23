@@ -218,6 +218,9 @@ _MINT_INPUTS = {
     ),
     ("actions/comment-ops/action.yml", "apptoken"): _composite(checks="read"),
     ("actions/dispatch/action.yml", "token"): _composite(actions="write"),
+    ("actions/drift-close/action.yml", "token"): _composite(
+        pull_requests="write", statuses="read", actions="read"
+    ),
     ("actions/drift-issues/action.yml", "token"): _composite(issues="write"),
     ("actions/gate-refresh/action.yml", "token"): _composite(checks="read", statuses="write"),
     ("actions/lock-acquire/action.yml", "token"): _composite(

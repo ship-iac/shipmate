@@ -1197,19 +1197,21 @@ def dispatched_by_app(r, app_slug):
     )
 
 
-def apply_runs(repo, pr_number, app_slug, run=None):
+def apply_runs(repo, pr_number, app_slug, run=None, *, counted=False):
     """`(runs, complete)`: the live runs of `SHIPMATE_WORKFLOW` whose title parses as an
     `apply` or `auto` of pull request `pr_number`, each `{id, ref, verb, status, by_app, comment}`,
     `comment` the title's (`parse_run_title`): empty or a comment id, always empty for `auto`.
 
     Listed by `_live_dispatch_runs`: no other event can be trusted. `by_app` is
     `dispatched_by_app`. `complete` is also false when a trusted-shaped run's title does not
-    parse: such a run is unknown, never absent."""
+    parse: such a run is unknown, never absent. `counted` is `_live_dispatch_runs`'. Raises as
+    `_pr_number_str` does, before any read."""
+    _pr_number_str(pr_number)
 
     def by_app(r):
         return dispatched_by_app(r, app_slug)
 
-    listed, complete = _live_dispatch_runs(repo, SHIPMATE_WORKFLOW, run)
+    listed, complete = _live_dispatch_runs(repo, SHIPMATE_WORKFLOW, run, counted=counted)
     matched, unparsed = titled_runs(listed, ("apply", "auto"), pr_number)
     runs = [
         {

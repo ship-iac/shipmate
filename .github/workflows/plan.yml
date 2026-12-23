@@ -379,6 +379,19 @@ jobs:
           unposted: ${{ !contains(fromJSON('["created", "updated"]'), steps.summary.outputs.upsert) }}
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
+      # The gate is written, so nothing depends on this step: the next plan of a pull request it
+      # leaves open closes it. 3 minutes: about 12 API calls of a second each and a few retry
+      # sleeps of up to 5 s; a hung call is cut off.
+      - name: Close a drift pull request whose gate is green
+        if: ${{ success() && github.run_attempt == '1' && startsWith(needs.facts.outputs.head-ref, 'shipmate/drift/') }}
+        uses: $/actions/drift-close
+        continue-on-error: true
+        timeout-minutes: 3
+        with:
+          pr-number: ${{ needs.facts.outputs.pr-number }}
+          head-sha: ${{ needs.facts.outputs.head-sha }}
+          app-id: ${{ vars.SHIPMATE_APP_ID }}
+          private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
   # Outside the gate group: its writes only close the gate. A `summary` skipped by its fork `if:`
   # or `defer` sits beside a refused or skipped `detect`, so this job never holds the App key for

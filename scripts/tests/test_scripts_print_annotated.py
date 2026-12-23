@@ -35,6 +35,7 @@ SCRIPTS_EXPECTED = [
     "dispatch-body",
     "doctor",
     "drift-cell-summary",
+    "drift-close",
     "drift-issues",
     "drift-record",
     "env-config",
@@ -97,6 +98,7 @@ BLOCKS = {
     "cell-lock": "if __name__ == '__main__':\n    run_annotated(main, refusal_output=True)",
     "create-checks": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",
     "dispatch-body": "if __name__ == '__main__':\n    run_annotated(main, usage='dispatch-body')",
+    "drift-close": "if __name__ == '__main__':\n    run_annotated(main, usage='drift-close')",
     "lock-handoff": "if __name__ == '__main__':\n    run_annotated(main, refusal_output=True)",
     "gate-status": "if __name__ == '__main__':\n    run_annotated(main, sys.argv[1:])",
     "hcl-check": (

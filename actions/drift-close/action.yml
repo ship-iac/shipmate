@@ -1,0 +1,44 @@
+name: shipmate drift-close
+description: >-
+  Close an open drift pull request through scripts/drift-close once this run greened its gate and
+  no other apply of it is live, and comment that its environment matches git again. A pull request
+  that does not qualify is left open with a notice. Mints its own App token with
+  pull-requests:write, statuses:read and actions:read.
+inputs:
+  pr-number:
+    description: The drift pull request.
+    required: true
+  head-sha:
+    description: The head SHA this run wrote the gate for; a pull request on another head stays open.
+    required: true
+  app-id:
+    description: shipmate App id (repo/org variable).
+    required: true
+  private-key:
+    description: shipmate App private key (from the shipmate-engine environment secret).
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Verify the App key arrived
+      uses: $/actions/verify-app-key
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+    - name: Mint App installation token
+      id: token
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        permission-pull-requests: write
+        permission-statuses: read
+        permission-actions: read
+    - name: Close the drift pull request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ steps.token.outputs.token }}
+        SHIPMATE_PR_NUMBER: ${{ inputs.pr-number }}
+        SHIPMATE_HEAD_SHA: ${{ inputs.head-sha }}
+        SHIPMATE_APP_SLUG: ${{ steps.token.outputs.app-slug }}
+      run: exec python3 "$GITHUB_ACTION_PATH/../../scripts/drift-close"

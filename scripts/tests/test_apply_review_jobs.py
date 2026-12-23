@@ -53,6 +53,7 @@ _REVIEW_JOB = {
     "permissions": {},
     "outputs": {
         "decision": "${{ steps.rd.outputs.decision }}",
+        "head_ref": "${{ steps.rd.outputs.head-ref }}",
         "unbound": "${{ steps.rd.outputs.unbound }}",
         "admitted": "${{ steps.admit.outputs.admitted }}",
     },
@@ -90,12 +91,13 @@ _RD_STEP = {
             (
                 "pr=$(gh api graphql -f query='query($owner:String!,$repo:String!,$pr:Int!)"
                 "{repository(owner:$owner,name:$repo){pullRequest(number:$pr)"
-                "{reviewDecision state isDraft isCrossRepository headRefOid}}}' \\"
+                "{reviewDecision state isDraft isCrossRepository headRefOid headRefName}}}' \\"
             ),
             '  -F owner="$OWNER" -F repo="${GITHUB_REPOSITORY#*/}" -F pr="$PR_NUMBER" \\',
             (
                 "  --jq '.data.repository.pullRequest | select(. != null) | [.state, .isDraft, "
-                '.isCrossRepository, .headRefOid, (.reviewDecision // "NONE")] | @tsv\') || rc=$?'
+                '.isCrossRepository, .headRefOid, (.reviewDecision // "NONE"), .headRefName] '
+                "| @tsv') || rc=$?"
             ),
             'if [[ "$rc" -ne 0 && "$pr" == *\'"type":"NOT_FOUND"\'* ]]; then',
             '  echo "unbound=true" >> "$GITHUB_OUTPUT"',
@@ -117,7 +119,7 @@ _RD_STEP = {
                 'nothing applies."'
             ),
             "fi",
-            "IFS=$'\\t' read -r state draft cross head rd <<< \"$pr\"",
+            "IFS=$'\\t' read -r state draft cross head rd branch <<< \"$pr\"",
             'if [[ "$state" == MERGED ]]; then',
             '  echo "unbound=true" >> "$GITHUB_OUTPUT"',
             (
@@ -147,6 +149,8 @@ _RD_STEP = {
             "fi",
             "# NONE: no review rule, or code-owner review owns no changed file.",
             'echo "decision=$rd" >> "$GITHUB_OUTPUT"',
+            "# @tsv escapes a newline, so the name stays one output line.",
+            'echo "head-ref=$branch" >> "$GITHUB_OUTPUT"',
         )
     ),
 }
@@ -174,6 +178,13 @@ _PR_READ_OUTPUTS = {
             "refused."
         ),
         "value": "${{ steps.rd.outputs.decision }}",
+    },
+    "head-ref": {
+        "description": (
+            "The pull request's head branch name; empty when the step refused. The author chose "
+            "it, so a reader uses it in an `if:` or passes it through `env:`."
+        ),
+        "value": "${{ steps.rd.outputs.head-ref }}",
     },
     "unbound": {
         "description": "`true` when no open pull request matched; empty otherwise.",
@@ -318,6 +329,7 @@ _OPEN = {
     "isCrossRepository": False,
     "headRefOid": _HEAD,
     "reviewDecision": "APPROVED",
+    "headRefName": "feat/x",
 }
 
 
@@ -515,5 +527,16 @@ def test_the_open_pull_requests_own_head_writes_its_decision(tmp_path, review, d
     assert _run_rd(tmp_path, {**_OPEN, "reviewDecision": review}) == (
         0,
         "",
-        f"decision={decision}\n",
+        f"decision={decision}\nhead-ref=feat/x\n",
     )
+
+
+@bash_only
+@_needs_jq
+def test_the_author_chosen_branch_name_is_written_as_is_on_one_line(tmp_path):
+    """git allows every character here but the newline, which `@tsv` escapes. Mutations: read the
+    name before the decision -- red; write it with `eval "echo head-ref=$branch"` -- red."""
+    name = "shipmate/drift/$(id)`id`;'\"\ndecision=APPROVED"
+    pull = {**_OPEN, "reviewDecision": None, "headRefName": name}
+    escaped = name.replace("\n", "\\n")
+    assert _run_rd(tmp_path, pull) == (0, "", f"decision=NONE\nhead-ref={escaped}\n")

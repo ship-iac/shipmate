@@ -268,9 +268,10 @@ def test_every_summary_step_runs_on_every_apply_dispatch():
     still runs. Mutations: delete the gate step's `if:` (the default `success()` skips it) --
     red; delete the run check's finish step's `if:` -- red; drop `!cancelled()` from a download
     or the warning -- red. Every step before the gate refresh skips once a one-cell run's `save`
-    posted; drop that clause from the warning -- red."""
+    posted; drop that clause from the warning -- red. The drift close alone needs every step
+    before it to have succeeded."""
     steps = _job(APPLY_RUN, "summary")["steps"]
-    assert len(steps) == 6, f"summary no longer has exactly six steps: {len(steps)}"
+    assert len(steps) == 7, f"summary no longer has exactly seven steps: {len(steps)}"
     conditions = [s.get("if") for s in steps]
     assert conditions == [
         "${{ !cancelled() && needs.waves.outputs.posted != 'true' }}",
@@ -287,6 +288,10 @@ def test_every_summary_step_runs_on_every_apply_dispatch():
         (
             "${{ always() && (steps.result.outputs.posted == 'true' || "
             "needs.waves.outputs.posted == 'true') }}"
+        ),
+        (
+            "${{ success() && github.run_attempt == '1' && "
+            "startsWith(needs.review.outputs.head_ref, 'shipmate/drift/') }}"
         ),
     ], (
         f"summary's steps carry `if:` {conditions!r} -- a gate refresh or result comment "

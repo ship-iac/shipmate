@@ -475,7 +475,7 @@ run's `shipmate / plan / progress` job creates the check `in_progress`, titled
 three ways, titled `Plan ended` unless a row below says otherwise, with a link
 to the run:
 
-- `shipmate / plan / summary` succeeded: its last step completes the check after the plan
+- `shipmate / plan / summary` succeeded: it completes the check after the plan
   comment and the gate are written, with the summary `The plan run ended. Its
   result is on the pull request.`, or ``The plan run ended. Its plan comment could
   not be written; `shipmate / gate` on the head commit carries its result.`` when
@@ -3857,8 +3857,8 @@ writes nothing. The plan comment is left as it is.
   merged configuration compare (§`apply_mode: auto`, Merged configuration),
   which refuses a cell whose stack the new base changed.
 - **`progress`** (a `workflow_dispatch` of a head in this repository) —
-  starts the display-only `shipmate / plan run` check on the head; `summary`'s or
-  `gate-hold`'s last step ends it (§Plan run check). Nothing waits for it.
+  starts the display-only `shipmate / plan run` check on the head; `summary` or
+  `gate-hold` ends it (§Plan run check). Nothing waits for it.
 - **`defer`** (a `ready_for_review` run of a pull request that is not a draft
   and whose head repository id is this repository's) — when the pull request's push run
   planned and published this head while the ready click waited, this run plans

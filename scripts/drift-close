@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Close a drift pull request once its environment matches git again.
+
+Env: `GH_TOKEN`, `GITHUB_REPOSITORY`, `GITHUB_RUN_ID`, `SHIPMATE_PR_NUMBER`, `SHIPMATE_HEAD_SHA`
+(the head this run wrote the gate for) and `SHIPMATE_APP_SLUG`; an empty slug refuses. Takes no
+argument.
+
+Closes only while all of these hold, each read now; otherwise it prints one `::notice::` and
+exits 0:
+
+1. the pull request is open at that head, is a drift pull request (`drift-record.is_drift_pull`)
+   and the App opened it;
+2. the newest `shipmate / gate` on the head is `success` and this run wrote it: a green gate
+   another run wrote is older, so this run's own publication was superseded, moved or failed;
+3. no other apply run the App dispatched for it is live, and the runs could all be listed.
+
+GitHub has no conditional close, so the pull request is read once more after it: a head that
+moved or a changed file reopens it with a warning and posts no comment. A failed read or write
+exits 1 with one `::error::` line. A pull request left open by any of this is closed by a later
+plan of it.
+"""
+
+import os
+
+from _shipmate import (
+    _load,
+    _run,
+    apply_runs,
+    create_retried,
+    env_pr_number,
+    gh_json,
+    one_line,
+    run_annotated,
+    validate_head_sha,
+    warn,
+    write_retried,
+)
+
+dr = _load("drift-record")
+gs = _load("gate-status")
+
+
+def _pull(repo, number):
+    return gh_json(f"repos/{repo}/pulls/{number}")
+
+
+def _is_drift_pull(pull, repo):
+    default = ((pull.get("base") or {}).get("repo") or {}).get("default_branch")
+    return dr.is_drift_pull(pull, repo, default)
+
+
+def _set_state(repo, number, state):
+    args = ["gh", "api", "-X", "PATCH", f"repos/{repo}/pulls/{number}", "-f", f"state={state}"]
+    write_retried(lambda: _run(args))
+
+
+def _not_this_one(repo, pull, head, slug):
+    """Why `pull` is not the App's open drift pull request at `head`, or None."""
+    if pull.get("state") != "open":
+        return "it is not open"
+    if not _is_drift_pull(pull, repo):
+        return "it is not a drift pull request"
+    if not dr.is_ours(pull, slug):
+        return "the shipmate App did not open it"
+    if pull["head"]["sha"] != head:
+        return "its head moved"
+    return None
+
+
+def _not_done(repo, number, head, own, slug):
+    """Why run `own` has not shown that nothing is left to apply at `head`, or None."""
+    gate = gs.newest_gate(head)
+    if gate is None or gate[0] != "success":
+        return "its gate is not green"
+    if gate[1] != str(own):
+        return "another run wrote its green gate"
+    runs, complete = apply_runs(repo, number, slug, counted=True)
+    if not complete:
+        return "its live apply runs could not all be listed"
+    if any(r["by_app"] and r["id"] != own for r in runs):
+        return "another apply run of it is live"
+    return None
+
+
+def close(repo, number, head):
+    # Before the pull request is read: with an empty slug it reads as opened by someone else.
+    slug, own = gs._require_slug(), gs._this_run()
+    pull = _pull(repo, number)
+    reason = _not_this_one(repo, pull, head, slug) or _not_done(repo, number, head, own, slug)
+    if reason:
+        print(f"::notice::pull request #{number} is not closed: {reason}")
+        return
+    _set_state(repo, number, "closed")
+    after = _pull(repo, number)
+    if after["head"]["sha"] != head or after["changed_files"] != 0:
+        _set_state(repo, number, "open")
+        warn(f"pull request #{number} is open again: a push arrived while it was being closed")
+        return
+    body = f"`{dr.branch_env(pull['head']['ref'])}` matches git again."
+    args = ["gh", "api", f"repos/{repo}/issues/{number}/comments", "-f", f"body={body}"]
+    create_retried(lambda: _run(args))
+
+
+def main():
+    number, head = env_pr_number(), os.environ.get("SHIPMATE_HEAD_SHA", "")
+    validate_head_sha(head)
+    try:
+        close(os.environ["GITHUB_REPOSITORY"], number, head)
+    except (LookupError, TypeError, ValueError, AttributeError) as exc:
+        raise SystemExit(
+            f"::error::GitHub's answer on pull request #{number} is unreadable: "
+            f"{one_line(repr(exc))}"
+        ) from None
+
+
+if __name__ == "__main__":
+    run_annotated(main, usage="drift-close")
