@@ -43,17 +43,17 @@ def _head(**changes):
 
 _CLEAN = _cell("app", drifted=False, change=0)
 
-#: What a sweep saw: name -> (record, target, observed, failed, head, result).
+#: What a sweep saw: name -> (record, target, observed, whole, head, result).
 _DECISIONS = {
-    "nothing listed or drifted": (None, [], [], set(), None, "none"),
-    "drift and no pull request": (None, _listed("app"), [], set(), None, "open"),
-    "a new cell": (_listed("app"), _listed("app", "dns"), [], set(), _head(), "rebuild"),
-    "other counts": (_listed("app"), _listed("app", change=2), [], set(), _head(), "rebuild"),
+    "nothing listed or drifted": (None, [], [], False, None, "none"),
+    "drift and no pull request": (None, _listed("app"), [], False, None, "open"),
+    "a new cell": (_listed("app"), _listed("app", "dns"), [], False, _head(), "rebuild"),
+    "other counts": (_listed("app"), _listed("app", change=2), [], False, _head(), "rebuild"),
     "a cell behind": (
         _listed("app"),
         _listed("app"),
         [],
-        set(),
+        False,
         _head(behind={"app"}),
         "rebuild",
     ),
@@ -61,7 +61,7 @@ _DECISIONS = {
         _listed("app"),
         _listed("app"),
         [],
-        set(),
+        False,
         _head(behind={"dns"}),
         "none",
     ),
@@ -69,7 +69,7 @@ _DECISIONS = {
         _listed("app"),
         _listed("app", "dns"),
         [],
-        set(),
+        False,
         _head(live_plan=True),
         "rebuild",
     ),
@@ -77,7 +77,7 @@ _DECISIONS = {
         _listed("app"),
         _listed("app", "dns"),
         [_cell("app")],
-        set(),
+        True,
         _head(gate="failure"),
         "rebuild",
     ),
@@ -85,7 +85,7 @@ _DECISIONS = {
         _listed("app"),
         _listed("app", "dns"),
         [],
-        set(),
+        False,
         _head(gate="success"),
         "rebuild",
     ),
@@ -94,7 +94,7 @@ _DECISIONS = {
             _listed("app"),
             _listed("app"),
             [_cell("app")],
-            set(),
+            True,
             _head(live_plan=True, **changes),
             "none",
         )
@@ -102,6 +102,7 @@ _DECISIONS = {
             "a failed gate off the tip": {"gate": "failure", "on_tip": False},
             "a failed gate on the tip": {"gate": "failure"},
             "no gate": {"gate": "missing"},
+            "a green gate": {"gate": "success"},
             "no open check": {"unfinished": set()},
             "an applied cell that drifted": {"unfinished": {"dns"}},
             "an old plan": {"plan_age_days": 6.0},
@@ -111,31 +112,15 @@ _DECISIONS = {
         _listed("app"),
         _listed("app"),
         [_cell("app")],
-        set(),
+        True,
         _head(gate="failure", on_tip=False),
         "rebuild",
     ),
-    "a failed gate off the tip and a failing cell": (
+    "a failed gate off the tip and a cell not planned": (
         _listed("app"),
         _listed("app"),
         [],
-        {"app"},
-        _head(gate="failure", on_tip=False),
-        "none",
-    ),
-    "a failed gate off the tip, one cell planned and one failing": (
-        _listed("app", "dns"),
-        _listed("app", "dns"),
-        [_cell("app")],
-        {"dns"},
-        _head(gate="failure", on_tip=False),
-        "none",
-    ),
-    "a failed gate off the tip this sweep says nothing about": (
-        _listed("app"),
-        _listed("app"),
-        [],
-        set(),
+        False,
         _head(gate="failure", on_tip=False),
         "none",
     ),
@@ -143,7 +128,7 @@ _DECISIONS = {
         [],
         [],
         [],
-        set(),
+        True,
         _head(gate="failure", on_tip=False),
         "rebuild",
     ),
@@ -151,37 +136,29 @@ _DECISIONS = {
         _listed("app"),
         _listed("app"),
         [_cell("app")],
-        set(),
+        True,
         _head(gate="failure"),
         "replan",
     ),
-    "a failed gate over an empty list": ([], [], [], set(), _head(gate="failure"), "replan"),
-    "a failed gate and a failing cell": (
+    "a failed gate over an empty list": ([], [], [], True, _head(gate="failure"), "replan"),
+    "a failed gate on the tip and a cell not planned": (
         _listed("app", "dns"),
         _listed("app", "dns"),
         [_cell("app")],
-        {"dns"},
+        False,
         _head(gate="failure", unfinished=set(), plan_age_days=None),
         "none",
     ),
-    "a failed gate this sweep says nothing about": (
-        _listed("app"),
-        _listed("app"),
-        [],
-        set(),
-        _head(gate="failure", unfinished=set(), plan_age_days=None),
-        "none",
-    ),
-    "no gate": (_listed("app"), _listed("app"), [], set(), _head(gate="missing"), "replan"),
-    "a publish hold": (_listed("app"), _listed("app"), [], set(), _head(gate="hold"), "replan"),
-    "a green gate": (_listed("app"), _listed("app"), [], set(), _head(gate="success"), "replan"),
-    "a green gate over an empty list": ([], [], [], set(), _head(gate="success"), "replan"),
-    "no open check": (_listed("app"), _listed("app"), [], set(), _head(unfinished=set()), "replan"),
+    "no gate": (_listed("app"), _listed("app"), [], False, _head(gate="missing"), "replan"),
+    "a publish hold": (_listed("app"), _listed("app"), [], False, _head(gate="hold"), "replan"),
+    "a green gate": (_listed("app"), _listed("app"), [], False, _head(gate="success"), "replan"),
+    "a green gate over an empty list": ([], [], [], False, _head(gate="success"), "replan"),
+    "no open check": (_listed("app"), _listed("app"), [], False, _head(unfinished=set()), "replan"),
     "an applied cell that drifted again": (
         _listed("app", "dns"),
         _listed("app", "dns"),
         [_cell("dns")],
-        set(),
+        False,
         _head(),
         "replan",
     ),
@@ -189,16 +166,16 @@ _DECISIONS = {
         _listed("app"),
         _listed("app"),
         [_CLEAN],
-        set(),
+        False,
         _head(),
         "replan",
     ),
-    "an old plan": (_listed("app"), _listed("app"), [], set(), _head(plan_age_days=5.1), "replan"),
+    "an old plan": (_listed("app"), _listed("app"), [], False, _head(plan_age_days=5.1), "replan"),
     "a plan of unknown age": (
         _listed("app"),
         _listed("app"),
         [],
-        set(),
+        False,
         _head(plan_age_days=None),
         "replan",
     ),
@@ -206,7 +183,7 @@ _DECISIONS = {
         _listed("app"),
         _listed("app"),
         [_cell("app")],
-        set(),
+        False,
         _head(plan_age_days=5.0),
         "none",
     ),
@@ -214,7 +191,7 @@ _DECISIONS = {
         _listed("app", "dns"),
         _listed("app", "dns"),
         [_cell("dns", drifted=False)],
-        set(),
+        False,
         _head(),
         "none",
     ),
@@ -227,7 +204,7 @@ def test_decide(name):
     each red: answer `open` for an empty target, or `none` for drift; compare no list, no counts
     or no `behind`, or every `behind` stack; test `live_plan`, a failed gate or a green one before
     the list; drop `live_plan`, or test any later rule before it; drop `on_tip`, or test it before
-    `failed` and `observed`; drop `failed`, `record` or `observed`; answer `none` for a
+    `whole`; drop `whole`; answer `none` for a
     `missing`, `hold` or `success` gate; drop the empty `unfinished`, the drifted or the clean
     half of the comparison, the age or its None; `>=` for `>`."""
     *args, result = _DECISIONS[name]
@@ -281,20 +258,26 @@ def test_the_listed_cells_come_first_past_the_limit():
     assert got == _listed(*new[:255], "z")
 
 
+def test_a_new_stack_is_sorted_among_the_listed():
+    """Mutation: return the kept order unsorted -- `dns` first, red."""
+    goal = dp.target(_listed("dns"), [_cell("app")], {"app", "dns"}, set())
+    assert goal == _listed("app", "dns")
+
+
 def test_a_full_list_with_more_drift_waiting_is_left_alone():
     """Mutation: hand `decide` the waiting cell as observed -- `replan`."""
     full = [f"s{i:03}" for i in range(256)]
     cells = [_cell(s) for s in [*full, "waiting"]]
     record = _listed(*full)
     goal = dp.target(record, cells, {*full, "waiting"}, set())
-    observed, failed = dp.compared(record, goal, cells, set())
-    assert (goal, failed) == (record, set())
-    assert dp.decide(record, goal, observed, failed, _head(unfinished=set(full))) == "none"
+    observed, whole = dp.compared(goal, cells, set())
+    assert (goal, whole) == (record, True)
+    assert dp.decide(record, goal, observed, whole, _head(unfinished=set(full))) == "none"
 
 
 def _swept(record, cells, foreign=(), **head):
     goal = dp.target(record, cells, {"app", "dns", "web"}, set(foreign))
-    return dp.decide(record, goal, *dp.compared(record, goal, cells, set(foreign)), _head(**head))
+    return dp.decide(record, goal, *dp.compared(goal, cells, set(foreign)), _head(**head))
 
 
 @pytest.mark.parametrize("cell", [_cell("dns", change=9), _cell("dns", drifted=False)])
@@ -305,20 +288,32 @@ def test_a_listed_cell_another_pull_request_locks_is_not_compared(cell):
     assert _swept(_listed("app", "dns"), [cell], {"dns"}, unfinished=unfinished) == "none"
 
 
-def test_a_locked_cell_that_fails_does_not_stop_a_replan():
-    """Mutation: count a foreign stack in `failed` -- `none`."""
-    cells = [_cell("app"), _cell("dns", plan_ok=False, drifted=False)]
-    assert _swept(_listed("app", "dns"), cells, {"dns"}, gate="failure") == "replan"
+_FAILED = _cell("dns", plan_ok=False, drifted=False)
 
 
-def test_a_cell_that_keeps_failing_is_not_planned_again():
-    """Nor is its pull request rebuilt each time the default branch moves. An unlisted failing
-    cell says nothing about the pull request's plan. Mutations: leave `failed` empty (first two
-    lines); count unlisted stacks in it (third)."""
-    cells = [_cell("app"), _cell("dns", plan_ok=False, drifted=False)]
-    assert _swept(_listed("app", "dns"), cells, gate="failure") == "none"
-    assert _swept(_listed("app", "dns"), cells, gate="failure", on_tip=False) == "none"
-    assert _swept(_listed("app"), cells, gate="failure") == "replan"
+@pytest.mark.parametrize("foreign", [(), ("dns",)], ids=["free", "locked"])
+@pytest.mark.parametrize(
+    ("record", "cells", "acts"),
+    [
+        (("app", "dns"), [_cell("app"), _cell("dns")], True),
+        (("app", "dns"), [_cell("app"), _FAILED], False),
+        (("app", "dns"), [_cell("app")], False),
+        (("app", "dns"), [], False),
+        (("app",), [_cell("app"), _FAILED], True),
+        ((), [_FAILED], True),
+    ],
+    ids=["whole", "failed", "not visited", "nothing planned", "unlisted failed", "empty list"],
+)
+def test_a_failed_gate_needs_every_listed_cell_planned(record, cells, acts, foreign):
+    """A cell that keeps failing, in this sweep, in another drift file's or under another pull
+    request's lock, fails the pull request's plan again. Mutations: leave locked cells out of
+    `whole`; let a failed plan count; let one planned cell, or none, do; count unlisted stacks;
+    refuse an empty list -- each red."""
+    results = [
+        _swept(_listed(*record), cells, foreign, gate="failure", on_tip=on_tip)
+        for on_tip in (True, False)
+    ]
+    assert results == (["replan", "rebuild"] if acts else ["none", "none"])
 
 
 def test_a_second_sweep_of_other_stacks_adds_and_reads_none_of_the_first_as_clean():
@@ -339,7 +334,7 @@ _RUN_URL = "https://github.com/acme/demo/actions/runs/1000"
 _LISTED_RUNS = rf"{_API}/actions/workflows/shipmate.yml/runs\?event="
 _JSON = ["-H", "Content-Type: application/json", "--input", "-"]
 _BODY = """\
-Live infrastructure differs from `main` in dev:
+Live infrastructure differs from main in dev:
 
 | Stack | Changes |
 | --- | --- |
@@ -699,11 +694,22 @@ def test_new_counts_rebuild_without_a_comment(github, tmp_path):
     ]
 
 
-def test_a_refused_move_fails_the_environment_and_patches_nothing(github, tmp_path, capsys):
-    """Someone pushed after the pull request was read. Mutations: read the head again before the
-    move (the push is lost); swallow the failure (the body is patched) -- each red."""
+def test_a_refused_move_fails_the_environment_and_patches_nothing(
+    github, tmp_path, monkeypatch, capsys
+):
+    """Someone pushed after the pull request was read, and a second read shows the push. Mutations:
+    read the head again before the move (the push is lost); swallow the failure (the body is
+    patched) -- each red."""
     github.add(_pull())
     github.refs[f"refs/heads/{_BRANCH}"] = _SWEPT
+
+    def pushed_after_the_read(args, stdin="", **_):
+        out = github(args, stdin)
+        if args[2] == f"{_API}/pulls/7":
+            github.pulls[7] = _pull(head={**_pull()["head"], "sha": _SWEPT})
+        return out
+
+    monkeypatch.setattr(_shipmate, "run", pushed_after_the_read)
     code, replan = _sweep(tmp_path, _cell("app", change=2))
     assert (code, replan) == (
         "::error::drift reporting failed for: dev (#7)",
@@ -997,22 +1003,62 @@ def test_a_live_apply_or_an_incomplete_listing_leaves_it_alone(
     ]
 
 
-def test_a_removed_cell_leaves_the_list_only_on_the_live_head(github, tmp_path, monkeypatch):
-    """A stale sweep, then a `null` tree, then the live one, all without a cell of `dev`.
-    Mutations: skip the head comparison; read `null` as an empty tree; visit only the swept
-    environments -- each red."""
+@pytest.mark.parametrize("nth", [1, 2], ids=["applies", "plans"])
+def test_each_run_listing_is_counted(github, tmp_path, monkeypatch, capsys, nth):
+    """The applies are listed first, then the plans, and only one of the two is short. Mutation:
+    drop `counted=True` from that one -- a re-plan, red for its own case."""
+    github.add(_pull())
+    github.gates = []
+    seen = []
+
+    def short_once(args, stdin="", **_):
+        github.short = ()
+        if "status=in_progress" in args[-1]:
+            seen.append(args)
+            if len(seen) == nth:
+                github.short = ("workflow_runs dispatched",)
+        return github(args, stdin)
+
+    monkeypatch.setattr(_shipmate, "run", short_once)
+    assert _sweep(tmp_path, _cell("app")) == (None, "replan=\n")
+    assert len(seen) == 2
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        "::notice::drift pull request #7 is left alone: its runs could not all be listed"
+    ]
+
+
+def test_a_removed_cell_leaves_the_list_only_on_the_live_head(
+    github, tmp_path, monkeypatch, capsys
+):
+    """A stale sweep, then a `null` tree, then the live one, all without a cell of `dev`. Only the
+    stale one says so, once for both pull requests. Mutations: skip the head comparison; read
+    `null` as an empty tree; visit only the swept environments; leave the notice out; print it for
+    a `null` tree, for a live one or per environment -- each red."""
+    github.add(_pull(8, env="prod"), _message("app", env="prod"))
     _tree(monkeypatch, "dns")
     github.add(_pull())
+    github.checks += [_check("app", 2, env="prod")]
+    loaded = "loaded 0 drift cell summaries"
     monkeypatch.setenv("GITHUB_SHA", _SWEPT)
     assert _sweep(tmp_path) == (None, "replan=\n")
-    monkeypatch.setenv("GITHUB_SHA", _TIP)
+    assert capsys.readouterr().out.splitlines() == [
+        loaded,
+        (
+            f"::notice::this sweep planned {_SWEPT} but the default branch is at {_TIP}, so no "
+            "listed cell was checked for removal"
+        ),
+    ]
     live = os.environ["SHIPMATE_TREE_CELLS"]
     monkeypatch.setenv("SHIPMATE_TREE_CELLS", "null")
     assert _sweep(tmp_path) == (None, "replan=\n" * 2)
-    assert github.writes == []
-    monkeypatch.setenv("SHIPMATE_TREE_CELLS", live)
+    monkeypatch.setenv("GITHUB_SHA", _TIP)
     assert _sweep(tmp_path) == (None, "replan=\n" * 3)
+    assert github.writes == []
+    assert capsys.readouterr().out.splitlines() == [loaded] * 2
+    monkeypatch.setenv("SHIPMATE_TREE_CELLS", live)
+    assert _sweep(tmp_path) == (None, "replan=\n" * 4)
     assert github.writes[:2] == [_commit(_message()), _refs(_HEAD, _NEW, force=True)]
+    assert capsys.readouterr().out.splitlines() == [loaded]
 
 
 def test_the_last_cell_of_a_removed_environment_leaves_too(github, tmp_path, monkeypatch):
@@ -1040,6 +1086,39 @@ def test_an_unread_default_head_fails_the_run_and_drops_no_cell(github, tmp_path
         "replan=7\n",
     )
     assert github.writes == []
+
+
+def test_an_unread_default_head_is_not_compared_and_read_again_for_a_commit(github, tmp_path):
+    """Mutations: compare without a head (that call fails the environment); commit on the head
+    that was not read -- each red."""
+    github.add(_pull())
+    github.gates, github.on_tip = [_gate("failure")], True
+    github.fail = {"git/ref/heads/main": 1}
+    assert _sweep(tmp_path, _cell("app")) == (
+        "::error::drift reporting failed for: the default branch head",
+        "replan=\n",
+    )
+    assert not [c for c in github.calls if "/compare/" in c[1]]
+    assert github.writes == [_commit(_message("app")), _refs(_HEAD, _NEW, force=True)]
+
+
+def test_a_rebuild_uses_the_default_head_already_read(github, tmp_path):
+    """Mutation: read the head again in `_commit` -- red."""
+    github.add(_pull())
+    assert _sweep(tmp_path, _cell("app", change=2)) == (None, "replan=\n")
+    assert github.calls.count(("GET", f"{_API}/git/ref/heads/main")) == 1
+    assert github.writes[0] == _commit(_message("app", change=2))
+
+
+def test_a_failed_patch_keeps_the_replan(github, tmp_path):
+    """Mutations: record the number after the `PATCH` (no `replan`); swallow the failure (exit 0)
+    -- each red."""
+    github.add(_pull(title="mine"))
+    github.gates, github.fail = [], {f"PATCH {_API}/pulls/7": None}
+    assert _sweep(tmp_path, _cell("app")) == (
+        "::error::drift reporting failed for: dev (#7)",
+        "replan=7\n",
+    )
 
 
 _MERGE = "Merge branch 'main' into shipmate/drift/dev/900-1"
@@ -1285,6 +1364,15 @@ def test_the_whole_body_of_an_awkward_stack(github, tmp_path):
     assert github.writes[-1][2]["body"] == _body(
         "| a&#124;b&#96;c&#92;&#124;d e@<!-- -->octocat | +1 ~2 -3 |",
         "| out | outputs or imports only |",
+    )
+
+
+def test_the_default_branch_name_is_escaped_outside_a_code_span():
+    """An entity shows as written inside one. Mutations: put backticks round it; write it raw --
+    each red."""
+    body = dp._body("dev", _listed("app"), 0, "a`b@octocat", _RUN_URL)
+    assert body.splitlines()[0] == (
+        "Live infrastructure differs from a&#96;b@<!-- -->octocat in dev:"
     )
 
 

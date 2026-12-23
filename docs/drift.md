@@ -16,9 +16,10 @@ pull request per drifted environment.
 ## Drift pull requests
 
 A drift pull request fixes drift by applying the default branch's configuration
-again. Its title is `Drift in <env>: <n> stack(s)`, its body lists each drifted stack
-with its counts, and it changes no file. Opening it starts a normal plan, which
-covers the listed cells only, so its plan comment shows what drifted.
+again. Its title is `Drift in <env>: <n> stack(s)`, its body lists the drifted
+stacks with their counts, up to GitHub's body limit, and it changes no file. Opening
+it starts a normal plan, which covers the listed cells only, so its plan comment shows
+what drifted.
 [`../CONTRACT.md`](../CONTRACT.md#drift-pull-requests) §Drift pull requests defines
 one and says when it closes.
 
@@ -50,7 +51,7 @@ For each environment it planned, and each one with an open drift pull request, t
 | An apply of the pull request is queued or running, or its runs cannot all be listed | Leaves it alone |
 | A new cell drifted, a listed cell's counts changed, or a listed cell is behind the default branch or no longer managed | Rebuilds it: a new commit on the default branch's head, with the new list. Comments only when a stack is new |
 | A plan of it is running | Waits for it |
-| Its gate failed, and this sweep failed to plan one of its cells, or it lists cells and this sweep planned none of them | Nothing: a cell that fails its plan here fails it there too |
+| Its gate failed, and this sweep did not plan every listed cell successfully | Nothing: the missing one can be what failed the plan |
 | Its gate failed, and the branch is not on the default branch's head | Rebuilds it |
 | Its gate failed on the default branch's head | Plans it again |
 | Its gate is missing, green, or still on the hold of a plan that ended without publishing | Plans it again |
@@ -62,7 +63,7 @@ For each environment it planned, and each one with an open drift pull request, t
 - A cell whose plan failed counts as not swept.
 - A sweep compares counts, not resource addresses. Comment `shipmate plan` for a
   fresh plan before you apply.
-- A rebuild pushes a new head, so a ruleset that dismisses stale approvals dismisses
+- A rebuild pushes a new head, so a ruleset that dismisses stale approvals can dismiss
   them.
 - A sweep writes the title and body again when someone edited them, except a change to
   the body's last line alone.
@@ -249,7 +250,9 @@ The query grammar:
 Keep the queries disjoint: a cell two queries select is planned by both sweeps. Two
 drift files may cover different stacks of one environment. Each adds its drifted cells
 to that environment's one pull request, and the `report` jobs of a repository run one
-at a time.
+at a time. A drift file that covers only part of an environment's listed cells never
+plans or rebuilds that pull request because its gate failed: comment `shipmate plan` on
+it.
 
 A cell outside every query is never checked. `scripts/onboard --app-id <id> --dry-run` reads
 the checkout's drift files and names those cells, every query or clause matching

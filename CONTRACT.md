@@ -1805,7 +1805,8 @@ warns.
 A dispatch from a comment carries the comment's id as `comment_id`, and a
 commented `plan` or `apply` run claims its comment. An autoplan, a
 comment-less plan (the plan `summary`'s replan, the post-merge run's re-plan of
-open pull requests) and an `auto` run carry no comment: the claim is skipped and
+open pull requests, the drift `report` job's re-plan of a drift pull request)
+and an `auto` run carry no comment: the claim is skipped and
 the run proceeds. `apply.yml` refuses a run without `auto` that carries no
 `comment_id`, on any event. The claim posts the App's 🚀 on the comment once,
 never retried, and one run of a comment does the work:
@@ -3702,7 +3703,8 @@ stacks. `detect` refuses:
 **Apply.** It applies on a comment only, whatever the environment's `apply_mode`.
 Its plan publishes that no `auto` environment changed (§Post-plan topology,
 `summary`), and an `auto` run refuses it (§`apply_mode: auto`). With
-`command_hints: true` the plan comment names `shipmate apply <env>`. Reviews, cell
+`command_hints: true` the plan comment names `shipmate apply <env>` when it holds a
+changed cell and none is behind the default branch (§Environment table). Reviews, cell
 locks and the gate work as on any pull request.
 
 **Close.** The plan or apply run that turns its gate `success` closes it and
@@ -3715,8 +3717,9 @@ run closes it only when all of these hold, and otherwise leaves it open:
 - no other apply run the App dispatched for it is live, and its runs could all be
   listed.
 
-A later plan of it closes one left open, and the next sweep that plans a cell
-dispatches that plan. A push the run sees right after closing reopens the pull
+A later plan of it closes one left open. The next sweep that plans a cell dispatches
+that plan, unless an apply or a plan of it is queued or running or the sweep rebuilds
+it, which starts a plan too. A push the run sees right after closing reopens the pull
 request, with a warning in the run log and no comment.
 
 **Branch.** The `release` job deletes the branch of a closed drift pull request,

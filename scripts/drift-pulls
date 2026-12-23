@@ -104,13 +104,13 @@ def target(record, cells, tree, foreign):
     return [{"stack": s, **dict(zip(COUNTS, counts[s], strict=True))} for s in sorted(kept)]
 
 
-def compared(record, goal, cells, foreign):
-    """`(observed, failed)` for `decide`: this sweep's planned rows of the stacks in `goal`, and
-    the stacks of `record` whose plan failed in it, both less `foreign`."""
-    listed, mine = _by_stack(goal), [c for c in cells if c["stack"] not in foreign]
-    observed = [c for c in mine if c["plan_ok"] and c["stack"] in listed]
-    stacks = _by_stack(record or []).keys()
-    return observed, {c["stack"] for c in mine if not c["plan_ok"]} & stacks
+def compared(goal, cells, foreign):
+    """`(observed, whole)` for `decide`: this sweep's planned rows of the stacks in `goal`, less
+    `foreign`, and whether it planned every one of those stacks, `foreign` included."""
+    listed = _by_stack(goal).keys()
+    planned = [c for c in cells if c["plan_ok"] and c["stack"] in listed]
+    observed = [c for c in planned if c["stack"] not in foreign]
+    return observed, {c["stack"] for c in planned} == listed
 
 
 def _outdated(observed, head):
@@ -125,10 +125,10 @@ def _outdated(observed, head):
     )
 
 
-def decide(record, goal, observed, failed, head):
+def decide(record, goal, observed, whole, head):
     """`"open"`, `"rebuild"`, `"replan"` or `"none"` for one environment; the first match wins.
 
-    `record` and `goal` are `target`'s argument and result, `observed` and `failed` are
+    `record` and `goal` are `target`'s argument and result, `observed` and `whole` are
     `compared`'s. `head`, read only when `record` is not None, describes the pull request's head:
     `unfinished`, the stacks of its apply checks that are not done; `behind`, the stacks its plan
     found behind the default branch; `gate`, `"missing"`, `"pending"`, `"hold"` (a publish hold),
@@ -142,8 +142,9 @@ def decide(record, goal, observed, failed, head):
         return "none"
     if head["gate"] != "failure":
         return "replan" if head["gate"] != "pending" or _outdated(observed, head) else "none"
-    # A cell this sweep could not plan fails the pull request's plan too, on any head.
-    if failed or (record and not observed):
+    # A listed cell this sweep did not plan may be the one that fails the pull request's plan, on
+    # any head: acting on part of the list would plan it again on every sweep.
+    if not whole:
         return "none"
     # A plan of the old head can refuse the same way every time, such as over an oversized behind
     # report.
@@ -300,7 +301,10 @@ def _head(sweep, env, pull, foreign):
 
 
 def _on_tip(repo, tip, sha):
-    """Whether commit `sha` holds all of `tip`, the default branch's live head."""
+    """Whether commit `sha` holds all of `tip`, the default branch's live head; False when that
+    head could not be read."""
+    if tip is None:
+        return False
     answer = gh_json(f"repos/{repo}/compare/{tip}...{sha}?per_page=1")
     return answer["merge_base_commit"]["sha"] == tip
 
@@ -337,7 +341,7 @@ def _body(env, cells, waiting, default, url):
         more = [f"and {len(rows) - n} more"] if n < len(rows) else []
         return "\n\n".join(
             [
-                f"Live infrastructure differs from `{_cell_text(default)}` in {env}:",
+                f"Live infrastructure differs from {_cell_text(default)} in {env}:",
                 "\n".join(table),
                 *more,
                 (
@@ -368,10 +372,11 @@ def _send(method, path, body, retry):
 
 
 def _commit(sweep, env, cells):
-    """A new commit on the default branch's live head, with its tree, that records `cells`. An
-    unreferenced commit is harmless, so the write may repeat."""
+    """A new commit on the default branch's live head, with its tree, that records `cells`: the
+    head `target` dropped the unmanaged cells at, when it was read. An unreferenced commit is
+    harmless, so the write may repeat."""
     repo = sweep.repo
-    tip = ag.branch_tip(repo, sweep.default, run=_run)
+    tip = sweep.tip or ag.branch_tip(repo, sweep.default, run=_run)
     tree = gh_json(f"repos/{repo}/git/commits/{tip}")["tree"]["sha"]
     body = {"message": dr.message(env, cells), "tree": tree, "parents": [tip]}
     return _send("POST", f"repos/{repo}/git/commits", body, write_retried)["sha"]
@@ -436,7 +441,8 @@ def _describe(repo, pull, title, body):
 
 
 def _update(sweep, env, cells, pull):
-    """Bring the open drift pull request `pull` up to date; whether it needs a new plan."""
+    """Bring the open drift pull request `pull` up to date, adding its number to `sweep.replan`
+    when it needs a new plan."""
     number = pull["number"]
     record = _record(sweep.repo, number, env)
     if record is None:
@@ -444,21 +450,22 @@ def _update(sweep, env, cells, pull):
             f"drift pull request #{number} holds no readable drift record for {env}, so it is "
             "left alone; its plan names the remedy"
         )
-        return False
+        return
     foreign = _foreign(sweep.repo, env, [*record, *drifted(cells, ())], number)
     head, reason = _head(sweep, env, pull, foreign)
     if reason:
         print(f"::notice::drift pull request #{number} is left alone: {reason}")
-        return False
+        return
     goal = target(record, cells, sweep.tree and sweep.tree.get(env, set()), foreign)
     _note_held(env, goal, cells, foreign)
-    action = decide(record, goal, *compared(record, goal, cells, foreign), head)
+    action = decide(record, goal, *compared(goal, cells, foreign), head)
     if action == "rebuild":
         added = sorted(_by_stack(goal).keys() - _by_stack(record).keys())
         _rebuild(sweep, env, pull, goal, added)
+    elif action == "replan":
+        sweep.replan.append(str(number))
     body = _body(env, goal, _waiting(goal, cells, foreign), sweep.default, sweep.url)
     _describe(sweep.repo, pull, _title(env, goal), body)
-    return action == "replan"
 
 
 def _note_held(env, goal, cells, foreign):
@@ -476,16 +483,16 @@ def _waiting(goal, cells, foreign):
 
 
 def _report(sweep, env, cells, pull):
-    """Report the drift of `env`; whether its pull request `pull` needs a new plan."""
+    """Report the drift of `env` in its open pull request `pull`, or in a new one."""
     if pull is not None:
-        return _update(sweep, env, cells, pull)
+        _update(sweep, env, cells, pull)
+        return
     foreign = _foreign(sweep.repo, env, drifted(cells, ()), 0)
     goal = target(None, cells, None, foreign)
     _note_held(env, goal, cells, foreign)
-    if decide(None, goal, [], set(), None) == "open":
+    if decide(None, goal, [], False, None) == "open":
         body = _body(env, goal, _waiting(goal, cells, foreign), sweep.default, sweep.url)
         _open(sweep, env, goal, body)
-    return False
 
 
 def _text(exc):
@@ -499,10 +506,17 @@ def _failed(label, exc):
 
 def _live_tree(sweep, tree):
     """Set `sweep.tip` to the default branch's live head and `sweep.tree` to `tree` when this
-    sweep planned that head."""
+    sweep planned that head; a notice says when it did not. `build-matrix` warns about a None
+    `tree`."""
+    planned = os.environ["GITHUB_SHA"]
     sweep.tip = ag.branch_tip(sweep.repo, sweep.default, run=_run)
-    if sweep.tip == os.environ["GITHUB_SHA"]:
+    if sweep.tip == planned:
         sweep.tree = tree
+    elif tree is not None:
+        print(
+            f"::notice::this sweep planned {planned} but the default branch is at {sweep.tip}, so "
+            "no listed cell was checked for removal"
+        )
 
 
 def main():
@@ -519,9 +533,9 @@ def main():
             + _text(exc)
         ) from None
     sweep = types.SimpleNamespace(
-        repo=repo, default=default, slug=slug, url=current_run_url(), tip=None, tree=None
+        repo=repo, default=default, slug=slug, url=current_run_url(), tip=None, tree=None, replan=[]
     )
-    failed, replan = [], []
+    failed = []
     if pulls:
         try:
             _live_tree(sweep, tree)
@@ -530,11 +544,10 @@ def main():
     for env in sorted({c["environment"] for c in cells} | pulls.keys()):
         pull = pulls.get(env)
         try:
-            if _report(sweep, env, [c for c in cells if c["environment"] == env], pull):
-                replan.append(str(pull["number"]))
+            _report(sweep, env, [c for c in cells if c["environment"] == env], pull)
         except READ_ERRORS as exc:
             failed.append(_failed(f"{env} (#{pull['number']})" if pull else env, exc))
-    write_outputs(replan=" ".join(replan))
+    write_outputs(replan=" ".join(sweep.replan))
     if failed:
         raise SystemExit("::error::drift reporting failed for: " + "; ".join(failed))
 
