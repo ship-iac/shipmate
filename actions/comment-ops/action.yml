@@ -402,8 +402,8 @@ runs:
       run: exec python3 "$GITHUB_ACTION_PATH/../../scripts/evict-reply"
 
     - name: "Evict: refused"
-      # A holder stacked on this pull request, or one whose walk ran out of pages, blocks the
-      # eviction; commenting again cannot pass.
+      # A holder stacked on this pull request, one whose walk ran out of pages, or an open one on
+      # a drift pull request blocks the eviction; commenting again cannot pass.
       if: ${{ failure() && steps.evict.outputs.blocked == 'true' }}
       shell: bash
       env:

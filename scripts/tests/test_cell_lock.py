@@ -2699,6 +2699,7 @@ def test_marks_writes_each_foreign_holder_per_cell(monkeypatch, tmp_path):
         "stacked": "{}",
         "stacked_unknown": "{}",
         "blocking": "[]",
+        "open_holders": "[]",
     }
     assert gh.drained()
 
@@ -2800,6 +2801,7 @@ def test_marks_writes_the_stacked_holders_and_the_unknown_ones(monkeypatch, tmp_
         "stacked": '{"9": [10], "12": []}',
         "stacked_unknown": '{"5": "command failed (1): gh api | HTTP 502"}',
         "blocking": "[9, 12]",
+        "open_holders": "[]",
     }
     assert gh.drained()
     assert capsys.readouterr().out == (
@@ -2819,6 +2821,7 @@ def test_marks_stops_at_the_default_branch_it_is_given(monkeypatch, tmp_path):
         "stacked": "{}",
         "stacked_unknown": "{}",
         "blocking": "[]",
+        "open_holders": "[]",
     }
     assert gh.drained()
 
@@ -2836,6 +2839,7 @@ def test_an_empty_branch_reads_no_holder(monkeypatch, tmp_path, head_ref, defaul
         "stacked": "{}",
         "stacked_unknown": "{}",
         "blocking": "[]",
+        "open_holders": "[]",
     }
     assert gh.drained()
 
@@ -2852,6 +2856,7 @@ def test_marks_reads_each_holder_once(monkeypatch, tmp_path):
         "stacked": '{"12": []}',
         "stacked_unknown": "{}",
         "blocking": "[12]",
+        "open_holders": "[]",
     }
     assert gh.drained()
 
@@ -3203,6 +3208,7 @@ def test_marks_on_the_default_branch_reads_no_holder(monkeypatch, tmp_path, caps
         "stacked": "{}",
         "stacked_unknown": "{}",
         "blocking": "[]",
+        "open_holders": "[]",
     }
     assert gh.calls[tuple(pull_read(12))] == [FAIL]
     assert capsys.readouterr().out == ""
@@ -3785,6 +3791,190 @@ def test_evict_refusal_cuts_a_lone_sentence_past_the_cap(
         + f"::error::{_shipmate.command_data(chr(10).join([refusal[:3973], refusal[3974:]]))}\n"
         f"::error::{sentence}\n"
     )
+
+
+#: A drift pull request's branch, and one under its prefix that is none.
+DRIFT = "shipmate/drift/dev/900-1"
+NOT_DRIFT = "shipmate/drift/notes"
+
+
+def state_read(number):
+    return [f"pr={number}" if arg == f"pr={PR}" else arg for arg in PR_STATE_READ]
+
+
+def _open_line(holder, count):
+    return (
+        f"#{holder} is open and holds {count} of this drift pull request's cell(s) in dev; "
+        "applying after evicting it would roll back what it applied. Wait until "
+        f"#{holder} merges or closes."
+    )
+
+
+def test_evict_from_a_drift_branch_refuses_an_open_holder(monkeypatch, tmp_path):
+    """#12 is open on `main`; #9 is stacked, which keeps its own sentence and needs no state read.
+    Mutations: return `[], {}` from `_read_open` -- the refusal names #9 alone, red; pass every
+    holder to `_read_open` -- unexpected call."""
+    gh = _evict_three(*_THREE_PENDING)
+    gh.on(pull_read(12), pull("main")).on(pull_read(9), pull(DRIFT))
+    gh.on(state_read(12), OPEN)
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, "evict", gh, {**EVICT_ENV, "SHIPMATE_HEAD_REF": DRIFT})
+    assert exc.value.code == f"::error::{_stacked_line(9, 1)}\n{_open_line(12, 2)}"
+    assert github_outputs(out) == {"blocked": "true"}
+    assert gh.drained()
+
+
+def test_evict_from_a_drift_branch_reads_open_where_the_walk_cannot_tell(monkeypatch, tmp_path):
+    """#12's pull request read fails and #9's walk runs out of pages; both are open, so each gets
+    the open sentence alone, not one advising a retarget. Mutation: keep the holders of unknown
+    stacking on a drift branch -- a second sentence per holder, red."""
+    gh = _evict_three(*_THREE_PENDING)
+    gh.on(pull_read(12), FAIL).on(pull_read(9), pull("x"))
+    _pages(gh, "x", 20, entries())
+    del gh.calls[tuple(list_read("x", 21))]
+    gh.on(state_read(12), OPEN).on(state_read(9), OPEN)
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, "evict", gh, {**EVICT_ENV, "SHIPMATE_HEAD_REF": DRIFT})
+    assert exc.value.code == f"::error::{_open_line(9, 1)}\n{_open_line(12, 2)}"
+    assert github_outputs(out) == {"blocked": "true"}
+    assert gh.drained()
+
+
+def test_evict_from_a_drift_branch_refuses_an_unreadable_state_without_blocked(
+    monkeypatch, tmp_path
+):
+    """Mutation: skip a holder whose state cannot be read in `_read_open` -- unexpected runs
+    listing."""
+    gh = _evict_auth().on(state_read(12), FAIL)
+    out = tmp_path / "out"
+    with pytest.raises(SystemExit) as exc:
+        _main(monkeypatch, tmp_path, "evict", gh, {**EVICT_ENV, "SHIPMATE_HEAD_REF": DRIFT})
+    assert exc.value.code == (
+        "::error::the state of pull request #12 could not be read (::error::command failed (1): "
+        "gh api)"
+    )
+    assert github_outputs(out) == {}
+    assert gh.drained()
+
+
+def test_evict_from_a_drift_branch_releases_merged_closed_and_unknown_holders(
+    monkeypatch, tmp_path
+):
+    """#12 merged, #9 closed, app's holder unknown. #9's pull request read fails, which its state
+    makes moot. Mutation: block every holder in `_read_open` whatever its state -- a refusal,
+    red."""
+    gh = Gh().on(CHECK_RUNS_READ, _checks(*_THREE_PENDING))
+    gh.on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER), (APP_REF, NEW)))
+    gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
+    gh.on(commit_read(OTHER), commit(OTHER, message(9, "dev", "stacks/dns")))
+    gh.on(commit_read(NEW), commit(NEW, "garbage"))
+    gh.on(pull_read(12), MERGED_PULL).on(pull_read(9), FAIL)
+    gh.on(state_read(12), _pr_state("MERGED")).on(state_read(9), _pr_state("CLOSED"))
+    quiet(gh).on(REPO_ID_READ, REPO_ID)
+    gh.on(dels((AUTH_REF, OLD), (DNS_REF, OTHER), (APP_REF, NEW)), APPLIED)
+    env = {**EVICT_ENV, "SHIPMATE_HEAD_REF": DRIFT}
+    out = _main(monkeypatch, tmp_path, "evict", gh, env)
+    assert ([e["holder"] for e in json.loads(out["evicted"])], out["refused"]) == (
+        [12, 9, None],
+        "[]",
+    )
+    assert gh.drained()
+
+
+@pytest.mark.parametrize("head_ref", ["feat-a", NOT_DRIFT])
+def test_evict_and_marks_from_another_branch_read_no_holder_state(monkeypatch, tmp_path, head_ref):
+    """#12 is open on `main` and its lock is evicted; no state read is queued. Mutation: drop
+    `_read_open`'s branch check -- unexpected call."""
+    gh = quiet(_evict_auth()).on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
+    env = {**EVICT_ENV, "SHIPMATE_HEAD_REF": head_ref}
+    assert _main(monkeypatch, tmp_path, "evict", gh, env) == {
+        "evicted": json.dumps([{"stack": "stacks/auth", "environment": "dev", "holder": 12}]),
+        "refused": "[]",
+    }
+    assert gh.drained()
+    gh = Gh().on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD)))
+    gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
+    gh.on(pull_read(12), pull("main"))
+    (tmp_path / "out").unlink()
+    assert _marks(monkeypatch, tmp_path, gh, [AUTH], head_ref) == {
+        "locks": json.dumps({"stacks/auth / dev": 12}),
+        "stacked": "{}",
+        "stacked_unknown": "{}",
+        "blocking": "[]",
+        "open_holders": "[]",
+    }
+    assert gh.drained()
+
+
+def test_marks_from_a_drift_branch_writes_the_open_holders(monkeypatch, tmp_path, capsys, sleeps):
+    """#12 is open on `main`, #9 stacked, and #5's state cannot be read, once: the summary does not
+    wait for retries. Mutations: leave the open holders out of `blocking` -- red; leave the unread
+    one out -- red; drop its warning -- red; add the open holders to `stacked` -- red; read outside
+    `no_retries` -- unexpected call."""
+    gh = _three_holders()
+    gh.on(pull_read(12), pull("main")).on(pull_read(9), pull(DRIFT)).on(pull_read(5), pull("main"))
+    gh.on(state_read(12), OPEN).on(state_read(5), BAD_GATEWAY)
+    assert _marks(monkeypatch, tmp_path, gh, [AUTH, DNS, APP], DRIFT) == {
+        "locks": json.dumps(
+            {"stacks/auth / dev": 12, "stacks/dns / dev": 9, "stacks/app / dev": 5}
+        ),
+        "stacked": '{"9": []}',
+        "stacked_unknown": "{}",
+        "blocking": "[5, 9, 12]",
+        "open_holders": "[12]",
+    }
+    assert (gh.drained(), sleeps) == (True, [])
+    assert capsys.readouterr().out == (
+        "::warning::the state of pull request #5 could not be read (::error::command failed (1): "
+        "gh api x | gh: Bad Gateway (HTTP 502)); the plan comment offers no eviction of its "
+        "locks\n"
+    )
+
+
+def test_the_plan_comment_of_a_drift_branch_says_to_leave_an_open_holders_cells(
+    monkeypatch, tmp_path
+):
+    """`marks`' real output through `summary-comment`: the open line, no `--evict` line, no
+    retarget advice and no stacked gate text. Mutations: leave the open holders out of `blocking`
+    -- an evict line, red; write them to `stacked` -- the retarget line and gate text, red."""
+    sc = load_script("summary-comment")
+    gh = Gh().on(listing("shipmate/locks/dev/"), refs((AUTH_REF, OLD), (DNS_REF, OTHER)))
+    gh.on(commit_read(OLD), commit(OLD, message(12, "dev", "stacks/auth")))
+    gh.on(commit_read(OTHER), commit(OTHER, message(12, "dev", "stacks/dns")))
+    gh.on(pull_read(12), pull("main")).on(state_read(12), OPEN)
+    out = _marks(monkeypatch, tmp_path, gh, [AUTH, DNS], DRIFT)
+    counts = {"add": 1, "change": 0, "destroy": 0, "import": 0, "forget": 0}
+    cells = [{**c, "changed": True, **counts} for c in (AUTH, DNS)]
+    monkeypatch.setenv("GITHUB_RUN_NUMBER", "1")
+    monkeypatch.setenv("GITHUB_SERVER_URL", "https://gh")
+    locks, stacked = sc.lock_marks(out["locks"]), sc.stacked_marks(out["stacked"])
+    body = sc.build_comment(
+        [(c, None) for c in cells],
+        {},
+        "https://gh/run/1",
+        "0" * 40,
+        hints=True,
+        locks=locks,
+        stacked=stacked,
+        default_branch="main",
+        unknown=sc.unknown_marks(out["stacked_unknown"]),
+        blocking=sc.blocking_marks(out["blocking"], stacked),
+        open_holders=sc.open_marks(out["open_holders"]),
+    )[0]
+    assert body.split("\n\n", 2)[2] == (
+        "🔒 #12 is open and holds 2 of the changed cell(s). Leave them until #12 merges or closes: "
+        "this plan would undo what it applied.\n\n"
+        "#### dev: 2 cells, 2 changed\n\n"
+        '🟡 stacks/auth: +1 ~0 -0 <a href="https://gh/run/1">plan</a> 🔒 locked by #12\n'
+        '🟡 stacks/dns: +1 ~0 -0 <a href="https://gh/run/1">plan</a> 🔒 locked by #12\n\n'
+        "<details><summary>shipmate commands</summary>\n\n"
+        "Comment `shipmate apply` to apply this plan.\n\n"
+        "Comment `shipmate help` for every command.\n\n"
+        "</details>"
+    )
+    assert sc.stacked_hold(cells, locks, stacked, "main") == ""
 
 
 def test_evict_on_the_default_branch_reads_no_holder(monkeypatch, tmp_path):

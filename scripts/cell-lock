@@ -5,6 +5,10 @@ A holder is stacked on a pull request when it is open and a chain of open or mer
 requests leads from its base branch to that pull request's head branch, at any depth
 (`_chain`).
 
+On a drift pull request (`drift-record.branch_env` of its head branch), every holder whose pull
+request is open blocks an eviction, stacked or not: its applied cells differ from the default
+branch, which the drift pull request re-applies. From any other branch no holder's state is read.
+
 A cell `<stack>` in `<env>` is locked by the ref `refs/shipmate/locks/<env>/<cell_key(stack)>`,
 which targets a parentless commit whose message is one line of JSON, `{"pr": <int>,
 "acquisition": "<run id>.<run attempt>", "cells": [{"env": <str>, "stack": <str>}, ...]}`,
@@ -39,17 +43,20 @@ Subcommands, each reading the environment, printing `::notice::` lines and refus
   locks); writes outputs
   `evicted` and `refused` (the locks whose delete refused, each also an `::error::`) before
   refusing. Refuses before any delete, writing neither, naming every
-  `blocking` holder and every holder whose read failed or answered malformed (`blocked=true`
-  when any is blocking); then, when a known holder remains, while a run of `shipmate.yml` may
-  still apply that holder's cells, or the runs cannot all be read (`_refuse_live_runs`).
+  `blocking` holder, every open one on a drift pull request, and every holder whose read failed or
+  answered malformed (`blocked=true` when any is blocking or open); then, when a known holder
+  remains, while a run of `shipmate.yml` may still apply that holder's cells, or the runs cannot
+  all be read (`_refuse_live_runs`).
   Refuses before any read when `SHIPMATE_HEAD_REF` or `SHIPMATE_DEFAULT_BRANCH` is empty, and
   reads no holder's pull request for stacking when the two are equal.
 - `marks`: writes output `locks`, `{"<stack> / <env>": holder}` for each cell of
   `SHIPMATE_CELLS` another pull request (or an unknown holder, `null`) holds; `stacked`,
   `{"<holder>": [chain]}` for those holders stacked on `SHIPMATE_HEAD_REF` (`_chain`);
   `stacked_unknown`, `{"<holder>": "<reason>"}` for those whose walk was cut short, each with a
-  `::warning::`; and `blocking`, the sorted JSON list of the holders an `evict` refuses
-  (`blocking`). `SHIPMATE_HEAD_REF` or `SHIPMATE_DEFAULT_BRANCH` empty reads none.
+  `::warning::`; `open_holders`, the sorted JSON list of the open holders not in `stacked`, empty
+  unless `SHIPMATE_HEAD_REF` is a drift branch (`_read_open`); and `blocking`, the sorted JSON list
+  of the holders an `evict` refuses: `blocking`'s, `open_holders`, and each whose state could not
+  be read, with a `::warning::`. `SHIPMATE_HEAD_REF` or `SHIPMATE_DEFAULT_BRANCH` empty walks none.
 - `verify`: the pre-apply check, read-only; refuses unless the pull request holds the lock on
   `STACK` in `SHIPMATE_ENV`, is open at `SHIPMATE_HEAD_SHA`, `GITHUB_RUN_ATTEMPT` is `1`, the
   base tip is still `SHIPMATE_BASE_SHA`, and the cell's newest apply check records plan run
@@ -101,6 +108,7 @@ from _shipmate import (
     is_run_id,
     lock_wait_remedy,
     lock_who,
+    no_retries,
     note_retry,
     one_line,
     rate_limit_wait,
@@ -116,6 +124,7 @@ from _shipmate import (
 
 ag = _load("apply-gate")
 az = _load("authorize")
+dr = _load("drift-record")
 
 LOCKS = "refs/shipmate/locks/"
 ZERO = "0" * 40
@@ -1022,7 +1031,7 @@ def release(repo, pr: int, *, merged_head=None, closed_at=None, run=_run):
 
 class Blocked(SystemExit):
     """`evict`'s refusal that commenting again cannot pass: a holder stacked on the evicting
-    pull request, or one whose walk ran out of pages."""
+    pull request, one whose walk ran out of pages, or an open one on a drift pull request."""
 
 
 def evict(repo, env: str, pr: int, stacks: set[str], head_ref, default_branch, *, run=_run):
@@ -1037,12 +1046,20 @@ def evict(repo, env: str, pr: int, stacks: set[str], head_ref, default_branch, *
     refuses in one message (`_refusal`) naming every such holder with its reason: stacked ones
     naming their chain and `default_branch`, then the other `blocking` ones, then those whose
     read failed or answered malformed. It raises `Blocked` when any is `blocking`. Then, while a
-    known holder remains, `_refuse_live_runs` reads the runs. Either way nothing is deleted."""
+    known holder remains, `_refuse_live_runs` reads the runs. Either way nothing is deleted.
+
+    From a drift branch, each holder not stacked refuses on its state instead (`_read_open`): an
+    open one raises `Blocked`, an unreadable one refuses without it, and a merged or closed one
+    does not refuse, whatever its walk answered. The branch name alone decides, so a drift branch
+    a person pushed code to keeps this stricter rule."""
     wanted = {ref_name(env, s) for s in stacks}
     locks = read_locks(repo, [env], run=run).values()
     locks = [lock for lock in locks if lock.ref in wanted and lock.pr != pr]
     held = collections.Counter(lock.pr for lock in locks if lock.pr is not None)
     stacked, unknown = _read_stacked(repo, held, head_ref, default_branch, run)
+    opened, unjudged = _read_open(repo, held.keys() - stacked.keys(), head_ref, run)
+    if dr.branch_env(head_ref):
+        unknown = {}
     blocks = blocking(stacked, unknown)
     blocked = [
         f"#{holder} is stacked on this pull request{stacked_through(chain)} and holds "
@@ -1057,11 +1074,18 @@ def evict(repo, env: str, pr: int, stacks: set[str], head_ref, default_branch, *
         for holder, walk in unknown.items()
         if holder in blocks
     ]
+    blocked += [
+        f"#{holder} is open and holds {held[holder]} of this drift pull request's cell(s) in "
+        f"{env}; applying after evicting it would roll back what it applied. Wait until "
+        f"#{holder} merges or closes."
+        for holder in opened
+    ]
     unread = [
         f"could not tell whether #{holder} is stacked on this pull request: {walk.reason}"
         for holder, walk in unknown.items()
         if holder not in blocks
     ]
+    unread += unjudged.values()
     if blocked or unread:
         raise (Blocked if blocked else SystemExit)(_refusal(blocked + unread))
     if held:
@@ -1070,11 +1094,28 @@ def evict(repo, env: str, pr: int, stacks: set[str], head_ref, default_branch, *
 
 
 def blocking(stacked, unknown):
-    """The holders an eviction refuses, sorted: each in `stacked`, and each `Unknown` in
-    `unknown` whose walk ran out of pages, which commenting again reads the same. `evict`
-    refuses on them and `marks` writes them, so the plan comment offers no eviction they
-    block."""
+    """The holders an eviction refuses for stacking, sorted: each in `stacked`, and each
+    `Unknown` in `unknown` whose walk ran out of pages, which commenting again reads the same.
+    `evict` refuses on them and `marks` writes them, so the plan comment offers no eviction they
+    block. Both add the holders `_read_open` finds."""
     return sorted(stacked.keys() | {h for h, walk in unknown.items() if walk.exhausted})
+
+
+def _read_open(repo, holders, head_ref, run):
+    """(the sorted open ones of `holders`, {holder: reason} for each whose state cannot be read)
+    when `head_ref` is a drift branch, else `([], {})` with nothing read."""
+    opened, unread = [], {}
+    if not dr.branch_env(head_ref):
+        return opened, unread
+    for holder in sorted(holders):
+        try:
+            state, *_ = _pr_state(repo, holder, run)
+        except SystemExit as exc:
+            unread[holder] = _why(exc)
+            continue
+        if state == "OPEN":
+            opened.append(holder)
+    return opened, unread
 
 
 def _refusal(sentences, what="holder(s)"):
@@ -1219,12 +1260,18 @@ def _marks_cmd(repo, pr, run):
         os.environ.get(k, "") for k in ("SHIPMATE_HEAD_REF", "SHIPMATE_DEFAULT_BRANCH")
     )
     stacked, unknown = _stacked(repo, holders, head_ref, default_branch, run)
+    # Reviewer-facing, as `_stacked`: no retries, and an unreadable holder warns.
+    with no_retries():
+        opened, unread = _read_open(repo, holders - stacked.keys(), head_ref, run)
+    for why in unread.values():
+        print(f"::warning::{command_data(why)}; the plan comment offers no eviction of its locks")
     # JSON object keys are strings: `summary-comment.stacked_marks` converts them back.
     write_outputs(
         locks=json.dumps({f"{h['stack']} / {h['environment']}": h["holder"] for h in held}),
         stacked=json.dumps({h: list(chain) for h, chain in stacked.items()}),
         stacked_unknown=json.dumps({h: w.reason for h, w in unknown.items()}),
-        blocking=json.dumps(blocking(stacked, unknown)),
+        blocking=json.dumps(sorted({*blocking(stacked, unknown), *opened, *unread})),
+        open_holders=json.dumps(opened),
     )
 
 

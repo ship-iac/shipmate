@@ -1643,6 +1643,7 @@ def test_main_writes_the_count_and_pending_outputs_the_action_reads(tmp_path, mo
     # named stacked. Mutation: bind `SHIPMATE_STACKED_UNKNOWN` to `steps.marks.outputs.stacked`
     # -- no holder is ever named unknown. Mutation: bind `SHIPMATE_BLOCKING` to
     # `steps.marks.outputs.stacked` -- no eviction is ever suppressed. Mutation: dropping
+    # `SHIPMATE_OPEN_HOLDERS` -- no open holder is ever named. Mutation: dropping
     # `SHIPMATE_ON_DEMAND` -- no superseded autoplan line. Mutation: dropping `SHIPMATE_BEHIND` --
     # no behind row.
     assert build["env"] == {
@@ -1662,6 +1663,7 @@ def test_main_writes_the_count_and_pending_outputs_the_action_reads(tmp_path, mo
         "SHIPMATE_STACKED": "${{ steps.marks.outputs.stacked }}",
         "SHIPMATE_STACKED_UNKNOWN": "${{ steps.marks.outputs.stacked_unknown }}",
         "SHIPMATE_BLOCKING": "${{ steps.marks.outputs.blocking }}",
+        "SHIPMATE_OPEN_HOLDERS": "${{ steps.marks.outputs.open_holders }}",
         "SHIPMATE_DEFAULT_BRANCH": "${{ github.event.repository.default_branch }}",
         "SHIPMATE_PR_NUMBER": "${{ inputs.pr-number }}",
         "SHIPMATE_ON_DEMAND": "${{ inputs.on-demand }}",
@@ -2768,6 +2770,64 @@ def test_a_256_cell_plan_with_a_20_link_chain_stays_under_the_hard_cap():
     through = "through " + ", ".join(f"#{n}" for n in chain)
     assert body.count(through) == 1
     assert body.count(", stacked on this pull request") == 256
+
+
+def test_the_open_lines_name_each_open_holder_once_lowest_first():
+    """#7 holds two changed cells, #5 one, #3 an unchanged one, #9 is not open. Mutations: count
+    the locks in place of the changed cells -- #3 renders, red; drop `sorted` -- #7 first, red;
+    `len(held)` in place of `held.count(h)` -- red."""
+    cells = [_cell(stack=s) for s in ("a", "b", "c", "e")] + [_cell(stack="d", changed=False)]
+    locks = {"a / dev-eu": 7, "b / dev-eu": 7, "c / dev-eu": 5, "d / dev-eu": 3, "e / dev-eu": 9}
+    assert sc.open_lines(cells, locks, {3, 5, 7}) == [
+        (
+            "🔒 #5 is open and holds 1 of the changed cell(s). Leave them until #5 merges or "
+            "closes: this plan would undo what it applied."
+        ),
+        (
+            "🔒 #7 is open and holds 2 of the changed cell(s). Leave them until #7 merges or "
+            "closes: this plan would undo what it applied."
+        ),
+    ]
+
+
+_OPEN_UNREAD = (
+    "::warning::the open lock holders are not a JSON list of pull request numbers; the plan "
+    "comment names none\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("raw", "line", "warning"),
+    [
+        (
+            "[12]",
+            (
+                "🔒 #12 is open and holds 1 of the changed cell(s). Leave them until #12 merges or "
+                "closes: this plan would undo what it applied.\n\n"
+            ),
+            "",
+        ),
+        ("[]", "", ""),
+        ("", "", ""),
+        ('["12"]', "", _OPEN_UNREAD),
+    ],
+    ids=["open", "none", "empty", "string"],
+)
+def test_main_renders_the_open_holder_line(tmp_path, monkeypatch, capsys, raw, line, warning):
+    """The gate text stays empty. Mutations: drop the `SHIPMATE_OPEN_HOLDERS` read from `main` --
+    no line, red; drop `open_marks`' empty-value return -- the empty case warns, red; drop its
+    malformed check -- red."""
+    monkeypatch.setenv("SHIPMATE_LOCKS", '{"stacks/app / dev-eu": 12}')
+    monkeypatch.setenv("SHIPMATE_OPEN_HOLDERS", raw)
+    monkeypatch.setenv("SHIPMATE_DEFAULT_BRANCH", "main")
+    out = _run_main(tmp_path, monkeypatch, [_cell()])
+    assert (tmp_path / "comment.md").read_text(encoding="utf-8") == (
+        _UNMARKED_LOCK_BODY.replace(
+            "plan</a></summary>", "plan</a> 🔒 locked by #12</summary>"
+        ).replace("#### dev-eu", f"{line}#### dev-eu")
+    )
+    assert _stacked_hold_output(out) == ["stacked_hold="]
+    assert capsys.readouterr().out == warning
 
 
 def _stacked_hold_output(text):

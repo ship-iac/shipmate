@@ -11,7 +11,9 @@ auto_change (`auto_change`) to GITHUB_OUTPUT; `missing` is a JSON list of the
 `stacked_hold` is the pending gate text (`stacked_hold`) for a holder `SHIPMATE_STACKED` names
 and `SHIPMATE_DEFAULT_BRANCH` to retarget it to; gate-state writes it, and empty keeps the
 generic text. A holder `SHIPMATE_STACKED_UNKNOWN` names gets a line saying the comment cannot
-tell whether it is stacked, and never touches the gate. `SHIPMATE_BLOCKING` names the holders
+tell whether it is stacked, and never touches the gate. A holder `SHIPMATE_OPEN_HOLDERS` names
+gets a line saying to leave its cells until it merges or closes (`open_lines`), and never touches
+the gate. `SHIPMATE_BLOCKING` names the holders
 `cell-lock` decides an eviction refuses on; this module never re-derives that set.
 
 With `SHIPMATE_COMMENT_MODE=held` it writes the held comment (`held_comment`) to held.md instead,
@@ -409,12 +411,14 @@ def _plan_line(cell, url, locks, stacked=_NONE, default_branch=""):
     return line
 
 
+def _held(cells, locks, holders):
+    """The holder in `holders` (any collection) of each changed locked cell of `cells`."""
+    return [locks[k] for c in cells if (k := _lock_key(c, locks)) and locks[k] in holders]
+
+
 def _stacked_held(cells, locks, stacked, default_branch):
-    """The holder in `stacked` (any collection of holders) of each changed locked cell of
-    `cells`; empty when `default_branch` is empty."""
-    if not default_branch:
-        return []
-    return [locks[k] for c in cells if (k := _lock_key(c, locks)) and locks[k] in stacked]
+    """`_held` of `stacked`; empty when `default_branch` is empty."""
+    return _held(cells, locks, stacked) if default_branch else []
 
 
 def blocked_envs(cells, locks, blocking):
@@ -459,6 +463,17 @@ def stacked_lines(cells, locks, stacked, default_branch, unknown=_NONE, blocked=
         f"🔒 could not tell whether #{h} is stacked on this pull request "
         f"({_md_name(one_line(unknown[h]))})" + _unknown_hint(cells, locks, h, blocked)
         for h in sorted(set(unknown_held))
+    ]
+
+
+def open_lines(cells, locks, open_holders):
+    """One line per holder in `open_holders` (`open_marks`) of a changed cell of `cells`, lowest
+    first, counting its changed locked cells and saying to leave them until it merges or closes."""
+    held = _held(cells, locks, open_holders)
+    return [
+        f"🔒 #{h} is open and holds {held.count(h)} of the changed cell(s). Leave them until #{h} "
+        "merges or closes: this plan would undo what it applied."
+        for h in sorted(set(held))
     ]
 
 
@@ -934,9 +949,11 @@ def build_comment(
     blocking=(),
     behind=None,
     autos=(),
+    open_holders=(),
 ):
     """Assemble the comment under SIZE_BUDGET: marker, header, verdict, the `superseded_lines`
-    `superseded` as one block, the `auto_line` `auto`, the `stacked_lines` as one block,
+    `superseded` as one block, the `auto_line` `auto`, the `stacked_lines` as one block, the
+    `open_lines` of `open_holders` as one block,
     `_behind_lines` of the behind report `behind`,
     `doctor_line` of `warnings`, the unmanaged paths line of `unmanaged` and the lost pairs line of
     `lost` when each count is not zero, then per environment in `by_env` order of `order` its
@@ -947,7 +964,7 @@ def build_comment(
     with `commands` when the whole body stays within SIZE_BUDGET, after every cell is sized, so it
     never shrinks one; otherwise, and without `hints`, it ends with `_auto_section` of the
     changed environments in `autos` (`auto_follows`), when there is one. That section's room is
-    counted in the head before any fold-out is sized, and it yields with a warning like the six
+    counted in the head before any fold-out is sized, and it yields with a warning like the seven
     blocks below. `locks` (`lock_marks`) marks the
     changed cells another pull request holds, and `commands` names their environments, and the
     changed environments of `targeted` in `order`; `stacked` and `default_branch` go to `_plan_line`
@@ -958,7 +975,7 @@ def build_comment(
     room left after the head and every bare line is shared equally among the changed environments'
     first changed cells with plan text, then what is left goes, in comment order, to every changed
     cell on its bare line or a truncated fold-out, until less than MIN_PLAN_CHARS is left. Each of
-    the six blocks yields, with a warning, when the headings and bare lines leave it no room under
+    the seven blocks yields, with a warning, when the headings and bare lines leave it no room under
     HARD_CAP; so does a behind line. Once a grouped (`behind cells`) line yields, the grouped lines
     after it go too, under its one warning, so none shows without the count line's remedy; a
     conflict row's `behind_line` yields on its own. `behind`'s environments also go to
@@ -979,6 +996,7 @@ def build_comment(
             "\n".join(stacked_lines(meta, locks, stacked, default_branch, unknown, blocked)),
             "stacked lock holders",
         ),
+        ("\n".join(open_lines(meta, locks, open_holders)), "open lock holders"),
         *_behind_lines(behind, meta),
         (doctor_line(warnings, run_url), "shipmate doctor warnings"),
         (names_line(unmanaged, "paths", UNMANAGED_LEAD), "unmanaged stacks"),
@@ -1268,6 +1286,28 @@ def unknown_marks(raw):
     return _holder_map(raw, lambda v: isinstance(v, str), "lock holders of unknown stacking")
 
 
+def _holder_set(raw):
+    """`raw`, a JSON list of pull request numbers, as a set; None when it is not one."""
+    value = json_or_none(raw)
+    if isinstance(value, list) and all(type(h) is int and h > 0 for h in value):
+        return set(value)
+    return None
+
+
+def open_marks(raw):
+    """`cell-lock marks`' `open_holders` output `raw`, a JSON list of the open holders of a drift
+    pull request's cells that are not stacked, as a set: empty when `raw` is empty, and empty with
+    one warning when it is not a list of pull request numbers."""
+    holders = _holder_set(raw) if raw else set()
+    if holders is None:
+        print(
+            "::warning::the open lock holders are not a JSON list of pull request numbers; the "
+            "plan comment names none"
+        )
+        return set()
+    return holders
+
+
 def blocking_marks(raw, stacked):
     """`cell-lock marks`' `blocking` output `raw`, a JSON list of the holders an eviction
     refuses, as a set: empty when `raw` is empty. When it is not a list of pull request
@@ -1275,9 +1315,9 @@ def blocking_marks(raw, stacked):
     warning."""
     if not raw:
         return set()
-    value = json_or_none(raw)
-    if isinstance(value, list) and all(type(h) is int and h > 0 for h in value):
-        return set(value)
+    holders = _holder_set(raw)
+    if holders is not None:
+        return holders
     print(
         "::warning::the blocking lock holders are not a JSON list of pull request numbers; the "
         "plan comment treats only the stacked holders as blocking"
@@ -1445,6 +1485,7 @@ def main():
         unknown=unknown,
         blocking=blocking,
         behind=behind,
+        open_holders=open_marks(os.environ.get("SHIPMATE_OPEN_HOLDERS", "")),
         autos=auto_follows(
             [c for c, _ in cells],
             auto,

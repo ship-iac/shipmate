@@ -44,10 +44,11 @@ the run refuses.
 
 `SHIPMATE_AUTO=true` selects the auto form, `bare_main(auto=True)`: the bare form over the
 `apply_mode: auto` environments alone, dispatched by the App after an autoplan, which also
-refuses unless the actor, the plan's provenance, the autoplan actor's permission and the pull
-request's mergeability hold, and holds a cell whose stack the merge of the base into the
-branch changes or whose apply check records that its plan found the base changed it, and a cell
-an earlier apply run attempted and did not apply: an auto run never retries a cell unattended.
+refuses a drift pull request and refuses unless the actor, the plan's provenance, the autoplan
+actor's permission and the pull request's mergeability hold, and holds a cell whose stack the
+merge of the base into the branch changes or whose apply check records that its plan found the
+base changed it, and a cell an earlier apply run attempted and did not apply: an auto run never
+retries a cell unattended.
 """
 
 import json
@@ -86,6 +87,7 @@ wv = _load("waves")
 ag = _load("apply-gate")
 az = _load("authorize")
 cl = _load("cell-lock")
+dr = _load("drift-record")
 
 #: The auto form's mergeability wait: reads, and seconds between them. Unprobed: GitHub
 #: documents no bound on computing `mergeable` after a push.
@@ -887,7 +889,8 @@ def wait_mergeable(repo, pr_number, head):
     """`(base branch, base tip)` of the pull request, after re-reading it until GitHub has
     computed `mergeable` or `_MERGEABLE_READS` reads are spent, then refusing as
     `authorize.decide` does on its head repository, draft and mergeable state. Every read
-    refuses when the head moved: the new head's autoplan decides its own apply. The base tip is
+    refuses when the head moved: the new head's autoplan decides its own apply. A drift pull
+    request (`drift-record.is_drift_pull`) refuses on the first read. The base tip is
     the base branch's (`apply-gate.base_tip`); one that cannot be read refuses."""
     for i in range(_MERGEABLE_READS):
         if i:
@@ -898,6 +901,12 @@ def wait_mergeable(repo, pr_number, head):
             raise SystemExit(
                 f"::error::auto apply refused: pull request #{pr_number} head is {sha}, but this "
                 f"run applies {head}. The new head's autoplan decides its own apply."
+            )
+        default = ((pr.get("base") or {}).get("repo") or {}).get("default_branch")
+        if dr.is_drift_pull(pr, repo, default):
+            raise SystemExit(
+                "::error::auto apply refused: a drift pull request applies only on a comment; "
+                f"comment `shipmate apply {dr.branch_env(pr['head']['ref'])}`."
             )
         if pr.get("mergeable") is not None:
             break
@@ -1028,15 +1037,15 @@ def bare_main(auto=False):
     skip as a held one's do; review holds, locks, waiting cells and `excluded_envs` are the
     bare form's. After the review decision check, the run's actor must be the App's bot login
     (`refuse_actor`). With a pending cell in an environment not stopped, the pull request must be
-    ready and mergeable at this head (`wait_mergeable`), and a cell whose stack the merge of the
-    base into the branch changes, directly or through a module it sources, or removes files it owns
-    (`build-matrix.base_changed_stacks`), or whose apply check records that its plan found the
-    base changed it (`apply-gate.behind_names`), is named in `held_cells` with cause `overlap`:
-    it stays pending and stops its environment's `needs` successors, as a locked cell does. A
-    cell `settle` would run (neither locked, overlap nor waiting on one) whose newest App apply
-    check shows an earlier apply run attempted it and did not apply it (`attempted_cells`) is held
-    the same way with cause `attempted`; `refuse_held` reads it beside the runnable cells, so a
-    refusal over another check of it wins. With a cell to apply, its records must name one plan
+    ready, mergeable at this head and no drift pull request (`wait_mergeable`), and a cell whose
+    stack the merge of the base into the branch changes, directly or through a module it sources, or
+    removes files it owns (`build-matrix.base_changed_stacks`), or whose apply check records that
+    its plan found the base changed it (`apply-gate.behind_names`), is named in `held_cells` with
+    cause `overlap`: it stays pending and stops its environment's `needs` successors, as a locked
+    cell does. A cell `settle` would run (neither locked, overlap nor waiting on one) whose newest
+    App apply check shows an earlier apply run attempted it and did not apply it (`attempted_cells`)
+    is held the same way with cause `attempted`; `refuse_held` reads it beside the runnable cells,
+    so a refusal over another check of it wins. With a cell to apply, its records must name one plan
     run that `apply-gate.provenance_reason` admits against `apply-gate.auto_source`'s plan and
     authorizer, no newer `shipmate plan` run of the pull request may be live or have planned
     (`refuse_provenance`), and the authorizer's actor must have write access (`refuse_pusher`).

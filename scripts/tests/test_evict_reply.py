@@ -210,6 +210,10 @@ _EXHAUSTED = (
     "needs more than 20 pages of pull requests. Commenting again does not change that until "
     "the chain of pull requests between them is shortened."
 )
+_OPEN = (
+    "#12 is open and holds 1 of this drift pull request's cell(s) in dev-eu; applying after "
+    "evicting it would roll back what it applied. Wait until #12 merges or closes."
+)
 _UNREAD = "could not tell whether #12 is stacked on this pull request: command failed (1): gh api"
 
 
@@ -227,6 +231,11 @@ _UNREAD = "could not tell whether #12 is stacked on this pull request: command f
             f"🔴 refused: no cell lock in `dev-eu` was released.\n\n```\n{_EXHAUSTED}\n```",
         ),
         (
+            _OPEN,
+            "--refused",
+            f"🔴 refused: no cell lock in `dev-eu` was released.\n\n```\n{_OPEN}\n```",
+        ),
+        (
             _UNREAD,
             "--failed",
             (
@@ -235,12 +244,12 @@ _UNREAD = "could not tell whether #12 is stacked on this pull request: command f
             ),
         ),
     ],
-    ids=["stacked", "out-of-pages", "unread"],
+    ids=["stacked", "out-of-pages", "open", "unread"],
 )
 def test_each_stacked_refusal_gets_its_reply(monkeypatch, posts, refusal, flag, reply):
-    """`cell-lock evict` writes `blocked` for the first two (pinned in test_cell_lock), which
+    """`cell-lock evict` writes `blocked` for the first three (pinned in test_cell_lock), which
     comment-ops routes to `--refused`: no "comment again". Mutation: route `--refused` to the
-    failure reply -- stacked and out-of-pages say "comment again", red."""
+    failure reply -- the first three say "comment again", red."""
     got, _ = posts
     monkeypatch.setenv("SHIPMATE_EVICT_REFUSAL", refusal)
     _main(monkeypatch, [], argv=("evict-reply", flag))

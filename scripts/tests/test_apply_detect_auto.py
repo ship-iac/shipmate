@@ -767,6 +767,33 @@ def test_a_draft_refuses(tmp_path, monkeypatch):
     )
 
 
+DRIFT_PULL = {
+    **PULL_OK,
+    "head": {"sha": HEAD, "repo": REPO, "ref": "shipmate/drift/dev-eu/900-1"},
+    "base": {"sha": BASE, "ref": "main", "repo": {**REPO, "default_branch": "main"}},
+    "changed_files": 0,
+}
+
+
+def test_a_drift_pull_request_refuses_before_any_lock_read_or_output(tmp_path, monkeypatch):
+    """`mergeable` is null: the first read decides, with no wait. Mutation: drop the
+    `is_drift_pull` check from `wait_mergeable` -- a merge-state refusal, red."""
+    sleeps, reads = [], []
+    monkeypatch.setattr(aad, "locked_cells", lambda *a: reads.append(a))
+    pull = {**DRIFT_PULL, "mergeable": None}
+    assert _refusal(tmp_path, monkeypatch, pulls=[pull] * 12, sleeps=sleeps) == (
+        "::error::auto apply refused: a drift pull request applies only on a comment; comment "
+        "`shipmate apply dev-eu`."
+    )
+    assert (sleeps, reads, (tmp_path / "out").exists()) == ([], [], False)
+
+
+def test_a_drift_branch_with_a_code_change_applies_as_any_other(tmp_path, monkeypatch):
+    """Mutation: refuse on `branch_env` alone -- red."""
+    pull = {**DRIFT_PULL, "changed_files": 1}
+    assert _applied(_run_auto(tmp_path, monkeypatch, pulls=[pull])) == [("stacks/app", "dev-eu")]
+
+
 def test_a_locked_cell_stays_pending_as_on_a_bare_apply(tmp_path, monkeypatch):
     """Mutation: pass `frozenset()` for `locked` to `settle` -- the cell applies."""
     parsed = _run_auto(tmp_path, monkeypatch, locks=held(aad.cl, "stacks/app", "dev-eu", 7))
