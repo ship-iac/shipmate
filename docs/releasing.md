@@ -362,14 +362,14 @@ samples that follow `main`. Otherwise a `verb=plan`
 dispatch on the scratch branch, sent with `-f verb=plan -f pr_number=<n>` and
 no `comment_id` (the shape of the plan `summary`'s replan, which no claim
 gates; with one, `claim` refuses your login and no cell runs), runs the cells
-and stops at
-`plan.yml`'s `summary`, which holds the App key. It binds the
+and fails
+`plan.yml`'s `progress`, `summary`, `gate-hold` and `outcome`, which hold the App key. They bind the
 `shipmate-engine` environment, whose deployment branch policy allows the
-default branch only, so the job fails at startup: zero steps, no log, and the
+default branch only, so each fails at startup: zero steps, no log, and the
 reason only in the check-run annotations — `Branch "smoke/vX.Y.Z" is not
 allowed to deploy to shipmate-engine due to environment protection rules.`
-Read that run as green when every cell job succeeded and `summary` carries this
-annotation; any other `summary` failure is a finding. On the release-pinned path the
+Read that run as green when every cell job succeeded and each of the four carries this
+annotation; any other failure is a finding. On the release-pinned path the
 gate status, the plan comment and the apply checks get their first live run after the
 tag; a sample that follows `main` runs them before it. Do not
 loosen the branch policy to smoke them: that hands the App key to every branch.
