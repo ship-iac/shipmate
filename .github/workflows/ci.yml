@@ -35,7 +35,7 @@ jobs:
       - name: Unit tests
         run: uv run pytest scripts/tests -q
 
-      # ty is still beta; surface type findings without gating CI on them.
-      - name: Type check (ty, beta)
+      # The open type findings show in the log without gating CI.
+      - name: Type check (ty)
         run: uv run ty check
         continue-on-error: true

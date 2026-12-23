@@ -28,7 +28,7 @@ Get this green before opening a PR:
 uv run ruff check .          # lint (incl. flake8-bandit security S rules)
 uv run ruff format .         # format (CI runs --check)
 uv run pytest scripts/tests  # unit tests + shellcheck of every action run block
-uv run ty check              # type-check (beta, non-blocking)
+uv run ty check              # type-check (non-blocking)
 ```
 
 CI runs the same checks plus actionlint on the workflow files for every pull
