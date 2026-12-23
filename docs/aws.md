@@ -276,7 +276,7 @@ the label both published fences pass. GitHub publishes no
 engine job but nineteen:
 
 - `plan.yml`: `detect`, `plan` and `summary`.
-- `drift.yml`: `detect`, `drift` and `issues`.
+- `drift.yml`: `detect`, `drift` and `report`.
 - `apply-run.yml`: `detect`, each apply cell's `apply` and
   `save` jobs in `cell.yml`, `lock`, and every stage's `entry` in `stage.yml`.
 - `post-merge.yml`: `detect`, `warm` and `replan`.
@@ -291,10 +291,10 @@ The input does not reach nineteen jobs, which run on `ubuntu-slim` and run neith
 `complete` in `stage.yml`; and
 `guard` and `result` in `unlock.yml`.
 
-`issues` in `drift.yml`, `lock` in `apply-run.yml`,
+`report` in `drift.yml`, `lock` in `apply-run.yml`,
 `release` in `release.yml` and `replan` in `post-merge.yml` run neither tool too, yet stay on the `runs_on` runner because an `ubuntu-slim`
-job stops at 15 minutes and their work is not fixed: that of `issues` grows with
-the sweep's drifted cells and with the repository's open drift Issues, that of
+job stops at 15 minutes and their work is not fixed: that of `report` grows with
+the drifted environments and the open drift pull requests, that of
 `lock` with the cells the apply runs, that of `release` with the cells the
 pull request holds locked, and that of `replan` with the open pull requests.
 

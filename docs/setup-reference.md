@@ -798,8 +798,8 @@ has write access; it runs as the shipmate App. A ready-for-review run that defer
 to the push run's plan dispatches it the same way, authorized as the clicker.
 The table refuses `apply_mode: auto` without `review: false`. A draft or
 unmergeable pull request, one whose newest plan came from a `shipmate plan`
-comment, or one just reopened or retargeted, does not apply this way; comment
-`shipmate apply` instead. A cell whose stack the merge of the base into the
+comment, one just reopened or retargeted, or a drift pull request does not apply
+this way; comment `shipmate apply` instead. A cell whose stack the merge of the base into the
 branch changes, or removes files it owns, stays pending until the branch is
 updated from the base; a merge conflict, or a failure to read the base or run
 that detection, refuses the run ([`troubleshooting.md`](troubleshooting.md)).

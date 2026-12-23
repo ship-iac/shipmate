@@ -3609,6 +3609,14 @@ the stack in the changed set until the undo applies: any edit to the stack's own
 files plans the destroy of what the revert removed from configuration, and a
 `removed` block forgets it from state instead.
 
+### A drift pull request closed with a commit someone pushed
+
+The App reads the pull request once more after closing it and reopens it when a
+push arrived. A push that lands after that read leaves the pull request closed. The
+commit stays on its branch, which the `release` job deletes only at the head the
+pull request closed at. Reopen the pull request, or move the commit to a pull request
+of its own.
+
 ### `the dispatch answered with an error, but this command's run is listed`
 
 The pull request carries ``⚪ the dispatch answered with an error, but this

@@ -10,32 +10,82 @@ drift file sweeps. Read [What it costs](#what-it-costs) before you add one.
 
 Each drift workflow file is one sweep: its cron fans out over the stack ×
 environment cells its `tags` query selects, every cell when it sets none — not
-the changed set — and plans each one. A separate `issues` job then turns
-those results into GitHub Issues: one labelled `drift` Issue per drifted stack ×
-environment, titled `drift: <env> / <stack>`, updated in place while the drift
-persists and closed with a "Drift resolved" comment on the next clean run of
-its cell. An open `drift` Issue whose title starts with `drift: ` and names no
-stack × environment cell shipmate still manages is closed too, by any sweep
-whatever its query, with a comment that the cell is no longer managed: its
-stack or environment left the repository, or its stack carries no `env/*` tag.
-An Issue titled any other way is never closed. That close runs only when the
-sweep's tree list, the scanned tree's cell list, is within 120,000 bytes
-(below); past that the sweep reads no head, so a head it cannot read does not
-fail it. Within that, the close runs only when the sweep planned the default
-branch's current head: a re-run of an old sweep, or an older sweep finishing
-after a newer one, leaves those Issues open with a notice, and a head it cannot
-read fails the run. A sweep that plans no cell — every stack deleted or
-untagged, or a query matching nothing — skips the `issues` job and closes
-nothing, so after deleting or untagging every stack close its Issues by hand.
-The lookup is over open Issues only, so drift that returns later opens a fresh
-Issue rather than reopening the closed one.
-To reach Slack, subscribe GitHub's Slack app
-(`/github subscribe <owner>/<repo> issues workflows`): it posts Issue opens and
-closes and workflow runs, not an update to an Issue that stays open.
+the changed set — and plans each one. A separate `report` job then keeps one open
+pull request per drifted environment.
 
-A cell whose plan attempt did not succeed is not treated as clean: `drift-cell`
-records `plan_ok: false`, and `actions/drift-issues` skips that cell entirely,
-leaving any open Issue for it untouched rather than auto-closing it.
+## Drift pull requests
+
+A drift pull request fixes drift by applying the default branch's configuration
+again. Its title is `Drift in <env>: <n> stack(s)`, its body lists each drifted stack
+with its counts, and it changes no file. Opening it starts a normal plan, which
+covers the listed cells only, so its plan comment shows what drifted.
+[`../CONTRACT.md`](../CONTRACT.md#drift-pull-requests) §Drift pull requests defines
+one and says when it closes.
+
+- **To restore what git says**, comment `shipmate apply <env>`. Nothing applies
+  without a comment, in an `apply_mode: auto` environment too. The pull request closes
+  itself once nothing is left to apply for it.
+- **When the live value is right**, change the code in a pull request of your own.
+  Closing the drift pull request by hand does not dismiss the drift: the next sweep
+  that finds it opens a new one.
+- **When the same drift keeps coming back**, something outside git sets the value,
+  such as an autoscaler. Leave the attribute to it with `ignore_changes`, or pin what
+  floats, such as an image tag.
+
+The App must be able to write the `shipmate/drift/**` branches; a branch ruleset can
+prevent it ([`hardening.md`](hardening.md) §3–5).
+
+To hear of drift in Slack, subscribe GitHub's Slack app to pull requests and workflow
+runs: `/github subscribe <owner>/<repo> pulls workflows`.
+
+### What a sweep does
+
+For each environment it planned, and each one with an open drift pull request, the
+`report` job takes the first row that matches:
+
+| Situation | Action |
+| --- | --- |
+| Drift, and no drift pull request open | Opens one |
+| Its commits hold no readable list of cells | Leaves it alone with a warning. Its plan refuses and says to close it |
+| An apply of the pull request is queued or running, or its runs cannot all be listed | Leaves it alone |
+| A new cell drifted, a listed cell's counts changed, or a listed cell is behind the default branch or no longer managed | Rebuilds it: a new commit on the default branch's head, with the new list. Comments only when a stack is new |
+| A plan of it is running | Waits for it |
+| Its gate failed, and the branch is not on the default branch's head | Rebuilds it |
+| Its gate failed on the default branch's head | Plans it again, unless this sweep planned none of its cells or failed to plan one |
+| Its gate is missing, green, or still on the hold of a plan that ended without publishing | Plans it again |
+| Its gate is pending, but no apply check is open, an applied cell drifted again, a cell still to apply is clean, or its plan is more than 5 days old | Plans it again |
+| Anything else | Nothing |
+
+- A sweep never closes a drift pull request and never drops a cell because it planned
+  clean. Only a plan or an apply of the pull request settles that.
+- A cell whose plan failed counts as not swept.
+- A sweep compares counts, not resource addresses. Comment `shipmate plan` for a
+  fresh plan before you apply.
+- A rebuild pushes a new head, so a ruleset that dismisses stale approvals dismisses
+  them.
+- A sweep writes the title and body again when someone edited them.
+- A pull request someone pushed a file change to is an ordinary one. The next sweep
+  that finds the drift opens a new drift pull request beside it.
+- One environment's failure does not stop the others. The job then fails, naming each
+  environment that failed, and the next sweep tries again.
+- A run stopped between its writes can leave a `shipmate/drift/` branch with no pull
+  request. Delete it.
+
+**A cell another open pull request has locked is not reported.** What the sweep
+saw may be that pull request's own apply. When the cell is already listed, it stays
+listed and the drift pull request stays open; leave the cell until the other pull
+request merges or closes. A cell locked by a merged or closed pull request, or by an
+unknown holder, is reported: comment `shipmate unlock <env> --evict` on the drift pull
+request, then `shipmate apply <env>`.
+
+**A list holds at most 256 cells.** Cells already listed come first, and the body says
+how many stacks wait for a later sweep.
+
+**A listed cell that is no longer managed leaves the list** on any sweep of the
+default branch's current head, whatever its query. Its stack or environment left the
+repository, or its stack lost the `env/*` tag. A sweep that plans no cell skips the
+`report` job, so after deleting or untagging every stack close the drift pull requests
+by hand.
 
 ## The workflow
 
@@ -62,7 +112,7 @@ cell refuses at `Initialize the stack` (its `Restore state` step).
 **`contents: read`, `id-token: write` and `actions: read` are all required** on
 the `drift` job, cloud credentials or not. A called workflow's permissions are
 capped at the `uses:` boundary: the engine's `drift` matrix job requests the
-first two, its `issues` job the first and the third, and a calling job granting
+first two, its `report` job the first and the third, and a calling job granting
 less kills the run at startup with no job and no log.
 
 **The credential split is the point.** The engine's `drift` matrix job binds the
@@ -70,17 +120,18 @@ plan environment of the cell it is planning — the bare `<env>` for an env
 holding `split: false`, `<env>-plan` otherwise
 ([`../CONTRACT.md`](../CONTRACT.md) §Env model) — and holds no App credential.
 All it does with its result is upload one
-`drift-summary.<env>.<stack-slug>` artifact holding a `cell.json`. The `issues`
-job binds `shipmate-engine`, and `actions/drift-issues` mints the App
-installation token there — it is the only job on the drift path that does. A plan
+`drift-summary.<env>.<stack-slug>` artifact holding a `cell.json`. The `report`
+job binds `shipmate-engine`, and `actions/drift-pulls` mints its App installation
+tokens there — it is the only job on the drift path that does
+([`hardening.md`](hardening.md) §13–14). A plan
 environment has to stay policy-free for planning to work, so a job naming one is
 reachable from a feature branch. Keeping the App key out of it means a
-compromised drift cell cannot open, edit or close an Issue.
+compromised drift cell cannot write a branch or a pull request.
 
 That split makes the artifact the only channel by which a cell's drift
 becomes visible. `drift-cell`'s compose and upload steps run `if: always()` and
 are deliberately not `continue-on-error`: were the artifact allowed to go
-missing, `drift-issues` would not see the cell — no Issue and a
+missing, `drift-pulls` would not see the cell — no pull request and a
 green sweep over real drift. Both gated jobs also refuse to run off the
 default branch, resolved from the API by `detect` rather than read from the
 `schedule` event payload.
@@ -142,15 +193,22 @@ sweep: drift files whose sweeps run together each take up to `max_parallel`,
 and so do a pull request's plan and a post-merge run's `warm` legs beside them,
 so stagger the drift files' crons.
 
-Splitting does not lift the tree's own ceiling. Every sweep hands drift-issues
+A drift pull request adds plans of its own:
+
+- Opening or rebuilding one plans its listed cells once more, and so does each re-plan
+  a sweep dispatches.
+- A pending one is planned again once its plan is more than 5 days old.
+- A sweep that finds nothing changed writes nothing and starts no plan.
+- A push to the default branch can plan it again, as any open pull request with apply
+  checks ([`../CONTRACT.md`](../CONTRACT.md) §Plan comment).
+- Your own `pull_request` workflows run on it too.
+
+Splitting does not lift the tree's own ceiling. Every sweep hands `drift-pulls`
 the full tree's cell list in one environment variable. Past 120,000 bytes, about
-1,200 cells at 60-byte stack paths, the sweep still opens, updates and resolves
-its cells' Issues but closes no Issue of a cell that is no longer managed.
-`detect` warns `the scanned tree's cell list is <m> bytes (> 120000), past what
-one environment variable carries, so drift-issues closes no Issue of a cell that
-is no longer managed`, and `issues` warns `the scanned tree's cell list is over
-120000 bytes, past what one environment variable carries, so no Issue of a cell
-that is no longer managed was closed`. Close those Issues by hand.
+1,200 cells at 60-byte stack paths, `detect` warns `the scanned tree's cell list
+is <m> bytes (> 120000), past what one environment variable carries, so this sweep
+takes no cell that is no longer managed off a drift pull request`. Everything else still
+works, and a plan of the pull request skips such a cell.
 
 ## Scoping a sweep
 
@@ -185,16 +243,17 @@ The query grammar:
   carries, and the other clauses still sweep. A query matching no cell is an
   empty sweep with a notice, so a drift file can precede its first tagged stack.
 
-Keep the queries disjoint. A cell two queries select is planned by both sweeps,
-which update the same Issue, and two sweeps starting in the same minute can race
-and open a duplicate.
+Keep the queries disjoint: a cell two queries select is planned by both sweeps. Two
+drift files may cover different stacks of one environment. Each adds its drifted cells
+to that environment's one pull request, and the `report` jobs of a repository run one
+at a time.
 
 A cell outside every query is never checked. `scripts/onboard --app-id <id> --dry-run` reads
 the checkout's drift files and names those cells, every query or clause matching
 no cell, and every sweep above the 256-cell limit; re-run it after adding,
-editing or deleting a drift file. Narrowing a query strands the open
-Issues of the cells it drops: no sweep plans those cells and they are still in
-the repository, so nothing closes the Issues. Close them by hand.
+editing or deleting a drift file. A cell
+a narrowed query drops stays on its open drift pull request, whose own plans still
+cover it.
 
 Every sweep runs the repo-wide checks over the whole tree, whatever its query
 selects:

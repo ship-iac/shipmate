@@ -350,8 +350,8 @@ exercised after the re-pin.
 A dispatch of a drift file the sample's default branch already holds
 (`gh workflow run <drift-file>.yml --ref smoke/vX.Y.Z`) runs the scratch branch's copy,
 so it loads `drift.yml` at the pin that copy carries, and runs `detect`, which parses
-`actions/setup` and `actions/build-matrix` at that SHA. It skips the `drift` and `issues`
-jobs, which run only at the default branch, so `drift-cell` and `drift-issues` stay
+`actions/setup` and `actions/build-matrix` at that SHA. It skips the `drift` and `report`
+jobs, which run only at the default branch, so `drift-cell` and `drift-pulls` stay
 unparsed. Read it as green when `detect` succeeded; the cells first run on the drift
 file's first dispatch or schedule after the re-pin merges.
 

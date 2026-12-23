@@ -96,7 +96,7 @@ def test_each_count_matches_the_workflows(doc, phrase, jobs):
             " `docs/aws.md` §Runner choice",
             SLIM,
         ),
-        ("docs/aws.md", "nor `terramate`: ", " `issues` in `drift.yml`", SLIM),
+        ("docs/aws.md", "nor `terramate`: ", " `report` in `drift.yml`", SLIM),
         (
             "docs/troubleshooting.md",
             "fail before any step runs: ",

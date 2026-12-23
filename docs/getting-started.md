@@ -202,7 +202,8 @@ jobs:
 On a repository whose default branch is not `main`, change `branches: [main]`
 to that branch; `scripts/onboard` writes the file that way.
 
-The drift sweep is optional: each scheduled run plans every cell it covers, with
+The drift sweep is optional. It opens a pull request per drifted environment. Each
+scheduled run plans every cell it covers, with
 the runner time and provider API calls [`drift.md`](drift.md) §What it costs
 counts. To add one, save it from this second fence under any file name in
 `.github/workflows/`, with `@<engine-sha>  # see the latest release` replaced by
