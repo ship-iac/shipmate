@@ -10,7 +10,6 @@
     "contents": "write",
     "checks": "write",
     "statuses": "write",
-    "issues": "write",
     "environments": "read"
   },
   "default_events": []

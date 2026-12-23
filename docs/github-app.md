@@ -10,8 +10,8 @@ needs `actions: write`, and the engine's comment-ops job grants its
 `GITHUB_TOKEN` only `actions: read`: the write permission exists only in the
 App token the dispatch step mints once the command is authorized. The same App
 also authors every apply check, the `shipmate / gate` commit status, the
-plan, doctor and apply result comments and drift issues, and writes the cell lock
-refs — installation tokens minted
+plan, doctor and apply result comments and the drift pull requests, and writes the
+cell lock refs — installation tokens minted
 fresh per job, never a long-lived credential in the workflow. The bot
 identity is derived automatically from the App name once it's registered, so
 an App named `shipmate-acme` comments as `shipmate-acme[bot]`.
@@ -284,13 +284,14 @@ repository either (§2).
 ## Reference: what the App can and can't do
 
 - Permissions: `actions: write`, `pull_requests: write`, `contents: write`,
-  `checks: write`, `statuses: write`, `issues: write`, `environments: read`
+  `checks: write`, `statuses: write`, `environments: read`
   (doctor's plan-environment secret listing — names only; no GitHub API returns
   a secret's value, and this permission cannot write one).
 - `contents: write` writes the cell lock refs, `refs/shipmate/locks/…`
-  ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), and deletes a closed drift
-  pull request's branch under `shipmate/drift/`. Only the mints that do either
-  request it, plus `shipmate doctor`'s probe of the whole permission set,
+  ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks), and creates, moves and
+  deletes the drift pull requests' branches under `shipmate/drift/`. Only the mints
+  that do either request it (`lock-acquire`, `lock-release`, `comment-ops`'
+  eviction, `drift-pulls` and `drift-branch-delete`), plus `shipmate doctor`'s probe of the whole permission set,
   whose token nothing reads. A token holding it cannot add a file under
   `.github/workflows` (the contents API and a git-data tree both answer 403) and
   cannot move the default branch under its ruleset (422); probed 2026-10-24.
@@ -298,7 +299,8 @@ repository either (§2).
   `shipmate / apply / <env> / <stack>` checks, the `shipmate / apply run` and
   `shipmate / plan run` checks, the `shipmate / gate` commit status, the plan
   comment, the `shipmate doctor` report, the apply result comments, the
-  outcome, queue and waits replies, and drift issues. It also cancels a pull
+  outcome, queue and waits replies, and the drift pull requests with their commits,
+  new-drift comments and closing comment. It also cancels a pull
   request's stale apply runs and minimizes its earlier plan comments as
   outdated; nothing minimizes a `github-actions[bot]` reply. The job token
   writes others, including comment-ops' 👀 reaction and `shipmate unlock`'s 🚀
@@ -412,7 +414,7 @@ actual work here:
   ref like the autoplan, and checks out nothing either: it reads only the event
   payload (`docs/hardening.md` §Contributors without push access). Comment-ops'
   `ops` job reaches it on `issue_comment`, which evaluates at the default
-  branch's tip, never a pull request head. The drift `issues` job reaches it on
+  branch's tip, never a pull request head. The drift `report` job reaches it on
   a scheduled run, or a run dispatched at the default branch; it runs only when
   the run's ref is the default branch.
 - **The plan-run jobs that hold the key run no consumer repository content.**

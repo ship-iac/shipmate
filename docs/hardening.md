@@ -445,6 +445,19 @@ entries cover, and it never fails a run, so that is a warning, not enforcement.
 widening ownership never applies to the pull request carrying the edit — it has to
 merge first, on its own.
 
+**A drift pull request asks no code owner.** It changes no file, so no `CODEOWNERS`
+entry covers it. At a required approval count of `0`, anyone with write access can
+therefore apply it unreviewed. It applies only configuration already on the default
+branch. A count of 1 or more holds it as it holds any pull request, except in an
+environment with `review: false`.
+
+**Let the App write `shipmate/drift/**`.** A sweep creates and force-moves these
+branches and the `release` job deletes them. A branch ruleset that restricts
+creating, updating or deleting them, or blocks force pushes to them, must name the App in its `bypass_actors`, as
+`{ "actor_id": <APP_ID>, "actor_type": "Integration", "bypass_mode": "always" }`.
+The entry bypasses every rule of that ruleset, so do not add it to the one that
+protects the default branch.
+
 ## 6. Environment reviewers — the gate on each apply
 
 **Check "Plan prerequisites" first.** On a private repository this rule requires
@@ -908,9 +921,15 @@ open: that is the scope GitHub documents for `contents: write`, not something
 probed here. Two limits were probed on 2026-10-24: such a token cannot add a file under
 `.github/workflows` (403) and cannot move the default branch under its ruleset
 (422). The engine requests `contents: write`
-only in jobs bound to `shipmate-engine`: those that write a cell lock, the
-`release` job deleting a closed drift pull request's branch, and `shipmate doctor`'s probe of the whole permission set, whose token nothing reads
+only in jobs bound to `shipmate-engine`: those that write a cell lock, the drift
+`report` job, the `release` job deleting a closed drift pull request's branch, and `shipmate doctor`'s probe of the whole permission set, whose token nothing reads
 (`docs/github-app.md` §Reference).
+
+**The drift `report` job mints two App tokens.** One, on every sweep that planned a
+cell, holds `contents: write` and `pull-requests: write` to create and move
+`shipmate/drift/` branches and open and update their pull requests, plus read
+access to checks, statuses and Actions. The other holds `actions: write` alone and
+is minted only to dispatch `shipmate plan`. The job checks out nothing.
 
 **The multi-repo cost, stated plainly.** GitHub has no org-level environment
 secrets — environments are per repository — so an organization whose IaC is
@@ -1249,8 +1268,8 @@ decide on — the head SHA, the head repository, the draft flag — is then deri
 from that number by `actions/pr-facts`, which asks the API for the pull request.
 That derivation is deliberate: the fork refusal keys on the head repository, so
 a caller holding `actions: write` — comment-ops, the post-merge run's re-plan of
-open pull requests, the plan `summary`'s re-plan of a moved head, and the
-`auto` dispatch of `summary` and `defer-auto` mint an App token to dispatch,
+open pull requests, the plan `summary`'s re-plan of a moved head, the drift
+`report` job's re-plan, and the `auto` dispatch of `summary` and `defer-auto` mint an App token to dispatch,
 and any workflow file may grant itself that scope — must not be able to *state*
 one. A number
 cannot lie about its own head repository, and a number naming a fork's pull

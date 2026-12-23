@@ -40,7 +40,6 @@ from _shipmate import (
     create_retried,
     env_pr_number,
     gh_json,
-    is_rate_limited,
     note_retry,
     one_line,
     rate_limit_wait,
@@ -140,20 +139,6 @@ def _kept(pull, repo, head, slug):
     return None
 
 
-def _delete(repo, ref, head):
-    """Delete `ref` at `head` once. The failure while `ref` still sits there, else None: GitHub
-    deleted it, or a push moved it and it stays. A rate-limited call changed nothing, and a read
-    right after it would be refused too."""
-    try:
-        cl._batch(
-            repo, [{"name": ref, "beforeOid": head, "afterOid": cl.ZERO, "force": False}], _run
-        )
-    except SystemExit as exc:
-        if is_rate_limited(exc) or cl._ref_sha(repo, ref, _run) == head:
-            return exc
-    return None
-
-
 def delete_branch(repo, number, head):
     slug = gs._require_slug()
     for delay in (*DELETE_DELAYS, None):
@@ -161,8 +146,10 @@ def delete_branch(repo, number, head):
         if reason := _kept(pull, repo, head, slug):
             print(f"::notice::the branch of pull request #{number} is kept: {reason}")
             return
-        failure = _delete(repo, f"refs/heads/{pull['head']['ref']}", head)
-        if failure is None:
+        ref = f"refs/heads/{pull['head']['ref']}"
+        failure, now = cl.update_ref(repo, ref, head, cl.ZERO, _run)
+        # Deleted, or moved by a push and kept.
+        if now != head:
             return
         if delay is None:
             raise failure

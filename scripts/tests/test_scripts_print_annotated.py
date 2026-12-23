@@ -36,7 +36,7 @@ SCRIPTS_EXPECTED = [
     "doctor",
     "drift-cell-summary",
     "drift-close",
-    "drift-issues",
+    "drift-pulls",
     "drift-record",
     "env-config",
     "env-inject",

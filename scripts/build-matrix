@@ -337,10 +337,9 @@ def drift_record(head_ref, base_ref, default_branch, tip):
             "request re-applies. Close it; the next drift sweep opens a new one while the drift "
             "remains."
         )
-    for text in _run(["git", "log", "--format=%B%x00", f"{since}..HEAD"]).split("\0"):
-        record = dr.read(text)
-        if record and record["environment"] == env:
-            return record
+    log = _run(["git", "log", "--format=%B%x00", f"{since}..HEAD"])
+    if record := dr.newest(log.split("\0"), env):
+        return record
     raise SystemExit(
         "::error::this drift pull request's commits hold no readable drift record for "
         f"{env}, so shipmate cannot tell which cells to plan. Close it; the next drift sweep "
@@ -1323,8 +1322,8 @@ def tree_list(tree, held, sweep):
     """The `cells` output: the names of `tree`'s cells outside `held`. Its readers take it from
     one environment variable, which fails at exec past its limit, so a list over
     `waves.CELLS_ENV_LIMIT` UTF-8 bytes is written as `null`, with a warning, on a sweep
-    (drift-issues then skips only the removed-cell close), and refuses on a plan (the plan summary
-    reads it)."""
+    (`drift-pulls` then drops no removed cell from a drift pull request), and refuses on a plan
+    (the plan summary reads it)."""
     kept = [t for t in tree if (t["stack"], t["environment"]) not in held]
     names = json.dumps(kept)
     size = wv.oversized(names, wv.CELLS_ENV_LIMIT)
@@ -1338,8 +1337,8 @@ def tree_list(tree, held, sweep):
         )
     print(
         f"::warning::the scanned tree's cell list is {size} bytes (> {wv.CELLS_ENV_LIMIT}), "
-        "past what one environment variable carries, so drift-issues closes no Issue of a cell "
-        "that is no longer managed"
+        "past what one environment variable carries, so this sweep takes no cell that is no "
+        "longer managed off a drift pull request"
     )
     return "null"
 

@@ -10,7 +10,7 @@ from _loader import load_script
 ad = load_script("apply-detect")
 bm = load_script("build-matrix")
 dd = load_script("post-merge-detect")
-di = load_script("drift-issues")
+dp = load_script("drift-pulls")
 doctor = load_script("doctor")
 ec = load_script("env-config")
 mc = load_script("mirror-checks")
@@ -55,12 +55,12 @@ def test_every_run_holder_holds_the_shipmate_definition():
     holders = {
         "apply-detect._run": ad._run,
         "build-matrix._run": bm._run,
-        "drift-issues._run": di._run,
+        "drift-pulls._run": dp._run,
     }
     assert {name: obj is _shipmate._run for name, obj in holders.items()} == {
         "apply-detect._run": True,
         "build-matrix._run": True,
-        "drift-issues._run": True,
+        "drift-pulls._run": True,
     }
 
 

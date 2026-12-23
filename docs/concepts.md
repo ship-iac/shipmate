@@ -34,10 +34,10 @@ and when.
 
 A comment starts the comment-handling workflow, and the apply it authorizes is
 dispatched with a short-lived token minted by a private GitHub App. The same App
-authors every check, status, comment and issue that crosses a workflow-run
+authors every check, status, comment and pull request that crosses a workflow-run
 boundary: the apply checks (a check run can be completed only by the App that
 created it), `shipmate / gate`, the plan and `doctor` comments, the
-apply result comments and the drift issues.
+apply result comments and the drift pull requests.
 
 A comment-triggered apply runs only for a commenter with write or admin
 permission, on a pull request from a branch of this repository that is not a
@@ -193,7 +193,8 @@ The lock is a git ref per cell, with no server behind it
 
 Each drift sweep is a workflow file of its own: on its schedule or a
 `workflow_dispatch` it plans every stack × environment, or the cells its
-`tags` query selects, and opens one GitHub Issue per drifted cell; setup is in [drift.md](drift.md).
+`tags` query selects, and opens one pull request per drifted
+environment that re-applies the default branch; setup is in [drift.md](drift.md).
 
 **Remote state and cloud credentials.** Nothing configures state. A local
 backend's state is cached at the path `tofu init` records; a remote backend (for

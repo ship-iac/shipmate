@@ -1,0 +1,92 @@
+name: shipmate drift-pulls
+description: >-
+  Open and update one pull request per drifted environment through scripts/drift-pulls, from this
+  run's drift-summary cell artifacts, which the calling job downloads into drift/, then dispatch
+  shipmate plan for each one whose plan is missing, failed or out of date. Never closes a pull
+  request. One environment's failure does not stop the others, and fails the action at the end.
+  Mints two App tokens - one with contents:write, pull-requests:write, checks:read, statuses:read
+  and actions:read, and, only when a plan is due, one with actions:write.
+inputs:
+  app-id:
+    description: shipmate App id (a repo/org variable, not a secret).
+    required: true
+  private-key:
+    description: shipmate App private key (from the shipmate-engine environment secret).
+    required: true
+  cells:
+    description: >-
+      Every cell of the scanned tree as JSON [{environment,stack},...], from build-matrix's
+      `cells` output, not only the cells this sweep's tag query selects. A cell missing from it is
+      no longer managed and leaves its open drift pull request, when this run's commit is the
+      default branch's live head. `null`, written for a list past what one environment variable
+      carries, takes none off. Empty or unparseable is refused.
+    required: true
+  default-branch:
+    description: The repository's default branch, which every drift pull request re-applies.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Verify the App key arrived
+      uses: $/actions/verify-app-key
+      with:
+        app-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+    - name: Mint App installation token
+      id: token
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        permission-contents: write
+        permission-pull-requests: write
+        permission-checks: read
+        permission-statuses: read
+        permission-actions: read
+
+    - name: Open and update the drift pull requests
+      id: report
+      shell: bash
+      env:
+        GH_TOKEN: ${{ steps.token.outputs.token }}
+        SHIPMATE_APP_SLUG: ${{ steps.token.outputs.app-slug }}
+        SHIPMATE_APP_ID: ${{ inputs.app-id }}
+        SHIPMATE_TREE_CELLS: ${{ inputs.cells }}
+        SHIPMATE_DEFAULT_BRANCH: ${{ inputs.default-branch }}
+      run: exec python3 "$GITHUB_ACTION_PATH/../../scripts/drift-pulls"
+
+    # `!cancelled()`: the report step also fails for one environment after it chose the pull
+    # requests of the others.
+    - name: Mint the plan dispatch token
+      if: ${{ !cancelled() && steps.report.outputs.replan != '' }}
+      id: plantoken
+      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      with:
+        client-id: ${{ inputs.app-id }}
+        private-key: ${{ inputs.private-key }}
+        permission-actions: write
+
+    - name: Dispatch a plan of each pull request that needs one
+      if: ${{ !cancelled() && steps.report.outputs.replan != '' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ steps.plantoken.outputs.token }}
+        SHIPMATE_REPLAN: ${{ steps.report.outputs.replan }}
+        # dispatch-body's inputs, beside PR_NUMBER per pull request.
+        VERB: plan
+        DISPATCH_REF: ${{ inputs.default-branch }}
+        SHIPMATE_APP_SLUG: ${{ steps.plantoken.outputs.app-slug }}
+      run: |
+        set -euo pipefail
+        failed=0
+        read -r -a numbers <<< "$SHIPMATE_REPLAN"
+        for pr in "${numbers[@]}"; do
+          # Exit codes are documented in scripts/dispatch-body, which writes the cause to stderr.
+          if PR_NUMBER=$pr python3 "$GITHUB_ACTION_PATH/../../scripts/dispatch-body" >/dev/null; then
+            echo "::notice title=re-plan::dispatched shipmate plan for drift pull request #$pr"
+          else
+            echo "::error::could not confirm a plan dispatch for drift pull request #$pr; the next sweep checks it again, or comment shipmate plan on it"
+            failed=1
+          fi
+        done
+        exit "$failed"

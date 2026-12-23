@@ -67,7 +67,7 @@ jobs:
       - if: false
         uses: ship-iac/shipmate/actions/drift-close@main
       - if: false
-        uses: ship-iac/shipmate/actions/drift-issues@main
+        uses: ship-iac/shipmate/actions/drift-pulls@main
       - if: false
         uses: ship-iac/shipmate/actions/gate-refresh@main
       - if: false

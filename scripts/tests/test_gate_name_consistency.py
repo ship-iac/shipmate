@@ -59,7 +59,7 @@ CREDENTIALED_ACTIONS = (
     "actions/apply-complete",
     "actions/apply-summary",
     "actions/cell-complete",
-    "actions/drift-issues",
+    "actions/drift-pulls",
 )
 
 
@@ -241,7 +241,7 @@ def _credentialed_step_offenses(wf_name, job_name, job):
 
 def test_credentialed_action_steps_thread_app_credentials():
     """Every step calling an action in CREDENTIALED_ACTIONS -- gate-refresh, summary,
-    apply-complete, apply-summary, cell-complete, drift-issues -- passes both `app-id` and
+    apply-complete, apply-summary, cell-complete, drift-pulls -- passes both `app-id` and
     `private-key` in its `with:`, because each mints its own App installation token and 403s, or
     silently no-ops, without both.
 

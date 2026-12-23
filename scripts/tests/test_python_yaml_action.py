@@ -179,7 +179,7 @@ def test_comment_ops_installs_for_its_parsing_routes_before_any_parsing_step():
 
 
 def test_exactly_the_actions_that_parse_yaml_install_it():
-    """`pr-facts` and `drift-issues` never read the config. Mutation: add the step to
+    """`pr-facts` and `drift-pulls` never read the config. Mutation: add the step to
     `actions/pr-facts`."""
     callers = {
         path.parent.name

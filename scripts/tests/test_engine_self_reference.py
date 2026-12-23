@@ -205,7 +205,7 @@ LOCAL_ACTIONS = {
     "drift-cell",
     "drift-branch-delete",
     "drift-close",
-    "drift-issues",
+    "drift-pulls",
     "gate-refresh",
     "hcl-check",
     "lock-acquire",

@@ -318,6 +318,19 @@ def _batch(repo, updates, run):
         raise SystemExit(f"::error::updateRefs answered {one_line(out)!r}, not its success body")
 
 
+def update_ref(repo, ref, before, after, run, *, force=False):
+    """Move `ref` from `before` to `after` by one `_batch` call; `ZERO` is an absent ref. Returns
+    `(None, after)` when it applied, else its `SystemExit` and the sha `ref` is at now: `after`
+    when the failed call applied all the same. A rate-limited call changed nothing, and a read
+    right after it would be refused too, so it reads nothing and answers `before`. Raises when the
+    read fails."""
+    try:
+        _batch(repo, [{"name": ref, "beforeOid": before, "afterOid": after, "force": force}], run)
+    except SystemExit as exc:
+        return exc, before if is_rate_limited(exc) else _ref_sha(repo, ref, run) or ZERO
+    return None, after
+
+
 class Outcome(enum.Enum):
     """Why `_send` refused a chunk. A freed lock is one in `_delete`'s `gone` list."""
 

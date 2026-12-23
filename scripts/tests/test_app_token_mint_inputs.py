@@ -138,6 +138,7 @@ _CONTENTS_WRITERS = {
     ("actions/lock-acquire/action.yml", "token"),
     ("actions/lock-release/action.yml", "token"),
     ("actions/drift-branch-delete/action.yml", "token"),
+    ("actions/drift-pulls/action.yml", "token"),
     ("actions/comment-ops/action.yml", "evicttoken"),
     ("actions/comment-ops/action.yml", "fullmint"),
 }
@@ -211,7 +212,6 @@ _MINT_INPUTS = {
         contents="write",
         checks="write",
         statuses="write",
-        issues="write",
         environments="read",
     ),
     ("actions/comment-ops/action.yml", "evicttoken"): _composite(
@@ -225,7 +225,14 @@ _MINT_INPUTS = {
     ("actions/drift-close/action.yml", "token"): _composite(
         pull_requests="write", statuses="read", actions="read"
     ),
-    ("actions/drift-issues/action.yml", "token"): _composite(issues="write"),
+    ("actions/drift-pulls/action.yml", "token"): _composite(
+        contents="write",
+        pull_requests="write",
+        checks="read",
+        statuses="read",
+        actions="read",
+    ),
+    ("actions/drift-pulls/action.yml", "plantoken"): _composite(actions="write"),
     ("actions/gate-refresh/action.yml", "token"): _composite(checks="read", statuses="write"),
     ("actions/lock-acquire/action.yml", "token"): _composite(
         contents="write", checks="read", pull_requests="read"

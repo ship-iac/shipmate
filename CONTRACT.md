@@ -712,7 +712,7 @@ the head (§Plan comment).
   default-branch ref (see `docs/github-app.md` §Key-exposure boundary).
   It appears only inside the engine's reusable workflows — `plan.yml`'s
   `claim`, `retarget`, `progress`, `defer`, `defer-auto`, `summary`, `gate-hold` and `outcome` jobs, `comment-ops.yml`'s `ops` job, `drift.yml`'s
-  `issues` job, `release.yml`'s `release` job, and the apply path (`apply.yml`'s
+  `report` job, `release.yml`'s `release` job, and the apply path (`apply.yml`'s
   `queue` and `outcome` (`guard` holds none), `apply-run.yml`'s `review`, `waiters`, `lock` and `summary`, `stage.yml`'s `entry`
   and `complete`, `cell.yml`'s `save`), and
   `post-merge.yml`'s `summary` and `replan`. No consumer file names it: the consumer's `shipmate.yml`
@@ -904,8 +904,8 @@ each left out when they would apply a behind cell. Then come
 another pull request holds, unless one of those holders is stacked on this pull
 request, its walk ran out of pages or, on a drift pull request, it is open or its
 state could not be read (§Comment-ops), and `shipmate help`
-(§Plan comment). The `auto` lines show whatever `command_hints` is. It changes
-no plan or apply.
+(§Plan comment). The `auto` lines show whatever `command_hints` is. A drift pull
+request has its own apply line (§Drift pull requests). It changes no plan or apply.
 
 **`tools` chooses the Terramate and OpenTofu versions every job installs.** It
 maps `terramate`, `tofu` or both to a release version written `X.Y.Z` in ASCII
@@ -1636,11 +1636,8 @@ hand-written files clear of those names, or every plan's `detect` fails, naming
 the files. A dry run that fails for another reason passes: the step prints a
 notice that it cannot tell whether a file is outdated, and the output is in its log.
 
-The stack's open drift Issues close on the next sweep that plans at least one
-cell, planned the default branch's current head, and whose tree list, the
-scanned tree's cell list, is within 120,000 bytes, as Issues of a cell no longer
-managed. A sweep left with no cell skips its `issues` job
-([`docs/drift.md`](docs/drift.md)), so close them by hand then.
+An open drift pull request that lists the stack drops it on a later sweep
+([`docs/drift.md`](docs/drift.md) §"What a sweep does").
 
 A stack that exists once, such as one in a management account, is a
 single-stack environment, not an unmanaged stack: give it an environment of its
@@ -1735,11 +1732,10 @@ is ``🔴 failed: could not evict the cell locks in `<env>`. This run's log has
 the error; comment again.`` An empty head branch or
 default branch refuses the same way before any read.
 
-On a drift pull request, one whose head branch is
-`shipmate/drift/<env>/<run id>-<attempt>`, every holder whose pull request is open
-refuses the command, stacked or not: the drift pull request re-applies the default
-branch, so applying it would roll back what the holder applied. The branch name
-alone decides, so a commit pushed to the branch changes nothing here. A stacked
+On a drift pull request (§Drift pull requests), every holder whose pull request is
+open refuses the command, stacked or not: the drift pull request re-applies the
+default branch, so applying it would roll back what the holder applied. Here the
+branch name alone decides, so a commit pushed to the branch changes nothing. A stacked
 holder keeps its sentence pair. Each other open holder gets, after them, lowest
 first: `#<h> is open and holds <n> of this drift pull request's cell(s) in <env>;
 applying after evicting it would roll back what it applied. Wait until #<h> merges
@@ -1809,7 +1805,8 @@ warns.
 A dispatch from a comment carries the comment's id as `comment_id`, and a
 commented `plan` or `apply` run claims its comment. An autoplan, a
 comment-less plan (the plan `summary`'s replan, the post-merge run's re-plan of
-open pull requests) and an `auto` run carry no comment: the claim is skipped and
+open pull requests, the drift `report` job's re-plan of a drift pull request)
+and an `auto` run carry no comment: the claim is skipped and
 the run proceeds. `apply.yml` refuses a run without `auto` that carries no
 `comment_id`, on any event. The claim posts the App's 🚀 on the comment once,
 never retried, and one run of a comment does the work:
@@ -1904,8 +1901,9 @@ run looked for the same way at once:
   `unlock` no pull request and this ref. A comment-less plan's title carries no
   comment id and is shared by every comment-less plan of the pull request, so
   its run must also be created at or after five seconds before the first
-  attempt, and the plan `summary`'s replan and the post-merge run's re-plan
-  landing in one window stop each other's retries; either plans the head.
+  attempt, and two of the plan `summary`'s replan, the post-merge run's re-plan
+  and the drift `report` job's re-plan landing in one window stop each other's
+  retries; either plans the head.
   Without the App's slug no run can be told to be this dispatch's, so the
   dispatch is refused before it is sent.
 - An `auto` dispatch stops when any `workflow_dispatch` run was created at or
@@ -2015,7 +2013,8 @@ dispatch, an errored read or decision of the commenter's permission), and
 `⚪ <text>` for a notice, the unlock dispatch's started-run reply and a
 dispatch that may have started a run included.
 
-`shipmate plan` plans the pull request's changed stacks on demand, authoring
+`shipmate plan` plans the pull request's changed stacks, or a drift pull request's
+listed cells (§Drift pull requests), on demand, authoring
 what a push-triggered plan authors: the plan comment, the per-cell plan
 checks, the plan artifacts an apply consumes, and `shipmate / gate` (§Plan
 comment; a dispatched run's cell checks reach the pull request head as
@@ -2674,18 +2673,18 @@ that refuses (`docs/troubleshooting.md`).
 
 The GitHub App carries this permission set: `actions: write`,
 `pull_requests: write`, `contents: write`, `checks: write`,
-`statuses: write`, `issues: write`, `environments: read` — the last for
+`statuses: write`, `environments: read` — the last for
 `shipmate doctor`'s plan-environment secret listing (names only; no GitHub REST
 path returns a secret's value, and this permission cannot write one).
-`contents: write` is for the cell lock refs (§Cell locks) and for deleting a closed
-drift pull request's branch, `shipmate/drift/<env>/<run>-<attempt>`: only the mints
-that write a lock or delete that branch request it, and comment-ops' doctor probe, which requests the
+`contents: write` is for the cell lock refs (§Cell locks) and the branches of drift
+pull requests (§Drift pull requests): only the mints
+that write a lock or such a branch request it, and comment-ops' doctor probe, which requests the
 whole set to detect an installation missing a permission and reads nothing
 with that token. Every other mint names the permissions it needs, `contents:
 write` never among them.
 
-The App authors every check/status/comment/issue that crosses a workflow-run
-boundary:
+The App authors every check, status, comment and pull request that crosses a
+workflow-run boundary:
 
 - **Apply checks** (`shipmate / apply / <env> / <stack>`) — created pending by
   `actions/summary`, completed by `actions/cell-complete` in each cell's `save`
@@ -2823,11 +2822,13 @@ boundary:
   `<!-- shipmate:waits-<run id> -->` first line is read only to skip a waiting
   run already told, matched at the start of a comment by `<slug>[bot]`; nothing
   edits or minimizes it (§Comment-ops, "One apply run per pull request").
-- **Drift issues** — `actions/drift-cell` holds no App token and authors
-  nothing; it only plans each stack × env and uploads a drift-summary
-  artifact. A separate `issues` job, bound to `shipmate-engine`, downloads
-  those artifacts and calls `actions/drift-issues`, which, under an App token,
-  opens/updates/closes the drift Issues.
+- **Drift pull requests** (§Drift pull requests) — opened and updated, their
+  commits and new-drift comments included, by `actions/drift-pulls` in
+  `drift.yml`'s `report` job; closed, with the closing comment, by
+  `actions/drift-close` in the `summary` job of `plan.yml` and `apply-run.yml`;
+  their branches deleted by `actions/drift-branch-delete` in `release.yml`. All
+  are bound to `shipmate-engine`. A drift cell holds no App token: it plans and
+  uploads a drift-summary artifact.
 
 GitHub Actions creates each job's own check-run, plan and drift cells
 included, on the `github-actions` identity; no separate API call authors it, so
@@ -3144,7 +3145,8 @@ mints, so every `shipmate apply` refuses at its lock step (`docs/github-app.md`
 ## `apply_mode: auto`
 
 An environment whose entry holds `apply_mode: auto` applies after its autoplan,
-with no comment. The entry must also hold `review: false` (§Refusals): an
+with no comment, except on a drift pull request (§Drift pull requests). The entry
+must also hold `review: false` (§Refusals): an
 `auto` apply starts after an autoplan, so there is no approving review to wait for. A
 bare and a targeted `shipmate apply` reach an `auto` environment as they reach a
 `bare` one.
@@ -3318,11 +3320,9 @@ counted newer plan's, ends
   nor `targeted`, `detect` reads the pull request
   until GitHub reports `mergeable` as non-null, at most 12 reads 5 s apart.
   Every read refuses when the head is no longer `ref`: the new head's autoplan
-  decides its own apply. A drift pull request (head branch
-  `shipmate/drift/<env>/<run id>-<attempt>`, base the default branch, no changed
-  file) refuses: ``auto apply refused: a drift pull request applies only on a
-  comment; comment `shipmate apply <env>`.`` A read with no head branch, or on such
-  a branch with no default branch or changed file count, refuses: `auto apply
+  decides its own apply. A drift pull request (§Drift pull requests) refuses:
+  ``auto apply refused: a drift pull request applies only on a comment; comment `shipmate apply <env>`.`` A read with no head branch, or on a
+  branch named like one with no default branch or changed file count, refuses: `auto apply
   refused: shipmate could not tell whether pull request #<n> is a drift pull
   request.` The same-repository, draft and mergeable apply
   requirements then decide in their comment-time wording, except that the draft
@@ -3660,6 +3660,73 @@ autoplan actor check included, leaves it out.
 `pull-requests: read`: `detect` and the wave pre-apply check read the pull
 request, and a called workflow cannot exceed its caller's permissions.
 
+## Drift pull requests
+
+A drift sweep keeps one open pull request per drifted environment. It re-applies
+the default branch's configuration and changes no file.
+[`docs/drift.md`](docs/drift.md) covers applying one, what each sweep does with
+it, and the cost.
+
+A pull request is a drift pull request when all of these hold:
+
+- its head branch is in this repository and named
+  `shipmate/drift/<env>/<run id>-<attempt>`;
+- its base is the default branch;
+- it changes no file.
+
+A sweep updates one, a run closes one and the `release` job deletes its branch
+only when the shipmate App also opened it. The branch name alone decides three
+rules: `--evict` with an open holder (§Comment-ops), the plan comment's holder
+lines (§Plan comment), and `defer-auto` (§Post-plan topology).
+
+**Texts.** The title is `Drift in <env>: <n> stack(s)`. A sweep that adds a stack
+to an open one comments `New drift in <env>: <stacks>.`
+
+**Plan.** The commit message lists the drifted cells of `<env>`, and `detect` plans
+those instead of the changed stacks. The newest list among the pull request's
+commits counts, so "Update branch" keeps it. A listed cell the tree no longer
+manages is not planned, with the notice
+`not planned, no longer managed in <env>: <stacks>`. Every other plan
+check runs as on any pull request. Once a pushed commit changes a file, or the base
+is another branch, the list is ignored and the pull request plans its changed
+stacks. `detect` refuses:
+
+- `this drift pull request's commits hold no readable drift record for <env>, so
+  shipmate cannot tell which cells to plan. Close it; the next drift sweep opens a
+  new one while the drift remains.`
+- `shipmate cannot tell which commit of <default branch> this drift pull request
+  re-applies. Close it; the next drift sweep opens a new one while the drift
+  remains.` The branch has more than one merge base with the default branch, or one
+  outside the default branch's first-parent history.
+- `the event names no default branch, so shipmate cannot tell whether this drift
+  pull request re-applies it. Re-run the workflow.`
+
+**Apply.** It applies on a comment only, whatever the environment's `apply_mode`.
+Its plan publishes that no `auto` environment changed (§Post-plan topology,
+`summary`), and an `auto` run refuses it (§`apply_mode: auto`). With
+`command_hints: true` the plan comment names `shipmate apply <env>` under the
+conditions of any pull request (§Environment table). Reviews, cell locks and the gate
+work as on any pull request.
+
+**Close.** The plan or apply run that turns its gate `success` closes it and
+comments ``Closed: this pull request has nothing left to apply for `<env>`.`` The
+run closes it only when all of these hold, and otherwise leaves it open:
+
+- this is the run's first attempt;
+- the pull request is open at the head the run wrote the gate for;
+- the newest `shipmate / gate` on that head is `success`, written by this run;
+- no other apply run the App dispatched for it is live, and its runs could all be
+  listed.
+
+A later plan of it closes one left open. The next sweep that plans a cell dispatches
+that plan, unless an apply or a plan of it is queued or running, its runs cannot all
+be listed, or the sweep rebuilds it, which starts a plan too. A push the run sees right after closing reopens the pull
+request, with a warning in the run log and no comment.
+
+**Branch.** The `release` job deletes the branch of a closed drift pull request,
+whoever closed it, when no push moved the branch since and no open pull request is
+based on it. A branch kept for either reason stays until someone deletes it.
+
 ## Post-plan topology
 
 The consumer's workflow is one file, `.github/workflows/shipmate.yml`: four
@@ -3884,7 +3951,8 @@ writes nothing. The plan comment is left as it is.
   still ends `success`; a failed decision or dispatch warns or replies and ends
   it `success`.
 - **`detect`** — resolves the pull request's facts itself, refuses a fork's
-  head before it checks anything out, and finds the cells to plan. On a
+  head before it checks anything out, and finds the cells to plan: the changed
+  stacks', or those a drift pull request lists (§Drift pull requests). On a
   pull-request event it also refuses a checkout with no
   `.github/workflows/shipmate.yml`.
 - **`plan`**, one `shipmate / plan / <env> / <stack>` check per cell — plans
@@ -4164,7 +4232,8 @@ App key and why a pull request's own code cannot reach it.
   changed and is one atomic change by nature — and there the only lever is to
   reduce the number of environments in play. A drift sweep's limit counts the
   cells its `tags` query keeps, so the way past it is more drift workflow files
-  with narrower queries (§Tag grammar). A targeted `shipmate apply <env>`
+  with narrower queries (§Tag grammar). A drift pull request's limit counts the
+  cells it lists. A targeted `shipmate apply <env>`
   is not a way past it: the ceiling is enforced in the plan fan-out, so a run
   that trips it produces no reviewed plan artifact for any apply path to use.
 - A plan whose cell list, the planned cells' names, is more than 120,000 UTF-8

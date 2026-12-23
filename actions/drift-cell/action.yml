@@ -1,5 +1,5 @@
 name: shipmate drift-cell
-description: Plan one stack x env; hand a drift-summary cell artifact to a trusted trailing job. Authors no Issue itself and holds no App key; a plan environment must stay policy-free for planning to work, so a job naming one is reachable from a feature branch.
+description: Plan one stack x env; hand a drift-summary cell artifact to a trusted trailing job. Writes nothing to GitHub itself and holds no App key; a plan environment must stay policy-free for planning to work, so a job naming one is reachable from a feature branch.
 inputs:
   stack:
     description: Stack path, e.g. stacks/app.
@@ -104,8 +104,8 @@ runs:
 
     - name: Compose cell summary
       # always(): an earlier step or the plan itself may have failed, and the aggregator needs
-      # a result for every attempted-or-blocked cell. drift-issues must never silently auto-close
-      # an existing Issue for a stack x env whose plan attempt itself did not succeed.
+      # a result for every attempted-or-blocked cell. drift-pulls must not read a stack x env whose
+      # plan attempt did not succeed as clean.
       if: always()
       shell: bash
       env:
@@ -122,8 +122,8 @@ runs:
 
     - name: Upload drift summary
       # Fatal: not continue-on-error, unlike apply-cell's namesake, because this upload is the
-      # ONLY channel by which this cell's drift becomes visible. Lose it and drift-issues never
-      # sees the cell, leaving no Issue and a green sweep over real drift.
+      # ONLY channel by which this cell's drift becomes visible. Lose it and drift-pulls never
+      # sees the cell, leaving no pull request and a green sweep over real drift.
       if: always()
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:

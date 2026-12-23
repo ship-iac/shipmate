@@ -105,7 +105,7 @@ _SITES = {
     ACTIONS / "dispatch" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     ACTIONS / "drift-branch-delete" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     ACTIONS / "drift-close" / "action.yml": (("runs", "steps"), _ACTION_WITH),
-    ACTIONS / "drift-issues" / "action.yml": (("runs", "steps"), _ACTION_WITH),
+    ACTIONS / "drift-pulls" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     ACTIONS / "lock-acquire" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     ACTIONS / "lock-release" / "action.yml": (("runs", "steps"), _ACTION_WITH),
     ACTIONS / "outcome-reply" / "action.yml": (("runs", "steps"), _ACTION_WITH),
