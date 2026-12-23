@@ -43,8 +43,9 @@ RUN = "123456"
 REMEDY = "Comment `shipmate apply` on the pull request to apply it."
 LISTING = autoplans_read("o/r", HEAD)
 REPO = {"full_name": "o/r"}
+PULL_HEAD = {"sha": HEAD, "repo": REPO, "ref": "feat-a"}
 PULL_OK = {
-    "head": {"sha": HEAD, "repo": REPO, "ref": "feat-a"},
+    "head": PULL_HEAD,
     "base": {"sha": BASE, "ref": "main", "repo": REPO},
     "mergeable": True,
     "mergeable_state": "clean",
@@ -592,7 +593,7 @@ def test_a_read_whose_head_moved_refuses(tmp_path, monkeypatch):
 
 def test_a_fork_head_refuses(tmp_path, monkeypatch):
     """Mutation: drop `_head_repo_reason` from the final refusal -- the run applies."""
-    fork = {**PULL_OK, "head": {**PULL_OK["head"], "repo": {"full_name": "fork/r"}}}
+    fork = {**PULL_OK, "head": {**PULL_HEAD, "repo": {"full_name": "fork/r"}}}
     assert _refusal(tmp_path, monkeypatch, pulls=[fork]) == (
         "::error::this pull request's head is in `fork/r`; shipmate applies and unlocks only "
         "branches of this repository."
@@ -795,7 +796,7 @@ _DRIFT_BASE = DRIFT_PULL["base"]
     "pull",
     [
         pytest.param({**PULL_OK, "head": {"sha": HEAD, "repo": REPO}}, id="no-ref"),
-        pytest.param({**PULL_OK, "head": {**PULL_OK["head"], "ref": None}}, id="null-ref"),
+        pytest.param({**PULL_OK, "head": {**PULL_HEAD, "ref": None}}, id="null-ref"),
         pytest.param({**DRIFT_PULL, "base": {**_DRIFT_BASE, "repo": REPO}}, id="no-default"),
         pytest.param({**DRIFT_PULL, "base": {**_DRIFT_BASE, "repo": None}}, id="no-base-repo"),
         pytest.param(
