@@ -16,7 +16,7 @@ pythonpath = ["scripts"]
 [dependency-groups]
 dev = [
     "ruff>=0.16.0",
-    "ty>=0.0.64",  # Astral type checker — still beta; kept non-blocking in CI
+    "ty>=0.0.64",  # Astral type checker, non-blocking in CI
     "pytest>=8",
     "pyyaml>=6",         # a runner prerequisite; here for local runs and the guard tests
     "shellcheck-py>=0.10",  # pip-packaged shellcheck binary (cross-platform)
