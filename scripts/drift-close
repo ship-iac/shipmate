@@ -25,8 +25,8 @@ by any of this is closed by a later plan of it.
 `delete-branch` deletes only while the pull request is closed at that head, is a drift pull
 request, the App opened it, and no open pull request is based on the branch: GitHub closes those
 when their base is deleted. Otherwise it prints one `::notice::` and exits 0. The delete is
-conditional on that head, so a branch pushed to since stays, and is resent for up to
-`DELETE_BUDGET` seconds.
+conditional on that head, so a branch pushed to since stays. A failed one is sent again after each
+of `DELETE_DELAYS`, every condition read again first.
 """
 
 import os
@@ -40,8 +40,11 @@ from _shipmate import (
     create_retried,
     env_pr_number,
     gh_json,
+    note_retry,
     one_line,
+    rate_limit_wait,
     run_annotated,
+    sleep,
     validate_head_sha,
     warn,
     write_retried,
@@ -51,7 +54,7 @@ cl = _load("cell-lock")
 dr = _load("drift-record")
 gs = _load("gate-status")
 
-DELETE_BUDGET = 180
+DELETE_DELAYS = (2, 5, 10, 20, 30)
 
 
 def _pull(repo, number):
@@ -136,18 +139,34 @@ def _kept(pull, repo, head, slug):
     return None
 
 
+def _delete(repo, ref, head):
+    """Delete `ref` at `head` once. The failure while `ref` still sits there, else None: GitHub
+    deleted it, or a push moved it and it stays."""
+    try:
+        cl._batch(
+            repo, [{"name": ref, "beforeOid": head, "afterOid": cl.ZERO, "force": False}], _run
+        )
+    except SystemExit as exc:
+        if cl._ref_sha(repo, ref, _run) == head:
+            return exc
+    return None
+
+
 def delete_branch(repo, number, head):
     slug = gs._require_slug()
-    pull = _pull(repo, number)
-    if reason := _kept(pull, repo, head, slug):
-        print(f"::notice::the branch of pull request #{number} is kept: {reason}")
-        return
-    ref = f"refs/heads/{pull['head']['ref']}"
-    update = {"name": ref, "beforeOid": head, "afterOid": cl.ZERO, "force": False}
-    deadline = cl.clock() + DELETE_BUDGET
-    gone, deleted = cl._send(repo, [update], _run, cl._at_source, deadline)
-    if not gone + deleted:
-        print(f"::notice::the branch of pull request #{number} is kept: it moved")
+    for delay in (*DELETE_DELAYS, None):
+        pull = _pull(repo, number)
+        if reason := _kept(pull, repo, head, slug):
+            print(f"::notice::the branch of pull request #{number} is kept: {reason}")
+            return
+        failure = _delete(repo, f"refs/heads/{pull['head']['ref']}", head)
+        if failure is None:
+            return
+        if delay is None:
+            raise failure
+        note_retry(failure)
+        if not rate_limit_wait(failure):
+            sleep(delay)
 
 
 COMMANDS = {(): close, ("delete-branch",): delete_branch}

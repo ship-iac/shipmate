@@ -114,13 +114,19 @@ class _GitHub:
             rows = self.runs if listed[1] == "in_progress" else []
             total = len(rows) if self.total is None or not rows else self.total
             return json.dumps({"total_count": total, "workflow_runs": rows})
-        if args[2] == f"repos/{_REPO}/git/matching-refs/heads/{_REF.rpartition('/')[0]}/":
+        if args[2] == f"repos/{_REPO}/git/matching-refs/heads/{_REF}":
             return json.dumps(self.refs)
         if args == ["gh", "api", "graphql", "-H", "Content-Type: application/json", "--input", "-"]:
             self.sent.append(json.loads(stdin)["variables"])
-            return self.answer.pop(0) if len(self.answer) > 1 else self.answer[0]
+            return self._updated()
         self.writes.append(args)
         return "{}"
+
+    def _updated(self):
+        answer = self.answer.pop(0) if len(self.answer) > 1 else self.answer[0]
+        if isinstance(answer, SystemExit):
+            raise answer
+        return answer
 
 
 @pytest.fixture
@@ -236,14 +242,17 @@ def test_a_push_during_the_close_reopens_the_pull_request(github, monkeypatch, c
         ),
     ],
 )
-def test_an_unusable_environment_refuses_before_any_write(github, monkeypatch, changes, message):
+@pytest.mark.parametrize("argv", [(), ("delete-branch",)], ids=["close", "delete-branch"])
+def test_an_unusable_environment_refuses_before_any_write(
+    github, monkeypatch, changes, message, argv
+):
     """Mutations: drop the empty-slug refusal -- red (stops as another author's, exit 0); drop
     `validate_head_sha` -- red."""
     for name, value in changes.items():
         monkeypatch.setenv(name, value)
     with pytest.raises(SystemExit) as exc:
-        _main(monkeypatch)
-    assert (exc.value.code, github.writes) == (message, [])
+        _main(monkeypatch, *argv)
+    assert (exc.value.code, github.writes, github.sent) == (message, [], [])
 
 
 def test_a_failed_close_is_an_error_and_posts_no_comment(github, monkeypatch):
@@ -316,48 +325,63 @@ def _listed(sha, ref=_REF):
 
 
 _REFUSED = '{"data":{"updateRefs":null},"errors":[{"message":"Something went wrong"}]}'
+_LIMITED = SystemExit("command failed (1): gh api graphql\ngh: exceeded a secondary rate limit")
 
 
 @pytest.mark.parametrize(
-    ("refs", "said"),
+    "refs",
     [
-        ([], ""),
+        [],
         # The listing is a prefix match, so another branch can stand in it.
-        ([_listed(_HEAD, f"{_REF}0")], ""),
-        ([_listed(_MOVED)], "::notice::the branch of pull request #7 is kept: it moved\n"),
+        [_listed(_HEAD, f"{_REF}0")],
+        [_listed(_MOVED)],
     ],
     ids=["absent", "absent beside a longer name", "moved"],
 )
-def test_a_failed_delete_of_a_branch_that_is_gone_or_moved_succeeds(
-    github, monkeypatch, capsys, refs, said
-):
-    """GitHub may have deleted the branch at the merge. Mutation: drop the notice -- red."""
+def test_a_failed_delete_of_a_branch_that_is_gone_or_moved_succeeds(github, monkeypatch, refs):
+    """GitHub may have deleted the branch at the merge. Mutation: return the failure whatever the
+    ref holds -- red (sleeps unpatched)."""
     github.pulls, github.answer, github.refs = [_pull(state="closed")], [_REFUSED], refs
     _main(monkeypatch, "delete-branch")
-    assert (github.sent, capsys.readouterr().out) == ([_DELETE], said)
+    assert github.sent == [_DELETE]
 
 
-def test_a_failed_delete_of_a_branch_still_at_its_head_is_sent_again(github, monkeypatch, sleeps):
-    """Mutation: send through `_batch` -- red."""
-    github.pulls, github.answer = [_pull(state="closed")], [_REFUSED, _APPLIED]
+@pytest.mark.parametrize(
+    ("answer", "waits"),
+    [(_REFUSED, [2]), (_LIMITED, [60])],
+    ids=["an untyped error", "the secondary rate limit"],
+)
+def test_a_failed_delete_of_a_branch_still_at_its_head_is_sent_again(
+    github, monkeypatch, sleeps, answer, waits
+):
+    """Mutations: return after one failure; drop `rate_limit_wait` -- each red."""
+    github.pulls, github.answer = [_pull(state="closed")], [answer, _APPLIED]
     github.refs = [_listed(_HEAD)]
     _main(monkeypatch, "delete-branch")
-    assert (github.sent, sleeps) == ([_DELETE, _DELETE], [2])
+    assert (github.sent, sleeps) == ([_DELETE, _DELETE], waits)
 
 
-def test_a_delete_refused_until_the_budget_ends_is_an_error(github, monkeypatch):
-    """Mutation: catch the send's failure -- red."""
-    slept = []
-    monkeypatch.setattr(_shipmate, "_clock", lambda: sum(slept))
-    monkeypatch.setattr(_shipmate, "_sleep", slept.append)
+def test_a_pull_request_reopened_before_the_next_send_keeps_its_branch(
+    github, monkeypatch, sleeps, capsys
+):
+    """Mutation: read the pull request once, before the loop -- red."""
+    github.pulls, github.answer = [_pull(state="closed"), _pull()], [_REFUSED]
+    github.refs = [_listed(_HEAD)]
+    _main(monkeypatch, "delete-branch")
+    assert (github.sent, sleeps) == ([_DELETE], [2])
+    assert capsys.readouterr().out == (
+        "::notice::the branch of pull request #7 is kept: the pull request is not closed\n"
+    )
+
+
+def test_a_delete_refused_every_time_is_an_error(github, monkeypatch, sleeps):
+    """Mutation: drop the `raise` -- red."""
     github.pulls, github.answer = [_pull(state="closed")], [_REFUSED]
     github.refs = [_listed(_HEAD)]
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, "delete-branch")
-    assert exc.value.code.startswith(
-        f"::error::updateRefs failed after {len(github.sent)} send(s): "
-    )
-    assert len(github.sent) == len(slept) + 1 > 2
+    assert exc.value.code.startswith("::error::updateRefs answered ")
+    assert (github.sent, sleeps) == ([_DELETE] * 6, [2, 5, 10, 20, 30])
 
 
 def _action_steps(run_name, run, env, **permissions):
@@ -447,7 +471,7 @@ def test_the_close_is_the_last_step_of_each_summary_and_fails_no_job(workflow):
         ),
         "uses": local_action("drift-close"),
         "continue-on-error": True,
-        "timeout-minutes": 5,
+        "timeout-minutes": 3,
         "with": {
             "pr-number": f"${{{{ {number} }}}}",
             "head-sha": f"${{{{ {sha} }}}}",
