@@ -70,8 +70,8 @@ def test_the_report_job_is_this_whole_mapping():
     at `vars.` is exported by every plan cell and printed by the run log.
 
     Mutations: drop `timeout-minutes: 30`; `queue: single`; `cancel-in-progress: true`; drop the
-    group; add `continue-on-error: true` to the download, change its `path` or drop its timeout; add a
-    checkout; point `private-key` at `vars.`; drop `cells` or `default-branch`; drop
+    group; add `continue-on-error: true` to the download, change its `path` or drop its timeout;
+    add a checkout; point `private-key` at `vars.`; drop `cells` or `default-branch`; drop
     `actions: read`."""
     assert workflow_jobs(WF)["report"] == {
         "needs": ["detect", "drift"],
