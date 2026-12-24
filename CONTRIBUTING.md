@@ -26,7 +26,7 @@ use the Security tab instead, not an issue (see [SECURITY.md](SECURITY.md)).
   `env:` and reference them as shell variables. A test enforces that no `run:`
   block contains a `${{ }}` expression.
 - **Fix lint findings rather than suppressing them.** Use `# noqa` / disables
-  only with a written rationale (see the one `S603` in `scripts/build-matrix`).
+  only with a written rationale (see the `S603` in `scripts/plan-crypt`).
 - **Flavor-specific needs belong in shipmate.** They land as an action input or
   feature, never as patch code in a consuming repo.
 

@@ -1,31 +1,45 @@
-# shipmate documentation
+# Documentation
 
-Setup, operation and troubleshooting for a repository that consumes shipmate,
-plus the two pages a maintainer of the engine needs.
+Each page is one of three kinds. A *task* page is a procedure to follow. A *concept* page explains.
+A *reference* page is for looking things up.
 
-## Consumers
+## Set it up
 
-In reading order.
+| Page | Kind | Read it to |
+| --- | --- | --- |
+| [Getting started](getting-started.md) | Task | Take a Terramate repository to its first applied pull request. Start here |
+| [GitHub App](github-app.md) | Task | Register and install the App, place its key, rotate it |
+| [Branch protection](branch-protection.md) | Task | Require `shipmate / gate`, and look up what each gate state means |
+| [AWS](aws.md) | Task | Set up the S3 backend and the GitHub OIDC roles |
+| [Setup reference](setup-reference.md) | Reference | See what `scripts/onboard` writes, each environment, the workflow file's routes and optional recipes |
 
-| Page | What it is |
-| --- | --- |
-| [`getting-started.md`](getting-started.md) | One page from a Terramate repository to its first applied pull request. Start here. |
-| [`setup-reference.md`](setup-reference.md) | What `scripts/onboard` writes, each GitHub Environment, the table's keys, the workflow file's routes, optional channels and recipes. |
-| [`aws.md`](aws.md) | S3 backend, GitHub OIDC roles, the environment table's identities. |
-| [`github-app.md`](github-app.md) | Register and install the App; the `shipmate-engine` environment. |
-| [`branch-protection.md`](branch-protection.md) | Require `shipmate / gate`; the reproducible ruleset. |
-| [`drift.md`](drift.md) | Scheduled drift detection, applying a drift pull request, scoping a sweep, and what it costs. |
-| [`troubleshooting.md`](troubleshooting.md) | `shipmate doctor`, who may ask for its report, and the failures consumers hit. |
-| [`concepts.md`](concepts.md) | How it works: fan-out, checks-first, comment-ops, the environment/tag model, apply before merge. |
-| [`hardening.md`](hardening.md) | Who can make the engine act at all, and what none of it fixes. |
+## Understand it
 
-## Maintainers
+| Page | Kind | Read it to |
+| --- | --- | --- |
+| [Concepts](concepts.md) | Concept | Follow a pull request through plan, checks, apply and merge |
+| [Hardening](hardening.md) | Concept | Learn who can make the engine act, how to limit that, and what no setting fixes |
 
-| Page | What it is |
-| --- | --- |
-| [`development.md`](development.md) | Repo layout, toolchain, testing model, how guard tests must be written. |
-| [`releasing.md`](releasing.md) | Re-pinning a consumer with `scripts/repin`; cutting a release: the manifest-load check, publishing the tag, and smoking the live path before it. |
+## Operate it
 
-[`../CONTRACT.md`](../CONTRACT.md) is the spec behind all of it — check names,
-the environment model, tag grammar, pinning and the comment grammar. Read it
-when you need the exact semantics rather than an explanation of them.
+| Page | Kind | Read it to |
+| --- | --- | --- |
+| [Troubleshooting](troubleshooting.md) | Task | Find a failure by its error text, or read a `shipmate doctor` report |
+| [Drift](drift.md) | Task | Schedule a drift sweep, apply a drift pull request, see what a sweep costs |
+| [Re-pin a consumer](releasing.md#re-pin-a-consumer) | Task | Move a repository to a new release |
+| [Working with coding agents](agents.md) | Reference | Let an agent read plans and gate states, and limit what it can apply |
+
+## Look it up
+
+| Page | Kind | Read it to |
+| --- | --- | --- |
+| [`CONTRACT.md`](../CONTRACT.md) | Reference | Get exact semantics: check names, configuration keys, tag and comment grammar, permissions |
+| [Changelog](../CHANGELOG.md) | Reference | See what each release changed and how to move to it |
+
+## Work on shipmate
+
+| Page | Kind | Read it to |
+| --- | --- | --- |
+| [Contributing](../CONTRIBUTING.md) | Task | Report a problem, propose a change, send it |
+| [Development](development.md) | Reference | Find your way in the repository, run the checks, write a guard test |
+| [Releasing](releasing.md) | Task | Cut a release |
