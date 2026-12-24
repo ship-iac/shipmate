@@ -805,9 +805,10 @@ the version found when the Python is older.
 default branch, never from the branch under test.** It reads
 `.github/shipmate-config.yml` for that through the contents API with no ref,
 which GitHub answers from the default branch.
-A pull request cannot change which role or service account
-its own plan uses, which region it authenticates against, or which workspace
-it plans; changing any of those takes a merge to the default branch. The read
+A pull request cannot change the roles, service accounts, regions or workspaces
+the table holds; that takes a merge to the default branch. Its stack tags name
+the environment and the workload, so it does choose which of the table's entries
+its own plan uses. The read
 names `GITHUB_REPOSITORY`, which is the base repository under both pull-request
 events, and a fork pull request is still refused in `detect` before it plans.
 
