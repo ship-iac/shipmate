@@ -1,0 +1,29 @@
+name: shipmate cloud-credentials
+description: >-
+  Configure the cloud credentials of one cell from its matrix row's `cred`. Assumes the AWS role it
+  names through GitHub OIDC and exports the session, `AWS_REGION` and `AWS_DEFAULT_REGION` to the
+  job's later steps; assumes nothing for `{}`. The job needs `id-token: write` when `cred` names a
+  role.
+inputs:
+  cred:
+    description: >-
+      The row's `cred` as JSON: an object of exactly a non-empty `role` and `region`, or `{}`.
+      Anything else, an empty value included, refuses.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Read the cell's credential
+      id: cred
+      shell: bash
+      env:
+        CRED: ${{ inputs.cred }}
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/cloud-credentials"
+    # The table chooses role and region; detect resolves a reference in it from a repository or
+    # organization variable. A vars.* fallback would pick a role the table did not and stay green.
+    - name: Assume the AWS role
+      if: ${{ steps.cred.outputs.cloud == 'aws' }}
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
+      with:
+        role-to-assume: ${{ fromJSON(inputs.cred).role }}
+        aws-region: ${{ fromJSON(inputs.cred).region }}

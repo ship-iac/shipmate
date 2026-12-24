@@ -111,7 +111,7 @@ UNLOCK_STEP_ACTIONS = {
     "unlock": [
         "actions/checkout",
         local_action("setup"),
-        "aws-actions/configure-aws-credentials",
+        local_action("cloud-credentials"),
         local_action("unlock-cell"),
         "actions/upload-artifact",
     ],

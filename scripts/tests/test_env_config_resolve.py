@@ -62,10 +62,9 @@ _ROLES = {
 }
 
 
-def _cell(role_arn, cred_region, config_path, env_binding):
+def _cell(cred, config_path, env_binding):
     return {
-        "role_arn": role_arn,
-        "cred_region": cred_region,
+        "cred": cred,
         "tf_vars": {},
         "config_path": config_path,
         "env_binding": env_binding,
@@ -73,71 +72,90 @@ def _cell(role_arn, cred_region, config_path, env_binding):
 
 
 _RESOLVED = [
-    ("prod-us", "apply", "", _cell("", "", "apply", "prod-us-apply")),
-    ("bare", "apply", "net", _cell("", "", "apply", "bare-apply")),
+    ("prod-us", "apply", "", _cell({}, "apply", "prod-us-apply")),
+    ("bare", "apply", "net", _cell({}, "apply", "bare-apply")),
     (
         "named",
         "apply",
         "",
-        _cell("arn:aws:iam::111111111111:role/shipmate-apply", "eu-west-1", "apply", "named-apply"),
+        _cell(
+            {"role": "arn:aws:iam::111111111111:role/shipmate-apply", "region": "eu-west-1"},
+            "apply",
+            "named-apply",
+        ),
     ),
     (
         "named",
         "plan",
         "net",
-        _cell("arn:aws:iam::111111111111:role/shipmate-plan", "eu-west-1", "plan", "named-plan"),
+        _cell(
+            {"role": "arn:aws:iam::111111111111:role/shipmate-plan", "region": "eu-west-1"},
+            "plan",
+            "named-plan",
+        ),
     ),
     (
         "listed",
         "apply",
         "core",
         _cell(
-            "arn:aws:iam::111111111111:role/shipmate-apply", "eu-west-1", "apply", "listed-apply"
+            {"role": "arn:aws:iam::111111111111:role/shipmate-apply", "region": "eu-west-1"},
+            "apply",
+            "listed-apply",
         ),
     ),
-    ("listed", "apply", "app", _cell("", "", "apply", "listed-apply")),
+    ("listed", "apply", "app", _cell({}, "apply", "listed-apply")),
     (
         "templ",
         "apply",
         "core",
         _cell(
-            "arn:aws:iam::111111111111:role/shipmate-apply-core",
-            "eu-west-1",
+            {"role": "arn:aws:iam::111111111111:role/shipmate-apply-core", "region": "eu-west-1"},
             "apply",
             "templ-apply",
         ),
     ),
-    ("templ", "apply", "app", _cell("", "", "apply", "templ-apply")),
-    ("templ", "apply", "", _cell("", "", "apply", "templ-apply")),
+    ("templ", "apply", "app", _cell({}, "apply", "templ-apply")),
+    ("templ", "apply", "", _cell({}, "apply", "templ-apply")),
     (
         "mapped",
         "apply",
         "net",
         _cell(
-            "arn:aws:iam::222222222222:role/shipmate-apply", "eu-west-1", "apply", "mapped-apply"
+            {"role": "arn:aws:iam::222222222222:role/shipmate-apply", "region": "eu-west-1"},
+            "apply",
+            "mapped-apply",
         ),
     ),
     (
         "full",
         "apply",
         "app",
-        _cell("arn:aws:iam::333333333333:role/full", "eu-west-1", "apply", "full-apply"),
+        _cell(
+            {"role": "arn:aws:iam::333333333333:role/full", "region": "eu-west-1"},
+            "apply",
+            "full-apply",
+        ),
     ),
     (
         "pathed",
         "plan",
         "",
         _cell(
-            "arn:aws:iam::111111111111:role/ci/shipmate-plan", "eu-west-1", "plan", "pathed-plan"
+            {"role": "arn:aws:iam::111111111111:role/ci/shipmate-plan", "region": "eu-west-1"},
+            "plan",
+            "pathed-plan",
         ),
     ),
     (
         "sbx",
         "plan",
         "",
-        _cell("arn:aws:iam::444444444444:role/shared", "eu-west-1", "apply", "sbx"),
+        _cell(
+            {"role": "arn:aws:iam::444444444444:role/shared", "region": "eu-west-1"}, "apply", "sbx"
+        ),
     ),
-    ("full", "plan", "", _cell("", "", "plan", "full-plan")),
+    ("full", "plan", "", _cell({}, "plan", "full-plan")),
 ]
 
 _IDS = [
@@ -214,15 +232,13 @@ def test_two_workloads_differing_only_in_separator_resolve_separately():
     """Mutation: normalize the key -- `workload.replace('-', '_')` -- and both cells take the
     underscore role."""
     assert env_config.resolve(_COLLIDING, "dev-eu", "apply", "net-edge") == {
-        "role_arn": "arn:aws:iam::9817:role/hyphen",
-        "cred_region": "eu-west-1",
+        "cred": {"role": "arn:aws:iam::9817:role/hyphen", "region": "eu-west-1"},
         "tf_vars": {},
         "config_path": "apply",
         "env_binding": "dev-eu-apply",
     }
     assert env_config.resolve(_COLLIDING, "dev-eu", "apply", "net_edge") == {
-        "role_arn": "arn:aws:iam::9817:role/underscore",
-        "cred_region": "eu-west-1",
+        "cred": {"role": "arn:aws:iam::9817:role/underscore", "region": "eu-west-1"},
         "tf_vars": {},
         "config_path": "apply",
         "env_binding": "dev-eu-apply",
@@ -242,8 +258,7 @@ def test_tf_vars_derives_nothing():
     """Mutation: restore the `tf_vars` branch deriving `TF_VAR_env` and `TF_VAR_region` --
     the row carries both."""
     assert _layout("tf_vars") == {
-        "role_arn": "",
-        "cred_region": "",
+        "cred": {},
         "tf_vars": {},
         "config_path": "plan",
         "env_binding": "dev-eu-plan",
@@ -263,8 +278,7 @@ def test_an_environment_absent_from_a_tf_vars_table_resolves_nothing():
     """
     table = {"layout": "tf_vars", "environments": {}}
     assert env_config.resolve(table, "prod-us", "apply", "app") == {
-        "role_arn": "",
-        "cred_region": "",
+        "cred": {},
         "tf_vars": {},
         "config_path": "apply",
         "env_binding": "prod-us-apply",
@@ -274,8 +288,7 @@ def test_an_environment_absent_from_a_tf_vars_table_resolves_nothing():
 def test_workspace_derives_the_workspace_name():
     """Mutation: emit `TF_VAR_env` here too -- the workspace flavor injects neither."""
     assert _layout("workspace") == {
-        "role_arn": "",
-        "cred_region": "",
+        "cred": {},
         "tf_vars": {"TF_WORKSPACE": "dev-eu"},
         "config_path": "plan",
         "env_binding": "dev-eu-plan",
@@ -286,8 +299,7 @@ def test_folder_derives_nothing():
     """Mutation: fall through to the workspace derivation -- folders inject nothing at plan
     and apply alike."""
     assert _layout("folder") == {
-        "role_arn": "",
-        "cred_region": "",
+        "cred": {},
         "tf_vars": {},
         "config_path": "plan",
         "env_binding": "dev-eu-plan",
@@ -336,11 +348,10 @@ def test_a_shared_environment_resolves_apply_on_the_plan_path():
     """One environment on both paths means one role.
 
     Mutation: resolve `aws.plan` for a shared environment -- the plan cell then resolves an
-    empty role and silently skips the credentials step.
+    empty `cred` and silently assumes no role.
     """
     assert env_config.resolve(_SHARED, "dev-eu", "plan", "") == {
-        "role_arn": "arn:aws:iam::9817:role/apply",
-        "cred_region": "eu-west-1",
+        "cred": {"role": "arn:aws:iam::9817:role/apply", "region": "eu-west-1"},
         "tf_vars": {},
         "config_path": "apply",
         "env_binding": "dev-eu",
@@ -362,8 +373,7 @@ def test_an_unshared_environment_keeps_the_requested_path(monkeypatch):
         "environments": {"dev-eu": {"identity": "dev"}},
     }
     assert env_config.resolve(unshared, "dev-eu", "plan", "") == {
-        "role_arn": "",
-        "cred_region": "",
+        "cred": {},
         "tf_vars": {},
         "config_path": "plan",
         "env_binding": "dev-eu-plan",
@@ -460,7 +470,7 @@ def test_the_flag_accessors_read_only_a_boolean_as_set():
 
 
 def test_an_environment_absent_from_the_table_resolves_no_credential(monkeypatch):
-    """Once `layout` is set there is no fallback: the caller skips the credentials step.
+    """Once `layout` is set there is no fallback: the cell assumes no role.
 
     `workspace`, not `tf_vars` -- a matrix environment absent from a `tf_vars` table is refused
     by validation instead.
@@ -472,8 +482,7 @@ def test_an_environment_absent_from_the_table_resolves_no_credential(monkeypatch
     monkeypatch.setenv("AWS_REGION", "us-east-1")
     table = {"layout": "workspace", "environments": {"dev-eu": {}}}
     assert env_config.resolve(table, "prod-us", "plan", "") == {
-        "role_arn": "",
-        "cred_region": "",
+        "cred": {},
         "tf_vars": {"TF_WORKSPACE": "prod-us"},
         "config_path": "plan",
         "env_binding": "prod-us-plan",
@@ -631,5 +640,5 @@ def test_validation_and_resolution_read_the_same_role(cell, roles):
     consulted = "apply" if entry.get("split") is False else path
     aws = table["identities"][name]["aws"]
     listed = env_config._listed_roles(env, name, aws, (consulted,), workload)
-    resolved = env_config.resolve(table, env, path, workload or "")["role_arn"]
+    resolved = env_config.resolve(table, env, path, workload or "")["cred"]["role"]
     assert (listed, resolved) == ({consulted: roles[0]}, roles[1])

@@ -153,13 +153,13 @@ neither to state, so engine `drift.yml` passes `sweep: "true"`. It is
 set in engine-owned YAML, in the one workflow with no pull-request context at
 all; no consumer file can set it, and no plan run carries it.
 
-The engine runs `aws-actions/configure-aws-credentials` inside the `drift` job,
-in the same position as on the plan path, gated on a role resolving non-empty.
+The `drift` job runs the same credentials step as the plan path, in the same
+position, and it assumes the role the cell resolves.
 That role is the `aws.plan` of the identity the environment names in the table,
 or its `aws.apply` for an environment holding `split: false`, per workload where
 that field varies by workload. An environment with no entry, or naming no
-identity, or whose identity sets no such role, resolves no role and the step is
-skipped. A drift cell runs only
+identity, or whose identity sets no such role, resolves no role and the step
+assumes nothing. A drift cell runs only
 default-branch code, so what an over-scoped role costs here is write access
 where a read-only one belongs; the role's trust-policy claim condition is what
 refuses it. See

@@ -228,10 +228,10 @@ Beyond the schema:
 ## Where the credentials step goes
 
 **The consumer writes no credentials step on any path.** Every engine job that
-runs a cell carries `aws-actions/configure-aws-credentials` itself — after
-`actions/setup`, before the cell action, gated on a role resolving non-empty. It
-reads the role and the region the detect resolved onto the row. That is each
-apply cell's `apply` job and `unlock.yml`'s unlock job on the apply
+runs a cell carries a `Configure cloud credentials` step — after
+`actions/setup`, before the cell action. It reads the role and the region the
+detect resolved onto the row, and runs `aws-actions/configure-aws-credentials`
+with them. That is each apply cell's `apply` job and `unlock.yml`'s unlock job on the apply
 side, reading `<env>-apply` (or the bare `<env>` under `split: false`), and
 `plan.yml`'s `plan` job and `drift.yml`'s `drift` job on the plan side, reading
 `<env>-plan` (or that same bare `<env>`). A consumer job's only obligation is
@@ -246,11 +246,11 @@ The plan-side role is the identity's `aws.plan`. A shared environment resolves
 an `aws.plan` map or a `{workload}` in it gives each listed workload its own
 plan role.
 
-**A step is skipped** wherever the cell resolves no role on its path — an
+**The step assumes nothing** wherever the cell resolves no role on its path — an
 environment with no entry, an entry naming no identity, an identity setting
 only `aws.apply` on the plan path, or an untagged cell whose identity varies by
 workload. An environment naming no identity is credential-free on its own. A
-cell tagged outside its environment's `workloads` is not skipped: detect refuses
+cell tagged outside its environment's `workloads` does not reach it: detect refuses
 it.
 
 ## A green plan does not size either policy

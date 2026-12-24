@@ -1197,13 +1197,13 @@ variable rows depend on the run as well as the file, so they are not structural.
 | An identity setting neither `aws.plan` nor `aws.apply` | it grants no credential; apply-only is legal, all-empty is not |
 | An `aws.account`, `aws.plan` or `aws.apply` field that is neither a string nor a map keyed by workload, or a map value that is not a string | a field resolves to one string per cell, so no other shape has a meaning |
 | A workload name, as a map key or a `workloads` element, outside the env-name charset, or `vars` | a workload name is a Terramate tag, and `{vars: …}` is a variable reference |
-| An empty string or an empty map in `aws.account`, `aws.plan` or `aws.apply` | that resolves to a skipped credentials step, not to a credential |
+| An empty string or an empty map in `aws.account`, `aws.plan` or `aws.apply` | that resolves to a cell with no role, not to a credential |
 | `aws.account` that is not 12 digits | an AWS account id is exactly 12 digits, a leading `0` included |
 | A brace in a role outside `{workload}` | `{workload}` is the only placeholder |
 | `max_parallel` that is not a whole number from 1 to 256, or holds a variable reference | GitHub runs a matrix with `max-parallel: 0` unbounded and fails the run on an empty or non-numeric value; the cap is written into the file, like the flags |
 | `command_hints` that is not `true` or `false`, or holds a variable reference | anything else reads as set to a person and would resolve as unset; the setting is written into the file, like the flags |
 | `tools` that is not a mapping, names a key other than `terramate` or `tofu`, holds a value not written `X.Y.Z` or a version below that tool's floor in `VERSIONS`, or holds a variable reference | a version becomes a download URL, so only a release version is accepted; a version below the floor lacks a feature the engine relies on; the versions are written into the file, like the flags. `setup` refuses the same `tools` in every detect job before it installs anything, and plan `detect` refuses a pull request head's `tools` that breaks any of these before merge |
-| A top-level key other than `layout`, `identities`, `environments`, `max_parallel`, `command_hints`, `tools` | catches a misspelled `environments`, which would otherwise yield zero environments and skip every cell's credentials step |
+| A top-level key other than `layout`, `identities`, `environments`, `max_parallel`, `command_hints`, `tools` | catches a misspelled `environments`, which would otherwise yield zero environments and leave every cell without its role |
 | Malformed `needs` | one entry point validates every field, so an ordering error refuses at detect rather than when an apply finally reads it |
 | A cycle across `needs`, a self-edge included | an ordering with no first environment sorts into no levels at all, and the refusal is decidable from the file alone, so it lands with the other structural checks rather than at the apply that topologically sorts it |
 | A reference to a variable that is unset or empty, whose name holds a lowercase letter, or a name that is not a GitHub variable name | §Variable references; the refusal names the key path and the variable, never a value |
@@ -1216,11 +1216,11 @@ or organization variable (§Variable references). The role comes from the
 identity the environment names. An environment absent from the table or naming
 no identity, a path the identity sets no role for, a tag outside the entry's
 `workloads`, and an untagged cell whose identity varies by workload each resolve
-an empty role, and the cell's credentials step is skipped explicitly. A
+no credential, and the cell's credentials step assumes no role. A
 `split: false` environment resolves `aws.apply` on both paths. Each row carries
-what its detect resolved: `role_arn`, `cred_region` (the named identity's
-`aws.region` when `role_arn` is non-empty, else empty), `tf_vars`, `config_path` — the path actually
-consulted, which is diagnostic and read by nothing — and `env_binding`, the
+what its detect resolved: `cred` (`{"role", "region"}`, the role's ARN and the named
+identity's `aws.region`, or `{}` when no role resolves), `tf_vars`, `config_path` — the path
+actually consulted, which is diagnostic and read by nothing — and `env_binding`, the
 GitHub Environment the cell's job binds: the bare `<env>` when shared,
 `<env>-plan` or `<env>-apply` for the calling path otherwise.
 
@@ -1263,7 +1263,7 @@ refusal: a branch whose stacks produce a matrix row for an environment the
 default branch's table does not name is refused at detect under the `tf_vars`
 layout, while
 under `folder` or `workspace` nothing refuses it — the cell's credentials step
-resolves no role, skips, and the cell fails at `tofu init`. The sequence applies to
+assumes no role, and the cell fails at `tofu init`. The sequence applies to
 any environment that needs an entry: every environment under the `tf_vars`
 layout, and under
 `workspace` or `folder` any environment naming an identity. An
@@ -1411,13 +1411,13 @@ enforcing control (`docs/hardening.md` §7–9): the table decides which role a
 cell names, not who may assume it.
 
 With no role resolving — no identity named, or no entry for the environment —
-the credentials step is skipped and the job holds no cloud credential at all,
+the credentials step assumes nothing and the job holds no cloud credential at all,
 which is how the sample repos run credential-free. Every cell-running job on
 every path is wired the same way: each apply cell's `apply` job,
 `unlock.yml`'s unlock job, `plan.yml`'s `plan` job and `drift.yml`'s `drift`
-job each request `id-token: write` and run
-`aws-actions/configure-aws-credentials`, gated on a role resolving non-empty,
-before the cell step. The step reads the row, which the detect resolved from the
+job each request `id-token: write` and run one `Configure cloud credentials`
+step before the cell step. It runs `aws-actions/configure-aws-credentials` when a role
+resolves. It reads the row's `cred`, which the detect resolved from the
 identity's `aws.apply` on the first two and its `aws.plan` on the other two,
 except that a shared environment (`split: false`) resolves `aws.apply` on
 every path. The `lock`, `entry` and `complete` jobs and each apply

@@ -38,6 +38,7 @@ from _shipmate import (
     command_data,
     command_property,
     create_retried,
+    cred_cloud,
     custom_branch_policy,
     event_action,
     event_payload,
@@ -2315,3 +2316,31 @@ def test_the_artifact_and_state_names_build_from_the_stack_slug():
         "state/stacks-app/dev-eu/",
         "state.dev-eu.stacks-app.1",
     )
+
+
+_ROLE = "arn:aws:iam::1:role/x"
+
+
+@pytest.mark.parametrize(
+    ("cred", "cloud"),
+    [
+        ({"role": _ROLE, "region": "eu-west-1"}, "aws"),
+        ({}, "none"),
+        (None, None),
+        ([], None),
+        ("", None),
+        ({"role": _ROLE}, None),
+        ({"region": "eu-west-1"}, None),
+        ({"role": _ROLE, "region": "eu-west-1", "account": "1"}, None),
+        ({"role": _ROLE, "region": ""}, None),
+        ({"role": "", "region": "eu-west-1"}, None),
+        ({"role": _ROLE, "region": 1}, None),
+        ({"role": _ROLE, "region": None}, None),
+    ],
+    ids=str,
+)
+def test_cred_cloud_admits_exactly_two_shapes(cred, cloud):
+    """Mutations: read a falsy `cred` as `{}` (`None`, `[]`, `""` red); accept an empty string
+    (both empty cases red); test for the two keys as a subset (the extra key red); drop the
+    `isinstance(value, str)` check (`1` red)."""
+    assert cred_cloud(cred) == cloud

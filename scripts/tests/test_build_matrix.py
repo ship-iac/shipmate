@@ -1022,8 +1022,7 @@ def test_a_plan_passes_when_only_one_end_of_the_inverted_edge_changed(monkeypatc
                     "stack": "stacks/platform",
                     "environment": "dev-eu",
                     "workload": "",
-                    "role_arn": "",
-                    "cred_region": "",
+                    "cred": {},
                     "tf_vars": {},
                     "config_path": "plan",
                     "env_binding": "dev-eu-plan",
@@ -1886,7 +1885,7 @@ def _resolving(binding):
     `env_binding`, or no such key for `_MISSING`."""
 
     def resolve(table, env, path, workload):
-        row = {"role_arn": "", "cred_region": "", "tf_vars": {}, "config_path": path}
+        row = {"cred": {}, "tf_vars": {}, "config_path": path}
         if binding is not _MISSING:
             row["env_binding"] = binding
         return row
@@ -1913,6 +1912,28 @@ def test_a_row_without_a_usable_binding_refuses(monkeypatch, binding, shown):
         f"::error::stacks/app in dev-eu resolved env_binding {shown}, which names no GitHub "
         "Environment. A job bound to it would run outside every environment control, so no "
         "matrix is written."
+    )
+
+
+@pytest.mark.parametrize(
+    "row",
+    [{}, {"cred": None}, {"cred": {"role": "arn:aws:iam::1:role/x", "region": ""}}],
+    ids=["missing", "null", "empty-region"],
+)
+def test_a_row_whose_cred_has_another_shape_refuses(monkeypatch, row):
+    """The refusal names the cell and quotes no value.
+
+    Mutation: delete the `cred` check from `stamp_rows` -- all three cases red.
+    """
+    resolved = {"tf_vars": {}, "config_path": "plan", "env_binding": "dev-eu-plan", **row}
+    monkeypatch.setattr(bm.ec, "resolve", lambda table, env, path, workload: dict(resolved))
+    cells = [{"stack": "stacks/app", "environment": "dev-eu", "workload": ""}]
+    with pytest.raises(SystemExit) as exc:
+        bm.stamp_rows(cells, _MINIMAL_TABLE, "plan")
+    assert str(exc.value) == (
+        "::error::stacks/app in dev-eu resolved a `cred` that is neither empty nor exactly a "
+        "role and a region, so its cell job would refuse; this is an engine defect, so no matrix "
+        "is written."
     )
 
 
@@ -2180,8 +2201,7 @@ def test_a_cell_the_table_no_longer_lists_stamps_with_no_role():
             "stack": "stacks/db",
             "environment": "dev-eu",
             "workload": "db",
-            "role_arn": "",
-            "cred_region": "",
+            "cred": {},
             "tf_vars": {},
             "config_path": "apply",
             "env_binding": "dev-eu-apply",

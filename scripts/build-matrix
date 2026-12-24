@@ -25,6 +25,7 @@ from _shipmate import (
     _load,
     _run,
     command_data,
+    cred_cloud,
     exit_text,
     named,
     one_line,
@@ -1026,7 +1027,8 @@ def stamp_rows(cells, table, tier):
 
     A row whose `env_binding` is not a non-empty string refuses before any caller writes a
     matrix: every cell job binds `environment:` from it, and GitHub binds no environment for
-    an empty one, so the cell would run outside every environment control.
+    an empty one, so the cell would run outside every environment control. A row whose `cred` is
+    no shape `_shipmate.cred_cloud` admits refuses too: its cell job would refuse it.
     """
     rows = [
         {
@@ -1043,6 +1045,12 @@ def stamp_rows(cells, table, tier):
                 f"::error::{row['stack']} in {row['environment']} resolved env_binding "
                 f"{binding!r}, which names no GitHub Environment. A job bound to it would run "
                 "outside every environment control, so no matrix is written."
+            )
+        if cred_cloud(row.get("cred")) is None:
+            raise SystemExit(
+                f"::error::{row['stack']} in {row['environment']} resolved a `cred` that is "
+                "neither empty nor exactly a role and a region, so its cell job would refuse; "
+                "this is an engine defect, so no matrix is written."
             )
     return rows
 

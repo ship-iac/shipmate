@@ -57,6 +57,8 @@ jobs:
       - if: false
         uses: ship-iac/shipmate/actions/claim@main
       - if: false
+        uses: ship-iac/shipmate/actions/cloud-credentials@main
+      - if: false
         uses: ship-iac/shipmate/actions/comment-ops@main
       - if: false
         uses: ship-iac/shipmate/actions/dispatch@main

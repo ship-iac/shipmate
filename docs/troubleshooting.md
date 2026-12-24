@@ -964,9 +964,8 @@ request, then merge it — that is what makes it take effect.
 
 ### A cell fails with no AWS credential
 
-The credentials step is skipped and the cell fails at `tofu init` with no role
-assumed. Under the `tf_vars` layout an environment with no entry does not get
-this far: `detect` refuses first, because that layout needs an entry with
+The credentials step assumes no role and the cell fails at `tofu init`. Under
+the `tf_vars` layout an environment with no entry does not get this far: `detect` refuses first, because that layout needs an entry with
 non-empty `vars` for every environment in the matrix.
 
 Four causes, in the order they are worth checking:
@@ -975,7 +974,7 @@ Four causes, in the order they are worth checking:
    `identity`. The cell resolves no role.
 2. **The identity is apply-only and this is a plan cell.** An identity setting
    `aws.apply` alone resolves nothing on the plan path — a supported shape, and
-   the reason a plan cell can skip credentials while the apply cell of the same
+   the reason a plan cell can hold no credential while the apply cell of the same
    environment does not.
 3. **The stack is untagged and the identity varies by workload.** An untagged
    cell gets no role from a map or a `{workload}` role; tag it with a workload

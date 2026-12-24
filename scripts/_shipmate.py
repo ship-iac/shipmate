@@ -1573,6 +1573,17 @@ def json_or_none(raw):
         return None
 
 
+def cred_cloud(cred):
+    """The cloud a matrix row's `cred` authenticates to: `"aws"` for a dict of exactly a `role` and
+    a `region`, both non-empty strings, `"none"` for `{}`, else None, which every caller refuses."""
+    if not isinstance(cred, dict):
+        return None
+    if not cred:
+        return "none"
+    filled = all(isinstance(value, str) and value for value in cred.values())
+    return "aws" if filled and set(cred) == {"role", "region"} else None
+
+
 def cell_names(raw):
     """`raw` as a JSON list of `{stack, environment}` objects with string values, each reduced to
     those two keys, or None when it is anything else (empty included)."""

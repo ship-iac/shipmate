@@ -146,7 +146,7 @@ def test_role_and_region_are_ordinary_workload_names(name):
     """Mutations, each run alone: put `role` back in the reserved names -- the `role` case
     refuses; put `region` back -- the `region` case refuses."""
     table = ec.validate_structure(_named({"apply": {name: _ARN}}, workloads=[name]))
-    assert ec.resolve(table, "dev-eu", "apply", name)["role_arn"] == _ARN
+    assert ec.resolve(table, "dev-eu", "apply", name)["cred"]["role"] == _ARN
 
 
 _WORKLOAD_RULE = (
@@ -234,7 +234,7 @@ def test_an_account_written_bare_keeps_its_leading_zero():
     """Every digit is octal, so a YAML 1.1 loader reads it as the integer 1402433619. Mutation:
     base the config loader on `SafeLoader` -- the account refuses as not 12 digits."""
     table = ec.validate_structure(ec.parse_table(_LEADING_ZERO, {}))
-    assert ec.resolve(table, "dev-eu", "apply", "")["role_arn"] == (
+    assert ec.resolve(table, "dev-eu", "apply", "")["cred"]["role"] == (
         "arn:aws:iam::012345670123:role/shipmate-apply"
     )
 
@@ -339,9 +339,9 @@ environments:
 
 
 def test_a_region_reference_resolves_to_the_credentials_region():
-    """Mutation: take `cred_region` from the entry -- it empties."""
+    """Mutation: take `cred.region` from the entry -- `KeyError`."""
     table = ec.validate_structure(ec.parse_table(_REFERENCED_REGION, {"DEV_REGION": "us-east-2"}))
-    assert ec.resolve(table, "dev-eu", "apply", "")["cred_region"] == "us-east-2"
+    assert ec.resolve(table, "dev-eu", "apply", "")["cred"]["region"] == "us-east-2"
 
 
 @pytest.mark.parametrize(
@@ -635,7 +635,7 @@ def test_a_variable_holding_the_placeholder_fills_it():
         + "    workloads: [core]\n"
     )
     table = ec.validate_structure(ec.parse_table(text, {"DEV_APPLY_ROLE": "x-{workload}"}))
-    assert ec.resolve(table, "dev-eu", "apply", "core")["role_arn"] == (
+    assert ec.resolve(table, "dev-eu", "apply", "core")["cred"]["role"] == (
         "arn:aws:iam::111111111111:role/x-core"
     )
 
@@ -683,13 +683,13 @@ def test_one_identity_serves_two_environments_each_with_its_own_list(path, workl
     the table refuses; take the account from the wrong workload in `_role` -- the roles swap.
     """
     table = ec.validate_structure(ec.parse_table(_STAGE, {}))
-    assert ec.resolve(table, "dev-us", path, workload)["role_arn"] == role
+    assert ec.resolve(table, "dev-us", path, workload)["cred"].get("role", "") == role
 
 
 def test_a_non_varying_identity_with_a_list_credentials_an_untagged_cell():
     """Mutation: treat an empty tag as off the list in `resolve` -- the role empties."""
     table = ec.validate_structure(_named({"apply": _ARN}, workloads=["net"]))
-    assert ec.resolve(table, "dev-eu", "apply", "")["role_arn"] == _ARN
+    assert ec.resolve(table, "dev-eu", "apply", "")["cred"]["role"] == _ARN
 
 
 def test_an_account_map_need_not_cover_an_arn_workload():
