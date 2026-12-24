@@ -17,6 +17,7 @@
     - { path: docs/drift.md, title: Drift, about: "Scheduled sweeps and drift pull requests" }
     - { path: docs/troubleshooting.md, title: Troubleshooting, about: "shipmate doctor, and each refusal with its remedy" }
     - { path: docs/hardening.md, title: Hardening, about: "Threat model, repository settings, what they do not fix" }
+    - { path: docs/agents.md, title: Coding agents, about: "Read plans and gate states from an agent, and limit what it can apply" }
 - title: Reference
   pages:
     - { path: CONTRACT.md, title: Contract, about: "The spec: check names, tables, comment grammar, refusals, permissions" }

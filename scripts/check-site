@@ -48,6 +48,7 @@ PAGES = {
     "README.md": "index.html",
     "SECURITY.md": "SECURITY.html",
     "docs/README.md": "docs/index.html",
+    "docs/agents.md": "docs/agents.html",
     "docs/aws.md": "docs/aws.html",
     "docs/branch-protection.md": "docs/branch-protection.html",
     "docs/concepts.md": "docs/concepts.html",

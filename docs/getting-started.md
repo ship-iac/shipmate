@@ -5,6 +5,16 @@ order each step needs the one before. [`setup-reference.md`](setup-reference.md)
 behind each step; [`concepts.md`](concepts.md) explains what the engine does with the wiring, and
 [`hardening.md`](hardening.md) the settings that bound who can make it act.
 
+| Step | Done when |
+| --- | --- |
+| 1. [Prepare the repository](#before-you-start) | Every stack to run has an `env/<name>` tag and a committed lock file |
+| 2. [Register and install the App](#register-and-install-the-app) | You have its id and key file, and the App is installed on the repository |
+| 3. [Write the table](#write-the-table) | `.github/shipmate-config.yml` has an entry per environment |
+| 4. [Run onboard](#run-onboard) | Its checklist has no blocking `todo` |
+| 5. [Merge the setup pull request](#merge-the-setup-pull-request) | `shipmate.yml` is on the default branch |
+| 6. [Create the gate ruleset](#create-the-gate-ruleset) | A second `onboard` run reports the ruleset `ok` or `created` |
+| 7. [Open your first infrastructure pull request](#open-your-first-infrastructure-pull-request) | `shipmate / gate` is `success` and the pull request merges |
+
 ## Before you start
 
 - **A repository with Terramate stacks, every stack shipmate is to run tagged
@@ -52,6 +62,8 @@ outside both checkouts. Note the id in the `App created: id=…` line it prints:
 `--app-id` and the key file is `--key` in [§Run onboard](#run-onboard), which places the key on
 `shipmate-engine`. Without the App a plan run cannot mint a token, so it posts no
 `shipmate / gate` status and no apply checks.
+
+![Placeholder: the App's Install App page with one repository selected](../assets/img/screenshots/app-install.png)
 
 ## Write the table
 
@@ -146,6 +158,8 @@ line are the next two steps. The other items harden the repository or add drift 
 follow ([`hardening.md`](hardening.md)). The checklist does not change the exit code; a `differs`
 line exits 2 and names its remedy ([`troubleshooting.md`](troubleshooting.md) §What
 `scripts/onboard` reports).
+
+![Placeholder: a terminal with the end of an onboard run and its checklist](../assets/img/screenshots/onboard-checklist.png)
 
 ### The workflow file
 
@@ -290,6 +304,8 @@ pull request against the default branch. Each changed stack × environment gets 
 `shipmate / plan / <env> / <stack>` check and a pending `shipmate / apply / <env> / <stack>` check,
 the pull request gets a plan comment, and `shipmate / gate` goes pending. A cell whose plan has no
 change gets a completed `neutral` apply check instead.
+
+![Placeholder: a pull request with its plan comment, a pending apply check and a pending gate](../assets/img/screenshots/first-plan.png)
 
 A draft pull request's autoplan plans nothing, and `shipmate / gate` goes
 pending with the draft reason. Mark the pull request ready, or comment
