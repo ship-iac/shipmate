@@ -171,8 +171,8 @@ settings that bound that, see [`hardening.md`](hardening.md).
 
 ## Cloud login
 
-A cell whose environment names an identity logs in with a token GitHub signs for that one job, so the
-login needs no stored key. The diagram shows the environment `dev`. *Account* means an AWS role or a
+A cell that resolves a cloud account logs in with a token GitHub signs for that one job, so the login
+needs no stored key. The diagram shows the environment `dev`. *Account* means an AWS role or a
 Google Cloud service account.
 
 ```mermaid
@@ -191,10 +191,11 @@ flowchart LR
 ```
 
 1. The environment table on the default branch says which account the cell asks for.
-2. The job requests an OIDC token from GitHub. The token's subject names the repository and the
-   GitHub Environment the job runs in.
-3. The cloud compares that subject with the role's trust policy or the service account's binding. On
-   a match the job gets short-lived credentials. Otherwise the job fails before its cell runs.
+2. The job requests an OIDC token from GitHub. By default the token's subject names the repository and
+   the GitHub Environment the job runs in.
+3. The cloud compares that subject with the role's trust policy or the service account's binding. If
+   the cloud accepts the login, the job gets short-lived credentials. Otherwise the job fails before
+   its cell runs.
 
 The table does not stop code in a plan cell from asking for the apply account. Only the trust policy or
 the binding you write does, and one that admits the whole repository admits both kinds of cell. Under
