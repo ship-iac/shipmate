@@ -834,9 +834,10 @@ the version found when the Python is older.
 default branch, never from the branch under test.** It reads
 `.github/shipmate-config.yml` for that through the contents API with no ref,
 which GitHub answers from the default branch.
-A pull request cannot change which role or service account
-its own plan uses, which region it authenticates against, or which workspace
-it plans; changing any of those takes a merge to the default branch. The read
+A pull request cannot change the roles, service accounts, regions or workspaces
+the table holds; that takes a merge to the default branch. Its stack tags name
+the environment and the workload, so it does choose which of the table's entries
+its own plan uses. The read
 names `GITHUB_REPOSITORY`, which is the base repository under both pull-request
 events, and a fork pull request is still refused in `detect` before it plans.
 
@@ -1442,8 +1443,8 @@ comes from the cell's apply, which ran the reviewed commit, whose backend block
 was part of the review.
 
 **On the state key.** Where the consumer's backend derives a key per stack,
-derive it from `terramate.stack.path.absolute` (as `docs/aws.md` does), which
-is unique by construction across the whole tree. A key built from
+derive it from `terramate.stack.path.absolute` (as `docs/aws.md` and
+`docs/gcp.md` do), which is unique by construction across the whole tree. A key built from
 `${global.workload}/${terramate.stack.name}` is not: a stack's default name is
 its directory's basename, so `accounts/sandbox/network` and
 `stacks/prod/network` both name `network` and, when both carry the same
@@ -1469,7 +1470,7 @@ the table decides which account a cell names, not who may use it.
 
 With no account resolving — no identity named, no entry for the environment, or
 no account for the path — the engine supplies no credential, which is how the
-sample repos run credential-free. A self-hosted runner that has a cloud identity
+three local-backend sample repositories run credential-free. A self-hosted runner that has a cloud identity
 of its own still has it. Every cell-running job on
 every path is wired the same way: each apply cell's `apply` job,
 `unlock.yml`'s unlock job, `plan.yml`'s `plan` job and `drift.yml`'s `drift`

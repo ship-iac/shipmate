@@ -1,14 +1,15 @@
 # AWS setup
 
 The worked example for everything below is
-[repo-example-stacks-aws](https://github.com/ship-iac/repo-example-stacks-aws) —
-the only sample repository that holds cloud credentials. The semantics of record
+[repo-example-stacks-aws](https://github.com/ship-iac/repo-example-stacks-aws),
+the sample repository that runs on AWS. The semantics of record
 are [`../CONTRACT.md`](../CONTRACT.md) §Cloud credentials, §Environment table and §State
 backend. This page is how the sample satisfies them.
 
 Nothing here is required to run shipmate. The engine ships no credential of its
-own and is cloud-agnostic by default. The other three sample repositories run
-credential-free on a local backend.
+own and is cloud-agnostic by default. [`gcp.md`](gcp.md) is this page's counterpart for
+Google Cloud, and three other sample repositories run credential-free on a local
+backend.
 
 ## S3 backend
 
@@ -131,7 +132,8 @@ A cell resolves its role from the environment table — `.github/shipmate-config
 and from nothing else. An `identities.<name>` entry names the roles once, and
 each environment's entry names an identity and sets its variables in `vars`. The engine
 reads the file from the repository's default branch, so a pull request cannot
-choose which role its own plan assumes.
+change the table. Its stack tags still choose the environment and the workload, and so
+one of the roles the table lists.
 [`../CONTRACT.md`](../CONTRACT.md) §Environment table is the schema of record;
 this is what it looks like for the AWS sample:
 
@@ -229,8 +231,8 @@ Beyond the schema:
 
 **The consumer writes no credentials step on any path.** Every engine job that
 runs a cell carries a `Configure cloud credentials` step — after
-`actions/setup`, before the cell action. It reads the role and the region the
-detect resolved onto the row, and runs `aws-actions/configure-aws-credentials`
+`actions/setup`, before the cell action. For an `aws` identity it reads the role and
+the region the detect resolved onto the row, and runs `aws-actions/configure-aws-credentials`
 with them. That is each apply cell's `apply` job and `unlock.yml`'s unlock job on the apply
 side, reading `<env>-apply` (or the bare `<env>` under `split: false`), and
 `plan.yml`'s `plan` job and `drift.yml`'s `drift` job on the plan side, reading
@@ -328,7 +330,7 @@ with 2 vCPU.
 
 The three credential-free samples run on the fence's `ubuntu-26.04-arm` label;
 their cells download only `hashicorp/random`. An AWS repository's
-cells pull `hashicorp/aws`. The provider cache serves a stack once its
+cells pull `hashicorp/aws`, a Google Cloud repository's `hashicorp/google`. The provider cache serves a stack once its
 `.terraform.lock.hcl` is committed ([`../CONTRACT.md`](../CONTRACT.md)
 §Terramate safeguards, "Lock files and the provider cache") and a drift
 cell or a post-merge run's `warm` job has saved an entry for the same

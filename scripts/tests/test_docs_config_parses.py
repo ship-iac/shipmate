@@ -20,7 +20,9 @@ the example. A snippet worth publishing for this file is a snippet worth being a
 A fence holding `{vars: NAME}` references is validated with every referenced variable set to a
 placeholder its position accepts, so the example is judged on its shape rather than on this
 runner's variables: `_ROLE_PLACEHOLDER` at an `aws.plan` or `aws.apply` position, because a role
-name there needs an `aws.account` and a fence must not add one for the placeholder's sake; the
+name there needs an `aws.account` and a fence must not add one for the placeholder's sake;
+`_PROVIDER_PLACEHOLDER` at `gcp.provider` and `_ADDRESS_PLACEHOLDER` at `gcp.plan` or `gcp.apply`,
+which accept no other shape; the
 lowercased variable name at an `environments.<env>.vars` position, so two entries referencing
 different variables do not read as the same `vars`; and `_PLACEHOLDER` everywhere else.
 
@@ -51,12 +53,24 @@ _PLACEHOLDER = "dev"
 #: A role a consumer's variable would hold: a full ARN, which needs no `aws.account`.
 _ROLE_PLACEHOLDER = "arn:aws:iam::111111111111:role/dev"
 _ROLE_POSITION = re.compile(r"\.aws\.(plan|apply)(\.|$)")
+
+#: A workload identity pool provider and a service account a consumer's variable would hold.
+_PROVIDER_PLACEHOLDER = (
+    "projects/123456789012/locations/global/workloadIdentityPools/github/providers/github"
+)
+_ADDRESS_PLACEHOLDER = "shipmate@acme-infra.iam.gserviceaccount.com"
+_PROVIDER_POSITION = re.compile(r"\.gcp\.provider$")
+_ADDRESS_POSITION = re.compile(r"\.gcp\.(plan|apply)(\.|$)")
 _VARS_POSITION = re.compile(r"^environments\.[^.]+\.vars\.")
 
 
 def _placeholder(path, name):
     if _ROLE_POSITION.search(path):
         return _ROLE_PLACEHOLDER
+    if _PROVIDER_POSITION.search(path):
+        return _PROVIDER_PLACEHOLDER
+    if _ADDRESS_POSITION.search(path):
+        return _ADDRESS_PLACEHOLDER
     return name.lower() if _VARS_POSITION.search(path) else _PLACEHOLDER
 
 
@@ -88,6 +102,7 @@ def test_each_page_holds_its_config_fences():
         "CONTRACT.md": 3,
         "README.md": 1,
         "docs/aws.md": 2,
+        "docs/gcp.md": 2,
         "docs/getting-started.md": 1,
         "docs/hardening.md": 2,
         "docs/setup-reference.md": 2,
@@ -163,6 +178,29 @@ def test_a_vars_reference_resolves_to_its_own_lowercased_name():
         "  b:\n    vars: {TF_VAR_env: {vars: ENV_B}}\n"
     )
     assert _placeholders(body) == {"ENV_A": "env_a", "ENV_B": "env_b"}
+
+
+def test_a_gcp_reference_resolves_to_a_value_its_position_accepts():
+    """An example that references a variable in a `gcp` block is judged on its shape.
+
+    Mutations, each red: `_PLACEHOLDER` at `gcp.provider`; at `gcp.plan`; at a `gcp.apply` map
+    value.
+    """
+    body = (
+        "layout: tf_vars\nidentities:\n  a:\n    gcp:\n"
+        "      provider: {vars: PROVIDER}\n      plan: {vars: PLAN}\n"
+        "      apply:\n        core: {vars: CORE_APPLY}\n"
+        "environments:\n"
+        "  a:\n    vars: {TF_VAR_env: a}\n    identity: a\n    workloads: [core]\n"
+    )
+    values = _placeholders(body)
+    assert values == {
+        "PROVIDER": "projects/123456789012/locations/global/workloadIdentityPools/github/"
+        "providers/github",
+        "PLAN": "shipmate@acme-infra.iam.gserviceaccount.com",
+        "CORE_APPLY": "shipmate@acme-infra.iam.gserviceaccount.com",
+    }
+    _validate(ec.parse_table(body, values))
 
 
 @pytest.mark.parametrize("layout", ("tf_vars", "workspace", "folder"))

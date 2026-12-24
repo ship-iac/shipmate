@@ -11,6 +11,7 @@ A *reference* page is for looking things up.
 | [GitHub App](github-app.md) | Task | Register and install the App, place its key, rotate it |
 | [Branch protection](branch-protection.md) | Task | Require `shipmate / gate`, and look up what each gate state means |
 | [AWS](aws.md) | Task | Set up the S3 backend and the GitHub OIDC roles |
+| [Google Cloud](gcp.md) | Task | Set up the `gcs` backend, Workload Identity Federation and the service accounts |
 | [Setup reference](setup-reference.md) | Reference | See what `scripts/onboard` writes, each environment, the workflow file's routes and optional recipes |
 
 ## Understand it

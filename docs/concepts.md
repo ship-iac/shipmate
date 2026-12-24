@@ -127,7 +127,7 @@ stack × environment, and each cell is its own `shipmate / plan / <env> / <stack
 check. The shape is the same across repo layouts and across repositories.
 What differs per layout is which identity variables a cell's job environment
 carries (the environment's `vars`, plus `TF_WORKSPACE` under `workspace`) and
-whether a role is named for that environment at all. Both come from the
+whether a cloud role or service account is named for that environment at all. Both come from the
 repository's environment table on the default branch.
 
 A plan cell runs branch-authored code, so it holds no App credential. A
@@ -147,9 +147,9 @@ The rule behind the split: a job that runs the pull request's code never holds t
 
 | Job | Runs the pull request's code | Holds |
 | --- | --- | --- |
-| Plan cell | Yes | The environment's plan role if it names one, or its apply role under `split: false`; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
+| Plan cell | Yes | The environment's plan role or service account if it names one, or its apply one under `split: false`; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
 | `summary` of a plan run | No | The App key |
-| Apply cell | Yes, at the planned commit | The environment's apply role if it names one; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
+| Apply cell | Yes, at the planned commit | The environment's apply role or service account if it names one; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
 | `save`, after an apply cell | No | The App key |
 
 Plan text lives in each plan job's step summary, one click from its check, and
@@ -251,13 +251,14 @@ environment that re-applies the default branch; setup is in [drift.md](drift.md)
 
 **Remote state and cloud credentials.** Nothing configures state. A local
 backend's state is cached at the path `tofu init` records; a remote backend (for
-example S3) owns its state, and the engine's state restore/save steps are
+example S3 or Google Cloud Storage) owns its state, and the engine's state restore/save steps are
 skipped. Credentials are opt-in per environment: an environment that names no
-`identities.<name>` entry resolves no role, and no cloud credential enters
-the job, which is how the sample repos run credential-free. The plan and drift
-cells assume the identity's `aws.plan` role, or its `aws.apply` in a shared
-environment, while running branch-authored code —
-bounded by that role's trust policy and nothing in the engine. See
+`identities.<name>` entry resolves no account, and the engine puts no cloud credential in
+the job, which is how three of the sample repos run credential-free. The plan and drift
+cells log in as the AWS role or Google Cloud service account the identity's `plan` names,
+or its `apply` in a shared environment. A plan cell does so while running branch-authored code,
+bounded by the role's trust policy or the service account's binding and nothing in the engine.
+[`aws.md`](aws.md) and [`gcp.md`](gcp.md) set up each cloud. See
 [`CONTRACT.md`](../CONTRACT.md) §State backend and §Cloud credentials for the semantics,
 including why every `entry.yml` job but `comment`, `release` and `post-merge` grants
 `id-token: write`, and
@@ -275,7 +276,7 @@ including why every `entry.yml` job but `comment`, `release` and `post-merge` gr
 | Environment | A name such as `prod-eu`: an `env/<name>` tag on stacks, the GitHub Environments named after it, and an entry in the configuration file, which `tf_vars` requires |
 | Env-level | An environment's place in the order `needs` gives |
 | Gate | The `shipmate / gate` commit status, the one check to require |
-| Identity | A region and a set of roles, named once under `identities` and used by the environments that name it |
+| Identity | An AWS region and its roles, or a Google Cloud workload identity provider and its service accounts, named once under `identities` and used by the environments that name it |
 | Lane | A sequence of apply stages that runs beside other lanes, because no `after` edge ties them. A run that spans env-levels has one lane |
 | Post-merge run | The run a merge starts. It applies nothing, and tries to report cells the merge left unapplied |
 | Reviewed plan | The saved plan file of the pull request's current commit, the only thing an apply applies |

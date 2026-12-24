@@ -12,6 +12,7 @@
     - { path: docs/github-app.md, title: GitHub App, about: "Register and install the App, rotate its key" }
     - { path: docs/branch-protection.md, title: Branch protection, about: "Require the gate; every gate state" }
     - { path: docs/aws.md, title: AWS, about: "S3 backend, OIDC roles, runner choice" }
+    - { path: docs/gcp.md, title: Google Cloud, about: "gcs backend, Workload Identity Federation, service accounts" }
 - title: Operate
   pages:
     - { path: docs/drift.md, title: Drift, about: "Scheduled sweeps and drift pull requests" }

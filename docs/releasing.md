@@ -192,10 +192,16 @@ staleness comparison work for consumers, and what lets a consumer's Dependabot
 propose a pin bump — Dependabot resolves a SHA-pinned action through this
 repository's tag namespace.
 
-Only `repo-example-stacks-aws` is re-pinned at release. The other three samples
+Only `repo-example-stacks-aws` is re-pinned at release. The other four samples
 reference the engine at `@main` and exercise it on their own triggers (pull
 requests, merges, their drift sweeps); they carry no pin to move and no
 release-freshness alarm.
+
+One of the four, `repo-example-tfvars-gcp`, runs on Google Cloud. To exercise `main`'s Google
+Cloud login before a tag, open a pull request there whose plan shows a change, comment
+`shipmate apply`, and check that every changed cell's apply check and the gate are green. The apply
+writes state and locks in a `gcs` backend. It runs no AWS step: that one runs
+only on `repo-example-stacks-aws`.
 
 Releases on this repository are immutable, so a published tag cannot later be
 re-pointed at a different commit. It is a repository setting, not a property of
@@ -469,7 +475,7 @@ previous tag.
 If a release is skipped, the probe is the alarm — but only on
 `repo-example-stacks-aws`, and only once it moves past the release: its plan
 runs' annotations then warn that the pin differs from the latest release. The
-three `@main` samples carry a standing branch-ref warning instead and never
+four `@main` samples carry a standing branch-ref warning instead and never
 compare against a release. The state in between — engine merged, the sample not
 yet re-pinned, no release cut — is silent, so do not rely on the alarm to
 remember this step for you.

@@ -53,9 +53,11 @@ the real plan, commands and checks.
   `shipmate unlock <env> --evict`.
 - **Turns drift into pull requests.** An optional scheduled sweep plans the default branch and opens one pull
   request per drifted environment, with the plan on it.
-- **Needs no stored AWS keys.** Name a plan role and an apply role per environment, and each job
-  assumes its own through GitHub OIDC. The roles and their trust policies are yours to write. Another
-  provider takes its credentials from a GitHub secret.
+- **Needs no stored AWS or Google Cloud keys.** Name a plan and an apply account per environment, AWS
+  roles or Google Cloud service accounts, and each job logs in as its own through GitHub OIDC. You
+  create the accounts and set who may use them ([AWS](docs/aws.md), [Google Cloud](docs/gcp.md)).
+  Another provider, or a second cloud in the same environment, takes its credentials from a GitHub
+  secret.
 - **Checks its own setup.** `shipmate doctor` reports missing or risky settings, and an engine pin
   that differs from the latest release.
 
@@ -69,7 +71,7 @@ the real plan, commands and checks.
 | State | Your OpenTofu backend. A local backend's state sits encrypted in the Actions cache, which GitHub evicts: fine for a demo, not for state you keep |
 | Saved plans | Actions artifacts, encrypted with a secret in your repository. The plan text on the pull request is readable |
 | Locks | Git refs in your repository |
-| Cloud credentials | AWS roles an environment names, assumed per job through OIDC. Or your own provider keys, in the `SHIPMATE_SECRETS` secret |
+| Cloud credentials | AWS roles or Google Cloud service accounts an environment names, used per job through OIDC. Or your own provider keys, in the `SHIPMATE_SECRETS` secret |
 | GitHub App key | A secret on one GitHub Environment, open to the default branch only |
 
 ## Quickstart
@@ -161,12 +163,14 @@ The first three run on local state with no cloud account, one per common layout:
 | [repo-example-folders](https://github.com/ship-iac/repo-example-folders) | `folder`: a directory per environment and region |
 | [repo-example-workspaces](https://github.com/ship-iac/repo-example-workspaces) | `workspace`: an OpenTofu workspace per environment |
 | [repo-example-stacks-aws](https://github.com/ship-iac/repo-example-stacks-aws) | `tf_vars` on AWS: S3 backend with native locking, OIDC roles |
+| [repo-example-tfvars-gcp](https://github.com/ship-iac/repo-example-tfvars-gcp) | `tf_vars` on Google Cloud: `gcs` backend, Workload Identity Federation |
 
 ## Documentation
 
 | To | Read |
 | --- | --- |
 | Set it up | [Getting started](docs/getting-started.md), then [Setup reference](docs/setup-reference.md) |
+| Connect a cloud | [AWS](docs/aws.md), [Google Cloud](docs/gcp.md) |
 | Understand it | [Concepts](docs/concepts.md) |
 | Secure it | [Branch protection](docs/branch-protection.md), [Hardening](docs/hardening.md) |
 | Fix a failure | [Troubleshooting](docs/troubleshooting.md): search it for the error text |

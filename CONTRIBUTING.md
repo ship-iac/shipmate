@@ -37,6 +37,8 @@ Runnable end-to-end examples live in the sample repositories:
 - [repo-example-workspaces](https://github.com/ship-iac/repo-example-workspaces)
 - [repo-example-stacks-aws](https://github.com/ship-iac/repo-example-stacks-aws) —
   the flat-layout one that runs against real AWS
+- [repo-example-tfvars-gcp](https://github.com/ship-iac/repo-example-tfvars-gcp) —
+  the one that runs against real Google Cloud
 
 ## License
 

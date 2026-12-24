@@ -1,7 +1,7 @@
 # Getting started
 
-This page takes a repository of Terramate stacks to its first applied pull request, on AWS, in the
-order each step needs the one before. [`setup-reference.md`](setup-reference.md) has the settings
+This page takes a repository of Terramate stacks to its first applied pull request, on AWS or Google
+Cloud, in the order each step needs the one before. [`setup-reference.md`](setup-reference.md) has the settings
 behind each step; [`concepts.md`](concepts.md) explains what the engine does with the wiring, and
 [`hardening.md`](hardening.md) the settings that bound who can make it act.
 
@@ -24,7 +24,7 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
   A stack without the tag stays unmanaged until a pull request tags it
   ([`setup-reference.md`](setup-reference.md) §Untagged stacks and declared environments).
 - **Python 3.12 or later with PyYAML, `terramate` on `PATH`, and a shipmate checkout on release tag
-  `v0.65.0` or later**, for `scripts/onboard`.
+  `v0.65.0` or later**, for `scripts/onboard`. A `gcp` identity needs `v0.71.0` or later.
 - **Nothing to set for the Terramate and OpenTofu versions.** Every job installs
   the defaults in `VERSIONS` at the engine commit your workflow file pins
   ([`main`'s copy](https://github.com/ship-iac/shipmate/blob/main/VERSIONS)). To run other versions, such as the ones you run locally, name them
@@ -40,8 +40,11 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
   with the App key and each environment's apply privileges.
   [`hardening.md`](hardening.md) §Plan prerequisites has the table.
 - **Remote state you control, or a local backend materialized in the working
-  tree.** AWS S3 is what [`aws.md`](aws.md) covers.
-  For AWS, the OIDC provider and the plan and apply roles of [`aws.md`](aws.md) §GitHub OIDC.
+  tree.** [`aws.md`](aws.md) covers S3, and [`gcp.md`](gcp.md) a `gcs` backend.
+- **For stacks in a cloud, an account per path.** For AWS, the OIDC provider and the plan and apply roles of
+  [`aws.md`](aws.md) §GitHub OIDC. For Google Cloud, the pool, the service accounts and their
+  access of [`gcp.md`](gcp.md), up to its §The environment table; its remaining sections need the
+  GitHub Environments and the workflow file this page creates.
 - **Each stack's `.terraform.lock.hcl` committed.** It pins provider versions,
   and without it every cell downloads its providers. Write it with `tofu init -backend=false`,
   then `tofu providers lock -platform=linux_amd64`, in each stack (no backend credentials
@@ -94,19 +97,21 @@ environments:
 `vars`. `workspace` derives `TF_WORKSPACE`, and `folder` derives nothing, its leaves fixing
 environment and region by path. `aws.region` is the region the credentials step authenticates in;
 it becomes the cell's `AWS_REGION`, so set the region explicitly on every provider and backend.
+On Google Cloud the identity holds a `gcp` block instead, which names a workload identity provider and two
+service accounts and no region: [`gcp.md`](gcp.md) §The environment table has that example.
 
 Under `tf_vars`, a stack tagged into an environment with no entry, or with an entry whose `vars`
 holds no non-empty value, is refused, and so are two entries setting the same `vars`; under
 `workspace` or `folder` an `env/<name>` stack tag alone makes an environment.
 
-Give the plan and apply paths separate roles: the plan path is reachable from
+Give the plan and apply paths separate roles or service accounts: the plan path is reachable from
 any branch ([`hardening.md`](hardening.md) §7–9).
 [`../CONTRACT.md`](../CONTRACT.md) §Environment table has the schema,
-including identities, per-workload roles, `workloads` and the order in which
-to add one, and [`aws.md`](aws.md) §"The environment table" has a
+including identities, per-workload accounts, `workloads` and the order in which
+to add one, and [`aws.md`](aws.md) and [`gcp.md`](gcp.md), each in §"The environment table", have a
 per-workload example.
 
-Replace the example account and role ARNs with the plan and apply roles of [`aws.md`](aws.md)
+On AWS, replace the example account and role ARNs with the plan and apply roles of [`aws.md`](aws.md)
 §GitHub OIDC, and give each environment the name your stacks' `env/<name>` tags carry.
 
 `scripts/onboard` creates a GitHub Environment for every environment this file declares, so write it
@@ -316,10 +321,16 @@ instead of the missing-ruleset warning.
 
 ## Open your first infrastructure pull request
 
+On Google Cloud, before you open it, restrict each plan environment to the default branch:
+[`gcp.md`](gcp.md) §GitHub Environments. Your first plan and first apply are then refused until
+you bind each service account to the subject the refusal prints: [`gcp.md`](gcp.md) §Bind the
+subjects.
+
 Change a tagged stack on a branch of this repository so that its plan shows a change, and open a
 pull request against the default branch. Each changed stack × environment gets a
-`shipmate / plan / <env> / <stack>` check and a pending `shipmate / apply / <env> / <stack>` check,
-the pull request gets a plan comment, and `shipmate / gate` goes pending. A cell whose plan has no
+`shipmate / plan / <env> / <stack>` check. Once every plan succeeds, each also gets a pending
+`shipmate / apply / <env> / <stack>` check, the pull request gets a plan comment, and
+`shipmate / gate` goes pending. A cell whose plan has no
 change gets a completed `neutral` apply check instead.
 
 The plan comment of [repo-example-stacks#698](https://github.com/ship-iac/repo-example-stacks/pull/698),

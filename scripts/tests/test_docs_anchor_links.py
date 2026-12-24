@@ -1,12 +1,12 @@
-"""Every link to a heading of `docs/getting-started.md`, `docs/setup-reference.md` or
-`docs/troubleshooting.md` (`LINK_PAGES`), and every `§` cite naming one of the first two
-(`PAGES`), names a heading of that page.
+"""Every link to a heading of `docs/gcp.md`, `docs/getting-started.md`,
+`docs/setup-reference.md` or `docs/troubleshooting.md` (`LINK_PAGES`), and every `§` cite naming
+one of the first three (`PAGES`), names a heading of that page.
 
 Pinned: each `<page>.md#<anchor>` link in `SOURCES` to a `LINK_PAGES` page, and each in-page
 `](#anchor)` link of a `LINK_PAGES` page, names an anchor of that page; a Markdown link's path
 resolves to that page, and a non-Markdown source's link is matched as text (`STRING_LINK`).
 Each `<page>.md §<heading>` cite in `SOURCES` naming a `PAGES` page starts with a whole
-heading of that page, or quotes one exactly; no heading of either begins another, so a cite
+heading of that page, or quotes one exactly; no heading of one begins another, so a cite
 resolves to one heading. A `§` cite of `troubleshooting.md` is not checked (`CITE` reads
 `PAGES` only).
 
@@ -26,7 +26,7 @@ import pytest
 from _loader import ENGINE
 
 DOCS = ENGINE / "docs"
-PAGES = {name: DOCS / name for name in ("getting-started.md", "setup-reference.md")}
+PAGES = {name: DOCS / name for name in ("gcp.md", "getting-started.md", "setup-reference.md")}
 LINK_PAGES = {**PAGES, "troubleshooting.md": DOCS / "troubleshooting.md"}
 SOURCES = [
     *sorted(DOCS.glob("*.md")),
@@ -100,7 +100,7 @@ def _links():
 
 
 def _cites() -> set[tuple[str, str, str]]:
-    """(source, page, text after `§`) for every `§` cite naming either page, read from each
+    """(source, page, text after `§`) for every `§` cite naming a `PAGES` page, read from each
     source's whitespace-collapsed text."""
     cites = set()
     for path in SOURCES:
@@ -155,7 +155,8 @@ def test_every_section_cite_names_a_heading():
 def test_the_known_cites_are_collected():
     """The guards above pass over no link or cite at all; these are ones they exist for.
 
-    Mutations, each red: drop `actions/` from `SOURCES`; drop `setup-reference.md` from `PAGES`;
+    Mutations, each red: drop `actions/` from `SOURCES`; drop `setup-reference.md`, and
+    separately `gcp.md`, from `PAGES`;
     drop `scripts/onboard` from `SOURCES`; drop `troubleshooting.md` from `LINK_PAGES`, which
     `test_every_anchor_link_names_a_heading` would then pass over.
     """
@@ -178,6 +179,7 @@ def test_the_known_cites_are_collected():
             "Why the jobs name their secrets",
         ),
         ("docs/drift.md", "getting-started.md", "The workflow file"),
+        ("docs/hardening.md", "gcp.md", "State access"),
         (
             "docs/troubleshooting.md",
             "setup-reference.md",
