@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+{%- assign home = false -%}{%- if page.path == "README.md" -%}{%- assign home = true -%}{%- endif %}
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <script>try{document.documentElement.dataset.theme=localStorage.getItem("theme")||"system"}catch{}</script>
+  {% seo %}
+  <link rel="icon" type="image/svg+xml" href="{{ '/assets/img/logo.svg' | relative_url }}">
+  <link rel="stylesheet" href="{{ '/assets/css/site.css' | relative_url }}">
+  <link rel="alternate" type="text/markdown" href="{{ site.raw }}/{{ page.path }}">
+  <link rel="describedby" type="text/markdown" href="{{ '/llms.txt' | relative_url }}">
+  <script defer src="{{ '/assets/js/site.js' | relative_url }}"></script>
+</head>
+<body{% if home %} class="home"{% endif %}>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="top">
+    <a class="brand" href="{{ '/' | relative_url }}"><img src="{{ '/assets/img/logo.svg' | relative_url }}" alt="" width="28" height="28">shipmate</a>
+    <button type="button" id="search-open" hidden>Search <kbd>/</kbd></button>
+    <label class="theme" hidden><span class="sr">Theme</span>
+      <select id="theme">
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+        <option value="deep-sea">Deep sea</option>
+      </select>
+    </label>
+    <a class="repo" href="{{ site.repo }}">GitHub</a>
+  </header>
+  <div class="shell">
+    <details class="nav" open>
+      <summary>Menu</summary>
+      <nav aria-label="Pages">
+        {%- for group in site.data.nav %}
+        <p>{{ group.title }}</p>
+        <ul>
+          {%- for item in group.pages %}
+          {%- assign target = site.pages | where: "path", item.path | first %}
+          <li><a href="{{ target.url | relative_url }}"{% if page.path == item.path %} aria-current="page"{% endif %}>{{ item.title }}</a></li>
+          {%- endfor %}
+        </ul>
+        {%- endfor %}
+      </nav>
+    </details>
+    <main id="content" tabindex="-1">
+      <div class="markdown-body">
+{{ content }}
+      </div>
+      <footer>
+        <p><a href="{{ site.repo }}/edit/main/{{ page.path }}">Edit this page</a> · <a href="{{ site.raw }}/{{ page.path }}">Markdown</a> · <a href="{{ '/llms.txt' | relative_url }}">llms.txt</a></p>
+        <p>Apache-2.0. An independent project, not affiliated with the owners of Terramate, Terraform or OpenTofu.</p>
+      </footer>
+    </main>
+    <aside class="toc" aria-label="On this page" hidden></aside>
+  </div>
+  <dialog id="search" aria-label="Search the docs">
+    <input type="search" placeholder="Search the docs" aria-label="Search the docs" autocomplete="off" spellcheck="false">
+    <p role="status"></p>
+    <ol></ol>
+  </dialog>
+</body>
+</html>

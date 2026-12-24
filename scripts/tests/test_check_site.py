@@ -2,10 +2,10 @@
 
 `fixtures/pages/<variant>/` holds Markdown and the HTML Jekyll built from it, raw: GitHub Actions
 run 50680404046, `pages.yml`'s build image (`ruby:3.3.14-trixie`, Jekyll 4.4.1, kramdown 2.4.0,
-rouge 4.7.0, jekyll-theme-primer 0.6.0, the rest as `Gemfile.lock` pins them), from the repository
-root, `bundle exec jekyll build -s <variant> -d <variant>/_site --config _config.yml`. Only the
-`.html` pages are kept. `base` is clean. Each other variant is `base` with one edit made before
-the build:
+rouge 4.7.0, the Primer theme's layout, whose content element `_layouts/default.html` keeps), from
+the repository root, `bundle exec jekyll build -s <variant> -d <variant>/_site --config
+_config.yml`. Only the `.html` pages are kept. `base` is clean. Each other variant is `base`
+with one edit made before the build:
 
 - `liquid`: built with `--config _config.yml,<overlay>`, the overlay's `defaults` holding only the
   `docs/README.md` permalink, so `render_with_liquid: false` is gone;
@@ -24,6 +24,7 @@ import shutil
 import subprocess
 
 import pytest
+import yaml
 from _loader import ENGINE, load_script
 
 cs = load_script("check-site")
@@ -169,12 +170,18 @@ def test_a_rendered_fence_missing_a_line_fails(tmp_path):
             '<p><a href="/favicon.ico">Text</a>.</p>',
             ["index.html: /favicon.ico is outside /shipmate/"],
         ),
+        (
+            "index.html",
+            "<p>Text.</p>",
+            '<p><img src="assets/img/gone.svg" alt="Gone" /></p>',
+            ["index.html: assets/img/gone.svg names no file of the site"],
+        ),
     ],
 )
 def test_a_leaked_markup_fails(tmp_path, page, old, new, failures):
     """Mutation: stop recording backticks outside code; count an `<a>` with no, an empty or a
     `#` `href` as fine; accept any inline `<code>` class; accept a link to a `.md` file; drop the
-    refusal of a link outside the base URL -> red, one case each."""
+    refusal of a link outside the base URL; read no `src` -> red, one case each."""
     root = _copy(tmp_path)
     _edit(root / "_site" / page, old, new)
     assert _check(root) == failures
@@ -220,6 +227,13 @@ def test_a_tracked_source_missing_from_the_list_fails(tmp_path):
 def test_the_page_list_names_every_published_source_of_the_engine():
     """The real list against the real tree: a `docs/*.md` added, or a page renamed, reddens."""
     assert cs._tracked(ENGINE) == set(cs.PAGES)
+
+
+def test_the_sidebar_lists_every_published_source_once():
+    """`_data/nav.yml` feeds the sidebar, the search index and `llms.txt`. Mutation: drop an
+    entry, repeat one, or misspell a path -> red."""
+    groups = yaml.safe_load((ENGINE / "_data/nav.yml").read_text(encoding="utf-8"))
+    assert sorted(page["path"] for group in groups for page in group["pages"]) == sorted(cs.PAGES)
 
 
 def test_the_fence_is_the_one_onboard_renders():

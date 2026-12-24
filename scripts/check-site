@@ -9,8 +9,7 @@ Markdown file git tracks at the root or in `docs/` must be a `PAGES` key, and ev
 of the site a `PAGES` value. Inside each page's
 `markdown-body` element:
 
-- per level, the headings that carry an `id` number the source's headings outside fences (the
-  theme's site-title `<h1>` has no `id`);
+- per level, the headings that carry an `id` number the source's headings outside fences;
 - the text holds as many `{{` as the source, so no GitHub expression went through Liquid;
 - every tag is in `TAGS`, every `<a>` has an `href` other than empty or `#`, every `<code>`
   outside a `<pre>` has the class `INLINE_CODE`, and each code span whose whole text is `<name>`
@@ -62,7 +61,7 @@ PAGES = {
     "docs/troubleshooting.md": "docs/troubleshooting.html",
 }
 
-#: Hand-written: the tags kramdown, rouge and the theme emit inside `markdown-body`.
+#: Hand-written: the tags kramdown and rouge emit inside `markdown-body`.
 TAGS = {
     "a",
     "blockquote",
@@ -70,6 +69,7 @@ TAGS = {
     "div",
     "em",
     *(f"h{level}" for level in range(1, 7)),
+    "img",
     "li",
     "ol",
     "p",
