@@ -755,15 +755,14 @@ no split of its own.
   likes. The environment table refuses a shared environment naming an identity
   that sets `aws.plan` for that reason, and resolves `aws.apply` on both paths.
   The one way out is to name no role for that environment at all — no
-  `identity` in its entry — which
-  leaves the cell with no cloud credential — the shape the three local-backend sample
-  repositories run in. Declining
-  the grant is not an alternative: `id-token: write` is mandatory on the plan and
-  drift jobs, and a job that omits it is rejected at load with no job and no
-  log. GitHub's per-repository `sub`
-  customization (adding `job_workflow_ref` to the claim, so the engine's apply
-  workflow file is part of what the policy matches) is the escape hatch; it is
-  consumer-side, unsupported by the engine, and out of scope here.
+  `identity` in its entry — which leaves the cell with no cloud credential — the
+  shape the three local-backend sample repositories run in. Declining the grant is
+  not an alternative: `id-token: write` is mandatory on the plan and drift jobs, and a
+  job that omits it is rejected at load with no job and no log. GitHub's
+  per-repository `sub` customization (adding `job_workflow_ref` to the
+  claim, so the engine's apply workflow file is part of what the policy matches)
+  is the escape hatch; it is consumer-side, unsupported by the engine, and out of
+  scope here.
 - **Read the key at the granularity of what it spends, not of where it is
   set.** `split: false` is one line per environment entry, which invites
   reading a shared cell as a setting you can revisit. The OIDC consequence is

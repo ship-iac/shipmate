@@ -36,13 +36,17 @@ def _run(tmp_path, cred):
 
 
 @pytest.mark.parametrize(
-    ("cred", "cloud"),
-    [({"role": ROLE, "region": "eu-west-1"}, "aws"), ({}, "none")],
+    ("cred", "cloud", "stdout"),
+    [
+        ({"role": ROLE, "region": "eu-west-1"}, "aws", ""),
+        ({}, "none", "This cell resolves no cloud credential, so the step assumes no role.\n"),
+    ],
     ids=["aws", "none"],
 )
-def test_a_valid_cred_writes_only_its_cloud(tmp_path, cred, cloud):
-    """Mutation: write `cloud="none"` for every valid object -- `aws` red."""
-    assert _run(tmp_path, json.dumps(cred)) == (0, "", "", f"cloud={cloud}\n")
+def test_a_valid_cred_writes_only_its_cloud(tmp_path, cred, cloud, stdout):
+    """`docs/troubleshooting.md` quotes the `none` line. Mutations: write `cloud="none"` for every
+    valid object -- `aws` red; drop the line -- `none` red; print it for `aws` too -- `aws` red."""
+    assert _run(tmp_path, json.dumps(cred)) == (0, stdout, "", f"cloud={cloud}\n")
 
 
 @pytest.mark.parametrize(

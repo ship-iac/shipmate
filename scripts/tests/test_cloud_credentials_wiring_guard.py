@@ -16,6 +16,7 @@ Whole parsed values, never substrings. An inverted gate must fail here.
 """
 
 import json
+import re
 
 import pytest
 from _loader import action_yaml, engine_steps, local_action, workflow_jobs
@@ -36,7 +37,7 @@ def _call(cred):
 MATRIX_CALL = _call("${{ toJSON(matrix.cred) }}")
 #: `cell.yml` reads the row from its `cell` input; only the row's spelling differs.
 CELL_CALL = _call("${{ toJSON(fromJSON(inputs.cell).cred) }}")
-#: The composite's whole `runs`, the AWS action's ref dropped so a repin stays green.
+#: The composite's whole `runs`, the AWS action's ref checked apart so a repin stays green.
 RUNS = {
     "using": "composite",
     "steps": [
@@ -90,11 +91,12 @@ def test_the_composite_is_the_only_place_that_assumes_an_aws_role():
 
 def test_the_composite_is_whole():
     """Mutations: invert the AWS step's gate; read `aws-region` from `vars.AWS_REGION`; swap the
-    two steps; make `cred` optional."""
+    two steps; make `cred` optional; pin the AWS action by `@v6`."""
     action = action_yaml("cloud-credentials")
     aws = action["runs"]["steps"][-1]
-    aws["uses"] = aws.get("uses", "").split("@")[0]
+    aws["uses"], _, ref = aws.get("uses", "").partition("@")
     assert action["runs"] == RUNS
+    assert re.fullmatch(r"[0-9a-f]{40}", ref), ref
     assert set(action["inputs"]) == {"cred"}
     assert action["inputs"]["cred"]["required"] is True
     assert "default" not in action["inputs"]["cred"]

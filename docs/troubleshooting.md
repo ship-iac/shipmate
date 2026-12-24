@@ -964,9 +964,13 @@ request, then merge it — that is what makes it take effect.
 
 ### A cell fails with no AWS credential
 
-The credentials step assumes no role and the cell fails at `tofu init`. Under
-the `tf_vars` layout an environment with no entry does not get this far: `detect` refuses first, because that layout needs an entry with
-non-empty `vars` for every environment in the matrix.
+The credentials step assumes no role and the cell fails at `tofu init`. The log
+of the cell's `Configure cloud credentials` step then holds the line
+`This cell resolves no cloud credential, so the step assumes no role.`
+
+Under the `tf_vars` layout an environment with no entry does not get this far:
+`detect` refuses first, because that layout needs an entry with non-empty `vars`
+for every environment in the matrix.
 
 Four causes, in the order they are worth checking:
 
