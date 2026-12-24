@@ -1122,13 +1122,21 @@ Three locks this verb does not reach:
   fails with the same lock error, because it reads the state first. `shipmate unlock`
   does not reach the lock, because the failed plan has no pending apply check.
 
-Check that nobody is running OpenTofu against that state. Then remove the lock object, as
-an account that may delete it, with `<bucket>` and `<prefix>` from the stack's `backend`
-block. `<workspace>` is `default` unless the environment sets `TF_WORKSPACE`;
-`layout: workspace` sets it to the environment's name.
+Read the lock's generation, as an account that may delete the object. `<bucket>` and
+`<prefix>` come from the stack's `backend` block. `<workspace>` is the `TF_WORKSPACE` the
+cell runs with, or `default` when it has none; `layout: workspace` sets it to the
+environment's name, unless the environment's `vars` set another.
 
 ```bash
-gcloud storage rm "gs://<bucket>/<prefix>/<workspace>.tflock"
+LOCK="gs://<bucket>/<prefix>/<workspace>.tflock"
+gcloud storage objects describe "$LOCK" --format='value(generation)'
+```
+
+Check that nobody is running OpenTofu against that state. Then remove that generation. The
+command fails when another run has taken the lock since:
+
+```bash
+gcloud storage rm "$LOCK" --if-generation-match=<generation>
 ```
 
 Then comment `shipmate plan`, or the command that was refused.

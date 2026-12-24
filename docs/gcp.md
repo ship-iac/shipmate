@@ -176,8 +176,8 @@ Give each tier a bucket and a pair of accounts of its own, so that one account r
 the state of one tier.
 
 This limits an account, not a person. A stack's tags choose its environment, and a pull
-request can change them: whoever can push a branch can run code with the plan account of
-every environment in the table. Required reviewers on a GitHub Environment hold its
+request can change them: whoever can push a branch can run code with every plan account the
+table names. Required reviewers on a GitHub Environment hold its
 cells, but a `-plan` environment must have none ([`hardening.md`](hardening.md#checklist)
 row 8). To keep a writer of one tier from the state of another, put the tiers in
 repositories with different writers.
