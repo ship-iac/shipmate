@@ -63,7 +63,7 @@ runs:
         echo "slug=$SLUG" >> "$GITHUB_OUTPUT"
 
     # Carries the pre-apply refusal into the blocked reason; the check ran before the cloud
-    # credentials, so a refused cell never assumed the apply role. A refused wave skipped checkout
+    # credentials, so a refused cell never got the apply credential. A refused wave skipped checkout
     # and setup: a step above this one that needs them hides the refusal.
     - name: Refuse a cell whose pre-apply check did not pass
       id: pre-apply

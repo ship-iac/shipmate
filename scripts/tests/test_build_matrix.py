@@ -2015,7 +2015,7 @@ def test_a_multi_error_refusal_writes_its_first_error_only(monkeypatch, tmp_path
         f"{_TWO_TAG_A}\n"
         "::error::1 cell(s) carry a workload tag their environment's workloads list does not "
         "name: stacks/c in dev (workload/app; dev lists core). A listed workload is the only one "
-        "the default branch grants a role to. Retag the stack, or add the workload to "
+        "the default branch grants a credential to. Retag the stack, or add the workload to "
         "environments.<env>.workloads in .github/shipmate-config.yml on the default branch, "
         "which is where this table is read from: merge it there on its own pull request first.\n"
     )
@@ -2098,7 +2098,7 @@ def test_every_cell_tagged_outside_its_list_is_named_in_one_refusal():
         "::error::2 cell(s) carry a workload tag their environment's workloads list does not "
         "name: stacks/app in dev-eu (workload/app; dev-eu lists core, net); stacks/db in dev-eu "
         "(workload/db; dev-eu lists core, net). A listed workload is the only one the default "
-        "branch grants a role to. Retag the stack, or add the workload to "
+        "branch grants a credential to. Retag the stack, or add the workload to "
         "environments.<env>.workloads in .github/shipmate-config.yml on the default branch, "
         "which is where this table is read from: merge it there on its own pull request first."
     )
@@ -2160,7 +2160,7 @@ def test_plan_detect_names_every_two_tag_stack_and_every_gap_in_one_refusal(monk
                 "::error::1 cell(s) carry a workload tag their environment's workloads list does "
                 "not name: stacks/c in dev (workload/app; dev lists core). A listed workload is "
                 "the "
-                "only one the default branch grants a role to. Retag the stack, or add the "
+                "only one the default branch grants a credential to. Retag the stack, or add the "
                 "workload "
                 "to environments.<env>.workloads in .github/shipmate-config.yml on the default "
                 "branch, "

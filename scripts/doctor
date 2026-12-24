@@ -2009,26 +2009,26 @@ CONFIG_REFERENCES = (
 
 
 def _config_roles(table):
-    """One notice per environment naming an identity: the role each path and listed workload
-    resolves, `no role` for a path it grants nothing on. An identity that does not vary shows
-    `every cell`, or `untagged and listed cells` when the entry writes `workloads`, because a
-    tag outside the list resolves no role.
+    """One notice per environment naming an identity: the role or service account each path and
+    listed workload resolves, `no credential` for a path it grants nothing on. An identity that
+    does not vary shows `every cell`, or `untagged and listed cells` when the entry writes
+    `workloads`, because a tag outside the list resolves none.
 
     Bounded by ROLE_LINES_BUDGET: the notices that fit, then one counting the environments
     left out.
     """
     items = {}
     for env, path, workload, role in ec.resolved_roles(table):
-        shown = f"`{role}`" if role else "no role"
+        shown = f"`{role}`" if role else "no credential"
         written = "workloads" in table["environments"][env]
         cells = workload or ("untagged and listed cells" if written else "every cell")
         items.setdefault(env, []).append(f"{path} {cells}: {shown}")
     return _budgeted(
         items,
-        "`{}` resolves these roles at the commit under examination: ",
+        "`{}` resolves these credentials at the commit under examination: ",
         "; ",
         ROLE_LINES_BUDGET,
-        "roles for {} more environment(s) not shown, to keep this report under GitHub's "
+        "credentials for {} more environment(s) not shown, to keep this report under GitHub's "
         "comment limit; `CONTRACT.md` §Resolution lists how each cell resolves.",
     )
 
@@ -2036,8 +2036,8 @@ def _config_roles(table):
 def _subject_accounts(table):
     """One notice per GitHub Environment the roles bind, naming the distinct AWS accounts its
     roles reach, sorted. The OIDC subject is per environment, so every cell bound to it can
-    assume each of those roles. A subject with no role, or only roles whose ARN holds no
-    account field, gets no notice.
+    assume each of those roles. A subject with no role, only service accounts, or only roles
+    whose ARN holds no account field, gets no notice.
 
     Bounded by ACCOUNT_LINES_BUDGET as `_config_roles` is by its own.
     """

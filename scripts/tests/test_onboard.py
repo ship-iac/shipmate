@@ -5279,8 +5279,8 @@ def test_a_stack_with_two_workload_tags_is_a_stack_tags_line(monkeypatch, tmp_pa
             (
                 "1 cell(s) carry a workload tag their environment's workloads list does not name: "
                 "b in dev-eu (workload/net; dev-eu lists core). A listed workload is the only one "
-                "the default branch grants a role to. Retag the stack, or add the workload to "
-                "environments.<env>.workloads in .github/shipmate-config.yml on the default "
+                "the default branch grants a credential to. Retag the stack, or add the workload "
+                "to environments.<env>.workloads in .github/shipmate-config.yml on the default "
                 "branch, which is where this table is read from: merge it there on its own pull "
                 "request first."
             ),
@@ -5339,8 +5339,8 @@ def test_a_cell_whose_workload_its_list_does_not_name_is_listed():
             (
                 "1 cell(s) carry a workload tag their environment's workloads list does not name: "
                 "a in dev-eu (workload/net; dev-eu lists core). A listed workload is the only one "
-                "the default branch grants a role to. Retag the stack, or add the workload to "
-                "environments.<env>.workloads in .github/shipmate-config.yml on the default "
+                "the default branch grants a credential to. Retag the stack, or add the workload "
+                "to environments.<env>.workloads in .github/shipmate-config.yml on the default "
                 "branch, which is where this table is read from: merge it there on its own pull "
                 "request first."
             )
@@ -6138,7 +6138,7 @@ def test_a_sweep_refusing_a_workload_gap_covers_no_cell(tmp_path):
             (
                 "drift.yml: 1 cell(s) carry a workload tag their environment's workloads list does "
                 "not name: a in dev-eu (workload/net; dev-eu lists core). A listed workload is the "
-                "only one the default branch grants a role to. Retag the stack, or add the "
+                "only one the default branch grants a credential to. Retag the stack, or add the "
                 "workload "
                 "to environments.<env>.workloads in .github/shipmate-config.yml on the default "
                 "branch, "

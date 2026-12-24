@@ -144,7 +144,7 @@ def _run(tmp_path, cred):
     ("cred", "stdout"),
     [
         ({"role": ROLE, "region": "eu-west-1"}, ""),
-        ({}, "This cell resolves no cloud credential, so the step assumes no role.\n"),
+        ({}, "This cell resolves no cloud credential, so the step configures none.\n"),
     ],
     ids=["aws", "none"],
 )

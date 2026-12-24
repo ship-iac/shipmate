@@ -37,7 +37,7 @@ _GAP = {
 _GAP_ERROR = (
     "::error::1 cell(s) carry a workload tag their environment's workloads list does not name: "
     "stacks/app in dev-eu (workload/app; dev-eu lists net). A listed workload is the only one "
-    "the default branch grants a role to. Retag the stack, or add the workload to "
+    "the default branch grants a credential to. Retag the stack, or add the workload to "
     "environments.<env>.workloads in .github/shipmate-config.yml on the default branch, which is "
     "where this table is read from: merge it there on its own pull request first."
 )
@@ -60,7 +60,9 @@ def test_the_plan_matrix_refuses_over_the_stamped_cells(monkeypatch, tmp_path):
     Mutations: drop the call -- nothing is recorded; move the call above `stamp_rows` --
     the recorded row loses its resolved fields."""
     calls = _spy(monkeypatch, tbm.bm)
-    tbm._run_main(monkeypatch, tmp_path, trs._PLAN_ENV, head_sha="cafe1234", table=trs._TABLE)
+    tbm._run_main(
+        monkeypatch, tmp_path, trs._PLAN_ENV, head_sha="cafe1234", table=trs._mixed("aws")
+    )
     assert calls == [
         (
             [
@@ -68,11 +70,11 @@ def test_the_plan_matrix_refuses_over_the_stamped_cells(monkeypatch, tmp_path):
                     "stack": "stacks/app",
                     "environment": "dev-eu",
                     "workload": "",
-                    **trs._table("plan"),
+                    **trs._table("plan", "aws"),
                     "slug": "stacks-app",
                 }
             ],
-            trs._TABLE,
+            trs._mixed("aws"),
         )
     ]
 
@@ -82,7 +84,7 @@ def test_the_drift_matrix_refuses_over_the_stamped_cells(monkeypatch, tmp_path):
 
     Mutations: as above."""
     calls = _spy(monkeypatch, tbm.bm)
-    tbm._run_main(monkeypatch, tmp_path, trs._DRIFT_ENV, table=trs._TABLE)
+    tbm._run_main(monkeypatch, tmp_path, trs._DRIFT_ENV, table=trs._mixed("aws"))
     assert calls == [
         (
             [
@@ -90,11 +92,11 @@ def test_the_drift_matrix_refuses_over_the_stamped_cells(monkeypatch, tmp_path):
                     "stack": "stacks/app",
                     "environment": "dev-eu",
                     "workload": "",
-                    **trs._table("plan"),
+                    **trs._table("plan", "aws"),
                     "slug": "stacks-app",
                 }
             ],
-            trs._TABLE,
+            trs._mixed("aws"),
         )
     ]
 
@@ -104,7 +106,7 @@ def test_the_targeted_apply_refuses_over_the_pending_cells_only(monkeypatch, tmp
 
     Mutation: pass `cells` instead of `pending` -- stacks/dns is recorded too."""
     calls = _spy(monkeypatch, tad.ad.bm)
-    tad._apply_env(monkeypatch, tmp_path, table=trs._TABLE)
+    tad._apply_env(monkeypatch, tmp_path, table=trs._mixed("aws"))
     tad._stub_apply(
         monkeypatch,
         {"stacks/app": set(), "stacks/dns": set()},
@@ -118,13 +120,13 @@ def test_the_targeted_apply_refuses_over_the_pending_cells_only(monkeypatch, tmp
                     "stack": "stacks/app",
                     "environment": "dev-eu",
                     "workload": "app",
-                    **trs._table("apply"),
+                    **trs._table("apply", "aws"),
                     "slug": "stacks-app",
                     "plan_run_id": "42",
                     "plan_sha256": PLAN_SHA,
                 }
             ],
-            trs._TABLE,
+            trs._mixed("aws"),
         )
     ]
 
@@ -136,7 +138,7 @@ def test_the_unlock_refuses_over_the_queue_only(monkeypatch, tmp_path):
     Mutation: build the cells from the whole of `stacks_by_env` -- stacks/db and stacks/dns are
     recorded too."""
     calls = _spy(monkeypatch, tud.ud.bm)
-    tud._unlock_env(monkeypatch, tmp_path, table=trs._TABLE)
+    tud._unlock_env(monkeypatch, tmp_path, table=trs._mixed("aws"))
     tud._stub_unlock_tree(
         monkeypatch,
         tud._DEV_EU_CELLS,
@@ -154,11 +156,11 @@ def test_the_unlock_refuses_over_the_queue_only(monkeypatch, tmp_path):
                     "stack": "stacks/app",
                     "environment": "dev-eu",
                     "workload": "app",
-                    **trs._table("apply"),
+                    **trs._table("apply", "aws"),
                     "slug": "stacks-app",
                 }
             ],
-            trs._TABLE,
+            trs._mixed("aws"),
         )
     ]
 
@@ -169,6 +171,7 @@ def test_the_bare_apply_refuses_over_the_runnable_cells_only(monkeypatch, tmp_pa
 
     Mutation: pass `pending` instead of `runnable` -- the prod-eu cell is recorded too."""
     calls = _spy(monkeypatch, taad.aad.bm)
+    table = trs._mixed("aws")
     taad._run_main(
         tmp_path,
         monkeypatch,
@@ -176,7 +179,7 @@ def test_the_bare_apply_refuses_over_the_runnable_cells_only(monkeypatch, tmp_pa
         cells=2,
         targeted=["prod-eu"],
         decision="APPROVED",
-        table=trs._TABLE,
+        table=trs._mixed("aws"),
     )
     assert calls == [
         (
@@ -185,7 +188,7 @@ def test_the_bare_apply_refuses_over_the_runnable_cells_only(monkeypatch, tmp_pa
                     "stack": "stacks/app",
                     "environment": "dev-eu",
                     "workload": "",
-                    **trs._table("apply"),
+                    **trs._table("apply", "aws"),
                     "slug": "stacks-app",
                     "plan_run_id": "123456",
                     "plan_sha256": PLAN_SHA,
@@ -193,20 +196,8 @@ def test_the_bare_apply_refuses_over_the_runnable_cells_only(monkeypatch, tmp_pa
             ],
             # `_run_main` folds `targeted` into the table it stubs.
             {
-                "layout": "folder",
-                "identities": {
-                    "dev": {
-                        "aws": {
-                            "region": "eu-west-1",
-                            "plan": "arn:aws:iam::1:role/plan",
-                            "apply": "arn:aws:iam::1:role/apply",
-                        }
-                    }
-                },
-                "environments": {
-                    "dev-eu": {"identity": "dev"},
-                    "prod-eu": {"apply_mode": "targeted"},
-                },
+                **table,
+                "environments": {**table["environments"], "prod-eu": {"apply_mode": "targeted"}},
             },
         )
     ]

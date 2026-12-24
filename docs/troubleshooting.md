@@ -941,7 +941,7 @@ the entry the key fell under. The second line is the diagnosis:
 | Where it landed | The second line |
 | --- | --- |
 | under `environments.dev-eu` | `environment dev-eu: layout is not a key this engine implements. An environment holds vars, identity, workloads, split, needs, apply_mode, review.` |
-| under `identities.dev` | `identities.dev.layout is not a key this engine implements. An identity holds aws.region, aws.account, aws.plan and aws.apply.` |
+| under `identities.dev` | `identities.dev.layout is not a key this engine implements. An identity holds one block, aws or gcp.` |
 | under `identities.dev.aws` | `identities.dev.aws.layout is not a field this engine implements. An identity holds aws.region, aws.account, aws.plan and aws.apply.` |
 
 The fix in every case is the same: write the top-level settings at column 1.
@@ -964,9 +964,9 @@ request, then merge it — that is what makes it take effect.
 
 ### A cell fails with no AWS credential
 
-The credentials step assumes no role and the cell fails at `tofu init`. The log
+The credentials step configures no credential and the cell fails at `tofu init`. The log
 of the cell's `Configure cloud credentials` step then holds the line
-`This cell resolves no cloud credential, so the step assumes no role.`
+`This cell resolves no cloud credential, so the step configures none.`
 
 Under the `tf_vars` layout an environment with no entry does not get this far:
 `detect` refuses first, because that layout needs an entry with non-empty `vars`
