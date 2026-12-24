@@ -398,6 +398,7 @@ def test_each_page_holds_its_fences():
         ("docs/development.md", "bash"): 1,
         ("docs/drift.md", "yaml"): 1,
         ("docs/getting-started.md", "bash"): 1,
+        ("docs/getting-started.md", "text"): 1,
         ("docs/getting-started.md", "yaml"): 3,
         ("docs/github-app.md", ""): 2,
         ("docs/github-app.md", "bash"): 7,
