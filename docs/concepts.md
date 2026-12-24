@@ -7,6 +7,8 @@ page is the explanation behind them. The [glossary](#glossary) has each term in 
 
 ## A pull request, end to end
 
+The common path: a ready pull request that changes something, with the default `apply_mode`.
+
 ```mermaid
 flowchart TD
   open([Open or push]) --> plan["Plan each changed cell"]
@@ -21,6 +23,10 @@ A push plans the changed cells, each in its own job. shipmate then posts the pla
 pending apply check per changed cell, and a pending `shipmate / gate`. The apply comment starts the
 applies. When every apply check is done the gate turns `success` and the pull request can merge. A
 push starts over with a new plan. A failed cell stays pending, and the gate with it.
+
+Other paths: a plan with no change turns the gate `success` at once, a draft is planned only on
+`shipmate plan`, a `targeted` environment needs `shipmate apply <env>`, and an `auto` environment
+applies after the push with no comment.
 
 ## Fan-out (stack × environment)
 
@@ -141,9 +147,9 @@ The rule behind the split: a job that runs the pull request's code never holds t
 
 | Job | Runs the pull request's code | Holds |
 | --- | --- | --- |
-| Plan cell | Yes | The environment's plan role if it names one, `SHIPMATE_ENCRYPTION_KEY`, `SHIPMATE_SECRETS` |
+| Plan cell | Yes | The environment's plan role if it names one, or its apply role under `split: false`; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
 | `summary` of a plan run | No | The App key |
-| Apply cell | Yes, at the planned commit | The environment's apply role if it names one, `SHIPMATE_ENCRYPTION_KEY`, `SHIPMATE_SECRETS` |
+| Apply cell | Yes, at the planned commit | The environment's apply role if it names one; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
 | `save`, after an apply cell | No | The App key |
 
 Plan text lives in each plan job's step summary, one click from its check, and
@@ -262,15 +268,15 @@ including why every `entry.yml` job but `comment`, `release` and `post-merge` gr
 | Term | Meaning |
 | --- | --- |
 | Apply check | The `shipmate / apply / <env> / <stack>` check: pending until its cell is applied, `neutral` when the plan has no change |
-| Behind cell | A cell whose stack the base branch changed after the pull request's branch left it. It is planned once the branch is updated |
+| Behind cell | A changed cell whose stack the base branch also changed, or any changed cell when merging the base conflicts. It is planned once the branch is updated |
 | Cell | One stack in one environment: the unit that is planned, checked, applied and locked |
-| Cell lock | A git ref that keeps a cell for the open pull request that applied it |
-| Drift pull request | A pull request that changes no file and re-applies the default branch to an environment that drifted |
-| Environment | A name such as `prod-eu`: an `env/<name>` tag on stacks, an entry in the configuration file, and the GitHub Environments named after it |
+| Cell lock | A git ref, taken before an apply, that keeps a cell for one pull request until it merges or closes. A cell left unapplied by a merge stays locked |
+| Drift pull request | A pull request that changes no file and lists one environment's drifted cells. An apply on it restores what the default branch says |
+| Environment | A name such as `prod-eu`: an `env/<name>` tag on stacks, the GitHub Environments named after it, and an entry in the configuration file, which `tf_vars` requires |
 | Env-level | An environment's place in the order `needs` gives |
 | Gate | The `shipmate / gate` commit status, the one check to require |
-| Identity | A cloud account's plan and apply roles, named once under `identities` and used by the environments that name it |
-| Lane | A part of an apply run that no `after` edge ties to another part, so both apply side by side |
-| Post-merge run | The run a merge starts. It applies nothing, and reports cells the merge left unapplied |
+| Identity | A region and a set of roles, named once under `identities` and used by the environments that name it |
+| Lane | A sequence of apply stages that runs beside other lanes, because no `after` edge ties them. A run that spans env-levels has one lane |
+| Post-merge run | The run a merge starts. It applies nothing, and tries to report cells the merge left unapplied |
 | Reviewed plan | The saved plan file of the pull request's current commit, the only thing an apply applies |
 | Wave | The stacks at one depth of the `after` graph |

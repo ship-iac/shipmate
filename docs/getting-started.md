@@ -9,10 +9,10 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
 | --- | --- |
 | 1. [Prepare the repository](#before-you-start) | Every stack to run has an `env/<name>` tag and a committed lock file |
 | 2. [Register and install the App](#register-and-install-the-app) | You have its id and key file, and the App is installed on the repository |
-| 3. [Write the table](#write-the-table) | `.github/shipmate-config.yml` has an entry per environment |
-| 4. [Run onboard](#run-onboard) | Its checklist has no blocking `todo` |
-| 5. [Merge the setup pull request](#merge-the-setup-pull-request) | `shipmate.yml` is on the default branch |
-| 6. [Create the gate ruleset](#create-the-gate-ruleset) | A second `onboard` run reports the ruleset `ok` or `created` |
+| 3. [Write the table](#write-the-table) | `.github/shipmate-config.yml` has a `layout` and, under `tf_vars`, an entry with its own `vars` per environment |
+| 4. [Run onboard](#run-onboard) | The encryption key reads `ok` or `set`, and every item that section names is `ok` |
+| 5. [Merge the setup pull request](#merge-the-setup-pull-request) | `shipmate.yml` and `shipmate-config.yml` are on the default branch |
+| 6. [Create the gate ruleset](#create-the-gate-ruleset) | A second `onboard` run reports the ruleset `ok`, `create`, `created` or `unavailable`, and on a public repository the event policy too |
 | 7. [Open your first infrastructure pull request](#open-your-first-infrastructure-pull-request) | `shipmate / gate` is `success` and the pull request merges |
 
 ## Before you start
