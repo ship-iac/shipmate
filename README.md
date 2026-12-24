@@ -37,18 +37,22 @@ the real plan, commands and checks.
 
 - **Applies the saved plan, never a new one.** An apply is refused when the commit, the plan's
   variables or the state have changed since the plan. That fixes *which* plan applies. Who must
-  review it stays with your branch ruleset and environments.
-- **Applies before the merge.** A ruleset that requires `shipmate / gate` holds a merge until its
-  cells are applied. A bypass actor's merge is not held, and private repositories on GitHub Free have
+  approve it is your branch ruleset's and your environments' decision. An environment can opt out of
+  the review with `review: false`, and can then also apply from a push with `apply_mode: auto`.
+- **Applies before the merge.** A strict ruleset that requires `shipmate / gate` from your App,
+  which `onboard` creates, holds a merge until its cells are applied. A bypass actor's merge is not held, and private repositories on GitHub Free have
   no rulesets.
-- **Orders applies from the graph.** Stacks apply in waves along Terramate's `after` edges,
-  `needs` puts one environment before another, and independent parts apply side by side.
-- **Locks each cell to one pull request.** A second pull request cannot roll back what an open one
-  applied. The lock is a git ref.
+- **Orders applies from the graph.** Stacks apply in waves along Terramate's `after` edges, and
+  independent parts apply side by side. `needs` puts one environment before another in a bare
+  `shipmate apply`.
+- **Locks each cell to one pull request.** Until the pull request that applied a cell merges or
+  closes, another one cannot apply that cell and roll it back. A writer can release the lock with
+  `shipmate unlock <env> --evict`.
 - **Turns drift into pull requests.** A scheduled sweep plans the default branch and opens one pull
   request per drifted environment, with the plan on it.
-- **Runs without stored cloud keys.** A cell gets its cloud role through GitHub OIDC, with separate
-  roles for plan and apply.
+- **Needs no stored cloud keys.** An environment can name one role for plans and another for
+  applies, and each job assumes its role through GitHub OIDC. The roles and their trust policies are
+  yours to write.
 - **Checks its own setup.** `shipmate doctor` reports missing or risky settings, and an engine pin
   that differs from the latest release.
 
@@ -60,18 +64,18 @@ the real plan, commands and checks.
 | Configuration | `.github/shipmate-config.yml`, read from the default branch |
 | Which stack runs where | `env/<name>` tags on your Terramate stacks |
 | State | Your OpenTofu backend. A local backend's state is kept encrypted in the Actions cache |
-| Saved plans | Actions artifacts, encrypted with a key you hold. The plan text on the pull request is readable |
+| Saved plans | Actions artifacts, encrypted with a secret in your repository. The plan text on the pull request is readable |
 | Locks | Git refs in your repository |
-| Cloud credentials | A role per environment and path, assumed per job |
+| Cloud credentials | None, unless an environment names its roles. Then short-lived, per job |
 | GitHub App key | A secret on one GitHub Environment, open to the default branch only |
 
 ## Quickstart
 
-You need admin on a GitHub repository of Terramate stacks, plus `gh`, `terramate` and Python 3.12
-with PyYAML on your machine.
+You need a GitHub repository of Terramate stacks in an organization or account you own, plus `gh`,
+`terramate` and Python 3.12 with PyYAML on your machine. A stack that runs in two environments needs a
+state path of its own in each, for example with `${var.env}` in its backend key.
 
-1. Tag each stack with the environments it runs in: `tags = ["env/dev-eu", "env/prod-eu"]`.
-2. Describe those environments:
+1. Describe the environments:
 
    ```yaml
    # .github/shipmate-config.yml
@@ -81,26 +85,28 @@ with PyYAML on your machine.
        vars: {TF_VAR_env: dev-eu, TF_VAR_region: eu-west-1}
      prod-eu:
        vars: {TF_VAR_env: prod-eu, TF_VAR_region: eu-west-1}
-       needs: [dev-eu]          # dev-eu applies first
-       apply_mode: targeted     # only `shipmate apply prod-eu` reaches it
+       needs: [dev-eu]   # `shipmate apply` finishes dev-eu first
    ```
 
-3. From your repository, register a GitHub App, install it, and let `onboard` create the rest:
+2. From your repository, register a GitHub App, install it, and let `onboard` create the rest:
 
    ```bash
    git clone https://github.com/ship-iac/shipmate ../shipmate
    git -C ../shipmate checkout "$(gh release view -R ship-iac/shipmate --json tagName --jq .tagName)"
 
-   python3 ../shipmate/scripts/register-app --name shipmate-<owner> --repo <owner>/<repo> --out <key file>
+   python3 ../shipmate/scripts/register-app --name <app-name> --repo <owner>/<repo> --out <key file>
    # Install the App on the repository in the browser, then:
    python3 ../shipmate/scripts/onboard --app-id <app-id> --key <key file> --dry-run
    ```
 
    Give the key file an absolute path outside both checkouts. Drop `--dry-run` when the list of writes looks right.
-4. Merge the files it wrote, run `onboard` once more for the gate ruleset, then open a pull request
-   that changes a stack.
+3. Merge `shipmate.yml`, `shipmate-config.yml` and `.gitignore` in a pull request that changes no
+   stack. Run `onboard` again: it creates the gate ruleset.
+4. Open a pull request that tags your stacks with their environments,
+   `tags = ["env/dev-eu", "env/prod-eu"]`. That is your first plan.
 
-[Getting started](docs/getting-started.md) has every step with its check, and cloud credentials.
+[Getting started](docs/getting-started.md) has every step with its check, the encryption key to back
+up first, and cloud credentials.
 
 ## Commands
 
@@ -111,7 +117,8 @@ Comment these on a pull request. All but `help` need write access.
 | `shipmate plan` | Plans again. Also plans a draft |
 | `shipmate apply` | Applies every pending cell, one environment level at a time. Skips `apply_mode: targeted` |
 | `shipmate apply <env>` | Applies one environment |
-| `shipmate unlock <env>` | Releases a stale state lock. With `--evict`, releases cells other pull requests hold |
+| `shipmate unlock <env>` | Releases the state locks a cancelled apply left on this pull request's cells |
+| `shipmate unlock <env> --evict` | Releases this pull request's cells from the other pull requests that hold them. Those must plan again |
 | `shipmate doctor` | Reports setup problems. Read-only |
 | `shipmate help` | Lists the commands |
 

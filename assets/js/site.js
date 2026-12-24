@@ -57,9 +57,9 @@ for (const h of body.querySelectorAll("h2[id], h3[id], h4[id]")) {
   h.append(el("a", { className: "anchor", href: "#" + h.id, textContent: "#", ariaLabel: label }));
 }
 
-const diagrams = [...body.querySelectorAll("div.language-mermaid")].map((block) => {
+const diagrams = [...body.querySelectorAll("pre > code.language-mermaid")].map((code) => {
   const figure = el("div", { className: "diagram" });
-  return { block, figure, source: block.textContent };
+  return { block: code.parentElement, figure, source: code.textContent };
 });
 let mermaidLoad;
 function loadMermaid() {
@@ -107,7 +107,7 @@ matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawDiagra
 drawDiagrams();
 
 for (const pre of body.querySelectorAll("pre")) {
-  if (pre.closest(".language-mermaid")) continue;
+  if (pre.querySelector(".language-mermaid")) continue;
   const button = el("button", { type: "button", className: "copy", textContent: "Copy" });
   const text = pre.textContent;
   button.addEventListener("click", async () => {
@@ -126,6 +126,7 @@ const input = dialog.querySelector("input");
 const status = dialog.querySelector("p");
 const results = dialog.querySelector("ol");
 let sections;
+let unread = 0;
 
 // The index is the site itself: every page the sidebar links, cut at its headings.
 async function readSections() {
@@ -147,7 +148,10 @@ async function readSections() {
     }
     return found;
   });
-  return (await Promise.all(read)).flat();
+  const pagesRead = await Promise.allSettled(read);
+  unread = pagesRead.filter((page) => page.status === "rejected").length;
+  if (unread === pagesRead.length) throw pagesRead[0].reason;
+  return pagesRead.flatMap((page) => page.value ?? []);
 }
 
 function marked(text, terms) {
@@ -177,6 +181,7 @@ function search() {
     .filter(Boolean)
     .sort((a, b) => b.score - a.score);
   status.textContent = hits.length > 30 ? `30 of ${hits.length} sections` : `${hits.length} sections`;
+  if (unread) status.textContent += `. ${unread} pages could not be read`;
   for (const { s } of hits.slice(0, 30)) {
     const link = el("a", { href: s.url }, el("strong", { textContent: s.title }));
     link.append(el("small", { textContent: s.page }), el("small", {}, ...marked(s.text, terms)));
@@ -204,7 +209,10 @@ input.addEventListener("input", search);
 dialog.addEventListener("click", (event) => { if (event.target === dialog) dialog.close(); });
 dialog.addEventListener("keydown", (event) => {
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-  if (event.key === "Enter" && event.target === input) results.querySelector("a")?.click();
+  if (event.key === "Enter" && event.target === input) {
+    event.preventDefault();
+    results.querySelector("a")?.click();
+  }
   if (!step) return;
   event.preventDefault();
   const stops = [input, ...results.querySelectorAll("a")];

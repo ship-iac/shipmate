@@ -89,7 +89,7 @@ table { display: block; width: max-content; max-width: 100%; overflow-x: auto; m
 th, td { padding: .6rem .9rem; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
 td:first-child, th:first-child { padding-left: 0; }
 th { font-weight: 650; border-bottom-width: 2px; }
-code { font: .875em var(--mono); }
+code { font: .875em var(--mono); font-variant-ligatures: none; }
 :not(pre) > code { padding: .12em .35em; background: var(--raised); border: 1px solid var(--line); border-radius: 4px; }
 a code { color: inherit; }
 pre { position: relative; margin: 1.5rem 0; padding: 1rem 1.1rem; overflow-x: auto; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; line-height: 1.55; font-size: .9375rem; }
@@ -119,7 +119,9 @@ pre { position: relative; margin: 1.5rem 0; padding: 1rem 1.1rem; overflow-x: au
 dialog { width: min(42rem, calc(100vw - 2rem)); margin-top: 10vh; max-height: 75vh; padding: 0; color: var(--text); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 24px 64px rgb(0 0 0 / .35); }
 dialog[open] { display: flex; flex-direction: column; }
 dialog::backdrop { background: rgb(0 0 0 / .5); }
-dialog input { width: 100%; padding: 1rem 1.25rem; font: 1.05rem var(--sans); color: inherit; background: transparent; border: 0; border-bottom: 1px solid var(--line); outline: 0; }
+dialog form { display: flex; align-items: center; gap: .5rem; padding-right: 1rem; border-bottom: 1px solid var(--line); }
+dialog input { flex: 1; min-width: 0; padding: 1rem 1.25rem; font: 1.05rem var(--sans); color: inherit; background: transparent; border: 0; outline: 0; }
+dialog button { font: .8125rem var(--sans); padding: .3rem .7rem; color: var(--text); background: var(--raised); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
 dialog p { margin: .75rem 1.25rem; color: var(--muted); font-size: .875rem; }
 dialog ol { list-style: none; margin: 0; padding: 0 .5rem .5rem; overflow-y: auto; }
 dialog li a { display: block; padding: .55rem .75rem; border-radius: 7px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
