@@ -5725,13 +5725,25 @@ reaches the process.
   was skipped.
 - **An enumerated state setting is refused**: `TF_ENCRYPTION`, and every
   `TF_HTTP_*` name but the four credentials above. Without it the cell could
-  write state unencrypted, unlocked or to another place. Store the value under
-  another name, delete the refused variable, and let `terramate.config.run.env`
-  set the refused name from `env.<that name>`.
-  - A GitHub variable is readable by anyone who can see the repository, so rotate
-    a passphrase it held and store the new one in `SHIPMATE_SECRETS`.
-  - `run.env` is one file for every environment, so a value that differs per
-    environment stays in a per-environment variable under another name.
+  write state unencrypted, unlocked or to another place.
+
+  To move it:
+  1. Copy the value to another name: into `SHIPMATE_SECRETS` if any part of it is
+     secret, else into a variable. A value that differs per environment goes on
+     each GitHub Environment, under one name. An environment's `SHIPMATE_SECRETS`
+     replaces the repository's whole, so it carries every other key that
+     environment needs too (§Envelopes replace, they do not merge).
+  2. Merge a `terramate.config.run.env` that sets the refused name from
+     `env.<that name>`, and update every open pull request: an apply runs the
+     pull request's own revision.
+  3. Delete the refused variable. Before step 2 is done, deleting it lets a cell
+     run without the setting.
+
+  A passphrase that sat in a variable was readable by whoever can read the
+  repository's variables. Do not replace it in place: OpenTofu then cannot read
+  existing state. Configure the new key with the old one as `fallback`, and drop
+  the old key when every state is rewritten ([OpenTofu key
+  rollover](https://opentofu.org/docs/language/state/encryption/#key-and-method-rollover)).
 - **Four more enumerated names are refused** rather than skipped:
   `SHIPMATE_SECRETS`, `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`,
   secrets set on the variable surface, and `SHIPMATE_PLAN_PASSPHRASE`, because a
