@@ -8,6 +8,27 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.70.0] — 2026-12-24
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.70.0`. The fences and the environment table do not change. Before the re-pin, compare the list below with the names of the GitHub variables your repository reaches (organization, repository, environment) and with the keys in `SHIPMATE_VARS` and `SHIPMATE_SECRETS`. If none is on it, open pull requests need no re-plan. For one that is:
+
+1. If a stack needs it, merge a `terramate.config.run.env` that sets it from another name, then update every open pull request and plan it again: an apply runs the pull request's own revision.
+2. Delete the key from the envelope, and delete a `TF_ENCRYPTION` or refused `TF_HTTP_*` variable. Delete one set on the organization only when every repository that reads it has done step 1. Any other variable may stay.
+3. Re-pin.
+
+### Changed — BREAKING
+
+- **More variable names are reserved, because a GitHub variable or secret needs no review and these steer the programs a cell runs.** `BASH_ENV`, `PYTHONPATH` and `GIT_SSH_COMMAND`, for example, made a cell run code the value chose, an apply cell with its cloud role included.
+  - Names: `HOME`, `BASH_ENV`, `SHELLOPTS`, `SSH_ASKPASS`, `TAR_OPTIONS`, `TERRAFORM_CONFIG`.
+  - Prefixes: `TF_`, `TOFU_`, `TM_`, `LD_`, `PYTHON`, `GIT_`, `OPENSSL_`, `NODE_`, `XDG_`. `TF_VAR_*`, `TF_TOKEN_*`, `TF_HTTP_USERNAME`, `TF_HTTP_PASSWORD`, `TF_HTTP_CLIENT_CERTIFICATE_PEM` and `TF_HTTP_CLIENT_PRIVATE_KEY_PEM` still export.
+- **What a cell does with one:**
+  - A GitHub variable is not exported, and the cell's log names it: `Not exported to this cell, reserved: <names> (CONTRACT.md §Export policy)`. The line also names the `TF_` and `LD_` names reserved before, such as `TF_LOG`.
+  - A `TF_ENCRYPTION` variable, or a `TF_HTTP_*` one that is not a credential, refuses every cell, drift and unlock cells and the post-merge `warm` job on a cache miss included, because without it the cell could write state unencrypted, unlocked or to another place. `CONTRACT.md` §Export policy gives the order in which to move it: deleting the variable first loses the setting, and replacing a state passphrase in place makes existing state unreadable.
+  - A key in `SHIPMATE_VARS` or `SHIPMATE_SECRETS` refuses the same cells, as a reserved key did before.
+- **Set a tool setting in `terramate.config.run.env` instead.** It may read a variable or secret of another name as `env.<NAME>`; `docs/setup-reference.md` shows it for a private module source. It does not reach the cell's Node actions, so a self-hosted runner sets `NODE_EXTRA_CA_CERTS` in its own environment.
+
+This is hardening, not a boundary: whoever may set variables or secrets still supplies the values that stacks and providers read.
+
 ## [0.69.0] — 2026-12-23
 
 Tags `5d95658`.

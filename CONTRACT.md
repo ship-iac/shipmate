@@ -5739,7 +5739,8 @@ reaches the process.
      stack and so plans no cell that would refuse. Merge it, then update every
      open pull request: an apply runs the pull request's own revision.
   3. Delete the refused variable. Before step 2 is done, deleting it lets a cell
-     run without the setting.
+     run without the setting. Delete one set on the organization only when every
+     repository that reads it has done step 2.
 
   A passphrase that sat in a variable was readable by whoever can read the
   repository's variables. Do not replace it in place: OpenTofu then cannot read
