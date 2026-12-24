@@ -12,7 +12,7 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
 | 3. [Write the table](#write-the-table) | `.github/shipmate-config.yml` has a `layout` and, under `tf_vars`, an entry with its own `vars` per environment |
 | 4. [Run onboard](#run-onboard) | The encryption key is set, and the checklist items that section says to resolve are |
 | 5. [Merge the setup pull request](#merge-the-setup-pull-request) | `shipmate.yml` and `shipmate-config.yml` are on the default branch |
-| 6. [Create the gate ruleset](#create-the-gate-ruleset) | A second `onboard` run reports `create gate ruleset`, or `unavailable` where your plan has no rulesets. On a public repository it also creates the Actions event policy |
+| 6. [Create the gate ruleset](#create-the-gate-ruleset) | A second `onboard` run reports the lines that section lists |
 | 7. [Open your first infrastructure pull request](#open-your-first-infrastructure-pull-request) | `shipmate / gate` is `success` and the pull request merges |
 
 ## Before you start
