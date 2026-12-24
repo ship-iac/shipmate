@@ -197,9 +197,10 @@ reference the engine at `@main` and exercise it on their own triggers (pull
 requests, merges, their drift sweeps); they carry no pin to move and no
 release-freshness alarm.
 
-One of the four, `repo-example-tfvars-gcp`, runs on Google Cloud. A pull request there that
-changes a stack runs `main`'s Google Cloud login on the plan and apply paths and writes state and
-locks in a `gcs` backend, so it exercises both before a tag. It runs no AWS step: that one runs
+One of the four, `repo-example-tfvars-gcp`, runs on Google Cloud. To exercise `main`'s Google
+Cloud login before a tag, open a pull request there whose plan shows a change, comment
+`shipmate apply`, and check that every apply check and the gate are green. The apply writes state
+and locks in a `gcs` backend. It runs no AWS step: that one runs
 only on `repo-example-stacks-aws`.
 
 Releases on this repository are immutable, so a published tag cannot later be

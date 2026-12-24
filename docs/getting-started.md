@@ -328,8 +328,9 @@ subjects.
 
 Change a tagged stack on a branch of this repository so that its plan shows a change, and open a
 pull request against the default branch. Each changed stack × environment gets a
-`shipmate / plan / <env> / <stack>` check and a pending `shipmate / apply / <env> / <stack>` check,
-the pull request gets a plan comment, and `shipmate / gate` goes pending. A cell whose plan has no
+`shipmate / plan / <env> / <stack>` check. Once every plan succeeds, each also gets a pending
+`shipmate / apply / <env> / <stack>` check, the pull request gets a plan comment, and
+`shipmate / gate` goes pending. A cell whose plan has no
 change gets a completed `neutral` apply check instead.
 
 The plan comment of [repo-example-stacks#698](https://github.com/ship-iac/repo-example-stacks/pull/698),

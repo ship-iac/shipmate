@@ -1470,7 +1470,7 @@ the table decides which account a cell names, not who may use it.
 
 With no account resolving — no identity named, no entry for the environment, or
 no account for the path — the engine supplies no credential, which is how the
-sample repos run credential-free. A self-hosted runner that has a cloud identity
+three local-backend sample repositories run credential-free. A self-hosted runner that has a cloud identity
 of its own still has it. Every cell-running job on
 every path is wired the same way: each apply cell's `apply` job,
 `unlock.yml`'s unlock job, `plan.yml`'s `plan` job and `drift.yml`'s `drift`

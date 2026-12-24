@@ -138,7 +138,7 @@ the file pins the engine commit doctor runs from. See
 | 6 | Required reviewers + "Prevent self-review" on the `<env>-apply` environments you decide to gate (§6 states the trade-off; the choice is yours) — on a private repository this rule needs Enterprise, see "Plan prerequisites" | Environment | Unforgeable at apply time, on each environment you apply it to |
 | 7 | Cloud credentials scoped to the environment that needs them — the OIDC path's AWS role or Google Cloud service account named by the identity each environment's entry names in the environment table; any residual static key as an environment secret — never repo- or org-level | Environment table (role, service account); Environment (secret) | Repo-wide exposure (for a secret, bounded *only* on an environment that also carries row 6; for the role or service account the table's resolution rule is the scoping — see §7–9) |
 | 8 | Plan environments (`<env>-plan`; under `split: false` the bare `<env>`, which must hold the apply credential instead — §7–9) hold the least a plan can run with, and no approval rules: on AWS a read-only, blast-radius-free role; on Google Cloud a service account that also creates state objects and deletes locks ([`gcp.md`](gcp.md) §State access), so it is neither; any branch policy must admit the default branch, where shipmate runs plan cells — a plan environment a Google service account is bound to and a shared environment must each carry one: for the shared one, a custom policy naming the default branch is row 17 doing real work (see below) — ideally no secret at all (`shipmate doctor` reports what it finds) | Environment | Plan-time code execution |
-| 9 | OIDC instead of static keys, with an `environment:` claim condition on each AWS role and a binding to one exact subject per GitHub Environment on each Google Cloud service account | Cloud IdP | Long-lived credential theft — and, since every cell-running job (plan, drift, apply, unlock) mints OIDC tokens unconditionally, this condition or binding is the only thing that decides which role or service account any of them may use (see §7–9). Under `split: false` it separates nothing: both tokens carry the same `environment:` claim |
+| 9 | OIDC instead of static keys, with an `environment:` claim condition on each AWS role and a binding to one exact subject per GitHub Environment on each Google Cloud service account | Cloud IdP | Long-lived credential theft — and, since every cell-running job (plan, drift, apply, unlock) can mint an OIDC token whether or not an account resolves, this condition or binding is the only thing that decides which role or service account any of them may use (see §7–9). Under `split: false` it separates nothing: both tokens carry the same `environment:` claim |
 | 10 | Default `GITHUB_TOKEN` = read-only; Actions may not approve PRs | Settings → Actions | Token privilege creep |
 | 11 | Require approval for all outside collaborators' workflow runs | Settings → Actions | Drive-by fork execution |
 | 12 | Allowed-actions list (this engine, `ship-iac/shipmate/*@*` as `onboard` prints it, + the third-party actions the engine itself pulls in, not only the ones your own workflows name) | Settings → Actions | Supply chain |
@@ -402,7 +402,7 @@ request is not held (inferred: the exemption follows the pull request's author).
 whatever else is set, and omits the sole-maintainer note; the note naming the
 environments under review still appears.
 Either way, a `CHANGES_REQUESTED` review still blocks an apply until it is
-resolved or dismissed (`authorize` passes only on `NONE` or `APPROVED`; see
+resolved or dismissed (`review: false` exempts an environment from a missing approval only; see
 `docs/branch-protection.md` §"Review policy").
 
 Keeping the count at `1` and exempting named environments is the other way to
@@ -768,7 +768,9 @@ no split of its own.
   Condition the trust policy on the environment
   claim (`repo:<owner>/<repo>:environment:<env>-apply`), or bind the service account to
   that environment's exact subject, so a token minted from a
-  plan cell — or from a branch workflow — cannot use the apply account. Do this
+  plan cell cannot use the apply account. Restrict that environment to the default
+  branch as well (rows 8 and 17): without that policy a branch workflow that names the
+  environment gets the same subject. Do this
   on every account reachable from the repository, not only the apply one: see
   "What none of this fixes" for why it is the only bound that holds. Write either from
   the subject a token carried, not from the pattern: some repositories' subjects also hold
@@ -1553,7 +1555,7 @@ The engine's own fork handling does not change: a fork's pull request starts `fa
   a plan artifact, and both are ciphertext under
   `SHIPMATE_ENCRYPTION_KEY` (`CONTRACT.md` §Plan artifact encryption). Whoever
   holds the encryption key reads both (§7–9).
-- **Unconditional OIDC minting in every cell-running job.** GHA's `permissions:`
+- **Every cell-running job can mint an OIDC token.** GHA's `permissions:`
   cannot be an expression, so `id-token: write` on the apply cell, unlock, plan and
   drift jobs is not gated on an account resolving — every consumer, cloud or not, runs
   every cell in a job that can mint an OIDC token for any audience, from a job

@@ -217,6 +217,7 @@ provider "google" {
 
 A `gcp` identity sets neither. A GitHub variable whose name starts with `GOOGLE_`,
 `GCLOUD_` or `CLOUDSDK_`, such as `GOOGLE_PROJECT`, does not reach a cell
+under that name
 ([`../CONTRACT.md`](../CONTRACT.md#export-policy) §Export policy).
 
 ## The environment table

@@ -903,7 +903,7 @@ merge it through a bypass actor.
 | `identities.<name> sets no aws.region, and the credentials step requires one` | every `aws` identity names the region its roles authenticate in. Add `region:` under the identity's `aws` |
 | `identities.<name>.aws.region is empty` | `region:` with nothing after it, or `region: #eu-west-1`, which YAML reads as a comment. Write the region |
 | `identities.<name>.aws.region must be a string, got …` | the region is one value for the whole identity, never a map keyed by workload. Write one region, or a `{vars: NAME}` reference |
-| `identities.<name>.aws.region holds a brace; a region takes no placeholder.` | `{workload}` fills roles only. Write the region as it is |
+| `identities.<name>.aws.region holds a brace; a region takes no placeholder.` | `{workload}` fills roles and service accounts only. Write the region as it is |
 | `identities.<name> sets no gcp.provider, and the credentials step requires one` | a `gcp` identity names the workload identity pool provider its login goes through. Add `provider:` under the identity's `gcp` |
 | `identities.<name>.gcp.provider is not the full name of a workload identity pool provider` | write `projects/<project number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`: the project number, not the project id, and no `https://` or `//iam.googleapis.com/` before it |
 | `environment <env>: identities.<name>.gcp.<path> gives <cell> no valid service account address` | the value, with `{workload}` filled in, is not `<id>@<project>.iam.gserviceaccount.com`. A bare account id lands here, and so does a workload name that is too long or holds a `_`. Write the full address, or a map keyed by workload |
