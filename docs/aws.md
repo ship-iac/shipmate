@@ -72,6 +72,8 @@ once it reaches the apply path.
 
 ## GitHub OIDC
 
+[`concepts.md`](concepts.md#cloud-login) §Cloud login shows the login in one diagram.
+
 Roles are named per identity: an `identities.<name>`
 table names a plan and an apply role, and every environment whose entry carries
 `identity: <name>` assumes them, through GitHub's OIDC provider

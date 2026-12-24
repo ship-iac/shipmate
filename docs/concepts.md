@@ -169,6 +169,40 @@ comment is written, and what it says when the gate is held.
 For who can make the engine act — push access is authority over it — and the
 settings that bound that, see [`hardening.md`](hardening.md).
 
+## Cloud login
+
+A cell whose environment names an identity logs in with a token GitHub signs for that one job, so the
+login needs no stored key. The diagram shows the environment `dev`. *Account* means an AWS role or a
+Google Cloud service account.
+
+```mermaid
+flowchart LR
+  subgraph github["GitHub, one job per cell"]
+    plan["Plan or drift<br/>in dev-plan"]
+    apply["Apply or unlock<br/>in dev-apply"]
+  end
+  subgraph cloud["AWS or Google Cloud"]
+    pa["Plan account"]
+    aa["Apply account"]
+  end
+  plan -- "token names dev-plan" --> pa
+  plan -. "refused" .-x aa
+  apply -- "token names dev-apply" --> aa
+```
+
+1. The environment table on the default branch says which account the cell asks for.
+2. The job requests an OIDC token from GitHub. The token's subject names the repository and the
+   GitHub Environment the job runs in.
+3. The cloud compares that subject with the role's trust policy or the service account's binding. On
+   a match the job gets short-lived credentials. Otherwise the job fails before its cell runs.
+
+The table does not stop code in a plan cell from asking for the apply account. Only the trust policy or
+the binding you write does, and one that admits the whole repository admits both kinds of cell. Under
+`split: false` they share one GitHub Environment and one subject, so both use the apply account.
+
+[`aws.md`](aws.md) §GitHub OIDC and [`gcp.md`](gcp.md#bind-the-subjects) §Bind the subjects have the
+setup, and [`hardening.md`](hardening.md) §7–9 has the exposure.
+
 ## Apply before merge
 
 shipmate applies a pull request's changes before it merges:

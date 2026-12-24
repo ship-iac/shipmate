@@ -394,7 +394,7 @@ def test_each_page_holds_its_fences():
         ("docs/aws.md", "hcl"): 1,
         ("docs/aws.md", "yaml"): 2,
         ("docs/branch-protection.md", "bash"): 5,
-        ("docs/concepts.md", "mermaid"): 2,
+        ("docs/concepts.md", "mermaid"): 3,
         ("docs/development.md", "bash"): 1,
         ("docs/drift.md", "yaml"): 1,
         ("docs/gcp.md", "bash"): 9,
