@@ -15,9 +15,11 @@ Before a plan
   yourself, and never dispatch a shipmate workflow.
 - Use a branch of this repository. A fork's pull request is refused.
 - Read apply_mode in .github/shipmate-config.yml on the default branch. An `auto`
-  environment applies after a push to a ready pull request. Unless a person
-  allowed that, open a draft, keep it a draft, and comment `shipmate plan`. Do not
-  push to a pull request that is already ready: that includes updating its branch.
+  environment applies after a push to a ready pull request, a branch update
+  included. Where one is `auto` and no person allowed that apply: open a draft, keep
+  it a draft, comment `shipmate plan`, and do not push to a ready pull request.
+- If your account's name ends in `[bot]`, shipmate ignores your comments: ask a
+  person to comment.
 - Run `terramate fmt` and `terramate generate` before you push. A plan refuses stale
   output.
 - Do not edit .github/workflows/ or .github/shipmate-config.yml unless that is the task.
@@ -75,7 +77,8 @@ A plan longer than 65,535 bytes is cut there, and ends with a link to the plan r
 | Gate `pending`, description says `behind` | The base branch changed the same stack, or conflicts | Update the branch, unless that push can start an `auto` apply no person allowed |
 | Gate `pending`, description says the pull request was a draft | Nothing was planned | Comment `shipmate plan` |
 | Gate `pending`, description says `push a commit to re-plan` | An earlier plan's checks are open or unreadable | Push a commit, with the same limit |
-| Gate `pending`, any other description | Cells wait to be applied. A pull request it names holds their locks | Read the plan comment and the apply checks, report them, wait for a person |
+| Gate `pending`, description starts `stacked` | A pull request based on this one holds this one's cells | Report it. A person retargets that pull request and merges it first |
+| Gate `pending`, any other description | Cells wait to be applied | Read the apply checks, report the plan, wait for a person |
 | Gate `failure` | A plan failed or is incomplete | Read the description and the run it names |
 | Gate `success` | The last plan that published has nothing left to apply | Check that no newer plan run is running or failed, then the pull request can merge |
 | Apply check `queued`, title is the plan's counts | Planned, not applied | As above |
