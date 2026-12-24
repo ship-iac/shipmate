@@ -14,7 +14,7 @@ This page covers the settings that decide who can make the engine do things.
 | Keep the App key out of a branch's reach | [13–14. The App](#1314-the-app), [16. The `shipmate-engine` environment](#16-the-shipmate-engine-environment) |
 | Limit what stays readable after a run | [15. Retention and disclosure](#15-retention-and-disclosure) |
 | See which secrets and values the engine is given | [What the engine receives from your repository](#what-the-engine-receives-from-your-repository) |
-| See what ties an apply to the reviewed commit and plan text | [The commit a plan run states](#the-commit-a-plan-run-states), [The plan text a reviewer approves](#the-plan-text-a-reviewer-approves) |
+| See what ties a plan to the pull request's head, and an apply to the reviewed plan text | [The commit a plan run states](#the-commit-a-plan-run-states), [The plan text a reviewer approves](#the-plan-text-a-reviewer-approves) |
 | See what forks and people without push access can do | [Contributors without push access](#contributors-without-push-access) |
 | See what a plan or apply job can reach | [What pull-request code holds](#what-pull-request-code-holds) |
 | Know the risks that remain | [What none of this fixes](#what-none-of-this-fixes) |

@@ -28,10 +28,10 @@ comment-ops, tag-based stack selection) and are not free-form prose.
 | What an apply result comment holds | [Apply result comment](#apply-result-comment) |
 | What a run replies when it posts no result | [Outcome reply](#outcome-reply) |
 | Which secrets can show in comments and checks | [Secrets in published output](#secrets-in-published-output) |
-| What the plan artifact is named and holds | [Plan artifacts](#plan-artifacts) |
+| What the plan artifact is named | [Plan artifacts](#plan-artifacts) |
 | What the apply summary artifact is named and holds | [Apply summary artifacts](#apply-summary-artifacts) |
 | How plans and local state are encrypted | [Plan artifact encryption](#plan-artifact-encryption) |
-| Which jobs the workflow file starts, with which permissions | [Post-plan topology](#post-plan-topology) |
+| Which jobs the workflow file starts, and the rule for its permissions | [Post-plan topology](#post-plan-topology) |
 | How to pin the engine | [Consumption](#consumption) |
 | What a runner must have installed | [Runner prerequisites](#runner-prerequisites) |
 
