@@ -1,7 +1,7 @@
-"""`scripts/cloud-credentials`: which cloud a cell's `cred` names, run as its entry point.
+"""`scripts/cloud-credentials`: the shape check of a cell's `cred`, run as its entry point.
 
-Threat model: an accidental edit that reads a missing or malformed `cred` as "no credential", or a
-valid AWS one as none, so a cell runs with an identity the table did not choose. A hostile `cred`
+Threat model: an accidental edit that passes a missing or malformed `cred`, or reports a valid AWS
+one as no credential, so a cell runs with an identity the table did not choose. A hostile `cred`
 is out of scope: the engine's own detect jobs write it.
 """
 
@@ -36,17 +36,17 @@ def _run(tmp_path, cred):
 
 
 @pytest.mark.parametrize(
-    ("cred", "cloud", "stdout"),
+    ("cred", "stdout"),
     [
-        ({"role": ROLE, "region": "eu-west-1"}, "aws", ""),
-        ({}, "none", "This cell resolves no cloud credential, so the step assumes no role.\n"),
+        ({"role": ROLE, "region": "eu-west-1"}, ""),
+        ({}, "This cell resolves no cloud credential, so the step assumes no role.\n"),
     ],
     ids=["aws", "none"],
 )
-def test_a_valid_cred_writes_only_its_cloud(tmp_path, cred, cloud, stdout):
-    """`docs/troubleshooting.md` quotes the `none` line. Mutations: write `cloud="none"` for every
-    valid object -- `aws` red; drop the line -- `none` red; print it for `aws` too -- `aws` red."""
-    assert _run(tmp_path, json.dumps(cred)) == (0, stdout, "", f"cloud={cloud}\n")
+def test_a_valid_cred_passes_and_writes_no_output(tmp_path, cred, stdout):
+    """`docs/troubleshooting.md` quotes the `none` line. Mutations: write a `cloud` step output --
+    both red; drop the line -- `none` red; print it for `aws` too -- `aws` red."""
+    assert _run(tmp_path, json.dumps(cred)) == (0, stdout, "", "")
 
 
 @pytest.mark.parametrize(
@@ -64,6 +64,6 @@ def test_a_valid_cred_writes_only_its_cloud(tmp_path, cred, cloud, stdout):
     ids=["absent", "empty", "malformed", "null", "list", "missing-key", "extra-key", "empty-value"],
 )
 def test_any_other_cred_refuses_with_no_output_and_no_value(tmp_path, cred):
-    """Mutations: write `cloud="none"` instead of refusing -- all red; default an absent `CRED` to
+    """Mutations: pass instead of refusing -- all red; default an absent `CRED` to
     `{}` -- `absent` red; put the raw value in the refusal -- red."""
     assert _run(tmp_path, cred) == (1, "", REFUSAL, "")

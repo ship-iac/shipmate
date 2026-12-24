@@ -977,9 +977,9 @@ Four causes, in the order they are worth checking:
 1. **The environment has no `environments.<name>` entry**, or one naming no
    `identity`. The cell resolves no role.
 2. **The identity is apply-only and this is a plan cell.** An identity setting
-   `aws.apply` alone resolves nothing on the plan path — a supported shape, and
-   the reason a plan cell can hold no credential while the apply cell of the same
-   environment does not.
+   `aws.apply` alone resolves nothing on the plan path unless the environment is
+   `split: false` — a supported shape, and the reason a plan cell can hold no
+   credential while the apply cell of the same environment holds one.
 3. **The stack is untagged and the identity varies by workload.** An untagged
    cell gets no role from a map or a `{workload}` role; tag it with a workload
    the environment's `workloads` lists.

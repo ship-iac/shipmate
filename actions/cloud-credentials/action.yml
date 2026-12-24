@@ -14,7 +14,6 @@ runs:
   using: composite
   steps:
     - name: Read the cell's credential
-      id: cred
       shell: bash
       env:
         CRED: ${{ inputs.cred }}
@@ -22,7 +21,7 @@ runs:
     # The table chooses role and region; detect resolves a reference in it from a repository or
     # organization variable. A vars.* fallback would pick a role the table did not and stay green.
     - name: Assume the AWS role
-      if: ${{ steps.cred.outputs.cloud == 'aws' }}
+      if: ${{ fromJSON(inputs.cred).role != '' }}
       uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
       with:
         role-to-assume: ${{ fromJSON(inputs.cred).role }}

@@ -6,7 +6,8 @@ Threat model: an accidental edit of these SHA-pinned, reviewed files. Invariants
   and hands it the row's `cred` and nothing else. The four steps are one but for the row's
   spelling: `matrix` in a matrix job, `fromJSON(inputs.cell)` in `cell.yml`. A path that wires its
   own step hands that cell a role the table did not choose while the run stays green;
-- the composite holds the engine's one AWS credentials step, gated on the cloud its script read;
+- the composite holds the engine's one AWS credentials step, gated on the row's own
+  role. A gate on a step output fails open: a lost output skips the login with no refusal;
 - no expression on the route reaches a `vars.*` value. GitHub evaluates `A || B` as `B` whenever
   `A` is falsy, so a `vars.*` fallback mints real credentials from a branch-editable value for
   exactly the cell the table declined to give a role. The jobs may read repository variables
@@ -43,14 +44,13 @@ RUNS = {
     "steps": [
         {
             "name": "Read the cell's credential",
-            "id": "cred",
             "shell": "bash",
             "env": {"CRED": "${{ inputs.cred }}"},
             "run": 'python3 "$GITHUB_ACTION_PATH/../../scripts/cloud-credentials"',
         },
         {
             "name": "Assume the AWS role",
-            "if": "${{ steps.cred.outputs.cloud == 'aws' }}",
+            "if": "${{ fromJSON(inputs.cred).role != '' }}",
             "uses": AWS_ACTION,
             "with": {
                 "role-to-assume": "${{ fromJSON(inputs.cred).role }}",
@@ -90,8 +90,9 @@ def test_the_composite_is_the_only_place_that_assumes_an_aws_role():
 
 
 def test_the_composite_is_whole():
-    """Mutations: invert the AWS step's gate; read `aws-region` from `vars.AWS_REGION`; swap the
-    two steps; make `cred` optional; pin the AWS action by `@v6`."""
+    """Mutations: invert the AWS step's gate (`== ''`); gate it on `region`; drop the gate;
+    read `aws-region` from `vars.AWS_REGION`; swap the two steps; make `cred` optional;
+    pin the AWS action by `@v6`."""
     action = action_yaml("cloud-credentials")
     aws = action["runs"]["steps"][-1]
     aws["uses"], _, ref = aws.get("uses", "").partition("@")

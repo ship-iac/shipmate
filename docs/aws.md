@@ -248,8 +248,8 @@ plan role.
 
 **The step assumes nothing** wherever the cell resolves no role on its path — an
 environment with no entry, an entry naming no identity, an identity setting
-only `aws.apply` on the plan path, or an untagged cell whose identity varies by
-workload. An environment naming no identity is credential-free on its own. A
+only `aws.apply` on the plan path of a split environment, or an untagged cell
+whose identity varies by workload. An environment naming no identity is credential-free on its own. A
 cell tagged outside its environment's `workloads` does not reach it: detect refuses
 it.
 

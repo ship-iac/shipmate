@@ -998,9 +998,9 @@ fields, all under `aws`; only `aws.region` is required:
   from the cell's `workload/<name>` tag exactly as written, and only when the
   environment's `workloads` lists that name. Any other brace in a role refuses,
   so a role under an IAM path holding a brace cannot be written.
-- **No `aws.plan` means the plan path has no cloud access**, which is legal as
-  apply-only access. An identity setting neither `aws.plan` nor `aws.apply`
-  refuses.
+- **No `aws.plan` means the plan path has no cloud access**, unless the
+  environment is `split: false`. That is legal as apply-only access. An
+  identity setting neither `aws.plan` nor `aws.apply` refuses.
 
 **An environment names one identity** with `identity: <name>`, and the
 credentials step then authenticates against the identity's `aws.region`. An identity varies by workload when any field is a map
