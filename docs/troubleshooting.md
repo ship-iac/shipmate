@@ -15,17 +15,17 @@ Search this page for the error text, or start from what stopped.
 
 | What stopped | Go to |
 | --- | --- |
-| The comment got no reply, or the run has no jobs or no runner | [No answer, or no run starts](#no-answer-or-no-run-starts) |
+| The comment got no reply or a reply about its run, or the run's jobs are missing, skipped, queued or fail before their first step | [No answer, or no run starts](#no-answer-or-no-run-starts) |
 | A refused configuration file, a tool install, a disk or the GitHub API | [Configuration, tools and the runner](#configuration-tools-and-the-runner) |
-| A cell has no credential, or GitHub refuses its environment | [Cloud login and GitHub Environments](#cloud-login-and-github-environments) |
+| A cell has no credential, or its GitHub Environment is missing or refused | [Cloud login and GitHub Environments](#cloud-login-and-github-environments) |
 | The plan run failed, planned nothing or planned less than expected | [Plan](#plan) |
 | `shipmate / gate` is missing, red or stays pending | [Gate](#gate) |
 | The apply stopped before its cells ran, or left some of them pending | [Apply refused, held or waiting](#apply-refused-held-or-waiting) |
 | One stack's apply job failed, or its check did not complete | [Apply cell](#apply-cell) |
 | An `apply_mode: auto` environment did not apply by itself | [Auto apply](#auto-apply) |
 | `🔒 locked by`, `state lock held:` or a refused `shipmate unlock` | [Locks](#locks) |
-| The state cache could not be saved or read | [State of a local backend](#state-of-a-local-backend) |
-| The post-merge run failed, or a merge or close left something behind | [After the merge](#after-the-merge) |
+| The state cache could not be saved or read, or a check is titled `State not saved` | [State of a local backend](#state-of-a-local-backend) |
+| The post-merge run failed, or a merge or close left something behind | [After the merge](#after-the-merge). A lock left behind: [Locks](#locks) |
 
 ### No answer, or no run starts
 
@@ -117,7 +117,7 @@ Search this page for the error text, or start from what stopped.
 - [``apply aborted for `<env>` / `<stack>`: ...``](#an-apply-cell-refused-apply-aborted-for-env--stack-)
 - [`Saved plan is stale`, `does not match the reviewed plan's fingerprint`](#saved-plan-is-stale-or-does-not-match-the-reviewed-plans-fingerprint)
 - [`this reviewed plan records no planned commit`, `the reviewed plan was produced from`](#this-reviewed-plan-records-no-planned-commit-or-the-reviewed-plan-was-produced-from)
-- [`no plan-text digest recorded for`, `the stored plan does not render to the plan text that was reviewed`](#no-plan-text-digest-recorded-for-or-the-stored-plan-does-not-render-to-the-plan-text-that-was-reviewed)
+- [`no plan-text digest recorded for` (also before any cell runs), `the stored plan does not render to the plan text that was reviewed`](#no-plan-text-digest-recorded-for-or-the-stored-plan-does-not-render-to-the-plan-text-that-was-reviewed)
 - [`plan files cannot be transferred between different versions`](#plan-files-cannot-be-transferred-between-different-versions)
 - [`reviewed plan artifact ... could not be downloaded`](#reviewed-plan-artifact--could-not-be-downloaded)
 - [`reviewed plan artifact ... is missing or expired`](#reviewed-plan-artifact--is-missing-or-expired)
