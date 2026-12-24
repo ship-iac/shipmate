@@ -8,14 +8,14 @@ It runs in your repository's own GitHub Actions. No server, no database.
 
 [Get started](docs/getting-started.md) ·
 [How it works](docs/concepts.md) ·
-[Live pull request](https://github.com/ship-iac/repo-example-stacks/pull/698) ·
+[Example pull request](https://github.com/ship-iac/repo-example-stacks/pull/698) ·
 [All docs](docs/README.md)
 
 [![CI](https://github.com/ship-iac/shipmate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ship-iac/shipmate/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/ship-iac/shipmate)](https://github.com/ship-iac/shipmate/releases)
 [![License](https://img.shields.io/github/license/ship-iac/shipmate)](LICENSE)
 
-> **Early development.** Action inputs, check names and tag grammar can change between releases.
+> **Early development.** Action inputs, check names and tag grammar can change between commits.
 > Pin by commit SHA and read the [changelog](CHANGELOG.md) before you move the pin.
 
 ## One pull request, start to finish
@@ -24,7 +24,7 @@ It runs in your repository's own GitHub Actions. No server, no database.
 
 1. **Open a pull request.** Each changed stack × environment pair, a *cell*, gets its own plan job and
    its own check.
-2. **Read the plan.** One comment lists every cell. Each cell's apply check holds its plan.
+2. **Read the plan.** One comment lists every cell. Each changed cell's apply check holds its plan text.
 3. **Comment `shipmate apply`.** The saved plans apply in dependency order, and the result comes back
    as a comment.
 4. **Merge** once `shipmate / gate` is `success`. The merge itself applies nothing.
@@ -37,22 +37,24 @@ the real plan, commands and checks.
 
 - **Applies the saved plan, never a new one.** An apply is refused when the commit, the plan's
   variables or the state have changed since the plan. That fixes *which* plan applies. Who must
-  approve it is your branch ruleset's and your environments' decision. An environment can opt out of
-  the review with `review: false`, and can then also apply from a push with `apply_mode: auto`.
+  approve it is up to your branch ruleset and your environments. `onboard` creates no review rule:
+  until you add one, anyone with write access can apply. An environment with `apply_mode: auto`
+  applies after a push, with no comment and no approving review.
 - **Applies before the merge.** A strict ruleset that requires `shipmate / gate` from your App,
   which `onboard` creates, holds a merge until its cells are applied. A bypass actor's merge is not held, and private repositories on GitHub Free have
   no rulesets.
 - **Orders applies from the graph.** Stacks apply in waves along Terramate's `after` edges, and
   independent parts apply side by side. `needs` puts one environment before another in a bare
-  `shipmate apply`.
+  `shipmate apply`. Plans have no order: a stack that reads what another stack changes needs a second
+  pull request, after the first is applied.
 - **Locks each cell to one pull request.** Until the pull request that applied a cell merges or
   closes, another one cannot apply that cell and roll it back. A writer can release the lock with
   `shipmate unlock <env> --evict`.
-- **Turns drift into pull requests.** A scheduled sweep plans the default branch and opens one pull
+- **Turns drift into pull requests.** An optional scheduled sweep plans the default branch and opens one pull
   request per drifted environment, with the plan on it.
-- **Needs no stored cloud keys.** An environment can name one role for plans and another for
-  applies, and each job assumes its role through GitHub OIDC. The roles and their trust policies are
-  yours to write.
+- **Needs no stored AWS keys.** Name a plan role and an apply role per environment, and each job
+  assumes its own through GitHub OIDC. The roles and their trust policies are yours to write. Another
+  provider takes its credentials from a GitHub secret.
 - **Checks its own setup.** `shipmate doctor` reports missing or risky settings, and an engine pin
   that differs from the latest release.
 
@@ -60,10 +62,10 @@ the real plan, commands and checks.
 
 | What | Where |
 | --- | --- |
-| Orchestration | GitHub Actions in your repository: one workflow file that calls the engine by commit SHA |
+| Orchestration | GitHub Actions in your repository: one workflow file, and one per drift sweep, that call the engine by commit SHA |
 | Configuration | `.github/shipmate-config.yml`, read from the default branch |
 | Which stack runs where | `env/<name>` tags on your Terramate stacks |
-| State | Your OpenTofu backend. A local backend's state is kept encrypted in the Actions cache |
+| State | Your OpenTofu backend. A local backend's state sits encrypted in the Actions cache, which GitHub evicts: fine for a demo, not for state you keep |
 | Saved plans | Actions artifacts, encrypted with a secret in your repository. The plan text on the pull request is readable |
 | Locks | Git refs in your repository |
 | Cloud credentials | None, unless an environment names its roles. Then short-lived, per job |
@@ -118,7 +120,7 @@ Comment these on a pull request. All but `help` need write access.
 | `shipmate apply` | Applies every pending cell, one environment level at a time. Skips `apply_mode: targeted` |
 | `shipmate apply <env>` | Applies one environment |
 | `shipmate unlock <env>` | Releases the state locks a cancelled apply left on this pull request's cells |
-| `shipmate unlock <env> --evict` | Releases this pull request's cells from the other pull requests that hold them. Those must plan again |
+| `shipmate unlock <env> --evict` | Releases this pull request's pending cells from the other pull requests that hold them. Those must plan again |
 | `shipmate doctor` | Reports setup problems. Read-only |
 | `shipmate help` | Lists the commands |
 
@@ -128,7 +130,8 @@ Comment these on a pull request. All but `help` need write access.
 
 | Good fit | Look elsewhere |
 | --- | --- |
-| Code on GitHub | Code on GitLab or Bitbucket |
+| Code on github.com | GitHub Enterprise Server, GitLab, Bitbucket |
+| Pull requests from branches of the repository | Pull requests from forks: they are refused |
 | Terramate stacks and OpenTofu | Stacks without Terramate, or a pipeline that must run the Terraform CLI |
 | Applying in the pull request, before the merge | Applying after the merge, a branch per environment, promoting a tag |
 | Long-lived environments | An environment per pull request |

@@ -54,6 +54,8 @@ if (headings.length > 1) {
 }
 for (const h of body.querySelectorAll("h2[id], h3[id], h4[id]")) {
   const label = "Link to " + h.textContent;
+  // Without a name of its own the heading would be read with the link's name in it.
+  h.setAttribute("aria-label", h.textContent);
   h.append(el("a", { className: "anchor", href: "#" + h.id, textContent: "#", ariaLabel: label }));
 }
 
@@ -104,7 +106,10 @@ async function drawDiagrams() {
   }
 }
 matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawDiagrams);
-drawDiagrams();
+drawDiagrams().then(() => {
+  // The diagrams are taller than their source, so a page opened at a heading has moved.
+  if (diagrams.length && location.hash) document.getElementById(decodeURIComponent(location.hash.slice(1)))?.scrollIntoView();
+});
 
 for (const pre of body.querySelectorAll("pre")) {
   if (pre.querySelector(".language-mermaid")) continue;
@@ -139,7 +144,7 @@ async function readSections() {
     let section;
     for (const node of page.querySelector(".markdown-body").children) {
       if (!section || /^H[1-4]$/.test(node.tagName)) {
-        section = { page: link.textContent, title: node.textContent, url: link.href, text: "" };
+        section = { page: link.textContent, title: node.textContent.trim() || link.textContent, url: link.href, text: "" };
         if (node.id && node.tagName !== "H1") section.url += "#" + node.id;
         found.push(section);
       } else {

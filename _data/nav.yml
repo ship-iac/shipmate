@@ -1,4 +1,5 @@
-# The site's sidebar and llms.txt. Every published page is listed once; scripts/check-site holds that.
+# The site's sidebar and llms.txt. Every published page is listed once, which
+# scripts/tests/test_check_site.py holds.
 - title: Start
   pages:
     - { path: README.md, title: Overview, about: "What shipmate does, where it runs, when it fits" }

@@ -127,7 +127,7 @@ dialog ol { list-style: none; margin: 0; padding: 0 .5rem .5rem; overflow-y: aut
 dialog li a { display: block; padding: .55rem .75rem; border-radius: 7px; color: var(--text); text-decoration: none; overflow-wrap: anywhere; }
 dialog li a:hover, dialog li a:focus { background: var(--raised); }
 dialog li small { display: block; color: var(--muted); }
-mark { background: var(--mark); color: inherit; border-radius: 2px; }
+mark { background: var(--mark); color: var(--text); border-radius: 2px; }
 
 @media (max-width: 80rem) {
   .shell { grid-template-columns: 13rem minmax(0, 50rem); }
@@ -140,6 +140,12 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
   .nav nav { padding-top: 1rem; }
   .top { padding: 0 1.1rem; gap: .5rem; }
   .top kbd, .repo { display: none; }
+  .top select { max-width: 6rem; }
 }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
-@media print { .top, .nav, .toc, .copy, footer { display: none; } .shell { display: block; } }
+@media (max-width: 24rem) { .top select { max-width: 4rem; } }
+@media print {
+  :root[data-theme] { color-scheme: light; --bg: #ffffff; --raised: #f7f5f1; --line: #e4dfd6; --text: #1f1d1a; --muted: #645d52; --link: #b23a0c; }
+  .skip, .top, .nav, .toc, .copy, .anchor, footer { display: none; }
+  .shell { display: block; }
+}
