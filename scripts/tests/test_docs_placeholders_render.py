@@ -6,10 +6,11 @@ Pages' kramdown reads as HTML even inside a code span.
 
 Selector: `README.md`, `CONTRACT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`,
 `GOVERNANCE.md`, `MAINTAINERS.md` and every `docs/*.md`, parsed by markdown-it-py's CommonMark
-preset with tables. `CHANGELOG.md` is history and is skipped. Claim A: no `html_block` token and no `html_inline` child token.
-Claim B: no line outside a `fence` or `code_block` token's line range starts, after blanks and
-any blockquote or list markers, with `<` and a letter, unless it opens a kramdown autolink
-(a whole `http`, `https`, `ftp`, `ftps` or `mailto` URL, or an email address).
+preset with tables. `CHANGELOG.md` is history and is skipped. Claim A: no `html_block` token and
+no `html_inline` child token. Claim B: no line outside a `fence` or `code_block` token's line
+range starts, after blanks and any blockquote or list markers, with `<` and a letter, unless it
+opens a kramdown autolink (a whole `http`, `https`, `ftp`, `ftps` or `mailto` URL, or an email
+address).
 """
 
 import re
