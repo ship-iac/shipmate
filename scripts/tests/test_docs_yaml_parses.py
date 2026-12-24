@@ -392,6 +392,9 @@ def test_each_page_holds_its_fences():
         ("docs/branch-protection.md", "bash"): 5,
         ("docs/development.md", "bash"): 1,
         ("docs/drift.md", "yaml"): 1,
+        ("docs/gcp.md", "bash"): 9,
+        ("docs/gcp.md", "hcl"): 2,
+        ("docs/gcp.md", "yaml"): 2,
         ("docs/getting-started.md", "bash"): 1,
         ("docs/getting-started.md", "yaml"): 3,
         ("docs/github-app.md", ""): 2,
@@ -406,7 +409,7 @@ def test_each_page_holds_its_fences():
         ("docs/setup-reference.md", "hcl"): 1,
         ("docs/setup-reference.md", "json"): 3,
         ("docs/setup-reference.md", "yaml"): 2,
-        ("docs/troubleshooting.md", "bash"): 4,
+        ("docs/troubleshooting.md", "bash"): 5,
         ("docs/troubleshooting.md", "hcl"): 2,
         ("docs/troubleshooting.md", "text"): 10,
     }, f"fence labels per page changed: {sorted(found.items())}"

@@ -68,9 +68,10 @@ workflows wired up:
 - [repo-example-folders](https://github.com/ship-iac/repo-example-folders) — folder-per-env/region (no injected identity variables)
 - [repo-example-workspaces](https://github.com/ship-iac/repo-example-workspaces) — workspace-per-env (`TF_WORKSPACE`)
 
-A fourth runs on real cloud. It is the only one that needs credentials:
+Two more run on a real cloud and need its credentials:
 
 - [repo-example-stacks-aws](https://github.com/ship-iac/repo-example-stacks-aws) — the `stacks` flavor flattened (stacks at the repo root, plus `sandbox/box`) on AWS: S3 backend with native locking, GitHub OIDC roles, one SSM parameter per stack × environment
+- [repo-example-tfvars-gcp](https://github.com/ship-iac/repo-example-tfvars-gcp) — `tf_vars` layout on Google Cloud: `gcs` backend, Workload Identity Federation, one storage object per stack × environment
 
 ## Development
 

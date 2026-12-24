@@ -179,7 +179,7 @@ maintainer's own pull request is not held, since the pull request's author still
 owns the files and last-push approval is off. Team-owned paths and the exemption at
 count 1 or more were not measured.
 
-**Own the environment table and `CODEOWNERS` itself.** The role a cell assumes is a line
+**Own the environment table and `CODEOWNERS` itself.** The role or service account a cell uses is a line
 in `.github/shipmate-config.yml` on the default branch, not a GitHub Environment
 variable, so changing it is a pull request rather than a repository-settings
 change. At count 0, a pull request changing that file with no `CODEOWNERS` entry

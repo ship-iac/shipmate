@@ -804,7 +804,7 @@ Four neighbouring failures from the same step, all also fail-closed:
   automatic apply.
 - **`GitHub Environment(s) ... have no deployment branch policy`.** Each named
   environment exists, but a workflow on any branch can bind it and reach its
-  secrets and OIDC role; `shipmate doctor` warns on each one before a run
+  secrets and its cloud role or service account; `shipmate doctor` warns on each one before a run
   reaches it. Run `scripts/onboard`, which scopes each apply environment to the
   default branch, or set a policy in the environment's settings. Only a custom
   (selected branches) policy passes: the next refusal follows on a run that
@@ -900,16 +900,20 @@ merge it through a bypass actor.
 | `environments.<env>.apply_mode must be targeted, bare or auto, got …` | `apply_mode` holds `targeted`, `bare` or `auto`. Any other value, `true` and `Targeted` included, would otherwise resolve as `bare` and put the environment on a bare `shipmate apply` |
 | `environments.<env>.apply_mode holds a variable reference, and it accepts none` | `apply_mode` is written into the file, so which environments a bare `shipmate apply` skips stays a merged commit. Write `targeted`, `bare` or `auto` |
 | `environments.<env>.apply_mode is auto, which requires review: false on the same entry` | an `auto` apply starts after an autoplan, so it has no approving review to wait for. Add `review: false` to the entry, or choose `targeted` or `bare` |
-| `identities.<name> sets no aws.region, and the credentials step requires one` | every identity names the region its roles authenticate in. Add `region:` under the identity's `aws` |
+| `identities.<name> sets no aws.region, and the credentials step requires one` | every `aws` identity names the region its roles authenticate in. Add `region:` under the identity's `aws` |
 | `identities.<name>.aws.region is empty` | `region:` with nothing after it, or `region: #eu-west-1`, which YAML reads as a comment. Write the region |
 | `identities.<name>.aws.region must be a string, got …` | the region is one value for the whole identity, never a map keyed by workload. Write one region, or a `{vars: NAME}` reference |
 | `identities.<name>.aws.region holds a brace; a region takes no placeholder.` | `{workload}` fills roles only. Write the region as it is |
+| `identities.<name> sets no gcp.provider, and the credentials step requires one` | a `gcp` identity names the workload identity pool provider its login goes through. Add `provider:` under the identity's `gcp` |
+| `identities.<name>.gcp.provider is not the full name of a workload identity pool provider` | write `projects/<project number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`: the project number, not the project id, and no `https://` or `//iam.googleapis.com/` before it |
+| `environment <env>: identities.<name>.gcp.<path> gives <cell> no valid service account address` | the value, with `{workload}` filled in, is not `<id>@<project>.iam.gserviceaccount.com`. A bare account id lands here, and so does a workload name that is too long or holds a `_`. Write the full address, or a map keyed by workload |
+| `identities.<name> holds both aws and gcp` or `identities.<name> holds neither aws nor gcp` | an identity holds exactly one block. For both clouds write two identities; an environment names one of them |
 | `layout: tf_vars derives no variable, so the entry of each environment the run checks must set the variables that tell it apart in vars, and <env> has …` | a stack is tagged into `<env>` and its entry is missing or holds no non-empty `vars`. Merge an entry with `vars` naming what the backend key reads, such as `vars: {TF_VAR_env: <env>}`, on its own pull request first; the plan reads the default branch's table |
 | `layout: tf_vars runs one stack directory once per environment, and environments <a> and <b> set the same vars` | a copied entry: a stack tagged with both would run twice on identical variables and share one state key. Make each environment's `vars` tell it apart. The check compares the table only: two entries differing in a variable the backend key ignores pass, and still share a state key |
 | `layout references GitHub variable <NAME>, whose value is not one of …` | the variable holds something other than `tf_vars`, `workspace` or `folder`. Fix the variable; the refusal names it rather than quoting its value |
 | `environment <env>: identity names no entry under identities` | the entry names an identity the file does not declare; the message lists the ones it does. A misspelled name lands here |
-| `environment <env> names identity <name>, whose roles vary by workload, and lists no workloads` | the identity's roles depend on the workload tag, so the entry must list the workloads it admits: `workloads: […]` |
-| `environment <env> lists workload <w>, and identities.<name>.aws.<field> has no <w> entry` | a listed workload has no role (or, for a role name, no account) in that map. Add the entry, or remove the workload from the list |
+| `environment <env> names identity <name>, whose roles vary by workload, and lists no workloads` (`service accounts` for a `gcp` identity) | the identity's roles or service accounts depend on the workload tag, so the entry must list the workloads it admits: `workloads: […]` |
+| `environment <env> lists workload <w>, and identities.<name>.<field> has no <w> entry` | a listed workload has no role or service account (or, for a role name, no AWS account) in that map; `<field>` is `aws.plan`, `gcp.apply` and so on. Add the entry, or remove the workload from the list |
 | `<n> cell(s) carry a workload tag their environment's workloads list does not name` | each named stack's `workload/<name>` tag is outside its environment's `workloads`. Retag the stack, or add the workload to the list on the default branch in a pull request of its own first; the plan reads the default branch's table, so the same pull request cannot fix it |
 | `environments.<env>.workloads lists <w>, which no stack in <env> tags` | a warning, on drift, `unlock` and a bare `shipmate apply` only. The workload was listed ahead of the branch that tags it, or its last tag was dropped: tag a stack with it, or remove it from the list once the branch dropping its last tag has merged. An environment no stack tags at all gets the unused-entry warning instead |
 | `environments.<name> is not an environment name` or `environments.<name> carries the environment suffix` | an `environments.<name>` entry whose name no stack tag can carry: Terramate refuses an uppercase letter in a tag, and the name is the bare logical env name, never `<env>-plan` or `<env>-apply`. Rename the entry to the name in the stacks' `env/<name>` tags |
@@ -943,6 +947,7 @@ the entry the key fell under. The second line is the diagnosis:
 | under `environments.dev-eu` | `environment dev-eu: layout is not a key this engine implements. An environment holds vars, identity, workloads, split, needs, apply_mode, review.` |
 | under `identities.dev` | `identities.dev.layout is not a key this engine implements. An identity holds one block, aws or gcp.` |
 | under `identities.dev.aws` | `identities.dev.aws.layout is not a field this engine implements. An identity holds aws.region, aws.account, aws.plan and aws.apply.` |
+| under `identities.dev.gcp` | `identities.dev.gcp.layout is not a field this engine implements. An identity holds gcp.provider, gcp.plan and gcp.apply.` |
 
 The fix in every case is the same: write the top-level settings at column 1.
 
@@ -962,7 +967,7 @@ before merging.
 default branch with the rest of the file. Validate the change with `shipmate doctor` on the pull
 request, then merge it — that is what makes it take effect.
 
-### A cell fails with no AWS credential
+### A cell fails with no cloud credential
 
 The credentials step configures no credential and the cell fails at `tofu init`. The log
 of the cell's `Configure cloud credentials` step then holds the line
@@ -975,13 +980,13 @@ for every environment in the matrix.
 Four causes, in the order they are worth checking:
 
 1. **The environment has no `environments.<name>` entry**, or one naming no
-   `identity`. The cell resolves no role.
+   `identity`. The cell resolves no role or service account.
 2. **The identity is apply-only and this is a plan cell.** An identity setting
-   `aws.apply` alone resolves nothing on the plan path unless the environment is
+   `apply` alone resolves nothing on the plan path unless the environment is
    `split: false` — a supported shape, and the reason a plan cell can hold no
    credential while the apply cell of the same environment holds one.
 3. **The stack is untagged and the identity varies by workload.** An untagged
-   cell gets no role from a map or a `{workload}` role; tag it with a workload
+   cell gets nothing from a map or a `{workload}` value; tag it with a workload
    the environment's `workloads` lists.
 4. **A line in the wrong entry put the fields somewhere else.** A line nests
    under the nearest key above it that is indented less, so an `identity`
@@ -997,12 +1002,31 @@ git show origin/<default-branch>:.github/shipmate-config.yml
 
 An `environments` that is genuinely empty is a valid shape, so its absence alone
 is not the diagnosis: a credential-free repository whose file holds only
-`layout: workspace` resolves no role anywhere and is working as documented
+`layout: workspace` resolves no credential anywhere and is working as documented
 ([`../CONTRACT.md`](../CONTRACT.md) §Environment table).
 
 `shipmate doctor` on the pull request reports whether the file at that commit
 parses and passes the structural checks, which tells a malformed file apart from
-a well-formed one that names no role.
+a well-formed one that names no role or service account.
+
+### The Google Cloud login is refused
+
+The cell's `Configure cloud credentials` step fails, and nothing after it runs. An
+apply check stays pending. The `::error::` line is one of these. `<cause>` is the
+HTTP status and Google's or GitHub's own message, or a network error.
+
+| The error | What to do |
+| --- | --- |
+| `this runner's environment sets <names>. The Google Cloud provider or the gcs backend would use that in place of the credential the environment table resolves.` | Unset the named variables on the self-hosted runner. Each would replace the credential or the endpoint the table chose. |
+| `this job cannot request a GitHub identity token, so it cannot log in to Google Cloud.` | Grant `id-token: write` on the `shipmate` job of `shipmate.yml`, or on the drift file's `drift` job, as the [published files](getting-started.md#the-workflow-file) do. |
+| `GitHub issued no identity token for the Google Cloud login: <cause>` | The request to GitHub failed. Try again. |
+| `Google Cloud did not exchange this job's GitHub token at the provider <provider>, subject <subject>: <cause>` | Compare `<provider>` with the provider in Google Cloud: a wrong project number, pool or provider id, or a deleted or disabled one, fails here. Then check the provider: its issuer is `https://token.actions.githubusercontent.com/`, its condition admits your organization's numeric id, and it lists no audiences of its own. Then count `<subject>`: Google takes [at most 127 characters](https://docs.cloud.google.com/iam/docs/workload-identity-federation#mapping). Shorten the environment's name if it is longer. |
+| `Google Cloud issued no access token for the service account <service account>: <cause>` | On HTTP 403 `PERMISSION_DENIED` the message names the `principal://…/subject/…` that needs `roles/iam.workloadIdentityUser` on that account. Check that it names this repository and this environment, then bind it ([`gcp.md`](gcp.md) §Bind the subjects). When the binding exists, wait some minutes and try again. When it stays refused, check that the address in the table is right, that the account exists and is enabled, and that the `iamcredentials.googleapis.com` API is on. |
+| `the Google Cloud credential file could not be written and exported: <reason>` | The runner could not write to its temporary directory. `<reason>` is the system's own, such as a full disk. |
+| `` this cell's `cred` is neither {} nor a JSON object of exactly a non-empty role and region, or of exactly a non-empty provider and service_account `` | An engine defect, on either cloud. Report it. |
+
+After the fix, comment `shipmate plan` for a plan cell. For an apply or unlock cell comment the
+same command again, and for a drift cell start the sweep again.
 
 ### A state lock is held
 
@@ -1082,6 +1106,21 @@ Three locks this verb does not reach:
   against the same state. That is the lock unlock must not break, and it is why
   nothing here waits on a lock or releases one it did not probe: check with
   whoever is running it before forcing anything.
+
+**A `gcs` lock whose content is unreadable.** The unlock reply says `could not
+determine the lock of <stack>`, and the cell's log shows `Error acquiring the state
+lock` with `invalid character` or `unexpected end of JSON input` and no `Lock Info:`
+block. The lock object holds no valid JSON, so no lock id can be read from it, and every
+apply of the cell fails. On `gcs` the lock id is the object's generation. Check that nobody is running
+OpenTofu against that state, then read the generation, with `<bucket>` and `<prefix>` from
+the stack's `backend` block:
+
+```bash
+gcloud storage objects describe "gs://<bucket>/<prefix>/default.tflock" --format='value(generation)'
+```
+
+Then run `tofu force-unlock <generation>` in that stack's directory, initialised with the
+environment's variables and with credentials that may delete the lock object.
 
 ### A cell is `locked by #<n>`
 
@@ -3339,7 +3378,7 @@ Comment `shipmate apply` again.
 Every apply cell, on every apply form, runs a read-only pre-apply check
 before its cloud credentials ([`../CONTRACT.md`](../CONTRACT.md) §Cell locks):
 a "Re-run failed jobs" skips `detect`, and a wave can wait hours on an
-environment approval. The refused cell assumes no cloud role, its apply check
+environment approval. The refused cell gets no cloud credential, its apply check
 stays pending, and the apply result comment gives it the refusal as its blocked
 reason. On every form it refuses when:
 

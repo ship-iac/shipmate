@@ -54,6 +54,7 @@ PAGES = {
     "docs/concepts.md": "docs/concepts.html",
     "docs/development.md": "docs/development.html",
     "docs/drift.md": "docs/drift.html",
+    "docs/gcp.md": "docs/gcp.html",
     "docs/getting-started.md": "docs/getting-started.html",
     "docs/github-app.md": "docs/github-app.html",
     "docs/hardening.md": "docs/hardening.html",

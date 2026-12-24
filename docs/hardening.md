@@ -81,7 +81,7 @@ a checkout, because they do not own that job's steps. The two jobs that *do*
 check out the pull request's head — `detect` and `plan` — reach no App key:
 `detect` binds no environment, and `plan` binds only the environment of the
 cell it is planning, `<env>-plan`, or the bare `<env>` under `split: false`,
-which then holds the apply role (§7–9). Whatever that environment holds is
+which then holds the apply credential (§7–9). Whatever that environment holds is
 executed against by branch content — the standing residual this page opens
 with, unchanged by this trigger. "What pull-request code holds" lists it, and
 what the apply and unlock cells hold.
@@ -119,9 +119,9 @@ the file pins the engine commit doctor runs from. See
 | 4 | ≥1 approving review, code-owner review, dismiss stale, require approval of most recent push | Branch ruleset | Self-merge; the code-owner review is unforgeable at merge time (an App cannot be a `CODEOWNERS` entry) *provided a `CODEOWNERS` entry actually covers the IaC paths* — the rule is a no-op for changed files with no owner — and the approval *count* never is |
 | 5 | Block force-push and deletion on the default branch | Branch ruleset | History rewrite after apply |
 | 6 | Required reviewers + "Prevent self-review" on the `<env>-apply` environments you decide to gate (§6 states the trade-off; the choice is yours) — on a private repository this rule needs Enterprise, see "Plan prerequisites" | Environment | Unforgeable at apply time, on each environment you apply it to |
-| 7 | Cloud credentials scoped to the environment that needs them — the OIDC path's role named by the identity each environment's entry names in the environment table; any residual static key as an environment secret — never repo- or org-level | Environment table (role); Environment (secret) | Repo-wide exposure (for a secret, bounded *only* on an environment that also carries row 6; for the role the table's resolution rule is the scoping — see §7–9) |
-| 8 | Plan environments (`<env>-plan`; under `split: false` the bare `<env>`, which must hold the apply role instead — §7–9) hold read-only, blast-radius-free credentials and no approval rules; any branch policy must admit the default branch, where shipmate runs plan cells — a shared environment must carry one: a custom policy naming the default branch is row 17 doing real work (see below) — ideally no secret at all (`shipmate doctor` reports what it finds) | Environment | Plan-time code execution |
-| 9 | OIDC with an `environment:` claim condition instead of static keys | Cloud IdP | Long-lived credential theft — and, since every cell-running job (plan, drift, apply, unlock) mints OIDC tokens unconditionally, this claim condition is the only thing that decides which role any of them may assume (see §7–9). Under `split: false` it separates nothing: both tokens carry the same `environment:` claim |
+| 7 | Cloud credentials scoped to the environment that needs them — the OIDC path's AWS role or Google Cloud service account named by the identity each environment's entry names in the environment table; any residual static key as an environment secret — never repo- or org-level | Environment table (role, service account); Environment (secret) | Repo-wide exposure (for a secret, bounded *only* on an environment that also carries row 6; for the role or service account the table's resolution rule is the scoping — see §7–9) |
+| 8 | Plan environments (`<env>-plan`; under `split: false` the bare `<env>`, which must hold the apply credential instead — §7–9) hold the least a plan can run with, and no approval rules: on AWS a read-only, blast-radius-free role; on Google Cloud a service account that also creates state objects and deletes locks ([`gcp.md`](gcp.md) §State access), so it is neither; any branch policy must admit the default branch, where shipmate runs plan cells — a plan environment a Google service account is bound to and a shared environment must each carry one: for the shared one, a custom policy naming the default branch is row 17 doing real work (see below) — ideally no secret at all (`shipmate doctor` reports what it finds) | Environment | Plan-time code execution |
+| 9 | OIDC instead of static keys, with an `environment:` claim condition on each AWS role and a binding to one exact subject per GitHub Environment on each Google Cloud service account | Cloud IdP | Long-lived credential theft — and, since every cell-running job (plan, drift, apply, unlock) mints OIDC tokens unconditionally, this condition or binding is the only thing that decides which role or service account any of them may use (see §7–9). Under `split: false` it separates nothing: both tokens carry the same `environment:` claim |
 | 10 | Default `GITHUB_TOKEN` = read-only; Actions may not approve PRs | Settings → Actions | Token privilege creep |
 | 11 | Require approval for all outside collaborators' workflow runs | Settings → Actions | Drive-by fork execution |
 | 12 | Allowed-actions list (this engine, `ship-iac/shipmate/*@*` as `onboard` prints it, + the third-party actions the engine itself pulls in, not only the ones your own workflows name) | Settings → Actions | Supply chain |
@@ -130,7 +130,7 @@ the file pins the engine commit doctor runs from. See
 | 15 | Shorten Actions retention | Settings → Actions | `shipmate doctor` report disclosure |
 | 16 | `shipmate-engine` Environment exists, deployment branch policy restricted to the default branch | Environment | Repository-secret App key readable by any branch |
 | 17 | Deployment branch policy restricted to the default branch on every `<env>-apply` | Environment | Branch-authored workflow claiming apply-environment secrets directly |
-| 18 | An identity named by each environment you want cloud access from, with separate `aws.plan` and `aws.apply` roles in `.github/shipmate-config.yml` (§7–9) | Environment table | Opting in per environment. An identity is a role named once and picked up by every environment that names it, so one edit to `identities.<name>` retargets every environment carrying `identity: <name>`; `shipmate doctor`'s roles lines show what the branch's table resolves for each environment, and in them a referenced role shows the value comment-ops resolves, where a `shipmate-engine` Environment variable of the same name wins; a cell never reads that variable. What each cell may do is bounded by the named role's own trust policy (§7–9). The table is default-branch content, so naming a role is an ordinary pull request under row 4 rather than a settings change — and row 4's code-owner half is a no-op unless a `CODEOWNERS` entry covers `/.github/shipmate-config.yml` (`branch-protection.md`) |
+| 18 | An identity named by each environment you want cloud access from, with a separate `plan` and `apply` role (`aws`) or service account (`gcp`) in `.github/shipmate-config.yml` (§7–9) | Environment table | Opting in per environment. An identity names its roles or service accounts once and is picked up by every environment that names it, so one edit to `identities.<name>` retargets every environment carrying `identity: <name>`; `shipmate doctor`'s roles lines show what the branch's table resolves for each environment, and in them a referenced value shows as comment-ops resolves, where a `shipmate-engine` Environment variable of the same name wins; a cell never reads that variable. Which job may use an account is bounded by the role's own trust policy or the service account's binding (§7–9). The table is default-branch content, so naming either is an ordinary pull request under row 4 rather than a settings change — and row 4's code-owner half is a no-op unless a `CODEOWNERS` entry covers `/.github/shipmate-config.yml` (`branch-protection.md`) |
 | 19 | `id-token: write` on `shipmate.yml`'s `shipmate` job and on each drift file's `drift` job | Consumer workflow YAML | Nothing — it is required: GitHub caps a called workflow's permissions at each `uses:` boundary, so without it every plan, drift, apply and unlock run fails at workflow-resolution time, cloud or not |
 | 20 | Require actions to be pinned to a full-length commit SHA | Settings → Actions | A tag or branch ref moving under a workflow that was pinned only by convention |
 | 21 | Row 4's `pull_request` rule targets every branch a pull request may use as a base (for example `~ALL`) | Branch ruleset | An unreviewed apply: a pull request into a branch no review rule covers has no review decision, which the apply path reads as no review required |
@@ -431,7 +431,7 @@ file, an entry that does not parse, or IaC paths left unowned, the setting
 is a no-op and the App's own approving review satisfies the count on its own.
 Write `CODEOWNERS` entries covering the paths the stacks and the Terramate
 configuration live in, `/.github/shipmate-config.yml`, which names every cloud role
-the repository can assume, and `/.github/CODEOWNERS` itself. Add them on their own
+and service account the cells use, and `/.github/CODEOWNERS` itself. Add them on their own
 pull request: GitHub reads `CODEOWNERS` from the base branch. Confirm that the
 reviewer requirement appears on a real pull request opened by someone who does not
 own the changed files: at count 0 with one individual owner, GitHub showed no
@@ -515,8 +515,8 @@ reviewer costs, so the choice is made with the price visible:
   is not merely unset, it is unavailable, and no later decision can turn it on
   without splitting the environment again. The same environment is what plan-time
   branch code runs inside, so control 7's scoping buys nothing against that code
-  and the OIDC claim condition in §7–9 can no longer tell a plan token from an
-  apply one. Row 17's branch policy is the one control that survives. Who may flip this posture
+  and the OIDC claim condition or subject binding in §7–9 can no longer tell a plan
+  token from an apply one. Row 17's branch policy is the one control that survives. Who may flip this posture
   on is a separate question from what it costs — see §7–9.
 
 Pair every environment you gate with `apply_mode: targeted` on its entry in
@@ -568,34 +568,38 @@ and reports them `differs`.
 
 ## 7–9. Credentials
 
-**The credential path is AWS OIDC, opt-in per environment, and engine-wired on
+In this section `plan` and `apply` are the two fields of an identity's `aws` or
+`gcp` block, and an *account* is the AWS role or Google Cloud service account such
+a field names.
+
+**The credential path is OIDC, opt-in per environment, and engine-wired on
 every path.** Every job that runs a cell — each apply cell's `apply` job,
 `unlock.yml`'s unlock job, `plan.yml`'s `plan` job and
 `drift.yml`'s `drift` job — requests `id-token: write` and runs one credentials
-step, which assumes the role the cell resolved.
+step, which logs in as the account the cell resolved.
 
-**The role is the `aws.plan` or `aws.apply` of the identity the environment
+**The account is the `plan` or `apply` of the identity the environment
 names** in the environment table, read from the repository's default branch
 (`../CONTRACT.md` §Environment table). Branch content cannot rewrite it, and an
 environment with no entry — or an entry naming no identity, or an identity
-setting no role for that path — resolves no role,
-so the step assumes nothing and no cloud credential exists in the job. That is why
-the sample repos (null resources, local state) still run credential-free. Where
-a role does resolve, the assumed role's session env vars reach `tofu` — they are
-`AWS_*`, so the fingerprint excludes them (CONTRACT.md §Apply-match
-fingerprint). The plan and drift cells carry the identical step, resolving the
-identity's `aws.plan`, so a read-only plan role is opted into by naming one there
-(`docs/aws.md` §Where the credentials step goes). Both sides are engine-wired,
-and the only thing that differs between them is which field supplies the role —
-which is what makes the trust policy, not the wiring, the boundary.
+setting no account for that path — resolves none,
+so the step configures no cloud credential in the job. That is why
+the three local-state sample repos still run credential-free. Where an account
+does resolve, what the step exports reaches `tofu`: `AWS_*` session variables, or
+`GOOGLE_APPLICATION_CREDENTIALS`. The fingerprint excludes both (CONTRACT.md
+§Apply-match fingerprint). The plan and drift cells carry the identical step,
+resolving the identity's `plan` (`docs/aws.md` §Where the credentials step goes,
+`docs/gcp.md` §What the credentials step does). Both sides are engine-wired,
+and the only thing that differs between them is which field supplies the account —
+which is what makes the trust policy or the binding, not the wiring, the boundary.
 
 No job interpolates a consumer *secret*: do not move a long-lived access key
 into an environment secret expecting the engine to pick it up — it will not,
-and that apply cell will fail at provider init. The role split controls 7 and
+and that apply cell will fail at provider init. The split controls 7 and
 9 describe is therefore the consumer's to configure, by giving the plan path and
-the apply path different roles — an identity's `aws.plan` and `aws.apply` — and
-scoping each role's trust policy and permissions accordingly.
-The engine passes through whatever role each environment resolves; it enforces
+the apply path different accounts — an identity's `plan` and `apply` — and
+scoping each one's permissions, and its trust policy or binding, accordingly.
+The engine passes through whatever account each environment resolves; it enforces
 no split of its own.
 
 - **Apply credentials belong on the `<env>-apply` environment, never at
@@ -606,38 +610,40 @@ no split of its own.
   environment with no rules releases it to any branch on demand; the scoping is
   worth nothing without control 6, so treat the two as one setting.
 
-  **The environment table settles where the role is named, and leaves the trust
-  policy exactly where it was.** The table names the roles once per identity,
+  **The environment table settles where the account is named, and leaves the trust
+  policy or the binding exactly where it was.** The table names the accounts once per identity,
   per path, on the default branch, and an identity reaches only the environments
   whose entry names it — so there is no repository- or organization-level value
-  to leave behind, and no pull request can point a cell at a different role.
+  to leave behind, and no pull request can point a cell at a different account.
   One edit to an identity retargets every environment naming it; read
   `shipmate doctor`'s roles lines on that pull request to see what each
   environment then resolves. What the table does not do
-  is decide who may assume the role it names: that is still the trust policy's
-  `environment:` claim condition, and it is the only control that refuses a
-  token.
+  is decide who may use the account it names: that is still the trust policy's
+  `environment:` claim condition, or the subject the service account is bound to,
+  and it is the only control that refuses a token.
 
   **That last sentence is the load-bearing one.** A plan cell executes
-  branch-authored HCL, so whatever role the identity's `aws.plan` names is exposed to
+  branch-authored HCL, so whatever account the identity's `plan` names is exposed to
   anyone who can push a branch; a drift cell runs only at the default branch
-  ref, so naming an apply role there gains an over-scoped credential without the
-  untrusted code. A role whose claim condition names `environment:<env>-apply`
+  ref, so naming an apply account there gains an over-scoped credential without the
+  untrusted code. A role whose claim condition names `environment:<env>-apply`, or a
+  service account bound to that subject alone,
   refuses the `<env>-plan` token and the cell fails loudly at the credentials
   step, before `tofu init`: fail-closed and diagnosable. A role with a
-  repository-wide claim condition does not refuse it, and a plan of any branch
+  repository-wide claim condition, or a service account bound to a `principalSet://`
+  that holds the whole repository, does not refuse it, and a plan of any branch
   someone with push access can push then holds apply credentials — fork pull
   requests are refused in `detect` before a cell exists. Check the claim
-  condition on every role a plan environment can reach.
+  condition or the binding on every account a plan environment can reach.
 
-  **`aws.plan` naming the apply role collapses the split. Give the two paths
-  different roles, always.** The plan path is reachable from any branch, so an
-  apply role in `aws.plan` hands any-branch plan cells the apply role's
+  **`plan` naming the apply account collapses the split. Give the two paths
+  different accounts, always.** The plan path is reachable from any branch, so an
+  apply account in `plan` hands any-branch plan cells the apply account's
   permissions, which is the whole of what the paragraphs above exist to prevent.
-  The same ARN written into both fields is not refused, and `shipmate doctor`
-  does not compare ARNs. Its roles lines print both paths' roles side
+  The same ARN or address written into both fields is not refused, and `shipmate doctor`
+  does not compare them. Its roles lines print both paths' accounts side
   by side, as the branch's table resolves them, so review is what catches it. A
-  referenced role there shows the value comment-ops resolves: a
+  referenced one there shows the value comment-ops resolves: a
   `shipmate-engine` Environment variable of the same name wins in comment-ops,
   and never in a cell.
 
@@ -679,8 +685,8 @@ no split of its own.
       identity: prod
   ```
 
-  Nothing refuses this: one role on both paths is a legitimate shape for an
-  environment whose single role really is meant for both, so the engine cannot
+  Nothing refuses this: one account on both paths is a legitimate shape for an
+  environment whose single account really is meant for both, so the engine cannot
   tell the two intents apart. Decide it here, in the file, and pin it with a
   `CODEOWNERS` entry over `/.github/shipmate-config.yml` (§3–5).
 - **Plan environments must have no approval-type protection rules (required
@@ -703,20 +709,24 @@ no split of its own.
   namings. That constraint is not negotiable, so treat a plan environment as
   readable by anyone with push access: a plan cell runs `terramate`/`tofu` over
   branch code, which is arbitrary code execution with whatever that environment
-  holds. Read-only, blast-radius-free credentials only. Assume
+  holds. Give it a read-only, blast-radius-free role on AWS. On Google Cloud the plan
+  account cannot be read-only, because the first plan of a new stack writes its
+  empty state: pull-request code can create state for a stack that has none and delete
+  any lock in the bucket ([`gcp.md`](gcp.md) §State access). Assume
   `SHIPMATE_ENCRYPTION_KEY` is readable by the same people for the same reason,
   and with it every plan artifact and cached state entry.
 
   The strongest version of this control is a plan environment with no secret in
-  it at all, and it is reachable: name a read-only OIDC role in the
-  `aws.plan` of the identity that environment names, which the engine's own
-  credentials step in the plan cell assumes (`docs/aws.md`
-  §Where the credentials step goes), with the role's trust policy conditioned on
-  the plan environment's claim (`repo:<owner>/<repo>:environment:<env>-plan`,
+  it at all, and it is reachable: name a plan account in the
+  `plan` of the identity that environment names, which the engine's own
+  credentials step in the plan cell logs in as (`docs/aws.md`
+  §Where the credentials step goes), with the role's trust policy conditioned on, or
+  the service account bound to,
+  the plan environment's subject (`repo:<owner>/<repo>:environment:<env>-plan`,
   the plan environment, not `<env>-apply`), so a token minted in a plan cell can
-  never assume the apply role. That removes the long-lived key. It does not
+  never use the apply account. That removes the long-lived key. It does not
   remove the statement above — whatever the plan environment names is reachable
-  by anyone who can push a branch, which is why the role must be read-only. The
+  by anyone who can push a branch, which is why that account gets no more than a plan needs. The
   same reading covers that environment's **variables**: they are enumerated into
   the cell's process alongside its secrets (§What the engine receives), so a plan
   environment with no secret in it is still readable through its variables.
@@ -734,27 +744,42 @@ no split of its own.
   was too long to read whole.
 - **Prefer OIDC to static cloud keys.** The engine wires it on every path.
   Condition the trust policy on the environment
-  claim (`repo:<owner>/<repo>:environment:<env>-apply`) so a token minted from a
-  plan cell — or from a branch workflow — cannot assume the apply role. Do this
-  on every role reachable from the repository, not only the apply role: see
-  "What none of this fixes" for why it is the only bound that holds.
-- **Under `split: false` the plan path holds the apply role.** The bare `<env>`
-  resolves one role — its identity's `aws.apply` — and the apply cells use
-  it, so it must be the apply role or every apply fails at
-  provider init, and the plan and drift cells resolve that same field. So a
-  read-only plan role is unreachable for
-  every shared env: plan cells assume the write role while executing
+  claim (`repo:<owner>/<repo>:environment:<env>-apply`), or bind the service account to
+  that environment's exact subject, so a token minted from a
+  plan cell — or from a branch workflow — cannot use the apply account. Do this
+  on every account reachable from the repository, not only the apply one: see
+  "What none of this fixes" for why it is the only bound that holds. Write either from
+  the subject a token carried, not from the pattern: some repositories' subjects also hold
+  numeric ids ([`aws.md`](aws.md) §GitHub OIDC, [`gcp.md`](gcp.md) §Bind the subjects).
+- **On Google Cloud the pool admits more than one repository.** The condition of
+  [`gcp.md`](gcp.md) §Workload identity pool, on the owner's id, lets every repository of that owner exchange a token. Bind each service account
+  with one exact `principal://…/subject/…` per GitHub Environment, and never with a
+  `principalSet://` that holds the pool or a repository.
+- **The Google credential file is a secret.** It holds the job's bearer for requesting
+  GitHub OIDC tokens, and stays in the runner's temporary directory until the runner
+  empties it ([`../CONTRACT.md`](../CONTRACT.md) §Google Cloud). Code in the cell can read
+  the same bearer from its environment. On a self-hosted runner use one machine per job.
+- **A self-hosted runner's own Google identity beats an empty credential.** A cell that
+  resolves no account gets nothing from the engine, and Google's client libraries then use
+  [the service account attached to the machine](https://docs.cloud.google.com/docs/authentication/application-default-credentials#attached-sa).
+  Code in any cell on that machine can ask the metadata server for it, whatever the
+  environment table says. Attach no service account to the runner, or one with no roles.
+- **Under `split: false` the plan path holds the apply account.** The bare `<env>`
+  resolves one account — its identity's `apply` — and the apply cells use
+  it, so it must be the apply account or every apply fails, and the plan and drift
+  cells resolve that same field. So a separate plan account is unreachable for
+  every shared env: plan cells use the write account while executing
   branch-authored HCL ("Plan-time code execution" — a provider or an `external`
-  data source runs at plan time), and every drift sweep covering that env assumes the write role too,
+  data source runs at plan time), and every drift sweep covering that env uses the write account too,
   over the default branch's code. The claim condition cannot
   separate the two paths either: both tokens carry
   `repo:<owner>/<repo>:environment:<env>` — byte-identical `sub` — so no trust
-  policy can admit the apply job and refuse the plan job. Naming a second role
-  does not help, an `aws.plan` included: the
-  name is not a boundary, and code running in the job can assume any ARN it
-  likes. The environment table refuses a shared environment naming an identity
-  that sets `aws.plan` for that reason, and resolves `aws.apply` on both paths.
-  The one way out is to name no role for that environment at all — no
+  policy or binding can admit the apply job and refuse the plan job. Naming a second
+  account does not help, a `plan` included: the
+  name is not a boundary, and code running in the job can log in as any account that
+  admits its subject. The environment table refuses a shared environment naming an identity
+  that sets `plan` for that reason, and resolves `apply` on both paths.
+  The one way out is to name no account for that environment at all — no
   `identity` in its entry — which leaves the cell with no cloud credential — the
   shape the three local-backend sample repositories run in. Declining the grant is
   not an alternative: `id-token: write` is mandatory on the plan and drift jobs, and a
@@ -771,18 +796,18 @@ no split of its own.
   cell, and the only way back is splitting the environment again. A repository
   that shares every cell cannot express the read/write split anywhere, for any
   environment. So decide it as a posture, per cell, before an environment is
-  first shared: shared where plan-time branch code holding the write role is
+  first shared: shared where plan-time branch code holding the write account is
   genuinely acceptable, split everywhere you would ever want a reviewer or a
-  read-only plan role.
+  separate plan account.
 - **The key is default-branch content.** The engine reads `split` from the
   default branch's `.github/shipmate-config.yml`, so sharing an environment is a
-  merged pull request under row 4, like naming a role in row 18 — and row 4's
+  merged pull request under row 4, like naming an account in row 18 — and row 4's
   code-owner half is a no-op unless a `CODEOWNERS` entry covers
   `/.github/shipmate-config.yml`. One line moves plan cells running unreviewed branch
-  code onto the apply role, and every drift sweep covering that environment with them — the cell
-  resolves its identity's `aws.apply` for the bare `<env>` it now binds, and an
-  identity setting `aws.plan` refuses there, so a shared environment's identity
-  never holds a plan-side role. `shipmate doctor` reads the
+  code onto the apply account, and every drift sweep covering that environment with them — the cell
+  resolves its identity's `apply` for the bare `<env>` it now binds, and an
+  identity setting `plan` refuses there, so a shared environment's identity
+  never holds a plan-side account. `shipmate doctor` reads the
   key and reports a shared environment's protection shape and secrets.
 
 ## 10–12 and 20. Actions settings
@@ -811,7 +836,7 @@ Settings → Actions → General:
   refs are resolved against your repository's list: a consumer whose
   `shipmate.yml` names no action at all still needs the one third-party
   action above, `aws-actions/configure-aws-credentials`, on every cell path
-  (plan, drift, apply and unlock) even when no cell resolves a role (the engine's
+  (plan, drift, apply and unlock) even when no cell resolves an AWS role (the engine's
   `actions/cloud-credentials` gates the step, not the `uses:`). Omit it and a plan
   run fails at "Set up job", not only an apply. Allowing
   GitHub-owned actions covers the engine's other transitive dependencies
@@ -1202,9 +1227,9 @@ nothing keeping a fork out of a plan cell depends on it.
 it, so a plan cell reached by a fork would read the plan environment's
 variables *and its secrets* (engine `plan.yml` passes `secrets.SHIPMATE_SECRETS`
 and `secrets.SHIPMATE_ENCRYPTION_KEY` into `actions/plan-cell`), and would hold
-the cell's resolved role's cloud credentials — `aws.plan`, or `aws.apply` in a
-shared environment (the `plan` job's credentials step assumes
-the role in `matrix.cred` when the environment names one) — while executing
+the cloud credentials of the account the cell resolved — the identity's `plan`, or `apply` in a
+shared environment (the `plan` job's credentials step logs in as
+the one in `matrix.cred` when the environment names one) — while executing
 the pull request's own Terramate/OpenTofu code. GitHub withholds secrets from a
 fork under `pull_request`, not `pull_request_target`, so that layer does not
 exist here. Keep both of the layers that do —
@@ -1355,9 +1380,9 @@ runs beside the key.
 
 | Job | Runs without anyone's approval when | Holds |
 |---|---|---|
-| `plan` | the bound environment has no required reviewers: always for `<env>-plan`, which must have none (row 8); under `split: false` the bare `<env>`'s reviewers hold the plan cells too (§6) | the job token (`contents: read`); an OIDC token for the bound environment's role, under `split: false` the apply role (§7–9); `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables the cell is handed ("What the engine receives from your repository"); a local backend's decrypted state; a cache token that cannot save |
-| apply cells' `apply` job | both: the pull-request condition below admits the apply, and the bound environment has no required reviewers | the job token (`contents`, `actions`, `checks` and `pull-requests: read`; `actions: read` lists and downloads other runs' artifacts); an OIDC token for the bound environment's role; `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables; a local backend's decrypted state and the decrypted reviewed plan; a cache token that cannot save |
-| `unlock` | the bound environment has no required reviewers; unlock reads no review decision | the job token (`contents: read`, and `actions: read`, which lists and downloads other runs' artifacts); an OIDC token for the bound environment's role; `SHIPMATE_SECRETS`; the variables; a cache token that cannot save. No encryption key |
+| `plan` | the bound environment has no required reviewers: always for `<env>-plan`, which must have none (row 8); under `split: false` the bare `<env>`'s reviewers hold the plan cells too (§6) | the job token (`contents: read`); an OIDC token for the bound environment's role or service account, under `split: false` the apply one (§7–9); `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables the cell is handed ("What the engine receives from your repository"); a local backend's decrypted state; a cache token that cannot save |
+| apply cells' `apply` job | both: the pull-request condition below admits the apply, and the bound environment has no required reviewers | the job token (`contents`, `actions`, `checks` and `pull-requests: read`; `actions: read` lists and downloads other runs' artifacts); an OIDC token for the bound environment's role or service account; `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables; a local backend's decrypted state and the decrypted reviewed plan; a cache token that cannot save |
+| `unlock` | the bound environment has no required reviewers; unlock reads no review decision | the job token (`contents: read`, and `actions: read`, which lists and downloads other runs' artifacts); an OIDC token for the bound environment's role or service account; `SHIPMATE_SECRETS`; the variables; a cache token that cannot save. No encryption key |
 
 The pull-request condition is the review decision GitHub reports for the pull
 request. `scripts/authorize` reads it when `shipmate apply` is commented and
@@ -1506,16 +1531,18 @@ The engine's own fork handling does not change: a fork's pull request starts `fa
   holds the encryption key reads both (§7–9).
 - **Unconditional OIDC minting in every cell-running job.** GHA's `permissions:`
   cannot be an expression, so `id-token: write` on the apply cell, unlock, plan and
-  drift jobs is not gated on a role resolving — every consumer, cloud or not, runs
+  drift jobs is not gated on an account resolving — every consumer, cloud or not, runs
   every cell in a job that can mint an OIDC token for any audience, from a job
   that runs tofu over branch-authored configuration (see "Plan-time code
   execution"; on the apply side the cell runs the reviewed plan, but the
   Terramate configuration around it is still the branch's). The engine cannot avoid this: the grant is per job, statically.
   The only mitigation is on the cloud side — an `environment:` claim condition
-  (control 9) on every role that trusts this repository's OIDC provider, so
-  a token minted in one job cannot assume a role meant for another. A role whose
+  on every role that trusts this repository's OIDC provider, or an exact subject binding on
+  every service account (control 9), so
+  a token minted in one job cannot use an account meant for another. A role whose
   trust policy names only `repo:<owner>/<repo>:*` is assumable from every job
-  here, including a plan cell.
+  here, including a plan cell, and so is a service account bound to a `principalSet://`
+  that holds the repository.
 - **A `.tf` file nobody committed.** Terramate's `git-untracked` /
   `git-uncommitted` safeguards do not run on a cell (see `CONTRACT.md`
   §Terramate safeguards), and `outdated-code` only checks files Terramate

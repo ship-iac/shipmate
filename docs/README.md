@@ -12,6 +12,7 @@ In reading order.
 | [`getting-started.md`](getting-started.md) | One page from a Terramate repository to its first applied pull request. Start here. |
 | [`setup-reference.md`](setup-reference.md) | What `scripts/onboard` writes, each GitHub Environment, the table's keys, the workflow file's routes, optional channels and recipes. |
 | [`aws.md`](aws.md) | S3 backend, GitHub OIDC roles, the environment table's identities. |
+| [`gcp.md`](gcp.md) | `gcs` backend, Workload Identity Federation, service accounts and what each may do, the environment table's identities. |
 | [`github-app.md`](github-app.md) | Register and install the App; the `shipmate-engine` environment. |
 | [`branch-protection.md`](branch-protection.md) | Require `shipmate / gate`; the reproducible ruleset. |
 | [`drift.md`](drift.md) | Scheduled drift detection, applying a drift pull request, scoping a sweep, and what it costs. |
