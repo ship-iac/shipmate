@@ -15,12 +15,12 @@ Search this page for the error text, or start from what stopped.
 
 | What stopped | Go to |
 | --- | --- |
-| The comment got no reply or a reply about its run, or the run's jobs are missing, skipped, queued or fail before their first step | [No answer, or no run starts](#no-answer-or-no-run-starts) |
+| The comment got no reply, or a reply that its run did not or may not have started; or the run's jobs are missing, skipped, without a runner, or fail before their first step | [No answer, or no run starts](#no-answer-or-no-run-starts) |
 | A refused configuration file, a tool install, a disk or the GitHub API | [Configuration, tools and the runner](#configuration-tools-and-the-runner) |
 | A cell has no credential, or its GitHub Environment is missing or refused | [Cloud login and GitHub Environments](#cloud-login-and-github-environments) |
 | The plan run failed, planned nothing or planned less than expected | [Plan](#plan) |
 | `shipmate / gate` is missing, red or stays pending | [Gate](#gate) |
-| The apply stopped before its cells ran, or left some of them pending | [Apply refused, held or waiting](#apply-refused-held-or-waiting) |
+| The apply waits for another run, stopped before its cells ran, or left some of them pending | [Apply refused, held or waiting](#apply-refused-held-or-waiting) |
 | One stack's apply job failed, or its check did not complete | [Apply cell](#apply-cell) |
 | An `apply_mode: auto` environment did not apply by itself | [Auto apply](#auto-apply) |
 | `🔒 locked by`, `state lock held:` or a refused `shipmate unlock` | [Locks](#locks) |
