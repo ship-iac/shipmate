@@ -5734,10 +5734,10 @@ reaches the process.
      replaces the repository's whole, so it carries every other key that
      environment needs too (§Envelopes replace, they do not merge).
   2. In a pull request of its own, add a file at the repository root whose
-     `terramate.config.run.env` sets the refused name from `env.<that name>`. It
-     changes no stack, so it plans no cell that would refuse. Merge it, then
-     update every open pull request: an apply runs the pull request's own
-     revision.
+     `terramate.config.run.env` sets the refused name from `env.<that name>`.
+     Unless the root is itself a stack or a stack watches the file, it changes no
+     stack and so plans no cell that would refuse. Merge it, then update every
+     open pull request: an apply runs the pull request's own revision.
   3. Delete the refused variable. Before step 2 is done, deleting it lets a cell
      run without the setting.
 

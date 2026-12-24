@@ -187,7 +187,8 @@ def test_a_variable_that_configures_state_storage_is_refused(name):
         "shipmate does not export it to a cell. Without it this cell could write state "
         "unencrypted, unlocked or to another place. Copy the value to another name, into "
         "SHIPMATE_SECRETS if it holds a secret, merge a terramate.config.run.env that sets "
-        f"{name} from env.<that name>, and only then delete {name}. "
+        f"{name} from env.<that name>, update every open pull request, and only then delete "
+        f"{name}. "
         "See CONTRACT.md §Export policy."
     )
 
