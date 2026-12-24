@@ -67,21 +67,52 @@ _NEVER_VARIABLES = {
 #: key whose second line is `X=Y` writing further assignments through `write_env`.
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
-#: Names shipmate owns: cell identity, established credentials, OpenTofu execution
-#: controls, and the runner's own loader and search path.
+#: Names shipmate owns: cell identity, credentials, the runner's own variables, and the
+#: settings that make a tool of the cell run code, load configuration or act on another state.
+#: Setting a variable needs no review, so a name alone must not steer a cell.
 _RESERVED_NAMES = frozenset(
     {
-        "TF_WORKSPACE",
-        "TF_CLI_ARGS",
-        "TF_LOG",
-        "TF_DATA_DIR",
-        "TF_PLUGIN_CACHE_DIR",
         "PATH",
-        "LD_PRELOAD",
-        "LD_LIBRARY_PATH",
+        # Git and OpenTofu read configuration that runs code from these directories.
+        "HOME",
+        "XDG_CONFIG_HOME",
+        "BASH_ENV",
+        "SHELLOPTS",
+        "SSH_ASKPASS",
+        "TAR_OPTIONS",
+        # OpenTofu still reads this old name of `TF_CLI_CONFIG_FILE`.
+        "TERRAFORM_CONFIG",
     }
 )
-_RESERVED_PREFIXES = ("TF_CLI_ARGS_", "AWS_", "SHIPMATE_", "GITHUB_", "RUNNER_")
+
+#: Wider than the names known to steer a tool, so a later name of the same tool is covered.
+#: `NODE_DEBUG` makes a Node action log the environment of the processes it starts.
+_RESERVED_PREFIXES = (
+    "TF_",
+    "TOFU_",
+    "TM_",
+    "AWS_",
+    "SHIPMATE_",
+    "GITHUB_",
+    "RUNNER_",
+    "LD_",
+    "PYTHON",
+    "GIT_",
+    "OPENSSL_",
+    "NODE_DEBUG",
+)
+
+#: The `TF_` names a consumer supplies: variable values and credentials. The other
+#: `TF_HTTP_` names stay reserved: `TF_HTTP_ADDRESS` moves an `http` backend's state.
+_CONSUMER_TF_PREFIXES = ("TF_VAR_", "TF_TOKEN_")
+_CONSUMER_TF_NAMES = frozenset(
+    {
+        "TF_HTTP_USERNAME",
+        "TF_HTTP_PASSWORD",
+        "TF_HTTP_CLIENT_CERTIFICATE_PEM",
+        "TF_HTTP_CLIENT_PRIVATE_KEY_PEM",
+    }
+)
 
 
 def resolve(environ):
@@ -170,7 +201,8 @@ def envelope_exports(raw, source, table):
         if _is_reserved(name, table):
             raise SystemExit(
                 f"::error::{source} key {name!r} is reserved: shipmate owns this cell's "
-                "identity variables, its credentials, and OpenTofu's execution controls."
+                "identity variables, its credentials, and the settings of the tools it runs. "
+                "See CONTRACT.md §Export policy."
             )
     return parsed
 
@@ -180,9 +212,14 @@ def _is_reserved(name, table):
 
     The identity part is per-cell: the names the cell's table row holds (its `vars`, plus
     `TF_WORKSPACE` under `workspace`). `TF_VAR_region` is an ordinary consumer variable
-    unless the environment's `vars` names it, and a hardcoded list would refuse it.
+    unless the environment's `vars` names it, and a hardcoded list would refuse it. The
+    table is read first, so no `TF_` exception hands a consumer a name the table resolved.
     """
-    return name in _RESERVED_NAMES or name.startswith(_RESERVED_PREFIXES) or name in table
+    if name in table:
+        return True
+    if name in _CONSUMER_TF_NAMES or name.startswith(_CONSUMER_TF_PREFIXES):
+        return False
+    return name in _RESERVED_NAMES or name.startswith(_RESERVED_PREFIXES)
 
 
 def _lowercase_tf_var(name):

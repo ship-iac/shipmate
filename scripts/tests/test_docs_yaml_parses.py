@@ -403,6 +403,7 @@ def test_each_page_holds_its_fences():
         ("docs/hardening.md", "yaml"): 2,
         ("docs/releasing.md", "bash"): 8,
         ("docs/setup-reference.md", "bash"): 1,
+        ("docs/setup-reference.md", "hcl"): 1,
         ("docs/setup-reference.md", "json"): 3,
         ("docs/setup-reference.md", "yaml"): 2,
         ("docs/troubleshooting.md", "bash"): 4,

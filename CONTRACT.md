@@ -5679,15 +5679,38 @@ quotes a byte of an envelope's value. Key names are not secret and are named.
 One policy, applied to the enumeration and to both envelopes, before any value
 reaches the process.
 
-- **Reserved names.** The names `TF_WORKSPACE`, `TF_CLI_ARGS`, `TF_LOG`,
-  `TF_DATA_DIR`, `TF_PLUGIN_CACHE_DIR`, `PATH`, `LD_PRELOAD` and
-  `LD_LIBRARY_PATH`, the prefixes `TF_CLI_ARGS_`, `AWS_`, `SHIPMATE_`,
-  `GITHUB_` and `RUNNER_`, and — **per cell** — every name the environment
-  table resolves for that cell: the environment's `vars`, plus `TF_WORKSPACE`
-  under `layout: workspace`. A name the entry's `vars` does not hold, such as a
+- **Reserved names.**
+  - The names `PATH`, `HOME`, `XDG_CONFIG_HOME`, `BASH_ENV`, `SHELLOPTS`,
+    `SSH_ASKPASS`, `TAR_OPTIONS` and `TERRAFORM_CONFIG`.
+  - Every name that starts with `TF_`, `TOFU_`, `TM_`, `AWS_`, `SHIPMATE_`,
+    `GITHUB_`, `RUNNER_`, `LD_`, `PYTHON`, `GIT_`, `OPENSSL_` or
+    `NODE_DEBUG`. Not reserved: `TF_VAR_*`, `TF_TOKEN_*`, `TF_HTTP_USERNAME`,
+    `TF_HTTP_PASSWORD`, `TF_HTTP_CLIENT_CERTIFICATE_PEM` and
+    `TF_HTTP_CLIENT_PRIVATE_KEY_PEM`.
+  - **Per cell**, every name the environment table resolves for that cell: the
+    environment's `vars`, plus `TF_WORKSPACE` under `layout: workspace`. No
+    exception above applies to such a name.
+
+  A name the entry's `vars` does not hold, such as a
   `TF_VAR_env` or `TF_VAR_region` the backend key reads, is an ordinary consumer
   variable: another channel may set it, and `run.env` may assign it with no
   read-back check. Write every variable the backend key reads into `vars`.
+- **Why tool settings are reserved.** Setting a GitHub variable or secret needs
+  no review, and a name such as `BASH_ENV`, `GIT_SSH_COMMAND` or
+  `TF_CLI_CONFIG_FILE` makes a program of the cell run code its value chooses.
+  A prefix also covers harmless names of the same program (`PYTHONUTF8`).
+  This is hardening, not a boundary: whoever sets variables or secrets still
+  supplies the values that stacks and providers read, and network settings such
+  as `HTTPS_PROXY` still export.
+- **A tool setting a stack needs goes in `terramate.config.run.env`**, which is
+  in Git. It may read an exported variable or secret as `env.<NAME>`
+  ([`docs/setup-reference.md`](docs/setup-reference.md#variables-and-secrets-your-stacks-need)
+  has an example). Two limits:
+  - It reaches only what runs inside `terramate run`: OpenTofu and the programs
+    OpenTofu starts. The cell's other steps do not see it.
+  - The post-merge `warm` job binds no GitHub Environment, so a secret set on an
+    environment is empty there (§Terramate safeguards, "Lock files and the
+    provider cache").
 - **Same set, two responses.** The enumeration **skips** a reserved name
   silently; an envelope key that names one is **refused**. Four enumerated names
   are **refused** rather than skipped: `SHIPMATE_SECRETS`,

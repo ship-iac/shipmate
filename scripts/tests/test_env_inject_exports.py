@@ -1,15 +1,15 @@
 """`scripts/env-inject`'s export policy for consumer variables and secrets.
 
-Reddens on: accepting a key `$GITHUB_ENV` cannot hold, dropping `TF_WORKSPACE`, the
-`AWS_` prefix, the `TF_CLI_ARGS_` prefix or the per-cell table comparison from the
-reserved set, refusing a table name on a cell whose table does not hold it, skipping
-an enumerated `TF_VAR_region` on a cell whose `vars` do not name it,
-refusing an absent envelope, accepting `null` in an envelope, refusing `null` or `''`
-from the enumeration, exporting a name two channels supply, lowercasing an envelope key,
-not lowercasing an enumerated `TF_VAR_*` suffix, refusing an enumerated reserved name
-instead of skipping it, skipping an enumerated engine secret instead of refusing it, an
-engine workflow declaring a secret `_NEVER_VARIABLES` does not refuse, and quoting the
-envelope's value in any refusal.
+Reddens on: accepting a key `$GITHUB_ENV` cannot hold, dropping a name, a prefix or the
+per-cell table comparison from the reserved set, dropping or widening its OpenTofu
+exceptions, letting an exception win over the cell's table, refusing a table name on a
+cell whose table does not hold it, skipping an enumerated `TF_VAR_region` on a cell whose
+`vars` do not name it, refusing an absent envelope, accepting `null` in an envelope,
+refusing `null` or `''` from the enumeration, exporting a name two channels supply,
+lowercasing an envelope key, not lowercasing an enumerated `TF_VAR_*` suffix, refusing an
+enumerated reserved name instead of skipping it, skipping an enumerated engine secret
+instead of refusing it, an engine workflow declaring a secret `_NEVER_VARIABLES` does not
+refuse, and quoting the envelope's value in any refusal.
 
 Composition reddens on: writing `$GITHUB_ENV` before a secret value's mask command, masking
 a multi-line value whole instead of per line, filtering the identity table, dropping the
@@ -41,38 +41,184 @@ NOT_AN_OBJECT_OF_STRINGS = ENVELOPE_REFUSAL.format(
 )
 RESERVED = (
     "::error::{source} key '{name}' is reserved: shipmate owns this cell's "
-    "identity variables, its credentials, and OpenTofu's execution controls."
+    "identity variables, its credentials, and the settings of the tools it runs. "
+    "See CONTRACT.md §Export policy."
 )
 
 #: A `tf_vars` cell whose `vars` set both names; a `folder` cell with no `vars` holds none.
 DRY_TABLE = {"TF_VAR_env": "dev-eu", "TF_VAR_region": "eu-west-1"}
 
-#: The static half of the reserved set, hand-written. The behavioural guards below cover
-#: four of these rules; the rest would drop out of the set with the suite still green.
+#: The static half of the reserved set and its exceptions, hand-written.
 RESERVED_NAMES = {
+    "PATH",
+    "HOME",
+    "XDG_CONFIG_HOME",
+    "BASH_ENV",
+    "SHELLOPTS",
+    "SSH_ASKPASS",
+    "TAR_OPTIONS",
+    "TERRAFORM_CONFIG",
+}
+RESERVED_PREFIXES = (
+    "TF_",
+    "TOFU_",
+    "TM_",
+    "AWS_",
+    "SHIPMATE_",
+    "GITHUB_",
+    "RUNNER_",
+    "LD_",
+    "PYTHON",
+    "GIT_",
+    "OPENSSL_",
+    "NODE_DEBUG",
+)
+CONSUMER_TF_PREFIXES = ("TF_VAR_", "TF_TOKEN_")
+CONSUMER_TF_NAMES = {
+    "TF_HTTP_USERNAME",
+    "TF_HTTP_PASSWORD",
+    "TF_HTTP_CLIENT_CERTIFICATE_PEM",
+    "TF_HTTP_CLIENT_PRIVATE_KEY_PEM",
+}
+
+#: Literal names, not derived from the set above: a rule that keeps its entry and stops
+#: matching these is what the whole-set comparison cannot see.
+STEERING_NAMES = [
+    "PATH",
+    "HOME",
+    "XDG_CONFIG_HOME",
+    "BASH_ENV",
+    "SHELLOPTS",
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "LD_AUDIT",
+    "PYTHONPATH",
+    "PYTHONWARNINGS",
+    "GIT_SSH_COMMAND",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_KEY_0",
+    "GIT_CONFIG_VALUE_0",
+    "SSH_ASKPASS",
     "TF_WORKSPACE",
     "TF_CLI_ARGS",
+    "TF_CLI_ARGS_plan",
     "TF_LOG",
     "TF_DATA_DIR",
     "TF_PLUGIN_CACHE_DIR",
-    "PATH",
-    "LD_PRELOAD",
-    "LD_LIBRARY_PATH",
-}
-RESERVED_PREFIXES = ("TF_CLI_ARGS_", "AWS_", "SHIPMATE_", "GITHUB_", "RUNNER_")
+    "TF_ENCRYPTION",
+    "TF_CLI_CONFIG_FILE",
+    "TF_REATTACH_PROVIDERS",
+    "TF_HTTP_ADDRESS",
+    "TF_HTTP_LOCK_ADDRESS",
+    "TF_HTTP_UNLOCK_ADDRESS",
+    "TOFU_CPU_PROFILE",
+    "TERRAFORM_CONFIG",
+    "TM_DISABLE_SAFEGUARDS",
+    "TM_DISABLE_CHECK_GEN_CODE",
+    "TAR_OPTIONS",
+    "OPENSSL_CONF",
+    "NODE_DEBUG",
+]
 
 
 def test_the_reserved_set_is_the_whole_hand_written_set():
     """Whole-value, because the set is one fully known value and a per-rule guard for
-    each entry would still leave the next addition unpinned. `PATH` and the loader
-    variables execute arbitrary code; `SHIPMATE_`, `GITHUB_` and `RUNNER_` are engine and
-    runner controls; `TF_LOG`, `TF_DATA_DIR` and `TF_PLUGIN_CACHE_DIR` redirect the tool.
+    each entry would still leave the next addition unpinned.
 
-    Mutation: remove `"PATH"` from `_RESERVED_NAMES`, or `"RUNNER_"` from
-    `_RESERVED_PREFIXES`.
+    Mutations: remove `"PATH"` from `_RESERVED_NAMES`; remove `"RUNNER_"` from
+    `_RESERVED_PREFIXES`; remove `"TF_TOKEN_"` from `_CONSUMER_TF_PREFIXES`; add
+    `"TF_HTTP_ADDRESS"` to `_CONSUMER_TF_NAMES`.
     """
     assert set(env_inject._RESERVED_NAMES) == RESERVED_NAMES
     assert env_inject._RESERVED_PREFIXES == RESERVED_PREFIXES
+    assert set(env_inject._CONSUMER_TF_NAMES) == CONSUMER_TF_NAMES
+    assert env_inject._CONSUMER_TF_PREFIXES == CONSUMER_TF_PREFIXES
+
+
+def _compose(channel, name):
+    """`compose` on a cell with an empty table and `name` set to `v` on one channel."""
+    pair = json.dumps({name: "v"})
+    return env_inject.compose(
+        {
+            "SHIPMATE_TF_VARS": "{}",
+            **{
+                ENUM: {ENUM: pair},
+                VARS: {ENUM: json.dumps({VARS: pair})},
+                SECRETS: {SECRETS: pair},
+            }[channel],
+        }
+    )
+
+
+@pytest.mark.parametrize("name", STEERING_NAMES)
+def test_a_steering_variable_is_dropped_from_the_enumeration(name):
+    """Setting a variable needs no review, and each of these makes a program an engine step
+    starts run code, load configuration, or act on another state or path.
+
+    Mutations: remove `"BASH_ENV"` from `_RESERVED_NAMES`; remove `"PYTHON"` from
+    `_RESERVED_PREFIXES`; add `"TF_HTTP_"` to `_CONSUMER_TF_PREFIXES`.
+    """
+    assert _compose(ENUM, name) == ({}, {}, {})
+
+
+@pytest.mark.parametrize("source", [VARS, SECRETS])
+@pytest.mark.parametrize("name", STEERING_NAMES)
+def test_a_steering_variable_in_an_envelope_is_refused(name, source):
+    """Mutations: the three of the enumeration's test above; and skip `envelope_exports`'s
+    `_is_reserved` check when `source` is `SHIPMATE_SECRETS`.
+    """
+    with pytest.raises(SystemExit) as excinfo:
+        _compose(source, name)
+    assert str(excinfo.value) == RESERVED.format(source=source, name=name)
+
+
+@pytest.mark.parametrize(
+    ("stored", "exported"),
+    [
+        ("TF_VAR_HOME", "TF_VAR_home"),
+        ("TF_TOKEN_APP_EXAMPLE_COM", "TF_TOKEN_APP_EXAMPLE_COM"),
+        ("TF_HTTP_USERNAME", "TF_HTTP_USERNAME"),
+        ("TF_HTTP_PASSWORD", "TF_HTTP_PASSWORD"),
+        ("TF_HTTP_CLIENT_CERTIFICATE_PEM", "TF_HTTP_CLIENT_CERTIFICATE_PEM"),
+        ("TF_HTTP_CLIENT_PRIVATE_KEY_PEM", "TF_HTTP_CLIENT_PRIVATE_KEY_PEM"),
+        ("MY_GIT_TOKEN", "MY_GIT_TOKEN"),
+        ("MY_BASH_ENV", "MY_BASH_ENV"),
+        ("GITLAB_TOKEN", "GITLAB_TOKEN"),
+        ("HOMEPAGE", "HOMEPAGE"),
+        ("HTTPS_PROXY", "HTTPS_PROXY"),
+    ],
+)
+def test_a_variable_that_only_resembles_a_reserved_name_is_exported(stored, exported):
+    """Dropping one is silent, so a stack would run without its credential or value.
+
+    Mutations: remove `"TF_TOKEN_"` from `_CONSUMER_TF_PREFIXES`; empty
+    `_CONSUMER_TF_NAMES`; match a reserved prefix anywhere in the name; match a reserved
+    name as a prefix.
+    """
+    assert _compose(ENUM, stored) == ({exported: "v"}, {}, {})
+
+
+@pytest.mark.parametrize("source", [VARS, SECRETS])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "TF_VAR_home",
+        "TF_TOKEN_app_example_com",
+        "TF_HTTP_USERNAME",
+        "TF_HTTP_PASSWORD",
+        "TF_HTTP_CLIENT_CERTIFICATE_PEM",
+        "TF_HTTP_CLIENT_PRIVATE_KEY_PEM",
+        "MY_GIT_TOKEN",
+        "MY_BASH_ENV",
+        "GITLAB_TOKEN",
+        "HOMEPAGE",
+        "HTTPS_PROXY",
+    ],
+)
+def test_an_envelope_key_that_only_resembles_a_reserved_name_is_exported(name, source):
+    """Mutations: the four of the enumeration's test above."""
+    secrets = {name: "v"} if source == SECRETS else {}
+    assert _compose(source, name) == ({name: "v"}, secrets, {})
 
 
 def _refusal(raw, source=VARS, table=None):
@@ -98,7 +244,7 @@ def test_tf_workspace_from_an_envelope_is_refused():
     """`TF_WORKSPACE` is workspace identity and a fingerprint input: setting it
     authenticates a cell and runs it against another environment's state.
 
-    Mutation: remove `"TF_WORKSPACE"` from `_RESERVED_NAMES`.
+    Mutation: remove `"TF_"` from `_RESERVED_PREFIXES`.
     """
     assert _refusal('{"TF_WORKSPACE": "prod"}', table={}) == RESERVED.format(
         source=VARS, name="TF_WORKSPACE"
@@ -110,8 +256,9 @@ def test_a_folder_cell_accepts_a_name_its_table_does_not_hold():
     `TF_VAR_env` is an ordinary consumer variable there when the environment's `vars`
     does not name it.
 
-    Mutation: `or name in table` -> `or name in {"TF_VAR_env", "TF_VAR_region"}`, which
-    refuses it on the folder cell.
+    Mutations: `name in table` -> `name in {"TF_VAR_env", "TF_VAR_region"}`, which refuses
+    it on the folder cell; test the `TF_VAR_` exception before the table, which accepts it on
+    the cell whose table holds it.
     """
     assert env_inject.envelope_exports('{"TF_VAR_env": "mine"}', VARS, {}) == {"TF_VAR_env": "mine"}
     assert _refusal('{"TF_VAR_env": "mine"}') == RESERVED.format(source=VARS, name="TF_VAR_env")
@@ -120,7 +267,7 @@ def test_a_folder_cell_accepts_a_name_its_table_does_not_hold():
 def test_an_enumerated_tf_var_region_reaches_a_cell_whose_vars_do_not_name_it():
     """`TF_VAR_region` is reserved on a cell only when its `vars` name it.
 
-    Mutation: `or name in table` -> `or name in table or name == "TF_VAR_region"`, which
+    Mutation: `name in table` -> `name in table or name == "TF_VAR_region"`, which
     skips it on the cell whose `vars` hold only `TF_VAR_env`.
     """
     enumerated = {"TF_VAR_REGION": "us-east-1"}
@@ -144,8 +291,7 @@ def test_tf_cli_args_names_from_an_envelope_are_refused():
     """The engine's plan and apply invocation is a contract the consumer does not
     rewrite.
 
-    Mutation: remove `"TF_CLI_ARGS_"` from `_RESERVED_PREFIXES`, which leaves the bare
-    `TF_CLI_ARGS` in `_RESERVED_NAMES` and accepts the per-command form.
+    Mutation: remove `"TF_"` from `_RESERVED_PREFIXES`.
     """
     assert _refusal('{"TF_CLI_ARGS_plan": "-refresh=false"}') == RESERVED.format(
         source=VARS, name="TF_CLI_ARGS_plan"
