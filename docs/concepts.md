@@ -3,7 +3,30 @@
 How shipmate works, for a reader deciding whether to adopt it or working out why
 it behaved a certain way. [`../CONTRACT.md`](../CONTRACT.md) is the source for
 exact semantics: check names, the environment model, tag grammar, pinning. This
-page is the explanation behind them.
+page is the explanation behind them. The [glossary](#glossary) has each term in a line.
+
+## A pull request, end to end
+
+The common path: a ready pull request that changes something, with the default `apply_mode`.
+
+```mermaid
+flowchart TD
+  open([Open or push]) --> plan["Plan each changed cell"]
+  plan -- "plan comment, gate pending" --> review["Review plan and code"]
+  review -- "push a fix" --> plan
+  review -- "shipmate apply" --> apply["Apply the saved plans"]
+  apply -- "a cell failed" --> review
+  apply -- "gate success" --> merge([Merge])
+```
+
+A push plans the changed cells, each in its own job. shipmate then posts the plan comment, one
+pending apply check per changed cell, and a pending `shipmate / gate`. The apply comment starts the
+applies. When every apply check is done the gate turns `success` and the pull request can merge. A
+push starts over with a new plan. A failed cell stays pending, and the gate with it.
+
+Other paths: a plan with no change turns the gate `success` at once, a draft is planned only on
+`shipmate plan`, a `targeted` environment needs `shipmate apply <env>`, and an `auto` environment
+applies after the push with no comment.
 
 ## Fan-out (stack × environment)
 
@@ -14,6 +37,27 @@ to six plan/apply units, each tracked and checked independently. A change to
 one stack in one environment proceeds, or is blocked, without being entangled
 with unrelated stack/environment combinations. Waves of applies respect
 dependency ordering only where a real dependency exists.
+
+Take a chain of three stacks, each `after` the one before, where the `production` entry holds
+`needs: [staging]`:
+
+```mermaid
+flowchart TB
+  subgraph staging["staging, env-level 0"]
+    direction LR
+    sn[network] --> sd[database] --> sa[app]
+  end
+  subgraph production["production, env-level 1"]
+    direction LR
+    pn[network] --> pd[database] --> pa[app]
+  end
+  staging -- needs --> production
+```
+
+A bare `shipmate apply` runs `network`, `database` and `app` in `staging`, then the same three in
+`production`. If `database` fails in `staging`, its `app` and all of `production` stay pending. A
+fourth stack with no `after` edge would apply beside `network`. Plans have no order: all six run at
+once, up to `max_parallel`.
 
 ## Checks-first
 
@@ -98,6 +142,15 @@ names them, and [`CONTRACT.md`](../CONTRACT.md) §Post-plan topology says what
 each does. Fork pull requests are refused before any
 plan cell starts ([hardening](hardening.md) §Contributors without push
 access).
+
+The rule behind the split: a job that runs the pull request's code never holds the App key.
+
+| Job | Runs the pull request's code | Holds |
+| --- | --- | --- |
+| Plan cell | Yes | The environment's plan role if it names one, or its apply role under `split: false`; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
+| `summary` of a plan run | No | The App key |
+| Apply cell | Yes, at the planned commit | The environment's apply role if it names one; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
+| `save`, after an apply cell | No | The App key |
 
 Plan text lives in each plan job's step summary, one click from its check, and
 in each changed cell's `shipmate / apply / <env> / <stack>` check, titled with the plan's
@@ -209,3 +262,21 @@ bounded by that role's trust policy and nothing in the engine. See
 including why every `entry.yml` job but `comment`, `release` and `post-merge` grants
 `id-token: write`, and
 [`hardening.md`](hardening.md) §7–9 for the exposure.
+
+## Glossary
+
+| Term | Meaning |
+| --- | --- |
+| Apply check | The `shipmate / apply / <env> / <stack>` check: pending until its cell is applied, `neutral` when the plan has no change |
+| Behind cell | A changed cell whose stack the base branch also changed, or any changed cell when merging the base conflicts. It is planned once the branch is updated |
+| Cell | One stack in one environment: the unit that is planned, checked, applied and locked |
+| Cell lock | A git ref, taken before an apply, that keeps a cell for one pull request until it merges or closes. A cell left unapplied by a merge stays locked |
+| Drift pull request | A pull request that changes no file and lists one environment's drifted cells. An apply on it restores what the default branch says |
+| Environment | A name such as `prod-eu`: an `env/<name>` tag on stacks, the GitHub Environments named after it, and an entry in the configuration file, which `tf_vars` requires |
+| Env-level | An environment's place in the order `needs` gives |
+| Gate | The `shipmate / gate` commit status, the one check to require |
+| Identity | A region and a set of roles, named once under `identities` and used by the environments that name it |
+| Lane | A sequence of apply stages that runs beside other lanes, because no `after` edge ties them. A run that spans env-levels has one lane |
+| Post-merge run | The run a merge starts. It applies nothing, and tries to report cells the merge left unapplied |
+| Reviewed plan | The saved plan file of the pull request's current commit, the only thing an apply applies |
+| Wave | The stacks at one depth of the `after` graph |

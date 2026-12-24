@@ -86,6 +86,7 @@ def test_each_page_holds_its_config_fences():
     found = Counter(page.relative_to(ENGINE).as_posix() for page, _, _ in _FENCES)
     assert found == {
         "CONTRACT.md": 3,
+        "README.md": 1,
         "docs/aws.md": 2,
         "docs/getting-started.md": 1,
         "docs/hardening.md": 2,

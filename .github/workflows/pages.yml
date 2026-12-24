@@ -3,9 +3,9 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ["**/*.md", _config.yml, Gemfile, Gemfile.lock, scripts/check-site, scripts/_shipmate.py, .github/workflows/pages.yml]
+    paths: ["**/*.md", llms.txt, "_data/**", "_layouts/**", "assets/**", _config.yml, Gemfile, Gemfile.lock, scripts/check-site, scripts/_shipmate.py, .github/workflows/pages.yml]
   pull_request:
-    paths: ["**/*.md", _config.yml, Gemfile, Gemfile.lock, scripts/check-site, scripts/_shipmate.py, .github/workflows/pages.yml]
+    paths: ["**/*.md", llms.txt, "_data/**", "_layouts/**", "assets/**", _config.yml, Gemfile, Gemfile.lock, scripts/check-site, scripts/_shipmate.py, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -35,9 +35,6 @@ jobs:
         run: bundle install
 
       - name: Build
-        # jekyll-github-metadata reads this; unauthenticated calls share the runner IP's rate limit.
-        env:
-          JEKYLL_GITHUB_TOKEN: ${{ github.token }}
         run: bundle exec jekyll build
 
       - name: Check the python3 floor
