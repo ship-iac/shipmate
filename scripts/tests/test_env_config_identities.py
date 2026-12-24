@@ -880,6 +880,12 @@ def test_an_address_that_is_not_a_service_accounts_refuses(address):
     assert _refusal(_google({"apply": address})) == _not_an_address("apply", "every cell")
 
 
+def test_a_plan_address_is_checked_beside_a_valid_apply_address():
+    """Mutation: check only the last path's address."""
+    table = _google({"plan": "short@acme-infra.iam.gserviceaccount.com", "apply": _APPLY_SA})
+    assert _refusal(table) == _not_an_address("plan", "every cell")
+
+
 @pytest.mark.parametrize(
     "address",
     [

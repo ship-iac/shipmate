@@ -14,6 +14,7 @@ import http.server
 import json
 import os
 import pathlib
+import socket
 import stat
 import subprocess
 import sys
@@ -432,15 +433,26 @@ def test_a_token_without_a_payload_reads_unknown(cell):
     assert cell.login(answers)[2] == EXCHANGE_FAILED.replace(SUB, "unknown").format("HTTP 400")
 
 
-def test_a_token_in_an_answer_is_replaced_before_the_text_is_cut(cell):
-    """The last token crosses character 300 of the raw text, so a cut first leaves its head.
+@pytest.mark.parametrize(
+    ("held", "message"),
+    [
+        ([BEARER], GITHUB_FAILED),
+        ([BEARER, JWT], EXCHANGE_FAILED),
+        ([BEARER, JWT, FEDERATED], IMPERSONATE_FAILED),
+    ],
+    ids=["github", "exchange", "impersonate"],
+)
+def test_a_token_in_an_answer_is_replaced_before_the_text_is_cut(cell, held, message):
+    """Each answer echoes every token the script holds at that call. The last one crosses
+    character 300 of the raw text, so a cut first leaves its head.
 
-    Mutations: cut the text before replacing the tokens; replace only the bearer."""
-    echo = f"{BEARER} {JWT} {FEDERATED} "
-    text = echo + "x" * (295 - len(echo)) + FEDERATED + "y" * 300
-    shown = ("*** *** *** " + "x" * (295 - len(echo)) + "***" + "y" * 300)[:300]
-    _, out, err = cell.login([GITHUB_OK, EXCHANGE_OK, _google(400, text)])
-    assert (out, err) == ("", IMPERSONATE_FAILED.format(f"HTTP 400: {shown}"))
+    Mutations: cut the text before replacing the tokens; hold no token at the GitHub call, or
+    only the bearer at one of the other two."""
+    echo = " ".join(held) + " "
+    text = echo + "x" * (295 - len(echo)) + held[-1] + "y" * 300
+    shown = ("*** " * len(held) + "x" * (295 - len(echo)) + "***" + "y" * 300)[:300]
+    answers = [*ANSWERS[: len(held) - 1], _google(400, text)]
+    assert cell.login(answers) == (1, "", message.format(f"HTTP 400: {shown}"))
 
 
 def test_no_answer_starts_a_workflow_command(cell):
@@ -575,24 +587,45 @@ def serve(monkeypatch):
         server.server_close()
 
 
-def test_the_real_transport(serve, sleeps):
+def test_the_real_transport(serve, sleeps, capsys):
     """Mutations: follow redirects -- the second server sees a request; drop the body of an error
-    status; retry a 403; stop retrying a 503 -- red."""
+    status; retry a 403; stop retrying a 503; print the headers or the body in `_send` -- red."""
     script = load_script("cloud-credentials")
-    header = {"Authorization": "Bearer b"}
+    header = {"Authorization": f"Bearer {BEARER}"}
+    body = JWT.encode()
     other, other_url = serve(200, b'{"value": "stolen"}')
     for status in (301, 302, 303, 307, 308):
         first, url = serve(status, location=other_url)
         assert script._attempt("GET", url, header, None) == (status, "")
-        assert first.seen == [("GET", "/x", "Bearer b", b"")]
+        assert first.seen == [("GET", "/x", header["Authorization"], b"")]
     assert other.seen == []
 
     denied, url = serve(403, b'{"error": "no"}')
-    assert script._attempt("POST", url, header, b"{}") == (403, '{"error": "no"}')
-    assert denied.seen == [("POST", "/x", "Bearer b", b"{}")]
+    assert script._attempt("POST", url, header, body) == (403, '{"error": "no"}')
+    assert denied.seen == [("POST", "/x", header["Authorization"], body)]
     assert sleeps == []
 
     down, url = serve(503, b"later")
-    assert script._attempt("POST", url, header, b"{}") == (503, "later")
-    assert down.seen == [("POST", "/x", "Bearer b", b"{}")] * 3
+    assert script._attempt("POST", url, header, body) == (503, "later")
+    assert down.seen == [("POST", "/x", header["Authorization"], body)] * 3
     assert sleeps == [2, 5]
+    assert capsys.readouterr() == ("", "")
+
+
+def test_a_server_that_never_answers_times_out(monkeypatch, sleeps, capsys):
+    """The listener closes after five seconds, so a call without a timeout ends with another error
+    instead of hanging.
+
+    Mutation: drop `timeout=` from `_send`."""
+    monkeypatch.setenv("no_proxy", "127.0.0.1")
+    script = load_script("cloud-credentials")
+    monkeypatch.setattr(script, "_CALL_TIMEOUT", 0.05)
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        closer = threading.Timer(5, silent.close)
+        closer.start()
+        url = f"http://127.0.0.1:{silent.getsockname()[1]}/x"
+        header = {"Authorization": f"Bearer {BEARER}"}
+        assert script._attempt("POST", url, header, JWT.encode()) == (None, "TimeoutError")
+        closer.cancel()
+    assert sleeps == [2, 5]
+    assert capsys.readouterr() == ("", "")

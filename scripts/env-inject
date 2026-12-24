@@ -110,7 +110,7 @@ _RESERVED_PREFIXES = (
 
 #: With every reserved `TF_HTTP_` name, the reserved names whose silent absence moves a cell's
 #: state or changes its key, so an enumerated one is refused. OpenTofu's `gcs` backend reads the
-#: `GOOGLE_` ones.
+#: `GOOGLE_` ones and `STORAGE_EMULATOR_HOST`.
 _STATE_NAMES = frozenset(
     {
         "TF_ENCRYPTION",
@@ -119,6 +119,7 @@ _STATE_NAMES = frozenset(
         "GOOGLE_BACKEND_STORAGE_CUSTOM_ENDPOINT",
         "GOOGLE_STORAGE_CUSTOM_ENDPOINT",
         "GOOGLE_BACKEND_UNIVERSE_DOMAIN",
+        "STORAGE_EMULATOR_HOST",
     }
 )
 

@@ -1014,8 +1014,8 @@ each requires at least one of `plan` and `apply`:
 - **A `gcp` identity sets no project and no region.** The stack's `provider`
   block sets both.
 - **`{workload}` is the only placeholder.** A role or a service account may carry
-  it, and it is filled from the cell's `workload/<name>` tag exactly as written, and only when the
-  environment's `workloads` lists that name. Any other brace in a role refuses,
+  it, and it is filled from the cell's `workload/<name>` tag exactly as written,
+  and only when the environment's `workloads` lists that name. Any other brace in a role refuses,
   so a role under an IAM path holding a brace cannot be written.
 - **No `plan` means the engine supplies the plan path no credential**, unless the
   environment is `split: false`. That is legal as apply-only access. A
@@ -1287,8 +1287,9 @@ Doing it the other way round fails rather than warns, and not always as a
 refusal: a branch whose stacks produce a matrix row for an environment the
 default branch's table does not name is refused at detect under the `tf_vars`
 layout, while
-under `folder` or `workspace` nothing refuses it — the cell's credentials step
-configures none, and the cell fails at `tofu init`. The sequence applies to
+under `folder` or `workspace` nothing refuses it: the cell gets no credential
+from the engine, and fails at `tofu init` only when the stack needs one the
+runner does not have. The sequence applies to
 any environment that needs an entry: every environment under the `tf_vars`
 layout, and under
 `workspace` or `folder` any environment naming an identity. An
@@ -5783,7 +5784,9 @@ reaches the process.
   `terramate.config.run.env` set the provider's variable, such as
   `GOOGLE_CREDENTIALS`, from `env.<that name>`. Do not pass the key as a
   `TF_VAR_*`: it would enter the plan file and the fingerprint, so plan and
-  apply could not use different keys.
+  apply could not use different keys. In a cell whose identity is `gcp`,
+  `GOOGLE_CREDENTIALS` in `run.env` also replaces the backend's credential: give
+  the second Google project a provider alias with `credentials` instead.
 - **A tool setting a stack needs goes in `terramate.config.run.env`**, which is
   in Git. It may read an exported variable or secret as `env.<NAME>`
   ([`docs/setup-reference.md`](docs/setup-reference.md#variables-and-secrets-your-stacks-need)
@@ -5804,10 +5807,10 @@ reaches the process.
   or `AWS_` and names the cell's table holds, and is absent when no other name
   was skipped.
 - **An enumerated state setting is refused**: `TF_ENCRYPTION`, every
-  `TF_HTTP_*` name but the four credentials above, and five that the `gcs`
+  `TF_HTTP_*` name but the four credentials above, and six that the `gcs`
   backend reads: `GOOGLE_ENCRYPTION_KEY`, `GOOGLE_KMS_ENCRYPTION_KEY`,
-  `GOOGLE_BACKEND_STORAGE_CUSTOM_ENDPOINT`, `GOOGLE_STORAGE_CUSTOM_ENDPOINT` and
-  `GOOGLE_BACKEND_UNIVERSE_DOMAIN`. Without it the cell could write state
+  `GOOGLE_BACKEND_STORAGE_CUSTOM_ENDPOINT`, `GOOGLE_STORAGE_CUSTOM_ENDPOINT`,
+  `GOOGLE_BACKEND_UNIVERSE_DOMAIN` and `STORAGE_EMULATOR_HOST`. Without it the cell could write state
   unencrypted, unlocked, under another key or to another place.
 
   To move it:
