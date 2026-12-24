@@ -5784,9 +5784,10 @@ reaches the process.
   `terramate.config.run.env` set the provider's variable, such as
   `GOOGLE_CREDENTIALS`, from `env.<that name>`. Do not pass the key as a
   `TF_VAR_*`: it would enter the plan file and the fingerprint, so plan and
-  apply could not use different keys. In a cell whose identity is `gcp`,
-  `GOOGLE_CREDENTIALS` in `run.env` also replaces the backend's credential: give
-  the second Google project a provider alias with `credentials` instead.
+  apply could not use different keys. A second Google project needs no key: grant
+  the identity's service account a role in it. In a cell whose identity is
+  `gcp`, `GOOGLE_CREDENTIALS` in `run.env` would also replace the backend's
+  credential.
 - **A tool setting a stack needs goes in `terramate.config.run.env`**, which is
   in Git. It may read an exported variable or secret as `env.<NAME>`
   ([`docs/setup-reference.md`](docs/setup-reference.md#variables-and-secrets-your-stacks-need)
