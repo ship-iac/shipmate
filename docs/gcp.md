@@ -312,8 +312,9 @@ own runs start at the default branch:
 - `shipmate unlock dev` runs it with the apply account, in each cell whose apply check
   is pending, and reads no review decision. Whoever can push a branch and comment the
   command reaches the apply account, unless `dev-apply` has required reviewers.
-- `shipmate apply dev` runs it with the apply account too. It waits for an approving review
-  only where a ruleset requires one and the environment does not set `review: false`.
+- `shipmate apply dev` runs it with the apply account too. It refuses a required but missing
+  approval, unless `dev` sets `review: false`. Requested changes or an unreadable review
+  decision still block it.
 
 [`hardening.md`](hardening.md#what-pull-request-code-holds) lists what each job holds and
 when it runs without an approval.
