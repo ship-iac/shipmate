@@ -5680,11 +5680,11 @@ One policy, applied to the enumeration and to both envelopes, before any value
 reaches the process.
 
 - **Reserved names.**
-  - The names `PATH`, `HOME`, `XDG_CONFIG_HOME`, `BASH_ENV`, `SHELLOPTS`,
-    `SSH_ASKPASS`, `TAR_OPTIONS` and `TERRAFORM_CONFIG`.
+  - The names `PATH`, `HOME`, `BASH_ENV`, `SHELLOPTS`, `SSH_ASKPASS`,
+    `TAR_OPTIONS` and `TERRAFORM_CONFIG`.
   - Every name that starts with `TF_`, `TOFU_`, `TM_`, `AWS_`, `SHIPMATE_`,
-    `GITHUB_`, `RUNNER_`, `LD_`, `PYTHON`, `GIT_`, `OPENSSL_` or
-    `NODE_DEBUG`. Not reserved: `TF_VAR_*`, `TF_TOKEN_*`, `TF_HTTP_USERNAME`,
+    `GITHUB_`, `RUNNER_`, `LD_`, `PYTHON`, `GIT_`, `OPENSSL_`, `NODE_`
+    or `XDG_`. Not reserved: `TF_VAR_*`, `TF_TOKEN_*`, `TF_HTTP_USERNAME`,
     `TF_HTTP_PASSWORD`, `TF_HTTP_CLIENT_CERTIFICATE_PEM` and
     `TF_HTTP_CLIENT_PRIVATE_KEY_PEM`.
   - **Per cell**, every name the environment table resolves for that cell: the
@@ -5701,20 +5701,32 @@ reaches the process.
   A prefix also covers harmless names of the same program (`PYTHONUTF8`).
   This is hardening, not a boundary: whoever sets variables or secrets still
   supplies the values that stacks and providers read, and network settings such
-  as `HTTPS_PROXY` still export.
+  as `HTTPS_PROXY` still export. So do backend settings outside `TF_`, such as
+  `PG_SCHEMA_NAME` and `KUBE_NAMESPACE`: write those in the stack's `backend`
+  block.
 - **A tool setting a stack needs goes in `terramate.config.run.env`**, which is
   in Git. It may read an exported variable or secret as `env.<NAME>`
   ([`docs/setup-reference.md`](docs/setup-reference.md#variables-and-secrets-your-stacks-need)
   has an example). Two limits:
-  - It reaches only what runs inside `terramate run`: OpenTofu and the programs
-    OpenTofu starts. The cell's other steps do not see it.
+  - It reaches only what runs inside `terramate run`: OpenTofu, the programs
+    OpenTofu starts, and two engine scripts, the check of `run.env` itself and
+    `scripts/state-path` (§Env model). The cell's other steps do not see it.
   - The post-merge `warm` job binds no GitHub Environment, so a secret set on an
     environment is empty there (§Terramate safeguards, "Lock files and the
     provider cache").
-- **Same set, two responses.** The enumeration **skips** a reserved name
-  silently; an envelope key that names one is **refused**. Four enumerated names
-  are **refused** rather than skipped: `SHIPMATE_SECRETS`,
-  `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`, secrets set on the
+- **Same set, two responses.** The enumeration **skips** a reserved name; an
+  envelope key that names one is **refused**. The cell's log names the skipped
+  variables, never their values:
+  `Not exported to this cell, reserved: <names> (CONTRACT.md §Export policy)`.
+  The line leaves out names that start with `SHIPMATE_`, `GITHUB_`, `RUNNER_`
+  or `AWS_` and names the cell's table holds, and is absent when no other name
+  was skipped.
+- **An enumerated state setting is refused**: `TF_ENCRYPTION`, and every
+  `TF_HTTP_*` name but the four credentials above. Without it the cell could
+  write state unencrypted, unlocked or to another place. Delete the variable and
+  set it in `terramate.config.run.env`.
+- **Four more enumerated names are refused** rather than skipped:
+  `SHIPMATE_SECRETS`, `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`, secrets set on the
   variable surface, and `SHIPMATE_PLAN_PASSPHRASE`, because a variable of that
   name can hold an encryption key. The refusal for each of the first
   three says to delete the variable, rotate what it held and set the secret; for

@@ -2,7 +2,8 @@
 
 Reddens on: accepting a key `$GITHUB_ENV` cannot hold, dropping a name, a prefix or the
 per-cell table comparison from the reserved set, dropping or widening its OpenTofu
-exceptions, letting an exception win over the cell's table, refusing a table name on a
+exceptions, letting an exception win over the cell's table, dropping an enumerated state
+setting instead of refusing it, not logging a dropped name, refusing a table name on a
 cell whose table does not hold it, skipping an enumerated `TF_VAR_region` on a cell whose
 `vars` do not name it, refusing an absent envelope, accepting `null` in an envelope,
 refusing `null` or `''` from the enumeration, exporting a name two channels supply,
@@ -52,7 +53,6 @@ DRY_TABLE = {"TF_VAR_env": "dev-eu", "TF_VAR_region": "eu-west-1"}
 RESERVED_NAMES = {
     "PATH",
     "HOME",
-    "XDG_CONFIG_HOME",
     "BASH_ENV",
     "SHELLOPTS",
     "SSH_ASKPASS",
@@ -71,7 +71,8 @@ RESERVED_PREFIXES = (
     "PYTHON",
     "GIT_",
     "OPENSSL_",
-    "NODE_DEBUG",
+    "NODE_",
+    "XDG_",
 )
 CONSUMER_TF_PREFIXES = ("TF_VAR_", "TF_TOKEN_")
 CONSUMER_TF_NAMES = {
@@ -87,6 +88,8 @@ STEERING_NAMES = [
     "PATH",
     "HOME",
     "XDG_CONFIG_HOME",
+    "XDG_DATA_HOME",
+    "XDG_DATA_DIRS",
     "BASH_ENV",
     "SHELLOPTS",
     "LD_PRELOAD",
@@ -105,12 +108,8 @@ STEERING_NAMES = [
     "TF_LOG",
     "TF_DATA_DIR",
     "TF_PLUGIN_CACHE_DIR",
-    "TF_ENCRYPTION",
     "TF_CLI_CONFIG_FILE",
     "TF_REATTACH_PROVIDERS",
-    "TF_HTTP_ADDRESS",
-    "TF_HTTP_LOCK_ADDRESS",
-    "TF_HTTP_UNLOCK_ADDRESS",
     "TOFU_CPU_PROFILE",
     "TERRAFORM_CONFIG",
     "TM_DISABLE_SAFEGUARDS",
@@ -118,6 +117,16 @@ STEERING_NAMES = [
     "TAR_OPTIONS",
     "OPENSSL_CONF",
     "NODE_DEBUG",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+    "NODE_V8_COVERAGE",
+]
+
+#: Names whose silent absence changes where or how a cell stores state.
+STATE_NAMES = [
+    "TF_ENCRYPTION",
+    "TF_HTTP_ADDRESS",
+    "TF_HTTP_LOCK_ADDRESS",
+    "TF_HTTP_UNLOCK_ADDRESS",
 ]
 
 
@@ -156,15 +165,64 @@ def test_a_steering_variable_is_dropped_from_the_enumeration(name):
     starts run code, load configuration, or act on another state or path.
 
     Mutations: remove `"BASH_ENV"` from `_RESERVED_NAMES`; remove `"PYTHON"` from
-    `_RESERVED_PREFIXES`; add `"TF_HTTP_"` to `_CONSUMER_TF_PREFIXES`.
+    `_RESERVED_PREFIXES`; `"XDG_"` -> `"XDG_CONFIG_"`; `"NODE_"` -> `"NODE_DEBUG"`.
     """
     assert _compose(ENUM, name) == ({}, {}, {})
 
 
+@pytest.mark.parametrize("name", STATE_NAMES)
+def test_a_variable_that_configures_state_storage_is_refused(name):
+    """Dropped, the cell would write state unencrypted, or without the lock of an `http`
+    backend, and stay green.
+
+    Mutations: delete the refusal in `filter_enumeration`; add `"TF_HTTP_"` to
+    `_CONSUMER_TF_PREFIXES`.
+    """
+    with pytest.raises(SystemExit) as excinfo:
+        _compose(ENUM, name)
+    assert str(excinfo.value) == (
+        f"::error::your GitHub variable {name} configures how OpenTofu stores state, and "
+        "shipmate does not export it to a cell. Without it this cell could write state "
+        "unencrypted, unlocked or to another place. Delete the variable and set it in "
+        "terramate.config.run.env. See CONTRACT.md §Export policy."
+    )
+
+
+def test_the_log_names_the_dropped_variables(capsys):
+    """A stack that loses a tool setting has no other trace of it. The engine's, the runner's
+    and the credentials' names stay out, as does a name the cell's table supplies: every
+    correctly configured cell drops those.
+
+    Mutations: print `name=value` pairs; drop the `sorted`; remove `"SHIPMATE_"`,
+    `"GITHUB_"`, `"RUNNER_"` or `"AWS_"` from `_UNREPORTED_PREFIXES`; drop its
+    `name in table` condition.
+    """
+    enumerated = {
+        "PYTHONPATH": "s3cr3t",
+        "BASH_ENV": "s3cr3t",
+        "SHIPMATE_APP_ID": "4326562",
+        "GITHUB_REF": "refs/heads/main",
+        "RUNNER_DEBUG": "1",
+        "AWS_REGION": "eu-west-1",
+        "TF_VAR_ENV": "prod",
+        "TF_VAR_SIZE": "small",
+    }
+    env_inject.compose({"SHIPMATE_TF_VARS": json.dumps(DRY_TABLE), ENUM: json.dumps(enumerated)})
+    assert capsys.readouterr().out == (
+        "Not exported to this cell, reserved: BASH_ENV, PYTHONPATH (CONTRACT.md §Export policy)\n"
+    )
+
+
+def test_the_log_is_silent_when_nothing_was_dropped(capsys):
+    """Mutation: print the line without the `if dropped` condition."""
+    env_inject.compose({"SHIPMATE_TF_VARS": "{}", ENUM: '{"TF_VAR_SIZE": "small"}'})
+    assert capsys.readouterr().out == ""
+
+
 @pytest.mark.parametrize("source", [VARS, SECRETS])
-@pytest.mark.parametrize("name", STEERING_NAMES)
+@pytest.mark.parametrize("name", STEERING_NAMES + STATE_NAMES)
 def test_a_steering_variable_in_an_envelope_is_refused(name, source):
-    """Mutations: the three of the enumeration's test above; and skip `envelope_exports`'s
+    """Mutations: the four of the enumeration's test above; and skip `envelope_exports`'s
     `_is_reserved` check when `source` is `SHIPMATE_SECRETS`.
     """
     with pytest.raises(SystemExit) as excinfo:
@@ -189,10 +247,11 @@ def test_a_steering_variable_in_an_envelope_is_refused(name, source):
     ],
 )
 def test_a_variable_that_only_resembles_a_reserved_name_is_exported(stored, exported):
-    """Dropping one is silent, so a stack would run without its credential or value.
+    """Dropped, a stack would run without its credential or value.
 
     Mutations: remove `"TF_TOKEN_"` from `_CONSUMER_TF_PREFIXES`; empty
-    `_CONSUMER_TF_NAMES`; match a reserved prefix anywhere in the name; match a reserved
+    `_CONSUMER_TF_NAMES`; refuse every `TF_HTTP_` name as a state setting before the reserved
+    check; match a reserved prefix anywhere in the name; match a reserved
     name as a prefix.
     """
     assert _compose(ENUM, stored) == ({exported: "v"}, {}, {})
@@ -216,7 +275,10 @@ def test_a_variable_that_only_resembles_a_reserved_name_is_exported(stored, expo
     ],
 )
 def test_an_envelope_key_that_only_resembles_a_reserved_name_is_exported(name, source):
-    """Mutations: the four of the enumeration's test above."""
+    """Mutations: remove `"TF_TOKEN_"` from `_CONSUMER_TF_PREFIXES`; empty
+    `_CONSUMER_TF_NAMES`; match a reserved prefix anywhere in the name; match a reserved
+    name as a prefix.
+    """
     secrets = {name: "v"} if source == SECRETS else {}
     assert _compose(source, name) == ({name: "v"}, secrets, {})
 

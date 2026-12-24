@@ -640,7 +640,7 @@ What carries what:
 | `TF_VAR_*` for a conventional lower/snake_case OpenTofu name | a plain GitHub variable, suffix lowercased on export | set the variable |
 | `TF_VAR_*` for an upper- or mixed-case OpenTofu name | `SHIPMATE_VARS`, a JSON envelope whose keys keep their case | write one JSON object |
 | secrets, of any name shape but a [reserved name](../CONTRACT.md#export-policy) | `SHIPMATE_SECRETS`, the same envelope shape held in a secret | write one JSON object |
-| a setting of OpenTofu or a program it starts (`GIT_SSH_COMMAND`, `TF_CLI_CONFIG_FILE`) | `terramate.config.run.env`; the name is reserved in the other channels | write it in a `.tm.hcl` file |
+| a setting of OpenTofu or a program it starts (`GIT_SSH_COMMAND`, `TF_CLI_CONFIG_FILE`, `TF_ENCRYPTION`) | `terramate.config.run.env`; the name is reserved in the other channels | write it in a `.tm.hcl` file |
 
 **A private module source needs a Git setting, and `GIT_*` names are reserved.**
 Put the token in `SHIPMATE_SECRETS` under a name of your own, here
@@ -663,10 +663,12 @@ terramate {
 ```
 
 It applies to modules fetched over `https://`. Without the token, on a developer
-machine for example, the count is `0` and Git runs unchanged. `run.env` reaches
-only what runs inside `terramate run`. The post-merge `warm` job sees a token set
-on the repository or the organization, not one set on an environment; without it,
-its `tofu init` cannot fetch the module and it saves no provider cache entry.
+machine for example, the count is `0` and the example adds no rewrite. With or
+without it, the example replaces any `GIT_CONFIG_*` pairs already in the
+environment. `run.env` reaches only what runs inside `terramate run`. The
+post-merge `warm` job sees a token set on the repository or the organization, not
+one set on an environment; without it, its `tofu init` cannot fetch the module
+and it saves no provider cache entry.
 
 **`SHIPMATE_VARS` costs no workflow edit.** It is a GitHub variable, so it
 arrives like any other one — nothing to declare, nothing to map. Only

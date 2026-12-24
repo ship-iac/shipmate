@@ -73,9 +73,8 @@ _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 _RESERVED_NAMES = frozenset(
     {
         "PATH",
-        # Git and OpenTofu read configuration that runs code from these directories.
+        # Git and OpenTofu read configuration that runs code from this directory.
         "HOME",
-        "XDG_CONFIG_HOME",
         "BASH_ENV",
         "SHELLOPTS",
         "SSH_ASKPASS",
@@ -86,7 +85,8 @@ _RESERVED_NAMES = frozenset(
 )
 
 #: Wider than the names known to steer a tool, so a later name of the same tool is covered.
-#: `NODE_DEBUG` makes a Node action log the environment of the processes it starts.
+#: `NODE_TLS_REJECT_UNAUTHORIZED` turns off certificate checks in the Node actions, and
+#: `tofu init` searches `$XDG_DATA_HOME/opentofu/plugins` for providers.
 _RESERVED_PREFIXES = (
     "TF_",
     "TOFU_",
@@ -99,8 +99,13 @@ _RESERVED_PREFIXES = (
     "PYTHON",
     "GIT_",
     "OPENSSL_",
-    "NODE_DEBUG",
+    "NODE_",
+    "XDG_",
 )
+
+#: Reserved prefixes left out of the log line on dropped variables: a correctly configured
+#: repository holds such names, `SHIPMATE_APP_ID` for one.
+_UNREPORTED_PREFIXES = ("SHIPMATE_", "GITHUB_", "RUNNER_", "AWS_")
 
 #: The `TF_` names a consumer supplies: variable values and credentials. The other
 #: `TF_HTTP_` names stay reserved: `TF_HTTP_ADDRESS` moves an `http` backend's state.
@@ -237,7 +242,9 @@ def filter_enumeration(parsed, table):
 
     Skipped, not refused: `toJSON(vars)` sweeps up the consumer's own engine
     configuration, which they never aimed at a cell, so refusing it fails every run
-    on correct configuration. `_NEVER_VARIABLES` is the exception, below. Lowercasing runs
+    on correct configuration. Two kinds refuse: `_NEVER_VARIABLES`, and a setting of how
+    OpenTofu stores state, without which the cell would write state unencrypted or unlocked
+    and stay green. The other dropped names are printed, by name only. Lowercasing runs
     first, so an enumerated `TF_VAR_ENV` meets the lowercase name the cell's table row
     holds (its `vars`, plus `TF_WORKSPACE` under `workspace`) and is skipped as reserved,
     instead of passing the table comparison under its stored spelling and colliding after
@@ -249,8 +256,29 @@ def filter_enumeration(parsed, table):
             # Each is skipped by the SHIPMATE_ prefix below, so it would export nothing,
             # while its value is world-readable where it sits.
             raise SystemExit(refusal)
-    lowered = ((_lowercase_tf_var(name), value) for name, value in parsed.items())
-    return {name: value for name, value in lowered if not _is_reserved(name, table)}
+    exported = {}
+    dropped = []
+    for stored, value in parsed.items():
+        name = _lowercase_tf_var(stored)
+        if not _is_reserved(name, table):
+            exported[name] = value
+        elif name == "TF_ENCRYPTION" or name.startswith("TF_HTTP_"):
+            raise SystemExit(
+                f"::error::your GitHub variable {name} configures how OpenTofu stores state, and "
+                "shipmate does not export it to a cell. Without it this cell could write state "
+                "unencrypted, unlocked or to another place. Delete the variable and set it in "
+                "terramate.config.run.env. See CONTRACT.md §Export policy."
+            )
+        elif not (name in table or name.startswith(_UNREPORTED_PREFIXES)):
+            dropped.append(name)
+    if dropped:
+        # GitHub allows only letters, digits and underscores in a variable name, so no name
+        # can start a workflow command here.
+        print(
+            f"Not exported to this cell, reserved: {', '.join(sorted(dropped))} "
+            "(CONTRACT.md §Export policy)"
+        )
+    return exported
 
 
 def merge_exports(sources):
