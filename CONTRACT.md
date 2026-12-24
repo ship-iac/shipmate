@@ -6,6 +6,35 @@ a value is marked verbatim, it must be used exactly as written — these
 strings are parsed by other parts of the system (check-name matching,
 comment-ops, tag-based stack selection) and are not free-form prose.
 
+| To look up | Read |
+| --- | --- |
+| Which keys `.github/shipmate-config.yml` takes, and what is refused | [Environment table](#environment-table) |
+| Which GitHub Environments an environment binds, and what a cell injects | [Env model](#env-model) |
+| Which tags put a stack in an environment or out of CI | [Tag grammar](#tag-grammar) |
+| How `needs` orders environments | [Env apply order](#env-apply-order) |
+| How a cell logs in to AWS or Google Cloud | [Cloud credentials](#cloud-credentials-optional) |
+| Which variables and secrets reach a stack | [Consumer variables and secrets](#consumer-variables-and-secrets) |
+| Where state lives, and which state the engine handles | [State backend](#state-backend) |
+| What each comment command requires, does and answers | [Comment-ops](#comment-ops) |
+| When an environment applies without a comment | [`apply_mode: auto`](#apply_mode-auto) |
+| When a cell is locked, and what releases it | [Cell locks](#cell-locks) |
+| What makes a pull request a drift pull request | [Drift pull requests](#drift-pull-requests) |
+| How a run splits into cells, waves and jobs, and its limits | [Fan-out](#fan-out) |
+| Which inputs must match between plan and apply | [Apply-match fingerprint](#apply-match-fingerprint) |
+| Which `tofu` commands a cell runs | [Engine-owned tofu invocation](#engine-owned-tofu-invocation) |
+| Which Terramate safeguards apply | [Terramate safeguards](#terramate-safeguards) |
+| What each check is named, and what its states mean | [Check names](#check-names) |
+| What a plan comment holds | [Plan comment](#plan-comment) |
+| What an apply result comment holds | [Apply result comment](#apply-result-comment) |
+| What a run replies when it posts no result | [Outcome reply](#outcome-reply) |
+| Which secrets can show in comments and checks | [Secrets in published output](#secrets-in-published-output) |
+| What the plan artifact is named and holds | [Plan artifacts](#plan-artifacts) |
+| What the apply summary artifact is named and holds | [Apply summary artifacts](#apply-summary-artifacts) |
+| How plans and local state are encrypted | [Plan artifact encryption](#plan-artifact-encryption) |
+| Which jobs the workflow file starts, with which permissions | [Post-plan topology](#post-plan-topology) |
+| How to pin the engine | [Consumption](#consumption) |
+| What a runner must have installed | [Runner prerequisites](#runner-prerequisites) |
+
 ## Check names
 
 Every plan and apply unit of work reports as its own GitHub check, using
