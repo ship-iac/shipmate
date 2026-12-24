@@ -23,6 +23,8 @@ what drifted.
 [`../CONTRACT.md`](../CONTRACT.md#drift-pull-requests) §Drift pull requests defines
 one and says when it closes.
 
+![Placeholder: a drift pull request with its list of drifted stacks and its plan comment](../assets/img/screenshots/drift-pull-request.png)
+
 - **To restore what git says**, comment `shipmate apply <env>`. Nothing applies
   without a comment, in an `apply_mode: auto` environment too. The pull request closes
   itself once nothing is left to apply for it.
