@@ -22,6 +22,7 @@ sections cite old headings.
 
 import re
 
+import pytest
 from _loader import ENGINE
 
 DOCS = ENGINE / "docs"
@@ -234,3 +235,13 @@ def test_anchors_follow_githubs_slug_rule_outside_fences():
         "setup",
         "setup-1",
     }
+
+
+@pytest.mark.parametrize("page", ("CONTRACT.md", "docs/hardening.md"))
+def test_the_table_above_the_first_section_links_each_section_once(page):
+    """Mutations, each red: delete a row of either table; repeat one; add a `## ` heading to
+    either page."""
+    top, rest = (ENGINE / page).read_text(encoding="utf-8").split("\n## ", 1)
+    sections = [line for line in f"## {rest}".splitlines() if not line.startswith("###")]
+    linked = re.findall(r"\]\(#([^)]+)\)", top)
+    assert sorted(linked) == sorted(_anchors("\n".join(sections)))

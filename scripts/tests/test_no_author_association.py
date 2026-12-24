@@ -37,7 +37,6 @@ BINARY = {
     "assets/img/screenshots/app-install.png",
     "assets/img/screenshots/drift-pull-request.png",
     "assets/img/screenshots/first-plan.png",
-    "assets/img/screenshots/onboard-checklist.png",
     "assets/img/social.png",
     "scripts/tests/fixtures/release-sums/tofu_1.13.2_SHA256SUMS.gpgsig",
 }

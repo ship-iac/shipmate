@@ -2,7 +2,24 @@
 
 `docs/branch-protection.md` covers the settings shipmate *needs* to function.
 This page covers the settings that decide who can make the engine do things.
-It starts from one fact.
+
+| To | Read |
+| --- | --- |
+| Set up a repository, setting by setting | [Checklist](#checklist) |
+| Limit who can push, and to which paths | [1. Write access](#1-write-access), [2. Restrict pushes that touch executable paths](#2-restrict-pushes-that-touch-executable-paths) |
+| Set the merge rules | [3–5. Branch ruleset](#35-branch-ruleset) |
+| Require a person's approval before an apply | [6. Environment reviewers — the gate on each apply](#6-environment-reviewers--the-gate-on-each-apply) |
+| Scope cloud credentials to one environment and path | [7–9. Credentials](#79-credentials) |
+| Limit workflow tokens, fork runs and third-party actions | [10–12 and 20. Actions settings](#1012-and-20-actions-settings) |
+| Keep the App key out of a branch's reach | [13–14. The App](#1314-the-app), [16. The `shipmate-engine` environment](#16-the-shipmate-engine-environment) |
+| Limit what stays readable after a run | [15. Retention and disclosure](#15-retention-and-disclosure) |
+| See which secrets and values the engine is given | [What the engine receives from your repository](#what-the-engine-receives-from-your-repository) |
+| See what ties a plan to the pull request's head, and an apply to the reviewed plan text | [The commit a plan run states](#the-commit-a-plan-run-states), [The plan text a reviewer approves](#the-plan-text-a-reviewer-approves) |
+| See what forks and people without push access can do | [Contributors without push access](#contributors-without-push-access) |
+| See what a plan or apply job can reach | [What pull-request code holds](#what-pull-request-code-holds) |
+| Know the risks that remain | [What none of this fixes](#what-none-of-this-fixes) |
+
+All of it starts from one fact.
 
 **Push access to a consumer repository is authority over the engine.**
 
