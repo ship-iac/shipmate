@@ -46,6 +46,7 @@ _PAGE = "|".join(re.escape(name.removesuffix(".md")) for name in PAGES)
 _LINK_PAGE = "|".join(re.escape(name.removesuffix(".md")) for name in LINK_PAGES)
 STRING_LINK = re.compile(rf"({_LINK_PAGE})\.md#([^)\s\"'`]+)")
 CITE = re.compile(rf"({_PAGE})\.md(?:#[^)\s\"'`]*)?[`)]*\s*§")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 EVENT_POLICY = "allow-shipmates-events-on-a-public-repository"
 
 
@@ -65,10 +66,12 @@ def _headings(text) -> list[str]:
 
 def _anchors(text):
     """GitHub's heading anchors: lowercased, punctuation other than `-` and `_` dropped,
-    each space a hyphen, `-1`, `-2` appended to repeats."""
+    each space a hyphen, `-1`, `-2` appended to repeats. A code span padded with one space on
+    each side renders without the padding."""
     anchors, seen = set(), {}
     for heading in _headings(text):
-        slug = re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
+        rendered = CODE_SPAN.sub(lambda m: re.sub(r"^ (.+) $", r"\1", m[2]), heading.lower())
+        slug = re.sub(r"[^\w\- ]", "", rendered).replace(" ", "-")
         n = seen.get(slug, 0)
         seen[slug] = n + 1
         anchors.add(f"{slug}-{n}" if n else slug)
@@ -140,6 +143,17 @@ def test_every_anchor_link_names_a_heading():
         page: _anchors(path.read_text(encoding="utf-8")) for page, path in LINK_PAGES.items()
     }
     assert {link for link in _links() if link[2] not in anchors.get(link[1], ())} == set()
+
+
+def test_the_troubleshooting_index_lists_each_failure_once():
+    """Mutations, each red: delete a `- ` line under §Find a failure; repeat one; add a `### `
+    heading under §Common failures; rename a failure to `Auto apply`, an index group's heading,
+    and link it as `#auto-apply`."""
+    text = LINK_PAGES["troubleshooting.md"].read_text(encoding="utf-8")
+    index = text.split("\n## Find a failure\n")[1].split("\n## ")[0]
+    before, _ = text.split("\n## Common failures\n")
+    listed = re.findall(r"^- \[.+\]\(#([^)]+)\)$", index, re.M)
+    assert sorted(listed) == sorted(_anchors(text) - _anchors(before) - {"common-failures"})
 
 
 def test_every_section_cite_names_a_heading():
@@ -217,13 +231,14 @@ def test_no_heading_prefixes_another_on_the_same_page():
 
 def test_anchors_follow_githubs_slug_rule_outside_fences():
     """Mutation: collect headings inside fences, so the `# .github/shipmate-config.yml`
-    comment of a YAML fence answers for a heading."""
+    comment of a YAML fence answers for a heading; keep a code span's padding."""
     text = "\n".join(
         [
             "## Required — plan",
             "#### Allow shipmate's events on a `public` repository",
             "### Setup",
             "### Setup",
+            "### `` a `b` c ``",
             "```yaml",
             "# .github/shipmate-config.yml",
             "```",
@@ -234,6 +249,7 @@ def test_anchors_follow_githubs_slug_rule_outside_fences():
         EVENT_POLICY,
         "setup",
         "setup-1",
+        "a-b-c",
     }
 
 

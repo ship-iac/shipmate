@@ -1,13 +1,191 @@
 # Troubleshooting
 
-What `shipmate doctor` reports and who may ask for it, then the failures
-consumers actually meet. [`../CONTRACT.md`](../CONTRACT.md) is the source for
+An index of failures, what `shipmate doctor` reports and who may ask for it, then
+each failure and its remedy. [`../CONTRACT.md`](../CONTRACT.md) is the source for
 the semantics behind them; `branch-protection.md` and `github-app.md` are the
 settings pages.
 
 Wherever this page says the gate blocks or holds a merge, that holds where a
 ruleset requires `shipmate / gate` ([`concepts.md`](concepts.md) §Apply before
 merge); on a private repository on GitHub Free nothing requires it.
+
+## Find a failure
+
+Search this page for the error text, or start from what stopped.
+
+| What stopped | Go to |
+| --- | --- |
+| The comment got no reply, or a reply about starting its run; or the run's jobs are missing, skipped, without a runner, or fail before their first step | [No answer, or no run starts](#no-answer-or-no-run-starts) |
+| A refused configuration file, a missing encryption key, a tool or provider install, a disk or the GitHub API | [Configuration, tools and the runner](#configuration-tools-and-the-runner) |
+| A cell has no credential, or its GitHub Environment is missing or refused | [Cloud login and GitHub Environments](#cloud-login-and-github-environments) |
+| The plan run failed, planned nothing or planned less than expected, or `shipmate / plan run` stays in progress | [Plan](#plan) |
+| `shipmate / gate` is missing, red or stays pending | [Gate](#gate) |
+| The apply waits for another run, stopped before its cells ran, or left some of them pending | [Apply refused, held or waiting](#apply-refused-held-or-waiting). Not listed there: [Apply cell](#apply-cell) or [After the merge](#after-the-merge) |
+| One stack's apply job failed, or its check did not complete | [Apply cell](#apply-cell) |
+| An `apply_mode: auto` environment did not apply by itself | [Auto apply](#auto-apply) |
+| `🔒 locked by`, `state lock held:`, locks an apply could not take, or a refused `shipmate unlock` | [Locks](#locks) |
+| The state cache could not be saved or read, or a check is titled `State not saved` | [State cache and unsaved state](#state-cache-and-unsaved-state) |
+| The post-merge run failed, or a merge or close left something behind | [After the merge](#after-the-merge). A lock left behind: [Locks](#locks) |
+
+### No answer, or no run starts
+
+- [👀 on the comment, and no plan comment or reply](#eyes-reaction-and-no-plan-comment-or-reply)
+- [`could not claim this command for its run`](#could-not-claim-this-command-for-its-run-so-the-command-was-not-started)
+- [`dispatching its workflow failed, so no run started`](#dispatching-its-workflow-failed-so-no-run-started)
+- [`dispatching its workflow failed with a server or network error`](#dispatching-its-workflow-failed-with-a-server-or-network-error-so-a-run-may-have-started)
+- [`the dispatch answered with an error, but this command's run is listed`](#the-dispatch-answered-with-an-error-but-this-commands-run-is-listed)
+- [Every job of the dispatched run was skipped](#a-dispatched-verb-produced-a-run-in-which-every-job-was-skipped)
+- [A public repository's run ends `startup_failure`: no plan, comment or gate](#a-public-repositorys-pull-request-gets-no-plan-comment-or-gate-status)
+- [Every engine job fails before its first step](#every-engine-job-fails-before-its-first-step)
+- [Engine jobs stay queued with no runner](#engine-jobs-stay-queued-with-no-runner)
+- [`fork pull requests are not supported`](#fork-pull-request-refused)
+- [`shipmate applies and unlocks only branches of this repository`](#shipmate-applies-and-unlocks-only-branches-of-this-repository)
+
+### Configuration, tools and the runner
+
+- [`.github/shipmate-config.yml` is rejected, or a setting does not take effect](#githubshipmate-configyml-is-rejected-or-its-settings-do-not-take-effect)
+- [`the pull request head's .github/shipmate-config.yml:`](#the-pull-request-heads-githubshipmate-configyml-refusals)
+- [`SHIPMATE_ENCRYPTION_KEY is not set or is empty`](#the-encryption-key-is-missing-shipmate_encryption_key-is-not-set-or-is-empty-shipmate_encryption_key-is-empty)
+- [`VERSIONS` is refused](#versions-is-refused)
+- [`Terramate checksum verification failed`, `OpenTofu checksum verification failed`](#terramate-checksum-verification-failed-or-opentofu-checksum-verification-failed)
+- [`Terramate install failed`, `OpenTofu install failed`](#terramate-install-failed-or-opentofu-install-failed)
+- [`Tool cache entry failed verification`](#tool-cache-entry-failed-verification)
+- [`Failed to install provider`](#failed-to-install-provider-existing-cached-package--does-not-match-the-content-of-the-downloaded-package)
+- [`Provider cache entry not saved`](#provider-cache-entry-not-saved)
+- [`could not install python3-yaml`, `the engine needs PyYAML`](#could-not-install-python3-yaml-or-the-engine-needs-pyyaml)
+- [`could not be encrypted: openssl or the disk failed on the runner`](#-could-not-be-encrypted-openssl-or-the-disk-failed-on-the-runner)
+- [`gh did not answer within <n> s`](#gh-did-not-answer-within-n-s)
+- [`waiting 60 s for GitHub's secondary rate limit`](#waiting-60-s-for-githubs-secondary-rate-limit-then-retrying-command-failed-1-gh-api-)
+
+### Cloud login and GitHub Environments
+
+- [The cell resolves no cloud credential](#a-cell-fails-with-no-cloud-credential)
+- [The Google Cloud login is refused](#the-google-cloud-login-is-refused)
+- [`this run would bind GitHub Environment(s) that do not exist`](#this-run-would-bind-github-environments-that-do-not-exist)
+- [`is not allowed to deploy to <environment>`, in a plan or drift cell](#a-plan-or-drift-cell-is-refused-before-its-first-step)
+
+### Plan
+
+- [`file(s) not formatted`, `generated file(s) stale`, `refused by terramate run as outdated`](#detect-failed-n-files-not-formatted-n-generated-files-stale-or-n-files-refused-by-terramate-run-as-outdated)
+- [`stack ordering cycle through`](#stack-ordering-cycle-through-stacks)
+- [`needs order inverted`](#needs-order-inverted-fix-default-branch-needs-or-tags)
+- [`the pull request's head shares no history with its base`](#the-pull-requests-head-shares-no-history-with-its-base)
+- [`could not resolve the merge base`](#could-not-resolve-the-merge-base-of-the-pull-requests-base)
+- [`plan-cell needs the expected-head input`, `The plan would describe a tree nobody reviewed`](#plan-cell-needs-the-expected-head-input-or-the-plan-would-describe-a-tree-nobody-reviewed)
+- [`cell(s) are not planned`: a cell is behind the base](#a-cell-is-behind-the-base)
+- [The pull request planned zero cells](#a-pull-request-planned-zero-cells)
+- [A plan does not show its upstream stack's change](#a-stacks-plan-does-not-show-its-upstream-stacks-change)
+- [A ready-for-review run planned nothing](#a-ready-for-review-run-planned-nothing)
+- [A cancelled autoplan left red checks](#a-cancelled-autoplan-left-red-checks-on-the-pull-request)
+- [`shipmate / plan run` stays in progress](#shipmate--plan-run-stays-in-progress)
+
+### Gate
+
+- [`shipmate / gate` never goes green](#shipmate--gate-never-goes-green)
+- [`an earlier plan's <n> apply check(s) are still open on this head`](#the-gate-is-pending-over-an-earlier-plans-apply-checks)
+- [`could not refresh the gate of <sha>`](#could-not-refresh-the-gate-of-sha)
+- [`SHIPMATE_APP_SLUG is empty`](#shipmate_app_slug-is-empty-gate-status-reads-only-the-gate-statuses-the-shipmate-app-created-and-cannot-tell-which-those-are)
+- [`could not read the shipmate App's bot user`](#could-not-read-the-shipmate-apps-bot-user-slugbot-cause)
+
+### Apply refused, held or waiting
+
+- [An environment is held for review, or the apply is refused with a review reason](#an-environment-was-held-for-review-or-the-apply-was-refused)
+- [An environment was skipped or left pending](#a-bare-or-auto-apply-skipped-an-environment-or-left-one-pending)
+- [A cell `waits on` another cell](#an-apply-comment-line-says-a-cell-waits-on-another-cell)
+- [`apply refused: <n> cell(s) behind <base>`](#apply-refused-n-cells-behind-base)
+- [`planned against a base branch other than <base>`](#apply-refused-stack--env-planned-against-a-base-branch-other-than-base)
+- [`its plan records no base branch`](#apply-refused-stack--env-its-plan-records-no-base-branch)
+- [`Pull request #<n> head is <sha>, but this dispatch names <sha>`](#pull-request-n-head-is-sha-but-this-dispatch-names-sha)
+- [`pr_number is not a pull request number`](#apply-refused-pr_number-is-not-a-pull-request-number-1-to-10-digits-no-leading-zero)
+- [`apply aborted: plan run`](#apply-aborted-plan-run)
+- [`apply aborted: shipmate plan run <m> of this pull request is still <status>`](#apply-aborted-shipmate-plan-run-m-of-this-pull-request-is-still-status-after-8-minutes)
+- [`planned <cells> while this apply waited for it`](#apply-aborted-shipmate-plan-run-m-of-this-pull-request-planned-cells-while-this-apply-waited-for-it)
+- [`the live shipmate plan runs of pull request #<n> could not all be listed`](#apply-aborted-the-live-shipmate-plan-runs-of-pull-request-n-could-not-all-be-listed-for-8-minutes)
+- [`apply aborted: shipmate plan run <m> of this pull request could not be read`](#apply-aborted-shipmate-plan-run-m-of-this-pull-request-could-not-be-read-for-8-minutes)
+- [`the plan recorded for ... was not made on pull request #<n>`](#apply-aborted-the-plan-recorded-for--was-not-made-on-pull-request-n)
+- [An apply check another run holds in progress](#an-apply-refused-an-apply-check-another-run-holds-in-progress)
+- [`stage <key> cannot start`](#stage-key-cannot-start-reason)
+- [`waits for an earlier apply run of this pull request to finish`](#waits-for-an-earlier-apply-run-of-this-pull-request-to-finish)
+- [`waits for the apply run of this pull request to finish`](#waits-for-the-apply-run-of-this-pull-request-to-finish)
+- [`may wait for an apply run of this pull request that shipmate did not dispatch`](#may-wait-for-an-apply-run-of-this-pull-request-that-shipmate-did-not-dispatch)
+- [`may wait for an earlier apply run of this pull request`](#may-wait-for-an-earlier-apply-run-of-this-pull-request-its-apply-runs-could-not-all-be-listed)
+- [`cancelled an apply run of this pull request waiting at an older head`](#cancelled-an-apply-run-of-this-pull-request-waiting-at-an-older-head)
+
+### Apply cell
+
+- [The check is titled `Failed: ...`, `Cancelled`, `Not run` or `Not applied (...)`](#an-apply-check-is-titled-failed--cancelled-not-run-or-not-applied-)
+- [``apply aborted for `<env>` / `<stack>`: ...``](#an-apply-cell-refused-apply-aborted-for-env--stack-)
+- [`Saved plan is stale`, `does not match the reviewed plan's fingerprint`](#saved-plan-is-stale-or-does-not-match-the-reviewed-plans-fingerprint)
+- [`this reviewed plan records no planned commit`, `the reviewed plan was produced from`](#this-reviewed-plan-records-no-planned-commit-or-the-reviewed-plan-was-produced-from)
+- [`no plan-text digest recorded for` (also before any cell runs), `the stored plan does not render to the plan text that was reviewed`](#no-plan-text-digest-recorded-for-or-the-stored-plan-does-not-render-to-the-plan-text-that-was-reviewed)
+- [`plan files cannot be transferred between different versions`](#plan-files-cannot-be-transferred-between-different-versions)
+- [`reviewed plan artifact ... could not be downloaded`](#reviewed-plan-artifact--could-not-be-downloaded)
+- [`reviewed plan artifact ... is missing or expired`](#reviewed-plan-artifact--is-missing-or-expired)
+- [`reviewed plan artifact ... does not hold the files a plan uploads`](#reviewed-plan-artifact--does-not-hold-the-files-a-plan-uploads-or--which-this-checkout-already-has)
+- [`plan artifact ... failed authentication`](#plan-artifact--failed-authentication)
+- [`plan artifact ... cannot be read`](#plan-artifact--cannot-be-read)
+- [`plan artifact ... could not be decrypted`](#plan-artifact--could-not-be-decrypted-openssl-or-the-disk-failed-on-the-runner)
+- [`reaches pull-request code in this apply job`](#reaches-pull-request-code-in-this-apply-job)
+- [The check never completes after a successful apply](#an-apply-check-never-completes-after-a-successful-apply)
+- [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
+
+### Auto apply
+
+- [Where to look first](#an-apply_mode-auto-environment-did-not-apply-after-its-autoplan)
+- [`auto apply not started: the autoplan runs of this head could not be read`](#auto-apply-not-started-the-autoplan-runs-of-this-head-could-not-be-read)
+- [`auto apply not started: the dispatch failed`, `auto apply may have started`](#auto-apply-not-started-the-dispatch-failed-or-auto-apply-may-have-started-the-dispatch-answered-with-an-error)
+- [`auto apply refused: the run's actor is ...`](#auto-apply-refused-the-runs-actor-is--the-runs-triggering-actor-is--or-no-check-run-on-the-head-is-authored-by-the-shipmate-app)
+- [`is not the newest autoplan of the head`](#auto-apply-refused-plan-run-n-is-not-the-newest-autoplan-of-the-head-run-m-is)
+- [`is <status> and newer than plan run <n>`](#auto-apply-refused-shipmate-plan-run-m-of-this-pull-request-is-status-and-newer-than-plan-run-n)
+- [`planned after plan run <n>`](#auto-apply-refused-shipmate-plan-run-m-of-this-pull-request-planned-after-plan-run-n)
+- [`the shipmate plan runs of this pull request could not all be listed`](#auto-apply-refused-the-shipmate-plan-runs-of-this-pull-request-could-not-all-be-listed-so-a-newer-one-may-exist)
+- [`name no event action that starts an auto apply`](#auto-apply-refused-the-plan-records-of-cells-name-no-event-action-that-starts-an-auto-apply)
+- [`say their plan's push landed on a draft`](#auto-apply-refused-the-plan-records-of-cells-say-their-plans-push-landed-on-a-draft)
+- [`read returned a malformed answer`](#auto-apply-refused-the-read-read-returned-a-malformed-answer-error)
+- [``the run's jobs are not named under the `shipmate` entry job``](#the-runs-jobs-are-not-named-under-the-shipmate-entry-job-shipmateyml-is-not-the-published-file-another-caller-job-or-a-job-beside-it-move-any-other-job-to-its-own-workflow-file-take-the-published-file-with-scriptsrepin-consumer-tag---write-fence-land-it-on-the-default-branch-then-push-a-commit-to-the-pull-request)
+- [`head is <sha>, but this run applies <sha>`](#auto-apply-refused-pull-request-n-head-is-sha-but-this-run-applies-sha)
+- [``not authorized: `shipmate apply` needs write access to this repository``](#not-authorized-shipmate-apply-needs-write-access-to-this-repository-and-the-autoplans-actor-logins-permission-is-)
+- [`not authorized: the autoplan was started by @<login>, a bot account`](#not-authorized-the-autoplan-was-started-by-login-a-bot-account)
+- [`not authorized: the autoplan run names no actor`](#not-authorized-the-autoplan-run-names-no-actor-or-no-triggering-actor-login)
+- [`not authorized: the autoplan ran as @<login> but was triggered by @<login>`](#not-authorized-the-autoplan-ran-as-login-but-was-triggered-by-login)
+- [`⚪ held, the base changed these stacks after this branch left it`](#-held-the-base-changed-these-stacks-after-this-branch-left-it)
+- [`⚪ held, an earlier apply run did not apply these cells`](#-held-an-earlier-apply-run-did-not-apply-these-cells)
+
+### Locks
+
+- [A state lock is held](#a-state-lock-is-held)
+- [A cell is `locked by #<n>`](#a-cell-is-locked-by-n)
+- [A cell is `locked by an unknown holder`](#a-cell-is-locked-by-an-unknown-holder-or-a-lock-ref-targets-a-type-not-a-commit)
+- [A cell stays locked after its pull request closed](#a-cell-stays-locked-after-its-pull-request-closed)
+- [`could not lock <n> cell(s) of pull request #<pr>`](#could-not-lock-n-cells-of-pull-request-pr-updaterefs-failed-after-k-sends-)
+- [`no lock handoff reached this apply's first stage`](#no-lock-handoff-reached-this-applys-first-stage-or-the-lock-handoff-is-not-the-object-this-stage-reads-or-does-not-list-as-many-distinct-cells-as-this-runs-stages-hold)
+- [A lock job timed out](#a-lock-job-timed-out)
+- [`--evict` refused: `is stacked on this pull request`](#shipmate-unlock-env---evict-is-refused-h-is-stacked-on-this-pull-request)
+- [`--evict` refused: `needs more than 20 pages of pull requests`](#shipmate-unlock-env---evict-is-refused-its-chain-of-base-branches-needs-more-than-20-pages-of-pull-requests)
+- [`--evict` failed: `could not tell whether #<h> is stacked on this pull request`](#shipmate-unlock-env---evict-failed-could-not-tell-whether-h-is-stacked-on-this-pull-request)
+- [`--evict` failed: `a holder's run may still apply`](#shipmate-unlock-env---evict-failed-a-holders-run-may-still-apply)
+- [`could not release <n> cell lock(s)`, in the post-merge run](#the-post-merge-runs-summary-failed-releasing-cell-locks)
+
+### State cache and unsaved state
+
+- [`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
+- [`the save job runs only on GitHub-hosted runners`](#the-save-job-runs-only-on-github-hosted-runners)
+- [`state cache entry ... failed authentication`](#state-cache-entry--failed-authentication)
+- [`state cache entry ... cannot be read`](#state-cache-entry--cannot-be-read)
+- [`state cache entry ... could not be decrypted`](#state-cache-entry--could-not-be-decrypted-openssl-or-the-disk-failed-on-the-runner)
+
+### After the merge
+
+- [`post-merge refused`: cells were not applied before this merge](#post-merge-refused-not-applied-before-this-merge)
+- [`the merged configuration differs from the reviewed head`](#a-post-merge-run-refused-a-cell-whose-merged-configuration-differs-from-its-reviewed-head)
+- [`lost its env/* tag after this pull request was planned`](#a-post-merge-run-refused-an-apply-check-on-a-stack-that-lost-its-env-tag)
+- [`post-merge refused`: another run holds an apply check in progress](#a-post-merge-run-refused-an-apply-check-another-run-holds-in-progress)
+- [`the check-run listing on <sha> is incomplete`, also in an apply run](#a-snapshot-or-post-merge-detect-refused-the-check-run-listing)
+- [`could not map <sha> to the pull request that merged it`](#could-not-map-sha-to-the-pull-request-that-merged-it-commitsshapulls-listed-listed-and-none-of-the-100-most-recently-updated-merged-pull-requests-into-branch-has-it-as-its-merge-commit-reading-it-as-a-push-to-branch)
+- [`<sha> is the merge commit of more than one pull request`](#sha-is-the-merge-commit-of-more-than-one-pull-request-a-b-so-the-post-merge-run-cannot-tell-whose-apply-checks-to-read)
+- [`could not read which pull request merged <sha>`](#could-not-read-which-pull-request-merged-sha-cause-the-post-merge-run-reads-no-apply-check)
+- [A merge did not re-plan an open pull request](#a-merge-did-not-re-plan-an-open-pull-request)
+- [A drift pull request closed with a commit someone pushed](#a-drift-pull-request-closed-with-a-commit-someone-pushed)
 
 ## shipmate doctor
 
