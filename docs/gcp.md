@@ -11,6 +11,7 @@ default, and a repository on a local backend runs without any cloud credential.
 The result: each stack × environment is one job, a *cell*. It logs in with
 GitHub's OIDC token through Workload Identity Federation, as one service account
 when it plans and as another when it applies. No service account key exists.
+[`concepts.md`](concepts.md#cloud-login) §Cloud login shows this in one diagram.
 
 You need:
 
