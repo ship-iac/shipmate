@@ -38,11 +38,12 @@ the real plan, commands and checks.
 - **Applies the saved plan, never a new one.** An apply is refused when the commit, the plan's
   variables or the state have changed since the plan. That fixes *which* plan applies. Who must
   approve it is up to your branch ruleset and your environments. `onboard` creates no review rule:
-  until you add one, anyone with write access can apply. An environment with `apply_mode: auto`
-  applies after a push, with no comment and no approving review.
+  until you add one, anyone with write access can apply. An environment with `review: false` and
+  `apply_mode: auto` applies after a push to a ready pull request, with no comment and no approving
+  review.
 - **Applies before the merge.** A strict ruleset that requires `shipmate / gate` from your App,
-  which `onboard` creates, holds a merge until its cells are applied. A bypass actor's merge is not held, and private repositories on GitHub Free have
-  no rulesets.
+  which `onboard` creates, holds a merge until its cells are applied. A bypass actor's merge is not
+  held, and private repositories on GitHub Free have no rulesets.
 - **Orders applies from the graph.** Stacks apply in waves along Terramate's `after` edges, and
   independent parts apply side by side. `needs` puts one environment before another in a bare
   `shipmate apply`. Plans have no order: a stack that reads what another stack changes needs a second
@@ -68,7 +69,7 @@ the real plan, commands and checks.
 | State | Your OpenTofu backend. A local backend's state sits encrypted in the Actions cache, which GitHub evicts: fine for a demo, not for state you keep |
 | Saved plans | Actions artifacts, encrypted with a secret in your repository. The plan text on the pull request is readable |
 | Locks | Git refs in your repository |
-| Cloud credentials | None, unless an environment names its roles. Then short-lived, per job |
+| Cloud credentials | AWS roles an environment names, assumed per job through OIDC. Or your own provider keys, in the `SHIPMATE_SECRETS` secret |
 | GitHub App key | A secret on one GitHub Environment, open to the default branch only |
 
 ## Quickstart
@@ -119,7 +120,7 @@ Comment these on a pull request. All but `help` need write access.
 | `shipmate plan` | Plans again. Also plans a draft |
 | `shipmate apply` | Applies every pending cell, one environment level at a time. Skips `apply_mode: targeted` |
 | `shipmate apply <env>` | Applies one environment |
-| `shipmate unlock <env>` | Releases the state locks a cancelled apply left on this pull request's cells |
+| `shipmate unlock <env>` | Releases the state locks a cancelled apply left on this pull request's pending cells |
 | `shipmate unlock <env> --evict` | Releases this pull request's pending cells from the other pull requests that hold them. Those must plan again |
 | `shipmate doctor` | Reports setup problems. Read-only |
 | `shipmate help` | Lists the commands |

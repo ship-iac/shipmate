@@ -143,9 +143,14 @@ mark { background: var(--mark); color: var(--text); border-radius: 2px; }
   .top select { max-width: 6rem; }
 }
 @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
-@media (max-width: 24rem) { .top select { max-width: 4rem; } }
+@media (max-width: 24rem) {
+  .top { padding: 0 .5rem; }
+  .brand img { display: none; }
+  .top button, .top select { padding-inline: .35rem; }
+}
 @media print {
-  :root[data-theme] { color-scheme: light; --bg: #ffffff; --raised: #f7f5f1; --line: #e4dfd6; --text: #1f1d1a; --muted: #645d52; --link: #b23a0c; }
+  :root[data-theme] { color-scheme: light; --bg: #ffffff; --raised: #f7f5f1; --line: #e4dfd6; --text: #1f1d1a; --muted: #645d52; --link: #b23a0c;
+    --tok-comment: #6b6459; --tok-key: #a3330a; --tok-value: #1c5d85; }
   .skip, .top, .nav, .toc, .copy, .anchor, footer { display: none; }
   .shell { display: block; }
 }
