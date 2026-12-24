@@ -10,7 +10,7 @@ section below names the SHA the release tags.
 
 ## [0.70.0] — 2026-12-24
 
-Re-pin with `python <engine>/scripts/repin <consumer> v0.70.0`. The fences and the environment table do not change, and open pull requests need no re-plan. Before the re-pin, compare the names of your GitHub variables and of the keys in `SHIPMATE_VARS` and `SHIPMATE_SECRETS` with the list below.
+Re-pin with `python <engine>/scripts/repin <consumer> v0.70.0`. The fences and the environment table do not change. Before the re-pin, compare the names of your GitHub variables and of the keys in `SHIPMATE_VARS` and `SHIPMATE_SECRETS` with the list below. If none is on it, open pull requests need no re-plan. If one is, first merge the `run.env` that replaces it, then update every open pull request and plan it again, because an apply runs the pull request's own revision.
 
 ### Changed — BREAKING
 
