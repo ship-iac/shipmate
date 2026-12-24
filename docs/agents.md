@@ -132,8 +132,8 @@ the secrets and cloud accounts that branch can reach. These settings limit an ag
   ([branch protection](branch-protection.md)).
 - At least one required approval. With `required_approving_review_count: 0`, a pull request whose
   author owns the code needs no review, so an agent with that owner's token can apply it.
-- A deployment branch policy that admits only the default branch, on every `<env>-apply`, and on every
-  `<env>-plan` that holds a secret or that a cloud account trusts. Without one, a workflow on any
+- A deployment branch policy that admits only the default branch, on every `<env>-apply` and shared
+  `<env>` ([`split: false`](../CONTRACT.md#environment-table)), and on every `<env>-plan` that holds a secret or that a cloud account trusts. Without one, a workflow on any
   branch can name that environment and use its secrets and its account
   ([hardening](hardening.md#checklist), [Google Cloud](gcp.md#github-environments)).
 - No `apply_mode: auto` where an agent pushes with a person's token.
