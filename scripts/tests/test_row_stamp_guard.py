@@ -1,8 +1,8 @@
-"""Every matrix row every detect emits carries all five resolved fields: `role_arn`,
-`cred_region`, `tf_vars`, `config_path` and `env_binding`, and its `slug`. Of the five, only
-`tf_vars` reaches a cell action, as its `tf-vars` input; `role_arn` and `cred_region` are read
-by the job's credentials step, `env_binding` names the GitHub Environment the job binds, and
-`config_path` is diagnostic and read by nothing (`CONTRACT.md` §Resolution).
+"""Every matrix row every detect emits carries all four resolved fields: `cred`, `tf_vars`,
+`config_path` and `env_binding`, and its `slug`. Of the four, only `tf_vars` reaches a cell
+action, as its `tf-vars` input; `cred` is read by the job's credentials step, `env_binding`
+names the GitHub Environment the job binds, and `config_path` is diagnostic and read by nothing
+(`CONTRACT.md` §Resolution).
 
 `scripts/env-inject` refuses anything but a JSON object of strings and there is no default
 anywhere on the route, so a row that reaches a cell without `tf_vars` fails that cell -- and one
@@ -60,12 +60,12 @@ _TABLE = {
 
 
 def _table(tier):
-    """The five fields `_TABLE` resolves for a dev-eu cell on `tier`. Every site's assertion
-    compares whole rows against this, so dropping `env_binding` from `resolve` reddens every site.
+    """The four fields `_TABLE` resolves for a dev-eu cell on `tier`. Every site's assertion
+    compares whole rows against this, so dropping `cred` or `env_binding` from
+    `resolve` reddens every site.
     """
     return {
-        "role_arn": _PLAN_ROLE if tier == "plan" else _APPLY_ROLE,
-        "cred_region": "eu-west-1",
+        "cred": {"role": _PLAN_ROLE if tier == "plan" else _APPLY_ROLE, "region": "eu-west-1"},
         "tf_vars": {},
         "config_path": tier,
         "env_binding": "dev-eu-plan" if tier == "plan" else "dev-eu-apply",

@@ -671,7 +671,7 @@ def test_an_empty_layout_refuses():
 
 def test_a_misspelled_top_level_key_refuses():
     """A misspelled `environments` yields zero environments, and under folder and workspace
-    that resolves an empty role and skips the credentials step -- a cell applying real
+    that resolves an empty `cred` and assumes no role -- a cell applying real
     infrastructure with no cloud identity, reached by a typo.
 
     Mutation: drop the strict top-level key loop -- the table validates and injects nothing.
@@ -1120,8 +1120,7 @@ def test_the_tf_vars_layout_derives_nothing():
     the row carries both."""
     table = {"layout": "tf_vars", "environments": {"dev-eu": {}}}
     assert env_config.resolve(table, "dev-eu", "plan", "") == {
-        "role_arn": "",
-        "cred_region": "",
+        "cred": {},
         "tf_vars": {},
         "config_path": "plan",
         "env_binding": "dev-eu-plan",
@@ -1135,8 +1134,7 @@ def test_the_entry_vars_table_reaches_the_row():
         "environments": {"dev-eu": {"vars": {"TF_VAR_env": "dev-eu", "TF_VAR_x": "y"}}},
     }
     assert env_config.resolve(table, "dev-eu", "apply", "") == {
-        "role_arn": "",
-        "cred_region": "",
+        "cred": {},
         "tf_vars": {"TF_VAR_env": "dev-eu", "TF_VAR_x": "y"},
         "config_path": "apply",
         "env_binding": "dev-eu-apply",

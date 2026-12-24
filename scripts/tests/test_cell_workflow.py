@@ -188,7 +188,7 @@ APPLY_ORDER = [
     "Pre-apply check",
     "actions/checkout",
     local_action("setup"),
-    "Configure cloud credentials (AWS OIDC)",
+    "Configure cloud credentials",
     "Apply the cell",
 ]
 

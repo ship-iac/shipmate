@@ -571,15 +571,15 @@ and reports them `differs`.
 **The credential path is AWS OIDC, opt-in per environment, and engine-wired on
 every path.** Every job that runs a cell — each apply cell's `apply` job,
 `unlock.yml`'s unlock job, `plan.yml`'s `plan` job and
-`drift.yml`'s `drift` job — requests `id-token: write` and runs a credentials
-step gated on a role resolving non-empty.
+`drift.yml`'s `drift` job — requests `id-token: write` and runs one credentials
+step, which assumes the role the cell resolved.
 
 **The role is the `aws.plan` or `aws.apply` of the identity the environment
 names** in the environment table, read from the repository's default branch
 (`../CONTRACT.md` §Environment table). Branch content cannot rewrite it, and an
 environment with no entry — or an entry naming no identity, or an identity
 setting no role for that path — resolves no role,
-so the step is skipped and no cloud credential exists in the job. That is why
+so the step assumes nothing and no cloud credential exists in the job. That is why
 the sample repos (null resources, local state) still run credential-free. Where
 a role does resolve, the assumed role's session env vars reach `tofu` — they are
 `AWS_*`, so the fingerprint excludes them (CONTRACT.md §Apply-match
@@ -710,7 +710,7 @@ no split of its own.
   The strongest version of this control is a plan environment with no secret in
   it at all, and it is reachable: name a read-only OIDC role in the
   `aws.plan` of the identity that environment names, which the engine's own
-  `configure-aws-credentials` step in the plan cell assumes (`docs/aws.md`
+  credentials step in the plan cell assumes (`docs/aws.md`
   §Where the credentials step goes), with the role's trust policy conditioned on
   the plan environment's claim (`repo:<owner>/<repo>:environment:<env>-plan`,
   the plan environment, not `<env>-apply`), so a token minted in a plan cell can
@@ -755,15 +755,14 @@ no split of its own.
   likes. The environment table refuses a shared environment naming an identity
   that sets `aws.plan` for that reason, and resolves `aws.apply` on both paths.
   The one way out is to name no role for that environment at all — no
-  `identity` in its entry — which skips the credentials step and
-  leaves the cell with no cloud credential — the shape the three local-backend sample
-  repositories run in. Declining
-  the grant is not an alternative: `id-token: write` is mandatory on the plan and
-  drift jobs, and a job that omits it is rejected at load with no job and no
-  log. GitHub's per-repository `sub`
-  customization (adding `job_workflow_ref` to the claim, so the engine's apply
-  workflow file is part of what the policy matches) is the escape hatch; it is
-  consumer-side, unsupported by the engine, and out of scope here.
+  `identity` in its entry — which leaves the cell with no cloud credential — the
+  shape the three local-backend sample repositories run in. Declining the grant is
+  not an alternative: `id-token: write` is mandatory on the plan and drift jobs, and a
+  job that omits it is rejected at load with no job and no log. GitHub's
+  per-repository `sub` customization (adding `job_workflow_ref` to the
+  claim, so the engine's apply workflow file is part of what the policy matches)
+  is the escape hatch; it is consumer-side, unsupported by the engine, and out of
+  scope here.
 - **Read the key at the granularity of what it spends, not of where it is
   set.** `split: false` is one line per environment entry, which invites
   reading a shared cell as a setting you can revisit. The OIDC consequence is
@@ -812,9 +811,9 @@ Settings → Actions → General:
   refs are resolved against your repository's list: a consumer whose
   `shipmate.yml` names no action at all still needs the one third-party
   action above, `aws-actions/configure-aws-credentials`, on every cell path
-  (plan, drift, apply and unlock) even when no cell resolves a role (the step
-  is gated, the `uses:` is not). Omit it and a plan run fails at "Set up job", not
-  only an apply. Allowing
+  (plan, drift, apply and unlock) even when no cell resolves a role (the engine's
+  `actions/cloud-credentials` gates the step, not the `uses:`). Omit it and a plan
+  run fails at "Set up job", not only an apply. Allowing
   GitHub-owned actions covers the engine's other transitive dependencies
   (`actions/cache`, `actions/create-github-app-token`,
   `actions/upload-artifact`); enumerating only the refs visible in your own
@@ -1204,8 +1203,8 @@ it, so a plan cell reached by a fork would read the plan environment's
 variables *and its secrets* (engine `plan.yml` passes `secrets.SHIPMATE_SECRETS`
 and `secrets.SHIPMATE_ENCRYPTION_KEY` into `actions/plan-cell`), and would hold
 the cell's resolved role's cloud credentials — `aws.plan`, or `aws.apply` in a
-shared environment (the `plan` job's `configure-aws-credentials` step assumes
-`matrix.role_arn` when the environment names one) — while executing
+shared environment (the `plan` job's credentials step assumes
+the role in `matrix.cred` when the environment names one) — while executing
 the pull request's own Terramate/OpenTofu code. GitHub withholds secrets from a
 fork under `pull_request`, not `pull_request_target`, so that layer does not
 exist here. Keep both of the layers that do —

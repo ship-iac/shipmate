@@ -1313,8 +1313,7 @@ def outside_workloads(table, env, workload):
 
 
 def resolve(table, env, path, workload):
-    """What one cell runs with: `role_arn`, `cred_region`, `tf_vars`, `config_path`,
-    `env_binding`.
+    """What one cell runs with: `cred`, `tf_vars`, `config_path`, `env_binding`.
 
     `path` is the calling detect's path, never inferred; a shared environment resolves
     `aws.apply` on both paths, and `config_path` reports the path actually consulted rather
@@ -1324,23 +1323,24 @@ def resolve(table, env, path, workload):
     reference in the table was resolved from a repository or organization variable by
     `parse_table`.
 
-    The role comes from the identity the entry names. An empty `role_arn` means the caller
-    skips the credentials step: no entry, no identity, no role for the path, a tag outside
-    the entry's `workloads`, or a varying identity and a tag it does not list. It never raises
-    on a validated table, including for a completed cell the table no longer lists. The
-    workload is matched as written: `net-edge` and `net_edge` are two workloads.
-    `cred_region` is the named identity's `aws.region` when `role_arn` is non-empty, else "".
+    `cred` is the credential the cell authenticates with, one of the shapes
+    `_shipmate.cred_cloud` admits: the role of the identity the entry names with that identity's
+    `aws.region`, or `{}`, with which the cell assumes no role: no entry, no identity, no role
+    for the path, a tag outside the entry's `workloads`, or a varying identity and a tag it does
+    not list. It never raises on a validated table, including for a completed cell the table no
+    longer lists. The workload is matched as written: `net-edge` and `net_edge` are two workloads.
     The environment's own `vars` merges last, over the derivation.
     """
     environments = _mapping(table.get("environments", {}), "environments")
     entry = _mapping(environments.get(env, {}), f"environment {env}")
     shared, config_path = _consulted(table, env, path)
-    role = ""
+    cred = {}
     if "identity" in entry and outside_workloads(table, env, workload) is None:
-        role = _role(table["identities"][entry["identity"]], entry, config_path, workload)
+        identity = table["identities"][entry["identity"]]
+        if role := _role(identity, entry, config_path, workload):
+            cred = {"role": role, "region": identity["aws"]["region"]}
     return {
-        "role_arn": role,
-        "cred_region": table["identities"][entry["identity"]]["aws"]["region"] if role else "",
+        "cred": cred,
         "tf_vars": {**_derived(table.get("layout"), env), **entry.get("vars", {})},
         "config_path": config_path,
         "env_binding": env_binding(env, shared, path),

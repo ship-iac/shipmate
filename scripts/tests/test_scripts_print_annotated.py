@@ -30,6 +30,7 @@ SCRIPTS_EXPECTED = [
     "cell-lock",
     "check-site",
     "claim",
+    "cloud-credentials",
     "comment-parse",
     "create-checks",
     "dispatch-body",

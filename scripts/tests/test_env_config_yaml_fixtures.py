@@ -69,8 +69,7 @@ _CELLS = [
         "apply",
         "net-edge",
         {
-            "role_arn": "arn:aws:iam::981781037707:role/net-edge",
-            "cred_region": "eu-west-1",
+            "cred": {"role": "arn:aws:iam::981781037707:role/net-edge", "region": "eu-west-1"},
             "tf_vars": {
                 "TF_VAR_env": "prod",
                 "TF_VAR_region": "eu-central-1",
@@ -85,8 +84,7 @@ _CELLS = [
         "apply",
         "app",
         {
-            "role_arn": "arn:aws:iam::981781037707:role/prod-apply",
-            "cred_region": "eu-west-1",
+            "cred": {"role": "arn:aws:iam::981781037707:role/prod-apply", "region": "eu-west-1"},
             "tf_vars": {
                 "TF_VAR_env": "prod",
                 "TF_VAR_region": "eu-central-1",
@@ -101,8 +99,7 @@ _CELLS = [
         "plan",
         "net-edge",
         {
-            "role_arn": "arn:aws:iam::981781037707:role/prod-plan",
-            "cred_region": "eu-west-1",
+            "cred": {"role": "arn:aws:iam::981781037707:role/prod-plan", "region": "eu-west-1"},
             "tf_vars": {
                 "TF_VAR_env": "prod",
                 "TF_VAR_region": "eu-central-1",
@@ -117,8 +114,10 @@ _CELLS = [
         "apply",
         "app",
         {
-            "role_arn": "arn:aws:iam::981781037707:role/shipmate-apply",
-            "cred_region": "eu-west-1",
+            "cred": {
+                "role": "arn:aws:iam::981781037707:role/shipmate-apply",
+                "region": "eu-west-1",
+            },
             "tf_vars": {"TF_VAR_env": "dev-eu", "TF_VAR_region": "eu-west-1"},
             "config_path": "apply",
             "env_binding": "dev-eu-apply",
@@ -129,8 +128,7 @@ _CELLS = [
         "plan",
         "app",
         {
-            "role_arn": "arn:aws:iam::981781037707:role/shipmate-plan",
-            "cred_region": "eu-west-1",
+            "cred": {"role": "arn:aws:iam::981781037707:role/shipmate-plan", "region": "eu-west-1"},
             "tf_vars": {"TF_VAR_env": "dev-eu", "TF_VAR_region": "eu-west-1"},
             "config_path": "plan",
             "env_binding": "dev-eu-plan",
@@ -146,9 +144,8 @@ def test_the_canonical_file_resolves_each_cell(env, path, workload, expected):
 
     Mutations, each reddening at least one row: look the role map up by a fixed key; resolve
     the plan field for an apply cell, or the reverse; drop the environment's own `vars` from
-    the merge (every `tf_vars` empties); take `cred_region` from the entry instead of the
-    identity's `aws.region` (every `cred_region` empties); take `cred_region` from the entry's
-    `vars.TF_VAR_region` when set (rows 0-2 read `eu-central-1`).
+    the merge (every `tf_vars` empties); drop `cred` from the row; take `cred.region` from the
+    entry's `vars.TF_VAR_region` when set (rows 0-2 read `eu-central-1`).
     """
     table = ec.validate(ec.parse_table(CANONICAL), ("dev-eu", "prod"))
     assert ec.resolve(table, env, path, workload) == expected

@@ -424,8 +424,10 @@ def test_stage_outputs_passes_a_256_cell_level_whose_full_map_is_over_the_limit(
             "stack": f"stacks/{n:03}/" + "p" * 49,
             "environment": "dev-eu",
             "workload": "app",
-            "role_arn": "arn:aws:iam::123456789012:role/shipmate-dev-eu-apply",
-            "cred_region": "eu-west-1",
+            "cred": {
+                "role": "arn:aws:iam::123456789012:role/shipmate-dev-eu-apply",
+                "region": "eu-west-1",
+            },
             "tf_vars": {"TF_VAR_pad": "v" * 500},
             "config_path": "apply",
         }
