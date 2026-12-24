@@ -16,8 +16,10 @@ Before a plan
 - Use a branch of this repository. A fork's pull request is refused.
 - Read apply_mode in .github/shipmate-config.yml on the default branch. An `auto`
   environment applies after a push to a ready pull request. Unless a person
-  allowed that, open a draft, keep it a draft, and comment `shipmate plan`.
-- Run `terramate fmt` and `terramate generate` before you push. A plan refuses stale output.
+  allowed that, open a draft, keep it a draft, and comment `shipmate plan`. Do not
+  push to a pull request that is already ready: that includes updating its branch.
+- Run `terramate fmt` and `terramate generate` before you push. A plan refuses stale
+  output.
 - Do not edit .github/workflows/ or .github/shipmate-config.yml unless that is the task.
 
 After a plan
@@ -27,10 +29,11 @@ After a plan
   line of its own.
 
 Applying
-- Comment an apply only when a person named the pull request, the commit and the
-  environments.
-- `shipmate apply` applies every pending environment that is not `targeted`.
-  `shipmate apply <env>` applies all of one environment and ignores `needs`.
+- Comment an apply only when a person told you to apply these plans, on this commit,
+  to these environments. When the commit or a plan has changed since, ask again.
+- Prefer `shipmate apply <env>`: it reaches one environment, and ignores `needs`.
+  `shipmate apply` reaches every pending environment that is not `targeted`, so
+  use it only when a person allowed all of them.
 - An unlock needs its own permission from a person. So does `--evict`.
 - When a command is refused or a cell fails, report it and stop. A failed apply
   can have changed infrastructure.
@@ -69,9 +72,9 @@ A plan longer than 65,535 bytes is cut there, and ends with a link to the plan r
 | --- | --- | --- |
 | No gate from the App | No plan run has published on this commit | Look at the newest shipmate run |
 | Gate `pending`, description names a plan run | That run is publishing, or ended before it finished | Wait while it runs. If it ended, comment `shipmate plan` |
-| Gate `pending`, description says `behind` | The base branch changed the same stack, or conflicts | Update the branch |
+| Gate `pending`, description says `behind` | The base branch changed the same stack, or conflicts | Update the branch, unless that push can start an `auto` apply no person allowed |
 | Gate `pending`, description says the pull request was a draft | Nothing was planned | Comment `shipmate plan` |
-| Gate `pending`, description says `push a commit to re-plan` | An earlier plan's checks are open or unreadable | Push a commit |
+| Gate `pending`, description says `push a commit to re-plan` | An earlier plan's checks are open or unreadable | Push a commit, with the same limit |
 | Gate `pending`, any other description | Cells wait to be applied. A pull request it names holds their locks | Read the plan comment and the apply checks, report them, wait for a person |
 | Gate `failure` | A plan failed or is incomplete | Read the description and the run it names |
 | Gate `success` | The last plan that published has nothing left to apply | Check that no newer plan run is running or failed, then the pull request can merge |
@@ -95,7 +98,7 @@ gh pr comment <number> -R <owner>/<repo> --body "shipmate plan"
 | `shipmate help`, `shipmate doctor`, `shipmate plan` | No |
 | `shipmate apply`, `shipmate apply <env>` | Yes |
 | `shipmate unlock <env>` | No. Releases any state lock it finds on this pull request's pending cells, after a running shipmate apply of the cell ends |
-| `shipmate unlock <env> --evict` | No. Takes this pull request's pending cells from the pull requests that hold them, which then need a new plan |
+| `shipmate unlock <env> --evict` | No. Releases the locks other pull requests hold on this one's pending cells. Those pull requests then need a new plan |
 
 👀 on the comment means shipmate accepted the command. 🚀 means a run took it. The result is a new
 comment. When none comes, read the workflow run before you try again.
@@ -109,7 +112,7 @@ the agent uses.
 | --- | --- |
 | Read access | Only `shipmate help` |
 | Write access, a person's token | Push, plan, and apply what the review rule and the environments allow |
-| Write access, a GitHub App (`[bot]`) | Push and open pull requests, which are planned. Its comments are ignored, and its push starts no `auto` apply. A person who marks its pull request ready does start one |
+| Write access, a GitHub App (`[bot]`) | Push and open pull requests, which are planned. Its comments are ignored, and its push applies nothing: an `auto` run it starts refuses the account. A person with write access who marks its pull request ready can start an `auto` apply |
 
 Push access is authority over the engine even without a comment: a workflow file on a branch runs with
 the secrets that branch can reach. These settings hold for every account:
