@@ -147,12 +147,13 @@ def test_every_anchor_link_names_a_heading():
 
 def test_the_troubleshooting_index_lists_each_failure_once():
     """Mutations, each red: delete a `- ` line under §Find a failure; repeat one; add a `### `
-    heading under §Common failures."""
+    heading under §Common failures; rename a failure to `Auto apply`, an index group's heading,
+    and link it as `#auto-apply`."""
     text = LINK_PAGES["troubleshooting.md"].read_text(encoding="utf-8")
     index = text.split("\n## Find a failure\n")[1].split("\n## ")[0]
-    failures = text.split("\n## Common failures\n")[1]
+    before = text.split("\n## Common failures\n")[0]
     listed = re.findall(r"^- \[.+\]\(#([^)]+)\)$", index, re.M)
-    assert sorted(listed) == sorted(_anchors(failures))
+    assert sorted(listed) == sorted(_anchors(text) - _anchors(before) - {"common-failures"})
 
 
 def test_every_section_cite_names_a_heading():

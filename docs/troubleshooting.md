@@ -15,16 +15,16 @@ Search this page for the error text, or start from what stopped.
 
 | What stopped | Go to |
 | --- | --- |
-| The comment got no reply, or a reply that its run did not or may not have started; or the run's jobs are missing, skipped, without a runner, or fail before their first step | [No answer, or no run starts](#no-answer-or-no-run-starts) |
-| A refused configuration file, a tool install, a disk or the GitHub API | [Configuration, tools and the runner](#configuration-tools-and-the-runner) |
+| The comment got no reply, or a reply about starting its run; or the run's jobs are missing, skipped, without a runner, or fail before their first step | [No answer, or no run starts](#no-answer-or-no-run-starts) |
+| A refused configuration file, a missing encryption key, a tool or provider install, a disk or the GitHub API | [Configuration, tools and the runner](#configuration-tools-and-the-runner) |
 | A cell has no credential, or its GitHub Environment is missing or refused | [Cloud login and GitHub Environments](#cloud-login-and-github-environments) |
-| The plan run failed, planned nothing or planned less than expected | [Plan](#plan) |
+| The plan run failed, planned nothing or planned less than expected, or `shipmate / plan run` stays in progress | [Plan](#plan) |
 | `shipmate / gate` is missing, red or stays pending | [Gate](#gate) |
-| The apply waits for another run, stopped before its cells ran, or left some of them pending | [Apply refused, held or waiting](#apply-refused-held-or-waiting) |
+| The apply waits for another run, stopped before its cells ran, or left some of them pending | [Apply refused, held or waiting](#apply-refused-held-or-waiting). Not listed there: [Apply cell](#apply-cell) or [After the merge](#after-the-merge) |
 | One stack's apply job failed, or its check did not complete | [Apply cell](#apply-cell) |
 | An `apply_mode: auto` environment did not apply by itself | [Auto apply](#auto-apply) |
-| `🔒 locked by`, `state lock held:` or a refused `shipmate unlock` | [Locks](#locks) |
-| The state cache could not be saved or read, or a check is titled `State not saved` | [State of a local backend](#state-of-a-local-backend) |
+| `🔒 locked by`, `state lock held:`, locks an apply could not take, or a refused `shipmate unlock` | [Locks](#locks) |
+| The state cache could not be saved or read, or a check is titled `State not saved` | [State cache and unsaved state](#state-cache-and-unsaved-state) |
 | The post-merge run failed, or a merge or close left something behind | [After the merge](#after-the-merge). A lock left behind: [Locks](#locks) |
 
 ### No answer, or no run starts
@@ -166,7 +166,7 @@ Search this page for the error text, or start from what stopped.
 - [`--evict` failed: `a holder's run may still apply`](#shipmate-unlock-env---evict-failed-a-holders-run-may-still-apply)
 - [`could not release <n> cell lock(s)`, in the post-merge run](#the-post-merge-runs-summary-failed-releasing-cell-locks)
 
-### State of a local backend
+### State cache and unsaved state
 
 - [`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
 - [`the save job runs only on GitHub-hosted runners`](#the-save-job-runs-only-on-github-hosted-runners)
