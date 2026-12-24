@@ -24,7 +24,7 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
   A stack without the tag stays unmanaged until a pull request tags it
   ([`setup-reference.md`](setup-reference.md) §Untagged stacks and declared environments).
 - **Python 3.12 or later with PyYAML, `terramate` on `PATH`, and a shipmate checkout on release tag
-  `v0.65.0` or later**, for `scripts/onboard`.
+  `v0.65.0` or later**, for `scripts/onboard`. A `gcp` identity needs `v0.71.0` or later.
 - **Nothing to set for the Terramate and OpenTofu versions.** Every job installs
   the defaults in `VERSIONS` at the engine commit your workflow file pins
   ([`main`'s copy](https://github.com/ship-iac/shipmate/blob/main/VERSIONS)). To run other versions, such as the ones you run locally, name them
@@ -97,8 +97,8 @@ environments:
 `vars`. `workspace` derives `TF_WORKSPACE`, and `folder` derives nothing, its leaves fixing
 environment and region by path. `aws.region` is the region the credentials step authenticates in;
 it becomes the cell's `AWS_REGION`, so set the region explicitly on every provider and backend.
-On Google Cloud the identity holds a `gcp` block instead, which names a provider and two service
-accounts and no region: [`gcp.md`](gcp.md) §The environment table has that example.
+On Google Cloud the identity holds a `gcp` block instead, which names a workload identity provider and two
+service accounts and no region: [`gcp.md`](gcp.md) §The environment table has that example.
 
 Under `tf_vars`, a stack tagged into an environment with no entry, or with an entry whose `vars`
 holds no non-empty value, is refused, and so are two entries setting the same `vars`; under
@@ -111,7 +111,7 @@ including identities, per-workload accounts, `workloads` and the order in which
 to add one, and [`aws.md`](aws.md) and [`gcp.md`](gcp.md), each in §"The environment table", have a
 per-workload example.
 
-Replace the example account and role ARNs with the plan and apply roles of [`aws.md`](aws.md)
+On AWS, replace the example account and role ARNs with the plan and apply roles of [`aws.md`](aws.md)
 §GitHub OIDC, and give each environment the name your stacks' `env/<name>` tags carry.
 
 `scripts/onboard` creates a GitHub Environment for every environment this file declares, so write it
@@ -304,6 +304,11 @@ instead of the missing-ruleset warning.
 
 ## Open your first infrastructure pull request
 
+On Google Cloud, before you open it, restrict each plan environment to the default branch:
+[`gcp.md`](gcp.md) §GitHub Environments. Your first plan and first apply are then refused until
+you bind each service account to the subject the refusal prints: [`gcp.md`](gcp.md) §Bind the
+subjects.
+
 Change a tagged stack on a branch of this repository so that its plan shows a change, and open a
 pull request against the default branch. Each changed stack × environment gets a
 `shipmate / plan / <env> / <stack>` check and a pending `shipmate / apply / <env> / <stack>` check,
@@ -311,11 +316,6 @@ the pull request gets a plan comment, and `shipmate / gate` goes pending. A cell
 change gets a completed `neutral` apply check instead.
 
 ![Placeholder: a pull request with its plan comment, a pending apply check and a pending gate](../assets/img/screenshots/first-plan.png)
-
-On Google Cloud, first restrict the plan environment to the default branch:
-[`gcp.md`](gcp.md) §GitHub Environments. The first plan and the first apply are then refused until
-each service account is bound to the subject the refusal prints: [`gcp.md`](gcp.md) §Bind the
-subjects.
 
 A draft pull request's autoplan plans nothing, and `shipmate / gate` goes
 pending with the draft reason. Mark the pull request ready, or comment

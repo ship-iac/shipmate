@@ -1414,8 +1414,8 @@ comes from the cell's apply, which ran the reviewed commit, whose backend block
 was part of the review.
 
 **On the state key.** Where the consumer's backend derives a key per stack,
-derive it from `terramate.stack.path.absolute` (as `docs/aws.md` does), which
-is unique by construction across the whole tree. A key built from
+derive it from `terramate.stack.path.absolute` (as `docs/aws.md` and
+`docs/gcp.md` do), which is unique by construction across the whole tree. A key built from
 `${global.workload}/${terramate.stack.name}` is not: a stack's default name is
 its directory's basename, so `accounts/sandbox/network` and
 `stacks/prod/network` both name `network` and, when both carry the same

@@ -14,6 +14,7 @@ when it plans and as another when it applies. No service account key exists.
 
 You need:
 
+- a shipmate release that has the `gcp` identity: `v0.71.0` or later;
 - a Google Cloud project with billing enabled;
 - `gcloud`, logged in as someone who may administer that project;
 - `gh`, logged in as an admin of the GitHub repository;

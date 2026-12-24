@@ -56,7 +56,8 @@ the real plan, commands and checks.
 - **Needs no stored AWS or Google Cloud keys.** Name a plan and an apply account per environment, AWS
   roles or Google Cloud service accounts, and each job logs in as its own through GitHub OIDC. You
   create the accounts and set who may use them ([AWS](docs/aws.md), [Google Cloud](docs/gcp.md)).
-  Another provider takes its credentials from a GitHub secret.
+  Another provider, or a second cloud in the same environment, takes its credentials from a GitHub
+  secret.
 - **Checks its own setup.** `shipmate doctor` reports missing or risky settings, and an engine pin
   that differs from the latest release.
 

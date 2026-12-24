@@ -276,7 +276,7 @@ including why every `entry.yml` job but `comment`, `release` and `post-merge` gr
 | Environment | A name such as `prod-eu`: an `env/<name>` tag on stacks, the GitHub Environments named after it, and an entry in the configuration file, which `tf_vars` requires |
 | Env-level | An environment's place in the order `needs` gives |
 | Gate | The `shipmate / gate` commit status, the one check to require |
-| Identity | An AWS region and its roles, or a Google Cloud provider and its service accounts, named once under `identities` and used by the environments that name it |
+| Identity | An AWS region and its roles, or a Google Cloud workload identity provider and its service accounts, named once under `identities` and used by the environments that name it |
 | Lane | A sequence of apply stages that runs beside other lanes, because no `after` edge ties them. A run that spans env-levels has one lane |
 | Post-merge run | The run a merge starts. It applies nothing, and tries to report cells the merge left unapplied |
 | Reviewed plan | The saved plan file of the pull request's current commit, the only thing an apply applies |

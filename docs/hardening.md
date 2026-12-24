@@ -724,8 +724,8 @@ no split of its own.
   The strongest version of this control is a plan environment with no secret in
   it at all, and it is reachable: name a plan account in the
   `plan` of the identity that environment names, which the engine's own
-  credentials step in the plan cell logs in as (`docs/aws.md`
-  §Where the credentials step goes), with the role's trust policy conditioned on, or
+  credentials step in the plan cell logs in as ([`aws.md`](aws.md) §Where the credentials step goes,
+  [`gcp.md`](gcp.md) §What the credentials step does), with the role's trust policy conditioned on, or
   the service account bound to,
   the plan environment's subject (`repo:<owner>/<repo>:environment:<env>-plan`,
   the plan environment, not `<env>-apply`), so a token minted in a plan cell can
