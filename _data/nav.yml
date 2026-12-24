@@ -27,5 +27,7 @@
     - { path: CONTRIBUTING.md, title: Contributing, about: "Report, propose and send changes" }
     - { path: docs/development.md, title: Development, about: "Repository layout, toolchain, tests" }
     - { path: docs/releasing.md, title: Releasing, about: "Re-pin a consumer; cut a release" }
+    - { path: GOVERNANCE.md, title: Governance, about: "Roles, decisions, and how a maintainer is added" }
+    - { path: MAINTAINERS.md, title: Maintainers, about: "Who maintains shipmate" }
     - { path: SECURITY.md, title: Security policy, about: "Report a vulnerability in private" }
     - { path: CODE_OF_CONDUCT.md, title: Code of conduct, about: "Conduct and enforcement" }

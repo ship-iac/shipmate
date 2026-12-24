@@ -43,6 +43,8 @@ BASEURL = "/shipmate"
 PAGES = {
     "CHANGELOG.md": "CHANGELOG.html",
     "CODE_OF_CONDUCT.md": "CODE_OF_CONDUCT.html",
+    "GOVERNANCE.md": "GOVERNANCE.html",
+    "MAINTAINERS.md": "MAINTAINERS.html",
     "CONTRACT.md": "CONTRACT.html",
     "CONTRIBUTING.md": "CONTRIBUTING.html",
     "README.md": "index.html",

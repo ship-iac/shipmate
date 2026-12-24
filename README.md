@@ -181,7 +181,8 @@ dark themes, and [`llms.txt`](https://ship-iac.github.io/shipmate/llms.txt) for 
   change ([how](docs/releasing.md#re-pin-a-consumer)). Each release has a tag, so Dependabot can
   propose the bump.
 - **Contribute.** [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`docs/development.md`](docs/development.md).
-  The [code of conduct](CODE_OF_CONDUCT.md) applies.
+  The [code of conduct](CODE_OF_CONDUCT.md) applies. [`GOVERNANCE.md`](GOVERNANCE.md) says who
+  decides.
 - **Report a vulnerability** in private: [`SECURITY.md`](SECURITY.md).
 - **License.** [Apache-2.0](LICENSE).
 

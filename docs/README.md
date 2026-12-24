@@ -43,3 +43,7 @@ A *reference* page is for looking things up.
 | [Contributing](../CONTRIBUTING.md) | Task | Report a problem, propose a change, send it |
 | [Development](development.md) | Reference | Find your way in the repository, run the checks, write a guard test |
 | [Releasing](releasing.md) | Task | Cut a release |
+| [Governance](../GOVERNANCE.md) | Reference | See who decides and how a maintainer is added |
+| [Maintainers](../MAINTAINERS.md) | Reference | See who maintains shipmate |
+| [Security policy](../SECURITY.md) | Task | Report a vulnerability in private |
+| [Code of conduct](../CODE_OF_CONDUCT.md) | Reference | Conduct and enforcement |
