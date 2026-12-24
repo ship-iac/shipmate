@@ -132,7 +132,8 @@ A cell resolves its role from the environment table — `.github/shipmate-config
 and from nothing else. An `identities.<name>` entry names the roles once, and
 each environment's entry names an identity and sets its variables in `vars`. The engine
 reads the file from the repository's default branch, so a pull request cannot
-choose which role its own plan assumes.
+change the table. Its stack tags still choose the environment and the workload, and so
+one of the roles the table lists.
 [`../CONTRACT.md`](../CONTRACT.md) §Environment table is the schema of record;
 this is what it looks like for the AWS sample:
 
