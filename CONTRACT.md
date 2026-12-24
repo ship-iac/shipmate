@@ -5679,22 +5679,78 @@ quotes a byte of an envelope's value. Key names are not secret and are named.
 One policy, applied to the enumeration and to both envelopes, before any value
 reaches the process.
 
-- **Reserved names.** The names `TF_WORKSPACE`, `TF_CLI_ARGS`, `TF_LOG`,
-  `TF_DATA_DIR`, `TF_PLUGIN_CACHE_DIR`, `PATH`, `LD_PRELOAD` and
-  `LD_LIBRARY_PATH`, the prefixes `TF_CLI_ARGS_`, `AWS_`, `SHIPMATE_`,
-  `GITHUB_` and `RUNNER_`, and — **per cell** — every name the environment
-  table resolves for that cell: the environment's `vars`, plus `TF_WORKSPACE`
-  under `layout: workspace`. A name the entry's `vars` does not hold, such as a
+- **Reserved names.**
+  - The names `PATH`, `HOME`, `BASH_ENV`, `SHELLOPTS`, `SSH_ASKPASS`,
+    `TAR_OPTIONS` and `TERRAFORM_CONFIG`.
+  - Every name that starts with `TF_`, `TOFU_`, `TM_`, `AWS_`, `SHIPMATE_`,
+    `GITHUB_`, `RUNNER_`, `LD_`, `PYTHON`, `GIT_`, `OPENSSL_`, `NODE_`
+    or `XDG_`. Not reserved: `TF_VAR_*`, `TF_TOKEN_*`, `TF_HTTP_USERNAME`,
+    `TF_HTTP_PASSWORD`, `TF_HTTP_CLIENT_CERTIFICATE_PEM` and
+    `TF_HTTP_CLIENT_PRIVATE_KEY_PEM`.
+  - **Per cell**, every name the environment table resolves for that cell: the
+    environment's `vars`, plus `TF_WORKSPACE` under `layout: workspace`. No
+    exception above applies to such a name.
+
+  A name the entry's `vars` does not hold, such as a
   `TF_VAR_env` or `TF_VAR_region` the backend key reads, is an ordinary consumer
   variable: another channel may set it, and `run.env` may assign it with no
   read-back check. Write every variable the backend key reads into `vars`.
-- **Same set, two responses.** The enumeration **skips** a reserved name
-  silently; an envelope key that names one is **refused**. Four enumerated names
-  are **refused** rather than skipped: `SHIPMATE_SECRETS`,
-  `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`, secrets set on the
-  variable surface, and `SHIPMATE_PLAN_PASSPHRASE`, because a variable of that
-  name can hold an encryption key. The refusal for each of the first
-  three says to delete the variable, rotate what it held and set the secret; for
+- **Why tool settings are reserved.** Setting a GitHub variable or secret needs
+  no review, and a name such as `BASH_ENV`, `GIT_SSH_COMMAND` or
+  `TF_CLI_CONFIG_FILE` makes a program of the cell run code its value chooses.
+  A prefix also covers harmless names of the same program (`PYTHONUTF8`).
+  This is hardening, not a boundary: whoever sets variables or secrets still
+  supplies the values that stacks and providers read, and network settings such
+  as `HTTPS_PROXY` still export. So do backend settings outside `TF_`, such as
+  `PG_SCHEMA_NAME` and `KUBE_NAMESPACE`: write those in the stack's `backend`
+  block.
+- **A tool setting a stack needs goes in `terramate.config.run.env`**, which is
+  in Git. It may read an exported variable or secret as `env.<NAME>`
+  ([`docs/setup-reference.md`](docs/setup-reference.md#variables-and-secrets-your-stacks-need)
+  has an example). Two limits:
+  - It reaches only what runs inside `terramate run`: OpenTofu, the programs
+    OpenTofu starts, and two engine scripts, the check of `run.env` itself and
+    `scripts/state-path` (§Env model). The cell's other steps, its Node actions
+    among them, do not see it: set a certificate authority for those actions
+    (`NODE_EXTRA_CA_CERTS`) in the environment of the self-hosted runner itself.
+  - The post-merge `warm` job binds no GitHub Environment, so a secret set on an
+    environment is empty there (§Terramate safeguards, "Lock files and the
+    provider cache").
+- **Same set, two responses.** The enumeration **skips** a reserved name; an
+  envelope key that names one is **refused**. The cell's log names the skipped
+  variables, never their values:
+  `Not exported to this cell, reserved: <names> (CONTRACT.md §Export policy)`.
+  The line leaves out names that start with `SHIPMATE_`, `GITHUB_`, `RUNNER_`
+  or `AWS_` and names the cell's table holds, and is absent when no other name
+  was skipped.
+- **An enumerated state setting is refused**: `TF_ENCRYPTION`, and every
+  `TF_HTTP_*` name but the four credentials above. Without it the cell could
+  write state unencrypted, unlocked or to another place.
+
+  To move it:
+  1. Copy the value to another name: into `SHIPMATE_SECRETS` if any part of it is
+     secret, else into a variable. A value that differs per environment goes on
+     each GitHub Environment, under one name. An environment's `SHIPMATE_SECRETS`
+     replaces the repository's whole, so it carries every other key that
+     environment needs too (§Envelopes replace, they do not merge).
+  2. In a pull request of its own, add a file at the repository root whose
+     `terramate.config.run.env` sets the refused name from `env.<that name>`.
+     Unless the root is itself a stack or a stack watches the file, it changes no
+     stack and so plans no cell that would refuse. Merge it, then update every
+     open pull request: an apply runs the pull request's own revision.
+  3. Delete the refused variable. Before step 2 is done, deleting it lets a cell
+     run without the setting.
+
+  A passphrase that sat in a variable was readable by whoever can read the
+  repository's variables. Do not replace it in place: OpenTofu then cannot read
+  existing state. Configure the new key with the old one as `fallback`, and drop
+  the old key when every state is rewritten ([OpenTofu key
+  rollover](https://opentofu.org/docs/language/state/encryption/#key-and-method-rollover)).
+- **Four more enumerated names are refused** rather than skipped:
+  `SHIPMATE_SECRETS`, `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`,
+  secrets set on the variable surface, and `SHIPMATE_PLAN_PASSPHRASE`, because a
+  variable of that name can hold an encryption key. The refusal for each of the
+  first three says to delete the variable, rotate what it held and set the secret; for
   `SHIPMATE_PLAN_PASSPHRASE` it says to delete the variable and, if it holds the
   current `SHIPMATE_ENCRYPTION_KEY` value, choose a new one. A rotated
   `SHIPMATE_ENCRYPTION_KEY` no longer decrypts a local backend's cached state

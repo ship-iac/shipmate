@@ -541,6 +541,9 @@ edit the repository's or the organization's variable it names, not by a merge.**
 refuse a reference, so each changes only by a merged commit. Where this page
 says editing one of these keys is a pull request, that holds only for a value
 the file writes out ([`../CONTRACT.md`](../CONTRACT.md) §Variable references).
+Whoever may set a variable or a secret also influences what a cell runs with,
+because cells export both and the reserved names are hardening, not a boundary
+([`../CONTRACT.md`](../CONTRACT.md#export-policy) §Export policy).
 
 What the reviewer sees is a deployment-approval prompt naming the environment —
 not a diff. Approving it means "I have read this pull request's plans", so the

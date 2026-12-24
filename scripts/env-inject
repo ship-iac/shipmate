@@ -67,21 +67,57 @@ _NEVER_VARIABLES = {
 #: key whose second line is `X=Y` writing further assignments through `write_env`.
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
-#: Names shipmate owns: cell identity, established credentials, OpenTofu execution
-#: controls, and the runner's own loader and search path.
+#: Names shipmate owns: cell identity, credentials, the runner's own variables, and the
+#: settings that make a tool of the cell run code, load configuration or act on another state.
+#: Setting a variable needs no review, so a name alone must not steer a cell.
 _RESERVED_NAMES = frozenset(
     {
-        "TF_WORKSPACE",
-        "TF_CLI_ARGS",
-        "TF_LOG",
-        "TF_DATA_DIR",
-        "TF_PLUGIN_CACHE_DIR",
         "PATH",
-        "LD_PRELOAD",
-        "LD_LIBRARY_PATH",
+        # Git and OpenTofu read configuration that runs code from this directory.
+        "HOME",
+        "BASH_ENV",
+        "SHELLOPTS",
+        "SSH_ASKPASS",
+        "TAR_OPTIONS",
+        # OpenTofu still reads this old name of `TF_CLI_CONFIG_FILE`.
+        "TERRAFORM_CONFIG",
     }
 )
-_RESERVED_PREFIXES = ("TF_CLI_ARGS_", "AWS_", "SHIPMATE_", "GITHUB_", "RUNNER_")
+
+#: Wider than the names known to steer a tool, so a later name of the same tool is covered.
+#: `NODE_TLS_REJECT_UNAUTHORIZED` turns off certificate checks in the Node actions, and
+#: `tofu init` searches `$XDG_DATA_HOME/opentofu/plugins` for providers.
+_RESERVED_PREFIXES = (
+    "TF_",
+    "TOFU_",
+    "TM_",
+    "AWS_",
+    "SHIPMATE_",
+    "GITHUB_",
+    "RUNNER_",
+    "LD_",
+    "PYTHON",
+    "GIT_",
+    "OPENSSL_",
+    "NODE_",
+    "XDG_",
+)
+
+#: Reserved prefixes left out of the log line on dropped variables: a correctly configured
+#: repository holds such names, `SHIPMATE_APP_ID` for one.
+_UNREPORTED_PREFIXES = ("SHIPMATE_", "GITHUB_", "RUNNER_", "AWS_")
+
+#: The `TF_` names a consumer supplies: variable values and credentials. The other
+#: `TF_HTTP_` names stay reserved: `TF_HTTP_ADDRESS` moves an `http` backend's state.
+_CONSUMER_TF_PREFIXES = ("TF_VAR_", "TF_TOKEN_")
+_CONSUMER_TF_NAMES = frozenset(
+    {
+        "TF_HTTP_USERNAME",
+        "TF_HTTP_PASSWORD",
+        "TF_HTTP_CLIENT_CERTIFICATE_PEM",
+        "TF_HTTP_CLIENT_PRIVATE_KEY_PEM",
+    }
+)
 
 
 def resolve(environ):
@@ -170,7 +206,8 @@ def envelope_exports(raw, source, table):
         if _is_reserved(name, table):
             raise SystemExit(
                 f"::error::{source} key {name!r} is reserved: shipmate owns this cell's "
-                "identity variables, its credentials, and OpenTofu's execution controls."
+                "identity variables, its credentials, and the settings of the tools it runs. "
+                "See CONTRACT.md §Export policy."
             )
     return parsed
 
@@ -180,9 +217,14 @@ def _is_reserved(name, table):
 
     The identity part is per-cell: the names the cell's table row holds (its `vars`, plus
     `TF_WORKSPACE` under `workspace`). `TF_VAR_region` is an ordinary consumer variable
-    unless the environment's `vars` names it, and a hardcoded list would refuse it.
+    unless the environment's `vars` names it, and a hardcoded list would refuse it. The
+    table is read first, so no `TF_` exception hands a consumer a name the table resolved.
     """
-    return name in _RESERVED_NAMES or name.startswith(_RESERVED_PREFIXES) or name in table
+    if name in table:
+        return True
+    if name in _CONSUMER_TF_NAMES or name.startswith(_CONSUMER_TF_PREFIXES):
+        return False
+    return name in _RESERVED_NAMES or name.startswith(_RESERVED_PREFIXES)
 
 
 def _lowercase_tf_var(name):
@@ -200,7 +242,9 @@ def filter_enumeration(parsed, table):
 
     Skipped, not refused: `toJSON(vars)` sweeps up the consumer's own engine
     configuration, which they never aimed at a cell, so refusing it fails every run
-    on correct configuration. `_NEVER_VARIABLES` is the exception, below. Lowercasing runs
+    on correct configuration. Two kinds refuse: `_NEVER_VARIABLES`, and a setting of how
+    OpenTofu stores state, without which the cell would write state unencrypted or unlocked
+    and stay green. The other dropped names are printed, by name only. Lowercasing runs
     first, so an enumerated `TF_VAR_ENV` meets the lowercase name the cell's table row
     holds (its `vars`, plus `TF_WORKSPACE` under `workspace`) and is skipped as reserved,
     instead of passing the table comparison under its stored spelling and colliding after
@@ -212,8 +256,31 @@ def filter_enumeration(parsed, table):
             # Each is skipped by the SHIPMATE_ prefix below, so it would export nothing,
             # while its value is world-readable where it sits.
             raise SystemExit(refusal)
-    lowered = ((_lowercase_tf_var(name), value) for name, value in parsed.items())
-    return {name: value for name, value in lowered if not _is_reserved(name, table)}
+    exported = {}
+    dropped = []
+    for stored, value in parsed.items():
+        name = _lowercase_tf_var(stored)
+        if not _is_reserved(name, table):
+            exported[name] = value
+        elif name == "TF_ENCRYPTION" or name.startswith("TF_HTTP_"):
+            raise SystemExit(
+                f"::error::your GitHub variable {name} configures how OpenTofu stores state, and "
+                "shipmate does not export it to a cell. Without it this cell could write state "
+                "unencrypted, unlocked or to another place. Copy the value to another name, into "
+                "SHIPMATE_SECRETS if it holds a secret, merge a terramate.config.run.env that sets "
+                f"{name} from env.<that name>, update every open pull request, and only then "
+                f"delete {name}. See CONTRACT.md §Export policy."
+            )
+        elif not (name in table or name.startswith(_UNREPORTED_PREFIXES)):
+            dropped.append(name)
+    if dropped:
+        # GitHub allows only letters, digits and underscores in a variable name, so no name
+        # can start a workflow command here.
+        print(
+            f"Not exported to this cell, reserved: {', '.join(sorted(dropped))} "
+            "(CONTRACT.md §Export policy)"
+        )
+    return exported
 
 
 def merge_exports(sources):
