@@ -12,6 +12,9 @@ Contribution etiquette and licensing: [`CONTRIBUTING.md`](../CONTRIBUTING.md).
   step. `scripts/tests/` holds their unit tests.
 - `app/` — the GitHub App manifest.
 - `docs/` — these pages.
+- `_config.yml`, `_layouts/`, `_data/nav.yml`, `assets/`, `llms.txt` — the documentation site. A new
+  page needs an entry in `_data/nav.yml` and in `PAGES` of `scripts/check-site`. Ruby 3.3 previews it:
+  `bundle install`, then `bundle exec jekyll serve`.
 
 ## Toolchain
 
