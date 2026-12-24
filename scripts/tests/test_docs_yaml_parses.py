@@ -409,7 +409,7 @@ def test_each_page_holds_its_fences():
         ("docs/setup-reference.md", "hcl"): 1,
         ("docs/setup-reference.md", "json"): 3,
         ("docs/setup-reference.md", "yaml"): 2,
-        ("docs/troubleshooting.md", "bash"): 5,
+        ("docs/troubleshooting.md", "bash"): 6,
         ("docs/troubleshooting.md", "hcl"): 2,
         ("docs/troubleshooting.md", "text"): 10,
     }, f"fence labels per page changed: {sorted(found.items())}"
