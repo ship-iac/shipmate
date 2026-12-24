@@ -199,8 +199,8 @@ release-freshness alarm.
 
 One of the four, `repo-example-tfvars-gcp`, runs on Google Cloud. To exercise `main`'s Google
 Cloud login before a tag, open a pull request there whose plan shows a change, comment
-`shipmate apply`, and check that every apply check and the gate are green. The apply writes state
-and locks in a `gcs` backend. It runs no AWS step: that one runs
+`shipmate apply`, and check that every changed cell's apply check and the gate are green. The apply
+writes state and locks in a `gcs` backend. It runs no AWS step: that one runs
 only on `repo-example-stacks-aws`.
 
 Releases on this repository are immutable, so a published tag cannot later be
