@@ -266,8 +266,10 @@ def filter_enumeration(parsed, table):
             raise SystemExit(
                 f"::error::your GitHub variable {name} configures how OpenTofu stores state, and "
                 "shipmate does not export it to a cell. Without it this cell could write state "
-                "unencrypted, unlocked or to another place. Delete the variable and set it in "
-                "terramate.config.run.env. See CONTRACT.md §Export policy."
+                "unencrypted, unlocked or to another place. Store the value under another name, a "
+                f"secret one rotated and in SHIPMATE_SECRETS, delete {name}, and let "
+                f"terramate.config.run.env set {name} from env.<that name>. "
+                "See CONTRACT.md §Export policy."
             )
         elif not (name in table or name.startswith(_UNREPORTED_PREFIXES)):
             dropped.append(name)

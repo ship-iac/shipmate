@@ -5710,7 +5710,9 @@ reaches the process.
   has an example). Two limits:
   - It reaches only what runs inside `terramate run`: OpenTofu, the programs
     OpenTofu starts, and two engine scripts, the check of `run.env` itself and
-    `scripts/state-path` (§Env model). The cell's other steps do not see it.
+    `scripts/state-path` (§Env model). The cell's other steps, its Node actions
+    among them, do not see it: set a certificate authority for those actions
+    (`NODE_EXTRA_CA_CERTS`) in the environment of the self-hosted runner itself.
   - The post-merge `warm` job binds no GitHub Environment, so a secret set on an
     environment is empty there (§Terramate safeguards, "Lock files and the
     provider cache").
@@ -5723,13 +5725,18 @@ reaches the process.
   was skipped.
 - **An enumerated state setting is refused**: `TF_ENCRYPTION`, and every
   `TF_HTTP_*` name but the four credentials above. Without it the cell could
-  write state unencrypted, unlocked or to another place. Delete the variable and
-  set it in `terramate.config.run.env`.
+  write state unencrypted, unlocked or to another place. Store the value under
+  another name, delete the refused variable, and let `terramate.config.run.env`
+  set the refused name from `env.<that name>`.
+  - A GitHub variable is readable by anyone who can see the repository, so rotate
+    a passphrase it held and store the new one in `SHIPMATE_SECRETS`.
+  - `run.env` is one file for every environment, so a value that differs per
+    environment stays in a per-environment variable under another name.
 - **Four more enumerated names are refused** rather than skipped:
-  `SHIPMATE_SECRETS`, `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`, secrets set on the
-  variable surface, and `SHIPMATE_PLAN_PASSPHRASE`, because a variable of that
-  name can hold an encryption key. The refusal for each of the first
-  three says to delete the variable, rotate what it held and set the secret; for
+  `SHIPMATE_SECRETS`, `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`,
+  secrets set on the variable surface, and `SHIPMATE_PLAN_PASSPHRASE`, because a
+  variable of that name can hold an encryption key. The refusal for each of the
+  first three says to delete the variable, rotate what it held and set the secret; for
   `SHIPMATE_PLAN_PASSPHRASE` it says to delete the variable and, if it holds the
   current `SHIPMATE_ENCRYPTION_KEY` value, choose a new one. A rotated
   `SHIPMATE_ENCRYPTION_KEY` no longer decrypts a local backend's cached state

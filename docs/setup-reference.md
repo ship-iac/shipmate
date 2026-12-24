@@ -640,7 +640,7 @@ What carries what:
 | `TF_VAR_*` for a conventional lower/snake_case OpenTofu name | a plain GitHub variable, suffix lowercased on export | set the variable |
 | `TF_VAR_*` for an upper- or mixed-case OpenTofu name | `SHIPMATE_VARS`, a JSON envelope whose keys keep their case | write one JSON object |
 | secrets, of any name shape but a [reserved name](../CONTRACT.md#export-policy) | `SHIPMATE_SECRETS`, the same envelope shape held in a secret | write one JSON object |
-| a setting of OpenTofu or a program it starts (`GIT_SSH_COMMAND`, `TF_CLI_CONFIG_FILE`, `TF_ENCRYPTION`) | `terramate.config.run.env`; the name is reserved in the other channels | write it in a `.tm.hcl` file |
+| a setting of OpenTofu or a program it starts (`GIT_SSH_COMMAND`, `TF_CLI_CONFIG_FILE`, `TF_ENCRYPTION`) | `terramate.config.run.env`; the name is reserved in the other channels | write it in a `.tm.hcl` file; keep a secret part in `SHIPMATE_SECRETS` under another name and read it as `env.<NAME>` |
 
 **A private module source needs a Git setting, and `GIT_*` names are reserved.**
 Put the token in `SHIPMATE_SECRETS` under a name of your own, here

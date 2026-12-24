@@ -176,15 +176,18 @@ def test_a_variable_that_configures_state_storage_is_refused(name):
     backend, and stay green.
 
     Mutations: delete the refusal in `filter_enumeration`; add `"TF_HTTP_"` to
-    `_CONSUMER_TF_PREFIXES`.
+    `_CONSUMER_TF_PREFIXES`; make the remedy "Delete the variable and set it in
+    terramate.config.run.env", which puts a passphrase in Git.
     """
     with pytest.raises(SystemExit) as excinfo:
         _compose(ENUM, name)
     assert str(excinfo.value) == (
         f"::error::your GitHub variable {name} configures how OpenTofu stores state, and "
         "shipmate does not export it to a cell. Without it this cell could write state "
-        "unencrypted, unlocked or to another place. Delete the variable and set it in "
-        "terramate.config.run.env. See CONTRACT.md §Export policy."
+        "unencrypted, unlocked or to another place. Store the value under another name, a "
+        f"secret one rotated and in SHIPMATE_SECRETS, delete {name}, and let "
+        f"terramate.config.run.env set {name} from env.<that name>. "
+        "See CONTRACT.md §Export policy."
     )
 
 
