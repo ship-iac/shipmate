@@ -12,6 +12,14 @@ The result: each stack × environment is one job, a *cell*. It logs in with
 GitHub's OIDC token through Workload Identity Federation, as one service account
 when it plans and as another when it applies. No service account key exists.
 
+You need:
+
+- a Google Cloud project with billing enabled;
+- `gcloud`, logged in as someone who may administer that project;
+- `gh`, logged in as an admin of the GitHub repository;
+- a resource for the stacks to manage. The page uses a storage bucket that exists,
+  `WORKLOAD` below. Create one first if you have none.
+
 The commands run in one shell, top to bottom. They set up one environment,
 `dev`, of the repository `acme/infra`. Replace these values:
 
@@ -116,9 +124,14 @@ gcloud iam service-accounts create "$PLAN" --project="$PROJECT"
 gcloud iam service-accounts create "$APPLY" --project="$PROJECT"
 ```
 
+A new account
+[can take a minute or longer](https://docs.cloud.google.com/iam/docs/service-accounts-create)
+to become usable. When a grant below answers that the account does not exist, wait and
+run it again.
+
 Give them no project-wide role. The next two sections grant each what it needs.
-Environments that name the same pair of accounts are not separated from each other:
-create a pair for each environment that another one must not reach.
+Environments that name the same pair of accounts share everything that pair reaches.
+Create a pair for each environment to limit what one account reaches.
 
 ## State access
 
@@ -159,8 +172,15 @@ A plan runs the pull request's code with the plan account
 **Use one state bucket per trust tier.** With these grants a prefix separates
 nothing: `tofu init` lists the bucket's objects, and a condition on `resource.name`
 [cannot restrict a listing](https://docs.cloud.google.com/storage/docs/access-control/iam#conditions).
-Where the plans of one environment must not read the state of another, give each a
-bucket and a pair of accounts of its own.
+Give each tier a bucket and a pair of accounts of its own, so that one account reaches
+the state of one tier.
+
+This limits an account, not a person. A stack's tags choose its environment, and a pull
+request can change them: whoever can push a branch can run code with the plan account of
+every environment in the table. Required reviewers on a GitHub Environment hold its
+cells, but a `-plan` environment must have none ([`hardening.md`](hardening.md#checklist)
+row 8). To keep a writer of one tier from the state of another, put the tiers in
+repositories with different writers.
 
 To revoke a grant, use `gcloud storage buckets remove-iam-policy-binding` with the
 same member and role. Once the bucket's policy holds a condition, name the binding:
@@ -222,8 +242,10 @@ environments:
 
 - `provider` holds the project number, not the project id.
 - `plan` and `apply` are full addresses.
-- The engine reads the file from the default branch, so a pull request cannot
-  choose the account its own plan uses. Merge it before the first plan
+- The engine reads the file from the default branch, so a pull request cannot change
+  the table. Its stack tags still choose the environment and the workload, and so one
+  of the accounts the table lists ([State access](#state-access)).
+- Merge the file before the first plan
   ([`getting-started.md`](getting-started.md) §Write the table).
 
 An account can differ per workload, the `workload/<name>` tag of a stack, through a
@@ -283,8 +305,16 @@ gh api -X POST "repos/$REPO/environments/$ENVIRONMENT/deployment-branch-policies
 Then check in the repository's settings that both environments list that branch and
 no other. A later `scripts/onboard` run leaves the plan environment's policy alone.
 
-The policy does not keep pull-request code away from the plan account. shipmate runs
-plan cells at the default branch, and a plan cell runs the pull request's code.
+The policy does not keep pull-request code away from either account, because shipmate's
+own runs start at the default branch:
+
+- A plan cell runs the pull request's code with the plan account.
+- `shipmate unlock dev` runs it with the apply account, in each cell whose apply check
+  is pending, and reads no review decision. Whoever can push a branch and comment the
+  command reaches the apply account, unless `dev-apply` has required reviewers.
+
+[`hardening.md`](hardening.md#what-pull-request-code-holds) lists what each job holds and
+when it runs without an approval.
 
 ## Bind the subjects
 
@@ -293,8 +323,12 @@ token, not from a pattern. Its form
 [depends on the repository](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims):
 older repositories have one without numeric ids, and an owner can customise it.
 
-The credentials step prints the subject when Google refuses a login. With the table,
-the GitHub Environments and the workflow file in place:
+Before you bind an account, its GitHub Environment must exist and admit only the default
+branch ([GitHub Environments](#github-environments)). Without that policy, a binding
+admits a workflow on any branch.
+
+The credentials step prints the subject when Google refuses a login. With the table and
+the workflow file in place as well:
 
 1. Open a pull request that changes a stack. Its plan cells fail in the step
    `Configure cloud credentials` with `Google Cloud issued no access token for the
@@ -325,7 +359,7 @@ Rules for every binding:
   A `principalSet://` member admits more than one job.
 - Never bind a `-plan` subject to an apply account.
 - Google refuses a subject of
-  [more than 127 characters](https://docs.cloud.google.com/iam/docs/workload-identity-federation#mapping).
+  [more than 127 bytes](https://docs.cloud.google.com/iam/docs/reference/rest/v1/projects.locations.workloadIdentityPools.providers).
   A long repository or environment name can reach that.
 - Remove the binding when you delete or rename the environment. GitHub creates an
   environment when a job names it, with no protection rules, so a leftover binding
@@ -354,9 +388,9 @@ while the bearer is valid. On a GitHub-hosted runner it was valid for 22,200
 seconds, about 6 hours (measured 2026-12-23). A cell that runs longer cannot renew its
 login.
 
-Where you run self-hosted runners, make them ephemeral. The engine does not delete the file. The runner
-empties its temporary directory at the start and end of each job, so on a reused
-machine a killed job leaves the file until the next job starts.
+Where you run self-hosted runners, make them ephemeral. The engine does not delete the
+file. The runner empties its temporary directory at the start and end of each job, so on
+a reused machine a killed job leaves the file until the next job starts.
 
 [`aws.md`](aws.md) §Runner choice covers which runner each job uses, for either
 cloud.

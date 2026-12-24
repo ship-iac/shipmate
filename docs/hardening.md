@@ -614,7 +614,12 @@ no split of its own.
   policy or the binding exactly where it was.** The table names the accounts once per identity,
   per path, on the default branch, and an identity reaches only the environments
   whose entry names it — so there is no repository- or organization-level value
-  to leave behind, and no pull request can point a cell at a different account.
+  to leave behind, and no pull request can add an account or change an entry.
+  A pull request does choose among the accounts the table lists, because its stack
+  tags name the environment and the workload. Separate accounts limit what
+  each one reaches; they do not keep a writer who can retag a stack inside one
+  environment. Required reviewers on the bound environment do, for the
+  cells that bind it.
   One edit to an identity retargets every environment naming it; read
   `shipmate doctor`'s roles lines on that pull request to see what each
   environment then resolves. What the table does not do
@@ -781,7 +786,9 @@ no split of its own.
   that sets `plan` for that reason, and resolves `apply` on both paths.
   The one way out is to name no account for that environment at all — no
   `identity` in its entry — which leaves the cell with no cloud credential — the
-  shape the three local-backend sample repositories run in. Declining the grant is
+  shape the three local-backend sample repositories run in. That stops only the
+  engine's login: the job can still request its OIDC token, so remove the role's trust
+  or the service account's binding for that subject too. Declining the grant is
   not an alternative: `id-token: write` is mandatory on the plan and drift jobs, and a
   job that omits it is rejected at load with no job and no log. GitHub's
   per-repository `sub` customization (adding `job_workflow_ref` to the

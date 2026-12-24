@@ -1011,16 +1011,18 @@ a well-formed one that names no role or service account.
 
 ### The Google Cloud login is refused
 
-The cell's `Configure cloud credentials` step fails, and nothing after it runs. An
-apply check stays pending. The `::error::` line is one of these. `<cause>` is the
-HTTP status and Google's or GitHub's own message, or a network error.
+The cell's `Configure cloud credentials` step fails, and the cell's plan, apply or unlock
+does not run. A failed plan holds the gate, and its run publishes no apply check. After a
+refused apply login the cell's apply check stays unfinished. The `::error::` line is one of
+these. `<cause>` is the HTTP status and Google's or GitHub's own message, or a network
+error.
 
 | The error | What to do |
 | --- | --- |
 | `this runner's environment sets <names>. The Google Cloud provider or the gcs backend would use that in place of the credential the environment table resolves.` | Unset the named variables on the self-hosted runner. Each would replace the credential or the endpoint the table chose. |
 | `this job cannot request a GitHub identity token, so it cannot log in to Google Cloud.` | Grant `id-token: write` on the `shipmate` job of `shipmate.yml`, or on the drift file's `drift` job, as the [published files](getting-started.md#the-workflow-file) do. |
 | `GitHub issued no identity token for the Google Cloud login: <cause>` | The request to GitHub failed. Try again. |
-| `Google Cloud did not exchange this job's GitHub token at the provider <provider>, subject <subject>: <cause>` | Compare `<provider>` with the provider in Google Cloud: a wrong project number, pool or provider id, or a deleted or disabled one, fails here. Then check the provider: its issuer is `https://token.actions.githubusercontent.com/`, its condition admits your organization's numeric id, and it lists no audiences of its own. Then count `<subject>`: Google takes [at most 127 characters](https://docs.cloud.google.com/iam/docs/workload-identity-federation#mapping). Shorten the environment's name if it is longer. |
+| `Google Cloud did not exchange this job's GitHub token at the provider <provider>, subject <subject>: <cause>` | Compare `<provider>` with the provider in Google Cloud: a wrong project number, pool or provider id, or a deleted or disabled one, fails here. Then check the provider: its issuer is `https://token.actions.githubusercontent.com/`, its condition admits your organization's numeric id, and it lists no audiences of its own. Then count `<subject>`: Google takes [at most 127 bytes](https://docs.cloud.google.com/iam/docs/reference/rest/v1/projects.locations.workloadIdentityPools.providers). Shorten the environment's name if it is longer. |
 | `Google Cloud issued no access token for the service account <service account>: <cause>` | On HTTP 403 `PERMISSION_DENIED` the message names the `principal://…/subject/…` that needs `roles/iam.workloadIdentityUser` on that account. Check that it names this repository and this environment, then bind it ([`gcp.md`](gcp.md) §Bind the subjects). When the binding exists, wait some minutes and try again. When it stays refused, check that the address in the table is right, that the account exists and is enabled, and that the `iamcredentials.googleapis.com` API is on. |
 | `the Google Cloud credential file could not be written and exported: <reason>` | The runner could not write to its temporary directory. `<reason>` is the system's own, such as a full disk. |
 | `` this cell's `cred` is neither {} nor a JSON object of exactly a non-empty role and region, or of exactly a non-empty provider and service_account `` | An engine defect, on either cloud. Report it. |
@@ -1096,7 +1098,8 @@ Three locks this verb does not reach:
   whose check already completed, is not in the queue, so release it the way
   it was locked: `tofu force-unlock <id>` in that stack's directory, with the
   backend's credentials, having confirmed the id against the error the next
-  apply prints.
+  apply prints. On `gcs`, a stack that has no state yet needs the removal below
+  instead.
 - **A lock in an oversized queue.** When the queue is more than 120,000 bytes,
   `detect` refuses with `the unlock queue of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so no lock was probed; release these locks out of band; see the state-lock section of docs/troubleshooting.md.` and probes no cell. Release each held lock
   the same way: `tofu force-unlock <id>` in that stack's directory, with the
@@ -1107,20 +1110,28 @@ Three locks this verb does not reach:
   nothing here waits on a lock or releases one it did not probe: check with
   whoever is running it before forcing anything.
 
-**A `gcs` lock whose content is unreadable.** The unlock reply says `could not
-determine the lock of <stack>`, and the cell's log shows `Error acquiring the state
-lock` with `invalid character` or `unexpected end of JSON input` and no `Lock Info:`
-block. The lock object holds no valid JSON, so no lock id can be read from it, and every
-apply of the cell fails. On `gcs` the lock id is the object's generation. Check that nobody is running
-OpenTofu against that state, then read the generation, with `<bucket>` and `<prefix>` from
-the stack's `backend` block:
+**A `gcs` lock that `shipmate unlock` cannot release.** Two cases, one remedy:
+
+- The lock's content is unreadable. The unlock reply says `could not determine the lock
+  of <stack>`, and the cell's log shows `Error acquiring the state lock` with `invalid
+  character` or `unexpected end of JSON input` and no `Lock Info:` block. Every apply of
+  the cell fails.
+- The stack has no state yet. Its first `tofu init` writes an empty state under a lock,
+  and a job killed there leaves the lock and no state. Every later plan fails in
+  `tofu init` with `Error loading state` and a `Lock Info:` block. `tofu force-unlock`
+  fails with the same lock error, because it reads the state first. `shipmate unlock`
+  does not reach the lock, because the failed plan has no pending apply check.
+
+Check that nobody is running OpenTofu against that state. Then remove the lock object, as
+an account that may delete it, with `<bucket>` and `<prefix>` from the stack's `backend`
+block. `<workspace>` is `default` unless the environment sets `TF_WORKSPACE`;
+`layout: workspace` sets it to the environment's name.
 
 ```bash
-gcloud storage objects describe "gs://<bucket>/<prefix>/default.tflock" --format='value(generation)'
+gcloud storage rm "gs://<bucket>/<prefix>/<workspace>.tflock"
 ```
 
-Then run `tofu force-unlock <generation>` in that stack's directory, initialised with the
-environment's variables and with credentials that may delete the lock object.
+Then comment `shipmate plan`, or the command that was refused.
 
 ### A cell is `locked by #<n>`
 

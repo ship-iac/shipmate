@@ -296,8 +296,10 @@ pull request against the default branch. Each changed stack × environment gets 
 the pull request gets a plan comment, and `shipmate / gate` goes pending. A cell whose plan has no
 change gets a completed `neutral` apply check instead.
 
-On Google Cloud the first plan and the first apply are refused until each service account is bound
-to the subject the refusal prints: [`gcp.md`](gcp.md) §Bind the subjects.
+On Google Cloud, first restrict the plan environment to the default branch:
+[`gcp.md`](gcp.md) §GitHub Environments. The first plan and the first apply are then refused until
+each service account is bound to the subject the refusal prints: [`gcp.md`](gcp.md) §Bind the
+subjects.
 
 A draft pull request's autoplan plans nothing, and `shipmate / gate` goes
 pending with the draft reason. Mark the pull request ready, or comment
