@@ -13,7 +13,7 @@ section below names the SHA the release tags.
 Re-pin with `python <engine>/scripts/repin <consumer> v0.70.0`. The fences and the environment table do not change. Before the re-pin, compare the list below with the names of the GitHub variables your repository reaches (organization, repository, environment) and with the keys in `SHIPMATE_VARS` and `SHIPMATE_SECRETS`. If none is on it, open pull requests need no re-plan. For one that is:
 
 1. If a stack needs it, merge a `terramate.config.run.env` that sets it from another name, then update every open pull request and plan it again: an apply runs the pull request's own revision.
-2. Delete the key from the envelope, and delete a `TF_ENCRYPTION` or refused `TF_HTTP_*` variable. Any other variable may stay.
+2. Delete the key from the envelope, and delete a `TF_ENCRYPTION` or refused `TF_HTTP_*` variable. Delete one set on the organization only when every repository that reads it has done step 1. Any other variable may stay.
 3. Re-pin.
 
 ### Changed — BREAKING
