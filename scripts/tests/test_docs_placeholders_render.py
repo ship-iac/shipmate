@@ -4,9 +4,9 @@ Threat model: accidental regression -- a docs edit writes a bare `<name>`, which
 renderer drops as an HTML tag, or wraps a line so it starts with `<` and a letter, which
 Pages' kramdown reads as HTML even inside a code span.
 
-Selector: `README.md`, `CONTRACT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`
-and every `docs/*.md`, parsed by markdown-it-py's CommonMark preset with tables. `CHANGELOG.md`
-is history and is skipped. Claim A: no `html_block` token and no `html_inline` child token.
+Selector: `README.md`, `CONTRACT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `CODE_OF_CONDUCT.md`,
+`GOVERNANCE.md`, `MAINTAINERS.md` and every `docs/*.md`, parsed by markdown-it-py's CommonMark
+preset with tables. `CHANGELOG.md` is history and is skipped. Claim A: no `html_block` token and no `html_inline` child token.
 Claim B: no line outside a `fence` or `code_block` token's line range starts, after blanks and
 any blockquote or list markers, with `<` and a letter, unless it opens a kramdown autolink
 (a whole `http`, `https`, `ftp`, `ftps` or `mailto` URL, or an email address).
@@ -31,6 +31,7 @@ _FIX_B = "move the line break before another word; kramdown reads a line startin
 
 def _docs():
     roots = ["README.md", "CONTRACT.md", "CONTRIBUTING.md", "SECURITY.md", "CODE_OF_CONDUCT.md"]
+    roots += ["GOVERNANCE.md", "MAINTAINERS.md"]
     paths = [*(ENGINE / name for name in roots), *(ENGINE / "docs").glob("*.md")]
     return sorted(path.relative_to(ENGINE).as_posix() for path in paths)
 
