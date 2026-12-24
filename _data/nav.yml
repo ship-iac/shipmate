@@ -1,0 +1,34 @@
+# The site's sidebar and llms.txt. Every published page is listed once, which
+# scripts/tests/test_check_site.py holds.
+- title: Start
+  pages:
+    - { path: README.md, title: Overview, about: "What shipmate does, where it runs, when it fits" }
+    - { path: docs/getting-started.md, title: Getting started, about: "From a Terramate repository to its first applied pull request" }
+    - { path: docs/concepts.md, title: Concepts, about: "Cells, waves, checks, the gate and apply before merge" }
+    - { path: docs/README.md, title: All docs, about: "Every page, by task" }
+- title: Set up
+  pages:
+    - { path: docs/setup-reference.md, title: Setup reference, about: "What onboard writes, environments, the workflow file, optional recipes" }
+    - { path: docs/github-app.md, title: GitHub App, about: "Register and install the App, rotate its key" }
+    - { path: docs/branch-protection.md, title: Branch protection, about: "Require the gate; every gate state" }
+    - { path: docs/aws.md, title: AWS, about: "S3 backend, OIDC roles, runner choice" }
+    - { path: docs/gcp.md, title: Google Cloud, about: "gcs backend, Workload Identity Federation, service accounts" }
+- title: Operate
+  pages:
+    - { path: docs/drift.md, title: Drift, about: "Scheduled sweeps and drift pull requests" }
+    - { path: docs/troubleshooting.md, title: Troubleshooting, about: "shipmate doctor, and each refusal with its remedy" }
+    - { path: docs/hardening.md, title: Hardening, about: "Threat model, repository settings, what they do not fix" }
+    - { path: docs/agents.md, title: Coding agents, about: "Read plans and gate states from an agent, and limit what it can apply" }
+- title: Reference
+  pages:
+    - { path: CONTRACT.md, title: Contract, about: "The spec: check names, tables, comment grammar, refusals, permissions" }
+    - { path: CHANGELOG.md, title: Changelog, about: "Changes and migration steps per release" }
+- title: Project
+  pages:
+    - { path: CONTRIBUTING.md, title: Contributing, about: "Report, propose and send changes" }
+    - { path: docs/development.md, title: Development, about: "Repository layout, toolchain, tests" }
+    - { path: docs/releasing.md, title: Releasing, about: "Re-pin a consumer; cut a release" }
+    - { path: GOVERNANCE.md, title: Governance, about: "Roles, decisions, and how a maintainer is added" }
+    - { path: MAINTAINERS.md, title: Maintainers, about: "Who maintains shipmate" }
+    - { path: SECURITY.md, title: Security policy, about: "Report a vulnerability in private" }
+    - { path: CODE_OF_CONDUCT.md, title: Code of conduct, about: "Conduct and enforcement" }
