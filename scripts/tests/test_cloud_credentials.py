@@ -555,11 +555,11 @@ class _Server(http.server.BaseHTTPRequestHandler):
         self.server.seen.append(
             (self.command, self.path, self.headers["Authorization"], self.rfile.read(length))
         )
-        status, body, location = self.server.answer
+        status, body, location, unsent = self.server.answer
         self.send_response(status)
         if location:
             self.send_header("Location", location)
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(len(body) + unsent))
         self.end_headers()
         self.wfile.write(body)
 
@@ -574,9 +574,9 @@ def serve(monkeypatch):
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     servers = []
 
-    def start(status, body=b"", location=None):
+    def start(status, body=b"", location=None, unsent=0):
         server = http.server.HTTPServer(("127.0.0.1", 0), _Server)
-        server.answer, server.seen = (status, body, location), []
+        server.answer, server.seen = (status, body, location, unsent), []
         threading.Thread(target=server.serve_forever, daemon=True).start()
         servers.append(server)
         return server, f"http://127.0.0.1:{server.server_port}/x"
@@ -612,13 +612,32 @@ def test_the_real_transport(serve, sleeps, capsys):
     assert capsys.readouterr() == ("", "")
 
 
+@pytest.mark.parametrize(
+    ("status", "cause", "requests"),
+    [(403, "HTTP 403", 1), (200, "network error: IncompleteRead", 3)],
+)
+def test_an_answer_whose_body_is_cut(cell, serve, status, cause, requests):
+    """An error keeps its status, so a cut 403 fails at once. A cut 200 may have held a token, so
+    it is retried.
+
+    Mutations: let the read of an error body raise; answer a cut 200 with its status."""
+    server, url = serve(status, b'{"error": "no', unsent=9)
+    cell.monkeypatch.setenv("ACTIONS_ID_TOKEN_REQUEST_URL", url)
+    with pytest.raises(SystemExit) as exit_:
+        run_annotated(cell.script.main)
+    assert (exit_.value.code, *cell.capsys.readouterr()) == (1, "", GITHUB_FAILED.format(cause))
+    assert len(server.seen) == requests
+    assert cell.written() == ("", "", [])
+
+
 def test_a_server_that_never_answers_times_out(monkeypatch, sleeps, capsys):
     """The listener closes after five seconds, so a call without a timeout ends with another error
     instead of hanging.
 
-    Mutation: drop `timeout=` from `_send`."""
+    Mutations: drop `timeout=` from `_send`; set `_CALL_TIMEOUT` to None."""
     monkeypatch.setenv("no_proxy", "127.0.0.1")
     script = load_script("cloud-credentials")
+    assert script._CALL_TIMEOUT == 30
     monkeypatch.setattr(script, "_CALL_TIMEOUT", 0.05)
     with socket.create_server(("127.0.0.1", 0)) as silent:
         closer = threading.Timer(5, silent.close)
