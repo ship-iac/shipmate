@@ -2319,6 +2319,7 @@ def test_the_artifact_and_state_names_build_from_the_stack_slug():
 
 
 _ROLE = "arn:aws:iam::1:role/x"
+_GOOGLE_CRED = {"provider": "p", "service_account": "a@b"}
 
 
 @pytest.mark.parametrize(
@@ -2336,10 +2337,17 @@ _ROLE = "arn:aws:iam::1:role/x"
         ({"role": "", "region": "eu-west-1"}, None),
         ({"role": _ROLE, "region": 1}, None),
         ({"role": _ROLE, "region": None}, None),
+        (_GOOGLE_CRED, "gcp"),
+        ({**_GOOGLE_CRED, "role": _ROLE, "region": "eu-west-1"}, None),
+        ({"provider": "p"}, None),
+        ({"service_account": "a@b"}, None),
+        ({"provider": "p", "region": "eu-west-1"}, None),
+        ({"provider": "p", "service_account": ""}, None),
+        ({"provider": "p", "service_account": None}, None),
     ],
     ids=str,
 )
-def test_cred_cloud_admits_exactly_two_shapes(cred, cloud):
+def test_cred_cloud_admits_exactly_three_shapes(cred, cloud):
     """Mutations: read a falsy `cred` as `{}` (`None`, `[]`, `""` red); accept an empty string
     (both empty cases red); test for the two keys as a subset (the extra key red); drop the
     `isinstance(value, str)` check (`1` red)."""

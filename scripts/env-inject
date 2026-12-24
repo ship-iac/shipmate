@@ -81,6 +81,8 @@ _RESERVED_NAMES = frozenset(
         "TAR_OPTIONS",
         # OpenTofu still reads this old name of `TF_CLI_CONFIG_FILE`.
         "TERRAFORM_CONFIG",
+        # The `gcs` backend's storage client sends state to this host.
+        "STORAGE_EMULATOR_HOST",
     }
 )
 
@@ -101,6 +103,24 @@ _RESERVED_PREFIXES = (
     "OPENSSL_",
     "NODE_",
     "XDG_",
+    "GOOGLE_",
+    "GCLOUD_",
+    "CLOUDSDK_",
+)
+
+#: With every reserved `TF_HTTP_` name, the reserved names whose silent absence moves a cell's
+#: state or changes its key, so an enumerated one is refused. OpenTofu's `gcs` backend reads the
+#: `GOOGLE_` ones and `STORAGE_EMULATOR_HOST`.
+_STATE_NAMES = frozenset(
+    {
+        "TF_ENCRYPTION",
+        "GOOGLE_ENCRYPTION_KEY",
+        "GOOGLE_KMS_ENCRYPTION_KEY",
+        "GOOGLE_BACKEND_STORAGE_CUSTOM_ENDPOINT",
+        "GOOGLE_STORAGE_CUSTOM_ENDPOINT",
+        "GOOGLE_BACKEND_UNIVERSE_DOMAIN",
+        "STORAGE_EMULATOR_HOST",
+    }
 )
 
 #: Reserved prefixes left out of the log line on dropped variables: a correctly configured
@@ -262,7 +282,7 @@ def filter_enumeration(parsed, table):
         name = _lowercase_tf_var(stored)
         if not _is_reserved(name, table):
             exported[name] = value
-        elif name == "TF_ENCRYPTION" or name.startswith("TF_HTTP_"):
+        elif name in _STATE_NAMES or name.startswith("TF_HTTP_"):
             raise SystemExit(
                 f"::error::your GitHub variable {name} configures how OpenTofu stores state, and "
                 "shipmate does not export it to a cell. Without it this cell could write state "

@@ -73,15 +73,15 @@ def test_a_non_mapping_identity_level_is_one_message(identities, message):
     assert _refusal(table) == message
 
 
-def test_an_identity_key_other_than_aws_refuses():
+def test_an_identity_key_other_than_a_cloud_refuses():
     """Mutation: drop the identity key loop -- the table validates."""
     table = {
         "layout": "folder",
         "identities": {"dev": {"aws": {"region": _REGION, "apply": _ARN}, "region": "eu-west-1"}},
     }
     assert _refusal(table) == (
-        "::error::identities.dev.region is not a key this engine implements. An identity holds "
-        "aws.region, aws.account, aws.plan and aws.apply."
+        "::error::identities.dev.region is not a key this engine implements. An identity holds one "
+        "block, aws or gcp."
     )
 
 
@@ -565,8 +565,8 @@ def test_errors_across_identities_and_environments_refuse_as_one():
         },
     }
     assert _refusal(table) == (
-        "::error::identities.a.region is not a key this engine implements. An identity holds "
-        "aws.region, aws.account, aws.plan and aws.apply.\n"
+        "::error::identities.a.region is not a key this engine implements. An identity holds one "
+        "block, aws or gcp.\n"
         "::error::identities.a.aws.account is not a 12-digit AWS account id.\n"
         "::error::identities.b.aws.apply holds a brace outside {workload}, the only "
         "placeholder.\n"
@@ -703,6 +703,321 @@ def test_an_account_map_need_not_cover_an_arn_workload():
     }
     table = _named(aws, workloads=["core", "network"])
     assert ec.validate_structure(table) is table
+
+
+# --- one cloud per identity, and the gcp block -------------------------------------------------
+
+_POOL = "projects/123456789/locations/global/workloadIdentityPools/"
+_PROVIDER = _POOL + "github-pool/providers/github-oidc"
+_PLAN_SA = "shipmate-plan@acme-infra.iam.gserviceaccount.com"
+_APPLY_SA = "shipmate-apply@acme-infra.iam.gserviceaccount.com"
+
+
+def _google(gcp, **entry):
+    """A table holding one Google identity `dev`, with `_PROVIDER`, and `dev-eu` naming it."""
+    return {
+        "layout": "folder",
+        "identities": {"dev": {"gcp": {"provider": _PROVIDER, **gcp}}},
+        "environments": {"dev-eu": {"identity": "dev", **entry}},
+    }
+
+
+def test_a_google_only_table_resolves_each_path_to_its_service_account():
+    """Mutations: resolve the AWS shape for a Google identity; run the account rule on it."""
+    table = _google({"plan": _PLAN_SA, "apply": _APPLY_SA})
+    assert ec.validate_structure(table) is table
+    assert [ec.resolve(table, "dev-eu", path, "")["cred"] for path in ("plan", "apply")] == [
+        {"provider": _PROVIDER, "service_account": _PLAN_SA},
+        {"provider": _PROVIDER, "service_account": _APPLY_SA},
+    ]
+
+
+def test_an_identity_holding_both_clouds_refuses():
+    """Mutation: check the first block instead of refusing two -- the table validates."""
+    table = _google({"apply": _APPLY_SA})
+    table["identities"]["dev"]["aws"] = {"region": _REGION, "apply": _ARN}
+    assert _refusal(table) == (
+        "::error::identities.dev holds both aws and gcp, and an identity holds exactly one. Write "
+        "two identities; an environment names one of them."
+    )
+
+
+def test_an_identity_holding_neither_cloud_refuses():
+    """Mutation: drop the no-block refusal -- the table validates and `resolve` raises raw."""
+    table = {**_google({}), "identities": {"dev": {}}}
+    assert _refusal(table) == (
+        "::error::identities.dev holds neither aws nor gcp, so it grants no credential. Add one, "
+        "or remove the identity."
+    )
+
+
+@pytest.mark.parametrize("key", ["account", "region", "project"])
+def test_a_gcp_field_the_identity_does_not_hold_refuses(key):
+    """`account` and `region` are fields of `aws` alone. Mutation: read `_BLOCK_FIELDS["aws"]` for
+    either block."""
+    assert _refusal(_google({"apply": _APPLY_SA, key: "x"})) == (
+        f"::error::identities.dev.gcp.{key} is not a field this engine implements. An identity "
+        "holds gcp.provider, gcp.plan and gcp.apply."
+    )
+
+
+def test_a_gcp_identity_granting_no_credential_refuses():
+    """Mutation: drop the neither-plan-nor-apply check."""
+    assert _refusal(_google({})) == (
+        "::error::identities.dev sets neither gcp.plan nor gcp.apply, so it grants no credential. "
+        "Set one, or remove the identity."
+    )
+
+
+def test_a_gcp_block_that_is_not_a_mapping_refuses():
+    """Mutation: drop the `_mapping` guard in `_check_block`."""
+    table = {**_google({}), "identities": {"dev": {"gcp": "x"}}}
+    assert _refusal(table) == "::error::identities.dev.gcp must be a mapping, got str."
+
+
+def test_a_gcp_identity_without_a_provider_refuses():
+    """Mutation: drop the absent-key refusal from `_check_provider`."""
+    table = _google({"apply": _APPLY_SA})
+    del table["identities"]["dev"]["gcp"]["provider"]
+    assert _refusal(table) == (
+        "::error::identities.dev sets no gcp.provider, and the credentials step requires one. Set "
+        "gcp.provider to the full name of the workload identity pool provider."
+    )
+
+
+def test_a_provider_that_is_not_a_string_refuses():
+    """Mutation: check `gcp.provider` through `_check_field`, which takes a workload map."""
+    assert _refusal(_google({"apply": _APPLY_SA, "provider": {"core": _PROVIDER}})) == (
+        "::error::identities.dev.gcp.provider must be a string, got dict."
+    )
+
+
+@pytest.mark.parametrize(
+    "provider",
+    [
+        "",
+        f"//iam.googleapis.com/{_PROVIDER}",
+        f"{_PROVIDER}/x",
+        f"{_PROVIDER}\n",
+        _POOL + "gcp-test/providers/github-oidc",
+        _POOL + "github-pool/providers/gcp-test",
+        _POOL + "abc/providers/github-oidc",
+        _POOL + "github-pool/providers/" + "a" * 33,
+        _POOL + "Github-pool/providers/github-oidc",
+        _POOL + "{workload}/providers/github-oidc",
+        _PROVIDER.replace("123456789", "acme-infra"),
+        _PROVIDER.replace("global", "europe-north1"),
+        _POOL + "github-pool",
+    ],
+)
+def test_a_provider_that_is_not_a_full_provider_name_refuses(provider):
+    """The refusal quotes no value: a variable may hold it.
+
+    Mutations: match with `search` or `match` instead of `fullmatch`; drop either `(?!gcp-)`; quote
+    the value."""
+    assert _refusal(_google({"apply": _APPLY_SA, "provider": provider})) == (
+        "::error::identities.dev.gcp.provider is not the full name of a workload identity pool "
+        "provider. Write projects/<project number>/locations/global/workloadIdentityPools/<pool>/"
+        "providers/<provider>, each id 4 to 32 lowercase letters, digits or '-' and not starting "
+        "with gcp-."
+    )
+
+
+@pytest.mark.parametrize(
+    ("gcp", "tail"),
+    [
+        ({"plan": ["a"]}, "gcp.plan must be a string or a map keyed by workload, got list."),
+        ({"plan": ""}, "gcp.plan is empty. Give it a value, or remove the key."),
+        ({"plan": {}}, "gcp.plan is empty. Give it a value, or remove the key."),
+        ({"plan": {"a": ""}}, "gcp.plan.a is empty. Give it a value, or remove the key."),
+        ({"plan": {"a": ["b"]}}, "gcp.plan.a must be a string, got list."),
+        ({"plan": {"A": _PLAN_SA}}, f"gcp.plan.A {_WORKLOAD_RULE}"),
+        (
+            {"plan": "{env}@acme-infra.iam.gserviceaccount.com"},
+            "gcp.plan holds a brace outside {workload}, the only placeholder.",
+        ),
+    ],
+    ids=["list", "empty", "empty-map", "empty-value", "map-value", "map-key", "brace"],
+)
+def test_a_malformed_gcp_field_names_the_gcp_block(gcp, tail):
+    """Mutation: write `aws` in one of the field messages `_check_block`'s callees raise."""
+    assert _refusal(_google(gcp)) == f"::error::identities.dev.{tail}"
+
+
+def _not_an_address(path, cell):
+    return (
+        f"::error::environment dev-eu: identities.dev.gcp.{path} gives {cell} no valid service "
+        "account address. Write <id>@<project>.iam.gserviceaccount.com, with an id of 6 to 30 "
+        "lowercase letters, digits or '-' that starts with a letter and does not end with '-'."
+    )
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "sa_x@acme-infra.iam.gserviceaccount.com",
+        "short@acme-infra.iam.gserviceaccount.com",
+        "a" * 31 + "@acme-infra.iam.gserviceaccount.com",
+        "9shipmate@acme-infra.iam.gserviceaccount.com",
+        "shipmate-@acme-infra.iam.gserviceaccount.com",
+        "shipmate@short.iam.gserviceaccount.com",
+        "shipmate@acme-infra." + "a" * 64 + ".iam.gserviceaccount.com",
+        "shipmate@acme-infra.-example.com.iam.gserviceaccount.com",
+        "shipmate@acme-infra.example-.com.iam.gserviceaccount.com",
+        "shipmate@acme-infra..iam.gserviceaccount.com",
+        "123-compute@developer.gserviceaccount.com",
+        "kp@example.com",
+        f"serviceAccount:{_APPLY_SA}",
+        f"{_APPLY_SA}\n",
+        f"{_APPLY_SA}.example.com",
+        _ARN,
+    ],
+)
+def test_an_address_that_is_not_a_service_accounts_refuses(address):
+    """The refusal quotes no value: a variable may hold it.
+
+    Mutations: match with `search` or `match` instead of `fullmatch`; quote the value."""
+    assert _refusal(_google({"apply": address})) == _not_an_address("apply", "every cell")
+
+
+def test_a_plan_address_is_checked_beside_a_valid_apply_address():
+    """Mutation: check only the last path's address."""
+    table = _google({"plan": "short@acme-infra.iam.gserviceaccount.com", "apply": _APPLY_SA})
+    assert _refusal(table) == _not_an_address("plan", "every cell")
+
+
+@pytest.mark.parametrize(
+    "address",
+    [
+        "abcdef@acme-infra.iam.gserviceaccount.com",
+        "a" * 30 + "@acme-infra.iam.gserviceaccount.com",
+        "shipmate@acme-infra.example.com.iam.gserviceaccount.com",
+        "shipmate@acme-infra." + "a" * 63 + ".com.iam.gserviceaccount.com",
+    ],
+)
+def test_every_length_and_a_domain_scoped_project_validate(address):
+    """Mutation: drop the domain labels from `_SERVICE_ACCOUNT`."""
+    table = _google({"apply": address})
+    assert ec.validate_structure(table) is table
+
+
+@pytest.mark.parametrize(
+    ("workloads", "refused"),
+    [
+        (["net-edge", "net_edge"], ["net_edge"]),
+        (["net_edge", "core", "x" * 30], ["net_edge", "x" * 30]),
+    ],
+)
+def test_an_address_is_checked_with_each_listed_workload_filled_in(workloads, refused):
+    """The template alone never matches, so it is no evidence either way.
+
+    Mutations: check the address before filling `{workload}`; check the first listed workload
+    only."""
+    template = "ship-{workload}@acme-infra.iam.gserviceaccount.com"
+    table = _google({"plan": _PLAN_SA, "apply": template}, workloads=workloads)
+    assert _refusal(table) == "\n".join(
+        _not_an_address("apply", f"workload {workload}") for workload in refused
+    )
+
+
+def test_a_varying_google_identity_resolves_each_listed_workload_alone():
+    """An untagged cell gets no credential.
+
+    Mutation: fill `{workload}` from a tag the entry does not list."""
+    table = _google(
+        {
+            "plan": "ship-{workload}@acme-infra.iam.gserviceaccount.com",
+            "apply": {"core": _APPLY_SA},
+        },
+        workloads=["core"],
+    )
+    ec.validate_structure(table)
+    assert [
+        ec.resolve(table, "dev-eu", path, workload)["cred"]
+        for path, workload in (("plan", "core"), ("apply", "core"), ("plan", ""))
+    ] == [
+        {
+            "provider": _PROVIDER,
+            "service_account": "ship-core@acme-infra.iam.gserviceaccount.com",
+        },
+        {"provider": _PROVIDER, "service_account": _APPLY_SA},
+        {},
+    ]
+
+
+def test_a_varying_google_identity_needs_a_workloads_list():
+    """Mutation: say `roles` for either cloud."""
+    assert _refusal(_google({"apply": {"core": _APPLY_SA}})) == (
+        "::error::environment dev-eu names identity dev, whose service accounts vary by workload, "
+        "and lists no workloads. List the workloads it admits: workloads: […]."
+    )
+
+
+def test_a_listed_workload_missing_from_a_service_account_map_refuses():
+    """Mutation: name `aws.<field>` in `_missing_entry` for either cloud."""
+    table = _google({"apply": {"core": _APPLY_SA}}, workloads=["core", "net"])
+    assert _refusal(table) == (
+        "::error::environment dev-eu lists workload net, and identities.dev.gcp.apply has no net "
+        "entry. Add it, or remove net from workloads."
+    )
+
+
+def test_a_shared_environment_naming_a_gcp_plan_account_refuses():
+    """Mutation: refuse a shared environment's `plan` for `aws` alone."""
+    assert _refusal(_google({"plan": _PLAN_SA, "apply": _APPLY_SA}, split=False)) == (
+        "::error::environment dev-eu is shared between the plan and apply paths, so identity "
+        "dev's gcp.plan cannot apply to it: a shared environment uses gcp.apply on both paths. "
+        "Name an identity without gcp.plan, or remove split: false."
+    )
+
+
+def test_an_apply_only_google_identity_serves_both_paths_of_a_shared_environment_alone():
+    """Mutation: resolve the requested instead of the consulted path for a shared environment --
+    its plan cell gets no credential."""
+    shared = ec.validate_structure(_google({"apply": _APPLY_SA}, split=False))
+    split = ec.validate_structure(_google({"apply": _APPLY_SA}))
+    account = {"provider": _PROVIDER, "service_account": _APPLY_SA}
+    assert [
+        ec.resolve(table, "dev-eu", path, "")["cred"]
+        for table in (shared, split)
+        for path in ("plan", "apply")
+    ] == [account, account, {}, account]
+
+
+_REFERENCED_GOOGLE = """\
+layout: folder
+identities:
+  dev:
+    gcp:
+      provider: {vars: GCP_PROVIDER}
+      apply: {vars: GCP_APPLY}
+environments:
+  dev-eu:
+    identity: dev
+"""
+
+
+def test_a_provider_and_an_address_may_come_from_variables():
+    """The checks read the resolved values, and quote neither.
+
+    Mutation: validate the raw `load_config` result."""
+    variables = {"GCP_PROVIDER": _PROVIDER, "GCP_APPLY": _APPLY_SA}
+    table = ec.validate_structure(ec.parse_table(_REFERENCED_GOOGLE, variables))
+    assert ec.resolve(table, "dev-eu", "apply", "")["cred"] == {
+        "provider": _PROVIDER,
+        "service_account": _APPLY_SA,
+    }
+    bad = ec.parse_table(_REFERENCED_GOOGLE, {**variables, "GCP_APPLY": "s3cr3t"})
+    assert _refusal(bad) == _not_an_address("apply", "every cell")
+
+
+def test_resolved_roles_returns_the_service_account_in_the_roles_place():
+    """Mutation: read the account of an AWS role for a Google identity in `_role` -- both empty."""
+    table = ec.validate_structure(_google({"plan": _PLAN_SA, "apply": _APPLY_SA}))
+    assert ec.resolved_roles(table) == [
+        ("dev-eu", "plan", "", _PLAN_SA),
+        ("dev-eu", "apply", "", _APPLY_SA),
+    ]
 
 
 # --- the resolved-role matrix ----------------------------------------------------------------

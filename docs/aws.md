@@ -3,7 +3,7 @@
 The worked example for everything below is
 [repo-example-stacks-aws](https://github.com/ship-iac/repo-example-stacks-aws) —
 the only sample repository that holds cloud credentials. The semantics of record
-are [`../CONTRACT.md`](../CONTRACT.md) §AWS OIDC, §Environment table and §State
+are [`../CONTRACT.md`](../CONTRACT.md) §Cloud credentials, §Environment table and §State
 backend. This page is how the sample satisfies them.
 
 Nothing here is required to run shipmate. The engine ships no credential of its

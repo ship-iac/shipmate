@@ -638,7 +638,7 @@ def test_validation_and_resolution_read_the_same_role(cell, roles):
     entry = table["environments"][env]
     name = entry["identity"]
     consulted = "apply" if entry.get("split") is False else path
-    aws = table["identities"][name]["aws"]
-    listed = env_config._listed_roles(env, name, aws, (consulted,), workload)
+    identity = table["identities"][name]
+    listed = env_config._listed_roles(env, name, identity, (consulted,), workload)
     resolved = env_config.resolve(table, env, path, workload or "")["cred"]["role"]
     assert (listed, resolved) == ({consulted: roles[0]}, roles[1])
