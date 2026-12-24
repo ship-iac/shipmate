@@ -151,7 +151,7 @@ def test_the_troubleshooting_index_lists_each_failure_once():
     and link it as `#auto-apply`."""
     text = LINK_PAGES["troubleshooting.md"].read_text(encoding="utf-8")
     index = text.split("\n## Find a failure\n")[1].split("\n## ")[0]
-    before = text.split("\n## Common failures\n")[0]
+    before, _ = text.split("\n## Common failures\n")
     listed = re.findall(r"^- \[.+\]\(#([^)]+)\)$", index, re.M)
     assert sorted(listed) == sorted(_anchors(text) - _anchors(before) - {"common-failures"})
 
