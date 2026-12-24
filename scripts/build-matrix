@@ -1049,8 +1049,9 @@ def stamp_rows(cells, table, tier):
         if cred_cloud(row.get("cred")) is None:
             raise SystemExit(
                 f"::error::{row['stack']} in {row['environment']} resolved a `cred` that is "
-                "neither empty nor exactly a role and a region, so its cell job would refuse; "
-                "this is an engine defect, so no matrix is written."
+                "neither empty nor exactly a role and a region or a provider and a service "
+                "account, so its cell job would refuse; this is an engine defect, so no matrix is "
+                "written."
             )
     return rows
 

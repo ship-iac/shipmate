@@ -205,7 +205,7 @@ the job, which is how the sample repos run credential-free. The plan and drift
 cells assume the identity's `aws.plan` role, or its `aws.apply` in a shared
 environment, while running branch-authored code —
 bounded by that role's trust policy and nothing in the engine. See
-[`CONTRACT.md`](../CONTRACT.md) §State backend and §AWS OIDC for the semantics,
+[`CONTRACT.md`](../CONTRACT.md) §State backend and §Cloud credentials for the semantics,
 including why every `entry.yml` job but `comment`, `release` and `post-merge` grants
 `id-token: write`, and
 [`hardening.md`](hardening.md) §7–9 for the exposure.

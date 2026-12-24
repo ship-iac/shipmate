@@ -1,14 +1,16 @@
 name: shipmate cloud-credentials
 description: >-
-  Configure the cloud credentials of one cell from its matrix row's `cred`. Assumes the AWS role it
-  names through GitHub OIDC and exports the session, `AWS_REGION` and `AWS_DEFAULT_REGION` to the
-  job's later steps; assumes nothing for `{}`. The job needs `id-token: write` when `cred` names a
-  role.
+  Configure the cloud credentials of one cell from its matrix row's `cred`, through GitHub OIDC, for
+  the job's later steps. For an AWS role, exports its session, `AWS_REGION` and
+  `AWS_DEFAULT_REGION`. For a Google service account, requests an access token once to prove the
+  login, then exports `GOOGLE_APPLICATION_CREDENTIALS`, the path of a credential file in
+  `$RUNNER_TEMP`. Configures nothing for `{}`. The job needs `id-token: write` unless `cred` is `{}`.
 inputs:
   cred:
     description: >-
-      The row's `cred` as JSON: an object of exactly a non-empty `role` and `region`, or `{}`.
-      Anything else, an empty value included, refuses.
+      The row's `cred` as JSON: an object of exactly a non-empty `role` and `region`, or of exactly
+      a non-empty `provider` and `service_account`, or `{}`. Anything else, an empty value
+      included, refuses.
     required: true
 runs:
   using: composite

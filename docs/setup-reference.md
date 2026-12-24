@@ -452,7 +452,7 @@ run naming the actual value. Declare a new input `{}` for the same reason: a
 whose callees run cells, and not to `release`, `comment` or `post-merge`. Keep
 it on the `shipmate` job even with no cloud credentials: the cell jobs request
 it whether or not a role resolves
-([`../CONTRACT.md`](../CONTRACT.md) §AWS OIDC (optional),
+([`../CONTRACT.md`](../CONTRACT.md) §Cloud credentials (optional),
 [`aws.md`](aws.md) §Where the credentials step goes).
 
 ## The encryption key

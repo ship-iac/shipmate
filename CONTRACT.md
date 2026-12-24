@@ -1399,72 +1399,117 @@ Nothing else differs between a local and a non-local backend. The exact-plan
 apply checks are identical either way — a non-local-backend cell has no state
 artifact, so it can never be blocked on one.
 
-## AWS OIDC (optional)
+## Cloud credentials (optional)
 
 The engine is cloud-agnostic by default and ships no credential of its own. A
 consumer opts in per environment, by naming an identity (`identities.<name>`) from
 that environment's entry on the default branch (§Environment table). The table
 chooses on every path: a reference in it is resolved from a repository or
 organization variable (§Variable references), and no variable the table does
-not reference can widen what it resolved. The trust policy on each role is the
-enforcing control (`docs/hardening.md` §7–9): the table decides which role a
-cell names, not who may assume it.
+not reference can widen what it resolved. An identity names an AWS role or a
+Google Cloud service account per path; this section says "account" for either.
+The enforcing control is the trust policy on each role (`docs/hardening.md`
+§7–9) or the `roles/iam.workloadIdentityUser` binding on each service account:
+the table decides which account a cell names, not who may use it.
 
-With no role resolving — no identity named, or no entry for the environment —
-the credentials step assumes nothing and the job holds no cloud credential at all,
-which is how the sample repos run credential-free. Every cell-running job on
+With no account resolving — no identity named, no entry for the environment, or
+no account for the path — the engine supplies no credential, which is how the
+sample repos run credential-free. A self-hosted runner that has a cloud identity
+of its own still has it. Every cell-running job on
 every path is wired the same way: each apply cell's `apply` job,
 `unlock.yml`'s unlock job, `plan.yml`'s `plan` job and `drift.yml`'s `drift`
 job each request `id-token: write` and run one `Configure cloud credentials`
-step before the cell step. It runs `aws-actions/configure-aws-credentials` when a role
-resolves. It reads the row's `cred`, which the detect resolved from the
-identity's `aws.apply` on the first two and its `aws.plan` on the other two,
-except that a shared environment (`split: false`) resolves `aws.apply` on
-every path. The `lock`, `entry` and `complete` jobs and each apply
-cell's `save` job deliberately get no cloud credential.
+step before the cell step. It runs `aws-actions/configure-aws-credentials` when an AWS
+role resolves, and logs in to Google Cloud itself when a service account does. It
+reads the row's `cred`, which the detect resolved from the identity's `apply` on
+the first two and its `plan` on the other two, except that a shared environment
+(`split: false`) resolves `apply` on every path. The `lock`, `entry` and
+`complete` jobs and each apply cell's `save` job deliberately get no cloud
+credential.
 
-On the apply path the engine passes through whatever role the environment
-resolves, and nothing more: which role that is — and whether two environments'
+### Google Cloud
+
+The credentials step fails, and no cell step runs, unless Google accepts the whole
+login. In order, it:
+
+1. Refuses a runner whose own environment sets, non-empty, a variable that the
+   Google Cloud provider or the `gcs` backend would use in place of the table's
+   credential or that points them at another endpoint: `GOOGLE_CREDENTIALS`,
+   `GOOGLE_CLOUD_KEYFILE_JSON`, `GCLOUD_KEYFILE_JSON`,
+   `GOOGLE_OAUTH_ACCESS_TOKEN`, `GOOGLE_IMPERSONATE_SERVICE_ACCOUNT`,
+   `GOOGLE_BACKEND_CREDENTIALS`, `GOOGLE_BACKEND_IMPERSONATE_SERVICE_ACCOUNT`,
+   `GOOGLE_BACKEND_STORAGE_CUSTOM_ENDPOINT`, `GOOGLE_STORAGE_CUSTOM_ENDPOINT`,
+   `STORAGE_EMULATOR_HOST` or `GOOGLE_BACKEND_UNIVERSE_DOMAIN`. One refusal names
+   all that are set. Only a self-hosted runner can set one here.
+2. Refuses a job with no token-request URL or token, naming `id-token: write`.
+3. Requests a GitHub identity token for the audience
+   `https://iam.googleapis.com/<provider>`, which is the provider's default.
+   A provider that lists its own allowed audiences must include it.
+4. Exchanges it at `sts.googleapis.com`. A refusal shows Google's message, the
+   provider and the token's subject.
+5. Requests an access token for the service account at
+   `iamcredentials.googleapis.com`. A refusal shows Google's message and the
+   service account. When Google answers 403 `PERMISSION_DENIED`, it also names the
+   `principal://…/subject/<subject>` that needs
+   `roles/iam.workloadIdentityUser`. A new binding can take minutes to work.
+6. Writes a credential file with mode 0600 in a new directory under
+   `$RUNNER_TEMP` and exports its path as `GOOGLE_APPLICATION_CREDENTIALS`.
+
+Steps 3 to 5 try three times on a network error, HTTP 429 or HTTP 5xx, and follow
+no redirect. Any other status, or a 200 without a token, fails at once.
+
+The file is an external-account configuration. It holds no Google token and no
+key. It holds the job's bearer for requesting GitHub identity tokens, with which
+the provider and the `gcs` backend fetch and renew their own short-lived
+tokens. Code that runs in the cell can read that bearer from its environment too.
+The engine does not delete the file; the runner empties `$RUNNER_TEMP` at the
+beginning and the end of each job, except for files it has no permission to delete.
+
+### Which account a cell uses
+
+On the apply path the engine passes through whatever account the environment
+resolves, and nothing more: which one that is — and whether two environments'
 roles live in different AWS accounts — is the consumer's configuration, not
 something the engine resolves further or validates.
 
-**An environment resolves the roles of the identity its entry names, and nothing
-else.** An identity is a role named once and picked up by every environment that
+**An environment resolves the accounts of the identity its entry names, and nothing
+else.** An identity is named once and picked up by every environment that
 names it, so one edit to `identities.<name>` retargets all of them. The reach
 is bounded and visible: only the entries carrying `identity: <name>`, and
-`shipmate doctor`'s roles lines list every role each one resolves
+`shipmate doctor`'s roles lines list every account each one resolves
 (§Resolution). An environment with no entry, or naming no identity, resolves
-none. The only bound on what a resolved role may do is its own trust-policy
-claim condition (`docs/hardening.md` §7–9).
+none. The only bound on who may use a resolved account is its own trust-policy
+claim condition (`docs/hardening.md` §7–9) or its binding.
 
-**The plan and drift paths run that same step, per-workload roles included.** An
-identity's `aws.plan` is what a consumer sets for plan-time and drift-time cloud
+**The plan and drift paths run that same step, per-workload accounts included.** An
+identity's `plan` is what a consumer sets for plan-time and drift-time cloud
 access, written as a map keyed by workload or with `{workload}` for a
-per-workload role. The
+per-workload account. The
 engine runs the step on every cell path, so no consumer workflow file decides
-whether a cell gets credentials; the environment table alone decides the role.
+whether a cell gets credentials; the environment table alone decides the account.
 
 **A plan cell executes branch-authored Terramate/OpenTofu** — a provider or an
-`external` data source runs at plan time — so whatever the identity's `aws.plan`
-names is assumed while running code from the branch under review. What
-*authorizes* it is the role's trust policy, and nothing in the engine bounds it
-further: a policy conditioned on
+`external` data source runs at plan time — so whatever the identity's `plan`
+names is used while running code from the branch under review. What
+*authorizes* it is the role's trust policy or the service account's binding, and
+nothing in the engine bounds it further: one conditioned on
 `repo:<owner>/<repo>:environment:<env>-apply` refuses the `<env>-plan` token, so
 the credentials step fails and the cell fails loudly before `tofu init`. A
-repository-wide claim condition does not refuse it, and that configuration hands
+repository-wide condition does not refuse it, and that configuration hands
 apply credentials to a plan of any branch someone with push access can push
 (fork pull requests are refused in `detect` before a cell exists).
 `docs/hardening.md` §7–9 is the threat model.
 
-It follows that the plan/apply role split is the consumer's to configure and to
-enforce in the roles' trust policies: an identity's `aws.plan` and `aws.apply`,
-and a trust-policy claim condition on each role. The engine verifies nothing about
-either role, including whether the two differ. See `docs/hardening.md` §7–9 for
-the threat model this bounds.
+It follows that the plan/apply split is the consumer's to configure and to
+enforce: an identity's `plan` and `apply`, and a trust-policy claim condition on
+each role or a binding to one subject on each service account. The engine verifies
+nothing about what either account may do, or whether the two differ. See
+`docs/hardening.md` §7–9 for the threat model this bounds.
 
 The engine reads no `AWS_*` environment variable itself. The credentials step
-exports the assumed role's short-lived session variables into the job, and
-OpenTofu's provider consumes them. They are `AWS_*`, so they are excluded from
+exports an assumed role's short-lived session variables, or
+`GOOGLE_APPLICATION_CREDENTIALS`, into the job, and
+OpenTofu's provider consumes them. Neither is a `TF_VAR_*`, so they are excluded from
 the apply-match fingerprint by construction — it hashes only non-empty
 `TF_VAR_*` plus `TF_WORKSPACE` (see Apply-match fingerprint, below).
 
@@ -5681,12 +5726,12 @@ reaches the process.
 
 - **Reserved names.**
   - The names `PATH`, `HOME`, `BASH_ENV`, `SHELLOPTS`, `SSH_ASKPASS`,
-    `TAR_OPTIONS` and `TERRAFORM_CONFIG`.
+    `TAR_OPTIONS`, `TERRAFORM_CONFIG` and `STORAGE_EMULATOR_HOST`.
   - Every name that starts with `TF_`, `TOFU_`, `TM_`, `AWS_`, `SHIPMATE_`,
-    `GITHUB_`, `RUNNER_`, `LD_`, `PYTHON`, `GIT_`, `OPENSSL_`, `NODE_`
-    or `XDG_`. Not reserved: `TF_VAR_*`, `TF_TOKEN_*`, `TF_HTTP_USERNAME`,
-    `TF_HTTP_PASSWORD`, `TF_HTTP_CLIENT_CERTIFICATE_PEM` and
-    `TF_HTTP_CLIENT_PRIVATE_KEY_PEM`.
+    `GITHUB_`, `RUNNER_`, `LD_`, `PYTHON`, `GIT_`, `OPENSSL_`, `NODE_`,
+    `XDG_`, `GOOGLE_`, `GCLOUD_` or `CLOUDSDK_`. Not reserved: `TF_VAR_*`,
+    `TF_TOKEN_*`, `TF_HTTP_USERNAME`, `TF_HTTP_PASSWORD`,
+    `TF_HTTP_CLIENT_CERTIFICATE_PEM` and `TF_HTTP_CLIENT_PRIVATE_KEY_PEM`.
   - **Per cell**, every name the environment table resolves for that cell: the
     environment's `vars`, plus `TF_WORKSPACE` under `layout: workspace`. No
     exception above applies to such a name.
@@ -5701,9 +5746,19 @@ reaches the process.
   A prefix also covers harmless names of the same program (`PYTHONUTF8`).
   This is hardening, not a boundary: whoever sets variables or secrets still
   supplies the values that stacks and providers read, and network settings such
-  as `HTTPS_PROXY` still export. So do backend settings outside `TF_`, such as
+  as `HTTPS_PROXY` still export. So do backend settings no rule above reserves, such as
   `PG_SCHEMA_NAME` and `KUBE_NAMESPACE`: write those in the stack's `backend`
   block.
+- **Why Google Cloud's names are reserved.** One of them can replace the credential
+  the environment table resolves, or change the project or the endpoint between
+  plan and apply. They are reserved in every cell, whatever cloud it uses. Set
+  the project and the region in the stack's `provider` block.
+- **A stack that needs a second cloud** keeps that cloud's key in
+  `SHIPMATE_SECRETS` under a name of its own and lets
+  `terramate.config.run.env` set the provider's variable, such as
+  `GOOGLE_CREDENTIALS`, from `env.<that name>`. Do not pass the key as a
+  `TF_VAR_*`: it would enter the plan file and the fingerprint, so plan and
+  apply could not use different keys.
 - **A tool setting a stack needs goes in `terramate.config.run.env`**, which is
   in Git. It may read an exported variable or secret as `env.<NAME>`
   ([`docs/setup-reference.md`](docs/setup-reference.md#variables-and-secrets-your-stacks-need)
@@ -5723,9 +5778,12 @@ reaches the process.
   The line leaves out names that start with `SHIPMATE_`, `GITHUB_`, `RUNNER_`
   or `AWS_` and names the cell's table holds, and is absent when no other name
   was skipped.
-- **An enumerated state setting is refused**: `TF_ENCRYPTION`, and every
-  `TF_HTTP_*` name but the four credentials above. Without it the cell could
-  write state unencrypted, unlocked or to another place.
+- **An enumerated state setting is refused**: `TF_ENCRYPTION`, every
+  `TF_HTTP_*` name but the four credentials above, and five that the `gcs`
+  backend reads: `GOOGLE_ENCRYPTION_KEY`, `GOOGLE_KMS_ENCRYPTION_KEY`,
+  `GOOGLE_BACKEND_STORAGE_CUSTOM_ENDPOINT`, `GOOGLE_STORAGE_CUSTOM_ENDPOINT` and
+  `GOOGLE_BACKEND_UNIVERSE_DOMAIN`. Without it the cell could write state
+  unencrypted, unlocked, under another key or to another place.
 
   To move it:
   1. Copy the value to another name: into `SHIPMATE_SECRETS` if any part of it is
@@ -6217,7 +6275,7 @@ overlap cells as `overlap=<n>` and the attempted cells as `attempted=<n>`, and n
 A consuming repository reaches the post-merge run, the apply path and the
 unlock path through `shipmate.yml`'s one `shipmate` job, whose `entry.yml`
 routes them. The `shipmate` job's `permissions:` grants the union of what every
-engine job requests (§Post-plan topology; `id-token: write` in §AWS OIDC); with
+engine job requests (§Post-plan topology; `id-token: write` in §Cloud credentials); with
 fewer, the run fails at startup.
 `shipmate doctor` warns that the file differs from the published one while every
 engine ref in it is the commit doctor runs from, and reports a NOTICE otherwise.
