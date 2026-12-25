@@ -6106,13 +6106,12 @@ does a cell whose workspace only `run.env` names.
 
 Give all workspaces of a stack one backend location, or each workspace its own.
 A location that reads `terraform.workspace` and is shared by some of them is not
-supported: OpenTofu creates a workspace from `default`, in `default`'s location, so
-the cell still fails and leaves an empty state there.
+supported: OpenTofu creates a workspace in the location it reads for `default`, so
+where that is another one, the cell still fails and can leave an empty state there.
 
 A new workspace on `s3` or `gcs` starts with an empty state that the first cell to
 use it writes, `-lock=false` or not. A plan role that may not write state cannot
-do that: create each workspace by hand first, with `tofu workspace new <env>` in
-the stack.
+do that: create each workspace first with a credential that may.
 
 Consequence for reviewers: the exact-plan invariant — apply the reviewed
 `stack.otplan` and nothing else — is enforced by the engine at a pinned SHA, not

@@ -1295,7 +1295,7 @@ Three locks this verb does not reach:
   character` or `unexpected end of JSON input` and no `Lock Info:` block. Every apply of
   the cell fails.
 - The stack has no state yet. Its first `tofu init` writes an empty state under a lock,
-  and a job killed there leaves the lock and no state. Every later plan fails in
+  and a job killed there leaves the lock and no state. Every later plan in that workspace fails in
   `tofu init` with `Error loading state` and a `Lock Info:` block, or in
   `tofu workspace select -or-create` with `Error getting the state manager` and the same block. `tofu force-unlock`
   fails with the same lock error, because it reads the state first. `shipmate unlock`
