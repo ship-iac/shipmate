@@ -8,6 +8,34 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.71.0] — 2026-12-25
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.71.0`. The fences do not change, and an environment table that is valid today stays valid with the same meaning. Before the re-pin, compare the names in the first entry below with the names of the GitHub variables your repository reaches (organization, repository, environment) and with the keys in `SHIPMATE_VARS` and `SHIPMATE_SECRETS`. If none is on it, open pull requests need no re-plan. For one that is:
+
+1. If a stack needs it, merge a `terramate.config.run.env` that sets it from another name, then update every open pull request and plan it again: an apply runs the pull request's own revision. For one of the six state settings below, follow the order in `CONTRACT.md` §Export policy.
+2. Delete the key from the envelope, and delete a variable that is one of the six state settings. Delete one set on the organization only when every repository that reads it has done step 1. Any other variable may stay.
+3. Re-pin.
+
+### Changed — BREAKING
+
+- **`STORAGE_EMULATOR_HOST` and every name that starts with `GOOGLE_`, `GCLOUD_` or `CLOUDSDK_` are reserved in every cell, whatever cloud it uses.** One of them can replace the credential the environment table resolves, or change the project or the endpoint between plan and apply.
+  - A GitHub variable of such a name is not exported, and the cell's log names it.
+  - A variable that is one of the six state settings of OpenTofu's `gcs` backend refuses every cell that receives it, drift and unlock cells and the post-merge `warm` job on a cache miss included: `GOOGLE_ENCRYPTION_KEY`, `GOOGLE_KMS_ENCRYPTION_KEY`, `GOOGLE_BACKEND_STORAGE_CUSTOM_ENDPOINT`, `GOOGLE_STORAGE_CUSTOM_ENDPOINT`, `GOOGLE_BACKEND_UNIVERSE_DOMAIN` and `STORAGE_EMULATOR_HOST`.
+  - A key of such a name in `SHIPMATE_VARS` or `SHIPMATE_SECRETS` refuses the same cells.
+  - A stack that keeps using a Google key holds it in `SHIPMATE_SECRETS` under a name of its own and sets `GOOGLE_CREDENTIALS` from it in `terramate.config.run.env`. Remove that line when the stack's environment gets a `gcp` identity: it would replace the identity's credential, the state backend's included. Set the project and the region in the stack's `provider` block.
+
+### Added
+
+- **Cells log in to Google Cloud.** An identity holds one block, `aws` or `gcp`; `gcp` takes `provider`, the full name of a workload identity pool provider, and a service account in `plan`, `apply` or both. The cell logs in with GitHub's OIDC token through Workload Identity Federation: no service account key, no change to `shipmate.yml` and no new action to allow. `docs/gcp.md` takes a repository from an empty Google Cloud project to its first apply. One limit: a job killed during the first `tofu init` of a new stack can leave a lock and no state on a `gcs` backend. `shipmate unlock` cannot release that lock; `docs/troubleshooting.md` has the steps to delete it by hand.
+- **A Google login that is refused fails in the credentials step, before the cell runs.** The step makes the login calls the Google provider will make and shows Google's message. When Google denies permission on the service account, it also names the `principal://…` to bind. It does not detect a binding that admits too much (`docs/hardening.md` §7–9). It also refuses a self-hosted runner whose own environment sets a variable that would replace the credential or its endpoint, such as `GOOGLE_CREDENTIALS`. `docs/troubleshooting.md` §The Google Cloud login is refused lists each refusal.
+
+### Changed
+
+- **The credentials step is named `Configure cloud credentials`,** not `Configure cloud credentials (AWS OIDC)`, and runs in every plan, drift, apply and unlock cell. In a cell that resolves no credential it logs `This cell resolves no cloud credential, so the step configures none.`; it was skipped before. An AWS role is assumed as before.
+- **A matrix row carries `cred` in place of `role_arn` and `cred_region`:** an object of `role` and `region`, of `provider` and `service_account`, or `{}` (`CONTRACT.md` §Resolution). Update any workflow of your own that reads `role_arn` or `cred_region` from a cell row; the published workflow files read neither.
+- **`shipmate doctor` lists credentials, not roles:** `` `<env>` resolves these credentials at the commit under examination: … ``, with `no credential` where it said `no role`. The refusal of a workload tag the environment does not list says `grants a credential to`.
+- **`CONTRACT.md` §AWS OIDC is now §Cloud credentials,** and `CONTRACT.md` and `docs/hardening.md` open with a table that maps each question to its section. `docs/troubleshooting.md` opens with an index of failures by what stopped, and `docs/concepts.md` shows the cloud login in one diagram.
+
 ## [0.70.0] — 2026-12-24
 
 Tags `59fd221`.
