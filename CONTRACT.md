@@ -6103,9 +6103,9 @@ environment table names: `tofu init` and `tofu workspace select -or-create`, bot
 without `TF_WORKSPACE`, then its own `init` again. On a `gcs` backend this also
 writes an empty `default` state. An unlock cell creates nothing and fails, and so
 does a cell whose workspace only `run.env` names. When the backend's location
-reads `terraform.workspace` and several workspaces share one location, the
-creation lands in `default`'s location and the cell still fails: create those
-workspaces by hand.
+reads `terraform.workspace` and several workspaces share a location that is not
+`default`'s, the creation leaves an empty state in `default`'s location and the
+cell still fails: create those workspaces by hand.
 
 A new workspace on `s3` or `gcs` starts with an empty state that the first cell to
 use it writes, `-lock=false` or not. A plan role that may not write state cannot
