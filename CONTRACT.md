@@ -6102,10 +6102,12 @@ one that does not exist, as in the first run of a second environment under
 environment table names: `tofu init` and `tofu workspace select -or-create`, both
 without `TF_WORKSPACE`, then its own `init` again. On a `gcs` backend this also
 writes an empty `default` state. An unlock cell creates nothing and fails, and so
-does a cell whose workspace only `run.env` names. When the backend's location
-reads `terraform.workspace` and several workspaces share a location that is not
-`default`'s, the creation leaves an empty state in `default`'s location and the
-cell still fails: create those workspaces by hand.
+does a cell whose workspace only `run.env` names.
+
+Give all workspaces of a stack one backend location, or each workspace its own.
+A location that reads `terraform.workspace` and is shared by some of them is not
+supported: OpenTofu creates a workspace from `default`, in `default`'s location, so
+the cell still fails and leaves an empty state there.
 
 A new workspace on `s3` or `gcs` starts with an empty state that the first cell to
 use it writes, `-lock=false` or not. A plan role that may not write state cannot
