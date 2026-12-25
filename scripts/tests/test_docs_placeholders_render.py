@@ -32,7 +32,7 @@ _SCREENSHOT = re.compile(
     r'  <source media="\(prefers-color-scheme: dark\)" '
     r'srcset="(\.\./assets/img/screenshots/[\w-]+)-dark\.png">\n'
     r'  <img alt="[^"<>\n]+" src="\1\.png">\n'
-    r"</picture>$",
+    r"</picture>(?=\n\n|\n?\Z)",
     re.M,
 )
 _FIX_A = "write a placeholder in a code span; GitHub's renderer drops a bare `<name>`"
@@ -107,8 +107,8 @@ def test_doc_list_holds_the_placeholder_heavy_files():
 
 
 def test_only_a_whole_screenshot_block_is_passed_over():
-    """Mutation: drop the backreference to the dark file's name, or accept any `alt`; this
-    reddens."""
+    """Mutation: drop the backreference to the dark file's name, accept any `alt`, or accept a
+    line right after the block, which CommonMark reads as its HTML; this reddens."""
     block = (
         "<picture>\n"
         '  <source media="(prefers-color-scheme: dark)" '
@@ -117,7 +117,11 @@ def test_only_a_whole_screenshot_block_is_passed_over():
         "</picture>"
     )
     assert without_screenshots(f"x\n\n{block}\n\ny\n") == "x\n\n\n\n\n\n\ny\n"
-    for other in (block.replace("a.png", "b.png"), block.replace("A plan", "A <n>")):
+    for other in (
+        block.replace("a.png", "b.png"),
+        block.replace("A plan", "A <n>"),
+        f"{block}\n    <env>\n",
+    ):
         assert without_screenshots(other) == other
 
 
