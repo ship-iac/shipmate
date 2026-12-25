@@ -10,6 +10,8 @@ section below names the SHA the release tags.
 
 ## [0.71.0] — 2026-12-25
 
+Tags `4c45c5e`.
+
 Re-pin with `python <engine>/scripts/repin <consumer> v0.71.0`. The fences do not change, and an environment table that is valid today stays valid with the same meaning. Before the re-pin, compare the names in the first entry below with the names of the GitHub variables your repository reaches (organization, repository, environment) and with the keys in `SHIPMATE_VARS` and `SHIPMATE_SECRETS`. If none is on it, open pull requests need no re-plan. For one that is:
 
 1. If a stack needs it, merge a `terramate.config.run.env` that sets it from another name, then update every open pull request and plan it again: an apply runs the pull request's own revision. For one of the six state settings below, follow the order in `CONTRACT.md` §Export policy.
