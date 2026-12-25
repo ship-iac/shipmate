@@ -1303,7 +1303,9 @@ Three locks this verb does not reach:
 Read the lock's generation, as an account that may delete the object. `<bucket>` and
 `<prefix>` come from the stack's `backend` block. `<workspace>` is the `TF_WORKSPACE` the
 cell runs with, or `default` when it has none; `layout: workspace` sets it to the
-environment's name, unless the environment's `vars` set another.
+environment's name, unless the environment's `vars` set another. A job killed while it
+creates a workspace can leave the lock on `default` instead: `Path` in the `Lock Info:`
+block names the object.
 
 ```bash
 LOCK="gs://<bucket>/<prefix>/<workspace>.tflock"

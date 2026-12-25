@@ -85,14 +85,23 @@ _INIT_STEP = {
     "terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "
     '"$STACK" -- tofu init "${flags[@]}" 2>&1 | tee "$RUNNER_TEMP/init.txt"\n'
     "status=${PIPESTATUS[0]}\n"
-    "# With TF_WORKSPACE set, init refuses a missing workspace once the backend lists several;"
-    " plan creates it.\n"
-    'if [ "$status" -ne 0 ] && grep -q \'Currently selected workspace ".*" does not exist\' '
-    '"$RUNNER_TEMP/init.txt"; then\n'
-    '  echo "The workspace does not exist yet. Initializing without it; the plan creates it."\n'
+    "# Once the backend lists several workspaces, OpenTofu refuses init for a missing one.\n"
+    "# Create only the name the engine set: one from `run.env` is not in this shell.\n"
+    'if [ "$status" -ne 0 ] && grep -qF "Currently selected workspace '
+    '\\"${TF_WORKSPACE:-}\\" does not exist" "$RUNNER_TEMP/init.txt"; then\n'
+    '  echo "Creating workspace $TF_WORKSPACE."\n'
+    "  # May fail on a module path that reads terraform.workspace; the backend is ready by then.\n"
     "  terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "
-    '"$STACK" -- env -u TF_WORKSPACE tofu init "${flags[@]}" 2>&1 | tee "$RUNNER_TEMP/init.txt"\n'
+    '"$STACK" -- env -u TF_WORKSPACE tofu init "${flags[@]}"\n'
+    "  terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "
+    '"$STACK" -- env -u TF_WORKSPACE tofu workspace select -or-create "$TF_WORKSPACE" 2>&1 '
+    '| tee "$RUNNER_TEMP/init.txt"\n'
     "  status=${PIPESTATUS[0]}\n"
+    '  if [ "$status" -eq 0 ]; then\n'
+    "    terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "
+    '"$STACK" -- tofu init "${flags[@]}" 2>&1 | tee "$RUNNER_TEMP/init.txt"\n'
+    "    status=${PIPESTATUS[0]}\n"
+    "  fi\n"
     "fi\n"
     "set -e\n"
     '[ "$status" -eq 0 ] || python3 "$GITHUB_ACTION_PATH/../../scripts/tofu-error" '
@@ -427,37 +436,54 @@ def test_the_init_passes_the_backend_flag_and_keeps_tofus_exit_status(tmp_path, 
     )
 
 
+_MISSING = "init_error_missing_workspace_ansi.txt"
+_FIRST = "tofu init -input=false -reconfigure"
+_WITHOUT = "env -u TF_WORKSPACE tofu init -input=false -reconfigure"
+_CREATE = "env -u TF_WORKSPACE tofu workspace select -or-create dev-us"
+
+
 @bash_only
 @pytest.mark.parametrize(
-    ("fixture", "retry_status", "inits", "status"),
+    ("fixture", "workspace", "without", "create", "commands", "status", "last"),
     [
-        ("init_error_missing_workspace_ansi.txt", 0, 2, 0),
-        ("init_error_missing_workspace_ansi.txt", 4, 2, 4),
-        ("init_error_backend_ansi.txt", 0, 1, 1),
+        (_MISSING, "dev-us", 0, 0, [_FIRST, _WITHOUT, _CREATE, _FIRST], 0, "initialized\n"),
+        (_MISSING, "dev-us", 1, 0, [_FIRST, _WITHOUT, _CREATE, _FIRST], 0, "initialized\n"),
+        (_MISSING, "dev-us", 0, 4, [_FIRST, _WITHOUT, _CREATE], 4, "create\n"),
+        ("init_error_backend_ansi.txt", "dev-us", 0, 0, [_FIRST], 1, None),
+        (_MISSING, "", 0, 0, [_FIRST], 1, None),
+        (_MISSING, "other", 0, 0, [_FIRST], 1, None),
     ],
-    ids=["created", "retry-fails", "other-failure"],
+    ids=["created", "module-path", "create-refused", "other-failure", "run-env", "other-name"],
 )
-def test_a_missing_workspace_is_initialized_without_it_once(
-    tmp_path, fixture, retry_status, inits, status
+def test_a_missing_workspace_is_created_and_initialized(
+    tmp_path, fixture, workspace, without, create, commands, status, last
 ):
     """OpenTofu refuses `init` for a workspace the backend does not list, once it lists another
-    besides `default`. The second init runs without TF_WORKSPACE, its exit is the step's, and its
-    output replaces the first in `init.txt`, which the later annotations read.
+    besides `default`. The step creates the workspace the engine named and runs its first init
+    again. The init before the creation may fail (`module-path`); a refused creation ends the
+    step with its own exit and output. A name only `run.env` set is not in the step's shell, so
+    that cell stays refused (`run-env`).
 
     `init_error_missing_workspace_ansi.txt` is the combined output of `terramate run ... -- tofu
     init -input=false -reconfigure` with OpenTofu v1.13.1 on Linux, TF_WORKSPACE=dev-us and a local
     backend holding `dev-eu`, redirected to a file (no TTY). One substitution: the path of the
     tofu binary.
 
-    Mutations: drop the `grep` condition (reds `other-failure`); drop the second `status=` line
-    (reds `created` and `retry-fails`); drop `env -u TF_WORKSPACE` (reds the same
-    two)."""
+    Mutations: match only `Currently selected workspace` (reds `run-env` and `other-name`); drop
+    the `grep` (reds those and `other-failure`); make the creation wait for the init before it with
+    `&&` (reds `module-path`); drop the inner `if` (reds `create-refused`); drop either
+    `env -u TF_WORKSPACE` or the last init (reds `created`)."""
     body = step_by(_INIT_ACTION, name="Initialize the stack")["run"]
     stub = (
         "terramate() {\n"
-        '  echo "$*" >> "$CALLS"\n'
-        '  case "$*" in *"-- env -u TF_WORKSPACE tofu init "*)'
-        ' echo second init ; return "$RETRY_STATUS" ;; esac\n'
+        '  local command="$*" ; command="${command#* -- }"\n'
+        '  echo "$command" >> "$CALLS"\n'
+        '  case "$command" in\n'
+        '    "env -u TF_WORKSPACE tofu init "*) return "$WITHOUT" ;;\n'
+        '    "env -u TF_WORKSPACE tofu workspace "*) echo create ; touch "$CALLS.created" ;'
+        ' return "$CREATE" ;;\n'
+        "  esac\n"
+        '  if [ -e "$CALLS.created" ]; then echo initialized ; return 0 ; fi\n'
         '  cat "$FIXTURE" ; return 1\n'
         "}\n"
     )
@@ -472,14 +498,16 @@ def test_a_missing_workspace_is_initialized_without_it_once(
         "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
         "STACK": "stacks/app",
         "BACKEND": "true",
+        "TF_WORKSPACE": workspace,
         "RUNNER_TEMP": runner_temp.as_posix(),
         "GITHUB_ACTION_PATH": str(ACTIONS / _INIT_ACTION),
         "CALLS": calls.as_posix(),
         "FIXTURE": (FIXTURES / fixture).as_posix(),
-        "RETRY_STATUS": str(retry_status),
+        "WITHOUT": str(without),
+        "CREATE": str(create),
     }
     r = run_step(tmp_path, stub + body, env)
     assert r.returncode == status, f"stdout={r.stdout!r} stderr={r.stderr!r}"
-    assert len(calls.read_text(encoding="utf-8").splitlines()) == inits
-    expected = b"second init\n" if inits == 2 else (FIXTURES / fixture).read_bytes()
+    assert calls.read_text(encoding="utf-8").splitlines() == commands
+    expected = (FIXTURES / fixture).read_bytes() if last is None else last.encode()
     assert (runner_temp / "init.txt").read_bytes() == expected

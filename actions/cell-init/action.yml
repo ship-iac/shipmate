@@ -84,11 +84,18 @@ runs:
         set +e
         terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- tofu init "${flags[@]}" 2>&1 | tee "$RUNNER_TEMP/init.txt"
         status=${PIPESTATUS[0]}
-        # With TF_WORKSPACE set, init refuses a missing workspace once the backend lists several; plan creates it.
-        if [ "$status" -ne 0 ] && grep -q 'Currently selected workspace ".*" does not exist' "$RUNNER_TEMP/init.txt"; then
-          echo "The workspace does not exist yet. Initializing without it; the plan creates it."
-          terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- env -u TF_WORKSPACE tofu init "${flags[@]}" 2>&1 | tee "$RUNNER_TEMP/init.txt"
+        # Once the backend lists several workspaces, OpenTofu refuses init for a missing one.
+        # Create only the name the engine set: one from `run.env` is not in this shell.
+        if [ "$status" -ne 0 ] && grep -qF "Currently selected workspace \"${TF_WORKSPACE:-}\" does not exist" "$RUNNER_TEMP/init.txt"; then
+          echo "Creating workspace $TF_WORKSPACE."
+          # May fail on a module path that reads terraform.workspace; the backend is ready by then.
+          terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- env -u TF_WORKSPACE tofu init "${flags[@]}"
+          terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- env -u TF_WORKSPACE tofu workspace select -or-create "$TF_WORKSPACE" 2>&1 | tee "$RUNNER_TEMP/init.txt"
           status=${PIPESTATUS[0]}
+          if [ "$status" -eq 0 ]; then
+            terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- tofu init "${flags[@]}" 2>&1 | tee "$RUNNER_TEMP/init.txt"
+            status=${PIPESTATUS[0]}
+          fi
         fi
         set -e
         [ "$status" -eq 0 ] || python3 "$GITHUB_ACTION_PATH/../../scripts/tofu-error" < "$RUNNER_TEMP/init.txt" || true
