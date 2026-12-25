@@ -564,7 +564,7 @@ the head (§Plan comment).
   | Repo layout | Env identity injected | Mechanism |
   |-------------|--------------------------------------------------|-----------|
   | **Variable-driven backend**, `layout: tf_vars` (one stack config deployed N×; backend path `…/${var.env}/${var.region}/…`) | the `TF_VAR_*` names the environment's `vars` sets, such as `TF_VAR_env` and `TF_VAR_region`; the layout derives none | OpenTofu variables drive the backend path and resources |
-  | **Workspace-per-env** | `TF_WORKSPACE` | OpenTofu auto-selects (and auto-creates) the named workspace |
+  | **Workspace-per-env** | `TF_WORKSPACE` | OpenTofu selects the named workspace; the first cell to use it creates it (§Engine-owned tofu invocation) |
   | **Folder-per-env/region** (leaf per env×region, hardcoded state) | *none* | env/region are fixed by the leaf's path; each leaf owns its state |
 
   `tf_vars` is the layout for one stack configuration deployed once per
@@ -1416,8 +1416,9 @@ the repository root, or none:
   skipped, shipmate never handles a state file, and the backend and its locking
   are the consumer's configuration.
 
-`.terraform/environment` is never read: the engine selects a
-workspace through `TF_WORKSPACE` alone and never runs `tofu workspace select`.
+shipmate never reads `.terraform/environment`: the engine selects a
+workspace through `TF_WORKSPACE` alone, and runs `tofu workspace select` only to
+create a missing one (§Engine-owned tofu invocation).
 
 **The derivation fails closed.** A cell that reads a local backend as remote
 restores nothing, applies, discards the state and still reports `applied` — a
@@ -6094,6 +6095,23 @@ A consumer repository therefore needs no `script` blocks and no
 `-reconfigure` so a backend whose configuration is derived per-environment
 re-initializes cleanly; the plan is taken with `-lock=false` (a plan is
 read-only) and the apply takes the backend's lock.
+
+Once a backend holds a workspace besides `default`, OpenTofu refuses `init` for
+one that does not exist, as in the first run of a second environment under
+`layout: workspace`. A plan, drift or apply cell then creates the workspace the
+environment table names: `tofu init` and `tofu workspace select -or-create`, both
+without `TF_WORKSPACE`, then its own `init` again. On a `gcs` backend this also
+writes an empty `default` state. An unlock cell creates nothing and fails, and so
+does a cell whose workspace only `run.env` names.
+
+Give all workspaces of a stack one backend location, or each workspace its own.
+A location that reads `terraform.workspace` and is shared by some of them is not
+supported: OpenTofu creates a workspace in the location it reads for `default`, so
+where that is another one, the cell still fails and can leave an empty state there.
+
+A new workspace on `s3` or `gcs` starts with an empty state that the first cell to
+use it writes, `-lock=false` or not. A plan role that may not write state cannot
+do that: create each workspace first with a credential that may.
 
 Consequence for reviewers: the exact-plan invariant — apply the reviewed
 `stack.otplan` and nothing else — is enforced by the engine at a pinned SHA, not

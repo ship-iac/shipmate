@@ -1295,15 +1295,17 @@ Three locks this verb does not reach:
   character` or `unexpected end of JSON input` and no `Lock Info:` block. Every apply of
   the cell fails.
 - The stack has no state yet. Its first `tofu init` writes an empty state under a lock,
-  and a job killed there leaves the lock and no state. Every later plan fails in
-  `tofu init` with `Error loading state` and a `Lock Info:` block. `tofu force-unlock`
+  and a job killed there leaves the lock and no state. Every later plan in that workspace fails in
+  `tofu init` with `Error loading state` and a `Lock Info:` block, or in
+  `tofu workspace select -or-create` with `Error getting the state manager` and the same block. `tofu force-unlock`
   fails with the same lock error, because it reads the state first. `shipmate unlock`
   does not reach the lock, because the failed plan has no pending apply check.
 
 Read the lock's generation, as an account that may delete the object. `<bucket>` and
 `<prefix>` come from the stack's `backend` block. `<workspace>` is the `TF_WORKSPACE` the
 cell runs with, or `default` when it has none; `layout: workspace` sets it to the
-environment's name, unless the environment's `vars` set another.
+environment's name, unless the environment's `vars` set another. `Path` in a
+`Lock Info:` block names the object.
 
 ```bash
 LOCK="gs://<bucket>/<prefix>/<workspace>.tflock"
