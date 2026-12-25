@@ -19,6 +19,8 @@ on:
       SHIPMATE_APP_PRIVATE_KEY: { required: false }
       SHIPMATE_SECRETS: { required: false }
       SHIPMATE_ENCRYPTION_KEY: { required: false }
+# Floor, not a default to inherit from: see plan.yml.
+permissions: {}
 jobs:
   # Names why `run.if` refused the dispatch: the failing check step states its rule, and the
   # last step refuses when none does. A human cannot make github.actor a bot login, so the first

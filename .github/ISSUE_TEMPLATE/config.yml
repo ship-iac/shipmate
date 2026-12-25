@@ -3,5 +3,5 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/ship-iac/shipmate/security/advisories/new
     about: >-
-      Do not open a public issue. Use the Security tab's private vulnerability
+      Do not open a public issue. Use the Security and quality tab's private vulnerability
       reporting. The advisory is visible only to the maintainers.

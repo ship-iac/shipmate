@@ -8,6 +8,8 @@ on:
       # `summary` only when the commit merged a pull request (`pr_number` set); the re-plan warns.
       SHIPMATE_APP_PRIVATE_KEY: { required: false }
       SHIPMATE_SECRETS: { required: false }
+# Floor, not a default to inherit from: see plan.yml.
+permissions: {}
 jobs:
   detect:
     runs-on: ${{ inputs.runs_on }}
