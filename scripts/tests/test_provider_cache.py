@@ -85,6 +85,15 @@ _INIT_STEP = {
     "terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "
     '"$STACK" -- tofu init "${flags[@]}" 2>&1 | tee "$RUNNER_TEMP/init.txt"\n'
     "status=${PIPESTATUS[0]}\n"
+    "# With TF_WORKSPACE set, init refuses a missing workspace once the backend lists several;"
+    " plan creates it.\n"
+    'if [ "$status" -ne 0 ] && grep -q \'Currently selected workspace ".*" does not exist\' '
+    '"$RUNNER_TEMP/init.txt"; then\n'
+    '  echo "The workspace does not exist yet. Initializing without it; the plan creates it."\n'
+    "  terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "
+    '"$STACK" -- env -u TF_WORKSPACE tofu init "${flags[@]}" 2>&1 | tee "$RUNNER_TEMP/init.txt"\n'
+    "  status=${PIPESTATUS[0]}\n"
+    "fi\n"
     "set -e\n"
     '[ "$status" -eq 0 ] || python3 "$GITHUB_ACTION_PATH/../../scripts/tofu-error" '
     '< "$RUNNER_TEMP/init.txt" || true\n'
@@ -416,3 +425,61 @@ def test_the_init_passes_the_backend_flag_and_keeps_tofus_exit_status(tmp_path, 
         "run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C stacks/app -- "
         f"tofu init {flags}\n"
     )
+
+
+@bash_only
+@pytest.mark.parametrize(
+    ("fixture", "retry_status", "inits", "status"),
+    [
+        ("init_error_missing_workspace_ansi.txt", 0, 2, 0),
+        ("init_error_missing_workspace_ansi.txt", 4, 2, 4),
+        ("init_error_backend_ansi.txt", 0, 1, 1),
+    ],
+    ids=["created", "retry-fails", "other-failure"],
+)
+def test_a_missing_workspace_is_initialized_without_it_once(
+    tmp_path, fixture, retry_status, inits, status
+):
+    """OpenTofu refuses `init` for a workspace the backend does not list, once it lists another
+    besides `default`. The second init runs without TF_WORKSPACE, its exit is the step's, and its
+    output replaces the first in `init.txt`, which the later annotations read.
+
+    `init_error_missing_workspace_ansi.txt` is the combined output of `terramate run ... -- tofu
+    init -input=false -reconfigure` with OpenTofu v1.13.1 on Linux, TF_WORKSPACE=dev-us and a local
+    backend holding `dev-eu`, redirected to a file (no TTY). One substitution: the path of the
+    tofu binary.
+
+    Mutations: drop the `grep` condition (reds `other-failure`); drop the second `status=` line
+    (reds `created` and `retry-fails`); drop `env -u TF_WORKSPACE` (reds the same
+    two)."""
+    body = step_by(_INIT_ACTION, name="Initialize the stack")["run"]
+    stub = (
+        "terramate() {\n"
+        '  echo "$*" >> "$CALLS"\n'
+        '  case "$*" in *"-- env -u TF_WORKSPACE tofu init "*)'
+        ' echo second init ; return "$RETRY_STATUS" ;; esac\n'
+        '  cat "$FIXTURE" ; return 1\n'
+        "}\n"
+    )
+    runner_temp = tmp_path / "rt"
+    runner_temp.mkdir()
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_python3_shim(bin_dir)
+    calls = tmp_path / "calls.txt"
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}",
+        "STACK": "stacks/app",
+        "BACKEND": "true",
+        "RUNNER_TEMP": runner_temp.as_posix(),
+        "GITHUB_ACTION_PATH": str(ACTIONS / _INIT_ACTION),
+        "CALLS": calls.as_posix(),
+        "FIXTURE": (FIXTURES / fixture).as_posix(),
+        "RETRY_STATUS": str(retry_status),
+    }
+    r = run_step(tmp_path, stub + body, env)
+    assert r.returncode == status, f"stdout={r.stdout!r} stderr={r.stderr!r}"
+    assert len(calls.read_text(encoding="utf-8").splitlines()) == inits
+    expected = b"second init\n" if inits == 2 else (FIXTURES / fixture).read_bytes()
+    assert (runner_temp / "init.txt").read_bytes() == expected
