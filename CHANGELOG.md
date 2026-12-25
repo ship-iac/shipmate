@@ -32,7 +32,7 @@ Re-pin with `python <engine>/scripts/repin <consumer> v0.71.0`. The fences do no
 ### Changed
 
 - **The credentials step is named `Configure cloud credentials`,** not `Configure cloud credentials (AWS OIDC)`, and runs in every plan, drift, apply and unlock cell. In a cell that resolves no credential it logs `This cell resolves no cloud credential, so the step configures none.`; it was skipped before. An AWS role is assumed as before.
-- **A matrix row carries `cred` in place of `role_arn` and `cred_region`:** an object of `role` and `region`, of `provider` and `service_account`, or `{}` (`CONTRACT.md` §Resolution). Only a workflow of your own that reads the `matrix` output of `actions/build-matrix` needs an edit.
+- **A matrix row carries `cred` in place of `role_arn` and `cred_region`:** an object of `role` and `region`, of `provider` and `service_account`, or `{}` (`CONTRACT.md` §Resolution). Update any workflow of your own that reads `role_arn` or `cred_region` from a cell row; the published workflow files read neither.
 - **`shipmate doctor` lists credentials, not roles:** `` `<env>` resolves these credentials at the commit under examination: … ``, with `no credential` where it said `no role`. The refusal of a workload tag the environment does not list says `grants a credential to`.
 - **`CONTRACT.md` §AWS OIDC is now §Cloud credentials,** and `CONTRACT.md` and `docs/hardening.md` open with a table that maps each question to its section. `docs/troubleshooting.md` opens with an index of failures by what stopped, and `docs/concepts.md` shows the cloud login in one diagram.
 
