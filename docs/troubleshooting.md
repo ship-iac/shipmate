@@ -1296,7 +1296,8 @@ Three locks this verb does not reach:
   the cell fails.
 - The stack has no state yet. Its first `tofu init` writes an empty state under a lock,
   and a job killed there leaves the lock and no state. Every later plan fails in
-  `tofu init` with `Error loading state` and a `Lock Info:` block. `tofu force-unlock`
+  `tofu init` with `Error loading state` and a `Lock Info:` block, or, when shipmate was
+  creating a workspace, with `Error getting the state manager` and the same block. `tofu force-unlock`
   fails with the same lock error, because it reads the state first. `shipmate unlock`
   does not reach the lock, because the failed plan has no pending apply check.
 

@@ -1416,7 +1416,7 @@ the repository root, or none:
   skipped, shipmate never handles a state file, and the backend and its locking
   are the consumer's configuration.
 
-`.terraform/environment` is never read: the engine selects a
+shipmate never reads `.terraform/environment`: the engine selects a
 workspace through `TF_WORKSPACE` alone, and runs `tofu workspace select` only to
 create a missing one (§Engine-owned tofu invocation).
 
@@ -6102,7 +6102,10 @@ one that does not exist, as in the first run of a second environment under
 environment table names: `tofu init` and `tofu workspace select -or-create`, both
 without `TF_WORKSPACE`, then its own `init` again. On a `gcs` backend this also
 writes an empty `default` state. An unlock cell creates nothing and fails, and so
-does a cell whose workspace only `run.env` names.
+does a cell whose workspace only `run.env` names. When the backend's location
+reads `terraform.workspace` and several workspaces share one location, the
+creation lands in `default`'s location and the cell still fails: create those
+workspaces by hand.
 
 A new workspace on `s3` or `gcs` starts with an empty state that the first cell to
 use it writes, `-lock=false` or not. A plan role that may not write state cannot
