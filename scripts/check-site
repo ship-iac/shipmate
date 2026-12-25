@@ -65,7 +65,7 @@ PAGES = {
     "docs/troubleshooting.md": "docs/troubleshooting.html",
 }
 
-#: Hand-written: the tags kramdown and rouge emit inside `markdown-body`.
+#: Hand-written: the tags kramdown and rouge emit inside `markdown-body`, and those of a screenshot.
 TAGS = {
     "a",
     "blockquote",
@@ -77,7 +77,9 @@ TAGS = {
     "li",
     "ol",
     "p",
+    "picture",
     "pre",
+    "source",
     "span",
     "strong",
     "table",
@@ -190,7 +192,7 @@ class Page(html.parser.HTMLParser):
             return
         self._depth += tag == "div"
         self.tags.append(tag)
-        self.links += [attrs[k] for k in ("href", "src") if attrs.get(k) is not None]
+        self.links += [attrs[k] for k in ("href", "src", "srcset") if attrs.get(k) is not None]
         if re.fullmatch(r"h[1-6]", tag) and attrs.get("id") is not None:
             self.levels[int(tag[1]) - 1] += 1
         self.bare_anchors += tag == "a" and attrs.get("href") in (None, "", "#")

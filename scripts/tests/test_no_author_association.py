@@ -34,8 +34,11 @@ from _loader import ENGINE
 
 #: Tracked files that are not UTF-8 text: a raw OpenPGP signature fixture and the site's images.
 BINARY = {
+    "assets/img/screenshots/app-install-dark.png",
     "assets/img/screenshots/app-install.png",
+    "assets/img/screenshots/drift-pull-request-dark.png",
     "assets/img/screenshots/drift-pull-request.png",
+    "assets/img/screenshots/first-plan-dark.png",
     "assets/img/screenshots/first-plan.png",
     "assets/img/social.png",
     "scripts/tests/fixtures/release-sums/tofu_1.13.2_SHA256SUMS.gpgsig",

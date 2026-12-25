@@ -10,7 +10,8 @@ preset with tables. `CHANGELOG.md` is history and is skipped. Claim A: no `html_
 no `html_inline` child token. Claim B: no line outside a `fence` or `code_block` token's line
 range starts, after blanks and any blockquote or list markers, with `<` and a letter, unless it
 opens a kramdown autolink (a whole `http`, `https`, `ftp`, `ftps` or `mailto` URL, or an email
-address).
+address). The one HTML both claims pass over is a screenshot's whole `<picture>` block, whose dark
+file is named after its light one.
 """
 
 import re
@@ -26,6 +27,14 @@ _TAG_LINE = re.compile(
     r"(?:[ \t]*(?:>|[-*+][ \t]|\d+[.)][ \t]))*[ \t]*"
     r"<(?!(?:https?|ftps?|mailto):[^<>\s]+>|[-.\w]+@[-\w]+(?:\.[-\w]+)*\.[A-Za-z]+>)[A-Za-z]"
 )
+_SCREENSHOT = re.compile(
+    r"^<picture>\n"
+    r'  <source media="\(prefers-color-scheme: dark\)" '
+    r'srcset="(\.\./assets/img/screenshots/[\w-]+)-dark\.png">\n'
+    r'  <img alt="[^"<>\n]+" src="\1\.png">\n'
+    r"</picture>$",
+    re.M,
+)
 _FIX_A = "write a placeholder in a code span; GitHub's renderer drops a bare `<name>`"
 _FIX_B = "move the line break before another word; kramdown reads a line starting `<name>` as HTML"
 
@@ -38,6 +47,11 @@ def _docs():
 
 
 DOCS = _docs()
+
+
+def without_screenshots(text):
+    """`text` with each screenshot block blanked, its line count kept."""
+    return _SCREENSHOT.sub("\n" * 3, text)
 
 
 def html_sites(text):
@@ -71,14 +85,14 @@ def _report(doc, sites, fix):
 @pytest.mark.parametrize("doc", DOCS)
 def test_no_html_token(doc):
     """Mutation: restore a bare `<n>` in `docs/branch-protection.md` prose; this reddens."""
-    sites = html_sites((ENGINE / doc).read_text(encoding="utf-8"))
+    sites = html_sites(without_screenshots((ENGINE / doc).read_text(encoding="utf-8")))
     assert sites == [], _report(doc, sites, _FIX_A)
 
 
 @pytest.mark.parametrize("doc", DOCS)
 def test_no_line_starts_with_a_tag(doc):
     """Mutation: rewrap a `CONTRACT.md` code span so a line starts with `<env>`; this reddens."""
-    sites = tag_lines((ENGINE / doc).read_text(encoding="utf-8"))
+    sites = tag_lines(without_screenshots((ENGINE / doc).read_text(encoding="utf-8")))
     assert sites == [], _report(doc, sites, _FIX_B)
 
 
@@ -90,6 +104,21 @@ def test_doc_list_holds_the_placeholder_heavy_files():
         "docs/branch-protection.md",
         "docs/troubleshooting.md",
     } <= set(DOCS)
+
+
+def test_only_a_whole_screenshot_block_is_passed_over():
+    """Mutation: drop the backreference to the dark file's name, or accept any `alt`; this
+    reddens."""
+    block = (
+        "<picture>\n"
+        '  <source media="(prefers-color-scheme: dark)" '
+        'srcset="../assets/img/screenshots/a-dark.png">\n'
+        '  <img alt="A plan" src="../assets/img/screenshots/a.png">\n'
+        "</picture>"
+    )
+    assert without_screenshots(f"x\n\n{block}\n\ny\n") == "x\n\n\n\n\n\n\ny\n"
+    for other in (block.replace("a.png", "b.png"), block.replace("A plan", "A <n>")):
+        assert without_screenshots(other) == other
 
 
 def test_bare_placeholder_in_prose_is_html():

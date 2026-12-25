@@ -66,7 +66,10 @@ outside both checkouts. Note the id in the `App created: id=…` line it prints:
 `shipmate-engine`. Without the App a plan run cannot mint a token, so it posts no
 `shipmate / gate` status and no apply checks.
 
-![Placeholder: the App's Install App page with one repository selected](../assets/img/screenshots/app-install.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/img/screenshots/app-install-dark.png">
+  <img alt="The App's Repository access on GitHub: Only select repositories is chosen, and five sample repositories are listed" src="../assets/img/screenshots/app-install.png">
+</picture>
 
 ## Write the table
 
@@ -336,7 +339,10 @@ change gets a completed `neutral` apply check instead.
 The plan comment of [repo-example-stacks#698](https://github.com/ship-iac/repo-example-stacks/pull/698),
 with the plan of its one cell opened:
 
-![A plan comment from the shipmate App: 1 of 1 cells change in dev-eu, and the plan text of stacks/auth under its line](../assets/img/screenshots/first-plan.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/img/screenshots/first-plan-dark.png">
+  <img alt="A plan comment from the shipmate App: 1 of 1 cells change in dev-eu, and the plan text of stacks/auth under its line" src="../assets/img/screenshots/first-plan.png">
+</picture>
 
 A draft pull request's autoplan plans nothing, and `shipmate / gate` goes
 pending with the draft reason. Mark the pull request ready, or comment
