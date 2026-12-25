@@ -223,7 +223,7 @@ runs:
       id: doctortoken
       if: ${{ steps.parse.outputs.route == 'doctor' && steps.access.outputs.authorized == 'true' }}
       continue-on-error: true
-      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
         client-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
@@ -258,7 +258,7 @@ runs:
       # installation is missing one, which is typical after a release adds one the App's
       # settings lack. The failure IS the probe result, so it is never fatal.
       continue-on-error: true
-      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
         client-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
@@ -337,7 +337,7 @@ runs:
       id: evicttoken
       if: ${{ steps.parse.outputs.route == 'evict' && steps.access.outputs.authorized == 'true' }}
       continue-on-error: true
-      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
         client-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
@@ -438,7 +438,7 @@ runs:
       # not hard-fail the job: `App token unavailable (App not installed?)` reports it to the
       # commenter.
       continue-on-error: true
-      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
         client-id: ${{ inputs.app-id }}
         private-key: ${{ inputs.private-key }}
