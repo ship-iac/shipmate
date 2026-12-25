@@ -11,6 +11,12 @@ const theme = document.getElementById("theme");
 theme.closest("label").hidden = false;
 theme.value = root.dataset.theme;
 if (!theme.value) theme.value = root.dataset.theme = "system";
+// A `prefers-color-scheme` query reads the system's scheme, not the chosen theme's.
+function pickScreenshots() {
+  const media = { light: "not all", dark: "screen" }[getComputedStyle(root).colorScheme];
+  for (const source of body.querySelectorAll("picture source")) source.media = media ?? "(prefers-color-scheme: dark)";
+}
+pickScreenshots();
 theme.addEventListener("change", () => {
   root.dataset.theme = theme.value;
   try {
@@ -18,6 +24,7 @@ theme.addEventListener("change", () => {
   } catch {
     // Storage is blocked: the choice lasts for this page.
   }
+  pickScreenshots();
   drawDiagrams();
 });
 

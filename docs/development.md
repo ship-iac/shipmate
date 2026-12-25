@@ -14,8 +14,8 @@ Contribution etiquette and licensing: [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 - `docs/` — these pages.
 - `_config.yml`, `_layouts/`, `_data/nav.yml`, `assets/`, `llms.txt` — the documentation site. A new
   page needs an entry in `_data/nav.yml` and in `PAGES` of `scripts/check-site`. Ruby 3.3 previews it:
-  `bundle install`, then `bundle exec jekyll serve`. `assets/img/screenshots/app-install.png` is a
-  placeholder: replace it under the same name and drop `Placeholder:` from its alt text.
+  `bundle install`, then `bundle exec jekyll serve`. A screenshot is two files of one size,
+  `<name>.png` and `<name>-dark.png`, in a `<picture>` that picks the one for the reader's theme.
 
 ## Toolchain
 

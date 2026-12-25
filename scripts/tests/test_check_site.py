@@ -179,6 +179,12 @@ def test_a_rendered_fence_missing_a_line_fails(tmp_path):
         (
             "index.html",
             "<p>Text.</p>",
+            '<p><picture><source srcset="assets/img/gone-dark.png" /></picture></p>',
+            ["index.html: assets/img/gone-dark.png names no file of the site"],
+        ),
+        (
+            "index.html",
+            "<p>Text.</p>",
             '<p><img alt="No source" /></p>',
             ["index.html: 1 <img> with no src or alt"],
         ),
@@ -193,7 +199,7 @@ def test_a_rendered_fence_missing_a_line_fails(tmp_path):
 def test_a_leaked_markup_fails(tmp_path, page, old, new, failures):
     """Mutation: stop recording backticks outside code; count an `<a>` with no, an empty or a
     `#` `href` as fine; accept any inline `<code>` class; accept a link to a `.md` file; drop the
-    refusal of a link outside the base URL; read no `src`; accept an `<img>` with no
+    refusal of a link outside the base URL; read no `src`, or no `srcset`; accept an `<img>` with no
     `src`, or with no `alt` -> red, one case each."""
     root = _copy(tmp_path)
     _edit(root / "_site" / page, old, new)
