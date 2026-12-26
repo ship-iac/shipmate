@@ -8,6 +8,19 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.71.1] — 2026-12-26
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.71.1` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no re-plan.
+
+### Fixed
+
+- **A second environment under `layout: workspace` gets its workspace.** Once a backend holds a workspace besides `default`, OpenTofu refuses `init` for one that does not exist, so the first plan of a new environment failed. A plan, drift or apply cell now creates the workspace the environment table names. On `s3` and `gcs` this writes an empty state: a plan role that may not write state cannot do it, so create each workspace first with a credential that may. An unlock cell creates nothing (`CONTRACT.md` §Engine-owned tofu invocation).
+- **An apply no longer fails before its first cell when GitHub does not find the lock's new tree.** GitHub can answer the commit that takes the cell locks with `Tree SHA does not exist (HTTP 422)` for a tree it created one call earlier. The engine now sends that commit up to twice more, after 2 and 5 seconds.
+
+### Security
+
+- **Every job of `apply.yml`, `apply-run.yml` and `post-merge.yml` starts from no permission,** as in the other engine workflows. Each job already declares its own, so no permission changes.
+
 ## [0.71.0] — 2026-12-25
 
 Tags `4c45c5e`.
