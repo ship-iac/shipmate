@@ -1,57 +1,43 @@
 # AWS setup
 
 The worked example for everything below is
-[repo-example-stacks-aws](https://github.com/ship-iac/repo-example-stacks-aws),
+[example-tfvars-aws](https://github.com/ship-iac/example-tfvars-aws),
 the sample repository that runs on AWS. The semantics of record
 are [`../CONTRACT.md`](../CONTRACT.md) §Cloud credentials, §Environment table and §State
 backend. This page is how the sample satisfies them.
 
 Nothing here is required to run shipmate. The engine ships no credential of its
 own and is cloud-agnostic by default. [`gcp.md`](gcp.md) is this page's counterpart for
-Google Cloud, and three other sample repositories run credential-free on a local
-backend.
+Google Cloud.
 
 ## S3 backend
 
-State lives in one S3 bucket with native locking — `use_lockfile = true`, so
-S3's conditional writes hold the lock and there is no separate lock table. The
-sample's `root.tm.hcl` carries two mutually exclusive variants of the backend
-block. This is the simpler one, generated when no dedicated state role is
-configured:
+State lives in one S3 bucket per environment with native locking: `use_lockfile = true`
+makes S3's conditional writes hold the lock, and there is no separate lock table. The
+sample's `root.tm.hcl` generates one backend block for every stack:
 
 ```hcl
-generate_hcl "_backend.tf" {
-  condition = global.state_role_arn == ""
+generate_hcl "backend.tf" {
   content {
     terraform {
       backend "s3" {
-        bucket       = "repo-examples-shipmate-state"
-        key          = "repo-example-stacks-aws/${var.env}/${var.region}${terramate.stack.path.absolute}/terraform.tfstate"
-        region       = "eu-north-1"
-        use_lockfile = true
+        bucket       = "shipmate-example-${var.env}-state-981781037707"
         encrypt      = true
-        profile      = var.use_profile ? "${global.workload}-${var.env}" : null
+        key          = "tfvars${terramate.stack.path.absolute}/terraform.tfstate"
+        region       = "eu-west-1"
+        use_lockfile = true
       }
     }
   }
 }
 ```
 
-The `key` is what makes this one state file per stack × environment: it embeds
-`var.env`, `var.region` and the stack's absolute Terramate path; each
-environment's `vars` in the table sets `TF_VAR_env` and `TF_VAR_region`, since
-`layout: tf_vars` derives no variable. The backend names its own `region`
-rather than reading the credentials region from `AWS_REGION`. `profile` is for running by hand. In CI
-`var.use_profile` defaults to `false` and the SDK reads the ambient OIDC session.
-
-The other `generate_hcl "_backend.tf"` block is guarded on
-`global.state_role_arn != ""` and adds an `assume_role` hop, so the backend
-reaches the bucket through a dedicated state role. That is the block the sample
-actually generates: `root.tm.hcl` sets `state_role_arn` to a real ARN, and only
-`sandbox/box` overrides it to `""` and reaches the bucket directly. Two blocks
-rather than one conditional attribute because Terramate 0.17.1 has no
-`tm_unset()`, and a bare `unset` emits `assume_role = unset`, which survives
-`fmt` and `validate` and dies at `init`.
+- **`bucket` separates the environments.** Each environment's `vars` in the table set
+  `TF_VAR_env`, and OpenTofu reads `var.env` before it opens the backend. The name alone
+  protects nothing: each role's policy admits only the bucket of its own environment.
+- **`key` separates the stacks** by their Terramate path, so each stack × environment has one
+  state file.
+- **`region` is written out** and not read from `AWS_REGION`, the credentials region.
 
 Because the backend owns the state, `tofu init` records an `s3` backend and every
 cell skips both `actions/state` steps: shipmate never handles a state file
@@ -59,16 +45,12 @@ cell skips both `actions/state` steps: shipmate never handles a state file
 
 ## Named profiles must be conditional
 
-`profile` being conditional above is a constraint on how you write HCL, not a
-stylistic choice. The apply jobs run inside the engine's reusable workflows and
-there is no consumer step between `setup` and `apply-cell`, so there is nowhere
-to write an `~/.aws/config`. The apply path holds only the OIDC session. Any
-`provider` or `backend` block carrying a literal `profile` therefore fails at
-apply. Gate the profile on a variable that defaults to `false` —
-`var.use_profile ? "…" : null` — so the same code serves a run by hand and CI.
-
-Such a block plans fine locally, where the named profile exists, and only fails
-once it reaches the apply path.
+Every cell runs inside the engine's reusable workflows, and there is no consumer step
+before it, so there is nowhere to write an `~/.aws/config`. The job holds only the OIDC
+session. Any `provider` or `backend` block carrying a literal `profile` therefore works
+locally, where the named profile exists, and fails in CI. Where a run by hand needs a
+profile, gate it on a variable that defaults to `false`,
+`profile = var.use_profile ? "…" : null`, so the same code serves that run and CI.
 
 ## GitHub OIDC
 
@@ -98,21 +80,24 @@ called: a read-only plan role that may `sts:AssumeRole` a state role ends at
 state write, not at read, and a plan of a state file it can rewrite is worth
 nothing.
 
-**Write the trust condition from the subject your own logs show, not from the
-documented shape.** GitHub Actions issues the `sub` claim with the numeric
-organization and repository ids embedded, captured from that sample repository.
-Under the split naming the environment segment reads `dev-us-plan` or
-`dev-us-apply`; an environment with `split: false` binds the bare `dev-us`, the
-form this capture shows:
+**Write the trust condition from the subject GitHub issues, not from the
+human-readable shape.** The `sub` claim can embed the numeric organization and
+repository ids. Unless you customised the claim, this prints it up to `:environment:`:
 
-```
-repo:ship-iac@305536692/repo-example-stacks-aws@1325724489:environment:dev-us
+```bash
+gh api repos/<owner>/<repo>/actions/oidc/customization/sub --jq .sub_claim_prefix
 ```
 
-while `GET repos/{owner}/{repo}/actions/oidc/customization/sub` reports
-`use_immutable_subject: false`. The API contradicts the token, so its answer is
-not evidence. A trust policy written against the human-readable
-`repo:<owner>/<repo>:...` form then fails with a bare `AccessDenied — Not
+The plan role of the sample's `dev` environment trusts this subject:
+
+```
+repo:ship-iac@305536692/example-tfvars-aws@1512323810:environment:dev-plan
+```
+
+The apply role trusts the same subject ending in `dev-apply`. An environment with
+`split: false` binds the bare `dev` on both paths. A trust policy that does not match
+the subject, such as `repo:<owner>/<repo>:...` where the claim holds the ids, fails
+with a bare `AccessDenied — Not
 authorized to perform sts:AssumeRoleWithWebIdentity` and nothing wrong-looking in
 the policy, the provider, or the workflow. Failed `AssumeRoleWithWebIdentity`
 calls are CloudTrail management events, visible in Event history with no trail
@@ -121,8 +106,10 @@ configured, and `userIdentity.userName` is the exact subject that arrived:
 ```bash
 aws cloudtrail lookup-events \
   --lookup-attributes AttributeKey=EventName,AttributeValue=AssumeRoleWithWebIdentity \
-  --max-results 3 --region us-east-1
+  --max-results 3 --region eu-west-1
 ```
+
+Use the identity's `aws.region`. A call that went to the global STS endpoint is in `us-east-1`.
 
 `requestParameters` is `null` on those events — the subject is only in
 `userIdentity.userName`. The immutable form is also the stronger condition: a
@@ -137,7 +124,7 @@ reads the file from the repository's default branch, so a pull request cannot
 change the table. Its stack tags still choose the environment and the workload, and so
 one of the roles the table lists.
 [`../CONTRACT.md`](../CONTRACT.md) §Environment table is the schema of record;
-this is what it looks like for the AWS sample:
+this example gives each workload an apply role of its own:
 
 ```yaml
 # .github/shipmate-config.yml
@@ -330,27 +317,11 @@ GitHub's standard arm64 runners have 4 vCPU on a public repository. On
 2026-10-18 they also ran on a private repository of a Free-plan organization,
 with 2 vCPU.
 
-The three credential-free samples run on the fence's `ubuntu-26.04-arm` label;
-their cells download only `hashicorp/random`. An AWS repository's
-cells pull `hashicorp/aws`, a Google Cloud repository's `hashicorp/google`. The provider cache serves a stack once its
-`.terraform.lock.hcl` is committed ([`../CONTRACT.md`](../CONTRACT.md)
+An AWS repository's cells pull `hashicorp/aws`, a Google Cloud repository's
+`hashicorp/google`. The provider cache serves a stack once its `.terraform.lock.hcl` is committed ([`../CONTRACT.md`](../CONTRACT.md)
 §Terramate safeguards, "Lock files and the provider cache") and a drift
 cell or a post-merge run's `warm` job has saved an entry for the same
 provider addresses and versions; plan cells never save. Without a committed lock, every `init -reconfigure`
 downloads the provider again. Before setting `runs_on:` to `ubuntu-slim`,
 weigh two costs: the provider download, and the PyYAML install with `apt-get`
 it adds to every job that parses YAML, since `ubuntu-slim` ships no PyYAML.
-
-## The sample's workload
-
-Every stack manages `random_pet` and `terraform_data` null resources plus one
-`aws_ssm_parameter`, named
-`/shipmate/repo-example-stacks-aws/<env>/<stack path>`. The real AWS footprint of
-a full fan-out is therefore one SSM parameter per stack × environment, and the S3
-state object beside it.
-
-That workload is deliberately the smallest thing that still proves a real
-provider, a real remote backend and real locking. The fixtures the repository
-exercises (stale plan, drift, precondition failure) come from the null resources,
-while the SSM parameter and the S3 lock are what make the run indistinguishable
-from a production one from the engine's side.

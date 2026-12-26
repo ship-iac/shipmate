@@ -1,7 +1,7 @@
 # Google Cloud setup
 
 The worked example is
-[repo-example-tfvars-gcp](https://github.com/ship-iac/repo-example-tfvars-gcp).
+[example-tfvars-gcp](https://github.com/ship-iac/example-tfvars-gcp).
 The semantics of record are [`../CONTRACT.md`](../CONTRACT.md) §Cloud credentials,
 §Environment table and §State backend. This page is a setup that satisfies them.
 
@@ -75,7 +75,7 @@ rule deletes the state history too.
 Give each stack × environment a `prefix` of its own:
 
 ```hcl
-generate_hcl "_backend.tf" {
+generate_hcl "backend.tf" {
   content {
     terraform {
       backend "gcs" {

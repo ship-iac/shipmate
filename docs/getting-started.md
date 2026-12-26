@@ -167,14 +167,14 @@ follow ([`hardening.md`](hardening.md)). The checklist does not change the exit 
 line exits 2 and names its remedy ([`troubleshooting.md`](troubleshooting.md) §What
 `scripts/onboard` reports).
 
-From a `--dry-run` on repo-example-stacks with `v0.70.0`, shortened:
+From a `--dry-run` on example-tfvars-gcp with `v0.71.0`, shortened:
 
 ```text
 Still yours, each item marked from what this run read:
 
 ok            `.github/shipmate-config.yml`
-cannot check  ship-iac/repo-example-stacks in the App installation's repository selection
-todo          GITHUB_TOKEN read-only, Actions may not approve pull requests (hardening.md row 10)
+cannot check  ship-iac/example-tfvars-gcp in the App installation's repository selection
+ok            GITHUB_TOKEN read-only, Actions may not approve pull requests (hardening.md row 10)
 ok            allowed actions (hardening.md row 12)
 todo          actions pinned to a full-length commit SHA (hardening.md row 20)
 todo          approving review before apply
@@ -182,7 +182,7 @@ cannot check  CODEOWNERS entry covering the IaC, workflows, shipmate-config.yml 
 ok            Provider lock files
 ok            unmanaged stacks
 ok            stack tags
-todo          drift sweeps
+ok            drift sweeps
 ok            adoption pull request
 ```
 
@@ -336,12 +336,12 @@ pull request against the default branch. Each changed stack × environment gets 
 `shipmate / gate` goes pending. A cell whose plan has no
 change gets a completed `neutral` apply check instead.
 
-The plan comment of [repo-example-stacks#698](https://github.com/ship-iac/repo-example-stacks/pull/698),
-with the plan of its one cell opened:
+The plan comment of [example-tfvars-gcp#10](https://github.com/ship-iac/example-tfvars-gcp/pull/10),
+with the plan of its changed cell opened:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../assets/img/screenshots/first-plan-dark.png">
-  <img alt="A plan comment from the shipmate App: 1 of 1 cells change in dev-eu, and the plan text of stacks/auth under its line" src="../assets/img/screenshots/first-plan.png">
+  <img alt="A plan comment from the shipmate App: 1 of 2 cells change, the plan text of app in dev under its line, and no changes in prod" src="../assets/img/screenshots/first-plan.png">
 </picture>
 
 A draft pull request's autoplan plans nothing, and `shipmate / gate` goes
