@@ -45,15 +45,12 @@ cell skips both `actions/state` steps: shipmate never handles a state file
 
 ## Named profiles must be conditional
 
-The apply jobs run inside the engine's reusable workflows, and there is no consumer step
-between `setup` and `apply-cell`, so there is nowhere to write an `~/.aws/config`. The
-apply path holds only the OIDC session. Any `provider` or `backend` block carrying a literal
-`profile` therefore fails at apply. Where a run by hand needs a profile, gate it on a
-variable that defaults to `false`, `profile = var.use_profile ? "…" : null`, so the same
-code serves that run and CI.
-
-Such a block plans fine locally, where the named profile exists, and only fails
-once it reaches the apply path.
+Every cell runs inside the engine's reusable workflows, and there is no consumer step
+before it, so there is nowhere to write an `~/.aws/config`. The job holds only the OIDC
+session. Any `provider` or `backend` block carrying a literal `profile` therefore works
+locally, where the named profile exists, and fails in CI. Where a run by hand needs a
+profile, gate it on a variable that defaults to `false`,
+`profile = var.use_profile ? "…" : null`, so the same code serves that run and CI.
 
 ## GitHub OIDC
 
@@ -85,7 +82,7 @@ nothing.
 
 **Write the trust condition from the subject GitHub issues, not from the
 human-readable shape.** The `sub` claim can embed the numeric organization and
-repository ids. This prints the claim up to `:environment:`:
+repository ids. Unless you customised the claim, this prints it up to `:environment:`:
 
 ```bash
 gh api repos/<owner>/<repo>/actions/oidc/customization/sub --jq .sub_claim_prefix
@@ -98,8 +95,9 @@ repo:ship-iac@305536692/example-tfvars-aws@1512323810:environment:dev-plan
 ```
 
 The apply role trusts the same subject ending in `dev-apply`. An environment with
-`split: false` binds the bare `dev` on both paths. A trust policy written against
-`repo:<owner>/<repo>:...` fails with a bare `AccessDenied — Not
+`split: false` binds the bare `dev` on both paths. A trust policy that does not match
+the subject, such as `repo:<owner>/<repo>:...` where the claim holds the ids, fails
+with a bare `AccessDenied — Not
 authorized to perform sts:AssumeRoleWithWebIdentity` and nothing wrong-looking in
 the policy, the provider, or the workflow. Failed `AssumeRoleWithWebIdentity`
 calls are CloudTrail management events, visible in Event history with no trail
@@ -108,8 +106,10 @@ configured, and `userIdentity.userName` is the exact subject that arrived:
 ```bash
 aws cloudtrail lookup-events \
   --lookup-attributes AttributeKey=EventName,AttributeValue=AssumeRoleWithWebIdentity \
-  --max-results 3 --region us-east-1
+  --max-results 3 --region eu-west-1
 ```
+
+Use the identity's `aws.region`. A call that went to the global STS endpoint is in `us-east-1`.
 
 `requestParameters` is `null` on those events — the subject is only in
 `userIdentity.userName`. The immutable form is also the stronger condition: a

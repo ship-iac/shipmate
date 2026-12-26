@@ -355,7 +355,7 @@ construction runs the sample's default-branch workflows and so is only
 exercised after the re-pin.
 
 A dispatch of a drift file the sample's default branch already holds
-(`gh workflow run <drift-file>.yml --ref smoke/vX.Y.Z`) runs the scratch branch's copy,
+(`gh workflow run drift.yml --repo ship-iac/example-tfvars-aws --ref smoke/vX.Y.Z`) runs the scratch branch's copy,
 so it loads `drift.yml` at the pin that copy carries, and runs `detect`, which parses
 `actions/setup` and `actions/build-matrix` at that SHA. It skips the `drift` and `report`
 jobs, which run only at the default branch, so `drift-cell` and `drift-pulls` stay
