@@ -1306,6 +1306,24 @@ def test_repo_id_retries_a_transient_failure(sleeps):
     assert (cl._repo_id(REPO, gh), gh.drained(), sleeps) == (REPO_ID, True, [2])
 
 
+def test_the_holder_commit_is_retried_while_github_does_not_find_its_new_tree(sleeps):
+    """PROBE: the message is gh's, captured raw from a failed `lock` job. Mutation: drop
+    `Tree SHA does not exist` from `TRANSIENT` -- the 422 raises."""
+    c = cell("stacks/auth")
+    missing = SystemExit(
+        "::error::command failed (1): gh api -X POST repos/o/r/git/commits\n"
+        "gh: Tree SHA does not exist (HTTP 422)"
+    )
+    written = json.dumps({"sha": NEW, "committer": {"date": EARLY}})
+    gh = Gh().on(TREE_WRITE, json.dumps({"sha": TREE})).on(commit_write(c), missing, written)
+    got = cl._holder_commit(REPO, PR, ACQ, {ref_of(c): c}, gh)
+    assert (got, gh.drained(), sleeps) == (
+        {ref_of(c): cl.Lock(ref_of(c), NEW, EARLY, PR, "dev", "stacks/auth", ACQ)},
+        True,
+        [2],
+    )
+
+
 def test_repo_id_reads_again_after_a_failure(sleeps):
     """A failure is not cached; the success is. Mutations, each run: catch the `SystemExit`
     inside `_repo_id` and return it -- the first call returns it; drop `@functools.cache` -- the
