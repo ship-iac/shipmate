@@ -68,10 +68,11 @@ Two traps when driving a sample repo:
   detection is `terramate list --changed`, so a re-pin-only PR fans out to
   nothing and its gate goes green over no work. It proves the pins parse and
   nothing about the engine.
-- **Bump `global.version` to get a real cycle in `repo-example-stacks`.** Then
-  run `terramate generate` and `terramate fmt`. The version feeds the stacks'
-  `app_version` variable and its `triggers_replace`, so bumping it moves every
-  stack. The engine's `detect` job runs `terramate fmt --check`,
+- **Change a component's own files to get a real cycle.** In
+  [`example-testbed-gcp`](https://github.com/ship-iac/example-testbed-gcp), change the
+  `content` of `network/main.tf` to a value it has not had. Its `root.tm.hcl` generates
+  `backend.tf` and `provider.tf`: after an edit there, run `terramate generate` and
+  `terramate fmt`. The engine's `detect` job runs `terramate fmt --check`,
   `terramate generate --detailed-exit-code` and, when `generate` passes,
   `terramate run --dry-run`. They fail the run on bad formatting, stale codegen
   or a file `terramate run` refuses as outdated before any cell starts.
