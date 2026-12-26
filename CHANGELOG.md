@@ -14,8 +14,8 @@ Re-pin with `python <engine>/scripts/repin <consumer> v0.71.1` in a pull request
 
 ### Fixed
 
-- **A second environment under `layout: workspace` gets its workspace.** Once a backend holds a workspace besides `default`, OpenTofu refuses `init` for one that does not exist, so the first plan of a new environment failed. A plan, drift or apply cell now creates the workspace the environment table names. On `s3` and `gcs` this writes an empty state: a plan role that may not write state cannot do it, so create each workspace first with a credential that may. An unlock cell creates nothing (`CONTRACT.md` §Engine-owned tofu invocation).
-- **An apply no longer fails before its first cell when GitHub does not find the lock's new tree.** GitHub can answer the commit that takes the cell locks with `Tree SHA does not exist (HTTP 422)` for a tree it created one call earlier. The engine now sends that commit up to twice more, after 2 and 5 seconds.
+- **A second environment under `layout: workspace` gets its workspace.** Once a backend holds a workspace besides `default`, OpenTofu refuses `init` for one that does not exist, so the first plan of a new environment failed. A plan, drift or apply cell now creates the workspace the environment table names. On `s3` and `gcs` this writes an empty state for the workspace, and on `gcs` also an empty `default` state. A plan role that may not write state cannot do it: create each workspace first with a credential that may. An unlock cell creates nothing (`CONTRACT.md` §Engine-owned tofu invocation).
+- **An apply retries the lock commit when GitHub does not find the lock's new tree.** GitHub can answer the commit that takes the cell locks with `Tree SHA does not exist (HTTP 422)` for a tree it created one call earlier, which failed the apply before its first cell. The engine now sends that commit up to twice more, after 2 and 5 seconds; a third such answer still fails the apply.
 
 ### Security
 
