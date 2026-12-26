@@ -1094,7 +1094,7 @@ identity field, depending on where it landed. `docs/troubleshooting.md` has the
 message for each position.
 
 **An identity is optional.** An environment naming none gets no credential from
-the engine — which is how the three credential-free sample repositories work. A file
+the engine. A file
 holding only `layout: workspace` is a complete, warning-free table.
 
 **What each layout derives**, before the environment's own `vars` merges over it:
@@ -1470,8 +1470,7 @@ The enforcing control is the trust policy on each role (`docs/hardening.md`
 the table decides which account a cell names, not who may use it.
 
 With no account resolving — no identity named, no entry for the environment, or
-no account for the path — the engine supplies no credential, which is how the
-three local-backend sample repositories run credential-free. A self-hosted runner that has a cloud identity
+no account for the path — the engine supplies no credential. A self-hosted runner that has a cloud identity
 of its own still has it. Every cell-running job on
 every path is wired the same way: each apply cell's `apply` job,
 `unlock.yml`'s unlock job, `plan.yml`'s `plan` job and `drift.yml`'s `drift`

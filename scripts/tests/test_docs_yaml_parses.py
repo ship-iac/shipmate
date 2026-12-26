@@ -390,7 +390,7 @@ def test_each_page_holds_its_fences():
         ("docs/agents.md", "bash"): 2,
         ("docs/agents.md", "text"): 1,
         ("docs/aws.md", ""): 1,
-        ("docs/aws.md", "bash"): 1,
+        ("docs/aws.md", "bash"): 2,
         ("docs/aws.md", "hcl"): 1,
         ("docs/aws.md", "yaml"): 2,
         ("docs/branch-protection.md", "bash"): 5,

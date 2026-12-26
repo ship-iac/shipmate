@@ -8,7 +8,7 @@ It runs in your repository's own GitHub Actions. No server, no database.
 
 [Get started](docs/getting-started.md) ·
 [How it works](docs/concepts.md) ·
-[Example pull request](https://github.com/ship-iac/repo-example-stacks/pull/698) ·
+[Example pull request](https://github.com/ship-iac/example-tfvars-gcp/pull/10) ·
 [All docs](docs/README.md)
 
 [![CI](https://github.com/ship-iac/shipmate/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ship-iac/shipmate/actions/workflows/ci.yml)
@@ -30,7 +30,7 @@ It runs in your repository's own GitHub Actions. No server, no database.
 4. **Merge** once `shipmate / gate` is `success`. The merge itself applies nothing.
 
 The picture is redrawn, and shortened, from
-[repo-example-stacks#698](https://github.com/ship-iac/repo-example-stacks/pull/698), where you can read
+[example-tfvars-gcp#10](https://github.com/ship-iac/example-tfvars-gcp/pull/10), where you can read
 the real plan, commands and checks.
 
 ## What it does
@@ -155,15 +155,14 @@ has the mechanism. [`docs/hardening.md`](docs/hardening.md) has the threat model
 
 ## Example repositories
 
-The first three run on local state with no cloud account, one per common layout:
+The first three create the same resources on Google Cloud, one per layout. The fourth is the first one on AWS:
 
 | Repository | Layout |
 | --- | --- |
-| [repo-example-stacks](https://github.com/ship-iac/repo-example-stacks) | `tf_vars`: one configuration per stack, variables per environment |
-| [repo-example-folders](https://github.com/ship-iac/repo-example-folders) | `folder`: a directory per environment and region |
-| [repo-example-workspaces](https://github.com/ship-iac/repo-example-workspaces) | `workspace`: an OpenTofu workspace per environment |
-| [repo-example-stacks-aws](https://github.com/ship-iac/repo-example-stacks-aws) | `tf_vars` on AWS: S3 backend with native locking, OIDC roles |
-| [repo-example-tfvars-gcp](https://github.com/ship-iac/repo-example-tfvars-gcp) | `tf_vars` on Google Cloud: `gcs` backend, Workload Identity Federation |
+| [example-tfvars-gcp](https://github.com/ship-iac/example-tfvars-gcp) | `tf_vars`: each component is written once, with variables per environment |
+| [example-folders-gcp](https://github.com/ship-iac/example-folders-gcp) | `folder`: a directory per environment |
+| [example-workspaces-gcp](https://github.com/ship-iac/example-workspaces-gcp) | `workspace`: an OpenTofu workspace per environment |
+| [example-tfvars-aws](https://github.com/ship-iac/example-tfvars-aws) | `tf_vars` on AWS: S3 backend with native locking, OIDC roles |
 
 ## Documentation
 
