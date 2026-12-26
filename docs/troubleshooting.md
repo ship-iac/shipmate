@@ -2219,7 +2219,7 @@ re-plan and reconcile against the provider:
    from that plan is unprobed; where it does not, a `removed` block with
    `destroy = false` forgets it.
 7. A resource whose provider does not implement import cannot be adopted:
-   `random_pet`, which the sample stacks use, refuses with
+   `random_pet` refuses with
    `Error: Resource Import Not Implemented`. Applying the re-plan re-creates
    it. That is harmless for a sample's `random_pet`, and a duplicate or a
    collision for a real one.

@@ -289,7 +289,7 @@ backend's state is cached at the path `tofu init` records; a remote backend (for
 example S3 or Google Cloud Storage) owns its state, and the engine's state restore/save steps are
 skipped. Credentials are opt-in per environment: an environment that names no
 `identities.<name>` entry resolves no account, and the engine puts no cloud credential in
-the job, which is how three of the sample repos run credential-free. The plan and drift
+the job. The plan and drift
 cells log in as the AWS role or Google Cloud service account the identity's `plan` names,
 or its `apply` in a shared environment. A plan cell does so while running branch-authored code,
 bounded by the role's trust policy or the service account's binding and nothing in the engine.

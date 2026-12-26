@@ -600,8 +600,7 @@ names** in the environment table, read from the repository's default branch
 (`../CONTRACT.md` §Environment table). Branch content cannot rewrite it, and an
 environment with no entry — or an entry naming no identity, or an identity
 setting no account for that path — resolves none,
-so the step configures no cloud credential in the job. That is why
-the three local-state sample repos still run credential-free. Where an account
+so the step configures no cloud credential in the job. Where an account
 does resolve, what the step exports reaches `tofu`: `AWS_*` session variables, or
 `GOOGLE_APPLICATION_CREDENTIALS`. The fingerprint excludes both (CONTRACT.md
 §Apply-match fingerprint). The plan and drift cells carry the identical step,
@@ -804,8 +803,7 @@ no split of its own.
   admits its subject. The environment table refuses a shared environment naming an identity
   that sets `plan` for that reason, and resolves `apply` on both paths.
   The one way out is to name no account for that environment at all — no
-  `identity` in its entry — which leaves the cell with no cloud credential — the
-  shape the three local-backend sample repositories run in. That stops only the
+  `identity` in its entry — which leaves the cell with no cloud credential. That stops only the
   engine's login: the job can still request its OIDC token, so remove the role's trust
   or the service account's binding for that subject too. Declining the grant is
   not an alternative: `id-token: write` is mandatory on the plan and drift jobs, and a

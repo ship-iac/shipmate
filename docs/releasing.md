@@ -192,16 +192,17 @@ staleness comparison work for consumers, and what lets a consumer's Dependabot
 propose a pin bump — Dependabot resolves a SHA-pinned action through this
 repository's tag namespace.
 
-Only `repo-example-stacks-aws` is re-pinned at release. The other four samples
-reference the engine at `@main` and exercise it on their own triggers (pull
-requests, merges, their drift sweeps); they carry no pin to move and no
+Only `example-tfvars-aws` is re-pinned at release. The other four samples,
+`example-tfvars-gcp`, `example-folders-gcp`, `example-workspaces-gcp` and
+`example-testbed-gcp`, reference the engine at `@main` and exercise it on their own
+triggers (pull requests, merges, their drift sweeps); they carry no pin to move and no
 release-freshness alarm.
 
-One of the four, `repo-example-tfvars-gcp`, runs on Google Cloud. To exercise `main`'s Google
-Cloud login before a tag, open a pull request there whose plan shows a change, comment
+Those four run on Google Cloud. To exercise `main`'s Google Cloud login before a tag, open a
+pull request on `example-testbed-gcp` whose plan shows a change, comment
 `shipmate apply`, and check that every changed cell's apply check and the gate are green. The apply
 writes state and locks in a `gcs` backend. It runs no AWS step: that one runs
-only on `repo-example-stacks-aws`.
+only on `example-tfvars-aws`.
 
 Releases on this repository are immutable, so a published tag cannot later be
 re-pointed at a different commit. It is a repository setting, not a property of
@@ -237,9 +238,9 @@ three are boundary behaviours no unit test reaches, and each surfaced in the
 first minutes of live use — three patch releases.
 
 So before cutting the tag, run the thinnest live exercise of the new path, on
-the release commit, from `repo-example-stacks-aws`:
+the release commit, from `example-tfvars-aws`:
 
-1. Re-pin `repo-example-stacks-aws` to the release commit on a scratch branch,
+1. Re-pin `example-tfvars-aws` to the release commit on a scratch branch,
    never its default branch — a re-pin on `main` with no release cut yet is
    exactly the backwards staleness that makes the pin probe report
    correctly-pinned consumers as stale and tell them to re-pin backwards.
@@ -252,9 +253,9 @@ the release commit, from `repo-example-stacks-aws`:
    [[ <release-sha> =~ ^[0-9a-f]{40}$ ]] && \
      { git rev-parse -q --verify refs/tags/vX.Y.Z >/dev/null || git tag -a vX.Y.Z -m vX.Y.Z <release-sha>; } && \
      test "$(git rev-parse 'vX.Y.Z^{commit}')" = <release-sha> && \
-     git -C ../repo-example-stacks-aws fetch origin +refs/heads/main:refs/remotes/origin/main && \
-     git -C ../repo-example-stacks-aws checkout -b smoke/vX.Y.Z origin/main && \
-     python scripts/repin ../repo-example-stacks-aws vX.Y.Z
+     git -C ../example-tfvars-aws fetch origin +refs/heads/main:refs/remotes/origin/main && \
+     git -C ../example-tfvars-aws checkout -b smoke/vX.Y.Z origin/main && \
+     python scripts/repin ../example-tfvars-aws vX.Y.Z
    ```
 
    `<release-sha>` is the full lowercase 40-hex commit, `main`'s tip. § Re-pin a consumer
@@ -266,7 +267,7 @@ the release commit, from `repo-example-stacks-aws`:
    it; step 2 dispatches that pushed branch:
 
    ```bash
-   git -C ../repo-example-stacks-aws push -u origin smoke/vX.Y.Z
+   git -C ../example-tfvars-aws push -u origin smoke/vX.Y.Z
    ```
 
    **Any other stop starts the smoke over.** That covers a refused check in the block above,
@@ -274,9 +275,9 @@ the release commit, from `repo-example-stacks-aws`:
    step 1 again. Each line succeeds whether or not its tag or branch exists:
 
    ```bash
-   git -C ../repo-example-stacks-aws checkout -f main
-   git -C ../repo-example-stacks-aws branch -D smoke/vX.Y.Z 2>/dev/null || true
-   git -C ../repo-example-stacks-aws push origin --delete smoke/vX.Y.Z 2>/dev/null || true
+   git -C ../example-tfvars-aws checkout -f main
+   git -C ../example-tfvars-aws branch -D smoke/vX.Y.Z 2>/dev/null || true
+   git -C ../example-tfvars-aws push origin --delete smoke/vX.Y.Z 2>/dev/null || true
    git tag -d vX.Y.Z 2>/dev/null || true
    ```
 
@@ -302,8 +303,8 @@ the release commit, from `repo-example-stacks-aws`:
    `actions/dispatch` would send — exactly those inputs, and no others:
 
    ```bash
-   gh workflow run shipmate.yml --repo ship-iac/repo-example-stacks-aws --ref smoke/vX.Y.Z \
-     -f verb=apply -f environment=sbx -f ref=<40-char-sha> -f pr_number=<n> \
+   gh workflow run shipmate.yml --repo ship-iac/example-tfvars-aws --ref smoke/vX.Y.Z \
+     -f verb=apply -f environment=dev -f ref=<40-char-sha> -f pr_number=<n> \
      -f comment_id=<id>
    ```
 
@@ -439,7 +440,7 @@ inventing a tag when the push did not land.
 Three constraints, each with a specific failure mode:
 
 - **Tag the commit consumers pin.** That is the release SHA, meaning `main`'s
-  tip, which is also the commit `repo-example-stacks-aws` is re-pinned to.
+  tip, which is also the commit `example-tfvars-aws` is re-pinned to.
   `doctor` resolves the tag with `repos/{slug}/commits/{tag}` and compares that
   SHA against each consumer pin; tagging any earlier commit instead reports
   correctly-pinned consumers as stale.
@@ -452,16 +453,16 @@ Three constraints, each with a specific failure mode:
   never ran against — it runs on push to `main`, so a side-branch commit has
   never had its manifests parsed by GitHub.
 
-The order matters. Cut the release first, then re-pin `repo-example-stacks-aws`
+The order matters. Cut the release first, then re-pin `example-tfvars-aws`
 to that same SHA, annotating the pin `# vX.Y.Z`. Re-pinning first would leave
 the sample on a commit with no release, which is exactly the state the probe
 reads as staleness.
 
-Run `python scripts/repin ../repo-example-stacks-aws vX.Y.Z` (§ Re-pin a consumer). Its
+Run `python scripts/repin ../example-tfvars-aws vX.Y.Z` (§ Re-pin a consumer). Its
 ancestor check refuses a tag not reachable from `origin/main`, so it cannot re-pin a sample
 to a branch commit.
 
-**A re-pin pull request changes no stack.** Bump `global.version` in a follow-up pull
+**A re-pin pull request changes no stack.** Change a value in a stack in a follow-up pull
 request. A re-pin-only pull request produces no apply checks, and its autoplan runs the
 previous engine, because `pull_request_target` takes the workflow from the default branch,
 which still carries the old pin; a comment's dispatch before the re-pin lands also runs
@@ -473,7 +474,7 @@ are still declared unstable in `README.md`. `--generate-notes` diffs against the
 previous tag.
 
 If a release is skipped, the probe is the alarm — but only on
-`repo-example-stacks-aws`, and only once it moves past the release: its plan
+`example-tfvars-aws`, and only once it moves past the release: its plan
 runs' annotations then warn that the pin differs from the latest release. The
 four `@main` samples carry a standing branch-ref warning instead and never
 compare against a release. The state in between — engine merged, the sample not

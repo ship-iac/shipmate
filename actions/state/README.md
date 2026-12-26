@@ -57,8 +57,7 @@ those unused past the repository's retention period (7 days by default) and the
 least recently used once its caches exceed the size limit. A restore accesses
 only the newest entry under a prefix, so older entries usually go first; once
 the newest is evicted, a restore usually finds none and the next plan
-re-creates every resource the stack holds: harmless for the local-backend samples' `random_pet`
-(and `terraform_data` in `repo-example-stacks`), a duplicate or collision for a
+re-creates every resource the stack holds: harmless for a `random_pet` or a `terraform_data`, a duplicate or collision for a
 real resource. A state the `save` job could not save fails that job, and the
 cell's apply check is held `in_progress`, titled `State not saved`:
 `docs/troubleshooting.md` §`The apply step ran and its state was not saved`.
