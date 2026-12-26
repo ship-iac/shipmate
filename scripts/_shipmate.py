@@ -342,14 +342,16 @@ def run_stdout(args):
     return _run(args)
 
 
-#: gh's text for a failure a later attempt can outlast; never a 4xx, whose answer a retry keeps.
-#: Captured raw from gh: `connection refused`. Quoted by a consumer: `Something went wrong`,
-#: `TLS handshake timeout`, `unexpected end of JSON input`. The rest: 5xx and Go transport errors.
+#: gh's text for a failure a later attempt can outlast; never a 4xx, whose answer a retry keeps,
+#: save one: GitHub can answer a commit on the tree it just created `Tree SHA does not exist`.
+#: Captured raw from gh: that text and `connection refused`. Quoted by a consumer:
+#: `Something went wrong`, `TLS handshake timeout`, `unexpected end of JSON input`. The rest: 5xx
+#: and Go transport errors.
 TRANSIENT = re.compile(
     r"HTTP 5\d\d\b|Something went wrong|connection refused|connection reset|i/o timeout"
     r"|TLS handshake timeout|unexpected EOF|unexpected end of JSON input"
     # Go's net/http transport errors as gh prints them: `Get "<url>": EOF` and the rest.
-    r"|: EOF$|Client\.Timeout exceeded|context deadline exceeded|GOAWAY",
+    r"|: EOF$|Client\.Timeout exceeded|context deadline exceeded|GOAWAY|Tree SHA does not exist",
     re.MULTILINE,
 )
 #: The sleeps before the second and third attempts.
