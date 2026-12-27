@@ -1831,6 +1831,28 @@ def test_a_targeted_apply_refuses_a_cell_another_run_holds_unless_it_never_appli
     assert str(exc.value) == refusal
 
 
+def test_a_check_held_under_the_old_title_and_step_name_still_refuses(monkeypatch, tmp_path):
+    """Mutations: `apply-gate.STATE_STEP` reads `Save the cell's state` (the refusal says the state
+    is confirmed); `held_by_others` skips a check titled other than `HELD_TITLE`."""
+    _apply_env(monkeypatch, tmp_path)
+    save = cell_job("save", steps=(("Save the cell's state", "success"),), conclusion="failure")
+    held = {**held_check("acme/iac", cells=1), "output": {"title": "State not saved"}}
+    run = {"status": "completed", "run_attempt": 1}
+    answers = [
+        *base_answers("acme/iac"),
+        *holder_answers("acme/iac", run, [cell_job("apply"), save]),
+    ]
+    _stub_apply(monkeypatch, {"stacks/app": set()}, [held], answers=answers)
+    with pytest.raises(SystemExit) as exc:
+        ad.main()
+    assert str(exc.value) == (
+        "::error::apply refused: stacks/app / dev-eu may have been applied by run 77 and their "
+        "state is not confirmed; follow docs/troubleshooting.md section The apply step ran and "
+        "its state is not confirmed, then return or complete each check as in "
+        "docs/troubleshooting.md section Return an in-progress apply check by hand."
+    )
+
+
 def test_a_held_cell_refusal_is_a_failure_and_not_a_rule(monkeypatch, tmp_path):
     """A cell another run may have applied unsaved is no rule the user satisfies: the result
     comment heads the run `failed`.
@@ -1846,10 +1868,10 @@ def test_a_held_cell_refusal_is_a_failure_and_not_a_rule(monkeypatch, tmp_path):
         run_annotated(ad.main, refusal_output=True)
     assert exc_info.value.code == 1
     assert out.read_text(encoding="utf-8") == (
-        "refusal=apply refused: stacks/app / dev-eu may have been applied by run 77 without "
-        "saving their state; follow docs/troubleshooting.md section The apply step ran and its "
-        "state was not saved, then return or complete each check as in docs/troubleshooting.md "
-        "section Return an in-progress apply check by hand.\n"
+        "refusal=apply refused: stacks/app / dev-eu may have been applied by run 77 and "
+        "their state is not confirmed; follow docs/troubleshooting.md section The apply step ran "
+        "and its state is not confirmed, then return or complete each check as in "
+        "docs/troubleshooting.md section Return an in-progress apply check by hand.\n"
     )
 
 

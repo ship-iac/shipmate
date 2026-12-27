@@ -214,7 +214,7 @@ be after another lane or an earlier stage applied (First level, below).
    error goes in the title. A check returned to `queued` keeps its last start
    time. A cell's `save` job writes its `success`, at its step
    `Complete this cell's apply check`, once the cell's `apply` job and the
-   `save` job's `Save the cell's state` step succeeded. The stage's `complete`
+   `save` job's `Confirm the cell's state` step succeeded. The stage's `complete`
    job runs when the stage's `entry` job or one of its cells failed or was
    cancelled, or the run was cancelled, and then writes every check of the
    stage. It also runs when a cell's `save` could not read or write its check,
@@ -227,12 +227,12 @@ be after another lane or an earlier stage applied (First level, below).
 
 | Cell outcome | Write |
 | --- | --- |
-| applied, state saved | `completed` / `success`, linked to the cell's apply job, titled with the plan's counts. A check whose record holds no title, or that has no summary, keeps its current title, so one retitled `Failed: ...` keeps that title after a later success |
+| applied, state confirmed | `completed` / `success`, linked to the cell's apply job, titled with the plan's counts. A check whose record holds no title, or that has no summary, keeps its current title, so one retitled `Failed: ...` keeps that title after a later success |
 | failed, except an `apply` job held below | `queued`, titled `Failed: <first error line>`, linked to the failed job: the cell's apply job, or its `save` job when the apply never ran |
 | cancelled, except an `apply` job held below | `queued`, titled `Cancelled` |
 | not run: the job listing shows no start of the cell's job, after its stage's release began, or after its `entry` lost its runner (First level, below, says when that write lands) | `queued`, titled `Not run` |
 | any other conclusion (`timed_out`, `action_required`, `neutral`, `stale`, an unknown value), except an `apply` job held below | `queued`, titled `Not applied (<conclusion>)` |
-| held: in some attempt of the run, the apply may have run and its state is not known saved, including an `apply` job a runner took (`runner_id` above 0) that reported no step before it ended: held once its `save` job is listed and concluded, or at once when the run lists that apply `cancelled` with no `save` job; until then the check is left untouched and retried | `in_progress`, titled `State not saved`, linked to the run page. The apply result comment names the cell under `state not saved:`, links its `save` job's log when the run lists one and names [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and its state was not saved` |
+| held: in some attempt of the run, the apply may have run and its state is not confirmed (below), including an `apply` job a runner took (`runner_id` above 0) that reported no step before it ended: held once its `save` job is listed and concluded, or at once when the run lists that apply `cancelled` with no `save` job; until then the check is left untouched and retried | `in_progress`, titled `State not confirmed`, linked to the run page. The apply result comment names the cell under `state not confirmed:`, links its `save` job's log when the run lists one and names [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and its state is not confirmed` |
 | unresolved: the run cannot read the cell's outcome | none: the check is left as it was and the run fails; the next apply of the cell reads a check left `in_progress` as **Dead runs** and **Failed completion** describe |
 
 A write other than `success` leaves alone a check another writer has
@@ -241,8 +241,23 @@ job's first `failure` annotation: its first line, control characters stripped,
 cut at 120 characters, or `Failed` alone when there is none or it cannot be
 read.
 
-A cell's state counts as saved when its `save` job's `Save the cell's state`
-step succeeded, whatever the job's conclusion. A `save` job whose check read or
+The backend stores the state; shipmate saves none. The `apply` job hands the
+cell's `save` job one value, `<value> attempt=<run attempt>`:
+
+| Value | How the apply ended | `Confirm the cell's state` |
+| --- | --- | --- |
+| `not-applied` | the apply step did not run | succeeds |
+| `ended` | OpenTofu applied, or failed with an error that is neither a failed state write nor a second interrupt | succeeds |
+| `state-not-written` | OpenTofu could not write the state | fails |
+| `cancelled` | the apply was cancelled while it ran, or a second interrupt made OpenTofu exit without waiting for its state write | fails |
+| none, or any other value | not known: the runner was lost, or OpenTofu failed without an error message, as after a crash or a kill | fails, unless the run's job listing shows that this attempt's apply never started |
+
+It also fails when an earlier attempt of the run may have applied the cell and
+its state was not confirmed. A cell's state counts as confirmed when that step
+succeeded, whatever the job's conclusion. GitHub skips a job output that
+contains a secret's value: a consumer secret or `::add-mask::` value that the
+value above contains, such as `ended`, leaves no value and holds every cell that
+applies (unprobed for this output). A `save` job whose check read or
 write fails after that step, or whose check read answers no check object, logs
 `failed to write apply check <id>` and still succeeds: its lane's later stages
 run, and the stage's `complete` writes the cell's check `success`. A
@@ -251,15 +266,22 @@ start, and the check stays `in_progress` (**Failed completion**); the apply
 result comment then shows the cell applied and `not recorded`, and its
 `not recorded:` note says to re-plan. A `save` job
 that fails after that step for another reason (a missing key, a failed pull
-request read, a refused decision, a failed token) saved the state: its stage
+request read, a refused decision, a failed token) confirmed the state: its stage
 fails, so its lane's later stages do not start, and the stage's `complete`
 writes the cell's check `success`. The apply result comment then shows that
 cell applied, the cells that did not start `not attempted`, and
 ``retry with `shipmate apply` ``: comment `shipmate apply` again, which applies
 only the checks still pending. A `save` job that
-ends or is rejected before `Save the cell's state` reports `success` did not save; GitHub rejects one
-before its first step under `shipmate-engine`'s deployment branch policy or
-protection rules. A cell whose apply may have run is then held.
+ends or is rejected before `Confirm the cell's state` reports `success` confirmed
+nothing; GitHub rejects one before its first step under `shipmate-engine`'s
+deployment branch policy or protection rules. A cell whose apply may have run is
+then held.
+
+A held check holds until a person returns or completes it. GitHub ends a check
+left open for 14 days as `stale`, and a stale check holds nothing. The next bare
+or targeted `shipmate apply` of its head applies the cell only when a re-plan has
+queued a newer check for it. Without one it refuses before it applies, and says
+to re-plan.
 
 GitHub skips a job output that contains a secret's value, and the `save` job
 logs `Skip output 'unwritten' since it may contain secret`. With a consumer
@@ -267,7 +289,7 @@ secret or `::add-mask::` value that `shipmate-check-write-failed` contains, a
 short one such as `check` included, a `save` that could not write its check
 hides that from the stage's `complete`, which then does not run for that cell:
 its check stays `in_progress`, the lane's later stages still apply, since its
-`apply` and `save` succeeded and its state is saved, `shipmate / gate` stays
+`apply` and `save` succeeded, `shipmate / gate` stays
 pending. Change that secret or
 masked value so `shipmate-check-write-failed` does not contain it, and recover
 by [`docs/troubleshooting.md`](docs/troubleshooting.md) §An apply
@@ -277,10 +299,9 @@ check never completes after a successful apply.
 each cell refuses:
 ``an apply is never re-run (run attempt '<n>'): comment `shipmate apply` ``.
 The re-run writes only `success` and held writes: a later run may have
-completed the same checks. A cell's state is saved only by the
-attempt that applied it: when an earlier attempt may have applied the cell
-without saving, a re-run's `save` job looks that attempt's state up, never
-saves it, and fails unless it finds it.
+completed the same checks. A re-run cannot confirm the state of an earlier
+attempt: when one may have applied the cell and its state was not confirmed, the
+re-run's `save` job fails and the cell stays held.
 
 **Dead runs.** A run that ends after a flip without writing its checks (a lost
 runner, a second cancel) leaves them `in_progress`, and the gate stays pending.
@@ -298,14 +319,14 @@ the holder (table below):
 
 - Never applied: a bare or targeted `shipmate apply` applies the cell; an `auto` run holds it as attempted when that check is the cell's newest and the run would otherwise apply it, and under a newer autoplan re-plan check applies it like a bare apply (§`apply_mode: auto`, Attempted cells); comment
   `shipmate apply` for a held cell.
-- Saved any state its apply left, which may mean it applied: refused. Find
+- State confirmed, and it may have applied: refused. Find
   out whether the change was applied, then complete the check, or return it to
   `queued` to apply again, by
   [`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an in-progress
   apply check by hand.
-- May have applied without saving its state, or the run lists no job of the
-  cell: refused. Follow [`docs/troubleshooting.md`](docs/troubleshooting.md)
-  §`The apply step ran and its state was not saved`, then return or complete
+- May have applied and its state is not confirmed, or the run lists no job of
+  the cell: refused. Follow [`docs/troubleshooting.md`](docs/troubleshooting.md)
+  §`The apply step ran and its state is not confirmed`, then return or complete
   each check by the same hand procedure.
 
 **First level.** In an apply run of more than one lane, `apply-run.yml`'s `lock` runs the environment
@@ -361,8 +382,8 @@ head and that head's post-merge run refuse the cell.
 | --- | --- | --- |
 | still running, or a job of the cell has not ended and has no conclusion or still has a runner | refuses: ``<cells> are held in progress by run <id>, which is still running. Once it ends, re-run this post-merge run: it reads their apply checks again and names each cell still not applied.`` If the run's page shows it ended and the post-merge run still refuses with this text, follow [`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an in-progress apply check by hand | refuses: ``<cells> are held in progress by run <id>, which is still running. Wait for it to end, then re-run `shipmate apply`.`` |
 | ended, never applied the cell | names the cell as not applied before this merge (``post-merge refused: <cells>: not applied before this merge ...``, After a merge, below), with no warning | a bare or targeted apply applies the cell; an `auto` run holds it as attempted when that check is the cell's newest and the run would otherwise apply it, and under a newer autoplan re-plan check applies it like a bare apply (§`apply_mode: auto`, Attempted cells) |
-| ended, may have applied the cell without saving its state, or lists no job of the cell | refuses: ``<cells> were left in progress by run <id>, which ended after their apply may have started, so their state may not be saved. Follow docs/troubleshooting.md section The apply step ran and its state was not saved before applying them again.`` | refuses: ``<cells> may have been applied by run <id> without saving their state; follow docs/troubleshooting.md section The apply step ran and its state was not saved, then return or complete each check as in docs/troubleshooting.md section Return an in-progress apply check by hand.`` |
-| ended; its save job saved any state the apply left, and it may have applied the cell | refuses: ``<cells> were left in progress by run <id>, which may have applied them and saved any state their apply left. Follow docs/troubleshooting.md section Return an in-progress apply check by hand, then re-run this post-merge run, which reports each cell still not applied.`` | refuses with the same text, ending ``then re-run `shipmate apply`.`` |
+| ended, may have applied the cell and its state is not confirmed, or lists no job of the cell | refuses: ``<cells> were left in progress by run <id>, which ended after their apply may have started, so their state is not confirmed. Follow docs/troubleshooting.md section The apply step ran and its state is not confirmed before applying them again.`` | refuses: ``<cells> may have been applied by run <id> and their state is not confirmed; follow docs/troubleshooting.md section The apply step ran and its state is not confirmed, then return or complete each check as in docs/troubleshooting.md section Return an in-progress apply check by hand.`` |
+| ended, may have applied the cell, and its state is confirmed | refuses: ``<cells> were left in progress by run <id>, which may have applied them; their state is confirmed. Follow docs/troubleshooting.md section Return an in-progress apply check by hand, then re-run this post-merge run, which reports each cell still not applied.`` | refuses with the same text, ending ``then re-run `shipmate apply`.`` |
 | the run or its jobs listing could not be read completely | refuses: ``<cells>: run <id> could not be read completely; re-run this post-merge run, which reports each cell still not applied. If it fails the same way, follow docs/troubleshooting.md section Return an in-progress apply check by hand.`` | refuses with the same text, ``re-run `shipmate apply` `` in place of `re-run this post-merge run, which reports each cell still not applied` |
 | the link names no run of this repository | refuses: ``<cells>: apply check <check id> is in progress with no run named; follow docs/troubleshooting.md section Return an in-progress apply check by hand, then re-run this post-merge run, which reports each cell still not applied.`` | refuses with the same text, ending ``then re-run `shipmate apply`.`` |
 
@@ -416,10 +437,19 @@ applied before this merge.
 
 Accepted limits:
 
-- A cancelled stage whose cell matrix the run's jobs listing shows as never
-  started writes its cells `Not run` (First level, above, says when that write
-  lands), even if a cell started before the cancel; the check returns to
-  `queued` either way (fail closed), and only the title differs.
+- A read of a run's job listing counts below only when it lists the stage's own
+  `complete` job.
+- When a run was cancelled and no read of its job listing shows a job of a cell
+  or of another cell of its stage, the cell can be written `Not run` even if it
+  started before the cancel (First level, above, says when that write lands). Its
+  check returns to `queued` and is not held, so a later apply is not refused although
+  the state is not confirmed.
+- When one read of a cancelled run's job listing shows a job of a cell, or of
+  another cell of its stage, and a later read does not, the cell is never written
+  `Not run`. The stage's `complete` job reads the listing again for about
+  2 minutes. When no read shows how the cell ended, its check stays `in_progress` and the job fails, naming the
+  cell. The next apply refuses it as left by a dead run, unless that run's job
+  listing then shows that the cell never applied (**Dead runs**, above).
 - `in_progress` marks the stage's release, not the cell's start, and lands after
   a runner delay: a cell waiting on an environment approval, or for another run
   of the same cell to finish, already reads `in_progress`.
@@ -437,19 +467,19 @@ Accepted limits:
 - A held check holds only its own head: an apply of a later head of the pull
   request (after a push) and another pull request's apply do not read it, and
   apply the cell.
-- A cell whose `apply` job ends before it hands its state off,
-  on a lost runner for example, is held `State not saved` although shipmate
-  saves no state for it: its state is in the backend, and its check is returned
-  by hand ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an
-  in-progress apply check by hand).
+- A cell whose `apply` job ends before it records how the apply ended, on a lost
+  runner for example, is held `State not confirmed` even when the backend holds
+  the whole state. A person compares the state with the provider, then returns or
+  completes the check ([`docs/troubleshooting.md`](docs/troubleshooting.md)
+  §`The apply step ran and its state is not confirmed`).
 - A cell whose `apply` job a runner took (`runner_id` above 0) but that reported
   no step before it ended has an unknown apply outcome: the apply check
-  lifecycle table above decides whether and when it is held `State not saved`
+  lifecycle table above decides whether and when it is held `State not confirmed`
   rather than written `Cancelled`, `Failed: ...` or `Not applied (<conclusion>)`;
-  a held cell, or one a later apply or the post-merge run refuses as possibly applied without
-  saving its state, needs the recovery in
-  [`docs/troubleshooting.md`](docs/troubleshooting.md) §The apply step ran and
-  its state was not saved.
+  a held cell, or one a later apply or the post-merge run refuses as possibly applied with
+  its state not confirmed, needs the recovery in
+  [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and
+  its state is not confirmed`.
 - A plan re-run can create a fresh duplicate apply check after the run's
   detect; it is left pending (its plan was not applied by this run), which
   keeps `shipmate / gate` from greening on a plan the apply never used.
@@ -764,9 +794,9 @@ the head (§Plan comment).
   ``SHIPMATE_APP_PRIVATE_KEY reaches pull-request code in this apply job: the environment <binding>, or a repository or organization secret, holds it; delete it there and keep the key only on shipmate-engine``.
   A repository- or organization-scoped key therefore makes every `apply`
   refuse. Delete the secret where it is and keep the key only on
-  `shipmate-engine`. Binding `shipmate-engine` subjects saving a cell's
+  `shipmate-engine`. Binding `shipmate-engine` subjects confirming a cell's
   state to that environment's deployment branch policy and protection rules: a
-  `save` job they reject fails before `Save the cell's state`, and a cell
+  `save` job they reject fails before `Confirm the cell's state`, and a cell
   whose apply may have run is held (§Apply check lifecycle).
 - For every name in the row's `tf_vars` — the environment's own `vars`, plus
   `TF_WORKSPACE` under `layout: workspace` — the value `tofu` receives is the table's. A
@@ -1543,11 +1573,11 @@ job and nowhere else — a job-level `permissions:` block replaces the
 workflow-level default rather than intersecting it, so a top-level block that
 omits `id-token` takes nothing away from a job that declares it.
 
-**No calling job of an apply caps the cache mode.** A cell's `save` job
-declares `cache-mode: write`, and a caller's `cache-mode: read` caps every job
-it calls. So neither the consumer's `shipmate.yml`, on its `shipmate` job or at
-its workflow level, nor `entry.yml`'s `apply`, `auto` and `post-merge` jobs
-declare `cache-mode: read`.
+**No calling job of a post-merge run or a drift sweep caps the cache mode.**
+Their jobs save tool and provider entries, and a caller's `cache-mode: read` caps
+every job it calls. So neither the consumer's `shipmate.yml`, on its `shipmate`
+job or at its workflow level, nor `entry.yml`'s `post-merge` job, nor a drift
+file declares `cache-mode: read`.
 
 ## Tag grammar
 
@@ -2022,9 +2052,9 @@ applied, or released and never applied: it holds the cell
 (§`apply_mode: auto`, Attempted cells), and `shipmate apply` retries it. A
 cell whose newest apply check a dispatched plan wrote refuses the `auto` run
 (§`apply_mode: auto`, Provenance). A cell the first run may have applied
-without saving its state refuses it too: its apply check is held
+with its state not confirmed refuses it too: its apply check is held
 (§Apply check lifecycle, In-progress checks);
-`docs/troubleshooting.md` §`The apply step ran and its state was not saved` is
+`docs/troubleshooting.md` §`The apply step ran and its state is not confirmed` is
 the recovery. A double replan costs one extra
 plan run and one minimized comment, and a double `unlock` finds no lock and
 exits green.
@@ -2729,10 +2759,13 @@ A comment not on a pull request, an unreadable comment or a failed post posts
 nothing and warns. None of these, nor a failed download, fails `result`: the
 `unlock` legs' results stay the run's.
 
-**Unlocking is not recovery.** A cancelled apply usually advanced state, so the
-reviewed plan may now be stale and the next apply refuses under the exact-plan
-fail-safe. The order is unlock, then `shipmate apply <env>`, then a re-plan if
-that refuses (`docs/troubleshooting.md`).
+**Unlocking is not recovery.** The apply that left the lock was cancelled or
+killed, and it can have changed infrastructure the state does not hold. When the
+state did not advance, the reviewed plan is not stale: the exact-plan fail-safe
+does not refuse it, and applying it can create the same resources again. After the unlock, follow
+`docs/troubleshooting.md` §`The apply step ran and its state is not confirmed`
+before you apply the cell again. The apply comment's `state lock held:` note and
+the unlock job's step summary say so.
 
 The GitHub App carries this permission set: `actions: write`,
 `pull_requests: write`, `contents: write`, `checks: write`,
@@ -2914,7 +2947,8 @@ none of its annotations. The harvest also skips the App's
 `in_progress`, never reads as an unfinished run.
 
 One apply or `shipmate unlock` of a stack in an environment runs
-at a time, from the start of its apply through its state save. Later ones wait in arrival order, which
+at a time, from the start of its `apply` job to the end of its `save` job, so no
+other run applies the cell before its state is confirmed or held. Later ones wait in arrival order, which
 GitHub does not guarantee, up to 100 waiting; one arriving at a full queue is
 cancelled. A cell waiting for environment approval holds the cell for the whole
 wait. A waiting apply never cancels the one before it, and is refused by the
@@ -2955,7 +2989,7 @@ a failed call the refs are read again and decided by what they hold. For a
 delete, an absent ref counts as deleted and is reported so, a ref on another
 commit is not this deleter's lock, and one still on the same commit is sent
 again. Each `gh` call the engine's scripts make is killed after 120 s (900 s for a
-paginated read, 480 s for an artifact download; the retries of `plan-download`'s and `state-save`'s artifact downloads
+paginated read, 480 s for an artifact download; the retries of `plan-download`'s artifact download
 share one 480 s deadline) and fails with `` gh did not answer within <n>
 s: <command> ``; whether a killed write took effect is unknown, so its refs are
 read back as after any failed call. A call inside a phase gets at most the time
@@ -4425,10 +4459,18 @@ The artifact contains verbatim:
   `result` (one of `applied`, `failed`, `blocked`), `reason` (which fail-safe
   blocked it, or why an earlier step failed first; the empty string for
   `applied`/`failed`).
-- `apply.txt` — the apply step's combined stdout+stderr. The cells run
+- `apply.txt` — the apply step's combined stdout+stderr, published after the cell
+  judged it. When a failed or cancelled apply shows a failed state write, or a
+  failed one shows no OpenTofu error, the output can hold the state. The file
+  then holds one of these instead, and the job log keeps the output:
+  ``OpenTofu could not write the state. Its output is withheld here because it can hold the state, secrets included. The job log has it.``
+  or
+  ``OpenTofu ended without an error message shipmate can read. Its output is withheld here because it can hold the state, secrets included. The job log has it.``
+  The cells run
   terramate with `--quiet`, so its routine lines (`terramate: Entering stack in`
   and `terramate: Executing command`) never appear; its `Error:` lines do.
-  Present only when the apply step actually ran (absent for a cell blocked
+  Present only when the apply step actually ran and its output was captured
+  whole (absent for a cell blocked
   before then, a failed init and a plan text that did not match what was
   reviewed included).
 
@@ -5109,9 +5151,9 @@ lost. In the last two cases `save` stays green. After a lost runner, `save` and
 the run's `waves` job read `failure`; on a run with no other waiting cell, the
 second comment's verdict then reads `🔴 failed, 1 applied` beside `save`'s 🟢
 one. `summary`'s verdict also reflects the failed workflow result and any
-waiting cells. In every case the cell's apply check stays completed `success`. A check that reads held, titled `State not saved`, instead (a stale
+waiting cells. In every case the cell's apply check stays completed `success`. A check that reads held, titled `State not confirmed`, instead (a stale
 read, or a write racing the completion) follows `docs/troubleshooting.md`
-§`The apply step ran and its state was not saved`.
+§`The apply step ran and its state is not confirmed`.
 
 Structure, in order, blank lines between the parts, each part present only when
 it has content: the header, the verdict line, an `auto` run's line
@@ -5239,17 +5281,18 @@ backtick run in it. The fence shows one error: a failed `detect` skips the lock 
   apply check is already done (see the derivation rules below).
 - **Notes**, each on its own line when it has content: `state lock held:`,
   naming each cell whose apply could not acquire the lock, the lock id, when it
-  was taken, and the `shipmate unlock` command; ``stale plan: <cells>. The
+  was taken, the `shipmate unlock` command, and what to do before another apply
+  (§Comment-ops, "Unlocking is not recovery"); ``stale plan: <cells>. The
   cell's state changed after this plan; comment `shipmate plan`, review the new
   plan, then apply.``, naming each failed cell whose apply output holds
   OpenTofu's `│ Error: Saved plan is stale` line once its colour is stripped,
-  at most five then `and <n> more`; `state not saved:`, naming
+  at most five then `and <n> more`; `state not confirmed:`, naming
   the cells whose apply check is held; `not recorded:`, naming the
   not-recorded cells; and ``not attempted: the apply checks stay pending;
   retry with `shipmate apply <env>`.`` (the bare `shipmate apply` when the run
-  covered all environments), qualified to run after the `state not saved:`
+  covered all environments), qualified to run after the `state not confirmed:`
   cells are recovered when that note is present, and always followed by a
-  pointer to the lost-save section.
+  pointer to §`The apply step ran and its state is not confirmed`.
 - **Footer lines**, one per line: the bare and `auto` forms' environment
   dispositions, then, in every form, one line per lock holder and environment,
   then, in the `auto` form, the overlap line and the attempted line, then one line per waiting cell. The comment
@@ -5376,7 +5419,7 @@ only records what a cell's own job believed before its check was completed:
 - 🟠 **not recorded** — the apply succeeded but its check is still
   pending, because the check was not completed after the apply: the run's
   completion of the check failed, or a newer plan re-created the check. A held
-  cell is never not recorded (`state not saved`, below).
+  cell is never not recorded (`state not confirmed`, below).
   `shipmate / gate` stays pending, and the stack needs a re-plan. The
   `not recorded:` note ends `Re-plan.` and never says re-apply. The
   `not recorded:` note names the affected cells — capped, with
@@ -5392,21 +5435,21 @@ only records what a cell's own job believed before its check was completed:
   the row over-reports, nothing is stranded, and downgrading it would let an
   unrelated run's completed check hide a real failure in this one. A failed
   apply can still have changed resources, and a failed cell whose check is
-  held is named by the `state not saved:` note.
-- **state not saved** is a note, not a status: it names each cell whose apply
-  check is held, titled `State not saved` (§Apply check lifecycle). Such a
-  cell's row line ends `, state not saved`, and it is never not recorded. The
+  held is named by the `state not confirmed:` note.
+- **state not confirmed** is a note, not a status: it names each cell whose apply
+  check is held, titled `State not confirmed` (§Apply check lifecycle). Such a
+  cell's row line ends `, state not confirmed`, and it is never not recorded. The
   note names up to 5 of those cells, each followed by a `save log` link to its
   `save` job when the run's job listing holds one, adds
-  ``, whose apply checks are titled `State not saved` `` past 5, and says:
-  their apply step may have run and their state is not known saved; never
+  ``, whose apply checks are titled `State not confirmed` `` past 5, and says:
+  their apply step may have run and their state is not confirmed; never
   re-run these cells' jobs or their workflow run; while their apply checks are
   held, a `shipmate apply` of this head refuses them; once a
-  check is returned by hand, an apply applies its reviewed plan again against
-  the state from before the apply; before applying or merging any plan of a
+  check is returned by hand, an apply of its reviewed plan can create the same
+  resources again; before applying or merging any plan of a
   named stack in the environment named beside it, on any pull request, follow
   `docs/troubleshooting.md`
-  §`The apply step ran and its state was not saved`, which says when to return
+  §`The apply step ran and its state is not confirmed`, which says when to return
   the checks.
   While it is present, the `not attempted:` note's retry command is to run
   once those cells are recovered. Every `not attempted:` note also says to
@@ -5900,7 +5943,8 @@ Both text files shipmate publishes — the rendered plan `plan.txt` in the
 plan comment, the job step summary and each changed cell's apply check,
 and `apply.txt` in the apply result comment — carry whatever the tool wrote
 (the cells run terramate with `--quiet`, so its routine lines never appear):
-shipmate never redacts either, and no surface is covered by GitHub's log secret
+shipmate never redacts either (it replaces an `apply.txt` that can hold the
+state as a whole, below), and no surface is covered by GitHub's log secret
 masking. (The published text is not byte-identical — escape sequences are
 stripped, undecodable bytes become replacement characters, the plan comment
 folds OpenTofu's outside-changes note into one line, and over-cap
@@ -5909,7 +5953,7 @@ above — but none of that removes a secret.)
 
 Masking applies to the log stream the runner consumes. Both files are written
 out of the tool's own stdout (`tofu show > plan.txt`,
-`… apply 2>&1 | tee apply.txt`), and the runner never sees the bytes on the
+`… apply 2>&1 | tee apply-output.txt`, which becomes `apply.txt`), and the runner never sees the bytes on the
 file side of that write, so a value that appears as `***` in the job log is
 written unmasked into the artifact, the comment and the apply check. **Do not
 rely on masking for anything shipmate publishes**, including the step summary —
@@ -5933,6 +5977,13 @@ Marking is best-effort, not a guarantee: it suppresses the value where OpenTofu
 knows to, and error paths can still surface one. GitHub masking is not a
 substitute even where it does apply — it only covers values registered as GitHub
 secrets, not a credential a provider fetches at runtime.
+
+**The job log can hold the whole state.** When OpenTofu can write the state
+neither to the backend nor to `errored.tfstate`, it prints it, secrets included,
+in the `apply` job's log. shipmate withholds that output from `apply.txt` and the
+comment (§Apply summary artifacts), not from the log: delete the log and rotate
+what it held (`docs/troubleshooting.md`
+§`The apply step ran and its state is not confirmed`).
 
 Two residual paths OpenTofu cannot redact, and shipmate does not attempt to:
 
@@ -6222,8 +6273,8 @@ environment of that level (§Fan-out), before any env-level-1 apply starts, and 
 on. A failure anywhere in an env-level skips every successor level's applies
 for that run — the failed environment's stacks stay pending, and
 downstream environments are not touched until it is fixed and applied again. A cell
-whose apply check is held, titled `State not saved`, is fixed by
-`docs/troubleshooting.md` §`The apply step ran and its state was not saved`,
+whose apply check is held, titled `State not confirmed`, is fixed by
+`docs/troubleshooting.md` §`The apply step ran and its state is not confirmed`,
 never by another apply, which refuses it. The number of env-levels has no limit of
 its own; the stage limits apply (§Fan-out).
 
@@ -6281,9 +6332,9 @@ applying, so its `needs` successors are skipped, and each new skip can make
 more cells wait; the bare form computes both to one fixpoint.
 Completed cells skip idempotently, so re-commenting `shipmate apply` resumes
 where the previous run stopped, except for a cell whose apply check is held,
-titled `State not saved`: a re-comment refuses it until it is recovered
+titled `State not confirmed`: a re-comment refuses it until it is recovered
 (`docs/troubleshooting.md`
-§`The apply step ran and its state was not saved`).
+§`The apply step ran and its state is not confirmed`).
 
 An `auto` apply is the bare form over the `apply_mode: auto` environments
 (§`apply_mode: auto`), with three more causes of not fully applying: every pending

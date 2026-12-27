@@ -175,7 +175,6 @@ def test_composite_actions_reach_nested_actions_through_the_local_path_only():
         local_action("auto-dispatch"),
         local_action("cell-init"),
         local_action("python-yaml"),
-        local_action("state"),
         local_action("verify-app-key"),
     }
 
@@ -219,8 +218,7 @@ LOCAL_ACTIONS = {
     "pre-apply",
     "python-yaml",
     "setup",
-    "state",
-    "state-save",
+    "state-confirm",
     "summary",
     "unlock-cell",
     "unlock-detect",

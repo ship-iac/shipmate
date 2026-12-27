@@ -1,5 +1,5 @@
 name: shipmate apply-complete
-description: Write the apply checks of one stage from its cells' apply and save jobs in this run - completed on success, held in progress when an attempt's state may not be saved, otherwise returned to queued and titled with the outcome. Reads the job's GITHUB_TOKEN, which needs actions:read to list this run's jobs and checks:read to read a failed job's annotations.
+description: Write the apply checks of one stage from its cells' apply and save jobs in this run - completed on success, held in progress when an attempt's state is not confirmed, otherwise returned to queued and titled with the outcome. Reads the job's GITHUB_TOKEN, which needs actions:read to list this run's jobs and checks:read to read a failed job's annotations.
 inputs:
   by-wave:
     description: JSON object, apply-snapshot's by_wave, mapping each stage key to its cells' apply-check ids.
@@ -66,7 +66,8 @@ runs:
           # is classified: a truncated listing would write `Not run` over the cells it lost.
           if python3 "$GITHUB_ACTION_PATH/../../scripts/apply-complete" list \
                > "$RUNNER_TEMP/jobs.jsonl" 2> "$RUNNER_TEMP/diagnostics.txt"; then
-            python3 "$GITHUB_ACTION_PATH/../../scripts/apply-complete" \
+            SHIPMATE_EARLIER_ROWS="$RUNNER_TEMP/rows.jsonl" \
+              python3 "$GITHUB_ACTION_PATH/../../scripts/apply-complete" \
               < "$RUNNER_TEMP/jobs.jsonl" \
               > "$RUNNER_TEMP/attempt-rows.jsonl" \
               2> "$RUNNER_TEMP/diagnostics.txt" || rc=$?
@@ -85,8 +86,8 @@ runs:
             *) cat "$RUNNER_TEMP/diagnostics.txt" >&2; exit "$rc" ;;
           esac
         done
-        # A success from any attempt, else the last row any attempt saw. Reads a failed job's
-        # annotations with this step's job token, before the App token exists.
+        # A success from any attempt, else a hold, else the last row of a listed job, else `Not run`.
+        # Reads a failed job's annotations with this step's job token, before the App token exists.
         python3 "$GITHUB_ACTION_PATH/../../scripts/apply-complete" plan "$RUNNER_TEMP/rows.jsonl" > "$RUNNER_TEMP/writes.jsonl"
         # Echoed once after the loop, not per attempt: the file is rewritten each time, so an
         # exhausted run would otherwise log the same warning once per attempt.

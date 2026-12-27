@@ -329,7 +329,7 @@ def _save_steps(state, write):
     """A `save` job's raw listed steps: its state step, then its check step."""
     return [
         {"name": "Set up job", "conclusion": "success"},
-        {"name": "Save the cell's state", "conclusion": state},
+        {"name": "Confirm the cell's state", "conclusion": state},
         {"name": "Complete this cell's apply check", "conclusion": write},
         {"name": "Complete job", "conclusion": "success"},
     ]
@@ -422,7 +422,7 @@ def test_a_cell_cancelled_before_a_runner_picked_it_up_is_cancelled(
 ):
     """Sample runs 46253526552 and 46268829353: s0's `apply` is listed `waiting` or `queued`
     `cancelled` with no steps and runner 0, and its `save` `failure`. With that `save` turned
-    `success`, the shape a `state-save` skip gives (l0's), s0 writes `Cancelled`; with the
+    `success`, the shape a `state-confirm` pass gives (l0's), s0 writes `Cancelled`; with the
     `save` as captured, s0 is not held. Mutations: read a row as lagging while its `status` is
     not `completed` -> s0 unresolved; read the conclusion only under `completed` in
     `apply-gate.concluded` -> the captured s0 is held."""
@@ -724,8 +724,8 @@ def test_a_held_row_holds_each_check_in_progress_linked_to_the_run_page(run_env)
     the entry on a re-run."""
     held_body = {"status": "in_progress", "details_url": HELD_URL}
     assert apply_complete.writes(held(APP, [5, 6]), "acme/demo") == [
-        {"id": 5, "body": held_body, "title": "State not saved", "held": True},
-        {"id": 6, "body": held_body, "title": "State not saved", "held": True},
+        {"id": 5, "body": held_body, "title": "State not confirmed", "held": True},
+        {"id": 6, "body": held_body, "title": "State not confirmed", "held": True},
     ]
 
 
@@ -764,17 +764,48 @@ def test_merge_ranks_a_hold_below_a_success_and_above_any_other_row():
 
 def test_merge_keeps_a_success_any_attempt_saw_and_otherwise_the_last_row_seen():
     """Replicas differ: a later listing can lose a row an earlier one saw. Mutations: the last
-    row wins whatever its conclusion -> DNS reads `Not run`; the first row wins -> APP keeps
+    row wins whatever its conclusion -> DNS reads `cancelled`; the first row wins -> APP keeps
     its failure; successes only (`out = {}`) -> APP and WEB have no row."""
     ok = job("apply / run / waves / L0-W0 / dev-eu / stacks/dns / apply", "success")
     failed = job("apply / run / waves / L0-W0 / dev-eu / stacks/app / apply", "failure")
+    stopped = job("apply / run / waves / L0-W0 / dev-eu / stacks/app / apply", "cancelled")
     first = [row(DNS, [1], ok), row(APP, [2, 3], failed), row(WEB, [4], failed)]
-    last = [row(DNS, [1]), row(APP, [2, 3])]
+    last = [row(DNS, [1], stopped), row(APP, [2, 3], stopped)]
     assert apply_complete.merge(first + last) == [
-        row(APP, [2, 3]),
+        row(APP, [2, 3], stopped),
         row(DNS, [1], ok),
         row(WEB, [4], failed),
     ]
+
+
+_STOPPED = cell("deploy / waves / L1-W0 / dev-eu / stacks/app", "cancelled")
+_LITERAL = [job(SKIPPED_ROW, "cancelled")]
+
+
+@pytest.mark.parametrize(
+    ("listings", "merged"),
+    [
+        pytest.param([_STOPPED[:1], _LITERAL], [], id="no-save-then-literal"),
+        pytest.param([_LITERAL, _STOPPED[:1]], [], id="literal-then-no-save"),
+        pytest.param(
+            [_STOPPED[:1], _STOPPED, _LITERAL],
+            [row(APP, [2, 3], _STOPPED[0])],
+            id="resolved-then-literal",
+        ),
+        pytest.param([_LITERAL], [row(APP, [2, 3])], id="literal-only"),
+    ],
+)
+def test_a_cell_any_listing_showed_is_never_written_not_run(listings, merged):
+    """A wave cancelled while APP applied, read in several listings. Mutations: let the last row
+    win -> no-save-then-literal and resolved-then-literal write `Not run`; drop every `Not run`
+    row in `merge`, or read every missing cell as unresolved in `_decide` -> literal-only writes
+    nothing."""
+    every = []
+    for listed in listings:
+        every += _from_listing(
+            {"L0-W1": BY_WAVE["L0-W1"]}, {"L0-W1": "cancelled"}, [OWN_L1, *listed], "900"
+        )[0]
+    assert apply_complete.merge(every) == merged
 
 
 def test_merge_withholds_an_earlier_outcome_a_later_attempt_lists_unresolved():
@@ -797,6 +828,7 @@ def _run(by_wave, results, jobs):
             "SHIPMATE_BY_WAVE_JSON": json.dumps(by_wave),
             "SHIPMATE_WAVE_RESULTS_JSON": json.dumps(results),
             "SHIPMATE_JOB_ID": "900",
+            "SHIPMATE_EARLIER_ROWS": os.devnull,
         },
         capture_output=True,
         text=True,
@@ -911,7 +943,7 @@ def test_plan_mode_writes_a_hold_over_an_earlier_failure(tmp_path):
         {
             "id": 2,
             "body": {"status": "in_progress", "details_url": HELD_URL},
-            "title": "State not saved",
+            "title": "State not confirmed",
             "held": True,
         }
     ]
@@ -1358,6 +1390,95 @@ def test_exhaustion_keeps_the_decided_writes_and_then_fails_naming_only_the_stra
     )
 
 
+_UNSAVED = _listing(cell("apply / run / waves / L0-W0 / dev-eu / dns", "cancelled")[0])
+_UNEXPANDED = _listing(job(SKIPPED_L0, "cancelled"))
+_ENDED = _listing(*cell("apply / run / waves / L0-W0 / dev-eu / dns", "cancelled", "failure"))
+_SIBLING = _listing(*cell("apply / run / waves / L0-W0 / dev-eu / app", "cancelled", steps=REFUSED))
+_FAILED = cell("apply / run / waves / L0-W0 / dev-eu / dns", "failure")
+
+
+@bash_only
+@pytest.mark.parametrize(
+    ("listings", "attempts", "outcomes", "refusal"),
+    [
+        pytest.param(
+            [_UNSAVED, _UNEXPANDED],
+            14,
+            {},
+            "::error::the retries were exhausted and these apply checks are left pending: the jobs "
+            "listing shows no conclusion for these cells of waves that ran: dev-eu / dns\n",
+            id="never-listed-again",
+        ),
+        pytest.param(
+            [_UNSAVED, _UNEXPANDED, _ENDED],
+            3,
+            {11: apply_complete.ag.HELD_TITLE},
+            "",
+            id="listed-again",
+        ),
+    ],
+)
+def test_a_cell_only_an_earlier_listing_showed_is_retried_and_then_named(
+    tmp_path, listings, attempts, outcomes, refusal
+):
+    """A listing that shows only the literal row decides the cell `Not run`, but an earlier one
+    showed its job. Mutations: exit 0 on the literal-only listing -> both cases stop at attempt 2;
+    leave the cell out of the `retry: ` line -> never-listed-again does not name it."""
+    proc, plan, tried, env = _select(
+        tmp_path,
+        listings,
+        {"L0-W0": "cancelled"},
+        extra_env={
+            "GITHUB_SERVER_URL": "https://github.com",
+            "SHIPMATE_BY_WAVE_JSON": json.dumps(
+                {"L0-W0": {"shipmate / apply / dev-eu / dns": [11]}}
+            ),
+        },
+    )
+    assert (proc.returncode, tried, _outcomes(plan)) == (0, attempts, outcomes), proc.stderr
+    fail = run_step(tmp_path, _fail_body(), env, timeout=120)
+    assert (fail.returncode, fail.stderr) == (1 if refusal else 0, refusal)
+
+
+@bash_only
+def test_a_cell_missing_beside_a_listed_sibling_is_retried_and_then_named(tmp_path):
+    """Listing 1 shows app and omits dns; every later one shows only the literal row. Mutation:
+    give the missing cell no row -> the loop stops at attempt 2 and dns gets a `Not run` write."""
+    proc, plan, tried, env = _select(
+        tmp_path,
+        [_SIBLING, _UNEXPANDED],
+        {"L0-W0": "cancelled"},
+    )
+    assert (proc.returncode, tried, _outcomes(plan)) == (0, 14, {22: "Cancelled"}), proc.stderr
+    fail = run_step(tmp_path, _fail_body(), env, timeout=120)
+    assert (fail.returncode, fail.stderr) == (
+        1,
+        (
+            "::error::the retries were exhausted and these apply checks are left pending: the jobs "
+            "listing shows no conclusion for these cells of waves that ran: dev-eu / dns\n"
+        ),
+    )
+
+
+@bash_only
+def test_a_listing_that_lost_this_job_holds_no_cell(tmp_path):
+    """Listing 1 lacks the `complete` job and the failed apply's `save`; listing 2 has both.
+    Mutation: decide listing 1 -> dns is held, and the hold outranks the `Failed` of listing 2."""
+    failed = [{**_FAILED[0], "id": "dns"}, _FAILED[1]]
+    proc, plan, tried, _ = _select(
+        tmp_path,
+        [jsonl(failed[0]), _listing(*failed)],
+        {"L0-W0": "failure"},
+        extra_env={
+            "GITHUB_SERVER_URL": "https://github.com",
+            "SHIPMATE_BY_WAVE_JSON": json.dumps(
+                {"L0-W0": {"shipmate / apply / dev-eu / dns": [11]}}
+            ),
+        },
+    )
+    assert (proc.returncode, tried, _outcomes(plan)) == (0, 2, {11: "Failed"}), proc.stderr
+
+
 @bash_only
 def test_a_fully_resolved_run_leaves_nothing_for_the_stranded_step_to_fail_on(tmp_path):
     proc, plan, _, env = _select(tmp_path, [_all_success("dns", "app", "web")])
@@ -1680,9 +1801,40 @@ def test_a_cancelled_wave_with_a_listed_cell_started_so_its_missing_sibling_is_u
         "900",
     )
     assert (rows, unresolved) == (
-        [row("shipmate / apply / dev-eu / stacks/api", [5], listed), row(WEB, [4])],
+        [
+            row("shipmate / apply / dev-eu / stacks/api", [5], listed),
+            {**row(APP, [2, 3]), "unresolved": True, "unlisted": True},
+            row(WEB, [4]),
+        ],
         ["dev-eu / stacks/app"],
     )
+
+
+@pytest.mark.parametrize("result", ["failure", "skipped"])
+@pytest.mark.parametrize(
+    "listed",
+    [
+        cell("deploy / waves / L1-W0 / dev-eu / stacks/app", "failure"),
+        cell("deploy / waves / L1-W0 / dev-eu / stacks/app", "failure")[:1],
+    ],
+    ids=["save", "no-save"],
+)
+def test_a_listing_without_this_job_decides_no_cell(listed, result):
+    """It names no stage, so no lagging row of the cell is told from an unsaved one. Mutations:
+    drop the empty-`level` branch of `classify` -> no-save is held and a skipped wave's saved cell
+    reads `Not run`; give the cells a row there."""
+    by_wave = {"L0-W1": BY_WAVE["L0-W1"]}
+    assert _from_listing(by_wave, {"L0-W1": result}, listed, "900") == ([], ["dev-eu / stacks/app"])
+
+
+def test_an_unlisted_cell_beside_a_listed_sibling_outranks_not_run_only():
+    """The sibling proves the matrix expanded. APP then keeps the outcome an earlier or a later
+    listing decided. Mutations: rank the row below `Not run`; rank it as a listed job's row."""
+    unlisted = {**row(APP, [2, 3]), "unresolved": True, "unlisted": True}
+    failed = row(APP, [2, 3], job("a / L0-W0 / dev-eu / stacks/app / apply", "failure"))
+    merge = apply_complete.merge
+    assert merge([unlisted, row(APP, [2, 3])]) == merge([row(APP, [2, 3]), unlisted]) == []
+    assert merge([failed, unlisted]) == merge([unlisted, failed]) == [failed]
 
 
 _APP = {

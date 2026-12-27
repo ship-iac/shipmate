@@ -99,7 +99,7 @@ jobs:
       - if: false
         uses: ship-iac/shipmate/actions/state@main
       - if: false
-        uses: ship-iac/shipmate/actions/state-save@main
+        uses: ship-iac/shipmate/actions/state-confirm@main
       - if: false
         uses: ship-iac/shipmate/actions/summary@main
       - if: false

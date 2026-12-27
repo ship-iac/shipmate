@@ -40,8 +40,8 @@ def test_the_cell_names_are_these_whole_values():
     assert (ag.PRE_APPLY_STEP, ag.APPLY_STEP, ag.STATE_STEP, ag.HELD_TITLE) == (
         "Pre-apply check",
         "Apply the cell",
-        "Save the cell's state",
-        "State not saved",
+        "Confirm the cell's state",
+        "State not confirmed",
     )
 
 
@@ -265,7 +265,7 @@ def test_cell_rows_any_stage_refuses_a_prefix_that_ends_in_no_lane(prefix):
 def test_held_names_are_the_newest_in_progress_runs_titled_held():
     """Mutations: `held_names` reads the oldest run of a name; it ignores the status; it reads
     the title from the top level."""
-    held = {"output": {"title": "State not saved"}}
+    held = {"output": {"title": "State not confirmed"}}
     runs = [
         {**_run(_EU, "in_progress", None, run_id=1), **held},
         {**_run(_US, "in_progress", None, run_id=2), **held},
@@ -614,7 +614,7 @@ _WRITE_STEP = "Complete this cell's apply check"
             _save(
                 "failure",
                 _step("Set up job", "success"),
-                _step("Save the cell's state", "success"),
+                _step("Confirm the cell's state", "success"),
                 _step(_WRITE_STEP, "failure"),
                 _step("Complete job", "success"),
             ),
@@ -625,7 +625,7 @@ _WRITE_STEP = "Complete this cell's apply check"
             _save(
                 "failure",
                 _step("Set up job", "success"),
-                _step("Save the cell's state", "failure"),
+                _step("Confirm the cell's state", "failure"),
                 _step(_WRITE_STEP, "skipped"),
                 _step("Complete job", "success"),
             ),
@@ -647,8 +647,8 @@ _WRITE_STEP = "Complete this cell's apply check"
             _save(
                 "failure",
                 _step("Set up job", "success"),
-                _step("Save the cell's state extra", "success"),
-                _step("Save the cell's state", "failure"),
+                _step("Confirm the cell's state extra", "success"),
+                _step("Confirm the cell's state", "failure"),
                 _step("Complete job", "success"),
             ),
             False,
@@ -664,6 +664,15 @@ def test_a_save_reads_saved_from_its_state_step_or_its_job(save, saved):
     jobs = [_RR_APPLY_1, save]
     assert ag.attempts(jobs, "stacks/app", "dev-eu") == {1: {"applied": True, "saved": saved}}
     assert ag.unsaved(jobs, "stacks/app", "dev-eu") == ([] if saved else [1])
+
+
+def test_a_hold_with_the_old_title_and_step_name_still_holds():
+    """Mutations: `STATE_STEP` reads `Save the cell's state` (the attempt reads saved);
+    `_is_done` reads any `in_progress` run as done."""
+    save = _save("failure", _step("Save the cell's state", "success"))
+    assert ag.unsaved([_RR_APPLY_1, save], "stacks/app", "dev-eu") == [1]
+    held = {**_run(_EU, "in_progress", None), "output": {"title": "State not saved"}}
+    assert ag.done_names([held]) == set()
 
 
 @pytest.mark.parametrize(

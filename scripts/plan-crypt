@@ -130,13 +130,11 @@ def _encrypt(path, kind, scope):
     """The encrypt both artifact kinds share. `_keys` binds `kind` through the HMAC labels and
     `_tag` binds `scope`, as `_decrypt` reads them."""
     _require_encryption_key()
-    # No remedy here: a plan cell re-plans, and whether an apply cell's state save may be
-    # re-run depends on whether its apply ran. docs/troubleshooting.md splits the cases.
+    # No remedy here: a plan cell re-plans, as docs/troubleshooting.md says.
     failure = (
         f"::error::`{path}` could not be encrypted: openssl or the disk failed on the runner, "
         "so it was not uploaded or saved. docs/troubleshooting.md section `... could not be "
-        "encrypted: openssl or the disk failed on the runner` says what to do for a plan cell and "
-        "for an apply cell's state save."
+        "encrypted: openssl or the disk failed on the runner` says what to do for a plan cell."
     )
 
     def sealed():

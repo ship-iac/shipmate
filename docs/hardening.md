@@ -1439,10 +1439,9 @@ Three properties of these jobs bound what that code reaches:
   job token in the table as held by the pull request's code.
 - **Plan and unlock runs, apply cells and an apply run's `detect` job cannot
   write the Actions cache.** `plan.yml` and `unlock.yml` declare
-  `cache-mode: read`, as do each apply cell's `apply` job and an apply run's
-  `detect` job, and the cache service enforces it on the job's token: a save
-  that got past `actions/cache` was refused (measured). An apply cell's
-  `save` job can save, and runs no pull-request code.
+  `cache-mode: read`, as do each apply cell's `apply` and `save` jobs and an
+  apply run's `detect` job, and the cache service enforces it on the job's token:
+  a save that got past `actions/cache` was refused (measured).
 - **A repository-wide encryption key spans environments.** Set as a repository
   or organization secret (`CONTRACT.md` §Plan artifact encryption),
   `SHIPMATE_ENCRYPTION_KEY` is one value, and `scripts/plan-crypt` derives

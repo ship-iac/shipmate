@@ -114,14 +114,14 @@ SHA = "0123456789abcdef0123456789abcdef01234567"
 HINT = "Comment `shipmate help` for the available commands."
 
 #: The `not recorded:` note's last sentence: cause-agnostic, and never a re-apply, which
-#: repeats an apply whose state was not saved.
+#: can repeat an apply whose state is not confirmed.
 _UNRECORDED_REMEDY = "Re-plan."
 
 #: What the `not attempted:` note appends when no row is held: a failed check scan leaves a held
 #: cell unnamed, so the retry is never prescribed without the pointer.
 _LOST_POINTER = (
-    " If a cell's `save` job log names `The apply step ran and its state was not saved`, follow "
-    "docs/troubleshooting.md section of that name first."
+    " If a cell's `save` job log names `The apply step ran and its state is not confirmed`, "
+    "follow docs/troubleshooting.md section of that name first."
 )
 #: `provenance(SHA)` under `_run_context`, hand-written.
 AT = (
@@ -692,8 +692,8 @@ def test_the_not_attempted_note_names_the_targeted_env_escaped():
     """A bare `shipmate apply` cannot retry a targeted env, so a targeted run names its env.
 
     Mutation: build the command without `_md_escape` -- red.
-    Mutation: drop the lost-save pointer the note appends without a `state not saved:` note, which a
-    lost cell whose artifact did not upload needs -- red."""
+    Mutation: drop the save-log pointer the note appends without a `state not confirmed:` note,
+    which a lost cell whose artifact did not upload needs -- red."""
     rows = [_row(status="not_attempted", apply_text=None)]
     assert ac._not_attempted_note(rows, "x</summary>") == (
         "not attempted: the apply checks stay pending; retry with "
@@ -721,25 +721,25 @@ def test_a_held_cell_is_named_linked_to_its_save_job_and_holds_the_retry():
     ]
     body = ac.build_comment(rows, jobs, RUN_URL, [], [], "", "success", head_sha=SHA)
     assert body.split("\n\n")[-2] == (
-        'state not saved: **@<!-- -->acme/db (dev-eu)** <a href="https://gh/job/save">save '
+        'state not confirmed: **@<!-- -->acme/db (dev-eu)** <a href="https://gh/job/save">save '
         "log</a>. " + _HELD_SENTENCES + "\n"
         "not attempted: the apply checks stay pending; retry with `shipmate apply` once the "
-        "cells under `state not saved:` are recovered, because it applies their reviewed plans "
+        "cells under `state not confirmed:` are recovered, because it applies their reviewed plans "
         "again." + _LOST_POINTER
     )
 
 
-#: The `state not saved:` note after its cell list, hand-written. Mutation: restore the old
-#: sentence "A re-run, a `shipmate apply` comment, or a merge can apply their reviewed plans
-#: again against the state from before the apply." -- both whole-comment tests red.
+#: The `state not confirmed:` note after its cell list, hand-written. Mutation: say that an
+#: apply runs "against the state from before the apply", which a cancelled apply may have changed
+#: -- both whole-comment tests red.
 _HELD_SENTENCES = (
-    "Their apply step may have run and their state is not known saved. Never re-run these "
+    "Their apply step may have run and their state is not confirmed. Never re-run these "
     "cells' jobs or their workflow run. While their apply checks are held, a `shipmate apply` "
     "of this head refuses them; once a check is returned by hand, an apply "
-    "applies its reviewed plan again against the state from before the apply. Before applying "
+    "of its reviewed plan can create the same resources again. Before applying "
     "or merging any plan of a named stack in the environment named beside it, on any pull "
     "request, follow docs/troubleshooting.md section "
-    "`The apply step ran and its state was not saved`, which says when to return the checks."
+    "`The apply step ran and its state is not confirmed`, which says when to return the checks."
 )
 
 
@@ -753,8 +753,8 @@ def test_the_held_note_is_capped_and_absent_without_a_held_cell():
     Mutation: link the run page when no `save` job is listed -- red."""
     rows = [_row(status="failed", stack=f"s{i}", held=True) for i in range(6)]
     assert ac._held_note(rows, []).startswith(
-        "state not saved: **s0 (dev-eu)**, **s1 (dev-eu)**, **s2 (dev-eu)**, **s3 (dev-eu)**, "
-        "**s4 (dev-eu)**, and 1 more, whose apply checks are titled `State not saved`. Their "
+        "state not confirmed: **s0 (dev-eu)**, **s1 (dev-eu)**, **s2 (dev-eu)**, **s3 (dev-eu)**, "
+        "**s4 (dev-eu)**, and 1 more, whose apply checks are titled `State not confirmed`. Their "
         "apply step"
     )
     assert "whose apply checks" not in ac._held_note(rows[:5], [])
@@ -763,10 +763,10 @@ def test_the_held_note_is_capped_and_absent_without_a_held_cell():
 
 def test_an_applied_cell_with_a_held_check_is_never_not_recorded():
     """Apply succeeded and save failed: the row stays applied, its line says the state is not
-    saved, and only the `state not saved:` note names it, because the `not recorded:` note's
+    confirmed, and only the `state not confirmed:` note names it, because the `not recorded:` note's
     re-plan would re-create the check pending and erase the hold.
 
-    Mutations: drop the held skip from `apply_check_state`; drop `, state not saved` from
+    Mutations: drop the held skip from `apply_check_state`; drop `, state not confirmed` from
     `_state` -- red."""
     name = "shipmate / apply / dev-eu / stacks/app"
     rows = ac.apply_check_state([_row()], {name}, set(), {name})
@@ -774,10 +774,10 @@ def test_an_applied_cell_with_a_held_check_is_never_not_recorded():
     body = ac.build_comment(rows, jobs, RUN_URL, [], [], "dev-eu", "success", head_sha=SHA)
     assert body == (
         f"### shipmate apply dev-eu\n\n🟢 1 applied {AT}\n\n#### dev-eu: 1 cell, 1 applied\n\n"
-        '<details><summary>🟢 stacks/app: +1 ~0 -0, state not saved <a href="https://gh/run/1">'
+        '<details><summary>🟢 stacks/app: +1 ~0 -0, state not confirmed <a href="https://gh/run/1">'
         "logs</a></summary>\n\n```\nApply complete! Resources: 1 added, 0 changed, 0 destroyed."
         "\n```\n</details>\n\n"
-        'state not saved: **stacks/app (dev-eu)** <a href="https://gh/job/save">save log</a>. '
+        'state not confirmed: **stacks/app (dev-eu)** <a href="https://gh/job/save">save log</a>. '
         + _HELD_SENTENCES
     )
 
@@ -797,8 +797,8 @@ def test_the_unrecorded_note_is_capped_and_summarizes_the_rest():
 
     Mutation: name every cell in `named` -- red.
     Mutation: name a cell `**<stack> / <env>**` in `_unrecorded_note` -- red.
-    Mutation: end the note with `Re-plan and re-apply.`, which repeats an apply whose state was
-    not saved -- red."""
+    Mutation: end the note with `Re-plan and re-apply.`, which can repeat an apply whose state
+    is not confirmed -- red."""
     rows = [_row(status="unrecorded", stack=f"s{i}") for i in range(7)]
     assert ac._unrecorded_note(rows) == (
         "not recorded: **s0 (dev-eu)**, **s1 (dev-eu)**, **s2 (dev-eu)**, **s3 (dev-eu)**, "
@@ -808,10 +808,18 @@ def test_the_unrecorded_note_is_capped_and_summarizes_the_rest():
     )
 
 
+_UNLOCK_IS_NOT_RECOVERY = (
+    "Unlocking is not recovery: that apply can have changed infrastructure the state does not "
+    "hold, and applying the reviewed plan can then create the same resources again. Before you "
+    "apply again, follow docs/troubleshooting.md section "
+    "`The apply step ran and its state is not confirmed`."
+)
+
+
 def test_the_lock_note_names_the_cell_the_lock_and_the_release_command_whole():
-    """Mutations: drop `, then re-apply` from the note; name the cell `**<stack> / <env>**` in
-    `_lock_cell`; drop the lock id; drop the held-since time; always write the `<env>` command;
-    add `(run #1)` after each cell -- each red."""
+    """Mutations: tell the reader to re-apply after the unlock; name the cell
+    `**<stack> / <env>**` in `_lock_cell`; drop the lock id; drop the held-since time;
+    always write the `<env>` command; add `(run #1)` after each cell -- each red."""
     rows = [_row(status="failed", apply_text=_fixture_text("lock_error_s3.txt"))]
     assert ac._lock_note(rows, "dev-eu") == (
         "state lock held: **stacks/app (dev-eu)** "
@@ -819,8 +827,7 @@ def test_the_lock_note_names_the_cell_the_lock_and_the_release_command_whole():
         "since **2026-08-20 19:53:19.7388258 +0000 UTC**). An earlier apply was cancelled or "
         "killed before releasing the lock, so nothing in these cells was applied. Per-cell "
         "concurrency admits one apply at a time, so the holder was that cell's most recent apply "
-        "run. Release it with `shipmate unlock dev-eu`, then re-apply. Unlocking is not "
-        "recovery: if the reviewed plan is now stale, re-plan."
+        "run. Release it with `shipmate unlock dev-eu`. " + _UNLOCK_IS_NOT_RECOVERY
     )
 
 
@@ -847,8 +854,7 @@ def test_the_notes_read_lock_then_unrecorded_then_not_attempted():
         "since **2026-08-20 19:53:19.7388258 +0000 UTC**). An earlier apply was cancelled or "
         "killed before releasing the lock, so nothing in these cells was applied. Per-cell "
         "concurrency admits one apply at a time, so the holder was that cell's most recent apply "
-        "run. Release it with `shipmate unlock <env>`, then re-apply. Unlocking is not "
-        "recovery: if the reviewed plan is now stale, re-plan.\n"
+        "run. Release it with `shipmate unlock <env>`. " + _UNLOCK_IS_NOT_RECOVERY + "\n"
         "not recorded: **db (prod)**. The apply succeeded but its apply check is not recorded "
         "as complete (it failed, was cancelled, or a newer plan re-created it), so "
         "`shipmate / gate` stays pending. " + _UNRECORDED_REMEDY + "\n"
@@ -1530,12 +1536,12 @@ def test_load_check_maps_splits_present_and_done(tmp_path):
 
 def test_load_check_maps_reads_a_held_check_by_its_title(tmp_path):
     """The held set is the checks `apply-gate.held_names` reads: newest run `in_progress` and
-    titled `State not saved`. Mutation: return `set()` for the held set from `load_check_maps`
+    titled `State not confirmed`. Mutation: return `set()` for the held set from `load_check_maps`
     -- red."""
     held = "shipmate / apply / dev-eu / stacks/app"
     _, _, out = _check_maps(
         tmp_path,
-        _check(held, status="in_progress", conclusion=None, title="State not saved"),
+        _check(held, status="in_progress", conclusion=None, title="State not confirmed"),
         _check(
             "shipmate / apply / dev-eu / stacks/db",
             status="in_progress",

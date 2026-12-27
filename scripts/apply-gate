@@ -66,10 +66,10 @@ DONE_CONCLUSIONS = {"success", "neutral"}
 #: check, whose failure makes `apply-cell` refuse before it applies, and the step running it.
 PRE_APPLY_STEP = "Pre-apply check"
 APPLY_STEP = "Apply the cell"
-#: The `save` job's step that saves the cell's state, as `cell.yml` names it (`state_safe`).
-STATE_STEP = "Save the cell's state"
-#: The title of an apply check held `in_progress` because its cell's state may not be saved.
-HELD_TITLE = "State not saved"
+#: The `save` job's step that confirms the cell's state, as `cell.yml` names it (`state_safe`).
+STATE_STEP = "Confirm the cell's state"
+#: The title of an apply check held `in_progress` because its cell's state is not confirmed.
+HELD_TITLE = "State not confirmed"
 
 
 def check_name(stack, env):
@@ -249,7 +249,7 @@ def _applied(row):
 
 
 def state_safe(save_row):
-    """Whether the `save` row `save_row` saved its cell's state: the job ended `success`
+    """Whether the `save` row `save_row` confirmed its cell's state: the job ended `success`
     (`concluded`), or its step
     named exactly `STATE_STEP` succeeded, so a later step failing in the same job leaves the state
     safe. A row listing no steps (a lost runner) is safe only by its
@@ -268,8 +268,8 @@ def attempts(jobs, stack, env):
     `filter=all` listing. `applied` is the verdict (`_applied`) of the attempt's `apply` rows
     that are no carried copy (`is_carried`): True when any applied, None when the attempt lists
     no `apply` row or any is unknown, False when every row is carried or did not apply. `saved`
-    is True when a `save` row of the attempt or a later one saved its state (`state_safe`): a
-    later save succeeds only after the earlier attempts' state was found. None when no such row
+    is True when a `save` row of the attempt or a later one confirmed its state (`state_safe`):
+    a later `save` succeeds only when every earlier attempt is confirmed. None when no such row
     is listed, else False."""
     rows = {}
     for job in jobs:
@@ -289,7 +289,7 @@ def attempts(jobs, stack, env):
 
 def unsaved(jobs, stack, env, before=None):
     """The sorted attempts of the cell in `jobs` (below `before` when given) that applied or may
-    have, and whose state is not known saved (`attempts`)."""
+    have, and whose state is not confirmed (`attempts`)."""
     return [
         attempt
         for attempt, verdict in sorted(attempts(jobs, stack, env).items())

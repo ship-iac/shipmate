@@ -153,11 +153,11 @@ def test_a_pre_merge_re_run_writes_only_its_successes(monkeypatch, calls, capsys
 
 
 _HELD = {"status": "in_progress", "details_url": "https://github.com/acme/demo/actions/runs/7"}
-_HELD_OUTPUT = {**_HELD, "output": {"title": "State not saved", "summary": _SUMMARY}}
+_HELD_OUTPUT = {**_HELD, "output": {"title": "State not confirmed", "summary": _SUMMARY}}
 
 
 def _held(cid, **extra):
-    return _entry(cid, _HELD, title="State not saved", **extra)
+    return _entry(cid, _HELD, title="State not confirmed", **extra)
 
 
 def test_a_pre_merge_re_run_writes_its_held_checks(monkeypatch, calls):
@@ -511,7 +511,7 @@ def test_repair_held_entry_taken_by_another_run_is_left(monkeypatch, capsys, rep
     even `in_progress` under another run. Mutation: compare `status` alone -> 1 may already be
     written."""
     held = {"status": "in_progress", "details_url": _RUN_URL}
-    entry = _entry(1, held, title="State not saved", held=True)
+    entry = _entry(1, held, title="State not confirmed", held=True)
     patched, captured = _reread(monkeypatch, capsys, repair, entry, _open(_OTHER_URL))
     assert (patched, captured) == (["1"], ("", f"{_retry(1)}\n{_left(1)}\n"))
 
