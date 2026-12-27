@@ -246,7 +246,7 @@ def test_a_short_listing_refuses(monkeypatch):
 def test_rerun_failed_jobs_refuses_over_the_unconfirmed_attempt(monkeypatch, state):
     """ "Re-run failed jobs" after attempt 1 applied and its save failed: `apply` is carried,
     with its output or none. Mutations: ignore earlier attempts; count a carried row as an apply
-    of its re-run attempt (`apply-gate.attempts`), so an empty output names attempt 2."""
+    of its re-run attempt (`apply-gate.attempts`), so an empty output reads as unknown."""
     job = _Job(monkeypatch, state=state, attempt=2, jobs=_RERUN_FAILED)
     assert (job(), job.calls) == (_refusal(_earlier("1")), LISTED)
 
