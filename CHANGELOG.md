@@ -10,6 +10,8 @@ section below names the SHA the release tags.
 
 ## [0.72.0] — 2026-12-27
 
+Tags `1281571`.
+
 Re-pin with `python <engine>/scripts/repin <consumer> v0.72.0`. In the same commit, delete the `SHIPMATE_ENCRYPTION_KEY` line from every drift workflow file by hand: `repin` rewrites only the pins, and GitHub refuses to start a drift run that still passes it. The published `shipmate.yml` fence and the environment table do not change. An open pull request needs no re-plan unless a stack of it has a backend the first entry refuses.
 
 ### Changed — BREAKING
