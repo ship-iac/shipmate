@@ -393,7 +393,7 @@ at the bot check and reaches no table code.
    old table it still reads.
 3. With `main` at the release commit, open a pull request on one of the samples that
    changes at least one stack. An empty plan or apply reads green and proves nothing.
-4. Expect the changed cell planned, applied and saved.
+4. Expect the changed cell's plan, `apply` and `save` jobs to succeed.
 
 Smoke proves the dispatch wiring resolves; acceptance proves the behaviour is
 right.
