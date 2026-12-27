@@ -1,8 +1,7 @@
-"""Every matrix row every detect emits carries all four resolved fields: `cred`, `tf_vars`,
-`config_path` and `env_binding`, and its `slug`. Of the four, only `tf_vars` reaches a cell
-action, as its `tf-vars` input; `cred` is read by the job's credentials step, `env_binding`
-names the GitHub Environment the job binds, and `config_path` is diagnostic and read by nothing
-(`CONTRACT.md` §Resolution).
+"""Every matrix row every detect emits carries the three resolved fields, `cred`, `tf_vars`
+and `env_binding`, and its `slug`. Of the three, only `tf_vars` reaches a cell action, as its
+`tf-vars` input; `cred` is read by the job's credentials step, and `env_binding` names the
+GitHub Environment the job binds.
 
 `scripts/env-inject` refuses anything but a JSON object of strings and there is no default
 anywhere on the route, so a row that reaches a cell without `tf_vars` fails that cell -- and one
@@ -91,14 +90,13 @@ def _mixed(cloud, **entry):
 
 
 def _table(tier, cloud):
-    """The four fields `_mixed(cloud)` resolves for a dev-eu cell on `tier`. Every site's
+    """The three fields `_mixed(cloud)` resolves for a dev-eu cell on `tier`. Every site's
     assertion compares whole rows against this, so dropping `cred` or `env_binding` from
     `resolve` reddens every site.
     """
     return {
         "cred": _CREDS[cloud][tier],
         "tf_vars": {},
-        "config_path": tier,
         "env_binding": "dev-eu-plan" if tier == "plan" else "dev-eu-apply",
     }
 
@@ -258,7 +256,7 @@ def test_a_shared_environment_resolves_the_apply_tier_on_the_plan_path(monkeypat
     `aws.apply` and binds the bare environment: one GitHub Environment on both paths means one
     credential on both paths.
 
-    Mutation: pass `"plan"` as `config_path` for a shared entry in `resolve`, or bind
+    Mutation: take the requested path's role for a shared entry in `resolve`, or bind
     `f"{env}-{path}"` unconditionally.
     """
     shared = {

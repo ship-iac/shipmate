@@ -286,7 +286,7 @@ selects:
 Three checks run only over the cells the query selects, so a cell it drops
 escapes them:
 
-- Resolving the cell's row from the environment table.
-- The refusal of a row whose `env_binding` names no GitHub Environment.
+- Resolving the cell from the environment table.
+- The refusal of a cell that would bind no GitHub Environment.
 - The refusal of a `workload/*` tag the environment's `workloads` list does not
   name.

@@ -570,7 +570,7 @@ def test_main_refuses_outputs_over_the_cap_before_the_report(monkeypatch, tmp_pa
     with pytest.raises(SystemExit) as exc:
         ad.main()
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 521538 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 521482 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert not out.exists()
@@ -665,7 +665,6 @@ def test_main_wires_the_tag_map_into_the_cells(tmp_path, monkeypatch):
             "workload": "net-edge",
             "cred": {},
             "tf_vars": {},
-            "config_path": "apply",
             "env_binding": "dev-eu-apply",
             "slug": "stacks-app",
             "plan_run_id": "42",
@@ -963,7 +962,7 @@ def test_main_writes_the_whole_output_file_verbatim(monkeypatch, tmp_path):
         'true}], "keys": ["L0-W0"], "counts": [1]}]\n'
         'levels=["{\\"L0-W0\\": [{\\"stack\\": \\"stacks/app\\", \\"environment\\": '
         '\\"dev-eu\\", \\"workload\\": \\"app\\", \\"cred\\": {}, '
-        '\\"tf_vars\\": {}, \\"config_path\\": \\"apply\\", '
+        '\\"tf_vars\\": {}, '
         '\\"env_binding\\": \\"dev-eu-apply\\", \\"slug\\": \\"stacks-app\\", '
         '\\"plan_run_id\\": \\"42\\", '
         '\\"plan_sha256\\": \\"dddddddddddddddd'

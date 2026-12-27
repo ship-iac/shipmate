@@ -1122,7 +1122,6 @@ def test_the_tf_vars_layout_derives_nothing():
     assert env_config.resolve(table, "dev-eu", "plan", "") == {
         "cred": {},
         "tf_vars": {},
-        "config_path": "plan",
         "env_binding": "dev-eu-plan",
     }
 
@@ -1136,7 +1135,6 @@ def test_the_entry_vars_table_reaches_the_row():
     assert env_config.resolve(table, "dev-eu", "apply", "") == {
         "cred": {},
         "tf_vars": {"TF_VAR_env": "dev-eu", "TF_VAR_x": "y"},
-        "config_path": "apply",
         "env_binding": "dev-eu-apply",
     }
 

@@ -82,7 +82,6 @@ _APP_CELL = {
     "workload": "app",
     "cred": {},
     "tf_vars": {},
-    "config_path": "apply",
     "env_binding": "dev-eu-apply",
     "slug": "stacks-app",
 }

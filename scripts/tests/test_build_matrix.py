@@ -1024,7 +1024,6 @@ def test_a_plan_passes_when_only_one_end_of_the_inverted_edge_changed(monkeypatc
                     "workload": "",
                     "cred": {},
                     "tf_vars": {},
-                    "config_path": "plan",
                     "env_binding": "dev-eu-plan",
                     "slug": "stacks-platform",
                 }
@@ -1885,7 +1884,7 @@ def _resolving(binding):
     `env_binding`, or no such key for `_MISSING`."""
 
     def resolve(table, env, path, workload):
-        row = {"cred": {}, "tf_vars": {}, "config_path": path}
+        row = {"cred": {}, "tf_vars": {}}
         if binding is not _MISSING:
             row["env_binding"] = binding
         return row
@@ -1925,7 +1924,7 @@ def test_a_row_whose_cred_has_another_shape_refuses(monkeypatch, row):
 
     Mutation: delete the `cred` check from `stamp_rows` -- all three cases red.
     """
-    resolved = {"tf_vars": {}, "config_path": "plan", "env_binding": "dev-eu-plan", **row}
+    resolved = {"tf_vars": {}, "env_binding": "dev-eu-plan", **row}
     monkeypatch.setattr(bm.ec, "resolve", lambda table, env, path, workload: dict(resolved))
     cells = [{"stack": "stacks/app", "environment": "dev-eu", "workload": ""}]
     with pytest.raises(SystemExit) as exc:
@@ -2203,7 +2202,6 @@ def test_a_cell_the_table_no_longer_lists_stamps_with_no_role():
             "workload": "db",
             "cred": {},
             "tf_vars": {},
-            "config_path": "apply",
             "env_binding": "dev-eu-apply",
             "slug": "stacks-db",
         }

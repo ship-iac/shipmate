@@ -429,7 +429,6 @@ def test_stage_outputs_passes_a_256_cell_level_whose_full_map_is_over_the_limit(
                 "region": "eu-west-1",
             },
             "tf_vars": {"TF_VAR_pad": "v" * 500},
-            "config_path": "apply",
         }
         for n in range(256)
     ]

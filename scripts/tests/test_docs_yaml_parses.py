@@ -384,7 +384,7 @@ def test_each_page_holds_its_fences():
     assert dict(found) == {
         ("CONTRACT.md", ""): 4,
         ("CONTRACT.md", "text"): 3,
-        ("CONTRACT.md", "yaml"): 4,
+        ("CONTRACT.md", "yaml"): 3,
         ("README.md", "bash"): 1,
         ("README.md", "yaml"): 1,
         ("docs/agents.md", "bash"): 2,
