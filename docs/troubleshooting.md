@@ -4153,7 +4153,7 @@ deliberate hold, not a dead run: follow
 [`The apply step ran and its state is not confirmed`](#the-apply-step-ran-and-its-state-is-not-confirmed)
 first. Any other check that stays `in_progress` after its run ended was left by
 a run that died, or by a stage's `complete` job that failed, whatever the stage,
-such as one whose jobs listing never showed the cell's job
+such as one whose jobs listing never showed how the cell's job ended
 (`the retries were exhausted and these apply checks are left pending`). That
 failed `complete` job also leaves the check of an applied cell whose `save`
 could not write it. Follow

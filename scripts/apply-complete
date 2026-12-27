@@ -2,7 +2,9 @@
 """Decide each apply check's write from its cell's `apply` and `save` jobs in THIS run.
 
 `apply-complete list` prints this run's jobs listing, every attempt, one job per line;
-`apply-complete` reads that listing on stdin and prints one row per decided cell;
+`apply-complete` reads that listing on stdin and prints one row per decided cell, and exits
+`UNRESOLVED_EXIT` naming each cell `plan` would not write from these rows and the earlier attempts'
+(`SHIPMATE_EARLIER_ROWS`, a file);
 `apply-complete plan <rows>` turns every attempt's rows into the `patch-checks` write plan;
 `apply-complete stranded <reasons>` refuses with the reasons no attempt resolved;
 `apply-complete own <by_wave> <stack> <env> <job id>` prints the `success` writes of one cell
@@ -369,7 +371,13 @@ def main(argv=()):
     job_id = os.environ["SHIPMATE_JOB_ID"]
     level = ag.level_of(jobs, job_id)
     by_wave = json.loads(os.environ["SHIPMATE_BY_WAVE_JSON"])
-    _print_rows(*classify(by_wave, results, jobs, level, _own(jobs, job_id).get("run_attempt")))
+    rows, unresolved = classify(
+        by_wave, results, jobs, level, _own(jobs, job_id).get("run_attempt")
+    )
+    # A `Not run` row of a cell an earlier listing showed is withheld by `merge`: ask again.
+    kept = {r["check"] for r in merge(_rows(os.environ["SHIPMATE_EARLIER_ROWS"]) + rows)}
+    withheld = {r["check"].removeprefix(ag.APPLY_PREFIX) for r in rows if r["check"] not in kept}
+    _print_rows(rows, sorted({*unresolved, *withheld}))
 
 
 if __name__ == "__main__":

@@ -66,7 +66,8 @@ runs:
           # is classified: a truncated listing would write `Not run` over the cells it lost.
           if python3 "$GITHUB_ACTION_PATH/../../scripts/apply-complete" list \
                > "$RUNNER_TEMP/jobs.jsonl" 2> "$RUNNER_TEMP/diagnostics.txt"; then
-            python3 "$GITHUB_ACTION_PATH/../../scripts/apply-complete" \
+            SHIPMATE_EARLIER_ROWS="$RUNNER_TEMP/rows.jsonl" \
+              python3 "$GITHUB_ACTION_PATH/../../scripts/apply-complete" \
               < "$RUNNER_TEMP/jobs.jsonl" \
               > "$RUNNER_TEMP/attempt-rows.jsonl" \
               2> "$RUNNER_TEMP/diagnostics.txt" || rc=$?

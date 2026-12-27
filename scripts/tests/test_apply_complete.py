@@ -828,6 +828,7 @@ def _run(by_wave, results, jobs):
             "SHIPMATE_BY_WAVE_JSON": json.dumps(by_wave),
             "SHIPMATE_WAVE_RESULTS_JSON": json.dumps(results),
             "SHIPMATE_JOB_ID": "900",
+            "SHIPMATE_EARLIER_ROWS": os.devnull,
         },
         capture_output=True,
         text=True,
@@ -1387,6 +1388,54 @@ def test_exhaustion_keeps_the_decided_writes_and_then_fails_naming_only_the_stra
         "listing shows no conclusion for these cells of waves that ran: dev-eu / app, "
         "dev-eu / web\n"
     )
+
+
+_UNSAVED = _listing(cell("apply / run / waves / L0-W0 / dev-eu / dns", "cancelled")[0])
+_UNEXPANDED = _listing(job(SKIPPED_L0, "cancelled"))
+_ENDED = _listing(*cell("apply / run / waves / L0-W0 / dev-eu / dns", "cancelled", "failure"))
+
+
+@bash_only
+@pytest.mark.parametrize(
+    ("listings", "attempts", "outcomes", "refusal"),
+    [
+        pytest.param(
+            [_UNSAVED, _UNEXPANDED],
+            14,
+            {},
+            "::error::the retries were exhausted and these apply checks are left pending: the jobs "
+            "listing shows no conclusion for these cells of waves that ran: dev-eu / dns\n",
+            id="never-listed-again",
+        ),
+        pytest.param(
+            [_UNSAVED, _UNEXPANDED, _ENDED],
+            3,
+            {11: apply_complete.ag.HELD_TITLE},
+            "",
+            id="listed-again",
+        ),
+    ],
+)
+def test_a_cell_only_an_earlier_listing_showed_is_retried_and_then_named(
+    tmp_path, listings, attempts, outcomes, refusal
+):
+    """A listing that shows only the literal row decides the cell `Not run`, but an earlier one
+    showed its job. Mutations: exit 0 on the literal-only listing -> both cases stop at attempt 2;
+    leave the cell out of the `retry: ` line -> never-listed-again does not name it."""
+    proc, plan, tried, env = _select(
+        tmp_path,
+        listings,
+        {"L0-W0": "cancelled"},
+        extra_env={
+            "GITHUB_SERVER_URL": "https://github.com",
+            "SHIPMATE_BY_WAVE_JSON": json.dumps(
+                {"L0-W0": {"shipmate / apply / dev-eu / dns": [11]}}
+            ),
+        },
+    )
+    assert (proc.returncode, tried, _outcomes(plan)) == (0, attempts, outcomes), proc.stderr
+    fail = run_step(tmp_path, _fail_body(), env, timeout=120)
+    assert (fail.returncode, fail.stderr) == (1 if refusal else 0, refusal)
 
 
 @bash_only

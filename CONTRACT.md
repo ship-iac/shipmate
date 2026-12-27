@@ -441,10 +441,11 @@ Accepted limits:
   returns to `queued` and is not held, so a later apply is not refused although
   the state is not confirmed.
 - When one read of a cancelled run's job listing shows a job of a cell and a
-  later read does not, the cell is never written `Not run`. Its check can stay
-  `in_progress`, and the stage's `complete` job does not name the cell. The next
-  apply refuses it as left by a dead run, unless that run's job listing then
-  shows that the cell never applied (**Dead runs**, above).
+  later read does not, the cell is never written `Not run`. The stage's
+  `complete` job reads the listing again for about 2 minutes. When no read shows
+  how the cell ended, its check stays `in_progress` and the job fails, naming the
+  cell. The next apply refuses it as left by a dead run, unless that run's job
+  listing then shows that the cell never applied (**Dead runs**, above).
 - `in_progress` marks the stage's release, not the cell's start, and lands after
   a runner delay: a cell waiting on an environment approval, or for another run
   of the same cell to finish, already reads `in_progress`.
