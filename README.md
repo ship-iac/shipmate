@@ -68,7 +68,7 @@ the real plan, commands and checks.
 | Orchestration | GitHub Actions in your repository: one workflow file, and one per drift sweep, that call the engine by commit SHA |
 | Configuration | `.github/shipmate-config.yml`, read from the default branch |
 | Which stack runs where | `env/<name>` tags on your Terramate stacks |
-| State | Your OpenTofu backend. A local backend's state sits encrypted in the Actions cache, which GitHub evicts: fine for a demo, not for state you keep |
+| State | Your OpenTofu backend, which must be a remote one |
 | Saved plans | Actions artifacts, encrypted with a secret in your repository. The plan text on the pull request is readable |
 | Locks | Git refs in your repository |
 | Cloud credentials | AWS roles or Google Cloud service accounts an environment names, used per job through OIDC. Or your own provider keys, in the `SHIPMATE_SECRETS` secret |

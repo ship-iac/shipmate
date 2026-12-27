@@ -39,9 +39,7 @@ generate_hcl "backend.tf" {
   state file.
 - **`region` is written out** and not read from `AWS_REGION`, the credentials region.
 
-Because the backend owns the state, `tofu init` records an `s3` backend and every
-cell skips both `actions/state` steps: shipmate never handles a state file
-([`../CONTRACT.md`](../CONTRACT.md) §State backend).
+shipmate never handles a state file ([`../CONTRACT.md`](../CONTRACT.md) §State backend).
 
 ## Named profiles must be conditional
 

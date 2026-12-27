@@ -6,7 +6,8 @@ The semantics of record are [`../CONTRACT.md`](../CONTRACT.md) §Cloud credentia
 §Environment table and §State backend. This page is a setup that satisfies them.
 
 Nothing here is required to run shipmate. The engine is cloud-agnostic by
-default, and a repository on a local backend runs without any cloud credential.
+default, and accepts other remote backends
+([`../CONTRACT.md`](../CONTRACT.md) §State backend).
 
 The result: each stack × environment is one job, a *cell*. It logs in with
 GitHub's OIDC token through Workload Identity Federation, as one service account
@@ -93,8 +94,7 @@ generate_hcl "backend.tf" {
 `gs://acme-tfstate/dev/stacks/dns/default.tfstate`, and its lock is
 `default.tflock` beside it. The backend locks with no setting.
 
-shipmate never handles a state file of a remote backend
-([`../CONTRACT.md`](../CONTRACT.md) §State backend).
+shipmate never handles a state file ([`../CONTRACT.md`](../CONTRACT.md) §State backend).
 
 ## Workload identity pool
 

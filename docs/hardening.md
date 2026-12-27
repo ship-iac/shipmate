@@ -524,8 +524,6 @@ reviewer costs, so the choice is made with the price visible:
   secret with extra steps. Row 17's deployment branch policy narrows that to
   jobs running at the default branch, which is a real bound and not a reviewer
   gate: no human sees the deployment before its secrets are released.
-- Its apply chooses the state its own stacks restore in that environment ("A
-  cache entry planted by an unreviewed apply" under "What none of this fixes").
 - **`split: false` is the strongest form of going without a reviewer.** A
   logical env holding `split: false` binds one bare `<env>` for plan and apply, and a
   reviewer on it stalls that environment's plan cells and every drift sweep covering it — so the gate
@@ -735,7 +733,7 @@ no split of its own.
   empty state: pull-request code can create state for a stack that has none and delete
   any lock in the bucket ([`gcp.md`](gcp.md) §State access). Assume
   `SHIPMATE_ENCRYPTION_KEY` is readable by the same people for the same reason,
-  and with it every plan artifact and cached state entry.
+  and with it every plan artifact.
 
   The strongest version of this control is a plan environment with no secret in
   it at all, and it is reachable: name a plan account in the
@@ -1101,7 +1099,7 @@ included, because it compares the policy names against the default branch alone.
 The documented file's `shipmate` job passes three secrets by name to `entry.yml`,
 whose jobs pass on `SHIPMATE_APP_PRIVATE_KEY` to every route but `unlock`;
 `SHIPMATE_ENCRYPTION_KEY` to `plan`, `apply` and `auto`, whose callees write or
-read an encrypted plan artifact or encrypted local state (`release`,
+read an encrypted plan artifact (`release`,
 `comment`, `post-merge` and `unlock` get none); and `SHIPMATE_SECRETS` to
 `plan`, `apply`, `auto`, `unlock` and `post-merge`, whose `warm` job runs
 `tofu init`. Each drift file is a
@@ -1404,8 +1402,8 @@ runs beside the key.
 
 | Job | Runs without anyone's approval when | Holds |
 |---|---|---|
-| `plan` | the bound environment has no required reviewers: always for `<env>-plan`, which must have none (row 8); under `split: false` the bare `<env>`'s reviewers hold the plan cells too (§6) | the job token (`contents: read`); an OIDC token for the bound environment's role or service account, under `split: false` the apply one (§7–9); `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables the cell is handed ("What the engine receives from your repository"); a local backend's decrypted state; a cache token that cannot save |
-| apply cells' `apply` job | both: the pull-request condition below admits the apply, and the bound environment has no required reviewers | the job token (`contents`, `actions`, `checks` and `pull-requests: read`; `actions: read` lists and downloads other runs' artifacts); an OIDC token for the bound environment's role or service account; `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables; a local backend's decrypted state and the decrypted reviewed plan; a cache token that cannot save |
+| `plan` | the bound environment has no required reviewers: always for `<env>-plan`, which must have none (row 8); under `split: false` the bare `<env>`'s reviewers hold the plan cells too (§6) | the job token (`contents: read`); an OIDC token for the bound environment's role or service account, under `split: false` the apply one (§7–9); `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables the cell is handed ("What the engine receives from your repository"); a cache token that cannot save |
+| apply cells' `apply` job | both: the pull-request condition below admits the apply, and the bound environment has no required reviewers | the job token (`contents`, `actions`, `checks` and `pull-requests: read`; `actions: read` lists and downloads other runs' artifacts); an OIDC token for the bound environment's role or service account; `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables; the decrypted reviewed plan; a cache token that cannot save |
 | `unlock` | the bound environment has no required reviewers; unlock reads no review decision | the job token (`contents: read`, and `actions: read`, which lists and downloads other runs' artifacts); an OIDC token for the bound environment's role or service account; `SHIPMATE_SECRETS`; the variables; a cache token that cannot save. No encryption key |
 
 The pull-request condition is the review decision GitHub reports for the pull
@@ -1443,22 +1441,18 @@ Three properties of these jobs bound what that code reaches:
   write the Actions cache.** `plan.yml` and `unlock.yml` declare
   `cache-mode: read`, as do each apply cell's `apply` job and an apply run's
   `detect` job, and the cache service enforces it on the job's token: a save
-  that got past `actions/cache` was refused (measured). An apply cell's state
-  reaches the cache only through the cell's `save` job, which runs no
-  pull-request code and saves only the bytes whose digest the `apply` job
-  handed it, under that cell's own key ("A cache entry planted by an unreviewed
-  apply", below).
+  that got past `actions/cache` was refused (measured). An apply cell's
+  `save` job can save, and runs no pull-request code.
 - **A repository-wide encryption key spans environments.** Set as a repository
   or organization secret (`CONTRACT.md` §Plan artifact encryption),
   `SHIPMATE_ENCRYPTION_KEY` is one value, and `scripts/plan-crypt` derives
-  nothing per environment, so it seals every environment's plan artifacts and
-  cached state. Code in a plan or apply cell can decrypt every one of them it
-  can fetch. An environment holding its own value
-  on its plan and apply environments is outside that set.
+  nothing per environment, so it seals every environment's plan artifacts. Code
+  in a plan or apply cell can decrypt every one of them it can fetch. An
+  environment holding its own value on its plan and apply environments is outside
+  that set.
 
-A plan cell holds the key, and on a local backend its environment's decrypted
-state, whatever the repository layout. Put environments whose apply or unlock
-cells run without approval in a repository of their own, with its own
+A plan cell holds the key, whatever the repository layout. Put environments whose
+apply or unlock cells run without approval in a repository of their own, with its own
 `SHIPMATE_ENCRYPTION_KEY` value. The Actions cache and the job token are per
 repository, so that code then reaches only that repository's cache, token and
 key. Replace the key when someone who could push such code loses that
@@ -1514,20 +1508,8 @@ The engine's own fork handling does not change: a fork's pull request starts `fa
   cells, and a repository of their own bounds the environments whose apply or
   unlock cells go without them. A split environment's plan cells have no bound
   in the repository beyond who can push a branch (§1–2).
-- **A cache entry planted by an unreviewed apply.** An apply cell's `apply`
-  job runs the pull request's configuration and holds the encryption key, but
-  cannot write the Actions cache. The cell's `save` job saves the bytes whose
-  digest the `apply` job handed it, under that cell's own stack and environment
-  key (`CONTRACT.md` §State backend). So where an environment applies without
-  anyone's approval ("What pull-request code holds" lists when), code in that
-  apply chooses the state its own stack and environment restore next: an entry
-  it sealed verifies like any other, and the HMAC tag (`CONTRACT.md` §Plan
-  artifact encryption) does not detect an older state of the same stack and
-  environment saved again (a rollback). It cannot have an entry saved under
-  another stack's or environment's key, nor a provider or tool entry. An entry
-  already in the cache is restored like any other, whoever saved it.
-  Nothing verifies a restored provider archive: the lock file verifies
-  provider packages, not the archive around them. The Terramate and OpenTofu
+- **A crafted tool or provider cache entry.** Nothing verifies a restored
+  provider archive: the lock file verifies provider packages, not the archive around them. The Terramate and OpenTofu
   release files that `setup` restores in every job (`CONTRACT.md` §Runner
   prerequisites) are verified per tool against the committed signer keys, so a
   planted tool entry costs each job a download until it is deleted, never an
@@ -1541,18 +1523,10 @@ The engine's own fork handling does not change: a fork's pull request starts `fa
   unreadable or not a regular file; that handles a corrupt or stale entry and is
   no defence here, because the extraction has already run.
   Plan and unlock runs, an apply run's `detect` and apply cells' `apply` jobs
-  cannot save (`cache-mode: read`). Planting a state entry takes write access
-  and such an environment, or the App private key, which can approve a pull
-  request and so opens any environment gated only by an approval count (see
-  "The gate is an assertion, not a proof"). The cache is per
-  repository: put the environments that apply without approval in their own
-  repository to keep it from reaching the cells of your other environments.
-  Reading an entry is not this
-  exposure: any workflow run, a fork's pull request included, can restore a
-  `state/` entry, anyone who can read the repository's Actions runs can download
-  a plan artifact, and both are ciphertext under
-  `SHIPMATE_ENCRYPTION_KEY` (`CONTRACT.md` §Plan artifact encryption). Whoever
-  holds the encryption key reads both (§7–9).
+  cannot save (`cache-mode: read`).
+- **Anyone who can read the repository's Actions runs can download a plan
+  artifact.** It is ciphertext under `SHIPMATE_ENCRYPTION_KEY` (`CONTRACT.md`
+  §Plan artifact encryption). Whoever holds the encryption key reads it (§7–9).
 - **Every cell-running job can mint an OIDC token.** GHA's `permissions:`
   cannot be an expression, so `id-token: write` on the apply cell, unlock, plan and
   drift jobs is not gated on an account resolving — every consumer, cloud or not, runs

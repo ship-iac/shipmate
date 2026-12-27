@@ -45,7 +45,8 @@ Search this page for the error text, or start from what stopped.
 
 - [`.github/shipmate-config.yml` is rejected, or a setting does not take effect](#githubshipmate-configyml-is-rejected-or-its-settings-do-not-take-effect)
 - [`the pull request head's .github/shipmate-config.yml:`](#the-pull-request-heads-githubshipmate-configyml-refusals)
-- [`SHIPMATE_ENCRYPTION_KEY is not set or is empty`](#the-encryption-key-is-missing-shipmate_encryption_key-is-not-set-or-is-empty-shipmate_encryption_key-is-empty)
+- [`SHIPMATE_ENCRYPTION_KEY is not set or is empty`](#the-encryption-key-is-missing-shipmate_encryption_key-is-not-set-or-is-empty)
+- [`it configures no backend`, `its backend is`, `its backend type`, `its init record`](#it-configures-no-backend)
 - [`VERSIONS` is refused](#versions-is-refused)
 - [`Terramate checksum verification failed`, `OpenTofu checksum verification failed`](#terramate-checksum-verification-failed-or-opentofu-checksum-verification-failed)
 - [`Terramate install failed`, `OpenTofu install failed`](#terramate-install-failed-or-opentofu-install-failed)
@@ -699,12 +700,10 @@ rather than failed, so the next apply's check snapshot accepts a fresh `shipmate
 cell — the right recovery when nothing moved (a credentials failure, a rate limit,
 a cancelled run). If the apply partially succeeded, the state serial advanced
 and the stored plan no longer matches it, so that retry is refused here instead.
-Re-plan first; the two recoveries are not interchangeable. On a local backend,
-a cell whose apply check is titled `State not saved` is the exception: every
-apply of that head refuses it while the check is held, and once the check is returned the
-cache restores the state from before the apply, so a retry applies the plan
-again unrefused. Follow
-§`The apply step ran and its state was not saved` instead.
+Re-plan first; the two recoveries are not interchangeable. A cell whose apply
+check is titled `State not saved` is the exception: every apply of that head
+refuses it until the check is returned or completed. Follow
+§`The apply step ran and its state was not saved`.
 
 A cancelled run has one further failure mode a bare retry cannot clear: it can
 die holding the state lock, and every later apply of that cell then fails
@@ -792,7 +791,7 @@ Each check refuses:
 
 ### `this reviewed plan records no planned commit`, or `the reviewed plan was produced from`
 
-An apply cell fails before the decrypt, the state restore and the apply, and its
+An apply cell fails before the decrypt and the apply, and its
 `shipmate / apply / <env> / <stack>` check stays pending. The cell summary names the
 blocked reason.
 
@@ -1868,24 +1867,41 @@ Release a listed cell's lock by hand only when no new plan can release it:
    `$oid` step 4 read. Git refuses the delete when the ref changed since step 4
    (another pull request took the lock); start again from step 4.
 
-### The encryption key is missing: `SHIPMATE_ENCRYPTION_KEY is not set or is empty`, `SHIPMATE_ENCRYPTION_KEY is empty`
+### The encryption key is missing: `SHIPMATE_ENCRYPTION_KEY is not set or is empty`
 
-The cell received no encryption key. It encrypts every plan artifact and a local
-backend's cached state, so nothing proceeds without it
-([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption):
-
-- `SHIPMATE_ENCRYPTION_KEY is not set or is empty` comes from
-  `scripts/plan-crypt`: a plan cell at `Require the encryption key`, before it
-  initializes the stack, or an apply cell at `Decrypt reviewed plan artifact`.
-- `shipmate/actions/state: SHIPMATE_ENCRYPTION_KEY is empty` comes from a local
-  backend's state restore or save, which is where a drift cell refuses.
+The cell received no encryption key. It encrypts every plan artifact, so a plan
+cell refuses at `Require the encryption key`, before it initializes the stack,
+and an apply cell at `Decrypt reviewed plan artifact`
+([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption). A drift cell does
+not read the key.
 
 Set `SHIPMATE_ENCRYPTION_KEY` as a repository or organization secret, or as the
 same value on both `<env>-plan` and `<env>-apply`, and map it by name in the
-`secrets:` block of `shipmate.yml`'s `shipmate` job and of each drift file's
-`drift` job. A secret on `shipmate-engine` or on one half of a
-split environment alone reaches the wrong cells
-([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption lists each placement).
+`secrets:` block of `shipmate.yml`'s `shipmate` job. A secret on
+`shipmate-engine` or on one half of a split environment alone reaches the wrong
+cells ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption lists each placement).
+
+### `it configures no backend`
+
+A plan, apply or drift cell refused the stack's backend at
+`Initialize the stack`, before it planned or applied anything. The error is
+`<stack>: <reason>`, and on a plan the comment shows it under the cell's line.
+`CONTRACT.md` §State backend lists the backends shipmate accepts.
+
+| Reason | Cause |
+| --- | --- |
+| `it configures no backend, so OpenTofu keeps its state on the runner, where it is lost.` | The stack has no `backend` block, which means the local backend. |
+| `its backend is "local", which keeps the state on the runner, where it is lost.` | The stack configures the local backend. |
+| `its backend is "inmem", which loses the state when OpenTofu exits.` | The stack configures the in-memory backend. |
+| `its backend type "<type>" is not one shipmate supports.` | The type is not on the accepted list. |
+| `its init record <what is wrong>, so shipmate cannot tell which backend it uses.` | `terraform.tfstate` under `TF_DATA_DIR` (`.terraform` when unset) in the stack is unreadable or not a record shipmate recognizes. Find what else writes that file. |
+
+For the first four, do one of these in a pull request:
+
+- Configure a remote backend, such as `s3` ([`aws.md`](aws.md) §S3 backend) or
+  `gcs` ([`gcp.md`](gcp.md) §State in a gcs backend).
+- Replace the stack's `env/*` tags with `shipmate/local`. shipmate then does not
+  run the stack.
 
 ### `reviewed plan artifact ... could not be downloaded`
 
@@ -1974,10 +1990,7 @@ apply side's encryption key. The engine cannot tell the causes apart:
 - **The encryption key was rotated after the plan.** Re-plan.
 - **The plan and apply sides read different values**, for example different
   `SHIPMATE_ENCRYPTION_KEY` secrets on `<env>-plan` and `<env>-apply`. A
-  re-plan alone fails the same way. Make the two equal, then re-plan. On a
-  local backend, set `<env>-plan`'s value to `<env>-apply`'s and never the
-  reverse, because apply cells saved the cached state; on a remote backend
-  either direction works.
+  re-plan alone fails the same way. Make the two equal, then re-plan.
 - **The artifact is corrupt, truncated or altered.** Re-plan; a re-run
   downloads the same artifact.
 
@@ -2016,12 +2029,9 @@ the refusal. What to do depends on the step that refused:
 
 ### `the save job runs only on GitHub-hosted runners`
 
-A local-backend stack's apply cell ran on a runner whose `RUNNER_ENVIRONMENT`
-is not `github-hosted`. The cell refuses before its apply step, so nothing was
-applied, and its apply check returns to `queued`. Set the caller's `runs_on`
-to a GitHub-hosted label, or move the stack to a remote backend
-(`CONTRACT.md` §State backend). When a cell's `save` job prints the same text,
-its apply may have run: follow §`The apply step ran and its state was not saved`.
+A cell's `save` job refused at `Save the cell's state`, on a runner whose
+`RUNNER_ENVIRONMENT` is not `github-hosted`. The cell's apply may have run:
+follow §`The apply step ran and its state was not saved`.
 
 ### `reaches pull-request code in this apply job`
 

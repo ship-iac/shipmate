@@ -284,10 +284,10 @@ Each drift sweep is a workflow file of its own: on its schedule or a
 `tags` query selects, and opens one pull request per drifted
 environment that re-applies the default branch; setup is in [drift.md](drift.md).
 
-**Remote state and cloud credentials.** Nothing configures state. A local
-backend's state is cached at the path `tofu init` records; a remote backend (for
-example S3 or Google Cloud Storage) owns its state, and the engine's state restore/save steps are
-skipped. Credentials are opt-in per environment: an environment that names no
+**Remote state and cloud credentials.** State lives in the remote backend your
+stacks configure, for example S3 or Google Cloud Storage. A plan, apply or drift cell refuses a
+stack whose backend loses its state (none, `local` or `inmem`) or is unknown to shipmate.
+Credentials are opt-in per environment: an environment that names no
 `identities.<name>` entry resolves no account, and the engine puts no cloud credential in
 the job. The plan and drift
 cells log in as the AWS role or Google Cloud service account the identity's `plan` names,
