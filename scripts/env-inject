@@ -15,7 +15,7 @@ import subprocess
 import sys
 import uuid
 
-from _shipmate import run_annotated
+from _shipmate import json_or_none, run_annotated
 
 #: The matrix row's resolved `tf_vars`, serialised by `toJSON` at the cell step.
 _TABLE = "SHIPMATE_TF_VARS"
@@ -404,10 +404,7 @@ _REPORT = "import json, os, sys; print(json.dumps({n: os.environ.get(n) for n in
 
 def _parse_report(stdout, stack):
     """The name-to-value object the child printed, refusing anything else."""
-    try:
-        reported = json.loads(stdout)
-    except ValueError:
-        reported = None
+    reported = json_or_none(stdout)
     if not isinstance(reported, dict):
         raise SystemExit(
             f"::error::terramate run in {stack} did not print the JSON object env-inject asked "

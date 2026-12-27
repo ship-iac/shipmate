@@ -24,7 +24,7 @@ import json
 import os
 import re
 
-from _shipmate import one_line, run_annotated, write_outputs
+from _shipmate import json_or_none, one_line, run_annotated, write_outputs
 
 #: A missing or garbled handoff is engine wiring, so a retry repeats it.
 DEFECT = (
@@ -45,10 +45,7 @@ def _unique_keys(pairs):
 
 
 def _counts(text):
-    try:
-        counts = json.loads(text)
-    except ValueError:
-        counts = None
+    counts = json_or_none(text)
     if not isinstance(counts, list) or not all(type(c) is int and c >= 0 for c in counts):
         refuse(
             f"the stage cell counts '{text}' are not a JSON list of counts, so no cell is "

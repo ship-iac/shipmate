@@ -429,7 +429,6 @@ def test_stage_outputs_passes_a_256_cell_level_whose_full_map_is_over_the_limit(
                 "region": "eu-west-1",
             },
             "tf_vars": {"TF_VAR_pad": "v" * 500},
-            "config_path": "apply",
         }
         for n in range(256)
     ]
@@ -691,7 +690,7 @@ def test_the_zigzag_under_needs_names_every_inverted_pair():
     order = {"dev-us": ["dev-eu"]}
     level = w.cell_levels(order, _PROBE_TAGS)
     pairs = w.inversions(_PROBE_CELLS, _PROBE_PRESENT, _PROBE_DEPS, _PROBE_TAGS, level)
-    assert w.inversion_error(pairs, order, level, "Open a new pull request.") == (
+    assert w.inversion_error(pairs, order, level) == (
         "::error::needs order inverted, fix default-branch needs or tags: gr / dev-eu before "
         "dns / dev-us, which it runs after\n"
         "- gr / dev-eu (env-level 0) after dns / dev-us (env-level 1); dev-us's level comes "
@@ -702,7 +701,7 @@ def test_the_zigzag_under_needs_names_every_inverted_pair():
         "comes from dev-eu -> dev-us\n"
         "Env-levels apply in order, so `after` cannot be met. Drop or reverse a `needs` entry "
         "in that chain on the default branch, or retag the stacks so the edge stays inside "
-        "environments that order it. Open a new pull request."
+        "environments that order it."
     )
 
 

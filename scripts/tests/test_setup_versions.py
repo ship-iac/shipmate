@@ -578,7 +578,7 @@ def test_a_mode_other_than_exactly_one_refuses_before_any_read(
 
     Mutations: drop the both-inputs refusal (both resolves from the table); drop the
     neither-input refusal (neither and empty-versions get the `versions input is ''` text).
-    In `env-config.parse_tools`: drop the `JSONDecodeError` handler (not-json raises a
+    In `env-config.parse_tools`: read `raw` with `json.loads` (not-json raises a
     traceback); drop the mapping check (not-an-object raises `AttributeError`); accept extra keys
     with `set(given) >= set(TOOLS)` (extra-key installs); `_VERSION.match` for `fullmatch`
     (pre-release installs); drop the `isinstance(v, str)` check (not-a-string raises

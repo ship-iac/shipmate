@@ -24,6 +24,7 @@ from _loader import (
     run_step,
     step_by,
     write_python3_shim,
+    write_stub,
 )
 
 _ACTION_FILE = ACTIONS / "comment-ops" / "action.yml"
@@ -211,9 +212,7 @@ def test_a_failed_reaction_does_not_fail_the_authorized_command(tmp_path):
 
     Mutation: drop `|| true` from the `eyes` POST -- the step exits non-zero with no notice.
     """
-    gh_path = tmp_path / "gh"
-    gh_path.write_text("#!/bin/bash\nexit 1\n")
-    gh_path.chmod(0o755)
+    write_stub(tmp_path, "gh", "exit 1")
     env = os.environ.copy()
     env["PATH"] = f"{tmp_path}{os.pathsep}{env.get('PATH', '')}"
     env["GH_TOKEN"] = "test_token"  # noqa: S105
@@ -734,7 +733,7 @@ _GATHER_HEAD = "e" * 40
 #: A `gh` that logs the endpoint each call reads, and the token it read it with, and answers it
 #: as the API does after `--jq`; the check-runs listing answers `$FAKE_LISTING` and exits
 #: `$FAKE_LISTING_RC`.
-_GATHER_GH = f"""#!/bin/bash
+_GATHER_GH = f"""\
 for a in "$@"; do
   if [[ "$a" == repos/* || "$a" == graphql ]]; then
     echo "$a" >> endpoints.txt
@@ -770,8 +769,7 @@ _GATHER_LISTING = (
 def _gather(tmp_path, listing=_GATHER_LISTING, listing_rc=0):
     """Run the gather step's shipped body; return the CompletedProcess."""
     write_python3_shim(tmp_path)
-    (tmp_path / "gh").write_text(_GATHER_GH, encoding="utf-8", newline="\n")
-    (tmp_path / "gh").chmod(0o755)
+    write_stub(tmp_path, "gh", _GATHER_GH)
     out_file = tmp_path / "github_output"
     out_file.write_text("", encoding="utf-8")
     env = {
@@ -1423,10 +1421,8 @@ def _run_planauthz(tmp_path, *, head_repo="org/repo"):
 
     `head_repo=None` stubs a `gh` that fails, which is the head this step cannot read.
     """
-    gh_path = tmp_path / "gh"
     answer = "exit 1\n" if head_repo is None else f"printf '%s\\n' {shlex.quote(head_repo)}\n"
-    gh_path.write_text("#!/bin/bash\nprintf '%s\\n' \"$@\" >> argv.txt\n" + answer)
-    gh_path.chmod(0o755)
+    write_stub(tmp_path, "gh", "printf '%s\\n' \"$@\" >> argv.txt\n" + answer)
 
     out_file = tmp_path / "github_output"
     out_file.write_text("", encoding="utf-8")
@@ -1728,13 +1724,11 @@ def test_the_evict_route_reads_the_head_while_authorized_stays_false(tmp_path):
     Mutations: write the output as `head=`; drop `head_ref` from the `--jq` filter; drop
     `// ""`; add
     `steps.evict.outcome == 'success' ||` to the `authorized` output."""
-    (tmp_path / "gh").write_text(
-        "#!/bin/bash\nprintf '%s\n' \"$*\" >> argv.txt\n"
-        f"echo head_sha={_HEAD}\necho head_ref=feat-a\n",
-        encoding="utf-8",
-        newline="\n",
+    write_stub(
+        tmp_path,
+        "gh",
+        f"printf '%s\n' \"$*\" >> argv.txt\necho head_sha={_HEAD}\necho head_ref=feat-a\n",
     )
-    (tmp_path / "gh").chmod(0o755)
     out = tmp_path / "github_output"
     out.write_text("", encoding="utf-8")
     env = {

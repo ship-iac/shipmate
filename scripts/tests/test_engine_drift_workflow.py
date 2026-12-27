@@ -23,6 +23,7 @@ from _loader import (
     step_using,
     workflow_jobs,
     workflow_yaml,
+    write_stub,
 )
 
 WF = WORKFLOWS / "drift.yml"
@@ -252,8 +253,7 @@ def _run_default_branch_step(tmp_path, stub):
     """Run the shipped step with a `gh` whose body is `stub`; returns (process, output file)."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "gh").write_text("#!/bin/bash\n" + stub, encoding="utf-8", newline="\n")
-    (bin_dir / "gh").chmod(0o755)
+    write_stub(bin_dir, "gh", stub)
     out = tmp_path / "out"
     out.write_text("")
     env = {

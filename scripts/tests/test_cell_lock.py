@@ -1251,7 +1251,9 @@ def test_a_rollback_names_a_refused_unsure_create_by_its_outcome_not_its_text(
     gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, NEW)), QUOTING)
     gh.on(listing("shipmate/locks/dev/"), read_back)
     unfreed = []
-    got = cl._rollback(REPO, [], "::error::why", gh, 61, unsure=[AUTH_NEW], unfreed=unfreed)
+    got = cl._rollback(
+        REPO, [], "::error::why", gh, 61, "", [1], [AUTH_NEW], [], unfreed, collided=False
+    )
     state = "may still be held" if maybe else "was not released"
     assert got == (
         f"::error::why\n::error::could not release 1 cell lock(s): {why}\n::error::{AUTH_REF} of "
@@ -1352,8 +1354,11 @@ def test_rollback_reads_the_repository_id_once_for_every_lock(sleeps, chunk_of_o
         gh,
         FAR,
         f"\n::error::{REMEDY}",
-        unsure=[edge],
-        unfreed=unfreed,
+        [1],
+        [edge],
+        [],
+        unfreed,
+        collided=False,
     )
     log = (
         f"::error::why\n{BAD_GATEWAY.code}\n::error::{AUTH_REF} of `dev` / `stacks/auth` at {OLD} "
@@ -1455,7 +1460,9 @@ def test_rollback_keeps_the_first_groups_refused_locks_when_the_second_raises(mo
         return answer
 
     monkeypatch.setattr(cl, "_delete", delete)
-    cleaned = cl._rollback(REPO, [first], "::error::why", Gh(), FAR, unsure=[edge], unfreed=unfreed)
+    cleaned = cl._rollback(
+        REPO, [first], "::error::why", Gh(), FAR, "", [1], [edge], [], unfreed, collided=False
+    )
     log = f"::error::why\n::error::boom\n::error::{EDGE_REF} of `dev` / `stacks/edge` at {NEW} may "
     assert (cleaned, unfreed) == (log + "still be held", [(first, False), (edge, True)])
 

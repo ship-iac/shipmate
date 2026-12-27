@@ -149,7 +149,6 @@ def reads(monkeypatch, answers):
 
     monkeypatch.setattr(_shipmate, "_run", run)
     monkeypatch.setattr(_shipmate, "_sleep", lambda s: None)
-    monkeypatch.setattr(dd.time, "sleep", lambda s: None)
     return calls
 
 
@@ -535,7 +534,7 @@ def test_merged_head_warns_once_when_no_pull_request_records_the_merge(monkeypat
     compared whole, on stderr before the return. Mutation: any word of the warning -- red."""
     slept = []
     calls = reads(monkeypatch, {ASSOC_ARGV: ["[]"] * 3, listing_argv(): [EMPTY]})
-    monkeypatch.setattr(dd.time, "sleep", slept.append)
+    monkeypatch.setattr(_shipmate, "_sleep", slept.append)
     assert dd._merged_head("o/r", MERGE_SHA, "main") == (MERGE_SHA, "")
     assert (calls, slept) == ([ASSOC_ARGV] * 3 + [listing_argv()], [2, 2])
     assert capsys.readouterr().err == push_warning("none")
@@ -592,7 +591,7 @@ def test_merged_head_retries_until_pulls_populated(monkeypatch):
         monkeypatch,
         {ASSOC_ARGV: ["[]", "[]", assoc(7)], candidates_argv([7]): [candidates(node(7))]},
     )
-    monkeypatch.setattr(dd.time, "sleep", slept.append)
+    monkeypatch.setattr(_shipmate, "_sleep", slept.append)
     assert dd._merged_head("o/r", MERGE_SHA, "main", _attempts=5) == (f"{7:040x}", "7")
     assert (calls, slept) == ([ASSOC_ARGV] * 3 + [candidates_argv([7])], [2, 2])
 
@@ -632,7 +631,7 @@ def _stub_merged_head(monkeypatch, pull_reads, answer, run):
         monkeypatch.setattr(dd, "_gh_json", functools.partial(dd._gh_json, run=run))
         monkeypatch.setattr(dd, "pull_merges", functools.partial(dd.pull_merges, run=run))
         monkeypatch.setattr(dd, "_merged_pulls", functools.partial(dd._merged_pulls, run=run))
-        monkeypatch.setattr(dd.time, "sleep", lambda s: None)
+        monkeypatch.setattr(_shipmate, "_sleep", lambda s: None)
 
 
 def _in_flight(stack, env="dev-eu", url=RUN_PAGE + HOLDER, **kw):
@@ -1706,24 +1705,6 @@ def test_a_stranded_check_refuses_before_an_unapplied_one(tmp_path, monkeypatch)
     )
 
 
-@pytest.fixture
-def git_repo(tmp_path, monkeypatch):
-    """An empty repository in `tmp_path` as the cwd, with this machine's git config out of the
-    way and an identity CI runners lack."""
-    (tmp_path / "gitconfig").write_bytes(b"")
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
-    for k in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
-        monkeypatch.setenv(k, "shipmate tests")
-    for k in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
-        monkeypatch.setenv(k, "tests@example.invalid")
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    monkeypatch.chdir(repo)
-    _git("init", "-q", "-b", "main")
-    return repo
-
-
 def _git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
@@ -2023,7 +2004,7 @@ def test_a_holder_that_never_applied_the_cell_lands_in_unapplied(
     the cell is named unapplied, with no warning.
 
     Mutation: restore the warning loop -- a `::warning::` line, red.
-    Mutation: refuse cause `never_applied` in `refuse_in_flight` -- the held text, red.
+    Mutation: drop the `never_applied` skip in `apply-detect.held_by_others` -- the held text, red.
     Mutation: count every listed job's status -- another cell's stuck job holds it live, red."""
     with pytest.raises(SystemExit) as exc:
         _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=_newest(jobs)))

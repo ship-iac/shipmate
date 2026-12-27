@@ -46,7 +46,7 @@ from _shipmate import run_annotated
 aad = load_script("apply-detect")
 
 HEAD = "a" * 40
-CHECK_RUNS_URL = f"repos/o/r/commits/{HEAD}/check-runs?filter=all&per_page=100"
+CHECK_RUNS_URL = f"repos/o/r/commits/{HEAD}/check-runs?filter=all&per_page=100&app_id={APP_ID}"
 _LISTING = "repos/o/r/actions/workflows/shipmate.yml/runs?event=workflow_dispatch&status="
 PLAN_LISTINGS = [
     f"{_LISTING}requested&per_page=100&page=1",
@@ -369,7 +369,6 @@ def test_main_wires_the_tag_map_into_the_cells(tmp_path, monkeypatch):
             "workload": "net-edge",
             "cred": {},
             "tf_vars": {},
-            "config_path": "apply",
             "env_binding": "dev-eu-apply",
             "slug": "stacks-app",
             "plan_run_id": "42",
@@ -1024,7 +1023,7 @@ def test_main_refuses_outputs_over_the_cap_before_the_report(tmp_path, monkeypat
     with pytest.raises(SystemExit) as exc:
         _long_bare(tmp_path, monkeypatch, 260_000)
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 521532 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 521476 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert not (tmp_path / "out").exists()

@@ -456,12 +456,10 @@ def _merge_stacks(base_ref, candidates, stacks):
             merged = p.stdout.split()[0]
             if merged == run(["git", "rev-parse", f"{head}^{{tree}}"]).strip():
                 return set()
-            ident = ["-c", "user.name=shipmate", "-c", "user.email=shipmate@invalid"]
-            commit = ["git", *ident, "-c", "commit.gpgsign=false", "commit-tree", merged]
-            sha = run([*commit, "-p", head, "-m", "overlay"]).strip()
+            sha = _overlay(merged, head)
             moved = _moved_from(_diff_records(head, sha))
             gone = {s for s in candidates if any(_inside(x, s, stacks) for x in moved)}
-            tree = _add_worktree(sha, [])
+            tree = _add_worktree(sha)
             try:
                 return set(_list_stacks(False, head, tree)) | gone
             finally:
@@ -503,17 +501,15 @@ def config_changed_stacks(head, merge, pr_number):
         run(["git", "cat-file", "-e", f"{head}^{{commit}}"])
     except SystemExit:
         _compare_step(f"fetch the reviewed head {head}", _fetch_head, head, pr_number)
-    ident = ["-c", "user.name=shipmate", "-c", "user.email=shipmate@invalid"]
-    commit = ["git", *ident, "-c", "commit.gpgsign=false", "commit-tree", f"{merge}^{{tree}}"]
-    child = _compare_step(
-        "commit the merged tree on the reviewed head", run, [*commit, "-p", head, "-m", "overlay"]
-    ).strip()
+    step = "commit the merged tree on the reviewed head"
+    child = _compare_step(step, _overlay, f"{merge}^{{tree}}", head)
     records = _compare_step("diff the reviewed head and the merge", _diff_records, head, merge)
     paths = {p for _, old, new in records for p in (old, new) if p}
     trees = []
     try:
-        head_tree = _compare_step("check out the reviewed head", _add_worktree, head, trees)
-        child_tree = _compare_step("check out the merged tree", _add_worktree, child, trees)
+        trees.append(_compare_step("check out the reviewed head", _add_worktree, head))
+        trees.append(_compare_step("check out the merged tree", _add_worktree, child))
+        head_tree, child_tree = trees
         listed = "list the stacks of the reviewed head"
         head_stacks = set(_compare_step(listed, _list_stacks, True, "", head_tree))
         listed = "list the stacks of the merged tree"
@@ -564,9 +560,15 @@ def _fetch_head(head, pr_number):
         raise SystemExit(f"refs/pull/{pr_number}/head is {fetched}, not {head}")
 
 
-def _add_worktree(sha, trees):
-    """A detached worktree of `sha` in a new temporary directory, appended to `trees`; LFS
-    smudging skipped."""
+def _overlay(tree, parent):
+    """The sha of a new unsigned commit of `tree` on `parent`."""
+    ident = ["-c", "user.name=shipmate", "-c", "user.email=shipmate@invalid"]
+    commit = ["git", *ident, "-c", "commit.gpgsign=false", "commit-tree", tree]
+    return run([*commit, "-p", parent, "-m", "overlay"]).strip()
+
+
+def _add_worktree(sha):
+    """A detached worktree of `sha` in a new temporary directory; LFS smudging skipped."""
     tree = tempfile.mkdtemp(prefix="shipmate-merge-")
     try:
         run(
@@ -576,7 +578,6 @@ def _add_worktree(sha, trees):
     except SystemExit:
         shutil.rmtree(tree, ignore_errors=True)
         raise
-    trees.append(tree)
     return tree
 
 
@@ -880,27 +881,19 @@ def warn_lost_env_tags(all_stacks, base, unmanaged, tree):
     lost = lost_env_tags(base, head_envs)
     gone = [s for s in unmanaged if s in lost]
     untagged = set(unmanaged)
-    if gone:
-        print(
-            "::warning::"
-            + command_data(
-                f"{len(gone)} stack(s) lost their last env/* tag in this pull request, so "
-                f"shipmate no longer plans or applies them: {named(gone, UNMANAGED_NAMES)}. If "
-                "that is deliberate (CONTRACT.md §Taking a stack out of CI), nothing is wrong; "
-                "otherwise restore the tag."
-            )
-        )
     pairs = [f"{s} / {e}" for s, envs in lost.items() if s not in untagged for e in envs]
-    if pairs:
-        print(
-            "::warning::"
-            + command_data(
-                f"{len(pairs)} stack / environment pair(s) lost their env/* tag in this pull "
-                "request, so shipmate no longer plans or applies them: "
-                f"{named(pairs, UNMANAGED_NAMES)}. If that is deliberate (CONTRACT.md §Taking a "
-                "stack out of CI), nothing is wrong; otherwise restore the tag."
+    for what, names in (
+        ("stack(s) lost their last", gone),
+        ("stack / environment pair(s) lost their", pairs),
+    ):
+        if names:
+            text = (
+                f"{len(names)} {what} env/* tag in this pull request, so shipmate no longer plans "
+                f"or applies them: {named(names, UNMANAGED_NAMES)}. If that is deliberate "
+                "(CONTRACT.md §Taking a stack out of CI), nothing is wrong; otherwise restore the "
+                "tag."
             )
-        )
+            print("::warning::" + command_data(text))
     return pairs
 
 
@@ -1395,13 +1388,12 @@ def main():
     if errors:
         raise SystemExit("\n".join(errors))
     order = ec.env_order(table)
-    # A pull request that plans no cell can still close a loop.
+    behind, held = "", set()
     if not sweep:
+        # A pull request that plans no cell can still close a loop.
         deps = run_graph_deps()
         present = {(c["stack"], c["environment"]) for c in cells}
         wv.refuse_inversions(cells, present, deps, tag_map, order)
-    behind, held = "", set()
-    if not sweep:
         # After the inversion check, which reads every changed cell, behind ones included.
         report = behind_report(base_ref, tip, cells, tag_map)
         behind = behind_output(report)

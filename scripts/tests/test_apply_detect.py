@@ -170,7 +170,7 @@ def _completed(monkeypatch, checks):
     jsonl = "\n".join(json.dumps(c) if isinstance(c, dict) else c for c in checks)
     monkeypatch.setattr(ad, "_run", lambda args: jsonl)
     forbid_shared_runner(monkeypatch)
-    return ad.ag.app_done_names(ad._check_run_lines("acme/repo", HEAD), APP_ID)
+    return ad.ag.app_done_names(ad._check_run_lines("acme/repo", HEAD, APP_ID), APP_ID)
 
 
 def test_completed_failure_apply_stays_pending(monkeypatch):
@@ -340,7 +340,7 @@ def test_apply_path_makes_no_run_lookup_at_all(monkeypatch, tmp_path):
     assert len(first_stage(github_outputs(out))) == 1  # Not vacuous: a cell exists.
     assert urls == [
         *_LISTINGS,
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100",
+        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
         "repos/acme/iac/pulls/8",
         "repos/acme/iac/git/ref/heads/main",
     ]
@@ -570,7 +570,7 @@ def test_main_refuses_outputs_over_the_cap_before_the_report(monkeypatch, tmp_pa
     with pytest.raises(SystemExit) as exc:
         ad.main()
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 521538 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 521482 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert not out.exists()
@@ -665,7 +665,6 @@ def test_main_wires_the_tag_map_into_the_cells(tmp_path, monkeypatch):
             "workload": "net-edge",
             "cred": {},
             "tf_vars": {},
-            "config_path": "apply",
             "env_binding": "dev-eu-apply",
             "slug": "stacks-app",
             "plan_run_id": "42",
@@ -963,7 +962,7 @@ def test_main_writes_the_whole_output_file_verbatim(monkeypatch, tmp_path):
         'true}], "keys": ["L0-W0"], "counts": [1]}]\n'
         'levels=["{\\"L0-W0\\": [{\\"stack\\": \\"stacks/app\\", \\"environment\\": '
         '\\"dev-eu\\", \\"workload\\": \\"app\\", \\"cred\\": {}, '
-        '\\"tf_vars\\": {}, \\"config_path\\": \\"apply\\", '
+        '\\"tf_vars\\": {}, '
         '\\"env_binding\\": \\"dev-eu-apply\\", \\"slug\\": \\"stacks-app\\", '
         '\\"plan_run_id\\": \\"42\\", '
         '\\"plan_sha256\\": \\"dddddddddddddddd'
@@ -1637,7 +1636,7 @@ def test_a_targeted_apply_with_nothing_pending_reads_no_pull_request(monkeypatch
     ad.main()
     assert urls == [
         *_LISTINGS,
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100",
+        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
     ]
     assert github_outputs(out)["base_sha"] == ""
 
@@ -1685,17 +1684,10 @@ def _git(*args, cwd=None):
 
 
 @pytest.fixture
-def blobless(tmp_path, monkeypatch):
+def blobless(tmp_path, monkeypatch, git_env):
     """A `--filter=blob:none` clone of a source repository, as apply-run.yml's detect checks it
     out, as the cwd, with this machine's git config out of the way. Returns `src`, the source
     repository, and `commit(files, message)`, which commits to its checked-out branch."""
-    (tmp_path / "gitconfig").write_bytes(b"")
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
-    for k in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
-        monkeypatch.setenv(k, "shipmate tests")
-    for k in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
-        monkeypatch.setenv(k, "tests@example.invalid")
     src = tmp_path / "src"
     src.mkdir()
     _git("init", "-q", "-b", "main", cwd=src)
@@ -2016,7 +2008,7 @@ def test_a_targeted_apply_waits_for_a_live_plan_run_before_reading_the_checks(
         *_LISTINGS,
         "repos/acme/iac/actions/runs/9",
         "sleep 5",
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100",
+        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
         "repos/acme/iac/pulls/8",
         "repos/acme/iac/git/ref/heads/main",
     ]
@@ -2031,7 +2023,7 @@ def test_a_wait_on_no_run_reads_the_checks_at_once(monkeypatch, tmp_path):
     assert clock.sleeps == []
     assert urls[: len(_LISTINGS) + 1] == [
         *_LISTINGS,
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100",
+        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
     ]
 
 

@@ -554,8 +554,8 @@ _PLAN = NO_RULESETS_MESSAGE.encode()
 def test_no_rulesets_on_plan_refuses_every_other_answer(monkeypatch, failure):
     """Synthetic bodies and stderr. Mutation: compare `NO_RULESETS_MESSAGE in body["message"]`
     (the suffix case reds). Mutation: drop the status compare (the 404 case reds). Mutation: drop
-    the `isinstance(body, dict)` guard (the list case raises). Mutation: catch only `ValueError`
-    (the recursion case raises). Mutation: catch only `RecursionError` (the not-json case
+    the `isinstance(body, dict)` guard (the list case raises). Mutation: in `json_or_none`, catch
+    only `ValueError` (the recursion case raises) or only `RecursionError` (the not-json case
     raises)."""
     assert no_rulesets_on_plan(failure(monkeypatch)) is False
 

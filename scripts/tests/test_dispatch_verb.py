@@ -17,6 +17,7 @@ from _loader import (
     run_step,
     step_by,
     write_python3_shim,
+    write_stub,
 )
 
 DISPATCH_ACTION = "dispatch"
@@ -190,9 +191,7 @@ def _create_stub_commands(tmp_path, gh_stub):
     """Create the `python3` shim and a `gh` stub with text `gh_stub` on PATH; returns
     (dir, python3)."""
     write_python3_shim(tmp_path)
-    gh_path = tmp_path / "gh"
-    gh_path.write_text(gh_stub)
-    gh_path.chmod(0o755)
+    write_stub(tmp_path, "gh", gh_stub)
     return str(tmp_path), str(tmp_path / "python3")
 
 
@@ -213,8 +212,7 @@ def _run_dispatch(
     names to stub text on the same PATH directory. The step runs in `cwd`, or `tmp_path`."""
     path_dir, _ = _create_stub_commands(tmp_path, gh_stub)
     for name, text in (stubs or {}).items():
-        (Path(path_dir) / name).write_text(text, newline="\n")
-        (Path(path_dir) / name).chmod(0o755)
+        write_stub(Path(path_dir), name, text)
     if failing_script:
         fail_script(Path(path_dir), *failing_script)
 

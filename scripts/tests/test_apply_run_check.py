@@ -244,7 +244,7 @@ def gh(monkeypatch, tmp_path):
 
     monkeypatch.setattr(_shipmate, "run", run)
     monkeypatch.setattr(arc, "run", run)
-    monkeypatch.setattr(arc, "_sleep", lambda s: state.calls.append(("sleep", s)))
+    monkeypatch.setattr(_shipmate, "_sleep", lambda s: state.calls.append(("sleep", s)))
     return state
 
 

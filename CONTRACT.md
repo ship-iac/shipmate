@@ -642,23 +642,9 @@ the head (§Plan comment).
   protection rules (required reviewers, wait timers) than plan, even though both
   act against the same logical environment. "The apply environment" below means
   `<env>-apply` by default and the bare `<env>` under `split: false`.
-- **Detect resolves the binding, and every cell job reads it from its row.**
-  Detect stamps each matrix row's `env_binding` from the default-branch table.
-  Engine `unlock.yml`'s `unlock` job, engine `plan.yml`'s `plan` job and engine
-  `drift.yml`'s `drift` job bind it with this expression, and each apply cell's
-  `apply` job binds the same field of the row it is passed:
-
-  ```yaml
-  environment: ${{ matrix.env_binding }}
-  ```
-
-  A row whose `env_binding` is missing, not a string, or empty refuses at
-  detect, before any matrix is written: GitHub binds no environment for an
-  empty `environment:`, and the cell would run outside every environment
-  control.
-
-  A repository may therefore mix modes freely — some envs shared, some split —
-  and no workflow file names either.
+- **The default branch's environment table maps each env to its GitHub
+  Environments.** No workflow file names one, so a repository may mix shared and
+  split envs.
 - **A logical env may opt into one shared environment (`split: false`).**
   `split: false` in its `environments.<env>` entry makes both paths bind the
   bare `<env>` — one environment, no suffix. The price is stated in
@@ -684,7 +670,7 @@ the head (§Plan comment).
     key, and one rule for every name is simpler than a shared-only rule.
 - **A binding that disagrees with the environment names is invisible to the
   fingerprint, on every layout.** Both sides derive a cell's variables from
-  `matrix.environment` and the same default-branch table, so they hash
+  its environment's name and the same default-branch table, so they hash
   identically whatever environment the job actually bound. The apply-match
   fingerprint pins plan and apply agreeing on values; it pins nothing about the
   binding. What catches a mis-binding is the environment pre-flight in the next
@@ -709,8 +695,8 @@ the head (§Plan comment).
     again;
   - in `unlock.yml`'s `detect`, over the cells a `shipmate unlock` run unlocks.
 
-  It reads the `env_binding` of
-  every cell it covers, lists the repository's environments once,
+  It takes the GitHub Environment
+  each cell it covers binds, lists the repository's environments once,
   and fails the run naming every binding the repository does not have, plus
   both ways to fix it: create that environment, or correct the environment's
   entry in `.github/shipmate-config.yml`; either way the bound environment needs a
@@ -767,8 +753,8 @@ the head (§Plan comment).
   when its entry holds `split: false`), then tag the stacks that belong to it. The
   table entry merges on its own pull request, before the tags — §Adding and
   removing an environment has why the order is not optional. No workflow YAML is
-  edited to add or remove an environment — every cell job binds the row's
-  `env_binding`, written once, for every env. The one carve-out is `shipmate-engine` — a single fixed
+  edited to add or remove an environment — every cell job takes its
+  binding from the table. The one carve-out is `shipmate-engine` — a single fixed
   environment name, not a logical environment a consumer defines or names
   itself, that exists purely to scope the App private key to the
   default-branch ref (see `docs/github-app.md` §Key-exposure boundary).
@@ -1301,13 +1287,10 @@ identity the environment names. An environment absent from the table or naming
 no identity, a path the identity sets nothing for, a tag outside the entry's
 `workloads`, and an untagged cell whose identity varies by workload each resolve
 no credential, and the cell's credentials step configures none. A
-`split: false` environment resolves `apply` on both paths. Each row carries
-what its detect resolved: `cred` (`{"role", "region"}`, the role's ARN and the named
-identity's `aws.region`; `{"provider", "service_account"}`, the named identity's
-`gcp.provider` and the address; or `{}` when neither resolves), `tf_vars`, `config_path` — the path
-actually consulted, which is diagnostic and read by nothing — and `env_binding`, the
-GitHub Environment the cell's job binds: the bare `<env>` when shared,
-`<env>-plan` or `<env>-apply` for the calling path otherwise.
+`split: false` environment resolves `apply` on both paths. An AWS role is
+assumed in the identity's `aws.region`, and a Google service account through its
+`gcp.provider`. The cell's job binds the bare `<env>` when the environment is
+shared, and `<env>-plan` or `<env>-apply` for its path otherwise.
 
 **`shipmate doctor` lists the role or service account each environment resolves**,
 one notice per environment naming an identity: `` `<env>` resolves these
@@ -1690,8 +1673,8 @@ applies: slug collisions, two `workload/*` tags on one stack,
 warnings. The 256-cell matrix limit counts the cells the query keeps.
 
 Three checks run per selected cell, after the query, so a cell it drops escapes
-them: resolving the cell's row from the environment table, the refusal of a row
-whose `env_binding` names no GitHub Environment, and the refusal of a
+them: resolving the cell from the environment table, the refusal of a cell
+that would bind no GitHub Environment, and the refusal of a
 `workload/*` tag its environment's `workloads` list does not name.
 
 ### Taking a stack out of CI

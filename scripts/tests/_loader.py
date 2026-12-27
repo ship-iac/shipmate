@@ -405,7 +405,8 @@ def write_python3_shim(bin_dir):
 
 
 def write_stub(bin_dir, name, body):
-    """Write an executable bash script ``bin_dir/name`` that runs ``body``."""
+    """Write an executable bash script ``bin_dir/name`` that runs ``body``. Without the exec
+    bit, bash on Linux skips a stub on PATH and runs the real command."""
     path = bin_dir / name
     path.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8", newline="\n")
     path.chmod(0o755)
@@ -692,6 +693,24 @@ def gate_line(state, target_url, status_id=1, description=""):
         "creator": 306306466,
     }
     return json.dumps(status) + "\n"
+
+
+def status_argv(sha, target_url, state, description):
+    """The whole argv after `gh` of `gate-status`'s status POST on `sha`, hand-written with the
+    context literal: a value read back from the script passes whatever the script says."""
+    return [
+        "api",
+        f"repos/acme/demo/statuses/{sha}",
+        "-f",
+        f"state={state}",
+        "-f",
+        "context=shipmate / gate",
+        "-f",
+        f"description={description}",
+        "-f",
+        f"target_url={target_url}",
+        *API_VERSION_ARGS,
+    ]
 
 
 def run_with_gate_gh(

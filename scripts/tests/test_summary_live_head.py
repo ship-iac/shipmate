@@ -131,7 +131,6 @@ def test_the_live_head_steps_are_wired_exactly():
 
 # A stub, not `_GH_RECORDER`: that one discards stdin and has no draft or run listing answer.
 _GH = """\
-#!/bin/bash
 printf '%s\\n' "$@" -- >> "$CALLS"
 if [ -z "${GH_TOKEN:-}" ]; then
   echo "missing GH_TOKEN" >&2
@@ -209,8 +208,7 @@ def _run(
         fail_script(bin_dir, "dispatch-body", post_rc)
     if replan_stderr is not None:
         fail_script(bin_dir, "gate-status", 1, replan_stderr, subcommand="replan")
-    (bin_dir / "gh").write_text(_GH, encoding="utf-8", newline="\n")
-    (bin_dir / "gh").chmod(0o755)
+    write_stub(bin_dir, "gh", _GH)
     out = tmp_path / "out"
     out.write_text("", encoding="utf-8")
     base = {k: v for k, v in os.environ.items() if k not in ("GH_TOKEN", "GITHUB_TOKEN")}
@@ -491,8 +489,7 @@ def _run_upsert(tmp_path, mode, base_ref="main", held="true"):
         "fi\n"
         f'exec "{real.as_posix()}" "$@"',
     )
-    (bin_dir / "gh").write_text(_GH, encoding="utf-8", newline="\n")
-    (bin_dir / "gh").chmod(0o755)
+    write_stub(bin_dir, "gh", _GH)
     (tmp_path / "comment.md").write_text("<!-- shipmate:summary -->\n", encoding="utf-8")
     (tmp_path / "check-runs.jsonl").write_text("", encoding="utf-8")
     out = tmp_path / "out"

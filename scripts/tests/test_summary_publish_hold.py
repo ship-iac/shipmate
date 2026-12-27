@@ -50,8 +50,10 @@ from _loader import (
     read_calls,
     run_lines,
     run_step,
+    status_argv,
     step_by,
     write_python3_shim,
+    write_stub,
 )
 
 ag = load_script("apply-gate")
@@ -97,19 +99,8 @@ APPLY_LIST = [
 
 
 def _status_post(state, description, run_id=RUN_ID):
-    return [
-        "api",
-        f"repos/acme/demo/statuses/{HEAD_SHA}",
-        "-f",
-        f"state={state}",
-        "-f",
-        "context=shipmate / gate",
-        "-f",
-        f"description={description}",
-        "-f",
-        f"target_url=https://github.com/acme/demo/actions/runs/{run_id}",
-        *API_VERSION_ARGS,
-    ]
+    run_url = f"https://github.com/acme/demo/actions/runs/{run_id}"
+    return status_argv(HEAD_SHA, run_url, state, description)
 
 
 HOLD_POST = _status_post("failure", HOLD_DESCRIPTION)
@@ -132,7 +123,6 @@ REFUSED = (
 # request read answers head FAKE_PULL_HEAD with exit FAKE_PULL_RC.
 GH_STUB = (
     """\
-#!/bin/bash
 printf '%s\\n' "$@" >> "$CALLS"
 if [[ " $* " == *" --input - "* ]]; then cat >> "$CALLS"; printf '\\n' >> "$CALLS"; fi
 printf -- '--\\n' >> "$CALLS"
@@ -287,9 +277,7 @@ def _run(
     if moved is not None:
         rc, stderr, stdout = moved
         fail_script(bin_dir, "gate-status", rc, stderr, subcommand="moved", stdout=stdout)
-    (bin_dir / "gh").write_text(GH_STUB, encoding="utf-8", newline="\n")
-    # Without the exec bit, bash on Linux skips the stub on PATH and runs the real `gh`.
-    (bin_dir / "gh").chmod(0o755)
+    write_stub(bin_dir, "gh", GH_STUB)
     calls = tmp_path / "calls"
     payload = tmp_path / "event.json"
     payload.write_text(json.dumps({"action": "synchronize"}), encoding="utf-8")

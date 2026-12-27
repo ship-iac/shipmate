@@ -577,7 +577,8 @@ def serve(monkeypatch):
     def start(status, body=b"", location=None, unsent=0):
         server = http.server.HTTPServer(("127.0.0.1", 0), _Server)
         server.answer, server.seen = (status, body, location, unsent), []
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        poll = {"poll_interval": 0.01}
+        threading.Thread(target=server.serve_forever, kwargs=poll, daemon=True).start()
         servers.append(server)
         return server, f"http://127.0.0.1:{server.server_port}/x"
 

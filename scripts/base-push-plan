@@ -33,6 +33,7 @@ from _shipmate import (
     dispatched_by_app,
     exit_text,
     is_head_sha,
+    json_or_none,
     one_line,
     retried,
     run_annotated,
@@ -49,10 +50,7 @@ _NONE = "so no open pull request was re-planned after this push"
 def read_push(raw):
     """`(stacks, outside)` of the `push` output `raw`, or None when it is not that shape:
     `{"stacks": [str, ...], "outside": bool}`, or `{"stacks": null, "outside": true}`."""
-    try:
-        value = json.loads(raw)
-    except ValueError:
-        return None
+    value = json_or_none(raw)
     if not isinstance(value, dict) or set(value) != {"stacks", "outside"}:
         return None
     stacks, outside = value["stacks"], value["outside"]
@@ -93,7 +91,7 @@ def open_pulls(repo, base):
 
 def check_stacks(repo, sha, app_id):
     """The stacks the App's apply checks on `sha` name, whatever their state."""
-    lines = check_runs(repo, sha).splitlines()
+    lines = check_runs(repo, sha, app_id=app_id or None).splitlines()
     parsed = map(ag.parse_check_name, ag.latest_by_name(ag.app_runs(lines, app_id)))
     return {p[0] for p in parsed if p}
 
@@ -109,8 +107,7 @@ def candidates(repo, pulls, stacks, outside, app_id):
         try:
             named = check_stacks(repo, pull["sha"], app_id)
         except READ_ERRORS as e:
-            why = exit_text(e) if isinstance(e, SystemExit) else repr(e)
-            warn(f"pull request #{pull['number']} was not re-planned: {why}")
+            warn(f"pull request #{pull['number']} was not re-planned: {exit_text(e)}")
             continue
         if named and (outside or named & stacks):
             picked.append(pull["number"])
