@@ -11,7 +11,7 @@ import ast
 import json
 
 import pytest
-from _loader import ENGINE, action_yaml, load_script
+from _loader import ENGINE, action_yaml, load_script, setup_cancelled_job
 
 sc = load_script("state-confirm")
 
@@ -207,6 +207,15 @@ def test_a_cell_cancelled_before_a_runner_picked_it_up_passes(
         GITHUB_RUN_ID=run_id,
     )
     assert (job(), job.calls) == (0, [("o/r", run_id, "all", True)])
+
+
+def test_a_cell_cancelled_while_its_job_was_set_up_passes(monkeypatch):
+    """Testbed run 52114460279: the `apply` job as captured, its state output empty. Mutation:
+    drop the setup branch of `apply-gate._applied` -- refuses, red."""
+    apply = setup_cancelled_job()
+    save = {**_save(1, None), "name": apply["name"].removesuffix("apply") + "save"}
+    job = _Job(monkeypatch, state="", jobs=[apply, save], STACK="bench/l0", ENV_NAME="dev")
+    assert (job(), job.calls) == (0, LISTED)
 
 
 _ONE_UNSTARTED = [_apply(1, NOT_STARTED), _save(1, None)]

@@ -22,6 +22,7 @@ from _loader import (
     read_calls,
     run_step,
     run_with_gh_recorder,
+    setup_cancelled_job,
     workflow_jobs,
     write_python3_shim,
     write_stub,
@@ -443,6 +444,25 @@ def test_a_cell_cancelled_before_a_runner_picked_it_up_is_cancelled(
     ]
     rows, unresolved = _from_listing(by_wave, {"L0-W0": "cancelled"}, jobs, own_id)
     assert (rows, unresolved) == ([row(l0, [2], l0_apply), row(s0, [1], s0_save)], [])
+
+
+def test_a_cell_cancelled_while_its_job_was_set_up_is_cancelled():
+    """Testbed run 52114460279: the `apply` job as captured, beside the `save` a `state-confirm`
+    pass gives and, once that `save` fails, that failure. Mutation: drop the setup branch of
+    `apply-gate._applied` -> the cell with the failed `save` is held."""
+    apply = setup_cancelled_job()
+    level = apply["name"].removesuffix(" / dev / bench/l0 / apply")
+    check = "shipmate / apply / dev / bench/l0"
+    own = job(f"{level} / complete", None, jid=900)
+    saves = [job(f"{level} / dev / bench/l0 / save", c, steps=[]) for c in ("success", "failure")]
+    (saved, _), (failed, _) = (
+        _from_listing({"L0-W0": {check: [1]}}, {"L0-W0": "cancelled"}, [own, apply, s], "900")
+        for s in saves
+    )
+    assert (saved, failed) == ([row(check, [1], apply)], [row(check, [1], saves[1])])
+    assert apply_complete.writes(saved[0], "o/r") == [
+        {"id": 1, "body": {"status": "queued"}, "title": "Cancelled"}
+    ]
 
 
 @pytest.mark.parametrize(
