@@ -7,6 +7,10 @@ about itself is out of scope: its own code already controls its state.
 `fixtures/state-printed.raw` and `fixtures/state-in-errored-file.raw` are raw captures of a
 `tofu apply` whose state write failed (OpenTofu 1.13.1, stdout and stderr to a file, not a TTY).
 In the first OpenTofu could not write `errored.tfstate` either, so it printed the state.
+
+`fixtures/apply-interrupted-twice.raw` is `tofu apply -input=false stack.otplan > <file> 2>&1` (same
+version and sink) that got two `SIGINT`s one second apart while the `http` backend held the state
+write for 12 seconds. OpenTofu exited 1 five seconds after the second, before the write's answer.
 """
 
 import http.server
@@ -30,6 +34,7 @@ UNREADABLE = (
 )
 PRINTED = (FIXTURES / "state-printed.raw").read_bytes()
 IN_FILE = (FIXTURES / "state-in-errored-file.raw").read_bytes()
+TWICE = (FIXTURES / "apply-interrupted-twice.raw").read_bytes()
 #: The printed state alone: a cancel can come before OpenTofu prints the diagnostics after it.
 STATE_ONLY = PRINTED[: PRINTED.index("\x1b[31m╷".encode())]
 #: The shape of the same print under `-json`; the real-`tofu` test below makes one.
@@ -77,6 +82,10 @@ def _published(temp):
         ("cancelled", None, "cancelled"),
         ("failure", FAILED, "ended"),
         ("failure", b"\xff\xfe\n" + FAILED, "ended"),
+        ("failure", TWICE, "cancelled"),
+        ("failure", FAILED + TWICE, "cancelled"),
+        ("failure", BOX.format("execution halted", "").encode(), "ended"),
+        ("failure", BOX.format("operation canceled by the provider", "").encode(), "ended"),
     ],
     ids=[
         "success",
@@ -87,12 +96,17 @@ def _published(temp):
         "cancelled-no-log",
         "failure",
         "failure-not-utf-8",
+        "interrupted-twice",
+        "interrupted-twice-second-diagnostic",
+        "interrupted-once",
+        "longer-title",
     ],
 )
 def test_an_end_with_no_failed_write_publishes_the_log(tmp_path, outcome, log, value):
     """The log moves to `apply.txt` byte for byte. Mutations: read `cancelled` as `ended`; read
     the log on `success`; refuse `success` without a log; print the value without its attempt;
-    decode the log strictly."""
+    decode the log strictly; read a second interrupt as `ended`; look for its title in the first
+    diagnostic only, or as a prefix."""
     r, outputs, temp = _run(tmp_path, outcome, log)
     assert (r.returncode, r.stdout, r.stderr) == (0, "", "")
     assert outputs == {"state": f"{value} attempt=3"}
@@ -103,12 +117,13 @@ def test_an_end_with_no_failed_write_publishes_the_log(tmp_path, outcome, log, v
 @pytest.mark.parametrize("outcome", ["failure", "cancelled"])
 @pytest.mark.parametrize(
     "log",
-    [PRINTED, STATE_ONLY, JSON_STATE, IN_FILE, b"\xff\xfe\n" + IN_FILE],
-    ids=["both", "printed-state", "printed-json", "title", "title-not-utf-8"],
+    [PRINTED, STATE_ONLY, JSON_STATE, IN_FILE, b"\xff\xfe\n" + IN_FILE, TWICE + IN_FILE],
+    ids=["both", "printed-state", "printed-json", "title", "title-not-utf-8", "interrupted-twice"],
 )
 def test_a_failed_state_write_withholds_the_output(tmp_path, outcome, log):
     """Each sign holds alone. Mutations: drop the title sign; drop the printed-state sign; publish
-    the log when a sign is found; look for the `Error:` diagnostic before the signs."""
+    the log when a sign is found; look for the `Error:` diagnostic before the signs; let a second
+    interrupt win over a sign."""
     r, outputs, temp = _run(tmp_path, outcome, log)
     assert (r.returncode, r.stdout, r.stderr) == (0, "", "")
     assert outputs == {"state": "state-not-written attempt=3"}

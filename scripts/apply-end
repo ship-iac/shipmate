@@ -11,7 +11,8 @@ and moves `$RUNNER_TEMP/apply-output.txt` to `$RUNNER_TEMP/apply.txt`, which app
 | `success` | not read | `ended` | the log, if any |
 | `failure`, `cancelled` | holds a sign of a failed state write | `state-not-written` | `WITHHELD` |
 | `cancelled` | no sign, or no log | `cancelled` | the log, if any |
-| `failure` | an `Error:` diagnostic and no sign | `ended` | the log |
+| `failure` | the diagnostic `GAVE_UP` and no sign | `cancelled` | the log |
+| `failure` | any other `Error:` diagnostic and no sign | `ended` | the log |
 | `failure` | no `Error:` diagnostic and no sign | no output, an `::error::` | `UNREADABLE` |
 | `failure` | no log | no output, an `::error::` | none |
 | anything else, empty included | not read | no output, an `::error::` | none |
@@ -19,8 +20,9 @@ and moves `$RUNNER_TEMP/apply-output.txt` to `$RUNNER_TEMP/apply.txt`, which app
 The signs are OpenTofu's diagnostic `WRITE_FAILED` and a line that holds every one of `STATE_KEYS`:
 the state, which OpenTofu prints when it cannot write `errored.tfstate` either. The keys are there
 in a plain, an encrypted and a `-json` print. OpenTofu prints the state first, so a cancel can
-leave only that sign. A success is not read: OpenTofu exits non-zero on every failed write. The
-value is written last, so a crash leaves the output empty.
+leave only that sign. A second interrupt makes OpenTofu exit without waiting for its state write;
+after one interrupt it writes the state and prints another title. A success is not read: OpenTofu
+exits non-zero on every failed write. The value is written last, so a crash leaves the output empty.
 """
 
 import os
@@ -32,6 +34,7 @@ li = _load("lock-info")
 te = _load("tofu-error")
 
 WRITE_FAILED = "Error: Failed to save state"
+GAVE_UP = "Error: operation canceled"
 STATE_KEYS = ('"serial":', '"lineage":')
 WITHHELD = (
     "OpenTofu could not write the state. Its output is withheld here because it can hold the"
@@ -52,7 +55,7 @@ def _judged(outcome, text):
     printed = any(all(key in ln for key in STATE_KEYS) for ln in plain)
     if printed or WRITE_FAILED in titles:
         return "state-not-written"
-    if outcome == "cancelled":
+    if outcome == "cancelled" or GAVE_UP in titles:
         return "cancelled"
     return "ended" if titles else None
 
