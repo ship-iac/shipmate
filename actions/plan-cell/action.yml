@@ -5,7 +5,7 @@ inputs:
     description: Stack path, e.g. stacks/app.
     required: true
   slug:
-    description: "The matrix row's `slug`, the stack path with `/` as `-` (`_shipmate.stack_slug`), which names the cell's artifacts and state key. Empty, or any character outside [A-Za-z0-9._-], refuses."
+    description: "The matrix row's `slug`, the stack path with `/` as `-` (`_shipmate.stack_slug`), which names the cell's artifacts. Empty, or any character outside [A-Za-z0-9._-], refuses."
     required: true
   env:
     description: Environment name, e.g. dev-eu.
@@ -14,7 +14,7 @@ inputs:
     description: The commit this run is planning, e.g. the pull request's head SHA. Empty is refused; a plan whose provenance is unrecorded cannot be applied.
     required: true
   encryption-key:
-    description: Encryption key to encrypt the .otplan artifact at rest and to decrypt the cached local state. Required; empty refuses before the stack is initialized.
+    description: Encryption key to encrypt the .otplan artifact at rest. Required; empty refuses before the stack is initialized.
     required: false
     default: ""
   tf-vars:
@@ -86,9 +86,6 @@ runs:
       uses: $/actions/cell-init
       with:
         stack: ${{ inputs.stack }}
-        env: ${{ inputs.env }}
-        slug: ${{ steps.ids.outputs.slug }}
-        encryption-key: ${{ inputs.encryption-key }}
 
     - name: Plan
       shell: bash
@@ -210,8 +207,9 @@ runs:
           plan.txt
         retention-days: 7
 
-    # The first init or plan `Error:` of this attempt (RUNNER_TEMP is per job), empty when the
-    # failure was elsewhere; the held comment labels an earlier attempt's error with its attempt.
+    # The backend refusal, or the first init or plan `Error:`, of this attempt (RUNNER_TEMP is per
+    # job), empty when the failure was elsewhere; the held comment labels an earlier attempt's error
+    # with its attempt.
     - name: Write cell error
       if: ${{ failure() }}
       shell: bash

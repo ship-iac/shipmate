@@ -67,13 +67,8 @@ FAILSAFES = [
     ),
     ("INIT_OUTCOME", "tofu init failed; see the job log"),
     (
-        "LOCATE_OUTCOME",
-        "shipmate cannot tell where this stack's local state lives; see the job log",
-    ),
-    ("RESTORE_OUTCOME", "state restore failed"),
-    (
-        "HOSTED_OUTCOME",
-        "local-backend state needs a GitHub-hosted runner, which the save job runs on",
+        "BACKEND_OUTCOME",
+        "the stack's backend loses its state or is not one shipmate supports; see the job log",
     ),
     (
         "PLAN_DIGEST_OUTCOME",

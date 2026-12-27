@@ -5,15 +5,11 @@ inputs:
     description: Stack path, e.g. stacks/app.
     required: true
   slug:
-    description: "The matrix row's `slug`, the stack path with `/` as `-` (`_shipmate.stack_slug`), which names the cell's artifacts and state key. Empty, or any character outside [A-Za-z0-9._-], refuses."
+    description: "The matrix row's `slug`, the stack path with `/` as `-` (`_shipmate.stack_slug`), which names the cell's artifacts. Empty, or any character outside [A-Za-z0-9._-], refuses."
     required: true
   env:
     description: Environment name, e.g. dev-eu.
     required: true
-  encryption-key:
-    description: SHIPMATE_ENCRYPTION_KEY, which decrypts the cached local state. Empty refuses the state restore, which runs only for a local backend.
-    required: false
-    default: ""
   tf-vars:
     description: The matrix row's resolved tf_vars, serialised with toJSON. Anything but a JSON object of strings is refused; the empty object is a legitimate value and an omitted input is not.
     required: true
@@ -55,9 +51,6 @@ runs:
       uses: $/actions/cell-init
       with:
         stack: ${{ inputs.stack }}
-        env: ${{ inputs.env }}
-        slug: ${{ steps.ids.outputs.slug }}
-        encryption-key: ${{ inputs.encryption-key }}
 
     - name: Check the provider cache
       id: provider-cache-files

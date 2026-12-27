@@ -1,16 +1,13 @@
 """apply-cell hands its state to the cell's `save` job and saves nothing itself.
 
 Threat model: an accidental edit to `actions/apply-cell` that (a) skips the handoff after a
-failed or cancelled apply, whose partial state then never reaches `save`; (b) lets a later
-upload replace the bundle; (c) saves a cache entry from the cell, where pull-request code runs;
-(d) applies local-backend state on a runner `save` refuses. A hostile edit to the engine file is
-out of scope: it is SHA-pinned and reviewed. Whole parsed values are compared to hand-written
-constants.
+failed or cancelled apply, whose outcome then never reaches `save`; (b) lets a later
+upload replace the bundle; (c) saves a cache entry from the cell, where pull-request code runs. A
+hostile edit to the engine file is out of scope: it is SHA-pinned and reviewed. Whole parsed
+values are compared to hand-written constants.
 """
 
-import os
-
-from _loader import ENGINE, action_steps, action_yaml, bash_only, run_step, step_by
+from _loader import ENGINE, action_steps, action_yaml, step_by
 
 _HANDOFF = {
     "name": "Hand off the state",
@@ -19,7 +16,7 @@ _HANDOFF = {
     "shell": "bash",
     "env": {
         "APPLY_OUTCOME": "${{ steps.apply.outcome }}",
-        "STATE_PATH": "${{ steps.init.outputs.state-path }}",
+        "STATE_PATH": "",
         "SLUG": "${{ steps.ids.outputs.slug }}",
         "ENV": "${{ inputs.env }}",
         "ENCRYPTION_KEY": "${{ inputs.encryption-key }}",
@@ -41,7 +38,8 @@ _UPLOAD = {
 def test_the_handoff_runs_after_every_apply_outcome():
     """A failed or cancelled apply still mutated state, so the `if:` is exactly `always()`.
     Mutations: `if: success()`; drop `APPLY_OUTCOME` from the `env`; read
-    `steps.plan-digest.outcome` as `APPLY_OUTCOME`."""
+    `steps.plan-digest.outcome` as `APPLY_OUTCOME`; drop the `STATE_PATH` line, and a consumer
+    variable of that name reaches the script."""
     assert step_by("apply-cell", name="Hand off the state") == _HANDOFF
 
 
@@ -80,52 +78,12 @@ def test_no_apply_cell_step_saves_a_cache_entry():
     assert saves == []
 
 
-def test_the_cell_summary_reads_the_hosted_and_apply_outcomes_and_no_lost_save():
-    """Mutations: keep `LOST_SAVE_OUTCOME` in the env; map `HOSTED_OUTCOME` to
-    `steps.plan-digest.outcome`; map `APPLY_OUTCOME` to `steps.plan-digest.outcome`."""
+def test_the_cell_summary_reads_the_apply_outcome_and_no_lost_save():
+    """Mutations: keep `LOST_SAVE_OUTCOME` in the env; map `APPLY_OUTCOME` to
+    `steps.plan-digest.outcome`."""
     env = step_by("apply-cell", name="Compose cell summary")["env"]
     assert "LOST_SAVE_OUTCOME" not in env
-    assert env["HOSTED_OUTCOME"] == "${{ steps.hosted.outcome }}"
     assert env["APPLY_OUTCOME"] == "${{ steps.apply.outcome }}"
-
-
-_HOSTED_REFUSAL = (
-    "::error::the save job runs only on GitHub-hosted runners; a reused self-hosted runner "
-    "could alter what it saves. Use a GitHub-hosted runs_on or a remote backend.\n"
-)
-
-
-def _hosted(tmp_path, runner_env, state_path):
-    step = step_by("apply-cell", id="hosted")
-    assert step["env"] == {"STATE_PATH": "${{ steps.init.outputs.state-path }}"}
-    env = {**os.environ, "STATE_PATH": state_path, "RUNNER_ENVIRONMENT": runner_env}
-    r = run_step(tmp_path, step["run"], env)
-    return r.returncode, r.stdout
-
-
-@bash_only
-def test_a_local_backend_cell_refuses_a_runner_that_is_not_github_hosted(tmp_path):
-    """Mutation: refuse only on `= self-hosted`, and an empty `RUNNER_ENVIRONMENT` passes."""
-    for runner_env in ("self-hosted", ""):
-        assert _hosted(tmp_path, runner_env, "stacks/app/terraform.tfstate") == (
-            1,
-            _HOSTED_REFUSAL,
-        ), runner_env
-
-
-@bash_only
-def test_a_hosted_runner_or_a_remote_backend_passes(tmp_path):
-    """Mutation: drop `[ -n "$STATE_PATH" ] &&`, and a remote-backend cell on a self-hosted
-    runner refuses."""
-    assert _hosted(tmp_path, "github-hosted", "stacks/app/terraform.tfstate") == (0, "")
-    assert _hosted(tmp_path, "self-hosted", "") == (0, "")
-
-
-def test_the_hosted_refusal_comes_after_init_and_before_the_plan_digest():
-    """The state path is known only after init; before the digest, so a refusal applies nothing.
-    Mutation: move the refusal after `Apply the stored plan`."""
-    ids = [s.get("id") for s in action_steps("apply-cell")]
-    assert ids.index("init") + 1 == ids.index("hosted") == ids.index("plan-digest") - 1
 
 
 _STATE_KEY = "${{ steps.key.outputs.key }}"

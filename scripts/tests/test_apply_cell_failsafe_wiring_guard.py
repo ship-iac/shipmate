@@ -151,8 +151,8 @@ def test_every_failsafes_entry_maps_back_to_a_current_idd_step_in_range():
         )
 
 
-def test_current_failsafe_set_is_exactly_the_eleven_known_ids():
-    # Not a substitute for the structural guards: this one needs updating the moment a twelfth
+def test_current_failsafe_set_is_exactly_the_nine_known_ids():
+    # Not a substitute for the structural guards: this one needs updating the moment a tenth
     # fail-safe is added, deliberately, as a tripwire so that addition is noticed here too.
     assert set(_ids_between_slug_and_apply()) - NOT_A_FAILSAFE == {
         "pre-apply",
@@ -162,9 +162,7 @@ def test_current_failsafe_set_is_exactly_the_eleven_known_ids():
         "fingerprint",
         "digest-input",
         "init",
-        "locate-state",
-        "restore-state",
-        "hosted",
+        "backend",
         "plan-digest",
     }
 
@@ -172,12 +170,11 @@ def test_current_failsafe_set_is_exactly_the_eleven_known_ids():
 def test_cell_init_outcomes_are_its_inner_steps_and_not_the_composites():
     """The composite's outcome is not init's: a failed cache key or restore step skips init, and
     the cell must report that as an earlier failure, not as a failed init. The mapping above also
-    accepts `steps.init.outcome`, so the three expressions are pinned whole here. Mutations:
-    point `INIT_OUTCOME` at `steps.init.outcome`; point `LOCATE_OUTCOME` at
-    `steps.init.outputs.restore-outcome`."""
+    accepts `steps.init.outcome`, so the two expressions are pinned whole here. Mutations:
+    point `INIT_OUTCOME` at `steps.init.outcome`; point `BACKEND_OUTCOME` at
+    `steps.init.outputs.init-outcome`."""
     env_block = step_by("apply-cell", name="Compose cell summary")["env"]
-    assert {k: env_block[k] for k in ("INIT_OUTCOME", "LOCATE_OUTCOME", "RESTORE_OUTCOME")} == {
+    assert {k: env_block[k] for k in ("INIT_OUTCOME", "BACKEND_OUTCOME")} == {
         "INIT_OUTCOME": "${{ steps.init.outputs.init-outcome }}",
-        "LOCATE_OUTCOME": "${{ steps.init.outputs.locate-outcome }}",
-        "RESTORE_OUTCOME": "${{ steps.init.outputs.restore-outcome }}",
+        "BACKEND_OUTCOME": "${{ steps.init.outputs.backend-outcome }}",
     }
