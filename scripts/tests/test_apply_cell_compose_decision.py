@@ -144,7 +144,8 @@ _ALL_SUCCESS = {
         pytest.param("init", "tofu init failed; see the job log", id="init"),
         pytest.param(
             "backend",
-            "the stack's backend loses its state or is not one shipmate supports; see the job log",
+            "the stack's backend loses its state, is not one shipmate supports or could not be "
+            "read; see the job log",
             id="backend",
         ),
         pytest.param(

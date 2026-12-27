@@ -1894,7 +1894,13 @@ A plan, apply or drift cell refused the stack's backend at
 | `its backend is "local", which keeps the state on the runner, where it is lost.` | The stack configures the local backend. |
 | `its backend is "inmem", which loses the state when OpenTofu exits.` | The stack configures the in-memory backend. |
 | `its backend type "<type>" is not one shipmate supports.` | The type is not on the accepted list. |
-| `its init record <what is wrong>, so shipmate cannot tell which backend it uses.` | `terraform.tfstate` under `TF_DATA_DIR` (`.terraform` when unset) in the stack is unreadable or not a record shipmate recognizes. Find what else writes that file. |
+| `its init record is not an object, so shipmate cannot tell which backend it uses.` | The record is JSON but not an object. |
+| `its init record names no backend type, so shipmate cannot tell which backend it uses.` | The record has no backend type shipmate can read. |
+| `its init record cannot be opened, so shipmate cannot tell which backend it uses.` | The file exists but reading it failed. |
+| `its init record is not JSON, so shipmate cannot tell which backend it uses.` | The file does not parse as JSON. |
+
+The init record is `terraform.tfstate` under `TF_DATA_DIR` (`.terraform` when
+unset) in the stack. For the last four, find what else writes that file.
 
 For the first four, do one of these in a pull request:
 

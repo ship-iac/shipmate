@@ -262,7 +262,7 @@ def test_a_mixed_run_renders_every_status_in_one_comment():
         _row(
             stack="stacks/auth",
             status="blocked",
-            reason="state restore failed",
+            reason="tofu init failed; see the job log",
             apply_text=None,
         ),
         _row(stack="stacks/db", status="failed", apply_text="Error: boom"),
@@ -286,7 +286,7 @@ def test_a_mixed_run_renders_every_status_in_one_comment():
         '<details><summary>🟢 stacks/app: +1 ~0 -0 <a href="https://gh/job/app-eu">logs</a>'
         "</summary>\n\n```\nApply complete! Resources: 1 added, 0 changed, 0 destroyed.\n```\n"
         "</details>\n\n"
-        '⚪ stacks/auth: blocked: state restore failed <a href="https://gh/run/1">logs</a>\n\n'
+        '⚪ stacks/auth: blocked: tofu init failed; see the job log <a href="https://gh/run/1">logs</a>\n\n'
         '<details><summary>🔴 stacks/db: failed <a href="https://gh/job/db-eu">logs</a>'
         "</summary>\n\n```\nError: boom\n```\n</details>\n\n"
         "#### prod: 2 cells, 1 not recorded, 1 not attempted\n\n"
@@ -1658,7 +1658,7 @@ def test_apply_check_state_never_downgrades_failed_or_blocked():
     done = {"shipmate / apply / dev-eu / stacks/app", "shipmate / apply / dev-eu / stacks/db"}
     rows = [
         _row(status="failed", stack="stacks/app"),
-        _row(status="blocked", stack="stacks/db", reason="state restore failed"),
+        _row(status="blocked", stack="stacks/db", reason="tofu init failed; see the job log"),
     ]
     ac.apply_check_state(rows, done, done, set())
     assert [r["status"] for r in rows] == ["failed", "blocked"]

@@ -106,8 +106,8 @@ runs:
         ENV: ${{ inputs.env }}
         STACK: ${{ inputs.stack }}
       # Runs before the decrypt, the init and the apply, so a plan of another tree is refused at
-      # the cheapest point. The record moves out of the repo tree because the
-      # action runs in the consumer's checkout and must not leave a stray file at its root.
+      # the cheapest point. The record moves out of the repo tree because the action runs in the
+      # consumer's checkout and must not leave a stray file at its root.
       run: |
         set -euo pipefail
         if [ ! -f planned-head.txt ]; then
@@ -229,7 +229,7 @@ runs:
         echo "::endgroup::"
         exit "$status"
 
-    # always(): the `save` job reads from this output whether a failed or cancelled apply ran.
+    # always(): the `save` job needs the apply's outcome after a failed or cancelled apply too.
     - name: Hand off the state
       id: handoff
       if: always()

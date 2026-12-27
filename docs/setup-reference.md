@@ -459,17 +459,17 @@ it whether or not a role or service account resolves
 ## The encryption key
 
 `SHIPMATE_ENCRYPTION_KEY` is required: it encrypts the machine plan file, and
-a plan or apply cell without it refuses. `scripts/onboard`
-generates one and sets it as a repository secret when it finds the key in no
-placement. That key has no copy, because GitHub never returns a secret's value:
-moving it later to an organization or environment placement means a new key,
-which makes every open pull request re-plan
-([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption, "Rotation"). To keep a copy, set it yourself before running onboard: generate it
-with `openssl rand -base64 32`, a random value rather than a human passphrase,
-because anyone who can read the repository's Actions runs can download the
-ciphertext ([`hardening.md`](hardening.md) §What none of this fixes). onboard
-first reads, in order, the repository's variables and its repository,
-organization and environment secrets, stopping at the first read that fails or
+a plan or apply cell without it refuses. `scripts/onboard` generates one and
+sets it as a repository secret when it finds the key in no placement. That key
+has no copy, because GitHub never returns a secret's value: moving it later to
+an organization or environment placement means a new key, which makes every open
+pull request re-plan ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact
+encryption, "Rotation"). To keep a copy, set it yourself before running onboard:
+generate it with `openssl rand -base64 32`, a random value rather than a human
+passphrase, because anyone who can read the repository's Actions runs can
+download the ciphertext ([`hardening.md`](hardening.md) §What none of this
+fixes). onboard first reads, in order, the repository's variables and its
+repository, organization and environment secrets, stopping at the first read that fails or
 is incomplete: a repository or organization secret found before that reports
 `ok`; otherwise the failed read reports `cannot check` and nothing is set. A key
 held only on environments reports `todo`: every environment a cell binds needs

@@ -208,8 +208,8 @@ def test_the_cell_passes_this_whole_with_block():
     checked one at a time leaves the hole wherever it does not look. An empty `env` here plans
     every cell against the wrong environment and fails nothing.
 
-    Mutations: `env` deleted, and a `state-path:` key added back; the
-    `encryption-key` line added back; `slug` deleted.
+    Mutations: `env` deleted, and a `state-path:` key added back; the `encryption-key` line added
+    back; `slug` deleted.
     """
     assert step_using(WF, "drift", "actions/drift-cell")["with"] == {
         "tf-vars": "${{ toJSON(matrix.tf_vars) }}",

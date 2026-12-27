@@ -39,7 +39,8 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
   GitHub Free runs shipmate without merge enforcement: every writer is trusted
   with the App key and each environment's apply privileges.
   [`hardening.md`](hardening.md) §Plan prerequisites has the table.
-- **Remote state you control.** [`aws.md`](aws.md) covers S3, and [`gcp.md`](gcp.md) a `gcs` backend.
+- **Remote state you control.** [`aws.md`](aws.md) covers S3, and
+  [`gcp.md`](gcp.md) a `gcs` backend.
 - **For stacks in a cloud, an account per path.** For AWS, the OIDC provider and the plan and apply roles of
   [`aws.md`](aws.md) §GitHub OIDC. For Google Cloud, the pool, the service accounts and their
   access of [`gcp.md`](gcp.md), up to its §The environment table; its remaining sections need the

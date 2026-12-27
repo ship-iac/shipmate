@@ -1394,10 +1394,11 @@ with `<stack>: <reason>`, for example:
 `<stack>: it configures no backend, so OpenTofu keeps its state on the runner, where it is lost. Configure a remote backend, such as s3 or gcs, or replace the stack's env/* tags with shipmate/local so shipmate does not run it. See CONTRACT.md §State backend.`
 
 The held plan comment shows the text under the cell's line (§Plan comment). An
-apply cell is `blocked: the stack's backend loses its state or is not one
-shipmate supports; see the job log`. A refusal over an unreadable or unrecognized
-record names no remedy; [`docs/troubleshooting.md`](docs/troubleshooting.md)
-§`it configures no backend` has each reason.
+apply cell is `blocked: the stack's backend loses its state, is not one
+shipmate supports or could not be read; see the job log`. A refusal over an
+unreadable or unrecognized record names no remedy;
+[`docs/troubleshooting.md`](docs/troubleshooting.md) §`it configures no backend`
+has each reason.
 
 Unlock cells and the post-merge `warm` job do not check the backend: neither
 applies anything.
@@ -5956,8 +5957,9 @@ the tag before it decrypts, so a wrong key or a damaged byte refuses at
 `Decrypt reviewed plan artifact`, before any apply step. Consumers set
 `SHIPMATE_ENCRYPTION_KEY` as a repository or organization secret and forward it by
 name in the `secrets:` block of their `shipmate.yml`'s `shipmate` job.
-`drift.yml` declares the secret and does not read it. Never `secrets: inherit`: it hands the engine the caller's whole secret
-set, and across an organization boundary it delivers nothing at all.
+`drift.yml` declares the secret and does not read it. Never `secrets: inherit`: it
+hands the engine the caller's whole secret set, and across an organization
+boundary it delivers nothing at all.
 
 Not a variable, and not a secret on one half of a split environment alone: a
 secret on one environment is released only to a job that *names* that
