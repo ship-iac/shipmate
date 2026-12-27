@@ -376,18 +376,18 @@ key: expected. That release's smoke is the `verb=apply` dispatch plus the check 
 samples that follow `main`. Otherwise a `verb=plan`
 dispatch on the scratch branch, sent with `-f verb=plan -f pr_number=<n>` and
 no `comment_id` (the shape of the plan `summary`'s replan, which no claim
-gates; with one, `claim` refuses your login and no cell runs), runs the cells
-and fails
-`plan.yml`'s `progress`, `summary`, `gate-hold` and `outcome`, which hold the App key. They bind the
-`shipmate-engine` environment, whose deployment branch policy allows the
+gates; with one, `claim` refuses your login and no cell runs), runs `detect` and
+`facts` and fails every other job it starts: the cells, which bind
+`<env>-plan`, and `progress`, `summary`, `gate-hold` and `outcome`, which bind
+`shipmate-engine`. The deployment branch policy of those environments allows the
 default branch only, so each fails at startup: zero steps, no log, and the
 reason only in the check-run annotations — `Branch "smoke/vX.Y.Z" is not
-allowed to deploy to shipmate-engine due to environment protection rules.`
-Read that run as green when every cell job succeeded and each of the four carries this
-annotation; any other failure is a finding. On the release-pinned path the
+allowed to deploy to <environment> due to environment protection rules.`
+Read that run as green when `detect` and `facts` succeeded and each failed job carries this
+annotation; any other failure is a finding. On the release-pinned path the plan cells, the
 gate status, the plan comment and the apply checks get their first live run after the
 tag; a sample that follows `main` runs them before it. Do not
-loosen the branch policy to smoke them: that hands the App key to every branch.
+loosen a branch policy to smoke them: that hands the App key or the plan role to every branch.
 
 **A release that refuses a key of the old table needs a second check**, on the samples
 that follow `main`. The `verb=apply` dispatch checks the consumer file's inputs, but it stops
