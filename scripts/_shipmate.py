@@ -251,9 +251,9 @@ class GhTimeout(SystemExit):
     reads it as transient by type: a read can be asked again, a create cannot."""
 
 
-def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
-    r"""Run a `gh`, `git` or `terramate` invocation, returning stdout, decoded unless `text` is
-    False; raise on a nonzero exit.
+def run(args, secrets=(), stdin=None, *, env=None, timeout=None):
+    r"""Run a `gh`, `git` or `terramate` invocation, returning decoded stdout; raise on a
+    nonzero exit.
 
     A `gh api` REST call is sent with the `API_VERSION` header (`api_argv`); failures name
     `args` as given.
@@ -310,7 +310,7 @@ def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
                     p.stdout.decode("utf-8"), secrets
                 )
         raise failure
-    return p.stdout.decode("utf-8", "replace") if text else p.stdout
+    return p.stdout.decode("utf-8", "replace")
 
 
 class Refused(SystemExit):
@@ -779,9 +779,8 @@ def pull_merges(repo, numbers, run=None):
 
 def stack_slug(stack):
     """The stack path with `/` as `-`, unique per environment (`build-matrix`'s
-    `guard_slug_collisions`). It names a cell's artifacts, `plan.<env>.<slug>`,
-    `cell-summary.<env>.<slug>` and `state.<env>.<slug>.<attempt>` among them, and its state key
-    prefix `state/<slug>/<env>/`. Every matrix row carries it as `slug`."""
+    `guard_slug_collisions`). It names a cell's artifacts, `plan.<env>.<slug>` and
+    `cell-summary.<env>.<slug>` among them. Every matrix row carries it as `slug`."""
     return stack.replace("/", "-")
 
 

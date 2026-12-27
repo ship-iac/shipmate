@@ -104,7 +104,7 @@ class Gh:
         self.calls.setdefault(tuple(argv), []).extend(responses)
         return self
 
-    def __call__(self, argv, stdin=None, *, text=True, timeout=None):
+    def __call__(self, argv, stdin=None, *, timeout=None):
         key = list(argv) if stdin is None else [*argv, _stdin(json.loads(stdin))]
         self.log.append(key)
         self.stdins.append(stdin)

@@ -577,8 +577,8 @@ their secrets by name, and neither uses
 `secrets: inherit`.
 Two reasons, and the second one is a hard failure:
 
-- `inherit` hands the engine every secret your repository can see, not the three
-  it names ([`hardening.md`](hardening.md) §What the engine receives).
+- `inherit` hands the engine every secret your repository can see, not only the
+  ones the file names ([`hardening.md`](hardening.md) §What the engine receives).
 - **`inherit` works only within one organization or enterprise.** Called from a
   repository outside the engine's organization it delivers nothing. It does
   not fall back, it *suppresses*: the callee job binds
@@ -589,7 +589,9 @@ Two reasons, and the second one is a hard failure:
   surface silently fails to exist — no `shipmate / gate`, no pending
   `shipmate / apply / <env> / <stack>` checks, no plan comment.
 
-Pass exactly the three secrets `entry.yml` and `drift.yml` declare. Naming a
+Pass exactly the secrets the called file declares: `SHIPMATE_APP_PRIVATE_KEY`
+and `SHIPMATE_SECRETS` to both `entry.yml` and `drift.yml`, and
+`SHIPMATE_ENCRYPTION_KEY` to `entry.yml` alone. Naming a
 secret the callee does not declare is a load-time error that kills the run with
 no job and no log; `entry.yml` passes each engine workflow only the ones it
 declares. A job that still gets no `SHIPMATE_APP_PRIVATE_KEY` binds no environment

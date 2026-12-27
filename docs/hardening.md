@@ -1103,8 +1103,8 @@ read an encrypted plan artifact (`release`,
 `comment`, `post-merge` and `unlock` get none); and `SHIPMATE_SECRETS` to
 `plan`, `apply`, `auto`, `unlock` and `post-merge`, whose `warm` job runs
 `tofu init`. Each drift file is a
-workflow of its own: its `drift` job passes the three secrets to `drift.yml`
-itself. Nothing
+workflow of its own: its `drift` job passes `SHIPMATE_APP_PRIVATE_KEY` and
+`SHIPMATE_SECRETS` to `drift.yml` itself. Nothing
 else crosses into a called workflow, because GHA forwards no secret a caller does
 not name.
 

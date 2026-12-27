@@ -22,7 +22,7 @@ LOCAL_PREFIX = "$/actions/"
 REMOTE_PREFIX = "ship-iac/shipmate/"
 #: Composite actions today. Hand-written: the two tests globbing `actions/*/action.yml` assert
 #: nothing at all if that glob matches nothing.
-ACTION_COUNT = 46
+ACTION_COUNT = 45
 SHA_PIN = re.compile(r"ship-iac/shipmate/[^@\s'\"]+@[0-9a-f]{40}")
 
 
@@ -87,7 +87,7 @@ def test_no_step_checks_out_another_repository():
 def test_no_step_resolves_in_the_consumer_workspace():
     """A `./` step resolves against the workspace, which holds the consumer's checkout, not the
     engine. Job-level nested workflow calls are not steps and stay `./`. Mutations:
-    `uses: ./actions/setup` in plan.yml's `plan` job; `uses: ./actions/state` in plan-cell."""
+    `uses: ./actions/setup` in plan.yml's `plan` job; `uses: ./actions/cell-init` in plan-cell."""
     offenders = [
         f"{where}: {_uses(step)}"
         for where, step in _steps(skip=None)

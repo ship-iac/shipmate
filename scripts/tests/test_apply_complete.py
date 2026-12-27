@@ -1011,7 +1011,7 @@ class _JobsRun:
     def __init__(self):
         self.calls = []
 
-    def __call__(self, args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
+    def __call__(self, args, secrets=(), stdin=None, *, env=None, timeout=None):
         self.calls.append((args, timeout))
         return '{"id": 1}\n'
 

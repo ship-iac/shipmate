@@ -2233,17 +2233,14 @@ def test_a_retry_sleep_past_the_deadline_is_not_taken(monkeypatch, sleeps, capsy
 
 
 def test_run_doubles_take_runs_keywords():
-    """The `run` doubles passed in place of `run` accept its keyword-only `text` and
-    `timeout`. Mutation: drop `timeout` from `Gh.__call__` in `test_cell_lock.py`."""
+    """The `run` doubles passed in place of `run` accept its keyword-only `timeout`.
+    Mutation: drop `timeout` from `Gh.__call__` in `test_cell_lock.py`."""
 
     def keywords(fn):
         params = inspect.signature(fn).parameters
-        return {n: (params[n].kind, params[n].default) for n in ("text", "timeout") if n in params}
+        return {n: (params[n].kind, params[n].default) for n in ("timeout",) if n in params}
 
-    want = {
-        "text": (inspect.Parameter.KEYWORD_ONLY, True),
-        "timeout": (inspect.Parameter.KEYWORD_ONLY, None),
-    }
+    want = {"timeout": (inspect.Parameter.KEYWORD_ONLY, None)}
     assert [keywords(run), keywords(Gh()), keywords(_JobsRun())] == [want] * 3
 
 
@@ -2299,19 +2296,6 @@ def test_selected_stage_keeps_an_empty_stage_other_than_the_calling_one():
 def test_stack_slug_turns_each_slash_into_a_dash(stack, slug):
     """Mutation: `replace("/", "_")` -- red."""
     assert stack_slug(stack) == slug
-
-
-def test_the_artifact_and_state_names_build_from_the_stack_slug():
-    """The plan artifact and the state key prefix. Mutation: `replace("/", "_")` -- red."""
-    slug = stack_slug("stacks/app")
-    found = (
-        f"plan.dev-eu.{slug}",
-        f"state/{slug}/dev-eu/",
-    )
-    assert found == (
-        "plan.dev-eu.stacks-app",
-        "state/stacks-app/dev-eu/",
-    )
 
 
 _ROLE = "arn:aws:iam::1:role/x"

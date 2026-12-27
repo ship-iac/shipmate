@@ -1,6 +1,7 @@
 import hashlib
 import hmac
 import os
+import pathlib
 import subprocess
 
 import pytest
@@ -14,12 +15,10 @@ PLAIN = b"PK\x03\x04SECRET_PLAN_BODY\nresource null_resource.x {}\n"
 ENVELOPE = (
     b'{"meta":{"key_provider.pbkdf2.k":"e30="},"encrypted_data":"AAAA","encryption_version":"v0"}'
 )
-STATE = b'{"version":4,"serial":1}'
-KEY = "state/app-net/dev-eu/123-1"
 NON_ASCII = "korrekt hæst ✓"
 UNSET = (
     "::error::SHIPMATE_ENCRYPTION_KEY is not set or is empty; it is required to encrypt and "
-    "decrypt plan artifacts. Set the secret and forward it to the shipmate workflows."
+    "decrypt plan artifacts. Set the secret and forward it in shipmate.yml."
 )
 _RUNNER = (
     "Re-run the job, which clears a transient hosted-runner disk failure, or fix a self-hosted "
@@ -48,51 +47,27 @@ def _write(tmp_path, data=PLAIN):
     return f
 
 
-def _encrypted(tmp_path, monkeypatch, data, kind="plan", key=NON_ASCII):
-    monkeypatch.setenv("ENCRYPTION_KEY", key)
+def _encrypted(tmp_path, monkeypatch, data):
+    monkeypatch.setenv("ENCRYPTION_KEY", NON_ASCII)
     f = _write(tmp_path, data)
-    if kind == "plan":
-        pcx.encrypt(str(f))
-    else:
-        pcx.encrypt_state(str(f), KEY)
+    pcx.encrypt(str(f))
     return f
 
 
-def _unauthenticated(kind, path):
-    if kind == "plan":
-        return (
-            f"::error::plan artifact `{path}` failed authentication: it was encrypted with another "
-            "encryption key (a rotated one, or different values on <env>-plan and <env>-apply), or "
-            "it is corrupt, truncated or altered. Nothing was applied. docs/troubleshooting.md "
-            "section `plan artifact ... failed authentication` gives each remedy."
-        )
+def _unauthenticated(path):
     return (
-        "::error::state cache entry `state/app-net/dev-eu/123-1` failed authentication: it was "
-        "saved with another encryption key (a rotated one, or different values on <env>-plan and "
-        "<env>-apply), or it is corrupt, truncated, altered or copied under another stack's or "
-        "environment's key. tofu was not run. docs/troubleshooting.md section `state cache entry "
-        "... failed authentication` tells the causes apart. Fix an encryption key with the secret: "
-        "deleting an intact entry loses the state it holds."
+        f"::error::plan artifact `{path}` failed authentication: it was encrypted with another "
+        "encryption key (a rotated one, or different values on <env>-plan and <env>-apply), or "
+        "it is corrupt, truncated or altered. Nothing was applied. docs/troubleshooting.md "
+        "section `plan artifact ... failed authentication` gives each remedy."
     )
 
 
-def _runner_failure(kind, path):
-    if kind == "plan":
-        return (
-            f"::error::plan artifact `{path}` could not be decrypted: openssl or the disk failed "
-            f"on the runner. Nothing was applied. {_RUNNER}"
-        )
+def _runner_failure(path):
     return (
-        "::error::state cache entry `state/app-net/dev-eu/123-1` could not be decrypted: openssl "
-        f"or the disk failed on the runner. tofu was not run. {_RUNNER}"
+        f"::error::plan artifact `{path}` could not be decrypted: openssl or the disk failed "
+        f"on the runner. Nothing was applied. {_RUNNER}"
     )
-
-
-def _decrypt(kind, path):
-    if kind == "plan":
-        pcx.decrypt(str(path))
-    else:
-        pcx.decrypt_state(str(path), KEY)
 
 
 def _record_openssl(monkeypatch):
@@ -114,9 +89,6 @@ def _failing_openssl(monkeypatch, error):
     monkeypatch.setattr(pcx.subprocess, "run", fake_run)
 
 
-KINDS = ["plan", "state"]
-
-
 def test_encrypt_without_encryption_key_refuses(tmp_path, monkeypatch):
     """Mutations: make encrypt's empty-key branch `return` (the old no-op); add `and
     local state` to the refusal."""
@@ -128,16 +100,14 @@ def test_encrypt_without_encryption_key_refuses(tmp_path, monkeypatch):
     assert f.read_bytes() == PLAIN
 
 
-@pytest.mark.parametrize(
-    ("kind", "data"), [("plan", PLAIN), ("state", STATE), ("plan", b""), ("state", b"")]
-)
-def test_round_trip_with_a_non_ascii_encryption_key(tmp_path, monkeypatch, kind, data):
-    """Mutations: `decrypt=False` in `_decrypt`'s openssl call, and the body is encrypted twice;
-    `return` before `_encrypt`'s `_replace`, and the file stays plaintext; `MIN_LEN` one higher,
+@pytest.mark.parametrize("data", [PLAIN, b""])
+def test_round_trip_with_a_non_ascii_encryption_key(tmp_path, monkeypatch, data):
+    """Mutations: `decrypt=False` in `decrypt`'s openssl call, and the body is encrypted twice;
+    `return` before `encrypt`'s `_replace`, and the file stays plaintext; `MIN_LEN` one higher,
     and an empty plaintext's file refuses."""
-    f = _encrypted(tmp_path, monkeypatch, data, kind)
+    f = _encrypted(tmp_path, monkeypatch, data)
     assert f.read_bytes() != data
-    _decrypt(kind, f)
+    pcx.decrypt(str(f))
     assert f.read_bytes() == data
     assert sorted(p.name for p in tmp_path.iterdir()) == ["stack.otplan"]
 
@@ -154,18 +124,30 @@ def test_two_encrypts_draw_different_salts(tmp_path, monkeypatch):
     assert first[18:34] != second[18:34]
 
 
-@pytest.mark.parametrize(("kind", "scope"), [("plan", b""), ("state", b"state/app-net/dev-eu/")])
-def test_decrypt_accepts_a_hand_built_v1_file(tmp_path, monkeypatch, kind, scope):
+def test_decrypt_accepts_a_captured_v1_plan(tmp_path, monkeypatch):
+    """`fixtures/plan-crypt-v1.raw` is raw, written by OpenSSL 3.5.5 over the plaintext below:
+    `ENCRYPTION_KEY='fixture key' python3 scripts/plan-crypt encrypt plan-crypt-v1.raw`.
+
+    Mutations: `shipmate-crypt-v1 plans` as `_keys`' label; drop the four zero bytes from
+    `_tag`'s input."""
+    raw = pathlib.Path(__file__).parent / "fixtures" / "plan-crypt-v1.raw"
+    monkeypatch.setenv("ENCRYPTION_KEY", "fixture key")
+    f = _write(tmp_path, raw.read_bytes())
+    pcx.decrypt(str(f))
+    assert f.read_bytes() == b"SHIPMATE-FIXTURE\nresource null_resource.x {}\n"
+
+
+def test_decrypt_accepts_a_hand_built_v1_file(tmp_path, monkeypatch):
     """The derivation is PBKDF2-HMAC-SHA256, 600,000 iterations, 32 bytes, over the file's salt,
-    then the two labelled HMACs per kind; the tag covers the length-prefixed scope (a state
-    entry's cache prefix) and the file. Every constant here is hand-written.
+    then the two labelled HMACs; the tag covers four zero bytes and the file. Every constant here
+    is hand-written.
 
     Mutations: `ITERATIONS = 600001`; `"sha512"` in `_keys`' pbkdf2_hmac; `+ b"enx"` as the enc
-    label; `+ b"max"` as the mac label; `len(s).to_bytes(8, "big")` in `_tag`.
+    label; `+ b"max"` as the mac label; `bytes(8)` in `_tag`.
     """
     salt = bytes(range(16))
     master = hashlib.pbkdf2_hmac("sha256", NON_ASCII.encode("utf-8"), salt, 600000)
-    label = b"shipmate-crypt-v1 " + kind.encode() + b" "
+    label = b"shipmate-crypt-v1 plan "
     enc_key = hmac.new(master, label + b"enc", "sha256").digest()
     mac_key = hmac.new(master, label + b"mac", "sha256").digest()
     body = subprocess.run(
@@ -176,98 +158,38 @@ def test_decrypt_accepts_a_hand_built_v1_file(tmp_path, monkeypatch, kind, scope
         check=True,
     ).stdout
     head = b"shipmate-crypt-v1\n" + salt + body
-    tagged = len(scope).to_bytes(4, "big") + scope + head
-    f = _write(tmp_path, head + hmac.new(mac_key, tagged, "sha256").digest())
+    f = _write(tmp_path, head + hmac.new(mac_key, bytes(4) + head, "sha256").digest())
     monkeypatch.setenv("ENCRYPTION_KEY", NON_ASCII)
-    _decrypt(kind, f)
+    pcx.decrypt(str(f))
     assert f.read_bytes() == PLAIN
 
 
-@pytest.mark.parametrize(("written", "read"), [("plan", "state"), ("state", "plan")])
-def test_a_file_of_one_kind_fails_authentication_as_the_other(tmp_path, monkeypatch, written, read):
-    """A state entry placed as a plan artifact, or the reverse, never reaches tofu.
-
-    The kind is bound twice, by the labels and by the state scope, so it takes both mutations
-    together: one label for both kinds (`label = b"shipmate-crypt-v1 "` in `_keys`) and an empty
-    scope (`s = b""` in `_tag`). The hand-built test pins each label alone.
-    """
-    f = _encrypted(tmp_path, monkeypatch, STATE, written)
-    data = f.read_bytes()
-    with pytest.raises(SystemExit) as exc:
-        _decrypt(read, f)
-    assert exc.value.code == _unauthenticated(read, f)
-    assert f.read_bytes() == data
-
-
-@pytest.mark.parametrize(
-    "other", ["state/app-net/prod-eu/123-1", "state/app-dns/dev-eu/123-1", "state/app-net/123-1"]
-)
-def test_a_state_entry_under_another_prefix_fails_authentication(tmp_path, monkeypatch, other):
-    """An entry copied under another stack's or environment's key refuses.
-
-    Mutation: `s = b""` in `_tag`, and the prefix leaves the tagged input.
-    """
-    f = _encrypted(tmp_path, monkeypatch, STATE, "state")
-    with pytest.raises(SystemExit) as exc:
-        pcx.decrypt_state(str(f), other)
-    assert exc.value.code == _unauthenticated("state", f).replace(KEY, other)
-
-
-def test_a_state_entry_restored_under_a_newer_key_of_its_prefix_decrypts(tmp_path, monkeypatch):
-    """The restore matches by prefix, so an older entry arrives under its own, older run id.
-
-    Mutation: bind the whole cache key (`_state_scope` returns `cache_key`).
-    """
-    f = _encrypted(tmp_path, monkeypatch, STATE, "state")
-    pcx.decrypt_state(str(f), "state/app-net/dev-eu/999-2")
-    assert f.read_bytes() == STATE
-
-
-def test_cli_decrypt_state_opens_an_encrypt_state_entry(tmp_path, monkeypatch):
-    """Mutation: route main's `decrypt-state` to `decrypt`, and the entry fails authentication
-    as a plan."""
-    monkeypatch.setenv("ENCRYPTION_KEY", NON_ASCII)
-    f = _write(tmp_path, STATE)
-    pcx.encrypt_state(str(f), KEY)
-    pcx.main(["plan-crypt", "decrypt-state", str(f), KEY])
-    assert f.read_bytes() == STATE
-
-
-def test_cli_encrypt_state_refuses_with_usage(tmp_path):
-    """Mutation: restore the `encrypt-state` route in main."""
-    with pytest.raises(SystemExit) as exc:
-        pcx.main(["plan-crypt", "encrypt-state", str(_write(tmp_path)), KEY])
-    assert exc.value.code == pcx.USAGE
-
-
-@pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("offset", [21, 54, -1], ids=["salt", "body", "tag"])
-def test_a_flipped_byte_fails_authentication_before_openssl(tmp_path, monkeypatch, kind, offset):
+def test_a_flipped_byte_fails_authentication_before_openssl(tmp_path, monkeypatch, offset):
     """Mutation: call `_openssl(body, enc_key, decrypt=True)` before the tag compare in
-    `_decrypt`."""
-    f = _encrypted(tmp_path, monkeypatch, PLAIN, kind)
+    `decrypt`."""
+    f = _encrypted(tmp_path, monkeypatch, PLAIN)
     data = bytearray(f.read_bytes())
     data[offset] ^= 0x01
     f.write_bytes(data)
     calls = _record_openssl(monkeypatch)
     with pytest.raises(SystemExit) as exc:
-        _decrypt(kind, f)
-    assert (exc.value.code, calls) == (_unauthenticated(kind, f), [])
+        pcx.decrypt(str(f))
+    assert (exc.value.code, calls) == (_unauthenticated(f), [])
     assert f.read_bytes() == data
 
 
-@pytest.mark.parametrize("kind", KINDS)
 def test_a_wrong_encryption_key_fails_authentication_and_keeps_the_ciphertext(
-    tmp_path, monkeypatch, kind
+    tmp_path, monkeypatch
 ):
-    """Mutation: drop the tag compare in `_decrypt`, and openssl's garbage replaces the
+    """Mutation: drop the tag compare in `decrypt`, and openssl's garbage replaces the
     ciphertext."""
-    f = _encrypted(tmp_path, monkeypatch, PLAIN, kind)
+    f = _encrypted(tmp_path, monkeypatch, PLAIN)
     ciphertext = f.read_bytes()
     monkeypatch.setenv("ENCRYPTION_KEY", "wrong donkey")
     with pytest.raises(SystemExit) as exc:
-        _decrypt(kind, f)
-    assert exc.value.code == _unauthenticated(kind, f)
+        pcx.decrypt(str(f))
+    assert exc.value.code == _unauthenticated(f)
     assert f.read_bytes() == ciphertext
     assert sorted(p.name for p in tmp_path.iterdir()) == ["stack.otplan"]
 
@@ -294,14 +216,12 @@ def test_the_openssl_key_reaches_only_the_child_environment(tmp_path, monkeypatc
         assert not any(key in a for a in args)
 
 
-@pytest.mark.parametrize("kind", KINDS)
-@pytest.mark.parametrize("case", ["zip", "state", "envelope", "salted"])
-def test_a_file_without_the_v1_header_fails_authentication(tmp_path, monkeypatch, kind, case):
+@pytest.mark.parametrize("case", ["zip", "envelope", "salted"])
+def test_a_file_without_the_v1_header_fails_authentication(tmp_path, monkeypatch, case):
     """Plaintext and foreign ciphertext refuse before openssl runs. Mutation: make both
-    authentication checks in `_decrypt` pass."""
+    authentication checks in `decrypt` pass."""
     data = {
         "zip": PLAIN,
-        "state": STATE,
         "envelope": ENVELOPE,
         "salted": b"Salted__" + bytes(range(64)),
     }[case]
@@ -309,8 +229,8 @@ def test_a_file_without_the_v1_header_fails_authentication(tmp_path, monkeypatch
     monkeypatch.setenv("ENCRYPTION_KEY", NON_ASCII)
     calls = _record_openssl(monkeypatch)
     with pytest.raises(SystemExit) as exc:
-        _decrypt(kind, f)
-    assert (exc.value.code, calls) == (_unauthenticated(kind, f), [])
+        pcx.decrypt(str(f))
+    assert (exc.value.code, calls) == (_unauthenticated(f), [])
     assert f.read_bytes() == data
 
 
@@ -333,7 +253,6 @@ def _damaged(kind, whole):
     }[kind]
 
 
-@pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize(
     "damage",
     [
@@ -349,7 +268,7 @@ def _damaged(kind, whole):
         "cut-tag-byte",
     ],
 )
-def test_a_cut_or_damaged_v1_file_fails_authentication(tmp_path, monkeypatch, kind, damage):
+def test_a_cut_or_damaged_v1_file_fails_authentication(tmp_path, monkeypatch, damage):
     """Anything that is not a whole, verified v1 file is an authentication failure.
 
     A file shorter than a v1 file with an empty body, or one without the v1 header, refuses
@@ -362,7 +281,7 @@ def test_a_cut_or_damaged_v1_file_fails_authentication(tmp_path, monkeypatch, ki
     one-below-minimum); drop `or not data.startswith(MAGIC)` (reddens magic-byte and
     magic-brace).
     """
-    f = _encrypted(tmp_path, monkeypatch, PLAIN, kind)
+    f = _encrypted(tmp_path, monkeypatch, PLAIN)
     data = _damaged(damage, f.read_bytes())
     f.write_bytes(data)
     calls = _record_openssl(monkeypatch)
@@ -376,35 +295,33 @@ def test_a_cut_or_damaged_v1_file_fails_authentication(tmp_path, monkeypatch, ki
 
     monkeypatch.setattr(pcx.hashlib, "pbkdf2_hmac", pbkdf2)
     with pytest.raises(SystemExit) as exc:
-        _decrypt(kind, f)
-    assert (exc.value.code, calls) == (_unauthenticated(kind, f), [])
+        pcx.decrypt(str(f))
+    assert (exc.value.code, calls) == (_unauthenticated(f), [])
     assert derivations == (1 if damage == "cut-tag-byte" else 0)
     assert f.read_bytes() == data
 
 
-@pytest.mark.parametrize("kind", KINDS)
-def test_an_openssl_failure_after_a_good_tag_names_the_runner(tmp_path, monkeypatch, kind):
+def test_an_openssl_failure_after_a_good_tag_names_the_runner(tmp_path, monkeypatch):
     """Mutation: drop `_replace`'s `CalledProcessError` handler, and a traceback replaces the
     `::error::` line."""
-    f = _encrypted(tmp_path, monkeypatch, PLAIN, kind)
+    f = _encrypted(tmp_path, monkeypatch, PLAIN)
     ciphertext = f.read_bytes()
     _failing_openssl(monkeypatch, subprocess.CalledProcessError(1, ["openssl"]))
     with pytest.raises(SystemExit) as exc:
-        _decrypt(kind, f)
-    assert exc.value.code == _runner_failure(kind, f)
+        pcx.decrypt(str(f))
+    assert exc.value.code == _runner_failure(f)
     assert f.read_bytes() == ciphertext
     assert sorted(p.name for p in tmp_path.iterdir()) == ["stack.otplan"]
 
 
-@pytest.mark.parametrize("kind", KINDS)
-def test_a_missing_openssl_prints_an_error_not_a_traceback(tmp_path, monkeypatch, kind):
+def test_a_missing_openssl_prints_an_error_not_a_traceback(tmp_path, monkeypatch):
     """Mutation: delete `_replace`'s `except OSError` clause, and FileNotFoundError escapes."""
-    f = _encrypted(tmp_path, monkeypatch, PLAIN, kind)
+    f = _encrypted(tmp_path, monkeypatch, PLAIN)
     _failing_openssl(monkeypatch, FileNotFoundError(2, "No such file or directory", "openssl"))
     with pytest.raises(SystemExit) as exc:
-        _decrypt(kind, f)
+        pcx.decrypt(str(f))
     assert exc.value.code == (
-        f"{_runner_failure(kind, f)} Error: [Errno 2] No such file or directory: 'openssl'"
+        f"{_runner_failure(f)} Error: [Errno 2] No such file or directory: 'openssl'"
     )
     assert sorted(p.name for p in tmp_path.iterdir()) == ["stack.otplan"]
 
@@ -431,7 +348,7 @@ def test_openssl_argv_is_exactly_this(tmp_path, monkeypatch):
 def test_encrypt_openssl_failure_names_no_re_run(tmp_path, monkeypatch):
     """A plan cell re-plans; the message names the cause and points at troubleshooting only.
 
-    Mutation: append `_RUNNER` to encrypt's message.
+    Mutation: append the re-run sentence of decrypt's failure message.
     """
     monkeypatch.setenv("ENCRYPTION_KEY", NON_ASCII)
     _failing_openssl(monkeypatch, subprocess.CalledProcessError(1, ["openssl"]))
@@ -440,7 +357,7 @@ def test_encrypt_openssl_failure_names_no_re_run(tmp_path, monkeypatch):
         pcx.encrypt(str(f))
     assert exc.value.code == (
         f"::error::`{f}` could not be encrypted: openssl or the disk failed on the runner, so it "
-        "was not uploaded or saved. docs/troubleshooting.md section `... could not be encrypted: "
+        "was not uploaded. docs/troubleshooting.md section `... could not be encrypted: "
         "openssl or the disk failed on the runner` says what to do for a plan cell."
     )
     assert f.read_bytes() == PLAIN
@@ -463,8 +380,7 @@ def test_a_temp_file_that_cannot_be_removed_is_named(tmp_path, monkeypatch, caps
     with pytest.raises(SystemExit) as exc:
         pcx.decrypt(str(f))
     assert exc.value.code == (
-        f"{_runner_failure('plan', f)} Error: "
-        f"{PermissionError(13, 'Permission denied', f'{f}.crypt.tmp')}"
+        f"{_runner_failure(f)} Error: {PermissionError(13, 'Permission denied', f'{f}.crypt.tmp')}"
     )
     assert capsys.readouterr().out == (
         f"::error::could not remove the temporary file `{f}.crypt.tmp`; delete it, because after "
@@ -472,13 +388,12 @@ def test_a_temp_file_that_cannot_be_removed_is_named(tmp_path, monkeypatch, caps
     )
 
 
-@pytest.mark.parametrize(("kind", "data"), [("plan", PLAIN), ("state", STATE)])
-def test_decrypt_without_encryption_key_refuses(tmp_path, monkeypatch, kind, data):
-    """Mutation: delete `_decrypt`'s `_require_encryption_key` call, and both rows go red."""
-    f = _encrypted(tmp_path, monkeypatch, data, kind)
+def test_decrypt_without_encryption_key_refuses(tmp_path, monkeypatch):
+    """Mutation: delete `decrypt`'s `_require_encryption_key` call."""
+    f = _encrypted(tmp_path, monkeypatch, PLAIN)
     monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
     with pytest.raises(SystemExit) as exc:
-        _decrypt(kind, f)
+        pcx.decrypt(str(f))
     assert exc.value.code == UNSET
 
 
@@ -516,10 +431,15 @@ def test_plan_cell_requires_the_encryption_key_before_init():
     }
 
 
-def test_cli_decrypt_state_without_cache_key_prints_usage(tmp_path):
-    """Mutation: let main accept `decrypt-state <file>` with 3 args."""
-    with pytest.raises(SystemExit, match=r"^usage: plan-crypt"):
-        pcx.main(["plan-crypt", "decrypt-state", str(_write(tmp_path))])
+@pytest.mark.parametrize(
+    "args",
+    [[], ["encrypt"], ["sealed", "x"], ["encrypt-state", "x", "k"], ["decrypt-state", "x", "k"]],
+)
+def test_cli_refuses_any_other_command_with_usage(args):
+    """Mutation: accept `sealed` beside `encrypt` and map it to `encrypt` in main."""
+    with pytest.raises(SystemExit) as exc:
+        pcx.main(["plan-crypt", *args])
+    assert exc.value.code == "usage: plan-crypt require | plan-crypt {encrypt|decrypt} <file>"
 
 
 def _os_error(path):
@@ -532,7 +452,7 @@ def _os_error(path):
 
 
 def test_decrypt_a_missing_artifact_prints_an_error_not_a_traceback(tmp_path, monkeypatch):
-    """Mutation: drop the `except OSError` around `_decrypt`'s read."""
+    """Mutation: drop the `except OSError` around `decrypt`'s read."""
     monkeypatch.setenv("ENCRYPTION_KEY", NON_ASCII)
     missing = tmp_path / "absent.otplan"
     with pytest.raises(SystemExit) as exc:
@@ -542,69 +462,4 @@ def test_decrypt_a_missing_artifact_prints_an_error_not_a_traceback(tmp_path, mo
         "failure on the runner, the refusal comes before any apply step, so a re-run of the job "
         "is safe. Error: "
         f"{_os_error(missing)}"
-    )
-
-
-def test_decrypt_state_a_missing_entry_prints_an_error_not_a_traceback(tmp_path, monkeypatch):
-    """Mutations: drop the `except OSError` around `_decrypt`'s read; drop `the restore may not
-    have written the file` from decrypt_state's refusal."""
-    monkeypatch.setenv("ENCRYPTION_KEY", NON_ASCII)
-    missing = tmp_path / "absent.tfstate"
-    with pytest.raises(SystemExit) as exc:
-        pcx.decrypt_state(str(missing), KEY)
-    assert exc.value.code == (
-        "::error::state cache entry `state/app-net/dev-eu/123-1` cannot be read: the restore may "
-        "not have written the file, or the runner's disk failed. tofu was not run. The refusal "
-        "comes before any apply step, so a re-run of the job is safe. Error: "
-        f"{_os_error(missing)}"
-    )
-
-
-def test_a_state_entry_saved_under_the_retry_key_decrypts(tmp_path, monkeypatch):
-    """The saver retries under `<key>-r1`, which every restore of the prefix matches. Mutation:
-    bind the whole cache key (`_state_scope` returns `cache_key`)."""
-    f = _encrypted(tmp_path, monkeypatch, STATE, "state")
-    pcx.decrypt_state(str(f), KEY + "-r1")
-    assert f.read_bytes() == STATE
-
-
-def test_a_retry_key_of_another_environment_fails_authentication(tmp_path, monkeypatch):
-    """Mutation: `s = b""` in `_tag`."""
-    f = _encrypted(tmp_path, monkeypatch, STATE, "state")
-    with pytest.raises(SystemExit) as exc:
-        pcx.decrypt_state(str(f), "state/app-net/dev-eu-2/123-1-r1")
-    assert exc.value.code == _unauthenticated("state", f).replace(
-        KEY, "state/app-net/dev-eu-2/123-1-r1"
-    )
-
-
-def test_sealed_accepts_a_sealed_state_file_without_a_key(tmp_path, monkeypatch):
-    """`actions/state` save mode reads no key. Mutation: call `_require_encryption_key()` first."""
-    f = _encrypted(tmp_path, monkeypatch, STATE, "state")
-    monkeypatch.delenv("ENCRYPTION_KEY")
-    pcx.main(["plan-crypt", "sealed", str(f)])
-
-
-@pytest.mark.parametrize(
-    "data", [b"", STATE * 4, _HEADER + b"x" * 47], ids=["empty", "plaintext", "one-byte-short"]
-)
-def test_sealed_refuses_a_file_that_is_not_whole_ciphertext(tmp_path, data):
-    """Mutations: drop the header test (plaintext passes); `len(data) < MIN_LEN - 1` (the
-    one-byte-short file is 65 bytes, `MIN_LEN` 66)."""
-    f = _write(tmp_path, data)
-    with pytest.raises(SystemExit) as exc:
-        pcx.sealed(str(f))
-    assert exc.value.code == (
-        f"::error::state file `{f}` is not a sealed shipmate-crypt-v1 file, so it is not saved."
-    )
-
-
-def test_sealed_refuses_an_absent_file(tmp_path):
-    """Mutation: return on `OSError`."""
-    absent = tmp_path / "absent"
-    with pytest.raises(SystemExit) as exc:
-        pcx.sealed(str(absent))
-    assert exc.value.code == (
-        f"::error::state file `{absent}` cannot be read, so it is not saved. Error: "
-        f"{_os_error(absent)}"
     )

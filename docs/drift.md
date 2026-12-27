@@ -115,8 +115,10 @@ for a runner that never arrives.
 
 **Each swept stack needs a remote backend.** A drift cell refuses any other at
 `Initialize the stack`, as plan and apply cells do
-([`../CONTRACT.md`](../CONTRACT.md) §State backend). The sweep does not read
-`SHIPMATE_ENCRYPTION_KEY`.
+([`../CONTRACT.md`](../CONTRACT.md) §State backend). `drift.yml` does not
+declare `SHIPMATE_ENCRYPTION_KEY`, and a drift file that passes it fails at
+startup with no job
+([`troubleshooting.md`](troubleshooting.md#invalid-secret-shipmate_encryption_key-is-not-defined-in-the-referenced-workflow)).
 
 **`contents: read`, `id-token: write` and `actions: read` are all required** on
 the `drift` job, cloud credentials or not. A called workflow's permissions are

@@ -247,7 +247,7 @@ def _engine_tree():
 
 def test_every_cache_save_is_pinned_by_file_and_path():
     """Every `actions/cache/save` in the engine, by file and path: drift's and warm's provider
-    saves, setup's Terramate and OpenTofu release saves, and the state save. Mutations: a save step
+    saves, and setup's Terramate and OpenTofu release saves. Mutations: a save step
     with `path: ${{ runner.temp }}/.tofu-plugin-cache` added to `plan-cell`; warm's save `path:`
     spelled `${{ runner.temp }}/.tofu-plugin-cache`; re-add apply-cell's provider save."""
     saves = sorted(
@@ -260,7 +260,6 @@ def test_every_cache_save_is_pinned_by_file_and_path():
         ("drift-cell", "${{ env.TF_PLUGIN_CACHE_DIR }}"),
         ("setup", "${{ runner.temp }}/terramate-release"),
         ("setup", "${{ runner.temp }}/tofu-release"),
-        ("state", "${{ inputs.path }}"),
         ("warm", "${{ env.TF_PLUGIN_CACHE_DIR }}"),
     ]
 
