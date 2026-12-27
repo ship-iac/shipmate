@@ -29,7 +29,6 @@ from _shipmate import (
     PLAN_CELL_SKEW,
     GhTimeout,
     Refused,
-    _load,
     _run,
     approval_rules,
     cell_names,
@@ -2303,18 +2302,15 @@ def test_stack_slug_turns_each_slash_into_a_dash(stack, slug):
 
 
 def test_the_artifact_and_state_names_build_from_the_stack_slug():
-    """The plan artifact, the state key prefix and `state-handoff`'s artifact name. Mutation:
-    `replace("/", "_")` -- red."""
+    """The plan artifact and the state key prefix. Mutation: `replace("/", "_")` -- red."""
     slug = stack_slug("stacks/app")
     found = (
         f"plan.dev-eu.{slug}",
         f"state/{slug}/dev-eu/",
-        _load("state-handoff").artifact_name("dev-eu", slug, 1),
     )
     assert found == (
         "plan.dev-eu.stacks-app",
         "state/stacks-app/dev-eu/",
-        "state.dev-eu.stacks-app.1",
     )
 
 

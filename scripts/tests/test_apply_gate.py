@@ -40,7 +40,7 @@ def test_the_cell_names_are_these_whole_values():
     assert (ag.PRE_APPLY_STEP, ag.APPLY_STEP, ag.STATE_STEP, ag.HELD_TITLE) == (
         "Pre-apply check",
         "Apply the cell",
-        "Save the cell's state",
+        "Confirm the cell's state",
         "State not saved",
     )
 
@@ -614,7 +614,7 @@ _WRITE_STEP = "Complete this cell's apply check"
             _save(
                 "failure",
                 _step("Set up job", "success"),
-                _step("Save the cell's state", "success"),
+                _step("Confirm the cell's state", "success"),
                 _step(_WRITE_STEP, "failure"),
                 _step("Complete job", "success"),
             ),
@@ -625,7 +625,7 @@ _WRITE_STEP = "Complete this cell's apply check"
             _save(
                 "failure",
                 _step("Set up job", "success"),
-                _step("Save the cell's state", "failure"),
+                _step("Confirm the cell's state", "failure"),
                 _step(_WRITE_STEP, "skipped"),
                 _step("Complete job", "success"),
             ),
@@ -647,8 +647,8 @@ _WRITE_STEP = "Complete this cell's apply check"
             _save(
                 "failure",
                 _step("Set up job", "success"),
-                _step("Save the cell's state extra", "success"),
-                _step("Save the cell's state", "failure"),
+                _step("Confirm the cell's state extra", "success"),
+                _step("Confirm the cell's state", "failure"),
                 _step("Complete job", "success"),
             ),
             False,

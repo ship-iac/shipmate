@@ -1087,7 +1087,7 @@ LIVE_RUN_STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
 _PAGE = 100
 _MAX_PAGES = 10
 #: Pages of a jobs listing: 7 worst-case apply-run attempts (arithmetic in `test_apply_runs.py`);
-#: more reads as unreadable. It also bounds the all-attempt holder and `state-save` reads.
+#: more reads as unreadable. It also bounds the all-attempt holder and `state-confirm` reads.
 JOB_PAGES = 78
 #: Pages a `--paginate` call's timeout covers: that of the longest listing, the jobs listing.
 PAGINATE_PAGES = JOB_PAGES

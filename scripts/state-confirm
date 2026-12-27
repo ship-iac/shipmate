@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Pass one cell's `save` job only when no apply of the cell may have left its state unwritten.
+
+Runs in `actions/state-confirm` with `STACK`, `ENV_NAME`, `STATE` (the `apply` job's `state`
+output from `apply-end`, possibly empty) and `JOB_ID` (this job's check run id). A pass prints
+one line; a refusal is one `::error::` that ends with `REMEDY`.
+
+| `STATE` | Attempt | Result |
+| --- | --- | --- |
+| `state-not-written`, `cancelled`, of this attempt or an earlier one | any | refuse |
+| `not-applied`, `ended` | 1 | pass, no API call |
+| `not-applied`, `ended` | > 1 | refuse over an earlier attempt that is not confirmed |
+| empty, malformed or of a later attempt | any | refuse unless this attempt's `apply` never ran; \
+then as the row above |
+
+Every row but the first two reads this run's `filter=all` listing and refuses when it is unreadable.
+An earlier attempt is not confirmed when `apply-gate.unsaved` names it, or when `STATE` carries its
+value and the listing holds no row of it. An `apply` row a re-run carried from an earlier attempt
+is not this attempt's apply (`apply-gate.is_carried`).
+"""
+
+import os
+import re
+
+from _shipmate import _load, listed_jobs, run_annotated
+
+ag = _load("apply-gate")
+
+STATE = re.compile(r"(not-applied|ended|state-not-written|cancelled) attempt=([1-9][0-9]{0,3})")
+UNCONFIRMED = {
+    "state-not-written": "OpenTofu could not write the state",
+    "cancelled": "the apply was cancelled while it ran",
+}
+REMEDY = (
+    "Never re-run this job or its workflow run. While this cell's apply check is held, a "
+    "shipmate apply of this head refuses it; an apply of a later head or of another pull "
+    "request is not held and can create the same resources again. Before you apply or merge "
+    "any plan of this stack in this environment, on any pull request, follow "
+    "docs/troubleshooting.md section The apply step ran and its state is not confirmed."
+)
+
+
+def refuse(reason):
+    env, stack = os.environ["ENV_NAME"], os.environ["STACK"]
+    raise SystemExit(
+        f"::error::{reason}, so the state of {env} / {stack} is not confirmed. {REMEDY}"
+    )
+
+
+def _cell(stack, env):
+    """The cell's `apply` and `save` rows in any lane and stage under this job's caller in the run's
+    `filter=all` listing; refuses when the listing fails, does not list this job, or lists it
+    outside a lane."""
+    repo, run_id = os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_RUN_ID"]
+    jobs = listed_jobs(repo, run_id, counted=True, job_filter="all")
+    prefix = ag.stage_prefix(ag.level_of(jobs or [], os.environ["JOB_ID"]))
+    if not prefix:
+        refuse("the run's job listing failed or does not list this job")
+    try:
+        rows = ag.cell_rows_any_stage(jobs, prefix, stack, env)
+    except ValueError as exc:
+        refuse(str(exc))
+    return rows["apply"] + rows["save"]
+
+
+def _parsed(state, own):
+    """`(value, attempt)` of a well-formed `STATE` naming this attempt or an earlier one, else
+    `(None, None)`."""
+    m = STATE.fullmatch(state)
+    return (m[1], int(m[2])) if m and int(m[2]) <= own else (None, None)
+
+
+def confirm(stack, env, state, own):
+    """Return when the table in this module's docstring passes `state`; refuse otherwise."""
+    value, n = _parsed(state, own)
+    if value in UNCONFIRMED:
+        refuse(UNCONFIRMED[value])
+    if own == 1 and value is not None:
+        return
+    cell = _cell(stack, env)
+    attempts = ag.attempts(cell, stack, env)
+    if value is None and attempts.get(own, {}).get("applied") is not False:
+        refuse(f"the apply job's state output reads {state!r} after its apply may have run")
+    earlier = ag.unsaved(cell, stack, env, before=own)
+    if value is not None and n not in (own, *attempts):
+        earlier = sorted([*earlier, n])
+    if earlier:
+        named = ", ".join(map(str, earlier))
+        refuse(f"run attempts {named} of this cell may have applied without a confirmed state")
+
+
+def main():
+    stack, env = os.environ["STACK"], os.environ["ENV_NAME"]
+    confirm(stack, env, os.environ.get("STATE", ""), int(os.environ["GITHUB_RUN_ATTEMPT"]))
+    print(f"state-confirm: the state of {env} / {stack} is confirmed")
+
+
+if __name__ == "__main__":
+    run_annotated(main)

@@ -329,7 +329,7 @@ def _save_steps(state, write):
     """A `save` job's raw listed steps: its state step, then its check step."""
     return [
         {"name": "Set up job", "conclusion": "success"},
-        {"name": "Save the cell's state", "conclusion": state},
+        {"name": "Confirm the cell's state", "conclusion": state},
         {"name": "Complete this cell's apply check", "conclusion": write},
         {"name": "Complete job", "conclusion": "success"},
     ]
@@ -422,7 +422,7 @@ def test_a_cell_cancelled_before_a_runner_picked_it_up_is_cancelled(
 ):
     """Sample runs 46253526552 and 46268829353: s0's `apply` is listed `waiting` or `queued`
     `cancelled` with no steps and runner 0, and its `save` `failure`. With that `save` turned
-    `success`, the shape a `state-save` skip gives (l0's), s0 writes `Cancelled`; with the
+    `success`, the shape a `state-confirm` pass gives (l0's), s0 writes `Cancelled`; with the
     `save` as captured, s0 is not held. Mutations: read a row as lagging while its `status` is
     not `completed` -> s0 unresolved; read the conclusion only under `completed` in
     `apply-gate.concluded` -> the captured s0 is held."""

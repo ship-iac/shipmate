@@ -1,7 +1,7 @@
 """`cell.yml`, the called workflow that runs one cell, and `stage.yml`'s `cell` job that calls it.
 
 Threat model: an accidental edit that (a) lets the job that runs pull-request code write the
-state entry or hold the App key, or the job that writes the state run pull-request code;
+cache or hold the App key, or the job that confirms the state run pull-request code;
 (b) skips `save` after an `apply` that may have changed the state; (c) feeds `save` another
 value than the `apply` job's state output or job id; (d) lets the stage pass the cell another
 row's environment or stack, which the concurrency group and the steps read, or another value
@@ -9,7 +9,7 @@ than the unparsed `by_wave`, or runs the cells after a refused or cancelled `ent
 `save` write the check before its state step succeeded, or after an `apply` that did not
 succeed; (f) lets `save` post a result comment on a re-run attempt, before its check write
 succeeded, or outside `strict` mode, or lets `posted` read anything but that
-post's own evidence; (g) fails `save` over a saved state at the check write, lets a refused
+post's own evidence; (g) fails `save` over a confirmed state at the check write, lets a refused
 decision green `save`, or loses the `unwritten` flag on its way to the stage's `complete`.
 Whole parsed values against hand-written constants; the reply payload and the reply steps' `if:`s
 are also evaluated.
@@ -86,7 +86,7 @@ SAVE = {
     "needs": ["apply"],
     "if": "${{ always() }}",
     "runs-on": "${{ inputs.runs_on }}",
-    "cache-mode": "write",
+    "cache-mode": "read",
     "permissions": {"actions": "read"},
     "environment": {"name": "shipmate-engine", "deployment": False},
     "outputs": {
@@ -95,8 +95,8 @@ SAVE = {
     },
     "steps": [
         {
-            "name": "Save the cell's state",
-            "uses": local_action("state-save"),
+            "name": "Confirm the cell's state",
+            "uses": local_action("state-confirm"),
             "with": {
                 "job-id": "${{ job.check_run_id }}",
                 "stack": "${{ inputs.stack }}",
@@ -215,7 +215,7 @@ def test_the_save_job_is_whole():
     never failing `save`: drop `github.run_attempt == '1'` from the post's `if:`; `strict: "false"`;
     `dir: .`; drop the post's `continue-on-error`; read `posted` from `steps.complete`. A failed
     check write is flagged, never swallowed: add `continue-on-error: true` to the write (a refused
-    decision greens `save` without the flag) or to the state step (a failed state save must fail
+    decision greens `save` without the flag) or to the state step (an unconfirmed state must fail
     `save`); read `unwritten` from `steps.complete.outcome`."""
     assert workflow_jobs("cell.yml")["save"] == SAVE
 
@@ -230,7 +230,7 @@ def test_the_cell_outputs_the_posted_and_unwritten_flags_of_save():
 
 
 def test_the_state_steps_name_is_the_one_apply_gate_reads():
-    """Mutation: rename the state step `Save the state` in `cell.yml` (and in `SAVE`)."""
+    """Mutation: rename the state step `Confirm the state` in `cell.yml` (and in `SAVE`)."""
     assert workflow_jobs("cell.yml")["save"]["steps"][0]["name"] == ag.STATE_STEP
 
 

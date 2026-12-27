@@ -1,0 +1,27 @@
+name: shipmate state-confirm
+description: Fail one cell's save job unless its state is confirmed - OpenTofu ended its apply with no failed state write, or never ran it, in this run attempt and every earlier one. Saves nothing. Reads the job's GITHUB_TOKEN, which needs actions:read to list the run's jobs.
+inputs:
+  stack:
+    description: The cell's stack path.
+    required: true
+  environment:
+    description: The cell's environment.
+    required: true
+  state:
+    description: The apply job's state output, possibly empty.
+    required: true
+  job-id:
+    description: This job's check run id (job.check_run_id), which finds the cell's level in the run's job listing.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Confirm the state
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        STACK: ${{ inputs.stack }}
+        ENV_NAME: ${{ inputs.environment }}
+        STATE: ${{ inputs.state }}
+        JOB_ID: ${{ inputs.job-id }}
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/state-confirm"

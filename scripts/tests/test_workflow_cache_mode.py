@@ -3,17 +3,15 @@
 `plan.yml` and `unlock.yml` run pull-request HCL with the default branch's cache scope. A missing
 workflow-level `read` there, or a job-level `write` (the job-level key wins over the workflow
 key), lets that HCL save an Actions-cache entry that drift and apply jobs restore. An added `read`
-on a job that saves state or providers denies the save with the step still green.
+on a job that saves providers denies the save with the step still green.
 
-`cell.yml`'s `apply` runs pull-request code with `read`; its `save`, which runs none, writes the
-state entry. A caller's job-level `cache-mode` applies to every job it calls, so a `read` on a
-calling job (`waves`, `lane`, `stage`, `cell`) fails `save` at startup. `apply-run.yml`'s
-`detect` checks out the pull request's tree and restores only.
+`cell.yml`'s `apply` runs pull-request code; its `save` runs none and saves no entry, so both
+have `read`. `apply-run.yml`'s `detect` checks out the pull request's tree and restores only.
 
 Mutations: delete `cache-mode: read` from `unlock.yml`; set `plan.yml`'s to `none`; add a
 job-level `cache-mode: write` to `plan.yml`'s `plan` job; add a job-level `cache-mode: read` to
 `stage.yml`'s `cell` job; delete `apply-run.yml`'s `detect` `cache-mode: read`;
-move it to `apply-run.yml`'s `waves` job; set `cell.yml`'s `save` to `read`; add a new
+move it to `apply-run.yml`'s `waves` job; set `cell.yml`'s `save` to `write`; add a new
 `.github/workflows/probe.yaml`; add an empty top-level `cache-mode:` to `apply.yml`.
 """
 
@@ -26,7 +24,7 @@ _ABSENT = object()
 _EXPECTED = {
     "apply-run.yml": (_ABSENT, {"detect": "read"}),
     "apply.yml": (_ABSENT, {}),
-    "cell.yml": (_ABSENT, {"apply": "read", "save": "write"}),
+    "cell.yml": (_ABSENT, {"apply": "read", "save": "read"}),
     "ci.yml": (_ABSENT, {}),
     "comment-ops.yml": (_ABSENT, {}),
     "post-merge.yml": (_ABSENT, {}),
