@@ -237,8 +237,9 @@ def _applied(row):
     runner that took the job may have applied before its steps were reported, so a positive or
     missing `runner_id` is unknown. A row that `concluded` `cancelled` and lists exactly one step,
     `SETUP_STEP`, `cancelled` too, is False: a runner runs the steps in order, so no later one
-    started (testbed run 52114460279). No other conclusion there is proof: a lost runner ends its
-    job `failure` with empty outputs, and its step list does not show what ran."""
+    started (testbed run 52114460279). Nor can a runner that lost GitHub in set-up apply unseen:
+    `cell.yml` reads GitHub before the apply (`Pre-apply check`, the checkout, the plan artifact)
+    and each failure stops the cell. Any other conclusion is held, as none was captured."""
     steps = row.get("steps")
     if steps == []:
         unrun = concluded(row) not in (None, "success")
