@@ -180,11 +180,6 @@ def behind_body(row, report, head_sha, plan_run, run):
     }
 
 
-def _draft(draft):
-    """The record's `draft` key: present, and `True`, only for a draft payload."""
-    return {"draft": True} if draft else {}
-
-
 def external_id(record):
     """`record` as compact JSON; a record over `EXTERNAL_ID_CAP` characters refuses."""
     text = json.dumps(record, separators=(",", ":"))
@@ -274,7 +269,7 @@ def main():
         "base": ag.base_digest(base_ref),
         "cells": len(cells) + len(rows),
         "action": event_action(),
-        **_draft(event_draft()),
+        **({"draft": True} if event_draft() else {}),
     }
     url = current_run_url()
     for name, cj, cell in todo:

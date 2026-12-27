@@ -83,10 +83,7 @@ def no_rulesets_on_plan(exc):
     stderr rendering is not. The values are a raw capture of gh 2.107.0. Any other body, none,
     or one the parser refuses answers False and never raises, so the caller keeps its original
     failure; a changed GitHub message falls back to the caller's default path."""
-    try:
-        body = json.loads(getattr(exc, "body", ""))
-    except (ValueError, RecursionError):
-        return False
+    body = json_or_none(getattr(exc, "body", ""))
     return (
         isinstance(body, dict)
         and body.get("status") == NO_RULESETS_STATUS
@@ -855,11 +852,8 @@ def write_outputs(*, cap_cells=None, reserve=0, **pairs):
 
 def decoded(run):
     """The object check run `run`'s `external_id` decodes to, or None when it is empty, not
-    JSON, or not an object. No JSONDecodeError escapes."""
-    try:
-        record = json.loads(run.get("external_id") or "")
-    except json.JSONDecodeError:
-        return None
+    JSON, or not an object. No parse error escapes."""
+    record = json_or_none(run.get("external_id") or "")
     return record if isinstance(record, dict) else None
 
 
@@ -1395,7 +1389,9 @@ def validate_head_sha(value, source="SHIPMATE_HEAD_SHA", *, annotate=True):
 
 def exit_text(exc):
     """The text a failed call's `SystemExit` `exc` carries, `::error::` stripped, or `gh failed`
-    when its code is not text (None or an exit status)."""
+    when its code is not text (None or an exit status); the `repr` of any other exception."""
+    if not isinstance(exc, SystemExit):
+        return repr(exc)
     return exc.code.removeprefix("::error::") if isinstance(exc.code, str) else "gh failed"
 
 
@@ -1590,10 +1586,7 @@ def cred_cloud(cred):
 def cell_names(raw):
     """`raw` as a JSON list of `{stack, environment}` objects with string values, each reduced to
     those two keys, or None when it is anything else (empty included)."""
-    try:
-        value = json.loads(raw)
-    except ValueError:
-        return None
+    value = json_or_none(raw)
     if not isinstance(value, list) or not all(
         isinstance(c, dict)
         and isinstance(c.get("stack"), str)

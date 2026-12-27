@@ -439,7 +439,7 @@ def _resources(text):
     if not matches:
         return ""
     m = matches[-1]
-    return sc.tally(*(int(m[k] or 0) for k in ("add", "change", "destroy", "import", "forget")))
+    return sc.tally(*(int(m[k] or 0) for k in sc.COUNT_KEYS))
 
 
 def _state(row):
@@ -493,16 +493,15 @@ def render_apply_section(line, text, url, limit):
     return sc.fold(line, text, limit, trailer, _tail_lines, lang="")
 
 
-def _of_cause(held_cells, cause):
-    """The cells of detect's `held_cells` whose `cause` is `cause`."""
-    return [c for c in held_cells if c["cause"] == cause]
+def _by_cause(held_cells):
+    """The locked, the overlap and the attempted cells of detect's `held_cells`."""
+    causes = ("locked", "overlap", "attempted")
+    return [[c for c in held_cells if c["cause"] == cause] for cause in causes]
 
 
 def _held_cells_sentence(held_cells):
     """The empty verdict's sentence for the causes in `held_cells`, or "" for none."""
-    locked, overlap, attempted = (
-        _of_cause(held_cells, k) for k in ("locked", "overlap", "attempted")
-    )
+    locked, overlap, attempted = _by_cause(held_cells)
     if attempted and (locked or overlap):
         return "nothing applied, pending cells are held; the lines below say why"
     if locked and overlap:
@@ -538,8 +537,7 @@ def _tally_tokens(n):
 
 def _white_tokens(waiting, held_cells, held, left, unknown):
     """`_verdict`'s tokens after the row counts, each of which adds ⚪ to the circles."""
-    locked, overlap = _of_cause(held_cells, "locked"), _of_cause(held_cells, "overlap")
-    attempted = _of_cause(held_cells, "attempted")
+    locked, overlap, attempted = _by_cause(held_cells)
     keys = {(c["stack"], c["environment"]) for c in locked}
     based = [c for c in overlap if (c["stack"], c["environment"]) not in keys]
     pending = len({*held, *left})
@@ -758,8 +756,7 @@ def _dispositions(excluded, skipped, held, waiting=(), held_cells=(), skipped_af
     command. Each skipped env becomes `(env, waits)`, `waits` naming every predecessor
     `skipped_after` gives it with `_predecessor_remedy`, or empty when it gives none. `bare`
     is the auto form's envs left for a bare apply."""
-    locked, overlap = _of_cause(held_cells, "locked"), _of_cause(held_cells, "overlap")
-    attempted = _of_cause(held_cells, "attempted")
+    locked, overlap, attempted = _by_cause(held_cells)
     holders = {(c["stack"], c["environment"]): _lock_holder(c.get("holder")) for c in locked}
     based = {(c["stack"], c["environment"]) for c in overlap}
     tried = {(c["stack"], c["environment"]) for c in attempted}

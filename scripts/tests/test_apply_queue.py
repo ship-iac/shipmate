@@ -148,7 +148,7 @@ def gh(monkeypatch):
     monkeypatch.setattr(aq, "apply_runs", apply_runs)
     monkeypatch.setattr(aq, "run_jobs", run_jobs)
     monkeypatch.setattr(aq, "pr_head", pr_head)
-    monkeypatch.setattr(aq.time, "sleep", rec.sleeps.append)
+    monkeypatch.setattr("_shipmate._sleep", rec.sleeps.append)
     monkeypatch.setattr(aq, "_run", run)
     monkeypatch.setattr(aq.rc, "post", post)
     monkeypatch.setattr(aq.uc, "marker_comments", marker_comments)

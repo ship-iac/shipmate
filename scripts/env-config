@@ -11,7 +11,6 @@ import base64
 import contextlib
 import graphlib
 import importlib.util
-import json
 import os
 import pathlib
 import re
@@ -24,6 +23,8 @@ from _shipmate import (
     command_data,
     gh_json,
     is_env_name,
+    joined_names,
+    json_or_none,
     load_config_text,
     yaml_error_text,
 )
@@ -550,10 +551,7 @@ _VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
 def parse_tools(raw, invalid):
     """`raw`, a resolved `tools` pair as JSON, as `{tool: version}`: exactly the `TOOLS` keys,
     each an `X.Y.Z` string. Anything else raises `SystemExit(invalid)`."""
-    try:
-        given = json.loads(raw)
-    except json.JSONDecodeError:
-        raise SystemExit(invalid) from None
+    given = json_or_none(raw)
     if not (
         isinstance(given, dict)
         and sorted(given) == sorted(TOOLS)
@@ -799,7 +797,7 @@ def _check_block(block, name, cloud, errors):
     fields = [f"{cloud}.{field}" for field in _BLOCK_FIELDS[cloud]]
     errors.extend(
         f"::error::identities.{name}.{cloud}.{key} is not a field this engine implements. An "
-        f"identity holds {', '.join(fields[:-1])} and {fields[-1]}."
+        f"identity holds {joined_names(fields)}."
         for key in sorted(block)
         if key not in _BLOCK_FIELDS[cloud]
     )
@@ -1065,11 +1063,10 @@ def _check_distinct_vars(environments, errors):
         if effective:
             groups.setdefault(tuple(sorted(effective.items())), []).append(env)
     for names in sorted(g for g in groups.values() if len(g) > 1):
-        listed = f"{', '.join(names[:-1])} and {names[-1]}"
         errors.append(
             "::error::layout: tf_vars runs one stack directory once per environment, and "
-            f"environments {listed} set the same vars, so a stack tagged with both runs twice on "
-            "identical variables. Make each environment's vars tell it apart."
+            f"environments {joined_names(names)} set the same vars, so a stack tagged with both "
+            "runs twice on identical variables. Make each environment's vars tell it apart."
         )
 
 

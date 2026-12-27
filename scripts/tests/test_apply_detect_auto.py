@@ -248,7 +248,7 @@ def _run_auto(
     )
     stub_read_table(monkeypatch, [aad.bm.ec], base=_table(auto, other), order=order)
     stub_read_locks(monkeypatch, aad.cl, locks)
-    monkeypatch.setattr(aad, "_sleep", (sleeps if sleeps is not None else []).append)
+    monkeypatch.setattr("_shipmate._sleep", (sleeps if sleeps is not None else []).append)
     stub_base_changed(monkeypatch, aad.bm, base_changed, base_reads)
     aad.main()
     return github_outputs(out)

@@ -22,7 +22,7 @@ def step_line():
     # The same derivation as summary-comment's load_cells, so the step summary and the comment
     # name one state.
     tally = sc.counts(pathlib.Path("plan.txt")) or ("?",) * 5
-    cell["add"], cell["change"], cell["destroy"], cell["import"], cell["forget"] = tally
+    cell.update(zip(sc.COUNT_KEYS, tally, strict=True))
     return sc.cell_line(sc.emoji(cell), os.environ["STACK"], os.environ["ENV"], sc.state(cell))
 
 

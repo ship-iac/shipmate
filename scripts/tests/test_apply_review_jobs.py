@@ -39,6 +39,7 @@ from _loader import (
     run_step,
     step_by,
     workflow_jobs,
+    write_stub,
 )
 
 _MINT = "actions/create-github-app-token"
@@ -314,7 +315,7 @@ def test_the_rd_step_is_this_whole_step():
 
 #: A `gh` that runs the call's own `--jq` program over `$GH_RESPONSE`, as `gh` does. `tr` drops
 #: the CR a Windows jq ends lines with.
-_JQ_GH = """#!/bin/bash
+_JQ_GH = """\
 while [ "$#" -gt 0 ]; do
   if [ "$1" = "--jq" ]; then printf '%s' "$GH_RESPONSE" | jq -r "$2" | tr -d '\\r'; exit; fi
   shift
@@ -335,7 +336,7 @@ _OPEN = {
 
 #: What `gh api graphql` printed for this query with pr=999999 on 2026-10-12: the raw body on
 #: stdout, `--jq` not applied, the message on stderr, exit 1.
-_NOT_FOUND_GH = """#!/bin/bash
+_NOT_FOUND_GH = """\
 echo '{"data":{"repository":{"pullRequest":null}},"errors":[{"type":"NOT_FOUND",\
 "path":["repository","pullRequest"],"locations":[{"line":1,"column":82}],\
 "message":"Could not resolve to a PullRequest with the number of 7."}]}'
@@ -346,8 +347,7 @@ exit 1
 
 def _run_rd(tmp_path, pull_request, gh=_JQ_GH, ref=_HEAD):
     """Run the action's body for PR 7 at `ref`; return (exit code, stdout, outputs)."""
-    (tmp_path / "gh").write_text(gh, encoding="utf-8", newline="\n")
-    (tmp_path / "gh").chmod(0o755)
+    write_stub(tmp_path, "gh", gh)
     out_file = tmp_path / "github_output"
     out_file.write_text("", encoding="utf-8")
     env = {
@@ -387,7 +387,7 @@ _UNBOUND = f"unbound=true\nrefusal={_MISSING}\n"
 
 
 #: A failed read that is not NOT_FOUND: gh's text for a 502, exit 1.
-_BAD_GATEWAY_GH = """#!/bin/bash
+_BAD_GATEWAY_GH = """\
 echo 'gh: HTTP 502: Bad Gateway (https://api.github.com/graphql)' >&2
 exit 1
 """

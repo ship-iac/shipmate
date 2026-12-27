@@ -2885,24 +2885,6 @@ def _commit(files, message):
     return _git("rev-parse", "HEAD").strip()
 
 
-@pytest.fixture
-def git_repo(tmp_path, monkeypatch):
-    """An empty repository in `tmp_path` as the cwd, on branch `main`, with this machine's git
-    config out of the way and an identity CI runners lack."""
-    (tmp_path / "gitconfig").write_bytes(b"")
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
-    for k in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
-        monkeypatch.setenv(k, "shipmate tests")
-    for k in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
-        monkeypatch.setenv(k, "tests@example.invalid")
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    monkeypatch.chdir(repo)
-    _git("init", "-q", "-b", "main")
-    return repo
-
-
 def _stack(tags, name="s"):
     return f'stack {{\n  name = "{name}"\n  tags = {tags}\n}}\n'
 

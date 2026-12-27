@@ -1134,8 +1134,8 @@ def test_plan_records_ignores_foreign_app_even_when_newest():
 # never as a JSONDecodeError traceback.
 @pytest.mark.parametrize("external_id", [None, "", "not json at all", "1" * 64, LEGACY_HEX])
 def test_plan_records_unusable_external_id_is_absent(external_id):
-    """Mutations: drop the `except json.JSONDecodeError` arm (the non-JSON cases raise); drop
-    the `isinstance(record, dict)` guard (`"1" * 64` raises on `.get`)."""
+    """Mutations, in `_shipmate.decoded`: parse with `json.loads` (the non-JSON cases raise);
+    drop the `isinstance(record, dict)` guard (`"1" * 64` raises on `.get`)."""
     line = _ext("shipmate / apply / dev-eu / stacks/app", 1, external_id)
     assert ag.plan_records([line], "999") == {}
 

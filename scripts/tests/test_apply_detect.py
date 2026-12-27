@@ -1685,17 +1685,10 @@ def _git(*args, cwd=None):
 
 
 @pytest.fixture
-def blobless(tmp_path, monkeypatch):
+def blobless(tmp_path, monkeypatch, git_env):
     """A `--filter=blob:none` clone of a source repository, as apply-run.yml's detect checks it
     out, as the cwd, with this machine's git config out of the way. Returns `src`, the source
     repository, and `commit(files, message)`, which commits to its checked-out branch."""
-    (tmp_path / "gitconfig").write_bytes(b"")
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
-    for k in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
-        monkeypatch.setenv(k, "shipmate tests")
-    for k in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
-        monkeypatch.setenv(k, "tests@example.invalid")
     src = tmp_path / "src"
     src.mkdir()
     _git("init", "-q", "-b", "main", cwd=src)

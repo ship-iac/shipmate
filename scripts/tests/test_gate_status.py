@@ -10,6 +10,7 @@ The CLI runs for real through `_loader.write_python3_shim` and a bash `gh` keyed
 argv of every call it accepts.
 """
 
+import functools
 import json
 import os
 import pathlib
@@ -18,7 +19,15 @@ import subprocess
 import _shipmate
 import pytest
 from _detect_fixtures import autoplans_read, listed_autoplan
-from _loader import API_VERSION_ARGS, GATE_USER, SCRIPTS, bash_only, load_script, run_with_gate_gh
+from _loader import (
+    API_VERSION_ARGS,
+    GATE_USER,
+    SCRIPTS,
+    bash_only,
+    load_script,
+    run_with_gate_gh,
+    status_argv,
+)
 
 gs = load_script("gate-status")
 
@@ -56,22 +65,7 @@ def _fresh_app_user():
     gs.app_user.cache_clear()
 
 
-def _status_argv(state, description):
-    """The whole POST argv, hand-written with the context literal: a value read back from the
-    script passes whatever the script says."""
-    return [
-        "api",
-        f"repos/acme/demo/statuses/{SHA}",
-        "-f",
-        f"state={state}",
-        "-f",
-        "context=shipmate / gate",
-        "-f",
-        f"description={description}",
-        "-f",
-        f"target_url={RUN_URL}",
-        *API_VERSION_ARGS,
-    ]
+_status_argv = functools.partial(status_argv, SHA, RUN_URL)
 
 
 #: `refresh`'s counted check-run listing: one page, read whole, as the script names it and as
@@ -2412,7 +2406,10 @@ def test_a_foreign_green_does_not_hide_the_apps_hold_from_newest(tmp_path):
 @bash_only
 def test_a_foreign_green_does_not_hide_the_apps_hold_from_refresh(tmp_path):
     """Mutation: drop the creator filter in `_gates` -> the hold is greened."""
-    proc, calls = _run(tmp_path, "refresh", SHA, checks=DONE, page1=_FOREIGN_GREEN_OVER_HOLD)
+    env = {**ENV, "PYTHON3_SHIM_NO_SLEEP": "1"}
+    proc, calls = _run(
+        tmp_path, "refresh", SHA, env=env, checks=DONE, page1=_FOREIGN_GREEN_OVER_HOLD
+    )
     assert (proc.returncode, proc.stdout, proc.stderr) == (3, HELD, "")
     assert calls == [CHECKS_ARGV, USER_ARGV, *[STATUSES_ARGV] * 4]
 

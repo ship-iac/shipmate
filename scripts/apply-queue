@@ -37,7 +37,6 @@ and tidy, so a failed read, cancel or reply warns and exits 0; the replies are i
 import os
 import re
 import sys
-import time
 
 from _shipmate import (
     REPO_RE,
@@ -52,6 +51,7 @@ from _shipmate import (
     retried,
     run_annotated,
     run_jobs,
+    sleep,
 )
 
 ag = _load("apply-gate")
@@ -177,7 +177,7 @@ def own_waits(repo, own):
     `_OWN_PAUSE` seconds apart; still undecided, it warns and counts as a wait."""
     for relist in range(_OWN_RELISTS + 1):
         if relist:
-            time.sleep(_OWN_PAUSE)
+            sleep(_OWN_PAUSE)
         jobs, complete = run_jobs(repo, own)
         review = next((j for j in jobs if _is_review(j)), None) if complete else None
         if review is None:

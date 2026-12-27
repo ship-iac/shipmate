@@ -12,18 +12,19 @@ The tests run the real `Write the gate` step through `_loader.run_with_gate_gh`,
 dispatch and `scripts/gate-status` both execute.
 """
 
+import functools
 import json
 import os
 
 import pytest
 from _loader import (
     ACTIONS,
-    API_VERSION_ARGS,
     action_yaml,
     bash_only,
     gate_line,
     run_step,
     run_with_gate_gh,
+    status_argv,
     step_by,
     write_stub,
 )
@@ -41,20 +42,7 @@ DONE = json.dumps(
 )
 
 
-def _status_argv(state, description):
-    return [
-        "api",
-        f"repos/acme/demo/statuses/{HEAD_SHA}",
-        "-f",
-        f"state={state}",
-        "-f",
-        "context=shipmate / gate",
-        "-f",
-        f"description={description}",
-        "-f",
-        f"target_url={RUN_URL}",
-        *API_VERSION_ARGS,
-    ]
+_status_argv = functools.partial(status_argv, HEAD_SHA, RUN_URL)
 
 
 GREEN_ARGV = _status_argv("success", "all applies complete, nothing left to apply")
@@ -84,6 +72,7 @@ def _run_step(
             "GITHUB_REPOSITORY": "acme/demo",
             "GITHUB_SERVER_URL": "https://example.invalid",
             "GITHUB_RUN_ID": "999",
+            "PYTHON3_SHIM_NO_SLEEP": "1",
         },
         sha=HEAD_SHA,
         checks=DONE + "\n",

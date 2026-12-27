@@ -78,6 +78,8 @@ from _shipmate import (
     gh_json,
     is_head_sha,
     is_run_id,
+    joined_names,
+    json_or_none,
     kept_error_body,
     load_workflow_text,
     no_rulesets_on_plan,
@@ -240,10 +242,7 @@ def _logged_body(body):
     """`body`'s `_LOGGED_BODY_FIELDS`, in body order, as compact ASCII-escaped JSON; "" unless
     `body` is a JSON object holding at least one of them. ASCII keeps a JSON-escaped lone
     surrogate (`\\ud800`) escaped, which a UTF-8 stderr cannot encode."""
-    try:
-        parsed = json.loads(body)
-    except (ValueError, RecursionError):
-        return ""
+    parsed = json_or_none(body)
     if not isinstance(parsed, dict):
         return ""
     kept = {k: v for k, v in parsed.items() if k in _LOGGED_BODY_FIELDS}
@@ -1573,8 +1572,7 @@ def _dispatch_input_findings(inputs, name):
 
 def _and_list(names):
     """The names as prose — `a`, `b` and `c` — for the findings that list an input set."""
-    quoted = [f"`{n}`" for n in names]
-    return " and ".join([", ".join(quoted[:-1]), quoted[-1]] if len(quoted) > 1 else quoted)
+    return joined_names([f"`{n}`" for n in names])
 
 
 def _dispatch_wiring_finding(doc, name):
@@ -2522,10 +2520,7 @@ def _parse_check_run(line, app_id):
     line = line.strip()
     if not line:
         return None
-    try:
-        run = json.loads(line)
-    except ValueError:
-        return None
+    run = json_or_none(line)
     if not isinstance(run, dict):
         return None
     # github-actions authors the check-runs carrying shipmate's ::warning:: emissions; the App

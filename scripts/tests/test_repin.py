@@ -54,15 +54,10 @@ def _commit(repo, files, message):
 
 
 @pytest.fixture
-def engine(tmp_path, monkeypatch):
+def engine(tmp_path, monkeypatch, git_env):
     """An engine checkout with a bare `origin`, `TAG` on its pushed `main` and pushed itself,
     holding `PAGE` and every callee in `CALLEES`; this machine's git config out of the way."""
-    (tmp_path / "gitconfig").write_bytes(b"")
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
     for who in ("AUTHOR", "COMMITTER"):
-        monkeypatch.setenv(f"GIT_{who}_NAME", "shipmate tests")
-        monkeypatch.setenv(f"GIT_{who}_EMAIL", "tests@example.invalid")
         monkeypatch.setenv(f"GIT_{who}_DATE", "2026-01-01T00:00:00Z")
     origin, repo = tmp_path / "origin.git", tmp_path / "engine"
     subprocess.run(["git", "init", "-q", "--bare", str(origin)], check=True)

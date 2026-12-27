@@ -35,6 +35,7 @@ from _loader import (
     run_step,
     step_by,
     write_python3_shim,
+    write_stub,
 )
 
 ad = load_script("auto-dispatch")
@@ -410,7 +411,6 @@ def test_the_decision_replies_on_auto_dispatchs_exit_codes(action, codes):
 
 # A stub, not `_GH_RECORDER`: that one discards stdin.
 _GH = """\
-#!/bin/bash
 printf '%s\\n' "$@" -- >> "$CALLS"
 if [[ "$*" == *dispatches* ]]; then
   cat > "$DISPATCH_BODY"
@@ -458,8 +458,7 @@ def _run(
     write_python3_shim(bin_dir)
     if post_rc is not None:
         fail_script(bin_dir, "dispatch-body", post_rc)
-    (bin_dir / "gh").write_text(_GH, encoding="utf-8", newline="\n")
-    (bin_dir / "gh").chmod(0o755)
+    write_stub(bin_dir, "gh", _GH)
     for i, (env, changed) in enumerate(cells):
         d = tmp_path / "cells" / str(i)
         d.mkdir(parents=True)
@@ -987,7 +986,6 @@ def test_a_listing_exit_without_text_names_a_fixed_cause(monkeypatch, capsys, co
 # A stub for the deferred decision: each read answers the file `$FAKE/<key>`, or fails with a 404
 # when it is absent; a reply is saved to `$FAKE/reply.md`.
 _DEFERRED_GH = """\
-#!/bin/bash
 printf '%s\\n' "$@" -- >> "$CALLS"
 case "$*" in
   *users/*) key=user ;;
@@ -1088,8 +1086,7 @@ def _decide_deferred(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     write_python3_shim(bin_dir)
-    (bin_dir / "gh").write_text(_DEFERRED_GH, encoding="utf-8", newline="\n")
-    (bin_dir / "gh").chmod(0o755)
+    write_stub(bin_dir, "gh", _DEFERRED_GH)
     fake = tmp_path / "fake"
     fake.mkdir()
     for key, body in _deferred_answers(**answers).items():

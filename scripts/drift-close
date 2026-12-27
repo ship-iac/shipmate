@@ -71,10 +71,8 @@ def _set_state(repo, number, state):
     write_retried(lambda: _run(args))
 
 
-def _not_this_one(repo, pull, head, slug):
-    """Why `pull` is not the App's open drift pull request at `head`, or None."""
-    if pull.get("state") != "open":
-        return "it is not open"
+def _mismatch(repo, pull, head, slug):
+    """Why `pull` is not the App's drift pull request at `head`, or None; its state is not read."""
     if not _is_drift_pull(pull, repo):
         return "it is not a drift pull request"
     if not dr.is_ours(pull, slug):
@@ -103,7 +101,10 @@ def close(repo, number, head):
     # Before the pull request is read: with an empty slug it reads as opened by someone else.
     slug, own = gs._require_slug(), gs._this_run()
     pull = _pull(repo, number)
-    reason = _not_this_one(repo, pull, head, slug) or _not_done(repo, number, head, own, slug)
+    if pull.get("state") != "open":
+        reason = "it is not open"
+    else:
+        reason = _mismatch(repo, pull, head, slug) or _not_done(repo, number, head, own, slug)
     if reason:
         print(f"::notice::pull request #{number} is not closed: {reason}")
         return
@@ -128,12 +129,8 @@ def _kept(pull, repo, head, slug):
     """Why the branch of `pull` is not to be deleted, or None."""
     if pull.get("state") != "closed":
         return "the pull request is not closed"
-    if not _is_drift_pull(pull, repo):
-        return "it is not a drift pull request"
-    if not dr.is_ours(pull, slug):
-        return "the shipmate App did not open it"
-    if pull["head"]["sha"] != head:
-        return "its head moved"
+    if reason := _mismatch(repo, pull, head, slug):
+        return reason
     if _is_a_base(repo, pull["head"]["ref"]):
         return "an open pull request is based on it"
     return None

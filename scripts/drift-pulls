@@ -77,11 +77,10 @@ CELL_KEYS = {
 MAX_CELLS = 256
 #: Days after which a pending plan is made again: its artifact expires after 7.
 MAX_PLAN_AGE = 5
-COUNTS = ("add", "change", "destroy")
 
 
 def _by_stack(rows):
-    return {r["stack"]: tuple(r[k] for k in COUNTS) for r in rows}
+    return {r["stack"]: tuple(r[k] for k in dr.COUNTS) for r in rows}
 
 
 def drifted(cells, foreign):
@@ -102,7 +101,7 @@ def target(record, cells, tree, foreign):
     listed = {s: c for s, c in _by_stack(record or []).items() if tree is None or s in tree}
     kept = [*sorted(listed), *sorted(found.keys() - listed.keys())][:MAX_CELLS]
     counts = {**listed, **found}
-    return [{"stack": s, **dict(zip(COUNTS, counts[s], strict=True))} for s in sorted(kept)]
+    return [{"stack": s, **dict(zip(dr.COUNTS, counts[s], strict=True))} for s in sorted(kept)]
 
 
 def compared(goal, cells, foreign):
@@ -324,7 +323,7 @@ def _fitted(n, render):
 
 
 def _changes(cell):
-    counts = tuple(cell[k] for k in COUNTS)
+    counts = tuple(cell[k] for k in dr.COUNTS)
     return (
         "+{} ~{} -{}".format(*counts) if any(counts) else "no add, change or destroy: see the plan"
     )
@@ -505,7 +504,7 @@ def _report(sweep, env, cells, pull):
 
 
 def _text(exc):
-    return one_line(exit_text(exc) if isinstance(exc, SystemExit) else repr(exc))
+    return one_line(exit_text(exc))
 
 
 def _failed(label, exc):
