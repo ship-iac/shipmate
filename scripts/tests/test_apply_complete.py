@@ -764,17 +764,48 @@ def test_merge_ranks_a_hold_below_a_success_and_above_any_other_row():
 
 def test_merge_keeps_a_success_any_attempt_saw_and_otherwise_the_last_row_seen():
     """Replicas differ: a later listing can lose a row an earlier one saw. Mutations: the last
-    row wins whatever its conclusion -> DNS reads `Not run`; the first row wins -> APP keeps
+    row wins whatever its conclusion -> DNS reads `cancelled`; the first row wins -> APP keeps
     its failure; successes only (`out = {}`) -> APP and WEB have no row."""
     ok = job("apply / run / waves / L0-W0 / dev-eu / stacks/dns / apply", "success")
     failed = job("apply / run / waves / L0-W0 / dev-eu / stacks/app / apply", "failure")
+    stopped = job("apply / run / waves / L0-W0 / dev-eu / stacks/app / apply", "cancelled")
     first = [row(DNS, [1], ok), row(APP, [2, 3], failed), row(WEB, [4], failed)]
-    last = [row(DNS, [1]), row(APP, [2, 3])]
+    last = [row(DNS, [1], stopped), row(APP, [2, 3], stopped)]
     assert apply_complete.merge(first + last) == [
-        row(APP, [2, 3]),
+        row(APP, [2, 3], stopped),
         row(DNS, [1], ok),
         row(WEB, [4], failed),
     ]
+
+
+_STOPPED = cell("deploy / waves / L1-W0 / dev-eu / stacks/app", "cancelled")
+_LITERAL = [job(SKIPPED_ROW, "cancelled")]
+
+
+@pytest.mark.parametrize(
+    ("listings", "merged"),
+    [
+        pytest.param([_STOPPED[:1], _LITERAL], [], id="no-save-then-literal"),
+        pytest.param([_LITERAL, _STOPPED[:1]], [], id="literal-then-no-save"),
+        pytest.param(
+            [_STOPPED[:1], _STOPPED, _LITERAL],
+            [row(APP, [2, 3], _STOPPED[0])],
+            id="resolved-then-literal",
+        ),
+        pytest.param([_LITERAL], [row(APP, [2, 3])], id="literal-only"),
+    ],
+)
+def test_a_cell_any_listing_showed_is_never_written_not_run(listings, merged):
+    """A wave cancelled while APP applied, read in several listings. Mutations: let the last row
+    win -> no-save-then-literal and resolved-then-literal write `Not run`; drop every `Not run`
+    row in `merge`, or read every missing cell as unresolved in `_decide` -> literal-only writes
+    nothing."""
+    every = []
+    for listed in listings:
+        every += _from_listing(
+            {"L0-W1": BY_WAVE["L0-W1"]}, {"L0-W1": "cancelled"}, [OWN_L1, *listed], "900"
+        )[0]
+    assert apply_complete.merge(every) == merged
 
 
 def test_merge_withholds_an_earlier_outcome_a_later_attempt_lists_unresolved():

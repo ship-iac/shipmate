@@ -51,13 +51,14 @@ cell is not run only when this attempt lists that literal row concluded (`apply-
 `cancelled` or `skipped` (a cancel after the release skips the cell job), under this job's
 level and lists no cell of the same wave. Any other missing cell is a lost or lagging listing:
 it is retried. `plan` takes, per cell, a `success` row from any attempt; else a held row from any
-attempt; else the last row any attempt printed for it, so a resolved outcome an earlier attempt
-saw is written unless a later attempt listed the cell unresolved, which writes nothing. A cell
-no attempt resolved gets no write, so a stale listing never turns a completed `success` back to
-`queued`. Accepted limit: when every cell of a cancelled wave is missing while that literal row
-concluded (`apply-gate.concluded`) `cancelled` or `skipped`, the cells are written `Not run` even if
-one started before the cancel; the check returns to `queued` either way, and only the title
-differs.
+attempt; else the last row of an attempt that listed a job of the cell, so a resolved outcome an
+earlier attempt saw is written unless a later attempt listed the cell unresolved, which writes
+nothing; else its `Not run` row. A cell no attempt resolved gets no write, so a stale listing never
+turns a completed `success` back to `queued`. Accepted limit: when no attempt lists a job of a cell
+of a cancelled wave while that literal row concluded (`apply-gate.concluded`) `cancelled` or
+`skipped`, the cell is written `Not run` even if it started before the cancel. Its check then
+returns to `queued` and is not held, so a new apply of the cell is not refused although the state
+of the cancelled one is not confirmed.
 """
 
 import json
@@ -219,11 +220,12 @@ def writes(row, repo):
 
 def merge(every):
     """One row per check of `every`, each attempt's rows in order: a `success` row from any
-    attempt, else a held row from any attempt, else the last row seen for it, and none when that
-    row is `unresolved`. A later, staler or failed listing never downgrades a success or a hold
-    nor drops an outcome an earlier attempt saw; a later attempt that lists the cell's job without
-    a conclusion withholds it."""
+    attempt, else a held row from any attempt, else the last row of an attempt that listed a job
+    of the cell, else its `Not run` row, and none when that row is `unresolved`. A later, staler or
+    failed listing never downgrades a success or a hold nor drops an outcome an earlier attempt
+    saw; a later attempt that lists the cell's job without a conclusion withholds it."""
     out = {r["check"]: r for r in every}
+    out.update({r["check"]: r for r in every if r["job_id"] or r.get("unresolved")})
     out.update({r["check"]: r for r in every if r.get("held")})
     out.update({r["check"]: r for r in every if r["conclusion"] == "success"})
     return [out[check] for check in sorted(out) if not out[check].get("unresolved")]
