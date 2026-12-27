@@ -480,10 +480,9 @@ Accepted limits:
   its state not confirmed, needs the recovery in
   [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and
   its state is not confirmed`.
-- A cell whose `apply` job ended with a conclusion other than `success` and lists
-  exactly one step, `Set up job`, with a conclusion other than `success`,
-  never applied: the runner ended the job while it set it up, before any step of
-  the cell. It is not held for that job.
+- A cell whose `apply` job ended `cancelled` and lists exactly one step,
+  `Set up job`, `cancelled` too, never applied: the job was cancelled while the
+  runner set it up, before any step of the cell. It is not held for that job.
 - A plan re-run can create a fresh duplicate apply check after the run's
   detect; it is left pending (its plan was not applied by this run), which
   keeps `shipmate / gate` from greening on a plan the apply never used.

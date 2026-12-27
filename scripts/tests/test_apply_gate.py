@@ -589,7 +589,12 @@ _SETUP = _step("Set up job", "cancelled")
     ("changed", "applied"),
     [
         ({}, False),
-        ({"conclusion": "failure", "steps": [_step("Set up job", "failure")]}, False),
+        ({"conclusion": "failure", "steps": [_step("Set up job", "failure")]}, True),
+        ({"conclusion": "failure"}, True),
+        ({"conclusion": "timed_out"}, True),
+        ({"conclusion": "skipped"}, True),
+        ({"steps": [_step("Set up job", "failure")]}, True),
+        ({"steps": [_step("Set up job", "skipped")]}, True),
         ({"steps": [_step("Set up job", "success")]}, True),
         ({"steps": [_step("Set up job", None)]}, True),
         ({"steps": [_step("Set up job", "")]}, True),
@@ -603,6 +608,11 @@ _SETUP = _step("Set up job", "cancelled")
     ids=[
         "as-captured",
         "setup-failed",
+        "job-failed",
+        "job-timed-out",
+        "job-skipped",
+        "step-failed",
+        "step-skipped",
         "setup-succeeded",
         "setup-unconcluded",
         "setup-empty-conclusion",
@@ -614,13 +624,16 @@ _SETUP = _step("Set up job", "cancelled")
         "job-succeeded",
     ],
 )
-def test_only_a_job_that_ended_in_its_setup_step_reads_not_applied(changed, applied):
+def test_only_a_job_cancelled_in_its_setup_step_reads_not_applied(changed, applied):
     """Testbed run 52114460279: the run was cancelled while the runner set up the `apply` job.
-    Mutations: drop the setup branch of `_applied` -> as-captured and setup-failed read True;
-    accept a successful `Set up job` -> setup-succeeded reads False; accept a null or an empty
-    step conclusion -> setup-unconcluded or setup-empty-conclusion; drop the one-step test ->
-    second-step; read the single step whatever its name -> other-step; read the job's raw
-    conclusion -> running-cancelled; drop the job's conclusion test -> the last four."""
+    A lost runner ends its job `failure`, so no other conclusion is proof. Mutations: drop the
+    setup branch of `_applied` -> as-captured reads True; accept any non-success job conclusion
+    -> job-failed, job-timed-out and job-skipped read False; accept any non-success step
+    conclusion -> step-failed and step-skipped; accept both -> setup-failed too; accept a
+    successful `Set up job` -> setup-succeeded; accept a null or an empty step conclusion ->
+    setup-unconcluded or setup-empty-conclusion; drop the one-step test -> second-step; read the
+    single step whatever its name -> other-step; read the job's raw conclusion ->
+    running-cancelled; drop the job's conclusion test -> the job-* cases and the last four."""
     row = {**setup_cancelled_job(), **changed}
     assert ag.attempts([row], "bench/l0", "dev") == {1: {"applied": applied, "saved": None}}
     assert ag.unsaved([row], "bench/l0", "dev") == ([1] if applied else [])
