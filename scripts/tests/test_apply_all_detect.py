@@ -46,7 +46,7 @@ from _shipmate import run_annotated
 aad = load_script("apply-detect")
 
 HEAD = "a" * 40
-CHECK_RUNS_URL = f"repos/o/r/commits/{HEAD}/check-runs?filter=all&per_page=100"
+CHECK_RUNS_URL = f"repos/o/r/commits/{HEAD}/check-runs?filter=all&per_page=100&app_id={APP_ID}"
 _LISTING = "repos/o/r/actions/workflows/shipmate.yml/runs?event=workflow_dispatch&status="
 PLAN_LISTINGS = [
     f"{_LISTING}requested&per_page=100&page=1",

@@ -53,7 +53,7 @@ def _checks_read(n):
         "gh",
         "api",
         "--paginate",
-        f"repos/acme/demo/commits/{_sha(n)}/check-runs?filter=all&per_page=100",
+        f"repos/acme/demo/commits/{_sha(n)}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
         "--jq",
         ".check_runs[]",
     ]

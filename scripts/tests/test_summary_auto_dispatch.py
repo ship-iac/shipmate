@@ -1136,10 +1136,15 @@ def test_a_deferred_ready_run_dispatches_the_changed_auto_environments(tmp_path)
     """The queued `dev-eu` check of P is `targeted` in the table, so only `sbx` is printed; the
     table resolves a variable reference; P's records say draft, which the clicker authorizes.
 
-    Mutation: skip the table filter (use every queued environment) -- `dev-eu sbx` is printed."""
+    Mutations: skip the table filter (use every queued environment) -- `dev-eu sbx` is printed;
+    list every App's check runs -- the listing's URL has no `app_id`."""
     proc, outputs, reply = _decide_deferred(tmp_path)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert (outputs, reply, proc.stderr) == ({"envs": "sbx"}, None, "")
+    calls = (tmp_path / "calls").read_text(encoding="utf-8").splitlines()
+    assert [c for c in calls if "/check-runs" in c] == [
+        f"repos/acme/demo/commits/{HEAD_SHA}/check-runs?filter=all&per_page=100&app_id={APP_ID}"
+    ]
 
 
 _NOT_PENDING_P = (

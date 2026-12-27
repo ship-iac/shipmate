@@ -170,7 +170,7 @@ def _completed(monkeypatch, checks):
     jsonl = "\n".join(json.dumps(c) if isinstance(c, dict) else c for c in checks)
     monkeypatch.setattr(ad, "_run", lambda args: jsonl)
     forbid_shared_runner(monkeypatch)
-    return ad.ag.app_done_names(ad._check_run_lines("acme/repo", HEAD), APP_ID)
+    return ad.ag.app_done_names(ad._check_run_lines("acme/repo", HEAD, APP_ID), APP_ID)
 
 
 def test_completed_failure_apply_stays_pending(monkeypatch):
@@ -340,7 +340,7 @@ def test_apply_path_makes_no_run_lookup_at_all(monkeypatch, tmp_path):
     assert len(first_stage(github_outputs(out))) == 1  # Not vacuous: a cell exists.
     assert urls == [
         *_LISTINGS,
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100",
+        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
         "repos/acme/iac/pulls/8",
         "repos/acme/iac/git/ref/heads/main",
     ]
@@ -1636,7 +1636,7 @@ def test_a_targeted_apply_with_nothing_pending_reads_no_pull_request(monkeypatch
     ad.main()
     assert urls == [
         *_LISTINGS,
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100",
+        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
     ]
     assert github_outputs(out)["base_sha"] == ""
 
@@ -2008,7 +2008,7 @@ def test_a_targeted_apply_waits_for_a_live_plan_run_before_reading_the_checks(
         *_LISTINGS,
         "repos/acme/iac/actions/runs/9",
         "sleep 5",
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100",
+        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
         "repos/acme/iac/pulls/8",
         "repos/acme/iac/git/ref/heads/main",
     ]
@@ -2023,7 +2023,7 @@ def test_a_wait_on_no_run_reads_the_checks_at_once(monkeypatch, tmp_path):
     assert clock.sleeps == []
     assert urls[: len(_LISTINGS) + 1] == [
         *_LISTINGS,
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100",
+        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
     ]
 
 

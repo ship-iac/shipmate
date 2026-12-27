@@ -91,7 +91,7 @@ def open_pulls(repo, base):
 
 def check_stacks(repo, sha, app_id):
     """The stacks the App's apply checks on `sha` name, whatever their state."""
-    lines = check_runs(repo, sha).splitlines()
+    lines = check_runs(repo, sha, app_id=app_id or None).splitlines()
     parsed = map(ag.parse_check_name, ag.latest_by_name(ag.app_runs(lines, app_id)))
     return {p[0] for p in parsed if p}
 

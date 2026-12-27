@@ -516,7 +516,7 @@ def test_changes_requested_holds_every_environment(tmp_path, monkeypatch):
     assert _applied(parsed) == []
     assert (parsed["provenance_run"], parsed["base_sha"]) == ("", "")
     assert detect_report()["pusher"] == ""
-    assert calls == [f"repos/o/r/commits/{HEAD}/check-runs?filter=all&per_page=100"]
+    assert calls == [f"repos/o/r/commits/{HEAD}/check-runs?filter=all&per_page=100&app_id={APP_ID}"]
     assert detect_report()["held_cells"] == []
 
 
