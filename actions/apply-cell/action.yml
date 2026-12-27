@@ -44,8 +44,8 @@ inputs:
     default: "false"
 outputs:
   state:
-    description: "`<value> attempt=<run attempt>` from scripts/state-handoff, which the cell's `save` job reads; empty when the handoff failed before writing it."
-    value: ${{ steps.handoff.outputs.state }}
+    description: "`<value> attempt=<run attempt>` from scripts/apply-end, which the cell's `save` job reads; empty when how the apply ended is not known."
+    value: ${{ steps.end.outputs.state }}
 runs:
   using: composite
   steps:
@@ -215,6 +215,8 @@ runs:
       # pending (fail-safe).
       run: |
         set -euo pipefail
+        # A self-hosted runner can keep another job's files.
+        rm -f "$RUNNER_TEMP/apply.txt" "$RUNNER_TEMP/apply-output.txt"
         echo "::group::terramate apply: $STACK"
         # Exit on tofu's own PIPESTATUS[0], not pipefail: a `tee` failure alone would fail a
         # successful apply whose state has advanced, leaving a re-run on the stale-plan fail-safe
@@ -223,34 +225,23 @@ runs:
         # No `-auto-approve`: inert on a stored plan, and its absence is a backstop. Were
         # `stack.otplan` lost, `-input=false` fails "Error asking for approval", where
         # `-auto-approve` would re-plan from branch content and apply that unattended.
-        terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- tofu apply -input=false stack.otplan 2>&1 | tee "$RUNNER_TEMP/apply.txt"
-        status="${PIPESTATUS[0]}"
+        terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- tofu apply -input=false stack.otplan 2>&1 | tee "$RUNNER_TEMP/apply-output.txt"
+        status="${PIPESTATUS[0]}" tee_status="${PIPESTATUS[1]}"
+        # A cut log can lack the line that says the state was not written.
+        [ "$tee_status" -eq 0 ] || rm -f "$RUNNER_TEMP/apply-output.txt"
         set -e
         echo "::endgroup::"
         exit "$status"
 
-    # always(): the `save` job needs the apply's outcome after a failed or cancelled apply too.
-    - name: Hand off the state
-      id: handoff
+    # always(): the `save` job needs the apply's end after a failed or cancelled apply too. Above the
+    # upload: it alone writes `apply.txt`, after it judged whether the output can hold the state.
+    - name: Record how the apply ended
+      id: end
       if: always()
       shell: bash
       env:
         APPLY_OUTCOME: ${{ steps.apply.outcome }}
-        # Set empty: a consumer variable of this name would otherwise reach the script.
-        STATE_PATH: ""
-        SLUG: ${{ steps.ids.outputs.slug }}
-        ENV: ${{ inputs.env }}
-        ENCRYPTION_KEY: ${{ inputs.encryption-key }}
-      run: python3 "$GITHUB_ACTION_PATH/../../scripts/state-handoff"
-
-    # No `overwrite`: a later same-named upload could replace the bundle. A failed upload is not
-    # caught here; `save` finds no artifact matching the handed-off digest and refuses.
-    - name: Upload the state
-      if: ${{ always() && steps.handoff.outputs.bundle == 'true' }}
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: ${{ steps.handoff.outputs.name }}
-        path: ${{ runner.temp }}/state.bundle
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/apply-end"
 
     - name: Compose cell summary
       # always(): every attempted or blocked cell needs a result. Env vars only: author text is never

@@ -65,8 +65,7 @@ _EXPECTED = {
         "Initialize the stack",
         "Verify the stored plan renders as the reviewed plan text",
         "Apply the stored plan (exact-plan; stale -> fail-safe)",
-        "Hand off the state",
-        "Upload the state",
+        "Record how the apply ended",
         "Compose cell summary",
         "Upload apply summary",
     ],
@@ -78,7 +77,8 @@ def test_each_cell_runs_its_steps_in_the_expected_order(cell):
     """Mutations: swap `Initialize the stack` and `Restore provider cache` in `cell-init`; move
     `Refuse a backend that loses state` above `Initialize the stack` in `cell-init`; move
     `Inject identity variables` back above the pre-apply refusal in `apply-cell`; move that refusal
-    above `Stack slug` in `apply-cell`."""
+    above `Stack slug` in `apply-cell`; move `Record how the apply ended` below `Compose cell
+    summary` in `apply-cell`."""
     assert [s.get("name") for s in action_steps(cell)] == _EXPECTED[cell]
 
 

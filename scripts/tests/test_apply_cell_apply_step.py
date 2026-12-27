@@ -2,9 +2,9 @@
 otherwise-successful apply's check pending, nor let a `tee` success paper over a real apply
 failure.
 
-The step pipes `terramate run ... -- tofu apply ... 2>&1 | tee "$RUNNER_TEMP/apply.txt"` under
-`set -euo pipefail`. With pipefail live across that pipeline -- or plain errexit reacting to the
-pipeline's last-command status -- a `tee` failure alone fails the whole step: a full
+The step pipes `terramate run ... -- tofu apply ... 2>&1 | tee "$RUNNER_TEMP/apply-output.txt"`
+under `set -euo pipefail`. With pipefail live across that pipeline -- or plain errexit reacting to
+the pipeline's last-command status -- a `tee` failure alone fails the whole step: a full
 $RUNNER_TEMP, a disk hiccup mid-write, nothing to do with tofu. The apply has already
 advanced the state by the time the check would complete, so a
 stranded-pending check here is unrecoverable without a re-plan, the saved plan now being stale
@@ -133,7 +133,7 @@ def _run_step(
         f'python3() {{ "{pathlib.Path(sys.executable).as_posix()}" "$@" ; }}\n'
     ) + run
     runner_temp = tmp_path / "rt"
-    runner_temp.mkdir()
+    runner_temp.mkdir(exist_ok=True)
     checkout = tmp_path / "checkout"
     checkout.mkdir()
     env = {
@@ -156,14 +156,38 @@ def _ran(tmp_path, marker):
 
 @bash_only
 def test_successful_apply_survives_a_failing_tee(tmp_path):
-    # tee copies the output but reports failure, a disk-full write for instance. The apply itself
-    # was fine.
+    """tee copies the output but reports failure, a disk-full write for instance. The apply itself
+    was fine, but the log may lack a line that says the state was not written, so none is left.
+    Mutations: exit on `tee`'s status; keep the log of a failed `tee`."""
     r = _run_step(
         tmp_path,
         terramate_body="echo applied ; exit 0",
         tee_body='cat > "$1" ; exit 1',
     )
     assert r.returncode == 0, f"stdout={r.stdout!r} stderr={r.stderr!r}"
+    assert not _ran(tmp_path, "apply-output.txt")
+
+
+@bash_only
+def test_the_apply_output_waits_for_its_judgement(tmp_path):
+    """`apply.txt` is uploaded, so only `scripts/apply-end` writes it. Mutations: tee to
+    `apply.txt`; remove the log of a `tee` that succeeded."""
+    r = _run_step(tmp_path, terramate_body="echo applied ; exit 0", tee_body='cat > "$1"')
+    assert r.returncode == 0, f"stdout={r.stdout!r} stderr={r.stderr!r}"
+    assert (tmp_path / "rt" / "apply-output.txt").read_text(encoding="utf-8") == "applied\n"
+    assert not _ran(tmp_path, "apply.txt")
+
+
+@bash_only
+def test_another_jobs_output_is_gone_before_the_apply(tmp_path):
+    """A self-hosted runner can keep `RUNNER_TEMP`. The stub `tee` writes nothing, so a file left
+    here is the stale one. Mutations: drop either name from the step's `rm`."""
+    (tmp_path / "rt").mkdir()
+    for name in ("apply.txt", "apply-output.txt"):
+        (tmp_path / "rt" / name).write_text("another job", encoding="utf-8")
+    r = _run_step(tmp_path, terramate_body="exit 0", tee_body="cat > /dev/null")
+    assert r.returncode == 0, f"stdout={r.stdout!r} stderr={r.stderr!r}"
+    assert (_ran(tmp_path, "apply.txt"), _ran(tmp_path, "apply-output.txt")) == (False, False)
 
 
 @bash_only
@@ -186,6 +210,7 @@ def test_failed_apply_and_failed_tee_still_fails_the_step(tmp_path):
         tee_body='cat > "$1" ; exit 1',
     )
     assert r.returncode == 7, f"stdout={r.stdout!r} stderr={r.stderr!r}"
+    assert not _ran(tmp_path, "apply-output.txt")
 
 
 @bash_only
@@ -197,11 +222,11 @@ def test_failed_init_fails_the_step_before_the_apply(tmp_path):
     r = _run_step(
         tmp_path,
         terramate_body="echo applied ; exit 0",
-        tee_body='[ "${1##*/}" = apply.txt ] && echo TEE_RAN >&2 ; cat > "$1" ; exit 0',
+        tee_body='[ "${1##*/}" = apply-output.txt ] && echo TEE_RAN >&2 ; cat > "$1" ; exit 0',
         init_body="echo init boom >&2 ; return 5",
     )
     assert r.returncode == 5, f"stdout={r.stdout!r} stderr={r.stderr!r}"
-    # The apply is piped into tee, whose stub swallows that output into apply.txt, so
+    # The apply is piped into tee, whose stub swallows that output into its file, so
     # `"applied" not in r.stdout` holds even when the pipeline did run. tee's own stderr escapes
     # the pipe, and the stub marks only the apply's tee, not the init's.
     assert "TEE_RAN" not in r.stderr, f"apply ran despite a failed init: {r.stderr!r}"

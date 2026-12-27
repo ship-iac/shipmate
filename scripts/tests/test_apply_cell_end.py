@@ -1,68 +1,43 @@
-"""apply-cell hands its state to the cell's `save` job and saves nothing itself.
+"""apply-cell records how its apply ended for the cell's `save` job and saves nothing itself.
 
-Threat model: an accidental edit to `actions/apply-cell` that (a) skips the handoff after a
-failed or cancelled apply, whose outcome then never reaches `save`; (b) lets a later
-upload replace the bundle; (c) saves a cache entry from the cell, where pull-request code runs. A
-hostile edit to the engine file is out of scope: it is SHA-pinned and reviewed. Whole parsed
-values are compared to hand-written constants.
+Threat model: an accidental edit to `actions/apply-cell` that (a) skips the record after a failed
+or cancelled apply, whose end then never reaches `save`; (b) publishes the apply's output before
+`scripts/apply-end` judged it; (c) saves a cache entry from the cell, where pull-request code
+runs. A hostile edit to the engine file is out of scope: it is SHA-pinned and reviewed. Whole
+parsed values are compared to hand-written constants.
 """
 
 from _loader import ENGINE, action_steps, action_yaml, step_by
 
-_HANDOFF = {
-    "name": "Hand off the state",
-    "id": "handoff",
+_END = {
+    "name": "Record how the apply ended",
+    "id": "end",
     "if": "always()",
     "shell": "bash",
-    "env": {
-        "APPLY_OUTCOME": "${{ steps.apply.outcome }}",
-        "STATE_PATH": "",
-        "SLUG": "${{ steps.ids.outputs.slug }}",
-        "ENV": "${{ inputs.env }}",
-        "ENCRYPTION_KEY": "${{ inputs.encryption-key }}",
-    },
-    "run": 'python3 "$GITHUB_ACTION_PATH/../../scripts/state-handoff"',
-}
-
-_UPLOAD = {
-    "name": "Upload the state",
-    "if": "${{ always() && steps.handoff.outputs.bundle == 'true' }}",
-    "uses": "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9",
-    "with": {
-        "name": "${{ steps.handoff.outputs.name }}",
-        "path": "${{ runner.temp }}/state.bundle",
-    },
+    "env": {"APPLY_OUTCOME": "${{ steps.apply.outcome }}"},
+    "run": 'python3 "$GITHUB_ACTION_PATH/../../scripts/apply-end"',
 }
 
 
-def test_the_handoff_runs_after_every_apply_outcome():
+def test_the_end_is_recorded_after_every_apply_outcome():
     """A failed or cancelled apply still mutated state, so the `if:` is exactly `always()`.
-    Mutations: `if: success()`; drop `APPLY_OUTCOME` from the `env`; read
-    `steps.plan-digest.outcome` as `APPLY_OUTCOME`; drop the `STATE_PATH` line, and a consumer
-    variable of that name reaches the script."""
-    assert step_by("apply-cell", name="Hand off the state") == _HANDOFF
+    Mutations: drop the `if:`; drop `APPLY_OUTCOME` from the `env`; read
+    `steps.plan-digest.outcome` as `APPLY_OUTCOME`."""
+    assert step_by("apply-cell", name="Record how the apply ended") == _END
 
 
-def test_the_state_output_is_the_handoffs():
-    """`save` reads the cell's state from this output. Mutation: read
+def test_the_state_output_is_the_recorded_end():
+    """`save` reads how the apply ended from this output. Mutation: read
     `steps.apply.outputs.state`."""
     assert action_yaml("apply-cell")["outputs"] == {
         "state": {
             "description": (
-                "`<value> attempt=<run attempt>` from scripts/state-handoff, which the cell's "
-                "`save` job reads; empty when the handoff failed before writing it."
+                "`<value> attempt=<run attempt>` from scripts/apply-end, which the cell's `save` "
+                "job reads; empty when how the apply ended is not known."
             ),
-            "value": "${{ steps.handoff.outputs.state }}",
+            "value": "${{ steps.end.outputs.state }}",
         }
     }
-
-
-def test_the_upload_takes_the_handoffs_bundle_and_name_without_overwrite():
-    """`overwrite: true` would let a later same-named upload replace the bundle.
-    Mutations: `overwrite: true`; `if: success()`; a name built in the YAML instead of the
-    handoff's `name` output."""
-    step = step_by("apply-cell", name="Upload the state")
-    assert {**step, "uses": step["uses"].split(" ")[0]} == _UPLOAD
 
 
 def test_no_apply_cell_step_saves_a_cache_entry():

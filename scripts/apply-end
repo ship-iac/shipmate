@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Record how an apply cell's apply ended, and publish its output when that cannot hold the state.
+
+Runs in apply-cell's `Record how the apply ended` step, whatever the apply's outcome. Writes the
+step output `state` = `<value> attempt=<GITHUB_RUN_ATTEMPT>`, which the cell's `save` job reads,
+and moves `$RUNNER_TEMP/apply-output.txt` to `$RUNNER_TEMP/apply.txt`, which apply-cell uploads:
+
+| `APPLY_OUTCOME` | `apply-output.txt` | Value | `apply.txt` |
+| --- | --- | --- | --- |
+| `skipped` | not read | `not-applied` | none |
+| `success` | not read | `ended` | the log, if any |
+| `failure`, `cancelled` | holds a sign of a failed state write | `state-not-written` | `WITHHELD` |
+| `cancelled` | no sign, or no log | `cancelled` | the log, if any |
+| `failure` | an `Error:` diagnostic and no sign | `ended` | the log |
+| `failure` | no `Error:` diagnostic, or no log | no output, an `::error::` | the log, if any |
+| anything else, empty included | not read | no output, an `::error::` | none |
+
+The signs are OpenTofu's diagnostic `WRITE_FAILED` and a line that opens a printed state
+(`STATE_OPENING`), which OpenTofu prints when it cannot write `errored.tfstate` either. It prints
+the state first, so a cancel can leave only that sign. A success is not read: OpenTofu exits
+non-zero on every failed write. The value is written last, so a crash leaves the output empty.
+"""
+
+import os
+import pathlib
+
+from _shipmate import _load, run_annotated, write_outputs
+
+te = _load("tofu-error")
+
+WRITE_FAILED = "Error: Failed to save state"
+STATE_OPENING = '{"version":'
+WITHHELD = (
+    "OpenTofu could not write the state. Its output is withheld here because it can hold the"
+    " state, secrets included. The job log has it."
+)
+
+
+def _judged(outcome, text):
+    """The value of a `failure` or `cancelled` apply that printed `text`, or None when unknown."""
+    lines = te._lines(text)
+    titles = [lines[i] for i in te._titles(lines)]
+    # Colour only: `_lines` also drops the box prefix, and a diagnostic can quote JSON.
+    printed = any(te.li.ANSI_RE.sub("", ln).startswith(STATE_OPENING) for ln in text.splitlines())
+    if printed or WRITE_FAILED in titles:
+        return "state-not-written"
+    if outcome == "cancelled":
+        return "cancelled"
+    return "ended" if titles else None
+
+
+def main():
+    outcome = os.environ.get("APPLY_OUTCOME", "")
+    attempt = os.environ["GITHUB_RUN_ATTEMPT"]
+    temp = pathlib.Path(os.environ["RUNNER_TEMP"])
+    log, published = temp / "apply-output.txt", temp / "apply.txt"
+    # A skipped apply step removed no file another job left on a self-hosted runner.
+    published.unlink(missing_ok=True)
+    if outcome == "skipped":
+        write_outputs(state=f"not-applied attempt={attempt}")
+        return
+    if outcome not in ("success", "failure", "cancelled"):
+        raise SystemExit(
+            f"::error::the apply step's outcome {outcome!r} is not one this step knows, so how the"
+            " apply ended is not known."
+        )
+    value = "ended"
+    if outcome != "success":
+        value = _judged(outcome, te._decode(log.read_bytes()) if log.exists() else "")
+    if value == "state-not-written":
+        log.write_text(WITHHELD, encoding="utf-8")
+    if log.exists():
+        log.replace(published)
+    if value is None:
+        raise SystemExit(
+            "::error::the apply failed and its output holds no OpenTofu error, so how it ended is"
+            " not known."
+        )
+    write_outputs(state=f"{value} attempt={attempt}")
+
+
+if __name__ == "__main__":
+    run_annotated(main)

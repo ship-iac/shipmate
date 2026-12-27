@@ -1,0 +1,22 @@
+[0m[1mterraform_data.a: Creating...[0m[0m
+[0m[1mterraform_data.a: Creation complete after 0s [id=a208bf8b-3064-2440-5636-44c286a860b0][0m
+[31m╷[0m[0m
+[31m│[0m [0m[1m[31mError: [0m[0m[1mFailed to save state[0m
+[31m│[0m [0m
+[31m│[0m [0m[0mError saving state: Failed to upload state: POST http://127.0.0.1:18765/s
+[31m│[0m [0mgiving up after 1 attempt(s)
+[31m╵[0m[0m
+[31m╷[0m[0m
+[31m│[0m [0m[1m[31mError: [0m[0m[1mFailed to persist state to backend[0m
+[31m│[0m [0m
+[31m│[0m [0m[0mThe error shown above has prevented OpenTofu from writing the updated state
+[31m│[0m [0mto the configured backend. To allow for recovery, the state has been
+[31m│[0m [0mwritten to the file "errored.tfstate" in the current working directory.
+[31m│[0m [0m
+[31m│[0m [0mRunning "tofu apply" again at this point will create a forked state, making
+[31m│[0m [0mit harder to recover.
+[31m│[0m [0m
+[31m│[0m [0mTo retry writing this state, use the following command:
+[31m│[0m [0m    tofu state push errored.tfstate
+[31m│[0m [0m
+[31m╵[0m[0m

@@ -92,7 +92,7 @@ _PLAN = [
 #: -auto-approve either: a stored plan never prompts, so the flag would be inert, and without it
 #: a lost `stack.otplan` argument fails on "Error asking for approval" instead of re-planning from
 #: branch content and applying that unattended. Teed to RUNNER_TEMP, never the repo tree, which
-#: is the consumer's checkout.
+#: is the consumer's checkout, and not to the uploaded `apply.txt`: the output can hold the state.
 _APPLY = [
     *_WRAPPER,
     "tofu",
@@ -102,7 +102,7 @@ _APPLY = [
     "2>&1",
     "|",
     "tee",
-    "$RUNNER_TEMP/apply.txt",
+    "$RUNNER_TEMP/apply-output.txt",
 ]
 
 
