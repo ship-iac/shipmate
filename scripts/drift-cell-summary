@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Write a drift cell's $RUNNER_TEMP/cell.json, the only channel by which its drift is visible.
 
-Used by actions/drift-cell's `Compose cell summary` step, which runs on always(): a state
-restore or the plan itself may have failed, and drift-pulls must not read a stack x env whose plan
-attempt did not succeed as clean.
+Used by actions/drift-cell's `Compose cell summary` step, which runs on always(): the
+backend check or the plan itself may have failed, and drift-pulls must not read a stack x env whose
+plan attempt did not succeed as clean.
 """
 
 import json

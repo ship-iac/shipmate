@@ -77,13 +77,11 @@ resolve for the cell is yours to set. [`../CONTRACT.md`](../CONTRACT.md)
 
 **A `.gitignore` covering what shipmate writes into your working tree:**
 `*.otplan`, `fingerprint.txt`, `planned-head.txt`, `plan.txt`, `plan.json`,
-`cell.json`, `.terraform/`, and a local backend's state path. Left
-untracked, they show up as something to commit, and a `terramate run` of
+`cell.json` and `.terraform/`. Left untracked, they show up as something to commit, and a `terramate run` of
 your own that omits `--no-recursive` refuses on them (`git-untracked`).
 `scripts/onboard` appends each of these patterns the file lacks; a file holding
 any `!` line gets nothing appended, and the missing patterns come back as a
-`todo` to place yourself. Add the state path yourself.
-[`../CONTRACT.md`](../CONTRACT.md) §Terramate safeguards states the rule.
+`todo` to place yourself. [`../CONTRACT.md`](../CONTRACT.md) §Terramate safeguards states the rule.
 
 ## What `scripts/onboard` writes and checks
 
@@ -367,7 +365,7 @@ In `entry.yml`'s `plan`, `release`, `comment` and `post-merge` callees and in
 each drift file's `drift.yml`, the jobs that write as the App bind
 `shipmate-engine` and take the App key. The plan and drift cells bind
 `<env>-plan` (the bare `<env>` under `split: false`) and take
-`SHIPMATE_ENCRYPTION_KEY` and `SHIPMATE_SECRETS`; `release`, `comment` and
+`SHIPMATE_SECRETS`, and the plan cells `SHIPMATE_ENCRYPTION_KEY`; `release`, `comment` and
 `post-merge` bind no `<env>-plan`, and `post-merge` takes `SHIPMATE_SECRETS`
 for its `warm` job. `release` runs when a pull request closes, merged or not,
 and releases the cell locks its applies took.
@@ -460,19 +458,18 @@ it whether or not a role or service account resolves
 
 ## The encryption key
 
-`SHIPMATE_ENCRYPTION_KEY` is required: it encrypts the machine plan file and a
-local backend's cached state, and a cell without it refuses. `scripts/onboard`
-generates one and sets it as a repository secret when it finds the key in no
-placement. That key has no copy, because GitHub never returns a secret's value:
-moving it later to an organization or environment placement means a new key,
-which makes every open pull request re-plan and loses a local backend's cached
-state ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption,
-"Rotation"). To keep a copy, set it yourself before running onboard: generate it
-with `openssl rand -base64 32`, a random value rather than a human passphrase,
-because anyone who can read the repository's Actions runs can download the
-ciphertext ([`hardening.md`](hardening.md) §What none of this fixes). onboard
-first reads, in order, the repository's variables and its repository,
-organization and environment secrets, stopping at the first read that fails or
+`SHIPMATE_ENCRYPTION_KEY` is required: it encrypts the machine plan file, and
+a plan or apply cell without it refuses. `scripts/onboard` generates one and
+sets it as a repository secret when it finds the key in no placement. That key
+has no copy, because GitHub never returns a secret's value: moving it later to
+an organization or environment placement means a new key, which makes every open
+pull request re-plan ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact
+encryption, "Rotation"). To keep a copy, set it yourself before running onboard:
+generate it with `openssl rand -base64 32`, a random value rather than a human
+passphrase, because anyone who can read the repository's Actions runs can
+download the ciphertext ([`hardening.md`](hardening.md) §What none of this
+fixes). onboard first reads, in order, the repository's variables and its
+repository, organization and environment secrets, stopping at the first read that fails or
 is incomplete: a repository or organization secret found before that reports
 `ok`; otherwise the failed read reports `cannot check` and nothing is set. A key
 held only on environments reports `todo`: every environment a cell binds needs
@@ -690,7 +687,7 @@ a secret on `shipmate-engine`; choose a new encryption key and set it as a
 repository or organization secret; and, because a `SHIPMATE_PLAN_PASSPHRASE`
 variable can hold an encryption key, delete it and choose a new
 `SHIPMATE_ENCRYPTION_KEY` if it holds that value. In both encryption-key cases
-the new key cannot decrypt cached local state ([`../CONTRACT.md`](../CONTRACT.md)
+the new key cannot decrypt an outstanding plan ([`../CONTRACT.md`](../CONTRACT.md)
 §Plan artifact encryption, "Rotation"). The other direction cannot be
 caught: `SHIPMATE_VARS` set as a secret is never read — nothing maps it into a
 cell — so the keys simply never appear, with no error anywhere.

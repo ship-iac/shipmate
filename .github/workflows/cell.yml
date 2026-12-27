@@ -40,8 +40,8 @@ on:
 # Floor, not a default to inherit from: see plan.yml. Without it, a lost block would inherit
 # id-token: write.
 permissions: {}
-# Held from `apply` through `save`, so no other run restores this cell's state before this run
-# saves it. Without `queue: max`, a third arrival evicts the run already waiting.
+# Held from `apply` through `save`, so a waiting run of this cell starts only after both ended.
+# Without `queue: max`, a third arrival evicts the run already waiting.
 concurrency:
   group: apply-${{ inputs.environment }}-${{ inputs.stack }}
   cancel-in-progress: false
@@ -49,7 +49,7 @@ concurrency:
 jobs:
   apply:
     runs-on: ${{ inputs.runs_on }}
-    # Pull-request code runs here, so it saves nothing: `save` writes the state entry.
+    # Pull-request code runs here, so it saves no cache entry.
     cache-mode: read
     permissions: { contents: read, actions: read, checks: read, pull-requests: read, id-token: write }
     environment: ${{ fromJSON(inputs.cell).env_binding }}

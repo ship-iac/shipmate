@@ -68,3 +68,30 @@ def test_the_writer_emits_exactly_the_drift_cell_keys(monkeypatch, tmp_path):
         "change": 2,
         "destroy": 3,
     }
+
+
+def test_a_cell_whose_plan_never_ran_is_unswept_and_not_clean(monkeypatch, tmp_path):
+    """A refused backend skips the plan, so its counts are empty. Mutation: `!= "failure"` for
+    `== "success"` in drift-cell-summary."""
+    env = {
+        "STACK": "stacks/app",
+        "ENV": "dev-eu",
+        "PLAN_OUTCOME": "skipped",
+        "DRIFTED": "",
+        "ADD": "",
+        "CHANGE": "",
+        "DESTROY": "",
+        "RUNNER_TEMP": str(tmp_path),
+    }
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+    load_script("drift-cell-summary").main()
+    assert json.loads((tmp_path / "cell.json").read_text(encoding="utf-8")) == {
+        "stack": "stacks/app",
+        "environment": "dev-eu",
+        "plan_ok": False,
+        "drifted": False,
+        "add": 0,
+        "change": 0,
+        "destroy": 0,
+    }

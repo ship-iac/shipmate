@@ -63,6 +63,7 @@ SCRIPTS_EXPECTED = [
     "repin",
     "reply-comment",
     "rerun-autoplan",
+    "state-backend",
     "state-handoff",
     "state-path",
     "state-save",

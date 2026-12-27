@@ -39,8 +39,8 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
   GitHub Free runs shipmate without merge enforcement: every writer is trusted
   with the App key and each environment's apply privileges.
   [`hardening.md`](hardening.md) §Plan prerequisites has the table.
-- **Remote state you control, or a local backend materialized in the working
-  tree.** [`aws.md`](aws.md) covers S3, and [`gcp.md`](gcp.md) a `gcs` backend.
+- **Remote state you control.** [`aws.md`](aws.md) covers S3, and
+  [`gcp.md`](gcp.md) a `gcs` backend.
 - **For stacks in a cloud, an account per path.** For AWS, the OIDC provider and the plan and apply roles of
   [`aws.md`](aws.md) §GitHub OIDC. For Google Cloud, the pool, the service accounts and their
   access of [`gcp.md`](gcp.md), up to its §The environment table; its remaining sections need the
@@ -125,9 +125,8 @@ the table, and [`../CONTRACT.md`](../CONTRACT.md) §Keys lists every key.
 
 `scripts/onboard` generates `SHIPMATE_ENCRYPTION_KEY` when complete reads find none, and no copy of
 it is kept anywhere. Moving that key later is a rotation: every open pull request needs a fresh
-plan, because its plans no longer decrypt, and a local backend's cached state becomes unreadable. To
-keep a copy, set the secret yourself before this step ([`setup-reference.md`](setup-reference.md)
-§The encryption key).
+plan, because its plans no longer decrypt. To keep a copy, set the secret yourself before this step
+([`setup-reference.md`](setup-reference.md) §The encryption key).
 
 `scripts/onboard` performs this page's repository setup in one command. Run it
 from inside the consumer checkout, with `gh` authenticated against that

@@ -2061,7 +2061,7 @@ def test_the_gitignore_patterns_are_the_documented_ones():
     page = (ENGINE / "docs" / "setup-reference.md").read_text(encoding="utf-8")
     head = "**A `.gitignore` covering what shipmate writes into your working tree:**"
     start = page.index(head) + len(head)
-    paragraph = page[start : page.index("and a local backend's state path", start)]
+    paragraph = page[start : page.index(". Left untracked", start)]
     assert tuple(re.findall(r"`([^`]+)`", paragraph)) == ALL_PATTERNS
 
 

@@ -30,7 +30,7 @@ comment-ops, tag-based stack selection) and are not free-form prose.
 | Which secrets can show in comments and checks | [Secrets in published output](#secrets-in-published-output) |
 | What the plan artifact is named | [Plan artifacts](#plan-artifacts) |
 | What the apply summary artifact is named and holds | [Apply summary artifacts](#apply-summary-artifacts) |
-| How plans and local state are encrypted | [Plan artifact encryption](#plan-artifact-encryption) |
+| How the plan artifact is encrypted | [Plan artifact encryption](#plan-artifact-encryption) |
 | Which jobs the workflow file starts, and the rule for its permissions | [Post-plan topology](#post-plan-topology) |
 | How to pin the engine | [Consumption](#consumption) |
 | What a runner must have installed | [Runner prerequisites](#runner-prerequisites) |
@@ -436,8 +436,8 @@ Accepted limits:
   Lifecycle, states for the merge and the post-merge run.
 - A held check holds only its own head: an apply of a later head of the pull
   request (after a push) and another pull request's apply do not read it, and
-  apply the cell over the state from before the unsaved apply.
-- A remote-backend cell whose `apply` job ends before it hands its state off,
+  apply the cell.
+- A cell whose `apply` job ends before it hands its state off,
   on a lost runner for example, is held `State not saved` although shipmate
   saves no state for it: its state is in the backend, and its check is returned
   by hand ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an
@@ -784,11 +784,9 @@ the head (§Plan comment).
     ordinary variable wherever the environment's `vars` does not name it, and `TF_WORKSPACE` is the
     table's only under `workspace` or through a `vars` entry. Under the
     `tf_vars` and `folder` layouts, a `run.env` `TF_WORKSPACE` selects the same
-    workspace at plan and apply, and the cell actions run `scripts/state-path`
-    inside `terramate run` (§State backend), so the state path the cell records
-    is that workspace's.
-    `TF_DATA_DIR` is the same: consumer-declared, never derived by the table,
-    and read inside `terramate run` by `scripts/state-path`. The export policy
+    workspace at plan and apply. `TF_DATA_DIR` is the same: consumer-declared,
+    never derived by the table, and read inside `terramate run` by the backend
+    check (§State backend). The export policy
     still reserves both names from GitHub variables and envelopes in every
     layout (§Export policy), so `run.env` is where a consumer sets them.
   - Each plan, apply, drift and unlock cell checks the rule before `tofu init`:
@@ -1368,80 +1366,49 @@ refuses on every path.
 
 ## State backend
 
-A consumer declares nothing about where state lives. Each cell reads it from the
-record `tofu init` wrote, `${TF_DATA_DIR:-.terraform}/terraform.tfstate` in the
-stack, and from `TF_WORKSPACE` (unset means `default`). `scripts/state-path`
-runs after a successful init, inside `terramate run`, as init is, so it sees the
-`TF_DATA_DIR` and `TF_WORKSPACE` OpenTofu saw. It yields one path relative to
-the repository root, or none:
+A stack that shipmate runs needs a remote backend. State kept on the runner or in
+memory is lost, so an apply would report `applied` over infrastructure that no
+state records.
 
-| init record | workspace | state path |
-| --- | --- | --- |
-| absent | `default` | `<stack>/terraform.tfstate` |
-| absent | `<ws>` | `<stack>/terraform.tfstate.d/<ws>/terraform.tfstate` |
-| `type: local` | `default` | `<stack>/<path or "terraform.tfstate">` |
-| `type: local` | `<ws>` | `<stack>/<workspace_dir or "terraform.tfstate.d">/<ws>/terraform.tfstate` |
-| any other `type` | any | none: the backend owns its state |
+Nothing declares the backend to shipmate. After `tofu init` succeeds, each plan,
+apply and drift cell reads the `type` in the record init wrote,
+`${TF_DATA_DIR:-.terraform}/terraform.tfstate` in the stack. It reads the record
+inside `terramate run`, so a `TF_DATA_DIR` set in `run.env` applies.
 
-- **A path** — a local backend. The cell restores that path through
-  `actions/state` before it plans or applies, and the cell's `save` job saves
-  the state its apply left (`plan-cell` and `drift-cell` restore only; neither
-  writes state). The `save` job runs on the cell's `runs_on` runner and runs no
-  pull-request code. A local-backend apply cell on a runner that is not
-  GitHub-hosted refuses before it applies:
-  ``the save job runs only on GitHub-hosted runners; a reused self-hosted runner could alter what it saves. Use a GitHub-hosted runs_on or a remote backend.``
-  The
-  cached file is encrypted with `SHIPMATE_ENCRYPTION_KEY` (§Plan artifact
-  encryption), because any workflow run, a fork's pull request included, can
-  restore a default-branch cache entry. An empty encryption key refuses the restore
-  and the apply's hand-off of its state. An entry that fails authentication and
-  an openssl or disk failure on the runner each fail the restore naming the
-  matched cache key, so tofu never reads it and nothing is applied. An encryption key
-  rotation, different values on `<env>-plan` and `<env>-apply`, a corrupt,
-  truncated or altered entry, and one copied under another stack's or
-  environment's key each fail authentication; `docs/troubleshooting.md`
-  §`state cache entry ... failed authentication` tells them apart.
-  The save is verified: the `save` job looks its entry up by the exact key,
-  `state/<stack-slug>/<env>/<run_id>-<run_attempt>`, with no `restore-keys`,
-  and after a miss up to four more times over about 30 s, because
-  `actions/cache/save` warns and succeeds when the cache stores nothing; when
-  that save is not found it saves and looks up the same key with `-r1`. The
-  apply's sealed state stays in the run's artifact
-  `state.<env>.<stack-slug>.<run_attempt>` for the repository's artifact
-  retention. A `save` job that finds neither entry, or whose apply left no state
-  file, fails naming both keys, and the cell's apply check is held
-  (§Apply check lifecycle); `docs/troubleshooting.md`
-  §`The apply step ran and its state was not saved` has the recovery.
-- **None** — a backend such as S3 owns the state. Both `actions/state` steps are
-  skipped, shipmate never handles a state file, and the backend and its locking
-  are the consumer's configuration.
+| Init record | Result |
+| --- | --- |
+| `type` is an accepted type | passes |
+| absent | refused: no backend block means the local backend |
+| `type` is `local` or `inmem` | refused: the state is lost |
+| any other `type` | refused: unknown to shipmate |
+| unreadable, or a shape shipmate does not recognize | refused: shipmate cannot tell the backend |
+
+Accepted types, matched exactly: `azurerm`, `consul`, `cos`, `gcs`, `http`,
+`kubernetes`, `oss`, `pg`, `remote` and `s3`. shipmate is tested on `s3` and
+`gcs` only. `remote` works only with local execution, because remote execution
+refuses a saved plan. A `cloud` block fails the init itself: OpenTofu refuses
+`init -reconfigure`, which every cell runs, for it.
+
+A refused cell plans and applies nothing. Its `Initialize the stack` step fails
+with `<stack>: <reason>`, for example:
+`<stack>: it configures no backend, so OpenTofu keeps its state on the runner, where it is lost. Configure a remote backend, such as s3 or gcs, or replace the stack's env/* tags with shipmate/local so shipmate does not run it. See CONTRACT.md §State backend.`
+
+The held plan comment shows the text under the cell's line (§Plan comment). An
+apply cell is `blocked: the stack's backend loses its state, is not one
+shipmate supports or could not be read; see the job log`. A refusal over an
+unreadable or unrecognized record names no remedy;
+[`docs/troubleshooting.md`](docs/troubleshooting.md) §`it configures no backend`
+has each reason.
+
+Unlock cells and the post-merge `warm` job do not check the backend: neither
+applies anything.
+
+shipmate never handles a state file. The backend and its locking are the
+consumer's configuration.
 
 shipmate never reads `.terraform/environment`: the engine selects a
 workspace through `TF_WORKSPACE` alone, and runs `tofu workspace select` only to
 create a missing one (§Engine-owned tofu invocation).
-
-**The derivation fails closed.** A cell that reads a local backend as remote
-restores nothing, applies, discards the state and still reports `applied` — a
-green gate over infrastructure nothing recorded. So:
-
-- An absent record after a successful init is the default local backend, never
-  "no state".
-- Only a backend `type` other than `local` yields no path.
-- Any record shape the derivation does not recognize refuses, naming the stack.
-  So does a path that is absolute, one that normalizes outside the stack
-  directory or to the directory itself, and one holding a character outside
-  `[A-Za-z0-9._/-]` (`actions/cache` reads a newline in `path:` as a second path
-  and `!` or `*` as a pattern).
-- A failed init fails the cell before the derivation runs. A refused derivation
-  blocks an apply cell with the reason `shipmate cannot tell where this stack's
-  local state lives; see the job log`.
-
-**Trust.** The path comes from the checked-out commit's backend configuration.
-No job that runs pull-request code saves state, and `actions/cache` versions an
-entry on its path string, so a branch that points its backend elsewhere plans
-against empty state, visibly. Only a cell's `save` job saves. The path it saves
-comes from the cell's apply, which ran the reviewed commit, whose backend block
-was part of the review.
 
 **On the state key.** Where the consumer's backend derives a key per stack,
 derive it from `terramate.stack.path.absolute` (as `docs/aws.md` and
@@ -1450,11 +1417,6 @@ derive it from `terramate.stack.path.absolute` (as `docs/aws.md` and
 its directory's basename, so `accounts/sandbox/network` and
 `stacks/prod/network` both name `network` and, when both carry the same
 `workload/<name>` tag, render one key and share one state file.
-
-Nothing else differs between a local and a non-local backend. The exact-plan
-`.otplan` artifact flow, the fingerprint verification, the wave ordering, and the
-apply checks are identical either way — a non-local-backend cell has no state
-artifact, so it can never be blocked on one.
 
 ## Cloud credentials (optional)
 
@@ -4185,10 +4147,6 @@ App key and why a pull request's own code cannot reach it.
   downloads with it; `apply-cell` hashes the rendered plan from stdin and reads the first
   field). The Ubuntu 26.04 images ship uutils (probed 2026-10-17 on
   `ubuntu-26.04`, x64, and 2026-10-18 on `ubuntu-26.04-arm`).
-- A stack with a local backend needs a GitHub-hosted `runs_on` for its apply
-  runs: its apply cell refuses before applying, and its `save` job
-  refuses, on any runner whose `RUNNER_ENVIRONMENT` is not `github-hosted`
-  (§State backend).
 - Every GitHub-hosted Ubuntu image from 24.04 on, `ubuntu-slim` included,
   provides these tools other than PyYAML. PyYAML differs per image: the
   `ubuntu-24.04` and `ubuntu-26.04` x64 images ship it (probed 2026-10-15), the
@@ -4310,8 +4268,7 @@ App key and why a pull request's own code cannot reach it.
   `RUNNER_TEMP` differs from the saving runner's misses and downloads. This
   replacement handles a corrupt or stale entry; it does not defend against a
   crafted one, which `actions/cache` extracts with `tar -P` before any engine
-  step runs (`docs/hardening.md`, "A cache entry planted by an unreviewed
-  apply").
+  step runs (`docs/hardening.md`, "A crafted tool or provider cache entry").
 
 ## Fan-out
 
@@ -4512,18 +4469,19 @@ job that fails part way leaves on the comment is stated with the publish hold
   failed read the same. When `tofu init` or `tofu plan` failed with an `Error:`
   diagnostic, the cell's line is followed by the first one (from `init` or
   `plan`), colour removed and cut at 1,000 characters, in a plain backtick fence
-  longer than any backtick run in it. A later attempt that fails in `plan-cell`
-  with no such diagnostic records an empty error, which clears the earlier one.
+  longer than any backtick run in it. When the cell refused the stack's backend
+  (§State backend), the fence holds that refusal. A later attempt that fails in
+  `plan-cell` with neither records an empty error, which clears the earlier one.
   An attempt that uploads no error (it failed before `plan-cell`, or was
   cancelled or timed out) keeps the error an earlier attempt recorded, if any.
   When an earlier attempt of this run recorded the error, `recorded by
-  attempt <n> of this run` sits between the line and the fence. A cell with no such
-  diagnostic shows its line alone. The cell's plan job also carries an
+  attempt <n> of this run` sits between the line and the fence. A cell with neither
+  shows its line alone. The cell's plan job also carries an
   `::error::` annotation with it. For the autoplan that job is the linked check
   and `shipmate doctor` harvests it. An on-demand `shipmate plan` keeps it on
   its own run: `doctor` reads only the autoplan's cell checks and the
   App-mirrored head check carries no annotations. A drift or apply cell's failed
-  init, and a drift cell's failed plan, annotate the same way;
+  init or refused backend, and a drift cell's failed plan, annotate the same way;
 - the help hint ``Comment `shipmate help` for the available commands.``
 
 The held body only explains a red gate, so it degrades: a failed render,
@@ -5668,8 +5626,7 @@ The same shape carries the planned commit. `plan-cell` reads
 `git rev-parse HEAD` before any step that runs repository content and ships the
 observed commit, written from that read immediately before upload, as
 `planned-head.txt` inside `plan.<env>.<slug>`. `apply-cell` compares it against
-its own `git rev-parse HEAD` before the decrypt, the state restore and the
-apply. A `planned-head.txt` that disagrees with the checkout is refused, and so
+its own `git rev-parse HEAD` before the decrypt and the apply. A `planned-head.txt` that disagrees with the checkout is refused, and so
 is an artifact without one. The remedy is a re-plan. This is additive to the
 plan-run binding the apply path already carries: each cell's plan run is read
 from an App-authored apply check on that same head, so no plan run from another
@@ -5824,7 +5781,7 @@ reaches the process.
   has an example). Two limits:
   - It reaches only what runs inside `terramate run`: OpenTofu, the programs
     OpenTofu starts, and two engine scripts, the check of `run.env` itself and
-    `scripts/state-path` (§Env model). The cell's other steps, its Node actions
+    `scripts/state-backend` (§State backend). The cell's other steps, its Node actions
     among them, do not see it: set a certificate authority for those actions
     (`NODE_EXTRA_CA_CERTS`) in the environment of the self-hosted runner itself.
   - The post-merge `warm` job binds no GitHub Environment, so a secret set on an
@@ -5871,7 +5828,7 @@ reaches the process.
   first three says to delete the variable, rotate what it held and set the secret; for
   `SHIPMATE_PLAN_PASSPHRASE` it says to delete the variable and, if it holds the
   current `SHIPMATE_ENCRYPTION_KEY` value, choose a new one. A rotated
-  `SHIPMATE_ENCRYPTION_KEY` no longer decrypts a local backend's cached state
+  `SHIPMATE_ENCRYPTION_KEY` no longer decrypts a plan made before the rotation
   (§Plan artifact encryption, "Rotation").
 - **Name validation.** Every envelope key must match `[A-Za-z_][A-Za-z0-9_]*`;
   a bad key is refused rather than sanitised.
@@ -5994,20 +5951,15 @@ engine, and both are equally visible in the plan artifact — the machine plan
 The reviewed machine plan file (`stack.otplan`) is encrypted at rest in the
 uploaded artifact with the key `SHIPMATE_ENCRYPTION_KEY`. `plan-cell` encrypts
 the plan before upload, in the shipmate-crypt-v1 format, which is specified in
-`scripts/plan-crypt`. The format is authenticated by an HMAC-SHA256 tag whose key
-is labelled with the file's kind, plan or state, so neither authenticates as the
-other. A state entry's tag also covers its cache prefix,
-`state/<stack-slug>/<env>/`, so an entry copied under another stack's or
-environment's key refuses. Each decrypt verifies the tag before it decrypts, so
-a wrong key or a damaged byte refuses: a plan artifact at
-`Decrypt reviewed plan artifact`, before any apply step, and a cached state
-entry at the state restore (§State backend). `apply-cell` decrypts the plan
-after download on every apply form. The same format and key encrypt a local
-backend's cached state (§State backend). Consumers set `SHIPMATE_ENCRYPTION_KEY`
-as a repository or organization secret and forward it by name in the `secrets:`
-block of their `shipmate.yml`'s `shipmate` job and of each drift file's `drift`
-job. Never `secrets: inherit`: it hands the engine the caller's whole secret
-set, and across an organization boundary it delivers nothing at all.
+`scripts/plan-crypt`. The format is authenticated by an HMAC-SHA256 tag.
+`apply-cell` decrypts the plan after download on every apply form, and verifies
+the tag before it decrypts, so a wrong key or a damaged byte refuses at
+`Decrypt reviewed plan artifact`, before any apply step. Consumers set
+`SHIPMATE_ENCRYPTION_KEY` as a repository or organization secret and forward it by
+name in the `secrets:` block of their `shipmate.yml`'s `shipmate` job.
+`drift.yml` declares the secret and does not read it. Never `secrets: inherit`: it
+hands the engine the caller's whole secret set, and across an organization
+boundary it delivers nothing at all.
 
 Not a variable, and not a secret on one half of a split environment alone: a
 secret on one environment is released only to a job that *names* that
@@ -6024,8 +5976,7 @@ environment, and a plan cell names its own plan environment. The same value on b
 - **As a secret on `<env>-plan` alone**, plans upload encrypted and every apply
   in that environment refuses at `Decrypt reviewed plan artifact`.
 - **As different values on `<env>-plan` and `<env>-apply`**, every apply in
-  that environment refuses at `Decrypt reviewed plan artifact`, and on a local
-  backend a plan cell refuses the state an apply cell saved
+  that environment refuses at `Decrypt reviewed plan artifact`
   (`docs/troubleshooting.md` §`plan artifact ... failed authentication` has
   the remedy).
 
@@ -6037,25 +5988,23 @@ Unlike the App private key, this secret must be readable wherever plans are
 produced, which is any branch; `docs/hardening.md` #7–9 says to treat it so.
 
 - **Required.** An empty or unset encryption key refuses: `plan-cell` before it
-  initializes the stack, `apply-cell` before the decrypt, and `actions/state`
-  before any cache call. No plan artifact uploads unencrypted.
+  initializes the stack, and `apply-cell` before the decrypt. No plan artifact uploads unencrypted.
 - **Fail-safe on mismatch.** An artifact that is not a whole shipmate-crypt-v1
   file whose tag verifies fails authentication and refuses naming the causes
   (another encryption key, a rotated one or different values on `<env>-plan` and
-  `<env>-apply`, or a corrupt, truncated or altered artifact; for a cached state
-  entry, also one copied under another stack's or environment's key)
+  `<env>-apply`, or a corrupt, truncated or altered artifact)
   and points to `docs/troubleshooting.md` for each remedy; the engine cannot
   tell them apart. An openssl or disk failure on the runner refuses and tells
   you to re-run the job or fix the runner. An artifact that cannot be read
   names a re-run for a disk failure, which is safe because the refusal comes
-  before any apply step. An encrypt failure, in a plan cell or a state save,
+  before any apply step. An encrypt failure in a plan cell
   names no re-run. The apply check stays pending in each case.
-- **Scope: the machine plan file and cached local state.** `fingerprint.txt` and
+- **Scope: the machine plan file.** `fingerprint.txt` and
   `planned-head.txt` are a hash and a commit sha, and stay plain. The rendered
   plan `plan.txt` — in the `cell-summary` artifact, the PR plan comment, the
   job step summary and each changed cell's apply check — stays plaintext: it is the
   deliberately-public reviewer view, as is `apply.txt`. Encryption protects the
-  machine plan and the cached state at rest and nothing else; redaction in the
+  machine plan at rest and nothing else; redaction in the
   published text comes from `sensitive` marking (see Secrets in published output, above).
 - **Both sides must agree.** `plan-cell` (encrypt) and `apply-cell` (decrypt)
   run at the commit of the engine reference that called them, which
@@ -6063,9 +6012,9 @@ produced, which is any branch; `docs/hardening.md` #7–9 says to treat it so.
   must match on both too. A mismatch surfaces as the fail-safe above, not a
   silent wrong apply.
 - **Rotation.** A new encryption key cannot decrypt anything the old one encrypted:
-  outstanding plans refuse in the apply cell (the fail-safe above), and every
-  cached local-state entry refuses its restore. `docs/troubleshooting.md` gives
-  the remedies under each refusal's heading.
+  outstanding plans refuse in the apply cell (the fail-safe above).
+  `docs/troubleshooting.md` §`plan artifact ... failed authentication` gives the
+  remedy.
 
 ## Engine-owned tofu invocation
 
@@ -6167,9 +6116,8 @@ every engine `terramate run`, the `detect` job's dry run included — exactly
 per-run machine artifacts shipmate materializes in its working tree — the
 reviewed plan (`*.otplan`), the fingerprint (`fingerprint.txt`), the planned
 commit record (`planned-head.txt`), the rendered plan and cell summary
-(`plan.txt`, `plan.json`, `cell.json`), OpenTofu's working directory in each
-stack (`.terraform/`), and a local backend's state path (a non-local backend
-materializes none — see State backend, above). The reason is not a safeguard:
+(`plan.txt`, `plan.json`, `cell.json`), and OpenTofu's working directory in each
+stack (`.terraform/`). The reason is not a safeguard:
 shipmate writes into the consumer's own checkout, none of those belong in a
 commit, and a `terramate run` of the consumer's own that omits `--no-recursive`
 refuses on them (`git-untracked` *does* fire there).

@@ -73,8 +73,8 @@ _CREATE_WORKSPACE = [
     "tee",
     "$RUNNER_TEMP/init.txt",
 ]
-#: Reads the init record inside the wrapper, so it sees the TF_DATA_DIR and TF_WORKSPACE tofu saw.
-_LOCATE = [*_WRAPPER, "python3", "$GITHUB_ACTION_PATH/../../scripts/state-path"]
+#: Reads the init record inside the wrapper, so it sees the TF_DATA_DIR tofu saw.
+_CHECK_BACKEND = [*_WRAPPER, "python3", "$GITHUB_ACTION_PATH/../../scripts/state-backend"]
 #: Teed to RUNNER_TEMP for `tofu-error`, which annotates a failed plan with its first error.
 _PLAN = [
     *_WRAPPER,
@@ -138,7 +138,7 @@ _EXPECTED = {
         _INIT_WITHOUT_WORKSPACE,
         _CREATE_WORKSPACE,
         _INIT_TEED,
-        _LOCATE,
+        _CHECK_BACKEND,
     ],
     "plan-cell": [
         _PLAN,

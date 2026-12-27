@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Refuse a stack whose OpenTofu backend loses its state or is not one shipmate knows.
+
+Runs inside `terramate run` after init, so `TF_DATA_DIR` is the value OpenTofu saw, and reads the
+record init wrote there. No record means no backend block, which is the default local backend.
+
+A pass prints nothing. A refusal exits with an `::error::` naming `STACK` and writes the same text,
+unescaped, to `$RUNNER_TEMP/backend-refusal.txt`, which `tofu-error cell-error` reports. Every
+record shape it does not recognize refuses. The record can come from pull-request code, so no
+message prints more of it than a quoted, cut backend type.
+"""
+
+import json
+import os
+import pathlib
+
+from _shipmate import run_annotated
+
+#: OpenTofu 1.13.1's backend registry without `local`, `inmem` and `cloud`. A type a later version
+#: adds is refused until it is listed here.
+ACCEPTED = frozenset(
+    {"azurerm", "consul", "cos", "gcs", "http", "kubernetes", "oss", "pg", "remote", "s3"}
+)
+
+_REMEDY = (
+    " Configure a remote backend, such as s3 or gcs, or replace the stack's env/* tags with"
+    " shipmate/local so shipmate does not run it. See CONTRACT.md §State backend."
+)
+
+
+def _unclear(wrong):
+    return f"its init record {wrong}, so shipmate cannot tell which backend it uses."
+
+
+def check(record):
+    """Why `record`, the parsed init record or None when init wrote none, refuses its stack, with
+    the remedy when there is one; None when its backend type is accepted."""
+    if record is None:
+        return (
+            "it configures no backend, so OpenTofu keeps its state on the runner, where it is lost."
+            + _REMEDY
+        )
+    if not isinstance(record, dict):
+        return _unclear("is not an object")
+    backend = record.get("backend")
+    kind = backend.get("type") if isinstance(backend, dict) else None
+    if not isinstance(kind, str) or not kind.strip():
+        return _unclear("names no backend type")
+    if kind in ACCEPTED:
+        return None
+    if kind == "local":
+        why = 'its backend is "local", which keeps the state on the runner, where it is lost.'
+    elif kind == "inmem":
+        why = 'its backend is "inmem", which loses the state when OpenTofu exits.'
+    else:
+        # Cut after escaping: one character can escape to twelve.
+        why = f'its backend type "{json.dumps(kind)[1:-1][:60]}" is not one shipmate supports.'
+    return why + _REMEDY
+
+
+def _check_file(path):
+    try:
+        with open(path, encoding="utf-8") as fh:
+            record = json.load(fh)
+    except FileNotFoundError:
+        return check(None)
+    except OSError:
+        return _unclear("cannot be opened")
+    except (ValueError, RecursionError):
+        return _unclear("is not JSON")
+    # A JSON `null` parses to None, which `check` reads as no record.
+    return _unclear("is not an object") if record is None else check(record)
+
+
+def main():
+    stack = os.environ.get("STACK", "")
+    data_dir = os.environ.get("TF_DATA_DIR") or ".terraform"
+    # OpenTofu cleans the path before opening it, so `a/../b` works where `a` does not exist.
+    path = os.path.normpath(os.path.join(data_dir, "terraform.tfstate"))
+    reason = _check_file(path) if stack else "STACK is empty."
+    if reason:
+        message = f"{stack or 'state-backend'}: {reason}"
+        refusal = pathlib.Path(os.environ["RUNNER_TEMP"], "backend-refusal.txt")
+        refusal.write_text(message, encoding="utf-8")
+        raise SystemExit(f"::error::{message}")
+
+
+if __name__ == "__main__":
+    run_annotated(main)

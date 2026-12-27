@@ -19,8 +19,7 @@ KEY = "state/app-net/dev-eu/123-1"
 NON_ASCII = "korrekt hæst ✓"
 UNSET = (
     "::error::SHIPMATE_ENCRYPTION_KEY is not set or is empty; it is required to encrypt and "
-    "decrypt plan artifacts and local state. Set the secret and forward it to the shipmate "
-    "workflows."
+    "decrypt plan artifacts. Set the secret and forward it to the shipmate workflows."
 )
 _RUNNER = (
     "Re-run the job, which clears a transient hosted-runner disk failure, or fix a self-hosted "
@@ -119,8 +118,8 @@ KINDS = ["plan", "state"]
 
 
 def test_encrypt_without_encryption_key_refuses(tmp_path, monkeypatch):
-    """Mutations: make encrypt's empty-key branch `return` (the old no-op); drop `and
-    local state` from the refusal."""
+    """Mutations: make encrypt's empty-key branch `return` (the old no-op); add `and
+    local state` to the refusal."""
     monkeypatch.delenv("ENCRYPTION_KEY", raising=False)
     f = _write(tmp_path)
     with pytest.raises(SystemExit) as exc:

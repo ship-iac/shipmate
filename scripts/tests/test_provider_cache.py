@@ -11,7 +11,7 @@ runs only after a restore that missed and an `init` that left at least one file 
 reuses the restore step's key, computed before `init -reconfigure` can rewrite the committed lock: a
 key computed after it could name a lock no restore reads. The cells read both through `cell-init`'s
 outputs. `warm` (`actions/warm`) runs the script itself and initializes through `cell-init` with
-`backend: "false"`, which skips the state steps. When `init` fails installing a provider after a
+`backend: "false"`, which skips the backend check. When `init` fails installing a provider after a
 restore that hit, `cell-init` names the restored entry in one `::error::`, so a corrupt entry can be
 deleted by key; any other init failure (a backend or credentials) gets no cache remedy.
 
@@ -24,15 +24,15 @@ Mutations that red this module: `!= 'true'` to `== 'true'` in the check step's `
 `steps.provider-cache.outcome == 'success'`; the save's key
 rebuilt from the key step's digest; the restore's key rebuilt in YAML as `tofu-providers-v2-${{
 runner.os }}-${{ runner.arch }}-<digest>`; `-backend=false` dropped from cell-init's no-backend
-init; the `if:` dropped from `Locate state`; a `Save provider cache` step added to `apply-cell`;
+init; the `if:` dropped from `Refuse a backend that loses state`; a `Save provider cache` step added
+to `apply-cell`;
 `-type f` dropped from the check's `find`; `restore-keys` added to the restore; `STACK` dropped from
 the key step's `env:`; `actions/cache/save` of the cache directory added to another action; the
 combined `actions/cache` action used anywhere; `failure() &&`, `steps.init.outcome == 'failure'` or
 the `cache-hit` clause dropped from the annotation's `if:`; the `cache-primary-key` output deleted,
 `cache-hit` mapped to `steps.provider-cache-key`, `init-outcome` mapped to
-`steps.provider-cache.outcome`, or `restore-outcome` mapped to `steps.init.outcome`; one cell's call
-step `id` changed to `cell-init`, its `env:` passed `inputs.stack`, or its `env:` and `slug:` values
-swapped.
+`steps.provider-cache.outcome`, or `backend-outcome` mapped to `steps.init.outcome`; one cell's call
+step `id` changed to `cell-init`, or a second input passed to it.
 """
 
 import os
@@ -111,29 +111,37 @@ _INIT_STEP = {
 
 #: What each cell reads back. `init-outcome` is init's own outcome, not the composite's: a failed
 #: key or restore step skips init, and apply-cell-summary must not call that a failed init.
-#: `restore-outcome` is the state restore's own: apply-cell-summary names a failed restore by it,
+#: `backend-outcome` is the backend check's own: apply-cell-summary names a refused backend by it,
 #: so any other mapping would blame another step.
 _OUTPUTS = {
     "cache-hit": "${{ steps.provider-cache.outputs.cache-hit }}",
     "cache-primary-key": "${{ steps.provider-cache.outputs.cache-primary-key }}",
     "init-outcome": "${{ steps.init.outcome }}",
-    "state-path": "${{ steps.locate-state.outputs.path }}",
-    "locate-outcome": "${{ steps.locate-state.outcome }}",
-    "restore-outcome": "${{ steps.restore-state.outcome }}",
+    "backend-outcome": "${{ steps.backend.outcome }}",
 }
 
-#: The one step each cell runs in place of the six `cell-init` holds. Every
+#: The one step each cell runs in place of the ones `cell-init` holds. Every
 #: `steps.init.outputs.*` read in the cell resolves through its `id`.
 _CALL = {
     "name": "Initialize the stack",
     "id": "init",
     "uses": local_action(_INIT_ACTION),
-    "with": {
-        "stack": "${{ inputs.stack }}",
-        "env": "${{ inputs.env }}",
-        "slug": "${{ steps.ids.outputs.slug }}",
-        "encryption-key": "${{ inputs.encryption-key }}",
-    },
+    "with": {"stack": "${{ inputs.stack }}"},
+}
+
+#: Inside `terramate run`, as init is, so the record is read with the TF_DATA_DIR OpenTofu saw. No
+#: status function, so a failed init skips it, and no `continue-on-error`, so a refusal fails the
+#: cell.
+_BACKEND = {
+    "name": "Refuse a backend that loses state",
+    "id": "backend",
+    "if": "${{ inputs.backend != 'false' }}",
+    "shell": "bash",
+    "env": {"STACK": "${{ inputs.stack }}"},
+    "run": (
+        "terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "
+        '"$STACK" -- python3 "$GITHUB_ACTION_PATH/../../scripts/state-backend"'
+    ),
 }
 
 _CELLS = ["apply-cell", "drift-cell", "plan-cell"]
@@ -179,26 +187,33 @@ def test_init_runs_unconditionally_under_the_id_the_outputs_read():
     assert step_by(_INIT_ACTION, name="Initialize the stack") == _INIT_STEP
 
 
-def test_a_no_backend_init_skips_locating_and_restoring_state():
-    """`Restore state` runs only on a located path, so gating `Locate state` gates both.
-    Mutation: drop the `if:` from `Locate state`."""
-    assert step_by(_INIT_ACTION, name="Locate state")["if"] == "${{ inputs.backend != 'false' }}"
-    assert action_yaml(_INIT_ACTION)["inputs"]["backend"]["default"] == "true"
+def test_the_backend_is_checked_inside_terramate_run_unless_init_used_none():
+    """Mutations: run `python3 .../scripts/state-backend` bare, outside `terramate run`; drop the
+    `if:`; add `continue-on-error: true`; add another name to the `env:`."""
+    assert step_by(_INIT_ACTION, name="Refuse a backend that loses state") == _BACKEND
+
+
+def test_cell_init_takes_the_stack_and_the_backend_switch():
+    """A cell passes only `stack`, so `backend`'s default is what checks its backend.
+    Mutations: `default: "false"` on `backend`; add a `slug` input."""
+    inputs = action_yaml(_INIT_ACTION)["inputs"]
+    assert {
+        name: {k: v for k, v in spec.items() if k != "description"} for name, spec in inputs.items()
+    } == {"stack": {"required": True}, "backend": {"required": False, "default": "true"}}
 
 
 def test_cell_init_exposes_the_restore_key_and_inits_own_outcome():
     """Mutations: delete the `cache-primary-key` output; map `cache-hit` to
     `steps.provider-cache-key`; map `init-outcome` to `steps.provider-cache.outcome`; map
-    `restore-outcome` to `steps.init.outcome`."""
+    `backend-outcome` to `steps.init.outcome`."""
     outputs = action_yaml(_INIT_ACTION)["outputs"]
     assert {name: spec["value"] for name, spec in outputs.items()} == _OUTPUTS
 
 
 @pytest.mark.parametrize("cell", _CELLS)
 def test_each_cell_initializes_through_cell_init_under_id_init(cell):
-    """Mutations: change one cell's call `id` to `cell-init`; pass `env: ${{ inputs.stack }}`;
-    swap the `env:` and `slug:` values; drop one cell's `encryption-key` line, and its state
-    restore refuses."""
+    """Mutations: change one cell's call `id` to `cell-init`; pass
+    `backend: "false"`."""
     assert step_by(cell, name="Initialize the stack") == _CALL
 
 
