@@ -247,9 +247,9 @@ cell's `save` job one value, `<value> attempt=<run attempt>`:
 | Value | How the apply ended | `Confirm the cell's state` |
 | --- | --- | --- |
 | `not-applied` | the apply step did not run | succeeds |
-| `ended` | OpenTofu applied, or failed with an error that is no failed state write | succeeds |
+| `ended` | OpenTofu applied, or failed with an error that is neither a failed state write nor a second interrupt | succeeds |
 | `state-not-written` | OpenTofu could not write the state | fails |
-| `cancelled` | the apply was cancelled while it ran | fails |
+| `cancelled` | the apply was cancelled while it ran, or a second interrupt made OpenTofu exit without waiting for its state write | fails |
 | none, or any other value | not known: the runner was lost, or OpenTofu failed without an error message, as after a crash or a kill | fails, unless the run's job listing shows that this attempt's apply never started |
 
 It also fails when an earlier attempt of the run may have applied the cell and
@@ -278,8 +278,10 @@ deployment branch policy or protection rules. A cell whose apply may have run is
 then held.
 
 A held check holds until a person returns or completes it. GitHub ends a check
-left open for 14 days as `stale`, and a stale check holds nothing: the next bare
-or targeted `shipmate apply` of its head applies the cell.
+left open for 14 days as `stale`, and a stale check holds nothing. The next bare
+or targeted `shipmate apply` of its head still does not apply the cell: it
+refuses before it applies, because no unfinished check records the cell's plan,
+and says to re-plan. After that re-plan, an apply of the head applies the cell.
 
 GitHub skips a job output that contains a secret's value, and the `save` job
 logs `Skip output 'unwritten' since it may contain secret`. With a consumer
@@ -435,15 +437,15 @@ applied before this merge.
 
 Accepted limits:
 
-- When a run was cancelled and no read of its job listing shows a job of a cell,
-  the cell can be written `Not run` even if it started before the cancel (First
-  level, above, says when that write lands). Its check
-  returns to `queued` and is not held, so a later apply is not refused although
+- When a run was cancelled and no read of its job listing shows a job of a cell
+  or of another cell of its stage, the cell can be written `Not run` even if it
+  started before the cancel (First level, above, says when that write lands). Its
+  check returns to `queued` and is not held, so a later apply is not refused although
   the state is not confirmed.
-- When one read of a cancelled run's job listing shows a job of a cell and a
-  later read does not, the cell is never written `Not run`. The stage's
-  `complete` job reads the listing again for about 2 minutes. When no read shows
-  how the cell ended, its check stays `in_progress` and the job fails, naming the
+- When one read of a cancelled run's job listing shows a job of a cell, or of
+  another cell of its stage, and a later read does not, the cell is never written
+  `Not run`. The stage's `complete` job reads the listing again for about
+  2 minutes. When no read shows how the cell ended, its check stays `in_progress` and the job fails, naming the
   cell. The next apply refuses it as left by a dead run, unless that run's job
   listing then shows that the cell never applied (**Dead runs**, above).
 - `in_progress` marks the stage's release, not the cell's start, and lands after

@@ -2052,15 +2052,16 @@ state recording it, and another apply can then create it again.
 The cell's apply check is held: `in_progress`, titled `State not confirmed`. The
 apply comment names the cell under `state not confirmed:` and links its `save`
 job's log. The hold stops an apply of its own head, and that head's post-merge
-run. It does not stop an apply of a later head or of another pull request, and it
-ends after 14 days, when GitHub marks the check `stale`.
+run. It does not stop an apply of a later head or of another pull request. After
+14 days GitHub marks the check `stale`: an apply of its head then refuses and
+says to re-plan, and after that re-plan nothing holds the cell.
 
 The `save` job's step `Confirm the cell's state` names the cause:
 
 | The error starts | What happened | What the state holds |
 | --- | --- | --- |
-| `OpenTofu could not write the state` | The backend refused the write. The new state was in a file on the runner, which shipmate does not keep. | The state from before the apply, or a part of what the apply changed |
-| `the apply was cancelled while it ran` | The run was cancelled, or the job reached its time limit. | All, a part or none of what the apply changed |
+| `OpenTofu could not write the state` | The backend refused the write. The new state was in a file on the runner, which shipmate does not keep. When OpenTofu could not write that file either, it printed the state in the job log (step 3). | The state from before the apply, or a part of what the apply changed |
+| `the apply was cancelled while it ran` | The run was cancelled, the job reached its time limit, or OpenTofu was interrupted twice and exited without waiting for its state write (`Error: operation canceled`). | All, a part or none of what the apply changed |
 | `the apply job's state output reads ''` | The `apply` job lost its runner. Or OpenTofu crashed or was killed: the `apply` job then fails with `the apply failed and its output holds no OpenTofu error`. Or GitHub dropped the output because it contains a secret's value, such as `ended` (unprobed): every apply is then held until that secret or masked value changes. | All, a part or none of what the apply changed |
 | `run attempts <n> of this cell may have applied without a confirmed state` | An earlier attempt of the run was held. | As that attempt's error says |
 | `the run's job listing failed or does not list this job` | GitHub did not answer, so how the apply ended is not known. | All, a part or none of what the apply changed |
@@ -2085,14 +2086,17 @@ The steps are the same for every cause:
 5. Re-plan: comment `shipmate plan`, or after the merge open a pull request that
    changes the stack. In an `apply_mode: auto` environment, open that pull request
    as a draft, and convert an open one to a draft before you push to it: its
-   autoplan would otherwise apply before you compared. Compare every create in the plan with the provider (the
-   cloud console or API) and with the lines of step 2, the new object of a replace
-   included:
+   autoplan would otherwise apply before you compared. A draft's autoplan plans
+   nothing, so comment `shipmate plan` on a draft. Compare every create in the
+   plan with the provider (the cloud console or API) and with the lines of step 2,
+   the new object of a replace included:
    - The plan shows no change: the state holds what the apply did.
    - The object does not exist: the plan is right to create it.
    - The object exists: adopt it, as below, and compare the new plan again.
    - You cannot tell: do not apply the plan.
-6. Apply the plan you compared:
+6. Apply the plan you compared. For an `apply_mode: targeted` environment, comment
+   `shipmate apply <env>` where this step says `shipmate apply`: a bare apply
+   leaves that environment out.
    - It is on a new head or a new pull request. In an `apply_mode: auto`
      environment, mark a draft ready only once the comparison is settled: that
      plans again and applies. Elsewhere, mark a draft ready, wait for the plan,
@@ -3417,6 +3421,8 @@ environment by `needs` are skipped (next entry). The rest applied.
 
 Read the earlier run's result comment for why each cell did not apply, fix the
 cause, then comment `shipmate apply`: a bare or targeted apply retries the cell.
+When the check is `stale`, comment `shipmate plan` first: an apply refuses a cell
+with no unfinished check.
 
 ### A bare or `auto` apply skipped an environment, or left one pending
 
@@ -4128,8 +4134,8 @@ label reaches.
 
 ### An apply check is titled `Failed: ...`, `Cancelled`, `Not run` or `Not applied (...)`
 
-The cell did not apply in that run, and its `shipmate / apply / <env> / <stack>` check went
-back to `queued`, titled with the outcome; the plan summary is unchanged
+That run did not complete the cell's `shipmate / apply / <env> / <stack>` check.
+The check went back to `queued`, titled with the outcome; the plan summary is unchanged
 (CONTRACT.md §Apply check lifecycle). The gate stays pending.
 
 - `Failed: <first error line>`: the cell's job failed. The check's details link
@@ -4138,11 +4144,16 @@ back to `queued`, titled with the outcome; the plan summary is unchanged
   comment `shipmate apply`.
 - `Cancelled`: the cell's job was cancelled before its apply step ran, by a cancel of the run or by a
   newer apply run of the pull request (§`cancelled an apply run of this pull
-  request waiting at an older head`). Comment `shipmate apply`.
+  request waiting at an older head`). Comment `shipmate apply`. Or the job was
+  cancelled after its apply ended and its state was confirmed: the apply you
+  comment then refuses the plan as stale. Re-plan: the plan shows what is left.
 - `Not run`: the job listing shows no start of the cell's job: its stage's
   `entry` job failed after release began, or lost its runner at any step so no
   `phase` reached `complete`, or the run was cancelled before the cell started. Fix what
-  stopped the stage, then comment `shipmate apply`.
+  stopped the stage, then comment `shipmate apply`. The listing can miss a job
+  that started (CONTRACT.md §Apply check lifecycle, Accepted limits): when the
+  run's page shows that the cell's `apply` job did start, do not comment, and
+  follow [`The apply step ran and its state is not confirmed`](#the-apply-step-ran-and-its-state-is-not-confirmed).
 - `Not applied (<conclusion>)`: the job ended with another conclusion, such as
   `timed_out` or a rejected environment approval. Comment `shipmate apply`.
 
