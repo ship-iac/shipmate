@@ -86,7 +86,7 @@ A plan longer than 65,535 bytes is cut there, and ends with a link to the plan r
 | Apply check `queued`, title is the plan's counts | Planned, not applied | As above |
 | Apply check `queued`, title starts `Behind` | Not planned: the branch is behind its base | As for a `behind` gate |
 | Apply check `queued`, title starts `Failed`, `Cancelled`, `Not run` or `Not applied` | The apply did not finish, and can have changed infrastructure | Report the title and the run, and stop |
-| Apply check `in_progress`, title `State not saved` | The apply can have run without saving its state | Stop, and follow [troubleshooting](troubleshooting.md) |
+| Apply check `in_progress`, title `State not confirmed` | The apply can have changed infrastructure that the state does not hold | Stop, and follow [troubleshooting](troubleshooting.md) |
 | Apply check `in_progress`, any other title | An apply runs | Wait |
 | Apply check `success` | Applied | Nothing |
 | Apply check `neutral` | The plan has no change | Nothing |

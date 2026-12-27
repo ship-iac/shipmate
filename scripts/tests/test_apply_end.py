@@ -116,6 +116,15 @@ def test_a_failed_state_write_withholds_the_output(tmp_path, outcome, log):
     assert not (temp / "apply-output.txt").exists()
 
 
+def test_an_escape_open_across_the_state_line_does_not_hide_it(tmp_path):
+    """Mutation: strip the escape codes over the whole output, where one that ends on a later line
+    takes the state's line with it."""
+    r, outputs, temp = _run(tmp_path, "cancelled", b"\x1b]\n" + JSON_STATE + b"\x07\n")
+    assert (r.returncode, r.stderr) == (0, "")
+    assert outputs == {"state": "state-not-written attempt=3"}
+    assert _published(temp) == WITHHELD.encode()
+
+
 def test_the_captures_hold_the_signs_their_cases_claim():
     """Without this a changed capture leaves `printed-state` or `title` testing the other sign."""
     title, state = b"Failed to save state", b'"lineage":'

@@ -6,7 +6,7 @@
 `apply-complete plan <rows>` turns every attempt's rows into the `patch-checks` write plan;
 `apply-complete stranded <reasons>` refuses with the reasons no attempt resolved;
 `apply-complete own <by_wave> <stack> <env> <job id>` prints the `success` writes of one cell
-whose `apply` job `<job id>` succeeded and whose state is saved, for that cell's own `save` job
+whose `apply` job `<job id>` succeeded and whose state is confirmed, for that cell's own `save` job
 (`own`).
 
 Evidence is `GET /actions/runs/{id}/jobs?filter=all`, not the cells' own artifacts: a job
@@ -27,10 +27,10 @@ Per cell, in this order:
 1. A row that has not ended (`apply-gate.ended`) or ended with no conclusion
    (`apply-gate.concluded`), or an `apply` row without a `save` row or the reverse (except
    an `apply` row cancelled with no steps), is unresolved: the listing lags a finished job, so
-   the caller asks again. Read before the hold, since a lagging row reads as an unsaved apply.
+   the caller asks again. Read before the hold, since a lagging row reads as an unconfirmed apply.
 2. Any attempt of the run that `apply-gate.unsaved` names holds the check: `in_progress`,
    titled `apply-gate.HELD_TITLE`, linked to the run page, the only link the hold's readers
-   parse. This covers a re-run whose own rows read refused after an unsaved attempt.
+   parse. This covers a re-run whose own rows read refused after an unconfirmed attempt.
 3. Otherwise:
 
 | `apply` row | `save` row's state (`apply-gate.state_safe`) | Write (`plan`) |

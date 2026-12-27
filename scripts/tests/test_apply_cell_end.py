@@ -7,7 +7,7 @@ runs. A hostile edit to the engine file is out of scope: it is SHA-pinned and re
 parsed values are compared to hand-written constants.
 """
 
-from _loader import ENGINE, action_steps, action_yaml, step_by
+from _loader import action_steps, action_yaml, step_by
 
 _END = {
     "name": "Record how the apply ended",
@@ -112,14 +112,3 @@ def test_saved_is_true_only_on_an_exact_key_hit():
             ),
         }
     }
-
-
-def test_the_troubleshooting_entry_states_the_re_lookup():
-    """Mutation: change `four` to `three` in the sentence."""
-    text = (ENGINE / "docs" / "troubleshooting.md").read_text(encoding="utf-8")
-    heading = "### `The apply step ran and its state was not saved`\n"
-    entry = " ".join(text[text.index(heading) :].split("\n### ", 1)[0].split())
-    assert (
-        "When the first lookup after a save finds no entry, the job looks the same key up to four "
-        "more times over about 30 s."
-    ) in entry

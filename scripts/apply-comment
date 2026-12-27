@@ -74,7 +74,7 @@ _SECTION_STATUSES = ("applied", "failed", "unrecorded")
 
 # How many cells each note names before it summarizes the rest (see `_unrecorded_note`).
 _NAMED = 5
-_LOST_LOG = "`The apply step ran and its state was not saved`"
+_LOST_LOG = "`The apply step ran and its state is not confirmed`"
 
 
 def _bold_cell(row):
@@ -88,18 +88,18 @@ def _not_attempted_note(rows, env_name):
     (`apply_mode: targeted` in `.github/shipmate-config.yml`), so it cannot retry one — the note
     must name the targeted form. env_name is author-controlled and escaped.
 
-    The retry applies every pending cell it covers, a cell whose state was not saved
-    included. With a `state not saved:` note the retry waits for those cells' recovery. The
-    job-log pointer stays in both forms: the note reads the apply checks, so a failed check scan
-    leaves a held cell in no note."""
+    The retry applies every pending cell it covers, a cell whose state is not
+    confirmed included. With a `state not confirmed:` note the retry waits for those cells'
+    recovery. The job-log pointer stays in both forms: the note reads the apply checks, so a
+    failed check scan leaves a held cell in no note."""
     if not any(r["status"] == "not_attempted" for r in rows):
         return ""
     cmd = f"shipmate apply {sc._md_escape(env_name)}" if env_name else "shipmate apply"
     retry = f"retry with `{cmd}`."
     if any(r["held"] for r in rows):
         retry = (
-            f"retry with `{cmd}` once the cells under `state not saved:` are recovered, because "
-            "it applies their reviewed plans again."
+            f"retry with `{cmd}` once the cells under `state not confirmed:` are recovered, "
+            "because it applies their reviewed plans again."
         )
     return (
         f"not attempted: the apply checks stay pending; {retry} If a cell's `save` job log names "
@@ -108,7 +108,7 @@ def _not_attempted_note(rows, env_name):
 
 
 def _held_note(rows, jobs):
-    """The 'state not saved' note: every cell whose apply check is held (`ag.held_names`),
+    """The 'state not confirmed' note: every cell whose apply check is held (`ag.held_names`),
     named in **bold** + `_md_name` like `_unrecorded_note` and linked to its `save` job's log
     when the listing holds one, capped for its reason."""
     cells = []
@@ -122,14 +122,13 @@ def _held_note(rows, jobs):
     if len(cells) > _NAMED:
         listed += f", whose apply checks are titled `{ag.HELD_TITLE}`"
     return (
-        f"state not saved: {listed}. Their apply step may have run and their state is not "
-        "known saved. Never re-run these cells' jobs or their workflow run. While their apply "
+        f"state not confirmed: {listed}. Their apply step may have run and their state is not "
+        "confirmed. Never re-run these cells' jobs or their workflow run. While their apply "
         "checks are held, a `shipmate apply` of this head refuses them; once "
-        "a check is returned by hand, an apply applies its reviewed plan again against the state "
-        "from before the apply. Before applying or merging any plan of a named stack in the "
+        "a check is returned by hand, an apply of its reviewed plan can create the same resources "
+        "again. Before applying or merging any plan of a named stack in the "
         "environment named beside it, on any pull request, follow docs/troubleshooting.md "
-        "section `The apply step ran and its state was not saved`, which says when to return "
-        "the checks."
+        f"section {_LOST_LOG}, which says when to return the checks."
     )
 
 
@@ -201,8 +200,10 @@ def _lock_note(rows, env_name):
         f"state lock held: {named(hits, _NAMED)}. An earlier apply was cancelled or "
         "killed before releasing the lock, so nothing in these cells was applied. Per-cell "
         "concurrency admits one apply at a time, so the holder was that cell's most recent "
-        f"apply run. Release it with `{cmd}`, then re-apply. Unlocking is not recovery: if "
-        "the reviewed plan is now stale, re-plan."
+        f"apply run. Release it with `{cmd}`. Unlocking is not recovery: that apply can have "
+        "changed infrastructure the state does not hold, and applying the reviewed plan can then "
+        "create the same resources again. Before you apply again, follow docs/troubleshooting.md "
+        f"section {_LOST_LOG}."
     )
 
 
@@ -364,7 +365,7 @@ def load_check_maps(path, app_id):
     `present` is every App-authored `shipmate / apply / ...` check name on the head SHA
     (newest run per name); `done` is the subset whose newest run completed with
     a good conclusion; `held` the subset `ag.held_names` reads as held because the cell's
-    state may not be saved. All come from `apply-gate`, per this module's COUPLING note.
+    state is not confirmed. All come from `apply-gate`, per this module's COUPLING note.
 
     Every failure degrades to no data with a warning, never propagates: for
     comment-ops the comment IS the feedback channel, so losing this one display
@@ -419,7 +420,7 @@ def apply_check_state(rows, present, done, held):
 
     Each row's `held` is whether its check is in `held`. A held row is never `unrecorded`:
     that note's re-plan re-creates the check pending and so erases the hold, which only the
-    `state not saved:` note's procedure may lift."""
+    `state not confirmed:` note's procedure may lift."""
     for row in rows:
         name = ag.check_name(row["stack"], row["environment"])
         row["held"] = name in held
@@ -444,7 +445,7 @@ def _resources(text):
 def _state(row):
     """A row's state text: applied counts (or `applied`), the same plus `, not recorded`,
     `failed`, `blocked: <reason>` (`_md_name`: cell.json is untrusted, and a pre-apply refusal
-    can name a login), `not attempted`; a held row's text ends `, state not saved`."""
+    can name a login), `not attempted`; a held row's text ends `, state not confirmed`."""
     status = row["status"]
     word = _STATUS[status][1]
     if status == "blocked":
@@ -454,7 +455,7 @@ def _state(row):
         text = counts if status == "applied" else f"{counts}, {word}"
     else:
         text = word
-    return f"{text}, state not saved" if row.get("held") else text
+    return f"{text}, state not confirmed" if row.get("held") else text
 
 
 def _cell_line(row, url, env=None):

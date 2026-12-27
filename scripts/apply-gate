@@ -68,8 +68,8 @@ PRE_APPLY_STEP = "Pre-apply check"
 APPLY_STEP = "Apply the cell"
 #: The `save` job's step that confirms the cell's state, as `cell.yml` names it (`state_safe`).
 STATE_STEP = "Confirm the cell's state"
-#: The title of an apply check held `in_progress` because its cell's state may not be saved.
-HELD_TITLE = "State not saved"
+#: The title of an apply check held `in_progress` because its cell's state is not confirmed.
+HELD_TITLE = "State not confirmed"
 
 
 def check_name(stack, env):

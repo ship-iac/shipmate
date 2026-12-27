@@ -1,6 +1,6 @@
 """`scripts/apply-complete own` and `actions/cell-complete`, which a cell's `save` job runs to
 complete that cell's apply checks `success` once its `apply` job succeeded and its state step
-saved the state.
+confirmed the state.
 
 Threat model: an accidental edit that writes another outcome than `success`, drops the job link
 or the record title, accepts check ids or a job id `apply` (pull-request code) could have

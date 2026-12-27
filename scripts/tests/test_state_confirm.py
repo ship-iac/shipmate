@@ -7,6 +7,7 @@ that failed or is short), or (c) passes over an earlier attempt whose state is n
 The gh call is stubbed: `listed_jobs` for the run's jobs.
 """
 
+import ast
 import json
 
 import pytest
@@ -366,6 +367,20 @@ def test_a_rerun_cell_cancelled_while_pending_passes(monkeypatch):
     jobs = [_A1, _save(1, "success"), pending, _save(2, None)]
     job = _Job(monkeypatch, state="", attempt=2, jobs=jobs)
     assert (job(), job.calls) == (0, LISTED)
+
+
+@pytest.mark.parametrize(
+    "script", ["state-confirm", "apply-comment", "apply-detect", "post-merge-detect"]
+)
+def test_the_section_a_script_names_is_a_heading(script):
+    """Mutations: reword the heading in `docs/troubleshooting.md`; reword the section name in one
+    of the scripts."""
+    name = "The apply step ran and its state is not confirmed"
+    page = (ENGINE / "docs" / "troubleshooting.md").read_text(encoding="utf-8")
+    assert f"### {name}" in page.splitlines()
+    tree = ast.parse((ENGINE / "scripts" / script).read_text(encoding="utf-8"))
+    texts = [n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)]
+    assert any(name in t for t in texts if isinstance(t, str))
 
 
 def test_the_action_runs_the_script_with_its_inputs():

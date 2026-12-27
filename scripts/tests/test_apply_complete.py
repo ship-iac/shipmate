@@ -724,8 +724,8 @@ def test_a_held_row_holds_each_check_in_progress_linked_to_the_run_page(run_env)
     the entry on a re-run."""
     held_body = {"status": "in_progress", "details_url": HELD_URL}
     assert apply_complete.writes(held(APP, [5, 6]), "acme/demo") == [
-        {"id": 5, "body": held_body, "title": "State not saved", "held": True},
-        {"id": 6, "body": held_body, "title": "State not saved", "held": True},
+        {"id": 5, "body": held_body, "title": "State not confirmed", "held": True},
+        {"id": 6, "body": held_body, "title": "State not confirmed", "held": True},
     ]
 
 
@@ -942,7 +942,7 @@ def test_plan_mode_writes_a_hold_over_an_earlier_failure(tmp_path):
         {
             "id": 2,
             "body": {"status": "in_progress", "details_url": HELD_URL},
-            "title": "State not saved",
+            "title": "State not confirmed",
             "held": True,
         }
     ]

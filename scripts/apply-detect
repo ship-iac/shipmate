@@ -547,7 +547,7 @@ def refuse_held(repo, lines, app_id, cells, runs=None):
     through a cell whose holder ended without applying it (`never_applied`): the bare and
     targeted forms apply it, and the auto form has already held it (`attempted_cells`). Only
     this head's checks are read, holder runs through the cache `runs` (`held_by_others`). A
-    plain `SystemExit`, not `Refused`: infrastructure and its saved state may disagree, which no
+    plain `SystemExit`, not `Refused`: infrastructure and its state may disagree, which no
     rule explains."""
     found = held_by_others(repo, lines, app_id, cells, runs)
     held = {k: v for k, v in found.items() if k[0] != "never_applied"}
@@ -566,9 +566,10 @@ def _held_text(cause, ident, cells):
         )
     if cause == "ended":
         return (
-            f"{names} may have been applied by run {ident} without saving their state; follow "
-            "docs/troubleshooting.md section The apply step ran and its state was not saved, "
-            f"then return or complete each check as in docs/troubleshooting.md section {BY_HAND}."
+            f"{names} may have been applied by run {ident} and their state is not confirmed; "
+            "follow docs/troubleshooting.md section The apply step ran and its state is not "
+            "confirmed, then return or complete each check as in docs/troubleshooting.md section "
+            f"{BY_HAND}."
         )
     return held_text(cause, ident, names, "re-run `shipmate apply`")
 
@@ -579,9 +580,8 @@ def held_text(cause, ident, names, rerun):
     the remedy's last step."""
     if cause == "saved":
         return (
-            f"{names} were left in progress by run {ident}, which may have applied them and saved "
-            f"any state their apply left. Follow docs/troubleshooting.md section {BY_HAND}, then "
-            f"{rerun}."
+            f"{names} were left in progress by run {ident}, which may have applied them; their "
+            f"state is confirmed. Follow docs/troubleshooting.md section {BY_HAND}, then {rerun}."
         )
     if cause == "unknown":
         return (

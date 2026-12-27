@@ -1818,7 +1818,7 @@ def test_a_failed_diff_warns_and_writes_no_push(git_repo, capsys):
 
 
 _TROUBLESHOOT_LOST = (
-    "Follow docs/troubleshooting.md section The apply step ran and its state was not saved "
+    "Follow docs/troubleshooting.md section The apply step ran and its state is not confirmed "
     "before applying them again."
 )
 _BY_HAND = "docs/troubleshooting.md section Return an in-progress apply check by hand"
@@ -2060,7 +2060,7 @@ def test_an_ended_run_whose_apply_may_have_started_refuses(tmp_path, monkeypatch
     conclusion but `skipped`) after a `Pre-apply check` that did not fail, or lists steps
     without either, or one of two jobs did, and no `save` of that attempt or a
     later one succeeded; or the run lists no job of the cell under the job names this engine
-    reads: the cell may have applied without saving its state, so the run refuses and names
+    reads: the cell may have applied with its state not confirmed, so the run refuses and names
     the procedure.
 
     Mutation: let every ended run through -- the unapplied text, red.
@@ -2074,7 +2074,7 @@ def test_an_ended_run_whose_apply_may_have_started_refuses(tmp_path, monkeypatch
         _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=_newest(jobs)))
     assert str(exc.value) == (
         "::error::post-merge refused: stacks/app / dev-eu were left in progress by run 77, which "
-        "ended after their apply may have started, so their state may not be saved. "
+        "ended after their apply may have started, so their state is not confirmed. "
         + _TROUBLESHOOT_LOST
         + _OTHERS
     )
@@ -2113,7 +2113,7 @@ def test_an_ended_run_that_saved_any_state_of_the_cell_refuses_naming_the_by_han
         _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=_newest(jobs)))
     assert str(exc.value) == (
         "::error::post-merge refused: stacks/app / dev-eu were left in progress by run 77, which "
-        "may have applied them and saved any state their apply left. Follow "
+        "may have applied them; their state is confirmed. Follow "
         f"{_BY_HAND}, then re-run this post-merge run, which reports each cell still not "
         "applied." + _OTHERS
     )

@@ -47,7 +47,8 @@ def _judged(outcome, text):
     """The value of a `failure` or `cancelled` apply that printed `text`, or None when unknown."""
     lines = te._lines(text)
     titles = [lines[i] for i in te._titles(lines)]
-    plain = li.ANSI_RE.sub("", text).splitlines()
+    # Per line: over the whole text, an unterminated escape takes every line up to its end with it.
+    plain = [li.ANSI_RE.sub("", ln) for ln in text.splitlines()]
     printed = any(all(key in ln for key in STATE_KEYS) for ln in plain)
     if printed or WRITE_FAILED in titles:
         return "state-not-written"

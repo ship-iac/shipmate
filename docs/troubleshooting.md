@@ -24,7 +24,7 @@ Search this page for the error text, or start from what stopped.
 | One stack's apply job failed, or its check did not complete | [Apply cell](#apply-cell) |
 | An `apply_mode: auto` environment did not apply by itself | [Auto apply](#auto-apply) |
 | `🔒 locked by`, `state lock held:`, locks an apply could not take, or a refused `shipmate unlock` | [Locks](#locks) |
-| The state cache could not be saved or read, or a check is titled `State not saved` | [State cache and unsaved state](#state-cache-and-unsaved-state) |
+| A check is titled `State not confirmed`, or a state cache entry could not be read | [Unconfirmed state and the state cache](#unconfirmed-state-and-the-state-cache) |
 | The post-merge run failed, or a merge or close left something behind | [After the merge](#after-the-merge). A lock left behind: [Locks](#locks) |
 
 ### No answer, or no run starts
@@ -167,10 +167,9 @@ Search this page for the error text, or start from what stopped.
 - [`--evict` failed: `a holder's run may still apply`](#shipmate-unlock-env---evict-failed-a-holders-run-may-still-apply)
 - [`could not release <n> cell lock(s)`, in the post-merge run](#the-post-merge-runs-summary-failed-releasing-cell-locks)
 
-### State cache and unsaved state
+### Unconfirmed state and the state cache
 
-- [`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
-- [`the save job runs only on GitHub-hosted runners`](#the-save-job-runs-only-on-github-hosted-runners)
+- [`The apply step ran and its state is not confirmed`](#the-apply-step-ran-and-its-state-is-not-confirmed)
 - [`state cache entry ... failed authentication`](#state-cache-entry--failed-authentication)
 - [`state cache entry ... cannot be read`](#state-cache-entry--cannot-be-read)
 - [`state cache entry ... could not be decrypted`](#state-cache-entry--could-not-be-decrypted-openssl-or-the-disk-failed-on-the-runner)
@@ -698,12 +697,12 @@ gate greening over an unapplied stack.
 available.** A failed apply leaves its `shipmate / apply / <env> / <stack>` check *pending*
 rather than failed, so the next apply's check snapshot accepts a fresh `shipmate apply <env>` for that
 cell — the right recovery when nothing moved (a credentials failure, a rate limit,
-a cancelled run). If the apply partially succeeded, the state serial advanced
+a run cancelled before its apply step). If the apply partially succeeded, the state serial advanced
 and the stored plan no longer matches it, so that retry is refused here instead.
 Re-plan first; the two recoveries are not interchangeable. A cell whose apply
-check is titled `State not saved` is the exception: every apply of that head
+check is titled `State not confirmed` is the exception: every apply of that head
 refuses it until the check is returned or completed. Follow
-§`The apply step ran and its state was not saved`.
+§`The apply step ran and its state is not confirmed`.
 
 A cancelled run has one further failure mode a bare retry cannot clear: it can
 die holding the state lock, and every later apply of that cell then fails
@@ -1244,7 +1243,7 @@ another pull request's.
 
 | Reply | Meaning |
 |---|---|
-| `⚪ released <n> state lock(s) in <env>: <stack> (<id>), ...` | Those locks are gone. Re-apply, as below. |
+| `⚪ released <n> state lock(s) in <env>: <stack> (<id>), ...` | Those locks are gone. Before you apply again, read "Unlocking is not recovery", below. |
 | `⚪ released no state lock in <env>: no probed cell held a state lock.` | Every cell with a pending apply check was probed and none was locked. A failing apply is held by something else: a cell lock, or a lock on a cell outside the queue (below). |
 | `⚪ released no state lock in <env>: no cell in <env> has a pending apply check, ...` | Nothing was probed. A lock on a cell whose check completed, or on a stack applied out of band, is released out of band (below). |
 | `🔴 failed: could not determine the lock of <stack>, ...` | That cell's init, probe or `force-unlock` failed; its job in the linked run has the error. Its lock may still be held. Comment `shipmate unlock <env>` again once the cause is fixed. |
@@ -1263,11 +1262,11 @@ cause in the last three:
 - the command comment is not on a pull request;
 - the reply could not be posted.
 
-Then re-apply. Unlocking is not recovery: a cancelled apply usually advanced
-the state, so `shipmate apply <env>` may now be refused by the exact-plan
-fail-safe of §`Saved plan is stale`, or `does not match the reviewed plan's
-fingerprint` — re-plan and apply the fresh plan. The
-lock is released either way; the plan is a separate question.
+Unlocking is not recovery. The apply that left the lock was cancelled or killed,
+and it can have changed infrastructure the state does not hold. When the state did
+not advance, the reviewed plan is not stale: no fail-safe refuses it, and applying
+it can create the same resources again. Follow §`The apply step ran and its state is not confirmed`
+from its step 5 before you apply the cell again.
 
 Three locks this verb does not reach:
 
@@ -1530,9 +1529,9 @@ An engine script killed a `gh` call that ran past its timeout. `<n>` is 120 for
 one call, 900 for a paginated read, 480 for an artifact download, and less
 under a shared deadline, which cuts each call to the time left in it, rounded
 up to whole seconds: a cell-lock phase ([`../CONTRACT.md`](../CONTRACT.md)
-§Cell locks), `shipmate doctor`'s 600 s download budget, and `state-save`'s
-480 s archive deadline, whose first attempt may spend all of it, so a stalled
-archive download gets no retry. A call with no time left is not started:
+§Cell locks), `shipmate doctor`'s 600 s download budget, and `plan-download`'s
+480 s deadline, whose first attempt may spend all of it, so a stalled
+download gets no retry. A call with no time left is not started:
 `not sent: no time left before the deadline: <command>`.
 
 - A call that timed out is retried like a server error, up to three attempts in
@@ -1795,7 +1794,7 @@ before merging it ``.
        until the checks below are completed.
     2. Apply by hand, outside shipmate, each stack `<sha>` changed that no new
        plan can cover, and confirm from each stack's state that the change is
-       applied and its state saved.
+       applied and that the state holds it.
     3. Once you have confirmed which pull request merged `<sha>`, list the runs
        again as step 1 says, then complete the pending apply check of each
        stack and environment you confirmed in step 2, and no other, with the
@@ -1846,9 +1845,9 @@ Release a listed cell's lock by hand only when no new plan can release it:
 
 1. Wait until every apply and auto run of the merged pull request has
    completed: a queued run, or one waiting for an environment approval, can
-   still apply. When any of its cells may have run its apply and its save is
+   still apply. When any of its cells may have run its apply and its state is
    not confirmed, follow
-   [`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
+   [`The apply step ran and its state is not confirmed`](#the-apply-step-ran-and-its-state-is-not-confirmed)
    first.
 2. Check the state:
    - No change found: confirm from the stack's state that the merged change is
@@ -2024,20 +2023,10 @@ or a full disk.
 ### `... could not be encrypted: openssl or the disk failed on the runner`
 
 openssl or the disk failed on the runner; any openssl error is printed above
-the refusal. What to do depends on the step that refused:
-
-- **A plan cell, encrypting its plan before upload.** Nothing was uploaded or
-  applied. Re-plan once the runner works; a transient hosted-runner disk
-  failure clears on its own, and a self-hosted runner needs its openssl or disk
-  fixed.
-- **An apply cell's `Hand off the state`.** The state was not handed off to
-  the cell's `save` job: see §`The apply step ran and its state was not saved`.
-
-### `the save job runs only on GitHub-hosted runners`
-
-A cell's `save` job refused at `Save the cell's state`, on a runner whose
-`RUNNER_ENVIRONMENT` is not `github-hosted`. The cell's apply may have run:
-follow §`The apply step ran and its state was not saved`.
+the refusal. A plan cell encrypts its plan before upload, so nothing was uploaded
+or applied. Re-plan once the runner works; a transient hosted-runner disk
+failure clears on its own, and a self-hosted runner needs its openssl or disk
+fixed.
 
 ### `reaches pull-request code in this apply job`
 
@@ -2054,162 +2043,81 @@ or without `--env` for a repository secret, or with `--org <org>` for an
 organization secret. Keep the key only on `shipmate-engine`
 (`docs/github-app.md` §5–6), then apply again: comment `shipmate apply`.
 
-### `The apply step ran and its state was not saved`
+### The apply step ran and its state is not confirmed
 
-An apply cell on a local backend may have run its `Apply the stored plan` step
-(status `success`, `failure` or `cancelled`, or a job that ended before the
-step reported), and its state is not known saved: the cell's `save` job did not
-report its `Save the cell's state` step `success`. The step failed, or the job
-was cancelled or lost its runner before it, or GitHub rejected the job before
-its first step under `shipmate-engine`'s deployment branch policy or protection
-rules. A failed `Save the cell's state` step's `::error::` ends with this
-section's name, in one of these forms:
+A cell's apply may have run, and nothing confirms that the backend holds the
+state it left. What the apply created can exist at the provider without the
+state recording it, and another apply can then create it again.
 
-- ``the state of <env> / <stack> was not found under <key> or <key>-r1. ...``:
-  the save under the cell's key, and the save under the same key with `-r1`,
-  left no entry an exact-key lookup found. When the first lookup after a save
-  finds no entry, the job looks the same key up to four more times over about
-  30 s. A `save` job cancelled before a lookup found the entry reports the
-  state not saved although the entry may exist; step 1 below checks.
-- ``<reason>, so the state of <env> / <stack> is not known saved under <key> or <key>-r1. ...``,
-  naming each attempt's two keys, where `<reason>` is one of:
-  - `the apply step ran and left no state file`;
-  - `no artifact of this run named state.<env>.<stack-slug>.<attempt> holds the cell's state bundle`:
-    the apply's upload of its sealed state failed, or the artifact expired;
-  - `the run's artifacts could not be listed (...)`, or
-    `the run's job listing failed or does not list this job`;
-  - `the apply job's state output reads '<value>' after its apply may have run`:
-    the `apply` job ended before it handed its state off, for example on a
-    lost runner;
-  - `run attempts <n>, <m> of this cell may have applied unsaved`;
-  - `the save job runs only on GitHub-hosted runners; ...`.
-- ``shipmate/actions/state-save: the save decision (...) is unknown or incomplete, ...``.
+The cell's apply check is held: `in_progress`, titled `State not confirmed`. The
+apply comment names the cell under `state not confirmed:` and links its `save`
+job's log. The hold stops an apply of its own head, and that head's post-merge
+run. It does not stop an apply of a later head or of another pull request, and it
+ends after 14 days, when GitHub marks the check `stale`.
 
-A cell on a remote backend is held the same way when its `apply` job ends
-before it hands its state off, for example on a lost runner: the `save` job
-cannot tell the backend without that output. Its state is in the backend, which
-shipmate never saves, so the steps below do not apply. Return or complete its
-check as in
-[Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
+The `save` job's step `Confirm the cell's state` names the cause:
 
-A cell on any backend is held too when its `save` job ends, or is rejected,
-before `Save the cell's state` reports `success`.
+| The error starts | What happened | What the state holds |
+| --- | --- | --- |
+| `OpenTofu could not write the state` | The backend refused the write. The new state was in a file on the runner, which shipmate does not keep. | The state from before the apply, or a part of what the apply changed |
+| `the apply was cancelled while it ran` | The run was cancelled, or the job reached its time limit. | All, a part or none of what the apply changed |
+| `the apply job's state output reads ''` | The `apply` job lost its runner. Or OpenTofu crashed or was killed: the `apply` job then fails with `the apply failed and its output holds no OpenTofu error`. Or GitHub dropped the output: the `apply` job logs `Skip output 'state' since it may contain secret`, every apply is held, and the secret or masked value must change. | All, a part or none of what the apply changed |
+| `run attempts <n> of this cell may have applied without a confirmed state` | An earlier attempt of the run was held. | As that attempt's error says |
+| `the run's job listing failed or does not list this job` | GitHub did not answer, so how the apply ended is not known. | All, a part or none of what the apply changed |
+| no error: the step did not run or did not end | The `save` job was cancelled, lost its runner, or was rejected by `shipmate-engine`'s branch policy or protection rules. | All of it when the `apply` job succeeded, else not known |
 
-A `save` job whose `Save the cell's state` step succeeded saved the state;
-this section does not apply, whatever its `Complete this cell's apply check`
-step did:
+The steps are the same for every cause:
 
-- A failed check read or write, or a check read that answers no check object,
-  logs `failed to write apply check <id>`, flags the check for the stage's
-  `complete` job and the job succeeds, so its lane's later stages run and
-  `complete` writes the check `success`. When that check stays pending, see
-  [An apply check never completes after a successful apply](#an-apply-check-never-completes-after-a-successful-apply).
-- Any other failure of that step (a missing key, a failed pull request read, a
-  refused decision, a failed token) fails the job and the stage, its lane's
-  later stages do not start, and the stage's `complete` job writes the check
-  `success`.
+1. Never re-run the job or its workflow run. Until step 6, apply and merge no plan
+   of this stack in this environment, on any pull request. The stack's other
+   environments are not affected.
+2. Copy each `Creation complete ... [id=...]` and `Destruction complete` line from
+   the `Apply the cell` step of the `apply` job's log. A missing line proves
+   nothing: an interrupted apply can create a resource before OpenTofu logs it.
+3. Look in that log for a line that holds `"serial":` and `"lineage":`. OpenTofu
+   printed the state there, because it could not write the file on the runner
+   either. The log is then a secret. Delete the run's logs with
+   `gh api -X DELETE repos/<owner>/<repo>/actions/runs/<run id>/logs`, and rotate
+   every secret the state held.
+4. Comment `shipmate unlock <env>`. It releases the state lock the apply left, or
+   replies that there is none (§A state lock is held).
+5. Re-plan: comment `shipmate plan`, or after the merge open a pull request that
+   changes the stack. Compare every create in the plan with the provider (the
+   cloud console or API) and with the lines of step 2, the new object of a replace
+   included:
+   - The plan shows no change: the state holds what the apply did.
+   - The object does not exist: the plan is right to create it.
+   - The object exists: adopt it, as below, and compare the new plan again.
+   - You cannot tell: do not apply the plan.
+6. Apply the plan you compared:
+   - It is on a new head or a new pull request: comment `shipmate apply`.
+   - It is on the held head: first return the held check to `queued` as in
+     [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
+     `shipmate apply` then applies the newest plan.
+   - It shows no change: nothing is left to apply, and the re-plan's own check is
+     done.
 
-A `save` job whose apply never ran saves nothing and succeeds. When an earlier
-attempt may have applied the cell without saving, a re-run's `save` job looks
-up that attempt's two keys, never saves them, and fails when neither exists. The state the apply left stays, sealed, in the run's
-artifact `state.<env>.<stack-slug>.<attempt>` until the repository's artifact
-retention expires it.
-
-The cell's apply check is held: `in_progress`, titled `State not saved`, linked
-to the run page. While it is held, a `shipmate apply` comment of the same head
-refuses the cell, and after the merge of that head the post-merge run refuses
-it. A check holds only its own head: after a push, an apply of the new head and
-another pull request's apply do not see it, and apply the cell over the state
-from before the lost apply. Return or complete it as in
-[Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
-only when the steps below say so; nothing else clears it. An apply run, a
-cancelled one included, posts an apply comment whose `state not saved:` note
-names the cell and links its `save` job's log.
-
-Unless step 1 finds the entry, the cache still holds the stack's entry from
-before the apply, or none on its first apply. What the apply did exists, and OpenTofu does not track it. A first
-apply that OpenTofu refused before writing anything is held too, and this page
-does not tell it apart: a log without completion lines does not prove nothing
-changed, because an interrupted apply can create a resource before OpenTofu
-logs or records it.
-
-When the cell's `apply` job shows `Apply the stored plan` `skipped` in every
-attempt, nothing was applied and the check is not held. In every other case,
-re-plan and reconcile against the provider:
-
-1. Check whether the save stored the entry after all:
-   `gh cache list --key <key> --json key --jq '.[] | select(.key == "<key>")' --repo <owner>/<repo>`,
-   for each key the `save` job's error names, `state/<stack-slug>/<env>/<run_id>-<run_attempt>`
-   and the same with `-r1` (`--key` alone matches by prefix). When one is
-   printed, the save worked and only the lookups missed it:
-   re-plan (step 4) and never re-run the job; the re-plan reads the saved
-   state. After a successful apply it shows no changes. After a failed or
-   cancelled apply, OpenTofu may not have recorded, and the step log may not
-   show, a resource the provider created: a create that timed out after the
-   object existed, or a cancel mid-create. Neither the entry nor the log proves
-   the re-plan's creates are new. Before applying the re-plan, check each
-   create it shows against the provider (the cloud console or API), the new
-   object of a `+/-` (`create_before_destroy`) replace included. Adopt a plain
-   create that already exists with an `import` block (step 5). For a `+/-`
-   (create_before_destroy) replace whose new object may already exist at the
-   provider, the engine documents no recovery, and this case is not probed.
-   Do not apply the re-plan or forget the address. The plan does not identify
-   the object the lost apply created; the `Apply the stored plan` log names it
-   only if it shows `Creation complete … [id=…]` for that address. On the open
-   pull request, a re-plan by comment on the same head publishes a newer apply
-   check for the cell. The held check stays `in_progress`, and every apply of
-   that head refuses over it: return or complete it as in
-   [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand)
-   before applying or merging.
-   After the merge, a new pull request's plan completes only its own head's
-   check. The merged head's check stays open, and the post-merge run refuses
-   it: once the state is repaired, recover the cell as
+   A merged head's held check stays open. Recover that cell as
    [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge)
-   says. When nothing is printed, continue.
-2. Never re-run the job or its workflow run. Once the held check is returned to
-   `queued`, a `shipmate apply` comment, bare or for the cell's environment,
-   applies the plan the cell's pending apply check holds, which is the reviewed plan until a re-plan
-   replaces it. Steps 1 and 4 decide whether a re-plan is safe to apply or
-   merge. The reviewed plan was made against the state
-   the cache restores, so OpenTofu applies it with no stale-plan refusal and
-   creates a second set of what the lost apply created. Every other plan of
-   this stack in this environment, on any pull request, repeats the lost apply
-   as well (step 4): apply or merge none of them except the import and forget
-   plans of steps 5 and 6, which are applied the ordinary way, with
-   `shipmate apply`. The stack's plans in other
-   environments are unaffected.
-3. List what the lost apply did from its `Apply the stored plan` step log:
-   `Creation complete ... [id=...]` and `Destruction complete` lines. The
-   cell's fold-out in the apply comment shows the same output when a comment
-   was posted. When the lost state was a deleted cache entry, list every apply
-   of the stack and environment since the run that saved the entry the restore
-   now uses, not only the deleted entry's run: each key ends with the
-   `<run_id>-<run_attempt>` of the run that saved it, and
-   `gh cache list --key state/<stack-slug>/<env>/ -L 100 --sort created_at --repo <owner>/<repo>`
-   lists the entries that survive, newest first.
-4. Re-plan (comment `shipmate plan` or push on an open pull request), or after
-   the merge open a new pull request touching the stack.
-   When step 1 found no entry, the plan repeats the lost apply. Do not apply
-   it as it stands: apply a plan
-   from this procedure only when each resource the lost apply touched shows
-   `to import` or `to forget`, or a create, replace or destroy that steps 6 to 8
-   leave no way around and you accept. Any other plan repeats the lost apply.
-5. For a resource the lost apply created at an address the restored state
-   lacks, add an `import` block with the id from its `Creation complete` line
-   to that pull request. Its plan shows `1 to import`.
+   says.
 
-   ```hcl
-   import {
-     to = random_id.new[0]
-     id = "<id>"
-   }
-   ```
+To adopt an object, use the case that fits what the plan shows:
 
-6. For a resource the lost apply replaced or destroyed, the restored state
-   still holds the old instance, and an `import` to an address the state holds
-   is ignored without an error: the plan still replaces it. Use two pull
-   requests, each planned and applied through shipmate like any change:
-   - The first deletes the resource block and adds a `removed` block. Its plan
+- **A create.** Add an `import` block with the object's id to the pull request.
+  Its plan shows `1 to import`.
+
+  ```hcl
+  import {
+    to = random_id.new[0]
+    id = "<id>"
+  }
+  ```
+
+- **A replace or a destroy.** The state still holds the old instance, and an
+  `import` to an address the state holds is ignored without an error: the plan
+  still replaces it. Use two pull requests, each planned and applied through
+  shipmate like any change:
+  1. The first deletes the resource block and adds a `removed` block. Its plan
      shows the resource as `to forget`.
 
      ```hcl
@@ -2221,33 +2129,28 @@ re-plan and reconcile against the provider:
      }
      ```
 
-   - The second restores the resource block and adds an `import` block for
+  2. The second restores the resource block and adds an `import` block for
      every instance of that resource: `removed` forgets every instance of a
      `count` or `for_each` resource, and OpenTofu 1.12 accepts no instance key
      in `removed.from`. The surviving instances' ids are on the re-plan's
-     `Refreshing state... [id=...]` lines, the lost apply's on its
-     `Creation complete` lines.
+     `Refreshing state... [id=...]` lines.
 
-   One plan cannot do both: a `moved` block to another address plus `removed`
-   and `import` refuses with `Error: Moved object still exists`. A resource the
-   lost apply only destroyed has nothing to import, and the re-plan plans its
-   destroy again. Whether a real provider's refresh drops the deleted object
-   from that plan is unprobed; where it does not, a `removed` block with
-   `destroy = false` forgets it.
-7. A resource whose provider does not implement import cannot be adopted:
-   `random_pet` refuses with
-   `Error: Resource Import Not Implemented`. Applying the re-plan re-creates
-   it. That is harmless for a `random_pet` that nothing depends on, and a duplicate or a
-   collision for a real one.
-8. Review each plan that imports. A provider can import fewer attributes than
-   it wrote and then plan a replace: `terraform_data` does not import
-   `triggers_replace`, and `random_id` does not import `keepers`. Two points
-   are unprobed: the import ID a resource type takes is the one its provider's
-   documentation names, which may differ from the `id` in the log; and with a
-   provider whose refresh notices a deleted object, the re-plan may show a
-   replaced resource as a create rather than a replace.
-9. Once applied, delete the `import` and `removed` blocks in a later pull
-   request.
+  One plan cannot do both: a `moved` block to another address plus `removed`
+  and `import` refuses with `Error: Moved object still exists`. A resource the
+  apply only destroyed has nothing to import, and the re-plan plans its destroy
+  again. Whether a real provider's refresh drops the deleted object from that
+  plan is unprobed; where it does not, a `removed` block with `destroy = false`
+  forgets it.
+- **A resource whose provider does not implement import.** It cannot be adopted:
+  `random_pet` refuses with `Error: Resource Import Not Implemented`. Applying
+  the re-plan creates it again. That is harmless for a `random_pet` that nothing
+  depends on, and a duplicate or a collision for a real one.
+
+A provider can import fewer attributes than it wrote and then plan a replace:
+`terraform_data` does not import `triggers_replace`, and `random_id` does not
+import `keepers`. The import id a resource type takes is the one its provider's
+documentation names, which may differ from the `id` in the log. Once applied,
+delete the `import` and `removed` blocks in a later pull request.
 
 ### `state cache entry ... cannot be read`
 
@@ -2293,8 +2196,8 @@ secret, never by deleting. Check the causes in this order:
 Deleting has a cost. The restore then uses the next-older entry under the
 prefix if one survives (entries unused for the repository's cache retention
 period, 7 days by default, are evicted), or none, so the
-stack is in the state §`The apply step ran and its state was not saved`
-describes: its step 3 lists every apply since the entry the restore then uses.
+state lacks every apply since that entry: reconcile the stack with the provider
+as §`The apply step ran and its state is not confirmed` says, from its step 5.
 
 ### `could not install python3-yaml`, or `the engine needs PyYAML`
 
@@ -2941,9 +2844,9 @@ stays pending and the rest of the run applied. Follow the remedy:
   `shipmate apply`.
 
 Before any of these, check the run for a cell whose apply check is titled
-`State not saved`: any apply of that head that covers its environment refuses
+`State not confirmed`: any apply of that head that covers its environment refuses
 while the check is held, and applies that cell again once it is returned. Follow
-§`The apply step ran and its state was not saved` for it first.
+§`The apply step ran and its state is not confirmed` for it first.
 
 A targeted apply names the lock's remedy or `shipmate apply <env>`, even when
 the blocker's environment is held or ordered by `needs`, because the targeted form's comment
@@ -3022,8 +2925,8 @@ that GitHub accepted but whose response was lost. After a lost runner, on a run
 with no other waiting cell, that comment's verdict reads `🔴 failed, 1 applied`
 beside `save`'s 🟢 one, because `save` and `waves` read `failure`; `summary`'s
 verdict also reflects the failed workflow result and any waiting cells. The
-cell's apply check stays `success`. A check held `State not saved`
-instead follows §`The apply step ran and its state was not saved`.
+cell's apply check stays `success`. A check held `State not confirmed`
+instead follows §`The apply step ran and its state is not confirmed`.
 
 The same step refuses, also before any wave:
 
@@ -4227,7 +4130,7 @@ back to `queued`, titled with the outcome; the plan summary is unchanged
   opens that job; the line is its first error annotation. `Failed` alone: the
   job left no error annotation, or it could not be read. Fix the cause, then
   comment `shipmate apply`.
-- `Cancelled`: the cell's job was cancelled, by a cancel of the run or by a
+- `Cancelled`: the cell's job was cancelled before its apply step ran, by a cancel of the run or by a
   newer apply run of the pull request (§`cancelled an apply run of this pull
   request waiting at an older head`). Comment `shipmate apply`.
 - `Not run`: the job listing shows no start of the cell's job: its stage's
@@ -4241,9 +4144,9 @@ CONTRACT.md §Apply check lifecycle states what each stage outcome writes. For a
 check left `in_progress` because a re-run writes only `success` and held
 entries, or a `complete` whose snapshot refuses writes nothing, follow
 [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
-A check that stays `in_progress` and is titled `State not saved` is a
+A check that stays `in_progress` and is titled `State not confirmed` is a
 deliberate hold, not a dead run: follow
-[`The apply step ran and its state was not saved`](#the-apply-step-ran-and-its-state-was-not-saved)
+[`The apply step ran and its state is not confirmed`](#the-apply-step-ran-and-its-state-is-not-confirmed)
 first. Any other check that stays `in_progress` after its run ended was left by
 a run that died, or by a stage's `complete` job that failed, whatever the stage,
 such as one whose jobs listing never showed the cell's job
@@ -4287,7 +4190,7 @@ then:
   progress (§A post-merge run refused an apply check another run holds in
   progress). Complete the check by
   [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand),
-  since the change is applied and its state saved.
+  since the change is applied and its state confirmed.
 
 The `shipmate-engine` environment's deployment branch policy names a branch that
 does not exist — a typo, or a repository whose default branch is not `main`. A
@@ -4296,8 +4199,8 @@ policy naming a nonexistent branch fails closed: the completion job is denied
 check. Fix the policy per `github-app.md` §5, which reads each repository's own
 default branch rather than hardcoding one. `shipmate doctor` probes both that
 the environment exists and that its policy actually names the default branch.
-Then, for a cell whose `save` job the policy rejected, which saved no state,
-follow §`The apply step ran and its state was not saved`.
+Then, for a cell whose `save` job the policy rejected, which confirmed no state,
+follow §`The apply step ran and its state is not confirmed`.
 
 ### `waiting 60 s for GitHub's secondary rate limit, then retrying: command failed (1): gh api ...`
 
@@ -4506,14 +4409,14 @@ run's completion writes it again. A gate-bypassing merge while
 that run is live, or a run that ended before its completion wrote the check,
 leaves the check `in_progress` on the merged head. The post-merge run reads the
 linked run: a live run may still apply the cell, and an ended one may have
-applied it without saving its state (`CONTRACT.md` §Apply check lifecycle,
+applied it with its state not confirmed (`CONTRACT.md` §Apply check lifecycle,
 In-progress checks).
 
 | The annotation says | Do |
 | --- | --- |
 | `are held in progress by run <id>, which is still running` | Once run `<id>` ends, re-run the post-merge run, which reads the checks again. If the run's page shows it ended and the post-merge run still refuses with this text, follow [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). |
-| `were left in progress by run <id>, which ended after their apply may have started, so their state may not be saved` | Run `<id>` lists no job of the cell under the names this engine reads, or an `apply` job of the cell in it does not show that it never applied (the job ended with no steps, a non-success conclusion and no runner: `runner_id` 0 or null in `gh api --paginate 'repos/<repo>/actions/runs/<id>/jobs?filter=all'`, every attempt of the run, not counting re-run copies; or `Apply the cell` `skipped`; or a failed `Pre-apply check`), and no `save` job of the cell saved its state, so it may have changed infrastructure that no saved state records. A held check (`State not saved`) reads this way too. Read that run's cell `apply` and `save` job logs. When the apply ran and its state was not saved, follow [The apply step ran and its state was not saved](#the-apply-step-ran-and-its-state-was-not-saved) before applying the stack again. When the cell refused before applying, the state is intact: return each of those checks to `queued`, or complete each when the change is applied and its state saved, as in [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). After a merge, recover a cell still not applied as [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge) says. |
-| `were left in progress by run <id>, which may have applied them and saved any state their apply left` | Run `<id>` ended without completing the check; its `save` job saved any state the apply left, and it may have applied the cell. Find out whether the change was applied. When it was, complete each such check; otherwise return it to `queued`; both as in [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand), then re-run the post-merge run, which names each cell still not applied. |
+| `were left in progress by run <id>, which ended after their apply may have started, so their state is not confirmed` | Run `<id>` lists no job of the cell under the names this engine reads, or an `apply` job of the cell in it does not show that it never applied (the job ended with no steps, a non-success conclusion and no runner: `runner_id` 0 or null in `gh api --paginate 'repos/<repo>/actions/runs/<id>/jobs?filter=all'`, every attempt of the run, not counting re-run copies; or `Apply the cell` `skipped`; or a failed `Pre-apply check`), and no `save` job of the cell confirmed its state, so it may have changed infrastructure that the state does not record. A held check (`State not confirmed`) reads this way too. Read that run's cell `apply` and `save` job logs. When the apply may have run, follow [The apply step ran and its state is not confirmed](#the-apply-step-ran-and-its-state-is-not-confirmed) before applying the stack again. When the cell refused before applying, the state is intact: return each of those checks to `queued`, or complete each when the change is applied and the state holds it, as in [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). After a merge, recover a cell still not applied as [`post-merge refused: not applied before this merge`](#post-merge-refused-not-applied-before-this-merge) says. |
+| `were left in progress by run <id>, which may have applied them; their state is confirmed` | Run `<id>` ended without completing the check; its `save` job confirmed the state, and it may have applied the cell. Find out whether the change was applied. When it was, complete each such check; otherwise return it to `queued`; both as in [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand), then re-run the post-merge run, which names each cell still not applied. |
 | `run <id> could not be read completely` | The run or its jobs listing could not be read completely; a warning above the annotation names the cause. Re-run the post-merge run. If it fails the same way, follow [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). |
 | `apply check <check id> is in progress with no run named` | The check's details link is not exactly a run page of this repository, `<server>/<owner>/<repo>/actions/runs/<id>`, so the post-merge run cannot tell which run holds the cell or whether that run applied it. A renamed or transferred repository is one way a link stops matching. Follow [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand). |
 
@@ -4539,8 +4442,8 @@ check another run holds in progress, ending ``re-run `shipmate apply` `` where
 the post-merge run's end `re-run this post-merge run, which reports each cell
 still not applied`. Two differ: a live run ends
 ``Wait for it to end, then re-run `shipmate apply`.``, and an ended run that may
-have applied the cell without saving its state reads
-``<cells> may have been applied by run <id> without saving their state; follow docs/troubleshooting.md section The apply step ran and its state was not saved, then return or complete each check as in docs/troubleshooting.md section Return an in-progress apply check by hand.``
+have applied the cell with its state not confirmed reads
+``<cells> may have been applied by run <id> and their state is not confirmed; follow docs/troubleshooting.md section The apply step ran and its state is not confirmed, then return or complete each check as in docs/troubleshooting.md section Return an in-progress apply check by hand.``
 Follow the same table, with `shipmate apply` in place of a post-merge re-run:
 before a merge, a returned check applies on the next `shipmate apply`. A
 cell whose holding run ended without applying it applies on a bare or targeted
@@ -4552,10 +4455,9 @@ once the remedy is done.
 
 ### Return an in-progress apply check by hand
 
-Not for a local-backend cell whose apply ran without saving its state on a
-merged head: leave that check alone and follow
-[The apply step ran and its state was not saved](#the-apply-step-ran-and-its-state-was-not-saved)
-instead.
+Not for a check titled `State not confirmed` until you followed
+[The apply step ran and its state is not confirmed](#the-apply-step-ran-and-its-state-is-not-confirmed),
+which says when to return it. On a merged head, leave that check alone.
 
 1. Wait until no shipmate run of the repository is unfinished, whatever its
    title: a plan or comment run can still dispatch an apply. This lists every
@@ -4574,8 +4476,12 @@ instead.
    the cell, can apply it beside that apply. Pull request pushes by people or by
    automation such as Dependabot, comments and re-runs start one, so pause them
    for that time.
-2. Find out whether the cell's change was applied: read the stack's state and
-   its recent apply runs.
+2. Find out whether the cell's change was applied: read its recent apply runs, and
+   compare the stack's state with the provider. Compare them also when you cannot
+   read the run that holds the check. When the provider has an object the state
+   does not hold, follow
+   [The apply step ran and its state is not confirmed](#the-apply-step-ran-and-its-state-is-not-confirmed)
+   first.
 3. Mint an installation token of the shipmate App. Only the App that created a
    check run can update it, so neither `GITHUB_TOKEN` nor a personal token can.
    GitHub's flow signs a JWT with the App's private key and calls
@@ -4588,7 +4494,7 @@ instead.
    gh api -X PATCH repos/<owner>/<repo>/check-runs/<check id> -f status=queued
    ```
 
-   or, only when the reviewed change is already applied and its state saved,
+   or, only when the reviewed change is already applied and the state holds it,
    complete it:
 
    ```bash
@@ -4598,7 +4504,7 @@ instead.
 
    A newer check of the cell that a re-plan queued stays `queued`, and the
    next apply applies the cell from it. When the change is already applied
-   and its state saved, complete that newer check the same way too; when the
+   and the state holds it, complete that newer check the same way too; when the
    cell should be applied again, leave it queued.
 5. Before the merge, comment `shipmate apply` to start the apply again. After
    the merge, a returned check stays open and the post-merge run refuses it:
