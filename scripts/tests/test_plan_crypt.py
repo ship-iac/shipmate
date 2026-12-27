@@ -18,7 +18,7 @@ ENVELOPE = (
 NON_ASCII = "korrekt hæst ✓"
 UNSET = (
     "::error::SHIPMATE_ENCRYPTION_KEY is not set or is empty; it is required to encrypt and "
-    "decrypt plan artifacts. Set the secret and forward it to the shipmate workflows."
+    "decrypt plan artifacts. Set the secret and forward it in shipmate.yml."
 )
 _RUNNER = (
     "Re-run the job, which clears a transient hosted-runner disk failure, or fix a self-hosted "
@@ -436,7 +436,7 @@ def test_plan_cell_requires_the_encryption_key_before_init():
     [[], ["encrypt"], ["sealed", "x"], ["encrypt-state", "x", "k"], ["decrypt-state", "x", "k"]],
 )
 def test_cli_refuses_any_other_command_with_usage(args):
-    """Mutation: add `"sealed": encrypt` to main's command map."""
+    """Mutation: accept `sealed` beside `encrypt` and map it to `encrypt` in main."""
     with pytest.raises(SystemExit) as exc:
         pcx.main(["plan-crypt", *args])
     assert exc.value.code == "usage: plan-crypt require | plan-crypt {encrypt|decrypt} <file>"
