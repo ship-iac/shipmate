@@ -84,9 +84,7 @@ runs:
         PROBE_STATUS: ${{ steps.probe.outputs.probe_status }}
       run: |
         set -euo pipefail
-        # A clean probe proves no lock is held. That is also every local-backend cell, where a
-        # lock dies with the process that took it, so this action is structurally a graceful
-        # no-op there, and that path succeeds.
+        # A clean probe proves no lock is held.
         if [ "$PROBE_STATUS" = "0" ]; then
           echo "::notice::no state lock held for $STACK / $ENV"
         else

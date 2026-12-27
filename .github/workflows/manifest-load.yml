@@ -97,8 +97,6 @@ jobs:
       - if: false
         uses: ship-iac/shipmate/actions/setup@main
       - if: false
-        uses: ship-iac/shipmate/actions/state@main
-      - if: false
         uses: ship-iac/shipmate/actions/state-confirm@main
       - if: false
         uses: ship-iac/shipmate/actions/summary@main

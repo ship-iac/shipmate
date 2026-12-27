@@ -9,7 +9,6 @@ on:
     secrets:
       SHIPMATE_APP_PRIVATE_KEY: { required: false }
       SHIPMATE_SECRETS: { required: false }
-      SHIPMATE_ENCRYPTION_KEY: { required: false }
 # Floor, not a default to inherit from: see plan.yml.
 permissions: {}
 jobs:

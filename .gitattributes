@@ -5,3 +5,5 @@
 # Signed upstream bytes and the keys that verify them: never convert line endings.
 scripts/tests/fixtures/release-sums/** -text
 keys/** -text
+# Encrypted bytes: a converted line ending fails authentication.
+scripts/tests/fixtures/plan-crypt-v1.raw -text
