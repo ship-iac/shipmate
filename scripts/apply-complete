@@ -3,8 +3,8 @@
 
 `apply-complete list` prints this run's jobs listing, every attempt, one job per line;
 `apply-complete` reads that listing on stdin and prints one row per decided cell, and exits
-`UNRESOLVED_EXIT` naming each cell `plan` would not write from these rows and the earlier attempts'
-(`SHIPMATE_EARLIER_ROWS`, a file);
+`UNRESOLVED_EXIT` naming each cell this listing leaves unresolved, or `plan` would withhold given
+the earlier attempts' rows (`SHIPMATE_EARLIER_ROWS`, a file);
 `apply-complete plan <rows>` turns every attempt's rows into the `patch-checks` write plan;
 `apply-complete stranded <reasons>` refuses with the reasons no attempt resolved;
 `apply-complete own <by_wave> <stack> <env> <job id>` prints the `success` writes of one cell
