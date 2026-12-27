@@ -9,7 +9,7 @@ from _detect_fixtures import (
     deferred_in_progress_jobs,
     listed_autoplan,
 )
-from _loader import FIXTURES, jobs_text, load_script
+from _loader import FIXTURES, jobs_text, load_script, setup_cancelled_job
 
 ag = load_script("apply-gate")
 
@@ -580,6 +580,50 @@ def test_a_refused_or_skipped_apply_step_reads_not_applied(steps, applied):
     applied."""
     row = {**_RR_APPLY_1, "steps": steps}
     assert ag.attempts([row], "stacks/app", "dev-eu") == {1: {"applied": applied, "saved": None}}
+
+
+_SETUP = _step("Set up job", "cancelled")
+
+
+@pytest.mark.parametrize(
+    ("changed", "applied"),
+    [
+        ({}, False),
+        ({"conclusion": "failure", "steps": [_step("Set up job", "failure")]}, False),
+        ({"steps": [_step("Set up job", "success")]}, True),
+        ({"steps": [_step("Set up job", None)]}, True),
+        ({"steps": [_step("Set up job", "")]}, True),
+        ({"steps": [_SETUP, _step("Complete job", "success")]}, True),
+        ({"steps": [_step("Complete job", "cancelled")]}, True),
+        ({"status": "in_progress"}, True),
+        ({"status": "in_progress", "conclusion": None}, True),
+        ({"conclusion": None}, True),
+        ({"conclusion": "success"}, True),
+    ],
+    ids=[
+        "as-captured",
+        "setup-failed",
+        "setup-succeeded",
+        "setup-unconcluded",
+        "setup-empty-conclusion",
+        "second-step",
+        "other-step",
+        "running-cancelled",
+        "running",
+        "no-conclusion",
+        "job-succeeded",
+    ],
+)
+def test_only_a_job_that_ended_in_its_setup_step_reads_not_applied(changed, applied):
+    """Testbed run 52114460279: the run was cancelled while the runner set up the `apply` job.
+    Mutations: drop the setup branch of `_applied` -> as-captured and setup-failed read True;
+    accept a successful `Set up job` -> setup-succeeded reads False; accept a null or an empty
+    step conclusion -> setup-unconcluded or setup-empty-conclusion; drop the one-step test ->
+    second-step; read the single step whatever its name -> other-step; read the job's raw
+    conclusion -> running-cancelled; drop the job's conclusion test -> the last four."""
+    row = {**setup_cancelled_job(), **changed}
+    assert ag.attempts([row], "bench/l0", "dev") == {1: {"applied": applied, "saved": None}}
+    assert ag.unsaved([row], "bench/l0", "dev") == ([1] if applied else [])
 
 
 def test_an_apply_refused_by_its_key_step_reads_not_applied():

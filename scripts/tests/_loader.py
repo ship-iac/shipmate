@@ -47,6 +47,13 @@ def jobs_text(name):
     return (FIXTURES / f"jobs-{name}.json").read_text(encoding="utf-8")
 
 
+def setup_cancelled_job():
+    """The `apply` job of the cell `bench/l0` in `dev`, cancelled in the runner's `Set up job`,
+    as `fixtures/job-cancel-setup-52114460279.txt` captured it, its `#` header lines dropped."""
+    text = (FIXTURES / "job-cancel-setup-52114460279.txt").read_text(encoding="utf-8")
+    return json.loads("".join(x for x in text.splitlines(True) if not x.startswith("#")))
+
+
 def local_action(name):
     """The `uses:` an engine workflow or composite action writes for engine action `name`."""
     return f"$/actions/{name}"

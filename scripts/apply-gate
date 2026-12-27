@@ -66,6 +66,8 @@ DONE_CONCLUSIONS = {"success", "neutral"}
 #: check, whose failure makes `apply-cell` refuse before it applies, and the step running it.
 PRE_APPLY_STEP = "Pre-apply check"
 APPLY_STEP = "Apply the cell"
+#: The runner's own first step of every job, before any step the workflow declares.
+SETUP_STEP = "Set up job"
 #: The `save` job's step that confirms the cell's state, as `cell.yml` names it (`state_safe`).
 STATE_STEP = "Confirm the cell's state"
 #: The title of an apply check held `in_progress` because its cell's state is not confirmed.
@@ -233,10 +235,12 @@ def _applied(row):
     other than `success` and was never assigned to a runner (`_no_runner`: `runner_id` 0 or null, as
     on the cell `apply` and the runnerless jobs of sample runs 46268829353 and 46253526552). A
     runner that took the job may have applied before its steps were reported, so a positive or
-    missing `runner_id` is unknown."""
+    missing `runner_id` is unknown. A row that `concluded` other than `success` and lists exactly
+    one step, `SETUP_STEP`, with a conclusion other than `success` is False: a runner runs the
+    steps in order, so no later one started (testbed run 52114460279, cancelled there)."""
     steps = row.get("steps")
+    unrun = concluded(row) not in (None, "success")
     if steps == []:
-        unrun = concluded(row) not in (None, "success")
         return False if unrun and _no_runner(row) else None
     if not isinstance(steps, list):
         return None
@@ -245,6 +249,8 @@ def _applied(row):
         matches = [s for s in steps if isinstance(s, dict) and s.get("name") == name]
         return matches[0].get("conclusion") if len(matches) == 1 else None
 
+    if unrun and len(steps) == 1 and conclusion(SETUP_STEP) not in (None, "", "success"):
+        return False
     return not (conclusion(APPLY_STEP) == "skipped" or conclusion(PRE_APPLY_STEP) == "failure")
 
 
