@@ -8,6 +8,27 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.72.0] — 2026-12-27
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.72.0`. In the same commit, delete the `SHIPMATE_ENCRYPTION_KEY` line from every drift workflow file by hand: `repin` rewrites only the pins, and GitHub refuses to start a drift run that still passes it. The published `shipmate.yml` fence and the environment table do not change. An open pull request needs no re-plan unless a stack of it has a backend the first entry refuses.
+
+### Changed — BREAKING
+
+- **A stack needs a remote backend.** Plan, apply and drift refuse a stack with no backend, with `local` or `inmem`, or with a type shipmate does not know, before OpenTofu plans or applies anything. The plan comment names the reason and the remedy: configure a backend such as `s3` or `gcs`, or replace the stack's `env/*` tags with `shipmate/local`. `CONTRACT.md` §State backend lists the ten accepted types.
+- **An apply that did not end cleanly holds its cell.** When the run was cancelled while OpenTofu applied, when OpenTofu could not write the state, when it crashed or was killed, or when the runner was lost, the state may miss what the apply did, and applying the same plan again can create resources twice. The cell's apply check now stays `in_progress`, titled `State not confirmed`, and the next apply of that head refuses it until someone has reconciled the stack: `docs/troubleshooting.md` §`The apply step ran and its state is not confirmed`. The hold covers that head only: apply no plan of the stack in that environment from a later push or another pull request before then. Before, a job that ended without reporting, as with a lost runner, already held its cell, but a cancelled apply, a failed state write and a crash of OpenTofu alone went back to `queued` and could be applied again at once.
+- **The texts of a held cell changed.** The check was titled `State not saved` and listed under `state not saved:` in the apply comment; both now say `not confirmed`. The `save` job's step is `Confirm the cell's state`. Change any filter or alert on the old texts.
+- **A drift workflow passes two secrets,** `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_SECRETS`. `shipmate.yml` still passes `SHIPMATE_ENCRYPTION_KEY`, which encrypts the stored plans.
+
+### Removed
+
+- **State in the Actions cache.** shipmate no longer stores, encrypts or restores a state, and `actions/state` and `actions/state-save` are gone.
+
+### Fixed
+
+- **OpenTofu's output is withheld from the comment and the artifact when it can hold the state.** When OpenTofu can write the state neither to the backend nor to the runner's disk, it prints the whole state, secrets included. The apply comment then carries a short text instead; the job log still has the output, and the runbook says how to delete it. Earlier releases published it: look in your apply comments and `apply-summary.*` artifacts for a line with `"serial":` and `"lineage":`, and where there is one, delete it and rotate every secret of that state.
+- **A cell cancelled while the runner still set its job up is not held.** No step of it ran, so its check goes back to `queued`.
+- **A cell that a lagging job listing showed and then lost is not written `Not run`.** The stage's `complete` job reads the listing again, and names the cell when no read shows how it ended.
+
 ## [0.71.1] — 2026-12-26
 
 Tags `f9ef7fe`.
