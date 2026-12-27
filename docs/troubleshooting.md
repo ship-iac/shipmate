@@ -24,7 +24,7 @@ Search this page for the error text, or start from what stopped.
 | One stack's apply job failed, or its check did not complete | [Apply cell](#apply-cell) |
 | An `apply_mode: auto` environment did not apply by itself | [Auto apply](#auto-apply) |
 | `🔒 locked by`, `state lock held:`, locks an apply could not take, or a refused `shipmate unlock` | [Locks](#locks) |
-| A check is titled `State not confirmed`, or a state cache entry could not be read | [Unconfirmed state and the state cache](#unconfirmed-state-and-the-state-cache) |
+| A check is titled `State not confirmed` | [Unconfirmed state](#unconfirmed-state) |
 | The post-merge run failed, or a merge or close left something behind | [After the merge](#after-the-merge). A lock left behind: [Locks](#locks) |
 
 ### No answer, or no run starts
@@ -36,6 +36,7 @@ Search this page for the error text, or start from what stopped.
 - [`the dispatch answered with an error, but this command's run is listed`](#the-dispatch-answered-with-an-error-but-this-commands-run-is-listed)
 - [Every job of the dispatched run was skipped](#a-dispatched-verb-produced-a-run-in-which-every-job-was-skipped)
 - [A public repository's run ends `startup_failure`: no plan, comment or gate](#a-public-repositorys-pull-request-gets-no-plan-comment-or-gate-status)
+- [`Invalid secret, SHIPMATE_ENCRYPTION_KEY is not defined in the referenced workflow`](#invalid-secret-shipmate_encryption_key-is-not-defined-in-the-referenced-workflow)
 - [Every engine job fails before its first step](#every-engine-job-fails-before-its-first-step)
 - [Engine jobs stay queued with no runner](#engine-jobs-stay-queued-with-no-runner)
 - [`fork pull requests are not supported`](#fork-pull-request-refused)
@@ -167,12 +168,9 @@ Search this page for the error text, or start from what stopped.
 - [`--evict` failed: `a holder's run may still apply`](#shipmate-unlock-env---evict-failed-a-holders-run-may-still-apply)
 - [`could not release <n> cell lock(s)`, in the post-merge run](#the-post-merge-runs-summary-failed-releasing-cell-locks)
 
-### Unconfirmed state and the state cache
+### Unconfirmed state
 
 - [`The apply step ran and its state is not confirmed`](#the-apply-step-ran-and-its-state-is-not-confirmed)
-- [`state cache entry ... failed authentication`](#state-cache-entry--failed-authentication)
-- [`state cache entry ... cannot be read`](#state-cache-entry--cannot-be-read)
-- [`state cache entry ... could not be decrypted`](#state-cache-entry--could-not-be-decrypted-openssl-or-the-disk-failed-on-the-runner)
 
 ### After the merge
 
@@ -1687,7 +1685,7 @@ every cause.
   holder's has not ended: an `apply` or `auto` run of `#<h>`, by anyone and
   in any environment (a run title names no environment), a `workflow_dispatch`
   run whose title is not a shipmate run title, which could be `#<h>`'s. Evicting under a live `apply` or `auto` run would let that
-  run apply, or save state, over this pull request's plan.
+  run apply over this pull request's plan.
   A `could not` line means a read the check needs
   failed or answered malformed, or a listing ran past ten pages.
 - Effect: Nothing is released and no holder is told.
@@ -2161,53 +2159,6 @@ A provider can import fewer attributes than it wrote and then plan a replace:
 import `keepers`. The import id a resource type takes is the one its provider's
 documentation names, which may differ from the `id` in the log. Once applied,
 delete the `import` and `removed` blocks in a later pull request.
-
-### `state cache entry ... cannot be read`
-
-The restore could not open the matched entry: the restore may not have written
-the file, or the runner's disk failed. The error at the end of the message
-says which. tofu was not run. The refusal comes before any apply step, so a
-re-run of the job is safe; a self-hosted runner needs its disk fixed.
-
-### `state cache entry ... could not be decrypted: openssl or the disk failed on the runner`
-
-openssl or the disk failed on the runner, not the entry; any openssl error is
-printed above the refusal. Deleting the entry does not help. Re-run the job,
-which clears a transient hosted-runner disk failure, or fix a self-hosted
-runner's openssl or disk, for example an openssl without `-pbkdf2` or `-iter`,
-or a full disk.
-
-### `state cache entry ... failed authentication`
-
-A local backend's restore matched a cache entry whose tag does not verify, and
-refused before openssl or tofu read it. The refusal names no delete command:
-the engine cannot tell a wrong encryption key from a damaged entry, and deleting an
-intact entry loses the state it holds. A wrong encryption key is fixed by the
-secret, never by deleting. Check the causes in this order:
-
-- **The encryption key changed after the entry was saved.** Evidence: a
-  `SHIPMATE_ENCRYPTION_KEY` placement (organization, repository, `<env>-plan`
-  or `<env>-apply`) updated after the entry's `createdAt` in
-  `gh cache list --key <key> --json key,createdAt`. `gh secret list`, with
-  `--org <org>` or `--env <environment>`, shows each placement's update time.
-  Every older entry under the prefix was saved with the old value too. Set the
-  old value back.
-- **The plan and apply sides read different values.** Evidence: `<env>-plan`
-  and `<env>-apply` each hold their own `SHIPMATE_ENCRYPTION_KEY`. An apply
-  cell saved the entry and a plan or drift cell restores it. Set
-  `<env>-plan`'s value to `<env>-apply`'s, never the reverse, then re-plan or
-  re-run the drift sweep.
-- **The entry is corrupt, truncated or altered**, or was copied under
-  another stack's or environment's key. Neither of the above holds.
-  Another cell restoring its own entry proves nothing, because entries are per
-  stack and environment. Delete the named entry, last:
-  `gh cache delete <key> --repo <owner>/<repo>`.
-
-Deleting has a cost. The restore then uses the next-older entry under the
-prefix if one survives (entries unused for the repository's cache retention
-period, 7 days by default, are evicted), or none, so the
-state lacks every apply since that entry: reconcile the stack with the provider
-as §`The apply step ran and its state is not confirmed` says, from its step 5.
 
 ### `could not install python3-yaml`, or `the engine needs PyYAML`
 
@@ -3686,6 +3637,17 @@ reads show no policy restricting `shipmate.yml`'s events and no policy named
 ([`setup-reference.md`](setup-reference.md#allow-shipmates-events-on-a-public-repository)). GitHub's
 documentation says such a policy allows the events; shipmate has not yet
 observed a run under the block with the policy in place.
+
+### `Invalid secret, SHIPMATE_ENCRYPTION_KEY is not defined in the referenced workflow`
+
+A drift run ends `startup_failure` with no job. `gh run view` says only
+`This run likely failed because of a workflow file issue`; the run's page has
+GitHub's error: `The workflow is not valid. .github/workflows/<drift-file>.yml
+(Line: <n>, Col: <n>): Invalid secret, SHIPMATE_ENCRYPTION_KEY is not defined in
+the referenced workflow.`
+
+The `drift` job passes a secret that engine `drift.yml` does not declare. Delete
+the `SHIPMATE_ENCRYPTION_KEY` line from the drift file's `secrets:` block.
 
 ### A cell is behind the base
 

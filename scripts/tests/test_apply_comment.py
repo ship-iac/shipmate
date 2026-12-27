@@ -1623,9 +1623,8 @@ def test_apply_check_state_applied_with_done_check_stays_applied():
 
 
 def test_apply_check_state_applied_with_pending_check_becomes_unrecorded():
-    # tofu apply succeeded, but Save state, the completion token mint or Complete the
-    # apply check failed (or the job was cancelled) after the cell summary was composed
-    # and uploaded.
+    # tofu apply succeeded, but the completion token mint or Complete the apply check failed
+    # (or the job was cancelled) after the cell summary was composed and uploaded.
     rows = [_row(status="applied", stack="stacks/app")]
     ac.apply_check_state(rows, {"shipmate / apply / dev-eu / stacks/app"}, set(), set())
     assert rows[0]["status"] == "unrecorded"

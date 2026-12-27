@@ -6011,7 +6011,7 @@ the tag before it decrypts, so a wrong key or a damaged byte refuses at
 `Decrypt reviewed plan artifact`, before any apply step. Consumers set
 `SHIPMATE_ENCRYPTION_KEY` as a repository or organization secret and forward it by
 name in the `secrets:` block of their `shipmate.yml`'s `shipmate` job.
-`drift.yml` declares the secret and does not read it. Never `secrets: inherit`: it
+`drift.yml` does not declare it. Never `secrets: inherit`: it
 hands the engine the caller's whole secret set, and across an organization
 boundary it delivers nothing at all.
 

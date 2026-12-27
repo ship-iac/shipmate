@@ -348,7 +348,7 @@ def test_openssl_argv_is_exactly_this(tmp_path, monkeypatch):
 def test_encrypt_openssl_failure_names_no_re_run(tmp_path, monkeypatch):
     """A plan cell re-plans; the message names the cause and points at troubleshooting only.
 
-    Mutation: append `_RUNNER` to encrypt's message.
+    Mutation: append the re-run sentence of decrypt's failure message.
     """
     monkeypatch.setenv("ENCRYPTION_KEY", NON_ASCII)
     _failing_openssl(monkeypatch, subprocess.CalledProcessError(1, ["openssl"]))
