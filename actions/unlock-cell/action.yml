@@ -130,6 +130,6 @@ runs:
           echo "Releasing a lock is not recovery: the run that held it can have changed"
           echo "infrastructure the state does not hold, and applying the reviewed plan can"
           echo "then create the same resources again. Before you apply this cell again,"
-          echo "follow docs/troubleshooting.md section \`The apply step ran and its state is"
-          echo "not confirmed\`."
+          echo "follow this section of docs/troubleshooting.md:"
+          echo "\`The apply step ran and its state is not confirmed\`."
         } >> "$GITHUB_STEP_SUMMARY"

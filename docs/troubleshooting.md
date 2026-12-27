@@ -1265,8 +1265,9 @@ cause in the last three:
 Unlocking is not recovery. The apply that left the lock was cancelled or killed,
 and it can have changed infrastructure the state does not hold. When the state did
 not advance, the reviewed plan is not stale: no fail-safe refuses it, and applying
-it can create the same resources again. Follow §`The apply step ran and its state is not confirmed`
-from its step 5 before you apply the cell again.
+it can create the same resources again. Before you apply the cell again, follow
+§`The apply step ran and its state is not confirmed`; its step 4 is
+done.
 
 Three locks this verb does not reach:
 
@@ -1530,8 +1531,7 @@ one call, 900 for a paginated read, 480 for an artifact download, and less
 under a shared deadline, which cuts each call to the time left in it, rounded
 up to whole seconds: a cell-lock phase ([`../CONTRACT.md`](../CONTRACT.md)
 §Cell locks), `shipmate doctor`'s 600 s download budget, and `plan-download`'s
-480 s deadline, whose first attempt may spend all of it, so a stalled
-download gets no retry. A call with no time left is not started:
+480 s deadline, whose first attempt stops early enough to leave one retry. A call with no time left is not started:
 `not sent: no time left before the deadline: <command>`.
 
 - A call that timed out is retried like a server error, up to three attempts in
@@ -2061,7 +2061,7 @@ The `save` job's step `Confirm the cell's state` names the cause:
 | --- | --- | --- |
 | `OpenTofu could not write the state` | The backend refused the write. The new state was in a file on the runner, which shipmate does not keep. | The state from before the apply, or a part of what the apply changed |
 | `the apply was cancelled while it ran` | The run was cancelled, or the job reached its time limit. | All, a part or none of what the apply changed |
-| `the apply job's state output reads ''` | The `apply` job lost its runner. Or OpenTofu crashed or was killed: the `apply` job then fails with `the apply failed and its output holds no OpenTofu error`. Or GitHub dropped the output: the `apply` job logs `Skip output 'state' since it may contain secret`, every apply is held, and the secret or masked value must change. | All, a part or none of what the apply changed |
+| `the apply job's state output reads ''` | The `apply` job lost its runner. Or OpenTofu crashed or was killed: the `apply` job then fails with `the apply failed and its output holds no OpenTofu error`. Or GitHub dropped the output because it contains a secret's value, such as `ended` (unprobed): every apply is then held until that secret or masked value changes. | All, a part or none of what the apply changed |
 | `run attempts <n> of this cell may have applied without a confirmed state` | An earlier attempt of the run was held. | As that attempt's error says |
 | `the run's job listing failed or does not list this job` | GitHub did not answer, so how the apply ended is not known. | All, a part or none of what the apply changed |
 | no error: the step did not run or did not end | The `save` job was cancelled, lost its runner, or was rejected by `shipmate-engine`'s branch policy or protection rules. | All of it when the `apply` job succeeded, else not known |
@@ -2071,18 +2071,21 @@ The steps are the same for every cause:
 1. Never re-run the job or its workflow run. Until step 6, apply and merge no plan
    of this stack in this environment, on any pull request. The stack's other
    environments are not affected.
-2. Copy each `Creation complete ... [id=...]` and `Destruction complete` line from
-   the `Apply the cell` step of the `apply` job's log. A missing line proves
+2. For every held cell of the run, copy each `Creation complete ... [id=...]` and
+   `Destruction complete` line from the `Apply the cell` step of its `apply` job's
+   log. A missing line proves
    nothing: an interrupted apply can create a resource before OpenTofu logs it.
 3. Look in that log for a line that holds `"serial":` and `"lineage":`. OpenTofu
    printed the state there, because it could not write the file on the runner
-   either. The log is then a secret. Delete the run's logs with
+   either. The log is then a secret. Delete the logs of all the run's jobs with
    `gh api -X DELETE repos/<owner>/<repo>/actions/runs/<run id>/logs`, and rotate
    every secret the state held.
 4. Comment `shipmate unlock <env>`. It releases the state lock the apply left, or
    replies that there is none (§A state lock is held).
 5. Re-plan: comment `shipmate plan`, or after the merge open a pull request that
-   changes the stack. Compare every create in the plan with the provider (the
+   changes the stack. In an `apply_mode: auto` environment, open that pull request
+   as a draft, and convert an open one to a draft before you push to it: its
+   autoplan would otherwise apply before you compared. Compare every create in the plan with the provider (the
    cloud console or API) and with the lines of step 2, the new object of a replace
    included:
    - The plan shows no change: the state holds what the apply did.
@@ -2090,7 +2093,8 @@ The steps are the same for every cause:
    - The object exists: adopt it, as below, and compare the new plan again.
    - You cannot tell: do not apply the plan.
 6. Apply the plan you compared:
-   - It is on a new head or a new pull request: comment `shipmate apply`.
+   - It is on a new head or a new pull request: mark a draft ready, then comment
+     `shipmate apply`.
    - It is on the held head: first return the held check to `queued` as in
      [Return an in-progress apply check by hand](#return-an-in-progress-apply-check-by-hand).
      `shipmate apply` then applies the newest plan.

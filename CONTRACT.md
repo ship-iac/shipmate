@@ -257,7 +257,7 @@ its state was not confirmed. A cell's state counts as confirmed when that step
 succeeded, whatever the job's conclusion. GitHub skips a job output that
 contains a secret's value: a consumer secret or `::add-mask::` value that the
 value above contains, such as `ended`, leaves no value and holds every cell that
-applies. A `save` job whose check read or
+applies (unprobed for this output). A `save` job whose check read or
 write fails after that step, or whose check read answers no check object, logs
 `failed to write apply check <id>` and still succeeds: its lane's later stages
 run, and the stage's `complete` writes the cell's check `success`. A
@@ -5938,7 +5938,8 @@ Both text files shipmate publishes — the rendered plan `plan.txt` in the
 plan comment, the job step summary and each changed cell's apply check,
 and `apply.txt` in the apply result comment — carry whatever the tool wrote
 (the cells run terramate with `--quiet`, so its routine lines never appear):
-shipmate never redacts either, and no surface is covered by GitHub's log secret
+shipmate never redacts either (it replaces an `apply.txt` that can hold the
+state as a whole, below), and no surface is covered by GitHub's log secret
 masking. (The published text is not byte-identical — escape sequences are
 stripped, undecodable bytes become replacement characters, the plan comment
 folds OpenTofu's outside-changes note into one line, and over-cap
@@ -5947,7 +5948,7 @@ above — but none of that removes a secret.)
 
 Masking applies to the log stream the runner consumes. Both files are written
 out of the tool's own stdout (`tofu show > plan.txt`,
-`… apply 2>&1 | tee apply.txt`), and the runner never sees the bytes on the
+`… apply 2>&1 | tee apply-output.txt`, which becomes `apply.txt`), and the runner never sees the bytes on the
 file side of that write, so a value that appears as `***` in the job log is
 written unmasked into the artifact, the comment and the apply check. **Do not
 rely on masking for anything shipmate publishes**, including the step summary —
