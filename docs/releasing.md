@@ -150,6 +150,14 @@ checksum file at run time.
     an outdated file. Hold the bump until `hcl-check` can read the tree another way.
   - `generate` reports the file, or `run` accepts the tree: re-check whether `hcl-check` still
     needs the dry run.
+- After changing `tofu=`, put the new version on `PATH` and run
+  `uv run pytest scripts/tests/test_apply_end.py scripts/tests/test_state_backend.py`. No test may
+  skip; CI has no `tofu` and skips those that run it. `scripts/apply-end` reads OpenTofu's own
+  words, and a reworded title lets a cell whose state was not written be applied again.
+  - Run the command `test_apply_end.py` names for `apply-interrupted-twice.raw` and compare the
+    title of its error.
+  - Compare `ACCEPTED` in `scripts/state-backend` with the new version's
+    `internal/backend/init/init.go`. A type it lacks is refused.
 
 A default bump moves the OpenTofu version of every consumer without `tools.tofu`, so its
 re-pin invalidates every plan awaiting apply (`CONTRACT.md` §Apply-match fingerprint).
