@@ -12,13 +12,15 @@ and moves `$RUNNER_TEMP/apply-output.txt` to `$RUNNER_TEMP/apply.txt`, which app
 | `failure`, `cancelled` | holds a sign of a failed state write | `state-not-written` | `WITHHELD` |
 | `cancelled` | no sign, or no log | `cancelled` | the log, if any |
 | `failure` | an `Error:` diagnostic and no sign | `ended` | the log |
-| `failure` | no `Error:` diagnostic, or no log | no output, an `::error::` | the log, if any |
+| `failure` | no `Error:` diagnostic and no sign | no output, an `::error::` | `UNREADABLE` |
+| `failure` | no log | no output, an `::error::` | none |
 | anything else, empty included | not read | no output, an `::error::` | none |
 
-The signs are OpenTofu's diagnostic `WRITE_FAILED` and a line that opens a printed state
-(`STATE_OPENING`), which OpenTofu prints when it cannot write `errored.tfstate` either. It prints
-the state first, so a cancel can leave only that sign. A success is not read: OpenTofu exits
-non-zero on every failed write. The value is written last, so a crash leaves the output empty.
+The signs are OpenTofu's diagnostic `WRITE_FAILED` and a line that holds every one of `STATE_KEYS`:
+the state, which OpenTofu prints when it cannot write `errored.tfstate` either. The keys are there
+in a plain, an encrypted and a `-json` print. OpenTofu prints the state first, so a cancel can
+leave only that sign. A success is not read: OpenTofu exits non-zero on every failed write. The
+value is written last, so a crash leaves the output empty.
 """
 
 import os
@@ -26,13 +28,18 @@ import pathlib
 
 from _shipmate import _load, run_annotated, write_outputs
 
+li = _load("lock-info")
 te = _load("tofu-error")
 
 WRITE_FAILED = "Error: Failed to save state"
-STATE_OPENING = '{"version":'
+STATE_KEYS = ('"serial":', '"lineage":')
 WITHHELD = (
     "OpenTofu could not write the state. Its output is withheld here because it can hold the"
     " state, secrets included. The job log has it."
+)
+UNREADABLE = (
+    "OpenTofu ended without an error message shipmate can read. Its output is withheld here because"
+    " it can hold the state, secrets included. The job log has it."
 )
 
 
@@ -40,8 +47,8 @@ def _judged(outcome, text):
     """The value of a `failure` or `cancelled` apply that printed `text`, or None when unknown."""
     lines = te._lines(text)
     titles = [lines[i] for i in te._titles(lines)]
-    # Colour only: `_lines` also drops the box prefix, and a diagnostic can quote JSON.
-    printed = any(te.li.ANSI_RE.sub("", ln).startswith(STATE_OPENING) for ln in text.splitlines())
+    plain = li.ANSI_RE.sub("", text).splitlines()
+    printed = any(all(key in ln for key in STATE_KEYS) for ln in plain)
     if printed or WRITE_FAILED in titles:
         return "state-not-written"
     if outcome == "cancelled":
@@ -67,9 +74,9 @@ def main():
     value = "ended"
     if outcome != "success":
         value = _judged(outcome, te._decode(log.read_bytes()) if log.exists() else "")
-    if value == "state-not-written":
-        log.write_text(WITHHELD, encoding="utf-8")
     if log.exists():
+        if value in ("state-not-written", None):
+            log.write_text(WITHHELD if value else UNREADABLE, encoding="utf-8")
         log.replace(published)
     if value is None:
         raise SystemExit(

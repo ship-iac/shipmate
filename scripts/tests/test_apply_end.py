@@ -24,10 +24,16 @@ WITHHELD = (
     "OpenTofu could not write the state. Its output is withheld here because it can hold the"
     " state, secrets included. The job log has it."
 )
+UNREADABLE = (
+    "OpenTofu ended without an error message shipmate can read. Its output is withheld here because"
+    " it can hold the state, secrets included. The job log has it."
+)
 PRINTED = (FIXTURES / "state-printed.raw").read_bytes()
 IN_FILE = (FIXTURES / "state-in-errored-file.raw").read_bytes()
 #: The printed state alone: a cancel can come before OpenTofu prints the diagnostics after it.
 STATE_ONLY = PRINTED[: PRINTED.index("\x1b[31m╷".encode())]
+#: The shape of the same print under `-json`; the real-`tofu` test below makes one.
+JSON_STATE = b'{"@level":"info","state":{"version":4,"serial":1,"lineage":"x"},"type":"log"}\n'
 SECRET = b"secret-value-123"
 BOX = "╷\n│ Error: {}\n│ \n│ {}\n╵\n"
 FAILED = BOX.format("creating thing", "quota exceeded").encode()
@@ -97,8 +103,8 @@ def test_an_end_with_no_failed_write_publishes_the_log(tmp_path, outcome, log, v
 @pytest.mark.parametrize("outcome", ["failure", "cancelled"])
 @pytest.mark.parametrize(
     "log",
-    [PRINTED, STATE_ONLY, IN_FILE, b"\xff\xfe\n" + IN_FILE],
-    ids=["both", "printed-state", "title", "title-not-utf-8"],
+    [PRINTED, STATE_ONLY, JSON_STATE, IN_FILE, b"\xff\xfe\n" + IN_FILE],
+    ids=["both", "printed-state", "printed-json", "title", "title-not-utf-8"],
 )
 def test_a_failed_state_write_withholds_the_output(tmp_path, outcome, log):
     """Each sign holds alone. Mutations: drop the title sign; drop the printed-state sign; publish
@@ -112,7 +118,7 @@ def test_a_failed_state_write_withholds_the_output(tmp_path, outcome, log):
 
 def test_the_captures_hold_the_signs_their_cases_claim():
     """Without this a changed capture leaves `printed-state` or `title` testing the other sign."""
-    title, state = b"Failed to save state", b'\n{"version":'
+    title, state = b"Failed to save state", b'"lineage":'
     assert [(title in x, state in x) for x in (PRINTED, STATE_ONLY, IN_FILE)] == [
         (True, True),
         (False, True),
@@ -125,17 +131,26 @@ def test_the_captures_hold_the_signs_their_cases_claim():
     "extra",
     [
         "terraform_data.a (local-exec): Error: Failed to save state\n",
-        'terraform_data.a (local-exec): {"version":4}\n',
+        'terraform_data.a (local-exec): {"version":4,"serial":1}\n',
+        'terraform_data.a (local-exec): {"lineage":"x"}\n',
+        '{"serial":1}\n{"lineage":"x"}\n',
         "Error: Failed to save state\n",
         BOX.format("creating thing", "Error: Failed to save state"),
-        BOX.format("creating thing", '{"version":4}'),
         BOX.format("Failed to save state of the thing", "quota exceeded"),
     ],
-    ids=["exec-title", "exec-state", "unboxed-title", "detail-title", "detail-state", "longer"],
+    ids=[
+        "exec-title",
+        "exec-serial",
+        "exec-lineage",
+        "two-lines",
+        "unboxed-title",
+        "detail-title",
+        "longer",
+    ],
 )
 def test_a_signs_words_elsewhere_in_an_ordinary_failure_do_not_hold(tmp_path, extra):
-    """Mutations: match the title anywhere in the log; match it as a prefix; match the printed
-    state anywhere in a line; match it after the box prefix is stripped."""
+    """Mutations: match the title anywhere in the log; match it as a prefix; drop
+    either of the printed state's two keys; look for them in the whole log, not in one line."""
     log = extra.encode() + FAILED
     r, outputs, temp = _run(tmp_path, "failure", log)
     assert (r.returncode, r.stderr, outputs) == (0, "", {"state": "ended attempt=3"})
@@ -148,14 +163,16 @@ def test_a_signs_words_elsewhere_in_an_ordinary_failure_do_not_hold(tmp_path, ex
     ids=["none", "empty", "no-diagnostic"],
 )
 def test_a_failure_with_no_diagnostic_writes_no_value(tmp_path, log):
-    """OpenTofu's end is then unknown. Mutation: read it as `ended`."""
+    """OpenTofu's end is then unknown, and so is what its output holds. Mutations: read it as
+    `ended`; publish the unjudged log."""
     r, outputs, temp = _run(tmp_path, "failure", log)
     assert (r.returncode, r.stdout, outputs) == (1, "", {})
     assert r.stderr == (
         "::error::the apply failed and its output holds no OpenTofu error, so how it ended is"
         " not known.\n"
     )
-    assert _published(temp) == log
+    assert _published(temp) == (None if log is None else UNREADABLE.encode())
+    assert not (temp / "apply-output.txt").exists()
 
 
 @pytest.mark.parametrize("outcome", ["", "bogus"])
@@ -186,6 +203,20 @@ def test_a_crash_publishes_nothing(tmp_path):
     assert (outputs, (temp / "apply.txt").exists()) == ({}, False)
 
 
+#: OpenTofu's state encryption, as `TF_ENCRYPTION`.
+ENCRYPTION = """
+key_provider "pbkdf2" "k" {
+  passphrase = "correct-horse-battery"
+}
+method "aes_gcm" "m" {
+  keys = key_provider.pbkdf2.k
+}
+state {
+  method = method.aes_gcm.m
+}
+"""
+
+
 class _FailingWrites(http.server.BaseHTTPRequestHandler):
     """An `http` backend with no state that answers each write with 500."""
 
@@ -203,10 +234,20 @@ class _FailingWrites(http.server.BaseHTTPRequestHandler):
 
 
 @pytest.mark.skipif(shutil.which("tofu") is None, reason="tofu is not on PATH")
-@pytest.mark.parametrize("printed", [True, False], ids=["printed", "in-errored-file"])
-def test_a_real_failed_write_is_read_as_not_written(tmp_path, printed):
+@pytest.mark.parametrize(
+    ("printed", "extra"),
+    [
+        (True, {}),
+        (True, {"TF_CLI_ARGS_apply": "-json"}),
+        (True, {"TF_ENCRYPTION": ENCRYPTION}),
+        (False, {}),
+    ],
+    ids=["printed", "printed-json", "printed-encrypted", "in-errored-file"],
+)
+def test_a_real_failed_write_is_read_as_not_written(tmp_path, printed, extra):
     """The installed OpenTofu still prints both signs. A directory named `errored.tfstate` makes
-    it print the state. Mutation: change the title in `apply-end`."""
+    it print the state, whose line alone, after a cancel, is a sign in every form. Mutations: change
+    the title in `apply-end`; require the state's line to start with `{"version":`."""
     stack = tmp_path / "stack"
     stack.mkdir()
     if printed:
@@ -224,7 +265,7 @@ def test_a_real_failed_write_is_read_as_not_written(tmp_path, printed):
             encoding="utf-8",
         )
 
-        env = {k: v for k, v in os.environ.items() if not k.startswith("TF_")}
+        env = {k: v for k, v in os.environ.items() if not k.startswith("TF_")} | extra
 
         def tofu(*args):
             return subprocess.run(
@@ -244,7 +285,13 @@ def test_a_real_failed_write_is_read_as_not_written(tmp_path, printed):
         server.shutdown()
     assert applied.returncode == 1, applied.stdout
     assert b"Failed to save state" in applied.stdout
-    assert (b'\n{"version":' in applied.stdout, SECRET in applied.stdout) == (printed, printed)
+    dump = [ln for ln in applied.stdout.splitlines(keepends=True) if b'"lineage":' in ln]
+    assert len(dump) == printed
+    assert (SECRET in applied.stdout) == (printed and "TF_ENCRYPTION" not in extra)
     r, outputs, temp = _run(tmp_path, "failure", applied.stdout)
     assert (r.returncode, outputs) == (0, {"state": "state-not-written attempt=3"}), r.stderr
     assert _published(temp) == WITHHELD.encode()
+    if printed:
+        r, outputs, temp = _run(tmp_path, "cancelled", dump[0])
+        assert (r.returncode, outputs) == (0, {"state": "state-not-written attempt=3"}), r.stderr
+        assert _published(temp) == WITHHELD.encode()
