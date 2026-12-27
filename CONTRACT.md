@@ -279,9 +279,9 @@ then held.
 
 A held check holds until a person returns or completes it. GitHub ends a check
 left open for 14 days as `stale`, and a stale check holds nothing. The next bare
-or targeted `shipmate apply` of its head still does not apply the cell: it
-refuses before it applies, because no unfinished check records the cell's plan,
-and says to re-plan. After that re-plan, an apply of the head applies the cell.
+or targeted `shipmate apply` of its head applies the cell only when a re-plan has
+queued a newer check for it. Without one it refuses before it applies, and says
+to re-plan.
 
 GitHub skips a job output that contains a secret's value, and the `save` job
 logs `Skip output 'unwritten' since it may contain secret`. With a consumer
@@ -437,6 +437,8 @@ applied before this merge.
 
 Accepted limits:
 
+- A read of a run's job listing counts below only when it lists the stage's own
+  `complete` job.
 - When a run was cancelled and no read of its job listing shows a job of a cell
   or of another cell of its stage, the cell can be written `Not run` even if it
   started before the cancel (First level, above, says when that write lands). Its

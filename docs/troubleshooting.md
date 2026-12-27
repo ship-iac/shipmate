@@ -2053,8 +2053,8 @@ The cell's apply check is held: `in_progress`, titled `State not confirmed`. The
 apply comment names the cell under `state not confirmed:` and links its `save`
 job's log. The hold stops an apply of its own head, and that head's post-merge
 run. It does not stop an apply of a later head or of another pull request. After
-14 days GitHub marks the check `stale`: an apply of its head then refuses and
-says to re-plan, and after that re-plan nothing holds the cell.
+14 days GitHub marks the check `stale`, and nothing holds the cell once it is
+re-planned.
 
 The `save` job's step `Confirm the cell's state` names the cause:
 
@@ -4145,8 +4145,9 @@ The check went back to `queued`, titled with the outcome; the plan summary is un
 - `Cancelled`: the cell's job was cancelled before its apply step ran, by a cancel of the run or by a
   newer apply run of the pull request (§`cancelled an apply run of this pull
   request waiting at an older head`). Comment `shipmate apply`. Or the job was
-  cancelled after its apply ended and its state was confirmed: the apply you
-  comment then refuses the plan as stale. Re-plan: the plan shows what is left.
+  cancelled after its apply ended and its state was confirmed: when the
+  state moved, the apply you comment then refuses the plan as stale. Re-plan: the
+  plan shows what is left.
 - `Not run`: the job listing shows no start of the cell's job: its stage's
   `entry` job failed after release began, or lost its runner at any step so no
   `phase` reached `complete`, or the run was cancelled before the cell started. Fix what
