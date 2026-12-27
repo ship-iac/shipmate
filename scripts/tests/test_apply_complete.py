@@ -1393,6 +1393,8 @@ def test_exhaustion_keeps_the_decided_writes_and_then_fails_naming_only_the_stra
 _UNSAVED = _listing(cell("apply / run / waves / L0-W0 / dev-eu / dns", "cancelled")[0])
 _UNEXPANDED = _listing(job(SKIPPED_L0, "cancelled"))
 _ENDED = _listing(*cell("apply / run / waves / L0-W0 / dev-eu / dns", "cancelled", "failure"))
+_SIBLING = _listing(*cell("apply / run / waves / L0-W0 / dev-eu / app", "cancelled", steps=REFUSED))
+_FAILED = cell("apply / run / waves / L0-W0 / dev-eu / dns", "failure")
 
 
 @bash_only
@@ -1436,6 +1438,45 @@ def test_a_cell_only_an_earlier_listing_showed_is_retried_and_then_named(
     assert (proc.returncode, tried, _outcomes(plan)) == (0, attempts, outcomes), proc.stderr
     fail = run_step(tmp_path, _fail_body(), env, timeout=120)
     assert (fail.returncode, fail.stderr) == (1 if refusal else 0, refusal)
+
+
+@bash_only
+def test_a_cell_missing_beside_a_listed_sibling_is_retried_and_then_named(tmp_path):
+    """Listing 1 shows app and omits dns; every later one shows only the literal row. Mutation:
+    give the missing cell no row -> the loop stops at attempt 2 and dns gets a `Not run` write."""
+    proc, plan, tried, env = _select(
+        tmp_path,
+        [_SIBLING, _UNEXPANDED],
+        {"L0-W0": "cancelled"},
+    )
+    assert (proc.returncode, tried, _outcomes(plan)) == (0, 14, {22: "Cancelled"}), proc.stderr
+    fail = run_step(tmp_path, _fail_body(), env, timeout=120)
+    assert (fail.returncode, fail.stderr) == (
+        1,
+        (
+            "::error::the retries were exhausted and these apply checks are left pending: the jobs "
+            "listing shows no conclusion for these cells of waves that ran: dev-eu / dns\n"
+        ),
+    )
+
+
+@bash_only
+def test_a_listing_that_lost_this_job_holds_no_cell(tmp_path):
+    """Listing 1 lacks the `complete` job and the failed apply's `save`; listing 2 has both.
+    Mutation: decide listing 1 -> dns is held, and the hold outranks the `Failed` of listing 2."""
+    failed = [{**_FAILED[0], "id": "dns"}, _FAILED[1]]
+    proc, plan, tried, _ = _select(
+        tmp_path,
+        [jsonl(failed[0]), _listing(*failed)],
+        {"L0-W0": "failure"},
+        extra_env={
+            "GITHUB_SERVER_URL": "https://github.com",
+            "SHIPMATE_BY_WAVE_JSON": json.dumps(
+                {"L0-W0": {"shipmate / apply / dev-eu / dns": [11]}}
+            ),
+        },
+    )
+    assert (proc.returncode, tried, _outcomes(plan)) == (0, 2, {11: "Failed"}), proc.stderr
 
 
 @bash_only
@@ -1760,9 +1801,40 @@ def test_a_cancelled_wave_with_a_listed_cell_started_so_its_missing_sibling_is_u
         "900",
     )
     assert (rows, unresolved) == (
-        [row("shipmate / apply / dev-eu / stacks/api", [5], listed), row(WEB, [4])],
+        [
+            row("shipmate / apply / dev-eu / stacks/api", [5], listed),
+            {**row(APP, [2, 3]), "unresolved": True, "unlisted": True},
+            row(WEB, [4]),
+        ],
         ["dev-eu / stacks/app"],
     )
+
+
+@pytest.mark.parametrize("result", ["failure", "skipped"])
+@pytest.mark.parametrize(
+    "listed",
+    [
+        cell("deploy / waves / L1-W0 / dev-eu / stacks/app", "failure"),
+        cell("deploy / waves / L1-W0 / dev-eu / stacks/app", "failure")[:1],
+    ],
+    ids=["save", "no-save"],
+)
+def test_a_listing_without_this_job_decides_no_cell(listed, result):
+    """It names no stage, so no lagging row of the cell is told from an unsaved one. Mutations:
+    drop the empty-`level` branch of `classify` -> no-save is held and a skipped wave's saved cell
+    reads `Not run`; give the cells a row there."""
+    by_wave = {"L0-W1": BY_WAVE["L0-W1"]}
+    assert _from_listing(by_wave, {"L0-W1": result}, listed, "900") == ([], ["dev-eu / stacks/app"])
+
+
+def test_an_unlisted_cell_beside_a_listed_sibling_outranks_not_run_only():
+    """The sibling proves the matrix expanded. APP then keeps the outcome an earlier or a later
+    listing decided. Mutations: rank the row below `Not run`; rank it as a listed job's row."""
+    unlisted = {**row(APP, [2, 3]), "unresolved": True, "unlisted": True}
+    failed = row(APP, [2, 3], job("a / L0-W0 / dev-eu / stacks/app / apply", "failure"))
+    merge = apply_complete.merge
+    assert merge([unlisted, row(APP, [2, 3])]) == merge([row(APP, [2, 3]), unlisted]) == []
+    assert merge([failed, unlisted]) == merge([unlisted, failed]) == [failed]
 
 
 _APP = {

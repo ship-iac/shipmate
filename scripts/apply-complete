@@ -55,9 +55,10 @@ level and lists no cell of the same wave. Any other missing cell is a lost or la
 it is retried. `plan` takes, per cell, a `success` row from any attempt; else a held row from any
 attempt; else the last row of an attempt that listed a job of the cell, so a resolved outcome an
 earlier attempt saw is written unless a later attempt listed the cell unresolved, which writes
-nothing; else its `Not run` row. A cell no attempt resolved gets no write, so a stale listing never
-turns a completed `success` back to `queued`. Accepted limit: when no attempt lists a job of a cell
-of a cancelled wave while that literal row concluded (`apply-gate.concluded`) `cancelled` or
+nothing; else nothing when an attempt listed another cell of its stage without it; else its
+`Not run` row. A cell no attempt resolved gets no write, so a stale listing never turns a completed
+`success` back to `queued`. Accepted limit: when no attempt lists a job of any cell of a cancelled
+wave while that literal row concluded (`apply-gate.concluded`) `cancelled` or
 `skipped`, the cell is written `Not run` even if it started before the cancel. Its check then
 returns to `queued` and is not held, so a new apply of the cell is not refused although the state
 of the cancelled one is not confirmed.
@@ -141,8 +142,11 @@ def classify(by_wave, results, jobs, level, attempt):
     """`(rows, unresolved)` for the cells of the stages keyed in `results`, each stage's cell
     matrix result, from the jobs listing `jobs`, reading the rows under the stage path `level` of
     run attempt `attempt`: `unresolved` labels the cells with no resolved row, each listed
-    without one also getting an `unresolved` row. Refuses a stage key `by_wave` lacks, as
-    `apply-release release` does: its released checks would stay `in_progress`."""
+    without one also getting an `unresolved` row, and so does each missing beside a listed cell of
+    its stage, marked `unlisted`. An empty `level`, a listing without this job, decides no cell and
+    gives no row: a `save` it lacks would read as an unconfirmed state. Refuses a stage key
+    `by_wave` lacks, as `apply-release release` does: its released checks would stay
+    `in_progress`."""
     literal = unexpanded(jobs, level, attempt)
     rows, unresolved = [], []
     for wave in sorted(results):
@@ -163,7 +167,9 @@ def classify(by_wave, results, jobs, level, attempt):
             results[wave] == "cancelled" and literal and not started
         )
         for check, ids, own in cells:
-            decided = _decide(check, ids, own, jobs, not_run)
+            decided = _decide(check, ids, own, jobs, not_run) if level else None
+            if decided is None and started:
+                decided = {**_row(check, ids), "unresolved": True, "unlisted": True}
             if decided is not None:
                 rows.append(decided)
             if decided is None or decided.get("unresolved"):
@@ -223,11 +229,14 @@ def writes(row, repo):
 def merge(every):
     """One row per check of `every`, each attempt's rows in order: a `success` row from any
     attempt, else a held row from any attempt, else the last row of an attempt that listed a job
-    of the cell, else its `Not run` row, and none when that row is `unresolved`. A later, staler or
+    of the cell, else an `unlisted` row, whose listing shows that the stage's matrix expanded, else
+    its `Not run` row, and none when that row is `unresolved`. A later, staler or
     failed listing never downgrades a success or a hold nor drops an outcome an earlier attempt
     saw; a later attempt that lists the cell's job without a conclusion withholds it."""
     out = {r["check"]: r for r in every}
-    out.update({r["check"]: r for r in every if r["job_id"] or r.get("unresolved")})
+    out.update({r["check"]: r for r in every if r.get("unresolved")})
+    listed = [r for r in every if r["job_id"] or r.get("unresolved") and not r.get("unlisted")]
+    out.update({r["check"]: r for r in listed})
     out.update({r["check"]: r for r in every if r.get("held")})
     out.update({r["check"]: r for r in every if r["conclusion"] == "success"})
     return [out[check] for check in sorted(out) if not out[check].get("unresolved")]
@@ -374,7 +383,7 @@ def main(argv=()):
     rows, unresolved = classify(
         by_wave, results, jobs, level, _own(jobs, job_id).get("run_attempt")
     )
-    # A `Not run` row of a cell an earlier listing showed is withheld by `merge`: ask again.
+    # `merge` withholds a `Not run` row when an earlier listing showed the cell or a sibling.
     kept = {r["check"] for r in merge(_rows(os.environ["SHIPMATE_EARLIER_ROWS"]) + rows)}
     withheld = {r["check"].removeprefix(ag.APPLY_PREFIX) for r in rows if r["check"] not in kept}
     _print_rows(rows, sorted({*unresolved, *withheld}))
