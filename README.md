@@ -53,9 +53,10 @@ the real plan, commands and checks.
   `shipmate unlock <env> --evict`.
 - **Turns drift into pull requests.** An optional scheduled sweep plans the default branch and opens one pull
   request per drifted environment, with the plan on it.
-- **Needs no stored AWS or Google Cloud keys.** Name a plan and an apply account per environment, AWS
-  roles or Google Cloud service accounts, and each job logs in as its own through GitHub OIDC. You
-  create the accounts and set who may use them ([AWS](docs/aws.md), [Google Cloud](docs/gcp.md)).
+- **Needs no stored AWS, Google Cloud or Azure keys.** Name a plan and an apply account per
+  environment, AWS roles, Google Cloud service accounts or Azure applications, and each job logs in as
+  its own through GitHub OIDC. You create the accounts and set who may use them ([AWS](docs/aws.md),
+  [Google Cloud](docs/gcp.md), [Azure](docs/azure.md)).
   Another provider, or a second cloud in the same environment, takes its credentials from a GitHub
   secret.
 - **Checks its own setup.** `shipmate doctor` reports missing or risky settings, and an engine pin
@@ -71,7 +72,7 @@ the real plan, commands and checks.
 | State | Your OpenTofu backend, which must be a remote one |
 | Saved plans | Actions artifacts, encrypted with a secret in your repository. The plan text on the pull request is readable |
 | Locks | Git refs in your repository |
-| Cloud credentials | AWS roles or Google Cloud service accounts an environment names, used per job through OIDC. Or your own provider keys, in the `SHIPMATE_SECRETS` secret |
+| Cloud credentials | AWS roles, Google Cloud service accounts or Azure applications an environment names, used per job through OIDC. Or your own provider keys, in the `SHIPMATE_SECRETS` secret |
 | GitHub App key | A secret on one GitHub Environment, open to the default branch only |
 
 ## Quickstart
@@ -155,7 +156,7 @@ has the mechanism. [`docs/hardening.md`](docs/hardening.md) has the threat model
 
 ## Example repositories
 
-The first three create the same resources on Google Cloud, one per layout. The fourth is the first one on AWS:
+The first three create the same resources on Google Cloud, one per layout. The other two use the first one's layout on AWS and on Azure:
 
 | Repository | Layout |
 | --- | --- |
@@ -163,13 +164,14 @@ The first three create the same resources on Google Cloud, one per layout. The f
 | [example-folders-gcp](https://github.com/ship-iac/example-folders-gcp) | `folder`: a directory per environment |
 | [example-workspaces-gcp](https://github.com/ship-iac/example-workspaces-gcp) | `workspace`: an OpenTofu workspace per environment |
 | [example-tfvars-aws](https://github.com/ship-iac/example-tfvars-aws) | `tf_vars` on AWS: S3 backend with native locking, OIDC roles |
+| [example-tfvars-azure](https://github.com/ship-iac/example-tfvars-azure) | `tf_vars` on Azure: `azurerm` backend, an Entra application per environment and path |
 
 ## Documentation
 
 | To | Read |
 | --- | --- |
 | Set it up | [Getting started](docs/getting-started.md), then [Setup reference](docs/setup-reference.md) |
-| Connect a cloud | [AWS](docs/aws.md), [Google Cloud](docs/gcp.md) |
+| Connect a cloud | [AWS](docs/aws.md), [Google Cloud](docs/gcp.md), [Azure](docs/azure.md) |
 | Understand it | [Concepts](docs/concepts.md) |
 | Secure it | [Branch protection](docs/branch-protection.md), [Hardening](docs/hardening.md) |
 | Fix a failure | [Troubleshooting](docs/troubleshooting.md): search it for the error text |

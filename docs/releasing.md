@@ -200,17 +200,18 @@ staleness comparison work for consumers, and what lets a consumer's Dependabot
 propose a pin bump — Dependabot resolves a SHA-pinned action through this
 repository's tag namespace.
 
-Only `example-tfvars-aws` is re-pinned at release. The other four samples,
-`example-tfvars-gcp`, `example-folders-gcp`, `example-workspaces-gcp` and
-`example-testbed-gcp`, reference the engine at `@main` and exercise it on their own
+Only `example-tfvars-aws` is re-pinned at release. The other five samples,
+`example-tfvars-gcp`, `example-folders-gcp`, `example-workspaces-gcp`,
+`example-testbed-gcp` and `example-tfvars-azure`, reference the engine at `@main` and exercise it on their own
 triggers (pull requests, merges, their drift sweeps); they carry no pin to move and no
 release-freshness alarm.
 
-Those four run on Google Cloud. To exercise `main`'s Google Cloud login before a tag, open a
+The four whose names end in `-gcp` run on Google Cloud. To exercise `main`'s Google Cloud login before a tag, open a
 pull request on `example-testbed-gcp` whose plan shows a change, comment
 `shipmate apply`, and check that every changed cell's apply check and the gate are green. The apply
-writes state and locks in a `gcs` backend. It runs no AWS step: that one runs
-only on `example-tfvars-aws`.
+writes state and locks in a `gcs` backend. It runs no AWS and no Azure step: those run
+only on `example-tfvars-aws` and `example-tfvars-azure`. To exercise the Azure login and the
+`azurerm` backend, do the same on `example-tfvars-azure`.
 
 Releases on this repository are immutable, so a published tag cannot later be
 re-pointed at a different commit. It is a repository setting, not a property of

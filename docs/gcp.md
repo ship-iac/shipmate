@@ -398,7 +398,7 @@ Where you run self-hosted runners, make them ephemeral. The engine does not dele
 file. The runner empties its temporary directory at the start and end of each job, so on
 a reused machine a killed job leaves the file until the next job starts.
 
-[`aws.md`](aws.md) §Runner choice covers which runner each job uses, for either
+[`aws.md`](aws.md) §Runner choice covers which runner each job uses, for every
 cloud.
 
 ## Two clouds in one stack

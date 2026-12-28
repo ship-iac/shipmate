@@ -64,6 +64,7 @@ Search this page for the error text, or start from what stopped.
 - [The cell resolves no cloud credential](#a-cell-fails-with-no-cloud-credential)
 - [The Google Cloud login is refused](#the-google-cloud-login-is-refused)
 - [The Azure login is refused](#the-azure-login-is-refused)
+- [`AuthorizationPermissionMismatch` in `tofu init`, on Azure](#a-new-stacks-plan-fails-with-authorizationpermissionmismatch)
 - [`this run would bind GitHub Environment(s) that do not exist`](#this-run-would-bind-github-environments-that-do-not-exist)
 - [`is not allowed to deploy to <environment>`, in a plan or drift cell](#a-plan-or-drift-cell-is-refused-before-its-first-step)
 
@@ -984,7 +985,7 @@ Four neighbouring failures from the same step, all also fail-closed:
   automatic apply.
 - **`GitHub Environment(s) ... have no deployment branch policy`.** Each named
   environment exists, but a workflow on any branch can bind it and reach its
-  secrets and its cloud role or service account; `shipmate doctor` warns on each one before a run
+  secrets and its cloud role, service account or Azure client; `shipmate doctor` warns on each one before a run
   reaches it. Run `scripts/onboard`, which scopes each apply environment to the
   default branch, or set a policy in the environment's settings. Only a custom
   (selected branches) policy passes: the next refusal follows on a run that
@@ -1165,7 +1166,7 @@ for every environment in the matrix.
 Four causes, in the order they are worth checking:
 
 1. **The environment has no `environments.<name>` entry**, or one naming no
-   `identity`. The cell resolves no role or service account.
+   `identity`. The cell resolves no role, service account or Azure client.
 2. **The identity is apply-only and this is a plan cell.** An identity setting
    `apply` alone resolves nothing on the plan path unless the environment is
    `split: false` — a supported shape, and the reason a plan cell can hold no
@@ -1192,7 +1193,7 @@ is not the diagnosis: a credential-free repository whose file holds only
 
 `shipmate doctor` on the pull request reports whether the file at that commit
 parses and passes the structural checks, which tells a malformed file apart from
-a well-formed one that names no role or service account.
+a well-formed one that names no role, service account or Azure client.
 
 ### The Google Cloud login is refused
 
@@ -1226,13 +1227,27 @@ Cloud login (§The Google Cloud login is refused). The `::error::` line is one o
 | `this runner's environment sets <names>. Azure settings on the runner can replace the identity the environment table resolves or change the backend's configuration.` | Unset the named variables on the self-hosted runner. Azure Kubernetes sets `AZURE_FEDERATED_TOKEN_FILE` in a pod with a workload identity: run the runner in a pod without one. |
 | `this job cannot request a GitHub identity token, so it cannot log in to Azure.` | Grant `id-token: write` on the `shipmate` job of `shipmate.yml`, or on the drift file's `drift` job, as the [published files](getting-started.md#the-workflow-file) do. |
 | `GitHub issued no identity token for the Azure login: <cause>` | The request to GitHub failed. Try again. |
-| `Azure issued no access token for the client <client id>, subject <subject>: <cause>` | Check first that the table names the right client for the path, `plan` or `apply`, and never give an apply client the subject of an `<env>-plan` environment. The message names the issuer, the subject and the audience a federated credential of that client needs when none matches the token's issuer (`AADSTS700211`), audience (`AADSTS700212`) or subject (`AADSTS700213`), or the client has none (`AADSTS70025`). Check that the subject names this repository and this environment, then add the credential; all three must match exactly. When it exists, wait some minutes and try again. On another code follow Azure's message, and compare `<client id>` and the tenant in the table with the app in Azure. |
+| `Azure issued no access token for the client <client id>, subject <subject>: <cause>` | Check first that the table names the right client for the path, `plan` or `apply`, and never give an apply client the subject of an `<env>-plan` environment. The message names the issuer, the subject and the audience a federated credential of that client needs when none matches the token's issuer (`AADSTS700211`), audience (`AADSTS700212`) or subject (`AADSTS700213`), or the client has none (`AADSTS70025`). Check that the subject names this repository and this environment, then add the credential ([`azure.md`](azure.md) §Bind the subjects); all three must match exactly. When it exists, wait some minutes and try again. On another code follow Azure's message, and compare `<client id>` and the tenant in the table with the app in Azure. |
 | `the Azure settings could not be exported: <reason>` | The runner could not write to the job's environment file. `<reason>` is the system's own, such as a full disk. |
 
 After the fix, repeat the run as after a refused Google Cloud login.
 
 A login that succeeds proves no role assignment. A missing one shows as a 403 at `tofu init` or
 later.
+
+### A new stack's plan fails with `AuthorizationPermissionMismatch`
+
+On Azure, the cell's `Initialize the stack` step fails in `tofu init` with `Error loading state`,
+`failed to lock azure state` and `AuthorizationPermissionMismatch` (HTTP 403).
+
+- **The stack has no state in this environment yet.** `tofu init` writes an empty state under a
+  lock, and a plan application that only reads may not write. Create the state once per
+  environment ([`azure.md`](azure.md) §The first state of a stack), then comment `shipmate plan`.
+- **The stack has a state.** Check that the `backend` block names the container and the key that
+  state has, and that the application the cell logs in as holds its role on that container
+  ([`azure.md`](azure.md) §State access). A new role assignment
+  [can take up to 10 minutes](https://learn.microsoft.com/en-us/azure/storage/blobs/assign-azure-role-data-access)
+  to work.
 
 ### A state lock is held
 
@@ -1303,8 +1318,8 @@ Three locks this verb does not reach:
   whose check already completed, is not in the queue, so release it the way
   it was locked: `tofu force-unlock <id>` in that stack's directory, with the
   backend's credentials, having confirmed the id against the error the next
-  apply prints. On `gcs`, a stack that has no state yet needs the removal below
-  instead.
+  apply prints. On `gcs` and `azurerm`, a stack that has no state yet needs the removal
+  below instead.
 - **A lock in an oversized queue.** When the queue is more than 120,000 bytes,
   `detect` refuses with `the unlock queue of <n> cells is <m> bytes (> 120000), past what one environment variable carries, so no lock was probed; release these locks out of band; see the state-lock section of docs/troubleshooting.md.` and probes no cell. Release each held lock
   the same way: `tofu force-unlock <id>` in that stack's directory, with the
@@ -1347,6 +1362,40 @@ gcloud storage rm "$LOCK" --if-generation-match=<generation>
 ```
 
 Then comment `shipmate plan`, or the command that was refused.
+
+**An `azurerm` lock that `shipmate unlock` cannot release.** The lock is a lease on the state
+blob. Two cases, one remedy:
+
+- The lease has no readable lock information, because its holder was killed between taking the
+  lease and writing it. The unlock reply says `could not determine the lock of <stack>`, and the
+  cell's log shows `Error acquiring the state lock` with
+  `blob metadata "terraformlockid" was empty` or `error in base64 decoding lock string` and no
+  `Lock Info:` block. Every apply of the cell fails.
+- The first `tofu init` of the stack was killed, which leaves an empty blob under a lease. The next
+  `tofu init` with write access fails with `Error loading state` and `state blob is already locked`.
+  `tofu force-unlock` fails with the same lock error, because it reads the state first.
+  `shipmate unlock` does not reach the lock, because the stack has no pending apply check.
+
+**An apply whose lease is broken cannot save its state.** Before you break one, check that:
+
+1. no apply or unlock run of the cell, no workflow that creates a first state and no person still
+   uses that state;
+2. `<account>`, `<container>` and `<key>` are those of the stack's `backend` block in this
+   environment. In a workspace other than `default`, OpenTofu adds `env:<workspace>` to the end of the key.
+
+Then break the lease, logged in with a role that writes blobs in that container, such as
+`Storage Blob Data Contributor`. Owner of the subscription is refused without one, and so is a
+reader:
+
+```bash
+az storage blob lease break --auth-mode login --account-name <account> \
+  --container-name <container> --blob-name <key>
+```
+
+After a killed first `init`, create the first state again
+([`azure.md`](azure.md) §The first state of a stack) and comment `shipmate plan`. When an apply
+left the lease, follow [`The apply step ran and its state is not confirmed`](#the-apply-step-ran-and-its-state-is-not-confirmed)
+before you apply the cell again.
 
 ### A cell is `locked by #<n>`
 
@@ -1936,8 +1985,9 @@ unset) in the stack. For the last four, find what else writes that file.
 
 For the first four, do one of these in a pull request:
 
-- Configure a remote backend, such as `s3` ([`aws.md`](aws.md) §S3 backend) or
-  `gcs` ([`gcp.md`](gcp.md) §State in a gcs backend).
+- Configure a remote backend, such as `s3` ([`aws.md`](aws.md) §S3 backend),
+  `gcs` ([`gcp.md`](gcp.md) §State in a gcs backend) or `azurerm`
+  ([`azure.md`](azure.md) §State in an azurerm backend).
 - Replace the stack's `env/*` tags with `shipmate/local`. shipmate then does not
   run the stack.
 

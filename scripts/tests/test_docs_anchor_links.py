@@ -172,7 +172,7 @@ def test_the_known_cites_are_collected():
     """The guards above pass over no link or cite at all; these are ones they exist for.
 
     Mutations, each red: drop `actions/` from `SOURCES`; drop `setup-reference.md`, and
-    separately `gcp.md`, from `PAGES`;
+    separately `gcp.md` and `azure.md`, from `PAGES`;
     drop `scripts/onboard` from `SOURCES`; drop `troubleshooting.md` from `LINK_PAGES`, which
     `test_every_anchor_link_names_a_heading` would then pass over.
     """
@@ -196,6 +196,7 @@ def test_the_known_cites_are_collected():
         ),
         ("docs/drift.md", "getting-started.md", "The workflow file"),
         ("docs/hardening.md", "gcp.md", "State access"),
+        ("docs/troubleshooting.md", "azure.md", "The first state of a stack"),
         (
             "docs/troubleshooting.md",
             "setup-reference.md",

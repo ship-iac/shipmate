@@ -125,8 +125,8 @@ It writes:
   [`getting-started.md`](getting-started.md#the-workflow-file) and pinned to the engine checkout's release.
 
 It then prints a checklist of what it does not set, because those values are
-yours: the table with each identity's cloud role and region, or service account and
-provider, and the variables each environment sets, adding the repository to the App installation, an approving review
+yours: the table with each identity's cloud role and region, service account and
+provider, or Azure client, tenant and subscription, and the variables each environment sets, adding the repository to the App installation, an approving review
 before apply, a `CODEOWNERS` entry, a git-tracked `.terraform.lock.hcl` in each
 stack, the repository's Actions settings ([`hardening.md`](hardening.md) §10–12
 and 20 lists the rows it checks), on a public repository an Actions event
@@ -163,7 +163,7 @@ the run checks when it has no entry, or an entry with no non-empty `vars`, and
 every structural validation of the file refuses two entries with the same
 non-empty effective `vars` (empty values dropped); which variables the backend
 key reads stays yours to check. The credentials region of an `aws` identity is its
-`aws.region`; a `gcp` identity sets none. `scripts/env-inject` is the one writer
+`aws.region`; a `gcp` or `azure` identity sets none. `scripts/env-inject` is the one writer
 of the table's variables and yours into the job environment; the credentials step
 writes its own. It writes what the table resolved under the names OpenTofu reads,
 and composes your own variables and secrets (§Variables and secrets your stacks
@@ -173,9 +173,9 @@ need) into the same write, refusing any name two channels supply.
 
 The OIDC subject names only the environment (`environment:<env>-apply`, or
 the bare `<env>` when shared), never the workload, so every workload role
-whose trust policy accepts that subject, and every service account bound to it, is reachable from every apply cell of
-that environment, and for a shared environment from every plan cell too.
-Choose how finely to split environments before writing those trust policies or bindings
+whose trust policy accepts that subject, every service account bound to it and every Azure
+client with a federated credential for it, is reachable from every apply cell of that environment, and for a shared environment from every plan cell too.
+Choose how finely to split environments before writing those trust policies, bindings or credentials
 ([`hardening.md`](hardening.md) §7–9).
 
 **A value can come from a GitHub variable.** Write `{vars: NAME}` in
@@ -279,16 +279,17 @@ creates all of them, including `shipmate-engine` and its branch policy:
   branch. A protected-branches policy refuses the plan cells when the default
   branch has no branch protection rules while another branch has
   ([`hardening.md`](hardening.md) #8). Plan-time cloud credentials are not
-  configured here: a plan cell's role or service account is the `plan` of the identity the
+  configured here: a plan cell's role, service account or Azure client is the `plan` of the identity the
   environment names in the table (`apply` for an entry holding `split: false`)
-  ([`aws.md`](aws.md) and [`gcp.md`](gcp.md), each in §"The environment
+  ([`aws.md`](aws.md), [`gcp.md`](gcp.md) and [`azure.md`](azure.md), each in §"The environment
   table"), and nothing but that table, a literal or a variable reference in it,
   can supply one. A plan
   environment can have no approval rules, and plan-time code from the pull
   request head runs in it, so anyone who can push a branch can reach whatever
-  account a plan cell resolves; what refuses it is the role's own trust-policy claim condition or the service
-  account's binding ([`hardening.md`](hardening.md) §7–9). An environment a Google service account is
-  bound to needs a policy that admits only the default branch ([`gcp.md`](gcp.md) §GitHub Environments).
+  account a plan cell resolves; what refuses it is the role's own trust-policy claim condition, the service
+  account's binding or the client's federated credential ([`hardening.md`](hardening.md) §7–9). An
+  environment a Google service account or an Azure client is bound to needs a policy that admits only
+  the default branch ([`gcp.md`](gcp.md) §GitHub Environments, [`azure.md`](azure.md) §GitHub Environments).
 
 `.github/shipmate-config.yml` names these environments and what each cell runs
 as: §The environment table.
@@ -452,10 +453,11 @@ run naming the actual value. Declare a new input `{}` for the same reason: a
 `entry.yml` grants `id-token: write` to `plan`, `apply`, `auto` and `unlock`,
 whose callees run cells, and not to `release`, `comment` or `post-merge`. Keep
 it on the `shipmate` job even with no cloud credentials: the cell jobs request
-it whether or not a role or service account resolves
+it whether or not a role, service account or Azure client resolves
 ([`../CONTRACT.md`](../CONTRACT.md) §Cloud credentials (optional),
 [`aws.md`](aws.md) §Where the credentials step goes,
-[`gcp.md`](gcp.md) §What the credentials step does).
+[`gcp.md`](gcp.md) §What the credentials step does,
+[`azure.md`](azure.md) §What the credentials step does).
 
 ## The encryption key
 

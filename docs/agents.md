@@ -14,7 +14,7 @@ Before a plan
 - Never run a command that changes infrastructure or state: `tofu apply`,
   `tofu destroy`, `tofu import`, `tofu state`, `tofu taint`, `tofu force-unlock`,
   directly or through `terramate run`. Never delete a state or lock object with
-  `aws` or `gcloud`. Never dispatch a shipmate workflow.
+  `aws`, `gcloud` or `az`. Never dispatch a shipmate workflow.
 - Use a branch of this repository. A fork's pull request is refused.
 - Read apply_mode in .github/shipmate-config.yml on the default branch. An `auto`
   environment applies after a push to a ready pull request, a branch update
@@ -135,7 +135,8 @@ the secrets and cloud accounts that branch can reach. These settings limit an ag
 - A deployment branch policy that admits only the default branch, on every `<env>-apply` and shared
   `<env>` ([`split: false`](../CONTRACT.md#environment-table)), and on every `<env>-plan` that holds a secret or that a cloud account trusts. Without one, a workflow on any
   branch can name that environment and use its secrets and its account
-  ([hardening](hardening.md#checklist), [Google Cloud](gcp.md#github-environments)).
+  ([hardening](hardening.md#checklist), [Google Cloud](gcp.md#github-environments),
+  [Azure](azure.md#github-environments)).
 - No `apply_mode: auto` where an agent pushes with a person's token.
 
 A drift pull request changes no file, so no code owner is asked. The approval count and the

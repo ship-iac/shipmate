@@ -7,8 +7,8 @@ are [`../CONTRACT.md`](../CONTRACT.md) §Cloud credentials, §Environment table 
 backend. This page is how the sample satisfies them.
 
 Nothing here is required to run shipmate. The engine ships no credential of its
-own and is cloud-agnostic by default. [`gcp.md`](gcp.md) is this page's counterpart for
-Google Cloud.
+own and is cloud-agnostic by default. [`gcp.md`](gcp.md) and
+[`azure.md`](azure.md) are this page's counterparts for Google Cloud and Azure.
 
 ## S3 backend
 
@@ -21,7 +21,7 @@ generate_hcl "backend.tf" {
   content {
     terraform {
       backend "s3" {
-        bucket       = "shipmate-example-${var.env}-state-981781037707"
+        bucket       = "shipmate-example-${var.env}-state-111111111111"
         encrypt      = true
         key          = "tfvars${terramate.stack.path.absolute}/terraform.tfstate"
         region       = "eu-west-1"
@@ -316,7 +316,7 @@ GitHub's standard arm64 runners have 4 vCPU on a public repository. On
 with 2 vCPU.
 
 An AWS repository's cells pull `hashicorp/aws`, a Google Cloud repository's
-`hashicorp/google`. The provider cache serves a stack once its `.terraform.lock.hcl` is committed ([`../CONTRACT.md`](../CONTRACT.md)
+`hashicorp/google` and an Azure repository's `hashicorp/azurerm`. The provider cache serves a stack once its `.terraform.lock.hcl` is committed ([`../CONTRACT.md`](../CONTRACT.md)
 §Terramate safeguards, "Lock files and the provider cache") and a drift
 cell or a post-merge run's `warm` job has saved an entry for the same
 provider addresses and versions; plan cells never save. Without a committed lock, every `init -reconfigure`
