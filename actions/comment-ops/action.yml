@@ -191,7 +191,10 @@ runs:
         # Not a second gate: build-matrix refuses a fork head inside the dispatched run, on
         # checks that land on the dispatch ref where the pull request cannot see them. A head
         # this cannot read falls through to that refusal rather than replacing it.
-        HEAD_REPO=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.repo.full_name -H 'X-GitHub-Api-Version: 2026-03-10' 2>/dev/null || true)
+        # A failed `gh api` still prints GitHub's error body to stdout, so its output is dropped.
+        if ! HEAD_REPO=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq .head.repo.full_name -H 'X-GitHub-Api-Version: 2026-03-10' 2>/dev/null); then
+          HEAD_REPO=""
+        fi
         if [ -n "$HEAD_REPO" ] && [ "$HEAD_REPO" != "null" ] && [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
           echo "authorized=false" >> "$GITHUB_OUTPUT"
           echo "reason=this pull request's head is in \`$HEAD_REPO\`, and shipmate plans only branches of this repository: a fork's plan would execute the pull request's own Terramate/OpenTofu code with everything the plan environment holds." >> "$GITHUB_OUTPUT"
@@ -560,6 +563,21 @@ runs:
         SHIPMATE_GATE_EXEMPT_ENVS: ${{ steps.gate.outputs.exempt_envs }}
         SHIPMATE_VERB: ${{ steps.parse.outputs.route }}
       run: python3 "$GITHUB_ACTION_PATH/../../scripts/authorize"
+
+    - name: Authorization failed
+      if: ${{ failure() && (steps.gather.outcome == 'failure' || steps.authz.outcome == 'failure') }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PR_NUMBER: ${{ inputs.pr-number }}
+        SHIPMATE_REPLY_VERB: ${{ steps.parse.outputs.verb }}
+        SHIPMATE_REPLY_ENV: ${{ steps.parse.outputs.env }}
+        SHIPMATE_REPLY_OUTCOME: failed
+        SHIPMATE_REPLY_TEXT: "could not read the pull request, its review decision or its apply checks, or could not decide on them, so this command was not run. This run's log has the error; comment again."
+      run: |
+        set -euo pipefail
+        python3 "$GITHUB_ACTION_PATH/../../scripts/reply-comment"
+        exit 1
 
     - name: React on accept
       if: ${{ steps.authz.outputs.authorized == 'true' || steps.planauthz.outputs.authorized == 'true' }}

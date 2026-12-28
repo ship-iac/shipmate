@@ -914,6 +914,16 @@ _REPLIES = {
             "was not run. This run's log has the error; comment again."
         ),
     },
+    "Authorization failed": {
+        "SHIPMATE_REPLY_VERB": _PARSED_VERB,
+        "SHIPMATE_REPLY_ENV": _PARSED_ENV,
+        "SHIPMATE_REPLY_OUTCOME": "failed",
+        "SHIPMATE_REPLY_TEXT": (
+            "could not read the pull request, its review decision or its apply checks, or could "
+            "not decide on them, so this command was not run. This run's log has the error; "
+            "comment again."
+        ),
+    },
     "Reject an unauthorized plan": {
         "SHIPMATE_REPLY_VERB": "plan",
         "SHIPMATE_REPLY_OUTCOME": "refused",
@@ -1049,6 +1059,7 @@ _PERMISSION_FAILED_RUN = f"set -euo pipefail\n{_REPLY_RUN}\nexit 1\n"
 _FAILING_REPLY_RUNS = {
     "Gate configuration unreadable": _GATE_UNREADABLE_RUN,
     "Permission check failed": _PERMISSION_FAILED_RUN,
+    "Authorization failed": _PERMISSION_FAILED_RUN,
 }
 
 
@@ -1078,6 +1089,18 @@ def test_an_errored_permission_read_or_decision_is_answered():
     it reports); change `steps.access.outcome` to `steps.planauthz.outcome`."""
     step = step_by("comment-ops", name="Permission check failed")
     assert step["if"] == _PERMISSION_FAILED_IF
+
+
+def test_an_errored_gather_or_authorize_is_answered():
+    """`gather` and `authz` carry no `continue-on-error`, so one failed read skips every
+    `success()`-gated reply after it. Its env, body and place are pinned as the permission reply's
+    are.
+
+    Mutations: drop `failure() && `; drop either outcome arm."""
+    assert step_by("comment-ops", name="Authorization failed")["if"] == (
+        "${{ failure() && (steps.gather.outcome == 'failure'"
+        " || steps.authz.outcome == 'failure') }}"
+    )
 
 
 _EXPR = re.compile(r"\$\{\{ (.+?) \}\}")
@@ -1390,6 +1413,7 @@ _STEP_NAMES = [
     "Gate configuration unreadable",
     "Gather authorization inputs",
     "Authorize",
+    "Authorization failed",
     "React on accept",
     "Report the review exemption",
     "Reject with reason",
@@ -1419,9 +1443,11 @@ _PLAN_FORK_REASON = (
 def _run_planauthz(tmp_path, *, head_repo="org/repo"):
     """Run `planauthz`'s shipped body against a stub `gh`; returns (result, outputs, gh argv).
 
-    `head_repo=None` stubs a `gh` that fails, which is the head this step cannot read.
+    `head_repo=None` stubs a `gh` that fails as gh does on an HTTP error, GitHub's error body on
+    stdout, which is the head this step cannot read.
     """
-    answer = "exit 1\n" if head_repo is None else f"printf '%s\\n' {shlex.quote(head_repo)}\n"
+    body = """printf '{"message":"Server Error","status":"502"}'\nexit 1\n"""
+    answer = body if head_repo is None else f"printf '%s\\n' {shlex.quote(head_repo)}\n"
     write_stub(tmp_path, "gh", "printf '%s\\n' \"$@\" >> argv.txt\n" + answer)
 
     out_file = tmp_path / "github_output"
@@ -1510,8 +1536,8 @@ def test_a_head_this_step_cannot_read_leaves_the_refusal_where_it_is_enforced(tm
     it says which.
 
     Mutations: drop either the `-n` or the `!= "null"` arm, and an unreadable head starts
-    refusing pull requests of this repository's own branches; drop the notice, and the
-    fall-through goes silent.
+    refusing pull requests of this repository's own branches; keep a failed read's output, and
+    the error body is refused as a fork; drop the notice, and the fall-through goes silent.
     """
     result, outputs, _ = _run_planauthz(tmp_path, head_repo=head_repo)
     assert result.returncode == 0, result.stderr
