@@ -68,6 +68,8 @@ credentials now.</p>
 
 
 class _Handler(http.server.BaseHTTPRequestHandler):
+    # A browser can open a connection and send nothing, and this server answers one at a time.
+    timeout = 2
     code = None
     state = None
 

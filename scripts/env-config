@@ -1070,6 +1070,33 @@ def _check_distinct_vars(environments, errors):
         )
 
 
+def _check_distinct_workspaces(environments, errors):
+    """Under `workspace` the workspace name alone tells two environments' states apart, and an
+    entry's `vars` may override it: refuse an empty name, which selects `default`, and one
+    refusal per group of entries sharing a name. Malformed entries are skipped, since they
+    already carry a refusal. No value is quoted, and an environment with no entry is not seen."""
+    groups = {}
+    for env, entry in sorted(environments.items()):
+        env_vars = entry.get("vars", {}) if isinstance(entry, dict) else None
+        if not isinstance(env_vars, dict):
+            continue
+        name = {**_derived("workspace", env), **env_vars}["TF_WORKSPACE"]
+        if name == "":
+            errors.append(
+                f"::error::layout: workspace, and environment {env} sets an empty TF_WORKSPACE, "
+                "which selects the default workspace. Remove it from the entry's vars, or name a "
+                "workspace no other environment uses."
+            )
+        elif isinstance(name, str):
+            groups.setdefault(name, []).append(env)
+    for names in sorted(g for g in groups.values() if len(g) > 1):
+        errors.append(
+            "::error::layout: workspace keeps one state per workspace, and environments "
+            f"{joined_names(names)} select the same TF_WORKSPACE, so a stack tagged with both "
+            "shares one state. Give each environment its own workspace."
+        )
+
+
 #: Why the unused-entry diagnostics warn instead of refusing. One wording, because the
 #: reasoning is one reasoning.
 _TWO_PULL_REQUESTS = (
@@ -1312,6 +1339,8 @@ def validate_structure(table):
         _check_entries(environments, errors, identities)
         if table.get("layout") == "tf_vars":
             _check_distinct_vars(environments, errors)
+        elif table.get("layout") == "workspace":
+            _check_distinct_workspaces(environments, errors)
     if errors:
         raise SystemExit("\n".join(errors))
     return table

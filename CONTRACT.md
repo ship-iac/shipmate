@@ -361,8 +361,10 @@ is not the App's or has no valid id, name, status or conclusion; `lock` and
 with `` could not list the check runs on <sha>; the step log names the cause ``;
 `detect` fails with `` the check-run listing on <sha> is incomplete `` or
 `` the check-run listing on <sha> holds a row that is not the shipmate App's
-or has no valid id, name, status or conclusion ``. Re-run the job. Past 50
-pages every re-run refuses on the same head: while the pull request is open,
+or has no valid id, name, status or conclusion ``. Re-run the post-merge run;
+for `lock` or `entry` comment `shipmate apply` (`shipmate apply <env>` for a
+`targeted` environment), since an apply's cells refuse a
+re-run. Past 50 pages every further read refuses on the same head: while the pull request is open,
 push a commit to plan a new head; on a merged head, follow
 [`docs/troubleshooting.md`](docs/troubleshooting.md) §A snapshot or post-merge
 `detect` refused the check-run listing.
@@ -1140,7 +1142,11 @@ guard the table:
   validated: detect, comment-ops, `shipmate doctor` and `scripts/onboard`. The
   refusal names the environments and quotes no value.
 
-Both checks read the table alone. These stay the repository's to get right:
+**Under `workspace`, no two entries may select the same `TF_WORKSPACE`,** the
+derived name or the one in `vars`, and none may set it empty, which selects the
+`default` workspace. The check runs where the distinctness check does.
+
+The checks read the table alone. These stay the repository's to get right:
 
 - Which variables the backend key reads. Two entries that differ only in a
   variable the backend ignores pass, and share a state key.
@@ -1243,6 +1249,7 @@ variable rows depend on the run as well as the file, so they are not structural.
 | `layout` is not `tf_vars`, `workspace` or `folder` | a typo would silently disable injection. A referenced `layout` is named by its variable, never its value |
 | `layout: tf_vars` and a matrix environment has no entry, or an entry whose `vars` holds no non-empty value | the layout derives no variable, so the environment's cells would run on nothing that tells them apart from another environment's |
 | `layout: tf_vars` and two entries holding non-empty `vars` set the same `vars`, empty values dropped | a stack tagged with both would run twice on identical variables. One refusal per group names its environments and quotes no value |
+| `layout: workspace` and two entries select the same `TF_WORKSPACE`, derived or set in `vars`, or an entry sets it empty | the workspace keeps the environments' states apart, so a stack tagged with both would share one. The refusal names the environments and quotes no value |
 | A cell's `workload/<name>` tag its environment's `workloads` does not list | a listed workload is the only one the default branch grants a credential to. One refusal names every such cell. Checked only for the cells the run plans, applies or unlocks: a completed, excluded or held cell is not refused, and neither is an untagged cell, a tag in an environment naming no identity, or one in an environment writing no list |
 | An environment name outside the env-name charset, carrying a `-plan`/`-apply` suffix, or `shipmate-engine` | the name is matched against the bare logical env name from a stack's tag, so such an entry resolves for nothing, and anything it declares orders nothing. A `split: false` entry named `shipmate-engine` would bind the engine's own environment, which holds the App private key, so that name is refused as a table entry, a `needs` item, a stack tag and a dispatched environment |
 | An environment key other than `vars`, `identity`, `workloads`, `split`, `needs`, `apply_mode`, `review` | catches a misspelled key and a top-level setting indented under an entry; credentials live in `identities.<name>`, never in an entry |
@@ -2600,7 +2607,9 @@ engine-owned scripts read it.
 
 - **Targeted `shipmate apply <env>`** — the env is known at comment time, so
   `actions/comment-ops` refuses early: `REVIEW_REQUIRED` on a review-exempt env
-  authorizes, on any other env it refuses with the usual message extended to
+  authorizes, and a reply records the exemption; when the reply cannot be posted
+  the comment run carries it as a warning annotation and the apply still starts.
+  On any other env it refuses with the usual message extended to
   name the env's `review` setting. `apply-run.yml`'s `detect` then
   re-applies the identical rule to the freshly read decision and refuses the
   run before any wave, leaving every apply check — and the gate — pending.
@@ -6038,9 +6047,10 @@ produced, which is any branch; `docs/hardening.md` #7–9 says to treat it so.
   `<env>-apply`, or a corrupt, truncated or altered artifact)
   and points to `docs/troubleshooting.md` for each remedy; the engine cannot
   tell them apart. An openssl or disk failure on the runner refuses and tells
-  you to re-run the job or fix the runner. An artifact that cannot be read
-  names a re-run for a disk failure, which is safe because the refusal comes
-  before any apply step. An encrypt failure in a plan cell
+  you to fix the runner or comment `shipmate apply` (`shipmate apply <env>` for a
+  `targeted` environment). An artifact that cannot be
+  read names the same command for a disk failure, which is safe because the
+  refusal comes before any apply step. An encrypt failure in a plan cell
   names no re-run. The apply check stays pending in each case.
 - **Scope: the machine plan file.** `fingerprint.txt` and
   `planned-head.txt` are a hash and a commit sha, and stay plain. The rendered

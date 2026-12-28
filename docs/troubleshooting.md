@@ -252,7 +252,9 @@ combining fourteen live probes.
   each environment plays comes from `split: false` in its `environments.<env>`
   entry of `.github/shipmate-config.yml`, read from the default branch's copy
   that every run binds from; when that copy cannot be read or is invalid, these
-  environment probes are skipped with a note. A shared environment carrying
+  environment probes are skipped with a note. `shipmate-engine` carrying
+  approval rules warns that every job reading the App private key waits for
+  them. A shared environment carrying
   approval rules warns that they stall the plan cells and every drift sweep
   covering it; its missing approval rules are a note, and so is its custom
   deployment branch policy, which must admit the default branch because
@@ -536,12 +538,13 @@ mandate. Each one names what to do.
 | `differs` line | What it means |
 | --- | --- |
 | `<name> branch policy` — also permits other branches | the environment — `shipmate-engine`, an `<env>-apply`, or a shared bare `<env>` — has a deployment branch policy naming branches besides the default one, so a workflow on any of them can still claim what that environment scopes. Delete the extra entries in Settings → Environments if they were not deliberate. |
+| `shipmate-engine` — GitHub Environment `shipmate-engine` has protection rules | every job that reads the App private key binds this environment, so required reviewers or a wait timer hold each of them, the jobs that write the gate included. Remove them and put reviewers on the apply environments. |
 | `<env>-plan` — GitHub Environment `<env>-plan` is a plan environment but has protection rules | required reviewers or a wait timer on a plan environment stall that environment's plan cells and every drift sweep covering it. Remove them ([`hardening.md`](hardening.md) #6). |
 | `<env>` — GitHub Environment `<env>` (shared between plan and apply …) has protection rules | a shared bare `<env>` is bound by the plan cells and every drift sweep covering it as well as the applies, and GitHub offers no per-job filter, so a protection rule there stalls all three. To gate applies alone, split it into `<env>-plan` / `<env>-apply` and drop `split: false` from `environments.<env>`. |
 | `<env>` — the naming the engine does not bind is also present | the naming that `environments.<env>`'s `split` value does not select already exists: a bare `<env>` where the engine binds the `<env>-plan` / `<env>-apply` pair, or either half where it binds the bare `<env>`. Nothing binds the unused naming, so the run creates and changes nothing for that environment — including the naming it does bind, which is why it is reported rather than half-written. Delete the unused naming, or move the environment to the other one by setting or dropping `split: false` in its entry of the checkout's `.github/shipmate-config.yml`. |
 | `gate ruleset` — the rulesets POST was rejected (HTTP 422) | most likely the name is taken by a ruleset whose enforcement is `evaluate` or `disabled`, which the effective-rules read cannot see; 422 has other causes, so read `gh api repos/OWNER/REPO/rulesets` first. Set it to active, or delete it and run again. |
 | `gate ruleset` — rulesets need GitHub Pro, Team, Enterprise, or a public repository | GitHub refused the ruleset create with a 403 or 404 whose body is not the plan answer of the `unavailable` line. The message names one possible cause; another is a token without admin on the repository ([`getting-started.md`](getting-started.md) prerequisites). Read `gh api repos/OWNER/REPO/rulesets` for GitHub's answer, then configure the gate by hand from [`branch-protection.md`](branch-protection.md). |
-| `gate ruleset` — `shipmate / gate` is required under another `integration_id` | the gate is required, but not pinned to the shipmate App, so a status of that name from any other identity satisfies it. Set `integration_id` to `SHIPMATE_APP_ID`. |
+| `gate ruleset` — `shipmate / gate` is required under another `integration_id` | the gate is required, but not pinned to the shipmate App. Unpinned (`None`), a status of that name from any identity satisfies it; pinned to another App, only that App's does and shipmate's never does. Set `integration_id` to `SHIPMATE_APP_ID`. |
 | `gate ruleset` — it does not require branches to be up to date (strict) | plans can go stale against the base before merge. Turn on "Require branches to be up to date before merging". |
 | `gate ruleset` — `shipmate / gate` is already required, but `.github/workflows/shipmate.yml` is not on `<branch>` yet | the gate is required while the workflow file is not on the default branch, or this token cannot read it and GitHub answered 404. `pull_request_target` runs the default branch's copy, so the pull request adding the file cannot produce the gate. Disable the gate rule until that pull request merges, or merge it through a bypass actor. |
 | `Actions event policy` — a policy named `Allow shipmate events` exists but does not allow … | names are unique per repository, so onboard cannot create its own. Set that policy as [`setup-reference.md`](setup-reference.md#allow-shipmates-events-on-a-public-repository) describes, or delete it, and run again. |
@@ -1086,6 +1089,8 @@ merge it through a bypass actor.
 | `identities.<name> holds both aws and gcp` or `identities.<name> holds neither aws nor gcp` | an identity holds exactly one block. For both clouds write two identities; an environment names one of them |
 | `layout: tf_vars derives no variable, so the entry of each environment the run checks must set the variables that tell it apart in vars, and <env> has …` | a stack is tagged into `<env>` and its entry is missing or holds no non-empty `vars`. Merge an entry with `vars` naming what the backend key reads, such as `vars: {TF_VAR_env: <env>}`, on its own pull request first; the plan reads the default branch's table |
 | `layout: tf_vars runs one stack directory once per environment, and environments <a> and <b> set the same vars` | a copied entry: a stack tagged with both would run twice on identical variables and share one state key. Make each environment's `vars` tell it apart. The check compares the table only: two entries differing in a variable the backend key ignores pass, and still share a state key |
+| `layout: workspace keeps one state per workspace, and environments <a> and <b> select the same TF_WORKSPACE` | one entry's `vars` sets the workspace name another environment uses or derives from its own name. A stack tagged with both would share one state. Give each environment its own workspace |
+| `layout: workspace, and environment <env> sets an empty TF_WORKSPACE` | an empty name selects the `default` workspace. Remove it from the entry's `vars`, so the environment's own name is used, or name another workspace |
 | `layout references GitHub variable <NAME>, whose value is not one of …` | the variable holds something other than `tf_vars`, `workspace` or `folder`. Fix the variable; the refusal names it rather than quoting its value |
 | `environment <env>: identity names no entry under identities` | the entry names an identity the file does not declare; the message lists the ones it does. A misspelled name lands here |
 | `environment <env> names identity <name>, whose roles vary by workload, and lists no workloads` (`service accounts` for a `gcp` identity) | the identity's roles or service accounts depend on the workload tag, so the entry must list the workloads it admits: `workloads: […]` |
@@ -1536,7 +1541,9 @@ up to whole seconds: a cell-lock phase ([`../CONTRACT.md`](../CONTRACT.md)
 
 - A call that timed out is retried like a server error, up to three attempts in
   all, wherever the engine retries that call, writes included; the last timeout
-  fails the step as any failed call would. Re-run the job, or comment the command again.
+  fails the step as any failed call would. Comment the command again, or re-run the
+  job. After a failed `lock`, `entry` or cell job of an apply, comment
+  `shipmate apply` (`shipmate apply <env>` for a `targeted` environment): an apply's cells refuse a re-run.
 - A cell-lock write that timed out may have landed: the refs are read back and
   decided by what they hold (§`could not lock <n> cell(s) of pull request
   #<pr>: updateRefs failed after <k> send(s): ...`).
@@ -2008,18 +2015,21 @@ merge open a new pull request touching the stack.
 The apply cell could not open its reviewed plan artifact; the error at
 the end of the message says why. Nothing was applied.
 
-The runner's disk failed: the refusal comes before any apply step, so a re-run
-of the job is safe; a self-hosted runner needs its disk fixed.
+The runner's disk failed: the refusal comes before any apply step, so comment
+`shipmate apply` (`shipmate apply <env>` for a `targeted` environment). A
+self-hosted runner needs its disk fixed first. Do not re-run the job: an apply is
+never re-run.
 
 ### `plan artifact ... could not be decrypted: openssl or the disk failed on the runner`
 
 openssl or the disk failed on the apply runner, not the artifact; any openssl
 error is printed above the refusal. Nothing was applied. A re-plan does not
 help, because the decrypt runs on the apply runner: the apply fails again until
-that runner is fixed or a re-run of the job lands on a working one. Re-run the
-job, which clears a transient hosted-runner disk failure, or fix a self-hosted
+that runner is fixed or a new apply lands on a working one. Fix a self-hosted
 runner's openssl or disk, for example an openssl without `-pbkdf2` or `-iter`,
-or a full disk.
+or a full disk. Then comment `shipmate apply` (`shipmate apply <env>` for a
+`targeted` environment); on a hosted runner the new job clears a transient disk
+failure. Do not re-run the job: an apply is never re-run.
 
 ### `... could not be encrypted: openssl or the disk failed on the runner`
 
@@ -4249,7 +4259,9 @@ wait.
   cleanup may spend one more. With no wait left, the next rate-limited write
   fails like any failed write: a gate write leaves the gate pending or held, and
   a lock write refuses with gh's text unless its refs show it applied. Re-run the
-  job. The exception is the `summary`'s `refresh` after its
+  job, but after a refused lock write of an apply comment `shipmate apply`
+  (`shipmate apply <env>` for a `targeted` environment): an
+  apply's cells refuse a re-run. The exception is the `summary`'s `refresh` after its
   final `pending` write, which warns instead (`could not refresh the gate
   of <sha>`, below).
 - Before retrying, the plan `summary`'s apply-check creation and final gate
@@ -4319,7 +4331,9 @@ those two lines. The causes are those under
 [`could not refresh the gate of <sha>`](#could-not-refresh-the-gate-of-sha).
 
 - A short or moving listing, a repeated row, a row with no id, or an unreadable
-  row: re-run the failed job.
+  row: re-run the post-merge run. For `lock` or `entry` comment `shipmate apply`
+  (`shipmate apply <env>` for a `targeted` environment),
+  because an apply's cells refuse a re-run. For `complete` see below.
 - Past 50 pages on an open pull request's head: push a commit to plan a new
   head.
 - Past 50 pages on a merged head: every re-run of the post-merge run refuses,
