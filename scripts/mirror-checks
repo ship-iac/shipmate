@@ -10,9 +10,9 @@ summaries because a cell that fails before `plan-cell`'s last two steps uploads
 no `cell.json` at all: a summary-derived set can report successes and nothing
 else.
 
-Reads the check-runs of the run's OWN commit as JSON Lines on stdin (as emitted
-by `gh api --paginate ... --jq '.check_runs[]'`) and keeps the COMPLETED ones in
-this run's check suite. `completed` excludes this job's own still-running check,
+Lists the check-runs of this run's own check suite, not of its commit, whose
+listing holds the checks of every run on the default branch's tip, and keeps the
+COMPLETED ones. `completed` excludes this job's own still-running check,
 and the `shipmate / plan / ` prefix excludes the entry workflow's sibling jobs,
 which complete as `skipped` in the same suite. That prefix is the consumer's entry
 job id and `entry.yml`'s `plan` job id, not a name each consumer chooses freely.
@@ -26,7 +26,7 @@ import os
 import re
 import sys
 
-from _shipmate import _load, gh_json, run_annotated
+from _shipmate import JOB_PAGES, _load, _pages, _run, gh_json, run_annotated
 
 ag = _load("apply-gate")
 
@@ -47,31 +47,43 @@ _DECIMAL = re.compile(r"[0-9]+")
 _PROGRESS_JOB = ag.CALLER_PREFIX + "progress"
 
 
-def bodies(lines, suite_id, head_sha):
-    """One POST body per completed `shipmate / plan / ` check-run of `suite_id` other than
-    `shipmate / plan / progress`, aimed at `head_sha`. Both conditions: a completed check named
-    outside that namespace is one of `entry.yml`'s six skipped route jobs
-    (`shipmate / <route>`: release, comment, post-merge, apply, auto, unlock), not a cell.
-
-    An empty or non-decimal `suite_id` is refused rather than treated as "match
-    everything": a run whose suite could not be identified would otherwise
-    mirror every check on the commit, including other workflows'.
-    """
+def suite_checks(repo, suite_id):
+    """Every check-run of check suite `suite_id`; refuses when the id is not decimal or the
+    listing fails, whose cause `_pages` prints."""
     if not _DECIMAL.fullmatch(str(suite_id or "")):
         raise SystemExit(
-            "::warning::this run's check suite could not be identified, so there is no way to "
-            "tell its own per-cell checks from every other check on the commit. Nothing was "
-            "mirrored."
+            "::warning::this run's check suite could not be identified, so its per-cell checks "
+            "cannot be listed. Nothing was mirrored."
         )
-    out = []
-    for run in ag.parse_jsonl(lines):
-        if str(((run.get("check_suite") or {}).get("id")) or "") != str(suite_id):
-            continue
+    # `filter=all` lists every attempt's checks, so the bound is that of a jobs listing.
+    checks = _pages(
+        f"repos/{repo}/check-suites/{suite_id}/check-runs?filter=all",
+        "check_runs",
+        _run,
+        max_pages=JOB_PAGES,
+    )
+    if checks is None:
+        raise SystemExit(1)
+    return checks
+
+
+def bodies(checks, head_sha):
+    """One POST body per name of a completed `shipmate / plan / ` check-run of `checks` other than
+    `shipmate / plan / progress`, aimed at `head_sha`: its newest one, since each re-run adds a
+    copy and the gate write waits for every POST. Both conditions: a completed check named
+    outside that namespace is one of `entry.yml`'s six skipped route jobs
+    (`shipmate / <route>`: release, comment, post-merge, apply, auto, unlock), not a cell."""
+    newest = {}
+    for run in checks:
         if run.get("status") != "completed":
             continue
         name = run.get("name", "")
         if not name.startswith(ag.CALLER_PREFIX) or name == _PROGRESS_JOB:
             continue
+        if name not in newest or run["id"] > newest[name]["id"]:
+            newest[name] = run
+    out = []
+    for run in newest.values():
         conclusion = run.get("conclusion")
         body = {
             "name": run["name"],
@@ -92,7 +104,7 @@ def main():
     # The engine plan workflow's `summary` job shares the caller's run id (measured), so
     # this reads the plan run's own suite without an input.
     suite_id = gh_json(f"repos/{repo}/actions/runs/{run_id}").get("check_suite_id")
-    out = bodies(sys.stdin, suite_id, os.environ["SHIPMATE_HEAD_SHA"])
+    out = bodies(suite_checks(repo, suite_id), os.environ["SHIPMATE_HEAD_SHA"])
     for body in out:
         print(json.dumps(body))
     if not out:

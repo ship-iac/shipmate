@@ -17,12 +17,14 @@ def classify(plan):
     """Classify an OpenTofu `show -json` plan dict into change counts."""
     rcs = plan.get("resource_changes") or []
     # "no-op" means unchanged, and "read" is a deferred data-source read, not a real change.
-    # An import renders "no-op" with `importing` set; once applied, `importing` is null.
+    # An import renders "no-op" with `importing` set, and a `moved` block "no-op" with
+    # `previous_address` set; once applied, neither is.
     changed = [
         r
         for r in rcs
         if any(a not in ("no-op", "read") for a in r["change"]["actions"])
         or r["change"].get("importing")
+        or r.get("previous_address")
     ]
     oc = plan.get("output_changes") or {}
     out_changed = any(c.get("actions", ["no-op"]) != ["no-op"] for c in oc.values())

@@ -20,7 +20,7 @@ import types
 
 import _shipmate
 import pytest
-from _loader import API_VERSION_ARGS, ENGINE
+from _loader import API_VERSION_ARGS, ENGINE, bash_only, write_stub
 from _shipmate import (
     ERROR_BODY_CAP,
     NO_RULESETS_MESSAGE,
@@ -2362,3 +2362,23 @@ def test_cred_cloud_admits_exactly_three_shapes(cred, cloud):
     (both empty cases red); test for the two keys as a subset (the extra key red); drop the
     `isinstance(value, str)` check (`1` red)."""
     assert cred_cloud(cred) == cloud
+
+
+@bash_only
+def test_a_terramate_call_reads_git_paths_unquoted(tmp_path, monkeypatch):
+    """Terramate finds no stack for a path git quotes. The stub stands in for it and asks git for
+    the setting; the configuration the caller already passed stays, and a git call gets none.
+
+    Mutations: drop the `_unquoted_paths` call -- red; number the added key 0 -- `user.name`
+    is lost, red; add it to every call -- the git call prints `false`, red."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_stub(bin_dir, "terramate", "git config core.quotePath; git config user.name\n")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.name")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "kept")
+    assert _shipmate.run(["terramate", "list"]) == "false\nkept\n"
+    with pytest.raises(SystemExit):
+        _shipmate.run(["git", "config", "core.quotePath"])

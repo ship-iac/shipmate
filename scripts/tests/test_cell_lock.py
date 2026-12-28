@@ -2744,7 +2744,7 @@ def pull(base_ref, state="open"):
 #: `_shipmate.LIVE_RUN_STATUSES`, hand-written.
 STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
 RUNS = f"repos/{REPO}/actions/workflows/shipmate.yml/runs"
-NO_RUNS = json.dumps({"workflow_runs": []})
+NO_RUNS = json.dumps({"total_count": 0, "workflow_runs": []})
 
 
 def dispatch_listing(status):
@@ -4127,7 +4127,7 @@ def test_evict_refuses_a_holders_live_apply_or_auto_run_and_an_unparseable_dispa
     for status in STATUSES:
         if status != "waiting":
             gh.on(dispatch_listing(status), NO_RUNS)
-    gh.on(dispatch_listing("waiting"), json.dumps({"workflow_runs": [row]}))
+    gh.on(dispatch_listing("waiting"), json.dumps({"total_count": 1, "workflow_runs": [row]}))
     assert _refused(monkeypatch, tmp_path, gh) == refusal
 
 
@@ -4145,10 +4145,26 @@ def test_evict_refuses_a_holders_live_apply_run_and_an_unparseable_dispatch_run_
         _dispatched(31, f"shipmate · apply pr=12 ref={OLD} comment=5", "waiting"),
         _dispatched(32, "nightly"),
     ]
-    gh.on(dispatch_listing("waiting"), json.dumps({"workflow_runs": rows}))
+    gh.on(
+        dispatch_listing("waiting"), json.dumps({"total_count": len(rows), "workflow_runs": rows})
+    )
     assert _refused(monkeypatch, tmp_path, gh) == (
         f"{_LIVE}\n#12 has a live `apply` run: {_URL}/31\n"
         f"a live run whose title is not a shipmate title may be a holder's: {_URL}/32"
+    )
+
+
+def test_evict_refuses_when_a_live_run_listing_is_short_of_its_count(monkeypatch, tmp_path):
+    """GitHub can count a run it does not return, which may be the holder's apply: nothing is
+    deleted (the double queues no delete). Mutation: drop `counted=True` from
+    `holder_dispatch_runs` -- the eviction goes on to an unexpected call, red."""
+    gh = _evict_auth()
+    for status in STATUSES:
+        if status != "in_progress":
+            gh.on(dispatch_listing(status), NO_RUNS)
+    gh.on(dispatch_listing("in_progress"), json.dumps({"total_count": 1, "workflow_runs": []}))
+    assert _refused(monkeypatch, tmp_path, gh) == (
+        f"{_LIVE}\ncould not list the live runs of shipmate.yml"
     )
 
 
@@ -4164,7 +4180,7 @@ def test_a_live_run_refusal_past_the_cap_keeps_the_header_and_the_lines_that_fit
         if status != "queued":
             gh.on(dispatch_listing(status), NO_RUNS)
     rows = [_dispatched(i, "nightly", "queued") for i in range(1001, 1061)]
-    gh.on(dispatch_listing("queued"), json.dumps({"workflow_runs": rows}))
+    gh.on(dispatch_listing("queued"), json.dumps({"total_count": len(rows), "workflow_runs": rows}))
     header = _LIVE.removeprefix("::error::")
     lines = [
         f"a live run whose title is not a shipmate title may be a holder's: {_URL}/{i}"
@@ -4261,7 +4277,7 @@ def test_evict_names_every_refusal_line_across_holders(monkeypatch, tmp_path):
         _dispatched(31, f"shipmate · auto pr=12 ref={OLD} comment=", "queued"),
         _dispatched(33, f"shipmate · apply pr=9 ref={OTHER} comment=7", "queued"),
     ]
-    gh.on(dispatch_listing("queued"), json.dumps({"workflow_runs": rows}))
+    gh.on(dispatch_listing("queued"), json.dumps({"total_count": len(rows), "workflow_runs": rows}))
     assert _refused(monkeypatch, tmp_path, gh) == (
         f"{_LIVE}\n#12 has a live `auto` run: {_URL}/31\n#9 has a live `apply` run: {_URL}/33"
     )

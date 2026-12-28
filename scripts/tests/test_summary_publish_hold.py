@@ -74,9 +74,6 @@ PUBLISH_HOLD = (
     "if that run has ended, re-plan (comment shipmate plan or push)"
 )
 STATUSES_JQ = ".[] | {context, state, description, target_url, id, creator: .creator.id}"
-APPLY_CHECKS_JQ = (
-    ".check_runs[] | {name, status, conclusion, started_at, id, app: {id: .app.id}, external_id}"
-)
 REFRESH_CHECKS_JQ = ".check_runs[] | {name, status, conclusion, started_at, id, app: {id: .app.id}}"
 STATUSES_LIST = [
     "api",
@@ -90,10 +87,7 @@ STATUSES_LIST = [
 USER_READ = ["api", "users/shipmate-test%5Bbot%5D", *API_VERSION_ARGS]
 APPLY_LIST = [
     "api",
-    "--paginate",
-    f"repos/acme/demo/commits/{HEAD_SHA}/check-runs?filter=all&per_page=100",
-    "--jq",
-    APPLY_CHECKS_JQ,
+    f"repos/acme/demo/commits/{HEAD_SHA}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page=1",
     *API_VERSION_ARGS,
 ]
 
@@ -131,12 +125,13 @@ version="""
     + """
 head="repos/acme/demo/commits/$FAKE_SHA"
 checks="api --paginate $head/check-runs?filter=all&per_page=100 --jq"
+app_checks="api $head/check-runs?filter=all&app_id=$SHIPMATE_APP_ID&per_page=100&page=1"
 if [ "$*" = "api users/shipmate-test%5Bbot%5D $version" ]; then
   echo '{"id": 306306466, "login": "shipmate-test[bot]"}'
 elif [ "$*" = "api --paginate $head/statuses?per_page=100 --jq $FAKE_STATUSES_JQ $version" ]; then
   printf '%s' "$FAKE_STATUSES"
   exit "$FAKE_STATUSES_RC"
-elif [ "$*" = "$checks $FAKE_APPLY_JQ $version" ]; then
+elif [ "$*" = "$app_checks $version" ]; then
   printf '%s' "$FAKE_APPLY_CHECKS"
   exit "$FAKE_APPLY_RC"
 elif [ "$*" = "$checks $FAKE_REFRESH_JQ $version" ]; then
@@ -180,6 +175,7 @@ def _record(cid, slug, plan_run, status="completed"):
         {
             "name": f"shipmate / apply / dev / stacks/{slug}",
             "status": status,
+            "conclusion": "success" if status == "completed" else None,
             "id": cid,
             "app": {"id": int(APP_ID)},
             "external_id": json.dumps({"plan_run": plan_run}),
@@ -189,6 +185,13 @@ def _record(cid, slug, plan_run, status="completed"):
 
 def _lines(*items):
     return "".join(f"{i}\n" for i in items)
+
+
+def _page(lines, total=None):
+    """The check runs `lines` as the counted listing's one page, advertising `total` rows, by
+    default those it holds."""
+    rows = [json.loads(line) for line in lines.splitlines()]
+    return json.dumps({"total_count": len(rows) if total is None else total, "check_runs": rows})
 
 
 def _write_cells(tmp_path, *slugs):
@@ -246,6 +249,7 @@ def _run(
     statuses="",
     statuses_rc=0,
     apply_checks="",
+    apply_total=None,
     apply_rc=0,
     status_post_rc=0,
     fail_check=0,
@@ -262,10 +266,12 @@ def _run(
     gate_behind="0",
     state="pending",
     detect_result="success",
+    pending_rc=None,
 ):
     """`planned_cells=None` reports as many planned cells as the test wrote cell summaries.
 
-    `run_id` is for HOLD-only runs: the CREATE fakes and `FAKE_REFRESH_CHECKS` stay keyed to run
+    `apply_total` is the check count the hold step's listing advertises (`_page`). `run_id` is for
+    HOLD-only runs: the CREATE fakes and `FAKE_REFRESH_CHECKS` stay keyed to run
     42, and a `run_id` below 42 beside a run-42 hold (a `failure` gate) in `statuses` makes
     `refuse-newer` supersede the run. `moved=(rc, stderr, stdout)` replaces `gate-status moved`
     with a stub that prints them and exits `rc`."""
@@ -274,6 +280,8 @@ def _run(
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir(exist_ok=True)
     write_python3_shim(bin_dir)
+    if pending_rc is not None:
+        fail_script(bin_dir, "pending-checks", pending_rc)
     if moved is not None:
         rc, stderr, stdout = moved
         fail_script(bin_dir, "gate-status", rc, stderr, subcommand="moved", stdout=stdout)
@@ -316,11 +324,10 @@ def _run(
         "FAKE_PULL_HEAD": pull_head,
         "FAKE_PULL_RC": str(pull_rc),
         "FAKE_STATUSES_JQ": STATUSES_JQ,
-        "FAKE_APPLY_JQ": APPLY_CHECKS_JQ,
         "FAKE_REFRESH_JQ": REFRESH_CHECKS_JQ,
         "FAKE_STATUSES": statuses,
         "FAKE_STATUSES_RC": str(statuses_rc),
-        "FAKE_APPLY_CHECKS": apply_checks,
+        "FAKE_APPLY_CHECKS": _page(apply_checks, apply_total),
         "FAKE_APPLY_RC": str(apply_rc),
         # By default a queued apply check: refresh leaves the gate as it is.
         "FAKE_REFRESH_CHECKS": refresh_checks or _lines(_record(1, "a", RUN_ID, status="queued")),
@@ -818,11 +825,27 @@ def test_a_failed_check_listing_holds(tmp_path, slugs, status_post_rc):
 
 
 @bash_only
+@pytest.mark.parametrize(
+    ("checks", "total"),
+    [
+        pytest.param(_lines(_record(1, "a", "41", status="queued")), 2, id="short"),
+        pytest.param(_lines(json.dumps({"id": 1})), None, id="malformed-row"),
+    ],
+)
+def test_an_incomplete_check_listing_holds(tmp_path, checks, total):
+    """A check the listing leaves out can be an earlier plan's open one, which the final gate would
+    then green over. Mutation: list with `gate-status checks` -> no hold, red."""
+    codes, calls, _, stdout = _run(tmp_path, apply_checks=checks, apply_total=total)
+    assert (codes, calls) == ([1], [PULL_READ, USER_READ, STATUSES_LIST, APPLY_LIST, HOLD_POST])
+    assert stdout == f"{LISTING_FAILED}\n"
+
+
+@bash_only
 def test_a_pending_checks_failure_without_cells_holds(tmp_path):
-    """A malformed check-runs line fails `pending-checks` with no cell summary downloaded.
+    """`pending-checks` fails with no cell summary downloaded.
     Mutations: guard that hold with `[ -n "$cells" ]` -> no POST; pass that hold the publish
     text -> red."""
-    codes, calls, _, _ = _run(tmp_path, apply_checks="not json\n")
+    codes, calls, _, _ = _run(tmp_path, pending_rc=1)
     assert (codes, calls) == ([1], [PULL_READ, USER_READ, STATUSES_LIST, APPLY_LIST, HOLD_POST])
 
 

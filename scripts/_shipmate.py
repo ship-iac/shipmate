@@ -264,6 +264,19 @@ class GhTimeout(SystemExit):
     reads it as transient by type: a read can be asked again, a create cannot."""
 
 
+def _unquoted_paths(env):
+    """`env` with `core.quotePath=false` added for every git the child starts. Terramate reads
+    git's changed paths as printed, so it finds no stack for a quoted one, and by default git
+    quotes every path with a non-ASCII byte."""
+    n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    return {
+        **env,
+        "GIT_CONFIG_COUNT": str(n + 1),
+        f"GIT_CONFIG_KEY_{n}": "core.quotePath",
+        f"GIT_CONFIG_VALUE_{n}": "false",
+    }
+
+
 def run(args, secrets=(), stdin=None, *, env=None, timeout=None):
     r"""Run a `gh`, `git` or `terramate` invocation, returning decoded stdout; raise on a
     nonzero exit.
@@ -288,8 +301,11 @@ def run(args, secrets=(), stdin=None, *, env=None, timeout=None):
     Nothing else prints, so a caller that discards the exception discards the
     noise too.
 
-    `env`, when given, is the child's whole environment; None inherits this process's.
+    `env`, when given, is the child's whole environment; None inherits this process's. A
+    `terramate` call adds `core.quotePath=false` to either (`_unquoted_paths`).
     """
+    if args[0] == "terramate":
+        env = _unquoted_paths(os.environ if env is None else env)
     limit = gh_timeout(args, timeout)
     command = scrub(" ".join(args), secrets)
     if limit is not None and limit <= 0:
@@ -1319,7 +1335,7 @@ def holder_dispatch_runs(repo, holders, run=None):
     `{id, verb: None, holder: None}`, since it may be one. A run listed `completed` has ended;
     any other status, a non-string one included, is live. `complete` is
     `_live_dispatch_runs`'."""
-    listed, complete = _live_dispatch_runs(repo, SHIPMATE_WORKFLOW, run)
+    listed, complete = _live_dispatch_runs(repo, SHIPMATE_WORKFLOW, run, counted=True)
     runs = []
     for r in listed:
         if r.get("status") == "completed":

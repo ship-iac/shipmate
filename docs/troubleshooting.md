@@ -73,6 +73,8 @@ Search this page for the error text, or start from what stopped.
 - [`needs order inverted`](#needs-order-inverted-fix-default-branch-needs-or-tags)
 - [`the pull request's head shares no history with its base`](#the-pull-requests-head-shares-no-history-with-its-base)
 - [`could not resolve the merge base`](#could-not-resolve-the-merge-base-of-the-pull-requests-base)
+- [`the pull request's head and its base <sha> have <n> merge bases`](#the-pull-requests-head-and-its-base-sha-have-n-merge-bases)
+- [`changed path(s) hold a double quote, a backslash or a control character`](#changed-paths-hold-a-double-quote-a-backslash-or-a-control-character)
 - [`plan-cell needs the expected-head input`, `The plan would describe a tree nobody reviewed`](#plan-cell-needs-the-expected-head-input-or-the-plan-would-describe-a-tree-nobody-reviewed)
 - [`cell(s) are not planned`: a cell is behind the base](#a-cell-is-behind-the-base)
 - [The pull request planned zero cells](#a-pull-request-planned-zero-cells)
@@ -1728,7 +1730,8 @@ reads `<owner>/<repo>#<n>`.
   found (the warning above names the lookup). Re-run this post-merge run to
   retry the lookup; if it again finds none, nothing was planned or applied for
   this push: open a pull request that changes these stacks.``;
-  one that changed none is green.
+  one that changed none is green, unless it changed
+  [a path git quotes](#changed-paths-hold-a-double-quote-a-backslash-or-a-control-character).
 - Remedy: For a merge commit, re-run the post-merge run once `gh api
   repos/<owner>/<repo>/commits/<sha>/pulls` lists the pull request. If it never
   does, or the commit was a direct push, follow
@@ -3580,6 +3583,53 @@ characters a commit status holds.
 1. Rebase the branch onto the base, or recreate it from the base and re-apply
    its changes.
 2. Push. The push re-plans.
+
+### `the pull request's head and its base <sha> have <n> merge bases`
+
+The `detect` annotation reads:
+
+```text
+the pull request's head and its base <sha> have <n> merge bases, so shipmate cannot tell which stacks the pull request changes. Update the branch from the base and push.
+```
+
+The branch merged the base, and the base merged an earlier state of the branch,
+for example through a stacked pull request landed with a merge commit. A diff
+from one merge base can then hide that the branch reverts what the other holds,
+so the plan refuses before any cell starts. An apply's `detect` refuses with the
+same text.
+
+Update the branch from the base, by a merge or a rebase, and push. The base's tip
+is then the one merge base.
+
+### `changed path(s) hold a double quote, a backslash or a control character`
+
+The `detect` annotation reads:
+
+```text
+<n> changed path(s) hold a double quote, a backslash or a control character, so shipmate cannot tell which stacks they change: <paths>. Rename each file this pull request adds, or update the branch from the base if the base changed it, and push. docs/troubleshooting.md says how to remove one the base already holds.
+```
+
+git quotes such a path in the list Terramate reads, and Terramate then finds no
+stack for it, while OpenTofu still loads the file. The plan refuses before any
+cell starts, because a green gate would cover a change nobody planned.
+
+1. The pull request adds the file: rename it and push.
+2. The base changed it after the branch started: update the branch from the base
+   and push.
+3. The base branch already holds it: renaming or deleting it refuses too, because a
+   stack's `watch` can name the file and nothing else would show that. Rename or
+   delete it on a pull request that changes nothing else, check by hand which
+   stacks use it, and merge it through a bypass actor. Then plan those stacks on a
+   new pull request that changes each of them.
+
+An apply's `detect` lists the stacks the base changed the same way and refuses
+with this text. The post-merge run of a merge or push that changed such a path
+refuses with it too, unless another refusal comes first. A re-run refuses again
+and nothing is left to fix in that run; check the file's stacks by hand as in
+step 3. When the base brought the path
+in after the reviewed head was planned, the text stands inside `could not compare
+the merged configuration with the reviewed head`, and its advice to re-run does
+not help either.
 
 ### `could not resolve the merge base of the pull request's base`
 

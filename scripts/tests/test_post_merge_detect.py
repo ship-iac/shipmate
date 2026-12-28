@@ -897,6 +897,35 @@ def test_main_warns_of_an_unmapped_merge_before_refusing_its_push(tmp_path, monk
     assert capsys.readouterr().err == push_warning("none", HEAD) + _PUSH_REFUSAL + "\n"
 
 
+_QUOTED_REFUSAL = "::error::1 changed path(s) hold a double quote"
+
+
+@pytest.mark.parametrize(
+    ("cells", "checks", "refusal"),
+    [
+        ([], [], _QUOTED_REFUSAL),
+        ([_cell("stacks/app")], [], APP_UNAPPLIED),
+    ],
+    ids=["nothing-else", "unapplied"],
+)
+def test_a_quoted_path_refuses_after_every_other_refusal(
+    tmp_path, monkeypatch, cells, checks, refusal
+):
+    """The merge is done, so the run first writes `push` for the re-plans and names the cells it
+    left. Mutations: call `refuse_quoted_paths` before `compute_cells` -- both red; drop the
+    call -- `nothing-else` red."""
+
+    def refuse(base):
+        assert base == ""
+        raise SystemExit(_QUOTED_REFUSAL)
+
+    monkeypatch.setattr(dd.bm, "refuse_quoted_paths", refuse)
+    with pytest.raises(SystemExit) as exc_info:
+        _run_main(tmp_path, monkeypatch, cells=cells, checks=checks)
+    assert exc_info.value.code == refusal
+    assert "push" in github_outputs(tmp_path / "out.txt")
+
+
 def test_a_push_with_no_pull_request_that_changes_a_stack_refuses(tmp_path, monkeypatch):
     """A push that merged no pull request and changed a managed stack refuses naming the push
     and the cell, writes an empty `pr_number`, and reads no apply check.
@@ -1762,6 +1791,13 @@ def test_push_names_the_changed_stacks_and_a_path_outside_every_stack(
     before = _commit(PUSH_BASE)
     _commit(files)
     assert dd.push_stacks(before, changed, PUSH_TAGS) == want
+
+
+def test_push_with_a_path_git_quotes_is_outside(monkeypatch):
+    """The path is inside `stacks/app`, which Terramate did not list for it. Mutation: drop the
+    `_QUOTED` test -- `outside` is false and no pull request is re-planned."""
+    monkeypatch.setattr(dd.bm, "_run", lambda args: 'stacks/app/x"y.tf\0')
+    assert dd.push_stacks("1" * 40, set(), PUSH_TAGS) == '{"stacks": [], "outside": true}'
 
 
 @pytest.mark.parametrize("before", ["", "0" * 40])

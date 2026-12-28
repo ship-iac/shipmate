@@ -237,7 +237,35 @@ _ZERO_SHA = "0" * 40
 _ENV_TAG_LITERAL = re.compile(f'"env/({_ENV_ENTRY.pattern})"')
 
 
+#: What git quotes in a listed path whatever `core.quotePath` holds.
+_QUOTED = re.compile(r'["\\\x00-\x1f\x7f]')
+
+
+def refuse_quoted_paths(base, tree=None):
+    """Refuse when a path changed between `base` and `HEAD` holds a character git always quotes
+    (`_QUOTED`): Terramate would list no stack for it, and OpenTofu still loads the file. A
+    deleted one refuses too: a stack's `watch` can name it, and no other change shows that. An
+    empty or all-zero `base` names no comparison and passes."""
+    if not base or base == _ZERO_SHA:
+        return
+    at = ["-C", tree] if tree else []
+    diff = ["git", *at, "diff", "-z", "--name-only", "--no-renames", base, "HEAD"]
+    bad = [p for p in _run(diff).split("\0") if _QUOTED.search(p)]
+    if bad:
+        names = named([repr(p) for p in bad], UNMANAGED_NAMES)
+        raise SystemExit(
+            f"::error::{len(bad)} changed path(s) hold a double quote, a backslash or a control "
+            f"character, so shipmate cannot tell which stacks they change: {names}. Rename each "
+            "file this pull request adds, or update the branch from the base if the base changed "
+            "it, and push. docs/troubleshooting.md says how to remove one the base already holds."
+        )
+
+
 def _list_stacks(all_stacks, base, tree=None):
+    """The stack paths Terramate lists in `tree`, by default the working directory: every one
+    with `all_stacks`, else those changed since `base`. It misses the stacks of a path git
+    quotes, so a caller comparing with a `base` also calls `refuse_quoted_paths`. An empty or
+    all-zero `base` leaves the comparison to Terramate."""
     args = ["terramate", *(["-C", tree] if tree else []), "list"]
     if not all_stacks:
         args.append("--changed")
@@ -254,19 +282,31 @@ def _joined(lines):
     return " | ".join(x.strip() for x in lines if x.strip())
 
 
-def merge_base(base, retry="Re-run the workflow", flags=()):
-    """The merge base of `base` and `HEAD`, which plan detect diffs from, so a branch behind its
-    base plans only the stacks its own commits change. Refuses when the two share no history
+def merge_base(base, retry="Re-run the workflow"):
+    """The one merge base of `base` and `HEAD`, which plan detect diffs from, so a branch behind
+    its base plans only the stacks its own commits change. Refuses as `_merge_bases` does, and
+    when there is more than one: a head whose tree equals one of them can revert what another
+    holds, and a diff from that one is empty."""
+    bases = _merge_bases(base, retry)
+    if len(bases) == 1:
+        return bases[0]
+    raise SystemExit(
+        f"::error::the pull request's head and its base {base} have {len(bases)} merge bases, so "
+        "shipmate cannot tell which stacks the pull request changes. Update the branch from the "
+        "base and push."
+    )
+
+
+def _merge_bases(base, retry="Re-run the workflow"):
+    """Every merge base of `base` and `HEAD`, at least one. Refuses when the two share no history
     (exit 1, no output) with that cause and its remedy, and on any other git failure, such as a
-    base missing from the clone, with git's error on one line and `retry` as the remedy.
-    `flags` go to `git merge-base`; with `--all` the answer is every merge base, one a line.
-    """
+    base missing from the clone, with git's error on one line and `retry` as the remedy."""
     # Not `_run`: the refusal depends on git's exit status, which `run` folds into its message.
     # S603/S607: a fixed argv, git from PATH as every other call here.
-    args = ["git", "merge-base", *flags, base, "HEAD"]  # noqa: S607
+    args = ["git", "merge-base", "--all", base, "HEAD"]  # noqa: S607
     p = subprocess.run(args, capture_output=True, encoding="utf-8", errors="replace")  # noqa: S603
     if p.returncode == 0:
-        return p.stdout.strip()
+        return p.stdout.split()
     if p.returncode == 1 and not p.stdout.strip():
         message = (
             f"the pull request's head shares no history with its base {base}, so shipmate "
@@ -326,7 +366,7 @@ def drift_record(head_ref, base_ref, default_branch, tip):
         )
     if base_ref != default_branch:
         return None
-    bases = merge_base(tip, flags=("--all",)).split()
+    bases = _merge_bases(tip)
     trees = [f"{commit}^{{tree}}" for commit in ("HEAD", *bases)]
     head_tree, *base_trees = _run(["git", "rev-parse", *trees]).split()
     if head_tree not in base_trees:
@@ -461,6 +501,7 @@ def _merge_stacks(base_ref, candidates, stacks):
             gone = {s for s in candidates if any(_inside(x, s, stacks) for x in moved)}
             tree = _add_worktree(sha)
             try:
+                refuse_quoted_paths(head, tree)
                 return set(_list_stacks(False, head, tree)) | gone
             finally:
                 _remove_worktree(tree)
@@ -515,6 +556,7 @@ def config_changed_stacks(head, merge, pr_number):
         listed = "list the stacks of the merged tree"
         merge_stacks = set(_compare_step(listed, _list_stacks, True, "", child_tree))
         listed = "list the stacks the merged tree changes"
+        _compare_step(listed, refuse_quoted_paths, head, child_tree)
         hits = set(_compare_step(listed, _list_stacks, False, head, child_tree))
     finally:
         for tree in trees:
@@ -1376,6 +1418,7 @@ def main():
         _fetch_tip(tip)
         record = drift_record(head_ref, base_ref, default_branch, tip)
         base = merge_base(tip)
+        refuse_quoted_paths(base)
     errors = []
     tag_map = all_tags()
     tagged, cells, tree, _, unmanaged = compute_cells(sweep, base, tags, errors, tag_map, record)

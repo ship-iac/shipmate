@@ -420,7 +420,7 @@ each of their environments once, in backticks.
 A push that merged no pull request reads no apply check. When it changed a
 managed stack it refuses with
 ``post-merge refused: push <sha> changed <cells>, and no pull request that merged it was found (the warning above names the lookup). Re-run this post-merge run to retry the lookup; if it again finds none, nothing was planned or applied for this push: open a pull request that changes these stacks.``;
-otherwise it succeeds.
+otherwise it succeeds, unless it changed a path git quotes (§Fan-out).
 
 On every attempt whose `detect` fails after it mapped the merge to its pull
 request, the run's `summary` replies on the merged pull request under
@@ -2927,8 +2927,8 @@ it stays there regardless of App permissions. An on-demand plan carries
 App-authored *copies*: GitHub attaches a dispatched run's job checks to the
 commit of the ref it was dispatched on, never to the pull request head, so
 `actions/summary` mirrors that run's completed checks whose names begin
-`shipmate / plan / `, except `shipmate / plan / progress`, onto the head as
-App-authored check-runs holding a fixed line and a link back to the original,
+`shipmate / plan / `, except `shipmate / plan / progress`, the newest per name,
+onto the head as App-authored check-runs holding a fixed line and a link back to the original,
 whose step summary keeps the plan text. They exist so the pull request shows the
 cells, a failed one above all, and because the plan comment links each cell
 line's plan through them. No gate or apply queue reads them: none falls inside
@@ -4323,6 +4323,12 @@ App key and why a pull request's own code cannot reach it.
   cells it lists. A targeted `shipmate apply <env>`
   is not a way past it: the ceiling is enforced in the plan fan-out, so a run
   that trips it produces no reviewed plan artifact for any apply path to use.
+- A pull request whose head and base have more than one merge base refuses at
+  `detect` before any cell starts: `` ::error::the pull request's head and its base <sha> have <n> merge bases, so shipmate cannot tell which stacks the pull request changes. Update the branch from the base and push. ``
+- A changed path that holds a double quote, a backslash or a control character
+  refuses at `detect` before any cell starts, because Terramate lists no stack for
+  it: `` ::error::<n> changed path(s) hold a double quote, a backslash or a control character, so shipmate cannot tell which stacks they change: <paths>. Rename each file this pull request adds, or update the branch from the base if the base changed it, and push. docs/troubleshooting.md says how to remove one the base already holds. ``
+  A deleted or renamed one refuses too.
 - A plan whose cell list, the planned cells' names, is more than 120,000 UTF-8
   bytes refuses at `detect` before any cell starts:
   `::error::the plan's <n> cells make a cell list of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`
@@ -4994,9 +5000,9 @@ read`, lists the open pull requests into the default branch, and dispatches a
 comment-less `shipmate plan` for each one that is not a draft, carries an App
 apply check in any state, and has a check naming a stack the push changed, or
 any check when the push changed a path outside every stack. The changed stacks
-include their module dependents, and a push whose previous tip is unknown, or
-whose serialized `push` output passes 64 KiB, counts as changing a path
-outside every stack. The new plan marks each cell the push changed behind (Behind cells,
+include their module dependents, and a push whose previous tip is unknown, that
+changed a path git quotes, or whose serialized `push` output passes 64 KiB, counts
+as changing a path outside every stack. The new plan marks each cell the push changed behind (Behind cells,
 above), so the pull request learns the base moved without anyone commenting.
 
 A pull request with a live App `apply` or `auto` run is skipped and named in a
