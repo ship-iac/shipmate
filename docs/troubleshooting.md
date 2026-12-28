@@ -1087,6 +1087,8 @@ merge it through a bypass actor.
 | `identities.<name> holds both aws and gcp` or `identities.<name> holds neither aws nor gcp` | an identity holds exactly one block. For both clouds write two identities; an environment names one of them |
 | `layout: tf_vars derives no variable, so the entry of each environment the run checks must set the variables that tell it apart in vars, and <env> has …` | a stack is tagged into `<env>` and its entry is missing or holds no non-empty `vars`. Merge an entry with `vars` naming what the backend key reads, such as `vars: {TF_VAR_env: <env>}`, on its own pull request first; the plan reads the default branch's table |
 | `layout: tf_vars runs one stack directory once per environment, and environments <a> and <b> set the same vars` | a copied entry: a stack tagged with both would run twice on identical variables and share one state key. Make each environment's `vars` tell it apart. The check compares the table only: two entries differing in a variable the backend key ignores pass, and still share a state key |
+| `layout: workspace keeps one state per workspace, and environments <a> and <b> select the same TF_WORKSPACE` | one entry's `vars` sets the workspace name another environment uses or derives from its own name. A stack tagged with both would share one state. Give each environment its own workspace |
+| `layout: workspace, and environment <env> sets an empty TF_WORKSPACE` | an empty name selects the `default` workspace. Remove it from the entry's `vars`, so the environment's own name is used, or name another workspace |
 | `layout references GitHub variable <NAME>, whose value is not one of …` | the variable holds something other than `tf_vars`, `workspace` or `folder`. Fix the variable; the refusal names it rather than quoting its value |
 | `environment <env>: identity names no entry under identities` | the entry names an identity the file does not declare; the message lists the ones it does. A misspelled name lands here |
 | `environment <env> names identity <name>, whose roles vary by workload, and lists no workloads` (`service accounts` for a `gcp` identity) | the identity's roles or service accounts depend on the workload tag, so the entry must list the workloads it admits: `workloads: […]` |
@@ -1537,7 +1539,9 @@ up to whole seconds: a cell-lock phase ([`../CONTRACT.md`](../CONTRACT.md)
 
 - A call that timed out is retried like a server error, up to three attempts in
   all, wherever the engine retries that call, writes included; the last timeout
-  fails the step as any failed call would. Re-run the job, or comment the command again.
+  fails the step as any failed call would. Comment the command again, or re-run the
+  job. After a failed `lock`, `entry` or cell job of an apply, comment
+  `shipmate apply` (`shipmate apply <env>` for a `targeted` environment): an apply's cells refuse a re-run.
 - A cell-lock write that timed out may have landed: the refs are read back and
   decided by what they hold (§`could not lock <n> cell(s) of pull request
   #<pr>: updateRefs failed after <k> send(s): ...`).
@@ -2008,18 +2012,21 @@ merge open a new pull request touching the stack.
 The apply cell could not open its reviewed plan artifact; the error at
 the end of the message says why. Nothing was applied.
 
-The runner's disk failed: the refusal comes before any apply step, so a re-run
-of the job is safe; a self-hosted runner needs its disk fixed.
+The runner's disk failed: the refusal comes before any apply step, so comment
+`shipmate apply` (`shipmate apply <env>` for a `targeted` environment). A
+self-hosted runner needs its disk fixed first. Do not re-run the job: an apply is
+never re-run.
 
 ### `plan artifact ... could not be decrypted: openssl or the disk failed on the runner`
 
 openssl or the disk failed on the apply runner, not the artifact; any openssl
 error is printed above the refusal. Nothing was applied. A re-plan does not
 help, because the decrypt runs on the apply runner: the apply fails again until
-that runner is fixed or a re-run of the job lands on a working one. Re-run the
-job, which clears a transient hosted-runner disk failure, or fix a self-hosted
+that runner is fixed or a new apply lands on a working one. Fix a self-hosted
 runner's openssl or disk, for example an openssl without `-pbkdf2` or `-iter`,
-or a full disk.
+or a full disk. Then comment `shipmate apply` (`shipmate apply <env>` for a
+`targeted` environment); on a hosted runner the new job clears a transient disk
+failure. Do not re-run the job: an apply is never re-run.
 
 ### `... could not be encrypted: openssl or the disk failed on the runner`
 
@@ -4202,7 +4209,9 @@ wait.
   cleanup may spend one more. With no wait left, the next rate-limited write
   fails like any failed write: a gate write leaves the gate pending or held, and
   a lock write refuses with gh's text unless its refs show it applied. Re-run the
-  job. The exception is the `summary`'s `refresh` after its
+  job, but after a refused lock write of an apply comment `shipmate apply`
+  (`shipmate apply <env>` for a `targeted` environment): an
+  apply's cells refuse a re-run. The exception is the `summary`'s `refresh` after its
   final `pending` write, which warns instead (`could not refresh the gate
   of <sha>`, below).
 - Before retrying, the plan `summary`'s apply-check creation and final gate
@@ -4272,7 +4281,9 @@ those two lines. The causes are those under
 [`could not refresh the gate of <sha>`](#could-not-refresh-the-gate-of-sha).
 
 - A short or moving listing, a repeated row, a row with no id, or an unreadable
-  row: re-run the failed job.
+  row: re-run the post-merge run. For `lock` or `entry` comment `shipmate apply`
+  (`shipmate apply <env>` for a `targeted` environment),
+  because an apply's cells refuse a re-run. For `complete` see below.
 - Past 50 pages on an open pull request's head: push a commit to plan a new
   head.
 - Past 50 pages on a merged head: every re-run of the post-merge run refuses,

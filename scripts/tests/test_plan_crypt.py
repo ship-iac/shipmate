@@ -21,8 +21,9 @@ UNSET = (
     "decrypt plan artifacts. Set the secret and forward it in shipmate.yml."
 )
 _RUNNER = (
-    "Re-run the job, which clears a transient hosted-runner disk failure, or fix a self-hosted "
-    "runner's openssl or disk."
+    "Fix a self-hosted runner's openssl or disk, then comment `shipmate apply` (`shipmate apply "
+    "<env>` for a `targeted` environment); on a hosted runner the new job clears a transient disk "
+    "failure."
 )
 #: Hand-written, never read from the module.
 _HEADER = b"shipmate-crypt-v1\n"
@@ -459,7 +460,8 @@ def test_decrypt_a_missing_artifact_prints_an_error_not_a_traceback(tmp_path, mo
         pcx.decrypt(str(missing))
     assert exc.value.code == (
         f"::error::plan artifact `{missing}` cannot be read. Nothing was applied. For a disk "
-        "failure on the runner, the refusal comes before any apply step, so a re-run of the job "
-        "is safe. Error: "
+        "failure on the runner, comment `shipmate apply` (`shipmate apply <env>` for a `targeted` "
+        "environment): the refusal comes before any apply step, and an apply job is never "
+        "re-run. Error: "
         f"{_os_error(missing)}"
     )
