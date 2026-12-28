@@ -135,6 +135,10 @@ def encrypt(path):
     _replace(path, sealed, failure)
 
 
+#: A bare apply leaves a `targeted` environment out.
+_REAPPLY = "comment `shipmate apply` (`shipmate apply <env>` for a `targeted` environment)"
+
+
 def decrypt(path):
     """Decrypt a plan artifact in place, or refuse before tofu can read it.
 
@@ -150,8 +154,8 @@ def decrypt(path):
     except OSError as exc:
         raise SystemExit(
             f"::error::plan artifact `{path}` cannot be read. Nothing was applied. For a disk "
-            "failure on the runner, the refusal comes before any apply step, so a re-run of the "
-            f"job is safe. Error: {exc}"
+            f"failure on the runner, {_REAPPLY}: the refusal comes before any apply step, and "
+            f"an apply job is never re-run. Error: {exc}"
         ) from None
     unauthenticated = (
         f"::error::plan artifact `{path}` failed authentication: it was encrypted with "
@@ -168,8 +172,8 @@ def decrypt(path):
     body = data[len(MAGIC) + SALT_LEN : -TAG_LEN]
     failure = (
         f"::error::plan artifact `{path}` could not be decrypted: openssl or the disk failed "
-        "on the runner. Nothing was applied. Re-run the job, which clears a transient "
-        "hosted-runner disk failure, or fix a self-hosted runner's openssl or disk."
+        "on the runner. Nothing was applied. Fix a self-hosted runner's openssl or disk, then "
+        f"{_REAPPLY}; on a hosted runner the new job clears a transient disk failure."
     )
     _replace(path, lambda: _openssl(body, enc_key, decrypt=True), failure)
 

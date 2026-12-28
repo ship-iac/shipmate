@@ -34,6 +34,7 @@ from _detect_fixtures import (
 from _loader import detect_report, github_outputs, load_script, workflow_jobs
 
 aad = load_script("apply-detect")
+authorize = load_script("authorize")
 
 HEAD = "a" * 40
 BASE = "b" * 40
@@ -657,6 +658,22 @@ def test_a_pusher_login_that_cannot_be_read_refuses_as_unreadable(tmp_path, monk
         "repository, so `shipmate apply` was not run. This run's log has the API response; push "
         "again, or a writer comments `shipmate apply`."
     )
+
+
+@pytest.mark.parametrize("login", ["mona_acme", "mona-cat_acme"])
+def test_an_enterprise_managed_users_login_is_read(login):
+    """GitHub names an Enterprise managed user `<name>_<shortcode>`. Mutation: drop `_` from
+    `_LOGIN` -- no call, unreadable, red."""
+    calls = []
+
+    def run(args):
+        calls.append(args)
+        return json.dumps({"permission": "write"})
+
+    user = {"login": login}
+    plan_run = {"actor": user, "triggering_actor": user}
+    assert authorize.pusher_reason("acme/demo", plan_run, run=run) is None
+    assert calls == [["gh", "api", f"repos/acme/demo/collaborators/{login}/permission"]]
 
 
 def test_a_bot_pusher_refuses_naming_the_bot(tmp_path, monkeypatch):
