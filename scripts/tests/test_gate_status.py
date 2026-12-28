@@ -199,6 +199,12 @@ def test_refresh_fails_when_the_check_listing_fails(tmp_path):
     )
 
 
+_SHORT = (
+    f"repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID} "
+    "advertised [3] entries and returned 2"
+)
+
+
 @bash_only
 def test_refresh_refuses_a_short_check_listing_and_writes_nothing(tmp_path):
     """Every listed check is done, but the page counts one more: the missing one may be an open
@@ -210,11 +216,10 @@ def test_refresh_refuses_a_short_check_listing_and_writes_nothing(tmp_path):
         1,
         "",
         (
-            f"::warning::repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID} "
-            "advertised [3] entries and returned 2\n"
+            f"::notice::{_SHORT}; reading it again\n" * 2 + f"::warning::{_SHORT}\n"
             f"::error::the check-run listing on {SHA} is incomplete\n"
         ),
-        [CHECKS_ARGV],
+        [CHECKS_ARGV] * 3,
     )
 
 
@@ -270,6 +275,16 @@ def test_refresh_reads_again_a_listing_whose_count_grew_between_pages(in_process
     )
     gs.refresh(SHA)
     assert (listed, other) == (_page_paths(1, 2, 1, 2), [_USER, _READ, _called(GREEN)])
+
+
+def test_refresh_reads_again_a_one_page_listing_short_of_its_count(in_process, monkeypatch):
+    """A page that omits a check it counts; the second read is whole and greens. Mutation: read
+    again only when the pages advertise different counts, in `_shipmate._read_pages` -- the
+    first read refuses."""
+    rows = _app_rows(1, 2)
+    listed, other = _paged_refresh(monkeypatch, [[(rows[:1], 2)], [(rows, 2)]])
+    gs.refresh(SHA)
+    assert (listed, other) == (_page_paths(1, 1), [_USER, _READ, _called(GREEN)])
 
 
 def test_refresh_refuses_a_listing_still_moving_after_two_more_reads(in_process, monkeypatch):
@@ -702,11 +717,10 @@ def test_app_checks_refuses_a_short_listing_and_writes_nothing(tmp_path):
         1,
         "",
         (
-            f"::warning::repos/acme/demo/commits/{SHA}/check-runs?filter=all&app_id={APP_ID} "
-            "advertised [3] entries and returned 2\n"
+            f"::notice::{_SHORT}; reading it again\n" * 2 + f"::warning::{_SHORT}\n"
             f"::error::the check-run listing on {SHA} is incomplete\n"
         ),
-        [CHECKS_ARGV],
+        [CHECKS_ARGV] * 3,
     )
 
 

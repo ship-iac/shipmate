@@ -135,8 +135,11 @@ def encrypt(path):
     _replace(path, sealed, failure)
 
 
-#: A bare apply leaves a `targeted` environment out.
-_REAPPLY = "comment `shipmate apply` (`shipmate apply <env>` for a `targeted` environment)"
+#: The same command, since a bare apply can select more environments than a targeted one did.
+_REAPPLY = (
+    "comment the same apply command again (after an automatic apply, `shipmate apply`, which can "
+    "also apply other environments' pending cells)"
+)
 
 
 def decrypt(path):

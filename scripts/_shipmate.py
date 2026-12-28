@@ -1123,10 +1123,9 @@ def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):
     malformed, or the listing runs past `max_pages` pages; the cause prints as one warning.
     With `counted`, also None unless every page advertises an int `total_count` equal to the
     items returned, and every item carries a distinct int `id`: a listing that hides an item it
-    counts, or repeats one in its place, is incomplete. A counted listing
-    whose pages advertise different counts changed while it was read: it is read again from
-    page 1, up to `rereads` more times, each noted on stderr, before it reads None; so is one
-    that repeats a row."""
+    counts, or repeats one in its place, is incomplete. Such a listing is read again from page 1,
+    up to `rereads` more times, each noted on stderr, before it reads None: a run may be writing
+    checks while it is read."""
     for left in range(rereads, -1, -1):
         items, cause, moved = _read_pages(path, field, run, counted, max_pages)
         if items is not None:
@@ -1140,7 +1139,8 @@ def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):
 
 def _read_pages(path, field, run, counted, max_pages):
     """One read of `_pages`: `(items, None, False)`, or `(None, cause, moved)` with the
-    warning text and whether the pages advertised different counts."""
+    warning text and whether another read can be complete: the rows and their count disagree, or
+    a row repeats."""
     items, totals = [], []
     for page in range(1, max_pages + 1):
         sep = "&" if "?" in path else "?"
@@ -1160,7 +1160,7 @@ def _read_pages(path, field, run, counted, max_pages):
                     f"{command_data(path)} advertised {command_data(repr(totals))} entries and "
                     f"returned {len(items)}"
                 )
-                return None, cause, len(set(map(repr, totals))) > 1
+                return None, cause, True
             ids = [i.get("id") for i in items]
             if counted and not all(type(i) is int for i in ids):
                 return None, f"{command_data(path)} lists a row with no id", False
@@ -1498,7 +1498,7 @@ def check_runs(
     `counted` lists through `_pages` instead, one JSON object per check run, and raises an
     `::error::` when the listing fails or holds fewer rows than its `total_count`, or runs
     past `max_pages` pages (100 checks each), after up to `rereads` more reads of a listing
-    whose count changed while it was read; `_pages`' warning above it names the cause. It
+    short of its count or repeating a row; `_pages`' warning above it names the cause. It
     serves only the `.check_runs[]` projection and refuses any other `jq` before a call."""
     validate_head_sha(sha, "head SHA")
     path = f"repos/{repo}/commits/{sha}/check-runs?filter=all"
@@ -1524,7 +1524,7 @@ def check_runs(
 #: checks, up to 256 cells each, so 50 pages (4,999 App check runs: a listing that fills the 50th
 #: page runs past it) cover 19 plans of a 256-cell head, where the default 10 pages cover three.
 APP_CHECK_PAGES = 50
-#: How many more times `app_check_runs` reads a listing whose count changed while it was read.
+#: How many more times `app_check_runs` reads a listing short of its count or repeating a row.
 APP_CHECK_REREADS = 2
 
 

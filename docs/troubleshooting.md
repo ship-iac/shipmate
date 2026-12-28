@@ -1090,7 +1090,7 @@ merge it through a bypass actor.
 | `layout: tf_vars derives no variable, so the entry of each environment the run checks must set the variables that tell it apart in vars, and <env> has …` | a stack is tagged into `<env>` and its entry is missing or holds no non-empty `vars`. Merge an entry with `vars` naming what the backend key reads, such as `vars: {TF_VAR_env: <env>}`, on its own pull request first; the plan reads the default branch's table |
 | `layout: tf_vars runs one stack directory once per environment, and environments <a> and <b> set the same vars` | a copied entry: a stack tagged with both would run twice on identical variables and share one state key. Make each environment's `vars` tell it apart. The check compares the table only: two entries differing in a variable the backend key ignores pass, and still share a state key |
 | `layout: workspace keeps one state per workspace, and environments <a> and <b> select the same TF_WORKSPACE` | one entry's `vars` sets the workspace name another environment uses or derives from its own name. A stack tagged with both would share one state. Give each environment its own workspace |
-| `layout: workspace, and environment <env> sets an empty TF_WORKSPACE` | an empty name selects the `default` workspace. Remove it from the entry's `vars`, so the environment's own name is used, or name another workspace |
+| `layout: workspace, and environment <env> sets an empty TF_WORKSPACE` | an empty name selects the `default` workspace. Write `default` to keep the state there, or name another workspace. Removing the line selects the workspace of the environment's own name, where the state in `default` is not visible |
 | `layout references GitHub variable <NAME>, whose value is not one of …` | the variable holds something other than `tf_vars`, `workspace` or `folder`. Fix the variable; the refusal names it rather than quoting its value |
 | `environment <env>: identity names no entry under identities` | the entry names an identity the file does not declare; the message lists the ones it does. A misspelled name lands here |
 | `environment <env> names identity <name>, whose roles vary by workload, and lists no workloads` (`service accounts` for a `gcp` identity) | the identity's roles or service accounts depend on the workload tag, so the entry must list the workloads it admits: `workloads: […]` |
@@ -1420,7 +1420,7 @@ run's commit. On a merge it keeps each one whose apply check is pending on the
 merged head, and every one when those checks cannot be read. The reply reports
 any lock it could not release (next item).
 
-- Comment `shipmate apply` again. A secondary rate limit clears in minutes.
+- Comment the same apply command again. A secondary rate limit clears in minutes.
 - When the job also fails with `pull request #<pr> holds each cell lock left`,
   the locks it names stay held by this pull request, and the apply comment's
   fence lists them after `<n> cell lock(s) left:`. A lock marked
@@ -1429,7 +1429,7 @@ any lock it could not release (next item).
   §Cell locks states when its merge or close releases them.
 - ``could not lock `<env>` / `<stack>`: <ref> moved while this run acquired it``
   means the lock was released or retaken by another run of this pull request
-  while this one wrote it. Comment `shipmate apply` again.
+  while this one wrote it. Comment the same apply command again.
 
 ### `no lock handoff reached this apply's first stage`, or the lock handoff `is not the object this stage reads` or `does not list as many distinct cells as this run's stages hold`
 
@@ -1543,7 +1543,9 @@ up to whole seconds: a cell-lock phase ([`../CONTRACT.md`](../CONTRACT.md)
   all, wherever the engine retries that call, writes included; the last timeout
   fails the step as any failed call would. Comment the command again, or re-run the
   job. After a failed `lock`, `entry` or cell job of an apply, comment
-  `shipmate apply` (`shipmate apply <env>` for a `targeted` environment): an apply's cells refuse a re-run.
+  the same apply command again (after an automatic apply, `shipmate apply`,
+  which can also apply other environments' pending cells): an
+  apply's cells refuse a re-run.
 - A cell-lock write that timed out may have landed: the refs are read back and
   decided by what they hold (§`could not lock <n> cell(s) of pull request
   #<pr>: updateRefs failed after <k> send(s): ...`).
@@ -2016,7 +2018,8 @@ The apply cell could not open its reviewed plan artifact; the error at
 the end of the message says why. Nothing was applied.
 
 The runner's disk failed: the refusal comes before any apply step, so comment
-`shipmate apply` (`shipmate apply <env>` for a `targeted` environment). A
+the same apply command again (after an automatic apply, `shipmate apply`,
+which can also apply other environments' pending cells). A
 self-hosted runner needs its disk fixed first. Do not re-run the job: an apply is
 never re-run.
 
@@ -2027,8 +2030,9 @@ error is printed above the refusal. Nothing was applied. A re-plan does not
 help, because the decrypt runs on the apply runner: the apply fails again until
 that runner is fixed or a new apply lands on a working one. Fix a self-hosted
 runner's openssl or disk, for example an openssl without `-pbkdf2` or `-iter`,
-or a full disk. Then comment `shipmate apply` (`shipmate apply <env>` for a
-`targeted` environment); on a hosted runner the new job clears a transient disk
+or a full disk. Then comment the same apply command again
+(after an automatic apply, `shipmate apply`,
+which can also apply other environments' pending cells); on a hosted runner the new job clears a transient disk
 failure. Do not re-run the job: an apply is never re-run.
 
 ### `... could not be encrypted: openssl or the disk failed on the runner`
@@ -4259,8 +4263,9 @@ wait.
   cleanup may spend one more. With no wait left, the next rate-limited write
   fails like any failed write: a gate write leaves the gate pending or held, and
   a lock write refuses with gh's text unless its refs show it applied. Re-run the
-  job, but after a refused lock write of an apply comment `shipmate apply`
-  (`shipmate apply <env>` for a `targeted` environment): an
+  job, but after a refused lock write of an apply comment the same
+  apply command again (after an automatic apply, `shipmate apply`,
+  which can also apply other environments' pending cells): an
   apply's cells refuse a re-run. The exception is the `summary`'s `refresh` after its
   final `pending` write, which warns instead (`could not refresh the gate
   of <sha>`, below).
@@ -4291,8 +4296,7 @@ that fails the step on an apply run's gate refresh.
 The line before it names the cause:
 
 - `<listing> advertised [<counts>] entries and returned <n>`: the listing was
-  still short of its `total_count` after up to two more reads. Each re-read of a
-  count that changed between pages is noted first as `<listing> advertised ...;
+  still short of its `total_count` after two more reads. Each re-read is noted first as `<listing> advertised ...;
   reading it again`. Re-run the job: a listing that moved settles once the
   checks stop changing.
 - `<listing> lists a row twice`: a page repeated a check run, which can hide
@@ -4319,8 +4323,8 @@ docs/github-app.md` and lists nothing. Set the variable to the App's id
 
 ### A snapshot or post-merge `detect` refused the check-run listing
 
-The post-merge run's `detect`, and the snapshot step of `lock`, of a stage's
-`entry` and of its `complete`, read the head's App check runs and refuse the
+The `detect` of an apply, an unlock and the post-merge run, and the snapshot step of
+`lock`, of a stage's `entry` and of its `complete`, read the head's App check runs and refuse the
 listings a gate refresh refuses: `lock` and `entry` before their cells apply,
 `complete` with no write. `detect` fails with
 `the check-run listing on <sha> is incomplete`, or `the check-run listing
@@ -4331,9 +4335,10 @@ those two lines. The causes are those under
 [`could not refresh the gate of <sha>`](#could-not-refresh-the-gate-of-sha).
 
 - A short or moving listing, a repeated row, a row with no id, or an unreadable
-  row: re-run the post-merge run. For `lock` or `entry` comment `shipmate apply`
-  (`shipmate apply <env>` for a `targeted` environment),
-  because an apply's cells refuse a re-run. For `complete` see below.
+  row: re-run the post-merge run. For `lock`, `entry` or an apply's
+  `detect` comment the same apply command again (`shipmate apply <env>` after an
+  automatic apply), because an apply's cells refuse a re-run; for an unlock's `detect`
+  comment the unlock again. For `complete` see below.
 - Past 50 pages on an open pull request's head: push a commit to plan a new
   head.
 - Past 50 pages on a merged head: every re-run of the post-merge run refuses,

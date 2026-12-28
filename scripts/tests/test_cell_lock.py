@@ -1927,28 +1927,36 @@ def test_a_merged_close_with_nothing_pending_deletes_every_lock(merged_env):
 
 
 _UNREADABLE_CHECKS = [
-    pytest.param("99", FAIL, id="read-fails"),
-    pytest.param("99", _checks(_apply("stacks/auth", "queued", None), total=2), id="short"),
+    pytest.param("99", [FAIL], id="read-fails"),
+    pytest.param("99", [_checks(_apply("stacks/auth", "queued", None), total=2)] * 3, id="short"),
     pytest.param(
         "99",
-        _checks({"name": "shipmate / apply / dev / stacks/auth", "id": 1, "app": {"id": 99}}),
+        [_checks({"name": "shipmate / apply / dev / stacks/auth", "id": 1, "app": {"id": 99}})],
         id="row",
     ),
-    pytest.param("", None, id="no-app-id"),
+    pytest.param("", [], id="no-app-id"),
     pytest.param(
         "99",
-        _checks(
-            {"name": "shipmate / apply / dev / stacks/auth", "status": "queued", "app": {"id": 99}},
-            _apply("stacks/auth", "completed", "success"),
-        ),
+        [
+            _checks(
+                {
+                    "name": "shipmate / apply / dev / stacks/auth",
+                    "status": "queued",
+                    "app": {"id": 99},
+                },
+                _apply("stacks/auth", "completed", "success"),
+            )
+        ],
         id="queued-row-without-id",
     ),
     pytest.param(
         "99",
-        _checks(
-            _apply("stacks/auth", "completed", "success"),
-            _apply("stacks/auth", "queued", None, run_id=5, app=15368),
-        ),
+        [
+            _checks(
+                _apply("stacks/auth", "completed", "success"),
+                _apply("stacks/auth", "queued", None, run_id=5, app=15368),
+            )
+        ],
         id="other-app-row",
     ),
 ]
@@ -1960,7 +1968,7 @@ def test_a_merged_close_with_unreadable_checks_keeps_every_reentry(monkeypatch, 
     listing as no pending check -- AUTH's delete is an unexpected call; drop the App id check in
     `app_check_runs` -- other-app-row reads AUTH done and deletes it, an unexpected call."""
     monkeypatch.setenv("SHIPMATE_APP_ID", app_id)
-    gh = Gh().on(PR_STATE_READ, MERGED_11).on(MERGED_CHECKS, *[listing] if listing else [])
+    gh = Gh().on(PR_STATE_READ, MERGED_11).on(MERGED_CHECKS, *listing)
     gh.on(REPO_ID_READ, REPO_ID).on(dels((EDGE_REF, NEW)), APPLIED)
     with pytest.raises(SystemExit) as exc:
         cl.fence_open(REPO, PR, [EDGE_NEW, AUTH_NEW], [EDGE_NEW], run=gh, deadline=FAR)
@@ -2020,7 +2028,7 @@ def test_a_merged_fence_with_unreadable_checks_keeps_every_reentry(monkeypatch, 
     """Mutations: read an unreadable listing as no pending check -- the delete is an unexpected
     call; drop the App id check in `app_check_runs` -- other-app-row deletes AUTH."""
     monkeypatch.setenv("SHIPMATE_APP_ID", app_id)
-    gh = Gh().on(MERGED_CHECKS, *[listing] if listing else [])
+    gh = Gh().on(MERGED_CHECKS, *listing)
     assert _fence_merged(gh) == f"::error::why\n{MERGED_TEXT}; {CHECKS_UNREAD}"
     assert gh.drained()
 
@@ -2344,11 +2352,14 @@ def test_release_unmerged_of_a_since_merged_pull_request_keeps_every_lock_over_a
     """The counted listing advertises two rows and returns AUTH's done one; the double also
     serves that row uncounted. Mutation: list the merged head through the uncounted
     `check_runs` in `release` -- AUTH's lock is deleted, red."""
-    gh = _merged_since(monkeypatch).on(MERGED_CHECKS, _checks(AUTH_DONE, total=2))
+    gh = _merged_since(monkeypatch).on(MERGED_CHECKS, *[_checks(AUTH_DONE, total=2)] * 3)
     gh.on([a.replace(HEAD, MERGED_HEAD) for a in UNCOUNTED_READ], jsonl(AUTH_DONE))
     with pytest.raises(SystemExit) as exc:
         cl.release(REPO, PR, closed_at="2026-10-24T11:00:00Z", run=gh)
-    assert (exc.value.code, gh.log) == (_short(MERGED_HEAD), [*_MERGED_SINCE_READS, MERGED_CHECKS])
+    assert (exc.value.code, gh.log) == (
+        _short(MERGED_HEAD),
+        [*_MERGED_SINCE_READS, *[MERGED_CHECKS] * 3],
+    )
 
 
 @pytest.mark.parametrize("head", [None, ""], ids=["null", "empty"])
@@ -3510,12 +3521,12 @@ def test_release_cli_merged_keeps_every_lock_over_a_short_check_listing(monkeypa
     serves that row uncounted, and AUTH's delete. Mutation: list the head through the uncounted
     `check_runs` in `release` -- AUTH's lock is deleted, red."""
     gh = _all_locks((AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY))
-    gh.on(CHECK_RUNS_READ, _checks(AUTH_DONE, total=2)).on(UNCOUNTED_READ, jsonl(AUTH_DONE))
+    gh.on(CHECK_RUNS_READ, *[_checks(AUTH_DONE, total=2)] * 3).on(UNCOUNTED_READ, jsonl(AUTH_DONE))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     env = {"SHIPMATE_MERGED": "true"}
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "release", gh, env)
-    assert (exc.value.code, gh.log) == (_short(HEAD), LOCKS_THEN_CHECKS)
+    assert (exc.value.code, gh.log) == (_short(HEAD), [*LOCKS_THEN_CHECKS, *[CHECK_RUNS_READ] * 2])
 
 
 @pytest.mark.parametrize("newest", _REFUSED_NEWEST)
@@ -3537,11 +3548,13 @@ def test_evict_cli_refuses_a_short_check_listing_before_any_lock_read(monkeypatc
     """The counted listing advertises two rows and returns AUTH's queued one; the double also
     serves it uncounted, #12's lock and its delete. Mutation: list the head through the
     uncounted `check_runs` in `_evict_cmd` -- the lock is read and deleted, red."""
-    gh = _evict_auth(listed=_checks(AUTH_QUEUED, total=2)).on(UNCOUNTED_READ, jsonl(AUTH_QUEUED))
+    short = _checks(AUTH_QUEUED, total=2)
+    gh = _evict_auth(listed=short).on(CHECK_RUNS_READ, short, short)
+    gh.on(UNCOUNTED_READ, jsonl(AUTH_QUEUED))
     quiet(gh).on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
-    assert (exc.value.code, gh.log) == (_short(HEAD), [CHECK_RUNS_READ])
+    assert (exc.value.code, gh.log) == (_short(HEAD), [CHECK_RUNS_READ] * 3)
 
 
 def test_evict_cli_refuses_another_apps_row_before_any_lock_read(monkeypatch, tmp_path):
@@ -4849,7 +4862,7 @@ def test_verify_refuses_a_short_plan_record_listing(monkeypatch, tmp_path):
     also serves it uncounted. Mutation: list through the uncounted `check_runs` in
     `_plan_record` -- it reads the whole record, the verify passes and raises nothing, red."""
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
-    gh.on(RECORD_READ, _checks(_record(RUN), total=2))
+    gh.on(RECORD_READ, *[_checks(_record(RUN), total=2)] * 3)
     gh.on(UNCOUNTED_RECORD_READ, jsonl(_record(RUN)))
     with pytest.raises(SystemExit) as exc:
         _verify(monkeypatch, tmp_path, gh)

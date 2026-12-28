@@ -1084,8 +1084,8 @@ def _check_distinct_workspaces(environments, errors):
         if name == "":
             errors.append(
                 f"::error::layout: workspace, and environment {env} sets an empty TF_WORKSPACE, "
-                "which selects the default workspace. Remove it from the entry's vars, or name a "
-                "workspace no other environment uses."
+                "which selects the default workspace. Write default to keep the state there, or "
+                "name a workspace no other environment uses."
             )
         elif isinstance(name, str):
             groups.setdefault(name, []).append(env)
