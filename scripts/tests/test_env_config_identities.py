@@ -81,7 +81,7 @@ def test_an_identity_key_other_than_a_cloud_refuses():
     }
     assert _refusal(table) == (
         "::error::identities.dev.region is not a key this engine implements. An identity holds one "
-        "block, aws or gcp."
+        "block, aws, gcp or azure."
     )
 
 
@@ -566,7 +566,7 @@ def test_errors_across_identities_and_environments_refuse_as_one():
     }
     assert _refusal(table) == (
         "::error::identities.a.region is not a key this engine implements. An identity holds one "
-        "block, aws or gcp.\n"
+        "block, aws, gcp or azure.\n"
         "::error::identities.a.aws.account is not a 12-digit AWS account id.\n"
         "::error::identities.b.aws.apply holds a brace outside {workload}, the only "
         "placeholder.\n"
@@ -705,7 +705,7 @@ def test_an_account_map_need_not_cover_an_arn_workload():
     assert ec.validate_structure(table) is table
 
 
-# --- one cloud per identity, and the gcp block -------------------------------------------------
+# --- one cloud per identity, and the gcp and azure blocks ---------------------------------------
 
 _POOL = "projects/123456789/locations/global/workloadIdentityPools/"
 _PROVIDER = _POOL + "github-pool/providers/github-oidc"
@@ -722,6 +722,27 @@ def _google(gcp, **entry):
     }
 
 
+_TENANT = "11111111-1111-1111-1111-111111111111"
+_SUBSCRIPTION = "22222222-2222-2222-2222-222222222222"
+_PLAN_CLIENT = "33333333-3333-3333-3333-333333333333"
+_APPLY_CLIENT = "44444444-4444-4444-4444-444444444444"
+
+
+def _azure(azure, **entry):
+    """A table holding one Azure identity `dev`, with `_TENANT` and `_SUBSCRIPTION`, and `dev-eu`
+    naming it."""
+    block = {"tenant": _TENANT, "subscription": _SUBSCRIPTION, **azure}
+    return {
+        "layout": "folder",
+        "identities": {"dev": {"azure": block}},
+        "environments": {"dev-eu": {"identity": "dev", **entry}},
+    }
+
+
+def _azure_cred(client, subscription=_SUBSCRIPTION):
+    return {"client_id": client, "subscription_id": subscription, "tenant_id": _TENANT}
+
+
 def test_a_google_only_table_resolves_each_path_to_its_service_account():
     """Mutations: resolve the AWS shape for a Google identity; run the account rule on it."""
     table = _google({"plan": _PLAN_SA, "apply": _APPLY_SA})
@@ -732,22 +753,38 @@ def test_a_google_only_table_resolves_each_path_to_its_service_account():
     ]
 
 
-def test_an_identity_holding_both_clouds_refuses():
-    """Mutation: check the first block instead of refusing two -- the table validates."""
-    table = _google({"apply": _APPLY_SA})
-    table["identities"]["dev"]["aws"] = {"region": _REGION, "apply": _ARN}
+_BLOCKS = {
+    "aws": {"region": _REGION, "apply": _ARN},
+    "gcp": {"provider": _PROVIDER, "apply": _APPLY_SA},
+    "azure": {"tenant": _TENANT, "subscription": _SUBSCRIPTION, "apply": _APPLY_CLIENT},
+}
+
+
+@pytest.mark.parametrize(
+    ("clouds", "held"),
+    [
+        (("gcp", "aws"), "aws and gcp"),
+        (("azure", "aws"), "aws and azure"),
+        (("azure", "gcp"), "gcp and azure"),
+        (("azure", "gcp", "aws"), "aws, gcp and azure"),
+    ],
+    ids=["aws-gcp", "aws-azure", "gcp-azure", "all"],
+)
+def test_an_identity_holding_more_than_one_cloud_refuses(clouds, held):
+    """Mutation: check the first block instead of refusing two -- every case validates."""
+    table = {"layout": "folder", "identities": {"dev": {c: _BLOCKS[c] for c in clouds}}}
     assert _refusal(table) == (
-        "::error::identities.dev holds both aws and gcp, and an identity holds exactly one. Write "
-        "two identities; an environment names one of them."
+        f"::error::identities.dev holds {held}, and an identity holds exactly one. Write an "
+        "identity for each; an environment names one of them."
     )
 
 
-def test_an_identity_holding_neither_cloud_refuses():
+def test_an_identity_holding_no_cloud_refuses():
     """Mutation: drop the no-block refusal -- the table validates and `resolve` raises raw."""
     table = {**_google({}), "identities": {"dev": {}}}
     assert _refusal(table) == (
-        "::error::identities.dev holds neither aws nor gcp, so it grants no credential. Add one, "
-        "or remove the identity."
+        "::error::identities.dev holds no aws, gcp or azure block, so it grants no credential. "
+        "Add one, or remove the identity."
     )
 
 
@@ -946,7 +983,7 @@ def test_a_varying_google_identity_resolves_each_listed_workload_alone():
 
 
 def test_a_varying_google_identity_needs_a_workloads_list():
-    """Mutation: say `roles` for either cloud."""
+    """Mutation: say `roles` for every cloud."""
     assert _refusal(_google({"apply": {"core": _APPLY_SA}})) == (
         "::error::environment dev-eu names identity dev, whose service accounts vary by workload, "
         "and lists no workloads. List the workloads it admits: workloads: […]."
@@ -954,7 +991,7 @@ def test_a_varying_google_identity_needs_a_workloads_list():
 
 
 def test_a_listed_workload_missing_from_a_service_account_map_refuses():
-    """Mutation: name `aws.<field>` in `_missing_entry` for either cloud."""
+    """Mutation: name `aws.<field>` in `_missing_entry` for every cloud."""
     table = _google({"apply": {"core": _APPLY_SA}}, workloads=["core", "net"])
     assert _refusal(table) == (
         "::error::environment dev-eu lists workload net, and identities.dev.gcp.apply has no net "
@@ -1017,6 +1054,171 @@ def test_resolved_roles_returns_the_service_account_in_the_roles_place():
     assert ec.resolved_roles(table) == [
         ("dev-eu", "plan", "", _PLAN_SA),
         ("dev-eu", "apply", "", _APPLY_SA),
+    ]
+
+
+def test_an_azure_identity_resolves_each_path_to_its_client():
+    """Mutation: resolve Google's shape for an Azure identity."""
+    table = _azure({"plan": _PLAN_CLIENT, "apply": _APPLY_CLIENT})
+    assert ec.validate_structure(table) is table
+    assert [ec.resolve(table, "dev-eu", path, "")["cred"] for path in ("plan", "apply")] == [
+        _azure_cred(_PLAN_CLIENT),
+        _azure_cred(_APPLY_CLIENT),
+    ]
+
+
+def test_uppercase_azure_ids_are_passed_on_as_written():
+    """Mutations: admit lowercase digits alone; lowercase the id in `resolve`."""
+    tenant, subscription, client = (f"{c * 8}-1111-1111-1111-{c * 12}" for c in "ABC")
+    table = _azure({"tenant": tenant, "subscription": subscription, "apply": client})
+    ec.validate_structure(table)
+    assert ec.resolve(table, "dev-eu", "apply", "")["cred"] == {
+        "client_id": client,
+        "subscription_id": subscription,
+        "tenant_id": tenant,
+    }
+
+
+def test_an_azure_field_the_identity_does_not_hold_refuses():
+    """Mutation: drop `azure.tenant` from the fields the refusal lists."""
+    assert _refusal(_azure({"apply": _APPLY_CLIENT, "client": _APPLY_CLIENT})) == (
+        "::error::identities.dev.azure.client is not a field this engine implements. An identity "
+        "holds azure.tenant, azure.subscription, azure.plan and azure.apply."
+    )
+
+
+def test_an_azure_identity_granting_no_credential_refuses():
+    """Mutation: drop the neither-plan-nor-apply check."""
+    assert _refusal(_azure({})) == (
+        "::error::identities.dev sets neither azure.plan nor azure.apply, so it grants no "
+        "credential. Set one, or remove the identity."
+    )
+
+
+@pytest.mark.parametrize("field", ["tenant", "subscription"])
+def test_an_azure_identity_without_a_required_id_refuses(field):
+    """Mutation: check only one of the two -- the other case validates."""
+    table = _azure({"apply": _APPLY_CLIENT})
+    del table["identities"]["dev"]["azure"][field]
+    assert _refusal(table) == (
+        f"::error::identities.dev sets no azure.{field}, and the credentials step requires one. "
+        f"Set azure.{field} to the {field}'s id."
+    )
+
+
+def test_a_tenant_that_is_not_a_string_refuses():
+    """Mutation: check `azure.tenant` through `_check_field`, which takes a workload map."""
+    assert _refusal(_azure({"apply": _APPLY_CLIENT, "tenant": {"core": _TENANT}})) == (
+        "::error::identities.dev.azure.tenant must be a string, got dict."
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["", "contoso", f"{_TENANT}\n", f"{_TENANT}0", f"{{{_TENANT}}}", "{workload}", "1" * 32],
+    ids=["empty", "name", "newline", "longer", "braces", "placeholder", "no-hyphens"],
+)
+@pytest.mark.parametrize("field", ["tenant", "subscription", "plan", "apply"])
+def test_an_azure_id_that_is_not_a_uuid_refuses(field, value):
+    """The refusal quotes no value: a variable may hold it.
+
+    Mutations: match with `search` or `match` instead of `fullmatch`; quote the value."""
+    assert _refusal(_azure({"apply": _APPLY_CLIENT, field: value})) == (
+        f"::error::identities.dev.azure.{field} is not a UUID, the form of every Azure id."
+    )
+
+
+@pytest.mark.parametrize("field", ["subscription", "plan", "apply"])
+def test_an_azure_id_in_a_workload_map_that_is_not_a_uuid_names_the_workload(field):
+    """Mutations: skip a map's values; quote the value."""
+    ids = {"core": _APPLY_CLIENT, "net": "s3cr3t"}
+    assert _refusal(_azure({"apply": _APPLY_CLIENT, field: ids}, workloads=["core"])) == (
+        f"::error::identities.dev.azure.{field}.net is not a UUID, the form of every Azure id."
+    )
+
+
+def test_a_shared_environment_naming_an_azure_plan_client_refuses():
+    """Mutation: skip the `split: false` check for `azure`."""
+    table = _azure({"plan": _PLAN_CLIENT, "apply": _APPLY_CLIENT}, split=False)
+    assert _refusal(table) == (
+        "::error::environment dev-eu is shared between the plan and apply paths, so identity "
+        "dev's azure.plan cannot apply to it: a shared environment uses azure.apply on both "
+        "paths. Name an identity without azure.plan, or remove split: false."
+    )
+
+
+def test_an_apply_only_azure_identity_serves_both_paths_of_a_shared_environment_alone():
+    """Mutation: resolve the requested instead of the consulted path for a shared environment --
+    its plan cell gets no credential."""
+    shared = ec.validate_structure(_azure({"apply": _APPLY_CLIENT}, split=False))
+    split = ec.validate_structure(_azure({"apply": _APPLY_CLIENT}))
+    cred = _azure_cred(_APPLY_CLIENT)
+    assert [
+        ec.resolve(table, "dev-eu", path, "")["cred"]
+        for table in (shared, split)
+        for path in ("plan", "apply")
+    ] == [cred, cred, {}, cred]
+
+
+@pytest.mark.parametrize(
+    "azure",
+    [
+        {"apply": {"core": _APPLY_CLIENT}},
+        {"apply": _APPLY_CLIENT, "subscription": {"core": _SUBSCRIPTION}},
+    ],
+    ids=["client-map", "subscription-map"],
+)
+def test_a_varying_azure_identity_needs_a_workloads_list(azure):
+    """Mutation: say `service accounts` for every cloud but `aws`."""
+    assert _refusal(_azure(azure)) == (
+        "::error::environment dev-eu names identity dev, whose ids vary by workload, and lists no "
+        "workloads. List the workloads it admits: workloads: […]."
+    )
+
+
+def test_a_workloads_own_subscription_reaches_its_row_beside_a_shared_client():
+    """An unlisted and an untagged cell get no credential, although the client is one for all.
+
+    Mutations: read the map's first entry for every workload; resolve the client alone for a
+    workload the entry does not list."""
+    other = "55555555-5555-5555-5555-555555555555"
+    subscriptions = {"core": _SUBSCRIPTION, "net": other, "app": _SUBSCRIPTION}
+    table = _azure(
+        {"apply": _APPLY_CLIENT, "subscription": subscriptions}, workloads=["core", "net"]
+    )
+    ec.validate_structure(table)
+    assert [
+        ec.resolve(table, "dev-eu", "apply", workload)["cred"]
+        for workload in ("core", "net", "app", "")
+    ] == [_azure_cred(_APPLY_CLIENT), _azure_cred(_APPLY_CLIENT, other), {}, {}]
+
+
+@pytest.mark.parametrize(
+    ("azure", "field"),
+    [
+        ({"apply": {"core": _APPLY_CLIENT}}, "apply"),
+        ({"apply": _APPLY_CLIENT, "subscription": {"core": _SUBSCRIPTION}}, "subscription"),
+        ({"apply": {"core": _APPLY_CLIENT}, "subscription": {"core": _SUBSCRIPTION}}, "apply"),
+    ],
+    ids=["client", "subscription", "both"],
+)
+def test_a_listed_workload_missing_from_an_azure_map_refuses(azure, field):
+    """One line per workload, the client's first.
+
+    Mutations: read no `subscription` map -- `subscription` validates; read it before the client's
+    -- `both` names it."""
+    assert _refusal(_azure(azure, workloads=["core", "net"])) == (
+        f"::error::environment dev-eu lists workload net, and identities.dev.azure.{field} has no "
+        "net entry. Add it, or remove net from workloads."
+    )
+
+
+def test_resolved_roles_returns_the_client_in_the_roles_place():
+    """Mutation: read the account of an AWS role for an Azure identity in `_role` -- both empty."""
+    table = ec.validate_structure(_azure({"plan": _PLAN_CLIENT, "apply": _APPLY_CLIENT}))
+    assert ec.resolved_roles(table) == [
+        ("dev-eu", "plan", "", _PLAN_CLIENT),
+        ("dev-eu", "apply", "", _APPLY_CLIENT),
     ]
 
 

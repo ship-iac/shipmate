@@ -11,8 +11,8 @@ sb = load_script("state-backend")
 
 STACK = "stacks/app"
 REMEDY = (
-    " Configure a remote backend, such as s3 or gcs, or replace the stack's env/* tags with "
-    "shipmate/local so shipmate does not run it. See CONTRACT.md §State backend."
+    " Configure a remote backend, such as s3, gcs or azurerm, or replace the stack's env/* tags "
+    "with shipmate/local so shipmate does not run it. See CONTRACT.md §State backend."
 )
 NO_BACKEND = (
     "it configures no backend, so OpenTofu keeps its state on the runner, where it is lost."

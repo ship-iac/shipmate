@@ -853,13 +853,13 @@ the version found when the Python is older.
 **The engine resolves identity and credentials from the file on the repository's
 default branch, never from the branch under test.** It reads
 `.github/shipmate-config.yml` for that through the contents API with no ref,
-which GitHub answers from the default branch.
-A pull request cannot change the roles, service accounts, regions or workspaces
-the table holds; that takes a merge to the default branch. Its stack tags name
-the environment and the workload, so it does choose which of the table's entries
-its own plan uses. The read
-names `GITHUB_REPOSITORY`, which is the base repository under both pull-request
-events, and a fork pull request is still refused in `detect` before it plans.
+which GitHub answers from the default branch. A pull request cannot change the
+roles, service accounts, Azure ids, regions or workspaces the table holds; that
+takes a merge to the default branch. Its stack tags name the environment and the
+workload, so it does choose which of the table's entries its own plan uses. The
+read names `GITHUB_REPOSITORY`, which is the base repository under both
+pull-request events, and a fork pull request is still refused in `detect` before
+it plans.
 
 **`needs`, `apply_mode`, `review`, `max_parallel`, `command_hints` and `tools` come
 from the default branch too.** They are read from the same parsed mapping as the
@@ -911,6 +911,12 @@ identities:
       provider: projects/123456789012/locations/global/workloadIdentityPools/github/providers/github
       plan: shipmate-plan@acme-lab.iam.gserviceaccount.com
       apply: shipmate-apply@acme-lab.iam.gserviceaccount.com
+  web:
+    azure:                         # Azure: an application's client id per path
+      tenant: 11111111-1111-1111-1111-111111111111
+      subscription: 22222222-2222-2222-2222-222222222222
+      plan: 33333333-3333-3333-3333-333333333333
+      apply: 44444444-4444-4444-4444-444444444444
 
 environments:
   dev-eu:
@@ -929,6 +935,9 @@ environments:
   lab:
     vars: {TF_VAR_env: lab, TF_VAR_region: europe-north1}
     identity: lab
+  web:
+    vars: {TF_VAR_env: web, TF_VAR_region: northeurope}
+    identity: web
   sbx:
     vars: {TF_VAR_env: sbx, TF_VAR_region: eu-west-1}
     split: false                   # one bare `sbx` Environment on both paths
@@ -1024,8 +1033,9 @@ alias, anchor or tag, each refused; and `#` a comment that empties the value. On
 `vars` value may be empty, so only there is a `#`-led value not refused.
 
 **An identity names credentials once.** `identities.<name>` holds exactly one
-block, `aws` or `gcp`. `aws` requires `region`, `gcp` requires `provider`, and
-each requires at least one of `plan` and `apply`:
+block, `aws`, `gcp` or `azure`. `aws` requires `region`, `gcp` requires
+`provider`, `azure` requires `tenant` and `subscription`, and each requires at
+least one of `plan` and `apply`:
 
 | Field | Holds |
 | --- | --- |
@@ -1036,11 +1046,16 @@ each requires at least one of `plan` and `apply`:
 | `gcp.provider` | the full name of the workload identity pool provider, `projects/<project number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`, never a map |
 | `gcp.plan` | the plan path's service account |
 | `gcp.apply` | the apply path's service account |
+| `azure.tenant` | the id of the Microsoft Entra tenant the login goes to, never a map |
+| `azure.subscription` | the id of the subscription the cell's `ARM_SUBSCRIPTION_ID` names |
+| `azure.plan` | the plan path's client id |
+| `azure.apply` | the apply path's client id |
 
-- **`plan` and `apply` of either cloud and `aws.account` are each a string or a
-  map keyed by workload** (`{core: 111111111111, network: 222222222222}`). A workload name, as a
-  map key or a `workloads` element, follows the environment-name charset, and
-  `vars` is reserved: `{vars: …}` is a variable reference.
+- **`plan` and `apply` of every cloud, `aws.account` and `azure.subscription`
+  are each a string or a map keyed by workload** (`{core: 111111111111, network:
+  222222222222}`). A workload name, as a map key or a `workloads` element,
+  follows the environment-name charset, and `vars` is reserved: `{vars: …}` is a
+  variable reference.
 - **`aws.region` sets `AWS_REGION` in the cell.** The credentials step exports
   the identity's region as `AWS_REGION` and `AWS_DEFAULT_REGION`, so every
   cell that authenticates through one identity runs with that one region. A provider or
@@ -1063,6 +1078,9 @@ each requires at least one of `plan` and `apply`:
   lists: `net_edge` is a workload name, and no address may hold its `_`.
 - **A `gcp` identity sets no project and no region.** The stack's `provider`
   block sets both.
+- **Every Azure id is a UUID**, 8-4-4-4-12 hexadecimal digits in either case, and
+  is passed on as written. No Azure id takes a placeholder: write a map for a
+  client or a subscription per workload.
 - **`{workload}` is the only placeholder.** A role or a service account may carry
   it, and it is filled from the cell's `workload/<name>` tag exactly as written,
   and only when the environment's `workloads` lists that name. Any other brace in a role refuses,
@@ -1085,12 +1103,12 @@ environment admits, and it is the one membership rule:
 
 Every workload the list names must resolve on each path the environment
 consults: a listed workload missing from a `plan` or `apply` map refuses, and so
-does one missing from an `aws.account` map when its role is a name. A shared
-environment consults `apply` on both paths, so naming an identity that sets `plan`
-from one refuses.
+does one missing from an `aws.account` map when its role is a name, or from an
+`azure.subscription` map. A shared environment consults `apply` on both paths, so
+naming an identity that sets `plan` from one refuses.
 
-In the fence above, `dev-eu` is the first row, `prod` and `lab` the second and
-`sbx` the third.
+In the fence above, `dev-eu` is the first row, `prod`, `lab` and `web` the
+second and `sbx` the third.
 
 **The file is data.** It has no expression language: no anchors, aliases or
 tags, no functions, no way to derive one entry from another. The file has two
@@ -1228,13 +1246,18 @@ environments:
   can merge to the default branch. That includes a referenced `needs` item.
   Who may edit a variable is a GitHub permission setting, outside this
   contract. A variable edit takes effect on the next run.
-- **Plan and apply.** A cell's role, credentials region, service account and
-  provider are outside the apply-match fingerprint (§Apply-match fingerprint): a variable feeding one,
+- **Plan and apply.** A cell's role, credentials region, service account,
+  provider and Azure tenant, subscription and client ids are outside the
+  apply-match fingerprint (§Apply-match fingerprint): a variable feeding one,
   changed between plan and apply, reaches the apply with no re-plan; a changed
-  region arrives as the apply's `AWS_REGION`. A stack that sets its region explicitly
-  is unaffected. A referenced `environments.<env>.vars` value is inside the
-  fingerprint: changing that variable between plan and apply refuses the apply
-  as stale, and a re-plan clears it.
+  region arrives as the apply's `AWS_REGION`. A stack that sets its region
+  explicitly is unaffected. A changed subscription arrives as the apply's
+  `ARM_SUBSCRIPTION_ID` and moves the provider to it. A stack that must be held
+  to the planned subscription reads it from a `TF_VAR_*` in the environment's
+  `vars`, which is inside the fingerprint. A referenced
+  `environments.<env>.vars` value is inside the fingerprint: changing that
+  variable between plan and apply refuses the apply as stale, and a re-plan
+  clears it.
 
 ### Refusals
 
@@ -1260,8 +1283,8 @@ variable rows depend on the run as well as the file, so they are not structural.
 | `identity` that is not a string, or names no `identities.<name>` entry | the refusal lists the identities the file declares |
 | `workloads` on an environment naming no identity | without an identity a workload tag is inert, so the list would admit nothing |
 | `workloads` that is not a non-empty list of distinct strings | membership is read from this list alone, so a shape it cannot mean is refused rather than guessed at |
-| An environment naming an identity whose roles or service accounts vary by workload, with no `workloads` | a varying identity grants a credential only to a listed workload, so the environment must say which |
-| A listed workload missing from the identity's `plan` or `apply` map, or, when its role is a name, from its `aws.account` map | the cell would resolve no credential for a workload the environment admits |
+| An environment naming an identity whose roles, service accounts or Azure ids vary by workload, with no `workloads` | a varying identity grants a credential only to a listed workload, so the environment must say which |
+| A listed workload missing from the identity's `plan` or `apply` map, from its `azure.subscription` map, or, when its role is a name, from its `aws.account` map | the cell would resolve no credential for a workload the environment admits |
 | For one workload, a role name on one path and a full ARN on the other | the account rule is per workload over both paths; write both as ARNs |
 | For one workload, a role name and no account | a name becomes `arn:aws:iam::<account>:role/<name>` and has no account to go in it |
 | For one workload, a full ARN and an account | an ARN carries its own account, so the file would hold two for one role |
@@ -1271,14 +1294,15 @@ variable rows depend on the run as well as the file, so they are not structural.
 | A `split: false` environment naming an identity that sets `plan` | a shared environment is one GitHub Environment, and it resolves `apply` on both paths; the file would read as a read-only plan credential while every plan cell uses the apply one |
 | `vars` naming anything outside `TF_VAR_*` / `TF_WORKSPACE`, or holding a non-string | see the allowlist above |
 | Malformed shape | a string where a mapping is required, and the reverse |
-| An identity holding both `aws` and `gcp`, or neither | an environment uses one cloud, and an identity with no block grants no credential |
-| An identity key other than `aws` or `gcp`, an `aws` field other than `region`, `account`, `plan`, `apply`, or a `gcp` field other than `provider`, `plan`, `apply` | the refusal names what the identity or its block may hold |
+| An identity holding more than one of `aws`, `gcp` and `azure`, or none | an environment uses one cloud, and an identity with no block grants no credential |
+| An identity key other than `aws`, `gcp` or `azure`, an `aws` field other than `region`, `account`, `plan`, `apply`, a `gcp` field other than `provider`, `plan`, `apply`, or an `azure` field other than `tenant`, `subscription`, `plan`, `apply` | the refusal names what the identity or its block may hold |
 | An `aws` identity with no `aws.region`, or one that is not a string, is empty, or holds a brace | the credentials step authenticates in one region and requires it; a region is one value, so it takes no workload map and no placeholder |
 | A `gcp` identity with no `gcp.provider`, or one that is not a string or not the full name of a workload identity pool provider | the login exchanges its token there; Google reserves pool and provider ids that start with `gcp-` |
+| An `azure` identity with no `azure.tenant` or `azure.subscription`, a tenant that is not a string, or an id that is not a UUID, in a workload map included | the login goes to that tenant as that client, and the backend and provider use that subscription. The refusal names the key path and the workload, never the value |
 | An identity setting neither `plan` nor `apply` | it grants no credential; apply-only is legal, all-empty is not |
-| An `aws.account`, `plan` or `apply` field that is neither a string nor a map keyed by workload, or a map value that is not a string | a field resolves to one string per cell, so no other shape has a meaning |
+| An `aws.account`, `azure.subscription`, `plan` or `apply` field that is neither a string nor a map keyed by workload, or a map value that is not a string | a field resolves to one string per cell, so no other shape has a meaning |
 | A workload name, as a map key or a `workloads` element, outside the env-name charset, or `vars` | a workload name is a Terramate tag, and `{vars: …}` is a variable reference |
-| An empty string or an empty map in `aws.account`, `plan` or `apply` | that resolves to a cell with no credential |
+| An empty string or an empty map in `aws.account`, `azure.subscription`, `plan` or `apply` | that resolves to a cell with no credential |
 | `aws.account` that is not 12 digits | an AWS account id is exactly 12 digits, a leading `0` included |
 | A brace in a role or service account outside `{workload}` | `{workload}` is the only placeholder |
 | `max_parallel` that is not a whole number from 1 to 256, or holds a variable reference | GitHub runs a matrix with `max-parallel: 0` unbounded and fails the run on an empty or non-numeric value; the cap is written into the file, like the flags |
@@ -1293,36 +1317,38 @@ variable rows depend on the run as well as the file, so they are not structural.
 ### Resolution
 
 The table chooses on every path; a reference in it is resolved from a repository
-or organization variable (§Variable references). The role or service account comes from the
-identity the environment names. An environment absent from the table or naming
-no identity, a path the identity sets nothing for, a tag outside the entry's
-`workloads`, and an untagged cell whose identity varies by workload each resolve
-no credential, and the cell's credentials step configures none. A
-`split: false` environment resolves `apply` on both paths. An AWS role is
-assumed in the identity's `aws.region`, and a Google service account through its
-`gcp.provider`. The cell's job binds the bare `<env>` when the environment is
-shared, and `<env>-plan` or `<env>-apply` for its path otherwise.
+or organization variable (§Variable references). The role, service account or
+Azure client comes from the identity the environment names. An environment
+absent from the table or naming no identity, a path the identity sets nothing
+for, a tag outside the entry's `workloads`, and an untagged cell whose identity
+varies by workload each resolve no credential, and the cell's credentials step
+configures none. A `split: false` environment resolves `apply` on both paths. An
+AWS role is assumed in the identity's `aws.region`, a Google service account
+through its `gcp.provider`, and an Azure client in its `azure.tenant`, with the
+`azure.subscription` of the cell's workload. The cell's job binds the bare
+`<env>` when the environment is shared, and `<env>-plan` or `<env>-apply` for
+its path otherwise.
 
-**`shipmate doctor` lists the role or service account each environment resolves**,
-one notice per environment naming an identity: `` `<env>` resolves these
-credentials at the commit under examination: … ``, one item per path and listed
-workload, and `no credential`
-for a path the identity grants nothing on. An identity that does not vary shows
-`every cell`, or `untagged and listed cells` when the entry writes `workloads`,
-because a tag outside the list resolves none. The notices share an
-8,000-character budget, so the report stays under GitHub's comment limit: an
-environment over it alone has its items cut and counted, and one final notice
-counts the environments left out. One notice per GitHub Environment the roles
-bind then names the distinct AWS accounts its roles reach: `` `<subject>`
-reaches these AWS accounts at the commit under examination: … ``. The OIDC
-subject is per environment, so every cell bound to it can assume each of those
-roles. A subject with no AWS role gets no notice. The account notices share their
-own 4,000-character budget, cut and counted as the roles notices are, and their
-final notice points back to the roles notices. Doctor reads the branch's table,
-so it is the audit read for an identity edit before it merges. Both notices show
-a referenced role or service account as comment-ops resolves it, and the account drawn from it: a
-`shipmate-engine` Environment variable of the same name wins there, and never in
-a cell (§Variable references).
+**`shipmate doctor` lists the role, service account or Azure client each
+environment resolves**, one notice per environment naming an identity: ``
+`<env>` resolves these credentials at the commit under examination: … ``, one
+item per path and listed workload, and `no credential` for a path the identity
+grants nothing on. An identity that does not vary shows `every cell`, or
+`untagged and listed cells` when the entry writes `workloads`, because a tag
+outside the list resolves none. The notices share an 8,000-character budget, so
+the report stays under GitHub's comment limit: an environment over it alone has
+its items cut and counted, and one final notice counts the environments left
+out. One notice per GitHub Environment the roles bind then names the distinct
+AWS accounts its roles reach: `` `<subject>` reaches these AWS accounts at the
+commit under examination: … ``. The OIDC subject is per environment, so every
+cell bound to it can assume each of those roles. A subject with no AWS role gets
+no notice. The account notices share their own 4,000-character budget, cut and
+counted as the roles notices are, and their final notice points back to the
+roles notices. Doctor reads the branch's table, so it is the audit read for an
+identity edit before it merges. Both notices show a referenced role, service
+account or client as comment-ops resolves it, and the AWS account drawn from a
+role: a `shipmate-engine` Environment variable of the same name wins there, and
+never in a cell (§Variable references).
 
 ### Adding and removing an environment
 
@@ -1418,7 +1444,7 @@ refuses a saved plan. A `cloud` block fails the init itself: OpenTofu refuses
 
 A refused cell plans and applies nothing. Its `Initialize the stack` step fails
 with `<stack>: <reason>`, for example:
-`<stack>: it configures no backend, so OpenTofu keeps its state on the runner, where it is lost. Configure a remote backend, such as s3 or gcs, or replace the stack's env/* tags with shipmate/local so shipmate does not run it. See CONTRACT.md §State backend.`
+`<stack>: it configures no backend, so OpenTofu keeps its state on the runner, where it is lost. Configure a remote backend, such as s3, gcs or azurerm, or replace the stack's env/* tags with shipmate/local so shipmate does not run it. See CONTRACT.md §State backend.`
 
 The held plan comment shows the text under the cell's line (§Plan comment). An
 apply cell is `blocked: the stack's backend loses its state, is not one
@@ -5700,21 +5726,21 @@ run that already ended without its result.
 
 ## Apply-match fingerprint
 
-Each plan stores a fingerprint (`fingerprint.txt` in the artifact):
-`sha256` over the sorted JSON of every non-empty
-`TF_VAR_*` environment variable (name→value) plus `TF_WORKSPACE` when it is set.
-Ephemeral credential vars (`AWS_*`, etc.) are excluded, and so are the cell's
-role, credentials region, service account and provider: a change to one of them in
-the identity between plan and apply reaches the apply with no re-plan, and the
-apply runs with the new `AWS_REGION`. A set-but-empty
-`TF_VAR_*` is excluded from the payload, so it hashes identically to that
-variable being absent altogether — a flavor that injects nothing and a flavor
-that injects an empty string for the same name fingerprint the same way.
-`TF_WORKSPACE` is included because it is the workspaces-flavor env identity and
-is not a `TF_VAR_*`; without it two environments of a workspaces stack would
-fingerprint identically and an apply could match the wrong environment's
-reviewed plan. On mismatch, apply fails safe and reports differing variable
-names only — never values.
+Each plan stores a fingerprint (`fingerprint.txt` in the artifact): `sha256`
+over the sorted JSON of every non-empty `TF_VAR_*` environment variable
+(name→value) plus `TF_WORKSPACE` when it is set. Ephemeral credential vars
+(`AWS_*`, etc.) are excluded, and so are the cell's role, credentials region,
+service account and provider, and its Azure tenant, subscription and client ids:
+a change to one of them in the identity between plan and apply reaches the apply
+with no re-plan, and the apply runs with the new `AWS_REGION` or
+`ARM_SUBSCRIPTION_ID`. A set-but-empty `TF_VAR_*` is excluded from the payload,
+so it hashes identically to that variable being absent altogether — a flavor
+that injects nothing and a flavor that injects an empty string for the same name
+fingerprint the same way. `TF_WORKSPACE` is included because it is the
+workspaces-flavor env identity and is not a `TF_VAR_*`; without it two
+environments of a workspaces stack would fingerprint identically and an apply
+could match the wrong environment's reviewed plan. On mismatch, apply fails safe
+and reports differing variable names only — never values.
 
 The same shape carries the planned commit. `plan-cell` reads
 `git rev-parse HEAD` before any step that runs repository content and ships the

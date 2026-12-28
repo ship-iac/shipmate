@@ -7264,12 +7264,13 @@ def test_a_later_environment_over_the_budget_is_cut_against_what_is_left():
     ]
 
 
-def test_a_mixed_table_prints_service_accounts_beside_roles_and_names_aws_accounts_alone():
-    """A service account's home project does not bound what it reaches, so a Google subject gets
-    no accounts line.
+def test_a_mixed_table_prints_every_clouds_accounts_and_names_aws_accounts_alone():
+    """Neither a service account's home project nor a client's id bounds what it reaches, so a
+    Google or an Azure subject gets no accounts line.
 
-    Mutations: skip a Google identity in `resolved_roles` (the `dev-gcp` line vanishes); take
-    the project of a service account in `_subject_accounts` (a `dev-gcp-apply` line appears)."""
+    Mutations: skip a Google or an Azure identity in `resolved_roles` (its line vanishes); take
+    the project of a service account in `_subject_accounts` (a `dev-gcp-apply` line appears), or a
+    client's id (a `dev-azure-apply` line appears)."""
     provider = "projects/1/locations/global/workloadIdentityPools/github-pool/providers/github-oidc"
     table = doctor.ec.validate_structure(
         {
@@ -7283,9 +7284,17 @@ def test_a_mixed_table_prints_service_accounts_beside_roles_and_names_aws_accoun
                         "apply": "ship-{workload}@acme-infra.iam.gserviceaccount.com",
                     }
                 },
+                "e": {
+                    "azure": {
+                        "tenant": "11111111-1111-1111-1111-111111111111",
+                        "subscription": "22222222-2222-2222-2222-222222222222",
+                        "apply": "33333333-3333-3333-3333-333333333333",
+                    }
+                },
             },
             "environments": {
                 "dev-aws": {"identity": "a"},
+                "dev-azure": {"identity": "e"},
                 "dev-gcp": {"identity": "g", "workloads": ["core"]},
                 "free": {},
             },
@@ -7297,6 +7306,14 @@ def test_a_mixed_table_prints_service_accounts_beside_roles_and_names_aws_accoun
             (
                 "`dev-aws` resolves these credentials at the commit under examination: plan every "
                 "cell: no credential; apply every cell: `arn:aws:iam::111111111111:role/a`."
+            ),
+        ),
+        (
+            doctor.NOTICE,
+            (
+                "`dev-azure` resolves these credentials at the commit under examination: plan "
+                "every cell: no credential; apply every cell: "
+                "`33333333-3333-3333-3333-333333333333`."
             ),
         ),
         (

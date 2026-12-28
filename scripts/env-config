@@ -354,12 +354,13 @@ _LAYOUTS = ("tf_vars", "workspace", "folder")
 _ENV_KEYS = ("vars", "identity", "workloads", "split", "needs", "apply_mode", "review")
 
 #: The per-workload fields `_check_field` validates. Each is a string or a map keyed by workload.
-_ID_FIELDS = ("account", "plan", "apply")
+_ID_FIELDS = ("account", "subscription", "plan", "apply")
 #: Every field each cloud's block may hold: the per-workload fields and one plain string, the
-#: credentials region or the workload identity pool provider.
+#: credentials region, the workload identity pool provider or the tenant.
 _BLOCK_FIELDS = {
     "aws": ("region", "account", "plan", "apply"),
     "gcp": ("provider", "plan", "apply"),
+    "azure": ("tenant", "subscription", "plan", "apply"),
 }
 _ROLE_FIELDS = ("plan", "apply")
 
@@ -378,6 +379,7 @@ _SERVICE_ACCOUNT = re.compile(
 #: listed workload.
 _PLACEHOLDER = "{workload}"
 _ACCOUNT_ID = re.compile(r"[0-9]{12}")
+_AZURE_ID = re.compile(r"[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 
 #: `vars` because a one-key `{vars: NAME}` is a reference, so a map keyed by a workload
 #: `vars` alone would never reach validation as a map.
@@ -714,12 +716,18 @@ def _empty(name, where):
     )
 
 
-def _check_value(name, where, field, value):
-    """One string at an identity's field position: non-empty, an account id where the field
-    is `account`, and no brace but the placeholder in a role or service account."""
-    if value == "":
+def _check_value(name, cloud, where, field, value):
+    """One string at an identity's field position: a UUID in an `azure` block, and elsewhere
+    non-empty, an account id where the field is `account`, and no brace but the placeholder in a
+    role or service account."""
+    if cloud == "azure":
+        if not _AZURE_ID.fullmatch(value):
+            raise SystemExit(
+                f"::error::identities.{name}.{where} is not a UUID, the form of every Azure id."
+            )
+    elif value == "":
         raise _empty(name, where)
-    if field == "account":
+    elif field == "account":
         if not _ACCOUNT_ID.fullmatch(value):
             raise SystemExit(
                 f"::error::identities.{name}.{where} is not a 12-digit AWS account id."
@@ -737,7 +745,7 @@ def _check_map_value(name, cloud, field, key, value):
     if not _is_workload(key):
         raise _not_a_workload(where)
     _string(value, where)
-    _check_value(name, f"{cloud}.{field}.{key}", field, value)
+    _check_value(name, cloud, f"{cloud}.{field}.{key}", field, value)
 
 
 def _check_field(name, cloud, field, value, errors):
@@ -745,7 +753,7 @@ def _check_field(name, cloud, field, value, errors):
     entry is checked on its own."""
     if isinstance(value, str):
         with _gather(errors):
-            _check_value(name, f"{cloud}.{field}", field, value)
+            _check_value(name, cloud, f"{cloud}.{field}", field, value)
     elif value == {}:
         errors.append(str(_empty(name, f"{cloud}.{field}")))
     elif isinstance(value, dict):
@@ -769,7 +777,7 @@ def _check_identity(identity, name, errors):
         return
     errors.extend(
         f"::error::identities.{name}.{key} is not a key this engine implements. An identity "
-        "holds one block, aws or gcp."
+        "holds one block, aws, gcp or azure."
         for key in sorted(identity)
         if key not in _BLOCK_FIELDS
     )
@@ -778,13 +786,13 @@ def _check_identity(identity, name, errors):
         _check_block(identity[clouds[0]], name, clouds[0], errors)
     elif clouds:
         errors.append(
-            f"::error::identities.{name} holds both aws and gcp, and an identity holds exactly "
-            "one. Write two identities; an environment names one of them."
+            f"::error::identities.{name} holds {joined_names(clouds)}, and an identity holds "
+            "exactly one. Write an identity for each; an environment names one of them."
         )
     else:
         errors.append(
-            f"::error::identities.{name} holds neither aws nor gcp, so it grants no credential. "
-            "Add one, or remove the identity."
+            f"::error::identities.{name} holds no aws, gcp or azure block, so it grants no "
+            "credential. Add one, or remove the identity."
         )
 
 
@@ -808,8 +816,10 @@ def _check_block(block, name, cloud, errors):
         )
     if cloud == "aws":
         _check_region(name, block.get("region"), errors)
-    else:
+    elif cloud == "gcp":
         _check_provider(name, block.get("provider"), errors)
+    else:
+        _check_azure_ids(name, block, errors)
     for field in _ID_FIELDS:
         if field in block and field in _BLOCK_FIELDS[cloud]:
             _check_field(name, cloud, field, block[field], errors)
@@ -833,6 +843,21 @@ def _check_provider(name, value, errors):
             "<provider>, each id 4 to 32 lowercase letters, digits or '-' and not starting with "
             "gcp-."
         )
+
+
+def _check_azure_ids(name, block, errors):
+    """The two ids an `azure` block requires, and the value of `tenant`, a string and never a map:
+    `_check_field` checks the value of `subscription`."""
+    errors.extend(
+        f"::error::identities.{name} sets no azure.{field}, and the credentials step requires "
+        f"one. Set azure.{field} to the {field}'s id."
+        for field in ("tenant", "subscription")
+        if field not in block
+    )
+    if "tenant" in block:
+        with _gather(errors):
+            tenant = _string(block["tenant"], f"identities.{name}.azure.tenant")
+            _check_value(name, "azure", "azure.tenant", "tenant", tenant)
 
 
 def _check_region(name, value, errors):
@@ -873,7 +898,8 @@ def _block(identity):
 
 
 def _varies(identity):
-    """Whether a validated identity's roles or service accounts depend on the cell's workload."""
+    """Whether a validated identity's roles, service accounts or Azure ids depend on the cell's
+    workload."""
     _, block = _block(identity)
     return any(isinstance(value, dict) or _PLACEHOLDER in value for value in block.values())
 
@@ -928,7 +954,7 @@ def _check_named_identity(entry, env, name, identity, errors, listed_ok):
     cloud, block = _block(identity)
     varies = _varies(identity)
     if varies and "workloads" not in entry:
-        accounts = "roles" if cloud == "aws" else "service accounts"
+        accounts = {"aws": "roles", "gcp": "service accounts", "azure": "ids"}[cloud]
         errors.append(
             f"::error::environment {env} names identity {name}, whose {accounts} vary by "
             "workload, and lists no workloads. List the workloads it admits: workloads: […]."
@@ -944,29 +970,31 @@ def _check_named_identity(entry, env, name, identity, errors, listed_ok):
     if varies and not listed_ok:
         return
     # A non-varying identity resolves one role per path for every cell, list or no list.
-    paths = ("apply",) if shared else _ROLE_FIELDS
+    fields = ("apply",) if shared else _ROLE_FIELDS
+    if cloud == "azure":
+        fields = (*fields, "subscription")
     for workload in entry.get("workloads", []) if varies else [None]:
         with _gather(errors):
-            roles = _listed_roles(env, name, identity, paths, workload)
+            roles = _listed_roles(env, name, identity, fields, workload)
             if cloud == "aws":
                 _check_account_rule(env, name, block, roles, workload)
-            else:
+            elif cloud == "gcp":
                 _check_addresses(env, name, roles, workload)
 
 
-def _listed_roles(env, name, identity, paths, workload):
-    """`{path: role or service account}` for one workload, `None` standing for every cell; a
-    listed workload missing from a map refuses."""
+def _listed_roles(env, name, identity, fields, workload):
+    """`{field: role, service account or Azure id}` for one workload, `None` standing for every
+    cell; a listed workload missing from a map refuses."""
     cloud, block = _block(identity)
     roles = {}
-    for path in paths:
-        value = block.get(path)
+    for field in fields:
+        value = block.get(field)
         if isinstance(value, dict):
             if workload not in value:
-                raise _missing_entry(env, name, f"{cloud}.{path}", workload)
+                raise _missing_entry(env, name, f"{cloud}.{field}", workload)
             value = value[workload]
         if value is not None:
-            roles[path] = value.replace(_PLACEHOLDER, workload or "")
+            roles[field] = value.replace(_PLACEHOLDER, workload or "")
     return roles
 
 
@@ -1390,22 +1418,36 @@ def _pick(value, workload):
 
 
 def _role(identity, entry, path, workload):
-    """The role ARN or service account a cell of `workload` uses on `path`, the path already
-    switched for a shared environment, or "".
+    """The role ARN, service account or Azure client id a cell of `workload` uses on `path`, the
+    path already switched for a shared environment, or "".
 
     A varying identity gives a workload off the entry's list, or an untagged cell, none:
     `{workload}` is never filled from a tag the default branch did not list. An AWS role name
-    becomes `arn:aws:iam::<account>:role/<name>`; a value starting `arn:` and a service account
-    are used as written.
+    becomes `arn:aws:iam::<account>:role/<name>`; a value starting `arn:`, a service account
+    and a client id are used as written.
     """
     cloud, block = _block(identity)
     if _varies(identity) and workload not in entry.get("workloads", ()):
         return ""
     role = _pick(block.get(path), workload).replace(_PLACEHOLDER, workload)
-    if cloud == "gcp" or not role or role.startswith("arn:"):
+    if cloud != "aws" or not role or role.startswith("arn:"):
         return role
     account = _pick(block.get("account"), workload)
     return f"arn:aws:iam::{account}:role/{role}" if account else ""
+
+
+def _cred(identity, role, workload):
+    """The `cred` of a cell of `workload` that uses `role`, a non-empty `_role` of `identity`."""
+    cloud, block = _block(identity)
+    if cloud == "aws":
+        return {"role": role, "region": block["region"]}
+    if cloud == "gcp":
+        return {"provider": block["provider"], "service_account": role}
+    return {
+        "client_id": role,
+        "subscription_id": _pick(block["subscription"], workload),
+        "tenant_id": block["tenant"],
+    }
 
 
 def outside_workloads(table, env, workload):
@@ -1434,12 +1476,12 @@ def resolve(table, env, path, workload):
 
     `cred` is the credential the cell authenticates with, one of the shapes
     `_shipmate.cred_cloud` admits: the role of the identity the entry names with that identity's
-    `aws.region`, its service account with its `gcp.provider`, or `{}`, with which the engine
-    supplies no credential: no entry, no identity, nothing for the path, a tag outside the entry's
-    `workloads`, or a varying identity and a tag it does not list. It never raises on a validated
-    table, including for a completed cell the table no longer lists. The workload is matched as
-    written: `net-edge` and `net_edge` are two workloads. The environment's own `vars` merges
-    last, over the derivation.
+    `aws.region`, its service account with its `gcp.provider`, its client with its `azure.tenant`
+    and the workload's `azure.subscription`, or `{}`, with which the engine supplies no credential:
+    no entry, no identity, nothing for the path, a tag outside the entry's `workloads`, or a varying
+    identity and a tag it does not list. It never raises on a validated table, including for a
+    completed cell the table no longer lists. The workload is matched as written: `net-edge` and
+    `net_edge` are two workloads. The environment's own `vars` merges last, over the derivation.
     """
     environments = _mapping(table.get("environments", {}), "environments")
     entry = _mapping(environments.get(env, {}), f"environment {env}")
@@ -1448,12 +1490,7 @@ def resolve(table, env, path, workload):
     if "identity" in entry and outside_workloads(table, env, workload) is None:
         identity = table["identities"][entry["identity"]]
         if role := _role(identity, entry, consulted, workload):
-            cloud, block = _block(identity)
-            cred = (
-                {"role": role, "region": block["region"]}
-                if cloud == "aws"
-                else {"provider": block["provider"], "service_account": role}
-            )
+            cred = _cred(identity, role, workload)
     return {
         "cred": cred,
         "tf_vars": {**_derived(table.get("layout"), env), **entry.get("vars", {})},
@@ -1463,8 +1500,8 @@ def resolve(table, env, path, workload):
 
 def resolved_roles(table):
     """`(env, path, workload, role)` for every environment naming an identity, `role` an AWS role
-    ARN or a Google service account, by env, then `plan` before `apply`, then the entry's
-    `workloads` in written order.
+    ARN, a Google service account or an Azure client id, by env, then `plan` before
+    `apply`, then the entry's `workloads` in written order.
 
     A non-varying identity gives one row per path with workload "", standing for every cell,
     or for untagged and listed cells when the entry writes `workloads`.
