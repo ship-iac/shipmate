@@ -10,6 +10,8 @@ section below names the SHA the release tags.
 
 ## [0.73.0] — 2026-12-28
 
+Tags `9f1bbb6`.
+
 Re-pin with `python <engine>/scripts/repin <consumer> v0.73.0`. The fences do not change. When your table says `layout: workspace`, check the BREAKING entry below before the re-pin. A gate an earlier release turned green stays green until a new plan replaces it: once the re-pin is on the default branch and no apply is running, comment `shipmate plan` on every open pull request.
 
 ### Security
