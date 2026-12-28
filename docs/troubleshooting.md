@@ -1087,6 +1087,8 @@ merge it through a bypass actor.
 | `identities.<name> sets no gcp.provider, and the credentials step requires one` | a `gcp` identity names the workload identity pool provider its login goes through. Add `provider:` under the identity's `gcp` |
 | `identities.<name>.gcp.provider is not the full name of a workload identity pool provider` | write `projects/<project number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`: the project number, not the project id, and no `https://` or `//iam.googleapis.com/` before it |
 | `environment <env>: identities.<name>.gcp.<path> gives <cell> no valid service account address` | the value, with `{workload}` filled in, is not `<id>@<project>.iam.gserviceaccount.com`. A bare account id lands here, and so does a workload name that is too long or holds a `_`. Write the full address, or a map keyed by workload |
+| `identities.<name> sets no azure.<field>, and the credentials step requires one` | an `azure` identity names the `tenant` its login goes to and the `subscription` its cells use. Add the missing one under the identity's `azure` |
+| `identities.<name>.azure.<field> is not a UUID, the form of every Azure id` | the value is not 8-4-4-4-12 hexadecimal digits. In a map keyed by workload the message names `azure.<field>.<workload>`. An empty value lands here, and so does a name, a value in braces or a `{workload}` placeholder. Write the id |
 | `identities.<name> holds <blocks>, and an identity holds exactly one` or `identities.<name> holds no aws, gcp or azure block` | an identity holds exactly one block. Write an identity for each cloud; an environment names one of them |
 | `layout: tf_vars derives no variable, so the entry of each environment the run checks must set the variables that tell it apart in vars, and <env> has …` | a stack is tagged into `<env>` and its entry is missing or holds no non-empty `vars`. Merge an entry with `vars` naming what the backend key reads, such as `vars: {TF_VAR_env: <env>}`, on its own pull request first; the plan reads the default branch's table |
 | `layout: tf_vars runs one stack directory once per environment, and environments <a> and <b> set the same vars` | a copied entry: a stack tagged with both would run twice on identical variables and share one state key. Make each environment's `vars` tell it apart. The check compares the table only: two entries differing in a variable the backend key ignores pass, and still share a state key |
@@ -1130,6 +1132,7 @@ the entry the key fell under. The second line is the diagnosis:
 | under `identities.dev` | `identities.dev.layout is not a key this engine implements. An identity holds one block, aws, gcp or azure.` |
 | under `identities.dev.aws` | `identities.dev.aws.layout is not a field this engine implements. An identity holds aws.region, aws.account, aws.plan and aws.apply.` |
 | under `identities.dev.gcp` | `identities.dev.gcp.layout is not a field this engine implements. An identity holds gcp.provider, gcp.plan and gcp.apply.` |
+| under `identities.dev.azure` | `identities.dev.azure.layout is not a field this engine implements. An identity holds azure.tenant, azure.subscription, azure.plan and azure.apply.` |
 
 The fix in every case is the same: write the top-level settings at column 1.
 
