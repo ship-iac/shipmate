@@ -607,7 +607,11 @@ runs:
         SHIPMATE_REPLY_ENV: ${{ steps.authz.outputs.environment }}
         SHIPMATE_REPLY_OUTCOME: notice
         SHIPMATE_REPLY_TEXT: "${{ steps.authz.outputs.environment }}: review-exempt, permitted to apply without an approving review (`review: false` in `.github/shipmate-config.yml`). The apply result comment shows what applied."
-      run: python3 "$GITHUB_ACTION_PATH/../../scripts/reply-comment"
+      # A failed step skips the dispatch of an authorized apply, so a failed post warns instead,
+      # and the warning is then the only record of the exemption.
+      run: |
+        python3 "$GITHUB_ACTION_PATH/../../scripts/reply-comment" ||
+          echo "::warning::$SHIPMATE_REPLY_ENV: review-exempt, permitted to apply without an approving review; the notice could not be posted on the pull request"
 
     - name: Reject with reason
       if: ${{ (steps.parse.outputs.route == 'apply' || steps.parse.outputs.route == 'unlock') && steps.apptoken.outcome == 'success' && steps.authz.outputs.authorized != 'true' }}

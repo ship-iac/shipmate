@@ -2602,7 +2602,9 @@ engine-owned scripts read it.
 
 - **Targeted `shipmate apply <env>`** — the env is known at comment time, so
   `actions/comment-ops` refuses early: `REVIEW_REQUIRED` on a review-exempt env
-  authorizes, on any other env it refuses with the usual message extended to
+  authorizes, and a reply records the exemption; when the reply cannot be posted
+  the comment run carries it as a warning annotation and the apply still starts.
+  On any other env it refuses with the usual message extended to
   name the env's `review` setting. `apply-run.yml`'s `detect` then
   re-applies the identical rule to the freshly read decision and refuses the
   run before any wave, leaving every apply check — and the gate — pending.
