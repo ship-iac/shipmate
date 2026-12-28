@@ -854,13 +854,13 @@ the version found when the Python is older.
 default branch, never from the branch under test.** It reads
 `.github/shipmate-config.yml` for that through the contents API with no ref,
 which GitHub answers from the default branch. A pull request cannot change the
-roles, service accounts, Azure ids, regions or workspaces the table writes out, nor
-which variables it references; that takes a merge to the default branch. The value
-of a referenced variable changes without one (§Variable references). Its stack
-tags name the environment and the workload, so it does choose which of the table's entries its own plan uses. The
-read names `GITHUB_REPOSITORY`, which is the base repository under both
-pull-request events, and a fork pull request is still refused in `detect` before
-it plans.
+roles, service accounts, Azure ids, regions or workspaces the table writes out,
+nor which variables it references; that takes a merge to the default branch. The
+value of a referenced variable changes without one (§Variable references). Its
+stack tags name the environment and the workload, so it does choose which of the
+table's entries its own plan uses. The read names `GITHUB_REPOSITORY`, which is
+the base repository under both pull-request events, and a fork pull request is
+still refused in `detect` before it plans.
 
 **`needs`, `apply_mode`, `review`, `max_parallel`, `command_hints` and `tools` come
 from the default branch too.** They are read from the same parsed mapping as the
@@ -5834,8 +5834,8 @@ after its dispatch, and a re-run of a plan run created before the plan run, at
 
 A consumer's stacks reach inputs the repository does not hold through two
 channels, and both land in one cell process under one export policy.
-`scripts/env-inject` is the single writer of both, and of the table's values, into
-that process (§Env model).
+`scripts/env-inject` is the single writer of both, and of the row's `tf_vars`,
+into that process (§Env model).
 
 - **GitHub variables, enumerated.** A called workflow sees the calling
   repository's variables and those of the environment the cell binds, so every

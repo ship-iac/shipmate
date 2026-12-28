@@ -640,7 +640,8 @@ no split of its own.
   environment then resolves. What the table does not do
   is decide who may use the account it names: that is still the trust policy's
   `environment:` claim condition, the subject the service account is bound to or
-  the subject of the Azure client's federated credential, and it is the only control that refuses a token.
+  the subject of the Azure client's federated credential, and it is the only
+  control that refuses a token.
 
   **That last sentence is the load-bearing one.** A plan cell executes
   branch-authored HCL, so whatever account the identity's `plan` names is exposed to

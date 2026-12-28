@@ -399,7 +399,8 @@ BINDING_HINT = (
     "%0AIf that is the right service account for this job and the binding is missing, grant "
     "roles/iam.workloadIdentityUser on that service account to "
     "principal://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/"
-    f"github-pool/subject/{SUB}. A new binding can take minutes to work."
+    f"github-pool/subject/{SUB}. A new binding can take minutes to work. Never bind an apply "
+    "account to a plan job."
 )
 REFUSED_CONNECTION = urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
 
@@ -685,7 +686,8 @@ AZURE_EXCHANGE_FAILED = (
 )
 CREDENTIAL_HINT = (
     "%0AIf that is the right client for this job, give it a federated credential with issuer {}, "
-    f"subject {SUB} and audience api://AzureADTokenExchange. A new one can take minutes to work."
+    f"subject {SUB} and audience api://AzureADTokenExchange. A new one can take minutes to work. "
+    "Never give an apply client the subject of a plan job."
 )
 DEFAULT_HINT = CREDENTIAL_HINT.format("https://token.actions.githubusercontent.com")
 
