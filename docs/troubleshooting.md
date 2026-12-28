@@ -63,6 +63,7 @@ Search this page for the error text, or start from what stopped.
 
 - [The cell resolves no cloud credential](#a-cell-fails-with-no-cloud-credential)
 - [The Google Cloud login is refused](#the-google-cloud-login-is-refused)
+- [The Azure login is refused](#the-azure-login-is-refused)
 - [`this run would bind GitHub Environment(s) that do not exist`](#this-run-would-bind-github-environments-that-do-not-exist)
 - [`is not allowed to deploy to <environment>`, in a plan or drift cell](#a-plan-or-drift-cell-is-refused-before-its-first-step)
 
@@ -1086,15 +1087,17 @@ merge it through a bypass actor.
 | `identities.<name> sets no gcp.provider, and the credentials step requires one` | a `gcp` identity names the workload identity pool provider its login goes through. Add `provider:` under the identity's `gcp` |
 | `identities.<name>.gcp.provider is not the full name of a workload identity pool provider` | write `projects/<project number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`: the project number, not the project id, and no `https://` or `//iam.googleapis.com/` before it |
 | `environment <env>: identities.<name>.gcp.<path> gives <cell> no valid service account address` | the value, with `{workload}` filled in, is not `<id>@<project>.iam.gserviceaccount.com`. A bare account id lands here, and so does a workload name that is too long or holds a `_`. Write the full address, or a map keyed by workload |
-| `identities.<name> holds both aws and gcp` or `identities.<name> holds neither aws nor gcp` | an identity holds exactly one block. For both clouds write two identities; an environment names one of them |
+| `identities.<name> sets no azure.<field>, and the credentials step requires one` | an `azure` identity names the `tenant` its login goes to and the `subscription` its cells use. Add the missing one under the identity's `azure` |
+| `identities.<name>.azure.<field> is not a UUID, the form of every Azure id` | the value is not 8-4-4-4-12 hexadecimal digits. In a map keyed by workload the message names `azure.<field>.<workload>`. An empty value lands here, and so does a name, a value in braces or a `{workload}` placeholder. Write the id |
+| `identities.<name> holds <blocks>, and an identity holds exactly one` or `identities.<name> holds no aws, gcp or azure block` | an identity holds exactly one block. Write an identity for each cloud; an environment names one of them |
 | `layout: tf_vars derives no variable, so the entry of each environment the run checks must set the variables that tell it apart in vars, and <env> has …` | a stack is tagged into `<env>` and its entry is missing or holds no non-empty `vars`. Merge an entry with `vars` naming what the backend key reads, such as `vars: {TF_VAR_env: <env>}`, on its own pull request first; the plan reads the default branch's table |
 | `layout: tf_vars runs one stack directory once per environment, and environments <a> and <b> set the same vars` | a copied entry: a stack tagged with both would run twice on identical variables and share one state key. Make each environment's `vars` tell it apart. The check compares the table only: two entries differing in a variable the backend key ignores pass, and still share a state key |
 | `layout: workspace keeps one state per workspace, and environments <a> and <b> select the same TF_WORKSPACE` | one entry's `vars` sets the workspace name another environment uses or derives from its own name. A stack tagged with both would share one state. Give each environment its own workspace |
 | `layout: workspace, and environment <env> sets an empty TF_WORKSPACE` | an empty name selects the `default` workspace. Write `default` to keep the state there, or name another workspace. Removing the line selects the workspace of the environment's own name, where the state in `default` is not visible |
 | `layout references GitHub variable <NAME>, whose value is not one of …` | the variable holds something other than `tf_vars`, `workspace` or `folder`. Fix the variable; the refusal names it rather than quoting its value |
 | `environment <env>: identity names no entry under identities` | the entry names an identity the file does not declare; the message lists the ones it does. A misspelled name lands here |
-| `environment <env> names identity <name>, whose roles vary by workload, and lists no workloads` (`service accounts` for a `gcp` identity) | the identity's roles or service accounts depend on the workload tag, so the entry must list the workloads it admits: `workloads: […]` |
-| `environment <env> lists workload <w>, and identities.<name>.<field> has no <w> entry` | a listed workload has no role or service account (or, for a role name, no AWS account) in that map; `<field>` is `aws.plan`, `gcp.apply` and so on. Add the entry, or remove the workload from the list |
+| `environment <env> names identity <name>, whose roles vary by workload, and lists no workloads` (`service accounts` for a `gcp` identity, `ids` for an `azure` one) | the identity's roles, service accounts or Azure ids depend on the workload tag, so the entry must list the workloads it admits: `workloads: […]` |
+| `environment <env> lists workload <w>, and identities.<name>.<field> has no <w> entry` | a listed workload has no role, service account, Azure client or Azure subscription (or, for a role name, no AWS account) in that map; `<field>` is `aws.plan`, `azure.subscription` and so on. Add the entry, or remove the workload from the list |
 | `<n> cell(s) carry a workload tag their environment's workloads list does not name` | each named stack's `workload/<name>` tag is outside its environment's `workloads`. Retag the stack, or add the workload to the list on the default branch in a pull request of its own first; the plan reads the default branch's table, so the same pull request cannot fix it |
 | `environments.<env>.workloads lists <w>, which no stack in <env> tags` | a warning, on drift, `unlock` and a bare `shipmate apply` only. The workload was listed ahead of the branch that tags it, or its last tag was dropped: tag a stack with it, or remove it from the list once the branch dropping its last tag has merged. An environment no stack tags at all gets the unused-entry warning instead |
 | `environments.<name> is not an environment name` or `environments.<name> carries the environment suffix` | an `environments.<name>` entry whose name no stack tag can carry: Terramate refuses an uppercase letter in a tag, and the name is the bare logical env name, never `<env>-plan` or `<env>-apply`. Rename the entry to the name in the stacks' `env/<name>` tags |
@@ -1126,9 +1129,10 @@ the entry the key fell under. The second line is the diagnosis:
 | Where it landed | The second line |
 | --- | --- |
 | under `environments.dev-eu` | `environment dev-eu: layout is not a key this engine implements. An environment holds vars, identity, workloads, split, needs, apply_mode, review.` |
-| under `identities.dev` | `identities.dev.layout is not a key this engine implements. An identity holds one block, aws or gcp.` |
+| under `identities.dev` | `identities.dev.layout is not a key this engine implements. An identity holds one block, aws, gcp or azure.` |
 | under `identities.dev.aws` | `identities.dev.aws.layout is not a field this engine implements. An identity holds aws.region, aws.account, aws.plan and aws.apply.` |
 | under `identities.dev.gcp` | `identities.dev.gcp.layout is not a field this engine implements. An identity holds gcp.provider, gcp.plan and gcp.apply.` |
+| under `identities.dev.azure` | `identities.dev.azure.layout is not a field this engine implements. An identity holds azure.tenant, azure.subscription, azure.plan and azure.apply.` |
 
 The fix in every case is the same: write the top-level settings at column 1.
 
@@ -1204,12 +1208,31 @@ error.
 | `this job cannot request a GitHub identity token, so it cannot log in to Google Cloud.` | Grant `id-token: write` on the `shipmate` job of `shipmate.yml`, or on the drift file's `drift` job, as the [published files](getting-started.md#the-workflow-file) do. |
 | `GitHub issued no identity token for the Google Cloud login: <cause>` | The request to GitHub failed. Try again. |
 | `Google Cloud did not exchange this job's GitHub token at the provider <provider>, subject <subject>: <cause>` | Compare `<provider>` with the provider in Google Cloud: a wrong project number, pool or provider id, or a deleted or disabled one, fails here. Then check the provider: its issuer is `https://token.actions.githubusercontent.com/`, its condition admits your organization's numeric id, and it lists no audiences of its own. Then count `<subject>`: Google takes [at most 127 bytes](https://docs.cloud.google.com/iam/docs/reference/rest/v1/projects.locations.workloadIdentityPools.providers). Shorten the environment's name if it is longer. |
-| `Google Cloud issued no access token for the service account <service account>: <cause>` | On HTTP 403 `PERMISSION_DENIED` the message names the `principal://…/subject/…` that needs `roles/iam.workloadIdentityUser` on that account. Check that it names this repository and this environment, then bind it ([`gcp.md`](gcp.md) §Bind the subjects). When the binding exists, wait some minutes and try again. When it stays refused, check that the address in the table is right, that the account exists and is enabled, and that the `iamcredentials.googleapis.com` API is on. |
+| `Google Cloud issued no access token for the service account <service account>: <cause>` | On HTTP 403 `PERMISSION_DENIED` the message names the `principal://…/subject/…` that needs `roles/iam.workloadIdentityUser` on that account. Check first that the table names the right service account for the path, `plan` or `apply`, and never bind an apply account to an `<env>-plan` environment. Then check that the subject names this repository and this environment, and bind it ([`gcp.md`](gcp.md) §Bind the subjects). When the binding exists, wait some minutes and try again. When it stays refused, check that the address in the table is right, that the account exists and is enabled, and that the `iamcredentials.googleapis.com` API is on. |
 | `the Google Cloud credential file could not be written and exported: <reason>` | The runner could not write to its temporary directory. `<reason>` is the system's own, such as a full disk. |
-| `` this cell's `cred` is neither {} nor a JSON object of exactly a non-empty role and region, or of exactly a non-empty provider and service_account `` | An engine defect, on either cloud. Report it. |
+| `` this cell's `cred` is neither {} nor a JSON object of exactly a non-empty role and region, a non-empty provider and service_account, or a non-empty client_id, subscription_id and tenant_id `` | An engine defect, on AWS, Google Cloud or Azure. Report it. |
 
 After the fix, comment `shipmate plan` for a plan cell. For an apply or unlock cell comment the
 same command again, and for a drift cell start the sweep again.
+
+### The Azure login is refused
+
+The cell's `Configure cloud credentials` step fails, with the same effect as a refused Google
+Cloud login (§The Google Cloud login is refused). The `::error::` line is one of these.
+`<cause>` is the HTTP status and Azure's or GitHub's own message, or a network error.
+
+| The error | What to do |
+| --- | --- |
+| `this runner's environment sets <names>. Azure settings on the runner can replace the identity the environment table resolves or change the backend's configuration.` | Unset the named variables on the self-hosted runner. Azure Kubernetes sets `AZURE_FEDERATED_TOKEN_FILE` in a pod with a workload identity: run the runner in a pod without one. |
+| `this job cannot request a GitHub identity token, so it cannot log in to Azure.` | Grant `id-token: write` on the `shipmate` job of `shipmate.yml`, or on the drift file's `drift` job, as the [published files](getting-started.md#the-workflow-file) do. |
+| `GitHub issued no identity token for the Azure login: <cause>` | The request to GitHub failed. Try again. |
+| `Azure issued no access token for the client <client id>, subject <subject>: <cause>` | Check first that the table names the right client for the path, `plan` or `apply`, and never give an apply client the subject of an `<env>-plan` environment. The message names the issuer, the subject and the audience a federated credential of that client needs when none matches the token's issuer (`AADSTS700211`), audience (`AADSTS700212`) or subject (`AADSTS700213`), or the client has none (`AADSTS70025`). Check that the subject names this repository and this environment, then add the credential; all three must match exactly. When it exists, wait some minutes and try again. On another code follow Azure's message, and compare `<client id>` and the tenant in the table with the app in Azure. |
+| `the Azure settings could not be exported: <reason>` | The runner could not write to the job's environment file. `<reason>` is the system's own, such as a full disk. |
+
+After the fix, repeat the run as after a refused Google Cloud login.
+
+A login that succeeds proves no role assignment. A missing one shows as a 403 at `tofu init` or
+later.
 
 ### A state lock is held
 

@@ -51,6 +51,11 @@ _PROVIDER = "projects/1/locations/global/workloadIdentityPools/github-pool/provi
 _PLAN_ACCOUNT = "shipmate-plan@acme-infra.iam.gserviceaccount.com"
 _APPLY_ACCOUNT = "shipmate-apply@acme-infra.iam.gserviceaccount.com"
 
+_TENANT = "11111111-1111-1111-1111-111111111111"
+_SUBSCRIPTION = "22222222-2222-2222-2222-222222222222"
+_PLAN_CLIENT = "33333333-3333-3333-3333-333333333333"
+_APPLY_CLIENT = "44444444-4444-4444-4444-444444444444"
+
 #: Each cloud's `cred` on each path, hand-written.
 _CREDS = {
     "aws": {
@@ -61,10 +66,27 @@ _CREDS = {
         "plan": {"provider": _PROVIDER, "service_account": _PLAN_ACCOUNT},
         "apply": {"provider": _PROVIDER, "service_account": _APPLY_ACCOUNT},
     },
+    "azure": {
+        "plan": {
+            "client_id": _PLAN_CLIENT,
+            "subscription_id": _SUBSCRIPTION,
+            "tenant_id": _TENANT,
+        },
+        "apply": {
+            "client_id": _APPLY_CLIENT,
+            "subscription_id": _SUBSCRIPTION,
+            "tenant_id": _TENANT,
+        },
+    },
     "none": {"plan": {}, "apply": {}},
 }
 
-_ENTRIES = {"aws": {"identity": "dev"}, "gcp": {"identity": "google"}, "none": {}}
+_ENTRIES = {
+    "aws": {"identity": "dev"},
+    "gcp": {"identity": "google"},
+    "azure": {"identity": "entra"},
+    "none": {},
+}
 
 
 def _mixed(cloud, **entry):
@@ -80,6 +102,14 @@ def _mixed(cloud, **entry):
             "dev": {"aws": {"region": "eu-west-1", "plan": _PLAN_ROLE, "apply": _APPLY_ROLE}},
             "google": {
                 "gcp": {"provider": _PROVIDER, "plan": _PLAN_ACCOUNT, "apply": _APPLY_ACCOUNT}
+            },
+            "entra": {
+                "azure": {
+                    "tenant": _TENANT,
+                    "subscription": _SUBSCRIPTION,
+                    "plan": _PLAN_CLIENT,
+                    "apply": _APPLY_CLIENT,
+                }
             },
         },
         "environments": {
@@ -101,13 +131,14 @@ def _table(tier, cloud):
     }
 
 
-every_cloud = pytest.mark.parametrize("cloud", ["aws", "gcp", "none"])
+every_cloud = pytest.mark.parametrize("cloud", ["aws", "gcp", "azure", "none"])
 
 
 @pytest.mark.parametrize("tier", ["plan", "apply"])
 def test_each_row_of_a_mixed_table_carries_its_own_shape(tier):
-    """Mutation: resolve the AWS shape for a Google identity in `env-config`."""
-    envs = {"on-aws": "aws", "on-gcp": "gcp", "on-none": "none"}
+    """Mutations: resolve the AWS shape for a Google identity in `env-config`; Google's for an
+    Azure one."""
+    envs = {"on-aws": "aws", "on-gcp": "gcp", "on-azure": "azure", "on-none": "none"}
     cells = [{"stack": "stacks/app", "environment": env, "workload": ""} for env in envs]
     rows = tbm.bm.stamp_rows(cells, tbm.bm.ec.validate_structure(_mixed("none")), tier)
     assert [row["cred"] for row in rows] == [_CREDS[cloud][tier] for cloud in envs.values()]

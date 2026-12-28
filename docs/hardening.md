@@ -583,9 +583,10 @@ and reports them `differs`.
 
 ## 7–9. Credentials
 
-In this section `plan` and `apply` are the two fields of an identity's `aws` or
-`gcp` block, and an *account* is the AWS role or Google Cloud service account such
-a field names.
+In this section `plan` and `apply` are the two fields of an identity's `aws`,
+`gcp` or `azure` block, and an *account* is the AWS role, Google Cloud service
+account or Azure client such a field names. A *binding* is a service account's
+binding to a subject, or an Azure client's federated credential.
 
 **The credential path is OIDC, opt-in per environment, and engine-wired on
 every path.** Every job that runs a cell — each apply cell's `apply` job,
@@ -599,8 +600,8 @@ names** in the environment table, read from the repository's default branch
 environment with no entry — or an entry naming no identity, or an identity
 setting no account for that path — resolves none,
 so the step configures no cloud credential in the job. Where an account
-does resolve, what the step exports reaches `tofu`: `AWS_*` session variables, or
-`GOOGLE_APPLICATION_CREDENTIALS`. The fingerprint excludes both (CONTRACT.md
+does resolve, what the step exports reaches `tofu`: `AWS_*` session variables,
+`GOOGLE_APPLICATION_CREDENTIALS` or `ARM_*` settings. The fingerprint excludes them all (CONTRACT.md
 §Apply-match fingerprint). The plan and drift cells carry the identical step,
 resolving the identity's `plan` (`docs/aws.md` §Where the credentials step goes,
 `docs/gcp.md` §What the credentials step does). Both sides are engine-wired,
@@ -638,15 +639,16 @@ no split of its own.
   `shipmate doctor`'s roles lines on that pull request to see what each
   environment then resolves. What the table does not do
   is decide who may use the account it names: that is still the trust policy's
-  `environment:` claim condition, or the subject the service account is bound to,
-  and it is the only control that refuses a token.
+  `environment:` claim condition, the subject the service account is bound to or
+  the subject of the Azure client's federated credential, and it is the only
+  control that refuses a token.
 
   **That last sentence is the load-bearing one.** A plan cell executes
   branch-authored HCL, so whatever account the identity's `plan` names is exposed to
   anyone who can push a branch; a drift cell runs only at the default branch
   ref, so naming an apply account there gains an over-scoped credential without the
   untrusted code. A role whose claim condition names `environment:<env>-apply`, or a
-  service account bound to that subject alone,
+  service account or Azure client bound to that subject alone,
   refuses the `<env>-plan` token and the cell fails loudly at the credentials
   step, before `tofu init`: fail-closed and diagnosable. A role with a
   repository-wide claim condition, or a service account bound to a `principalSet://`

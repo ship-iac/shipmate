@@ -1604,14 +1604,19 @@ def json_or_none(raw):
 
 def cred_cloud(cred):
     """The cloud a matrix row's `cred` authenticates to: `"aws"` for a dict of exactly a `role` and
-    a `region`, `"gcp"` for one of exactly a `provider` and a `service_account`, all non-empty
-    strings, `"none"` for `{}`, else None, which every caller refuses."""
+    a `region`, `"gcp"` for one of exactly a `provider` and a `service_account`, `"azure"` for
+    one of exactly a `client_id`, a `subscription_id` and a `tenant_id`, all non-empty strings,
+    `"none"` for `{}`, else None, which every caller refuses."""
     if not isinstance(cred, dict):
         return None
     if not cred:
         return "none"
     filled = all(isinstance(value, str) and value for value in cred.values())
-    shapes = {("region", "role"): "aws", ("provider", "service_account"): "gcp"}
+    shapes = {
+        ("region", "role"): "aws",
+        ("provider", "service_account"): "gcp",
+        ("client_id", "subscription_id", "tenant_id"): "azure",
+    }
     return shapes.get(tuple(sorted(cred))) if filled else None
 
 

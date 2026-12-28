@@ -1,9 +1,10 @@
-"""`scripts/cloud-credentials`: the shape check of a cell's `cred` and the Google login, run as its
-entry point. Only the transport is replaced; one test runs the real one against 127.0.0.1.
+"""`scripts/cloud-credentials`: the shape check of a cell's `cred`, the Google and the Azure login,
+run as its entry point. Only the transport is replaced; one test runs the real one against
+127.0.0.1.
 
 Threat model: an accidental edit that passes a missing or malformed `cred`, or reads a valid one
 as another cloud's or as none, so a cell runs with an identity the table did not choose; one that
-exports a credential Google did not accept; and one that lets a token, or a line of Google's
+exports a credential the cloud did not accept; and one that lets a token, or a line of the cloud's
 answer, reach the log. A hostile `cred` is out of scope: the engine's own detect jobs write it.
 """
 
@@ -20,6 +21,7 @@ import subprocess
 import sys
 import threading
 import urllib.error
+import urllib.parse
 
 import pytest
 from _loader import ENGINE, load_script
@@ -29,8 +31,9 @@ SCRIPT = ENGINE / "scripts" / "cloud-credentials"
 ROLE = "arn:aws:iam::1:role/x"
 REFUSAL = (
     "::error::this cell's `cred` is neither {} nor a JSON object of exactly a non-empty role and "
-    "region, or of exactly a non-empty provider and service_account, so no cloud credential is "
-    "configured and the cell does not run; this is an engine defect.\n"
+    "region, a non-empty provider and service_account, or a non-empty client_id, subscription_id "
+    "and tenant_id, so no cloud credential is configured and the cell does not run; this is an "
+    "engine defect.\n"
 )
 
 PROVIDER = (
@@ -42,6 +45,13 @@ REQUEST_URL = "https://runner.actions.example/idtoken?api-version=2.0"
 BEARER = "BEARER-canary-1"
 FEDERATED = "ya29.FEDERATED-canary-3"
 ACCESS = "ya29.ACCESS-canary-4"
+
+TENANT = "11111111-1111-1111-1111-111111111111"
+SUBSCRIPTION = "22222222-2222-2222-2222-222222222222"
+CLIENT = "33333333-3333-3333-3333-333333333333"
+AZURE_CRED = {"client_id": CLIENT, "subscription_id": SUBSCRIPTION, "tenant_id": TENANT}
+ISSUER = "https://token.actions.githubusercontent.com"
+ARM_ACCESS = "eyJ0.ARM-canary-5"
 
 
 def _jwt(payload):
@@ -107,6 +117,62 @@ CREDENTIAL_FILE = {
     },
 }
 
+AZURE_JWT = _jwt({"iss": ISSUER, "sub": SUB})
+FORM_HEADER = {"Content-Type": "application/x-www-form-urlencoded"}
+
+#: The Azure login's two requests, hand-written whole; the body is the form's sorted pairs.
+AZURE_REQUESTS = [
+    (
+        "GET",
+        (
+            "https://runner.actions.example/idtoken?api-version=2.0"
+            "&audience=api%3A%2F%2FAzureADTokenExchange"
+        ),
+        {"Authorization": "Bearer BEARER-canary-1"},
+        None,
+    ),
+    (
+        "POST",
+        (
+            "https://login.microsoftonline.com/11111111-1111-1111-1111-111111111111"
+            "/oauth2/v2.0/token"
+        ),
+        FORM_HEADER,
+        [
+            ("client_assertion", AZURE_JWT),
+            ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
+            ("client_id", "33333333-3333-3333-3333-333333333333"),
+            ("grant_type", "client_credentials"),
+            ("scope", "https://management.azure.com/.default"),
+        ],
+    ),
+]
+
+#: What the Azure login appends to `$GITHUB_ENV`, hand-written whole.
+AZURE_EXPORTS = """\
+ARM_CLIENT_ID<<SHIPMATE_EOF
+33333333-3333-3333-3333-333333333333
+SHIPMATE_EOF
+ARM_SUBSCRIPTION_ID<<SHIPMATE_EOF
+22222222-2222-2222-2222-222222222222
+SHIPMATE_EOF
+ARM_TENANT_ID<<SHIPMATE_EOF
+11111111-1111-1111-1111-111111111111
+SHIPMATE_EOF
+ARM_USE_AZUREAD<<SHIPMATE_EOF
+true
+SHIPMATE_EOF
+ARM_USE_CLI<<SHIPMATE_EOF
+false
+SHIPMATE_EOF
+ARM_USE_OIDC<<SHIPMATE_EOF
+true
+SHIPMATE_EOF
+"""
+
+AZURE_GITHUB_OK = (200, json.dumps({"value": AZURE_JWT}))
+AZURE_ANSWERS = [AZURE_GITHUB_OK, (200, json.dumps({"access_token": ARM_ACCESS}))]
+
 GITHUB_OK = (200, json.dumps({"value": JWT}))
 EXCHANGE_OK = (200, json.dumps({"access_token": FEDERATED}))
 IMPERSONATE_OK = (200, json.dumps({"accessToken": ACCESS}))
@@ -125,6 +191,15 @@ COMPETING = (
     "GOOGLE_STORAGE_CUSTOM_ENDPOINT",
     "STORAGE_EMULATOR_HOST",
     "GOOGLE_BACKEND_UNIVERSE_DOMAIN",
+)
+
+
+#: Four names the Azure login refuses, sorted: two of its own, a known and an invented `ARM_` one.
+AZURE_COMPETING = (
+    "ARM_CLIENT_SECRET",
+    "ARM_INVENTED",
+    "AZURESUBSCRIPTION_SERVICE_CONNECTION_ID",
+    "AZURE_FEDERATED_TOKEN_FILE",
 )
 
 
@@ -171,6 +246,9 @@ def test_a_valid_cred_passes_and_writes_no_output(tmp_path, cred, stdout):
         ),
         json.dumps({"provider": PROVIDER}),
         json.dumps({"provider": PROVIDER, "service_account": ""}),
+        json.dumps({"client_id": CLIENT, "subscription_id": SUBSCRIPTION}),
+        json.dumps({**AZURE_CRED, "tenant_id": ""}),
+        json.dumps({"provider": PROVIDER, "service_account": ACCOUNT, "tenant_id": TENANT}),
     ],
     ids=[
         "absent",
@@ -184,12 +262,25 @@ def test_a_valid_cred_passes_and_writes_no_output(tmp_path, cred, stdout):
         "both-clouds",
         "missing-google-key",
         "empty-service-account",
+        "missing-azure-key",
+        "empty-tenant",
+        "azure-key-beside-google",
     ],
 )
 def test_any_other_cred_refuses_with_no_output_and_no_value(tmp_path, cred):
     """Mutations: pass instead of refusing -- all red; default an absent `CRED` to
     `{}` -- `absent` red; put the raw value in the refusal -- red."""
     assert _run(tmp_path, cred) == (1, "", REFUSAL, "")
+
+
+def _sent(headers, body):
+    """A request's body, decoded as its `Content-Type` says; a form as its sorted pairs, repeated
+    and empty fields included."""
+    if headers.get("Content-Type") == "application/x-www-form-urlencoded":
+        return sorted(
+            urllib.parse.parse_qsl(body.decode(), keep_blank_values=True, strict_parsing=True)
+        )
+    return body and json.loads(body)
 
 
 class _Cell:
@@ -202,7 +293,8 @@ class _Cell:
         self.env.touch()
         self.out.touch()
         self.temp.mkdir()
-        for name in COMPETING:
+        arm = [name for name in os.environ if name.startswith("ARM_")]
+        for name in (*COMPETING, *AZURE_COMPETING, *arm):
             monkeypatch.delenv(name, raising=False)
         for name, value in {
             "CRED": json.dumps({"provider": PROVIDER, "service_account": ACCOUNT}),
@@ -230,7 +322,7 @@ class _Cell:
 
         def send(method, url, headers, body):
             assert self.written() == before
-            self.requests.append((method, url, headers, body and json.loads(body)))
+            self.requests.append((method, url, headers, _sent(headers, body)))
             answer = answers.pop(0)
             if isinstance(answer, BaseException):
                 raise answer
@@ -249,6 +341,13 @@ class _Cell:
 @pytest.fixture
 def cell(monkeypatch, tmp_path, capsys, sleeps):
     return _Cell(monkeypatch, tmp_path, capsys, sleeps)
+
+
+@pytest.fixture
+def azure(cell):
+    """`cell` with an Azure identity."""
+    cell.monkeypatch.setenv("CRED", json.dumps(AZURE_CRED))
+    return cell
 
 
 def test_a_login_makes_three_requests_and_exports_one_credential_file(cell):
@@ -297,9 +396,11 @@ IMPERSONATE_FAILED = (
     f"::error::Google Cloud issued no access token for the service account {ACCOUNT}: {{}}\n"
 )
 BINDING_HINT = (
-    "%0AIf the binding is missing, grant roles/iam.workloadIdentityUser on that service account "
-    "to principal://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/"
-    f"github-pool/subject/{SUB}. A new binding can take minutes to work."
+    "%0AIf that is the right service account for this job and the binding is missing, grant "
+    "roles/iam.workloadIdentityUser on that service account to "
+    "principal://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/"
+    f"github-pool/subject/{SUB}. A new binding can take minutes to work. Never bind an apply "
+    "account to an <env>-plan environment."
 )
 REFUSED_CONNECTION = urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
 
@@ -348,6 +449,11 @@ REFUSED_CONNECTION = urllib.error.URLError(ConnectionRefusedError(111, "Connecti
             IMPERSONATE_FAILED.format("HTTP 503: Try later."),
             [2, 5],
         ),
+        (
+            [GITHUB_OK, EXCHANGE_OK, (403, '{"error": "no"}')],
+            IMPERSONATE_FAILED.format("HTTP 403"),
+            [],
+        ),
         ([GITHUB_OK, (302, "")], EXCHANGE_FAILED.format("HTTP 302"), []),
         ([GITHUB_OK, (400, "<html>")], EXCHANGE_FAILED.format("HTTP 400"), []),
         ([GITHUB_OK, (400, '{"error": {"message": 1}}')], EXCHANGE_FAILED.format("HTTP 400"), []),
@@ -362,6 +468,7 @@ REFUSED_CONNECTION = urllib.error.URLError(ConnectionRefusedError(111, "Connecti
         "impersonate-other-403",
         "impersonate-404",
         "impersonate-503",
+        "impersonate-error-not-an-object",
         "redirect",
         "not-json",
         "message-not-text",
@@ -369,7 +476,8 @@ REFUSED_CONNECTION = urllib.error.URLError(ConnectionRefusedError(111, "Connecti
 )
 def test_a_failed_login_says_why_and_leaves_nothing_behind(cell, answers, stderr, slept):
     """Mutations: print a transport exception whole; print the binding hint on every 403, or on
-    every `PERMISSION_DENIED`; retry a 403; stop retrying a 503 -- red."""
+    every `PERMISSION_DENIED`; read the status of an `error` that is no object; retry a 403; stop
+    retrying a 503 -- red."""
     assert cell.login(answers) == (1, "", stderr)
     assert cell.sleeps == slept
     assert cell.written() == ("", "", [])
@@ -383,22 +491,23 @@ def test_a_transient_failure_is_retried(cell, transient):
     assert cell.sleeps == [2, 5, 2]
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        "{}",
-        '{"%s": null}',
-        '{"%s": ""}',
-        '{"%s": 7}',
-        '{"%s": ["x"]}',
-        '{"%s": "SPLIT\\ncanary"}',
-        '{"%s": "SPLIT\\n"}',
-        '{"%s": "SPLIT canary"}',
-        '{"%s": "SPLIT\xe9"}',
-        "[]",
-        "SPLIT",
-    ],
-)
+#: Bodies of a 200 that hold no usable token in the field `%s`.
+NO_TOKEN = [
+    "{}",
+    '{"%s": null}',
+    '{"%s": ""}',
+    '{"%s": 7}',
+    '{"%s": ["x"]}',
+    '{"%s": "SPLIT\\ncanary"}',
+    '{"%s": "SPLIT\\n"}',
+    '{"%s": "SPLIT canary"}',
+    '{"%s": "SPLIT\xe9"}',
+    "[]",
+    "SPLIT",
+]
+
+
+@pytest.mark.parametrize("body", NO_TOKEN)
 @pytest.mark.parametrize(
     ("step", "field", "message"),
     [
@@ -418,7 +527,7 @@ def test_a_200_without_a_usable_token_fails(cell, step, field, message, body):
 
 @pytest.mark.parametrize("payload", [b"\xff", b"[]", b'{"sub": 1}', b"{", b'{"sub": ""}'])
 def test_an_undecodable_subject_reads_unknown(cell, payload):
-    """Mutation: let one of `_subject`'s errors escape."""
+    """Mutation: let one of `_claim`'s errors escape."""
     answers = [(200, json.dumps({"value": _jwt(payload)})), (400, "")]
     assert cell.login(answers) == (
         1,
@@ -428,7 +537,7 @@ def test_an_undecodable_subject_reads_unknown(cell, payload):
 
 
 def test_a_token_without_a_payload_reads_unknown(cell):
-    """Mutation: drop `LookupError` from `_subject`'s handler."""
+    """Mutation: drop `LookupError` from `_claim`'s handler."""
     answers = [(200, '{"value": "opaque"}'), (400, "")]
     assert cell.login(answers)[2] == EXCHANGE_FAILED.replace(SUB, "unknown").format("HTTP 400")
 
@@ -510,8 +619,14 @@ def test_only_a_competing_variable_with_a_value_refuses(cell):
         ("ACTIONS_ID_TOKEN_REQUEST_TOKEN", "BEARER\ncanary"),
     ],
 )
-def test_a_job_without_a_token_request_names_the_permission(cell, name, value):
+@pytest.mark.parametrize(
+    ("cred", "cloud"),
+    [({"provider": PROVIDER, "service_account": ACCOUNT}, "Google Cloud"), (AZURE_CRED, "Azure")],
+    ids=["google", "azure"],
+)
+def test_a_job_without_a_token_request_names_the_permission(cell, cred, cloud, name, value):
     """Mutations: check only one of the two; send a bearer that holds a newline."""
+    cell.monkeypatch.setenv("CRED", json.dumps(cred))
     if value is None:
         cell.monkeypatch.delenv(name)
     else:
@@ -521,7 +636,7 @@ def test_a_job_without_a_token_request_names_the_permission(cell, name, value):
         "",
         (
             "::error::this job cannot request a GitHub identity token, so it cannot log in to "
-            "Google Cloud. Grant id-token: write to the job that calls shipmate.\n"
+            f"{cloud}. Grant id-token: write to the job that calls shipmate.\n"
         ),
     )
     assert cell.written() == ("", "", [])
@@ -547,6 +662,208 @@ def test_a_failed_write_leaves_no_credential_file(cell, fails):
         f"::error::the Google Cloud credential file could not be written and exported: {cause}\n",
     )
     assert cell.written() == ("", "", [])
+
+
+def test_an_azure_login_makes_two_requests_and_exports_six_variables(azure):
+    """Mutations: export before the exchange -- `_Cell.login`'s check at each call red; drop
+    `ARM_USE_AZUREAD`; send JSON; send a second `client_id` first; send an empty extra field; swap
+    the client and tenant ids; write a step output or a file -- red."""
+    assert azure.login(AZURE_ANSWERS) == (0, "", "")
+    assert azure.requests == AZURE_REQUESTS
+    assert azure.sleeps == []
+    assert azure.written() == (AZURE_EXPORTS, "", [])
+
+
+def _entra(status, description, *codes):
+    answer = {"error": "invalid_client", "error_description": description, "error_codes": codes}
+    return status, json.dumps(answer)
+
+
+AZURE_GITHUB_FAILED = "::error::GitHub issued no identity token for the Azure login: {}\n"
+AZURE_EXCHANGE_FAILED = (
+    "::error::Azure issued no access token for the client 33333333-3333-3333-3333-333333333333, "
+    f"subject {SUB}: {{}}\n"
+)
+CREDENTIAL_HINT = (
+    "%0AIf that is the right client for this job, give it a federated credential with issuer {}, "
+    f"subject {SUB} and audience api://AzureADTokenExchange. A new one can take minutes to work. "
+    "Never give an apply client the subject of an <env>-plan environment."
+)
+DEFAULT_HINT = CREDENTIAL_HINT.format("https://token.actions.githubusercontent.com")
+
+
+@pytest.mark.parametrize(
+    ("answers", "stderr", "slept"),
+    [
+        ([(401, "no")], AZURE_GITHUB_FAILED.format("HTTP 401"), []),
+        (
+            [REFUSED_CONNECTION] * 3,
+            AZURE_GITHUB_FAILED.format("network error: [Errno 111] Connection refused"),
+            [2, 5],
+        ),
+        (
+            [AZURE_GITHUB_OK, _entra(401, "AADSTS700213: No match.\r\nTrace ID: 1", 700213)],
+            AZURE_EXCHANGE_FAILED.format(
+                f"HTTP 401: AADSTS700213: No match. | Trace ID: 1{DEFAULT_HINT}"
+            ),
+            [],
+        ),
+        (
+            [AZURE_GITHUB_OK, _entra(401, "AADSTS700211: No issuer.", 700211)],
+            AZURE_EXCHANGE_FAILED.format(f"HTTP 401: AADSTS700211: No issuer.{DEFAULT_HINT}"),
+            [],
+        ),
+        (
+            [AZURE_GITHUB_OK, _entra(401, "AADSTS700212: No audience.", 700212)],
+            AZURE_EXCHANGE_FAILED.format(f"HTTP 401: AADSTS700212: No audience.{DEFAULT_HINT}"),
+            [],
+        ),
+        (
+            [AZURE_GITHUB_OK, _entra(401, "AADSTS70025: None configured.", 70025)],
+            AZURE_EXCHANGE_FAILED.format(f"HTTP 401: AADSTS70025: None configured.{DEFAULT_HINT}"),
+            [],
+        ),
+        (
+            [AZURE_GITHUB_OK, _entra(400, "AADSTS700016: No such client.", 700016)],
+            AZURE_EXCHANGE_FAILED.format("HTTP 400: AADSTS700016: No such client."),
+            [],
+        ),
+        (
+            [AZURE_GITHUB_OK, (401, '{"error": "invalid_client", "error_codes": 700213}')],
+            AZURE_EXCHANGE_FAILED.format("HTTP 401"),
+            [],
+        ),
+        (
+            [AZURE_GITHUB_OK, *[_entra(503, "Try later.", 90033)] * 3],
+            AZURE_EXCHANGE_FAILED.format("HTTP 503: Try later."),
+            [2, 5],
+        ),
+        ([AZURE_GITHUB_OK, (302, "")], AZURE_EXCHANGE_FAILED.format("HTTP 302"), []),
+        ([AZURE_GITHUB_OK, (400, "<html>")], AZURE_EXCHANGE_FAILED.format("HTTP 400"), []),
+    ],
+    ids=[
+        "github-status",
+        "github-network",
+        "no-subject-matches",
+        "no-issuer-matches",
+        "no-audience-matches",
+        "no-credential-configured",
+        "another-code",
+        "codes-not-a-list",
+        "exchange-503",
+        "redirect",
+        "not-json",
+    ],
+)
+def test_a_failed_azure_login_says_why_and_exports_nothing(azure, answers, stderr, slept):
+    """Mutations: hint on every refusal; drop one of the four codes; look a code up in an
+    `error_codes` that is no list -- red."""
+    assert azure.login(answers) == (1, "", stderr)
+    assert azure.sleeps == slept
+    assert azure.written() == ("", "", [])
+
+
+@pytest.mark.parametrize(
+    ("claims", "issuer"),
+    [
+        (
+            {"iss": "https://token.actions.githubusercontent.com/acme"},
+            "https://token.actions.githubusercontent.com/acme",
+        ),
+        ({}, "unknown"),
+        ({"iss": 1}, "unknown"),
+        ({"iss": "https://a.example\n::error::b"}, "https://a.example | ::error::b"),
+    ],
+    ids=["enterprise", "absent", "not-text", "two-lines"],
+)
+def test_the_hint_names_the_issuer_of_the_token(azure, claims, issuer):
+    """Mutation: write the default issuer into the hint."""
+    github = (200, json.dumps({"value": _jwt({"sub": SUB, **claims})}))
+    hint = CREDENTIAL_HINT.format(issuer)
+    assert azure.login([github, _entra(401, "No.", 700213)]) == (
+        1,
+        "",
+        AZURE_EXCHANGE_FAILED.format(f"HTTP 401: No.{hint}"),
+    )
+
+
+@pytest.mark.parametrize("body", NO_TOKEN)
+@pytest.mark.parametrize(
+    ("step", "field", "message"),
+    [(0, "value", AZURE_GITHUB_FAILED), (1, "access_token", AZURE_EXCHANGE_FAILED)],
+    ids=["github", "exchange"],
+)
+def test_an_azure_200_without_a_usable_token_fails(azure, step, field, message, body):
+    """Mutation: accept `null`, `""` or a number as a token."""
+    answers = [*AZURE_ANSWERS[:step], (200, body.replace("%s", field))]
+    assert azure.login(answers) == (1, "", message.format("HTTP 200 without a token"))
+    assert azure.written() == ("", "", [])
+
+
+@pytest.mark.parametrize(
+    ("held", "message"),
+    [([BEARER], AZURE_GITHUB_FAILED), ([BEARER, AZURE_JWT], AZURE_EXCHANGE_FAILED)],
+    ids=["github", "exchange"],
+)
+def test_a_token_in_an_azure_answer_is_replaced_before_the_text_is_cut(azure, held, message):
+    """The answer echoes every token held at that call, the last one across character 300.
+
+    Mutations: cut the text before replacing the tokens; hold only the bearer at the exchange;
+    print Azure's answer."""
+    echo = " ".join(held) + " "
+    text = echo + "x" * (295 - len(echo)) + held[-1] + "y" * 300
+    shown = ("*** " * len(held) + "x" * (295 - len(echo)) + "***" + "y" * 300)[:300]
+    answers = [*AZURE_ANSWERS[: len(held) - 1], _entra(400, text, 700016)]
+    assert azure.login(answers) == (1, "", message.format(f"HTTP 400: {shown}"))
+    assert azure.written() == ("", "", [])
+
+
+def test_no_token_of_an_azure_login_reaches_a_file(azure, tmp_path):
+    """Mutation: export the access token or the job's bearer."""
+    assert azure.login(AZURE_ANSWERS) == (0, "", "")
+    files = [p.read_text() for p in tmp_path.rglob("*") if p.is_file()]
+    assert files
+    assert [text for text in files if "canary" in text] == []
+
+
+AZURE_COMPETING_REFUSAL = (
+    "::error::this runner's environment sets {}. Azure settings on the runner can replace the "
+    "identity the environment table resolves or change the backend's configuration. Unset them on "
+    "the runner. See CONTRACT.md §Cloud credentials.\n"
+)
+
+
+@pytest.mark.parametrize(
+    "names",
+    [AZURE_COMPETING, *((name,) for name in AZURE_COMPETING)],
+    ids=["all", *AZURE_COMPETING],
+)
+def test_azure_settings_on_the_runner_are_named_in_one_refusal(azure, names):
+    """Mutations: look the names up in a list without the prefix; drop one of the two full names;
+    print a value."""
+    for name in names:
+        azure.monkeypatch.setenv(name, "s3cr3t")
+    assert azure.login([]) == (1, "", AZURE_COMPETING_REFUSAL.format(", ".join(names)))
+    assert azure.written() == ("", "", [])
+
+
+def test_a_hosted_runners_azure_settings_and_an_empty_one_pass(azure):
+    """GitHub's runner images set `AZURE_EXTENSION_DIR`.
+
+    Mutations: refuse the `AZURE_` prefix; refuse a name that is set and empty."""
+    azure.monkeypatch.setenv("AZURE_EXTENSION_DIR", "/opt/az/azcliextensions")
+    azure.monkeypatch.setenv("ARM_CLIENT_SECRET", "")
+    assert azure.login(AZURE_ANSWERS) == (0, "", "")
+
+
+def test_a_failed_azure_export_says_why(azure):
+    """Mutation: let the `OSError` escape."""
+    azure.monkeypatch.setenv("GITHUB_ENV", str(azure.temp.parent))
+    assert azure.login(AZURE_ANSWERS) == (
+        1,
+        "",
+        "::error::the Azure settings could not be exported: Is a directory\n",
+    )
 
 
 class _Server(http.server.BaseHTTPRequestHandler):
