@@ -26,7 +26,10 @@ Four refusals run in this order, each naming every other member of the set:
 4. `refuse_unapplied`: any member left.
 
 A push that merged no pull request reads no apply check: it refuses (`refuse_push`) when it
-changed a managed stack and succeeds otherwise.
+changed a managed stack.
+
+A run none of these refuses ends in `build-matrix.refuse_quoted_paths`: Terramate lists no stack
+for a path git quotes, so the changed cells may be short.
 
 Outputs: `head_sha` and `pr_number`, then `push`, the stacks the push changed (`push_stacks`),
 which the `replan` job's re-plan of open pull requests reads. A green run also writes
@@ -473,8 +476,8 @@ PUSH_CAP = 64 * 1024
 
 def push_stacks(before, changed, tag_map):
     """The `push` output: `{"stacks": sorted(changed), "outside": <bool>}`. `outside` is true when
-    `git diff --name-only before..HEAD` names a path in no stack directory of `tag_map`
-    (`bm._inside`), and when `before` is empty or all zeros, which leaves the change
+    `git diff --name-only before..HEAD` names a path git quotes or one in no stack directory of
+    `tag_map` (`bm._inside`), and when `before` is empty or all zeros, which leaves the change
     unknown. Past `PUSH_CAP` serialized, `{"stacks": null, "outside": true}`. A failed diff
     warns and returns None: `push` only selects pull requests to re-plan, so it never refuses
     the run."""
@@ -486,8 +489,11 @@ def push_stacks(before, changed, tag_map):
             warn(f"the push's changed paths could not be read: {exit_text(e)}")
             return None
         stacks = set(tag_map)
+        # Terramate lists no stack for a path git quotes, so `changed` can lack that path's stack.
         outside = any(
-            not any(bm._inside(p, s, stacks) for s in stacks) for p in paths.split("\0") if p
+            bm._QUOTED.search(p) or not any(bm._inside(p, s, stacks) for s in stacks)
+            for p in paths.split("\0")
+            if p
         )
     value = json.dumps({"stacks": sorted(changed), "outside": outside})
     return value if len(value) <= PUSH_CAP else json.dumps({"stacks": None, "outside": True})
@@ -533,6 +539,7 @@ def main():
         # test_main_refuses_a_pending_apply_check_on_a_stack_moved_to_local.
         refuse_stranded_checks(tree, scanned, open_names, unapplied)
         refuse_unapplied(unapplied)
+    bm.refuse_quoted_paths(before)
     print(
         f"::notice title=post-merge-detect::base={before} head={head} cells={len(cells)} "
         f"open={len(open_names)} unapplied={len(unapplied)}"

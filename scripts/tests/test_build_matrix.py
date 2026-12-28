@@ -180,6 +180,78 @@ def test_list_stacks_changed_uses_changed_flag(monkeypatch):
     assert captured["args"] == ["terramate", "list", "--changed", "-B", "deadbeef"]
 
 
+#: `_QUOTED`'s characters in a file name, which Windows refuses to create.
+_POSIX_NAMES = pytest.mark.skipif(sys.platform == "win32", reason="Windows refuses these names")
+
+
+@_POSIX_NAMES
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ('a"b.tf', r"""'stacks/a/a"b.tf'"""),
+        ("a\\b.tf", r"'stacks/a/a\\b.tf'"),
+        ("a\tb.tf", r"'stacks/a/a\tb.tf'"),
+        ("a\x7fb.tf", r"'stacks/a/a\x7fb.tf'"),
+        ('50%".tf', r"""'stacks/a/50%".tf'"""),
+    ],
+)
+def test_a_changed_path_git_quotes_refuses(git_repo, name, shown):
+    """Terramate answers no stack for such a path (0.17.1, run by hand), and the listing would
+    plan nothing. Mutations: drop one of the four from `_QUOTED` -- its case red; escape the text
+    here, which `run_annotated` does -- `50%` reads `50%25`."""
+    base = _commit({"stacks/a/main.tf": "a\n"}, "base")
+    _commit({f"stacks/a/{name}": "b\n"}, "quoted")
+    with pytest.raises(SystemExit) as exc:
+        bm.refuse_quoted_paths(base)
+    assert exc.value.code == (
+        "::error::1 changed path(s) hold a double quote, a backslash or a control character, so "
+        f"shipmate cannot tell which stacks they change: {shown}. Rename each file this pull "
+        "request adds, or update the branch from the base if the base changed it, and push. "
+        "docs/troubleshooting.md says how to remove one the base already holds."
+    )
+
+
+@_POSIX_NAMES
+def test_a_quoted_path_is_judged_in_the_listed_tree(git_repo, tmp_path):
+    """Mutation: drop `-C <tree>` from the diff -- the working directory's `HEAD` holds no such
+    path, no refusal, red."""
+    base = _commit({"stacks/a/main.tf": "a\n"}, "base")
+    _git("checkout", "-q", "-b", "other")
+    _commit({'stacks/a/a"b.tf': "b\n"}, "quoted")
+    _git("checkout", "-q", "main")
+    tree = str(tmp_path / "tree")
+    _git("worktree", "add", "-q", "--detach", tree, "other")
+    with pytest.raises(SystemExit, match="1 changed path"):
+        bm.refuse_quoted_paths(base, tree)
+
+
+@_POSIX_NAMES
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param({'m/a"b.tf': None, "m/ab.tf": "a\n"}, id="renamed"),
+        pytest.param({'m/a"b.tf': None}, id="deleted"),
+        pytest.param({'m/a"b.tf': "edit\n"}, id="edited"),
+    ],
+)
+def test_a_quoted_path_the_base_holds_refuses_however_it_changes(git_repo, files):
+    """A stack can `watch` that one file, and a change beside it does not list the stack.
+    Mutations: pass a deleted path -- `renamed` and `deleted` red; drop `--no-renames` --
+    `renamed` red."""
+    base = _commit({'m/a"b.tf': "a\n"}, "base")
+    _commit(files, "change")
+    with pytest.raises(SystemExit, match="1 changed path"):
+        bm.refuse_quoted_paths(base)
+
+
+@pytest.mark.parametrize("base", ["", "0" * 40])
+def test_the_quoted_check_with_no_base_reads_no_diff(monkeypatch, base):
+    """A first push has no base git can resolve. Mutation: drop the guard -- git is asked for a
+    diff, red."""
+    monkeypatch.setattr(bm, "_run", lambda args: pytest.fail(f"ran {args}"))
+    assert bm.refuse_quoted_paths(base) is None
+
+
 def test_list_stacks_all_omits_changed_flag(monkeypatch):
     captured = {}
     monkeypatch.setattr(
@@ -633,11 +705,14 @@ def test_an_unknown_this_repository_refuses_a_stated_head_repository():
 def _fake_run(head_sha, diffs, diff_calls, dot=None):
     """`_run` answering `git rev-parse HEAD` with `head_sha` and each `git diff` with, per
     `diffs` stack, a `diff --git` header for its `stack.tm.hcl` and its `diffs` text, recording
-    the diff argv. `dot`, when given, answers the run-graph argv."""
+    the diff argv; a `--name-only` one names no path. `dot`, when given, answers the run-graph
+    argv."""
 
     def fake_run(args):
         if args[:2] != ["git", "diff"]:
             return f"{head_sha}\n"
+        if "--name-only" in args:
+            return ""
         diff_calls.append(args)
         return "".join(
             f"diff --git a/{s}/stack.tm.hcl b/{s}/stack.tm.hcl\n{text}" for s, text in diffs.items()
@@ -3148,6 +3223,35 @@ def test_detect_lists_changed_stacks_from_the_branch_point(git_repo, monkeypatch
     assert _planned(outputs) == [("a", "dev")]
 
 
+@_POSIX_NAMES
+def test_detect_refuses_a_quoted_path_before_it_scans(git_repo, monkeypatch):
+    """Through `main()` with real git. Mutation: drop its `refuse_quoted_paths` call -- the plan
+    has no cell and greens the gate over the file."""
+    base = _commit({"a/stack.tm.hcl": _stack('["env/dev"]', "a")}, "a")
+    _git("checkout", "-q", "-b", "pr")
+    _commit({'a/x"y.tf': "x\n"}, "quoted")
+    with pytest.raises(SystemExit, match="1 changed path"):
+        _drift_main(
+            monkeypatch, git_repo, base, {"a": ["env/dev"]}, env={"SHIPMATE_HEAD_REF": "pr"}
+        )
+
+
+@_POSIX_NAMES
+def test_a_quoted_path_the_base_added_refuses_the_overlap(git_repo, monkeypatch):
+    """Mutation: drop the call in `_merge_stacks` -- the listing answers no stack, and a cell
+    behind the base applies."""
+    _commit({"a/main.tf": "a\n"}, "a")
+    _git("checkout", "-q", "-b", "pr")
+    _commit({"a/main.tf": "a2\n"}, "edit")
+    _git("checkout", "-q", "main")
+    tip = _commit({'a/x"y.tf': "x\n"}, "quoted")
+    _git("checkout", "-q", "pr")
+    real = bm._run
+    monkeypatch.setattr(bm, "_run", lambda args: "" if args[0] == "terramate" else real(args))
+    with pytest.raises(SystemExit, match="1 changed path"):
+        bm.base_changed_stacks(tip, {"a"}, {"a"})
+
+
 _LOST_ENV_WARNING = (
     "::warning::1 stack(s) lost their last env/* tag in this pull request, so shipmate no "
     "longer plans or applies them: stacks/gone. If that is deliberate (CONTRACT.md §Taking a "
@@ -4958,6 +5062,10 @@ _CMP_ADD_HEAD = ["git", "worktree", "add", "--quiet", "--detach", "/t/head", _CM
 _CMP_ADD_CHILD = ["git", "worktree", "add", "--quiet", "--detach", "/t/merge", _CMP_CHILD]
 _CMP_LIST_HEAD = ["terramate", "-C", "/t/head", "list"]
 _CMP_LIST_CHILD = ["terramate", "-C", "/t/merge", "list"]
+_CMP_PATHS = [
+    *("git", "-C", "/t/merge", "diff", "-z", "--name-only", "--no-renames"),
+    *(_CMP_HEAD, "HEAD"),
+]
 _CMP_CHANGED = ["terramate", "-C", "/t/merge", "list", "--changed", "-B", _CMP_HEAD]
 _CMP_REMOVE = [
     ["git", "worktree", "remove", "--force", "/t/head"],
@@ -4972,6 +5080,7 @@ _CMP_ARGV = [
     _CMP_ADD_CHILD,
     _CMP_LIST_HEAD,
     _CMP_LIST_CHILD,
+    _CMP_PATHS,
     _CMP_CHANGED,
     *_CMP_REMOVE,
 ]

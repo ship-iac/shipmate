@@ -237,7 +237,35 @@ _ZERO_SHA = "0" * 40
 _ENV_TAG_LITERAL = re.compile(f'"env/({_ENV_ENTRY.pattern})"')
 
 
+#: What git quotes in a listed path whatever `core.quotePath` holds.
+_QUOTED = re.compile(r'["\\\x00-\x1f\x7f]')
+
+
+def refuse_quoted_paths(base, tree=None):
+    """Refuse when a path changed between `base` and `HEAD` holds a character git always quotes
+    (`_QUOTED`): Terramate would list no stack for it, and OpenTofu still loads the file. A
+    deleted one refuses too: a stack's `watch` can name it, and no other change shows that. An
+    empty or all-zero `base` names no comparison and passes."""
+    if not base or base == _ZERO_SHA:
+        return
+    at = ["-C", tree] if tree else []
+    diff = ["git", *at, "diff", "-z", "--name-only", "--no-renames", base, "HEAD"]
+    bad = [p for p in _run(diff).split("\0") if _QUOTED.search(p)]
+    if bad:
+        names = named([repr(p) for p in bad], UNMANAGED_NAMES)
+        raise SystemExit(
+            f"::error::{len(bad)} changed path(s) hold a double quote, a backslash or a control "
+            f"character, so shipmate cannot tell which stacks they change: {names}. Rename each "
+            "file this pull request adds, or update the branch from the base if the base changed "
+            "it, and push. docs/troubleshooting.md says how to remove one the base already holds."
+        )
+
+
 def _list_stacks(all_stacks, base, tree=None):
+    """The stack paths Terramate lists in `tree`, by default the working directory: every one
+    with `all_stacks`, else those changed since `base`. It misses the stacks of a path git
+    quotes, so a caller comparing with a `base` also calls `refuse_quoted_paths`. An empty or
+    all-zero `base` leaves the comparison to Terramate."""
     args = ["terramate", *(["-C", tree] if tree else []), "list"]
     if not all_stacks:
         args.append("--changed")
@@ -461,6 +489,7 @@ def _merge_stacks(base_ref, candidates, stacks):
             gone = {s for s in candidates if any(_inside(x, s, stacks) for x in moved)}
             tree = _add_worktree(sha)
             try:
+                refuse_quoted_paths(head, tree)
                 return set(_list_stacks(False, head, tree)) | gone
             finally:
                 _remove_worktree(tree)
@@ -515,6 +544,7 @@ def config_changed_stacks(head, merge, pr_number):
         listed = "list the stacks of the merged tree"
         merge_stacks = set(_compare_step(listed, _list_stacks, True, "", child_tree))
         listed = "list the stacks the merged tree changes"
+        _compare_step(listed, refuse_quoted_paths, head, child_tree)
         hits = set(_compare_step(listed, _list_stacks, False, head, child_tree))
     finally:
         for tree in trees:
@@ -1376,6 +1406,7 @@ def main():
         _fetch_tip(tip)
         record = drift_record(head_ref, base_ref, default_branch, tip)
         base = merge_base(tip)
+        refuse_quoted_paths(base)
     errors = []
     tag_map = all_tags()
     tagged, cells, tree, _, unmanaged = compute_cells(sweep, base, tags, errors, tag_map, record)
