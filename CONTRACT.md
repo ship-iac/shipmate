@@ -1142,7 +1142,11 @@ guard the table:
   validated: detect, comment-ops, `shipmate doctor` and `scripts/onboard`. The
   refusal names the environments and quotes no value.
 
-Both checks read the table alone. These stay the repository's to get right:
+**Under `workspace`, no two entries may select the same `TF_WORKSPACE`,** the
+derived name or the one in `vars`, and none may set it empty, which selects the
+`default` workspace. The check runs where the distinctness check does.
+
+The checks read the table alone. These stay the repository's to get right:
 
 - Which variables the backend key reads. Two entries that differ only in a
   variable the backend ignores pass, and share a state key.
@@ -1245,6 +1249,7 @@ variable rows depend on the run as well as the file, so they are not structural.
 | `layout` is not `tf_vars`, `workspace` or `folder` | a typo would silently disable injection. A referenced `layout` is named by its variable, never its value |
 | `layout: tf_vars` and a matrix environment has no entry, or an entry whose `vars` holds no non-empty value | the layout derives no variable, so the environment's cells would run on nothing that tells them apart from another environment's |
 | `layout: tf_vars` and two entries holding non-empty `vars` set the same `vars`, empty values dropped | a stack tagged with both would run twice on identical variables. One refusal per group names its environments and quotes no value |
+| `layout: workspace` and two entries select the same `TF_WORKSPACE`, derived or set in `vars`, or an entry sets it empty | the workspace keeps the environments' states apart, so a stack tagged with both would share one. The refusal names the environments and quotes no value |
 | A cell's `workload/<name>` tag its environment's `workloads` does not list | a listed workload is the only one the default branch grants a credential to. One refusal names every such cell. Checked only for the cells the run plans, applies or unlocks: a completed, excluded or held cell is not refused, and neither is an untagged cell, a tag in an environment naming no identity, or one in an environment writing no list |
 | An environment name outside the env-name charset, carrying a `-plan`/`-apply` suffix, or `shipmate-engine` | the name is matched against the bare logical env name from a stack's tag, so such an entry resolves for nothing, and anything it declares orders nothing. A `split: false` entry named `shipmate-engine` would bind the engine's own environment, which holds the App private key, so that name is refused as a table entry, a `needs` item, a stack tag and a dispatched environment |
 | An environment key other than `vars`, `identity`, `workloads`, `split`, `needs`, `apply_mode`, `review` | catches a misspelled key and a top-level setting indented under an entry; credentials live in `identities.<name>`, never in an entry |

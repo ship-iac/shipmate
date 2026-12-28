@@ -157,6 +157,60 @@ def test_entries_differing_only_by_an_empty_value_refuse_as_the_same_vars():
     assert _structural_refusal(table) == _same_vars("dev-eu and dev-us")
 
 
+def _same_workspace(listed):
+    return (
+        "::error::layout: workspace keeps one state per workspace, and environments "
+        f"{listed} select the same TF_WORKSPACE, so a stack tagged with both shares one state. "
+        "Give each environment its own workspace."
+    )
+
+
+@pytest.mark.parametrize(
+    ("us", "refusal"),
+    [
+        ({"TF_WORKSPACE": "dev-eu"}, _same_workspace("dev-eu and dev-us")),
+        ({"TF_WORKSPACE": "dev-eu", "TF_VAR_x": "1"}, _same_workspace("dev-eu and dev-us")),
+        (
+            {"TF_WORKSPACE": ""},
+            (
+                "::error::layout: workspace, and environment dev-us sets an empty TF_WORKSPACE, "
+                "which selects the default workspace. Remove it from the entry's vars, or name a "
+                "workspace no other environment uses."
+            ),
+        ),
+    ],
+)
+def test_two_workspace_environments_never_share_a_state(us, refusal):
+    """`dev-eu` takes the derived name, so an override can collide with an entry that sets none.
+
+    Mutations: drop the `_check_distinct_workspaces` call; compare the overrides without the
+    derived name; compare whole `vars` as `tf_vars` does; drop the empty-name refusal."""
+    table = {"layout": "workspace", "environments": {"dev-eu": {}, "dev-us": {"vars": us}}}
+    assert _structural_refusal(table) == refusal
+
+
+@pytest.mark.parametrize(("bad", "kind"), [([], "list"), ("", "str"), (None, "NoneType")])
+def test_an_entry_with_malformed_vars_joins_no_workspace_group(bad, kind):
+    """Mutation: read `entry.get("vars") or {}` -- a collision refusal follows the shape one."""
+    environments = {"dev-eu": {"vars": bad}, "dev-us": {"vars": {"TF_WORKSPACE": "dev-eu"}}}
+    assert _structural_refusal({"layout": "workspace", "environments": environments}) == (
+        f"::error::environment dev-eu: vars must be a mapping, got {kind}."
+    )
+
+
+@pytest.mark.parametrize("layout", ["workspace", "folder"])
+def test_distinct_workspaces_pass_and_folder_shares_one(layout):
+    """Mutation: run the workspace check under every layout -- `folder` refuses."""
+    name = "eu" if layout == "folder" else "us"
+    environments = {
+        "dev-eu": {"vars": {"TF_WORKSPACE": "eu"}},
+        "dev-us": {"vars": {"TF_WORKSPACE": name}},
+        "prod": {},
+    }
+    table = {"layout": layout, "environments": environments}
+    assert env_config.validate_structure(table) == table
+
+
 _TWO_REFERENCES = """\
 layout: tf_vars
 environments:
