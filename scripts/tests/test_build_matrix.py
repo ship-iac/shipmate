@@ -2006,8 +2006,8 @@ def test_a_row_whose_cred_has_another_shape_refuses(monkeypatch, row):
         bm.stamp_rows(cells, _MINIMAL_TABLE, "plan")
     assert str(exc.value) == (
         "::error::stacks/app in dev-eu resolved a `cred` that is neither empty nor exactly a "
-        "role and a region or a provider and a service account, so its cell job would refuse; "
-        "this is an engine defect, so no matrix is written."
+        "role and a region, a provider and a service account, or a client, a subscription and a "
+        "tenant, so its cell job would refuse; this is an engine defect, so no matrix is written."
     )
 
 

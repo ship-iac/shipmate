@@ -2330,6 +2330,7 @@ def test_stack_slug_turns_each_slash_into_a_dash(stack, slug):
 
 _ROLE = "arn:aws:iam::1:role/x"
 _GOOGLE_CRED = {"provider": "p", "service_account": "a@b"}
+_AZURE_CRED = {"client_id": "c", "subscription_id": "s", "tenant_id": "t"}
 
 
 @pytest.mark.parametrize(
@@ -2354,10 +2355,15 @@ _GOOGLE_CRED = {"provider": "p", "service_account": "a@b"}
         ({"provider": "p", "region": "eu-west-1"}, None),
         ({"provider": "p", "service_account": ""}, None),
         ({"provider": "p", "service_account": None}, None),
+        (_AZURE_CRED, "azure"),
+        ({"client_id": "c", "tenant_id": "t"}, None),
+        ({**_AZURE_CRED, "subscription_id": ""}, None),
+        ({**_AZURE_CRED, **_GOOGLE_CRED}, None),
+        ({**_AZURE_CRED, "region": "eu-west-1"}, None),
     ],
     ids=str,
 )
-def test_cred_cloud_admits_exactly_three_shapes(cred, cloud):
+def test_cred_cloud_admits_exactly_four_shapes(cred, cloud):
     """Mutations: read a falsy `cred` as `{}` (`None`, `[]`, `""` red); accept an empty string
     (both empty cases red); test for the two keys as a subset (the extra key red); drop the
     `isinstance(value, str)` check (`1` red)."""

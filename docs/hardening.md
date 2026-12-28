@@ -599,8 +599,8 @@ names** in the environment table, read from the repository's default branch
 environment with no entry — or an entry naming no identity, or an identity
 setting no account for that path — resolves none,
 so the step configures no cloud credential in the job. Where an account
-does resolve, what the step exports reaches `tofu`: `AWS_*` session variables, or
-`GOOGLE_APPLICATION_CREDENTIALS`. The fingerprint excludes both (CONTRACT.md
+does resolve, what the step exports reaches `tofu`: `AWS_*` session variables,
+`GOOGLE_APPLICATION_CREDENTIALS` or `ARM_*` settings. The fingerprint excludes them all (CONTRACT.md
 §Apply-match fingerprint). The plan and drift cells carry the identical step,
 resolving the identity's `plan` (`docs/aws.md` §Where the credentials step goes,
 `docs/gcp.md` §What the credentials step does). Both sides are engine-wired,

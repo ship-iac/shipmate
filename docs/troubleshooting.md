@@ -63,6 +63,7 @@ Search this page for the error text, or start from what stopped.
 
 - [The cell resolves no cloud credential](#a-cell-fails-with-no-cloud-credential)
 - [The Google Cloud login is refused](#the-google-cloud-login-is-refused)
+- [The Azure login is refused](#the-azure-login-is-refused)
 - [`this run would bind GitHub Environment(s) that do not exist`](#this-run-would-bind-github-environments-that-do-not-exist)
 - [`is not allowed to deploy to <environment>`, in a plan or drift cell](#a-plan-or-drift-cell-is-refused-before-its-first-step)
 
@@ -1206,10 +1207,29 @@ error.
 | `Google Cloud did not exchange this job's GitHub token at the provider <provider>, subject <subject>: <cause>` | Compare `<provider>` with the provider in Google Cloud: a wrong project number, pool or provider id, or a deleted or disabled one, fails here. Then check the provider: its issuer is `https://token.actions.githubusercontent.com/`, its condition admits your organization's numeric id, and it lists no audiences of its own. Then count `<subject>`: Google takes [at most 127 bytes](https://docs.cloud.google.com/iam/docs/reference/rest/v1/projects.locations.workloadIdentityPools.providers). Shorten the environment's name if it is longer. |
 | `Google Cloud issued no access token for the service account <service account>: <cause>` | On HTTP 403 `PERMISSION_DENIED` the message names the `principal://…/subject/…` that needs `roles/iam.workloadIdentityUser` on that account. Check that it names this repository and this environment, then bind it ([`gcp.md`](gcp.md) §Bind the subjects). When the binding exists, wait some minutes and try again. When it stays refused, check that the address in the table is right, that the account exists and is enabled, and that the `iamcredentials.googleapis.com` API is on. |
 | `the Google Cloud credential file could not be written and exported: <reason>` | The runner could not write to its temporary directory. `<reason>` is the system's own, such as a full disk. |
-| `` this cell's `cred` is neither {} nor a JSON object of exactly a non-empty role and region, or of exactly a non-empty provider and service_account `` | An engine defect, on either cloud. Report it. |
+| `` this cell's `cred` is neither {} nor a JSON object of exactly a non-empty role and region, a non-empty provider and service_account, or a non-empty client_id, subscription_id and tenant_id `` | An engine defect, on AWS, Google Cloud or Azure. Report it. |
 
 After the fix, comment `shipmate plan` for a plan cell. For an apply or unlock cell comment the
 same command again, and for a drift cell start the sweep again.
+
+### The Azure login is refused
+
+The cell's `Configure cloud credentials` step fails, with the same effect as a refused Google
+Cloud login (§The Google Cloud login is refused). The `::error::` line is one of these.
+`<cause>` is the HTTP status and Azure's or GitHub's own message, or a network error.
+
+| The error | What to do |
+| --- | --- |
+| `this runner's environment sets <names>. Azure settings on the runner can replace the identity the environment table resolves or change the backend's configuration.` | Unset the named variables on the self-hosted runner. Azure Kubernetes sets `AZURE_FEDERATED_TOKEN_FILE` in a pod with a workload identity: run the runner in a pod without one. |
+| `this job cannot request a GitHub identity token, so it cannot log in to Azure.` | Grant `id-token: write` on the `shipmate` job of `shipmate.yml`, or on the drift file's `drift` job, as the [published files](getting-started.md#the-workflow-file) do. |
+| `GitHub issued no identity token for the Azure login: <cause>` | The request to GitHub failed. Try again. |
+| `Azure issued no access token for the client <client id>, subject <subject>: <cause>` | On `AADSTS700213` and `AADSTS70025` the message names the issuer, the subject and the audience that a federated credential of that client needs. Check that the subject names this repository and this environment, then add the credential; all three must match exactly. When it exists, wait some minutes and try again. On another code follow Azure's message, and compare `<client id>` and the tenant in the table with the app in Azure. |
+| `the Azure settings could not be exported: <reason>` | The runner could not write to the job's environment file. `<reason>` is the system's own, such as a full disk. |
+
+After the fix, repeat the run as after a refused Google Cloud login.
+
+A login that succeeds proves no role assignment. A missing one shows as a 403 at `tofu init` or
+later.
 
 ### A state lock is held
 
