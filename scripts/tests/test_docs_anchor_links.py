@@ -1,6 +1,6 @@
-"""Every link to a heading of `docs/gcp.md`, `docs/getting-started.md`,
+"""Every link to a heading of `docs/azure.md`, `docs/gcp.md`, `docs/getting-started.md`,
 `docs/setup-reference.md` or `docs/troubleshooting.md` (`LINK_PAGES`), and every `§` cite naming
-one of the first three (`PAGES`), names a heading of that page.
+one of the first four (`PAGES`), names a heading of that page.
 
 Pinned: each `<page>.md#<anchor>` link in `SOURCES` to a `LINK_PAGES` page, and each in-page
 `](#anchor)` link of a `LINK_PAGES` page, names an anchor of that page; a Markdown link's path
@@ -26,7 +26,9 @@ import pytest
 from _loader import ENGINE
 
 DOCS = ENGINE / "docs"
-PAGES = {name: DOCS / name for name in ("gcp.md", "getting-started.md", "setup-reference.md")}
+PAGES = {
+    name: DOCS / name for name in ("azure.md", "gcp.md", "getting-started.md", "setup-reference.md")
+}
 LINK_PAGES = {**PAGES, "troubleshooting.md": DOCS / "troubleshooting.md"}
 SOURCES = [
     *sorted(DOCS.glob("*.md")),

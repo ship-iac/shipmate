@@ -13,6 +13,7 @@
     - { path: docs/branch-protection.md, title: Branch protection, about: "Require the gate; every gate state" }
     - { path: docs/aws.md, title: AWS, about: "S3 backend, OIDC roles, runner choice" }
     - { path: docs/gcp.md, title: Google Cloud, about: "gcs backend, Workload Identity Federation, service accounts" }
+    - { path: docs/azure.md, title: Azure, about: "azurerm backend, Entra applications, a new stack's first state" }
 - title: Operate
   pages:
     - { path: docs/drift.md, title: Drift, about: "Scheduled sweeps and drift pull requests" }
