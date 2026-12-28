@@ -8,6 +8,41 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.73.0] — 2026-12-28
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.73.0`. The fences do not change. When your table says `layout: workspace`, check the BREAKING entry below before the re-pin. A gate an earlier release turned green stays green until a new plan replaces it: once the re-pin is on the default branch and no apply is running, comment `shipmate plan` on every open pull request.
+
+### Security
+
+An earlier release can turn `shipmate / gate` green over an unapplied change in each case below.
+
+- **A plan that only moves resources counts as a change.** A resource renamed by a `moved` block read as "no changes", its apply check completed, and the rename never reached the state. Such a cell is now applied like any other. Keep the `moved` blocks of pull requests you merged under an earlier release until a plan of the stack shows no move in every environment that uses it: removing one earlier makes OpenTofu destroy the resource and create it again. After the re-pin, a drift sweep reports such a cell when its query covers the stack and no open pull request holds the cell's lock.
+- **A change to a path with a non-ASCII name plans its stack.** git quotes such a path in the list Terramate reads, so a change to `stacks/app/café.tf` alone planned nothing.
+- **A path holding a double quote, a backslash or a control character is refused.** Terramate finds no stack for it even now, while OpenTofu loads the file. The plan refuses a pull request that adds, edits, renames or deletes one, an apply refuses while the base brought one in after the branch started, and the post-merge run of a merge or push that changed one fails. `docs/troubleshooting.md` §`changed path(s) hold a double quote, a backslash or a control character` has the steps for each.
+- **A pull request whose head and base have more than one merge base is refused.** The plan compared the head with one of them, which can hide that the branch reverts what the other holds. The history arises when the branch merged the base and the base merged an earlier state of the branch, as stacked pull requests landed with merge commits can do. Update the branch from the base and push.
+- **A check listing that GitHub answers short is refused.** The plan run, `shipmate apply` and `shipmate unlock` compare the listing with GitHub's own count. Before, a missing check could turn the gate green, or let a cell held as `State not confirmed` be applied again.
+
+### Changed — BREAKING
+
+- **Under `layout: workspace`, two entries of the environment table may not select the same workspace,** and none may set `TF_WORKSPACE` empty. Every run refuses and names the environments, because a stack tagged with both could share one state. Before the re-pin, find out which environment the state belongs to, keep that entry's workspace, and give the other entry a name of its own. The new workspace starts empty, also for stacks whose backends already kept the two apart: move any state the other environment owns into it first, or the next apply creates those resources again. For an empty name, write `TF_WORKSPACE: default` to keep the state in `default`: removing the line selects the workspace named after the environment, and when that one is empty the next plan proposes to create every resource again.
+
+### Changed
+
+- **A matrix row no longer carries `config_path`.** Update any workflow of your own that reads it from a cell row; the published workflow files do not.
+- **`onboard --key` refuses a file that is not one PEM private key block and nothing else.** A JSON or `.env` file with a key in it was stored whole as the App's key.
+- **`onboard` and `doctor` report more.** They name protection rules on `shipmate-engine`, which hold every job that reads the App key, and they judge every ruleset that requires the gate, not the first. A rule that pins the gate to another App has a text of its own.
+- **An on-demand plan copies each cell's newest check to the pull request once.** A re-run also copied the older ones.
+
+### Fixed
+
+- **`shipmate unlock <env> --evict` refuses while GitHub's list of live runs is short.** An apply missing from the list read as finished, so its lock could be released while it ran. The re-plan after a push skips every pull request in that case and warns: once no apply of a pull request is running, comment `shipmate plan` on it.
+- **`onboard` writes to the checkout's own repository.** With `GH_REPO` set in the shell, the App key and the variables could go to another repository. Run from a subdirectory, it now lists every stack, not only those below it.
+- **`shipmate apply` and `shipmate unlock` reply when their first reads fail.** The job failed with no word on the pull request. A failed read no longer refuses `shipmate plan` as coming from a fork.
+- **An apply that needs no review starts even when its notice cannot be posted.** The comment run then carries the notice as a warning.
+- **Automatic applies accept an Enterprise managed user.** The underscore in such a login refused every one as an unreadable permission.
+- **The advice after a decryption or artifact read of an apply failed on the runner works.** It named a re-run, which every apply cell refuses. It now says to comment the same apply command again.
+- **`register-app` no longer waits on a browser connection that sends nothing,** and the App key runbook passes the key on standard input, not as an argument that other users of the machine can read.
+
 ## [0.72.0] — 2026-12-27
 
 Tags `1281571`.

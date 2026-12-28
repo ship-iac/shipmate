@@ -3943,7 +3943,8 @@ itself, for apply exactly as for plan.
   included. Every
   check-run its own jobs create attaches to the dispatch ref rather than to the
   pull request, so `summary` mirrors this run's completed `shipmate / plan / `
-  checks, except `shipmate / plan / progress`, onto the head commit.
+  checks, except `shipmate / plan / progress`, onto the head commit, the newest
+  per name.
 - A pull request whose head is in another repository is not planned, and no
   input permits one: `detect` fails outright, before it checks anything out,
   unless the head repository it resolves equals the running repository, and no
