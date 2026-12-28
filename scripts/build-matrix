@@ -282,19 +282,31 @@ def _joined(lines):
     return " | ".join(x.strip() for x in lines if x.strip())
 
 
-def merge_base(base, retry="Re-run the workflow", flags=()):
-    """The merge base of `base` and `HEAD`, which plan detect diffs from, so a branch behind its
-    base plans only the stacks its own commits change. Refuses when the two share no history
+def merge_base(base, retry="Re-run the workflow"):
+    """The one merge base of `base` and `HEAD`, which plan detect diffs from, so a branch behind
+    its base plans only the stacks its own commits change. Refuses as `_merge_bases` does, and
+    when there is more than one: a head whose tree equals one of them can revert what another
+    holds, and a diff from that one is empty."""
+    bases = _merge_bases(base, retry)
+    if len(bases) == 1:
+        return bases[0]
+    raise SystemExit(
+        f"::error::the pull request's head and its base {base} have {len(bases)} merge bases, so "
+        "shipmate cannot tell which stacks the pull request changes. Update the branch from the "
+        "base and push."
+    )
+
+
+def _merge_bases(base, retry="Re-run the workflow"):
+    """Every merge base of `base` and `HEAD`, at least one. Refuses when the two share no history
     (exit 1, no output) with that cause and its remedy, and on any other git failure, such as a
-    base missing from the clone, with git's error on one line and `retry` as the remedy.
-    `flags` go to `git merge-base`; with `--all` the answer is every merge base, one a line.
-    """
+    base missing from the clone, with git's error on one line and `retry` as the remedy."""
     # Not `_run`: the refusal depends on git's exit status, which `run` folds into its message.
     # S603/S607: a fixed argv, git from PATH as every other call here.
-    args = ["git", "merge-base", *flags, base, "HEAD"]  # noqa: S607
+    args = ["git", "merge-base", "--all", base, "HEAD"]  # noqa: S607
     p = subprocess.run(args, capture_output=True, encoding="utf-8", errors="replace")  # noqa: S603
     if p.returncode == 0:
-        return p.stdout.strip()
+        return p.stdout.split()
     if p.returncode == 1 and not p.stdout.strip():
         message = (
             f"the pull request's head shares no history with its base {base}, so shipmate "
@@ -354,7 +366,7 @@ def drift_record(head_ref, base_ref, default_branch, tip):
         )
     if base_ref != default_branch:
         return None
-    bases = merge_base(tip, flags=("--all",)).split()
+    bases = _merge_bases(tip)
     trees = [f"{commit}^{{tree}}" for commit in ("HEAD", *bases)]
     head_tree, *base_trees = _run(["git", "rev-parse", *trees]).split()
     if head_tree not in base_trees:

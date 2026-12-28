@@ -4314,6 +4314,8 @@ App key and why a pull request's own code cannot reach it.
   cells it lists. A targeted `shipmate apply <env>`
   is not a way past it: the ceiling is enforced in the plan fan-out, so a run
   that trips it produces no reviewed plan artifact for any apply path to use.
+- A pull request whose head and base have more than one merge base refuses at
+  `detect` before any cell starts: `` ::error::the pull request's head and its base <sha> have <n> merge bases, so shipmate cannot tell which stacks the pull request changes. Update the branch from the base and push. ``
 - A changed path that holds a double quote, a backslash or a control character
   refuses at `detect` before any cell starts, because Terramate lists no stack for
   it: `` ::error::<n> changed path(s) hold a double quote, a backslash or a control character, so shipmate cannot tell which stacks they change: <paths>. Rename each file this pull request adds, or update the branch from the base if the base changed it, and push. docs/troubleshooting.md says how to remove one the base already holds. ``

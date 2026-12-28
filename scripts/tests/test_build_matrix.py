@@ -5480,6 +5480,33 @@ def test_a_drift_branch_with_a_changed_file_has_no_record(git_repo):
     assert _read_record() is None
 
 
+@pytest.mark.parametrize(
+    "read",
+    [lambda tip: bm.merge_base(tip), lambda tip: bm.base_changed_stacks(tip, set(), set())],
+    ids=["plan", "apply"],
+)
+@pytest.mark.parametrize("tree_of", ["x", "y"])
+def test_two_merge_bases_refuse_until_the_branch_takes_the_base(
+    git_repo, monkeypatch, tree_of, read
+):
+    """The head has the tree of one merge base and reverts the other's change, so a diff from that
+    one is empty and the gate would go green over the revert. Merging the base leaves its tip as
+    the one merge base.
+
+    Mutations: drop `--all` -- git names `x` alone, all red; return `bases[0]` for any count --
+    all red."""
+    tip = _criss_cross(monkeypatch, tree_of)
+    with pytest.raises(SystemExit) as exc:
+        read(tip)
+    assert str(exc.value) == (
+        f"::error::the pull request's head and its base {tip} have 2 merge bases, so shipmate "
+        "cannot tell which stacks the pull request changes. Update the branch from the base and "
+        "push."
+    )
+    _git("merge", "-q", "--no-ff", "-s", "ours", "-m", "take the base", tip)
+    assert bm.merge_base(tip) == tip
+
+
 def _criss_cross(monkeypatch, tree_of):
     """`main` and the drift branch each merge the other's first commit, so both `x` (on `main`)
     and `y` are merge bases, and the head has `tree_of`'s tree. `x` is on `main`'s first-parent
