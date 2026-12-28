@@ -174,8 +174,8 @@ def _same_workspace(listed):
             {"TF_WORKSPACE": ""},
             (
                 "::error::layout: workspace, and environment dev-us sets an empty TF_WORKSPACE, "
-                "which selects the default workspace. Remove it from the entry's vars, or name a "
-                "workspace no other environment uses."
+                "which selects the default workspace. Write default to keep the state there, or "
+                "name a workspace no other environment uses."
             ),
         ),
     ],

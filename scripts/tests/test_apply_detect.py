@@ -4,6 +4,7 @@ import os
 import pathlib
 import subprocess
 import types
+from functools import partial
 
 import pytest
 from _detect_fixtures import (
@@ -24,6 +25,7 @@ from _detect_fixtures import (
     behind_check,
     behind_message,
     cell_job,
+    check_page,
     dispatched_plan,
     fake_clock,
     first_stage,
@@ -48,6 +50,10 @@ from _loader import detect_report, github_outputs, load_script
 from _shipmate import run_annotated
 
 ad = load_script("apply-detect")
+
+_CHECKS_URL = (
+    f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page=1"
+)
 
 
 def test_workset_is_the_graph_paths_whose_apply_check_is_present():
@@ -165,12 +171,11 @@ def test_filter_pending_drops_completed():
 
 def _completed(monkeypatch, checks):
     """The "already applied" set apply-detect reports for `checks`, with only `gh` stubbed:
-    the listing is fetched and queried exactly as `main()` does. A raw string in `checks`
-    passes through unparsed, for the malformed-line case."""
-    jsonl = "\n".join(json.dumps(c) if isinstance(c, dict) else c for c in checks)
-    monkeypatch.setattr(ad, "_run", lambda args: jsonl)
+    the listing is fetched and queried exactly as `main()` does."""
+    monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
+    monkeypatch.setattr(ad, "_run", lambda args: check_page(checks))
     forbid_shared_runner(monkeypatch)
-    return ad.ag.app_done_names(ad._check_run_lines("acme/repo", HEAD, APP_ID), APP_ID)
+    return ad.ag.app_done_names(ad._check_run_lines("acme/repo", HEAD), APP_ID)
 
 
 def test_completed_failure_apply_stays_pending(monkeypatch):
@@ -181,21 +186,31 @@ def test_completed_failure_apply_stays_pending(monkeypatch):
     assert ad.filter_pending(cells, done) == cells
 
 
-def test_foreign_app_completed_check_stays_pending(monkeypatch):
-    # A completed+success check authored by another identity (github-actions, app id 15368)
-    # must not count as done. The App id (999 here) reaches the predicate as an argument, not
-    # by the query reading SHIPMATE_APP_ID itself.
-    cells = [{"stack": "stacks/app", "environment": "dev-eu"}]
-    done = _completed(monkeypatch, [_check(app={"id": 15368})])
-    assert ad.filter_pending(cells, done) == cells
+_FOREIGN_ROW = (
+    f"::error::the check-run listing on {HEAD} holds a row that is not the shipmate App's or has "
+    "no valid id, name, status or conclusion"
+)
 
 
-def test_check_runs_jsonl_parsing_reuses_apply_gates_parse_jsonl(monkeypatch):
-    # No private json.loads-per-line loop: a malformed line raises SystemExit naming the
-    # offending line, through the single shared implementation.
+@pytest.mark.parametrize(
+    ("checks", "missing", "want"),
+    [
+        ([_check()], 1, f"::error::the check-run listing on {HEAD} is incomplete"),
+        ([_check(app={"id": 15368})], 0, _FOREIGN_ROW),
+    ],
+    ids=["short", "foreign"],
+)
+def test_a_check_listing_that_proves_nothing_refuses(monkeypatch, checks, missing, want):
+    """GitHub can count a check it leaves out, which may be the newest of its name or one held as
+    `State not confirmed`. The apply and the unlock read this listing. Mutation: read
+    `check_runs` without `counted` in `_check_run_lines` -- both red."""
+    page = json.loads(check_page(checks))
+    page["total_count"] += missing
+    monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
+    monkeypatch.setattr(ad, "_run", lambda args: json.dumps(page))
     with pytest.raises(SystemExit) as exc_info:
-        _completed(monkeypatch, ['{"a": 1}', "not-json-garbage-{{{"])
-    assert "not-json-garbage" in str(exc_info.value)
+        ad._check_run_lines("acme/repo", HEAD)
+    assert exc_info.value.code == want
 
 
 def test_dag_shape_notice_reports_a_flat_graph():
@@ -266,8 +281,9 @@ def _stub_apply(
     Returns the list of `gh api` paths main() requested, so a re-added run lookup shows up as
     an extra entry rather than as a silent success."""
     urls = []
-    listing = "\n".join(json.dumps(c) for c in checks)
-    body = routed(dict(base_answers("acme/iac") if answers is None else answers), lambda: listing)
+    body = routed(
+        dict(base_answers("acme/iac") if answers is None else answers), partial(check_page, checks)
+    )
 
     def _run(args):
         assert args[0] == "gh", args
@@ -340,7 +356,7 @@ def test_apply_path_makes_no_run_lookup_at_all(monkeypatch, tmp_path):
     assert len(first_stage(github_outputs(out))) == 1  # Not vacuous: a cell exists.
     assert urls == [
         *_LISTINGS,
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
+        _CHECKS_URL,
         "repos/acme/iac/pulls/8",
         "repos/acme/iac/git/ref/heads/main",
     ]
@@ -362,11 +378,10 @@ def test_a_targeted_apply_reads_the_tag_metadata_once(monkeypatch, tmp_path):
     assert reads == [1]
 
 
-def test_a_forged_completed_check_does_not_mark_a_cell_applied(monkeypatch, tmp_path):
+def test_a_forged_completed_check_refuses_the_apply(monkeypatch, tmp_path):
     # A completed+success check of the same name from another identity (github-actions, app id
-    # 15368) must not count the cell as applied. It is also the newer run of that name, so only
-    # the App filter keeps the cell in.
-    out = _apply_env(monkeypatch, tmp_path)
+    # 15368), the newer run of that name, must not count the cell as applied.
+    _apply_env(monkeypatch, tmp_path)
     _stub_apply(
         monkeypatch,
         {"stacks/app": set()},
@@ -375,8 +390,8 @@ def test_a_forged_completed_check_does_not_mark_a_cell_applied(monkeypatch, tmp_
             _check(name="shipmate / apply / dev-eu / stacks/app", id=2, app={"id": 15368}),
         ],
     )
-    ad.main()
-    assert [c["stack"] for c in first_stage(github_outputs(out))] == ["stacks/app"]
+    with pytest.raises(SystemExit, match="holds a row that is not the shipmate App's"):
+        ad.main()
 
 
 def test_a_record_less_completed_check_does_not_block_the_rest(monkeypatch, tmp_path):
@@ -1636,7 +1651,7 @@ def test_a_targeted_apply_with_nothing_pending_reads_no_pull_request(monkeypatch
     ad.main()
     assert urls == [
         *_LISTINGS,
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
+        _CHECKS_URL,
     ]
     assert github_outputs(out)["base_sha"] == ""
 
@@ -2008,7 +2023,7 @@ def test_a_targeted_apply_waits_for_a_live_plan_run_before_reading_the_checks(
         *_LISTINGS,
         "repos/acme/iac/actions/runs/9",
         "sleep 5",
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
+        _CHECKS_URL,
         "repos/acme/iac/pulls/8",
         "repos/acme/iac/git/ref/heads/main",
     ]
@@ -2023,7 +2038,7 @@ def test_a_wait_on_no_run_reads_the_checks_at_once(monkeypatch, tmp_path):
     assert clock.sleeps == []
     assert urls[: len(_LISTINGS) + 1] == [
         *_LISTINGS,
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
+        _CHECKS_URL,
     ]
 
 

@@ -15,6 +15,7 @@ from _detect_fixtures import (
     attempted_cell,
     autoplans_read,
     behind_check,
+    check_page,
     deferred_in_progress_jobs,
     deferred_jobs,
     dispatched_plan,
@@ -131,7 +132,7 @@ def _github(
             for run_id, body in jobs.items()
         ),
         ("repos/o/r/git/ref/heads/main", lambda: _ref(tip)),
-        (f"repos/o/r/commits/{HEAD}/check-runs?", lambda: "\n".join(map(json.dumps, checks))),
+        (f"repos/o/r/commits/{HEAD}/check-runs?", lambda: check_page(checks)),
         (
             "repos/o/r/actions/workflows/shipmate.yml/runs?",
             lambda: "\n".join(map(_listed, listing)),
@@ -389,10 +390,7 @@ def test_a_plan_a_push_started_applies(tmp_path, monkeypatch, action):
 
 def test_a_head_without_an_app_check_refuses(tmp_path, monkeypatch):
     """Mutation: drop the `if not slugs` refusal -- the actor refusal fires instead."""
-    other = {"id": 15368, "slug": "github-actions"}
-    code = _refusal(
-        tmp_path, monkeypatch, checks=[_apply_check("stacks/app", "dev-eu", cells=1, app=other)]
-    )
+    code = _refusal(tmp_path, monkeypatch, checks=[])
     assert code == (
         "::error::auto apply refused: no check run on the head is authored by the shipmate "
         f"App, so its bot login is unknown. {REMEDY}"
@@ -517,7 +515,9 @@ def test_changes_requested_holds_every_environment(tmp_path, monkeypatch):
     assert _applied(parsed) == []
     assert (parsed["provenance_run"], parsed["base_sha"]) == ("", "")
     assert detect_report()["pusher"] == ""
-    assert calls == [f"repos/o/r/commits/{HEAD}/check-runs?filter=all&per_page=100&app_id={APP_ID}"]
+    assert calls == [
+        f"repos/o/r/commits/{HEAD}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page=1"
+    ]
     assert detect_report()["held_cells"] == []
 
 

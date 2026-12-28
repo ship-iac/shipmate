@@ -353,8 +353,8 @@ stay as they were ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return
 in-progress apply check by hand). Whether a later `auto` run holds a `Not run`
 cell is decided by §`apply_mode: auto`, Attempted cells.
 
-A snapshot, at `lock`, `entry` or `complete`, and the post-merge run's `detect`
-read the head's App check runs and refuse when that listing is short of its
+A snapshot, at `lock`, `entry` or `complete`, and the `detect` of an apply, an unlock
+and the post-merge run read the head's App check runs and refuse when that listing is short of its
 count, runs past 50 pages (more than 4,999 App check runs), or holds a row that
 is not the App's or has no valid id, name, status or conclusion; `lock` and
 `entry` refuse before their cells apply. A snapshot step fails
@@ -362,9 +362,10 @@ with `` could not list the check runs on <sha>; the step log names the cause ``;
 `detect` fails with `` the check-run listing on <sha> is incomplete `` or
 `` the check-run listing on <sha> holds a row that is not the shipmate App's
 or has no valid id, name, status or conclusion ``. Re-run the post-merge run;
-for `lock` or `entry` comment `shipmate apply` (`shipmate apply <env>` for a
-`targeted` environment), since an apply's cells refuse a
-re-run. Past 50 pages every further read refuses on the same head: while the pull request is open,
+for `lock`, `entry` or an apply's `detect` comment the same apply command again
+(after an automatic apply, `shipmate apply`,
+which can also apply other environments' pending cells), since an apply's cells refuse a
+re-run, and for an unlock's `detect` the unlock. Past 50 pages every further read refuses on the same head: while the pull request is open,
 push a commit to plan a new head; on a merged head, follow
 [`docs/troubleshooting.md`](docs/troubleshooting.md) §A snapshot or post-merge
 `detect` refused the check-run listing.
@@ -1154,6 +1155,9 @@ The checks read the table alone. These stay the repository's to get right:
   a stack with a default then runs every environment on the default.
 - Values set through GitHub variables, `SHIPMATE_VARS` or `run.env` rather than
   the table.
+- An environment with no entry. Under `workspace` it uses the workspace of its own
+  name, and an entry that sets `TF_WORKSPACE` to that name shares its state. Give each
+  environment an entry when one sets `TF_WORKSPACE`.
 
 `vars` accepts only `TF_VAR_*` and `TF_WORKSPACE` names and only string values.
 Without that allowlist the table would be a general environment injector and
@@ -6047,8 +6051,9 @@ produced, which is any branch; `docs/hardening.md` #7–9 says to treat it so.
   `<env>-apply`, or a corrupt, truncated or altered artifact)
   and points to `docs/troubleshooting.md` for each remedy; the engine cannot
   tell them apart. An openssl or disk failure on the runner refuses and tells
-  you to fix the runner or comment `shipmate apply` (`shipmate apply <env>` for a
-  `targeted` environment). An artifact that cannot be
+  you to fix the runner and comment the same apply command again
+  (after an automatic apply, `shipmate apply`,
+  which can also apply other environments' pending cells). An artifact that cannot be
   read names the same command for a disk failure, which is safe because the
   refusal comes before any apply step. An encrypt failure in a plan cell
   names no re-run. The apply check stays pending in each case.

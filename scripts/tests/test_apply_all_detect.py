@@ -1,6 +1,7 @@
 import json
 import os
 import pathlib
+from functools import partial
 
 import pytest
 from _detect_fixtures import (
@@ -18,6 +19,7 @@ from _detect_fixtures import (
     base_answers,
     behind_check,
     behind_message,
+    check_page,
     check_run,
     dispatched_plan,
     fake_clock,
@@ -46,7 +48,9 @@ from _shipmate import run_annotated
 aad = load_script("apply-detect")
 
 HEAD = "a" * 40
-CHECK_RUNS_URL = f"repos/o/r/commits/{HEAD}/check-runs?filter=all&per_page=100&app_id={APP_ID}"
+CHECK_RUNS_URL = (
+    f"repos/o/r/commits/{HEAD}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page=1"
+)
 _LISTING = "repos/o/r/actions/workflows/shipmate.yml/runs?event=workflow_dispatch&status="
 PLAN_LISTINGS = [
     f"{_LISTING}requested&per_page=100&page=1",
@@ -148,23 +152,21 @@ def test_slug_alike_paths_never_enrol_each_other():
     assert [c["stack"] for c in cells] == ["a-b"]
 
 
-def test_a_forged_completed_check_does_not_mark_a_cell_applied(tmp_path, monkeypatch):
+def test_a_forged_completed_check_refuses_the_apply(tmp_path, monkeypatch):
     """A completed+success check of the same name from another identity (github-actions, app id
-    15368) must not count the cell as applied. It is also the newer run of that name, so only
-    the App filter keeps the cell in, and bare_main() is what feeds that filter its app id -- so
-    this is the behavioural pin on the threading test_detect_app_scoping only sees
-    structurally."""
-    parsed = _run_main(
-        tmp_path,
-        monkeypatch,
-        envs=["dev-eu"],
-        decision="APPROVED",
-        checks=[
-            _apply_check("stacks/app", "dev-eu", cells=1),
-            check_run(name="shipmate / apply / dev-eu / stacks/app", id=2, app={"id": 15368}),
-        ],
-    )
-    assert [c["stack"] for c in wave_cells(parsed)] == ["stacks/app"]
+    15368), the newer run of that name, must not count the cell as applied. Mutation: read
+    `check_runs` in `_check_run_lines` -- the bare apply runs, red."""
+    with pytest.raises(SystemExit, match="holds a row that is not the shipmate App's"):
+        _run_main(
+            tmp_path,
+            monkeypatch,
+            envs=["dev-eu"],
+            decision="APPROVED",
+            checks=[
+                _apply_check("stacks/app", "dev-eu", cells=1),
+                check_run(name="shipmate / apply / dev-eu / stacks/app", id=2, app={"id": 15368}),
+            ],
+        )
 
 
 def test_membership_is_read_over_the_whole_tree_with_no_other_keyword(tmp_path, monkeypatch):
@@ -313,9 +315,10 @@ def _run_main(
         table = reviewed
     if checks is None:
         checks = [_apply_check("stacks/app", e, cells=cells) for e in envs]
-    jsonl = "\n".join(json.dumps(c) for c in checks)
     requested = [] if urls is None else urls
-    body = routed(dict(base_answers("o/r") if answers is None else answers), lambda: jsonl)
+    body = routed(
+        dict(base_answers("o/r") if answers is None else answers), partial(check_page, checks)
+    )
 
     def _run(args):
         # Every terramate call must be stubbed, because CI installs uv alone: a real

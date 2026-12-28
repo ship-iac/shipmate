@@ -275,7 +275,7 @@ def test_a_short_listing_refuses_the_snapshot(tmp_path):
     assert (proc.returncode, proc.stdout) == (1, _LISTING_FAILED), proc.stderr
     written = (tmp_path / "out.txt").read_text(encoding="utf-8")
     assert written == "refusal=" + _LISTING_FAILED.removeprefix("::error::")
-    assert calls == [_APP_PAGE]
+    assert calls == [_APP_PAGE] * 3
 
 
 @bash_only

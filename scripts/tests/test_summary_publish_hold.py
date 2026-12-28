@@ -826,17 +826,18 @@ def test_a_failed_check_listing_holds(tmp_path, slugs, status_post_rc):
 
 @bash_only
 @pytest.mark.parametrize(
-    ("checks", "total"),
+    ("checks", "total", "reads"),
     [
-        pytest.param(_lines(_record(1, "a", "41", status="queued")), 2, id="short"),
-        pytest.param(_lines(json.dumps({"id": 1})), None, id="malformed-row"),
+        pytest.param(_lines(_record(1, "a", "41", status="queued")), 2, 3, id="short"),
+        pytest.param(_lines(json.dumps({"id": 1})), None, 1, id="malformed-row"),
     ],
 )
-def test_an_incomplete_check_listing_holds(tmp_path, checks, total):
+def test_an_incomplete_check_listing_holds(tmp_path, checks, total, reads):
     """A check the listing leaves out can be an earlier plan's open one, which the final gate would
     then green over. Mutation: list with `gate-status checks` -> no hold, red."""
     codes, calls, _, stdout = _run(tmp_path, apply_checks=checks, apply_total=total)
-    assert (codes, calls) == ([1], [PULL_READ, USER_READ, STATUSES_LIST, APPLY_LIST, HOLD_POST])
+    listed = [APPLY_LIST] * reads
+    assert (codes, calls) == ([1], [PULL_READ, USER_READ, STATUSES_LIST, *listed, HOLD_POST])
     assert stdout == f"{LISTING_FAILED}\n"
 
 

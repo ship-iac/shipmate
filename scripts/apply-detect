@@ -63,7 +63,7 @@ from _shipmate import (
     Refused,
     _load,
     _run,
-    check_runs,
+    app_check_runs,
     command_data,
     current_run_url,
     decoded,
@@ -593,10 +593,11 @@ def held_text(cause, ident, names, rerun):
     )
 
 
-def _check_run_lines(repo, head_sha, app_id):
-    """App `app_id`'s check-runs on the commit as JSONL lines, for the apply and unlock name
-    queries. An empty id lists every App's, which `apply-gate.from_app` then refuses."""
-    return check_runs(repo, head_sha, run=_run, app_id=app_id or None).splitlines()
+def _check_run_lines(repo, head_sha):
+    """The shipmate App's check-runs on the commit as JSONL lines, for the apply and unlock name
+    queries, or a refusal (`app_check_runs`): a check GitHub counts and leaves out can be the
+    newest of its name, or one held as `State not confirmed`."""
+    return app_check_runs(repo, head_sha, run=_run)[0]
 
 
 def wait_for_plans(repo, pr_number):
@@ -1078,7 +1079,7 @@ def bare_main(auto=False):
     deps = bm.run_graph_deps()
     # The auto form refuses a live or newer plan run at once instead (`refuse_provenance`).
     waited = set() if auto else wait_for_plans(repo, pr_number)
-    lines = _check_run_lines(repo, head, app_id)
+    lines = _check_run_lines(repo, head)
     if auto:
         refuse_actor(
             lines,
@@ -1250,7 +1251,7 @@ def main():
     # One listing answers all three questions — which cells this run applies,
     # which plan run each applies from, and which are already done — so a check
     # completing mid-run cannot make the three disagree.
-    lines = _check_run_lines(repo, head, app_id)
+    lines = _check_run_lines(repo, head)
     names = apply_check_names(lines, app_id)
     completed = ag.app_done_names(lines, app_id)
 
