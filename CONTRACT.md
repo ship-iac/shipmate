@@ -1460,18 +1460,18 @@ service account or the federated credential on each client: the table decides
 which account a cell names, not who may use it.
 
 With no account resolving — no identity named, no entry for the environment, or
-no account for the path — the engine supplies no credential. A self-hosted runner that has a cloud identity
-of its own still has it. Every cell-running job on
-every path is wired the same way: each apply cell's `apply` job,
-`unlock.yml`'s unlock job, `plan.yml`'s `plan` job and `drift.yml`'s `drift`
-job each request `id-token: write` and run one `Configure cloud credentials`
-step before the cell step. It runs `aws-actions/configure-aws-credentials` when an AWS
-role resolves, and logs in to Google Cloud or Azure itself when a service account
-or a client does. It reads the row's `cred`, which the detect resolved from the
-identity's `apply` on the first two and its `plan` on the other two, except that a shared environment
-(`split: false`) resolves `apply` on every path. The `lock`, `entry` and
-`complete` jobs and each apply cell's `save` job deliberately get no cloud
-credential.
+no account for the path — the engine supplies no credential. A self-hosted
+runner that has a cloud identity of its own still has it. Every cell-running job
+on every path is wired the same way: each apply cell's `apply` job,
+`unlock.yml`'s unlock job, `plan.yml`'s `plan` job and `drift.yml`'s `drift` job
+each request `id-token: write` and run one `Configure cloud credentials` step
+before the cell step. It runs `aws-actions/configure-aws-credentials` when an
+AWS role resolves, and logs in to Google Cloud or Azure itself when a service
+account or a client does. It reads the row's `cred`, which the detect resolved
+from the identity's `apply` on the first two and its `plan` on the other two,
+except that a shared environment (`split: false`) resolves `apply` on every
+path. The `lock`, `entry` and `complete` jobs and each apply cell's `save` job
+deliberately get no cloud credential.
 
 ### Google Cloud
 
@@ -1579,21 +1579,22 @@ whether a cell gets credentials; the environment table alone decides the account
 
 **A plan cell executes branch-authored Terramate/OpenTofu** — a provider or an
 `external` data source runs at plan time — so whatever the identity's `plan`
-names is used while running code from the branch under review. What
-*authorizes* it is the role's trust policy, the service account's binding or the
-client's federated credential, and nothing in the engine bounds it further: one conditioned on
-`repo:<owner>/<repo>:environment:<env>-apply` refuses the `<env>-plan` token, so
-the credentials step fails and the cell fails loudly before `tofu init`. A
-repository-wide condition does not refuse it, and that configuration hands
-apply credentials to a plan of any branch someone with push access can push
-(fork pull requests are refused in `detect` before a cell exists).
-`docs/hardening.md` §7–9 is the threat model.
+names is used while running code from the branch under review. What *authorizes*
+it is the role's trust policy, the service account's binding or the client's
+federated credential, and nothing in the engine bounds it further: one
+conditioned on `repo:<owner>/<repo>:environment:<env>-apply` refuses the
+`<env>-plan` token, so the credentials step fails and the cell fails loudly
+before `tofu init`. A repository-wide condition does not refuse it, and that
+configuration hands apply credentials to a plan of any branch someone with push
+access can push (fork pull requests are refused in `detect` before a cell
+exists). `docs/hardening.md` §7–9 is the threat model.
 
 It follows that the plan/apply split is the consumer's to configure and to
 enforce: an identity's `plan` and `apply`, and a trust-policy claim condition on
 each role, a binding to one subject on each service account or a federated
-credential for one subject on each client. The engine verifies nothing about what either account may do, or whether the two differ. See
-`docs/hardening.md` §7–9 for the threat model this bounds.
+credential for one subject on each client. The engine verifies nothing about
+what either account may do, or whether the two differ. See `docs/hardening.md`
+§7–9 for the threat model this bounds.
 
 The engine reads no `AWS_*` environment variable itself. The credentials step
 exports an assumed role's short-lived session variables,
