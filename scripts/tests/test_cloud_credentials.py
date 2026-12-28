@@ -348,6 +348,11 @@ REFUSED_CONNECTION = urllib.error.URLError(ConnectionRefusedError(111, "Connecti
             IMPERSONATE_FAILED.format("HTTP 503: Try later."),
             [2, 5],
         ),
+        (
+            [GITHUB_OK, EXCHANGE_OK, (403, '{"error": "no"}')],
+            IMPERSONATE_FAILED.format("HTTP 403"),
+            [],
+        ),
         ([GITHUB_OK, (302, "")], EXCHANGE_FAILED.format("HTTP 302"), []),
         ([GITHUB_OK, (400, "<html>")], EXCHANGE_FAILED.format("HTTP 400"), []),
         ([GITHUB_OK, (400, '{"error": {"message": 1}}')], EXCHANGE_FAILED.format("HTTP 400"), []),
@@ -362,6 +367,7 @@ REFUSED_CONNECTION = urllib.error.URLError(ConnectionRefusedError(111, "Connecti
         "impersonate-other-403",
         "impersonate-404",
         "impersonate-503",
+        "impersonate-error-not-an-object",
         "redirect",
         "not-json",
         "message-not-text",
@@ -369,7 +375,8 @@ REFUSED_CONNECTION = urllib.error.URLError(ConnectionRefusedError(111, "Connecti
 )
 def test_a_failed_login_says_why_and_leaves_nothing_behind(cell, answers, stderr, slept):
     """Mutations: print a transport exception whole; print the binding hint on every 403, or on
-    every `PERMISSION_DENIED`; retry a 403; stop retrying a 503 -- red."""
+    every `PERMISSION_DENIED`; read the status of an `error` that is no object; retry a 403; stop
+    retrying a 503 -- red."""
     assert cell.login(answers) == (1, "", stderr)
     assert cell.sleeps == slept
     assert cell.written() == ("", "", [])
