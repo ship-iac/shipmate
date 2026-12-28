@@ -163,8 +163,9 @@ the run checks when it has no entry, or an entry with no non-empty `vars`, and
 every structural validation of the file refuses two entries with the same
 non-empty effective `vars` (empty values dropped); which variables the backend
 key reads stays yours to check. The credentials region of an `aws` identity is its
-`aws.region`; a `gcp` identity sets none. `scripts/env-inject` is the cell's one writer of the job
-environment: it writes what the table resolved under the names OpenTofu reads,
+`aws.region`; a `gcp` identity sets none. `scripts/env-inject` is the one writer
+of the table's variables and yours into the job environment; the credentials step
+writes its own. It writes what the table resolved under the names OpenTofu reads,
 and composes your own variables and secrets (§Variables and secrets your stacks
 need) into the same write, refusing any name two channels supply.
 [`../CONTRACT.md`](../CONTRACT.md) §Env model is the per-layout table;

@@ -854,9 +854,10 @@ the version found when the Python is older.
 default branch, never from the branch under test.** It reads
 `.github/shipmate-config.yml` for that through the contents API with no ref,
 which GitHub answers from the default branch. A pull request cannot change the
-roles, service accounts, Azure ids, regions or workspaces the table holds; that
-takes a merge to the default branch. Its stack tags name the environment and the
-workload, so it does choose which of the table's entries its own plan uses. The
+roles, service accounts, Azure ids, regions or workspaces the table writes out, nor
+which variables it references; that takes a merge to the default branch. The value
+of a referenced variable changes without one (§Variable references). Its stack
+tags name the environment and the workload, so it does choose which of the table's entries its own plan uses. The
 read names `GITHUB_REPOSITORY`, which is the base repository under both
 pull-request events, and a fork pull request is still refused in `detect` before
 it plans.
@@ -1523,7 +1524,9 @@ login. In order, it:
    `iamcredentials.googleapis.com`. A refusal shows Google's message and the
    service account. When Google answers 403 `PERMISSION_DENIED`, it also names the
    `principal://…/subject/<subject>` that needs
-   `roles/iam.workloadIdentityUser`. A new binding can take minutes to work.
+   `roles/iam.workloadIdentityUser` if the service account is the right one for the
+   job. Never bind an apply account to a plan environment. A new binding can take
+   minutes to work.
 6. Writes a credential file with mode 0600 in a new directory under
    `$RUNNER_TEMP` and exports its path as `GOOGLE_APPLICATION_CREDENTIALS`.
 
@@ -1552,11 +1555,13 @@ login. In order, it:
 3. Requests a GitHub identity token for the audience `api://AzureADTokenExchange`.
 4. Exchanges it at `login.microsoftonline.com`, in the identity's tenant, for an
    access token of the client. A refusal shows Azure's message, the client id and
-   the token's subject. On `AADSTS700213` and `AADSTS70025`, no federated
-   credential that matches and none at all, it also names the issuer, the subject
-   and the audience the credential needs. The issuer is the token's own, because a
-   GitHub Enterprise can have one of its own. A new credential can take minutes to
-   work.
+   the token's subject. It also names the issuer, the subject and the audience a
+   federated credential needs, if the client is the right one for the job, when no
+   credential of the client matches the token's issuer (`AADSTS700211`), audience
+   (`AADSTS700212`) or subject (`AADSTS700213`), or it has none (`AADSTS70025`).
+   Never give an apply client the subject of a plan environment. The issuer is the
+   token's own, because a GitHub Enterprise can have one of its own. A new
+   credential can take minutes to work.
 5. Exports six variables: `ARM_USE_OIDC=true`, `ARM_USE_AZUREAD=true`,
    `ARM_USE_CLI=false`, `ARM_TENANT_ID`, `ARM_SUBSCRIPTION_ID` and
    `ARM_CLIENT_ID`.
@@ -1598,8 +1603,8 @@ claim condition (`docs/hardening.md` §7–9), its binding or its federated cred
 
 **The plan and drift paths run that same step, per-workload accounts included.** An
 identity's `plan` is what a consumer sets for plan-time and drift-time cloud
-access, written as a map keyed by workload or with `{workload}` for a
-per-workload account. The
+access. A per-workload account is a map keyed by workload or, for an AWS role or
+a Google service account only, a value with `{workload}`. The
 engine runs the step on every cell path, so no consumer workflow file decides
 whether a cell gets credentials; the environment table alone decides the account.
 
@@ -5829,7 +5834,8 @@ after its dispatch, and a re-run of a plan run created before the plan run, at
 
 A consumer's stacks reach inputs the repository does not hold through two
 channels, and both land in one cell process under one export policy.
-`scripts/env-inject` is the single writer of that process (§Env model).
+`scripts/env-inject` is the single writer of both, and of the table's values, into
+that process (§Env model).
 
 - **GitHub variables, enumerated.** A called workflow sees the calling
   repository's variables and those of the environment the cell binds, so every

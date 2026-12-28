@@ -1067,9 +1067,10 @@ def test_an_azure_identity_resolves_each_path_to_its_client():
     ]
 
 
-def test_uppercase_azure_ids_are_passed_on_as_written():
-    """Mutations: admit lowercase digits alone; lowercase the id in `resolve`."""
-    tenant, subscription, client = (f"{c * 8}-1111-1111-1111-{c * 12}" for c in "ABC")
+@pytest.mark.parametrize("letters", ["ABC", "def"], ids=["uppercase", "lowercase"])
+def test_azure_ids_in_either_case_are_passed_on_as_written(letters):
+    """Mutations: admit the letters of one case alone; change the id's case in `resolve`."""
+    tenant, subscription, client = (f"{c * 8}-1111-1111-1111-{c * 12}" for c in letters)
     table = _azure({"tenant": tenant, "subscription": subscription, "apply": client})
     ec.validate_structure(table)
     assert ec.resolve(table, "dev-eu", "apply", "")["cred"] == {
@@ -1130,14 +1131,24 @@ def test_a_tenant_that_is_not_a_string_refuses():
 
 @pytest.mark.parametrize(
     "value",
-    ["", "contoso", f"{_TENANT}\n", f"{_TENANT}0", f"{{{_TENANT}}}", "{workload}", "1" * 32],
-    ids=["empty", "name", "newline", "longer", "braces", "placeholder", "no-hyphens"],
+    [
+        "",
+        "contoso",
+        f"{_TENANT}\n",
+        f"{_TENANT}0",
+        f"{{{_TENANT}}}",
+        "{workload}",
+        "1" * 32,
+        "g1111111-1111-1111-1111-111111111111",
+    ],
+    ids=["empty", "name", "newline", "longer", "braces", "placeholder", "no-hyphens", "not-hex"],
 )
 @pytest.mark.parametrize("field", ["tenant", "subscription", "plan", "apply"])
 def test_an_azure_id_that_is_not_a_uuid_refuses(field, value):
     """The refusal quotes no value: a variable may hold it.
 
-    Mutations: match with `search` or `match` instead of `fullmatch`; quote the value."""
+    Mutations: match with `search` or `match` instead of `fullmatch`; admit `[0-9a-zA-Z]`; quote
+    the value."""
     assert _refusal(_azure({"apply": _APPLY_CLIENT, field: value})) == (
         f"::error::identities.dev.azure.{field} is not a UUID, the form of every Azure id."
     )

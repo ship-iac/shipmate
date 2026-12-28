@@ -56,17 +56,24 @@ _PLACEHOLDERS = {
     "service_account": "<service account>",
     "access.cause": "<cause>",
     "client": "<client id>",
+    "cloud": "<cloud>",
     "exc.strerror": "<reason>",
 }
 
 
 def _messages():
     """Each `SystemExit` text of the script without its `::error::`, the page's placeholder for
-    each value."""
+    each value. The one of `_token_request` counts once per call, with that call's cloud."""
     tree = ast.parse((ENGINE / "scripts" / "cloud-credentials").read_text(encoding="utf-8"))
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call)]
+    clouds = [
+        ast.literal_eval(node.args[0])
+        for node in calls
+        if getattr(node.func, "id", "") == "_token_request"
+    ]
     texts = []
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "SystemExit":
+    for node in calls:
+        if getattr(node.func, "id", "") == "SystemExit":
             (arg,) = node.args
             parts = arg.values if isinstance(arg, ast.JoinedStr) else [arg]
             text = "".join(
@@ -75,7 +82,8 @@ def _messages():
                 else _PLACEHOLDERS.get(ast.unparse(p.value), "<unquoted>")
                 for p in parts
             )
-            texts.append(text.removeprefix("::error::"))
+            text = text.removeprefix("::error::")
+            texts += [text.replace("<cloud>", c) for c in clouds] if "<cloud>" in text else [text]
     return texts
 
 
@@ -97,7 +105,7 @@ def test_the_table_quotes_each_login_refusal_whole(heading, quotes):
 
 def test_each_quote_begins_one_message_of_the_script():
     """Mutations, each red: reword a message in the script; swap its `provider` and `subject`; add
-    a `SystemExit` to it."""
+    a `SystemExit` to it; name another cloud in a `_token_request` call; drop that call."""
     messages, quotes = _messages(), _GOOGLE + _AZURE
     assert len(messages) == len(quotes)
     assert [q for q in quotes if sum(m.startswith(q) for m in messages) != 1] == []

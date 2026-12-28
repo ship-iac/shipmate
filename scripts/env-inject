@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Write one cell's environment variables into the job environment.
 
-The single writer of the cell's process environment. Four channels compose here:
-the matrix row's resolved identity mapping (`SHIPMATE_TF_VARS`), the consumer's
-enumerated GitHub variables (`SHIPMATE_GITHUB_VARS`), the `SHIPMATE_VARS`
-envelope lifted out of that enumeration, and the `SHIPMATE_SECRETS` envelope,
+The single writer of the four channels it composes. The credentials step exports its own
+variables, which are none of them. The channels are the matrix row's resolved identity mapping
+(`SHIPMATE_TF_VARS`), the consumer's enumerated GitHub variables (`SHIPMATE_GITHUB_VARS`), the
+`SHIPMATE_VARS` envelope lifted out of that enumeration, and the `SHIPMATE_SECRETS` envelope,
 whose values are masked before anything is written.
 """
 

@@ -120,7 +120,7 @@ CREDENTIAL_FILE = {
 AZURE_JWT = _jwt({"iss": ISSUER, "sub": SUB})
 FORM_HEADER = {"Content-Type": "application/x-www-form-urlencoded"}
 
-#: The Azure login's two requests, hand-written whole; the body is the decoded form.
+#: The Azure login's two requests, hand-written whole; the body is the form's sorted pairs.
 AZURE_REQUESTS = [
     (
         "GET",
@@ -138,13 +138,13 @@ AZURE_REQUESTS = [
             "/oauth2/v2.0/token"
         ),
         FORM_HEADER,
-        {
-            "grant_type": "client_credentials",
-            "client_id": "33333333-3333-3333-3333-333333333333",
-            "scope": "https://management.azure.com/.default",
-            "client_assertion_type": "urn:ietf:params:oauth:client-assertion-type:jwt-bearer",
-            "client_assertion": AZURE_JWT,
-        },
+        [
+            ("client_assertion", AZURE_JWT),
+            ("client_assertion_type", "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"),
+            ("client_id", "33333333-3333-3333-3333-333333333333"),
+            ("grant_type", "client_credentials"),
+            ("scope", "https://management.azure.com/.default"),
+        ],
     ),
 ]
 
@@ -274,9 +274,12 @@ def test_any_other_cred_refuses_with_no_output_and_no_value(tmp_path, cred):
 
 
 def _sent(headers, body):
-    """A request's body, decoded as its `Content-Type` says."""
+    """A request's body, decoded as its `Content-Type` says; a form as its sorted pairs, repeated
+    and empty fields included."""
     if headers.get("Content-Type") == "application/x-www-form-urlencoded":
-        return dict(urllib.parse.parse_qsl(body.decode(), strict_parsing=True))
+        return sorted(
+            urllib.parse.parse_qsl(body.decode(), keep_blank_values=True, strict_parsing=True)
+        )
     return body and json.loads(body)
 
 
@@ -393,8 +396,9 @@ IMPERSONATE_FAILED = (
     f"::error::Google Cloud issued no access token for the service account {ACCOUNT}: {{}}\n"
 )
 BINDING_HINT = (
-    "%0AIf the binding is missing, grant roles/iam.workloadIdentityUser on that service account "
-    "to principal://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/"
+    "%0AIf that is the right service account for this job and the binding is missing, grant "
+    "roles/iam.workloadIdentityUser on that service account to "
+    "principal://iam.googleapis.com/projects/123456789/locations/global/workloadIdentityPools/"
     f"github-pool/subject/{SUB}. A new binding can take minutes to work."
 )
 REFUSED_CONNECTION = urllib.error.URLError(ConnectionRefusedError(111, "Connection refused"))
@@ -661,8 +665,8 @@ def test_a_failed_write_leaves_no_credential_file(cell, fails):
 
 def test_an_azure_login_makes_two_requests_and_exports_six_variables(azure):
     """Mutations: export before the exchange -- `_Cell.login`'s check at each call red; drop
-    `ARM_USE_AZUREAD`; send JSON; swap the client and tenant ids; write a step output or a file --
-    red."""
+    `ARM_USE_AZUREAD`; send JSON; send a second `client_id` first; send an empty extra field; swap
+    the client and tenant ids; write a step output or a file -- red."""
     assert azure.login(AZURE_ANSWERS) == (0, "", "")
     assert azure.requests == AZURE_REQUESTS
     assert azure.sleeps == []
@@ -680,8 +684,8 @@ AZURE_EXCHANGE_FAILED = (
     f"subject {SUB}: {{}}\n"
 )
 CREDENTIAL_HINT = (
-    "%0AIf the federated credential is missing, add one to that client with issuer {}, subject "
-    f"{SUB} and audience api://AzureADTokenExchange. A new one can take minutes to work."
+    "%0AIf that is the right client for this job, give it a federated credential with issuer {}, "
+    f"subject {SUB} and audience api://AzureADTokenExchange. A new one can take minutes to work."
 )
 DEFAULT_HINT = CREDENTIAL_HINT.format("https://token.actions.githubusercontent.com")
 
@@ -700,6 +704,16 @@ DEFAULT_HINT = CREDENTIAL_HINT.format("https://token.actions.githubusercontent.c
             AZURE_EXCHANGE_FAILED.format(
                 f"HTTP 401: AADSTS700213: No match. | Trace ID: 1{DEFAULT_HINT}"
             ),
+            [],
+        ),
+        (
+            [AZURE_GITHUB_OK, _entra(401, "AADSTS700211: No issuer.", 700211)],
+            AZURE_EXCHANGE_FAILED.format(f"HTTP 401: AADSTS700211: No issuer.{DEFAULT_HINT}"),
+            [],
+        ),
+        (
+            [AZURE_GITHUB_OK, _entra(401, "AADSTS700212: No audience.", 700212)],
+            AZURE_EXCHANGE_FAILED.format(f"HTTP 401: AADSTS700212: No audience.{DEFAULT_HINT}"),
             [],
         ),
         (
@@ -728,7 +742,9 @@ DEFAULT_HINT = CREDENTIAL_HINT.format("https://token.actions.githubusercontent.c
     ids=[
         "github-status",
         "github-network",
-        "no-credential-matches",
+        "no-subject-matches",
+        "no-issuer-matches",
+        "no-audience-matches",
         "no-credential-configured",
         "another-code",
         "codes-not-a-list",
@@ -738,7 +754,7 @@ DEFAULT_HINT = CREDENTIAL_HINT.format("https://token.actions.githubusercontent.c
     ],
 )
 def test_a_failed_azure_login_says_why_and_exports_nothing(azure, answers, stderr, slept):
-    """Mutations: hint on every refusal; drop one of the two codes; look a code up in an
+    """Mutations: hint on every refusal; drop one of the four codes; look a code up in an
     `error_codes` that is no list -- red."""
     assert azure.login(answers) == (1, "", stderr)
     assert azure.sleeps == slept
