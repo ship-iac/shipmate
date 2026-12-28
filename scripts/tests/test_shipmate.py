@@ -136,13 +136,43 @@ def test_gate_check_returns_the_gate_entry_and_its_rules_parameters():
         {"type": "required_status_checks", "parameters": lint},
         {"type": "required_status_checks", "parameters": gate},
     ]
-    assert gate_check(rules, "shipmate / gate") == (
+    assert gate_check(rules, "shipmate / gate", 7) == (
         {"context": "shipmate / gate", "integration_id": 7},
         {
             "required_status_checks": [{"context": "shipmate / gate", "integration_id": 7}],
             "strict_required_status_checks_policy": True,
         },
     )
+    assert gate_check(rules[:1], "shipmate / gate", 7) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("rules", "expected"),
+    [
+        ([(None, False), (7, True)], (7, True)),
+        ([(None, True), (7, False)], (7, True)),
+        ([(7, False), (None, True)], (7, True)),
+        ([(None, False), (7, False)], (7, False)),
+        ([(None, False), (8, True)], (8, True)),
+        ([(7, True), (8, False)], (8, True)),
+        ([(8, False), (7, True)], (8, True)),
+    ],
+)
+def test_gate_check_reads_the_pin_and_the_strict_flag_over_every_rule(rules, expected):
+    """Every ruleset requiring the gate applies at once, so a weaker one hides nothing.
+
+    Mutations: return the first match; drop the key of either `max`; take both from one rule;
+    drop the foreign pin from the first key -- App 7 hides the App 8 requirement it cannot meet."""
+
+    def rule(app, strict):
+        params = {
+            "required_status_checks": [{"context": "shipmate / gate", "integration_id": app}],
+            "strict_required_status_checks_policy": strict,
+        }
+        return {"type": "required_status_checks", "parameters": params}
+
+    chk, params = gate_check([rule(*r) for r in rules], "shipmate / gate", 7)
+    assert (chk["integration_id"], params["strict_required_status_checks_policy"]) == expected
 
 
 def test_review_count_is_the_highest_over_every_pull_request_rule():

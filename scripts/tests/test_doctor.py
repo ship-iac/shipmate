@@ -694,21 +694,38 @@ def test_shared_environment_produces_no_existence_finding(monkeypatch):
     assert doctor._environment_warnings(_ctx()) == []
 
 
-def test_gate_rule_wrong_integration_id_warned(monkeypatch):
+@pytest.mark.parametrize(
+    ("pin", "want"),
+    [
+        (
+            15368,
+            (
+                "gate ruleset pins `shipmate / gate` to another App (`integration_id` 15368), so "
+                "only that App's status satisfies the required check, never shipmate's."
+            ),
+        ),
+        (
+            None,
+            (
+                "gate ruleset does not pin `integration_id` to the shipmate App (found None), so a "
+                "forged `shipmate / gate` status from another identity would satisfy the required "
+                "check."
+            ),
+        ),
+    ],
+    ids=["another-app", "unpinned"],
+)
+def test_gate_rule_wrong_integration_id_warned(monkeypatch, pin, want):
+    """Mutation: give both one text -- one case red."""
     responses = {
-        f"repos/{_REPO}/rules/branches/{_BRANCH}?per_page=100": _gate_rule(integration_id=15368),
+        f"repos/{_REPO}/rules/branches/{_BRANCH}?per_page=100": _gate_rule(integration_id=pin),
         f"repos/{_REPO}/environments?per_page=100": _environments(
             "dev-eu-plan", "dev-eu-apply", "shipmate-engine"
         ),
         **_quiet_new_probes(),
     }
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    out = doctor.warnings_and_count(_ctx())[0]
-    assert len(out) == 1
-    level, text = out[0]
-    assert level == doctor.WARNING
-    assert "integration_id" in text
-    assert "15368" in text
+    assert doctor.warnings_and_count(_ctx())[0] == [(doctor.WARNING, want)]
 
 
 def test_gate_rule_absent_warned(monkeypatch):
@@ -1480,6 +1497,31 @@ def test_engine_environment_branch_policy_with_an_extra_entry_warns(monkeypatch)
     assert len(out) == 1
     assert out[0][0] == doctor.WARNING
     assert "probe/env-branch-policy" in out[0][1]
+
+
+@pytest.mark.parametrize("policy", [{"custom_branch_policies": True}, None])
+def test_a_protection_rule_on_the_engine_environment_warns(monkeypatch, policy):
+    """The warning stands beside a branch-policy finding, never instead of it.
+
+    Mutations: drop the engine branch of `_env_shape_findings`; drop `*out` from the no-policy
+    return; return `[]` at the end of `_engine_environment_warnings`."""
+    env = {
+        "name": "shipmate-engine",
+        "deployment_branch_policy": policy,
+        "protection_rules": [{"type": "wait_timer"}, {"type": "branch_policy"}],
+    }
+    policies = {"branch_policies": [{"name": "main"}]}
+    monkeypatch.setattr(doctor, "_gh_json", _engine_env_responses(env=env, policies=policies))
+    out = doctor._engine_environment_warnings(_ctx(default_branch="main"))
+    assert out[0] == (
+        doctor.WARNING,
+        (
+            "GitHub Environment `shipmate-engine` has protection rules (wait_timer), so every job "
+            "that reads the App private key waits for them, the jobs that write the gate included. "
+            "Remove them and put reviewers on the apply environments instead."
+        ),
+    )
+    assert len(out) == (1 if policy else 2)
 
 
 def test_correctly_scoped_engine_environment_is_silent(monkeypatch):
