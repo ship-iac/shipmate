@@ -314,15 +314,9 @@ runs:
         SHIPMATE_HEAD_SHA: ${{ inputs.head-sha }}
       run: |
         set -euo pipefail
-        # GITHUB_SHA is the dispatch ref, where GitHub attached the plan jobs' checks.
         # Reviewer-facing only, so it degrades: `Create/refresh gate` is a later step, and the
         # degrade must not extend to anything the gate depends on.
-        if ! python3 "$GITHUB_ACTION_PATH/../../scripts/gate-status" checks "$GITHUB_SHA" \
-          '.check_runs[]' > run-checks.jsonl; then
-          echo "::warning::could not list this run's own check runs; the per-cell plan checks were not mirrored onto the pull request head"
-          exit 0
-        fi
-        if ! python3 "$GITHUB_ACTION_PATH/../../scripts/mirror-checks" < run-checks.jsonl > mirror.jsonl; then
+        if ! python3 "$GITHUB_ACTION_PATH/../../scripts/mirror-checks" > mirror.jsonl; then
           echo "::warning::could not build the mirrored per-cell checks; the pull request shows none for this run"
           exit 0
         fi
