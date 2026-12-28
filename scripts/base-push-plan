@@ -117,7 +117,7 @@ def candidates(repo, pulls, stacks, outside, app_id):
 def without_live_applies(repo, picked, slug):
     """`picked` less each pull request with a live App `apply` or `auto` run, each named in a
     notice; None, with a warning, when the one live run listing cannot rule such a run out."""
-    listed, complete = _live_dispatch_runs(repo, SHIPMATE_WORKFLOW)
+    listed, complete = _live_dispatch_runs(repo, SHIPMATE_WORKFLOW, counted=True)
     _, unparsed = titled_runs(listed, (), "")
     if not complete or any(dispatched_by_app(r, slug) for r in unparsed):
         warn(f"the live shipmate.yml run listing is incomplete, {_NONE}")

@@ -1319,7 +1319,7 @@ def holder_dispatch_runs(repo, holders, run=None):
     `{id, verb: None, holder: None}`, since it may be one. A run listed `completed` has ended;
     any other status, a non-string one included, is live. `complete` is
     `_live_dispatch_runs`'."""
-    listed, complete = _live_dispatch_runs(repo, SHIPMATE_WORKFLOW, run)
+    listed, complete = _live_dispatch_runs(repo, SHIPMATE_WORKFLOW, run, counted=True)
     runs = []
     for r in listed:
         if r.get("status") == "completed":
