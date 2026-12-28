@@ -80,8 +80,8 @@ _DECRYPT_REASON = (
     "plan artifact could not be decrypted (no encryption key; failed authentication: a rotated "
     "encryption key, different values on <env>-plan and <env>-apply, or a corrupt, truncated or "
     "altered artifact; or an openssl or disk failure on "
-    "the runner, which a re-run of the job clears when transient); docs/troubleshooting.md gives "
-    "each remedy"
+    "the runner, which another `shipmate apply` of this environment clears when transient); "
+    "docs/troubleshooting.md gives each remedy"
 )
 
 #: Every outcome an all-green cell reads: each fail-safe and the apply succeeded. Hand-written, as
@@ -261,8 +261,8 @@ def test_the_decrypt_reason_renders_without_escaped_entities_in_a_code_span(monk
         "blocked: plan artifact could not be decrypted (no encryption key; failed authentication: "
         "a rotated encryption key, different values on &lt;env&gt;-plan and &lt;env&gt;-apply, or "
         "a corrupt, truncated or altered artifact; or "
-        "an openssl or disk failure on the runner, which a re-run of the job clears when "
-        "transient); docs/troubleshooting.md gives each remedy"
+        "an openssl or disk failure on the runner, which another `shipmate apply` of this "
+        "environment clears when transient); docs/troubleshooting.md gives each remedy"
     )
 
 

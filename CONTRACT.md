@@ -361,8 +361,10 @@ is not the App's or has no valid id, name, status or conclusion; `lock` and
 with `` could not list the check runs on <sha>; the step log names the cause ``;
 `detect` fails with `` the check-run listing on <sha> is incomplete `` or
 `` the check-run listing on <sha> holds a row that is not the shipmate App's
-or has no valid id, name, status or conclusion ``. Re-run the job. Past 50
-pages every re-run refuses on the same head: while the pull request is open,
+or has no valid id, name, status or conclusion ``. Re-run the post-merge run;
+for `lock` or `entry` comment `shipmate apply` (`shipmate apply <env>` for a
+`targeted` environment), since an apply's cells refuse a
+re-run. Past 50 pages every further read refuses on the same head: while the pull request is open,
 push a commit to plan a new head; on a merged head, follow
 [`docs/troubleshooting.md`](docs/troubleshooting.md) §A snapshot or post-merge
 `detect` refused the check-run listing.
@@ -6032,9 +6034,10 @@ produced, which is any branch; `docs/hardening.md` #7–9 says to treat it so.
   `<env>-apply`, or a corrupt, truncated or altered artifact)
   and points to `docs/troubleshooting.md` for each remedy; the engine cannot
   tell them apart. An openssl or disk failure on the runner refuses and tells
-  you to re-run the job or fix the runner. An artifact that cannot be read
-  names a re-run for a disk failure, which is safe because the refusal comes
-  before any apply step. An encrypt failure in a plan cell
+  you to fix the runner or comment `shipmate apply` (`shipmate apply <env>` for a
+  `targeted` environment). An artifact that cannot be
+  read names the same command for a disk failure, which is safe because the
+  refusal comes before any apply step. An encrypt failure in a plan cell
   names no re-run. The apply check stays pending in each case.
 - **Scope: the machine plan file.** `fingerprint.txt` and
   `planned-head.txt` are a hash and a commit sha, and stay plain. The rendered
