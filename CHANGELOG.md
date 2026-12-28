@@ -8,6 +8,38 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.73.0] — 2026-12-28
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.73.0`. The fences do not change. When your table says `layout: workspace`, check the BREAKING entry below before the re-pin. Once the re-pin is on the default branch, comment `shipmate plan` on every open pull request: a gate an earlier release turned green stays green until a new plan replaces it.
+
+### Security
+
+An earlier release can turn `shipmate / gate` green in the four cases below, over a change nobody planned or applied.
+
+- **A plan that only moves resources counts as a change.** A resource renamed by a `moved` block read as "no changes", its apply check completed, and the rename never reached the state. Such a cell is now applied like any other. Keep the `moved` blocks of pull requests you merged under an earlier release: removing one before its move is applied makes OpenTofu destroy the resource and create it again. After the re-pin, a drift sweep reports each cell whose move is still missing from its state.
+- **A pull request that changes a path holding a double quote, a backslash or a control character is refused.** Terramate lists no stack for such a path, while OpenTofu loads the file. Renaming or deleting one the default branch already holds is refused too: `docs/troubleshooting.md` §`changed path(s) hold a double quote, a backslash or a control character` has the steps.
+- **A pull request whose head and base have more than one merge base is refused.** The plan compared the head with one of them, which can hide that the branch reverts what the other holds. Stacked pull requests landed with merge commits produce this history. Update the branch from the base and push.
+- **A check listing that GitHub answers short no longer turns the gate green.** The plan run compares the listing with GitHub's own count and refuses when a check is missing.
+
+### Changed — BREAKING
+
+- **Under `layout: workspace`, two environments may not select the same workspace.** An entry whose `vars` sets `TF_WORKSPACE` to a name another environment uses, or sets it empty, refuses every run and names the environments: a stack tagged with both had one state. Give each environment its own workspace before the re-pin.
+
+### Changed
+
+- **`onboard --key` takes a file that holds one PEM private key and nothing else.** Any other file was stored as the App's key.
+- **`onboard` and `doctor` report more.** They name protection rules on `shipmate-engine`, which hold every job that reads the App key, and they judge every ruleset that requires the gate, not the first. A rule that pins the gate to another App has a text of its own.
+
+### Fixed
+
+- **`shipmate unlock <env> --evict` and the re-plan after a push compare the live-run listing with GitHub's count.** An apply that GitHub left out of the listing read as finished, so its lock could be released while it ran.
+- **`onboard` writes to the checkout's own repository.** With `GH_REPO` set in the shell, the App key and the variables could go to another repository. Run from a subdirectory, it now lists every stack, not only those below it.
+- **A comment command whose first reads fail gets a reply.** The job failed with no word on the pull request, and one failed read refused `shipmate plan` as coming from a fork.
+- **An apply that needs no review starts even when its notice cannot be posted.** The comment run then carries the notice as a warning.
+- **Automatic applies accept an Enterprise managed user.** The underscore in such a login refused every one as an unreadable permission.
+- **Messages and runbooks no longer advise re-running an apply job,** which every apply cell refuses. They name a new `shipmate apply`.
+- **`register-app` no longer waits on a browser connection that sends nothing,** and the App key runbook passes the key on standard input, not as an argument that other users of the machine can read.
+
 ## [0.72.0] — 2026-12-27
 
 Tags `1281571`.
