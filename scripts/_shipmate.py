@@ -56,17 +56,33 @@ _HEAD_SHA = re.compile(r"[0-9a-f]{40}")
 _RUN_ID = re.compile(r"[0-9]{1,20}")
 
 
-def gate_check(rules, gate):
+def _foreign_pin(check, app_id):
+    return check.get("integration_id") not in (None, app_id)
+
+
+def gate_check(rules, gate, app_id):
     """(the `gate` entry, its rule's parameters) from a `rules/branches` response, or
-    (None, None) when no `required_status_checks` rule requires `gate`."""
-    for rule in rules:
-        if rule.get("type") != "required_status_checks":
-            continue
-        params = rule.get("parameters") or {}
-        for chk in params.get("required_status_checks") or []:
-            if chk.get("context") == gate:
-                return chk, params
-    return None, None
+    (None, None) when no `required_status_checks` rule requires `gate`.
+
+    GitHub aggregates every matching rule and applies the most restrictive version, so with
+    several the parameters are a strict rule's where one exists, and the entry is one pinned to
+    another App, whose requirement `app_id`'s status cannot meet, else one pinned to `app_id`.
+    The two may come from two rules."""
+    found = [
+        (chk, params)
+        for rule in rules
+        if rule.get("type") == "required_status_checks"
+        for params in [rule.get("parameters") or {}]
+        for chk in params.get("required_status_checks") or []
+        if chk.get("context") == gate
+    ]
+    if not found:
+        return None, None
+    checks, parameters = zip(*found, strict=True)
+    return (
+        max(checks, key=lambda c: (_foreign_pin(c, app_id), c.get("integration_id") == app_id)),
+        max(parameters, key=lambda p: bool(p.get("strict_required_status_checks_policy"))),
+    )
 
 
 #: GitHub's error body for a rulesets or branch-protection call on a plan without rulesets

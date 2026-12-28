@@ -254,7 +254,7 @@ def _gate_rule_warnings(ctx):
     rules = _branch_rules(ctx)
     if rules is _NO_RULESETS:
         return [(NOTICE, no_merge_enforcement(default_branch))]
-    chk, params = gate_check(rules, GATE)
+    chk, params = gate_check(rules, GATE, int(ctx["app_id"]))
     if chk is None:
         return [
             (
@@ -266,13 +266,24 @@ def _gate_rule_warnings(ctx):
             )
         ]
     out = []
-    if chk.get("integration_id") != int(ctx["app_id"]):
+    pin = chk.get("integration_id")
+    if pin not in (None, int(ctx["app_id"])):
+        out.append(
+            (
+                WARNING,
+                (
+                    f"gate ruleset pins `{GATE}` to another App (`integration_id` {pin!r}), so "
+                    "only that App's status satisfies the required check, never shipmate's."
+                ),
+            )
+        )
+    elif pin is None:
         out.append(
             (
                 WARNING,
                 (
                     f"gate ruleset does not pin `integration_id` to the shipmate App "
-                    f"(found {chk.get('integration_id')!r}), so a forged `{GATE}` status "
+                    f"(found {pin!r}), so a forged `{GATE}` status "
                     "from another identity would satisfy the required check."
                 ),
             )
@@ -621,6 +632,20 @@ def _env_shape_findings(name, env, data, role):
     out = []
     approval = approval_rules(data)
     policy = data.get("deployment_branch_policy")
+    if name == _ENGINE_ENV:
+        if approval:
+            out.append(
+                (
+                    WARNING,
+                    (
+                        f"GitHub Environment `{name}` has protection rules "
+                        f"({', '.join(approval)}), so every job that reads the App private key "
+                        "waits for them, the jobs that write the gate included. Remove them and "
+                        "put reviewers on the apply environments instead."
+                    ),
+                )
+            )
+        return out
     if role == "plan" and approval:
         out.append(
             (
@@ -802,9 +827,11 @@ def _engine_environment_warnings(ctx):
                 ),
             )
         ]
+    out = _env_shape_findings(_ENGINE_ENV, _ENGINE_ENV, env, "apply")
     policy = env.get("deployment_branch_policy")
     if policy is None:
         return [
+            *out,
             (
                 WARNING,
                 (
@@ -812,13 +839,14 @@ def _engine_environment_warnings(ctx):
                     "a workflow on any branch can still claim the App private key it "
                     f"holds. Restrict it to `{default_branch}`."
                 ),
-            )
+            ),
         ]
     if not custom_branch_policy(policy):
         # protected_branches-only admits the branches branch protection covers,
         # and every branch when none is protected -- not the default-branch-only
         # guarantee this probe exists to confirm.
         return [
+            *out,
             (
                 WARNING,
                 (
@@ -826,20 +854,21 @@ def _engine_environment_warnings(ctx):
                     f"use a custom policy naming `{default_branch}`, so its actual scope could "
                     "not be confirmed as default-branch-only."
                 ),
-            )
+            ),
         ]
     try:
         policies = _gh_json(f"repos/{repo}/environments/{_ENGINE_ENV}/deployment-branch-policies")
     except (Exception, SystemExit) as e:  # noqa: BLE001 - degrade, see warnings_and_count()
         ec.log_failure(e, f"environment {_ENGINE_ENV} branch policies")
         return [
+            *out,
             (
                 NOTICE,
                 (
                     f"could not read `{_ENGINE_ENV}`'s deployment branch policies "
                     f"({_degrade_reason(e)}), so its scope was not checked."
                 ),
-            )
+            ),
         ]
     names = {p.get("name") for p in (policies or {}).get("branch_policies", [])}
     if names != {default_branch}:
@@ -855,12 +884,13 @@ def _engine_environment_warnings(ctx):
                 "claim the App private key."
             )
         return [
+            *out,
             (
                 WARNING,
                 f"GitHub Environment `{_ENGINE_ENV}`'s deployment branch policy {detail}",
-            )
+            ),
         ]
-    return []
+    return out
 
 
 @contextlib.contextmanager

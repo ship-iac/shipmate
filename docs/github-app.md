@@ -221,8 +221,9 @@ if [ -z "$KEY" ]; then
 fi
 
 gh variable set SHIPMATE_APP_ID --repo "$REPO" --body "$APP_ID"
-gh secret set SHIPMATE_APP_PRIVATE_KEY --repo "$REPO" --env shipmate-engine \
-  --body "$KEY"
+# On stdin: a process listing shows every user of the machine a command's arguments.
+printf '%s' "$KEY" |
+  gh secret set SHIPMATE_APP_PRIVATE_KEY --repo "$REPO" --env shipmate-engine
 # The environment secret is only scoping if no repository secret of the same
 # name survives it: an environment secret is withheld from jobs that do not name
 # the environment, but a repository secret is readable by any workflow on any
@@ -264,16 +265,15 @@ repository either (§2).
    fi
 
    for REPO in $REPOS; do
-     gh secret set SHIPMATE_APP_PRIVATE_KEY --repo "$REPO" --env shipmate-engine \
-       --body "$KEY"
+     printf '%s' "$KEY" |
+       gh secret set SHIPMATE_APP_PRIVATE_KEY --repo "$REPO" --env shipmate-engine
    done
    ```
 
    One new key, written N times — the key is not regenerated per repository.
    Read it once, before the loop, and abort when it is empty: a `cat` of the
-   wrong filename inside the loop expands to the empty string, and
-   `gh secret set --body ""` then succeeds N times and destroys the working key
-   in every consumer repository. Step 3 deletes the old key next, so no App token
+   wrong filename inside the loop expands to the empty string, and storing that
+   N times destroys the working key in every consumer repository. Step 3 deletes the old key next, so no App token
    could be minted anywhere — no `shipmate / gate` status gets written and every
    open pull request blocks on a required check that cannot arrive.
 3. Back in App settings, delete the old private key so it can no longer
