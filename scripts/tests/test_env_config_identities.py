@@ -1106,6 +1106,21 @@ def test_an_azure_identity_without_a_required_id_refuses(field):
     )
 
 
+@pytest.mark.parametrize(
+    ("value", "tail"),
+    [
+        ({}, "is empty. Give it a value."),
+        (["x"], "must be a string or a map keyed by workload, got list."),
+    ],
+    ids=["empty-map", "list"],
+)
+def test_a_subscription_that_is_no_string_or_filled_map_refuses(value, tail):
+    """Mutations: offer to remove the key, which is required; accept a list."""
+    assert _refusal(_azure({"apply": _APPLY_CLIENT, "subscription": value})) == (
+        f"::error::identities.dev.azure.subscription {tail}"
+    )
+
+
 def test_a_tenant_that_is_not_a_string_refuses():
     """Mutation: check `azure.tenant` through `_check_field`, which takes a workload map."""
     assert _refusal(_azure({"apply": _APPLY_CLIENT, "tenant": {"core": _TENANT}})) == (

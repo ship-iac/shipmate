@@ -711,9 +711,8 @@ def _is_workload(name):
 
 
 def _empty(name, where):
-    return SystemExit(
-        f"::error::identities.{name}.{where} is empty. Give it a value, or remove the key."
-    )
+    remedy = "" if where == "azure.subscription" else ", or remove the key"
+    return SystemExit(f"::error::identities.{name}.{where} is empty. Give it a value{remedy}.")
 
 
 def _check_value(name, cloud, where, field, value):
