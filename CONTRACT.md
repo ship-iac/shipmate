@@ -1525,7 +1525,7 @@ login. In order, it:
    service account. When Google answers 403 `PERMISSION_DENIED`, it also names the
    `principal://…/subject/<subject>` that needs
    `roles/iam.workloadIdentityUser` if the service account is the right one for the
-   job. Never bind an apply account to a plan environment. A new binding can take
+   job. Never bind an apply account to an `<env>-plan` environment. A new binding can take
    minutes to work.
 6. Writes a credential file with mode 0600 in a new directory under
    `$RUNNER_TEMP` and exports its path as `GOOGLE_APPLICATION_CREDENTIALS`.
@@ -1559,7 +1559,7 @@ login. In order, it:
    federated credential needs, if the client is the right one for the job, when no
    credential of the client matches the token's issuer (`AADSTS700211`), audience
    (`AADSTS700212`) or subject (`AADSTS700213`), or it has none (`AADSTS70025`).
-   Never give an apply client the subject of a plan environment. The issuer is the
+   Never give an apply client the subject of an `<env>-plan` environment. The issuer is the
    token's own, because a GitHub Enterprise can have one of its own. A new
    credential can take minutes to work.
 5. Exports six variables: `ARM_USE_OIDC=true`, `ARM_USE_AZUREAD=true`,
