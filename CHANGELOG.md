@@ -10,7 +10,9 @@ section below names the SHA the release tags.
 
 ## [0.74.0] — 2026-12-29
 
-Re-pin with `python <engine>/scripts/repin <consumer> v0.74.0`. The fences do not change, and an environment table that is valid today stays valid with the same meaning. A repository with no GitHub variable and no `SHIPMATE_VARS` or `SHIPMATE_SECRETS` key named in the first entry below needs no other step. When a stack needs such a name, set it in `terramate.config.run.env` from another name, merge, update every open pull request, delete the envelope key or refused variable, then re-pin (`CONTRACT.md` §Export policy). A variable that is only skipped may stay.
+Tags `4086433`.
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.74.0`. The fences do not change, and an environment table that is valid today stays valid with the same meaning. A repository with no GitHub variable and no `SHIPMATE_VARS` or `SHIPMATE_SECRETS` key named in the first entry below needs no other step. Otherwise delete every envelope key and every refused variable that entry names before the re-pin. When a stack needs one of the names, first set it in `terramate.config.run.env` from another name, merge, and update every open pull request. Delete an organization variable only when every repository that reads it has done so (`CONTRACT.md` §Export policy). A variable that is only skipped may stay.
 
 ### Changed — BREAKING
 
