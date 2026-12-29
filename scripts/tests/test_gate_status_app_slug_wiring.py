@@ -25,7 +25,7 @@ READING_STEPS = {
 }
 
 SLUG = "${{ steps.token.outputs.app-slug }}"
-MINT = "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc"
+MINT = "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e"
 SCRIPT = "$GITHUB_ACTION_PATH/../../scripts/gate-status"
 ASSIGNMENT = f"gate_status={SCRIPT}"
 #: Every `gate-status` subcommand, hand-written.
