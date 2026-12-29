@@ -608,11 +608,10 @@ resolving the identity's `plan` (`docs/aws.md` §Where the credentials step goes
 and the only thing that differs between them is which field supplies the account —
 which is what makes the trust policy or the binding, not the wiring, the boundary.
 
-**No merge guards a referenced value.** Where the table takes a role, provider, service
-account or Azure id from `{vars: NAME}`, whoever may edit that GitHub variable changes it without
-a review, also between a plan and its apply. The fingerprint leaves these values out, so the apply
-logs in with the new one ([`../CONTRACT.md`](../CONTRACT.md) §Variable references). Write the
-value out to put it under row 4.
+**A referenced account can change between a plan and its apply.** Whoever may edit the GitHub
+variable behind a `{vars: NAME}` role, provider, service account or Azure id needs no review (§6).
+The fingerprint leaves these values out, so the apply logs in with the new one
+([`../CONTRACT.md`](../CONTRACT.md) §Variable references). Write the value out to put it under row 4.
 
 No job interpolates a consumer *secret*: do not move a long-lived access key
 into an environment secret expecting the engine to pick it up — it will not,
@@ -635,7 +634,7 @@ no split of its own.
   policy or the binding exactly where it was.** The table names the accounts once per identity,
   per path, on the default branch, and an identity reaches only the environments
   whose entry names it — so there is no repository- or organization-level value
-  to leave behind, and no pull request can add an account or change an entry.
+  to leave behind, unless the table references one, and no pull request can add an account or change an entry.
   A pull request does choose among the accounts the table lists, because its stack
   tags name the environment and the workload. Separate accounts limit what
   each one reaches; they do not keep a writer who can retag a stack inside one
