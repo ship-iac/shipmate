@@ -1393,6 +1393,8 @@ az storage blob lease break --auth-mode login --account-name <account> \
   --container-name <container> --blob-name <key>
 ```
 
+The lease then reads `broken`, and the next lock takes it.
+
 After a killed first `init`, create the first state again
 ([`azure.md`](azure.md) §The first state of a stack) and comment `shipmate plan`. When an apply
 left the lease, follow [`The apply step ran and its state is not confirmed`](#the-apply-step-ran-and-its-state-is-not-confirmed)
