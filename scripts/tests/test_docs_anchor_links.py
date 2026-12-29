@@ -1,6 +1,6 @@
-"""Every link to a heading of `docs/gcp.md`, `docs/getting-started.md`,
+"""Every link to a heading of `docs/azure.md`, `docs/gcp.md`, `docs/getting-started.md`,
 `docs/setup-reference.md` or `docs/troubleshooting.md` (`LINK_PAGES`), and every `§` cite naming
-one of the first three (`PAGES`), names a heading of that page.
+one of the first four (`PAGES`), names a heading of that page.
 
 Pinned: each `<page>.md#<anchor>` link in `SOURCES` to a `LINK_PAGES` page, and each in-page
 `](#anchor)` link of a `LINK_PAGES` page, names an anchor of that page; a Markdown link's path
@@ -26,7 +26,9 @@ import pytest
 from _loader import ENGINE
 
 DOCS = ENGINE / "docs"
-PAGES = {name: DOCS / name for name in ("gcp.md", "getting-started.md", "setup-reference.md")}
+PAGES = {
+    name: DOCS / name for name in ("azure.md", "gcp.md", "getting-started.md", "setup-reference.md")
+}
 LINK_PAGES = {**PAGES, "troubleshooting.md": DOCS / "troubleshooting.md"}
 SOURCES = [
     *sorted(DOCS.glob("*.md")),
@@ -170,7 +172,7 @@ def test_the_known_cites_are_collected():
     """The guards above pass over no link or cite at all; these are ones they exist for.
 
     Mutations, each red: drop `actions/` from `SOURCES`; drop `setup-reference.md`, and
-    separately `gcp.md`, from `PAGES`;
+    separately `gcp.md` and `azure.md`, from `PAGES`;
     drop `scripts/onboard` from `SOURCES`; drop `troubleshooting.md` from `LINK_PAGES`, which
     `test_every_anchor_link_names_a_heading` would then pass over.
     """
@@ -194,6 +196,7 @@ def test_the_known_cites_are_collected():
         ),
         ("docs/drift.md", "getting-started.md", "The workflow file"),
         ("docs/hardening.md", "gcp.md", "State access"),
+        ("docs/troubleshooting.md", "azure.md", "The first state of a stack"),
         (
             "docs/troubleshooting.md",
             "setup-reference.md",

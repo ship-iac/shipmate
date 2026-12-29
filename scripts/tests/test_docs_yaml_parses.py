@@ -393,6 +393,9 @@ def test_each_page_holds_its_fences():
         ("docs/aws.md", "bash"): 2,
         ("docs/aws.md", "hcl"): 1,
         ("docs/aws.md", "yaml"): 2,
+        ("docs/azure.md", "bash"): 18,
+        ("docs/azure.md", "hcl"): 2,
+        ("docs/azure.md", "yaml"): 2,
         ("docs/branch-protection.md", "bash"): 5,
         ("docs/concepts.md", "mermaid"): 3,
         ("docs/development.md", "bash"): 1,
@@ -415,7 +418,7 @@ def test_each_page_holds_its_fences():
         ("docs/setup-reference.md", "hcl"): 1,
         ("docs/setup-reference.md", "json"): 3,
         ("docs/setup-reference.md", "yaml"): 2,
-        ("docs/troubleshooting.md", "bash"): 6,
+        ("docs/troubleshooting.md", "bash"): 7,
         ("docs/troubleshooting.md", "hcl"): 2,
         ("docs/troubleshooting.md", "text"): 12,
     }, f"fence labels per page changed: {sorted(found.items())}"

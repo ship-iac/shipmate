@@ -136,9 +136,9 @@ the file pins the engine commit doctor runs from. See
 | 4 | ≥1 approving review, code-owner review, dismiss stale, require approval of most recent push | Branch ruleset | Self-merge; the code-owner review is unforgeable at merge time (an App cannot be a `CODEOWNERS` entry) *provided a `CODEOWNERS` entry actually covers the IaC paths* — the rule is a no-op for changed files with no owner — and the approval *count* never is |
 | 5 | Block force-push and deletion on the default branch | Branch ruleset | History rewrite after apply |
 | 6 | Required reviewers + "Prevent self-review" on the `<env>-apply` environments you decide to gate (§6 states the trade-off; the choice is yours) — on a private repository this rule needs Enterprise, see "Plan prerequisites" | Environment | Unforgeable at apply time, on each environment you apply it to |
-| 7 | Cloud credentials scoped to the environment that needs them — the OIDC path's AWS role or Google Cloud service account named by the identity each environment's entry names in the environment table; any residual static key as an environment secret — never repo- or org-level | Environment table (role, service account); Environment (secret) | Repo-wide exposure (for a secret, bounded *only* on an environment that also carries row 6; for the role or service account the table's resolution rule is the scoping — see §7–9) |
-| 8 | Plan environments (`<env>-plan`; under `split: false` the bare `<env>`, which must hold the apply credential instead — §7–9) hold the least a plan can run with, and no approval rules: on AWS a read-only, blast-radius-free role; on Google Cloud a service account that also creates state objects and deletes locks ([`gcp.md`](gcp.md) §State access), so it is neither; any branch policy must admit the default branch, where shipmate runs plan cells — a plan environment a Google service account is bound to and a shared environment must each carry one: for the shared one, a custom policy naming the default branch is row 17 doing real work (see below) — ideally no secret at all (`shipmate doctor` reports what it finds) | Environment | Plan-time code execution |
-| 9 | OIDC instead of static keys, with an `environment:` claim condition on each AWS role and a binding to one exact subject per GitHub Environment on each Google Cloud service account | Cloud IdP | Long-lived credential theft — and, since every cell-running job (plan, drift, apply, unlock) can mint an OIDC token whether or not an account resolves, this condition or binding is the only thing that decides which role or service account any of them may use (see §7–9). Under `split: false` it separates nothing: both tokens carry the same `environment:` claim |
+| 7 | Cloud credentials scoped to the environment that needs them — the OIDC path's AWS role, Google Cloud service account or Azure client named by the identity each environment's entry names in the environment table; any residual static key as an environment secret — never repo- or org-level | Environment table (role, service account, client); Environment (secret) | Repo-wide exposure (for a secret, bounded *only* on an environment that also carries row 6; for the role, service account or client the table's resolution rule is the scoping — see §7–9) |
+| 8 | Plan environments (`<env>-plan`; under `split: false` the bare `<env>`, which must hold the apply credential instead — §7–9) hold the least a plan can run with, and no approval rules: on AWS a read-only, blast-radius-free role; on Google Cloud a service account that also creates state objects and deletes locks ([`gcp.md`](gcp.md) §State access), so it is neither; on Azure an application that only reads, so a new stack needs its first state created ([`azure.md`](azure.md) §The first state of a stack); any branch policy must admit the default branch, where shipmate runs plan cells — a plan environment a Google service account or an Azure client is bound to and a shared environment must each carry one: for the shared one, a custom policy naming the default branch is row 17 doing real work (see below) — ideally no secret at all (`shipmate doctor` reports what it finds) | Environment | Plan-time code execution |
+| 9 | OIDC instead of static keys, with an `environment:` claim condition on each AWS role and a binding to one exact subject per GitHub Environment on each Google Cloud service account and each Azure client | Cloud IdP | Long-lived credential theft — and, since every cell-running job (plan, drift, apply, unlock) can mint an OIDC token whether or not an account resolves, this condition or binding is the only thing that decides which role, service account or client any of them may use (see §7–9). Under `split: false` it separates nothing: both tokens carry the same `environment:` claim |
 | 10 | Default `GITHUB_TOKEN` = read-only; Actions may not approve PRs | Settings → Actions | Token privilege creep |
 | 11 | Require approval for all outside collaborators' workflow runs | Settings → Actions | Drive-by fork execution |
 | 12 | Allowed-actions list (this engine, `ship-iac/shipmate/*@*` as `onboard` prints it, + the third-party actions the engine itself pulls in, not only the ones your own workflows name) | Settings → Actions | Supply chain |
@@ -147,7 +147,7 @@ the file pins the engine commit doctor runs from. See
 | 15 | Shorten Actions retention | Settings → Actions | `shipmate doctor` report disclosure |
 | 16 | `shipmate-engine` Environment exists, deployment branch policy restricted to the default branch | Environment | Repository-secret App key readable by any branch |
 | 17 | Deployment branch policy restricted to the default branch on every `<env>-apply` | Environment | Branch-authored workflow claiming apply-environment secrets directly |
-| 18 | An identity named by each environment you want cloud access from, with a separate `plan` and `apply` role (`aws`) or service account (`gcp`) in `.github/shipmate-config.yml` (§7–9) | Environment table | Opting in per environment. An identity names its roles or service accounts once and is picked up by every environment that names it, so one edit to `identities.<name>` retargets every environment carrying `identity: <name>`; `shipmate doctor`'s roles lines show what the branch's table resolves for each environment, and in them a referenced value shows as comment-ops resolves, where a `shipmate-engine` Environment variable of the same name wins; a cell never reads that variable. Which job may use an account is bounded by the role's own trust policy or the service account's binding (§7–9). The table is default-branch content, so naming either is an ordinary pull request under row 4 rather than a settings change — and row 4's code-owner half is a no-op unless a `CODEOWNERS` entry covers `/.github/shipmate-config.yml` (`branch-protection.md`) |
+| 18 | An identity named by each environment you want cloud access from, with a separate `plan` and `apply` role (`aws`), service account (`gcp`) or client (`azure`) in `.github/shipmate-config.yml` (§7–9) | Environment table | Opting in per environment. An identity names its roles, service accounts or clients once and is picked up by every environment that names it, so one edit to `identities.<name>` retargets every environment carrying `identity: <name>`; `shipmate doctor`'s roles lines show what the branch's table resolves for each environment, and in them a referenced value shows as comment-ops resolves, where a `shipmate-engine` Environment variable of the same name wins; a cell never reads that variable. Which job may use an account is bounded by the role's own trust policy, the service account's binding or the client's federated credential (§7–9). The table is default-branch content, so naming one is an ordinary pull request under row 4 rather than a settings change, unless its value is a `{vars: NAME}` reference (§7–9) — and row 4's code-owner half is a no-op unless a `CODEOWNERS` entry covers `/.github/shipmate-config.yml` (`branch-protection.md`) |
 | 19 | `id-token: write` on `shipmate.yml`'s `shipmate` job and on each drift file's `drift` job | Consumer workflow YAML | Nothing — it is required: GitHub caps a called workflow's permissions at each `uses:` boundary, so without it every plan, drift, apply and unlock run fails at workflow-resolution time, cloud or not |
 | 20 | Require actions to be pinned to a full-length commit SHA | Settings → Actions | A tag or branch ref moving under a workflow that was pinned only by convention |
 | 21 | Row 4's `pull_request` rule targets every branch a pull request may use as a base (for example `~ALL`) | Branch ruleset | An unreviewed apply: a pull request into a branch no review rule covers has no review decision, which the apply path reads as no review required |
@@ -447,8 +447,8 @@ code-owner review for a changed file that has an owner; with no `CODEOWNERS`
 file, an entry that does not parse, or IaC paths left unowned, the setting
 is a no-op and the App's own approving review satisfies the count on its own.
 Write `CODEOWNERS` entries covering the paths the stacks and the Terramate
-configuration live in, `/.github/shipmate-config.yml`, which names every cloud role
-and service account the cells use, and `/.github/CODEOWNERS` itself. Add them on their own
+configuration live in, `/.github/shipmate-config.yml`, which names every cloud role,
+service account and Azure client the cells use, and `/.github/CODEOWNERS` itself. Add them on their own
 pull request: GitHub reads `CODEOWNERS` from the base branch. Confirm that the
 reviewer requirement appears on a real pull request opened by someone who does not
 own the changed files: at count 0 with one individual owner, GitHub showed no
@@ -604,9 +604,14 @@ does resolve, what the step exports reaches `tofu`: `AWS_*` session variables,
 `GOOGLE_APPLICATION_CREDENTIALS` or `ARM_*` settings. The fingerprint excludes them all (CONTRACT.md
 §Apply-match fingerprint). The plan and drift cells carry the identical step,
 resolving the identity's `plan` (`docs/aws.md` §Where the credentials step goes,
-`docs/gcp.md` §What the credentials step does). Both sides are engine-wired,
+`docs/gcp.md` §What the credentials step does, `docs/azure.md` §What the credentials step does). Both sides are engine-wired,
 and the only thing that differs between them is which field supplies the account —
 which is what makes the trust policy or the binding, not the wiring, the boundary.
+
+**A referenced account can change between a plan and its apply.** Whoever may edit the GitHub
+variable behind a `{vars: NAME}` role, provider, service account or Azure id needs no review (§6).
+The fingerprint leaves these values out, so the apply logs in with the new one
+([`../CONTRACT.md`](../CONTRACT.md) §Variable references). Write the value out to put it under row 4.
 
 No job interpolates a consumer *secret*: do not move a long-lived access key
 into an environment secret expecting the engine to pick it up — it will not,
@@ -629,7 +634,7 @@ no split of its own.
   policy or the binding exactly where it was.** The table names the accounts once per identity,
   per path, on the default branch, and an identity reaches only the environments
   whose entry names it — so there is no repository- or organization-level value
-  to leave behind, and no pull request can add an account or change an entry.
+  to leave behind, unless the table references one, and no pull request can add an account or change an entry.
   A pull request does choose among the accounts the table lists, because its stack
   tags name the environment and the workload. Separate accounts limit what
   each one reaches; they do not keep a writer who can retag a stack inside one
@@ -661,7 +666,7 @@ no split of its own.
   different accounts, always.** The plan path is reachable from any branch, so an
   apply account in `plan` hands any-branch plan cells the apply account's
   permissions, which is the whole of what the paragraphs above exist to prevent.
-  The same ARN or address written into both fields is not refused, and `shipmate doctor`
+  The same ARN, address or client id written into both fields is not refused, and `shipmate doctor`
   does not compare them. Its roles lines print both paths' accounts side
   by side, as the branch's table resolves them, so review is what catches it. A
   referenced one there shows the value comment-ops resolves: a
@@ -733,7 +738,11 @@ no split of its own.
   holds. Give it a read-only, blast-radius-free role on AWS. On Google Cloud the plan
   account cannot be read-only, because the first plan of a new stack writes its
   empty state: pull-request code can create state for a stack that has none and delete
-  any lock in the bucket ([`gcp.md`](gcp.md) §State access). Assume
+  any lock in the bucket ([`gcp.md`](gcp.md) §State access). On Azure give the plan account
+  read access only. It then changes no state and no lock, and the first plan of a new stack fails
+  until someone creates its empty state ([`azure.md`](azure.md) §The first state of a stack).
+  Write access there lets pull-request code overwrite any state in the container and break the lock
+  of a running apply, which then loses its state ([`azure.md`](azure.md) §Write access for plans). Assume
   `SHIPMATE_ENCRYPTION_KEY` is readable by the same people for the same reason,
   and with it every plan artifact.
 
@@ -741,8 +750,8 @@ no split of its own.
   it at all, and it is reachable: name a plan account in the
   `plan` of the identity that environment names, which the engine's own
   credentials step in the plan cell logs in as ([`aws.md`](aws.md) §Where the credentials step goes,
-  [`gcp.md`](gcp.md) §What the credentials step does), with the role's trust policy conditioned on, or
-  the service account bound to,
+  [`gcp.md`](gcp.md) §What the credentials step does, [`azure.md`](azure.md) §What the credentials
+  step does), with the role's trust policy conditioned on, or the service account or Azure client bound to,
   the plan environment's subject (`repo:<owner>/<repo>:environment:<env>-plan`,
   the plan environment, not `<env>-apply`), so a token minted in a plan cell can
   never use the apply account. That removes the long-lived key. It does not
@@ -765,7 +774,7 @@ no split of its own.
   was too long to read whole.
 - **Prefer OIDC to static cloud keys.** The engine wires it on every path.
   Condition the trust policy on the environment
-  claim (`repo:<owner>/<repo>:environment:<env>-apply`), or bind the service account to
+  claim (`repo:<owner>/<repo>:environment:<env>-apply`), or bind the service account or Azure client to
   that environment's exact subject, so a token minted from a
   plan cell cannot use the apply account. Restrict that environment to the default
   branch as well (rows 8 and 17): without that policy a branch workflow that names the
@@ -773,7 +782,8 @@ no split of its own.
   on every account reachable from the repository, not only the apply one: see
   "What none of this fixes" for why it is the only bound that holds. Write either from
   the subject a token carried, not from the pattern: some repositories' subjects also hold
-  numeric ids ([`aws.md`](aws.md) §GitHub OIDC, [`gcp.md`](gcp.md) §Bind the subjects).
+  numeric ids ([`aws.md`](aws.md) §GitHub OIDC, [`gcp.md`](gcp.md) §Bind the subjects,
+  [`azure.md`](azure.md) §Bind the subjects).
 - **On Google Cloud the pool admits more than one repository.** The condition of
   [`gcp.md`](gcp.md) §Workload identity pool, on the owner's id, lets every repository of that owner exchange a token. Bind each service account
   with one exact `principal://…/subject/…` per GitHub Environment, and never with a
@@ -787,6 +797,16 @@ no split of its own.
   [the service account attached to the machine](https://docs.cloud.google.com/docs/authentication/application-default-credentials#attached-sa).
   Code in any cell on that machine can ask the metadata server for it, whatever the
   environment table says. Attach no service account to the runner, or one with no roles.
+- **A self-hosted runner on Azure Kubernetes needs a pod without a workload identity.** Azure
+  Kubernetes sets `AZURE_FEDERATED_TOKEN_FILE` in a pod that has one, and the credentials step of a
+  cell that resolves an Azure client refuses it
+  ([`troubleshooting.md`](troubleshooting.md#the-azure-login-is-refused)). A cell that resolves no
+  account has no such check, and code in any cell of that pod can use the pod's identity.
+- **A managed identity on an Azure virtual machine is open to every cell.** Code in any cell on a
+  self-hosted runner there can ask
+  [the machine's metadata service](https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/how-to-use-vm-token)
+  for a token of it, whatever the environment table says. The credentials step does not detect it.
+  Assign no managed identity to the runner, or one with no roles.
 - **Under `split: false` the plan path holds the apply account.** The bare `<env>`
   resolves one account — its identity's `apply` — and the apply cells use
   it, so it must be the apply account or every apply fails, and the plan and drift
@@ -804,8 +824,8 @@ no split of its own.
   that sets `plan` for that reason, and resolves `apply` on both paths.
   The one way out is to name no account for that environment at all — no
   `identity` in its entry — which leaves the cell with no cloud credential. That stops only the
-  engine's login: the job can still request its OIDC token, so remove the role's trust
-  or the service account's binding for that subject too. Declining the grant is
+  engine's login: the job can still request its OIDC token, so remove the role's trust,
+  the service account's binding or the client's federated credential for that subject too. Declining the grant is
   not an alternative: `id-token: write` is mandatory on the plan and drift jobs, and a
   job that omits it is rejected at load with no job and no log. GitHub's
   per-repository `sub` customization (adding `job_workflow_ref` to the
@@ -876,7 +896,9 @@ Settings → Actions → General:
   stops at "Set up job". `scripts/onboard` prints both calls in that order.
 
   `ship-iac/shipmate/*@*` covers every shape the engine is referenced in.
-  Consumers reference only `ship-iac/shipmate/.github/workflows/*.yml@<sha>`; the
+  `shipmate.yml` and the drift file reference only `ship-iac/shipmate/.github/workflows/*.yml@<sha>`.
+  The workflow that creates an Azure stack's first state ([`azure.md`](azure.md) §The first state of a
+  stack) references `actions/cloud-credentials`, and needs `opentofu/setup-opentofu@*` in the list too. The
   engine runs its actions through `$/`, and `manifest-load.yml` is its
   one `@main` self-reference. The pattern is stated in that width because GitHub
   does not document whether a pattern reaches an action stored in a
@@ -1404,9 +1426,9 @@ runs beside the key.
 
 | Job | Runs without anyone's approval when | Holds |
 |---|---|---|
-| `plan` | the bound environment has no required reviewers: always for `<env>-plan`, which must have none (row 8); under `split: false` the bare `<env>`'s reviewers hold the plan cells too (§6) | the job token (`contents: read`); an OIDC token for the bound environment's role or service account, under `split: false` the apply one (§7–9); `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables the cell is handed ("What the engine receives from your repository"); a cache token that cannot save |
-| apply cells' `apply` job | both: the pull-request condition below admits the apply, and the bound environment has no required reviewers | the job token (`contents`, `actions`, `checks` and `pull-requests: read`; `actions: read` lists and downloads other runs' artifacts); an OIDC token for the bound environment's role or service account; `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables; the decrypted reviewed plan; a cache token that cannot save |
-| `unlock` | the bound environment has no required reviewers; unlock reads no review decision | the job token (`contents: read`, and `actions: read`, which lists and downloads other runs' artifacts); an OIDC token for the bound environment's role or service account; `SHIPMATE_SECRETS`; the variables; a cache token that cannot save. No encryption key |
+| `plan` | the bound environment has no required reviewers: always for `<env>-plan`, which must have none (row 8); under `split: false` the bare `<env>`'s reviewers hold the plan cells too (§6) | the job token (`contents: read`); an OIDC token for the bound environment's role, service account or Azure client, under `split: false` the apply one (§7–9); `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables the cell is handed ("What the engine receives from your repository"); a cache token that cannot save |
+| apply cells' `apply` job | both: the pull-request condition below admits the apply, and the bound environment has no required reviewers | the job token (`contents`, `actions`, `checks` and `pull-requests: read`; `actions: read` lists and downloads other runs' artifacts); an OIDC token for the bound environment's role, service account or Azure client; `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables; the decrypted reviewed plan; a cache token that cannot save |
+| `unlock` | the bound environment has no required reviewers; unlock reads no review decision | the job token (`contents: read`, and `actions: read`, which lists and downloads other runs' artifacts); an OIDC token for the bound environment's role, service account or Azure client; `SHIPMATE_SECRETS`; the variables; a cache token that cannot save. No encryption key |
 
 The pull-request condition is the review decision GitHub reports for the pull
 request. `scripts/authorize` reads it when `shipmate apply` is commented and
@@ -1537,7 +1559,7 @@ The engine's own fork handling does not change: a fork's pull request starts `fa
   Terramate configuration around it is still the branch's). The engine cannot avoid this: the grant is per job, statically.
   The only mitigation is on the cloud side — an `environment:` claim condition
   on every role that trusts this repository's OIDC provider, or an exact subject binding on
-  every service account (control 9), so
+  every service account and Azure client (control 9), so
   a token minted in one job cannot use an account meant for another. A role whose
   trust policy names only `repo:<owner>/<repo>:*` is assumable from every job
   here, including a plan cell, and so is a service account bound to a `principalSet://`

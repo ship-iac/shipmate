@@ -88,6 +88,9 @@ generate_hcl "backend.tf" {
 }
 ```
 
+Put the block in a `.tm.hcl` file at the repository root, run `terramate generate`, and commit that
+file and the files it writes.
+
 `var.env` is a variable the stack declares. The environment's `vars` in the
 [environment table](#the-environment-table) set it as `TF_VAR_env`. For the stack
 `/stacks/dns` in `dev` the state is
@@ -398,7 +401,7 @@ Where you run self-hosted runners, make them ephemeral. The engine does not dele
 file. The runner empties its temporary directory at the start and end of each job, so on
 a reused machine a killed job leaves the file until the next job starts.
 
-[`aws.md`](aws.md) §Runner choice covers which runner each job uses, for either
+[`aws.md`](aws.md) §Runner choice covers which runner each job uses, for every
 cloud.
 
 ## Two clouds in one stack

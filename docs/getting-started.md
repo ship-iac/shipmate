@@ -1,7 +1,7 @@
 # Getting started
 
-This page takes a repository of Terramate stacks to its first applied pull request, on AWS or Google
-Cloud, in the order each step needs the one before. [`setup-reference.md`](setup-reference.md) has the settings
+This page takes a repository of Terramate stacks to its first applied pull request, on AWS, Google
+Cloud or Azure, in the order each step needs the one before. [`setup-reference.md`](setup-reference.md) has the settings
 behind each step; [`concepts.md`](concepts.md) explains what the engine does with the wiring, and
 [`hardening.md`](hardening.md) the settings that bound who can make it act.
 
@@ -19,12 +19,13 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
 
 - **A repository with Terramate stacks, every stack shipmate is to run tagged
   `env/<name>`.** The tag is how a stack declares its environment membership —
-  no environment name ever appears in workflow YAML. Tag grammar:
+  no environment name appears in `shipmate.yml`. Tag grammar:
   [`../CONTRACT.md`](../CONTRACT.md) §Tag grammar.
   A stack without the tag stays unmanaged until a pull request tags it
   ([`setup-reference.md`](setup-reference.md) §Untagged stacks and declared environments).
 - **Python 3.12 or later with PyYAML, `terramate` on `PATH`, and a shipmate checkout on release tag
-  `v0.65.0` or later**, for `scripts/onboard`. A `gcp` identity needs `v0.71.0` or later.
+  `v0.65.0` or later**, for `scripts/onboard`. A `gcp` identity needs `v0.71.0` or later, an `azure` identity
+  `v0.74.0` or later.
 - **Nothing to set for the Terramate and OpenTofu versions.** Every job installs
   the defaults in `VERSIONS` at the engine commit your workflow file pins
   ([`main`'s copy](https://github.com/ship-iac/shipmate/blob/main/VERSIONS)). To run other versions, such as the ones you run locally, name them
@@ -39,12 +40,13 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
   GitHub Free runs shipmate without merge enforcement: every writer is trusted
   with the App key and each environment's apply privileges.
   [`hardening.md`](hardening.md) §Plan prerequisites has the table.
-- **Remote state you control.** [`aws.md`](aws.md) covers S3, and
-  [`gcp.md`](gcp.md) a `gcs` backend.
+- **Remote state you control.** [`aws.md`](aws.md) covers S3,
+  [`gcp.md`](gcp.md) a `gcs` backend and [`azure.md`](azure.md) an `azurerm` one.
 - **For stacks in a cloud, an account per path.** For AWS, the OIDC provider and the plan and apply roles of
   [`aws.md`](aws.md) §GitHub OIDC. For Google Cloud, the pool, the service accounts and their
-  access of [`gcp.md`](gcp.md), up to its §The environment table; its remaining sections need the
-  GitHub Environments and the workflow file this page creates.
+  access of [`gcp.md`](gcp.md), up to its §The environment table. For Azure, the applications and
+  their access of [`azure.md`](azure.md), up to its §The environment table. The remaining sections
+  of both need the GitHub Environments and the workflow file this page creates.
 - **Each stack's `.terraform.lock.hcl` committed.** It pins provider versions,
   and without it every cell downloads its providers. Write it with `tofu init -backend=false`,
   then `tofu providers lock -platform=linux_amd64`, in each stack (no backend credentials
@@ -102,16 +104,18 @@ environment and region by path. `aws.region` is the region the credentials step 
 it becomes the cell's `AWS_REGION`, so set the region explicitly on every provider and backend.
 On Google Cloud the identity holds a `gcp` block instead, which names a workload identity provider and two
 service accounts and no region: [`gcp.md`](gcp.md) §The environment table has that example.
+On Azure it holds an `azure` block, which names a tenant, a subscription and two client ids:
+[`azure.md`](azure.md) §The environment table.
 
 Under `tf_vars`, a stack tagged into an environment with no entry, or with an entry whose `vars`
 holds no non-empty value, is refused, and so are two entries setting the same `vars`; under
 `workspace` or `folder` an `env/<name>` stack tag alone makes an environment.
 
-Give the plan and apply paths separate roles or service accounts: the plan path is reachable from
+Give the plan and apply paths separate roles, service accounts or Azure clients: the plan path is reachable from
 any branch ([`hardening.md`](hardening.md) §7–9).
 [`../CONTRACT.md`](../CONTRACT.md) §Environment table has the schema,
 including identities, per-workload accounts, `workloads` and the order in which
-to add one, and [`aws.md`](aws.md) and [`gcp.md`](gcp.md), each in §"The environment table", have a
+to add one, and [`aws.md`](aws.md), [`gcp.md`](gcp.md) and [`azure.md`](azure.md), each in §"The environment table", have a
 per-workload example.
 
 On AWS, replace the example account and role ARNs with the plan and apply roles of [`aws.md`](aws.md)
@@ -326,6 +330,10 @@ On Google Cloud, before you open it, restrict each plan environment to the defau
 [`gcp.md`](gcp.md) §GitHub Environments. Your first plan and first apply are then refused until
 you bind each service account to the subject the refusal prints: [`gcp.md`](gcp.md) §Bind the
 subjects.
+
+On Azure, before you open it, restrict each plan environment to the default branch, bind each
+application to its subject and create the first state of each stack that has none:
+[`azure.md`](azure.md) §GitHub Environments, §Bind the subjects and §The first state of a stack.
 
 Change a tagged stack on a branch of this repository so that its plan shows a change, and open a
 pull request against the default branch. Each changed stack × environment gets a

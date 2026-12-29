@@ -1438,8 +1438,8 @@ inside `terramate run`, so a `TF_DATA_DIR` set in `run.env` applies.
 | unreadable, or a shape shipmate does not recognize | refused: shipmate cannot tell the backend |
 
 Accepted types, matched exactly: `azurerm`, `consul`, `cos`, `gcs`, `http`,
-`kubernetes`, `oss`, `pg`, `remote` and `s3`. shipmate is tested on `s3` and
-`gcs` only. `remote` works only with local execution, because remote execution
+`kubernetes`, `oss`, `pg`, `remote` and `s3`. shipmate is tested on `s3`,
+`gcs` and `azurerm` only. `remote` works only with local execution, because remote execution
 refuses a saved plan. A `cloud` block fails the init itself: OpenTofu refuses
 `init -reconfigure`, which every cell runs, for it.
 
@@ -1465,8 +1465,8 @@ workspace through `TF_WORKSPACE` alone, and runs `tofu workspace select` only to
 create a missing one (§Engine-owned tofu invocation).
 
 **On the state key.** Where the consumer's backend derives a key per stack,
-derive it from `terramate.stack.path.absolute` (as `docs/aws.md` and
-`docs/gcp.md` do), which is unique by construction across the whole tree. A key built from
+derive it from `terramate.stack.path.absolute` (as `docs/aws.md`,
+`docs/gcp.md` and `docs/azure.md` do), which is unique by construction across the whole tree. A key built from
 `${global.workload}/${terramate.stack.name}` is not: a stack's default name is
 its directory's basename, so `accounts/sandbox/network` and
 `stacks/prod/network` both name `network` and, when both carry the same
@@ -6192,7 +6192,7 @@ Once a backend holds a workspace besides `default`, OpenTofu refuses `init` for
 one that does not exist, as in the first run of a second environment under
 `layout: workspace`. A plan, drift or apply cell then creates the workspace the
 environment table names: `tofu init` and `tofu workspace select -or-create`, both
-without `TF_WORKSPACE`, then its own `init` again. On a `gcs` backend this also
+without `TF_WORKSPACE`, then its own `init` again. On a `gcs` or `azurerm` backend this also
 writes an empty `default` state. An unlock cell creates nothing and fails, and so
 does a cell whose workspace only `run.env` names.
 
@@ -6201,7 +6201,7 @@ A location that reads `terraform.workspace` and is shared by some of them is not
 supported: OpenTofu creates a workspace in the location it reads for `default`, so
 where that is another one, the cell still fails and can leave an empty state there.
 
-A new workspace on `s3` or `gcs` starts with an empty state that the first cell to
+A new workspace on `s3`, `gcs` or `azurerm` starts with an empty state that the first cell to
 use it writes, `-lock=false` or not. A plan role that may not write state cannot
 do that: create each workspace first with a credential that may.
 

@@ -21,8 +21,8 @@ A fence holding `{vars: NAME}` references is validated with every referenced var
 placeholder its position accepts, so the example is judged on its shape rather than on this
 runner's variables: `_ROLE_PLACEHOLDER` at an `aws.plan` or `aws.apply` position, because a role
 name there needs an `aws.account` and a fence must not add one for the placeholder's sake;
-`_PROVIDER_PLACEHOLDER` at `gcp.provider` and `_ADDRESS_PLACEHOLDER` at `gcp.plan` or `gcp.apply`,
-which accept no other shape; the
+`_PROVIDER_PLACEHOLDER` at `gcp.provider`, `_ADDRESS_PLACEHOLDER` at `gcp.plan` or `gcp.apply` and
+`_UUID_PLACEHOLDER` anywhere in an `azure` block, which accept no other shape; the
 lowercased variable name at an `environments.<env>.vars` position, so two entries referencing
 different variables do not read as the same `vars`; and `_PLACEHOLDER` everywhere else.
 
@@ -61,6 +61,11 @@ _PROVIDER_PLACEHOLDER = (
 _ADDRESS_PLACEHOLDER = "shipmate@acme-infra.iam.gserviceaccount.com"
 _PROVIDER_POSITION = re.compile(r"\.gcp\.provider$")
 _ADDRESS_POSITION = re.compile(r"\.gcp\.(plan|apply)(\.|$)")
+
+#: An id a consumer's variable would hold.
+_UUID_PLACEHOLDER = "11111111-1111-1111-1111-111111111111"
+_UUID_POSITION = re.compile(r"^identities\..+\.azure\.")
+
 _VARS_POSITION = re.compile(r"^environments\.[^.]+\.vars\.")
 
 
@@ -71,6 +76,8 @@ def _placeholder(path, name):
         return _PROVIDER_PLACEHOLDER
     if _ADDRESS_POSITION.search(path):
         return _ADDRESS_PLACEHOLDER
+    if _UUID_POSITION.search(path):
+        return _UUID_PLACEHOLDER
     return name.lower() if _VARS_POSITION.search(path) else _PLACEHOLDER
 
 
@@ -102,6 +109,7 @@ def test_each_page_holds_its_config_fences():
         "CONTRACT.md": 3,
         "README.md": 1,
         "docs/aws.md": 2,
+        "docs/azure.md": 2,
         "docs/gcp.md": 2,
         "docs/getting-started.md": 1,
         "docs/hardening.md": 2,
@@ -200,6 +208,30 @@ def test_a_gcp_reference_resolves_to_a_value_its_position_accepts():
         "PLAN": "shipmate@acme-infra.iam.gserviceaccount.com",
         "CORE_APPLY": "shipmate@acme-infra.iam.gserviceaccount.com",
     }
+    _validate(ec.parse_table(body, values))
+
+
+def test_an_azure_reference_resolves_to_a_value_its_position_accepts():
+    """An example that references a variable in an `azure` block is judged on its shape.
+
+    Mutations, each red: `_PLACEHOLDER` at every `azure` position; `_UUID_POSITION` narrowed to
+    `tenant`; anchored at its end, so that a map value misses it; not anchored at its start, so
+    that the `vars` of an environment named `azure` get an id; `[^.]+` for the identity name,
+    which can hold a dot.
+    """
+    body = (
+        "layout: tf_vars\nidentities:\n  a.b:\n    azure:\n"
+        "      tenant: {vars: TENANT}\n      subscription: {vars: SUBSCRIPTION}\n"
+        "      plan: {vars: PLAN}\n      apply:\n        core: {vars: CORE_APPLY}\n"
+        "environments:\n"
+        "  azure:\n    vars: {TF_VAR_env: {vars: ENV_NAME}}\n"
+        "    identity: a.b\n    workloads: [core]\n"
+    )
+    values = _placeholders(body)
+    ids = dict.fromkeys(
+        ("TENANT", "SUBSCRIPTION", "PLAN", "CORE_APPLY"), "11111111-1111-1111-1111-111111111111"
+    )
+    assert values == ids | {"ENV_NAME": "env_name"}
     _validate(ec.parse_table(body, values))
 
 

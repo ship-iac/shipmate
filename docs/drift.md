@@ -158,17 +158,18 @@ set in engine-owned YAML, in the one workflow with no pull-request context at
 all; no consumer file can set it, and no plan run carries it.
 
 The `drift` job runs the same credentials step as the plan path, in the same
-position, and it logs in as the AWS role or Google Cloud service account the cell
-resolves. That account is the `plan` of the identity the environment names in the table,
+position, and it logs in as the AWS role, Google Cloud service account or Azure
+client the cell resolves. That account is the `plan` of the identity the environment names in the table,
 or its `apply` for an environment holding `split: false`, per workload where
 that field varies by workload. An environment with no entry, or naming no
 identity, or whose identity sets no such field, resolves no account and the step
 configures no credential. A drift cell runs only
 default-branch code, so what an over-scoped account costs here is write access
-a plan does not need; the role's trust-policy claim condition, or the service
-account's binding, is what refuses it. See
+a plan does not need; the role's trust-policy claim condition, the service
+account's binding or the client's federated credential is what refuses it. See
 [`aws.md`](aws.md) §Where the credentials step goes,
-[`gcp.md`](gcp.md) §What the credentials step does and
+[`gcp.md`](gcp.md) §What the credentials step does,
+[`azure.md`](azure.md) §What the credentials step does and
 [`hardening.md`](hardening.md) §7–9.
 
 **Every sweep is also where a stale table entry surfaces.** The drift path is
