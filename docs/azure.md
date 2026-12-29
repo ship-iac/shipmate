@@ -375,16 +375,26 @@ gh api "repos/$REPO/actions/oidc/customization/sub" --jq .use_default
 
 With `false` the subject is customised, which the engine does not support
 ([`hardening.md`](hardening.md) §7–9). It can leave the environment out, and plan and apply jobs
-then present the same subject. Bind nothing until the subject holds the repository and the environment.
+then present the same subject. The commands below build the default subject only, so bind nothing
+while it is customised. This goes back to the
+[default](https://docs.github.com/en/actions/reference/security/oidc):
+
+```bash
+gh api -X PUT "repos/$REPO/actions/oidc/customization/sub" -F use_default=true
+```
+
+It changes the subject that every cloud sees for this repository. Before you run it, adapt each
+trust policy, binding or credential that names the customised one.
 
 In a new shell, look the client ids up:
 
 ```bash
 PLAN_APP=$(az ad app list --filter "displayName eq '$PLAN'" --query '[].appId' -o tsv)
 APPLY_APP=$(az ad app list --filter "displayName eq '$APPLY'" --query '[].appId' -o tsv)
+printf 'plan: %s\napply: %s\n' "$PLAN_APP" "$APPLY_APP"
 ```
 
-Each must hold one id: a display name is not unique. Then bind:
+Each line must show one id: a display name is not unique. Then bind:
 
 ```bash
 PREFIX=$(gh api "repos/$REPO/actions/oidc/customization/sub" --jq .sub_claim_prefix)
@@ -459,8 +469,8 @@ export ARM_USE_AZUREAD=true
 Then, for each state, in a new empty directory:
 
 ```bash
-cd "$(mktemp -d)"
-printf 'terraform {\n  backend "azurerm" {}\n}\n' > main.tf
+dir=$(mktemp -d) && cd "$dir" &&
+printf 'terraform {\n  backend "azurerm" {}\n}\n' > main.tf &&
 tofu init -input=false -reconfigure -backend-config="storage_account_name=$ACCOUNT" \
   -backend-config="container_name=$STATE" -backend-config="key=infra/dns.tfstate"
 ```
