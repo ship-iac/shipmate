@@ -10,6 +10,8 @@ section below names the SHA the release tags.
 
 ## [0.74.1] — 2026-12-29
 
+Tags `7e72b9a`.
+
 Re-pin with `python <engine>/scripts/repin <consumer> v0.74.1` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no re-plan.
 
 ### Fixed
