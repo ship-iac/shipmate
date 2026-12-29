@@ -78,7 +78,7 @@ Versioning keeps the earlier versions of each state, to recover from a bad write
 container takes its versions with it, and
 [soft delete](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-container-overview)
 keeps the whole container for 30 days.
-A lifecycle rule deletes old ones, in every container of the account:
+A lifecycle rule deletes old versions, in every container of the account:
 
 ```bash
 cat > lifecycle.json <<'EOF'
@@ -111,8 +111,8 @@ generate_hcl "backend.tf" {
 }
 ```
 
-Put the block in a `.tm.hcl` file at the repository root, run `terramate generate` and commit the
-files it writes.
+Put the block in a `.tm.hcl` file at the repository root, run `terramate generate`, and commit that
+file and the files it writes.
 
 `var.env` is a variable the stack declares. The environment's `vars` in the
 [environment table](#the-environment-table) set it as `TF_VAR_env`. For the stack
@@ -132,8 +132,8 @@ Register one application per path. First check that the names are free. This mus
 az ad app list --filter "displayName eq '$PLAN' or displayName eq '$APPLY'" --query '[].displayName' -o tsv
 ```
 
-`az ad app create` does not refuse a name in use: it changes the application that has it and
-returns its id. Two repositories would then log in as one application.
+If one application has the name, `az ad app create` does not refuse: it changes that application
+and returns its id. A second repository bound to it shares its permissions.
 
 Each application needs a service principal, which is what holds roles in the subscription:
 
