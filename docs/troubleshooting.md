@@ -2507,10 +2507,11 @@ when two commands fail.
 
 For `not formatted` or `stale`:
 
-1. When the message says `which deletes <n> of them`, open each file the
-   `hcl-check` step's log marks `[-]`. A hand-written file is deleted too when it
-   has the name of a `generate_file` block that does not apply to that stack:
-   rename it before the next step.
+1. Before you run `terramate generate`, look in the `hcl-check` step's log for
+   files marked `[-]`, also when the message names only unformatted files:
+   `terramate generate` deletes them. A hand-written file is among them when it has
+   the name of a `generate_file` block that does not apply to that stack: rename it
+   first.
 2. Run `terramate fmt` or `terramate generate` (or both) at the repository root.
 3. Commit the result and push. The push re-plans.
 

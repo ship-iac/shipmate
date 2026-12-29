@@ -875,14 +875,14 @@ def _engine_environment_warnings(ctx):
         ]
     branches, tags = policy_names(policies)
     if branches != {default_branch} or tags:
+        extra = sorted(f"`{n}`" for n in branches - {default_branch})
+        extra += sorted(f"tag `{n}`" for n in tags)
         if default_branch not in branches:
             detail = (
-                f"does not name the branch `{default_branch}`, so a branch or tag other than "
-                "the default branch can still claim the App private key."
+                f"permits {', '.join(extra) or 'nothing'} and not the branch `{default_branch}`, "
+                "so only a workflow on what it permits can claim the App private key."
             )
         else:
-            extra = sorted(f"`{n}`" for n in branches - {default_branch})
-            extra += sorted(f"tag `{n}`" for n in tags)
             detail = (
                 f"also permits {', '.join(extra)}, so a workflow on those refs can still "
                 "claim the App private key."
