@@ -74,6 +74,7 @@ from _shipmate import (
     kept_error_body,
     load_workflow_text,
     no_rulesets_on_plan,
+    policy_names,
     review_count,
     utf8_output,
     yaml_error_text,
@@ -304,9 +305,9 @@ def _ensure_policy(ctx, name):
     path = f"repos/{ctx['repo']}/environments/{name}/deployment-branch-policies"
     policies = _gh_json_or_none(path)
     branch = ctx["default_branch"]
-    names = {p.get("name") for p in (policies or {}).get("branch_policies", [])}
+    branches, tags = policy_names(policies)
     subject = f"{name} branch policy"
-    if branch in names:
+    if branch in branches:
         report("ok", subject, branch)
     else:
         write(
@@ -315,12 +316,13 @@ def _ensure_policy(ctx, name):
             ["gh", "api", "-X", "POST", path, "-f", f"name={branch}"],
             detail=branch,
         )
-    extra = sorted(n for n in names if n and n != branch)
+    extra = sorted(n for n in branches if n and n != branch)
+    extra += sorted(f"tag {n}" for n in tags if n)
     if extra:
         report(
             "differs",
             subject,
-            f"also permits {', '.join(extra)}: a workflow on those branches can still "
+            f"also permits {', '.join(extra)}: a workflow on those refs can still "
             f"claim what `{name}` scopes. Remove them by hand if that is not intended.",
         )
 

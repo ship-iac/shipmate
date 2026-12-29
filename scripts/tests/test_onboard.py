@@ -999,7 +999,7 @@ def test_existing_policy_naming_another_branch_is_reported_not_edited(monkeypatc
             "differs",
             "shipmate-engine branch policy",
             (
-                "also permits release/*: a workflow on those branches can still claim what "
+                "also permits release/*: a workflow on those refs can still claim what "
                 "`shipmate-engine` scopes. Remove them by hand if that is not intended."
             ),
         ),
@@ -1007,6 +1007,30 @@ def test_existing_policy_naming_another_branch_is_reported_not_edited(monkeypatc
         ("ok", "no repository-level SHIPMATE_APP_PRIVATE_KEY", ""),
     ]
     assert onboard._exit_code() == 2
+
+
+def test_a_tag_entry_named_like_the_default_branch_does_not_admit_it(monkeypatch):
+    """Mutations: read the names without their types, so the run reports `ok` and never POSTs;
+    drop the tags from `extra` -- each red."""
+    entries = [{"name": "main", "type": "tag"}]
+    fake = make_gh({ENGINE_POLICIES: {"total_count": 1, "branch_policies": entries}})
+    monkeypatch.setattr(onboard, "_run", fake)
+    onboard._ensure_policy(ctx(), onboard.ENGINE_ENV)
+    assert fake.calls == [
+        ["gh", "api", ENGINE_POLICIES],
+        ["gh", "api", "-X", "POST", ENGINE_POLICIES, "-f", "name=main"],
+    ]
+    assert onboard.REPORT == [
+        ("create", "shipmate-engine branch policy", "main"),
+        (
+            "differs",
+            "shipmate-engine branch policy",
+            (
+                "also permits tag main: a workflow on those refs can still claim what "
+                "`shipmate-engine` scopes. Remove them by hand if that is not intended."
+            ),
+        ),
+    ]
 
 
 #: doctor's WARNING sentences `_reconcile_env` reports as `differs` details. Hand-written:

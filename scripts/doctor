@@ -58,6 +58,7 @@ import json
 import os
 import pathlib
 import re
+import urllib.parse
 
 from _shipmate import (
     ANNOTATION_CAP,
@@ -83,6 +84,7 @@ from _shipmate import (
     kept_error_body,
     load_workflow_text,
     no_rulesets_on_plan,
+    policy_names,
     review_count,
     run,
     run_annotated,
@@ -219,7 +221,8 @@ def _branch_rules(ctx):
     failure is re-raised unchanged; one that kept a body (`kept_error_body`) first writes its
     `_logged_body` to the step log, once per run, since the degrade note carries gh's stderr
     only."""
-    path = f"repos/{ctx['repo']}/rules/branches/{ctx['default_branch']}?per_page=100"
+    branch = urllib.parse.quote(ctx["default_branch"], safe="")
+    path = f"repos/{ctx['repo']}/rules/branches/{branch}?per_page=100"
     fresh = path not in ctx.get("gh_reads", {})
     try:
         with kept_error_body():
@@ -870,17 +873,18 @@ def _engine_environment_warnings(ctx):
                 ),
             ),
         ]
-    names = {p.get("name") for p in (policies or {}).get("branch_policies", [])}
-    if names != {default_branch}:
-        if default_branch not in names:
+    branches, tags = policy_names(policies)
+    if branches != {default_branch} or tags:
+        if default_branch not in branches:
             detail = (
-                f"does not name `{default_branch}`, so a branch other than the "
-                "default can still claim the App private key."
+                f"does not name the branch `{default_branch}`, so a branch or tag other than "
+                "the default branch can still claim the App private key."
             )
         else:
-            extra = ", ".join(sorted(f"`{n}`" for n in names - {default_branch}))
+            extra = sorted(f"`{n}`" for n in branches - {default_branch})
+            extra += sorted(f"tag `{n}`" for n in tags)
             detail = (
-                f"also permits {extra}, so a workflow on those branches can still "
+                f"also permits {', '.join(extra)}, so a workflow on those refs can still "
                 "claim the App private key."
             )
         return [

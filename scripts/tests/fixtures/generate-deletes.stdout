@@ -1,0 +1,10 @@
+Code generation report
+
+Successes:
+
+- /s
+	[+] _g.tf
+	[+] _h.tf
+	[-] notes.txt
+
+Hint: '+', '~' and '-' mean the file was created, changed and deleted, respectively.

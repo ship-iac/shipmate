@@ -9,6 +9,11 @@ byte changed: `fmt-two-files.stdout`'s `\\` separators became `/`, and in
 `generate-eval-error.stdout` and `fmt-parse-error.stderr` the Windows scratch-clone prefix became
 `/home/runner/work/ex/ex`, its `\\` separators `/`. The synthetic cases are built here.
 
+The `generate-deletes` fixture is a raw capture of Terramate 0.17.1 on Linux, redirected the same
+way, in a scratch repository whose one stack holds a hand-written `notes.txt`, the name of a
+`generate_file` block with `condition = false`, and lacks the `_g.tf` and `_h.tf` of two
+`generate_hcl` blocks.
+
 The `run-clean`, `run-env-error` and `run-outdated` fixtures are raw captures of Terramate 0.17.1
 running `RUN` in a scratch Git repository, stdout and stderr redirected to separate files (no
 TTY), `<name>.exit` the exit status. One substitution: the scratch path became `/tmp/repo`.
@@ -48,6 +53,10 @@ RUN = (
 
 FMT_LINE = "not formatted; run terramate fmt"
 STALE_LINE = "generated code is stale; run terramate generate"
+DELETED_LINE = (
+    "generated code is stale; terramate generate deletes this file, so if it is hand-written, "
+    "rename it before you run terramate generate"
+)
 OUTDATED_LINE = (
     "terramate run refuses this file as outdated and terramate generate does not fix it: a "
     "generate_hcl block that does not apply to this stack has the same name; rename one of them"
@@ -194,6 +203,23 @@ def test_stale_generated_files_are_named_relative_to_the_repository(monkeypatch,
         monkeypatch, tmp_path, capsys, _capture("fmt-clean"), _capture("generate-stale")
     )
     assert result == (1, STALE_TWO_FILES + f"::error::{STALE_TWO}\n", STALE_TWO)
+
+
+def test_a_file_generate_deletes_is_named_as_deleted(monkeypatch, tmp_path, capsys):
+    """Mutations: give every stale file `_STALE_FILE`; count the files not deleted; drop the
+    warning from the summary -- each red."""
+    summary = (
+        "3 generated file(s) stale; run terramate generate, which deletes 1 of them (rename a "
+        "hand-written one first), and commit the result: s/_g.tf, s/_h.tf, s/notes.txt"
+    )
+    result = _check(
+        monkeypatch, tmp_path, capsys, _capture("fmt-clean"), _capture("generate-deletes")
+    )
+    files = (
+        f"::error file=s/_g.tf::{STALE_LINE}\n::error file=s/_h.tf::{STALE_LINE}\n"
+        f"::error file=s/notes.txt::{DELETED_LINE}\n"
+    )
+    assert result == (1, files + f"::error::{summary}\n", summary)
 
 
 def test_both_failing_run_both_and_the_refusal_is_fmts(monkeypatch, tmp_path, capsys):

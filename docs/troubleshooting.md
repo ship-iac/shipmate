@@ -539,7 +539,7 @@ mandate. Each one names what to do.
 
 | `differs` line | What it means |
 | --- | --- |
-| `<name> branch policy` — also permits other branches | the environment — `shipmate-engine`, an `<env>-apply`, or a shared bare `<env>` — has a deployment branch policy naming branches besides the default one, so a workflow on any of them can still claim what that environment scopes. Delete the extra entries in Settings → Environments if they were not deliberate. |
+| `<name> branch policy` — also permits other branches or tags | the environment — `shipmate-engine`, an `<env>-apply`, or a shared bare `<env>` — has a deployment branch policy naming branches or tags besides the default branch, so a workflow on any of them can still claim what that environment scopes. Delete the extra entries in Settings → Environments if they were not deliberate. |
 | `shipmate-engine` — GitHub Environment `shipmate-engine` has protection rules | every job that reads the App private key binds this environment, so required reviewers or a wait timer hold each of them, the jobs that write the gate included. Remove them and put reviewers on the apply environments. |
 | `<env>-plan` — GitHub Environment `<env>-plan` is a plan environment but has protection rules | required reviewers or a wait timer on a plan environment stall that environment's plan cells and every drift sweep covering it. Remove them ([`hardening.md`](hardening.md) #6). |
 | `<env>` — GitHub Environment `<env>` (shared between plan and apply …) has protection rules | a shared bare `<env>` is bound by the plan cells and every drift sweep covering it as well as the applies, and GitHub offers no per-job filter, so a protection rule there stalls all three. To gate applies alone, split it into `<env>-plan` / `<env>-apply` and drop `split: false` from `environments.<env>`. |
@@ -2491,6 +2491,7 @@ from <base>)` under it; update the branch from the base too.
 ```text
 detect failed: 2 file(s) not formatted; run terramate fmt and commit the result: stacks/app/globals.tm.hcl, stacks/dns/globals.tm.hcl
 detect failed: 2 generated file(s) stale; run terramate generate and commit the result: stacks/app/_variables.tf, stacks/dns/_variables.tf
+detect failed: 2 generated file(s) stale; run terramate generate, which deletes 1 of them (rename a hand-written one first), and commit the result: stacks/app/_variables.tf, stacks/app/notes.txt
 detect failed: 1 file(s) refused by terramate run as outdated; rename them or their generate_hcl block: stacks/app/variables.tf
 detect failed: terramate run refuses the tree as outdated, which terramate generate does not fix; see the hcl-check step's log
 ```
@@ -2506,8 +2507,12 @@ when two commands fail.
 
 For `not formatted` or `stale`:
 
-1. Run `terramate fmt` or `terramate generate` (or both) at the repository root.
-2. Commit the result and push. The push re-plans.
+1. When the message says `which deletes <n> of them`, open each file the
+   `hcl-check` step's log marks `[-]`. A hand-written file is deleted too when it
+   has the name of a `generate_file` block that does not apply to that stack:
+   rename it before the next step.
+2. Run `terramate fmt` or `terramate generate` (or both) at the repository root.
+3. Commit the result and push. The push re-plans.
 
 For `refused by terramate run as outdated`, a hand-written file has the name of a
 `generate_hcl` block, often an inherited one, that does not apply to that stack:

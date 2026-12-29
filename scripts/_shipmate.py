@@ -1023,6 +1023,15 @@ def custom_branch_policy(policy):
     return isinstance(policy, dict) and policy.get("custom_branch_policies") is True
 
 
+def policy_names(policies):
+    """`(branches, tags)`: the entry names of a `deployment-branch-policies` answer, as sets. A
+    `tag` entry admits that tag alone, never the branch of the same name. An entry with no
+    `type` counts as a branch; None, the answer for no such environment, holds no entry."""
+    entries = (policies or {}).get("branch_policies", [])
+    tags = {p.get("name") for p in entries if p.get("type") == "tag"}
+    return {p.get("name") for p in entries if p.get("type") != "tag"}, tags
+
+
 def is_pr_number(value):
     """Whether `value` is a pull-request number as GitHub numbers them.
 

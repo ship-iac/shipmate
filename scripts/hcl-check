@@ -67,8 +67,14 @@ RUN = [
     "true",
 ]
 _STACK = re.compile(r"- (/.*)")
-_FILE = re.compile(r"\t\[[+~-]\] (.+)")
+_FILE = re.compile(r"\t\[([+~-])\] (.+)")
 _ERROR = "\terror: "
+_STALE_FILE = "generated code is stale; run terramate generate"
+#: `generate_file` output has no header, so Terramate deletes a hand-written file of that name too.
+_DELETED_FILE = (
+    "generated code is stale; terramate generate deletes this file, so if it is hand-written, "
+    "rename it before you run terramate generate"
+)
 _OUTDATED_MESSAGE = "outdated code found"
 _OUTDATED_ERROR = "Error: outdated generated code detected"
 _OUTDATED_FILE = (
@@ -97,8 +103,9 @@ def _fmt(code, out, _err):
 
 
 def _stale_files(lines):
-    """The repository-relative files of a `generate` report, or [] when a file line comes before
-    any stack line."""
+    """`(path, deleted)` per file of a `generate` report, `path` relative to the repository and
+    `deleted` when `generate` removed the file, or [] when a file line comes before any stack
+    line."""
     stack, files = None, []
     for line in lines:
         if m := _STACK.fullmatch(line):
@@ -106,7 +113,7 @@ def _stale_files(lines):
         elif m := _FILE.fullmatch(line):
             if stack is None:
                 return []
-            files.append(posixpath.join(stack.lstrip("/"), m.group(1)))
+            files.append((posixpath.join(stack.lstrip("/"), m.group(2)), m.group(1) == "-"))
     return files
 
 
@@ -117,10 +124,16 @@ def _generate(code, out, _err):
     if code == 2:
         files = _stale_files(lines)
         if files:
-            summary = f"{len(files)} generated file(s) stale; run terramate generate and commit "
+            deleted = sum(gone for _, gone in files)
+            warning = (
+                f", which deletes {deleted} of them (rename a hand-written one first),"
+                if deleted
+                else ""
+            )
+            summary = f"{len(files)} generated file(s) stale; run terramate generate{warning} "
             return (
-                summary + f"the result: {named(files, LISTED)}",
-                [(f, "generated code is stale; run terramate generate") for f in files],
+                summary + f"and commit the result: {named([f for f, _ in files], LISTED)}",
+                [(f, _DELETED_FILE if gone else _STALE_FILE) for f, gone in files],
             )
     if code == 1:
         first = next((ln for ln in lines if ln.startswith(_ERROR)), None)
