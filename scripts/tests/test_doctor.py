@@ -1499,6 +1499,63 @@ def test_engine_environment_branch_policy_with_an_extra_entry_warns(monkeypatch)
     assert "probe/env-branch-policy" in out[0][1]
 
 
+@pytest.mark.parametrize(
+    ("entries", "detail"),
+    [
+        (
+            [("main", "branch"), ("main", "tag")],
+            (
+                "also permits tag `main`, so a workflow on those refs can still claim the App "
+                "private key."
+            ),
+        ),
+        (
+            [("main", "branch"), ("v*", "tag"), ("release", "branch")],
+            (
+                "also permits `release`, tag `v*`, so a workflow on those refs can still claim "
+                "the App private key."
+            ),
+        ),
+        (
+            [("main", "tag"), ("m*", "branch")],
+            (
+                "names `m*`, tag `main`, not the branch `main`, so the App private key is not "
+                "scoped to the default branch alone."
+            ),
+        ),
+        (
+            [],
+            (
+                "names no ref, not the branch `main`, so the App private key is not scoped to the "
+                "default branch alone."
+            ),
+        ),
+    ],
+)
+def test_a_tag_entry_on_the_engine_environment_is_never_the_default_branch(
+    monkeypatch, entries, detail
+):
+    """Mutations: read the names without their types; drop `or tags` from the condition; drop the
+    tags from `extra` -- each red."""
+    monkeypatch.setattr(
+        doctor,
+        "_gh_json",
+        _engine_env_responses(
+            env={
+                "name": "shipmate-engine",
+                "deployment_branch_policy": {"custom_branch_policies": True},
+            },
+            policies={"branch_policies": [{"name": n, "type": t} for n, t in entries]},
+        ),
+    )
+    assert doctor._engine_environment_warnings(_ctx(default_branch="main")) == [
+        (
+            doctor.WARNING,
+            f"GitHub Environment `shipmate-engine`'s deployment branch policy {detail}",
+        )
+    ]
+
+
 @pytest.mark.parametrize("policy", [{"custom_branch_policies": True}, None])
 def test_a_protection_rule_on_the_engine_environment_warns(monkeypatch, policy):
     """The warning stands beside a branch-policy finding, never instead of it.
@@ -3387,13 +3444,21 @@ def test_the_span_guard_lists_only_what_the_escape_would_change():
     assert _unrendered_span_literals(source) == [(2, ["&amp;"]), (3, ["x <y>"])]
 
 
+def test_the_rules_read_quotes_the_default_branch(monkeypatch):
+    """Mutations: read the raw branch name; drop `safe=""` -- each asks for another path."""
+    asked = []
+    monkeypatch.setattr(doctor, "_gh_json", lambda path: asked.append(path) or [])
+    assert doctor._branch_rules(_ctx(default_branch="rel/1.x#%")) == []
+    assert asked == [f"repos/{_REPO}/rules/branches/rel%2F1.x%23%25?per_page=100"]
+
+
 def test_a_branch_name_in_a_finding_stays_escaped(monkeypatch):
     """A repository-supplied name holding backticks and HTML is escaped by `_finding_row`.
 
     Mutation: return `_REVIEW_RULE_ABSENT`'s finding `_Rendered` -- `<b>` renders raw."""
     branch = "``<b>x</b>"
     ctx = _ctx(default_branch=branch)
-    responses = {f"repos/{_REPO}/rules/branches/{branch}?per_page=100": []}
+    responses = {f"repos/{_REPO}/rules/branches/%60%60%3Cb%3Ex%3C%2Fb%3E?per_page=100": []}
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
     [(level, text)] = doctor._review_rule_warnings(ctx)
     assert doctor._finding_row(level, text) == (

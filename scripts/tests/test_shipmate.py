@@ -55,6 +55,7 @@ from _shipmate import (
     named,
     no_rulesets_on_plan,
     plan_runs_since,
+    policy_names,
     pr_head,
     print_annotated,
     pull_merges,
@@ -203,6 +204,22 @@ def test_approval_rules_report_a_typeless_rule_as_unknown():
     typeless rules vanish."""
     env = {"protection_rules": [{"type": "wait_timer"}, {}, {"type": ""}, {"type": None}]}
     assert approval_rules(env) == ["?", "wait_timer"]
+
+
+def test_policy_names_splits_branches_from_tags():
+    """Mutations: put a `tag` entry's name among the branches; drop an entry with no `type`;
+    drop the `or {}` -- each red."""
+    entries = [
+        {"id": 1, "name": "main", "type": "branch"},
+        {"id": 2, "name": "main", "type": "tag"},
+        {"id": 3, "name": "v*", "type": "tag"},
+        {"name": "release"},
+    ]
+    assert policy_names({"total_count": 4, "branch_policies": entries}) == (
+        {"main", "release"},
+        {"main", "v*"},
+    )
+    assert policy_names(None) == (set(), set())
 
 
 def test_only_a_custom_branch_policy_is_custom():
