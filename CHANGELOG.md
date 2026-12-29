@@ -8,6 +8,20 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.74.1] — 2026-12-29
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.74.1` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no re-plan.
+
+### Fixed
+
+- **`onboard` and `doctor` tell a tag policy from a branch policy.** In a deployment branch policy, an entry for a tag named like the default branch read as the default branch. When it was the only entry of that name, `onboard` reported `ok` and GitHub refused every job on the default branch that binds the environment. `onboard` now adds the branch entry and names each tag entry. `doctor` now warns about such a tag on `shipmate-engine`: a workflow on it can claim the App private key. Delete the tag entry in Settings → Environments.
+- **The refusal of stale generated code says when `terramate generate` deletes a file.** A hand-written file with the name of a `generate_file` block that does not apply to its stack counts as stale, and `terramate generate` deletes it. The refusal now counts the files it deletes and says to rename a hand-written one first; the annotation on each file says the same (`docs/troubleshooting.md`).
+- **`doctor` reads the rules of a default branch whose name holds `#` or `%`.** It could read another branch's rules instead.
+
+### Changed
+
+- **Engine actions pin `actions/create-github-app-token` v3.5.0.**
+
 ## [0.74.0] — 2026-12-29
 
 Tags `4086433`.
