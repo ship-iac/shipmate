@@ -137,7 +137,7 @@ def draft_now(repository, number):
     try:
         draft = _gh_json(f"repos/{repository}/pulls/{number}")["draft"]
     except READ_ERRORS as exc:
-        cause = exit_text(exc) if isinstance(exc, SystemExit) else repr(exc)
+        cause = exit_text(exc)
     else:
         if isinstance(draft, bool):
             return "true" if draft else "false"

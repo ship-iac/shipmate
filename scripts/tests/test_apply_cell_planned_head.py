@@ -6,7 +6,7 @@ the variables a plan was produced with, not the tree. A plan produced from commi
 on a checkout of commit B applies A's diff while the reviewed check-run, the summary and the
 merge all speak of B.
 
-The comparison must happen before the decrypt, the state restore and the apply, so a wrong-tree
+The comparison must happen before the decrypt, the init and the apply, so a wrong-tree
 plan is refused at the cheapest point rather than after mutating real infrastructure. That is the
 ordering guard here. The refusal must also be attributable in the cell summary, so a blocked
 apply names its cause instead of reporting a bare failure.
@@ -46,7 +46,7 @@ def _failsafe_env_keys():
 
 def test_verification_sits_between_the_download_and_the_decrypt():
     # Not merely "before the apply": after the decrypt it would already have spent a decrypt,
-    # and after restore-state a state restore, on a plan of another tree.
+    # and after init an init, on a plan of another tree.
     assert _index_of("download") < _index_of("planned-head") < _index_of("decrypt")
 
 
@@ -64,9 +64,7 @@ def test_the_step_is_attributable_in_the_cell_summary():
         "FINGERPRINT_OUTCOME",
         "DIGEST_INPUT_OUTCOME",
         "INIT_OUTCOME",
-        "LOCATE_OUTCOME",
-        "RESTORE_OUTCOME",
-        "HOSTED_OUTCOME",
+        "BACKEND_OUTCOME",
         "PLAN_DIGEST_OUTCOME",
     ]
 

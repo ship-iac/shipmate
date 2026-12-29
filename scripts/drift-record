@@ -9,11 +9,11 @@ stack with its add, change and destroy counts. A module, never a program.
 import json
 import re
 
-from _shipmate import _ENV_ENTRY, _login, is_env_name
+from _shipmate import _ENV_ENTRY, _login, is_env_name, json_or_none
 
 PREFIX = "shipmate/drift/"
 _BRANCH = re.compile(f"{re.escape(PREFIX)}({_ENV_ENTRY.pattern})/[0-9]+-[0-9]+")
-_COUNTS = ("add", "change", "destroy")
+COUNTS = ("add", "change", "destroy")
 
 
 def branch_name(env, run_id, attempt):
@@ -30,7 +30,7 @@ def branch_env(ref):
 def message(env, cells):
     """The commit message recording `cells` of `env`, sorted by stack; keys of a cell other than
     `stack`, `add`, `change` and `destroy` are left out."""
-    rows = [{k: c[k] for k in ("stack", *_COUNTS)} for c in sorted(cells, key=lambda c: c["stack"])]
+    rows = [{k: c[k] for k in ("stack", *COUNTS)} for c in sorted(cells, key=lambda c: c["stack"])]
     record = json.dumps({"environment": env, "cells": rows}, separators=(",", ":"))
     return f"drift: re-apply {env}\n\n{record}\n"
 
@@ -48,9 +48,9 @@ def _is_path(value):
 def _is_cell(cell):
     return (
         isinstance(cell, dict)
-        and cell.keys() == {"stack", *_COUNTS}
+        and cell.keys() == {"stack", *COUNTS}
         and _is_path(cell["stack"])
-        and all(type(cell[k]) is int and cell[k] >= 0 for k in _COUNTS)
+        and all(type(cell[k]) is int and cell[k] >= 0 for k in COUNTS)
     )
 
 
@@ -61,10 +61,7 @@ def read(message):
     that is not a non-negative int. An empty `cells` list is a record. Never raises on a message's
     text."""
     lines = [line for line in message.split("\n") if line.strip()]
-    try:
-        record = json.loads(lines[-1]) if lines else None
-    except (ValueError, RecursionError):
-        return None
+    record = json_or_none(lines[-1]) if lines else None
     if not isinstance(record, dict) or record.keys() != {"environment", "cells"}:
         return None
     env, cells = record["environment"], record["cells"]

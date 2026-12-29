@@ -1,0 +1,16 @@
+[0m[1mterraform_data.a: Creating...[0m[0m
+[0m[1mterraform_data.a: Creation complete after 0s [id=4dc8691a-fb05-b28b-694b-ba6c1f42a4d6][0m
+
+Interrupt received.
+Please wait for OpenTofu to exit or data loss may occur.
+Gracefully shutting down...
+
+
+Two interrupts received. Exiting immediately. Note that data loss may have
+occurred.
+
+[31m╷[0m[0m
+[31m│[0m [0m[1m[31mError: [0m[0m[1moperation canceled[0m
+[31m│[0m [0m
+[31m│[0m [0m[0m
+[31m╵[0m[0m

@@ -23,6 +23,7 @@ from _loader import (
     step_using,
     workflow_jobs,
     workflow_yaml,
+    write_stub,
 )
 
 WF = WORKFLOWS / "drift.yml"
@@ -51,14 +52,13 @@ def test_the_workflow_call_inputs_are_exactly_these():
 
 
 def test_the_workflow_call_secrets_are_exactly_these():
-    """`SHIPMATE_ENCRYPTION_KEY` is `required: false`: an environment-scoped secret resolves
-    empty at the caller, so `required: true` would reject a legitimate call, and
-    `actions/state` refuses the empty value at run time. Mutations: re-add
-    `SHIPMATE_SLACK_WEBHOOK: { required: false }`; drop `SHIPMATE_ENCRYPTION_KEY`."""
+    """Each is `required: false`: an environment-scoped secret resolves empty at the caller, so
+    `required: true` would reject a legitimate call. A sweep makes no plan artifact, so it takes
+    no encryption key. Mutations: re-add `SHIPMATE_ENCRYPTION_KEY: { required: false }`; drop
+    `SHIPMATE_SECRETS`."""
     assert workflow_yaml(WF)["on"]["workflow_call"]["secrets"] == {
         "SHIPMATE_APP_PRIVATE_KEY": {"required": False},
         "SHIPMATE_SECRETS": {"required": False},
-        "SHIPMATE_ENCRYPTION_KEY": {"required": False},
     }
 
 
@@ -207,14 +207,13 @@ def test_the_cell_passes_this_whole_with_block():
     checked one at a time leaves the hole wherever it does not look. An empty `env` here plans
     every cell against the wrong environment and fails nothing.
 
-    Mutations: `env` deleted, and a `state-path:` key added back; `encryption-key` deleted,
-    and every local-state restore refuses; `slug` deleted.
+    Mutations: `env` deleted, and a `state-path:` key added back; the `encryption-key` line added
+    back; `slug` deleted.
     """
     assert step_using(WF, "drift", "actions/drift-cell")["with"] == {
         "tf-vars": "${{ toJSON(matrix.tf_vars) }}",
         "github-vars": "${{ toJSON(vars) }}",
         "consumer-secrets": "${{ secrets.SHIPMATE_SECRETS }}",
-        "encryption-key": "${{ secrets.SHIPMATE_ENCRYPTION_KEY }}",
         "stack": "${{ matrix.stack }}",
         "slug": "${{ matrix.slug }}",
         "env": "${{ matrix.environment }}",
@@ -254,8 +253,7 @@ def _run_default_branch_step(tmp_path, stub):
     """Run the shipped step with a `gh` whose body is `stub`; returns (process, output file)."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    (bin_dir / "gh").write_text("#!/bin/bash\n" + stub, encoding="utf-8", newline="\n")
-    (bin_dir / "gh").chmod(0o755)
+    write_stub(bin_dir, "gh", stub)
     out = tmp_path / "out"
     out.write_text("")
     env = {

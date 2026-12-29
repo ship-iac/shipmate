@@ -5,7 +5,7 @@ inputs:
     description: Stack path, e.g. stacks/app.
     required: true
   slug:
-    description: "The matrix row's `slug`, the stack path with `/` as `-` (`_shipmate.stack_slug`), which names the cell's artifacts and state key. Empty, or any character outside [A-Za-z0-9._-], refuses."
+    description: "The matrix row's `slug`, the stack path with `/` as `-` (`_shipmate.stack_slug`), which names the cell's artifacts. Empty, or any character outside [A-Za-z0-9._-], refuses."
     required: true
   env:
     description: Environment name, e.g. dev-eu.
@@ -17,7 +17,7 @@ inputs:
     description: sha256 of the reviewed plan text, recorded on the apply check by the trusted summary job. The apply re-renders the stored plan and refuses if it does not match.
     required: true
   encryption-key:
-    description: Encryption key to decrypt the .otplan artifact and the cached local state, and to seal the state the cell hands to its save job; must match plan-cell's. Required; empty refuses the apply.
+    description: Encryption key to decrypt the .otplan artifact; must match plan-cell's. Required; empty refuses the apply.
     required: false
     default: ""
   tf-vars:
@@ -44,8 +44,8 @@ inputs:
     default: "false"
 outputs:
   state:
-    description: "`<value> attempt=<run attempt>` from scripts/state-handoff, which the cell's `save` job reads; empty when the handoff failed before writing it."
-    value: ${{ steps.handoff.outputs.state }}
+    description: "`<value> attempt=<run attempt>` from scripts/apply-end, which the cell's `save` job reads; empty when how the apply ended is not known."
+    value: ${{ steps.end.outputs.state }}
 runs:
   using: composite
   steps:
@@ -63,7 +63,7 @@ runs:
         echo "slug=$SLUG" >> "$GITHUB_OUTPUT"
 
     # Carries the pre-apply refusal into the blocked reason; the check ran before the cloud
-    # credentials, so a refused cell never assumed the apply role. A refused wave skipped checkout
+    # credentials, so a refused cell never got the apply credential. A refused wave skipped checkout
     # and setup: a step above this one that needs them hides the refusal.
     - name: Refuse a cell whose pre-apply check did not pass
       id: pre-apply
@@ -105,9 +105,9 @@ runs:
       env:
         ENV: ${{ inputs.env }}
         STACK: ${{ inputs.stack }}
-      # Runs before the decrypt, the state restore and the apply, so a plan of another tree
-      # is refused at the cheapest point. The record moves out of the repo tree because the
-      # action runs in the consumer's checkout and must not leave a stray file at its root.
+      # Runs before the decrypt, the init and the apply, so a plan of another tree is refused at
+      # the cheapest point. The record moves out of the repo tree because the action runs in the
+      # consumer's checkout and must not leave a stray file at its root.
       run: |
         set -euo pipefail
         if [ ! -f planned-head.txt ]; then
@@ -174,22 +174,6 @@ runs:
       uses: $/actions/cell-init
       with:
         stack: ${{ inputs.stack }}
-        env: ${{ inputs.env }}
-        slug: ${{ steps.ids.outputs.slug }}
-        encryption-key: ${{ inputs.encryption-key }}
-
-    # The save job saves local state only on a GitHub-hosted runner, so a cell that would leave
-    # state it cannot save refuses here, before anything applies.
-    - name: Refuse local-backend state on a runner that is not GitHub-hosted
-      id: hosted
-      shell: bash
-      env:
-        STATE_PATH: ${{ steps.init.outputs.state-path }}
-      run: |
-        if [ -n "$STATE_PATH" ] && [ "$RUNNER_ENVIRONMENT" != github-hosted ]; then
-          echo "::error::the save job runs only on GitHub-hosted runners; a reused self-hosted runner could alter what it saves. Use a GitHub-hosted runs_on or a remote backend."
-          exit 1
-        fi
 
     - name: Verify the stored plan renders as the reviewed plan text
       id: plan-digest
@@ -231,41 +215,33 @@ runs:
       # pending (fail-safe).
       run: |
         set -euo pipefail
+        # A self-hosted runner can keep another job's files.
+        rm -f "$RUNNER_TEMP/apply.txt" "$RUNNER_TEMP/apply-output.txt"
         echo "::group::terramate apply: $STACK"
         # Exit on tofu's own PIPESTATUS[0], not pipefail: a `tee` failure alone would fail a
-        # successful apply whose advanced state the `save` job persists, leaving a re-run on the
-        # stale-plan fail-safe with no way back.
+        # successful apply whose state has advanced, leaving a re-run on the stale-plan fail-safe
+        # with no way back.
         set +e
         # No `-auto-approve`: inert on a stored plan, and its absence is a backstop. Were
         # `stack.otplan` lost, `-input=false` fails "Error asking for approval", where
         # `-auto-approve` would re-plan from branch content and apply that unattended.
-        terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- tofu apply -input=false stack.otplan 2>&1 | tee "$RUNNER_TEMP/apply.txt"
-        status="${PIPESTATUS[0]}"
+        terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- tofu apply -input=false stack.otplan 2>&1 | tee "$RUNNER_TEMP/apply-output.txt"
+        status="${PIPESTATUS[0]}" tee_status="${PIPESTATUS[1]}"
+        # A cut log can lack the line that says the state was not written.
+        [ "$tee_status" -eq 0 ] || rm -f "$RUNNER_TEMP/apply-output.txt"
         set -e
         echo "::endgroup::"
         exit "$status"
 
-    # always(): a failed or cancelled apply still mutated state; dropping it orphans resources.
-    - name: Hand off the state
-      id: handoff
+    # always(): the `save` job needs the apply's end after a failed or cancelled apply too. Above the
+    # upload: it alone writes `apply.txt`, after it judged whether the output can hold the state.
+    - name: Record how the apply ended
+      id: end
       if: always()
       shell: bash
       env:
         APPLY_OUTCOME: ${{ steps.apply.outcome }}
-        STATE_PATH: ${{ steps.init.outputs.state-path }}
-        SLUG: ${{ steps.ids.outputs.slug }}
-        ENV: ${{ inputs.env }}
-        ENCRYPTION_KEY: ${{ inputs.encryption-key }}
-      run: python3 "$GITHUB_ACTION_PATH/../../scripts/state-handoff"
-
-    # No `overwrite`: a later same-named upload could replace the bundle. A failed upload is not
-    # caught here; `save` finds no artifact matching the handed-off digest and refuses.
-    - name: Upload the state
-      if: ${{ always() && steps.handoff.outputs.bundle == 'true' }}
-      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-      with:
-        name: ${{ steps.handoff.outputs.name }}
-        path: ${{ runner.temp }}/state.bundle
+      run: python3 "$GITHUB_ACTION_PATH/../../scripts/apply-end"
 
     - name: Compose cell summary
       # always(): every attempted or blocked cell needs a result. Env vars only: author text is never
@@ -286,9 +262,7 @@ runs:
         FINGERPRINT_OUTCOME: ${{ steps.fingerprint.outcome }}
         DIGEST_INPUT_OUTCOME: ${{ steps.digest-input.outcome }}
         INIT_OUTCOME: ${{ steps.init.outputs.init-outcome }}
-        LOCATE_OUTCOME: ${{ steps.init.outputs.locate-outcome }}
-        RESTORE_OUTCOME: ${{ steps.init.outputs.restore-outcome }}
-        HOSTED_OUTCOME: ${{ steps.hosted.outcome }}
+        BACKEND_OUTCOME: ${{ steps.init.outputs.backend-outcome }}
         PLAN_DIGEST_OUTCOME: ${{ steps.plan-digest.outcome }}
         APPLY_OUTCOME: ${{ steps.apply.outcome }}
       run: |

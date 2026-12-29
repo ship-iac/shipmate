@@ -157,6 +157,60 @@ def test_entries_differing_only_by_an_empty_value_refuse_as_the_same_vars():
     assert _structural_refusal(table) == _same_vars("dev-eu and dev-us")
 
 
+def _same_workspace(listed):
+    return (
+        "::error::layout: workspace keeps one state per workspace, and environments "
+        f"{listed} select the same TF_WORKSPACE, so a stack tagged with both shares one state. "
+        "Give each environment its own workspace."
+    )
+
+
+@pytest.mark.parametrize(
+    ("us", "refusal"),
+    [
+        ({"TF_WORKSPACE": "dev-eu"}, _same_workspace("dev-eu and dev-us")),
+        ({"TF_WORKSPACE": "dev-eu", "TF_VAR_x": "1"}, _same_workspace("dev-eu and dev-us")),
+        (
+            {"TF_WORKSPACE": ""},
+            (
+                "::error::layout: workspace, and environment dev-us sets an empty TF_WORKSPACE, "
+                "which selects the default workspace. Write default to keep the state there, or "
+                "name a workspace no other environment uses."
+            ),
+        ),
+    ],
+)
+def test_two_workspace_environments_never_share_a_state(us, refusal):
+    """`dev-eu` takes the derived name, so an override can collide with an entry that sets none.
+
+    Mutations: drop the `_check_distinct_workspaces` call; compare the overrides without the
+    derived name; compare whole `vars` as `tf_vars` does; drop the empty-name refusal."""
+    table = {"layout": "workspace", "environments": {"dev-eu": {}, "dev-us": {"vars": us}}}
+    assert _structural_refusal(table) == refusal
+
+
+@pytest.mark.parametrize(("bad", "kind"), [([], "list"), ("", "str"), (None, "NoneType")])
+def test_an_entry_with_malformed_vars_joins_no_workspace_group(bad, kind):
+    """Mutation: read `entry.get("vars") or {}` -- a collision refusal follows the shape one."""
+    environments = {"dev-eu": {"vars": bad}, "dev-us": {"vars": {"TF_WORKSPACE": "dev-eu"}}}
+    assert _structural_refusal({"layout": "workspace", "environments": environments}) == (
+        f"::error::environment dev-eu: vars must be a mapping, got {kind}."
+    )
+
+
+@pytest.mark.parametrize("layout", ["workspace", "folder"])
+def test_distinct_workspaces_pass_and_folder_shares_one(layout):
+    """Mutation: run the workspace check under every layout -- `folder` refuses."""
+    name = "eu" if layout == "folder" else "us"
+    environments = {
+        "dev-eu": {"vars": {"TF_WORKSPACE": "eu"}},
+        "dev-us": {"vars": {"TF_WORKSPACE": name}},
+        "prod": {},
+    }
+    table = {"layout": layout, "environments": environments}
+    assert env_config.validate_structure(table) == table
+
+
 _TWO_REFERENCES = """\
 layout: tf_vars
 environments:
@@ -671,7 +725,7 @@ def test_an_empty_layout_refuses():
 
 def test_a_misspelled_top_level_key_refuses():
     """A misspelled `environments` yields zero environments, and under folder and workspace
-    that resolves an empty role and skips the credentials step -- a cell applying real
+    that resolves an empty `cred` and assumes no role -- a cell applying real
     infrastructure with no cloud identity, reached by a typo.
 
     Mutation: drop the strict top-level key loop -- the table validates and injects nothing.
@@ -1120,10 +1174,8 @@ def test_the_tf_vars_layout_derives_nothing():
     the row carries both."""
     table = {"layout": "tf_vars", "environments": {"dev-eu": {}}}
     assert env_config.resolve(table, "dev-eu", "plan", "") == {
-        "role_arn": "",
-        "cred_region": "",
+        "cred": {},
         "tf_vars": {},
-        "config_path": "plan",
         "env_binding": "dev-eu-plan",
     }
 
@@ -1135,10 +1187,8 @@ def test_the_entry_vars_table_reaches_the_row():
         "environments": {"dev-eu": {"vars": {"TF_VAR_env": "dev-eu", "TF_VAR_x": "y"}}},
     }
     assert env_config.resolve(table, "dev-eu", "apply", "") == {
-        "role_arn": "",
-        "cred_region": "",
+        "cred": {},
         "tf_vars": {"TF_VAR_env": "dev-eu", "TF_VAR_x": "y"},
-        "config_path": "apply",
         "env_binding": "dev-eu-apply",
     }
 
@@ -1205,12 +1255,6 @@ def test_a_lowercase_reference_refusal_spells_the_vars_key():
 # --- 12: every structural error in one refusal ------------------------------------------
 
 
-def _structural(table):
-    with pytest.raises(SystemExit) as excinfo:
-        env_config.validate_structure(table)
-    return str(excinfo.value)
-
-
 def test_three_independent_errors_refuse_as_three_lines():
     """A misspelled key, a capitalised boolean and a self-referencing `needs` in the same entry
     are three typos, and one refusal names all three rather than one per run.
@@ -1223,7 +1267,7 @@ def test_three_independent_errors_refuse_as_three_lines():
         "layout: folder\n\nenvironments:\n  dev-eu:\n    regoin: eu-west-1\n    review: False\n"
         "    needs: [dev-eu]\n"
     )
-    assert _structural(table) == (
+    assert _structural_refusal(table) == (
         "::error::environment dev-eu: regoin is not a key this engine implements. An "
         "environment holds vars, identity, workloads, split, needs, apply_mode, review.\n"
         "::error::environments.dev-eu.review must be true or false, got 'False'.\n"
@@ -1241,7 +1285,7 @@ def test_the_lines_come_in_check_order():
     lost.
     """
     table = {"colour": 1, "lyout": "folder", "environments": {"dev": {"regoin": "eu-west-1"}}}
-    assert _structural(table) == (
+    assert _structural_refusal(table) == (
         "::error::colour is not a setting this engine implements. "
         ".github/shipmate-config.yml holds layout, identities, environments, max_parallel, "
         "command_hints, tools.\n"
@@ -1256,7 +1300,7 @@ def test_the_lines_come_in_check_order():
 def test_a_non_mapping_environments_is_one_message():
     """Mutation: drop the `isinstance(environments, dict)` skip in `validate_structure` --
     the entries loop indexes a string and raises a raw `TypeError`."""
-    assert _structural({"layout": "folder", "environments": "x"}) == (
+    assert _structural_refusal({"layout": "folder", "environments": "x"}) == (
         "::error::environments must be a mapping, got str."
     )
 
@@ -1270,7 +1314,7 @@ def test_a_non_mapping_entry_skips_only_its_own_checks(value, kind):
     loop in `_check_entries` -- the `int` case raises a raw `TypeError`.
     """
     table = {"layout": "folder", "environments": {"dev": value, "prod": {"regoin": "eu"}}}
-    assert _structural(table) == (
+    assert _structural_refusal(table) == (
         f"::error::environment dev must be a mapping, got {kind}.\n"
         "::error::environment prod: regoin is not a key this engine implements. An environment "
         "holds vars, identity, workloads, split, needs, apply_mode, review."
@@ -1281,11 +1325,13 @@ def test_a_non_mapping_vars_is_one_message():
     """Mutation: drop the `isinstance(env_vars, dict)` return in `_check_vars` -- `.items()`
     on a string raises a raw `AttributeError`."""
     table = {"layout": "folder", "environments": {"dev": {"vars": "x"}}}
-    assert _structural(table) == "::error::environment dev: vars must be a mapping, got str."
+    assert (
+        _structural_refusal(table) == "::error::environment dev: vars must be a mapping, got str."
+    )
 
 
 def test_one_error_is_todays_message_byte_for_byte():
     """Mutation: join the lines with `"\n".join(errors) + "\n"` -- a trailing newline."""
-    assert _structural({"layout": "drys"}) == (
+    assert _structural_refusal({"layout": "drys"}) == (
         "::error::layout is 'drys'; it must be one of tf_vars, workspace, folder."
     )

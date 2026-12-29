@@ -235,7 +235,14 @@ def test_the_live_statuses_are_pinned_whole():
 
 
 def _holders(pages, fail=()):
-    return _shipmate.holder_dispatch_runs("o/r", {12, 9}, run=_Gh(pages, fail))
+    """`holder_dispatch_runs` over `pages`, each page and each empty listing advertising the runs it
+    returns unless it names a `total_count`."""
+    empty = {_listing(s): {"workflow_runs": []} for s in _shipmate.LIVE_RUN_STATUSES}
+    counted = {
+        path: {"total_count": len(page["workflow_runs"]), **page}
+        for path, page in {**empty, **pages}.items()
+    }
+    return _shipmate.holder_dispatch_runs("o/r", {12, 9}, run=_Gh(counted, fail))
 
 
 def test_holder_dispatch_runs_keeps_a_holders_apply_and_auto_runs_and_unparseable_titles():
@@ -278,6 +285,12 @@ def test_holder_dispatch_runs_with_a_failed_page_or_a_malformed_run_is_incomplet
     assert _holders({}, fail={_listing("waiting")}) == ([], False)
     bad = {"id": "1", "display_title": "x", "event": "workflow_dispatch", "status": "queued"}
     assert _holders({_listing("queued"): {"workflow_runs": [bad]}}) == ([], False)
+
+
+def test_holder_dispatch_runs_with_a_listing_short_of_its_count_is_incomplete():
+    """GitHub can count a run it does not return. Mutation: drop `counted=True` -- red."""
+    short = {_listing("in_progress"): {"total_count": 1, "workflow_runs": []}}
+    assert _holders(short) == ([], False)
 
 
 def test_listed_jobs_answers_an_empty_listing_as_no_jobs():

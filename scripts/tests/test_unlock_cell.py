@@ -194,11 +194,11 @@ def test_the_release_omits_the_optional_fields_when_blank_and_heads_with_the_cel
         "\n"
         "Released lock `0123abcd-4567-89ef-0123-456789abcdef`.\n"
         "\n"
-        "Releasing a lock is not recovery: the run that held it may have left\n"
-        "the environment part-changed. Inspect this cell's state first. On an open\n"
-        "pull request, apply it again (`shipmate apply`, or `shipmate apply <env>`\n"
-        "for a targeted environment), re-planning first if its plan is now stale;\n"
-        "for a merged pull request, open a new pull request that changes the stack.\n"
+        "Releasing a lock is not recovery: the run that held it can have changed\n"
+        "infrastructure the state does not hold, and applying the reviewed plan can\n"
+        "then create the same resources again. Before you apply this cell again,\n"
+        "follow this section of docs/troubleshooting.md:\n"
+        "`The apply step ran and its state is not confirmed`.\n"
     )
 
 

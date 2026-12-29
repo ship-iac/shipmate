@@ -4,6 +4,7 @@ import os
 import pathlib
 import subprocess
 import types
+from functools import partial
 
 import pytest
 from _detect_fixtures import (
@@ -24,6 +25,7 @@ from _detect_fixtures import (
     behind_check,
     behind_message,
     cell_job,
+    check_page,
     dispatched_plan,
     fake_clock,
     first_stage,
@@ -48,6 +50,10 @@ from _loader import detect_report, github_outputs, load_script
 from _shipmate import run_annotated
 
 ad = load_script("apply-detect")
+
+_CHECKS_URL = (
+    f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page=1"
+)
 
 
 def test_workset_is_the_graph_paths_whose_apply_check_is_present():
@@ -165,10 +171,9 @@ def test_filter_pending_drops_completed():
 
 def _completed(monkeypatch, checks):
     """The "already applied" set apply-detect reports for `checks`, with only `gh` stubbed:
-    the listing is fetched and queried exactly as `main()` does. A raw string in `checks`
-    passes through unparsed, for the malformed-line case."""
-    jsonl = "\n".join(json.dumps(c) if isinstance(c, dict) else c for c in checks)
-    monkeypatch.setattr(ad, "_run", lambda args: jsonl)
+    the listing is fetched and queried exactly as `main()` does."""
+    monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
+    monkeypatch.setattr(ad, "_run", lambda args: check_page(checks))
     forbid_shared_runner(monkeypatch)
     return ad.ag.app_done_names(ad._check_run_lines("acme/repo", HEAD), APP_ID)
 
@@ -181,21 +186,31 @@ def test_completed_failure_apply_stays_pending(monkeypatch):
     assert ad.filter_pending(cells, done) == cells
 
 
-def test_foreign_app_completed_check_stays_pending(monkeypatch):
-    # A completed+success check authored by another identity (github-actions, app id 15368)
-    # must not count as done. The App id (999 here) reaches the predicate as an argument, not
-    # by the query reading SHIPMATE_APP_ID itself.
-    cells = [{"stack": "stacks/app", "environment": "dev-eu"}]
-    done = _completed(monkeypatch, [_check(app={"id": 15368})])
-    assert ad.filter_pending(cells, done) == cells
+_FOREIGN_ROW = (
+    f"::error::the check-run listing on {HEAD} holds a row that is not the shipmate App's or has "
+    "no valid id, name, status or conclusion"
+)
 
 
-def test_check_runs_jsonl_parsing_reuses_apply_gates_parse_jsonl(monkeypatch):
-    # No private json.loads-per-line loop: a malformed line raises SystemExit naming the
-    # offending line, through the single shared implementation.
+@pytest.mark.parametrize(
+    ("checks", "missing", "want"),
+    [
+        ([_check()], 1, f"::error::the check-run listing on {HEAD} is incomplete"),
+        ([_check(app={"id": 15368})], 0, _FOREIGN_ROW),
+    ],
+    ids=["short", "foreign"],
+)
+def test_a_check_listing_that_proves_nothing_refuses(monkeypatch, checks, missing, want):
+    """GitHub can count a check it leaves out, which may be the newest of its name or one held as
+    `State not confirmed`. The apply and the unlock read this listing. Mutation: read
+    `check_runs` without `counted` in `_check_run_lines` -- both red."""
+    page = json.loads(check_page(checks))
+    page["total_count"] += missing
+    monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
+    monkeypatch.setattr(ad, "_run", lambda args: json.dumps(page))
     with pytest.raises(SystemExit) as exc_info:
-        _completed(monkeypatch, ['{"a": 1}', "not-json-garbage-{{{"])
-    assert "not-json-garbage" in str(exc_info.value)
+        ad._check_run_lines("acme/repo", HEAD)
+    assert exc_info.value.code == want
 
 
 def test_dag_shape_notice_reports_a_flat_graph():
@@ -266,8 +281,9 @@ def _stub_apply(
     Returns the list of `gh api` paths main() requested, so a re-added run lookup shows up as
     an extra entry rather than as a silent success."""
     urls = []
-    listing = "\n".join(json.dumps(c) for c in checks)
-    body = routed(dict(base_answers("acme/iac") if answers is None else answers), lambda: listing)
+    body = routed(
+        dict(base_answers("acme/iac") if answers is None else answers), partial(check_page, checks)
+    )
 
     def _run(args):
         assert args[0] == "gh", args
@@ -340,7 +356,7 @@ def test_apply_path_makes_no_run_lookup_at_all(monkeypatch, tmp_path):
     assert len(first_stage(github_outputs(out))) == 1  # Not vacuous: a cell exists.
     assert urls == [
         *_LISTINGS,
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100",
+        _CHECKS_URL,
         "repos/acme/iac/pulls/8",
         "repos/acme/iac/git/ref/heads/main",
     ]
@@ -362,11 +378,10 @@ def test_a_targeted_apply_reads_the_tag_metadata_once(monkeypatch, tmp_path):
     assert reads == [1]
 
 
-def test_a_forged_completed_check_does_not_mark_a_cell_applied(monkeypatch, tmp_path):
+def test_a_forged_completed_check_refuses_the_apply(monkeypatch, tmp_path):
     # A completed+success check of the same name from another identity (github-actions, app id
-    # 15368) must not count the cell as applied. It is also the newer run of that name, so only
-    # the App filter keeps the cell in.
-    out = _apply_env(monkeypatch, tmp_path)
+    # 15368), the newer run of that name, must not count the cell as applied.
+    _apply_env(monkeypatch, tmp_path)
     _stub_apply(
         monkeypatch,
         {"stacks/app": set()},
@@ -375,8 +390,8 @@ def test_a_forged_completed_check_does_not_mark_a_cell_applied(monkeypatch, tmp_
             _check(name="shipmate / apply / dev-eu / stacks/app", id=2, app={"id": 15368}),
         ],
     )
-    ad.main()
-    assert [c["stack"] for c in first_stage(github_outputs(out))] == ["stacks/app"]
+    with pytest.raises(SystemExit, match="holds a row that is not the shipmate App's"):
+        ad.main()
 
 
 def test_a_record_less_completed_check_does_not_block_the_rest(monkeypatch, tmp_path):
@@ -570,7 +585,7 @@ def test_main_refuses_outputs_over_the_cap_before_the_report(monkeypatch, tmp_pa
     with pytest.raises(SystemExit) as exc:
         ad.main()
     assert str(exc.value) == (
-        "::error::the outputs for 2 cells total 521596 characters (> 500000), past what a "
+        "::error::the outputs for 2 cells total 521482 characters (> 500000), past what a "
         "job's outputs carry; split the change."
     )
     assert not out.exists()
@@ -663,10 +678,8 @@ def test_main_wires_the_tag_map_into_the_cells(tmp_path, monkeypatch):
             "stack": "stacks/app",
             "environment": "dev-eu",
             "workload": "net-edge",
-            "role_arn": "",
-            "cred_region": "",
+            "cred": {},
             "tf_vars": {},
-            "config_path": "apply",
             "env_binding": "dev-eu-apply",
             "slug": "stacks-app",
             "plan_run_id": "42",
@@ -963,8 +976,8 @@ def test_main_writes_the_whole_output_file_verbatim(monkeypatch, tmp_path):
         'lanes=[{"lane": 0, "of": 1, "stages": [{"key": "L0-W0", "n": 0, "level": 0, "first": '
         'true}], "keys": ["L0-W0"], "counts": [1]}]\n'
         'levels=["{\\"L0-W0\\": [{\\"stack\\": \\"stacks/app\\", \\"environment\\": '
-        '\\"dev-eu\\", \\"workload\\": \\"app\\", \\"role_arn\\": \\"\\", '
-        '\\"cred_region\\": \\"\\", \\"tf_vars\\": {}, \\"config_path\\": \\"apply\\", '
+        '\\"dev-eu\\", \\"workload\\": \\"app\\", \\"cred\\": {}, '
+        '\\"tf_vars\\": {}, '
         '\\"env_binding\\": \\"dev-eu-apply\\", \\"slug\\": \\"stacks-app\\", '
         '\\"plan_run_id\\": \\"42\\", '
         '\\"plan_sha256\\": \\"dddddddddddddddd'
@@ -1638,7 +1651,7 @@ def test_a_targeted_apply_with_nothing_pending_reads_no_pull_request(monkeypatch
     ad.main()
     assert urls == [
         *_LISTINGS,
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100",
+        _CHECKS_URL,
     ]
     assert github_outputs(out)["base_sha"] == ""
 
@@ -1686,17 +1699,10 @@ def _git(*args, cwd=None):
 
 
 @pytest.fixture
-def blobless(tmp_path, monkeypatch):
+def blobless(tmp_path, monkeypatch, git_env):
     """A `--filter=blob:none` clone of a source repository, as apply-run.yml's detect checks it
     out, as the cwd, with this machine's git config out of the way. Returns `src`, the source
     repository, and `commit(files, message)`, which commits to its checked-out branch."""
-    (tmp_path / "gitconfig").write_bytes(b"")
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
-    for k in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
-        monkeypatch.setenv(k, "shipmate tests")
-    for k in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
-        monkeypatch.setenv(k, "tests@example.invalid")
     src = tmp_path / "src"
     src.mkdir()
     _git("init", "-q", "-b", "main", cwd=src)
@@ -1832,6 +1838,28 @@ def test_a_targeted_apply_refuses_a_cell_another_run_holds_unless_it_never_appli
     assert str(exc.value) == refusal
 
 
+def test_a_check_held_under_the_old_title_and_step_name_still_refuses(monkeypatch, tmp_path):
+    """Mutations: `apply-gate.STATE_STEP` reads `Save the cell's state` (the refusal says the state
+    is confirmed); `held_by_others` skips a check titled other than `HELD_TITLE`."""
+    _apply_env(monkeypatch, tmp_path)
+    save = cell_job("save", steps=(("Save the cell's state", "success"),), conclusion="failure")
+    held = {**held_check("acme/iac", cells=1), "output": {"title": "State not saved"}}
+    run = {"status": "completed", "run_attempt": 1}
+    answers = [
+        *base_answers("acme/iac"),
+        *holder_answers("acme/iac", run, [cell_job("apply"), save]),
+    ]
+    _stub_apply(monkeypatch, {"stacks/app": set()}, [held], answers=answers)
+    with pytest.raises(SystemExit) as exc:
+        ad.main()
+    assert str(exc.value) == (
+        "::error::apply refused: stacks/app / dev-eu may have been applied by run 77 and their "
+        "state is not confirmed; follow docs/troubleshooting.md section The apply step ran and "
+        "its state is not confirmed, then return or complete each check as in "
+        "docs/troubleshooting.md section Return an in-progress apply check by hand."
+    )
+
+
 def test_a_held_cell_refusal_is_a_failure_and_not_a_rule(monkeypatch, tmp_path):
     """A cell another run may have applied unsaved is no rule the user satisfies: the result
     comment heads the run `failed`.
@@ -1847,10 +1875,10 @@ def test_a_held_cell_refusal_is_a_failure_and_not_a_rule(monkeypatch, tmp_path):
         run_annotated(ad.main, refusal_output=True)
     assert exc_info.value.code == 1
     assert out.read_text(encoding="utf-8") == (
-        "refusal=apply refused: stacks/app / dev-eu may have been applied by run 77 without "
-        "saving their state; follow docs/troubleshooting.md section The apply step ran and its "
-        "state was not saved, then return or complete each check as in docs/troubleshooting.md "
-        "section Return an in-progress apply check by hand.\n"
+        "refusal=apply refused: stacks/app / dev-eu may have been applied by run 77 and "
+        "their state is not confirmed; follow docs/troubleshooting.md section The apply step ran "
+        "and its state is not confirmed, then return or complete each check as in "
+        "docs/troubleshooting.md section Return an in-progress apply check by hand.\n"
     )
 
 
@@ -1995,7 +2023,7 @@ def test_a_targeted_apply_waits_for_a_live_plan_run_before_reading_the_checks(
         *_LISTINGS,
         "repos/acme/iac/actions/runs/9",
         "sleep 5",
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100",
+        _CHECKS_URL,
         "repos/acme/iac/pulls/8",
         "repos/acme/iac/git/ref/heads/main",
     ]
@@ -2010,7 +2038,7 @@ def test_a_wait_on_no_run_reads_the_checks_at_once(monkeypatch, tmp_path):
     assert clock.sleeps == []
     assert urls[: len(_LISTINGS) + 1] == [
         *_LISTINGS,
-        f"repos/acme/iac/commits/{'a' * 40}/check-runs?filter=all&per_page=100",
+        _CHECKS_URL,
     ]
 
 

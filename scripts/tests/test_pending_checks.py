@@ -216,8 +216,8 @@ def test_the_record_names_the_plan_runs_event_action(tmp_path, _push_event, payl
 
 def test_a_draft_payload_records_draft_after_the_action(tmp_path, _push_event):
     """The record is compared as the exact string GitHub stores. Mutation: drop the `draft`
-    conditional (`_draft` returns `{}`) -- red. Mutation: write `"draft": True` in `main`'s
-    `run` in place of `_draft(event_draft())` -- the non-draft whole-body tests and the
+    entry of `main`'s `run` -- red. Mutation: write `"draft": True` in `main`'s
+    `run` whatever `event_draft()` answers -- the non-draft whole-body tests and the
     non-draft behind test redden."""
     _push_event.write_text(
         json.dumps({"action": "synchronize", "pull_request": {"draft": True}}), encoding="utf-8"
@@ -1123,8 +1123,8 @@ def test_a_behind_cell_gets_a_queued_check_with_a_record_and_no_digest(tmp_path,
 
 
 def test_a_draft_payload_records_draft_on_a_behind_cell(tmp_path, monkeypatch, _push_event):
-    """Mutation: drop the `draft` conditional (`_draft` returns `{}`) -- red. Mutation: write
-    `"draft": True` in `main`'s `run` in place of `_draft(event_draft())` -- the non-draft
+    """Mutation: drop the `draft` entry of `main`'s `run` -- red. Mutation: write
+    `"draft": True` in `main`'s `run` whatever `event_draft()` answers -- the non-draft
     behind test and the non-draft whole-body tests redden."""
     _push_event.write_text(
         json.dumps({"action": "synchronize", "pull_request": {"draft": True}}), encoding="utf-8"

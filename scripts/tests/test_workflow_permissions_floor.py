@@ -10,12 +10,16 @@ from _loader import workflow_yaml
 #: Every engine workflow whose empty workflow-level floor is pinned. Hand-written, never globbed:
 #: a glob would pin whatever the directory holds.
 _FLOORED = [
+    "apply-run.yml",
+    "apply.yml",
     "cell.yml",
     "comment-ops.yml",
     "drift.yml",
     "entry.yml",
     "lane.yml",
     "plan.yml",
+    "post-merge.yml",
+    "release.yml",
     "stage.yml",
     "unlock.yml",
     "waves.yml",

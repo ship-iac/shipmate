@@ -107,6 +107,7 @@ from _shipmate import (
     is_head_sha,
     is_rate_limited,
     is_run_id,
+    json_or_none,
     lock_wait_remedy,
     lock_who,
     no_retries,
@@ -197,10 +198,7 @@ def _record(ref, text):
     """`(pr, env, stack, acquisition)` of `ref`'s cell from a lock commit message, all None
     unless it is an exact record that lists that cell and no cell twice."""
     unknown = None, None, None, None
-    try:
-        r = json.loads(text)
-    except ValueError:
-        return unknown
+    r = json_or_none(text)
     if not (
         isinstance(r, dict)
         and r.keys() == _KEYS
@@ -310,11 +308,7 @@ def _batch(repo, updates, run):
     Raises on a nonzero exit and on a zero exit whose stdout is not the success body."""
     variables = {"repo": _repo_id(repo, run), "updates": updates}
     out = run(GRAPHQL_INPUT, stdin=json.dumps({"query": UPDATE_REFS, "variables": variables}))
-    try:
-        applied = json.loads(out) == _APPLIED
-    except ValueError:
-        applied = False
-    if not applied:
+    if json_or_none(out) != _APPLIED:
         raise SystemExit(f"::error::updateRefs answered {one_line(out)!r}, not its success body")
 
 
@@ -499,6 +493,12 @@ def _delete(repo, locks, run, deadline, spare=None, confirmed=None):
     return gone, refused
 
 
+def _lock_line(lock, maybe):
+    """The error naming `lock`, left in place: `may still be held` when it is in `maybe`."""
+    left = "may still be held" if lock in maybe else "was not released"
+    return f"::error::{lock.ref} of {_cell(lock)} at {lock.sha} {left}"
+
+
 def _unreleased(refused, maybe=()):
     """The refusal over `refused`, `[(lock, why, outcome)]`: a headline with the first reason,
     then one error per lock, `may still be held` for each in `maybe`, its reason added when it
@@ -506,21 +506,13 @@ def _unreleased(refused, maybe=()):
     first = refused[0][1]
     lines = [f"::error::could not release {len(refused)} cell lock(s): {first}"]
     for lock, why, _ in refused:
-        lines.append(
-            f"::error::{lock.ref} of {_cell(lock)} at {lock.sha} "
-            + ("may still be held" if lock in maybe else "was not released")
-            + ("" if why == first else f": {why}")
-        )
+        lines.append(_lock_line(lock, maybe) + ("" if why == first else f": {why}"))
     return "\n".join(lines)
 
 
 def _unsent(locks, maybe=()):
     """One error per lock no delete was sent for: `may still be held` for each in `maybe`."""
-    return "".join(
-        f"\n::error::{lock.ref} of {_cell(lock)} at {lock.sha} "
-        + ("may still be held" if lock in maybe else "was not released")
-        for lock in locks
-    )
+    return "".join(f"\n{_lock_line(lock, maybe)}" for lock in locks)
 
 
 def _maybe_held(lock, outcome, sure):
@@ -531,17 +523,7 @@ def _maybe_held(lock, outcome, sure):
 
 
 def _rollback(
-    repo,
-    locks,
-    reason,
-    run,
-    deadline,
-    left="",
-    spare=None,
-    unsure=(),
-    confirmed=None,
-    unfreed=None,
-    collided=False,
+    repo, locks, reason, run, deadline, left, spare, unsure, confirmed, unfreed, collided
 ):
     """`reason`, after deleting each of `locks` (creates whose call applied), then each of `unsure`
     in calls of their own (`_delete` until `deadline`), joined with the refusal naming each lock
@@ -551,15 +533,13 @@ def _rollback(
     still be held: its failed call can land after the read. With `collided` that call ended on
     another holder's ref, so none of its creates read absent is named, and one whose delete is
     refused stays named (`_maybe_held`); a create of `locks` read absent is released. The deletes
-    have `spare`, a one-item list of secondary-limit waits of their own (one when not given): the
+    have `spare`, a one-item list of secondary-limit waits of their own: the
     write they clean up may have spent the process's budget. When the repository id read fails, its
-    failure joins `reason` with one error per lock no delete was sent for, then `left`. `unfreed`,
-    when given, gets `(lock, may still be held)` for each lock named: each of `locks` refused or
+    failure joins `reason` with one error per lock no delete was sent for, then `left`. `unfreed`
+    gets `(lock, may still be held)` for each lock named: each of `locks` refused or
     unsent as held, each `unsure` one refused (`_maybe_held`), unsent or read absent as may still be
     held."""
-    spare, refused, gone = [1] if spare is None else spare, [], []
-    unfreed = [] if unfreed is None else unfreed
-    confirmed = [] if confirmed is None else confirmed
+    refused, gone = [], []
     groups = [list(locks), list(unsure)]
     sure = groups[0]
     try:
@@ -967,7 +947,7 @@ def _merge_kept(repo, state, head, reentered, run):
         return [], ""
     try:
         pending = pending_names(*app_check_runs(repo, head, run=run))
-    except (SystemExit, LookupError, TypeError, ValueError, AttributeError):
+    except READ_ERRORS:
         return list(reentered), (
             "; the merged head's apply checks could not be read; the locks it re-entered are kept"
         )
@@ -1440,7 +1420,7 @@ def _chain(repo, pull, head_ref, default_branch, run, memo, *, retry):
     except _Exhausted:
         why = f"its chain of base branches needs more than {WALK_PAGES} pages of pull requests"
         return Unknown(why, exhausted=True)
-    except (SystemExit, LookupError, TypeError, ValueError, AttributeError) as exc:
+    except READ_ERRORS as exc:
         return Unknown(_why(exc), exhausted=False)
 
 
@@ -1485,7 +1465,7 @@ def _confirm(where, what, read):
     naming `_RETRY` as the remedy."""
     try:
         return read()
-    except (SystemExit, LookupError, TypeError, ValueError, AttributeError) as exc:
+    except READ_ERRORS as exc:
         why = _why(exc)
     raise SystemExit(
         f"::error::apply aborted for {where}: could not confirm {what} ({why}); {_RETRY}"

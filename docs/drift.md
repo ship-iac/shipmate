@@ -23,6 +23,11 @@ what drifted.
 [`../CONTRACT.md`](../CONTRACT.md#drift-pull-requests) §Drift pull requests defines
 one and says when it closes.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/img/screenshots/drift-pull-request-dark.png">
+  <img alt="A drift pull request the shipmate App opened: one drifted stack with its counts, and the plan comment under it" src="../assets/img/screenshots/drift-pull-request.png">
+</picture>
+
 - **To restore what git says**, comment `shipmate apply <env>`. Nothing applies
   without a comment, in an `apply_mode: auto` environment too. The pull request closes
   itself once nothing is left to apply for it.
@@ -108,13 +113,12 @@ such as `ubuntu-latest` for x64; one it does not offer leaves every job waiting
 for a runner that never arrives.
 [`aws.md`](aws.md) §Runner choice covers the choice.
 
-**The state path is read from `tofu init`, not configured.** A local backend's
-state is restored from the path `tofu init` records before each drift cell
-plans; a remote backend owns its state and the restore is skipped
-([`../CONTRACT.md`](../CONTRACT.md) §State backend). The cached state is
-encrypted with `SHIPMATE_ENCRYPTION_KEY`, so a drift file whose stacks use a
-local backend maps that secret in the `drift` job's `secrets:`; without it each
-cell refuses at `Initialize the stack` (its `Restore state` step).
+**Each swept stack needs a remote backend.** A drift cell refuses any other at
+`Initialize the stack`, as plan and apply cells do
+([`../CONTRACT.md`](../CONTRACT.md) §State backend). `drift.yml` does not
+declare `SHIPMATE_ENCRYPTION_KEY`, and a drift file that passes it fails at
+startup with no job
+([`troubleshooting.md`](troubleshooting.md#invalid-secret-shipmate_encryption_key-is-not-defined-in-the-referenced-workflow)).
 
 **`contents: read`, `id-token: write` and `actions: read` are all required** on
 the `drift` job, cloud credentials or not. A called workflow's permissions are
@@ -153,17 +157,19 @@ neither to state, so engine `drift.yml` passes `sweep: "true"`. It is
 set in engine-owned YAML, in the one workflow with no pull-request context at
 all; no consumer file can set it, and no plan run carries it.
 
-The engine runs `aws-actions/configure-aws-credentials` inside the `drift` job,
-in the same position as on the plan path, gated on a role resolving non-empty.
-That role is the `aws.plan` of the identity the environment names in the table,
-or its `aws.apply` for an environment holding `split: false`, per workload where
+The `drift` job runs the same credentials step as the plan path, in the same
+position, and it logs in as the AWS role, Google Cloud service account or Azure
+client the cell resolves. That account is the `plan` of the identity the environment names in the table,
+or its `apply` for an environment holding `split: false`, per workload where
 that field varies by workload. An environment with no entry, or naming no
-identity, or whose identity sets no such role, resolves no role and the step is
-skipped. A drift cell runs only
-default-branch code, so what an over-scoped role costs here is write access
-where a read-only one belongs; the role's trust-policy claim condition is what
-refuses it. See
-[`aws.md`](aws.md) §Where the credentials step goes and
+identity, or whose identity sets no such field, resolves no account and the step
+configures no credential. A drift cell runs only
+default-branch code, so what an over-scoped account costs here is write access
+a plan does not need; the role's trust-policy claim condition, the service
+account's binding or the client's federated credential is what refuses it. See
+[`aws.md`](aws.md) §Where the credentials step goes,
+[`gcp.md`](gcp.md) §What the credentials step does,
+[`azure.md`](azure.md) §What the credentials step does and
 [`hardening.md`](hardening.md) §7–9.
 
 **Every sweep is also where a stale table entry surfaces.** The drift path is
@@ -281,7 +287,7 @@ selects:
 Three checks run only over the cells the query selects, so a cell it drops
 escapes them:
 
-- Resolving the cell's row from the environment table.
-- The refusal of a row whose `env_binding` names no GitHub Environment.
+- Resolving the cell from the environment table.
+- The refusal of a cell that would bind no GitHub Environment.
 - The refusal of a `workload/*` tag the environment's `workloads` list does not
   name.

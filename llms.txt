@@ -1,0 +1,15 @@
+---
+render_with_liquid: true
+layout: null
+---
+# shipmate
+
+> {{ site.description }}
+
+shipmate runs in the consumer repository's own GitHub Actions. Each stack and environment pair is a cell: one plan job, one plan check, one apply check. Applies run the saved plan before the merge, and the commit status `shipmate / gate` is the one required check. Links below are the Markdown sources on `main`; the commit a consumer pins can differ.
+{% for group in site.data.nav %}
+## {{ group.title }}
+{% for item in group.pages %}
+- [{{ item.title }}]({{ site.raw }}/{{ item.path }}): {{ item.about }}
+{%- endfor %}
+{% endfor %}

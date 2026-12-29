@@ -180,6 +180,78 @@ def test_list_stacks_changed_uses_changed_flag(monkeypatch):
     assert captured["args"] == ["terramate", "list", "--changed", "-B", "deadbeef"]
 
 
+#: `_QUOTED`'s characters in a file name, which Windows refuses to create.
+_POSIX_NAMES = pytest.mark.skipif(sys.platform == "win32", reason="Windows refuses these names")
+
+
+@_POSIX_NAMES
+@pytest.mark.parametrize(
+    ("name", "shown"),
+    [
+        ('a"b.tf', r"""'stacks/a/a"b.tf'"""),
+        ("a\\b.tf", r"'stacks/a/a\\b.tf'"),
+        ("a\tb.tf", r"'stacks/a/a\tb.tf'"),
+        ("a\x7fb.tf", r"'stacks/a/a\x7fb.tf'"),
+        ('50%".tf', r"""'stacks/a/50%".tf'"""),
+    ],
+)
+def test_a_changed_path_git_quotes_refuses(git_repo, name, shown):
+    """Terramate answers no stack for such a path (0.17.1, run by hand), and the listing would
+    plan nothing. Mutations: drop one of the four from `_QUOTED` -- its case red; escape the text
+    here, which `run_annotated` does -- `50%` reads `50%25`."""
+    base = _commit({"stacks/a/main.tf": "a\n"}, "base")
+    _commit({f"stacks/a/{name}": "b\n"}, "quoted")
+    with pytest.raises(SystemExit) as exc:
+        bm.refuse_quoted_paths(base)
+    assert exc.value.code == (
+        "::error::1 changed path(s) hold a double quote, a backslash or a control character, so "
+        f"shipmate cannot tell which stacks they change: {shown}. Rename each file this pull "
+        "request adds, or update the branch from the base if the base changed it, and push. "
+        "docs/troubleshooting.md says how to remove one the base already holds."
+    )
+
+
+@_POSIX_NAMES
+def test_a_quoted_path_is_judged_in_the_listed_tree(git_repo, tmp_path):
+    """Mutation: drop `-C <tree>` from the diff -- the working directory's `HEAD` holds no such
+    path, no refusal, red."""
+    base = _commit({"stacks/a/main.tf": "a\n"}, "base")
+    _git("checkout", "-q", "-b", "other")
+    _commit({'stacks/a/a"b.tf': "b\n"}, "quoted")
+    _git("checkout", "-q", "main")
+    tree = str(tmp_path / "tree")
+    _git("worktree", "add", "-q", "--detach", tree, "other")
+    with pytest.raises(SystemExit, match="1 changed path"):
+        bm.refuse_quoted_paths(base, tree)
+
+
+@_POSIX_NAMES
+@pytest.mark.parametrize(
+    "files",
+    [
+        pytest.param({'m/a"b.tf': None, "m/ab.tf": "a\n"}, id="renamed"),
+        pytest.param({'m/a"b.tf': None}, id="deleted"),
+        pytest.param({'m/a"b.tf': "edit\n"}, id="edited"),
+    ],
+)
+def test_a_quoted_path_the_base_holds_refuses_however_it_changes(git_repo, files):
+    """A stack can `watch` that one file, and a change beside it does not list the stack.
+    Mutations: pass a deleted path -- `renamed` and `deleted` red; drop `--no-renames` --
+    `renamed` red."""
+    base = _commit({'m/a"b.tf': "a\n"}, "base")
+    _commit(files, "change")
+    with pytest.raises(SystemExit, match="1 changed path"):
+        bm.refuse_quoted_paths(base)
+
+
+@pytest.mark.parametrize("base", ["", "0" * 40])
+def test_the_quoted_check_with_no_base_reads_no_diff(monkeypatch, base):
+    """A first push has no base git can resolve. Mutation: drop the guard -- git is asked for a
+    diff, red."""
+    monkeypatch.setattr(bm, "_run", lambda args: pytest.fail(f"ran {args}"))
+    assert bm.refuse_quoted_paths(base) is None
+
+
 def test_list_stacks_all_omits_changed_flag(monkeypatch):
     captured = {}
     monkeypatch.setattr(
@@ -633,11 +705,14 @@ def test_an_unknown_this_repository_refuses_a_stated_head_repository():
 def _fake_run(head_sha, diffs, diff_calls, dot=None):
     """`_run` answering `git rev-parse HEAD` with `head_sha` and each `git diff` with, per
     `diffs` stack, a `diff --git` header for its `stack.tm.hcl` and its `diffs` text, recording
-    the diff argv. `dot`, when given, answers the run-graph argv."""
+    the diff argv; a `--name-only` one names no path. `dot`, when given, answers the run-graph
+    argv."""
 
     def fake_run(args):
         if args[:2] != ["git", "diff"]:
             return f"{head_sha}\n"
+        if "--name-only" in args:
+            return ""
         diff_calls.append(args)
         return "".join(
             f"diff --git a/{s}/stack.tm.hcl b/{s}/stack.tm.hcl\n{text}" for s, text in diffs.items()
@@ -1022,10 +1097,8 @@ def test_a_plan_passes_when_only_one_end_of_the_inverted_edge_changed(monkeypatc
                     "stack": "stacks/platform",
                     "environment": "dev-eu",
                     "workload": "",
-                    "role_arn": "",
-                    "cred_region": "",
+                    "cred": {},
                     "tf_vars": {},
-                    "config_path": "plan",
                     "env_binding": "dev-eu-plan",
                     "slug": "stacks-platform",
                 }
@@ -1886,7 +1959,7 @@ def _resolving(binding):
     `env_binding`, or no such key for `_MISSING`."""
 
     def resolve(table, env, path, workload):
-        row = {"role_arn": "", "cred_region": "", "tf_vars": {}, "config_path": path}
+        row = {"cred": {}, "tf_vars": {}}
         if binding is not _MISSING:
             row["env_binding"] = binding
         return row
@@ -1913,6 +1986,28 @@ def test_a_row_without_a_usable_binding_refuses(monkeypatch, binding, shown):
         f"::error::stacks/app in dev-eu resolved env_binding {shown}, which names no GitHub "
         "Environment. A job bound to it would run outside every environment control, so no "
         "matrix is written."
+    )
+
+
+@pytest.mark.parametrize(
+    "row",
+    [{}, {"cred": None}, {"cred": {"role": "arn:aws:iam::1:role/x", "region": ""}}],
+    ids=["missing", "null", "empty-region"],
+)
+def test_a_row_whose_cred_has_another_shape_refuses(monkeypatch, row):
+    """The refusal names the cell and quotes no value.
+
+    Mutation: delete the `cred` check from `stamp_rows` -- all three cases red.
+    """
+    resolved = {"tf_vars": {}, "env_binding": "dev-eu-plan", **row}
+    monkeypatch.setattr(bm.ec, "resolve", lambda table, env, path, workload: dict(resolved))
+    cells = [{"stack": "stacks/app", "environment": "dev-eu", "workload": ""}]
+    with pytest.raises(SystemExit) as exc:
+        bm.stamp_rows(cells, _MINIMAL_TABLE, "plan")
+    assert str(exc.value) == (
+        "::error::stacks/app in dev-eu resolved a `cred` that is neither empty nor exactly a "
+        "role and a region, a provider and a service account, or a client, a subscription and a "
+        "tenant, so its cell job would refuse; this is an engine defect, so no matrix is written."
     )
 
 
@@ -1994,7 +2089,7 @@ def test_a_multi_error_refusal_writes_its_first_error_only(monkeypatch, tmp_path
         f"{_TWO_TAG_A}\n"
         "::error::1 cell(s) carry a workload tag their environment's workloads list does not "
         "name: stacks/c in dev (workload/app; dev lists core). A listed workload is the only one "
-        "the default branch grants a role to. Retag the stack, or add the workload to "
+        "the default branch grants a credential to. Retag the stack, or add the workload to "
         "environments.<env>.workloads in .github/shipmate-config.yml on the default branch, "
         "which is where this table is read from: merge it there on its own pull request first.\n"
     )
@@ -2077,7 +2172,7 @@ def test_every_cell_tagged_outside_its_list_is_named_in_one_refusal():
         "::error::2 cell(s) carry a workload tag their environment's workloads list does not "
         "name: stacks/app in dev-eu (workload/app; dev-eu lists core, net); stacks/db in dev-eu "
         "(workload/db; dev-eu lists core, net). A listed workload is the only one the default "
-        "branch grants a role to. Retag the stack, or add the workload to "
+        "branch grants a credential to. Retag the stack, or add the workload to "
         "environments.<env>.workloads in .github/shipmate-config.yml on the default branch, "
         "which is where this table is read from: merge it there on its own pull request first."
     )
@@ -2139,7 +2234,7 @@ def test_plan_detect_names_every_two_tag_stack_and_every_gap_in_one_refusal(monk
                 "::error::1 cell(s) carry a workload tag their environment's workloads list does "
                 "not name: stacks/c in dev (workload/app; dev lists core). A listed workload is "
                 "the "
-                "only one the default branch grants a role to. Retag the stack, or add the "
+                "only one the default branch grants a credential to. Retag the stack, or add the "
                 "workload "
                 "to environments.<env>.workloads in .github/shipmate-config.yml on the default "
                 "branch, "
@@ -2180,10 +2275,8 @@ def test_a_cell_the_table_no_longer_lists_stamps_with_no_role():
             "stack": "stacks/db",
             "environment": "dev-eu",
             "workload": "db",
-            "role_arn": "",
-            "cred_region": "",
+            "cred": {},
             "tf_vars": {},
-            "config_path": "apply",
             "env_binding": "dev-eu-apply",
             "slug": "stacks-db",
         }
@@ -2865,24 +2958,6 @@ def _commit(files, message):
     return _git("rev-parse", "HEAD").strip()
 
 
-@pytest.fixture
-def git_repo(tmp_path, monkeypatch):
-    """An empty repository in `tmp_path` as the cwd, on branch `main`, with this machine's git
-    config out of the way and an identity CI runners lack."""
-    (tmp_path / "gitconfig").write_bytes(b"")
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
-    for k in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
-        monkeypatch.setenv(k, "shipmate tests")
-    for k in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
-        monkeypatch.setenv(k, "tests@example.invalid")
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    monkeypatch.chdir(repo)
-    _git("init", "-q", "-b", "main")
-    return repo
-
-
 def _stack(tags, name="s"):
     return f'stack {{\n  name = "{name}"\n  tags = {tags}\n}}\n'
 
@@ -3146,6 +3221,35 @@ def test_detect_lists_changed_stacks_from_the_branch_point(git_repo, monkeypatch
     )
     assert list_calls == [["terramate", "list", "--changed", "-B", point]]
     assert _planned(outputs) == [("a", "dev")]
+
+
+@_POSIX_NAMES
+def test_detect_refuses_a_quoted_path_before_it_scans(git_repo, monkeypatch):
+    """Through `main()` with real git. Mutation: drop its `refuse_quoted_paths` call -- the plan
+    has no cell and greens the gate over the file."""
+    base = _commit({"a/stack.tm.hcl": _stack('["env/dev"]', "a")}, "a")
+    _git("checkout", "-q", "-b", "pr")
+    _commit({'a/x"y.tf': "x\n"}, "quoted")
+    with pytest.raises(SystemExit, match="1 changed path"):
+        _drift_main(
+            monkeypatch, git_repo, base, {"a": ["env/dev"]}, env={"SHIPMATE_HEAD_REF": "pr"}
+        )
+
+
+@_POSIX_NAMES
+def test_a_quoted_path_the_base_added_refuses_the_overlap(git_repo, monkeypatch):
+    """Mutation: drop the call in `_merge_stacks` -- the listing answers no stack, and a cell
+    behind the base applies."""
+    _commit({"a/main.tf": "a\n"}, "a")
+    _git("checkout", "-q", "-b", "pr")
+    _commit({"a/main.tf": "a2\n"}, "edit")
+    _git("checkout", "-q", "main")
+    tip = _commit({'a/x"y.tf': "x\n"}, "quoted")
+    _git("checkout", "-q", "pr")
+    real = bm._run
+    monkeypatch.setattr(bm, "_run", lambda args: "" if args[0] == "terramate" else real(args))
+    with pytest.raises(SystemExit, match="1 changed path"):
+        bm.base_changed_stacks(tip, {"a"}, {"a"})
 
 
 _LOST_ENV_WARNING = (
@@ -4958,6 +5062,10 @@ _CMP_ADD_HEAD = ["git", "worktree", "add", "--quiet", "--detach", "/t/head", _CM
 _CMP_ADD_CHILD = ["git", "worktree", "add", "--quiet", "--detach", "/t/merge", _CMP_CHILD]
 _CMP_LIST_HEAD = ["terramate", "-C", "/t/head", "list"]
 _CMP_LIST_CHILD = ["terramate", "-C", "/t/merge", "list"]
+_CMP_PATHS = [
+    *("git", "-C", "/t/merge", "diff", "-z", "--name-only", "--no-renames"),
+    *(_CMP_HEAD, "HEAD"),
+]
 _CMP_CHANGED = ["terramate", "-C", "/t/merge", "list", "--changed", "-B", _CMP_HEAD]
 _CMP_REMOVE = [
     ["git", "worktree", "remove", "--force", "/t/head"],
@@ -4972,6 +5080,7 @@ _CMP_ARGV = [
     _CMP_ADD_CHILD,
     _CMP_LIST_HEAD,
     _CMP_LIST_CHILD,
+    _CMP_PATHS,
     _CMP_CHANGED,
     *_CMP_REMOVE,
 ]
@@ -5369,6 +5478,33 @@ def test_a_drift_branch_with_a_changed_file_has_no_record(git_repo):
     _commit_empty(_record("stacks/a"))
     _commit({"stacks/b/main.tf": "pushed\n"}, "code")
     assert _read_record() is None
+
+
+@pytest.mark.parametrize(
+    "read",
+    [lambda tip: bm.merge_base(tip), lambda tip: bm.base_changed_stacks(tip, set(), set())],
+    ids=["plan", "apply"],
+)
+@pytest.mark.parametrize("tree_of", ["x", "y"])
+def test_two_merge_bases_refuse_until_the_branch_takes_the_base(
+    git_repo, monkeypatch, tree_of, read
+):
+    """The head has the tree of one merge base and reverts the other's change, so a diff from that
+    one is empty and the gate would go green over the revert. Merging the base leaves its tip as
+    the one merge base.
+
+    Mutations: drop `--all` -- git names `x` alone, all red; return `bases[0]` for any count --
+    all red."""
+    tip = _criss_cross(monkeypatch, tree_of)
+    with pytest.raises(SystemExit) as exc:
+        read(tip)
+    assert str(exc.value) == (
+        f"::error::the pull request's head and its base {tip} have 2 merge bases, so shipmate "
+        "cannot tell which stacks the pull request changes. Update the branch from the base and "
+        "push."
+    )
+    _git("merge", "-q", "--no-ff", "-s", "ours", "-m", "take the base", tip)
+    assert bm.merge_base(tip) == tip
 
 
 def _criss_cross(monkeypatch, tree_of):

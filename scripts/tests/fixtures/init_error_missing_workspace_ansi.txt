@@ -1,0 +1,10 @@
+
+[0m[1mInitializing the backend...[0m
+[31m╷[0m[0m
+[31m│[0m [0m[1m[31mError: [0m[0m[1mCurrently selected workspace "dev-us" does not exist[0m
+[31m│[0m [0m
+[31m│[0m [0m[0m
+[31m╵[0m[0m
+
+Error: one or more commands failed
+> execution failed: running /home/runner/work/_temp/tofu113/tofu init -input=false -reconfigure (in /stacks/app): exit status 1

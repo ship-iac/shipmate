@@ -8,8 +8,9 @@ short-lived credentials, so security reports are taken seriously.
 Please **do not** open a public issue for security problems. Use GitHub's
 private vulnerability reporting instead:
 
-1. Open the **Security** tab of this repository.
-2. Click **Report a vulnerability**.
+1. Open the [report form](https://github.com/ship-iac/shipmate/security/advisories/new),
+   or **Report a vulnerability** on this repository's **Security and quality** tab.
+2. Describe the problem and submit it.
 
 That opens a private advisory visible only to the maintainers. We aim to
 acknowledge reports within a few days.

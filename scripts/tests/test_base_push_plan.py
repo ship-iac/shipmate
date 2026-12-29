@@ -53,7 +53,7 @@ def _checks_read(n):
         "gh",
         "api",
         "--paginate",
-        f"repos/acme/demo/commits/{_sha(n)}/check-runs?filter=all&per_page=100",
+        f"repos/acme/demo/commits/{_sha(n)}/check-runs?filter=all&per_page=100&app_id={APP_ID}",
         "--jq",
         ".check_runs[]",
     ]
@@ -87,6 +87,7 @@ def _select(
     live=(),
     failing=(),
     slug=SLUG,
+    total=None,
 ):
     """`main()` over `pulls`, each head's `checks` (`{number: [check run]}`) and the live runs
     `live`, queued. A read in `failing` raises gh's failure. Returns `(printed numbers, stderr,
@@ -100,15 +101,16 @@ def _select(
     }.items():
         monkeypatch.setenv(name, value)
     reads = []
-    monkeypatch.setattr(_shipmate, "_run", _gh(reads, pulls, checks, live, failing))
+    monkeypatch.setattr(_shipmate, "_run", _gh(reads, pulls, checks, live, failing, total))
     monkeypatch.setattr(_shipmate, "_sleep", lambda s: None)
     bpp.main()
     out, err = capsys.readouterr()
     return out.split(), err, reads
 
 
-def _gh(reads, pulls, checks, live, failing):
-    """`_select`'s `_shipmate._run` double: it appends each argv to `reads` and answers it."""
+def _gh(reads, pulls, checks, live, failing, total=None):
+    """`_select`'s `_shipmate._run` double: it appends each argv to `reads` and answers it. The
+    first live listing advertises `total` runs, by default those it returns."""
 
     def run(args):
         reads.append(args)
@@ -122,9 +124,10 @@ def _gh(reads, pulls, checks, live, failing):
             if args == _checks_read(n):
                 return "".join(json.dumps(r) + "\n" for r in rows)
         if args in LIVE_LISTS[:1]:
-            return json.dumps({"workflow_runs": list(live)})
+            count = len(live) if total is None else total
+            return json.dumps({"total_count": count, "workflow_runs": list(live)})
         if args in LIVE_LISTS:
-            return json.dumps({"workflow_runs": []})
+            return json.dumps({"total_count": 0, "workflow_runs": []})
         raise AssertionError(args)
 
     return run
@@ -235,6 +238,23 @@ def test_an_incomplete_live_listing_selects_nothing(monkeypatch, capsys, live, f
         checks={1: [_apply_check("stacks/app", cells=1)]},
         live=live,
         failing=failing,
+    )
+    assert printed == []
+    assert err.splitlines()[-1] == (
+        "::warning::the live shipmate.yml run listing is incomplete, so no open pull request was "
+        "re-planned after this push"
+    )
+
+
+def test_a_live_listing_short_of_its_count_selects_nothing(monkeypatch, capsys):
+    """GitHub can count a live apply run it does not return. Mutation: drop `counted=True` from
+    `without_live_applies` -- #1 prints."""
+    printed, err, _ = _select(
+        monkeypatch,
+        capsys,
+        pulls=[_pull(1)],
+        checks={1: [_apply_check("stacks/app", cells=1)]},
+        total=1,
     )
     assert printed == []
     assert err.splitlines()[-1] == (

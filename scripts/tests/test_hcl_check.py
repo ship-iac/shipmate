@@ -615,7 +615,7 @@ def test_the_dry_runs_raw_output_is_echoed_in_a_group_of_its_own(monkeypatch, tm
 
 @pytest.mark.skipif(shutil.which("terramate") is None, reason="terramate not installed")
 def test_real_terramate_refuses_a_hand_written_file_named_like_a_generate_block(
-    tmp_path, monkeypatch, capsys
+    tmp_path, monkeypatch, capsys, git_env
 ):
     """Stack `b` holds a `variables.tf` nobody generated, and the inherited `generate_hcl
     "variables.tf"` has a false condition there: `generate` calls the tree current and `run`
@@ -625,12 +625,6 @@ def test_real_terramate_refuses_a_hand_written_file_named_like_a_generate_block(
     (`docs/releasing.md` §Bump Terramate or OpenTofu).
 
     Mutation: misspell both markers in the script -- red, exit None."""
-    (tmp_path / "gitconfig").write_bytes(b"")
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
-    for who in ("AUTHOR", "COMMITTER"):
-        monkeypatch.setenv(f"GIT_{who}_NAME", "shipmate tests")
-        monkeypatch.setenv(f"GIT_{who}_EMAIL", "tests@example.invalid")
     repo = tmp_path / "repo"
     monkeypatch.delenv("SHIPMATE_TEST_UNSET", raising=False)
     for path, text in {

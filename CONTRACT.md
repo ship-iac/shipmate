@@ -6,6 +6,35 @@ a value is marked verbatim, it must be used exactly as written — these
 strings are parsed by other parts of the system (check-name matching,
 comment-ops, tag-based stack selection) and are not free-form prose.
 
+| To look up | Read |
+| --- | --- |
+| Which keys `.github/shipmate-config.yml` takes, and what is refused | [Environment table](#environment-table) |
+| Which GitHub Environments an environment binds, and what a cell injects | [Env model](#env-model) |
+| Which tags put a stack in an environment or out of CI | [Tag grammar](#tag-grammar) |
+| How `needs` orders environments | [Env apply order](#env-apply-order) |
+| How a cell logs in to AWS, Google Cloud or Azure | [Cloud credentials](#cloud-credentials-optional) |
+| Which variables and secrets reach a stack | [Consumer variables and secrets](#consumer-variables-and-secrets) |
+| Where state lives, and which state the engine handles | [State backend](#state-backend) |
+| What each comment command requires, does and answers | [Comment-ops](#comment-ops) |
+| When an environment applies without a comment | [`apply_mode: auto`](#apply_mode-auto) |
+| When a cell is locked, and what releases it | [Cell locks](#cell-locks) |
+| What makes a pull request a drift pull request | [Drift pull requests](#drift-pull-requests) |
+| How a run splits into cells, waves and jobs, and its limits | [Fan-out](#fan-out) |
+| Which inputs must match between plan and apply | [Apply-match fingerprint](#apply-match-fingerprint) |
+| Which `tofu` commands a cell runs | [Engine-owned tofu invocation](#engine-owned-tofu-invocation) |
+| Which Terramate safeguards apply | [Terramate safeguards](#terramate-safeguards) |
+| What each check is named, and what its states mean | [Check names](#check-names) |
+| What a plan comment holds | [Plan comment](#plan-comment) |
+| What an apply result comment holds | [Apply result comment](#apply-result-comment) |
+| What a run replies when it posts no result | [Outcome reply](#outcome-reply) |
+| Which secrets can show in comments and checks | [Secrets in published output](#secrets-in-published-output) |
+| What the plan artifact is named | [Plan artifacts](#plan-artifacts) |
+| What the apply summary artifact is named and holds | [Apply summary artifacts](#apply-summary-artifacts) |
+| How the plan artifact is encrypted | [Plan artifact encryption](#plan-artifact-encryption) |
+| Which jobs the workflow file starts, and the rule for its permissions | [Post-plan topology](#post-plan-topology) |
+| How to pin the engine | [Consumption](#consumption) |
+| What a runner must have installed | [Runner prerequisites](#runner-prerequisites) |
+
 ## Check names
 
 Every plan and apply unit of work reports as its own GitHub check, using
@@ -185,7 +214,7 @@ be after another lane or an earlier stage applied (First level, below).
    error goes in the title. A check returned to `queued` keeps its last start
    time. A cell's `save` job writes its `success`, at its step
    `Complete this cell's apply check`, once the cell's `apply` job and the
-   `save` job's `Save the cell's state` step succeeded. The stage's `complete`
+   `save` job's `Confirm the cell's state` step succeeded. The stage's `complete`
    job runs when the stage's `entry` job or one of its cells failed or was
    cancelled, or the run was cancelled, and then writes every check of the
    stage. It also runs when a cell's `save` could not read or write its check,
@@ -198,12 +227,12 @@ be after another lane or an earlier stage applied (First level, below).
 
 | Cell outcome | Write |
 | --- | --- |
-| applied, state saved | `completed` / `success`, linked to the cell's apply job, titled with the plan's counts. A check whose record holds no title, or that has no summary, keeps its current title, so one retitled `Failed: ...` keeps that title after a later success |
+| applied, state confirmed | `completed` / `success`, linked to the cell's apply job, titled with the plan's counts. A check whose record holds no title, or that has no summary, keeps its current title, so one retitled `Failed: ...` keeps that title after a later success |
 | failed, except an `apply` job held below | `queued`, titled `Failed: <first error line>`, linked to the failed job: the cell's apply job, or its `save` job when the apply never ran |
 | cancelled, except an `apply` job held below | `queued`, titled `Cancelled` |
 | not run: the job listing shows no start of the cell's job, after its stage's release began, or after its `entry` lost its runner (First level, below, says when that write lands) | `queued`, titled `Not run` |
 | any other conclusion (`timed_out`, `action_required`, `neutral`, `stale`, an unknown value), except an `apply` job held below | `queued`, titled `Not applied (<conclusion>)` |
-| held: in some attempt of the run, the apply may have run and its state is not known saved, including an `apply` job a runner took (`runner_id` above 0) that reported no step before it ended: held once its `save` job is listed and concluded, or at once when the run lists that apply `cancelled` with no `save` job; until then the check is left untouched and retried | `in_progress`, titled `State not saved`, linked to the run page. The apply result comment names the cell under `state not saved:`, links its `save` job's log when the run lists one and names [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and its state was not saved` |
+| held: in some attempt of the run, the apply may have run and its state is not confirmed (below), including an `apply` job a runner took (`runner_id` above 0) that reported no step before it ended: held once its `save` job is listed and concluded, or at once when the run lists that apply `cancelled` with no `save` job; until then the check is left untouched and retried | `in_progress`, titled `State not confirmed`, linked to the run page. The apply result comment names the cell under `state not confirmed:`, links its `save` job's log when the run lists one and names [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and its state is not confirmed` |
 | unresolved: the run cannot read the cell's outcome | none: the check is left as it was and the run fails; the next apply of the cell reads a check left `in_progress` as **Dead runs** and **Failed completion** describe |
 
 A write other than `success` leaves alone a check another writer has
@@ -212,8 +241,23 @@ job's first `failure` annotation: its first line, control characters stripped,
 cut at 120 characters, or `Failed` alone when there is none or it cannot be
 read.
 
-A cell's state counts as saved when its `save` job's `Save the cell's state`
-step succeeded, whatever the job's conclusion. A `save` job whose check read or
+The backend stores the state; shipmate saves none. The `apply` job hands the
+cell's `save` job one value, `<value> attempt=<run attempt>`:
+
+| Value | How the apply ended | `Confirm the cell's state` |
+| --- | --- | --- |
+| `not-applied` | the apply step did not run | succeeds |
+| `ended` | OpenTofu applied, or failed with an error that is neither a failed state write nor a second interrupt | succeeds |
+| `state-not-written` | OpenTofu could not write the state | fails |
+| `cancelled` | the apply was cancelled while it ran, or a second interrupt made OpenTofu exit without waiting for its state write | fails |
+| none, or any other value | not known: the runner was lost, or OpenTofu failed without an error message, as after a crash or a kill | fails, unless the run's job listing shows that this attempt's apply never started |
+
+It also fails when an earlier attempt of the run may have applied the cell and
+its state was not confirmed. A cell's state counts as confirmed when that step
+succeeded, whatever the job's conclusion. GitHub skips a job output that
+contains a secret's value: a consumer secret or `::add-mask::` value that the
+value above contains, such as `ended`, leaves no value and holds every cell that
+applies (unprobed for this output). A `save` job whose check read or
 write fails after that step, or whose check read answers no check object, logs
 `failed to write apply check <id>` and still succeeds: its lane's later stages
 run, and the stage's `complete` writes the cell's check `success`. A
@@ -222,15 +266,22 @@ start, and the check stays `in_progress` (**Failed completion**); the apply
 result comment then shows the cell applied and `not recorded`, and its
 `not recorded:` note says to re-plan. A `save` job
 that fails after that step for another reason (a missing key, a failed pull
-request read, a refused decision, a failed token) saved the state: its stage
+request read, a refused decision, a failed token) confirmed the state: its stage
 fails, so its lane's later stages do not start, and the stage's `complete`
 writes the cell's check `success`. The apply result comment then shows that
 cell applied, the cells that did not start `not attempted`, and
 ``retry with `shipmate apply` ``: comment `shipmate apply` again, which applies
 only the checks still pending. A `save` job that
-ends or is rejected before `Save the cell's state` reports `success` did not save; GitHub rejects one
-before its first step under `shipmate-engine`'s deployment branch policy or
-protection rules. A cell whose apply may have run is then held.
+ends or is rejected before `Confirm the cell's state` reports `success` confirmed
+nothing; GitHub rejects one before its first step under `shipmate-engine`'s
+deployment branch policy or protection rules. A cell whose apply may have run is
+then held.
+
+A held check holds until a person returns or completes it. GitHub ends a check
+left open for 14 days as `stale`, and a stale check holds nothing. The next bare
+or targeted `shipmate apply` of its head applies the cell only when a re-plan has
+queued a newer check for it. Without one it refuses before it applies, and says
+to re-plan.
 
 GitHub skips a job output that contains a secret's value, and the `save` job
 logs `Skip output 'unwritten' since it may contain secret`. With a consumer
@@ -238,7 +289,7 @@ secret or `::add-mask::` value that `shipmate-check-write-failed` contains, a
 short one such as `check` included, a `save` that could not write its check
 hides that from the stage's `complete`, which then does not run for that cell:
 its check stays `in_progress`, the lane's later stages still apply, since its
-`apply` and `save` succeeded and its state is saved, `shipmate / gate` stays
+`apply` and `save` succeeded, `shipmate / gate` stays
 pending. Change that secret or
 masked value so `shipmate-check-write-failed` does not contain it, and recover
 by [`docs/troubleshooting.md`](docs/troubleshooting.md) §An apply
@@ -248,10 +299,9 @@ check never completes after a successful apply.
 each cell refuses:
 ``an apply is never re-run (run attempt '<n>'): comment `shipmate apply` ``.
 The re-run writes only `success` and held writes: a later run may have
-completed the same checks. A cell's state is saved only by the
-attempt that applied it: when an earlier attempt may have applied the cell
-without saving, a re-run's `save` job looks that attempt's state up, never
-saves it, and fails unless it finds it.
+completed the same checks. A re-run cannot confirm the state of an earlier
+attempt: when one may have applied the cell and its state was not confirmed, the
+re-run's `save` job fails and the cell stays held.
 
 **Dead runs.** A run that ends after a flip without writing its checks (a lost
 runner, a second cancel) leaves them `in_progress`, and the gate stays pending.
@@ -269,14 +319,14 @@ the holder (table below):
 
 - Never applied: a bare or targeted `shipmate apply` applies the cell; an `auto` run holds it as attempted when that check is the cell's newest and the run would otherwise apply it, and under a newer autoplan re-plan check applies it like a bare apply (§`apply_mode: auto`, Attempted cells); comment
   `shipmate apply` for a held cell.
-- Saved any state its apply left, which may mean it applied: refused. Find
+- State confirmed, and it may have applied: refused. Find
   out whether the change was applied, then complete the check, or return it to
   `queued` to apply again, by
   [`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an in-progress
   apply check by hand.
-- May have applied without saving its state, or the run lists no job of the
-  cell: refused. Follow [`docs/troubleshooting.md`](docs/troubleshooting.md)
-  §`The apply step ran and its state was not saved`, then return or complete
+- May have applied and its state is not confirmed, or the run lists no job of
+  the cell: refused. Follow [`docs/troubleshooting.md`](docs/troubleshooting.md)
+  §`The apply step ran and its state is not confirmed`, then return or complete
   each check by the same hand procedure.
 
 **First level.** In an apply run of more than one lane, `apply-run.yml`'s `lock` runs the environment
@@ -303,16 +353,19 @@ stay as they were ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return
 in-progress apply check by hand). Whether a later `auto` run holds a `Not run`
 cell is decided by §`apply_mode: auto`, Attempted cells.
 
-A snapshot, at `lock`, `entry` or `complete`, and the post-merge run's `detect`
-read the head's App check runs and refuse when that listing is short of its
+A snapshot, at `lock`, `entry` or `complete`, and the `detect` of an apply, an unlock
+and the post-merge run read the head's App check runs and refuse when that listing is short of its
 count, runs past 50 pages (more than 4,999 App check runs), or holds a row that
 is not the App's or has no valid id, name, status or conclusion; `lock` and
 `entry` refuse before their cells apply. A snapshot step fails
 with `` could not list the check runs on <sha>; the step log names the cause ``;
 `detect` fails with `` the check-run listing on <sha> is incomplete `` or
 `` the check-run listing on <sha> holds a row that is not the shipmate App's
-or has no valid id, name, status or conclusion ``. Re-run the job. Past 50
-pages every re-run refuses on the same head: while the pull request is open,
+or has no valid id, name, status or conclusion ``. Re-run the post-merge run;
+for `lock`, `entry` or an apply's `detect` comment the same apply command again
+(after an automatic apply, `shipmate apply`,
+which can also apply other environments' pending cells), since an apply's cells refuse a
+re-run, and for an unlock's `detect` the unlock. Past 50 pages every further read refuses on the same head: while the pull request is open,
 push a commit to plan a new head; on a merged head, follow
 [`docs/troubleshooting.md`](docs/troubleshooting.md) §A snapshot or post-merge
 `detect` refused the check-run listing.
@@ -332,8 +385,8 @@ head and that head's post-merge run refuse the cell.
 | --- | --- | --- |
 | still running, or a job of the cell has not ended and has no conclusion or still has a runner | refuses: ``<cells> are held in progress by run <id>, which is still running. Once it ends, re-run this post-merge run: it reads their apply checks again and names each cell still not applied.`` If the run's page shows it ended and the post-merge run still refuses with this text, follow [`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an in-progress apply check by hand | refuses: ``<cells> are held in progress by run <id>, which is still running. Wait for it to end, then re-run `shipmate apply`.`` |
 | ended, never applied the cell | names the cell as not applied before this merge (``post-merge refused: <cells>: not applied before this merge ...``, After a merge, below), with no warning | a bare or targeted apply applies the cell; an `auto` run holds it as attempted when that check is the cell's newest and the run would otherwise apply it, and under a newer autoplan re-plan check applies it like a bare apply (§`apply_mode: auto`, Attempted cells) |
-| ended, may have applied the cell without saving its state, or lists no job of the cell | refuses: ``<cells> were left in progress by run <id>, which ended after their apply may have started, so their state may not be saved. Follow docs/troubleshooting.md section The apply step ran and its state was not saved before applying them again.`` | refuses: ``<cells> may have been applied by run <id> without saving their state; follow docs/troubleshooting.md section The apply step ran and its state was not saved, then return or complete each check as in docs/troubleshooting.md section Return an in-progress apply check by hand.`` |
-| ended; its save job saved any state the apply left, and it may have applied the cell | refuses: ``<cells> were left in progress by run <id>, which may have applied them and saved any state their apply left. Follow docs/troubleshooting.md section Return an in-progress apply check by hand, then re-run this post-merge run, which reports each cell still not applied.`` | refuses with the same text, ending ``then re-run `shipmate apply`.`` |
+| ended, may have applied the cell and its state is not confirmed, or lists no job of the cell | refuses: ``<cells> were left in progress by run <id>, which ended after their apply may have started, so their state is not confirmed. Follow docs/troubleshooting.md section The apply step ran and its state is not confirmed before applying them again.`` | refuses: ``<cells> may have been applied by run <id> and their state is not confirmed; follow docs/troubleshooting.md section The apply step ran and its state is not confirmed, then return or complete each check as in docs/troubleshooting.md section Return an in-progress apply check by hand.`` |
+| ended, may have applied the cell, and its state is confirmed | refuses: ``<cells> were left in progress by run <id>, which may have applied them; their state is confirmed. Follow docs/troubleshooting.md section Return an in-progress apply check by hand, then re-run this post-merge run, which reports each cell still not applied.`` | refuses with the same text, ending ``then re-run `shipmate apply`.`` |
 | the run or its jobs listing could not be read completely | refuses: ``<cells>: run <id> could not be read completely; re-run this post-merge run, which reports each cell still not applied. If it fails the same way, follow docs/troubleshooting.md section Return an in-progress apply check by hand.`` | refuses with the same text, ``re-run `shipmate apply` `` in place of `re-run this post-merge run, which reports each cell still not applied` |
 | the link names no run of this repository | refuses: ``<cells>: apply check <check id> is in progress with no run named; follow docs/troubleshooting.md section Return an in-progress apply check by hand, then re-run this post-merge run, which reports each cell still not applied.`` | refuses with the same text, ending ``then re-run `shipmate apply`.`` |
 
@@ -368,7 +421,7 @@ each of their environments once, in backticks.
 A push that merged no pull request reads no apply check. When it changed a
 managed stack it refuses with
 ``post-merge refused: push <sha> changed <cells>, and no pull request that merged it was found (the warning above names the lookup). Re-run this post-merge run to retry the lookup; if it again finds none, nothing was planned or applied for this push: open a pull request that changes these stacks.``;
-otherwise it succeeds.
+otherwise it succeeds, unless it changed a path git quotes (§Fan-out).
 
 On every attempt whose `detect` fails after it mapped the merge to its pull
 request, the run's `summary` replies on the merged pull request under
@@ -387,10 +440,19 @@ applied before this merge.
 
 Accepted limits:
 
-- A cancelled stage whose cell matrix the run's jobs listing shows as never
-  started writes its cells `Not run` (First level, above, says when that write
-  lands), even if a cell started before the cancel; the check returns to
-  `queued` either way (fail closed), and only the title differs.
+- A read of a run's job listing counts below only when it lists the stage's own
+  `complete` job.
+- When a run was cancelled and no read of its job listing shows a job of a cell
+  or of another cell of its stage, the cell can be written `Not run` even if it
+  started before the cancel (First level, above, says when that write lands). Its
+  check returns to `queued` and is not held, so a later apply is not refused although
+  the state is not confirmed.
+- When one read of a cancelled run's job listing shows a job of a cell, or of
+  another cell of its stage, and a later read does not, the cell is never written
+  `Not run`. The stage's `complete` job reads the listing again for about
+  2 minutes. When no read shows how the cell ended, its check stays `in_progress` and the job fails, naming the
+  cell. The next apply refuses it as left by a dead run, unless that run's job
+  listing then shows that the cell never applied (**Dead runs**, above).
 - `in_progress` marks the stage's release, not the cell's start, and lands after
   a runner delay: a cell waiting on an environment approval, or for another run
   of the same cell to finish, already reads `in_progress`.
@@ -407,20 +469,23 @@ Accepted limits:
   Lifecycle, states for the merge and the post-merge run.
 - A held check holds only its own head: an apply of a later head of the pull
   request (after a push) and another pull request's apply do not read it, and
-  apply the cell over the state from before the unsaved apply.
-- A remote-backend cell whose `apply` job ends before it hands its state off,
-  on a lost runner for example, is held `State not saved` although shipmate
-  saves no state for it: its state is in the backend, and its check is returned
-  by hand ([`docs/troubleshooting.md`](docs/troubleshooting.md) §Return an
-  in-progress apply check by hand).
+  apply the cell.
+- A cell whose `apply` job ends before it records how the apply ended, on a lost
+  runner for example, is held `State not confirmed` even when the backend holds
+  the whole state. A person compares the state with the provider, then returns or
+  completes the check ([`docs/troubleshooting.md`](docs/troubleshooting.md)
+  §`The apply step ran and its state is not confirmed`).
 - A cell whose `apply` job a runner took (`runner_id` above 0) but that reported
   no step before it ended has an unknown apply outcome: the apply check
-  lifecycle table above decides whether and when it is held `State not saved`
+  lifecycle table above decides whether and when it is held `State not confirmed`
   rather than written `Cancelled`, `Failed: ...` or `Not applied (<conclusion>)`;
-  a held cell, or one a later apply or the post-merge run refuses as possibly applied without
-  saving its state, needs the recovery in
-  [`docs/troubleshooting.md`](docs/troubleshooting.md) §The apply step ran and
-  its state was not saved.
+  a held cell, or one a later apply or the post-merge run refuses as possibly applied with
+  its state not confirmed, needs the recovery in
+  [`docs/troubleshooting.md`](docs/troubleshooting.md) §`The apply step ran and
+  its state is not confirmed`.
+- A cell whose `apply` job ended `cancelled` and lists exactly one step,
+  `Set up job`, `cancelled` too, never applied: the job was cancelled while the
+  runner set it up, before any step of the cell. It is not held for that job.
 - A plan re-run can create a fresh duplicate apply check after the run's
   detect; it is left pending (its plan was not applied by this run), which
   keeps `shipmate / gate` from greening on a plan the apply never used.
@@ -535,7 +600,7 @@ the head (§Plan comment).
   | Repo layout | Env identity injected | Mechanism |
   |-------------|--------------------------------------------------|-----------|
   | **Variable-driven backend**, `layout: tf_vars` (one stack config deployed N×; backend path `…/${var.env}/${var.region}/…`) | the `TF_VAR_*` names the environment's `vars` sets, such as `TF_VAR_env` and `TF_VAR_region`; the layout derives none | OpenTofu variables drive the backend path and resources |
-  | **Workspace-per-env** | `TF_WORKSPACE` | OpenTofu auto-selects (and auto-creates) the named workspace |
+  | **Workspace-per-env** | `TF_WORKSPACE` | OpenTofu selects the named workspace; the first cell to use it creates it (§Engine-owned tofu invocation) |
   | **Folder-per-env/region** (leaf per env×region, hardcoded state) | *none* | env/region are fixed by the leaf's path; each leaf owns its state |
 
   `tf_vars` is the layout for one stack configuration deployed once per
@@ -580,23 +645,9 @@ the head (§Plan comment).
   protection rules (required reviewers, wait timers) than plan, even though both
   act against the same logical environment. "The apply environment" below means
   `<env>-apply` by default and the bare `<env>` under `split: false`.
-- **Detect resolves the binding, and every cell job reads it from its row.**
-  Detect stamps each matrix row's `env_binding` from the default-branch table.
-  Engine `unlock.yml`'s `unlock` job, engine `plan.yml`'s `plan` job and engine
-  `drift.yml`'s `drift` job bind it with this expression, and each apply cell's
-  `apply` job binds the same field of the row it is passed:
-
-  ```yaml
-  environment: ${{ matrix.env_binding }}
-  ```
-
-  A row whose `env_binding` is missing, not a string, or empty refuses at
-  detect, before any matrix is written: GitHub binds no environment for an
-  empty `environment:`, and the cell would run outside every environment
-  control.
-
-  A repository may therefore mix modes freely — some envs shared, some split —
-  and no workflow file names either.
+- **The default branch's environment table maps each env to its GitHub
+  Environments.** No workflow file names one, so a repository may mix shared and
+  split envs.
 - **A logical env may opt into one shared environment (`split: false`).**
   `split: false` in its `environments.<env>` entry makes both paths bind the
   bare `<env>` — one environment, no suffix. The price is stated in
@@ -622,7 +673,7 @@ the head (§Plan comment).
     key, and one rule for every name is simpler than a shared-only rule.
 - **A binding that disagrees with the environment names is invisible to the
   fingerprint, on every layout.** Both sides derive a cell's variables from
-  `matrix.environment` and the same default-branch table, so they hash
+  its environment's name and the same default-branch table, so they hash
   identically whatever environment the job actually bound. The apply-match
   fingerprint pins plan and apply agreeing on values; it pins nothing about the
   binding. What catches a mis-binding is the environment pre-flight in the next
@@ -647,8 +698,8 @@ the head (§Plan comment).
     again;
   - in `unlock.yml`'s `detect`, over the cells a `shipmate unlock` run unlocks.
 
-  It reads the `env_binding` of
-  every cell it covers, lists the repository's environments once,
+  It takes the GitHub Environment
+  each cell it covers binds, lists the repository's environments once,
   and fails the run naming every binding the repository does not have, plus
   both ways to fix it: create that environment, or correct the environment's
   entry in `.github/shipmate-config.yml`; either way the bound environment needs a
@@ -705,8 +756,8 @@ the head (§Plan comment).
   when its entry holds `split: false`), then tag the stacks that belong to it. The
   table entry merges on its own pull request, before the tags — §Adding and
   removing an environment has why the order is not optional. No workflow YAML is
-  edited to add or remove an environment — every cell job binds the row's
-  `env_binding`, written once, for every env. The one carve-out is `shipmate-engine` — a single fixed
+  edited to add or remove an environment — every cell job takes its
+  binding from the table. The one carve-out is `shipmate-engine` — a single fixed
   environment name, not a logical environment a consumer defines or names
   itself, that exists purely to scope the App private key to the
   default-branch ref (see `docs/github-app.md` §Key-exposure boundary).
@@ -735,9 +786,9 @@ the head (§Plan comment).
   ``SHIPMATE_APP_PRIVATE_KEY reaches pull-request code in this apply job: the environment <binding>, or a repository or organization secret, holds it; delete it there and keep the key only on shipmate-engine``.
   A repository- or organization-scoped key therefore makes every `apply`
   refuse. Delete the secret where it is and keep the key only on
-  `shipmate-engine`. Binding `shipmate-engine` subjects saving a cell's
+  `shipmate-engine`. Binding `shipmate-engine` subjects confirming a cell's
   state to that environment's deployment branch policy and protection rules: a
-  `save` job they reject fails before `Save the cell's state`, and a cell
+  `save` job they reject fails before `Confirm the cell's state`, and a cell
   whose apply may have run is held (§Apply check lifecycle).
 - For every name in the row's `tf_vars` — the environment's own `vars`, plus
   `TF_WORKSPACE` under `layout: workspace` — the value `tofu` receives is the table's. A
@@ -755,11 +806,9 @@ the head (§Plan comment).
     ordinary variable wherever the environment's `vars` does not name it, and `TF_WORKSPACE` is the
     table's only under `workspace` or through a `vars` entry. Under the
     `tf_vars` and `folder` layouts, a `run.env` `TF_WORKSPACE` selects the same
-    workspace at plan and apply, and the cell actions run `scripts/state-path`
-    inside `terramate run` (§State backend), so the state path the cell records
-    is that workspace's.
-    `TF_DATA_DIR` is the same: consumer-declared, never derived by the table,
-    and read inside `terramate run` by `scripts/state-path`. The export policy
+    workspace at plan and apply. `TF_DATA_DIR` is the same: consumer-declared,
+    never derived by the table, and read inside `terramate run` by the backend
+    check (§State backend). The export policy
     still reserves both names from GitHub variables and envelopes in every
     layout (§Export policy), so `run.env` is where a consumer sets them.
   - Each plan, apply, drift and unlock cell checks the rule before `tofu init`:
@@ -804,12 +853,14 @@ the version found when the Python is older.
 **The engine resolves identity and credentials from the file on the repository's
 default branch, never from the branch under test.** It reads
 `.github/shipmate-config.yml` for that through the contents API with no ref,
-which GitHub answers from the default branch.
-A pull request cannot change which role
-its own plan assumes, which region it authenticates against, or which workspace
-it plans; changing any of those takes a merge to the default branch. The read
-names `GITHUB_REPOSITORY`, which is the base repository under both pull-request
-events, and a fork pull request is still refused in `detect` before it plans.
+which GitHub answers from the default branch. A pull request cannot change the
+roles, service accounts, Azure ids, regions or workspaces the table writes out,
+nor which variables it references; that takes a merge to the default branch. The
+value of a referenced variable changes without one (§Variable references). Its
+stack tags name the environment and the workload, so it does choose which of the
+table's entries its own plan uses. The read names `GITHUB_REPOSITORY`, which is
+the base repository under both pull-request events, and a fork pull request is
+still refused in `detect` before it plans.
 
 **`needs`, `apply_mode`, `review`, `max_parallel`, `command_hints` and `tools` come
 from the default branch too.** They are read from the same parsed mapping as the
@@ -856,6 +907,17 @@ identities:
     aws:
       region: eu-west-1
       apply: arn:aws:iam::4402:role/shipmate-apply   # a full ARN is used as written
+  lab:
+    gcp:                           # Google Cloud: a service account per path
+      provider: projects/123456789012/locations/global/workloadIdentityPools/github/providers/github
+      plan: shipmate-plan@acme-lab.iam.gserviceaccount.com
+      apply: shipmate-apply@acme-lab.iam.gserviceaccount.com
+  web:
+    azure:                         # Azure: an application's client id per path
+      tenant: 11111111-1111-1111-1111-111111111111
+      subscription: 22222222-2222-2222-2222-222222222222
+      plan: 33333333-3333-3333-3333-333333333333
+      apply: 44444444-4444-4444-4444-444444444444
 
 environments:
   dev-eu:
@@ -871,6 +933,12 @@ environments:
       TF_VAR_env: prod
       TF_VAR_region: eu-west-1
       TF_VAR_account: 4402
+  lab:
+    vars: {TF_VAR_env: lab, TF_VAR_region: europe-north1}
+    identity: lab
+  web:
+    vars: {TF_VAR_env: web, TF_VAR_region: northeurope}
+    identity: web
   sbx:
     vars: {TF_VAR_env: sbx, TF_VAR_region: eu-west-1}
     split: false                   # one bare `sbx` Environment on both paths
@@ -965,8 +1033,10 @@ is quoted (`"{workload}-plan"`). Unquoted, YAML reads the character as syntax:
 alias, anchor or tag, each refused; and `#` a comment that empties the value. Only a
 `vars` value may be empty, so only there is a `#`-led value not refused.
 
-**An identity names credentials once.** `identities.<name>` holds four
-fields, all under `aws`; only `aws.region` is required:
+**An identity names credentials once.** `identities.<name>` holds exactly one
+block, `aws`, `gcp` or `azure`. `aws` requires `region`, `gcp` requires
+`provider`, `azure` requires `tenant` and `subscription`, and each requires at
+least one of `plan` and `apply`:
 
 | Field | Holds |
 | --- | --- |
@@ -974,11 +1044,19 @@ fields, all under `aws`; only `aws.region` is required:
 | `aws.account` | the 12-digit account id |
 | `aws.plan` | the plan path's role |
 | `aws.apply` | the apply path's role |
+| `gcp.provider` | the full name of the workload identity pool provider, `projects/<project number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>`, never a map |
+| `gcp.plan` | the plan path's service account |
+| `gcp.apply` | the apply path's service account |
+| `azure.tenant` | the id of the Microsoft Entra tenant the login goes to, never a map |
+| `azure.subscription` | the id of the subscription the cell's `ARM_SUBSCRIPTION_ID` names |
+| `azure.plan` | the plan path's client id |
+| `azure.apply` | the apply path's client id |
 
-- **`aws.account`, `aws.plan` and `aws.apply` are each a string or a map keyed by workload**
-  (`{core: 111111111111, network: 222222222222}`). A workload name, as a
-  map key or a `workloads` element, follows the environment-name charset, and
-  `vars` is reserved: `{vars: …}` is a variable reference.
+- **`plan` and `apply` of every cloud, `aws.account` and `azure.subscription`
+  are each a string or a map keyed by workload** (`{core: 111111111111, network:
+  222222222222}`). A workload name, as a map key or a `workloads` element,
+  follows the environment-name charset, and `vars` is reserved: `{vars: …}` is a
+  variable reference.
 - **`aws.region` sets `AWS_REGION` in the cell.** The credentials step exports
   the identity's region as `AWS_REGION` and `AWS_DEFAULT_REGION`, so every
   cell that authenticates through one identity runs with that one region. A provider or
@@ -994,17 +1072,28 @@ fields, all under `aws`; only `aws.region` is required:
   none. A name on one path and an ARN on the other refuses: write both as ARNs.
   An account map may hold keys no environment lists, because another environment
   naming the identity may list them.
-- **`{workload}` is the only placeholder.** A role may carry it, and it is filled
-  from the cell's `workload/<name>` tag exactly as written, and only when the
-  environment's `workloads` lists that name. Any other brace in a role refuses,
+- **A service account is a full address**, `<id>@<project>.iam.gserviceaccount.com`,
+  with an id of 6 to 30 lowercase letters, digits or `-` that starts with a letter
+  and does not end with `-`. A project id that carries a domain is accepted. The
+  address is checked with `{workload}` filled in, for each workload the environment
+  lists: `net_edge` is a workload name, and no address may hold its `_`.
+- **A `gcp` identity sets no project and no region.** The stack's `provider`
+  block sets both.
+- **Every Azure id is a UUID**, 8-4-4-4-12 hexadecimal digits in either case, and
+  is passed on as written. No Azure id takes a placeholder: write a map for a
+  client or a subscription per workload.
+- **`{workload}` is the only placeholder.** A role or a service account may carry
+  it, and it is filled from the cell's `workload/<name>` tag exactly as written,
+  and only when the environment's `workloads` lists that name. Any other brace in a role refuses,
   so a role under an IAM path holding a brace cannot be written.
-- **No `aws.plan` means the plan path has no cloud access**, which is legal as
-  apply-only access. An identity setting neither `aws.plan` nor `aws.apply`
-  refuses.
+- **No `plan` means the engine supplies the plan path no credential**, unless the
+  environment is `split: false`. That is legal as apply-only access. A
+  self-hosted runner with a cloud identity of its own still has that one. An
+  identity setting neither `plan` nor `apply` refuses.
 
-**An environment names one identity** with `identity: <name>`, and the
-credentials step then authenticates against the identity's `aws.region`. An identity varies by workload when any field is a map
-or a role carries `{workload}`. `workloads` lists the workload tags the
+**An environment names one identity** with `identity: <name>`, and so uses one
+cloud. An identity varies by workload when any field is a map or a role or
+service account carries `{workload}`. `workloads` lists the workload tags the
 environment admits, and it is the one membership rule:
 
 | The environment's identity | `workloads` | A cell tagged outside the list | An untagged cell |
@@ -1014,13 +1103,13 @@ environment admits, and it is the one membership rule:
 | none | refused | runs credential-free; the tag is inert | no credential |
 
 Every workload the list names must resolve on each path the environment
-consults: a listed workload missing from a role map refuses, and so does one
-missing from an account map when its role is a name. A shared environment
-consults `aws.apply` on both paths, so naming an identity that sets `aws.plan`
-from one refuses.
+consults: a listed workload missing from a `plan` or `apply` map refuses, and so
+does one missing from an `aws.account` map when its role is a name, or from an
+`azure.subscription` map. A shared environment consults `apply` on both paths, so
+naming an identity that sets `plan` from one refuses.
 
-In the fence above, `dev-eu` is the first row, `prod` the second and `sbx` the
-third.
+In the fence above, `dev-eu` is the first row, `prod`, `lab` and `web` the
+second and `sbx` the third.
 
 **The file is data.** It has no expression language: no anchors, aliases or
 tags, no functions, no way to derive one entry from another. The file has two
@@ -1043,8 +1132,8 @@ refusal, and also refuses as an unimplemented environment key, identity key or
 identity field, depending on where it landed. `docs/troubleshooting.md` has the
 message for each position.
 
-**An identity is optional.** An environment naming none runs no credentials
-step — which is how the three credential-free sample repositories work. A file
+**An identity is optional.** An environment naming none gets no credential from
+the engine. A file
 holding only `layout: workspace` is a complete, warning-free table.
 
 **What each layout derives**, before the environment's own `vars` merges over it:
@@ -1073,7 +1162,11 @@ guard the table:
   validated: detect, comment-ops, `shipmate doctor` and `scripts/onboard`. The
   refusal names the environments and quotes no value.
 
-Both checks read the table alone. These stay the repository's to get right:
+**Under `workspace`, no two entries may select the same `TF_WORKSPACE`,** the
+derived name or the one in `vars`, and none may set it empty, which selects the
+`default` workspace. The check runs where the distinctness check does.
+
+The checks read the table alone. These stay the repository's to get right:
 
 - Which variables the backend key reads. Two entries that differ only in a
   variable the backend ignores pass, and share a state key.
@@ -1081,6 +1174,9 @@ Both checks read the table alone. These stay the repository's to get right:
   a stack with a default then runs every environment on the default.
 - Values set through GitHub variables, `SHIPMATE_VARS` or `run.env` rather than
   the table.
+- An environment with no entry. Under `workspace` it uses the workspace of its own
+  name, and an entry that sets `TF_WORKSPACE` to that name shares its state. Give each
+  environment an entry when one sets `TF_WORKSPACE`.
 
 `vars` accepts only `TF_VAR_*` and `TF_WORKSPACE` names and only string values.
 Without that allowlist the table would be a general environment injector and
@@ -1151,13 +1247,18 @@ environments:
   can merge to the default branch. That includes a referenced `needs` item.
   Who may edit a variable is a GitHub permission setting, outside this
   contract. A variable edit takes effect on the next run.
-- **Plan and apply.** A cell's role and credentials region are outside the
-  apply-match fingerprint (§Apply-match fingerprint): a variable feeding either,
+- **Plan and apply.** A cell's role, credentials region, service account,
+  provider and Azure tenant, subscription and client ids are outside the
+  apply-match fingerprint (§Apply-match fingerprint): a variable feeding one,
   changed between plan and apply, reaches the apply with no re-plan; a changed
-  region arrives as the apply's `AWS_REGION`. A stack that sets its region explicitly
-  is unaffected. A referenced `environments.<env>.vars` value is inside the
-  fingerprint: changing that variable between plan and apply refuses the apply
-  as stale, and a re-plan clears it.
+  region arrives as the apply's `AWS_REGION`. A stack that sets its region
+  explicitly is unaffected. A changed subscription arrives as the apply's
+  `ARM_SUBSCRIPTION_ID` and moves the provider to it. A stack that must be held
+  to the planned subscription reads it from a `TF_VAR_*` in the environment's
+  `vars`, which is inside the fingerprint. A referenced
+  `environments.<env>.vars` value is inside the fingerprint: changing that
+  variable between plan and apply refuses the apply as stale, and a re-plan
+  clears it.
 
 ### Refusals
 
@@ -1176,34 +1277,39 @@ variable rows depend on the run as well as the file, so they are not structural.
 | `layout` is not `tf_vars`, `workspace` or `folder` | a typo would silently disable injection. A referenced `layout` is named by its variable, never its value |
 | `layout: tf_vars` and a matrix environment has no entry, or an entry whose `vars` holds no non-empty value | the layout derives no variable, so the environment's cells would run on nothing that tells them apart from another environment's |
 | `layout: tf_vars` and two entries holding non-empty `vars` set the same `vars`, empty values dropped | a stack tagged with both would run twice on identical variables. One refusal per group names its environments and quotes no value |
-| A cell's `workload/<name>` tag its environment's `workloads` does not list | a listed workload is the only one the default branch grants a role to. One refusal names every such cell. Checked only for the cells the run plans, applies or unlocks: a completed, excluded or held cell is not refused, and neither is an untagged cell, a tag in an environment naming no identity, or one in an environment writing no list |
+| `layout: workspace` and two entries select the same `TF_WORKSPACE`, derived or set in `vars`, or an entry sets it empty | the workspace keeps the environments' states apart, so a stack tagged with both would share one. The refusal names the environments and quotes no value |
+| A cell's `workload/<name>` tag its environment's `workloads` does not list | a listed workload is the only one the default branch grants a credential to. One refusal names every such cell. Checked only for the cells the run plans, applies or unlocks: a completed, excluded or held cell is not refused, and neither is an untagged cell, a tag in an environment naming no identity, or one in an environment writing no list |
 | An environment name outside the env-name charset, carrying a `-plan`/`-apply` suffix, or `shipmate-engine` | the name is matched against the bare logical env name from a stack's tag, so such an entry resolves for nothing, and anything it declares orders nothing. A `split: false` entry named `shipmate-engine` would bind the engine's own environment, which holds the App private key, so that name is refused as a table entry, a `needs` item, a stack tag and a dispatched environment |
 | An environment key other than `vars`, `identity`, `workloads`, `split`, `needs`, `apply_mode`, `review` | catches a misspelled key and a top-level setting indented under an entry; credentials live in `identities.<name>`, never in an entry |
 | `identity` that is not a string, or names no `identities.<name>` entry | the refusal lists the identities the file declares |
 | `workloads` on an environment naming no identity | without an identity a workload tag is inert, so the list would admit nothing |
 | `workloads` that is not a non-empty list of distinct strings | membership is read from this list alone, so a shape it cannot mean is refused rather than guessed at |
-| An environment naming an identity whose roles vary by workload, with no `workloads` | a varying identity grants a role only to a listed workload, so the environment must say which |
-| A listed workload missing from the identity's `aws.plan` or `aws.apply` map, or, when its role is a name, from its `aws.account` map | the cell would resolve no role for a workload the environment admits |
+| An environment naming an identity whose roles, service accounts or Azure ids vary by workload, with no `workloads` | a varying identity grants a credential only to a listed workload, so the environment must say which |
+| A listed workload missing from the identity's `plan` or `apply` map, from its `azure.subscription` map, or, when its role is a name, from its `aws.account` map | the cell would resolve no credential for a workload the environment admits |
 | For one workload, a role name on one path and a full ARN on the other | the account rule is per workload over both paths; write both as ARNs |
 | For one workload, a role name and no account | a name becomes `arn:aws:iam::<account>:role/<name>` and has no account to go in it |
 | For one workload, a full ARN and an account | an ARN carries its own account, so the file would hold two for one role |
+| A `gcp.plan` or `gcp.apply` that, with `{workload}` filled in, is not a service account address | the login would fail in every cell that uses it. The refusal names the environment, the key path and the workload, never the value |
 | `split` or `review` that is not `true` or `false`, or `apply_mode` that is not `targeted`, `bare` or `auto` | any other value would otherwise resolve to the default: `split: no` binds the split pair the repository believes it gave up, `apply_mode: Targeted` puts the environment on a bare `shipmate apply`, and `review: no` leaves it under review. A variable reference refuses before it resolves, even one that would resolve to a valid value, so the refusal never quotes its value |
 | `apply_mode: auto` on an entry that does not hold `review: false` | an `auto` apply starts after an autoplan and does not wait for an approving review, so an entry under review cannot take it. One refusal names both keys |
-| A `split: false` environment naming an identity that sets `aws.plan` | a shared environment is one GitHub Environment, and it resolves `aws.apply` on both paths; the file would read as a read-only plan role while every plan cell assumes the apply role |
+| A `split: false` environment naming an identity that sets `plan` | a shared environment is one GitHub Environment, and it resolves `apply` on both paths; the file would read as a read-only plan credential while every plan cell uses the apply one |
 | `vars` naming anything outside `TF_VAR_*` / `TF_WORKSPACE`, or holding a non-string | see the allowlist above |
 | Malformed shape | a string where a mapping is required, and the reverse |
-| An identity key other than `aws`, or an `aws` field other than `region`, `account`, `plan`, `apply` | an identity holds only `aws.region`, `aws.account`, `aws.plan` and `aws.apply`, and the refusal names them |
-| An identity with no `aws.region`, or one that is not a string, is empty, or holds a brace | the credentials step authenticates in one region and requires it; a region is one value, so it takes no workload map and no placeholder |
-| An identity setting neither `aws.plan` nor `aws.apply` | it grants no credential; apply-only is legal, all-empty is not |
-| An `aws.account`, `aws.plan` or `aws.apply` field that is neither a string nor a map keyed by workload, or a map value that is not a string | a field resolves to one string per cell, so no other shape has a meaning |
+| An identity holding more than one of `aws`, `gcp` and `azure`, or none | an environment uses one cloud, and an identity with no block grants no credential |
+| An identity key other than `aws`, `gcp` or `azure`, an `aws` field other than `region`, `account`, `plan`, `apply`, a `gcp` field other than `provider`, `plan`, `apply`, or an `azure` field other than `tenant`, `subscription`, `plan`, `apply` | the refusal names what the identity or its block may hold |
+| An `aws` identity with no `aws.region`, or one that is not a string, is empty, or holds a brace | the credentials step authenticates in one region and requires it; a region is one value, so it takes no workload map and no placeholder |
+| A `gcp` identity with no `gcp.provider`, or one that is not a string or not the full name of a workload identity pool provider | the login exchanges its token there; Google reserves pool and provider ids that start with `gcp-` |
+| An `azure` identity with no `azure.tenant` or `azure.subscription`, a tenant that is not a string, or an id that is not a UUID, in a workload map included | the login goes to that tenant as that client, and the backend and provider use that subscription. The refusal names the key path and the workload, never the value |
+| An identity setting neither `plan` nor `apply` | it grants no credential; apply-only is legal, all-empty is not |
+| An `aws.account`, `azure.subscription`, `plan` or `apply` field that is neither a string nor a map keyed by workload, or a map value that is not a string | a field resolves to one string per cell, so no other shape has a meaning |
 | A workload name, as a map key or a `workloads` element, outside the env-name charset, or `vars` | a workload name is a Terramate tag, and `{vars: …}` is a variable reference |
-| An empty string or an empty map in `aws.account`, `aws.plan` or `aws.apply` | that resolves to a skipped credentials step, not to a credential |
+| An empty string or an empty map in `aws.account`, `azure.subscription`, `plan` or `apply` | that resolves to a cell with no credential |
 | `aws.account` that is not 12 digits | an AWS account id is exactly 12 digits, a leading `0` included |
-| A brace in a role outside `{workload}` | `{workload}` is the only placeholder |
+| A brace in a role or service account outside `{workload}` | `{workload}` is the only placeholder |
 | `max_parallel` that is not a whole number from 1 to 256, or holds a variable reference | GitHub runs a matrix with `max-parallel: 0` unbounded and fails the run on an empty or non-numeric value; the cap is written into the file, like the flags |
 | `command_hints` that is not `true` or `false`, or holds a variable reference | anything else reads as set to a person and would resolve as unset; the setting is written into the file, like the flags |
 | `tools` that is not a mapping, names a key other than `terramate` or `tofu`, holds a value not written `X.Y.Z` or a version below that tool's floor in `VERSIONS`, or holds a variable reference | a version becomes a download URL, so only a release version is accepted; a version below the floor lacks a feature the engine relies on; the versions are written into the file, like the flags. `setup` refuses the same `tools` in every detect job before it installs anything, and plan `detect` refuses a pull request head's `tools` that breaks any of these before merge |
-| A top-level key other than `layout`, `identities`, `environments`, `max_parallel`, `command_hints`, `tools` | catches a misspelled `environments`, which would otherwise yield zero environments and skip every cell's credentials step |
+| A top-level key other than `layout`, `identities`, `environments`, `max_parallel`, `command_hints`, `tools` | catches a misspelled `environments`, which would otherwise yield zero environments and leave every cell without its role |
 | Malformed `needs` | one entry point validates every field, so an ordering error refuses at detect rather than when an apply finally reads it |
 | A cycle across `needs`, a self-edge included | an ordering with no first environment sorts into no levels at all, and the refusal is decidable from the file alone, so it lands with the other structural checks rather than at the apply that topologically sorts it |
 | A reference to a variable that is unset or empty, whose name holds a lowercase letter, or a name that is not a GitHub variable name | §Variable references; the refusal names the key path and the variable, never a value |
@@ -1212,37 +1318,38 @@ variable rows depend on the run as well as the file, so they are not structural.
 ### Resolution
 
 The table chooses on every path; a reference in it is resolved from a repository
-or organization variable (§Variable references). The role comes from the
-identity the environment names. An environment absent from the table or naming
-no identity, a path the identity sets no role for, a tag outside the entry's
-`workloads`, and an untagged cell whose identity varies by workload each resolve
-an empty role, and the cell's credentials step is skipped explicitly. A
-`split: false` environment resolves `aws.apply` on both paths. Each row carries
-what its detect resolved: `role_arn`, `cred_region` (the named identity's
-`aws.region` when `role_arn` is non-empty, else empty), `tf_vars`, `config_path` — the path actually
-consulted, which is diagnostic and read by nothing — and `env_binding`, the
-GitHub Environment the cell's job binds: the bare `<env>` when shared,
-`<env>-plan` or `<env>-apply` for the calling path otherwise.
+or organization variable (§Variable references). The role, service account or
+Azure client comes from the identity the environment names. An environment
+absent from the table or naming no identity, a path the identity sets nothing
+for, a tag outside the entry's `workloads`, and an untagged cell whose identity
+varies by workload each resolve no credential, and the cell's credentials step
+configures none. A `split: false` environment resolves `apply` on both paths. An
+AWS role is assumed in the identity's `aws.region`, a Google service account
+through its `gcp.provider`, and an Azure client in its `azure.tenant`, with the
+`azure.subscription` of the cell's workload. The cell's job binds the bare
+`<env>` when the environment is shared, and `<env>-plan` or `<env>-apply` for
+its path otherwise.
 
-**`shipmate doctor` lists the role each environment resolves**, one notice per
-environment naming an identity: `` `<env>` resolves these roles at the commit
-under examination: … ``, one item per path and listed workload, and `no role`
-for a path the identity grants nothing on. An identity that does not vary shows
-`every cell`, or `untagged and listed cells` when the entry writes `workloads`,
-because a tag outside the list resolves no role. The notices share an
-8,000-character budget, so the report stays under GitHub's comment limit: an
-environment over it alone has its items cut and counted, and one final notice
-counts the environments left out. One notice per GitHub Environment the roles
-bind then names the distinct AWS accounts its roles reach: `` `<subject>`
-reaches these AWS accounts at the commit under examination: … ``. The OIDC
-subject is per environment, so every cell bound to it can assume each of those
-roles. A subject with no role gets no notice. The account notices share their
-own 4,000-character budget, cut and counted as the roles notices are, and their
-final notice points back to the roles notices. Doctor reads the branch's table,
-so it is the audit read for an identity edit before it merges. Both notices show
-a referenced role as comment-ops resolves it, and the account drawn from it: a
-`shipmate-engine` Environment variable of the same name wins there, and never in
-a cell (§Variable references).
+**`shipmate doctor` lists the role, service account or Azure client each
+environment resolves**, one notice per environment naming an identity: ``
+`<env>` resolves these credentials at the commit under examination: … ``, one
+item per path and listed workload, and `no credential` for a path the identity
+grants nothing on. An identity that does not vary shows `every cell`, or
+`untagged and listed cells` when the entry writes `workloads`, because a tag
+outside the list resolves none. The notices share an 8,000-character budget, so
+the report stays under GitHub's comment limit: an environment over it alone has
+its items cut and counted, and one final notice counts the environments left
+out. One notice per GitHub Environment the roles bind then names the distinct
+AWS accounts its roles reach: `` `<subject>` reaches these AWS accounts at the
+commit under examination: … ``. The OIDC subject is per environment, so every
+cell bound to it can assume each of those roles. A subject with no AWS role gets
+no notice. The account notices share their own 4,000-character budget, cut and
+counted as the roles notices are, and their final notice points back to the
+roles notices. Doctor reads the branch's table, so it is the audit read for an
+identity edit before it merges. Both notices show a referenced role, service
+account or client as comment-ops resolves it, and the AWS account drawn from a
+role: a `shipmate-engine` Environment variable of the same name wins there, and
+never in a cell (§Variable references).
 
 ### Adding and removing an environment
 
@@ -1262,8 +1369,9 @@ Doing it the other way round fails rather than warns, and not always as a
 refusal: a branch whose stacks produce a matrix row for an environment the
 default branch's table does not name is refused at detect under the `tf_vars`
 layout, while
-under `folder` or `workspace` nothing refuses it — the cell's credentials step
-resolves no role, skips, and the cell fails at `tofu init`. The sequence applies to
+under `folder` or `workspace` nothing refuses it: the cell gets no credential
+from the engine, and fails at `tofu init` only when the stack needs one the
+runner does not have. The sequence applies to
 any environment that needs an entry: every environment under the `tf_vars`
 layout, and under
 `workspace` or `folder` any environment naming an identity. An
@@ -1312,159 +1420,217 @@ refuses on every path.
 
 ## State backend
 
-A consumer declares nothing about where state lives. Each cell reads it from the
-record `tofu init` wrote, `${TF_DATA_DIR:-.terraform}/terraform.tfstate` in the
-stack, and from `TF_WORKSPACE` (unset means `default`). `scripts/state-path`
-runs after a successful init, inside `terramate run`, as init is, so it sees the
-`TF_DATA_DIR` and `TF_WORKSPACE` OpenTofu saw. It yields one path relative to
-the repository root, or none:
+A stack that shipmate runs needs a remote backend. State kept on the runner or in
+memory is lost, so an apply would report `applied` over infrastructure that no
+state records.
 
-| init record | workspace | state path |
-| --- | --- | --- |
-| absent | `default` | `<stack>/terraform.tfstate` |
-| absent | `<ws>` | `<stack>/terraform.tfstate.d/<ws>/terraform.tfstate` |
-| `type: local` | `default` | `<stack>/<path or "terraform.tfstate">` |
-| `type: local` | `<ws>` | `<stack>/<workspace_dir or "terraform.tfstate.d">/<ws>/terraform.tfstate` |
-| any other `type` | any | none: the backend owns its state |
+Nothing declares the backend to shipmate. After `tofu init` succeeds, each plan,
+apply and drift cell reads the `type` in the record init wrote,
+`${TF_DATA_DIR:-.terraform}/terraform.tfstate` in the stack. It reads the record
+inside `terramate run`, so a `TF_DATA_DIR` set in `run.env` applies.
 
-- **A path** — a local backend. The cell restores that path through
-  `actions/state` before it plans or applies, and the cell's `save` job saves
-  the state its apply left (`plan-cell` and `drift-cell` restore only; neither
-  writes state). The `save` job runs on the cell's `runs_on` runner and runs no
-  pull-request code. A local-backend apply cell on a runner that is not
-  GitHub-hosted refuses before it applies:
-  ``the save job runs only on GitHub-hosted runners; a reused self-hosted runner could alter what it saves. Use a GitHub-hosted runs_on or a remote backend.``
-  The
-  cached file is encrypted with `SHIPMATE_ENCRYPTION_KEY` (§Plan artifact
-  encryption), because any workflow run, a fork's pull request included, can
-  restore a default-branch cache entry. An empty encryption key refuses the restore
-  and the apply's hand-off of its state. An entry that fails authentication and
-  an openssl or disk failure on the runner each fail the restore naming the
-  matched cache key, so tofu never reads it and nothing is applied. An encryption key
-  rotation, different values on `<env>-plan` and `<env>-apply`, a corrupt,
-  truncated or altered entry, and one copied under another stack's or
-  environment's key each fail authentication; `docs/troubleshooting.md`
-  §`state cache entry ... failed authentication` tells them apart.
-  The save is verified: the `save` job looks its entry up by the exact key,
-  `state/<stack-slug>/<env>/<run_id>-<run_attempt>`, with no `restore-keys`,
-  and after a miss up to four more times over about 30 s, because
-  `actions/cache/save` warns and succeeds when the cache stores nothing; when
-  that save is not found it saves and looks up the same key with `-r1`. The
-  apply's sealed state stays in the run's artifact
-  `state.<env>.<stack-slug>.<run_attempt>` for the repository's artifact
-  retention. A `save` job that finds neither entry, or whose apply left no state
-  file, fails naming both keys, and the cell's apply check is held
-  (§Apply check lifecycle); `docs/troubleshooting.md`
-  §`The apply step ran and its state was not saved` has the recovery.
-- **None** — a backend such as S3 owns the state. Both `actions/state` steps are
-  skipped, shipmate never handles a state file, and the backend and its locking
-  are the consumer's configuration.
+| Init record | Result |
+| --- | --- |
+| `type` is an accepted type | passes |
+| absent | refused: no backend block means the local backend |
+| `type` is `local` or `inmem` | refused: the state is lost |
+| any other `type` | refused: unknown to shipmate |
+| unreadable, or a shape shipmate does not recognize | refused: shipmate cannot tell the backend |
 
-`.terraform/environment` is never read: the engine selects a
-workspace through `TF_WORKSPACE` alone and never runs `tofu workspace select`.
+Accepted types, matched exactly: `azurerm`, `consul`, `cos`, `gcs`, `http`,
+`kubernetes`, `oss`, `pg`, `remote` and `s3`. shipmate is tested on `s3`,
+`gcs` and `azurerm` only. `remote` works only with local execution, because remote execution
+refuses a saved plan. A `cloud` block fails the init itself: OpenTofu refuses
+`init -reconfigure`, which every cell runs, for it.
 
-**The derivation fails closed.** A cell that reads a local backend as remote
-restores nothing, applies, discards the state and still reports `applied` — a
-green gate over infrastructure nothing recorded. So:
+A refused cell plans and applies nothing. Its `Initialize the stack` step fails
+with `<stack>: <reason>`, for example:
+`<stack>: it configures no backend, so OpenTofu keeps its state on the runner, where it is lost. Configure a remote backend, such as s3, gcs or azurerm, or replace the stack's env/* tags with shipmate/local so shipmate does not run it. See CONTRACT.md §State backend.`
 
-- An absent record after a successful init is the default local backend, never
-  "no state".
-- Only a backend `type` other than `local` yields no path.
-- Any record shape the derivation does not recognize refuses, naming the stack.
-  So does a path that is absolute, one that normalizes outside the stack
-  directory or to the directory itself, and one holding a character outside
-  `[A-Za-z0-9._/-]` (`actions/cache` reads a newline in `path:` as a second path
-  and `!` or `*` as a pattern).
-- A failed init fails the cell before the derivation runs. A refused derivation
-  blocks an apply cell with the reason `shipmate cannot tell where this stack's
-  local state lives; see the job log`.
+The held plan comment shows the text under the cell's line (§Plan comment). An
+apply cell is `blocked: the stack's backend loses its state, is not one
+shipmate supports or could not be read; see the job log`. A refusal over an
+unreadable or unrecognized record names no remedy;
+[`docs/troubleshooting.md`](docs/troubleshooting.md) §`it configures no backend`
+has each reason.
 
-**Trust.** The path comes from the checked-out commit's backend configuration.
-No job that runs pull-request code saves state, and `actions/cache` versions an
-entry on its path string, so a branch that points its backend elsewhere plans
-against empty state, visibly. Only a cell's `save` job saves. The path it saves
-comes from the cell's apply, which ran the reviewed commit, whose backend block
-was part of the review.
+Unlock cells and the post-merge `warm` job do not check the backend: neither
+applies anything.
+
+shipmate never handles a state file. The backend and its locking are the
+consumer's configuration.
+
+shipmate never reads `.terraform/environment`: the engine selects a
+workspace through `TF_WORKSPACE` alone, and runs `tofu workspace select` only to
+create a missing one (§Engine-owned tofu invocation).
 
 **On the state key.** Where the consumer's backend derives a key per stack,
-derive it from `terramate.stack.path.absolute` (as `docs/aws.md` does), which
-is unique by construction across the whole tree. A key built from
+derive it from `terramate.stack.path.absolute` (as `docs/aws.md`,
+`docs/gcp.md` and `docs/azure.md` do), which is unique by construction across the whole tree. A key built from
 `${global.workload}/${terramate.stack.name}` is not: a stack's default name is
 its directory's basename, so `accounts/sandbox/network` and
 `stacks/prod/network` both name `network` and, when both carry the same
 `workload/<name>` tag, render one key and share one state file.
 
-Nothing else differs between a local and a non-local backend. The exact-plan
-`.otplan` artifact flow, the fingerprint verification, the wave ordering, and the
-apply checks are identical either way — a non-local-backend cell has no state
-artifact, so it can never be blocked on one.
-
-## AWS OIDC (optional)
+## Cloud credentials (optional)
 
 The engine is cloud-agnostic by default and ships no credential of its own. A
 consumer opts in per environment, by naming an identity (`identities.<name>`) from
 that environment's entry on the default branch (§Environment table). The table
 chooses on every path: a reference in it is resolved from a repository or
 organization variable (§Variable references), and no variable the table does
-not reference can widen what it resolved. The trust policy on each role is the
-enforcing control (`docs/hardening.md` §7–9): the table decides which role a
-cell names, not who may assume it.
+not reference can widen what it resolved. An identity names an AWS role, a
+Google Cloud service account or an Azure client per path; this section says
+"account" for each. The enforcing control is the trust policy on each role
+(`docs/hardening.md` §7–9), the `roles/iam.workloadIdentityUser` binding on each
+service account or the federated credential on each client: the table decides
+which account a cell names, not who may use it.
 
-With no role resolving — no identity named, or no entry for the environment —
-the credentials step is skipped and the job holds no cloud credential at all,
-which is how the sample repos run credential-free. Every cell-running job on
-every path is wired the same way: each apply cell's `apply` job,
-`unlock.yml`'s unlock job, `plan.yml`'s `plan` job and `drift.yml`'s `drift`
-job each request `id-token: write` and run
-`aws-actions/configure-aws-credentials`, gated on a role resolving non-empty,
-before the cell step. The step reads the row, which the detect resolved from the
-identity's `aws.apply` on the first two and its `aws.plan` on the other two,
-except that a shared environment (`split: false`) resolves `aws.apply` on
-every path. The `lock`, `entry` and `complete` jobs and each apply
-cell's `save` job deliberately get no cloud credential.
+With no account resolving — no identity named, no entry for the environment, or
+no account for the path — the engine supplies no credential. A self-hosted
+runner that has a cloud identity of its own still has it. Every cell-running job
+on every path is wired the same way: each apply cell's `apply` job,
+`unlock.yml`'s unlock job, `plan.yml`'s `plan` job and `drift.yml`'s `drift` job
+each request `id-token: write` and run one `Configure cloud credentials` step
+before the cell step. It runs `aws-actions/configure-aws-credentials` when an
+AWS role resolves, and logs in to Google Cloud or Azure itself when a service
+account or a client does. It reads the row's `cred`, which the detect resolved
+from the identity's `apply` on the first two and its `plan` on the other two,
+except that a shared environment (`split: false`) resolves `apply` on every
+path. The `lock`, `entry` and `complete` jobs and each apply cell's `save` job
+deliberately get no cloud credential.
 
-On the apply path the engine passes through whatever role the environment
-resolves, and nothing more: which role that is — and whether two environments'
+### Google Cloud
+
+The credentials step fails, and no cell step runs, unless Google accepts the whole
+login. In order, it:
+
+1. Refuses a runner whose own environment sets, non-empty, a variable that the
+   Google Cloud provider or the `gcs` backend would use in place of the table's
+   credential or that points them at another endpoint: `GOOGLE_CREDENTIALS`,
+   `GOOGLE_CLOUD_KEYFILE_JSON`, `GCLOUD_KEYFILE_JSON`,
+   `GOOGLE_OAUTH_ACCESS_TOKEN`, `GOOGLE_IMPERSONATE_SERVICE_ACCOUNT`,
+   `GOOGLE_BACKEND_CREDENTIALS`, `GOOGLE_BACKEND_IMPERSONATE_SERVICE_ACCOUNT`,
+   `GOOGLE_BACKEND_STORAGE_CUSTOM_ENDPOINT`, `GOOGLE_STORAGE_CUSTOM_ENDPOINT`,
+   `STORAGE_EMULATOR_HOST` or `GOOGLE_BACKEND_UNIVERSE_DOMAIN`. One refusal names
+   all that are set. Only a self-hosted runner can set one here.
+2. Refuses a job with no token-request URL or token, naming `id-token: write`.
+3. Requests a GitHub identity token for the audience
+   `https://iam.googleapis.com/<provider>`, which is the provider's default.
+   A provider that lists its own allowed audiences must include it.
+4. Exchanges it at `sts.googleapis.com`. A refusal shows Google's message, the
+   provider and the token's subject.
+5. Requests an access token for the service account at
+   `iamcredentials.googleapis.com`. A refusal shows Google's message and the
+   service account. When Google answers 403 `PERMISSION_DENIED`, it also names the
+   `principal://…/subject/<subject>` that needs
+   `roles/iam.workloadIdentityUser` if the service account is the right one for the
+   job. Never bind an apply account to an `<env>-plan` environment. A new binding can take
+   minutes to work.
+6. Writes a credential file with mode 0600 in a new directory under
+   `$RUNNER_TEMP` and exports its path as `GOOGLE_APPLICATION_CREDENTIALS`.
+
+Steps 3 to 5 try three times on a network error, HTTP 429 or HTTP 5xx, and follow
+no redirect. Any other status, or a 200 without a token, fails at once.
+
+The file is an external-account configuration. It holds no Google token and no
+key. It holds the job's bearer for requesting GitHub identity tokens, with which
+the provider and the `gcs` backend fetch and renew their own short-lived
+tokens. Code that runs in the cell can read that bearer from its environment too.
+The engine does not delete the file; the runner empties `$RUNNER_TEMP` at the
+beginning and the end of each job, except for files it has no permission to delete.
+
+### Azure
+
+The credentials step fails, and no cell step runs, unless Azure accepts the whole
+login. In order, it:
+
+1. Refuses a runner whose own environment sets, non-empty,
+   `AZURE_FEDERATED_TOKEN_FILE`, `AZURESUBSCRIPTION_SERVICE_CONNECTION_ID` or any
+   name that starts with `ARM_`. One of them can replace the table's
+   identity or change the backend's configuration. One refusal names all that are
+   set. Other `AZURE_` names pass: GitHub's runner images set
+   `AZURE_EXTENSION_DIR`.
+2. Refuses a job with no token-request URL or token, naming `id-token: write`.
+3. Requests a GitHub identity token for the audience `api://AzureADTokenExchange`.
+4. Exchanges it at `login.microsoftonline.com`, in the identity's tenant, for an
+   access token of the client. A refusal shows Azure's message, the client id and
+   the token's subject. It also names the issuer, the subject and the audience a
+   federated credential needs, if the client is the right one for the job, when no
+   credential of the client matches the token's issuer (`AADSTS700211`), audience
+   (`AADSTS700212`) or subject (`AADSTS700213`), or it has none (`AADSTS70025`).
+   Never give an apply client the subject of an `<env>-plan` environment. The issuer is the
+   token's own, because a GitHub Enterprise can have one of its own. A new
+   credential can take minutes to work.
+5. Exports six variables: `ARM_USE_OIDC=true`, `ARM_USE_AZUREAD=true`,
+   `ARM_USE_CLI=false`, `ARM_TENANT_ID`, `ARM_SUBSCRIPTION_ID` and
+   `ARM_CLIENT_ID`.
+
+Steps 3 and 4 retry and fail as the requests of the Google Cloud login do, and
+follow no redirect.
+
+The step writes no file but the job's environment and exports no token. The
+`azurerm` backend and provider request their own short-lived tokens with the job's
+bearer for requesting GitHub identity tokens. Code that runs in the cell can read
+that bearer from its environment too.
+
+- **The step does not set `ARM_STORAGE_USE_AZUREAD`.** `ARM_USE_AZUREAD` makes the
+  backend read state with the client's own roles instead of the storage account's
+  key. The provider's own blob calls need `storage_use_azuread` in the stack's
+  `provider` block.
+- **A login that succeeds proves no role assignment**, and does not check the
+  subscription. A missing role shows as a 403 at `tofu init` or later.
+- **The login does not cover the stack's own configuration.**
+  `terramate.config.run.env` or the stack's HCL can still set these names or
+  another identity, as for the other two clouds. The federated credential is what
+  limits which client the job can log in as.
+
+### Which account a cell uses
+
+On the apply path the engine passes through whatever account the environment
+resolves, and nothing more: which one that is — and whether two environments'
 roles live in different AWS accounts — is the consumer's configuration, not
 something the engine resolves further or validates.
 
-**An environment resolves the roles of the identity its entry names, and nothing
-else.** An identity is a role named once and picked up by every environment that
+**An environment resolves the accounts of the identity its entry names, and nothing
+else.** An identity is named once and picked up by every environment that
 names it, so one edit to `identities.<name>` retargets all of them. The reach
 is bounded and visible: only the entries carrying `identity: <name>`, and
-`shipmate doctor`'s roles lines list every role each one resolves
+`shipmate doctor`'s roles lines list every account each one resolves
 (§Resolution). An environment with no entry, or naming no identity, resolves
-none. The only bound on what a resolved role may do is its own trust-policy
-claim condition (`docs/hardening.md` §7–9).
+none. The only bound on who may use a resolved account is its own trust-policy
+claim condition (`docs/hardening.md` §7–9), its binding or its federated credential.
 
-**The plan and drift paths run that same step, per-workload roles included.** An
-identity's `aws.plan` is what a consumer sets for plan-time and drift-time cloud
-access, written as a map keyed by workload or with `{workload}` for a
-per-workload role. The
+**The plan and drift paths run that same step, per-workload accounts included.** An
+identity's `plan` is what a consumer sets for plan-time and drift-time cloud
+access. A per-workload account is a map keyed by workload or, for an AWS role or
+a Google service account only, a value with `{workload}`. The
 engine runs the step on every cell path, so no consumer workflow file decides
-whether a cell gets credentials; the environment table alone decides the role.
+whether a cell gets credentials; the environment table alone decides the account.
 
 **A plan cell executes branch-authored Terramate/OpenTofu** — a provider or an
-`external` data source runs at plan time — so whatever the identity's `aws.plan`
-names is assumed while running code from the branch under review. What
-*authorizes* it is the role's trust policy, and nothing in the engine bounds it
-further: a policy conditioned on
-`repo:<owner>/<repo>:environment:<env>-apply` refuses the `<env>-plan` token, so
-the credentials step fails and the cell fails loudly before `tofu init`. A
-repository-wide claim condition does not refuse it, and that configuration hands
-apply credentials to a plan of any branch someone with push access can push
-(fork pull requests are refused in `detect` before a cell exists).
-`docs/hardening.md` §7–9 is the threat model.
+`external` data source runs at plan time — so whatever the identity's `plan`
+names is used while running code from the branch under review. What *authorizes*
+it is the role's trust policy, the service account's binding or the client's
+federated credential, and nothing in the engine bounds it further: one
+conditioned on `repo:<owner>/<repo>:environment:<env>-apply` refuses the
+`<env>-plan` token, so the credentials step fails and the cell fails loudly
+before `tofu init`. A repository-wide condition does not refuse it, and that
+configuration hands apply credentials to a plan of any branch someone with push
+access can push (fork pull requests are refused in `detect` before a cell
+exists). `docs/hardening.md` §7–9 is the threat model.
 
-It follows that the plan/apply role split is the consumer's to configure and to
-enforce in the roles' trust policies: an identity's `aws.plan` and `aws.apply`,
-and a trust-policy claim condition on each role. The engine verifies nothing about
-either role, including whether the two differ. See `docs/hardening.md` §7–9 for
-the threat model this bounds.
+It follows that the plan/apply split is the consumer's to configure and to
+enforce: an identity's `plan` and `apply`, and a trust-policy claim condition on
+each role, a binding to one subject on each service account or a federated
+credential for one subject on each client. The engine verifies nothing about
+what either account may do, or whether the two differ. See `docs/hardening.md`
+§7–9 for the threat model this bounds.
 
 The engine reads no `AWS_*` environment variable itself. The credentials step
-exports the assumed role's short-lived session variables into the job, and
-OpenTofu's provider consumes them. They are `AWS_*`, so they are excluded from
+exports an assumed role's short-lived session variables,
+`GOOGLE_APPLICATION_CREDENTIALS` or the six `ARM_*` settings into the job, and
+OpenTofu's provider consumes them. None is a `TF_VAR_*`, so they are excluded from
 the apply-match fingerprint by construction — it hashes only non-empty
 `TF_VAR_*` plus `TF_WORKSPACE` (see Apply-match fingerprint, below).
 
@@ -1480,11 +1646,11 @@ job and nowhere else — a job-level `permissions:` block replaces the
 workflow-level default rather than intersecting it, so a top-level block that
 omits `id-token` takes nothing away from a job that declares it.
 
-**No calling job of an apply caps the cache mode.** A cell's `save` job
-declares `cache-mode: write`, and a caller's `cache-mode: read` caps every job
-it calls. So neither the consumer's `shipmate.yml`, on its `shipmate` job or at
-its workflow level, nor `entry.yml`'s `apply`, `auto` and `post-merge` jobs
-declare `cache-mode: read`.
+**No calling job of a post-merge run or a drift sweep caps the cache mode.**
+Their jobs save tool and provider entries, and a caller's `cache-mode: read` caps
+every job it calls. So neither the consumer's `shipmate.yml`, on its `shipmate`
+job or at its workflow level, nor `entry.yml`'s `post-merge` job, nor a drift
+file declares `cache-mode: read`.
 
 ## Tag grammar
 
@@ -1594,8 +1760,8 @@ applies: slug collisions, two `workload/*` tags on one stack,
 warnings. The 256-cell matrix limit counts the cells the query keeps.
 
 Three checks run per selected cell, after the query, so a cell it drops escapes
-them: resolving the cell's row from the environment table, the refusal of a row
-whose `env_binding` names no GitHub Environment, and the refusal of a
+them: resolving the cell from the environment table, the refusal of a cell
+that would bind no GitHub Environment, and the refusal of a
 `workload/*` tag its environment's `workloads` list does not name.
 
 ### Taking a stack out of CI
@@ -1959,9 +2125,9 @@ applied, or released and never applied: it holds the cell
 (§`apply_mode: auto`, Attempted cells), and `shipmate apply` retries it. A
 cell whose newest apply check a dispatched plan wrote refuses the `auto` run
 (§`apply_mode: auto`, Provenance). A cell the first run may have applied
-without saving its state refuses it too: its apply check is held
+with its state not confirmed refuses it too: its apply check is held
 (§Apply check lifecycle, In-progress checks);
-`docs/troubleshooting.md` §`The apply step ran and its state was not saved` is
+`docs/troubleshooting.md` §`The apply step ran and its state is not confirmed` is
 the recovery. A double replan costs one extra
 plan run and one minimized comment, and a double `unlock` finds no lock and
 exits green.
@@ -2521,7 +2687,9 @@ engine-owned scripts read it.
 
 - **Targeted `shipmate apply <env>`** — the env is known at comment time, so
   `actions/comment-ops` refuses early: `REVIEW_REQUIRED` on a review-exempt env
-  authorizes, on any other env it refuses with the usual message extended to
+  authorizes, and a reply records the exemption; when the reply cannot be posted
+  the comment run carries it as a warning annotation and the apply still starts.
+  On any other env it refuses with the usual message extended to
   name the env's `review` setting. `apply-run.yml`'s `detect` then
   re-applies the identical rule to the freshly read decision and refuses the
   run before any wave, leaving every apply check — and the gate — pending.
@@ -2666,10 +2834,13 @@ A comment not on a pull request, an unreadable comment or a failed post posts
 nothing and warns. None of these, nor a failed download, fails `result`: the
 `unlock` legs' results stay the run's.
 
-**Unlocking is not recovery.** A cancelled apply usually advanced state, so the
-reviewed plan may now be stale and the next apply refuses under the exact-plan
-fail-safe. The order is unlock, then `shipmate apply <env>`, then a re-plan if
-that refuses (`docs/troubleshooting.md`).
+**Unlocking is not recovery.** The apply that left the lock was cancelled or
+killed, and it can have changed infrastructure the state does not hold. When the
+state did not advance, the reviewed plan is not stale: the exact-plan fail-safe
+does not refuse it, and applying it can create the same resources again. After the unlock, follow
+`docs/troubleshooting.md` §`The apply step ran and its state is not confirmed`
+before you apply the cell again. The apply comment's `state lock held:` note and
+the unlock job's step summary say so.
 
 The GitHub App carries this permission set: `actions: write`,
 `pull_requests: write`, `contents: write`, `checks: write`,
@@ -2836,8 +3007,8 @@ it stays there regardless of App permissions. An on-demand plan carries
 App-authored *copies*: GitHub attaches a dispatched run's job checks to the
 commit of the ref it was dispatched on, never to the pull request head, so
 `actions/summary` mirrors that run's completed checks whose names begin
-`shipmate / plan / `, except `shipmate / plan / progress`, onto the head as
-App-authored check-runs holding a fixed line and a link back to the original,
+`shipmate / plan / `, except `shipmate / plan / progress`, the newest per name,
+onto the head as App-authored check-runs holding a fixed line and a link back to the original,
 whose step summary keeps the plan text. They exist so the pull request shows the
 cells, a failed one above all, and because the plan comment links each cell
 line's plan through them. No gate or apply queue reads them: none falls inside
@@ -2851,7 +3022,8 @@ none of its annotations. The harvest also skips the App's
 `in_progress`, never reads as an unfinished run.
 
 One apply or `shipmate unlock` of a stack in an environment runs
-at a time, from the start of its apply through its state save. Later ones wait in arrival order, which
+at a time, from the start of its `apply` job to the end of its `save` job, so no
+other run applies the cell before its state is confirmed or held. Later ones wait in arrival order, which
 GitHub does not guarantee, up to 100 waiting; one arriving at a full queue is
 cancelled. A cell waiting for environment approval holds the cell for the whole
 wait. A waiting apply never cancels the one before it, and is refused by the
@@ -2892,7 +3064,7 @@ a failed call the refs are read again and decided by what they hold. For a
 delete, an absent ref counts as deleted and is reported so, a ref on another
 commit is not this deleter's lock, and one still on the same commit is sent
 again. Each `gh` call the engine's scripts make is killed after 120 s (900 s for a
-paginated read, 480 s for an artifact download; the retries of `plan-download`'s and `state-save`'s artifact downloads
+paginated read, 480 s for an artifact download; the retries of `plan-download`'s artifact download
 share one 480 s deadline) and fails with `` gh did not answer within <n>
 s: <command> ``; whether a killed write took effect is unknown, so its refs are
 read back as after any failed call. A call inside a phase gets at most the time
@@ -3072,7 +3244,7 @@ or comment `shipmate apply` on the pull request ``, a newer plan run's refusal
 names the remedy for a run that published a plan and for one that did not
 (§`apply_mode: auto`), and each other `auto` mismatch names itself and its
 remedy; a closed pull request refuses with `nothing applies`. A refused cell
-assumes no cloud role, and the apply result comment gives it the refusal, less
+gets no cloud credential, and the apply result comment gives it the refusal, less
 its `apply aborted for` prefix, as the blocked reason, or `could not confirm the
 pull request still allows this apply (see the job log)` when no refusal arrived.
 
@@ -3847,7 +4019,8 @@ itself, for apply exactly as for plan.
   included. Every
   check-run its own jobs create attaches to the dispatch ref rather than to the
   pull request, so `summary` mirrors this run's completed `shipmate / plan / `
-  checks, except `shipmate / plan / progress`, onto the head commit.
+  checks, except `shipmate / plan / progress`, onto the head commit, the newest
+  per name.
 - A pull request whose head is in another repository is not planned, and no
   input permits one: `detect` fails outright, before it checks anything out,
   unless the head repository it resolves equals the running repository, and no
@@ -4084,10 +4257,6 @@ App key and why a pull request's own code cannot reach it.
   downloads with it; `apply-cell` hashes the rendered plan from stdin and reads the first
   field). The Ubuntu 26.04 images ship uutils (probed 2026-10-17 on
   `ubuntu-26.04`, x64, and 2026-10-18 on `ubuntu-26.04-arm`).
-- A stack with a local backend needs a GitHub-hosted `runs_on` for its apply
-  runs: its apply cell refuses before applying, and its `save` job
-  refuses, on any runner whose `RUNNER_ENVIRONMENT` is not `github-hosted`
-  (§State backend).
 - Every GitHub-hosted Ubuntu image from 24.04 on, `ubuntu-slim` included,
   provides these tools other than PyYAML. PyYAML differs per image: the
   `ubuntu-24.04` and `ubuntu-26.04` x64 images ship it (probed 2026-10-15), the
@@ -4209,8 +4378,7 @@ App key and why a pull request's own code cannot reach it.
   `RUNNER_TEMP` differs from the saving runner's misses and downloads. This
   replacement handles a corrupt or stale entry; it does not defend against a
   crafted one, which `actions/cache` extracts with `tar -P` before any engine
-  step runs (`docs/hardening.md`, "A cache entry planted by an unreviewed
-  apply").
+  step runs (`docs/hardening.md`, "A crafted tool or provider cache entry").
 
 ## Fan-out
 
@@ -4236,6 +4404,12 @@ App key and why a pull request's own code cannot reach it.
   cells it lists. A targeted `shipmate apply <env>`
   is not a way past it: the ceiling is enforced in the plan fan-out, so a run
   that trips it produces no reviewed plan artifact for any apply path to use.
+- A pull request whose head and base have more than one merge base refuses at
+  `detect` before any cell starts: `` ::error::the pull request's head and its base <sha> have <n> merge bases, so shipmate cannot tell which stacks the pull request changes. Update the branch from the base and push. ``
+- A changed path that holds a double quote, a backslash or a control character
+  refuses at `detect` before any cell starts, because Terramate lists no stack for
+  it: `` ::error::<n> changed path(s) hold a double quote, a backslash or a control character, so shipmate cannot tell which stacks they change: <paths>. Rename each file this pull request adds, or update the branch from the base if the base changed it, and push. docs/troubleshooting.md says how to remove one the base already holds. ``
+  A deleted or renamed one refuses too.
 - A plan whose cell list, the planned cells' names, is more than 120,000 UTF-8
   bytes refuses at `detect` before any cell starts:
   `::error::the plan's <n> cells make a cell list of <m> bytes (> 120000), past what one environment variable carries; split the change across pull requests.`
@@ -4367,10 +4541,18 @@ The artifact contains verbatim:
   `result` (one of `applied`, `failed`, `blocked`), `reason` (which fail-safe
   blocked it, or why an earlier step failed first; the empty string for
   `applied`/`failed`).
-- `apply.txt` — the apply step's combined stdout+stderr. The cells run
+- `apply.txt` — the apply step's combined stdout+stderr, published after the cell
+  judged it. When a failed or cancelled apply shows a failed state write, or a
+  failed one shows no OpenTofu error, the output can hold the state. The file
+  then holds one of these instead, and the job log keeps the output:
+  ``OpenTofu could not write the state. Its output is withheld here because it can hold the state, secrets included. The job log has it.``
+  or
+  ``OpenTofu ended without an error message shipmate can read. Its output is withheld here because it can hold the state, secrets included. The job log has it.``
+  The cells run
   terramate with `--quiet`, so its routine lines (`terramate: Entering stack in`
   and `terramate: Executing command`) never appear; its `Error:` lines do.
-  Present only when the apply step actually ran (absent for a cell blocked
+  Present only when the apply step actually ran and its output was captured
+  whole (absent for a cell blocked
   before then, a failed init and a plan text that did not match what was
   reviewed included).
 
@@ -4411,18 +4593,19 @@ job that fails part way leaves on the comment is stated with the publish hold
   failed read the same. When `tofu init` or `tofu plan` failed with an `Error:`
   diagnostic, the cell's line is followed by the first one (from `init` or
   `plan`), colour removed and cut at 1,000 characters, in a plain backtick fence
-  longer than any backtick run in it. A later attempt that fails in `plan-cell`
-  with no such diagnostic records an empty error, which clears the earlier one.
+  longer than any backtick run in it. When the cell refused the stack's backend
+  (§State backend), the fence holds that refusal. A later attempt that fails in
+  `plan-cell` with neither records an empty error, which clears the earlier one.
   An attempt that uploads no error (it failed before `plan-cell`, or was
   cancelled or timed out) keeps the error an earlier attempt recorded, if any.
   When an earlier attempt of this run recorded the error, `recorded by
-  attempt <n> of this run` sits between the line and the fence. A cell with no such
-  diagnostic shows its line alone. The cell's plan job also carries an
+  attempt <n> of this run` sits between the line and the fence. A cell with neither
+  shows its line alone. The cell's plan job also carries an
   `::error::` annotation with it. For the autoplan that job is the linked check
   and `shipmate doctor` harvests it. An on-demand `shipmate plan` keeps it on
   its own run: `doctor` reads only the autoplan's cell checks and the
   App-mirrored head check carries no annotations. A drift or apply cell's failed
-  init, and a drift cell's failed plan, annotate the same way;
+  init or refused backend, and a drift cell's failed plan, annotate the same way;
 - the help hint ``Comment `shipmate help` for the available commands.``
 
 The held body only explains a red gate, so it degrades: a failed render,
@@ -4898,9 +5081,9 @@ read`, lists the open pull requests into the default branch, and dispatches a
 comment-less `shipmate plan` for each one that is not a draft, carries an App
 apply check in any state, and has a check naming a stack the push changed, or
 any check when the push changed a path outside every stack. The changed stacks
-include their module dependents, and a push whose previous tip is unknown, or
-whose serialized `push` output passes 64 KiB, counts as changing a path
-outside every stack. The new plan marks each cell the push changed behind (Behind cells,
+include their module dependents, and a push whose previous tip is unknown, that
+changed a path git quotes, or whose serialized `push` output passes 64 KiB, counts
+as changing a path outside every stack. The new plan marks each cell the push changed behind (Behind cells,
 above), so the pull request learns the base moved without anyone commenting.
 
 A pull request with a live App `apply` or `auto` run is skipped and named in a
@@ -5050,9 +5233,9 @@ lost. In the last two cases `save` stays green. After a lost runner, `save` and
 the run's `waves` job read `failure`; on a run with no other waiting cell, the
 second comment's verdict then reads `🔴 failed, 1 applied` beside `save`'s 🟢
 one. `summary`'s verdict also reflects the failed workflow result and any
-waiting cells. In every case the cell's apply check stays completed `success`. A check that reads held, titled `State not saved`, instead (a stale
+waiting cells. In every case the cell's apply check stays completed `success`. A check that reads held, titled `State not confirmed`, instead (a stale
 read, or a write racing the completion) follows `docs/troubleshooting.md`
-§`The apply step ran and its state was not saved`.
+§`The apply step ran and its state is not confirmed`.
 
 Structure, in order, blank lines between the parts, each part present only when
 it has content: the header, the verdict line, an `auto` run's line
@@ -5180,17 +5363,18 @@ backtick run in it. The fence shows one error: a failed `detect` skips the lock 
   apply check is already done (see the derivation rules below).
 - **Notes**, each on its own line when it has content: `state lock held:`,
   naming each cell whose apply could not acquire the lock, the lock id, when it
-  was taken, and the `shipmate unlock` command; ``stale plan: <cells>. The
+  was taken, the `shipmate unlock` command, and what to do before another apply
+  (§Comment-ops, "Unlocking is not recovery"); ``stale plan: <cells>. The
   cell's state changed after this plan; comment `shipmate plan`, review the new
   plan, then apply.``, naming each failed cell whose apply output holds
   OpenTofu's `│ Error: Saved plan is stale` line once its colour is stripped,
-  at most five then `and <n> more`; `state not saved:`, naming
+  at most five then `and <n> more`; `state not confirmed:`, naming
   the cells whose apply check is held; `not recorded:`, naming the
   not-recorded cells; and ``not attempted: the apply checks stay pending;
   retry with `shipmate apply <env>`.`` (the bare `shipmate apply` when the run
-  covered all environments), qualified to run after the `state not saved:`
+  covered all environments), qualified to run after the `state not confirmed:`
   cells are recovered when that note is present, and always followed by a
-  pointer to the lost-save section.
+  pointer to §`The apply step ran and its state is not confirmed`.
 - **Footer lines**, one per line: the bare and `auto` forms' environment
   dispositions, then, in every form, one line per lock holder and environment,
   then, in the `auto` form, the overlap line and the attempted line, then one line per waiting cell. The comment
@@ -5317,7 +5501,7 @@ only records what a cell's own job believed before its check was completed:
 - 🟠 **not recorded** — the apply succeeded but its check is still
   pending, because the check was not completed after the apply: the run's
   completion of the check failed, or a newer plan re-created the check. A held
-  cell is never not recorded (`state not saved`, below).
+  cell is never not recorded (`state not confirmed`, below).
   `shipmate / gate` stays pending, and the stack needs a re-plan. The
   `not recorded:` note ends `Re-plan.` and never says re-apply. The
   `not recorded:` note names the affected cells — capped, with
@@ -5333,21 +5517,21 @@ only records what a cell's own job believed before its check was completed:
   the row over-reports, nothing is stranded, and downgrading it would let an
   unrelated run's completed check hide a real failure in this one. A failed
   apply can still have changed resources, and a failed cell whose check is
-  held is named by the `state not saved:` note.
-- **state not saved** is a note, not a status: it names each cell whose apply
-  check is held, titled `State not saved` (§Apply check lifecycle). Such a
-  cell's row line ends `, state not saved`, and it is never not recorded. The
+  held is named by the `state not confirmed:` note.
+- **state not confirmed** is a note, not a status: it names each cell whose apply
+  check is held, titled `State not confirmed` (§Apply check lifecycle). Such a
+  cell's row line ends `, state not confirmed`, and it is never not recorded. The
   note names up to 5 of those cells, each followed by a `save log` link to its
   `save` job when the run's job listing holds one, adds
-  ``, whose apply checks are titled `State not saved` `` past 5, and says:
-  their apply step may have run and their state is not known saved; never
+  ``, whose apply checks are titled `State not confirmed` `` past 5, and says:
+  their apply step may have run and their state is not confirmed; never
   re-run these cells' jobs or their workflow run; while their apply checks are
   held, a `shipmate apply` of this head refuses them; once a
-  check is returned by hand, an apply applies its reviewed plan again against
-  the state from before the apply; before applying or merging any plan of a
+  check is returned by hand, an apply of its reviewed plan can create the same
+  resources again; before applying or merging any plan of a
   named stack in the environment named beside it, on any pull request, follow
   `docs/troubleshooting.md`
-  §`The apply step ran and its state was not saved`, which says when to return
+  §`The apply step ran and its state is not confirmed`, which says when to return
   the checks.
   While it is present, the `not attempted:` note's retry command is to run
   once those cells are recovered. Every `not attempted:` note also says to
@@ -5547,28 +5731,27 @@ run that already ended without its result.
 
 ## Apply-match fingerprint
 
-Each plan stores a fingerprint (`fingerprint.txt` in the artifact):
-`sha256` over the sorted JSON of every non-empty
-`TF_VAR_*` environment variable (name→value) plus `TF_WORKSPACE` when it is set.
-Ephemeral credential vars (`AWS_*`, etc.) are excluded, and so are the cell's
-role and credentials region: a change to an identity's role or `aws.region`
-between plan and apply reaches the apply with no re-plan, and the apply runs
-with the new `AWS_REGION`. A set-but-empty
-`TF_VAR_*` is excluded from the payload, so it hashes identically to that
-variable being absent altogether — a flavor that injects nothing and a flavor
-that injects an empty string for the same name fingerprint the same way.
-`TF_WORKSPACE` is included because it is the workspaces-flavor env identity and
-is not a `TF_VAR_*`; without it two environments of a workspaces stack would
-fingerprint identically and an apply could match the wrong environment's
-reviewed plan. On mismatch, apply fails safe and reports differing variable
-names only — never values.
+Each plan stores a fingerprint (`fingerprint.txt` in the artifact): `sha256`
+over the sorted JSON of every non-empty `TF_VAR_*` environment variable
+(name→value) plus `TF_WORKSPACE` when it is set. Ephemeral credential vars
+(`AWS_*`, etc.) are excluded, and so are the cell's role, credentials region,
+service account and provider, and its Azure tenant, subscription and client ids:
+a change to one of them in the identity between plan and apply reaches the apply
+with no re-plan, and the apply runs with the new `AWS_REGION` or
+`ARM_SUBSCRIPTION_ID`. A set-but-empty `TF_VAR_*` is excluded from the payload,
+so it hashes identically to that variable being absent altogether — a flavor
+that injects nothing and a flavor that injects an empty string for the same name
+fingerprint the same way. `TF_WORKSPACE` is included because it is the
+workspaces-flavor env identity and is not a `TF_VAR_*`; without it two
+environments of a workspaces stack would fingerprint identically and an apply
+could match the wrong environment's reviewed plan. On mismatch, apply fails safe
+and reports differing variable names only — never values.
 
 The same shape carries the planned commit. `plan-cell` reads
 `git rev-parse HEAD` before any step that runs repository content and ships the
 observed commit, written from that read immediately before upload, as
 `planned-head.txt` inside `plan.<env>.<slug>`. `apply-cell` compares it against
-its own `git rev-parse HEAD` before the decrypt, the state restore and the
-apply. A `planned-head.txt` that disagrees with the checkout is refused, and so
+its own `git rev-parse HEAD` before the decrypt and the apply. A `planned-head.txt` that disagrees with the checkout is refused, and so
 is an artifact without one. The remedy is a re-plan. This is additive to the
 plan-run binding the apply path already carries: each cell's plan run is read
 from an App-authored apply check on that same head, so no plan run from another
@@ -5651,7 +5834,8 @@ after its dispatch, and a re-run of a plan run created before the plan run, at
 
 A consumer's stacks reach inputs the repository does not hold through two
 channels, and both land in one cell process under one export policy.
-`scripts/env-inject` is the single writer of that process (§Env model).
+`scripts/env-inject` is the single writer of both, and of the row's `tf_vars`,
+into that process (§Env model).
 
 - **GitHub variables, enumerated.** A called workflow sees the calling
   repository's variables and those of the environment the cell binds, so every
@@ -5679,25 +5863,106 @@ quotes a byte of an envelope's value. Key names are not secret and are named.
 One policy, applied to the enumeration and to both envelopes, before any value
 reaches the process.
 
-- **Reserved names.** The names `TF_WORKSPACE`, `TF_CLI_ARGS`, `TF_LOG`,
-  `TF_DATA_DIR`, `TF_PLUGIN_CACHE_DIR`, `PATH`, `LD_PRELOAD` and
-  `LD_LIBRARY_PATH`, the prefixes `TF_CLI_ARGS_`, `AWS_`, `SHIPMATE_`,
-  `GITHUB_` and `RUNNER_`, and — **per cell** — every name the environment
-  table resolves for that cell: the environment's `vars`, plus `TF_WORKSPACE`
-  under `layout: workspace`. A name the entry's `vars` does not hold, such as a
+- **Reserved names.**
+  - The names `PATH`, `HOME`, `BASH_ENV`, `SHELLOPTS`, `SSH_ASKPASS`,
+    `TAR_OPTIONS`, `TERRAFORM_CONFIG`, `STORAGE_EMULATOR_HOST` and
+    `AZURESUBSCRIPTION_SERVICE_CONNECTION_ID`.
+  - Every name that starts with `TF_`, `TOFU_`, `TM_`, `AWS_`, `SHIPMATE_`,
+    `GITHUB_`, `RUNNER_`, `LD_`, `PYTHON`, `GIT_`, `OPENSSL_`, `NODE_`,
+    `XDG_`, `GOOGLE_`, `GCLOUD_`, `CLOUDSDK_`, `ARM_` or `AZURE_`. Not reserved:
+    `TF_VAR_*`, `TF_TOKEN_*`, `TF_HTTP_USERNAME`, `TF_HTTP_PASSWORD`,
+    `TF_HTTP_CLIENT_CERTIFICATE_PEM` and `TF_HTTP_CLIENT_PRIVATE_KEY_PEM`.
+  - **Per cell**, every name the environment table resolves for that cell: the
+    environment's `vars`, plus `TF_WORKSPACE` under `layout: workspace`. No
+    exception above applies to such a name.
+
+  A name the entry's `vars` does not hold, such as a
   `TF_VAR_env` or `TF_VAR_region` the backend key reads, is an ordinary consumer
   variable: another channel may set it, and `run.env` may assign it with no
   read-back check. Write every variable the backend key reads into `vars`.
-- **Same set, two responses.** The enumeration **skips** a reserved name
-  silently; an envelope key that names one is **refused**. Four enumerated names
-  are **refused** rather than skipped: `SHIPMATE_SECRETS`,
-  `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`, secrets set on the
-  variable surface, and `SHIPMATE_PLAN_PASSPHRASE`, because a variable of that
-  name can hold an encryption key. The refusal for each of the first
-  three says to delete the variable, rotate what it held and set the secret; for
+- **Why tool settings are reserved.** Setting a GitHub variable or secret needs
+  no review, and a name such as `BASH_ENV`, `GIT_SSH_COMMAND` or
+  `TF_CLI_CONFIG_FILE` makes a program of the cell run code its value chooses.
+  A prefix also covers harmless names of the same program (`PYTHONUTF8`).
+  This is hardening, not a boundary: whoever sets variables or secrets still
+  supplies the values that stacks and providers read, and network settings such
+  as `HTTPS_PROXY` still export. So do backend settings no rule above reserves, such as
+  `PG_SCHEMA_NAME` and `KUBE_NAMESPACE`: write those in the stack's `backend`
+  block.
+- **Why Google Cloud's names are reserved.** One of them can replace the credential
+  the environment table resolves, or change the project or the endpoint between
+  plan and apply. They are reserved in every cell, whatever cloud it uses. Set
+  the project and the region in the stack's `provider` block.
+- **Why Azure's names are reserved.** One of them can replace the identity the
+  environment table resolves or move the state. They are reserved in every cell,
+  whatever cloud it uses. A repository variable `AZURE_CLIENT_ID` kept for another
+  workflow is skipped, and the run goes on.
+- **A stack that needs a second cloud** keeps that cloud's key in
+  `SHIPMATE_SECRETS` under a name of its own and lets
+  `terramate.config.run.env` set the provider's variable, such as
+  `GOOGLE_CREDENTIALS`, from `env.<that name>`. Do not pass the key as a
+  `TF_VAR_*`: it would enter the plan file and the fingerprint, so plan and
+  apply could not use different keys. A second Google project needs no key: grant
+  the identity's service account a role in it. In a cell whose identity is
+  `gcp`, `GOOGLE_CREDENTIALS` in `run.env` would also replace the backend's
+  credential.
+- **A tool setting a stack needs goes in `terramate.config.run.env`**, which is
+  in Git. It may read an exported variable or secret as `env.<NAME>`
+  ([`docs/setup-reference.md`](docs/setup-reference.md#variables-and-secrets-your-stacks-need)
+  has an example). Two limits:
+  - It reaches only what runs inside `terramate run`: OpenTofu, the programs
+    OpenTofu starts, and two engine scripts, the check of `run.env` itself and
+    `scripts/state-backend` (§State backend). The cell's other steps, its Node actions
+    among them, do not see it: set a certificate authority for those actions
+    (`NODE_EXTRA_CA_CERTS`) in the environment of the self-hosted runner itself.
+  - The post-merge `warm` job binds no GitHub Environment, so a secret set on an
+    environment is empty there (§Terramate safeguards, "Lock files and the
+    provider cache").
+- **Same set, two responses.** The enumeration **skips** a reserved name; an
+  envelope key that names one is **refused**. The cell's log names the skipped
+  variables, never their values:
+  `Not exported to this cell, reserved: <names> (CONTRACT.md §Export policy)`.
+  The line leaves out names that start with `SHIPMATE_`, `GITHUB_`, `RUNNER_`
+  or `AWS_` and names the cell's table holds, and is absent when no other name
+  was skipped.
+- **An enumerated state setting is refused**: `TF_ENCRYPTION`, every
+  `TF_HTTP_*` name but the four credentials above, five that the `azurerm`
+  backend reads: `ARM_ENVIRONMENT`, `ARM_METADATA_HOST`,
+  `ARM_CUSTOMER_PROVIDED_KEY`, `ARM_ENCYRPTION_SCOPE` (OpenTofu's spelling) and
+  `ARM_SNAPSHOT`, and six that the `gcs` backend reads:
+  `GOOGLE_ENCRYPTION_KEY`, `GOOGLE_KMS_ENCRYPTION_KEY`,
+  `GOOGLE_BACKEND_STORAGE_CUSTOM_ENDPOINT`, `GOOGLE_STORAGE_CUSTOM_ENDPOINT`,
+  `GOOGLE_BACKEND_UNIVERSE_DOMAIN` and `STORAGE_EMULATOR_HOST`. Without it the cell could write state
+  unencrypted, unlocked, without a snapshot, under another key or to another place.
+
+  To move it:
+  1. Copy the value to another name: into `SHIPMATE_SECRETS` if any part of it is
+     secret, else into a variable. A value that differs per environment goes on
+     each GitHub Environment, under one name. An environment's `SHIPMATE_SECRETS`
+     replaces the repository's whole, so it carries every other key that
+     environment needs too (§Envelopes replace, they do not merge).
+  2. In a pull request of its own, add a file at the repository root whose
+     `terramate.config.run.env` sets the refused name from `env.<that name>`.
+     Unless the root is itself a stack or a stack watches the file, it changes no
+     stack and so plans no cell that would refuse. Merge it, then update every
+     open pull request: an apply runs the pull request's own revision.
+  3. Delete the refused variable. Before step 2 is done, deleting it lets a cell
+     run without the setting. Delete one set on the organization only when every
+     repository that reads it has done step 2.
+
+  A passphrase that sat in a variable was readable by whoever can read the
+  repository's variables. Do not replace it in place: OpenTofu then cannot read
+  existing state. Configure the new key with the old one as `fallback`, and drop
+  the old key when every state is rewritten ([OpenTofu key
+  rollover](https://opentofu.org/docs/language/state/encryption/#key-and-method-rollover)).
+- **Four more enumerated names are refused** rather than skipped:
+  `SHIPMATE_SECRETS`, `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_ENCRYPTION_KEY`,
+  secrets set on the variable surface, and `SHIPMATE_PLAN_PASSPHRASE`, because a
+  variable of that name can hold an encryption key. The refusal for each of the
+  first three says to delete the variable, rotate what it held and set the secret; for
   `SHIPMATE_PLAN_PASSPHRASE` it says to delete the variable and, if it holds the
   current `SHIPMATE_ENCRYPTION_KEY` value, choose a new one. A rotated
-  `SHIPMATE_ENCRYPTION_KEY` no longer decrypts a local backend's cached state
+  `SHIPMATE_ENCRYPTION_KEY` no longer decrypts a plan made before the rotation
   (§Plan artifact encryption, "Rotation").
 - **Name validation.** Every envelope key must match `[A-Za-z_][A-Za-z0-9_]*`;
   a bad key is refused rather than sanitised.
@@ -5769,7 +6034,8 @@ Both text files shipmate publishes — the rendered plan `plan.txt` in the
 plan comment, the job step summary and each changed cell's apply check,
 and `apply.txt` in the apply result comment — carry whatever the tool wrote
 (the cells run terramate with `--quiet`, so its routine lines never appear):
-shipmate never redacts either, and no surface is covered by GitHub's log secret
+shipmate never redacts either (it replaces an `apply.txt` that can hold the
+state as a whole, below), and no surface is covered by GitHub's log secret
 masking. (The published text is not byte-identical — escape sequences are
 stripped, undecodable bytes become replacement characters, the plan comment
 folds OpenTofu's outside-changes note into one line, and over-cap
@@ -5778,7 +6044,7 @@ above — but none of that removes a secret.)
 
 Masking applies to the log stream the runner consumes. Both files are written
 out of the tool's own stdout (`tofu show > plan.txt`,
-`… apply 2>&1 | tee apply.txt`), and the runner never sees the bytes on the
+`… apply 2>&1 | tee apply-output.txt`, which becomes `apply.txt`), and the runner never sees the bytes on the
 file side of that write, so a value that appears as `***` in the job log is
 written unmasked into the artifact, the comment and the apply check. **Do not
 rely on masking for anything shipmate publishes**, including the step summary —
@@ -5803,6 +6069,13 @@ knows to, and error paths can still surface one. GitHub masking is not a
 substitute even where it does apply — it only covers values registered as GitHub
 secrets, not a credential a provider fetches at runtime.
 
+**The job log can hold the whole state.** When OpenTofu can write the state
+neither to the backend nor to `errored.tfstate`, it prints it, secrets included,
+in the `apply` job's log. shipmate withholds that output from `apply.txt` and the
+comment (§Apply summary artifacts), not from the log: delete the log and rotate
+what it held (`docs/troubleshooting.md`
+§`The apply step ran and its state is not confirmed`).
+
 Two residual paths OpenTofu cannot redact, and shipmate does not attempt to:
 
 - a provider or `local-exec` provisioner that writes a secret into its own
@@ -5820,20 +6093,15 @@ engine, and both are equally visible in the plan artifact — the machine plan
 The reviewed machine plan file (`stack.otplan`) is encrypted at rest in the
 uploaded artifact with the key `SHIPMATE_ENCRYPTION_KEY`. `plan-cell` encrypts
 the plan before upload, in the shipmate-crypt-v1 format, which is specified in
-`scripts/plan-crypt`. The format is authenticated by an HMAC-SHA256 tag whose key
-is labelled with the file's kind, plan or state, so neither authenticates as the
-other. A state entry's tag also covers its cache prefix,
-`state/<stack-slug>/<env>/`, so an entry copied under another stack's or
-environment's key refuses. Each decrypt verifies the tag before it decrypts, so
-a wrong key or a damaged byte refuses: a plan artifact at
-`Decrypt reviewed plan artifact`, before any apply step, and a cached state
-entry at the state restore (§State backend). `apply-cell` decrypts the plan
-after download on every apply form. The same format and key encrypt a local
-backend's cached state (§State backend). Consumers set `SHIPMATE_ENCRYPTION_KEY`
-as a repository or organization secret and forward it by name in the `secrets:`
-block of their `shipmate.yml`'s `shipmate` job and of each drift file's `drift`
-job. Never `secrets: inherit`: it hands the engine the caller's whole secret
-set, and across an organization boundary it delivers nothing at all.
+`scripts/plan-crypt`. The format is authenticated by an HMAC-SHA256 tag.
+`apply-cell` decrypts the plan after download on every apply form, and verifies
+the tag before it decrypts, so a wrong key or a damaged byte refuses at
+`Decrypt reviewed plan artifact`, before any apply step. Consumers set
+`SHIPMATE_ENCRYPTION_KEY` as a repository or organization secret and forward it by
+name in the `secrets:` block of their `shipmate.yml`'s `shipmate` job.
+`drift.yml` does not declare it. Never `secrets: inherit`: it
+hands the engine the caller's whole secret set, and across an organization
+boundary it delivers nothing at all.
 
 Not a variable, and not a secret on one half of a split environment alone: a
 secret on one environment is released only to a job that *names* that
@@ -5850,8 +6118,7 @@ environment, and a plan cell names its own plan environment. The same value on b
 - **As a secret on `<env>-plan` alone**, plans upload encrypted and every apply
   in that environment refuses at `Decrypt reviewed plan artifact`.
 - **As different values on `<env>-plan` and `<env>-apply`**, every apply in
-  that environment refuses at `Decrypt reviewed plan artifact`, and on a local
-  backend a plan cell refuses the state an apply cell saved
+  that environment refuses at `Decrypt reviewed plan artifact`
   (`docs/troubleshooting.md` §`plan artifact ... failed authentication` has
   the remedy).
 
@@ -5863,25 +6130,25 @@ Unlike the App private key, this secret must be readable wherever plans are
 produced, which is any branch; `docs/hardening.md` #7–9 says to treat it so.
 
 - **Required.** An empty or unset encryption key refuses: `plan-cell` before it
-  initializes the stack, `apply-cell` before the decrypt, and `actions/state`
-  before any cache call. No plan artifact uploads unencrypted.
+  initializes the stack, and `apply-cell` before the decrypt. No plan artifact uploads unencrypted.
 - **Fail-safe on mismatch.** An artifact that is not a whole shipmate-crypt-v1
   file whose tag verifies fails authentication and refuses naming the causes
   (another encryption key, a rotated one or different values on `<env>-plan` and
-  `<env>-apply`, or a corrupt, truncated or altered artifact; for a cached state
-  entry, also one copied under another stack's or environment's key)
+  `<env>-apply`, or a corrupt, truncated or altered artifact)
   and points to `docs/troubleshooting.md` for each remedy; the engine cannot
   tell them apart. An openssl or disk failure on the runner refuses and tells
-  you to re-run the job or fix the runner. An artifact that cannot be read
-  names a re-run for a disk failure, which is safe because the refusal comes
-  before any apply step. An encrypt failure, in a plan cell or a state save,
+  you to fix the runner and comment the same apply command again
+  (after an automatic apply, `shipmate apply`,
+  which can also apply other environments' pending cells). An artifact that cannot be
+  read names the same command for a disk failure, which is safe because the
+  refusal comes before any apply step. An encrypt failure in a plan cell
   names no re-run. The apply check stays pending in each case.
-- **Scope: the machine plan file and cached local state.** `fingerprint.txt` and
+- **Scope: the machine plan file.** `fingerprint.txt` and
   `planned-head.txt` are a hash and a commit sha, and stay plain. The rendered
   plan `plan.txt` — in the `cell-summary` artifact, the PR plan comment, the
   job step summary and each changed cell's apply check — stays plaintext: it is the
   deliberately-public reviewer view, as is `apply.txt`. Encryption protects the
-  machine plan and the cached state at rest and nothing else; redaction in the
+  machine plan at rest and nothing else; redaction in the
   published text comes from `sensitive` marking (see Secrets in published output, above).
 - **Both sides must agree.** `plan-cell` (encrypt) and `apply-cell` (decrypt)
   run at the commit of the engine reference that called them, which
@@ -5889,9 +6156,9 @@ produced, which is any branch; `docs/hardening.md` #7–9 says to treat it so.
   must match on both too. A mismatch surfaces as the fail-safe above, not a
   silent wrong apply.
 - **Rotation.** A new encryption key cannot decrypt anything the old one encrypted:
-  outstanding plans refuse in the apply cell (the fail-safe above), and every
-  cached local-state entry refuses its restore. `docs/troubleshooting.md` gives
-  the remedies under each refusal's heading.
+  outstanding plans refuse in the apply cell (the fail-safe above).
+  `docs/troubleshooting.md` §`plan artifact ... failed authentication` gives the
+  remedy.
 
 ## Engine-owned tofu invocation
 
@@ -5920,6 +6187,23 @@ A consumer repository therefore needs no `script` blocks and no
 `-reconfigure` so a backend whose configuration is derived per-environment
 re-initializes cleanly; the plan is taken with `-lock=false` (a plan is
 read-only) and the apply takes the backend's lock.
+
+Once a backend holds a workspace besides `default`, OpenTofu refuses `init` for
+one that does not exist, as in the first run of a second environment under
+`layout: workspace`. A plan, drift or apply cell then creates the workspace the
+environment table names: `tofu init` and `tofu workspace select -or-create`, both
+without `TF_WORKSPACE`, then its own `init` again. On a `gcs` or `azurerm` backend this also
+writes an empty `default` state. An unlock cell creates nothing and fails, and so
+does a cell whose workspace only `run.env` names.
+
+Give all workspaces of a stack one backend location, or each workspace its own.
+A location that reads `terraform.workspace` and is shared by some of them is not
+supported: OpenTofu creates a workspace in the location it reads for `default`, so
+where that is another one, the cell still fails and can leave an empty state there.
+
+A new workspace on `s3`, `gcs` or `azurerm` starts with an empty state that the first cell to
+use it writes, `-lock=false` or not. A plan role that may not write state cannot
+do that: create each workspace first with a credential that may.
 
 Consequence for reviewers: the exact-plan invariant — apply the reviewed
 `stack.otplan` and nothing else — is enforced by the engine at a pinned SHA, not
@@ -5976,9 +6260,8 @@ every engine `terramate run`, the `detect` job's dry run included — exactly
 per-run machine artifacts shipmate materializes in its working tree — the
 reviewed plan (`*.otplan`), the fingerprint (`fingerprint.txt`), the planned
 commit record (`planned-head.txt`), the rendered plan and cell summary
-(`plan.txt`, `plan.json`, `cell.json`), OpenTofu's working directory in each
-stack (`.terraform/`), and a local backend's state path (a non-local backend
-materializes none — see State backend, above). The reason is not a safeguard:
+(`plan.txt`, `plan.json`, `cell.json`), and OpenTofu's working directory in each
+stack (`.terraform/`). The reason is not a safeguard:
 shipmate writes into the consumer's own checkout, none of those belong in a
 commit, and a `terramate run` of the consumer's own that omits `--no-recursive`
 refuses on them (`git-untracked` *does* fire there).
@@ -6017,7 +6300,7 @@ The cache is `TF_PLUGIN_CACHE_DIR`, set by `actions/setup`:
   computes the key as the cells do, on its own runner, and looks it up; on a
   miss it runs the cells' `init` with `-backend=false`, under the variables of
   that stack's first environment by name: it initializes no backend, reads no
-  state, assumes no cloud role and plans nothing, and saves only when `init`
+  state, gets no cloud credential and plans nothing, and saves only when `init`
   left a file in the cache. It binds no GitHub Environment, so it gets the
   `SHIPMATE_SECRETS` the caller passes and no environment's secrets; an `init`
   that needs an environment's secret (a private module source, say) fails that
@@ -6083,8 +6366,8 @@ environment of that level (§Fan-out), before any env-level-1 apply starts, and 
 on. A failure anywhere in an env-level skips every successor level's applies
 for that run — the failed environment's stacks stay pending, and
 downstream environments are not touched until it is fixed and applied again. A cell
-whose apply check is held, titled `State not saved`, is fixed by
-`docs/troubleshooting.md` §`The apply step ran and its state was not saved`,
+whose apply check is held, titled `State not confirmed`, is fixed by
+`docs/troubleshooting.md` §`The apply step ran and its state is not confirmed`,
 never by another apply, which refuses it. The number of env-levels has no limit of
 its own; the stage limits apply (§Fan-out).
 
@@ -6142,9 +6425,9 @@ applying, so its `needs` successors are skipped, and each new skip can make
 more cells wait; the bare form computes both to one fixpoint.
 Completed cells skip idempotently, so re-commenting `shipmate apply` resumes
 where the previous run stopped, except for a cell whose apply check is held,
-titled `State not saved`: a re-comment refuses it until it is recovered
+titled `State not confirmed`: a re-comment refuses it until it is recovered
 (`docs/troubleshooting.md`
-§`The apply step ran and its state was not saved`).
+§`The apply step ran and its state is not confirmed`).
 
 An `auto` apply is the bare form over the `apply_mode: auto` environments
 (§`apply_mode: auto`), with three more causes of not fully applying: every pending
@@ -6160,7 +6443,7 @@ overlap cells as `overlap=<n>` and the attempted cells as `attempted=<n>`, and n
 A consuming repository reaches the post-merge run, the apply path and the
 unlock path through `shipmate.yml`'s one `shipmate` job, whose `entry.yml`
 routes them. The `shipmate` job's `permissions:` grants the union of what every
-engine job requests (§Post-plan topology; `id-token: write` in §AWS OIDC); with
+engine job requests (§Post-plan topology; `id-token: write` in §Cloud credentials); with
 fewer, the run fails at startup.
 `shipmate doctor` warns that the file differs from the published one while every
 engine ref in it is the commit doctor runs from, and reports a NOTICE otherwise.

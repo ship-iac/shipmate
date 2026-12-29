@@ -694,21 +694,38 @@ def test_shared_environment_produces_no_existence_finding(monkeypatch):
     assert doctor._environment_warnings(_ctx()) == []
 
 
-def test_gate_rule_wrong_integration_id_warned(monkeypatch):
+@pytest.mark.parametrize(
+    ("pin", "want"),
+    [
+        (
+            15368,
+            (
+                "gate ruleset pins `shipmate / gate` to another App (`integration_id` 15368), so "
+                "only that App's status satisfies the required check, never shipmate's."
+            ),
+        ),
+        (
+            None,
+            (
+                "gate ruleset does not pin `integration_id` to the shipmate App (found None), so a "
+                "forged `shipmate / gate` status from another identity would satisfy the required "
+                "check."
+            ),
+        ),
+    ],
+    ids=["another-app", "unpinned"],
+)
+def test_gate_rule_wrong_integration_id_warned(monkeypatch, pin, want):
+    """Mutation: give both one text -- one case red."""
     responses = {
-        f"repos/{_REPO}/rules/branches/{_BRANCH}?per_page=100": _gate_rule(integration_id=15368),
+        f"repos/{_REPO}/rules/branches/{_BRANCH}?per_page=100": _gate_rule(integration_id=pin),
         f"repos/{_REPO}/environments?per_page=100": _environments(
             "dev-eu-plan", "dev-eu-apply", "shipmate-engine"
         ),
         **_quiet_new_probes(),
     }
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
-    out = doctor.warnings_and_count(_ctx())[0]
-    assert len(out) == 1
-    level, text = out[0]
-    assert level == doctor.WARNING
-    assert "integration_id" in text
-    assert "15368" in text
+    assert doctor.warnings_and_count(_ctx())[0] == [(doctor.WARNING, want)]
 
 
 def test_gate_rule_absent_warned(monkeypatch):
@@ -1480,6 +1497,31 @@ def test_engine_environment_branch_policy_with_an_extra_entry_warns(monkeypatch)
     assert len(out) == 1
     assert out[0][0] == doctor.WARNING
     assert "probe/env-branch-policy" in out[0][1]
+
+
+@pytest.mark.parametrize("policy", [{"custom_branch_policies": True}, None])
+def test_a_protection_rule_on_the_engine_environment_warns(monkeypatch, policy):
+    """The warning stands beside a branch-policy finding, never instead of it.
+
+    Mutations: drop the engine branch of `_env_shape_findings`; drop `*out` from the no-policy
+    return; return `[]` at the end of `_engine_environment_warnings`."""
+    env = {
+        "name": "shipmate-engine",
+        "deployment_branch_policy": policy,
+        "protection_rules": [{"type": "wait_timer"}, {"type": "branch_policy"}],
+    }
+    policies = {"branch_policies": [{"name": "main"}]}
+    monkeypatch.setattr(doctor, "_gh_json", _engine_env_responses(env=env, policies=policies))
+    out = doctor._engine_environment_warnings(_ctx(default_branch="main"))
+    assert out[0] == (
+        doctor.WARNING,
+        (
+            "GitHub Environment `shipmate-engine` has protection rules (wait_timer), so every job "
+            "that reads the App private key waits for them, the jobs that write the gate included. "
+            "Remove them and put reviewers on the apply environments instead."
+        ),
+    )
+    assert len(out) == (1 if policy else 2)
 
 
 def test_correctly_scoped_engine_environment_is_silent(monkeypatch):
@@ -6718,44 +6760,45 @@ def test_a_valid_verdict_names_the_checks_it_did_not_run(monkeypatch):
         (
             doctor.NOTICE,
             (
-                "`dev-eu` resolves these roles at the commit under examination: plan every cell: "
-                "`arn:aws:iam::981781037707:role/shipmate-plan`; apply every cell: "
-                "`arn:aws:iam::981781037707:role/shipmate-apply`."
+                "`dev-eu` resolves these credentials at the commit under examination: plan every "
+                "cell: "
+                "`arn:aws:iam::123456789012:role/shipmate-plan`; apply every cell: "
+                "`arn:aws:iam::123456789012:role/shipmate-apply`."
             ),
         ),
         (
             doctor.NOTICE,
             (
-                "`prod` resolves these roles at the commit under examination: plan app: "
-                "`arn:aws:iam::981781037707:role/prod-plan`; plan net-edge: "
-                "`arn:aws:iam::981781037707:role/prod-plan`; apply app: "
-                "`arn:aws:iam::981781037707:role/prod-apply`; apply net-edge: "
-                "`arn:aws:iam::981781037707:role/net-edge`."
+                "`prod` resolves these credentials at the commit under examination: plan app: "
+                "`arn:aws:iam::123456789012:role/prod-plan`; plan net-edge: "
+                "`arn:aws:iam::123456789012:role/prod-plan`; apply app: "
+                "`arn:aws:iam::123456789012:role/prod-apply`; apply net-edge: "
+                "`arn:aws:iam::123456789012:role/net-edge`."
             ),
         ),
         (
             doctor.NOTICE,
             (
                 "`dev-eu-plan` reaches these AWS accounts at the commit under examination: "
-                "981781037707."
+                "123456789012."
             ),
         ),
         (
             doctor.NOTICE,
             (
                 "`dev-eu-apply` reaches these AWS accounts at the commit under examination: "
-                "981781037707."
+                "123456789012."
             ),
         ),
         (
             doctor.NOTICE,
-            "`prod-plan` reaches these AWS accounts at the commit under examination: 981781037707.",
+            "`prod-plan` reaches these AWS accounts at the commit under examination: 123456789012.",
         ),
         (
             doctor.NOTICE,
             (
                 "`prod-apply` reaches these AWS accounts at the commit under examination: "
-                "981781037707."
+                "123456789012."
             ),
         ),
         (
@@ -6784,7 +6827,7 @@ identities:
     aws:
       region: eu-west-1
       plan: {vars: DEV_PLAN_ROLE}
-      apply: arn:aws:iam::981781037707:role/shipmate-apply
+      apply: arn:aws:iam::123456789012:role/shipmate-apply
 
 environments:
   dev:
@@ -6810,7 +6853,7 @@ def test_a_valid_file_holding_references_lists_each_one(monkeypatch):
     """
     monkeypatch.setenv(
         "SHIPMATE_GITHUB_VARS",
-        '{"DEV_PLAN_ROLE": "arn:aws:iam::981781037707:role/shipmate-plan", "FIRST_ENV": "dev"}',
+        '{"DEV_PLAN_ROLE": "arn:aws:iam::123456789012:role/shipmate-plan", "FIRST_ENV": "dev"}',
     )
     responses = {_CONFIG_READ: _wf_file(_REFERENCED)}
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
@@ -6833,18 +6876,19 @@ def test_a_valid_file_holding_references_lists_each_one(monkeypatch):
         (
             doctor.NOTICE,
             (
-                "`dev` resolves these roles at the commit under examination: plan every cell: "
-                "`arn:aws:iam::981781037707:role/shipmate-plan`; apply every cell: "
-                "`arn:aws:iam::981781037707:role/shipmate-apply`."
+                "`dev` resolves these credentials at the commit under examination: plan every "
+                "cell: "
+                "`arn:aws:iam::123456789012:role/shipmate-plan`; apply every cell: "
+                "`arn:aws:iam::123456789012:role/shipmate-apply`."
             ),
         ),
         (
             doctor.NOTICE,
-            "`dev-plan` reaches these AWS accounts at the commit under examination: 981781037707.",
+            "`dev-plan` reaches these AWS accounts at the commit under examination: 123456789012.",
         ),
         (
             doctor.NOTICE,
-            "`dev-apply` reaches these AWS accounts at the commit under examination: 981781037707.",
+            "`dev-apply` reaches these AWS accounts at the commit under examination: 123456789012.",
         ),
         (
             doctor.NOTICE,
@@ -6950,7 +6994,7 @@ def test_a_limit_shorter_than_the_count_shows_the_count_and_stops():
     Mutation: drop `and shown` -- the 64th slice fails inside `_SliceBudget` instead of
     hanging.
     """
-    rows = _SliceBudget(["plan every cell: no role", "apply every cell: no role"])
+    rows = _SliceBudget(["plan every cell: no credential", "apply every cell: no credential"])
     assert doctor._fit_items(rows, "; ", -1) == "… and 2 more"
 
 
@@ -7005,13 +7049,13 @@ def test_each_environment_prints_the_role_every_path_and_workload_resolves(monke
     """One notice per environment naming an identity, between the verdict and the defaults:
     `{workload}` filled and names expanded under the account, the list's written order, a
     shared environment's plan row showing the apply role it runs with, and an apply-only
-    identity's plan row as `no role`. An entry naming no identity gets no line.
+    identity's plan row as `no credential`. An entry naming no identity gets no line.
 
     Mutations: drop the roles notices from `config_status` (three lines vanish); consult the
     requested path rather than `apply` for a shared environment in `resolved_roles` (the
-    `ops` plan row reads `no role`); skip rows whose `role_arn` is empty (the `stage` plan
+    `ops` plan row reads `no credential`); skip rows whose `role` is empty (the `stage` plan
     row vanishes); print `every cell` whatever the entry writes (the `tools` rows, whose list
-    leaves a tag outside it with no role, read `every cell`); append the account notices
+    leaves a tag outside it with no credential, read `every cell`); append the account notices
     after `_config_defaults` in `config_status`.
     """
     responses = {_CONFIG_READ: _wf_file(_ROLES_TABLE)}
@@ -7021,7 +7065,7 @@ def test_each_environment_prints_the_role_every_path_and_workload_resolves(monke
         (
             doctor.NOTICE,
             (
-                "`dev` resolves these roles at the commit under examination: plan network: "
+                "`dev` resolves these credentials at the commit under examination: plan network: "
                 "`arn:aws:iam::111111111111:role/network-plan`; plan core: "
                 "`arn:aws:iam::111111111111:role/core-plan`; apply network: "
                 "`arn:aws:iam::111111111111:role/net-apply`; apply core: "
@@ -7031,7 +7075,8 @@ def test_each_environment_prints_the_role_every_path_and_workload_resolves(monke
         (
             doctor.NOTICE,
             (
-                "`ops` resolves these roles at the commit under examination: plan every cell: "
+                "`ops` resolves these credentials at the commit under examination: plan every "
+                "cell: "
                 "`arn:aws:iam::333333333333:role/ops-apply`; apply every cell: "
                 "`arn:aws:iam::333333333333:role/ops-apply`."
             ),
@@ -7039,15 +7084,16 @@ def test_each_environment_prints_the_role_every_path_and_workload_resolves(monke
         (
             doctor.NOTICE,
             (
-                "`stage` resolves these roles at the commit under examination: plan every cell: no "
-                "role; apply every cell: `arn:aws:iam::333333333333:role/ops-apply`."
+                "`stage` resolves these credentials at the commit under examination: plan every "
+                "cell: "
+                "no credential; apply every cell: `arn:aws:iam::333333333333:role/ops-apply`."
             ),
         ),
         (
             doctor.NOTICE,
             (
-                "`tools` resolves these roles at the commit under examination: plan untagged and "
-                "listed cells: no role; apply untagged and listed cells: "
+                "`tools` resolves these credentials at the commit under examination: plan "
+                "untagged and listed cells: no credential; apply untagged and listed cells: "
                 "`arn:aws:iam::333333333333:role/ops-apply`."
             ),
         ),
@@ -7140,15 +7186,15 @@ def test_the_roles_section_stays_within_its_budget_and_keeps_the_harvest():
     assert roles == [
         (
             doctor.NOTICE,
-            "`dev` resolves these roles at the commit under examination: "
+            "`dev` resolves these credentials at the commit under examination: "
             + "; ".join(items[:73])
             + " … and 439 more.",
         ),
         (
             doctor.NOTICE,
             (
-                "roles for 1 more environment(s) not shown, to keep this report under GitHub's "
-                "comment limit; `CONTRACT.md` §Resolution lists how each cell resolves."
+                "credentials for 1 more environment(s) not shown, to keep this report under "
+                "GitHub's comment limit; `CONTRACT.md` §Resolution lists how each cell resolves."
             ),
         ),
     ]
@@ -7170,8 +7216,8 @@ def test_a_heading_over_the_budget_shows_no_items_and_stops():
         (
             doctor.NOTICE,
             (
-                "roles for 2 more environment(s) not shown, to keep this report under GitHub's "
-                "comment limit; `CONTRACT.md` §Resolution lists how each cell resolves."
+                "credentials for 2 more environment(s) not shown, to keep this report under "
+                "GitHub's comment limit; `CONTRACT.md` §Resolution lists how each cell resolves."
             ),
         )
     ]
@@ -7204,17 +7250,82 @@ def test_a_later_environment_over_the_budget_is_cut_against_what_is_left():
         (
             doctor.NOTICE,
             (
-                "`aa` resolves these roles at the commit under examination: plan every cell: "
-                "`arn:aws:iam::222222222222:role/aa-plan`; apply every cell: no role."
+                "`aa` resolves these credentials at the commit under examination: plan every "
+                "cell: "
+                "`arn:aws:iam::222222222222:role/aa-plan`; apply every cell: no credential."
             ),
         ),
         (
             doctor.NOTICE,
-            "`dev` resolves these roles at the commit under examination: "
-            + "; ".join(items[:72])
-            + " … and 440 more.",
+            "`dev` resolves these credentials at the commit under examination: "
+            + "; ".join(items[:71])
+            + " … and 441 more.",
         ),
     ]
+
+
+def test_a_mixed_table_prints_every_clouds_accounts_and_names_aws_accounts_alone():
+    """Neither a service account's home project nor a client's id bounds what it reaches, so a
+    Google or an Azure subject gets no accounts line.
+
+    Mutations: skip a Google or an Azure identity in `resolved_roles` (its line vanishes); take
+    the project of a service account in `_subject_accounts` (a `dev-gcp-apply` line appears), or a
+    client's id (a `dev-azure-apply` line appears)."""
+    provider = "projects/1/locations/global/workloadIdentityPools/github-pool/providers/github-oidc"
+    table = doctor.ec.validate_structure(
+        {
+            "layout": "folder",
+            "identities": {
+                "a": {"aws": {"region": "eu-west-1", "apply": "arn:aws:iam::111111111111:role/a"}},
+                "g": {
+                    "gcp": {
+                        "provider": provider,
+                        "plan": "shipmate-plan@acme-infra.iam.gserviceaccount.com",
+                        "apply": "ship-{workload}@acme-infra.iam.gserviceaccount.com",
+                    }
+                },
+                "e": {
+                    "azure": {
+                        "tenant": "11111111-1111-1111-1111-111111111111",
+                        "subscription": "22222222-2222-2222-2222-222222222222",
+                        "apply": "33333333-3333-3333-3333-333333333333",
+                    }
+                },
+            },
+            "environments": {
+                "dev-aws": {"identity": "a"},
+                "dev-azure": {"identity": "e"},
+                "dev-gcp": {"identity": "g", "workloads": ["core"]},
+                "free": {},
+            },
+        }
+    )
+    assert doctor._config_roles(table) == [
+        (
+            doctor.NOTICE,
+            (
+                "`dev-aws` resolves these credentials at the commit under examination: plan every "
+                "cell: no credential; apply every cell: `arn:aws:iam::111111111111:role/a`."
+            ),
+        ),
+        (
+            doctor.NOTICE,
+            (
+                "`dev-azure` resolves these credentials at the commit under examination: plan "
+                "every cell: no credential; apply every cell: "
+                "`33333333-3333-3333-3333-333333333333`."
+            ),
+        ),
+        (
+            doctor.NOTICE,
+            (
+                "`dev-gcp` resolves these credentials at the commit under examination: plan core: "
+                "`shipmate-plan@acme-infra.iam.gserviceaccount.com`; apply core: "
+                "`ship-core@acme-infra.iam.gserviceaccount.com`."
+            ),
+        ),
+    ]
+    assert doctor._subject_accounts(table) == [_accounts_line("dev-aws-apply", "111111111111")]
 
 
 def _accounts_line(subject, accounts):

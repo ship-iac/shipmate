@@ -47,6 +47,13 @@ def jobs_text(name):
     return (FIXTURES / f"jobs-{name}.json").read_text(encoding="utf-8")
 
 
+def setup_cancelled_job():
+    """The `apply` job of the cell `bench/l0` in `dev`, cancelled in the runner's `Set up job`,
+    as `fixtures/job-cancel-setup-52114460279.txt` captured it, its `#` header lines dropped."""
+    text = (FIXTURES / "job-cancel-setup-52114460279.txt").read_text(encoding="utf-8")
+    return json.loads("".join(x for x in text.splitlines(True) if not x.startswith("#")))
+
+
 def local_action(name):
     """The `uses:` an engine workflow or composite action writes for engine action `name`."""
     return f"$/actions/{name}"
@@ -68,14 +75,14 @@ _APP_KEY_ENCRYPTION_KEY_AND_SECRETS = {
 #: delivers nothing across an organization boundary and suppresses what the callee's
 #: `environment:` would otherwise supply. Mapping a secret the callee does not declare is a
 #: load-time failure, which is why each entry is the callee's exact declaration set: `plan.yml`
-#: encrypts plan artifacts and mints the gate, and `drift.yml` mints for the drift pull requests
-#: and decrypts restored local state, so both take both engine secrets; `comment-ops.yml` and
-#: `release.yml` run no cell and take the App key alone; a callee that runs a cell takes
-#: `SHIPMATE_SECRETS`, which is how a consumer's own secrets reach it.
+#: encrypts plan artifacts and mints the gate, so it takes both engine secrets; `drift.yml` mints
+#: for the drift pull requests and encrypts nothing, so it takes no encryption key;
+#: `comment-ops.yml` and `release.yml` run no cell and take the App key alone; a callee that runs a
+#: cell takes `SHIPMATE_SECRETS`, which is how a consumer's own secrets reach it.
 ENGINE_CALL_SECRETS = {
     "entry.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "plan.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
-    "drift.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
+    "drift.yml": {**_APP_KEY, **_CONSUMER_SECRETS},
     "comment-ops.yml": _APP_KEY,
     "apply.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
     "apply-run.yml": _APP_KEY_ENCRYPTION_KEY_AND_SECRETS,
@@ -398,7 +405,8 @@ def write_python3_shim(bin_dir):
 
 
 def write_stub(bin_dir, name, body):
-    """Write an executable bash script ``bin_dir/name`` that runs ``body``."""
+    """Write an executable bash script ``bin_dir/name`` that runs ``body``. Without the exec
+    bit, bash on Linux skips a stub on PATH and runs the real command."""
     path = bin_dir / name
     path.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8", newline="\n")
     path.chmod(0o755)
@@ -685,6 +693,24 @@ def gate_line(state, target_url, status_id=1, description=""):
         "creator": 306306466,
     }
     return json.dumps(status) + "\n"
+
+
+def status_argv(sha, target_url, state, description):
+    """The whole argv after `gh` of `gate-status`'s status POST on `sha`, hand-written with the
+    context literal: a value read back from the script passes whatever the script says."""
+    return [
+        "api",
+        f"repos/acme/demo/statuses/{sha}",
+        "-f",
+        f"state={state}",
+        "-f",
+        "context=shipmate / gate",
+        "-f",
+        f"description={description}",
+        "-f",
+        f"target_url={target_url}",
+        *API_VERSION_ARGS,
+    ]
 
 
 def run_with_gate_gh(

@@ -2,11 +2,13 @@
 """Decide each apply check's write from its cell's `apply` and `save` jobs in THIS run.
 
 `apply-complete list` prints this run's jobs listing, every attempt, one job per line;
-`apply-complete` reads that listing on stdin and prints one row per decided cell;
+`apply-complete` reads that listing on stdin and prints one row per decided cell, and exits
+`UNRESOLVED_EXIT` naming each cell this listing leaves unresolved, or `plan` would withhold given
+the earlier attempts' rows (`SHIPMATE_EARLIER_ROWS`, a file);
 `apply-complete plan <rows>` turns every attempt's rows into the `patch-checks` write plan;
 `apply-complete stranded <reasons>` refuses with the reasons no attempt resolved;
 `apply-complete own <by_wave> <stack> <env> <job id>` prints the `success` writes of one cell
-whose `apply` job `<job id>` succeeded and whose state is saved, for that cell's own `save` job
+whose `apply` job `<job id>` succeeded and whose state is confirmed, for that cell's own `save` job
 (`own`).
 
 Evidence is `GET /actions/runs/{id}/jobs?filter=all`, not the cells' own artifacts: a job
@@ -27,10 +29,10 @@ Per cell, in this order:
 1. A row that has not ended (`apply-gate.ended`) or ended with no conclusion
    (`apply-gate.concluded`), or an `apply` row without a `save` row or the reverse (except
    an `apply` row cancelled with no steps), is unresolved: the listing lags a finished job, so
-   the caller asks again. Read before the hold, since a lagging row reads as an unsaved apply.
+   the caller asks again. Read before the hold, since a lagging row reads as an unconfirmed apply.
 2. Any attempt of the run that `apply-gate.unsaved` names holds the check: `in_progress`,
    titled `apply-gate.HELD_TITLE`, linked to the run page, the only link the hold's readers
-   parse. This covers a re-run whose own rows read refused after an unsaved attempt.
+   parse. This covers a re-run whose own rows read refused after an unconfirmed attempt.
 3. Otherwise:
 
 | `apply` row | `save` row's state (`apply-gate.state_safe`) | Write (`plan`) |
@@ -51,13 +53,15 @@ cell is not run only when this attempt lists that literal row concluded (`apply-
 `cancelled` or `skipped` (a cancel after the release skips the cell job), under this job's
 level and lists no cell of the same wave. Any other missing cell is a lost or lagging listing:
 it is retried. `plan` takes, per cell, a `success` row from any attempt; else a held row from any
-attempt; else the last row any attempt printed for it, so a resolved outcome an earlier attempt
-saw is written unless a later attempt listed the cell unresolved, which writes nothing. A cell
-no attempt resolved gets no write, so a stale listing never turns a completed `success` back to
-`queued`. Accepted limit: when every cell of a cancelled wave is missing while that literal row
-concluded (`apply-gate.concluded`) `cancelled` or `skipped`, the cells are written `Not run` even if
-one started before the cancel; the check returns to `queued` either way, and only the title
-differs.
+attempt; else the last row of an attempt that listed a job of the cell, so a resolved outcome an
+earlier attempt saw is written unless a later attempt listed the cell unresolved, which writes
+nothing; else nothing when an attempt listed another cell of its stage without it; else its
+`Not run` row. A cell no attempt resolved gets no write, so a stale listing never turns a completed
+`success` back to `queued`. Accepted limit: when no attempt lists a job of any cell of a cancelled
+wave while that literal row concluded (`apply-gate.concluded`) `cancelled` or
+`skipped`, the cell is written `Not run` even if it started before the cancel. Its check then
+returns to `queued` and is not held, so a new apply of the cell is not refused although the state
+of the cancelled one is not confirmed.
 """
 
 import json
@@ -72,6 +76,7 @@ from _shipmate import (
     gh_json,
     is_run_id,
     is_transient,
+    json_or_none,
     one_line,
     print_annotated,
     run,
@@ -138,8 +143,11 @@ def classify(by_wave, results, jobs, level, attempt):
     """`(rows, unresolved)` for the cells of the stages keyed in `results`, each stage's cell
     matrix result, from the jobs listing `jobs`, reading the rows under the stage path `level` of
     run attempt `attempt`: `unresolved` labels the cells with no resolved row, each listed
-    without one also getting an `unresolved` row. Refuses a stage key `by_wave` lacks, as
-    `apply-release release` does: its released checks would stay `in_progress`."""
+    without one also getting an `unresolved` row, and so does each missing beside a listed cell of
+    its stage, marked `unlisted`. An empty `level`, a listing without this job, decides no cell and
+    gives no row: a `save` it lacks would read as an unconfirmed state. Refuses a stage key
+    `by_wave` lacks, as `apply-release release` does: its released checks would stay
+    `in_progress`."""
     literal = unexpanded(jobs, level, attempt)
     rows, unresolved = [], []
     for wave in sorted(results):
@@ -160,7 +168,9 @@ def classify(by_wave, results, jobs, level, attempt):
             results[wave] == "cancelled" and literal and not started
         )
         for check, ids, own in cells:
-            decided = _decide(check, ids, own, jobs, not_run)
+            decided = _decide(check, ids, own, jobs, not_run) if level else None
+            if decided is None and started:
+                decided = {**_row(check, ids), "unresolved": True, "unlisted": True}
             if decided is not None:
                 rows.append(decided)
             if decided is None or decided.get("unresolved"):
@@ -219,11 +229,15 @@ def writes(row, repo):
 
 def merge(every):
     """One row per check of `every`, each attempt's rows in order: a `success` row from any
-    attempt, else a held row from any attempt, else the last row seen for it, and none when that
-    row is `unresolved`. A later, staler or failed listing never downgrades a success or a hold
-    nor drops an outcome an earlier attempt saw; a later attempt that lists the cell's job without
-    a conclusion withholds it."""
+    attempt, else a held row from any attempt, else the last row of an attempt that listed a job
+    of the cell, else an `unlisted` row, whose listing shows that the stage's matrix expanded, else
+    its `Not run` row, and none when that row is `unresolved`. A later, staler or
+    failed listing never downgrades a success or a hold nor drops an outcome an earlier attempt
+    saw; a later attempt that lists the cell's job without a conclusion withholds it."""
     out = {r["check"]: r for r in every}
+    out.update({r["check"]: r for r in every if r.get("unresolved")})
+    listed = [r for r in every if r["job_id"] or r.get("unresolved") and not r.get("unlisted")]
+    out.update({r["check"]: r for r in listed})
     out.update({r["check"]: r for r in every if r.get("held")})
     out.update({r["check"]: r for r in every if r["conclusion"] == "success"})
     return [out[check] for check in sorted(out) if not out[check].get("unresolved")]
@@ -245,10 +259,7 @@ def _cell_ids(by_wave_json, name):
     """The check ids of the cell `name` in `by_wave_json`, `apply-snapshot`'s `by_wave`, matched
     exactly, so names differing only in case stay apart. Refuses when the name is in no wave or
     in two, or its ids are not a non-empty list of positive integers."""
-    try:
-        by_wave = json.loads(by_wave_json)
-    except ValueError:
-        by_wave = None
+    by_wave = json_or_none(by_wave_json)
     if not isinstance(by_wave, dict):
         raise SystemExit("::error::by_wave is not a JSON object of waves")
     found = [cells[name] for cells in by_wave.values() if isinstance(cells, dict) and name in cells]
@@ -357,17 +368,20 @@ def main(argv=()):
             file=sys.stderr,
         )
         return
-    try:
-        results = json.loads(os.environ["SHIPMATE_WAVE_RESULTS_JSON"])
-    except ValueError:
-        results = None
+    results = json_or_none(os.environ["SHIPMATE_WAVE_RESULTS_JSON"])
     if not isinstance(results, dict) or not results:
         raise SystemExit("::error::wave-results must be a non-empty JSON object of wave results")
     jobs = ag.parse_jsonl(sys.stdin)
     job_id = os.environ["SHIPMATE_JOB_ID"]
     level = ag.level_of(jobs, job_id)
     by_wave = json.loads(os.environ["SHIPMATE_BY_WAVE_JSON"])
-    _print_rows(*classify(by_wave, results, jobs, level, _own(jobs, job_id).get("run_attempt")))
+    rows, unresolved = classify(
+        by_wave, results, jobs, level, _own(jobs, job_id).get("run_attempt")
+    )
+    # `merge` withholds a `Not run` row when an earlier listing showed the cell or a sibling.
+    kept = {r["check"] for r in merge(_rows(os.environ["SHIPMATE_EARLIER_ROWS"]) + rows)}
+    withheld = {r["check"].removeprefix(ag.APPLY_PREFIX) for r in rows if r["check"] not in kept}
+    _print_rows(rows, sorted({*unresolved, *withheld}))
 
 
 if __name__ == "__main__":

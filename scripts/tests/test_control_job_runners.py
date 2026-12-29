@@ -10,8 +10,7 @@ runs neither and takes it on every stage, because it sits on the stage-to-stage 
 the slim image's pickup and run time varied, and an acquiring `entry`'s calls grow with the cell
 count. The other control jobs take the 1-CPU `ubuntu-slim` image. `post-merge.yml`'s `warm` saves
 the provider and OpenTofu cache entries the cells restore, whose keys carry the runner's OS and
-architecture, so it takes the cells' runner, as `cell.yml`'s `save` does for the state entry `apply`
-restores.
+architecture, so it takes the cells' runner.
 `apply.yml`'s `run`, `apply-run.yml`'s `waves`, `waves.yml`'s `lane`, `lane.yml`'s `stage` and
 `stage.yml`'s `cell` call a workflow and take no runner. Engine
 CI (`ci.yml`, `manifest-load.yml`, `pages.yml`'s `build`) stays on `ubuntu-latest`: a

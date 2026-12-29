@@ -13,7 +13,15 @@ import urllib.parse
 
 import _shipmate
 import pytest
-from _loader import action_steps, action_yaml, bash_only, load_script, run_lines, run_step
+from _loader import (
+    action_steps,
+    action_yaml,
+    bash_only,
+    load_script,
+    run_lines,
+    run_step,
+    write_stub,
+)
 
 dp = load_script("drift-pulls")
 
@@ -1593,18 +1601,16 @@ def test_the_action_reports_then_mints_and_dispatches_when_a_plan_is_due():
 def test_a_failed_dispatch_does_not_stop_the_next(tmp_path, failing, status, line):
     """Exit 3 found a matching run; exit 4 found none and cannot rule one out. Mutations: exit
     at the first failure; exit 0 at the end; fail on 3; pass 4 -- each red."""
-    shim = tmp_path / "bin" / "python3"
-    shim.parent.mkdir()
-    shim.write_text(
-        '#!/bin/bash\necho "$PR_NUMBER ${1##*/}" >> sent\n'
-        f'[ "$PR_NUMBER" != 7 ] || exit {failing}\n',
-        encoding="utf-8",
-        newline="\n",
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_stub(
+        bin_dir,
+        "python3",
+        f'echo "$PR_NUMBER ${{1##*/}}" >> sent\n[ "$PR_NUMBER" != 7 ] || exit {failing}',
     )
-    shim.chmod(0o755)
     env = {
         **os.environ,
-        "PATH": f"{shim.parent}{os.pathsep}{os.environ['PATH']}",
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
         "GITHUB_ACTION_PATH": "/engine/actions/drift-pulls",
         "SHIPMATE_REPLAN": "7 8",
     }

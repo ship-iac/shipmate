@@ -104,7 +104,7 @@ class Gh:
         self.calls.setdefault(tuple(argv), []).extend(responses)
         return self
 
-    def __call__(self, argv, stdin=None, *, text=True, timeout=None):
+    def __call__(self, argv, stdin=None, *, timeout=None):
         key = list(argv) if stdin is None else [*argv, _stdin(json.loads(stdin))]
         self.log.append(key)
         self.stdins.append(stdin)
@@ -1251,7 +1251,9 @@ def test_a_rollback_names_a_refused_unsure_create_by_its_outcome_not_its_text(
     gh = Gh().on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, NEW)), QUOTING)
     gh.on(listing("shipmate/locks/dev/"), read_back)
     unfreed = []
-    got = cl._rollback(REPO, [], "::error::why", gh, 61, unsure=[AUTH_NEW], unfreed=unfreed)
+    got = cl._rollback(
+        REPO, [], "::error::why", gh, 61, "", [1], [AUTH_NEW], [], unfreed, collided=False
+    )
     state = "may still be held" if maybe else "was not released"
     assert got == (
         f"::error::why\n::error::could not release 1 cell lock(s): {why}\n::error::{AUTH_REF} of "
@@ -1306,6 +1308,24 @@ def test_repo_id_retries_a_transient_failure(sleeps):
     assert (cl._repo_id(REPO, gh), gh.drained(), sleeps) == (REPO_ID, True, [2])
 
 
+def test_the_holder_commit_is_retried_while_github_does_not_find_its_new_tree(sleeps):
+    """PROBE: the message is gh's, captured raw from a failed `lock` job. Mutation: drop
+    `Tree SHA does not exist` from `TRANSIENT` -- the 422 raises."""
+    c = cell("stacks/auth")
+    missing = SystemExit(
+        "::error::command failed (1): gh api -X POST repos/o/r/git/commits\n"
+        "gh: Tree SHA does not exist (HTTP 422)"
+    )
+    written = json.dumps({"sha": NEW, "committer": {"date": EARLY}})
+    gh = Gh().on(TREE_WRITE, json.dumps({"sha": TREE})).on(commit_write(c), missing, written)
+    got = cl._holder_commit(REPO, PR, ACQ, {ref_of(c): c}, gh)
+    assert (got, gh.drained(), sleeps) == (
+        {ref_of(c): cl.Lock(ref_of(c), NEW, EARLY, PR, "dev", "stacks/auth", ACQ)},
+        True,
+        [2],
+    )
+
+
 def test_repo_id_reads_again_after_a_failure(sleeps):
     """A failure is not cached; the success is. Mutations, each run: catch the `SystemExit`
     inside `_repo_id` and return it -- the first call returns it; drop `@functools.cache` -- the
@@ -1334,8 +1354,11 @@ def test_rollback_reads_the_repository_id_once_for_every_lock(sleeps, chunk_of_o
         gh,
         FAR,
         f"\n::error::{REMEDY}",
-        unsure=[edge],
-        unfreed=unfreed,
+        [1],
+        [edge],
+        [],
+        unfreed,
+        collided=False,
     )
     log = (
         f"::error::why\n{BAD_GATEWAY.code}\n::error::{AUTH_REF} of `dev` / `stacks/auth` at {OLD} "
@@ -1437,7 +1460,9 @@ def test_rollback_keeps_the_first_groups_refused_locks_when_the_second_raises(mo
         return answer
 
     monkeypatch.setattr(cl, "_delete", delete)
-    cleaned = cl._rollback(REPO, [first], "::error::why", Gh(), FAR, unsure=[edge], unfreed=unfreed)
+    cleaned = cl._rollback(
+        REPO, [first], "::error::why", Gh(), FAR, "", [1], [edge], [], unfreed, collided=False
+    )
     log = f"::error::why\n::error::boom\n::error::{EDGE_REF} of `dev` / `stacks/edge` at {NEW} may "
     assert (cleaned, unfreed) == (log + "still be held", [(first, False), (edge, True)])
 
@@ -1902,28 +1927,36 @@ def test_a_merged_close_with_nothing_pending_deletes_every_lock(merged_env):
 
 
 _UNREADABLE_CHECKS = [
-    pytest.param("99", FAIL, id="read-fails"),
-    pytest.param("99", _checks(_apply("stacks/auth", "queued", None), total=2), id="short"),
+    pytest.param("99", [FAIL], id="read-fails"),
+    pytest.param("99", [_checks(_apply("stacks/auth", "queued", None), total=2)] * 3, id="short"),
     pytest.param(
         "99",
-        _checks({"name": "shipmate / apply / dev / stacks/auth", "id": 1, "app": {"id": 99}}),
+        [_checks({"name": "shipmate / apply / dev / stacks/auth", "id": 1, "app": {"id": 99}})],
         id="row",
     ),
-    pytest.param("", None, id="no-app-id"),
+    pytest.param("", [], id="no-app-id"),
     pytest.param(
         "99",
-        _checks(
-            {"name": "shipmate / apply / dev / stacks/auth", "status": "queued", "app": {"id": 99}},
-            _apply("stacks/auth", "completed", "success"),
-        ),
+        [
+            _checks(
+                {
+                    "name": "shipmate / apply / dev / stacks/auth",
+                    "status": "queued",
+                    "app": {"id": 99},
+                },
+                _apply("stacks/auth", "completed", "success"),
+            )
+        ],
         id="queued-row-without-id",
     ),
     pytest.param(
         "99",
-        _checks(
-            _apply("stacks/auth", "completed", "success"),
-            _apply("stacks/auth", "queued", None, run_id=5, app=15368),
-        ),
+        [
+            _checks(
+                _apply("stacks/auth", "completed", "success"),
+                _apply("stacks/auth", "queued", None, run_id=5, app=15368),
+            )
+        ],
         id="other-app-row",
     ),
 ]
@@ -1935,7 +1968,7 @@ def test_a_merged_close_with_unreadable_checks_keeps_every_reentry(monkeypatch, 
     listing as no pending check -- AUTH's delete is an unexpected call; drop the App id check in
     `app_check_runs` -- other-app-row reads AUTH done and deletes it, an unexpected call."""
     monkeypatch.setenv("SHIPMATE_APP_ID", app_id)
-    gh = Gh().on(PR_STATE_READ, MERGED_11).on(MERGED_CHECKS, *[listing] if listing else [])
+    gh = Gh().on(PR_STATE_READ, MERGED_11).on(MERGED_CHECKS, *listing)
     gh.on(REPO_ID_READ, REPO_ID).on(dels((EDGE_REF, NEW)), APPLIED)
     with pytest.raises(SystemExit) as exc:
         cl.fence_open(REPO, PR, [EDGE_NEW, AUTH_NEW], [EDGE_NEW], run=gh, deadline=FAR)
@@ -1995,7 +2028,7 @@ def test_a_merged_fence_with_unreadable_checks_keeps_every_reentry(monkeypatch, 
     """Mutations: read an unreadable listing as no pending check -- the delete is an unexpected
     call; drop the App id check in `app_check_runs` -- other-app-row deletes AUTH."""
     monkeypatch.setenv("SHIPMATE_APP_ID", app_id)
-    gh = Gh().on(MERGED_CHECKS, *[listing] if listing else [])
+    gh = Gh().on(MERGED_CHECKS, *listing)
     assert _fence_merged(gh) == f"::error::why\n{MERGED_TEXT}; {CHECKS_UNREAD}"
     assert gh.drained()
 
@@ -2319,11 +2352,14 @@ def test_release_unmerged_of_a_since_merged_pull_request_keeps_every_lock_over_a
     """The counted listing advertises two rows and returns AUTH's done one; the double also
     serves that row uncounted. Mutation: list the merged head through the uncounted
     `check_runs` in `release` -- AUTH's lock is deleted, red."""
-    gh = _merged_since(monkeypatch).on(MERGED_CHECKS, _checks(AUTH_DONE, total=2))
+    gh = _merged_since(monkeypatch).on(MERGED_CHECKS, *[_checks(AUTH_DONE, total=2)] * 3)
     gh.on([a.replace(HEAD, MERGED_HEAD) for a in UNCOUNTED_READ], jsonl(AUTH_DONE))
     with pytest.raises(SystemExit) as exc:
         cl.release(REPO, PR, closed_at="2026-10-24T11:00:00Z", run=gh)
-    assert (exc.value.code, gh.log) == (_short(MERGED_HEAD), [*_MERGED_SINCE_READS, MERGED_CHECKS])
+    assert (exc.value.code, gh.log) == (
+        _short(MERGED_HEAD),
+        [*_MERGED_SINCE_READS, *[MERGED_CHECKS] * 3],
+    )
 
 
 @pytest.mark.parametrize("head", [None, ""], ids=["null", "empty"])
@@ -2719,7 +2755,7 @@ def pull(base_ref, state="open"):
 #: `_shipmate.LIVE_RUN_STATUSES`, hand-written.
 STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
 RUNS = f"repos/{REPO}/actions/workflows/shipmate.yml/runs"
-NO_RUNS = json.dumps({"workflow_runs": []})
+NO_RUNS = json.dumps({"total_count": 0, "workflow_runs": []})
 
 
 def dispatch_listing(status):
@@ -3485,12 +3521,12 @@ def test_release_cli_merged_keeps_every_lock_over_a_short_check_listing(monkeypa
     serves that row uncounted, and AUTH's delete. Mutation: list the head through the uncounted
     `check_runs` in `release` -- AUTH's lock is deleted, red."""
     gh = _all_locks((AUTH_REF, OLD, message(PR, "dev", "stacks/auth"), EARLY))
-    gh.on(CHECK_RUNS_READ, _checks(AUTH_DONE, total=2)).on(UNCOUNTED_READ, jsonl(AUTH_DONE))
+    gh.on(CHECK_RUNS_READ, *[_checks(AUTH_DONE, total=2)] * 3).on(UNCOUNTED_READ, jsonl(AUTH_DONE))
     gh.on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     env = {"SHIPMATE_MERGED": "true"}
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "release", gh, env)
-    assert (exc.value.code, gh.log) == (_short(HEAD), LOCKS_THEN_CHECKS)
+    assert (exc.value.code, gh.log) == (_short(HEAD), [*LOCKS_THEN_CHECKS, *[CHECK_RUNS_READ] * 2])
 
 
 @pytest.mark.parametrize("newest", _REFUSED_NEWEST)
@@ -3512,11 +3548,13 @@ def test_evict_cli_refuses_a_short_check_listing_before_any_lock_read(monkeypatc
     """The counted listing advertises two rows and returns AUTH's queued one; the double also
     serves it uncounted, #12's lock and its delete. Mutation: list the head through the
     uncounted `check_runs` in `_evict_cmd` -- the lock is read and deleted, red."""
-    gh = _evict_auth(listed=_checks(AUTH_QUEUED, total=2)).on(UNCOUNTED_READ, jsonl(AUTH_QUEUED))
+    short = _checks(AUTH_QUEUED, total=2)
+    gh = _evict_auth(listed=short).on(CHECK_RUNS_READ, short, short)
+    gh.on(UNCOUNTED_READ, jsonl(AUTH_QUEUED))
     quiet(gh).on(REPO_ID_READ, REPO_ID).on(dels((AUTH_REF, OLD)), APPLIED)
     with pytest.raises(SystemExit) as exc:
         _main(monkeypatch, tmp_path, "evict", gh, EVICT_ENV)
-    assert (exc.value.code, gh.log) == (_short(HEAD), [CHECK_RUNS_READ])
+    assert (exc.value.code, gh.log) == (_short(HEAD), [CHECK_RUNS_READ] * 3)
 
 
 def test_evict_cli_refuses_another_apps_row_before_any_lock_read(monkeypatch, tmp_path):
@@ -4102,7 +4140,7 @@ def test_evict_refuses_a_holders_live_apply_or_auto_run_and_an_unparseable_dispa
     for status in STATUSES:
         if status != "waiting":
             gh.on(dispatch_listing(status), NO_RUNS)
-    gh.on(dispatch_listing("waiting"), json.dumps({"workflow_runs": [row]}))
+    gh.on(dispatch_listing("waiting"), json.dumps({"total_count": 1, "workflow_runs": [row]}))
     assert _refused(monkeypatch, tmp_path, gh) == refusal
 
 
@@ -4120,10 +4158,26 @@ def test_evict_refuses_a_holders_live_apply_run_and_an_unparseable_dispatch_run_
         _dispatched(31, f"shipmate · apply pr=12 ref={OLD} comment=5", "waiting"),
         _dispatched(32, "nightly"),
     ]
-    gh.on(dispatch_listing("waiting"), json.dumps({"workflow_runs": rows}))
+    gh.on(
+        dispatch_listing("waiting"), json.dumps({"total_count": len(rows), "workflow_runs": rows})
+    )
     assert _refused(monkeypatch, tmp_path, gh) == (
         f"{_LIVE}\n#12 has a live `apply` run: {_URL}/31\n"
         f"a live run whose title is not a shipmate title may be a holder's: {_URL}/32"
+    )
+
+
+def test_evict_refuses_when_a_live_run_listing_is_short_of_its_count(monkeypatch, tmp_path):
+    """GitHub can count a run it does not return, which may be the holder's apply: nothing is
+    deleted (the double queues no delete). Mutation: drop `counted=True` from
+    `holder_dispatch_runs` -- the eviction goes on to an unexpected call, red."""
+    gh = _evict_auth()
+    for status in STATUSES:
+        if status != "in_progress":
+            gh.on(dispatch_listing(status), NO_RUNS)
+    gh.on(dispatch_listing("in_progress"), json.dumps({"total_count": 1, "workflow_runs": []}))
+    assert _refused(monkeypatch, tmp_path, gh) == (
+        f"{_LIVE}\ncould not list the live runs of shipmate.yml"
     )
 
 
@@ -4139,7 +4193,7 @@ def test_a_live_run_refusal_past_the_cap_keeps_the_header_and_the_lines_that_fit
         if status != "queued":
             gh.on(dispatch_listing(status), NO_RUNS)
     rows = [_dispatched(i, "nightly", "queued") for i in range(1001, 1061)]
-    gh.on(dispatch_listing("queued"), json.dumps({"workflow_runs": rows}))
+    gh.on(dispatch_listing("queued"), json.dumps({"total_count": len(rows), "workflow_runs": rows}))
     header = _LIVE.removeprefix("::error::")
     lines = [
         f"a live run whose title is not a shipmate title may be a holder's: {_URL}/{i}"
@@ -4236,7 +4290,7 @@ def test_evict_names_every_refusal_line_across_holders(monkeypatch, tmp_path):
         _dispatched(31, f"shipmate · auto pr=12 ref={OLD} comment=", "queued"),
         _dispatched(33, f"shipmate · apply pr=9 ref={OTHER} comment=7", "queued"),
     ]
-    gh.on(dispatch_listing("queued"), json.dumps({"workflow_runs": rows}))
+    gh.on(dispatch_listing("queued"), json.dumps({"total_count": len(rows), "workflow_runs": rows}))
     assert _refused(monkeypatch, tmp_path, gh) == (
         f"{_LIVE}\n#12 has a live `auto` run: {_URL}/31\n#9 has a live `apply` run: {_URL}/33"
     )
@@ -4808,7 +4862,7 @@ def test_verify_refuses_a_short_plan_record_listing(monkeypatch, tmp_path):
     also serves it uncounted. Mutation: list through the uncounted `check_runs` in
     `_plan_record` -- it reads the whole record, the verify passes and raises nothing, red."""
     gh = _held().on(PULL_READ, _pull()).on(TIP_READ, _tip())
-    gh.on(RECORD_READ, _checks(_record(RUN), total=2))
+    gh.on(RECORD_READ, *[_checks(_record(RUN), total=2)] * 3)
     gh.on(UNCOUNTED_RECORD_READ, jsonl(_record(RUN)))
     with pytest.raises(SystemExit) as exc:
         _verify(monkeypatch, tmp_path, gh)

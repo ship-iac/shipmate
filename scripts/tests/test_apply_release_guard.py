@@ -1,8 +1,8 @@
-"""`apply-release guard`: a stage starts only once every earlier stage's cells applied and saved
-in this run attempt. Rows are raw-shaped (`id`, `name`, `status`, `conclusion`, `run_attempt`,
-`steps`); the re-run cases are raw captures (`fixtures/jobs-rerun-*-attempt2.txt`) whose job
-names are renamed to the stage shape here, each probe `run` job standing for a cell's `apply`
-and `save` rows."""
+"""`apply-release guard`: a stage starts only once every earlier stage's cells' `apply` and `save`
+jobs succeeded in this run attempt. Rows are raw-shaped (`id`, `name`, `status`, `conclusion`,
+`run_attempt`, `steps`); the re-run cases are raw captures (`fixtures/jobs-rerun-*-attempt2.txt`)
+whose job names are renamed to the stage shape here, each probe `run` job standing for a cell's
+`apply` and `save` rows."""
 
 import json
 
@@ -204,7 +204,8 @@ def test_a_missing_cell_beside_a_duplicate_row_cell_refuses(monkeypatch, listing
     twice = cell(APPLY, "L0-W0", "dns") * 2
     set_listings([[*twice, own(APPLY, "L0-W1")]])
     assert guard(monkeypatch, ["L0-W0", "L0-W1"], [2, 1], 1) == (
-        "::error::stage L0-W1 cannot start: stage L0-W0 lists 1 of 2 cells applied and saved"
+        "::error::stage L0-W1 cannot start: stage L0-W0 lists 1 of 2 cells whose "
+        "`apply` and `save` jobs succeeded"
     )
     assert sleeps == [10] * 12
 
@@ -226,7 +227,8 @@ def test_a_stage_run_out_of_order_refuses(monkeypatch, listing):
     set_listings, _, _ = listing
     set_listings([[*cell(APPLY, "L0-W0", "dns"), own(APPLY, "L0-W2")]])
     assert guard(monkeypatch, ["L0-W0", "L0-W1", "L0-W2"], [1, 1, 1], 2) == (
-        "::error::stage L0-W2 cannot start: stage L0-W1 lists 0 of 1 cells applied and saved"
+        "::error::stage L0-W2 cannot start: stage L0-W1 lists 0 of 1 cells whose "
+        "`apply` and `save` jobs succeeded"
     )
 
 
@@ -341,7 +343,8 @@ def test_a_literal_row_completed_with_no_conclusion_waits_to_the_deadline(monkey
     set_listings, sleeps, _ = listing
     set_listings([[{**row(LITERAL), "conclusion": None}, own(APPLY, "L0-W1")]])
     assert guard(monkeypatch, ["L0-W0", "L0-W1"], [1, 1], 1) == (
-        "::error::stage L0-W1 cannot start: stage L0-W0 lists 0 of 1 cells applied and saved"
+        "::error::stage L0-W1 cannot start: stage L0-W0 lists 0 of 1 cells whose "
+        "`apply` and `save` jobs succeeded"
     )
     assert sleeps == [10] * 12
 

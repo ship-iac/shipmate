@@ -43,9 +43,7 @@ def _run_compose(
     fingerprint="skipped",
     digest_input="skipped",
     init="skipped",
-    locate="skipped",
-    restore="skipped",
-    hosted="skipped",
+    backend="skipped",
     plan_digest="skipped",
     apply="skipped",
     stack="stacks/app",
@@ -65,11 +63,9 @@ def _run_compose(
     monkeypatch.setenv("FINGERPRINT_OUTCOME", fingerprint)
     monkeypatch.setenv("DIGEST_INPUT_OUTCOME", digest_input)
     monkeypatch.setenv("INIT_OUTCOME", init)
-    monkeypatch.setenv("LOCATE_OUTCOME", locate)
-    monkeypatch.setenv("RESTORE_OUTCOME", restore)
+    monkeypatch.setenv("BACKEND_OUTCOME", backend)
     monkeypatch.setenv("PLAN_DIGEST_OUTCOME", plan_digest)
     monkeypatch.setenv("APPLY_OUTCOME", apply)
-    monkeypatch.setenv("HOSTED_OUTCOME", hosted)
     monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
 
     load_script("apply-cell-summary").main()
@@ -84,8 +80,8 @@ _DECRYPT_REASON = (
     "plan artifact could not be decrypted (no encryption key; failed authentication: a rotated "
     "encryption key, different values on <env>-plan and <env>-apply, or a corrupt, truncated or "
     "altered artifact; or an openssl or disk failure on "
-    "the runner, which a re-run of the job clears when transient); docs/troubleshooting.md gives "
-    "each remedy"
+    "the runner, which another `shipmate apply` of this environment clears when transient); "
+    "docs/troubleshooting.md gives each remedy"
 )
 
 #: Every outcome an all-green cell reads: each fail-safe and the apply succeeded. Hand-written, as
@@ -96,11 +92,9 @@ _ALL_SUCCESS = {
     "planned_head": "success",
     "decrypt": "success",
     "fingerprint": "success",
-    "restore": "success",
-    "hosted": "success",
     "digest_input": "success",
     "init": "success",
-    "locate": "success",
+    "backend": "success",
     "plan_digest": "success",
     "apply": "success",
 }
@@ -149,15 +143,10 @@ _ALL_SUCCESS = {
         # error that may have mutated infrastructure. Its own row keeps that gap from hiding.
         pytest.param("init", "tofu init failed; see the job log", id="init"),
         pytest.param(
-            "locate",
-            "shipmate cannot tell where this stack's local state lives; see the job log",
-            id="locate_state",
-        ),
-        pytest.param("restore", "state restore failed", id="restore_state"),
-        pytest.param(
-            "hosted",
-            "local-backend state needs a GitHub-hosted runner, which the save job runs on",
-            id="hosted",
+            "backend",
+            "the stack's backend loses its state, is not one shipmate supports or could not be "
+            "read; see the job log",
+            id="backend",
         ),
         pytest.param(
             "plan_digest",
@@ -169,23 +158,13 @@ _ALL_SUCCESS = {
     ],
 )
 def test_a_failed_failsafe_blocks_with_its_own_reason(monkeypatch, tmp_path, failed, reason):
-    """Mutation: drop a row from FAILSAFES, `LOCATE_OUTCOME` for instance, and that row reds."""
+    """Mutation: drop a row from FAILSAFES, `BACKEND_OUTCOME` for instance, and that row reds."""
     cell = _run_compose(monkeypatch, tmp_path, **{failed: "failure"})
     assert (cell["result"], cell["reason"]) == ("blocked", reason)
 
 
 def test_apply_success_is_applied_with_empty_reason(monkeypatch, tmp_path):
     cell = _run_compose(monkeypatch, tmp_path, **_ALL_SUCCESS)
-    assert cell["result"] == "applied"
-    assert cell["reason"] == ""
-
-
-def test_remote_backend_skipped_restore_is_applied_with_empty_reason(monkeypatch, tmp_path):
-    # The remote-backend happy path: with an empty located path both actions/state steps skip, so
-    # restore reads 'skipped' while everything else succeeded. 'skipped' matches no fail-safe,
-    # which match 'failure' exactly, and that is what makes a remote-backend cell unblockable on
-    # artifact state.
-    cell = _run_compose(monkeypatch, tmp_path, **{**_ALL_SUCCESS, "restore": "skipped"})
     assert cell["result"] == "applied"
     assert cell["reason"] == ""
 
@@ -215,7 +194,6 @@ def test_unrelated_step_failed_after_fingerprint_reads_as_generic_blocked(monkey
         planned_head="success",
         decrypt="success",
         fingerprint="success",
-        restore="skipped",
         apply="skipped",
     )
     assert cell["result"] == "blocked"
@@ -233,10 +211,20 @@ def test_everything_skipped_still_reads_as_generic_blocked_not_a_named_failsafe(
     assert cell["reason"] == "an earlier step failed before the apply ran; see the job log"
 
 
+def test_an_unread_backend_outcome_reads_as_generic_blocked(monkeypatch, tmp_path):
+    """The outcome is empty when `cell-init` was never reached. Mutation: match a fail-safe on
+    `in ("failure", "")` in `apply-cell-summary`."""
+    cell = _run_compose(monkeypatch, tmp_path, backend="")
+    assert (cell["result"], cell["reason"]) == (
+        "blocked",
+        "an earlier step failed before the apply ran; see the job log",
+    )
+
+
 def test_two_failsafes_failing_together_the_earlier_in_pipeline_order_wins(monkeypatch, tmp_path):
-    # decrypt precedes restore-state in FAILSAFES, so both failing must surface decrypt's
-    # reason, never restore-state's: precedence is pipeline order, not severity or alphabetical.
-    cell = _run_compose(monkeypatch, tmp_path, decrypt="failure", restore="failure")
+    # decrypt precedes backend in FAILSAFES, so both failing must surface decrypt's
+    # reason, never backend's: precedence is pipeline order, not severity or alphabetical.
+    cell = _run_compose(monkeypatch, tmp_path, decrypt="failure", backend="failure")
     assert cell["result"] == "blocked"
     assert cell["reason"] == _DECRYPT_REASON
 
@@ -273,8 +261,8 @@ def test_the_decrypt_reason_renders_without_escaped_entities_in_a_code_span(monk
         "blocked: plan artifact could not be decrypted (no encryption key; failed authentication: "
         "a rotated encryption key, different values on &lt;env&gt;-plan and &lt;env&gt;-apply, or "
         "a corrupt, truncated or altered artifact; or "
-        "an openssl or disk failure on the runner, which a re-run of the job clears when "
-        "transient); docs/troubleshooting.md gives each remedy"
+        "an openssl or disk failure on the runner, which another `shipmate apply` of this "
+        "environment clears when transient); docs/troubleshooting.md gives each remedy"
     )
 
 

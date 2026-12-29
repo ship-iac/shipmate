@@ -526,9 +526,7 @@ _POST = "Post apply result comment"
 def _run_post(tmp_path, gh_rc):
     """Run the shipped POST step with a PATH `gh` stub exiting `gh_rc`; return the process and
     the `GITHUB_OUTPUT` text."""
-    gh = tmp_path / "gh"
-    gh.write_text(f"#!/bin/bash\nexit {gh_rc}\n", newline="\n")
-    gh.chmod(0o755)
+    write_stub(tmp_path, "gh", f"exit {gh_rc}")
     output = tmp_path / "github_output"
     output.write_text("", encoding="utf-8")
     env = {

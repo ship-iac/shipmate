@@ -107,7 +107,10 @@ def guard_verdict(jobs, prefix, keys, counts, n):
             return "refuse", refusal
         applied = sum(done == {"apply", "save"} for done in parts.values())
         if applied < count:
-            waits.append(f"stage {key} lists {applied} of {count} cells applied and saved")
+            waits.append(
+                f"stage {key} lists {applied} of {count} cells whose `apply` and `save` jobs "
+                "succeeded"
+            )
     return ("wait", waits[0]) if waits else ("pass", "")
 
 

@@ -24,6 +24,7 @@ from _loader import (
     run_step,
     step_by,
     write_python3_shim,
+    write_stub,
 )
 
 _ACTION_FILE = ACTIONS / "comment-ops" / "action.yml"
@@ -211,9 +212,7 @@ def test_a_failed_reaction_does_not_fail_the_authorized_command(tmp_path):
 
     Mutation: drop `|| true` from the `eyes` POST -- the step exits non-zero with no notice.
     """
-    gh_path = tmp_path / "gh"
-    gh_path.write_text("#!/bin/bash\nexit 1\n")
-    gh_path.chmod(0o755)
+    write_stub(tmp_path, "gh", "exit 1")
     env = os.environ.copy()
     env["PATH"] = f"{tmp_path}{os.pathsep}{env.get('PATH', '')}"
     env["GH_TOKEN"] = "test_token"  # noqa: S105
@@ -734,7 +733,7 @@ _GATHER_HEAD = "e" * 40
 #: A `gh` that logs the endpoint each call reads, and the token it read it with, and answers it
 #: as the API does after `--jq`; the check-runs listing answers `$FAKE_LISTING` and exits
 #: `$FAKE_LISTING_RC`.
-_GATHER_GH = f"""#!/bin/bash
+_GATHER_GH = f"""\
 for a in "$@"; do
   if [[ "$a" == repos/* || "$a" == graphql ]]; then
     echo "$a" >> endpoints.txt
@@ -770,8 +769,7 @@ _GATHER_LISTING = (
 def _gather(tmp_path, listing=_GATHER_LISTING, listing_rc=0):
     """Run the gather step's shipped body; return the CompletedProcess."""
     write_python3_shim(tmp_path)
-    (tmp_path / "gh").write_text(_GATHER_GH, encoding="utf-8", newline="\n")
-    (tmp_path / "gh").chmod(0o755)
+    write_stub(tmp_path, "gh", _GATHER_GH)
     out_file = tmp_path / "github_output"
     out_file.write_text("", encoding="utf-8")
     env = {
@@ -916,6 +914,16 @@ _REPLIES = {
             "was not run. This run's log has the error; comment again."
         ),
     },
+    "Authorization failed": {
+        "SHIPMATE_REPLY_VERB": _PARSED_VERB,
+        "SHIPMATE_REPLY_ENV": _PARSED_ENV,
+        "SHIPMATE_REPLY_OUTCOME": "failed",
+        "SHIPMATE_REPLY_TEXT": (
+            "could not read the pull request, its review decision or its apply checks, or could "
+            "not decide on them, so this command was not run. This run's log has the error; "
+            "comment again."
+        ),
+    },
     "Reject an unauthorized plan": {
         "SHIPMATE_REPLY_VERB": "plan",
         "SHIPMATE_REPLY_OUTCOME": "refused",
@@ -1048,9 +1056,18 @@ _GATE_UNREADABLE_RUN = (
 #: The permission failure reply's whole body. The job has already failed by the time it runs;
 #: the `exit 1` keeps the step itself from reading as a handled command.
 _PERMISSION_FAILED_RUN = f"set -euo pipefail\n{_REPLY_RUN}\nexit 1\n"
-_FAILING_REPLY_RUNS = {
+
+#: A failed notice must not stop the later dispatch, so this one body ends in a warning.
+_EXEMPTION_RUN = (
+    f"{_REPLY_RUN} ||\n"
+    '  echo "::warning::$SHIPMATE_REPLY_ENV: review-exempt, permitted to apply without an '
+    'approving review; the notice could not be posted on the pull request"\n'
+)
+_OTHER_REPLY_RUNS = {
+    "Report the review exemption": _EXEMPTION_RUN,
     "Gate configuration unreadable": _GATE_UNREADABLE_RUN,
     "Permission check failed": _PERMISSION_FAILED_RUN,
+    "Authorization failed": _PERMISSION_FAILED_RUN,
 }
 
 
@@ -1060,7 +1077,7 @@ def test_every_reply_step_posts_the_body_reply_comment_rendered():
     `exit 1` from `Permission check failed`."""
     for name in _REPLIES:
         run = step_by("comment-ops", name=name)["run"]
-        assert run == _FAILING_REPLY_RUNS.get(name, _REPLY_RUN), name
+        assert run == _OTHER_REPLY_RUNS.get(name, _REPLY_RUN), name
 
 
 #: The permission failure reply's whole `if:`, hand-written.
@@ -1074,12 +1091,24 @@ def test_an_errored_permission_read_or_decision_is_answered():
     """`permission` and `access` carry no `continue-on-error`, so an error in either fails
     the job and skips every `success()`-gated step after it, the write-access refusal included.
     Without this reply the commenter sees nothing at all. Its env is pinned through `_REPLIES`,
-    its body and `exit 1` through `_FAILING_REPLY_RUNS`, its place through `_STEP_NAMES`.
+    its body and `exit 1` through `_OTHER_REPLY_RUNS`, its place through `_STEP_NAMES`.
 
     Mutation: drop `failure() && ` (the implied `success()` then never runs it after the failure
     it reports); change `steps.access.outcome` to `steps.planauthz.outcome`."""
     step = step_by("comment-ops", name="Permission check failed")
     assert step["if"] == _PERMISSION_FAILED_IF
+
+
+def test_an_errored_gather_or_authorize_is_answered():
+    """`gather` and `authz` carry no `continue-on-error`, so one failed read skips every
+    `success()`-gated reply after it. Its env, body and place are pinned as the permission reply's
+    are.
+
+    Mutations: drop `failure() && `; drop either outcome arm."""
+    assert step_by("comment-ops", name="Authorization failed")["if"] == (
+        "${{ failure() && (steps.gather.outcome == 'failure'"
+        " || steps.authz.outcome == 'failure') }}"
+    )
 
 
 _EXPR = re.compile(r"\$\{\{ (.+?) \}\}")
@@ -1093,11 +1122,11 @@ _BODY_GH = (
 )
 
 
-def _run_as_wired(tmp_path, step, context):
+def _run_as_wired(tmp_path, step, context, gh=_BODY_GH):
     """Run `step`'s shipped body under its own `env:`, each `${{ X }}` in it replaced by
-    `context[X]`, against a `gh` that saves the comment body, with `GITHUB_OUTPUT` at
-    `github_output`; return the process result."""
-    (tmp_path / "gh").write_text(_BODY_GH, encoding="utf-8", newline="\n")
+    `context[X]`, against the stub `gh` (by default one that saves the comment body), with
+    `GITHUB_OUTPUT` at `github_output`; return the process result."""
+    (tmp_path / "gh").write_text(gh, encoding="utf-8", newline="\n")
     write_python3_shim(tmp_path)
     context = {"github.token": "test_token", "inputs.pr-number": "42", **context}
     env = {
@@ -1215,6 +1244,25 @@ def test_the_exemption_report_claims_permission_never_completion(tmp_path):
         "applied.\n\n"
         f"[comment run]({_RUN_URL})"
     )
+
+
+@bash_only
+def test_a_failed_exemption_notice_warns_and_passes_the_step(tmp_path):
+    """A failed step skips the dispatch after it, so the authorized apply would never start.
+
+    Mutation: drop the `|| echo` from the step."""
+    result = _run_as_wired(
+        tmp_path,
+        step_by("comment-ops", name="Report the review exemption"),
+        {"steps.authz.outputs.environment": "dev-eu"},
+        gh="#!/bin/bash\necho 'gh: Server Error (HTTP 502)' >&2\nexit 1\n",
+    )
+    assert result.returncode == 0, result.stderr
+    assert result.stdout == (
+        "::warning::dev-eu: review-exempt, permitted to apply without an approving review; the "
+        "notice could not be posted on the pull request\n"
+    )
+    assert "HTTP 502" in result.stderr
 
 
 def test_authorize_step_supplies_every_env_var_authorize_reads():
@@ -1392,6 +1440,7 @@ _STEP_NAMES = [
     "Gate configuration unreadable",
     "Gather authorization inputs",
     "Authorize",
+    "Authorization failed",
     "React on accept",
     "Report the review exemption",
     "Reject with reason",
@@ -1421,12 +1470,12 @@ _PLAN_FORK_REASON = (
 def _run_planauthz(tmp_path, *, head_repo="org/repo"):
     """Run `planauthz`'s shipped body against a stub `gh`; returns (result, outputs, gh argv).
 
-    `head_repo=None` stubs a `gh` that fails, which is the head this step cannot read.
+    `head_repo=None` stubs a `gh` that fails as gh does on an HTTP error, GitHub's error body on
+    stdout, which is the head this step cannot read.
     """
-    gh_path = tmp_path / "gh"
-    answer = "exit 1\n" if head_repo is None else f"printf '%s\\n' {shlex.quote(head_repo)}\n"
-    gh_path.write_text("#!/bin/bash\nprintf '%s\\n' \"$@\" >> argv.txt\n" + answer)
-    gh_path.chmod(0o755)
+    body = """printf '{"message":"Server Error","status":"502"}'\nexit 1\n"""
+    answer = body if head_repo is None else f"printf '%s\\n' {shlex.quote(head_repo)}\n"
+    write_stub(tmp_path, "gh", "printf '%s\\n' \"$@\" >> argv.txt\n" + answer)
 
     out_file = tmp_path / "github_output"
     out_file.write_text("", encoding="utf-8")
@@ -1514,8 +1563,8 @@ def test_a_head_this_step_cannot_read_leaves_the_refusal_where_it_is_enforced(tm
     it says which.
 
     Mutations: drop either the `-n` or the `!= "null"` arm, and an unreadable head starts
-    refusing pull requests of this repository's own branches; drop the notice, and the
-    fall-through goes silent.
+    refusing pull requests of this repository's own branches; keep a failed read's output, and
+    the error body is refused as a fork; drop the notice, and the fall-through goes silent.
     """
     result, outputs, _ = _run_planauthz(tmp_path, head_repo=head_repo)
     assert result.returncode == 0, result.stderr
@@ -1728,13 +1777,11 @@ def test_the_evict_route_reads_the_head_while_authorized_stays_false(tmp_path):
     Mutations: write the output as `head=`; drop `head_ref` from the `--jq` filter; drop
     `// ""`; add
     `steps.evict.outcome == 'success' ||` to the `authorized` output."""
-    (tmp_path / "gh").write_text(
-        "#!/bin/bash\nprintf '%s\n' \"$*\" >> argv.txt\n"
-        f"echo head_sha={_HEAD}\necho head_ref=feat-a\n",
-        encoding="utf-8",
-        newline="\n",
+    write_stub(
+        tmp_path,
+        "gh",
+        f"printf '%s\n' \"$*\" >> argv.txt\necho head_sha={_HEAD}\necho head_ref=feat-a\n",
     )
-    (tmp_path / "gh").chmod(0o755)
     out = tmp_path / "github_output"
     out.write_text("", encoding="utf-8")
     env = {
