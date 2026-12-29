@@ -483,7 +483,7 @@ The empty directory does not fit two kinds of stack:
 - A stack that encrypts its state needs `tofu init` with its own encryption configuration
   and key: not tested. A stack that encrypts only its plans does not.
 - A stack that uses a workspace needs that workspace too. While it does not exist, a plan fails
-  with the same 403, in `tofu workspace select` or `tofu plan`. Create it with
+  with the same 403, in `tofu init`, `tofu workspace select` or `tofu plan`. Create it with
   `tofu workspace new <workspace>` after the `init`: creating it by hand is not tested.
 
 The setup ends here. Go on with
