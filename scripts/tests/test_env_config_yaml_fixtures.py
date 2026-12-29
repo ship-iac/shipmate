@@ -21,16 +21,16 @@ identities:
   dev:
     aws:
       region: eu-west-1            # the region the credentials step authenticates in
-      account: 981781037707
+      account: 123456789012
       plan: shipmate-plan          # a role name, under aws.account
       apply: shipmate-apply
   prod:
     aws:
       region: eu-west-1
-      plan: arn:aws:iam::981781037707:role/prod-plan
+      plan: arn:aws:iam::123456789012:role/prod-plan
       apply:                       # a map gives each workload its own role
-        app: arn:aws:iam::981781037707:role/prod-apply
-        net-edge: arn:aws:iam::981781037707:role/net-edge
+        app: arn:aws:iam::123456789012:role/prod-apply
+        net-edge: arn:aws:iam::123456789012:role/net-edge
 
 environments:
   dev-eu:
@@ -69,7 +69,7 @@ _CELLS = [
         "apply",
         "net-edge",
         {
-            "cred": {"role": "arn:aws:iam::981781037707:role/net-edge", "region": "eu-west-1"},
+            "cred": {"role": "arn:aws:iam::123456789012:role/net-edge", "region": "eu-west-1"},
             "tf_vars": {
                 "TF_VAR_env": "prod",
                 "TF_VAR_region": "eu-central-1",
@@ -83,7 +83,7 @@ _CELLS = [
         "apply",
         "app",
         {
-            "cred": {"role": "arn:aws:iam::981781037707:role/prod-apply", "region": "eu-west-1"},
+            "cred": {"role": "arn:aws:iam::123456789012:role/prod-apply", "region": "eu-west-1"},
             "tf_vars": {
                 "TF_VAR_env": "prod",
                 "TF_VAR_region": "eu-central-1",
@@ -97,7 +97,7 @@ _CELLS = [
         "plan",
         "net-edge",
         {
-            "cred": {"role": "arn:aws:iam::981781037707:role/prod-plan", "region": "eu-west-1"},
+            "cred": {"role": "arn:aws:iam::123456789012:role/prod-plan", "region": "eu-west-1"},
             "tf_vars": {
                 "TF_VAR_env": "prod",
                 "TF_VAR_region": "eu-central-1",
@@ -112,7 +112,7 @@ _CELLS = [
         "app",
         {
             "cred": {
-                "role": "arn:aws:iam::981781037707:role/shipmate-apply",
+                "role": "arn:aws:iam::123456789012:role/shipmate-apply",
                 "region": "eu-west-1",
             },
             "tf_vars": {"TF_VAR_env": "dev-eu", "TF_VAR_region": "eu-west-1"},
@@ -124,7 +124,7 @@ _CELLS = [
         "plan",
         "app",
         {
-            "cred": {"role": "arn:aws:iam::981781037707:role/shipmate-plan", "region": "eu-west-1"},
+            "cred": {"role": "arn:aws:iam::123456789012:role/shipmate-plan", "region": "eu-west-1"},
             "tf_vars": {"TF_VAR_env": "dev-eu", "TF_VAR_region": "eu-west-1"},
             "env_binding": "dev-eu-plan",
         },

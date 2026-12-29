@@ -6762,43 +6762,43 @@ def test_a_valid_verdict_names_the_checks_it_did_not_run(monkeypatch):
             (
                 "`dev-eu` resolves these credentials at the commit under examination: plan every "
                 "cell: "
-                "`arn:aws:iam::981781037707:role/shipmate-plan`; apply every cell: "
-                "`arn:aws:iam::981781037707:role/shipmate-apply`."
+                "`arn:aws:iam::123456789012:role/shipmate-plan`; apply every cell: "
+                "`arn:aws:iam::123456789012:role/shipmate-apply`."
             ),
         ),
         (
             doctor.NOTICE,
             (
                 "`prod` resolves these credentials at the commit under examination: plan app: "
-                "`arn:aws:iam::981781037707:role/prod-plan`; plan net-edge: "
-                "`arn:aws:iam::981781037707:role/prod-plan`; apply app: "
-                "`arn:aws:iam::981781037707:role/prod-apply`; apply net-edge: "
-                "`arn:aws:iam::981781037707:role/net-edge`."
+                "`arn:aws:iam::123456789012:role/prod-plan`; plan net-edge: "
+                "`arn:aws:iam::123456789012:role/prod-plan`; apply app: "
+                "`arn:aws:iam::123456789012:role/prod-apply`; apply net-edge: "
+                "`arn:aws:iam::123456789012:role/net-edge`."
             ),
         ),
         (
             doctor.NOTICE,
             (
                 "`dev-eu-plan` reaches these AWS accounts at the commit under examination: "
-                "981781037707."
+                "123456789012."
             ),
         ),
         (
             doctor.NOTICE,
             (
                 "`dev-eu-apply` reaches these AWS accounts at the commit under examination: "
-                "981781037707."
+                "123456789012."
             ),
         ),
         (
             doctor.NOTICE,
-            "`prod-plan` reaches these AWS accounts at the commit under examination: 981781037707.",
+            "`prod-plan` reaches these AWS accounts at the commit under examination: 123456789012.",
         ),
         (
             doctor.NOTICE,
             (
                 "`prod-apply` reaches these AWS accounts at the commit under examination: "
-                "981781037707."
+                "123456789012."
             ),
         ),
         (
@@ -6827,7 +6827,7 @@ identities:
     aws:
       region: eu-west-1
       plan: {vars: DEV_PLAN_ROLE}
-      apply: arn:aws:iam::981781037707:role/shipmate-apply
+      apply: arn:aws:iam::123456789012:role/shipmate-apply
 
 environments:
   dev:
@@ -6853,7 +6853,7 @@ def test_a_valid_file_holding_references_lists_each_one(monkeypatch):
     """
     monkeypatch.setenv(
         "SHIPMATE_GITHUB_VARS",
-        '{"DEV_PLAN_ROLE": "arn:aws:iam::981781037707:role/shipmate-plan", "FIRST_ENV": "dev"}',
+        '{"DEV_PLAN_ROLE": "arn:aws:iam::123456789012:role/shipmate-plan", "FIRST_ENV": "dev"}',
     )
     responses = {_CONFIG_READ: _wf_file(_REFERENCED)}
     monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
@@ -6878,17 +6878,17 @@ def test_a_valid_file_holding_references_lists_each_one(monkeypatch):
             (
                 "`dev` resolves these credentials at the commit under examination: plan every "
                 "cell: "
-                "`arn:aws:iam::981781037707:role/shipmate-plan`; apply every cell: "
-                "`arn:aws:iam::981781037707:role/shipmate-apply`."
+                "`arn:aws:iam::123456789012:role/shipmate-plan`; apply every cell: "
+                "`arn:aws:iam::123456789012:role/shipmate-apply`."
             ),
         ),
         (
             doctor.NOTICE,
-            "`dev-plan` reaches these AWS accounts at the commit under examination: 981781037707.",
+            "`dev-plan` reaches these AWS accounts at the commit under examination: 123456789012.",
         ),
         (
             doctor.NOTICE,
-            "`dev-apply` reaches these AWS accounts at the commit under examination: 981781037707.",
+            "`dev-apply` reaches these AWS accounts at the commit under examination: 123456789012.",
         ),
         (
             doctor.NOTICE,
