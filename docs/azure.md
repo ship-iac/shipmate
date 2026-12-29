@@ -23,8 +23,19 @@ You need:
 - `az`, logged in as that person, and `jq`;
 - `gh`, logged in as an admin of the GitHub repository.
 
-The commands run in one shell, top to bottom. They set up one environment,
-`dev`, of the repository `acme/infra`. Replace these values:
+This page is the Azure part of [`getting-started.md`](getting-started.md), in three visits:
+
+1. [Before you start](getting-started.md#before-you-start), once the stacks are tagged: every
+   section up to [The environment table](#the-environment-table).
+2. [Write the table](getting-started.md#write-the-table), once the App is installed:
+   [The environment table](#the-environment-table). Then go on there with onboarding, which creates
+   the GitHub Environments, and the setup pull request.
+3. Before [the first infrastructure pull request](getting-started.md#open-your-first-infrastructure-pull-request):
+   [GitHub Environments](#github-environments), [Bind the subjects](#bind-the-subjects) and
+   [The first state of a stack](#the-first-state-of-a-stack).
+
+The commands set up one environment, `dev`, of the repository `acme/infra`. Replace these
+values, and run this block again in each new shell:
 
 ```bash
 SUBSCRIPTION=22222222-2222-2222-2222-222222222222   # az account show --query id
@@ -41,7 +52,7 @@ REPO=acme/infra           # the GitHub repository
 
 ## State in an azurerm backend
 
-Create one storage account, with shared keys and public access off and blob
+Create one storage account, with shared keys and anonymous blob access off and blob
 versioning on, and one state container per environment:
 
 ```bash
@@ -58,8 +69,9 @@ done
 
 - A role assigned on a container reaches that container only, so one account can hold
   the state of every environment.
-- A shared key reaches every container of the account. With shared keys off, each
-  access is a login with a role.
+- A shared key reaches every container of the account. With shared keys off, no account
+  key opens it.
+- The account's endpoint stays reachable from any network, which GitHub's hosted runners need.
 
 Versioning keeps the earlier versions of each state, to recover from a bad write.
 A lifecycle rule deletes old ones, in every container of the account:
@@ -73,10 +85,11 @@ EOF
 az storage account management-policy create -g "$GROUP" --account-name "$ACCOUNT" --policy @lifecycle.json
 ```
 
-**The rule counts from the day a version was written, not from the day it was
-replaced** ([Azure's run conditions](https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-policy-structure#action-run-conditions)).
+The rule counts from the day a version's content was written, not from the day it was
+replaced ([Azure's run conditions](https://learn.microsoft.com/en-us/azure/storage/blobs/lifecycle-management-policy-structure#action-run-conditions)).
+The backend's lock and unlock add versions too, and those keep the day of the content.
 When a state that nobody changed for a year is overwritten, the rule can delete the version
-before the write almost at once. Choose a number longer than your stacks stay unchanged, or leave the rule out.
+before the write as soon as it runs. Choose a number longer than your stacks stay unchanged, or leave the rule out.
 
 Give each stack a `key` of its own, and each environment its container:
 
@@ -146,7 +159,7 @@ to work.
 
 | In the whole container | Plan application | Apply application |
 | --- | --- | --- |
-| Read and list every state, and any secret in it | yes | yes |
+| Read and list every state, and the plaintext secrets in it. An encrypted state also needs its key | yes | yes |
 | Create, overwrite or delete a state | no | yes |
 | Take or break a lock | no | yes |
 | Delete the container | no | yes |
@@ -158,7 +171,7 @@ A plan runs the pull request's code with the plan application
 ([`hardening.md`](hardening.md) §7–9). So whoever can push a branch can use it to read
 every state in the container, and to change none.
 
-**Use one state container per trust tier**, with a pair of applications of its own, so
+**Use one state container per trust tier.** Give each a pair of applications of its own, so
 that one application reaches the state of one tier. Grant neither application a role
 that manages the storage account or its resource group, such as Contributor: it can turn shared
 keys on and delete the account. Keep what the stacks manage in other resource groups
@@ -213,6 +226,12 @@ provider "azurerm" {
 - The subscription comes from the environment table: the credentials step sets it as
   `ARM_SUBSCRIPTION_ID`.
 
+The grants on this page fit `azurerm` 5 or later, which
+[registers no resource provider by default](https://github.com/hashicorp/terraform-provider-azurerm/blob/main/website/docs/guides/5.0-upgrade-guide.html.markdown).
+Version 4 registers a set of them in the subscription, which neither application may do: there, set
+`resource_provider_registrations = "none"` in the block. Register each resource provider your
+stacks need once, as `Microsoft.Storage` above.
+
 A GitHub variable whose name starts with `ARM_` or `AZURE_` does not reach a cell under
 that name, and some are refused ([`../CONTRACT.md`](../CONTRACT.md#export-policy) §Export policy).
 
@@ -220,7 +239,8 @@ that name, and some are refused ([`../CONTRACT.md`](../CONTRACT.md#export-policy
 
 `.github/shipmate-config.yml` names the tenant, the subscription and the two
 applications once, as an identity. Each environment names an identity. Keep the ids in
-GitHub variables:
+GitHub variables. In a new shell, look the client ids up first
+([Bind the subjects](#bind-the-subjects)):
 
 ```bash
 gh variable set AZ_TENANT_ID -R "$REPO" -b "$TENANT"
@@ -251,10 +271,12 @@ environments:
 - An id can be written out in place of `{vars: NAME}`. A variable keeps it out of the
   file, not out of the logs: a resolved value is printed there
   ([`../CONTRACT.md`](../CONTRACT.md) §Variable references).
-- Whoever may edit the variables chooses the applications. Define them on the
+- Whoever may edit the variables chooses the applications, without a review and also between a
+  plan and its apply ([`hardening.md`](hardening.md) §7–9). Define them on the
   repository or the organization, never on `shipmate-engine`.
-- Start no such variable with `ARM_` or `AZURE_`. The table can read it, but every cell
-  logs that it was not exported.
+- Start no such variable with `ARM_` or `AZURE_`. The table can read it, but a cell does not
+  export it. Most are skipped with a line in the log. One that configures the state backend,
+  such as `ARM_ENVIRONMENT`, fails every cell.
 - A stack that needs the subscription id in its code gets it from the environment's
   `vars`, as `TF_VAR_subscription_id: {vars: AZ_SUBSCRIPTION_ID}`. Declare that variable
   `sensitive` to keep it out of the plan comment.
@@ -345,6 +367,25 @@ Environment must exist and admit only the default branch first
 ([GitHub Environments](#github-environments)). Without that policy, the credential
 admits a workflow on any branch.
 
+These commands need GitHub's default subject. This must print `true`:
+
+```bash
+gh api "repos/$REPO/actions/oidc/customization/sub" --jq .use_default
+```
+
+With `false` the subject is customised, which the engine does not support
+([`hardening.md`](hardening.md) §7–9). It can leave the environment out, and plan and apply jobs
+then present the same subject. Bind nothing until the subject holds the repository and the environment.
+
+In a new shell, look the client ids up:
+
+```bash
+PLAN_APP=$(az ad app list --filter "displayName eq '$PLAN'" --query '[].appId' -o tsv)
+APPLY_APP=$(az ad app list --filter "displayName eq '$APPLY'" --query '[].appId' -o tsv)
+```
+
+Each must hold one id: a display name is not unique. Then bind:
+
 ```bash
 PREFIX=$(gh api "repos/$REPO/actions/oidc/customization/sub" --jq .sub_claim_prefix)
 bind() { # <client id> <GitHub Environment>
@@ -360,11 +401,10 @@ Each `bind` prints the subject it admits, such as
 `repo:acme@12345678/infra@987654321:environment:dev-plan`. Check that it names your
 repository and the environment. The numeric ids are the
 [immutable form](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims):
-older repositories have a subject without them. With a customised subject claim, take the
-subject from the refusal below instead.
+older repositories have a subject without them.
 
-Azure compares issuer, subject and audience exactly, and
-[accepts no wildcard](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-considerations).
+Azure compares the issuer, subject and audience these commands set
+[exactly](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-considerations).
 When none matches, the step `Configure cloud credentials` fails with
 `Azure issued no access token for the client` and names the three values the job presented. A
 new credential can take minutes to work.
@@ -409,13 +449,19 @@ gh workflow run first-state.yml -R "$REPO" -f environment=dev -f component=dns
 ```
 
 **By hand.** You need `Storage Blob Data Contributor` on the state container. Owner of
-the subscription is not enough: it holds no access to blobs. In an empty directory:
+the subscription is not enough: it holds no access to blobs. Log in once:
 
 ```bash
 az login
 export ARM_USE_AZUREAD=true
+```
+
+Then, for each state, in a new empty directory:
+
+```bash
+cd "$(mktemp -d)"
 printf 'terraform {\n  backend "azurerm" {}\n}\n' > main.tf
-tofu init -input=false -backend-config="storage_account_name=$ACCOUNT" \
+tofu init -input=false -reconfigure -backend-config="storage_account_name=$ACCOUNT" \
   -backend-config="container_name=$STATE" -backend-config="key=infra/dns.tfstate"
 ```
 
@@ -426,8 +472,12 @@ The empty directory does not fit two kinds of stack:
 
 - A stack that encrypts its state needs `tofu init` with its own encryption configuration
   and key: not tested. A stack that encrypts only its plans does not.
-- A stack that uses a workspace needs `tofu workspace new <workspace>` after the `init`:
-  not tested.
+- A stack that uses a workspace needs that workspace too. While it does not exist, a plan fails
+  with the same 403, in `tofu workspace select` or `tofu plan`. Create it with
+  `tofu workspace new <workspace>` after the `init`: creating it by hand is not tested.
+
+The setup ends here. Go on with
+[Open your first infrastructure pull request](getting-started.md#open-your-first-infrastructure-pull-request).
 
 ## Write access for plans
 
@@ -442,7 +492,16 @@ convenient, and not the default here. Whoever can push a branch can then:
   notices. Versioning keeps the version before, for recovery.
 
 `Storage Blob Data Contributor` is too wide for this: it can also delete every state and
-the container. Use a role that reads and writes blobs and deletes none:
+the container. Use a role that reads and writes blobs and deletes none. In a new shell, look up
+the service principal of the plan application, from the `PLAN_APP` of
+[Bind the subjects](#bind-the-subjects), and set the scope:
+
+```bash
+PLAN_SP=$(az ad sp show --id "$PLAN_APP" --query id -o tsv)
+SCOPE="/subscriptions/$SUBSCRIPTION/resourceGroups/$GROUP/providers/Microsoft.Storage/storageAccounts/$ACCOUNT"
+```
+
+Then create the role and assign it:
 
 ```bash
 cat > state-role.json <<EOF

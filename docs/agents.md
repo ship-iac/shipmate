@@ -13,8 +13,9 @@ Infrastructure changes go through shipmate, on a pull request.
 Before a plan
 - Never run a command that changes infrastructure or state: `tofu apply`,
   `tofu destroy`, `tofu import`, `tofu state`, `tofu taint`, `tofu force-unlock`,
-  directly or through `terramate run`. Never delete a state or lock object with
-  `aws`, `gcloud` or `az`. Never dispatch a shipmate workflow.
+  directly or through `terramate run`. Never delete a state or lock object, or
+  break a lease on a state blob, with `aws`, `gcloud` or `az`. Never dispatch a
+  shipmate workflow.
 - Use a branch of this repository. A fork's pull request is refused.
 - Read apply_mode in .github/shipmate-config.yml on the default branch. An `auto`
   environment applies after a push to a ready pull request, a branch update

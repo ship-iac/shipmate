@@ -182,7 +182,8 @@ count 1 or more were not measured.
 **Own the environment table and `CODEOWNERS` itself.** The role, service account or Azure client a cell uses is a line
 in `.github/shipmate-config.yml` on the default branch, not a GitHub Environment
 variable, so changing it is a pull request rather than a repository-settings
-change. At count 0, a pull request changing that file with no `CODEOWNERS` entry
+change. That holds for a value the file writes out, not for one it takes from `{vars: NAME}`
+([`hardening.md`](hardening.md) §7–9). At count 0, a pull request changing that file with no `CODEOWNERS` entry
 covering it needs no review at all, a leaked App key's included, and so does one
 removing that entry from an unowned `CODEOWNERS`. Add `/.github/shipmate-config.yml`
 and `/.github/CODEOWNERS` to `CODEOWNERS` on their own pull request: GitHub

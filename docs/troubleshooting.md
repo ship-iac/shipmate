@@ -64,7 +64,7 @@ Search this page for the error text, or start from what stopped.
 - [The cell resolves no cloud credential](#a-cell-fails-with-no-cloud-credential)
 - [The Google Cloud login is refused](#the-google-cloud-login-is-refused)
 - [The Azure login is refused](#the-azure-login-is-refused)
-- [`AuthorizationPermissionMismatch` in `tofu init`, on Azure](#a-new-stacks-plan-fails-with-authorizationpermissionmismatch)
+- [`AuthorizationPermissionMismatch`, on Azure](#a-cell-fails-with-authorizationpermissionmismatch-on-azure)
 - [`this run would bind GitHub Environment(s) that do not exist`](#this-run-would-bind-github-environments-that-do-not-exist)
 - [`is not allowed to deploy to <environment>`, in a plan or drift cell](#a-plan-or-drift-cell-is-refused-before-its-first-step)
 
@@ -1235,19 +1235,17 @@ After the fix, repeat the run as after a refused Google Cloud login.
 A login that succeeds proves no role assignment. A missing one shows as a 403 at `tofu init` or
 later.
 
-### A new stack's plan fails with `AuthorizationPermissionMismatch`
+### A cell fails with `AuthorizationPermissionMismatch` on Azure
 
-On Azure, the cell's `Initialize the stack` step fails in `tofu init` with `Error loading state`,
-`failed to lock azure state` and `AuthorizationPermissionMismatch` (HTTP 403).
+Azure refused a request on the state container (HTTP 403). The text beside the code says which.
 
-- **The stack has no state in this environment yet.** `tofu init` writes an empty state under a
-  lock, and a plan application that only reads may not write. Create the state once per
-  environment ([`azure.md`](azure.md) §The first state of a stack), then comment `shipmate plan`.
-- **The stack has a state.** Check that the `backend` block names the container and the key that
-  state has, and that the application the cell logs in as holds its role on that container
-  ([`azure.md`](azure.md) §State access). A new role assignment
-  [can take up to 10 minutes](https://learn.microsoft.com/en-us/azure/storage/blobs/assign-azure-role-data-access)
-  to work.
+| The error | What to do |
+| --- | --- |
+| `Error loading state` and `failed to lock azure state`, in `tofu init` | The key of the `backend` block has no state. `tofu init` writes an empty one under a lock, and a plan application that only reads may not write. For a new stack, create the state once per environment ([`azure.md`](azure.md) §The first state of a stack). For a stack that has a state, correct the key or the container. |
+| `Failed getting state manager for workspace <workspace>`, or `error loading state: failed to lock azure state` for a blob whose name ends in `env:<workspace>` | The workspace does not exist, and creating it writes a state too. Create it with a login that may write ([`azure.md`](azure.md) §The first state of a stack). |
+| `Failed to get existing workspaces: error listing blobs` | The container does not exist, or the application the cell logs in as has no role on it. Check the container's name in the `backend` block, then the role ([`azure.md`](azure.md) §State access). A new role assignment [can take up to 10 minutes](https://learn.microsoft.com/en-us/azure/storage/blobs/assign-azure-role-data-access) to work. |
+
+Then comment `shipmate plan`.
 
 ### A state lock is held
 

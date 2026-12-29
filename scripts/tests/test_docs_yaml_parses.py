@@ -393,7 +393,7 @@ def test_each_page_holds_its_fences():
         ("docs/aws.md", "bash"): 2,
         ("docs/aws.md", "hcl"): 1,
         ("docs/aws.md", "yaml"): 2,
-        ("docs/azure.md", "bash"): 12,
+        ("docs/azure.md", "bash"): 16,
         ("docs/azure.md", "hcl"): 2,
         ("docs/azure.md", "yaml"): 2,
         ("docs/branch-protection.md", "bash"): 5,

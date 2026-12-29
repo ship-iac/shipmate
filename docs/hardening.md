@@ -147,7 +147,7 @@ the file pins the engine commit doctor runs from. See
 | 15 | Shorten Actions retention | Settings → Actions | `shipmate doctor` report disclosure |
 | 16 | `shipmate-engine` Environment exists, deployment branch policy restricted to the default branch | Environment | Repository-secret App key readable by any branch |
 | 17 | Deployment branch policy restricted to the default branch on every `<env>-apply` | Environment | Branch-authored workflow claiming apply-environment secrets directly |
-| 18 | An identity named by each environment you want cloud access from, with a separate `plan` and `apply` role (`aws`), service account (`gcp`) or client (`azure`) in `.github/shipmate-config.yml` (§7–9) | Environment table | Opting in per environment. An identity names its roles, service accounts or clients once and is picked up by every environment that names it, so one edit to `identities.<name>` retargets every environment carrying `identity: <name>`; `shipmate doctor`'s roles lines show what the branch's table resolves for each environment, and in them a referenced value shows as comment-ops resolves, where a `shipmate-engine` Environment variable of the same name wins; a cell never reads that variable. Which job may use an account is bounded by the role's own trust policy, the service account's binding or the client's federated credential (§7–9). The table is default-branch content, so naming one is an ordinary pull request under row 4 rather than a settings change — and row 4's code-owner half is a no-op unless a `CODEOWNERS` entry covers `/.github/shipmate-config.yml` (`branch-protection.md`) |
+| 18 | An identity named by each environment you want cloud access from, with a separate `plan` and `apply` role (`aws`), service account (`gcp`) or client (`azure`) in `.github/shipmate-config.yml` (§7–9) | Environment table | Opting in per environment. An identity names its roles, service accounts or clients once and is picked up by every environment that names it, so one edit to `identities.<name>` retargets every environment carrying `identity: <name>`; `shipmate doctor`'s roles lines show what the branch's table resolves for each environment, and in them a referenced value shows as comment-ops resolves, where a `shipmate-engine` Environment variable of the same name wins; a cell never reads that variable. Which job may use an account is bounded by the role's own trust policy, the service account's binding or the client's federated credential (§7–9). The table is default-branch content, so naming one is an ordinary pull request under row 4 rather than a settings change, unless its value is a `{vars: NAME}` reference (§7–9) — and row 4's code-owner half is a no-op unless a `CODEOWNERS` entry covers `/.github/shipmate-config.yml` (`branch-protection.md`) |
 | 19 | `id-token: write` on `shipmate.yml`'s `shipmate` job and on each drift file's `drift` job | Consumer workflow YAML | Nothing — it is required: GitHub caps a called workflow's permissions at each `uses:` boundary, so without it every plan, drift, apply and unlock run fails at workflow-resolution time, cloud or not |
 | 20 | Require actions to be pinned to a full-length commit SHA | Settings → Actions | A tag or branch ref moving under a workflow that was pinned only by convention |
 | 21 | Row 4's `pull_request` rule targets every branch a pull request may use as a base (for example `~ALL`) | Branch ruleset | An unreviewed apply: a pull request into a branch no review rule covers has no review decision, which the apply path reads as no review required |
@@ -608,6 +608,12 @@ resolving the identity's `plan` (`docs/aws.md` §Where the credentials step goes
 and the only thing that differs between them is which field supplies the account —
 which is what makes the trust policy or the binding, not the wiring, the boundary.
 
+**No merge guards a referenced value.** Where the table takes a role, provider, service
+account or Azure id from `{vars: NAME}`, whoever may edit that GitHub variable changes it without
+a review, also between a plan and its apply. The fingerprint leaves these values out, so the apply
+logs in with the new one ([`../CONTRACT.md`](../CONTRACT.md) §Variable references). Write the
+value out to put it under row 4.
+
 No job interpolates a consumer *secret*: do not move a long-lived access key
 into an environment secret expecting the engine to pick it up — it will not,
 and that apply cell will fail at provider init. The split controls 7 and
@@ -661,7 +667,7 @@ no split of its own.
   different accounts, always.** The plan path is reachable from any branch, so an
   apply account in `plan` hands any-branch plan cells the apply account's
   permissions, which is the whole of what the paragraphs above exist to prevent.
-  The same ARN or address written into both fields is not refused, and `shipmate doctor`
+  The same ARN, address or client id written into both fields is not refused, and `shipmate doctor`
   does not compare them. Its roles lines print both paths' accounts side
   by side, as the branch's table resolves them, so review is what catches it. A
   referenced one there shows the value comment-ops resolves: a
@@ -797,6 +803,11 @@ no split of its own.
   cell that resolves an Azure client refuses it
   ([`troubleshooting.md`](troubleshooting.md#the-azure-login-is-refused)). A cell that resolves no
   account has no such check, and code in any cell of that pod can use the pod's identity.
+- **A managed identity on an Azure virtual machine is open to every cell.** Code in any cell on a
+  self-hosted runner there can ask
+  [the machine's metadata service](https://learn.microsoft.com/en-us/entra/identity/managed-identities-azure-resources/how-to-use-vm-token)
+  for a token of it, whatever the environment table says. The credentials step does not detect it.
+  Assign no managed identity to the runner, or one with no roles.
 - **Under `split: false` the plan path holds the apply account.** The bare `<env>`
   resolves one account — its identity's `apply` — and the apply cells use
   it, so it must be the apply account or every apply fails, and the plan and drift

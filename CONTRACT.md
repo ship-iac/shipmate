@@ -6192,7 +6192,7 @@ Once a backend holds a workspace besides `default`, OpenTofu refuses `init` for
 one that does not exist, as in the first run of a second environment under
 `layout: workspace`. A plan, drift or apply cell then creates the workspace the
 environment table names: `tofu init` and `tofu workspace select -or-create`, both
-without `TF_WORKSPACE`, then its own `init` again. On a `gcs` backend this also
+without `TF_WORKSPACE`, then its own `init` again. On a `gcs` or `azurerm` backend this also
 writes an empty `default` state. An unlock cell creates nothing and fails, and so
 does a cell whose workspace only `run.env` names.
 
@@ -6201,7 +6201,7 @@ A location that reads `terraform.workspace` and is shared by some of them is not
 supported: OpenTofu creates a workspace in the location it reads for `default`, so
 where that is another one, the cell still fails and can leave an empty state there.
 
-A new workspace on `s3` or `gcs` starts with an empty state that the first cell to
+A new workspace on `s3`, `gcs` or `azurerm` starts with an empty state that the first cell to
 use it writes, `-lock=false` or not. A plan role that may not write state cannot
 do that: create each workspace first with a credential that may.
 
