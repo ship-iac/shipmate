@@ -8,6 +8,29 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.74.0] — 2026-12-29
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.74.0`. The fences do not change, and an environment table that is valid today stays valid with the same meaning. A repository with no GitHub variable and no `SHIPMATE_VARS` or `SHIPMATE_SECRETS` key named in the first entry below needs no other step. When a stack needs such a name, set it in `terramate.config.run.env` from another name, merge, update every open pull request, delete the envelope key or refused variable, then re-pin (`CONTRACT.md` §Export policy). A variable that is only skipped may stay.
+
+### Changed — BREAKING
+
+- **`AZURESUBSCRIPTION_SERVICE_CONNECTION_ID` and every name that starts with `ARM_` or `AZURE_` are reserved in every cell, whatever cloud it uses.** One of them can replace the credential the environment table resolves, or move the state.
+  - A GitHub variable of such a name is not exported, and the cell's log names it.
+  - A variable that is one of the five state settings of OpenTofu's `azurerm` backend refuses every cell that receives it, drift and unlock cells and the post-merge `warm` job on a cache miss included: `ARM_ENVIRONMENT`, `ARM_METADATA_HOST`, `ARM_CUSTOMER_PROVIDED_KEY`, `ARM_ENCYRPTION_SCOPE` (OpenTofu's spelling) and `ARM_SNAPSHOT`.
+  - A key of such a name in `SHIPMATE_VARS` or `SHIPMATE_SECRETS` refuses the same cells.
+  - A stack that needs such a name sets it in `terramate.config.run.env` from a name of its own. What is set there replaces what an `azure` identity gives the cell.
+
+### Added
+
+- **Cells log in to Azure.** An identity holds one block, `aws`, `gcp` or `azure`; `azure` takes `tenant`, `subscription` and a client id in `plan`, `apply` or both. The cell logs in with GitHub's OIDC token as a Microsoft Entra application: no client secret, no change to `shipmate.yml` and no new action to allow for the login. The login took 0.4 to 0.7 seconds per Azure cell in two measured runs. Other cells are unchanged. `docs/azure.md` takes a repository from an empty subscription to its first apply. One limit: a subscription id changed between plan and apply moves the apply to the other subscription without a new plan. `CONTRACT.md` §Variable references has the way to bind it to the plan.
+- **A new stack on Azure needs its first state created before its first plan,** once per environment, because the plan application of that setup can read state and not write it. `docs/azure.md` §The first state of a stack has a workflow for it, which needs `opentofu/setup-opentofu@*` in a list of allowed actions.
+- **An Azure login that is refused fails in the credentials step, before the cell runs,** and shows Azure's message. When no federated credential of the client matches, it names the issuer, the subject and the audience one needs. It also refuses a self-hosted runner whose own environment holds a non-empty `ARM_*` name, `AZURE_FEDERATED_TOKEN_FILE` or `AZURESUBSCRIPTION_SERVICE_CONNECTION_ID`. `docs/troubleshooting.md` §The Azure login is refused lists each refusal.
+
+### Changed
+
+- **When Google denies permission on the service account,** the refusal says to check first that the service account is the right one for the job, and never to bind an apply account to an `<env>-plan` environment.
+- **A matrix row's `cred`** can also be an object of `client_id`, `subscription_id` and `tenant_id` (`CONTRACT.md` §Resolution).
+
 ## [0.73.0] — 2026-12-28
 
 Tags `9f1bbb6`.
