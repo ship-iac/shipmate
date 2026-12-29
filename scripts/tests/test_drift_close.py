@@ -396,7 +396,7 @@ def _action_steps(run_name, run, env, **permissions):
         {
             "name": "Mint App installation token",
             "id": "token",
-            "uses": "actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc",
+            "uses": "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e",
             "with": {
                 "client-id": "${{ inputs.app-id }}",
                 "private-key": "${{ inputs.private-key }}",
