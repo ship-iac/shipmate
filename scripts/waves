@@ -25,6 +25,7 @@ A module, never a program: it runs nothing on import -- it only defines function
 constants.
 """
 
+import collections
 import json
 import re
 from graphlib import CycleError, TopologicalSorter
@@ -200,19 +201,16 @@ def stage_outputs(order, deps, cells, tags, level):
 def _refuse_oversized_stages(run):
     """Refuse more than `MATRIX_LIMIT` stages in `_run_order`'s `run`, or a stage of more than
     `MATRIX_LIMIT` cells."""
-    stages = {}
-    for key, _, c in run:
-        stages.setdefault(key, []).append(c)
+    stages = collections.Counter(key for key, _, _ in run)
     if len(stages) > MATRIX_LIMIT:
         raise SystemExit(
             f"::error::the apply spans {len(stages)} stages (> {MATRIX_LIMIT}), one per "
             "populated env-level and stack-wave pair; split the change."
         )
-    for key, stage in stages.items():
-        if len(stage) > MATRIX_LIMIT:
+    for key, count in stages.items():
+        if count > MATRIX_LIMIT:
             raise SystemExit(
-                f"::error::stage {key} holds {len(stage)} cells (> {MATRIX_LIMIT}); "
-                "split the change."
+                f"::error::stage {key} holds {count} cells (> {MATRIX_LIMIT}); split the change."
             )
 
 
@@ -476,9 +474,8 @@ def inversions(cells, present, deps, tags, level):
     )
 
 
-def inversion_error(pairs, order, level, remedy=""):
-    """The `::error::` text for `inversions`' pairs, which must be non-empty; `remedy` is
-    appended after one space.
+def inversion_error(pairs, order, level):
+    """The `::error::` text for `inversions`' pairs, which must be non-empty.
 
     The first line carries the short form of the last line's remedy, then one whole pair: a gate
     description shows the message's first 125 characters, its lines joined, so the remedy leads
@@ -499,18 +496,18 @@ def inversion_error(pairs, order, level, remedy=""):
     lines.append(
         "Env-levels apply in order, so `after` cannot be met. Drop or reverse a `needs` entry "
         "in that chain on the default branch, or retag the stacks so the edge stays inside "
-        "environments that order it." + (f" {remedy}" if remedy else "")
+        "environments that order it."
     )
     return "\n".join(lines)
 
 
-def refuse_inversions(roots, present, deps, tags, order, remedy=""):
+def refuse_inversions(roots, present, deps, tags, order):
     """`SystemExit` with `inversion_error` when a cell of `roots` runs after a cell of `present`
-    that `order` puts on a later env-level; `remedy` as `inversion_error` takes it."""
+    that `order` puts on a later env-level."""
     level = cell_levels(order, tags)
     pairs = inversions(roots, present, deps, tags, level)
     if pairs:
-        raise SystemExit(inversion_error(pairs, order, level, remedy))
+        raise SystemExit(inversion_error(pairs, order, level))
 
 
 def _blocker(walk, out, blocker, deps, tags, level):

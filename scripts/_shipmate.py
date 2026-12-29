@@ -56,17 +56,33 @@ _HEAD_SHA = re.compile(r"[0-9a-f]{40}")
 _RUN_ID = re.compile(r"[0-9]{1,20}")
 
 
-def gate_check(rules, gate):
+def _foreign_pin(check, app_id):
+    return check.get("integration_id") not in (None, app_id)
+
+
+def gate_check(rules, gate, app_id):
     """(the `gate` entry, its rule's parameters) from a `rules/branches` response, or
-    (None, None) when no `required_status_checks` rule requires `gate`."""
-    for rule in rules:
-        if rule.get("type") != "required_status_checks":
-            continue
-        params = rule.get("parameters") or {}
-        for chk in params.get("required_status_checks") or []:
-            if chk.get("context") == gate:
-                return chk, params
-    return None, None
+    (None, None) when no `required_status_checks` rule requires `gate`.
+
+    GitHub aggregates every matching rule and applies the most restrictive version, so with
+    several the parameters are a strict rule's where one exists, and the entry is one pinned to
+    another App, whose requirement `app_id`'s status cannot meet, else one pinned to `app_id`.
+    The two may come from two rules."""
+    found = [
+        (chk, params)
+        for rule in rules
+        if rule.get("type") == "required_status_checks"
+        for params in [rule.get("parameters") or {}]
+        for chk in params.get("required_status_checks") or []
+        if chk.get("context") == gate
+    ]
+    if not found:
+        return None, None
+    checks, parameters = zip(*found, strict=True)
+    return (
+        max(checks, key=lambda c: (_foreign_pin(c, app_id), c.get("integration_id") == app_id)),
+        max(parameters, key=lambda p: bool(p.get("strict_required_status_checks_policy"))),
+    )
 
 
 #: GitHub's error body for a rulesets or branch-protection call on a plan without rulesets
@@ -83,10 +99,7 @@ def no_rulesets_on_plan(exc):
     stderr rendering is not. The values are a raw capture of gh 2.107.0. Any other body, none,
     or one the parser refuses answers False and never raises, so the caller keeps its original
     failure; a changed GitHub message falls back to the caller's default path."""
-    try:
-        body = json.loads(getattr(exc, "body", ""))
-    except (ValueError, RecursionError):
-        return False
+    body = json_or_none(getattr(exc, "body", ""))
     return (
         isinstance(body, dict)
         and body.get("status") == NO_RULESETS_STATUS
@@ -251,9 +264,22 @@ class GhTimeout(SystemExit):
     reads it as transient by type: a read can be asked again, a create cannot."""
 
 
-def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
-    r"""Run a `gh`, `git` or `terramate` invocation, returning stdout, decoded unless `text` is
-    False; raise on a nonzero exit.
+def _unquoted_paths(env):
+    """`env` with `core.quotePath=false` added for every git the child starts. Terramate reads
+    git's changed paths as printed, so it finds no stack for a quoted one, and by default git
+    quotes every path with a non-ASCII byte."""
+    n = int(env.get("GIT_CONFIG_COUNT") or 0)
+    return {
+        **env,
+        "GIT_CONFIG_COUNT": str(n + 1),
+        f"GIT_CONFIG_KEY_{n}": "core.quotePath",
+        f"GIT_CONFIG_VALUE_{n}": "false",
+    }
+
+
+def run(args, secrets=(), stdin=None, *, env=None, timeout=None):
+    r"""Run a `gh`, `git` or `terramate` invocation, returning decoded stdout; raise on a
+    nonzero exit.
 
     A `gh api` REST call is sent with the `API_VERSION` header (`api_argv`); failures name
     `args` as given.
@@ -275,8 +301,11 @@ def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
     Nothing else prints, so a caller that discards the exception discards the
     noise too.
 
-    `env`, when given, is the child's whole environment; None inherits this process's.
+    `env`, when given, is the child's whole environment; None inherits this process's. A
+    `terramate` call adds `core.quotePath=false` to either (`_unquoted_paths`).
     """
+    if args[0] == "terramate":
+        env = _unquoted_paths(os.environ if env is None else env)
     limit = gh_timeout(args, timeout)
     command = scrub(" ".join(args), secrets)
     if limit is not None and limit <= 0:
@@ -310,7 +339,7 @@ def run(args, secrets=(), stdin=None, *, env=None, text=True, timeout=None):
                     p.stdout.decode("utf-8"), secrets
                 )
         raise failure
-    return p.stdout.decode("utf-8", "replace") if text else p.stdout
+    return p.stdout.decode("utf-8", "replace")
 
 
 class Refused(SystemExit):
@@ -342,14 +371,16 @@ def run_stdout(args):
     return _run(args)
 
 
-#: gh's text for a failure a later attempt can outlast; never a 4xx, whose answer a retry keeps.
-#: Captured raw from gh: `connection refused`. Quoted by a consumer: `Something went wrong`,
-#: `TLS handshake timeout`, `unexpected end of JSON input`. The rest: 5xx and Go transport errors.
+#: gh's text for a failure a later attempt can outlast; never a 4xx, whose answer a retry keeps,
+#: save one: GitHub can answer a commit on the tree it just created `Tree SHA does not exist`.
+#: Captured raw from gh: that text and `connection refused`. Quoted by a consumer:
+#: `Something went wrong`, `TLS handshake timeout`, `unexpected end of JSON input`. The rest: 5xx
+#: and Go transport errors.
 TRANSIENT = re.compile(
     r"HTTP 5\d\d\b|Something went wrong|connection refused|connection reset|i/o timeout"
     r"|TLS handshake timeout|unexpected EOF|unexpected end of JSON input"
     # Go's net/http transport errors as gh prints them: `Get "<url>": EOF` and the rest.
-    r"|: EOF$|Client\.Timeout exceeded|context deadline exceeded|GOAWAY",
+    r"|: EOF$|Client\.Timeout exceeded|context deadline exceeded|GOAWAY|Tree SHA does not exist",
     re.MULTILINE,
 )
 #: The sleeps before the second and third attempts.
@@ -777,9 +808,8 @@ def pull_merges(repo, numbers, run=None):
 
 def stack_slug(stack):
     """The stack path with `/` as `-`, unique per environment (`build-matrix`'s
-    `guard_slug_collisions`). It names a cell's artifacts, `plan.<env>.<slug>`,
-    `cell-summary.<env>.<slug>` and `state.<env>.<slug>.<attempt>` among them, and its state key
-    prefix `state/<slug>/<env>/`. Every matrix row carries it as `slug`."""
+    `guard_slug_collisions`). It names a cell's artifacts, `plan.<env>.<slug>` and
+    `cell-summary.<env>.<slug>` among them. Every matrix row carries it as `slug`."""
     return stack.replace("/", "-")
 
 
@@ -854,11 +884,8 @@ def write_outputs(*, cap_cells=None, reserve=0, **pairs):
 
 def decoded(run):
     """The object check run `run`'s `external_id` decodes to, or None when it is empty, not
-    JSON, or not an object. No JSONDecodeError escapes."""
-    try:
-        record = json.loads(run.get("external_id") or "")
-    except json.JSONDecodeError:
-        return None
+    JSON, or not an object. No parse error escapes."""
+    record = json_or_none(run.get("external_id") or "")
     return record if isinstance(record, dict) else None
 
 
@@ -1085,7 +1112,7 @@ LIVE_RUN_STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
 _PAGE = 100
 _MAX_PAGES = 10
 #: Pages of a jobs listing: 7 worst-case apply-run attempts (arithmetic in `test_apply_runs.py`);
-#: more reads as unreadable. It also bounds the all-attempt holder and `state-save` reads.
+#: more reads as unreadable. It also bounds the all-attempt holder and `state-confirm` reads.
 JOB_PAGES = 78
 #: Pages a `--paginate` call's timeout covers: that of the longest listing, the jobs listing.
 PAGINATE_PAGES = JOB_PAGES
@@ -1096,10 +1123,9 @@ def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):
     malformed, or the listing runs past `max_pages` pages; the cause prints as one warning.
     With `counted`, also None unless every page advertises an int `total_count` equal to the
     items returned, and every item carries a distinct int `id`: a listing that hides an item it
-    counts, or repeats one in its place, is incomplete. A counted listing
-    whose pages advertise different counts changed while it was read: it is read again from
-    page 1, up to `rereads` more times, each noted on stderr, before it reads None; so is one
-    that repeats a row."""
+    counts, or repeats one in its place, is incomplete. Such a listing is read again from page 1,
+    up to `rereads` more times, each noted on stderr, before it reads None: a run may be writing
+    checks while it is read."""
     for left in range(rereads, -1, -1):
         items, cause, moved = _read_pages(path, field, run, counted, max_pages)
         if items is not None:
@@ -1113,7 +1139,8 @@ def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):
 
 def _read_pages(path, field, run, counted, max_pages):
     """One read of `_pages`: `(items, None, False)`, or `(None, cause, moved)` with the
-    warning text and whether the pages advertised different counts."""
+    warning text and whether another read can be complete: the rows and their count disagree, or
+    a row repeats."""
     items, totals = [], []
     for page in range(1, max_pages + 1):
         sep = "&" if "?" in path else "?"
@@ -1133,7 +1160,7 @@ def _read_pages(path, field, run, counted, max_pages):
                     f"{command_data(path)} advertised {command_data(repr(totals))} entries and "
                     f"returned {len(items)}"
                 )
-                return None, cause, len(set(map(repr, totals))) > 1
+                return None, cause, True
             ids = [i.get("id") for i in items]
             if counted and not all(type(i) is int for i in ids):
                 return None, f"{command_data(path)} lists a row with no id", False
@@ -1308,7 +1335,7 @@ def holder_dispatch_runs(repo, holders, run=None):
     `{id, verb: None, holder: None}`, since it may be one. A run listed `completed` has ended;
     any other status, a non-string one included, is live. `complete` is
     `_live_dispatch_runs`'."""
-    listed, complete = _live_dispatch_runs(repo, SHIPMATE_WORKFLOW, run)
+    listed, complete = _live_dispatch_runs(repo, SHIPMATE_WORKFLOW, run, counted=True)
     runs = []
     for r in listed:
         if r.get("status") == "completed":
@@ -1394,7 +1421,9 @@ def validate_head_sha(value, source="SHIPMATE_HEAD_SHA", *, annotate=True):
 
 def exit_text(exc):
     """The text a failed call's `SystemExit` `exc` carries, `::error::` stripped, or `gh failed`
-    when its code is not text (None or an exit status)."""
+    when its code is not text (None or an exit status); the `repr` of any other exception."""
+    if not isinstance(exc, SystemExit):
+        return repr(exc)
     return exc.code.removeprefix("::error::") if isinstance(exc.code, str) else "gh failed"
 
 
@@ -1469,7 +1498,7 @@ def check_runs(
     `counted` lists through `_pages` instead, one JSON object per check run, and raises an
     `::error::` when the listing fails or holds fewer rows than its `total_count`, or runs
     past `max_pages` pages (100 checks each), after up to `rereads` more reads of a listing
-    whose count changed while it was read; `_pages`' warning above it names the cause. It
+    short of its count or repeating a row; `_pages`' warning above it names the cause. It
     serves only the `.check_runs[]` projection and refuses any other `jq` before a call."""
     validate_head_sha(sha, "head SHA")
     path = f"repos/{repo}/commits/{sha}/check-runs?filter=all"
@@ -1495,7 +1524,7 @@ def check_runs(
 #: checks, up to 256 cells each, so 50 pages (4,999 App check runs: a listing that fills the 50th
 #: page runs past it) cover 19 plans of a 256-cell head, where the default 10 pages cover three.
 APP_CHECK_PAGES = 50
-#: How many more times `app_check_runs` reads a listing whose count changed while it was read.
+#: How many more times `app_check_runs` reads a listing short of its count or repeating a row.
 APP_CHECK_REREADS = 2
 
 
@@ -1575,22 +1604,26 @@ def json_or_none(raw):
 
 def cred_cloud(cred):
     """The cloud a matrix row's `cred` authenticates to: `"aws"` for a dict of exactly a `role` and
-    a `region`, both non-empty strings, `"none"` for `{}`, else None, which every caller refuses."""
+    a `region`, `"gcp"` for one of exactly a `provider` and a `service_account`, `"azure"` for
+    one of exactly a `client_id`, a `subscription_id` and a `tenant_id`, all non-empty strings,
+    `"none"` for `{}`, else None, which every caller refuses."""
     if not isinstance(cred, dict):
         return None
     if not cred:
         return "none"
     filled = all(isinstance(value, str) and value for value in cred.values())
-    return "aws" if filled and set(cred) == {"role", "region"} else None
+    shapes = {
+        ("region", "role"): "aws",
+        ("provider", "service_account"): "gcp",
+        ("client_id", "subscription_id", "tenant_id"): "azure",
+    }
+    return shapes.get(tuple(sorted(cred))) if filled else None
 
 
 def cell_names(raw):
     """`raw` as a JSON list of `{stack, environment}` objects with string values, each reduced to
     those two keys, or None when it is anything else (empty included)."""
-    try:
-        value = json.loads(raw)
-    except ValueError:
-        return None
+    value = json_or_none(raw)
     if not isinstance(value, list) or not all(
         isinstance(c, dict)
         and isinstance(c.get("stack"), str)

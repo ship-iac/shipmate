@@ -12,9 +12,9 @@ Each group is compared whole against a hand-written constant:
   waiting cell or unlock is cancelled.
 
 Placement is the fourth claim. `cell.yml` declares the group at the top level, so no other run
-restores the cell's state between `apply` and `save`. A job of `cell.yml` that declares its own
-group, or a calling job that repeats it, fails the call at once, so neither may, and no other
-engine job declares an `apply-` group.
+applies the cell before its `save` confirmed or refused the state. A job of `cell.yml` that
+declares its own group, or a calling job that repeats it, fails the call at once, so neither may,
+and no other engine job declares an `apply-` group.
 
 The realistic failure is accidental regression -- a dropped key, a group restored on a calling
 job -- not a hostile edit to a SHA-pinned file every consumer reviews.

@@ -44,6 +44,8 @@ concurrency:
   group: shipmate-apply-${{ inputs.pr_number }}
   cancel-in-progress: false
   queue: max
+# Floor, not a default to inherit from: see plan.yml.
+permissions: {}
 jobs:
   review:
     # No `if:`: reads the decision server-side for every admitted run, and with `detect` binds

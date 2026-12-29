@@ -20,7 +20,7 @@ import types
 
 import _shipmate
 import pytest
-from _loader import API_VERSION_ARGS, ENGINE
+from _loader import API_VERSION_ARGS, ENGINE, bash_only, write_stub
 from _shipmate import (
     ERROR_BODY_CAP,
     NO_RULESETS_MESSAGE,
@@ -29,7 +29,6 @@ from _shipmate import (
     PLAN_CELL_SKEW,
     GhTimeout,
     Refused,
-    _load,
     _run,
     approval_rules,
     cell_names,
@@ -137,13 +136,43 @@ def test_gate_check_returns_the_gate_entry_and_its_rules_parameters():
         {"type": "required_status_checks", "parameters": lint},
         {"type": "required_status_checks", "parameters": gate},
     ]
-    assert gate_check(rules, "shipmate / gate") == (
+    assert gate_check(rules, "shipmate / gate", 7) == (
         {"context": "shipmate / gate", "integration_id": 7},
         {
             "required_status_checks": [{"context": "shipmate / gate", "integration_id": 7}],
             "strict_required_status_checks_policy": True,
         },
     )
+    assert gate_check(rules[:1], "shipmate / gate", 7) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("rules", "expected"),
+    [
+        ([(None, False), (7, True)], (7, True)),
+        ([(None, True), (7, False)], (7, True)),
+        ([(7, False), (None, True)], (7, True)),
+        ([(None, False), (7, False)], (7, False)),
+        ([(None, False), (8, True)], (8, True)),
+        ([(7, True), (8, False)], (8, True)),
+        ([(8, False), (7, True)], (8, True)),
+    ],
+)
+def test_gate_check_reads_the_pin_and_the_strict_flag_over_every_rule(rules, expected):
+    """Every ruleset requiring the gate applies at once, so a weaker one hides nothing.
+
+    Mutations: return the first match; drop the key of either `max`; take both from one rule;
+    drop the foreign pin from the first key -- App 7 hides the App 8 requirement it cannot meet."""
+
+    def rule(app, strict):
+        params = {
+            "required_status_checks": [{"context": "shipmate / gate", "integration_id": app}],
+            "strict_required_status_checks_policy": strict,
+        }
+        return {"type": "required_status_checks", "parameters": params}
+
+    chk, params = gate_check([rule(*r) for r in rules], "shipmate / gate", 7)
+    assert (chk["integration_id"], params["strict_required_status_checks_policy"]) == expected
 
 
 def test_review_count_is_the_highest_over_every_pull_request_rule():
@@ -555,8 +584,8 @@ _PLAN = NO_RULESETS_MESSAGE.encode()
 def test_no_rulesets_on_plan_refuses_every_other_answer(monkeypatch, failure):
     """Synthetic bodies and stderr. Mutation: compare `NO_RULESETS_MESSAGE in body["message"]`
     (the suffix case reds). Mutation: drop the status compare (the 404 case reds). Mutation: drop
-    the `isinstance(body, dict)` guard (the list case raises). Mutation: catch only `ValueError`
-    (the recursion case raises). Mutation: catch only `RecursionError` (the not-json case
+    the `isinstance(body, dict)` guard (the list case raises). Mutation: in `json_or_none`, catch
+    only `ValueError` (the recursion case raises) or only `RecursionError` (the not-json case
     raises)."""
     assert no_rulesets_on_plan(failure(monkeypatch)) is False
 
@@ -2234,17 +2263,14 @@ def test_a_retry_sleep_past_the_deadline_is_not_taken(monkeypatch, sleeps, capsy
 
 
 def test_run_doubles_take_runs_keywords():
-    """The `run` doubles passed in place of `run` accept its keyword-only `text` and
-    `timeout`. Mutation: drop `timeout` from `Gh.__call__` in `test_cell_lock.py`."""
+    """The `run` doubles passed in place of `run` accept its keyword-only `timeout`.
+    Mutation: drop `timeout` from `Gh.__call__` in `test_cell_lock.py`."""
 
     def keywords(fn):
         params = inspect.signature(fn).parameters
-        return {n: (params[n].kind, params[n].default) for n in ("text", "timeout") if n in params}
+        return {n: (params[n].kind, params[n].default) for n in ("timeout",) if n in params}
 
-    want = {
-        "text": (inspect.Parameter.KEYWORD_ONLY, True),
-        "timeout": (inspect.Parameter.KEYWORD_ONLY, None),
-    }
+    want = {"timeout": (inspect.Parameter.KEYWORD_ONLY, None)}
     assert [keywords(run), keywords(Gh()), keywords(_JobsRun())] == [want] * 3
 
 
@@ -2302,23 +2328,9 @@ def test_stack_slug_turns_each_slash_into_a_dash(stack, slug):
     assert stack_slug(stack) == slug
 
 
-def test_the_artifact_and_state_names_build_from_the_stack_slug():
-    """The plan artifact, the state key prefix and `state-handoff`'s artifact name. Mutation:
-    `replace("/", "_")` -- red."""
-    slug = stack_slug("stacks/app")
-    found = (
-        f"plan.dev-eu.{slug}",
-        f"state/{slug}/dev-eu/",
-        _load("state-handoff").artifact_name("dev-eu", slug, 1),
-    )
-    assert found == (
-        "plan.dev-eu.stacks-app",
-        "state/stacks-app/dev-eu/",
-        "state.dev-eu.stacks-app.1",
-    )
-
-
 _ROLE = "arn:aws:iam::1:role/x"
+_GOOGLE_CRED = {"provider": "p", "service_account": "a@b"}
+_AZURE_CRED = {"client_id": "c", "subscription_id": "s", "tenant_id": "t"}
 
 
 @pytest.mark.parametrize(
@@ -2336,11 +2348,43 @@ _ROLE = "arn:aws:iam::1:role/x"
         ({"role": "", "region": "eu-west-1"}, None),
         ({"role": _ROLE, "region": 1}, None),
         ({"role": _ROLE, "region": None}, None),
+        (_GOOGLE_CRED, "gcp"),
+        ({**_GOOGLE_CRED, "role": _ROLE, "region": "eu-west-1"}, None),
+        ({"provider": "p"}, None),
+        ({"service_account": "a@b"}, None),
+        ({"provider": "p", "region": "eu-west-1"}, None),
+        ({"provider": "p", "service_account": ""}, None),
+        ({"provider": "p", "service_account": None}, None),
+        (_AZURE_CRED, "azure"),
+        ({"client_id": "c", "tenant_id": "t"}, None),
+        ({**_AZURE_CRED, "subscription_id": ""}, None),
+        ({**_AZURE_CRED, **_GOOGLE_CRED}, None),
+        ({**_AZURE_CRED, "region": "eu-west-1"}, None),
     ],
     ids=str,
 )
-def test_cred_cloud_admits_exactly_two_shapes(cred, cloud):
+def test_cred_cloud_admits_exactly_four_shapes(cred, cloud):
     """Mutations: read a falsy `cred` as `{}` (`None`, `[]`, `""` red); accept an empty string
     (both empty cases red); test for the two keys as a subset (the extra key red); drop the
     `isinstance(value, str)` check (`1` red)."""
     assert cred_cloud(cred) == cloud
+
+
+@bash_only
+def test_a_terramate_call_reads_git_paths_unquoted(tmp_path, monkeypatch):
+    """Terramate finds no stack for a path git quotes. The stub stands in for it and asks git for
+    the setting; the configuration the caller already passed stays, and a git call gets none.
+
+    Mutations: drop the `_unquoted_paths` call -- red; number the added key 0 -- `user.name`
+    is lost, red; add it to every call -- the git call prints `false`, red."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    write_stub(bin_dir, "terramate", "git config core.quotePath; git config user.name\n")
+    monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", os.devnull)
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "user.name")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "kept")
+    assert _shipmate.run(["terramate", "list"]) == "false\nkept\n"
+    with pytest.raises(SystemExit):
+        _shipmate.run(["git", "config", "core.quotePath"])

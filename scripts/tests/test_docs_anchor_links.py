@@ -1,12 +1,12 @@
-"""Every link to a heading of `docs/getting-started.md`, `docs/setup-reference.md` or
-`docs/troubleshooting.md` (`LINK_PAGES`), and every `§` cite naming one of the first two
-(`PAGES`), names a heading of that page.
+"""Every link to a heading of `docs/azure.md`, `docs/gcp.md`, `docs/getting-started.md`,
+`docs/setup-reference.md` or `docs/troubleshooting.md` (`LINK_PAGES`), and every `§` cite naming
+one of the first four (`PAGES`), names a heading of that page.
 
 Pinned: each `<page>.md#<anchor>` link in `SOURCES` to a `LINK_PAGES` page, and each in-page
 `](#anchor)` link of a `LINK_PAGES` page, names an anchor of that page; a Markdown link's path
 resolves to that page, and a non-Markdown source's link is matched as text (`STRING_LINK`).
 Each `<page>.md §<heading>` cite in `SOURCES` naming a `PAGES` page starts with a whole
-heading of that page, or quotes one exactly; no heading of either begins another, so a cite
+heading of that page, or quotes one exactly; no heading of one begins another, so a cite
 resolves to one heading. A `§` cite of `troubleshooting.md` is not checked (`CITE` reads
 `PAGES` only).
 
@@ -22,10 +22,13 @@ sections cite old headings.
 
 import re
 
+import pytest
 from _loader import ENGINE
 
 DOCS = ENGINE / "docs"
-PAGES = {name: DOCS / name for name in ("getting-started.md", "setup-reference.md")}
+PAGES = {
+    name: DOCS / name for name in ("azure.md", "gcp.md", "getting-started.md", "setup-reference.md")
+}
 LINK_PAGES = {**PAGES, "troubleshooting.md": DOCS / "troubleshooting.md"}
 SOURCES = [
     *sorted(DOCS.glob("*.md")),
@@ -45,6 +48,7 @@ _PAGE = "|".join(re.escape(name.removesuffix(".md")) for name in PAGES)
 _LINK_PAGE = "|".join(re.escape(name.removesuffix(".md")) for name in LINK_PAGES)
 STRING_LINK = re.compile(rf"({_LINK_PAGE})\.md#([^)\s\"'`]+)")
 CITE = re.compile(rf"({_PAGE})\.md(?:#[^)\s\"'`]*)?[`)]*\s*§")
+CODE_SPAN = re.compile(r"(?<!`)(`+)(?!`)(.+?)(?<!`)\1(?!`)")
 EVENT_POLICY = "allow-shipmates-events-on-a-public-repository"
 
 
@@ -64,10 +68,12 @@ def _headings(text) -> list[str]:
 
 def _anchors(text):
     """GitHub's heading anchors: lowercased, punctuation other than `-` and `_` dropped,
-    each space a hyphen, `-1`, `-2` appended to repeats."""
+    each space a hyphen, `-1`, `-2` appended to repeats. A code span padded with one space on
+    each side renders without the padding."""
     anchors, seen = set(), {}
     for heading in _headings(text):
-        slug = re.sub(r"[^\w\- ]", "", heading.lower()).replace(" ", "-")
+        rendered = CODE_SPAN.sub(lambda m: re.sub(r"^ (.+) $", r"\1", m[2]), heading.lower())
+        slug = re.sub(r"[^\w\- ]", "", rendered).replace(" ", "-")
         n = seen.get(slug, 0)
         seen[slug] = n + 1
         anchors.add(f"{slug}-{n}" if n else slug)
@@ -99,7 +105,7 @@ def _links():
 
 
 def _cites() -> set[tuple[str, str, str]]:
-    """(source, page, text after `§`) for every `§` cite naming either page, read from each
+    """(source, page, text after `§`) for every `§` cite naming a `PAGES` page, read from each
     source's whitespace-collapsed text."""
     cites = set()
     for path in SOURCES:
@@ -141,6 +147,17 @@ def test_every_anchor_link_names_a_heading():
     assert {link for link in _links() if link[2] not in anchors.get(link[1], ())} == set()
 
 
+def test_the_troubleshooting_index_lists_each_failure_once():
+    """Mutations, each red: delete a `- ` line under §Find a failure; repeat one; add a `### `
+    heading under §Common failures; rename a failure to `Auto apply`, an index group's heading,
+    and link it as `#auto-apply`."""
+    text = LINK_PAGES["troubleshooting.md"].read_text(encoding="utf-8")
+    index = text.split("\n## Find a failure\n")[1].split("\n## ")[0]
+    before, _ = text.split("\n## Common failures\n")
+    listed = re.findall(r"^- \[.+\]\(#([^)]+)\)$", index, re.M)
+    assert sorted(listed) == sorted(_anchors(text) - _anchors(before) - {"common-failures"})
+
+
 def test_every_section_cite_names_a_heading():
     """Mutations, each red: `scripts/onboard`'s `docs/setup-reference.md §Environment setup`
     changed to `§Environment settings`; "an " dropped from the quoted heading of
@@ -154,7 +171,8 @@ def test_every_section_cite_names_a_heading():
 def test_the_known_cites_are_collected():
     """The guards above pass over no link or cite at all; these are ones they exist for.
 
-    Mutations, each red: drop `actions/` from `SOURCES`; drop `setup-reference.md` from `PAGES`;
+    Mutations, each red: drop `actions/` from `SOURCES`; drop `setup-reference.md`, and
+    separately `gcp.md` and `azure.md`, from `PAGES`;
     drop `scripts/onboard` from `SOURCES`; drop `troubleshooting.md` from `LINK_PAGES`, which
     `test_every_anchor_link_names_a_heading` would then pass over.
     """
@@ -177,6 +195,8 @@ def test_the_known_cites_are_collected():
             "Why the jobs name their secrets",
         ),
         ("docs/drift.md", "getting-started.md", "The workflow file"),
+        ("docs/hardening.md", "gcp.md", "State access"),
+        ("docs/troubleshooting.md", "azure.md", "The first state of a stack"),
         (
             "docs/troubleshooting.md",
             "setup-reference.md",
@@ -214,13 +234,14 @@ def test_no_heading_prefixes_another_on_the_same_page():
 
 def test_anchors_follow_githubs_slug_rule_outside_fences():
     """Mutation: collect headings inside fences, so the `# .github/shipmate-config.yml`
-    comment of a YAML fence answers for a heading."""
+    comment of a YAML fence answers for a heading; keep a code span's padding."""
     text = "\n".join(
         [
             "## Required — plan",
             "#### Allow shipmate's events on a `public` repository",
             "### Setup",
             "### Setup",
+            "### `` a `b` c ``",
             "```yaml",
             "# .github/shipmate-config.yml",
             "```",
@@ -231,4 +252,15 @@ def test_anchors_follow_githubs_slug_rule_outside_fences():
         EVENT_POLICY,
         "setup",
         "setup-1",
+        "a-b-c",
     }
+
+
+@pytest.mark.parametrize("page", ("CONTRACT.md", "docs/hardening.md"))
+def test_the_table_above_the_first_section_links_each_section_once(page):
+    """Mutations, each red: delete a row of either table; repeat one; add a `## ` heading to
+    either page."""
+    top, rest = (ENGINE / page).read_text(encoding="utf-8").split("\n## ", 1)
+    sections = [line for line in f"## {rest}".splitlines() if not line.startswith("###")]
+    linked = re.findall(r"\]\(#([^)]+)\)", top)
+    assert sorted(linked) == sorted(_anchors("\n".join(sections)))

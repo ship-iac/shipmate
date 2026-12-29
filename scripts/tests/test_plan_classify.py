@@ -40,6 +40,47 @@ def test_classify_applied_import_block_is_not_a_change():
     assert pc.classify(plan) == {"changed": False, "add": 0, "change": 0, "destroy": 0}
 
 
+#: `resource_changes` of `tofu show -json` (1.13.1) on a plan whose one difference is a `moved`
+#: block, captured raw; the tally of that plan is `Plan: 0 to add, 0 to change, 0 to destroy.`.
+_MOVED = {
+    "address": "terraform_data.b",
+    "previous_address": "terraform_data.a",
+    "mode": "managed",
+    "type": "terraform_data",
+    "name": "b",
+    "provider_name": "terraform.io/builtin/terraform",
+    "change": {
+        "actions": ["no-op"],
+        "before": {
+            "id": "7cc7f036-e2ff-0e62-ad6c-d06480c5c59e",
+            "input": "v",
+            "output": "v",
+            "triggers_replace": None,
+        },
+        "after": {
+            "id": "7cc7f036-e2ff-0e62-ad6c-d06480c5c59e",
+            "input": "v",
+            "output": "v",
+            "triggers_replace": None,
+        },
+        "after_unknown": {},
+        "before_sensitive": {},
+        "after_sensitive": {},
+    },
+}
+
+
+def test_classify_moved_only_is_a_change():
+    """The apply writes the new address to the state. Without it a later removal of the `moved`
+    block plans a destroy and a create. Reddens when classify ignores `previous_address`."""
+    assert pc.classify({"resource_changes": [_MOVED]}) == {
+        "changed": True,
+        "add": 0,
+        "change": 0,
+        "destroy": 0,
+    }
+
+
 def test_classify_output_only_change_is_a_change():
     plan = {"resource_changes": [], "output_changes": {"name": {"actions": ["update"]}}}
     assert pc.classify(plan)["changed"] is True

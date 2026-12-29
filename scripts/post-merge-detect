@@ -16,7 +16,7 @@ of:
 Four refusals run in this order, each naming every other member of the set:
 
 1. `refuse_in_flight`: another run holds a member's check `in_progress` and may still apply it,
-   may have applied it without saving its state, or cannot be read. A holder that ended without
+   may have applied it with its state not confirmed, or cannot be read. A holder that ended without
    applying it draws no sentence; the cell stays in the set.
 2. `refuse_merged_config`: the base changed a changed cell's stack after the reviewed head was
    planned (`build-matrix.config_changed_stacks`), its check done or not. The compare runs after
@@ -26,7 +26,10 @@ Four refusals run in this order, each naming every other member of the set:
 4. `refuse_unapplied`: any member left.
 
 A push that merged no pull request reads no apply check: it refuses (`refuse_push`) when it
-changed a managed stack and succeeds otherwise.
+changed a managed stack.
+
+A run none of these refuses ends in `build-matrix.refuse_quoted_paths`: Terramate lists no stack
+for a path git quotes, so the changed cells may be short.
 
 Outputs: `head_sha` and `pr_number`, then `push`, the stacks the push changed (`push_stacks`),
 which the `replan` job's re-plan of open pull requests reads. A green run also writes
@@ -38,7 +41,6 @@ import json
 import os
 import pathlib
 import sys
-import time
 
 from _shipmate import (
     MERGE_FIELDS,
@@ -49,10 +51,11 @@ from _shipmate import (
     exit_text,
     graphql_read,
     merge_of,
-    one_line,
     pull_merges,
     run_annotated,
+    sleep,
     validate_head_sha,
+    warn,
     write_outputs,
 )
 from _shipmate import gh_json as _gh_json
@@ -94,14 +97,14 @@ def _merged_pulls(repo, branch, run=None):
     return graphql_read(argv, f"could not read the merged pull requests into {branch}", parse, run)
 
 
-def _merged_head(repo, merge_sha, branch, _attempts=3, _sleep=2):
+def _merged_head(repo, merge_sha, branch, _attempts=3):
     """Map a merge commit -> (head SHA, number) of the pull request it merged.
 
     Reviewed .otplan artifacts and apply checks live on the PR head, not on main. GitHub's
     GraphQL `mergeCommit` is the commit the branch moved to for a merge commit, a squash and a
     rebase alike, so a pull request merged it when it is `merged` with that `mergeCommit`.
 
-    `commits/{sha}/pulls` is polled up to `_attempts` times, `_sleep` seconds apart, while it
+    `commits/{sha}/pulls` is polled up to `_attempts` times, 2 seconds apart, while it
     answers [] (association indexing lag). Its entries of another repository are dropped (their
     number would read another pull request here); an entry, an object, whose
     `base.repo.full_name` is not a string refuses with a by-hand remedy. The rest are confirmed
@@ -120,7 +123,7 @@ def _merged_head(repo, merge_sha, branch, _attempts=3, _sleep=2):
         if pulls:
             break
         if attempt < _attempts - 1:
-            time.sleep(_sleep)
+            sleep(2)
     numbers = _same_repo(repo, merge_sha, pulls)
     found = None
     if numbers:
@@ -314,14 +317,13 @@ def refuse_in_flight(repo, lines, app_id, unapplied):
     """Refuse when any App apply check of a cell of `unapplied`, the refusal set, is
     `in_progress` under another run, not only the newest, since a same-head re-plan queues a
     newer check over a held one: a live holder may still apply the cell, and an ended holder may
-    have applied it without saving its state. The check's `details_url` names the holder only
+    have applied it with its state not confirmed. The check's `details_url` names the holder only
     when it is exactly a run page of this repository.
 
     `ad.holder_state` decides each holder. One that ended without applying the cell
     (`never_applied`) draws no sentence: the cell stays in the set for a later refusal. The
     refusal names every other cell of the set."""
-    found = ad.held_by_others(repo, lines, app_id, unapplied)
-    held = {k: v for k, v in found.items() if k[0] != "never_applied"}
+    held = ad.held_by_others(repo, lines, app_id, unapplied)
     if not held:
         return
     sentences = [_held(cause, ident, cells) for (cause, ident), cells in sorted(held.items())]
@@ -346,8 +348,8 @@ def _held(cause, ident, cells):
     if cause == "ended":
         return (
             f"{names} were left in progress by run {ident}, which ended after their apply may "
-            "have started, so their state may not be saved. Follow docs/troubleshooting.md "
-            "section The apply step ran and its state was not saved before applying them again."
+            "have started, so their state is not confirmed. Follow docs/troubleshooting.md section "
+            "The apply step ran and its state is not confirmed before applying them again."
         )
     return ad.held_text(
         cause, ident, names, "re-run this post-merge run, which reports each cell still not applied"
@@ -474,8 +476,8 @@ PUSH_CAP = 64 * 1024
 
 def push_stacks(before, changed, tag_map):
     """The `push` output: `{"stacks": sorted(changed), "outside": <bool>}`. `outside` is true when
-    `git diff --name-only before..HEAD` names a path in no stack directory of `tag_map`
-    (`bm._inside`), and when `before` is empty or all zeros, which leaves the change
+    `git diff --name-only before..HEAD` names a path git quotes or one in no stack directory of
+    `tag_map` (`bm._inside`), and when `before` is empty or all zeros, which leaves the change
     unknown. Past `PUSH_CAP` serialized, `{"stacks": null, "outside": true}`. A failed diff
     warns and returns None: `push` only selects pull requests to re-plan, so it never refuses
     the run."""
@@ -484,12 +486,14 @@ def push_stacks(before, changed, tag_map):
         try:
             paths = bm._run(["git", "diff", "-z", "--name-only", "--no-renames", before, "HEAD"])
         except SystemExit as e:
-            why = one_line(f"the push's changed paths could not be read: {exit_text(e)}")
-            sys.stderr.write(f"::warning::{command_data(why)}\n")
+            warn(f"the push's changed paths could not be read: {exit_text(e)}")
             return None
         stacks = set(tag_map)
+        # Terramate lists no stack for a path git quotes, so `changed` can lack that path's stack.
         outside = any(
-            not any(bm._inside(p, s, stacks) for s in stacks) for p in paths.split("\0") if p
+            bm._QUOTED.search(p) or not any(bm._inside(p, s, stacks) for s in stacks)
+            for p in paths.split("\0")
+            if p
         )
     value = json.dumps({"stacks": sorted(changed), "outside": outside})
     return value if len(value) <= PUSH_CAP else json.dumps({"stacks": None, "outside": True})
@@ -535,6 +539,7 @@ def main():
         # test_main_refuses_a_pending_apply_check_on_a_stack_moved_to_local.
         refuse_stranded_checks(tree, scanned, open_names, unapplied)
         refuse_unapplied(unapplied)
+    bm.refuse_quoted_paths(before)
     print(
         f"::notice title=post-merge-detect::base={before} head={head} cells={len(cells)} "
         f"open={len(open_names)} unapplied={len(unapplied)}"

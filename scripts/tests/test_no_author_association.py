@@ -32,13 +32,17 @@ import subprocess
 import pytest
 from _loader import ENGINE
 
-#: Tracked files that are not UTF-8 text: a raw OpenPGP signature fixture and the site's images.
+#: Tracked files that are not UTF-8 text: an encrypted plan fixture, a raw
+#: OpenPGP signature fixture and the site's images.
 BINARY = {
+    "assets/img/screenshots/app-install-dark.png",
     "assets/img/screenshots/app-install.png",
+    "assets/img/screenshots/drift-pull-request-dark.png",
     "assets/img/screenshots/drift-pull-request.png",
+    "assets/img/screenshots/first-plan-dark.png",
     "assets/img/screenshots/first-plan.png",
-    "assets/img/screenshots/onboard-checklist.png",
     "assets/img/social.png",
+    "scripts/tests/fixtures/plan-crypt-v1.raw",
     "scripts/tests/fixtures/release-sums/tofu_1.13.2_SHA256SUMS.gpgsig",
 }
 OWN = "scripts/tests/test_no_author_association.py"

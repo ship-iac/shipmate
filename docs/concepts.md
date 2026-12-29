@@ -127,7 +127,7 @@ stack × environment, and each cell is its own `shipmate / plan / <env> / <stack
 check. The shape is the same across repo layouts and across repositories.
 What differs per layout is which identity variables a cell's job environment
 carries (the environment's `vars`, plus `TF_WORKSPACE` under `workspace`) and
-whether a role is named for that environment at all. Both come from the
+whether a cloud role, service account or Azure client is named for that environment at all. Both come from the
 repository's environment table on the default branch.
 
 A plan cell runs branch-authored code, so it holds no App credential. A
@@ -147,9 +147,9 @@ The rule behind the split: a job that runs the pull request's code never holds t
 
 | Job | Runs the pull request's code | Holds |
 | --- | --- | --- |
-| Plan cell | Yes | The environment's plan role if it names one, or its apply role under `split: false`; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
+| Plan cell | Yes | The environment's plan role, service account or Azure client if it names one, or its apply one under `split: false`; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
 | `summary` of a plan run | No | The App key |
-| Apply cell | Yes, at the planned commit | The environment's apply role if it names one; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
+| Apply cell | Yes, at the planned commit | The environment's apply role, service account or Azure client if it names one; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
 | `save`, after an apply cell | No | The App key |
 
 Plan text lives in each plan job's step summary, one click from its check, and
@@ -168,6 +168,41 @@ comment is written, and what it says when the gate is held.
 
 For who can make the engine act — push access is authority over it — and the
 settings that bound that, see [`hardening.md`](hardening.md).
+
+## Cloud login
+
+A cell that resolves a cloud account logs in with a token GitHub signs for that one job, so the login
+needs no stored key. The diagram shows the environment `dev`. *Account* means an AWS role, a
+Google Cloud service account or an Azure client, which is an Entra application.
+
+```mermaid
+flowchart LR
+  subgraph github["GitHub, one job per cell"]
+    plan["Plan or drift<br/>in dev-plan"]
+    apply["Apply or unlock<br/>in dev-apply"]
+  end
+  subgraph cloud["AWS, Google Cloud or Azure"]
+    pa["Plan account"]
+    aa["Apply account"]
+  end
+  plan -- "token names dev-plan" --> pa
+  plan -. "refused" .-x aa
+  apply -- "token names dev-apply" --> aa
+```
+
+1. The environment table on the default branch says which account the cell asks for.
+2. The job requests an OIDC token from GitHub. By default the token's subject names the repository and
+   the GitHub Environment the job runs in.
+3. The cloud compares that subject with the role's trust policy, the service account's binding or the
+   Azure client's federated credential. If the cloud accepts the login, the job gets short-lived credentials. Otherwise the job fails before
+   its cell runs.
+
+The table does not stop code in a plan cell from asking for the apply account. Only the trust policy,
+the binding or the federated credential you write does, and one that admits the whole repository admits both kinds of cell. Under
+`split: false` they share one GitHub Environment and one subject, so both use the apply account.
+
+[`aws.md`](aws.md) §GitHub OIDC, [`gcp.md`](gcp.md#bind-the-subjects) §Bind the subjects and
+[`azure.md`](azure.md#bind-the-subjects) §Bind the subjects have the setup, and [`hardening.md`](hardening.md) §7–9 has the exposure.
 
 ## Apply before merge
 
@@ -249,16 +284,18 @@ Each drift sweep is a workflow file of its own: on its schedule or a
 `tags` query selects, and opens one pull request per drifted
 environment that re-applies the default branch; setup is in [drift.md](drift.md).
 
-**Remote state and cloud credentials.** Nothing configures state. A local
-backend's state is cached at the path `tofu init` records; a remote backend (for
-example S3) owns its state, and the engine's state restore/save steps are
-skipped. Credentials are opt-in per environment: an environment that names no
-`identities.<name>` entry resolves no role, and no cloud credential enters
-the job, which is how the sample repos run credential-free. The plan and drift
-cells assume the identity's `aws.plan` role, or its `aws.apply` in a shared
-environment, while running branch-authored code —
-bounded by that role's trust policy and nothing in the engine. See
-[`CONTRACT.md`](../CONTRACT.md) §State backend and §AWS OIDC for the semantics,
+**Remote state and cloud credentials.** State lives in the remote backend your
+stacks configure, for example S3, Google Cloud Storage or Azure Blob Storage. A plan, apply or drift cell refuses a
+stack whose backend loses its state (none, `local` or `inmem`) or is unknown to shipmate.
+Credentials are opt-in per environment: an environment that names no
+`identities.<name>` entry resolves no account, and the engine puts no cloud credential in
+the job. The plan and drift
+cells log in as the AWS role, Google Cloud service account or Azure client the identity's `plan` names,
+or its `apply` in a shared environment. A plan cell does so while running branch-authored code,
+bounded by the role's trust policy, the service account's binding or the client's federated
+credential and nothing in the engine.
+[`aws.md`](aws.md), [`gcp.md`](gcp.md) and [`azure.md`](azure.md) set up each cloud. See
+[`CONTRACT.md`](../CONTRACT.md) §State backend and §Cloud credentials for the semantics,
 including why every `entry.yml` job but `comment`, `release` and `post-merge` grants
 `id-token: write`, and
 [`hardening.md`](hardening.md) §7–9 for the exposure.
@@ -275,7 +312,7 @@ including why every `entry.yml` job but `comment`, `release` and `post-merge` gr
 | Environment | A name such as `prod-eu`: an `env/<name>` tag on stacks, the GitHub Environments named after it, and an entry in the configuration file, which `tf_vars` requires |
 | Env-level | An environment's place in the order `needs` gives |
 | Gate | The `shipmate / gate` commit status, the one check to require |
-| Identity | A region and a set of roles, named once under `identities` and used by the environments that name it |
+| Identity | An AWS region and its roles, a Google Cloud workload identity provider and its service accounts, or an Azure tenant, subscription and clients, named once under `identities` and used by the environments that name it |
 | Lane | A sequence of apply stages that runs beside other lanes, because no `after` edge ties them. A run that spans env-levels has one lane |
 | Post-merge run | The run a merge starts. It applies nothing, and tries to report cells the merge left unapplied |
 | Reviewed plan | The saved plan file of the pull request's current commit, the only thing an apply applies |

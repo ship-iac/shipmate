@@ -8,6 +8,136 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.74.0] — 2026-12-29
+
+Tags `4086433`.
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.74.0`. The fences do not change, and an environment table that is valid today stays valid with the same meaning. A repository with no GitHub variable and no `SHIPMATE_VARS` or `SHIPMATE_SECRETS` key named in the first entry below needs no other step. Otherwise delete every envelope key and every refused variable that entry names before the re-pin. When a stack needs one of the names, first set it in `terramate.config.run.env` from another name, merge, and update every open pull request. Delete an organization variable only when every repository that reads it has done so (`CONTRACT.md` §Export policy). A variable that is only skipped may stay.
+
+### Changed — BREAKING
+
+- **`AZURESUBSCRIPTION_SERVICE_CONNECTION_ID` and every name that starts with `ARM_` or `AZURE_` are reserved in every cell, whatever cloud it uses.** One of them can replace the credential the environment table resolves, or move the state.
+  - A GitHub variable of such a name is not exported, and the cell's log names it.
+  - A variable that is one of the five state settings of OpenTofu's `azurerm` backend refuses every cell that receives it, drift and unlock cells and the post-merge `warm` job on a cache miss included: `ARM_ENVIRONMENT`, `ARM_METADATA_HOST`, `ARM_CUSTOMER_PROVIDED_KEY`, `ARM_ENCYRPTION_SCOPE` (OpenTofu's spelling) and `ARM_SNAPSHOT`.
+  - A key of such a name in `SHIPMATE_VARS` or `SHIPMATE_SECRETS` refuses the same cells.
+  - A stack that needs such a name sets it in `terramate.config.run.env` from a name of its own. What is set there replaces what an `azure` identity gives the cell.
+
+### Added
+
+- **Cells log in to Azure.** An identity holds one block, `aws`, `gcp` or `azure`; `azure` takes `tenant`, `subscription` and a client id in `plan`, `apply` or both. The cell logs in with GitHub's OIDC token as a Microsoft Entra application: no client secret, no change to `shipmate.yml` and no new action to allow for the login. The login took 0.4 to 0.7 seconds per Azure cell in two measured runs. Other cells are unchanged. `docs/azure.md` takes a repository from an empty subscription to its first apply. One limit: a subscription id changed between plan and apply moves the apply to the other subscription without a new plan. `CONTRACT.md` §Variable references has the way to bind it to the plan.
+- **A new stack on Azure needs its first state created before its first plan,** once per environment, because the plan application of that setup can read state and not write it. `docs/azure.md` §The first state of a stack has a workflow for it, which needs `opentofu/setup-opentofu@*` in a list of allowed actions.
+- **An Azure login that is refused fails in the credentials step, before the cell runs,** and shows Azure's message. When no federated credential of the client matches, it names the issuer, the subject and the audience one needs. It also refuses a self-hosted runner whose own environment holds a non-empty `ARM_*` name, `AZURE_FEDERATED_TOKEN_FILE` or `AZURESUBSCRIPTION_SERVICE_CONNECTION_ID`. `docs/troubleshooting.md` §The Azure login is refused lists each refusal.
+
+### Changed
+
+- **When Google denies permission on the service account,** the refusal says to check first that the service account is the right one for the job, and never to bind an apply account to an `<env>-plan` environment.
+- **A matrix row's `cred`** can also be an object of `client_id`, `subscription_id` and `tenant_id` (`CONTRACT.md` §Resolution).
+
+## [0.73.0] — 2026-12-28
+
+Tags `9f1bbb6`.
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.73.0`. The fences do not change. When your table says `layout: workspace`, check the BREAKING entry below before the re-pin. A gate an earlier release turned green stays green until a new plan replaces it: once the re-pin is on the default branch and no apply is running, comment `shipmate plan` on every open pull request.
+
+### Security
+
+An earlier release can turn `shipmate / gate` green over an unapplied change in each case below.
+
+- **A plan that only moves resources counts as a change.** A resource renamed by a `moved` block read as "no changes", its apply check completed, and the rename never reached the state. Such a cell is now applied like any other. Keep the `moved` blocks of pull requests you merged under an earlier release until a plan of the stack shows no move in every environment that uses it: removing one earlier makes OpenTofu destroy the resource and create it again. After the re-pin, a drift sweep reports such a cell when its query covers the stack and no open pull request holds the cell's lock.
+- **A change to a path with a non-ASCII name plans its stack.** git quotes such a path in the list Terramate reads, so a change to `stacks/app/café.tf` alone planned nothing.
+- **A path holding a double quote, a backslash or a control character is refused.** Terramate finds no stack for it even now, while OpenTofu loads the file. The plan refuses a pull request that adds, edits, renames or deletes one, an apply refuses while the base brought one in after the branch started, and the post-merge run of a merge or push that changed one fails. `docs/troubleshooting.md` §`changed path(s) hold a double quote, a backslash or a control character` has the steps for each.
+- **A pull request whose head and base have more than one merge base is refused.** The plan compared the head with one of them, which can hide that the branch reverts what the other holds. The history arises when the branch merged the base and the base merged an earlier state of the branch, as stacked pull requests landed with merge commits can do. Update the branch from the base and push.
+- **A check listing that GitHub answers short is refused.** The plan run, `shipmate apply` and `shipmate unlock` compare the listing with GitHub's own count. Before, a missing check could turn the gate green, or let a cell held as `State not confirmed` be applied again.
+
+### Changed — BREAKING
+
+- **Under `layout: workspace`, two entries of the environment table may not select the same workspace,** and none may set `TF_WORKSPACE` empty. Every run refuses and names the environments, because a stack tagged with both could share one state. Before the re-pin, find out which environment the state belongs to, keep that entry's workspace, and give the other entry a name of its own. The new workspace starts empty, also for stacks whose backends already kept the two apart: move any state the other environment owns into it first, or the next apply creates those resources again. For an empty name, write `TF_WORKSPACE: default` to keep the state in `default`: removing the line selects the workspace named after the environment, and when that one is empty the next plan proposes to create every resource again.
+
+### Changed
+
+- **A matrix row no longer carries `config_path`.** Update any workflow of your own that reads it from a cell row; the published workflow files do not.
+- **`onboard --key` refuses a file that is not one PEM private key block and nothing else.** A JSON or `.env` file with a key in it was stored whole as the App's key.
+- **`onboard` and `doctor` report more.** They name protection rules on `shipmate-engine`, which hold every job that reads the App key, and they judge every ruleset that requires the gate, not the first. A rule that pins the gate to another App has a text of its own.
+- **An on-demand plan copies each cell's newest check to the pull request once.** A re-run also copied the older ones.
+
+### Fixed
+
+- **`shipmate unlock <env> --evict` refuses while GitHub's list of live runs is short.** An apply missing from the list read as finished, so its lock could be released while it ran. The re-plan after a push skips every pull request in that case and warns: once no apply of a pull request is running, comment `shipmate plan` on it.
+- **`onboard` writes to the checkout's own repository.** With `GH_REPO` set in the shell, the App key and the variables could go to another repository. Run from a subdirectory, it now lists every stack, not only those below it.
+- **`shipmate apply` and `shipmate unlock` reply when their first reads fail.** The job failed with no word on the pull request. A failed read no longer refuses `shipmate plan` as coming from a fork.
+- **An apply that needs no review starts even when its notice cannot be posted.** The comment run then carries the notice as a warning.
+- **Automatic applies accept an Enterprise managed user.** The underscore in such a login refused every one as an unreadable permission.
+- **The advice after a decryption or artifact read of an apply failed on the runner works.** It named a re-run, which every apply cell refuses. It now says to comment the same apply command again.
+- **`register-app` no longer waits on a browser connection that sends nothing,** and the App key runbook passes the key on standard input, not as an argument that other users of the machine can read.
+
+## [0.72.0] — 2026-12-27
+
+Tags `1281571`.
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.72.0`. In the same commit, delete the `SHIPMATE_ENCRYPTION_KEY` line from every drift workflow file by hand: `repin` rewrites only the pins, and GitHub refuses to start a drift run that still passes it. The published `shipmate.yml` fence and the environment table do not change. An open pull request needs no re-plan unless a stack of it has a backend the first entry refuses.
+
+### Changed — BREAKING
+
+- **A stack needs a remote backend.** Plan, apply and drift refuse a stack with no backend, with `local` or `inmem`, or with a type shipmate does not know, before OpenTofu plans or applies anything. The plan comment names the reason and the remedy: configure a backend such as `s3` or `gcs`, or replace the stack's `env/*` tags with `shipmate/local`. `CONTRACT.md` §State backend lists the ten accepted types.
+- **An apply that did not end cleanly holds its cell.** When the run was cancelled while OpenTofu applied, when OpenTofu could not write the state, when it crashed or was killed, or when the runner was lost, the state may miss what the apply did, and applying the same plan again can create resources twice. The cell's apply check now stays `in_progress`, titled `State not confirmed`, and the next apply of that head refuses it until someone has reconciled the stack: `docs/troubleshooting.md` §`The apply step ran and its state is not confirmed`. The hold covers that head only: apply no plan of the stack in that environment from a later push or another pull request before then. Before, a job that ended without reporting, as with a lost runner, already held its cell, but a cancelled apply, a failed state write and a crash of OpenTofu alone went back to `queued` and could be applied again at once.
+- **The texts of a held cell changed.** The check was titled `State not saved` and listed under `state not saved:` in the apply comment; both now say `not confirmed`. The `save` job's step is `Confirm the cell's state`. Change any filter or alert on the old texts.
+- **A drift workflow passes two secrets,** `SHIPMATE_APP_PRIVATE_KEY` and `SHIPMATE_SECRETS`. `shipmate.yml` still passes `SHIPMATE_ENCRYPTION_KEY`, which encrypts the stored plans.
+
+### Removed
+
+- **State in the Actions cache.** shipmate no longer stores, encrypts or restores a state, and `actions/state` and `actions/state-save` are gone.
+
+### Fixed
+
+- **OpenTofu's output is withheld from the comment and the artifact when it can hold the state.** When OpenTofu can write the state neither to the backend nor to the runner's disk, it prints the whole state, secrets included. The apply comment then carries a short text instead; the job log still has the output, and the runbook says how to delete it. Earlier releases published it: look in your apply comments and `apply-summary.*` artifacts for a line with `"serial":` and `"lineage":`, and where there is one, delete it and rotate every secret of that state.
+- **A cell cancelled while the runner still set its job up is not held.** No step of it ran, so its check goes back to `queued`.
+- **A cell that a lagging job listing showed and then lost is not written `Not run`.** The stage's `complete` job reads the listing again, and names the cell when no read shows how it ended.
+
+## [0.71.1] — 2026-12-26
+
+Tags `f9ef7fe`.
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.71.1` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no re-plan.
+
+### Fixed
+
+- **A second environment under `layout: workspace` gets its workspace.** Once a backend holds a workspace besides `default`, OpenTofu refuses `init` for one that does not exist, so the first plan of a new environment failed. A plan, drift or apply cell now creates the workspace the environment table names. On `s3` and `gcs` this writes an empty state for the workspace, and on `gcs` also an empty `default` state. A plan role that may not write state cannot do it: create each workspace first with a credential that may. An unlock cell creates nothing (`CONTRACT.md` §Engine-owned tofu invocation).
+- **An apply retries the lock commit when GitHub does not find the lock's new tree.** GitHub can answer the commit that takes the cell locks with `Tree SHA does not exist (HTTP 422)` for a tree it created one call earlier, which failed the apply before its first cell. The engine now sends that commit up to twice more, after 2 and 5 seconds; a third such answer still fails the apply.
+
+### Security
+
+- **Every job of `apply.yml`, `apply-run.yml` and `post-merge.yml` starts from no permission,** as in the other engine workflows. Each job already declares its own, so no permission changes.
+
+## [0.71.0] — 2026-12-25
+
+Tags `4c45c5e`.
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.71.0`. The fences do not change, and an environment table that is valid today stays valid with the same meaning. Before the re-pin, compare the names in the first entry below with the names of the GitHub variables your repository reaches (organization, repository, environment) and with the keys in `SHIPMATE_VARS` and `SHIPMATE_SECRETS`. If none is on it, open pull requests need no re-plan. For one that is:
+
+1. If a stack needs it, merge a `terramate.config.run.env` that sets it from another name, then update every open pull request and plan it again: an apply runs the pull request's own revision. For one of the six state settings below, follow the order in `CONTRACT.md` §Export policy.
+2. Delete the key from the envelope, and delete a variable that is one of the six state settings. Delete one set on the organization only when every repository that reads it has done step 1. Any other variable may stay.
+3. Re-pin.
+
+### Changed — BREAKING
+
+- **`STORAGE_EMULATOR_HOST` and every name that starts with `GOOGLE_`, `GCLOUD_` or `CLOUDSDK_` are reserved in every cell, whatever cloud it uses.** One of them can replace the credential the environment table resolves, or change the project or the endpoint between plan and apply.
+  - A GitHub variable of such a name is not exported, and the cell's log names it.
+  - A variable that is one of the six state settings of OpenTofu's `gcs` backend refuses every cell that receives it, drift and unlock cells and the post-merge `warm` job on a cache miss included: `GOOGLE_ENCRYPTION_KEY`, `GOOGLE_KMS_ENCRYPTION_KEY`, `GOOGLE_BACKEND_STORAGE_CUSTOM_ENDPOINT`, `GOOGLE_STORAGE_CUSTOM_ENDPOINT`, `GOOGLE_BACKEND_UNIVERSE_DOMAIN` and `STORAGE_EMULATOR_HOST`.
+  - A key of such a name in `SHIPMATE_VARS` or `SHIPMATE_SECRETS` refuses the same cells.
+  - A stack that keeps using a Google key holds it in `SHIPMATE_SECRETS` under a name of its own and sets `GOOGLE_CREDENTIALS` from it in `terramate.config.run.env`. Remove that line when the stack's environment gets a `gcp` identity: it would replace the identity's credential, the state backend's included. Set the project and the region in the stack's `provider` block.
+
+### Added
+
+- **Cells log in to Google Cloud.** An identity holds one block, `aws` or `gcp`; `gcp` takes `provider`, the full name of a workload identity pool provider, and a service account in `plan`, `apply` or both. The cell logs in with GitHub's OIDC token through Workload Identity Federation: no service account key, no change to `shipmate.yml` and no new action to allow. `docs/gcp.md` takes a repository from an empty Google Cloud project to its first apply. One limit: a job killed during the first `tofu init` of a new stack can leave a lock and no state on a `gcs` backend. `shipmate unlock` cannot release that lock; `docs/troubleshooting.md` has the steps to delete it by hand.
+- **A Google login that is refused fails in the credentials step, before the cell runs.** The step makes the login calls the Google provider will make and shows Google's message. When Google denies permission on the service account, it also names the `principal://…` to bind. It does not detect a binding that admits too much (`docs/hardening.md` §7–9). It also refuses a self-hosted runner whose own environment sets a variable that would replace the credential or its endpoint, such as `GOOGLE_CREDENTIALS`. `docs/troubleshooting.md` §The Google Cloud login is refused lists each refusal.
+
+### Changed
+
+- **The credentials step is named `Configure cloud credentials`,** not `Configure cloud credentials (AWS OIDC)`, and runs in every plan, drift, apply and unlock cell. In a cell that resolves no credential it logs `This cell resolves no cloud credential, so the step configures none.`; it was skipped before. An AWS role is assumed as before.
+- **A matrix row carries `cred` in place of `role_arn` and `cred_region`:** an object of `role` and `region`, of `provider` and `service_account`, or `{}` (`CONTRACT.md` §Resolution). Update any workflow of your own that reads `role_arn` or `cred_region` from a cell row; the published workflow files read neither.
+- **`shipmate doctor` lists credentials, not roles:** `` `<env>` resolves these credentials at the commit under examination: … ``, with `no credential` where it said `no role`. The refusal of a workload tag the environment does not list says `grants a credential to`.
+- **`CONTRACT.md` §AWS OIDC is now §Cloud credentials,** and `CONTRACT.md` and `docs/hardening.md` open with a table that maps each question to its section. `docs/troubleshooting.md` opens with an index of failures by what stopped, and `docs/concepts.md` shows the cloud login in one diagram.
+
 ## [0.70.0] — 2026-12-24
 
 Tags `59fd221`.

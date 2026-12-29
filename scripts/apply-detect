@@ -63,7 +63,7 @@ from _shipmate import (
     Refused,
     _load,
     _run,
-    check_runs,
+    app_check_runs,
     command_data,
     current_run_url,
     decoded,
@@ -79,6 +79,7 @@ from _shipmate import (
     sleep,
     status_text,
     validate_head_sha,
+    warn,
     write_outputs,
 )
 
@@ -93,7 +94,6 @@ dr = _load("drift-record")
 #: documents no bound on computing `mergeable` after a push.
 _MERGEABLE_READS = 12
 _MERGEABLE_WAIT = 5
-_sleep = time.sleep
 #: The commanded forms' wait for live `shipmate plan` runs: elapsed seconds on `_clock`, and
 #: seconds between polls. 63 dispatched sample plan runs (2026-11-24), all 63: median 76 s,
 #: p90 141 s; longest success 264 s; 480 s is 1.8 times that. More in the module docstring.
@@ -355,11 +355,8 @@ def held_cells(locked, overlap=(), attempted=()):
     locked and overlap is listed once per cause, so the comment's footer names both remedies:
     evicting the lock does not clear the overlap. An attempted cell is never also locked or overlap
     (`bare_main`)."""
-    return (
-        [{**c, "cause": "locked"} for c in locked]
-        + [{**c, "cause": "overlap"} for c in overlap]
-        + [{**c, "cause": "attempted"} for c in attempted]
-    )
+    causes = {"locked": locked, "overlap": overlap, "attempted": attempted}
+    return [{**c, "cause": cause} for cause, cells in causes.items() for c in cells]
 
 
 def settle(order, stopped, pending, deps, tags, level, locked=frozenset()):
@@ -397,8 +394,7 @@ def _read_run(repo, run_id):
         read = gh_json(f"repos/{repo}/actions/runs/{run_id}", _run)
         status, attempt = read["status"], read["run_attempt"]
     except READ_ERRORS as e:
-        why = exit_text(e) if isinstance(e, SystemExit) else repr(e)
-        sys.stderr.write(f"::warning::{command_data(one_line(why))}\n")
+        warn(exit_text(e))
         return None
     if not isinstance(status, str):
         sys.stderr.write(f"::warning::run {run_id} has status {command_data(repr(status))}\n")
@@ -527,7 +523,8 @@ def held_by_others(repo, lines, app_id, cells, runs=None):
     """`{(cause, id): [cell]}` for each of `cells` with an App apply check in `lines`, any of
     them and not only the newest, `in_progress` under a run other than this one, keyed by that
     check's `holder_state`, read through the holder-run cache `runs` (a fresh one when None). A
-    same-head re-plan queues a newer check over a held one."""
+    same-head re-plan queues a newer check over a held one. A check whose holder ended without
+    applying the cell (`never_applied`) is left out."""
     own, flipped = current_run_url(), {}
     for check in ag.app_runs(lines, app_id):
         if check["status"] == "in_progress" and check.get("details_url") != own:
@@ -535,7 +532,10 @@ def held_by_others(repo, lines, app_id, cells, runs=None):
     runs, held = {} if runs is None else runs, {}
     for c in cells:
         for check in flipped.get(ag.check_name(c["stack"], c["environment"]), []):
-            listed = held.setdefault(holder_state(repo, c, check, runs), [])
+            state = holder_state(repo, c, check, runs)
+            if state[0] == "never_applied":
+                continue
+            listed = held.setdefault(state, [])
             if c not in listed:
                 listed.append(c)
     return held
@@ -547,10 +547,9 @@ def refuse_held(repo, lines, app_id, cells, runs=None):
     through a cell whose holder ended without applying it (`never_applied`): the bare and
     targeted forms apply it, and the auto form has already held it (`attempted_cells`). Only
     this head's checks are read, holder runs through the cache `runs` (`held_by_others`). A
-    plain `SystemExit`, not `Refused`: infrastructure and its saved state may disagree, which no
+    plain `SystemExit`, not `Refused`: infrastructure and its state may disagree, which no
     rule explains."""
-    found = held_by_others(repo, lines, app_id, cells, runs)
-    held = {k: v for k, v in found.items() if k[0] != "never_applied"}
+    held = held_by_others(repo, lines, app_id, cells, runs)
     if held:
         sentences = [_held_text(cause, ident, c) for (cause, ident), c in sorted(held.items())]
         raise SystemExit(f"::error::apply refused: {' '.join(sentences)}")
@@ -566,9 +565,10 @@ def _held_text(cause, ident, cells):
         )
     if cause == "ended":
         return (
-            f"{names} may have been applied by run {ident} without saving their state; follow "
-            "docs/troubleshooting.md section The apply step ran and its state was not saved, "
-            f"then return or complete each check as in docs/troubleshooting.md section {BY_HAND}."
+            f"{names} may have been applied by run {ident} and their state is not confirmed; "
+            "follow docs/troubleshooting.md section The apply step ran and its state is not "
+            "confirmed, then return or complete each check as in docs/troubleshooting.md section "
+            f"{BY_HAND}."
         )
     return held_text(cause, ident, names, "re-run `shipmate apply`")
 
@@ -579,9 +579,8 @@ def held_text(cause, ident, names, rerun):
     the remedy's last step."""
     if cause == "saved":
         return (
-            f"{names} were left in progress by run {ident}, which may have applied them and saved "
-            f"any state their apply left. Follow docs/troubleshooting.md section {BY_HAND}, then "
-            f"{rerun}."
+            f"{names} were left in progress by run {ident}, which may have applied them; their "
+            f"state is confirmed. Follow docs/troubleshooting.md section {BY_HAND}, then {rerun}."
         )
     if cause == "unknown":
         return (
@@ -595,8 +594,10 @@ def held_text(cause, ident, names, rerun):
 
 
 def _check_run_lines(repo, head_sha):
-    """The commit's check-runs as JSONL lines, for the apply and unlock name queries."""
-    return check_runs(repo, head_sha, run=_run).splitlines()
+    """The shipmate App's check-runs on the commit as JSONL lines, for the apply and unlock name
+    queries, or a refusal (`app_check_runs`): a check GitHub counts and leaves out can be the
+    newest of its name, or one held as `State not confirmed`."""
+    return app_check_runs(repo, head_sha, run=_run)[0]
 
 
 def wait_for_plans(repo, pr_number):
@@ -896,7 +897,7 @@ def wait_mergeable(repo, pr_number, head):
     read refuses."""
     for i in range(_MERGEABLE_READS):
         if i:
-            _sleep(_MERGEABLE_WAIT)
+            sleep(_MERGEABLE_WAIT)
         pr = gh_json(f"repos/{repo}/pulls/{pr_number}", run=_run)
         sha = (pr.get("head") or {}).get("sha")
         if sha != head:
@@ -960,10 +961,8 @@ def _base_tip(repo, pr_number, lead, remedy, pull=None):
         if pull is None:
             pull = gh_json(f"repos/{repo}/pulls/{pr_number}", run=_run)
         return pull["base"]["ref"], ag.base_tip(repo, pull, run=_run)
-    except SystemExit as e:
+    except READ_ERRORS as e:
         why = one_line(exit_text(e))
-    except (LookupError, TypeError, AttributeError, ValueError) as e:
-        why = repr(e)
     raise SystemExit(
         f"::error::{lead}: could not read the base tip of pull request #{pr_number} ({why}){remedy}"
     )

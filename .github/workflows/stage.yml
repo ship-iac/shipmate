@@ -39,8 +39,8 @@ on:
 # id-token: write.
 permissions: {}
 jobs:
-  # Acquires the run's locks when handed a JSON `lock`, guards that every earlier stage applied
-  # and saved, pre-flights and snapshots, then releases this stage.
+  # Acquires the run's locks when handed a JSON `lock`, guards that every earlier stage's
+  # `apply` and `save` jobs succeeded, pre-flights and snapshots, then releases this stage.
   entry:
     # The consumer runner: `entry` is on the stage-to-stage critical path, where `ubuntu-slim`
     # pickup and run time varied 11-67 s per `entry`. An acquiring entry's API calls grow with

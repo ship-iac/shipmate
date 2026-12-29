@@ -1,8 +1,11 @@
 """Suite-wide hooks: the `bash_only` marker, whose bash probe runs only when a marked test does,
 a `_shipmate._sleep` that fails any test reaching a retry without patching it, a fresh
 rate-limit wait budget and deferred-run cache per test, a per-test path for `apply-detect`'s
-report, a `sleeps` fixture recording the delays of a patched `_shipmate._sleep`, and the
-`stop_mark` and `whole_block` fixtures pinning the stop-commands token."""
+report, a `sleeps` fixture recording the delays of a patched `_shipmate._sleep`, the `git_env` and
+`git_repo` fixtures, and the `stop_mark` and `whole_block` fixtures pinning the stop-commands
+token."""
+
+import subprocess
 
 import _shipmate
 import pytest
@@ -58,6 +61,27 @@ def whole_block(stop_mark):
         + "".join(f"whole refusal: {text}\n" for text in texts)
         + f"::{STOP_MARK}::\n"
     )
+
+
+@pytest.fixture
+def git_env(tmp_path, monkeypatch):
+    """This machine's git config out of the way, and an identity CI runners lack."""
+    (tmp_path / "gitconfig").write_bytes(b"")
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
+    for who in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{who}_NAME", "shipmate tests")
+        monkeypatch.setenv(f"GIT_{who}_EMAIL", "tests@example.invalid")
+
+
+@pytest.fixture
+def git_repo(tmp_path, monkeypatch, git_env):
+    """An empty repository in `tmp_path` as the cwd, on branch `main`, under `git_env`."""
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    monkeypatch.chdir(repo)
+    subprocess.run(["git", "init", "-q", "-b", "main"], check=True)
+    return repo
 
 
 def pytest_configure(config):

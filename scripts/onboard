@@ -51,6 +51,7 @@ import difflib
 import importlib.util
 import io
 import json
+import os
 import pathlib
 import re
 import shlex
@@ -173,11 +174,11 @@ def _env_membership():
 def _repo_root():
     """The consumer checkout's root.
 
-    Not `cwd`: `gh repo view` resolves the same repository from any subdirectory and
-    `terramate list` still enumerates every stack, so a run from `stacks/` would report six
-    files created under `stacks/.github/workflows/`, where GitHub never looks.
+    Not `cwd`: `gh repo view` resolves the same repository from any subdirectory, so a run
+    from `stacks/` would report files created under `stacks/.github/workflows/`, where GitHub
+    never looks, and `terramate list` there lists only the stacks below it.
     """
-    return pathlib.Path(_run(["git", "rev-parse", "--show-toplevel"]).strip())
+    return pathlib.Path(_run(["git", "rev-parse", "--show-toplevel"]).removesuffix("\n"))
 
 
 def _repo_facts():
@@ -226,6 +227,13 @@ def _engine_pin(engine):
     return sha, version
 
 
+#: The whole file: a JSON or `.env` export holds the block inside a value.
+_PEM_RE = re.compile(
+    r"\s*-----BEGIN ((?:[A-Z]+ )*PRIVATE KEY)-----\n"
+    r"[A-Za-z0-9+/=\n]*[A-Za-z0-9+/=]\n-----END \1-----\s*"
+)
+
+
 def _read_key(path):
     path = pathlib.Path(path)
     if not path.is_file():
@@ -233,6 +241,11 @@ def _read_key(path):
     pem = path.read_text(encoding="utf-8")
     if not pem.strip():
         raise SystemExit(f"--key: {path} is empty.")
+    if not _PEM_RE.fullmatch(pem):
+        raise SystemExit(
+            f"--key: {path} is not one `-----BEGIN ... PRIVATE KEY-----` block and nothing else, "
+            "so it is not the App's PEM private key."
+        )
     return pem
 
 
@@ -545,7 +558,11 @@ def _gate_entry(ctx):
         if no_rulesets_on_plan(e):
             return None
         raise
-    return (*gate_check(rules, GATE), review_count(rules), code_owner_review(rules))
+    return (
+        *gate_check(rules, GATE, int(ctx["app_id"])),
+        review_count(rules),
+        code_owner_review(rules),
+    )
 
 
 def _post_failure(e):
@@ -639,13 +656,17 @@ def _reconcile_ruleset(ctx):
         )
     elif chk is None:
         _create_ruleset(ctx, subject)
-    elif chk.get("integration_id") != app_id:
+    elif (pin := chk.get("integration_id")) != app_id:
+        effect = (
+            "a status from another identity satisfies it"
+            if pin is None
+            else "only a status from that identity satisfies it, never shipmate's"
+        )
         report(
             "differs",
             subject,
-            f"`{GATE}` is required under integration_id {chk.get('integration_id')!r}, not the "
-            f"shipmate App ({app_id}), so a status from another identity satisfies it. "
-            "Change it by hand.",
+            f"`{GATE}` is required under integration_id {pin!r}, not the "
+            f"shipmate App ({app_id}), so {effect}. Change it by hand.",
         )
     elif not params.get("strict_required_status_checks_policy"):
         report(
@@ -1976,7 +1997,10 @@ def main(argv=None):
     engine = pathlib.Path(__file__).resolve().parents[1]
     sha, version = _engine_pin(engine)
     root = _repo_root()
+    os.chdir(root)
     repo, default_branch, is_private, in_organization = _repo_facts()
+    # `gh secret` and `gh variable` obey an inherited GH_REPO, which `gh repo view` ignores.
+    os.environ["GH_REPO"] = repo
     stacks_by_env, tags_by_stack = _env_membership()
     variables = _variables()
     _refuse_diverging_app_id(args.app_id, variables)

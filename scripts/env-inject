@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Write one cell's environment variables into the job environment.
 
-The single writer of the cell's process environment. Four channels compose here:
-the matrix row's resolved identity mapping (`SHIPMATE_TF_VARS`), the consumer's
-enumerated GitHub variables (`SHIPMATE_GITHUB_VARS`), the `SHIPMATE_VARS`
-envelope lifted out of that enumeration, and the `SHIPMATE_SECRETS` envelope,
+The single writer of the four channels it composes. The credentials step exports its own
+variables, which are none of them. The channels are the matrix row's resolved identity mapping
+(`SHIPMATE_TF_VARS`), the consumer's enumerated GitHub variables (`SHIPMATE_GITHUB_VARS`), the
+`SHIPMATE_VARS` envelope lifted out of that enumeration, and the `SHIPMATE_SECRETS` envelope,
 whose values are masked before anything is written.
 """
 
@@ -15,7 +15,7 @@ import subprocess
 import sys
 import uuid
 
-from _shipmate import run_annotated
+from _shipmate import json_or_none, run_annotated
 
 #: The matrix row's resolved `tf_vars`, serialised by `toJSON` at the cell step.
 _TABLE = "SHIPMATE_TF_VARS"
@@ -81,6 +81,10 @@ _RESERVED_NAMES = frozenset(
         "TAR_OPTIONS",
         # OpenTofu still reads this old name of `TF_CLI_CONFIG_FILE`.
         "TERRAFORM_CONFIG",
+        # The `gcs` backend's storage client sends state to this host.
+        "STORAGE_EMULATOR_HOST",
+        # The `azurerm` backend and provider can log in through the service connection it names.
+        "AZURESUBSCRIPTION_SERVICE_CONNECTION_ID",
     }
 )
 
@@ -101,6 +105,32 @@ _RESERVED_PREFIXES = (
     "OPENSSL_",
     "NODE_",
     "XDG_",
+    "GOOGLE_",
+    "GCLOUD_",
+    "CLOUDSDK_",
+    "ARM_",
+    "AZURE_",
+)
+
+#: With every reserved `TF_HTTP_` name, the reserved names whose silent absence moves a cell's
+#: state, changes its key or skips its snapshot, so an enumerated one is refused. OpenTofu's `gcs`
+#: backend reads the `GOOGLE_` ones and `STORAGE_EMULATOR_HOST`, and `azurerm` the `ARM_` ones,
+#: `ARM_ENCYRPTION_SCOPE` under that misspelling.
+_STATE_NAMES = frozenset(
+    {
+        "TF_ENCRYPTION",
+        "GOOGLE_ENCRYPTION_KEY",
+        "GOOGLE_KMS_ENCRYPTION_KEY",
+        "GOOGLE_BACKEND_STORAGE_CUSTOM_ENDPOINT",
+        "GOOGLE_STORAGE_CUSTOM_ENDPOINT",
+        "GOOGLE_BACKEND_UNIVERSE_DOMAIN",
+        "STORAGE_EMULATOR_HOST",
+        "ARM_ENVIRONMENT",
+        "ARM_METADATA_HOST",
+        "ARM_CUSTOMER_PROVIDED_KEY",
+        "ARM_ENCYRPTION_SCOPE",
+        "ARM_SNAPSHOT",
+    }
 )
 
 #: Reserved prefixes left out of the log line on dropped variables: a correctly configured
@@ -243,13 +273,13 @@ def filter_enumeration(parsed, table):
     Skipped, not refused: `toJSON(vars)` sweeps up the consumer's own engine
     configuration, which they never aimed at a cell, so refusing it fails every run
     on correct configuration. Two kinds refuse: `_NEVER_VARIABLES`, and a setting of how
-    OpenTofu stores state, without which the cell would write state unencrypted or unlocked
-    and stay green. The other dropped names are printed, by name only. Lowercasing runs
-    first, so an enumerated `TF_VAR_ENV` meets the lowercase name the cell's table row
-    holds (its `vars`, plus `TF_WORKSPACE` under `workspace`) and is skipped as reserved,
-    instead of passing the table comparison under its stored spelling and colliding after
-    export. A table entry spelled `TF_VAR_ENV` is a different case, and CONTRACT.md states
-    its outcome: it never reaches OpenTofu, so nothing collides.
+    OpenTofu stores state, without which the cell would write state unencrypted, unlocked,
+    without a snapshot or to another place and stay green. The other dropped names are printed,
+    by name only. Lowercasing runs first, so an enumerated `TF_VAR_ENV` meets the lowercase
+    name the cell's table row holds (its `vars`, plus `TF_WORKSPACE` under `workspace`) and is
+    skipped as reserved, instead of passing the table comparison under its stored spelling and
+    colliding after export. A table entry spelled `TF_VAR_ENV` is a different case, and
+    CONTRACT.md states its outcome: it never reaches OpenTofu, so nothing collides.
     """
     for name, refusal in _NEVER_VARIABLES.items():
         if name in parsed:
@@ -262,14 +292,14 @@ def filter_enumeration(parsed, table):
         name = _lowercase_tf_var(stored)
         if not _is_reserved(name, table):
             exported[name] = value
-        elif name == "TF_ENCRYPTION" or name.startswith("TF_HTTP_"):
+        elif name in _STATE_NAMES or name.startswith("TF_HTTP_"):
             raise SystemExit(
                 f"::error::your GitHub variable {name} configures how OpenTofu stores state, and "
                 "shipmate does not export it to a cell. Without it this cell could write state "
-                "unencrypted, unlocked or to another place. Copy the value to another name, into "
-                "SHIPMATE_SECRETS if it holds a secret, merge a terramate.config.run.env that sets "
-                f"{name} from env.<that name>, update every open pull request, and only then "
-                f"delete {name}. See CONTRACT.md §Export policy."
+                "unencrypted, unlocked, without a snapshot or to another place. Copy the value to "
+                "another name, into SHIPMATE_SECRETS if it holds a secret, merge a "
+                f"terramate.config.run.env that sets {name} from env.<that name>, update every "
+                f"open pull request, and only then delete {name}. See CONTRACT.md §Export policy."
             )
         elif not (name in table or name.startswith(_UNREPORTED_PREFIXES)):
             dropped.append(name)
@@ -384,10 +414,7 @@ _REPORT = "import json, os, sys; print(json.dumps({n: os.environ.get(n) for n in
 
 def _parse_report(stdout, stack):
     """The name-to-value object the child printed, refusing anything else."""
-    try:
-        reported = json.loads(stdout)
-    except ValueError:
-        reported = None
+    reported = json_or_none(stdout)
     if not isinstance(reported, dict):
         raise SystemExit(
             f"::error::terramate run in {stack} did not print the JSON object env-inject asked "

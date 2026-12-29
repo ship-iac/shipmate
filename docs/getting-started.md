@@ -1,7 +1,7 @@
 # Getting started
 
-This page takes a repository of Terramate stacks to its first applied pull request, on AWS, in the
-order each step needs the one before. [`setup-reference.md`](setup-reference.md) has the settings
+This page takes a repository of Terramate stacks to its first applied pull request, on AWS, Google
+Cloud or Azure, in the order each step needs the one before. [`setup-reference.md`](setup-reference.md) has the settings
 behind each step; [`concepts.md`](concepts.md) explains what the engine does with the wiring, and
 [`hardening.md`](hardening.md) the settings that bound who can make it act.
 
@@ -19,12 +19,13 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
 
 - **A repository with Terramate stacks, every stack shipmate is to run tagged
   `env/<name>`.** The tag is how a stack declares its environment membership —
-  no environment name ever appears in workflow YAML. Tag grammar:
+  no environment name appears in `shipmate.yml`. Tag grammar:
   [`../CONTRACT.md`](../CONTRACT.md) §Tag grammar.
   A stack without the tag stays unmanaged until a pull request tags it
   ([`setup-reference.md`](setup-reference.md) §Untagged stacks and declared environments).
 - **Python 3.12 or later with PyYAML, `terramate` on `PATH`, and a shipmate checkout on release tag
-  `v0.65.0` or later**, for `scripts/onboard`.
+  `v0.65.0` or later**, for `scripts/onboard`. A `gcp` identity needs `v0.71.0` or later, an `azure` identity
+  `v0.74.0` or later.
 - **Nothing to set for the Terramate and OpenTofu versions.** Every job installs
   the defaults in `VERSIONS` at the engine commit your workflow file pins
   ([`main`'s copy](https://github.com/ship-iac/shipmate/blob/main/VERSIONS)). To run other versions, such as the ones you run locally, name them
@@ -39,9 +40,13 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
   GitHub Free runs shipmate without merge enforcement: every writer is trusted
   with the App key and each environment's apply privileges.
   [`hardening.md`](hardening.md) §Plan prerequisites has the table.
-- **Remote state you control, or a local backend materialized in the working
-  tree.** AWS S3 is what [`aws.md`](aws.md) covers.
-  For AWS, the OIDC provider and the plan and apply roles of [`aws.md`](aws.md) §GitHub OIDC.
+- **Remote state you control.** [`aws.md`](aws.md) covers S3,
+  [`gcp.md`](gcp.md) a `gcs` backend and [`azure.md`](azure.md) an `azurerm` one.
+- **For stacks in a cloud, an account per path.** For AWS, the OIDC provider and the plan and apply roles of
+  [`aws.md`](aws.md) §GitHub OIDC. For Google Cloud, the pool, the service accounts and their
+  access of [`gcp.md`](gcp.md), up to its §The environment table. For Azure, the applications and
+  their access of [`azure.md`](azure.md), up to its §The environment table. The remaining sections
+  of both need the GitHub Environments and the workflow file this page creates.
 - **Each stack's `.terraform.lock.hcl` committed.** It pins provider versions,
   and without it every cell downloads its providers. Write it with `tofu init -backend=false`,
   then `tofu providers lock -platform=linux_amd64`, in each stack (no backend credentials
@@ -63,7 +68,10 @@ outside both checkouts. Note the id in the `App created: id=…` line it prints:
 `shipmate-engine`. Without the App a plan run cannot mint a token, so it posts no
 `shipmate / gate` status and no apply checks.
 
-![Placeholder: the App's Install App page with one repository selected](../assets/img/screenshots/app-install.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/img/screenshots/app-install-dark.png">
+  <img alt="The App's Repository access on GitHub: Only select repositories is chosen, and five sample repositories are listed" src="../assets/img/screenshots/app-install.png">
+</picture>
 
 ## Write the table
 
@@ -94,19 +102,23 @@ environments:
 `vars`. `workspace` derives `TF_WORKSPACE`, and `folder` derives nothing, its leaves fixing
 environment and region by path. `aws.region` is the region the credentials step authenticates in;
 it becomes the cell's `AWS_REGION`, so set the region explicitly on every provider and backend.
+On Google Cloud the identity holds a `gcp` block instead, which names a workload identity provider and two
+service accounts and no region: [`gcp.md`](gcp.md) §The environment table has that example.
+On Azure it holds an `azure` block, which names a tenant, a subscription and two client ids:
+[`azure.md`](azure.md) §The environment table.
 
 Under `tf_vars`, a stack tagged into an environment with no entry, or with an entry whose `vars`
 holds no non-empty value, is refused, and so are two entries setting the same `vars`; under
 `workspace` or `folder` an `env/<name>` stack tag alone makes an environment.
 
-Give the plan and apply paths separate roles: the plan path is reachable from
+Give the plan and apply paths separate roles, service accounts or Azure clients: the plan path is reachable from
 any branch ([`hardening.md`](hardening.md) §7–9).
 [`../CONTRACT.md`](../CONTRACT.md) §Environment table has the schema,
-including identities, per-workload roles, `workloads` and the order in which
-to add one, and [`aws.md`](aws.md) §"The environment table" has a
+including identities, per-workload accounts, `workloads` and the order in which
+to add one, and [`aws.md`](aws.md), [`gcp.md`](gcp.md) and [`azure.md`](azure.md), each in §"The environment table", have a
 per-workload example.
 
-Replace the example account and role ARNs with the plan and apply roles of [`aws.md`](aws.md)
+On AWS, replace the example account and role ARNs with the plan and apply roles of [`aws.md`](aws.md)
 §GitHub OIDC, and give each environment the name your stacks' `env/<name>` tags carry.
 
 `scripts/onboard` creates a GitHub Environment for every environment this file declares, so write it
@@ -117,9 +129,8 @@ the table, and [`../CONTRACT.md`](../CONTRACT.md) §Keys lists every key.
 
 `scripts/onboard` generates `SHIPMATE_ENCRYPTION_KEY` when complete reads find none, and no copy of
 it is kept anywhere. Moving that key later is a rotation: every open pull request needs a fresh
-plan, because its plans no longer decrypt, and a local backend's cached state becomes unreadable. To
-keep a copy, set the secret yourself before this step ([`setup-reference.md`](setup-reference.md)
-§The encryption key).
+plan, because its plans no longer decrypt. To keep a copy, set the secret yourself before this step
+([`setup-reference.md`](setup-reference.md) §The encryption key).
 
 `scripts/onboard` performs this page's repository setup in one command. Run it
 from inside the consumer checkout, with `gh` authenticated against that
@@ -159,7 +170,24 @@ follow ([`hardening.md`](hardening.md)). The checklist does not change the exit 
 line exits 2 and names its remedy ([`troubleshooting.md`](troubleshooting.md) §What
 `scripts/onboard` reports).
 
-![Placeholder: a terminal with the end of an onboard run and its checklist](../assets/img/screenshots/onboard-checklist.png)
+From a `--dry-run` on example-tfvars-gcp with `v0.71.0`, shortened:
+
+```text
+Still yours, each item marked from what this run read:
+
+ok            `.github/shipmate-config.yml`
+cannot check  ship-iac/example-tfvars-gcp in the App installation's repository selection
+ok            GITHUB_TOKEN read-only, Actions may not approve pull requests (hardening.md row 10)
+ok            allowed actions (hardening.md row 12)
+todo          actions pinned to a full-length commit SHA (hardening.md row 20)
+todo          approving review before apply
+cannot check  CODEOWNERS entry covering the IaC, workflows, shipmate-config.yml and CODEOWNERS
+ok            Provider lock files
+ok            unmanaged stacks
+ok            stack tags
+ok            drift sweeps
+ok            adoption pull request
+```
 
 ### The workflow file
 
@@ -242,7 +270,6 @@ jobs:
       actions: read
     secrets:
       SHIPMATE_APP_PRIVATE_KEY: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
-      SHIPMATE_ENCRYPTION_KEY: ${{ secrets.SHIPMATE_ENCRYPTION_KEY }}
       SHIPMATE_SECRETS: ${{ secrets.SHIPMATE_SECRETS }}
     with:
       runs_on: ubuntu-26.04-arm
@@ -299,13 +326,29 @@ instead of the missing-ruleset warning.
 
 ## Open your first infrastructure pull request
 
+On Google Cloud, before you open it, restrict each plan environment to the default branch:
+[`gcp.md`](gcp.md) §GitHub Environments. Your first plan and first apply are then refused until
+you bind each service account to the subject the refusal prints: [`gcp.md`](gcp.md) §Bind the
+subjects.
+
+On Azure, before you open it, restrict each plan environment to the default branch, bind each
+application to its subject and create the first state of each stack that has none:
+[`azure.md`](azure.md) §GitHub Environments, §Bind the subjects and §The first state of a stack.
+
 Change a tagged stack on a branch of this repository so that its plan shows a change, and open a
 pull request against the default branch. Each changed stack × environment gets a
-`shipmate / plan / <env> / <stack>` check and a pending `shipmate / apply / <env> / <stack>` check,
-the pull request gets a plan comment, and `shipmate / gate` goes pending. A cell whose plan has no
+`shipmate / plan / <env> / <stack>` check. Once every plan succeeds, each also gets a pending
+`shipmate / apply / <env> / <stack>` check, the pull request gets a plan comment, and
+`shipmate / gate` goes pending. A cell whose plan has no
 change gets a completed `neutral` apply check instead.
 
-![Placeholder: a pull request with its plan comment, a pending apply check and a pending gate](../assets/img/screenshots/first-plan.png)
+The plan comment of [example-tfvars-gcp#10](https://github.com/ship-iac/example-tfvars-gcp/pull/10),
+with the plan of its changed cell opened:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../assets/img/screenshots/first-plan-dark.png">
+  <img alt="A plan comment from the shipmate App: 1 of 2 cells change, the plan text of app in dev under its line, and no changes in prod" src="../assets/img/screenshots/first-plan.png">
+</picture>
 
 A draft pull request's autoplan plans nothing, and `shipmate / gate` goes
 pending with the draft reason. Mark the pull request ready, or comment

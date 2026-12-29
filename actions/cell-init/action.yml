@@ -1,23 +1,11 @@
 name: shipmate cell-init
-description: Restore the stack's provider cache, run `tofu init` and restore the stack's local state for one cell. Its own step in each cell, so init output stays out of the caller's later steps.
+description: Restore the stack's provider cache, run `tofu init` and refuse a backend that loses its state for one cell. Its own step in each cell, so init output stays out of the caller's later steps.
 inputs:
   stack:
     description: Stack path, e.g. stacks/app.
     required: true
-  env:
-    description: Environment name, e.g. dev-eu. Read only when the backend is used, to restore local state; empty then refuses.
-    required: false
-    default: ""
-  slug:
-    description: The stack path with `/` replaced by `-`, the key the state artifact is stored under. Read only when the backend is used, to restore local state; empty then refuses.
-    required: false
-    default: ""
-  encryption-key:
-    description: SHIPMATE_ENCRYPTION_KEY, forwarded to actions/state to decrypt the restored local state. Empty refuses the restore, which runs only for a local backend.
-    required: false
-    default: ""
   backend:
-    description: '"false" initializes with `-backend=false` and skips locating and restoring state, for a job that only fills the provider cache; `env`, `slug` and `encryption-key` are then unread. Anything else initializes the backend.'
+    description: '"false" initializes with `-backend=false` and skips the backend check, for a job that only fills the provider cache. Anything else initializes the backend and checks it.'
     required: false
     default: "true"
 outputs:
@@ -30,32 +18,12 @@ outputs:
   init-outcome:
     description: The outcome of `tofu init` itself, not of this action. An earlier step failing skips init, and the caller then reports "an earlier step failed" rather than a failed init.
     value: ${{ steps.init.outcome }}
-  state-path:
-    description: The local state path read from the stack's `tofu init` record. Empty for a backend other than `local`, which skips the restore, and also when `Locate state` failed or was skipped (init failed) or `cell-init` was not reached. Only `restore-outcome == 'success'` means state was restored.
-    value: ${{ steps.locate-state.outputs.path }}
-  locate-outcome:
-    description: The outcome of locating the state path. `success` is the only value meaning the step ran and succeeded; `skipped` (an earlier step here failed) and empty (the step was not reached) both mean no path was read.
-    value: ${{ steps.locate-state.outcome }}
-  restore-outcome:
-    description: The outcome of the state restore. `success` is the only value meaning the step ran and succeeded; `skipped` (no located path, a remote backend, or an earlier step here failed) and empty (the step was not reached) both mean nothing was restored.
-    value: ${{ steps.restore-state.outcome }}
+  backend-outcome:
+    description: The outcome of the backend check. `failure` means the check refused the stack's backend or could not run; `skipped` (no backend initialized, or an earlier step here failed) and empty (the step was not reached) both mean it was not checked.
+    value: ${{ steps.backend.outcome }}
 runs:
   using: composite
   steps:
-    # GitHub does not enforce `required` on a composite action's inputs, and `env` and `slug`
-    # are optional for the no-backend call, so a cell call that omits one refuses here.
-    - name: Require the state inputs
-      shell: bash
-      env:
-        BACKEND: ${{ inputs.backend }}
-        CELL_ENV: ${{ inputs.env }}
-        SLUG: ${{ inputs.slug }}
-      run: |
-        if [ "$BACKEND" != false ] && { [ -z "$CELL_ENV" ] || [ -z "$SLUG" ]; }; then
-          echo '::error title=cell-init input missing::actions/cell-init needs env and slug unless backend is "false".'
-          exit 1
-        fi
-
     - name: Provider cache key
       id: provider-cache-key
       shell: bash
@@ -84,6 +52,19 @@ runs:
         set +e
         terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- tofu init "${flags[@]}" 2>&1 | tee "$RUNNER_TEMP/init.txt"
         status=${PIPESTATUS[0]}
+        # Once the backend lists several workspaces, OpenTofu refuses init for a missing one.
+        # Create only the name the engine set: one from `run.env` is not in this shell.
+        if [ "$status" -ne 0 ] && grep -qF "Currently selected workspace \"${TF_WORKSPACE:-}\" does not exist" "$RUNNER_TEMP/init.txt"; then
+          echo "Creating workspace $TF_WORKSPACE."
+          # May fail on a module path that reads terraform.workspace; the backend is ready by then.
+          terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- env -u TF_WORKSPACE tofu init "${flags[@]}"
+          terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- env -u TF_WORKSPACE tofu workspace select -or-create "$TF_WORKSPACE" 2>&1 | tee "$RUNNER_TEMP/init.txt"
+          status=${PIPESTATUS[0]}
+          if [ "$status" -eq 0 ]; then
+            terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- tofu init "${flags[@]}" 2>&1 | tee "$RUNNER_TEMP/init.txt"
+            status=${PIPESTATUS[0]}
+          fi
+        fi
         set -e
         [ "$status" -eq 0 ] || python3 "$GITHUB_ACTION_PATH/../../scripts/tofu-error" < "$RUNNER_TEMP/init.txt" || true
         exit "$status"
@@ -95,23 +76,11 @@ runs:
         KEY: ${{ steps.provider-cache.outputs.cache-primary-key }}
       run: python3 "$GITHUB_ACTION_PATH/../../scripts/tofu-error" cache-entry "$KEY" < "$RUNNER_TEMP/init.txt"
 
-    - name: Locate state
-      id: locate-state
+    - name: Refuse a backend that loses state
+      id: backend
       if: ${{ inputs.backend != 'false' }}
       shell: bash
       env:
         STACK: ${{ inputs.stack }}
-      # Inside `terramate run` so a consumer's run.env TF_DATA_DIR or TF_WORKSPACE applies, as it
-      # did for init.
-      run: terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- python3 "$GITHUB_ACTION_PATH/../../scripts/state-path"
-
-    - name: Restore state
-      id: restore-state
-      if: ${{ steps.locate-state.outputs.path != '' }}
-      uses: $/actions/state
-      with:
-        stack-slug: ${{ inputs.slug }}
-        env: ${{ inputs.env }}
-        mode: restore
-        path: ${{ steps.locate-state.outputs.path }}
-        encryption-key: ${{ inputs.encryption-key }}
+      # Inside `terramate run` so a consumer's run.env TF_DATA_DIR applies, as it did for init.
+      run: terramate run --quiet --disable-safeguards=git-out-of-sync --no-recursive -C "$STACK" -- python3 "$GITHUB_ACTION_PATH/../../scripts/state-backend"

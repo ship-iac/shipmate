@@ -257,7 +257,7 @@ def _cell_error(tmp_path, monkeypatch, init, plan):
     when None."""
     monkeypatch.chdir(tmp_path)
     temp = tmp_path / "temp"
-    temp.mkdir()
+    temp.mkdir(exist_ok=True)
     if init is not None:
         (temp / "init.txt").write_bytes(init)
     if plan is not None:
@@ -290,6 +290,18 @@ def test_cell_error_reads_the_init_when_the_plan_never_ran(tmp_path, monkeypatch
     error = BACKEND.removeprefix("::error::").removesuffix("\n")
     assert got == json.dumps(
         {"stack": "stacks/a", "environment": "dev", "error": error, "attempt": "2"}
+    )
+
+
+def test_cell_error_reads_the_backend_refusal_over_a_clean_init(tmp_path, monkeypatch):
+    """The refusal is no OpenTofu diagnostic, so `init.txt` holds no error. Mutation: ignore
+    `backend-refusal.txt` -- an empty `error`, red."""
+    refusal = 'stacks/a: its backend type "a%0Ab" is not one shipmate supports.'
+    (tmp_path / "temp").mkdir()
+    (tmp_path / "temp" / "backend-refusal.txt").write_text(refusal, encoding="utf-8")
+    got = _cell_error(tmp_path, monkeypatch, CLEAN_INIT.encode(), None)
+    assert got == json.dumps(
+        {"stack": "stacks/a", "environment": "dev", "error": refusal, "attempt": "2"}
     )
 
 

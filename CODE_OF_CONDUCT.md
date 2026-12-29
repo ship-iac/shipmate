@@ -25,7 +25,7 @@ conduct that could reasonably be considered inappropriate.
 
 Instances of abusive, harassing, or otherwise unacceptable behavior may be
 reported privately to the maintainers via the **Report a vulnerability** flow on
-the repository's Security tab, which opens a private channel. Maintainers will
+the repository's Security and quality tab, which opens a private channel. Maintainers will
 review and respond as promptly as they can and will respect the privacy and
 security of the reporter.
 

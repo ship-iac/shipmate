@@ -304,8 +304,9 @@ def deferred(plan_run):
     if reason := _gate_reason(head, plan_run):
         _skip(reason)
         return
-    lines = check_runs(repo, head, run=_run).splitlines()
-    changed = queued_envs(lines, os.environ.get("SHIPMATE_APP_ID", ""), plan_run)
+    app_id = os.environ.get("SHIPMATE_APP_ID", "")
+    lines = check_runs(repo, head, run=_run, app_id=app_id or None).splitlines()
+    changed = queued_envs(lines, app_id, plan_run)
     envs = sorted(changed & set(ec.mode_envs(ec.read_table(), "auto")))
     if not envs:
         _skip("no changed cell is in an apply_mode auto environment")

@@ -15,7 +15,7 @@ to run before opening a PR, and the testing model.
 
 Open an issue from the Issues tab: Bug report for something the engine gets
 wrong, Feature request for something it cannot do. For a security vulnerability
-use the Security tab instead, not an issue (see [SECURITY.md](SECURITY.md)).
+use the Security and quality tab instead, not an issue (see [SECURITY.md](SECURITY.md)).
 
 ## Guidelines
 
@@ -30,13 +30,9 @@ use the Security tab instead, not an issue (see [SECURITY.md](SECURITY.md)).
 - **Flavor-specific needs belong in shipmate.** They land as an action input or
   feature, never as patch code in a consuming repo.
 
-Runnable end-to-end examples live in the sample repositories:
-
-- [repo-example-stacks](https://github.com/ship-iac/repo-example-stacks)
-- [repo-example-folders](https://github.com/ship-iac/repo-example-folders)
-- [repo-example-workspaces](https://github.com/ship-iac/repo-example-workspaces)
-- [repo-example-stacks-aws](https://github.com/ship-iac/repo-example-stacks-aws) —
-  the flat-layout one that runs against real AWS
+Runnable end-to-end examples live in the sample repositories. The [README](README.md#example-repositories)
+lists those to copy from. [example-testbed-gcp](https://github.com/ship-iac/example-testbed-gcp) is the one to
+test an engine change on: its components fail on demand, apply on their own and depend on each other.
 
 ## License
 

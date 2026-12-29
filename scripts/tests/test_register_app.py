@@ -2,6 +2,7 @@ import email.message
 import http.client
 import http.server
 import io
+import socket
 import stat
 import subprocess
 import sys
@@ -268,6 +269,20 @@ def test_the_listener_captures_the_code_and_refuses_a_request_without_one():
         assert ra._Handler.code == "abc123"
     finally:
         server.server_close()
+
+
+def test_a_connection_that_sends_nothing_does_not_hold_the_listener():
+    """A browser's speculative connection would otherwise block the redirect behind it.
+
+    Mutation: drop `_Handler.timeout` -- the request never returns, and the join gives up."""
+    server = http.server.HTTPServer(("127.0.0.1", 0), ra._Handler)
+    with socket.create_connection(("127.0.0.1", server.server_port)):
+        turn = threading.Thread(target=server.handle_request, daemon=True)
+        turn.start()
+        turn.join(10)
+        alive = turn.is_alive()
+    server.server_close()
+    assert not alive
 
 
 def _failing_gh(monkeypatch, stderr):

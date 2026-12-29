@@ -1,14 +1,10 @@
-"""Each cell restores state after `tofu init` and before its plan or apply.
+"""Each cell checks its backend after `tofu init` and before its plan or apply.
 
-Restored workspace state with no `.terraform` record makes `init` ask about state migration, and
-`-input=false` turns the question into a hard error, so the restore must follow init. It must
-also precede the plan or apply: state restored after them is state they never read, a silent
-wrong plan rather than an error. `Locate state` sits between the two because it reads the record
-init writes. `actions/cell-init` holds the init, behind the provider cache restore that must
-precede it, and the state restore after it; each cell calls it as one step. In drift-cell the
-provider cache check and save follow the `cell-init` call, so a failed state locate or restore
-skips that save; accepted, because the cell has already failed and the cost is one re-download
-on the next sweep.
+The check reads the record init writes, so it must follow init. `actions/cell-init` holds both,
+behind the provider cache restore that must precede init; each cell calls it as one step ahead of
+its plan or apply, which carries no `if:` and so never runs after a refusal. In drift-cell the
+provider cache check and save follow the `cell-init` call, so a refused backend skips that save;
+accepted, because the cell has already failed and the cost is one re-download on the next sweep.
 
 In apply-cell the pre-apply refusal follows only `Stack slug`: a refused wave skipped checkout and
 setup, so a step before the refusal that needs either fails first and skips it, and the cell's
@@ -24,13 +20,11 @@ from _loader import action_steps, action_yaml, bash_only, github_outputs, run_st
 
 _EXPECTED = {
     "cell-init": [
-        "Require the state inputs",
         "Provider cache key",
         "Restore provider cache",
         "Initialize the stack",
         "Name the restored provider cache entry",
-        "Locate state",
-        "Restore state",
+        "Refuse a backend that loses state",
     ],
     "plan-cell": [
         "Stack slug",
@@ -69,11 +63,9 @@ _EXPECTED = {
         "Verify fingerprint matches the reviewed plan",
         "Check the reviewed plan text's digest reached this action",
         "Initialize the stack",
-        "Refuse local-backend state on a runner that is not GitHub-hosted",
         "Verify the stored plan renders as the reviewed plan text",
         "Apply the stored plan (exact-plan; stale -> fail-safe)",
-        "Hand off the state",
-        "Upload the state",
+        "Record how the apply ended",
         "Compose cell summary",
         "Upload apply summary",
     ],
@@ -82,10 +74,26 @@ _EXPECTED = {
 
 @pytest.mark.parametrize("cell", sorted(_EXPECTED))
 def test_each_cell_runs_its_steps_in_the_expected_order(cell):
-    """Mutations: swap `Initialize the stack` and `Restore provider cache` in `cell-init`; swap
-    `Locate state` and `Restore state` in `cell-init`; move `Inject identity variables` back above
-    the pre-apply refusal in `apply-cell`; move that refusal above `Stack slug` in `apply-cell`."""
+    """Mutations: swap `Initialize the stack` and `Restore provider cache` in `cell-init`; move
+    `Refuse a backend that loses state` above `Initialize the stack` in `cell-init`; move
+    `Inject identity variables` back above the pre-apply refusal in `apply-cell`; move that refusal
+    above `Stack slug` in `apply-cell`; move `Record how the apply ended` below `Compose cell
+    summary` in `apply-cell`."""
     assert [s.get("name") for s in action_steps(cell)] == _EXPECTED[cell]
+
+
+@pytest.mark.parametrize(
+    ("cell", "name"),
+    [
+        ("plan-cell", "Plan"),
+        ("drift-cell", "Plan + classify drift"),
+        ("apply-cell", "Apply the stored plan (exact-plan; stale -> fail-safe)"),
+    ],
+)
+def test_no_plan_or_apply_runs_after_a_refused_backend(cell, name):
+    """With no `if:` the step takes the implied `success()`, which a failed `cell-init` call makes
+    false. Mutation: add `if: ${{ always() }}` to each of the three steps."""
+    assert "if" not in step_by(cell, name=name)
 
 
 #: The `slug` input of each cell action. GitHub does not enforce `required` on a composite
@@ -93,8 +101,7 @@ def test_each_cell_runs_its_steps_in_the_expected_order(cell):
 _SLUG_INPUT = {
     "description": (
         "The matrix row's `slug`, the stack path with `/` as `-` (`_shipmate.stack_slug`), which "
-        "names the cell's artifacts and state key. Empty, or any character outside "
-        "[A-Za-z0-9._-], refuses."
+        "names the cell's artifacts. Empty, or any character outside [A-Za-z0-9._-], refuses."
     ),
     "required": True,
 }

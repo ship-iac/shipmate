@@ -136,8 +136,9 @@ def _permission_reason(permission, verb, *, subject="the commenter", retry="comm
     )
 
 
-#: A GitHub user login; nothing else is put into a URL.
-_LOGIN = re.compile(r"[A-Za-z0-9-]+")
+#: A GitHub user login, an Enterprise managed user's `<name>_<shortcode>` included; nothing else is
+#: put into a URL.
+_LOGIN = re.compile(r"[A-Za-z0-9_-]+")
 _PUSHER_RETRY = "push again, or a writer comments `shipmate apply`"
 
 

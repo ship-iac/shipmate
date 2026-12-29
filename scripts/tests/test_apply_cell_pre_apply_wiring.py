@@ -124,8 +124,8 @@ def test_the_cell_checks_first_and_refuses_through_apply_cell():
     cell refuses as missing its plan run); drop apply-cell's `if:` (a failed check skips
     apply-cell and the cell reports no blocked reason); drop its `!cancelled() &&`; pass
     `steps.pre-apply.conclusion`; drop the refusal input (the blocked reason names no cause);
-    drop `slug:` from apply-cell's `with:`, or pass `inputs.stack` (the cell's artifacts and state
-    key lose their name);
+    drop `slug:` from apply-cell's `with:`, or pass `inputs.stack` (the cell's artifacts lose
+    their name);
     drop `contents: read`, `pull-requests: read` or `checks: read` from `cell.yml`'s `apply`
     permissions (a read 403s and every cell refuses); drop its `id-token: write`; pass
     `${{ inputs.by_wave }}` as apply-cell's `auto`."""

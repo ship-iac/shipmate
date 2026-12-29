@@ -55,8 +55,26 @@ _INIT_TEED = [
     "tee",
     "$RUNNER_TEMP/init.txt",
 ]
-#: Reads the init record inside the wrapper, so it sees the TF_DATA_DIR and TF_WORKSPACE tofu saw.
-_LOCATE = [*_WRAPPER, "python3", "$GITHUB_ACTION_PATH/../../scripts/state-path"]
+#: After an init that refused a missing workspace, cell-init runs these two and then the first init
+#: again. `env -u` sits inside the wrapper, after `run.env` applies.
+_INIT_WITHOUT_WORKSPACE = [*_WRAPPER, "env", "-u", "TF_WORKSPACE", "tofu", "init", "${flags[@]}"]
+_CREATE_WORKSPACE = [
+    *_WRAPPER,
+    "env",
+    "-u",
+    "TF_WORKSPACE",
+    "tofu",
+    "workspace",
+    "select",
+    "-or-create",
+    "$TF_WORKSPACE",
+    "2>&1",
+    "|",
+    "tee",
+    "$RUNNER_TEMP/init.txt",
+]
+#: Reads the init record inside the wrapper, so it sees the TF_DATA_DIR tofu saw.
+_CHECK_BACKEND = [*_WRAPPER, "python3", "$GITHUB_ACTION_PATH/../../scripts/state-backend"]
 #: Teed to RUNNER_TEMP for `tofu-error`, which annotates a failed plan with its first error.
 _PLAN = [
     *_WRAPPER,
@@ -74,7 +92,7 @@ _PLAN = [
 #: -auto-approve either: a stored plan never prompts, so the flag would be inert, and without it
 #: a lost `stack.otplan` argument fails on "Error asking for approval" instead of re-planning from
 #: branch content and applying that unattended. Teed to RUNNER_TEMP, never the repo tree, which
-#: is the consumer's checkout.
+#: is the consumer's checkout, and not to the uploaded `apply.txt`: the output can hold the state.
 _APPLY = [
     *_WRAPPER,
     "tofu",
@@ -84,7 +102,7 @@ _APPLY = [
     "2>&1",
     "|",
     "tee",
-    "$RUNNER_TEMP/apply.txt",
+    "$RUNNER_TEMP/apply-output.txt",
 ]
 
 
@@ -115,7 +133,13 @@ _SHOW_JSON = [*_WRAPPER, "tofu", "show", "-json", "stack.otplan"]
 
 #: Every `terramate run` each cell is expected to make, in order.
 _EXPECTED = {
-    "cell-init": [_INIT_TEED, _LOCATE],
+    "cell-init": [
+        _INIT_TEED,
+        _INIT_WITHOUT_WORKSPACE,
+        _CREATE_WORKSPACE,
+        _INIT_TEED,
+        _CHECK_BACKEND,
+    ],
     "plan-cell": [
         _PLAN,
         [*_SHOW_TEXT, ">", "plan.txt", "2>", "show-text.err", "&"],

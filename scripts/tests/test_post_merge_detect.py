@@ -149,7 +149,6 @@ def reads(monkeypatch, answers):
 
     monkeypatch.setattr(_shipmate, "_run", run)
     monkeypatch.setattr(_shipmate, "_sleep", lambda s: None)
-    monkeypatch.setattr(dd.time, "sleep", lambda s: None)
     return calls
 
 
@@ -535,7 +534,7 @@ def test_merged_head_warns_once_when_no_pull_request_records_the_merge(monkeypat
     compared whole, on stderr before the return. Mutation: any word of the warning -- red."""
     slept = []
     calls = reads(monkeypatch, {ASSOC_ARGV: ["[]"] * 3, listing_argv(): [EMPTY]})
-    monkeypatch.setattr(dd.time, "sleep", slept.append)
+    monkeypatch.setattr(_shipmate, "_sleep", slept.append)
     assert dd._merged_head("o/r", MERGE_SHA, "main") == (MERGE_SHA, "")
     assert (calls, slept) == ([ASSOC_ARGV] * 3 + [listing_argv()], [2, 2])
     assert capsys.readouterr().err == push_warning("none")
@@ -592,7 +591,7 @@ def test_merged_head_retries_until_pulls_populated(monkeypatch):
         monkeypatch,
         {ASSOC_ARGV: ["[]", "[]", assoc(7)], candidates_argv([7]): [candidates(node(7))]},
     )
-    monkeypatch.setattr(dd.time, "sleep", slept.append)
+    monkeypatch.setattr(_shipmate, "_sleep", slept.append)
     assert dd._merged_head("o/r", MERGE_SHA, "main", _attempts=5) == (f"{7:040x}", "7")
     assert (calls, slept) == ([ASSOC_ARGV] * 3 + [candidates_argv([7])], [2, 2])
 
@@ -632,7 +631,7 @@ def _stub_merged_head(monkeypatch, pull_reads, answer, run):
         monkeypatch.setattr(dd, "_gh_json", functools.partial(dd._gh_json, run=run))
         monkeypatch.setattr(dd, "pull_merges", functools.partial(dd.pull_merges, run=run))
         monkeypatch.setattr(dd, "_merged_pulls", functools.partial(dd._merged_pulls, run=run))
-        monkeypatch.setattr(dd.time, "sleep", lambda s: None)
+        monkeypatch.setattr(_shipmate, "_sleep", lambda s: None)
 
 
 def _in_flight(stack, env="dev-eu", url=RUN_PAGE + HOLDER, **kw):
@@ -896,6 +895,35 @@ def test_main_warns_of_an_unmapped_merge_before_refusing_its_push(tmp_path, monk
         )
     assert exc_info.value.code == 1
     assert capsys.readouterr().err == push_warning("none", HEAD) + _PUSH_REFUSAL + "\n"
+
+
+_QUOTED_REFUSAL = "::error::1 changed path(s) hold a double quote"
+
+
+@pytest.mark.parametrize(
+    ("cells", "checks", "refusal"),
+    [
+        ([], [], _QUOTED_REFUSAL),
+        ([_cell("stacks/app")], [], APP_UNAPPLIED),
+    ],
+    ids=["nothing-else", "unapplied"],
+)
+def test_a_quoted_path_refuses_after_every_other_refusal(
+    tmp_path, monkeypatch, cells, checks, refusal
+):
+    """The merge is done, so the run first writes `push` for the re-plans and names the cells it
+    left. Mutations: call `refuse_quoted_paths` before `compute_cells` -- both red; drop the
+    call -- `nothing-else` red."""
+
+    def refuse(base):
+        assert base == ""
+        raise SystemExit(_QUOTED_REFUSAL)
+
+    monkeypatch.setattr(dd.bm, "refuse_quoted_paths", refuse)
+    with pytest.raises(SystemExit) as exc_info:
+        _run_main(tmp_path, monkeypatch, cells=cells, checks=checks)
+    assert exc_info.value.code == refusal
+    assert "push" in github_outputs(tmp_path / "out.txt")
 
 
 def test_a_push_with_no_pull_request_that_changes_a_stack_refuses(tmp_path, monkeypatch):
@@ -1706,24 +1734,6 @@ def test_a_stranded_check_refuses_before_an_unapplied_one(tmp_path, monkeypatch)
     )
 
 
-@pytest.fixture
-def git_repo(tmp_path, monkeypatch):
-    """An empty repository in `tmp_path` as the cwd, with this machine's git config out of the
-    way and an identity CI runners lack."""
-    (tmp_path / "gitconfig").write_bytes(b"")
-    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
-    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "gitconfig"))
-    for k in ("GIT_AUTHOR_NAME", "GIT_COMMITTER_NAME"):
-        monkeypatch.setenv(k, "shipmate tests")
-    for k in ("GIT_AUTHOR_EMAIL", "GIT_COMMITTER_EMAIL"):
-        monkeypatch.setenv(k, "tests@example.invalid")
-    repo = tmp_path / "repo"
-    repo.mkdir()
-    monkeypatch.chdir(repo)
-    _git("init", "-q", "-b", "main")
-    return repo
-
-
 def _git(*args):
     return subprocess.run(["git", *args], check=True, capture_output=True, text=True).stdout
 
@@ -1783,6 +1793,13 @@ def test_push_names_the_changed_stacks_and_a_path_outside_every_stack(
     assert dd.push_stacks(before, changed, PUSH_TAGS) == want
 
 
+def test_push_with_a_path_git_quotes_is_outside(monkeypatch):
+    """The path is inside `stacks/app`, which Terramate did not list for it. Mutation: drop the
+    `_QUOTED` test -- `outside` is false and no pull request is re-planned."""
+    monkeypatch.setattr(dd.bm, "_run", lambda args: 'stacks/app/x"y.tf\0')
+    assert dd.push_stacks("1" * 40, set(), PUSH_TAGS) == '{"stacks": [], "outside": true}'
+
+
 @pytest.mark.parametrize("before", ["", "0" * 40])
 def test_push_with_no_previous_tip_is_outside_and_runs_no_git(monkeypatch, before):
     """An empty or all-zero `before` (a new branch) leaves the change unknown: the widest
@@ -1818,7 +1835,7 @@ def test_a_failed_diff_warns_and_writes_no_push(git_repo, capsys):
 
 
 _TROUBLESHOOT_LOST = (
-    "Follow docs/troubleshooting.md section The apply step ran and its state was not saved "
+    "Follow docs/troubleshooting.md section The apply step ran and its state is not confirmed "
     "before applying them again."
 )
 _BY_HAND = "docs/troubleshooting.md section Return an in-progress apply check by hand"
@@ -2023,7 +2040,7 @@ def test_a_holder_that_never_applied_the_cell_lands_in_unapplied(
     the cell is named unapplied, with no warning.
 
     Mutation: restore the warning loop -- a `::warning::` line, red.
-    Mutation: refuse cause `never_applied` in `refuse_in_flight` -- the held text, red.
+    Mutation: drop the `never_applied` skip in `apply-detect.held_by_others` -- the held text, red.
     Mutation: count every listed job's status -- another cell's stuck job holds it live, red."""
     with pytest.raises(SystemExit) as exc:
         _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=_newest(jobs)))
@@ -2060,7 +2077,7 @@ def test_an_ended_run_whose_apply_may_have_started_refuses(tmp_path, monkeypatch
     conclusion but `skipped`) after a `Pre-apply check` that did not fail, or lists steps
     without either, or one of two jobs did, and no `save` of that attempt or a
     later one succeeded; or the run lists no job of the cell under the job names this engine
-    reads: the cell may have applied without saving its state, so the run refuses and names
+    reads: the cell may have applied with its state not confirmed, so the run refuses and names
     the procedure.
 
     Mutation: let every ended run through -- the unapplied text, red.
@@ -2074,7 +2091,7 @@ def test_an_ended_run_whose_apply_may_have_started_refuses(tmp_path, monkeypatch
         _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=_newest(jobs)))
     assert str(exc.value) == (
         "::error::post-merge refused: stacks/app / dev-eu were left in progress by run 77, which "
-        "ended after their apply may have started, so their state may not be saved. "
+        "ended after their apply may have started, so their state is not confirmed. "
         + _TROUBLESHOOT_LOST
         + _OTHERS
     )
@@ -2113,7 +2130,7 @@ def test_an_ended_run_that_saved_any_state_of_the_cell_refuses_naming_the_by_han
         _two_cells(tmp_path, monkeypatch, _holder("completed", jobs, attempt=_newest(jobs)))
     assert str(exc.value) == (
         "::error::post-merge refused: stacks/app / dev-eu were left in progress by run 77, which "
-        "may have applied them and saved any state their apply left. Follow "
+        "may have applied them; their state is confirmed. Follow "
         f"{_BY_HAND}, then re-run this post-merge run, which reports each cell still not "
         "applied." + _OTHERS
     )

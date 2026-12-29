@@ -282,9 +282,7 @@ runs:
           exit 1
         fi
         cells=$(find cells -name cell.json -print -quit 2>/dev/null || true)
-        if ! python3 "$gate_status" checks "$SHIPMATE_HEAD_SHA" \
-          '.check_runs[] | {name, status, conclusion, started_at, id, app: {id: .app.id}, external_id}' \
-          > apply-check-runs.jsonl; then
+        if ! python3 "$gate_status" app-checks "$SHIPMATE_HEAD_SHA" > apply-check-runs.jsonl; then
           # Before the hold: under `set -e` a failed hold write ends the step.
           echo "::error::could not list the check runs on $SHIPMATE_HEAD_SHA; the step log names the cause"
           hold "$ended"
@@ -316,15 +314,9 @@ runs:
         SHIPMATE_HEAD_SHA: ${{ inputs.head-sha }}
       run: |
         set -euo pipefail
-        # GITHUB_SHA is the dispatch ref, where GitHub attached the plan jobs' checks.
         # Reviewer-facing only, so it degrades: `Create/refresh gate` is a later step, and the
         # degrade must not extend to anything the gate depends on.
-        if ! python3 "$GITHUB_ACTION_PATH/../../scripts/gate-status" checks "$GITHUB_SHA" \
-          '.check_runs[]' > run-checks.jsonl; then
-          echo "::warning::could not list this run's own check runs; the per-cell plan checks were not mirrored onto the pull request head"
-          exit 0
-        fi
-        if ! python3 "$GITHUB_ACTION_PATH/../../scripts/mirror-checks" < run-checks.jsonl > mirror.jsonl; then
+        if ! python3 "$GITHUB_ACTION_PATH/../../scripts/mirror-checks" > mirror.jsonl; then
           echo "::warning::could not build the mirrored per-cell checks; the pull request shows none for this run"
           exit 0
         fi

@@ -9,7 +9,7 @@ from _detect_fixtures import (
     deferred_in_progress_jobs,
     listed_autoplan,
 )
-from _loader import FIXTURES, jobs_text, load_script
+from _loader import FIXTURES, jobs_text, load_script, setup_cancelled_job
 
 ag = load_script("apply-gate")
 
@@ -40,8 +40,8 @@ def test_the_cell_names_are_these_whole_values():
     assert (ag.PRE_APPLY_STEP, ag.APPLY_STEP, ag.STATE_STEP, ag.HELD_TITLE) == (
         "Pre-apply check",
         "Apply the cell",
-        "Save the cell's state",
-        "State not saved",
+        "Confirm the cell's state",
+        "State not confirmed",
     )
 
 
@@ -265,7 +265,7 @@ def test_cell_rows_any_stage_refuses_a_prefix_that_ends_in_no_lane(prefix):
 def test_held_names_are_the_newest_in_progress_runs_titled_held():
     """Mutations: `held_names` reads the oldest run of a name; it ignores the status; it reads
     the title from the top level."""
-    held = {"output": {"title": "State not saved"}}
+    held = {"output": {"title": "State not confirmed"}}
     runs = [
         {**_run(_EU, "in_progress", None, run_id=1), **held},
         {**_run(_US, "in_progress", None, run_id=2), **held},
@@ -582,6 +582,63 @@ def test_a_refused_or_skipped_apply_step_reads_not_applied(steps, applied):
     assert ag.attempts([row], "stacks/app", "dev-eu") == {1: {"applied": applied, "saved": None}}
 
 
+_SETUP = _step("Set up job", "cancelled")
+
+
+@pytest.mark.parametrize(
+    ("changed", "applied"),
+    [
+        ({}, False),
+        ({"conclusion": "failure", "steps": [_step("Set up job", "failure")]}, True),
+        ({"conclusion": "failure"}, True),
+        ({"conclusion": "timed_out"}, True),
+        ({"conclusion": "skipped"}, True),
+        ({"steps": [_step("Set up job", "failure")]}, True),
+        ({"steps": [_step("Set up job", "skipped")]}, True),
+        ({"steps": [_step("Set up job", "success")]}, True),
+        ({"steps": [_step("Set up job", None)]}, True),
+        ({"steps": [_step("Set up job", "")]}, True),
+        ({"steps": [_SETUP, _step("Complete job", "success")]}, True),
+        ({"steps": [_step("Complete job", "cancelled")]}, True),
+        ({"status": "in_progress"}, True),
+        ({"status": "in_progress", "conclusion": None}, True),
+        ({"conclusion": None}, True),
+        ({"conclusion": "success"}, True),
+    ],
+    ids=[
+        "as-captured",
+        "setup-failed",
+        "job-failed",
+        "job-timed-out",
+        "job-skipped",
+        "step-failed",
+        "step-skipped",
+        "setup-succeeded",
+        "setup-unconcluded",
+        "setup-empty-conclusion",
+        "second-step",
+        "other-step",
+        "running-cancelled",
+        "running",
+        "no-conclusion",
+        "job-succeeded",
+    ],
+)
+def test_only_a_job_cancelled_in_its_setup_step_reads_not_applied(changed, applied):
+    """Testbed run 52114460279: the run was cancelled while the runner set up the `apply` job.
+    A lost runner ends its job `failure`, so no other conclusion is proof. Mutations: drop the
+    setup branch of `_applied` -> as-captured reads True; accept any non-success job conclusion
+    -> job-failed, job-timed-out and job-skipped read False; accept any non-success step
+    conclusion -> step-failed and step-skipped; accept both -> setup-failed too; accept a
+    successful `Set up job` -> setup-succeeded; accept a null or an empty step conclusion ->
+    setup-unconcluded or setup-empty-conclusion; drop the one-step test -> second-step; read the
+    single step whatever its name -> other-step; read the job's raw conclusion ->
+    running-cancelled; drop the job's conclusion test -> the job-* cases and the last four."""
+    row = {**setup_cancelled_job(), **changed}
+    assert ag.attempts([row], "bench/l0", "dev") == {1: {"applied": applied, "saved": None}}
+    assert ag.unsaved([row], "bench/l0", "dev") == ([1] if applied else [])
+
+
 def test_an_apply_refused_by_its_key_step_reads_not_applied():
     """The key refusal is `apply`'s first step: it fails and both later steps skip. An unknown
     verdict would hold the check as a lost state. Mutation: drop the skipped `Apply the cell`
@@ -614,7 +671,7 @@ _WRITE_STEP = "Complete this cell's apply check"
             _save(
                 "failure",
                 _step("Set up job", "success"),
-                _step("Save the cell's state", "success"),
+                _step("Confirm the cell's state", "success"),
                 _step(_WRITE_STEP, "failure"),
                 _step("Complete job", "success"),
             ),
@@ -625,7 +682,7 @@ _WRITE_STEP = "Complete this cell's apply check"
             _save(
                 "failure",
                 _step("Set up job", "success"),
-                _step("Save the cell's state", "failure"),
+                _step("Confirm the cell's state", "failure"),
                 _step(_WRITE_STEP, "skipped"),
                 _step("Complete job", "success"),
             ),
@@ -647,8 +704,8 @@ _WRITE_STEP = "Complete this cell's apply check"
             _save(
                 "failure",
                 _step("Set up job", "success"),
-                _step("Save the cell's state extra", "success"),
-                _step("Save the cell's state", "failure"),
+                _step("Confirm the cell's state extra", "success"),
+                _step("Confirm the cell's state", "failure"),
                 _step("Complete job", "success"),
             ),
             False,
@@ -664,6 +721,15 @@ def test_a_save_reads_saved_from_its_state_step_or_its_job(save, saved):
     jobs = [_RR_APPLY_1, save]
     assert ag.attempts(jobs, "stacks/app", "dev-eu") == {1: {"applied": True, "saved": saved}}
     assert ag.unsaved(jobs, "stacks/app", "dev-eu") == ([] if saved else [1])
+
+
+def test_a_hold_with_the_old_title_and_step_name_still_holds():
+    """Mutations: `STATE_STEP` reads `Save the cell's state` (the attempt reads saved);
+    `_is_done` reads any `in_progress` run as done."""
+    save = _save("failure", _step("Save the cell's state", "success"))
+    assert ag.unsaved([_RR_APPLY_1, save], "stacks/app", "dev-eu") == [1]
+    held = {**_run(_EU, "in_progress", None), "output": {"title": "State not saved"}}
+    assert ag.done_names([held]) == set()
 
 
 @pytest.mark.parametrize(
@@ -1068,8 +1134,8 @@ def test_plan_records_ignores_foreign_app_even_when_newest():
 # never as a JSONDecodeError traceback.
 @pytest.mark.parametrize("external_id", [None, "", "not json at all", "1" * 64, LEGACY_HEX])
 def test_plan_records_unusable_external_id_is_absent(external_id):
-    """Mutations: drop the `except json.JSONDecodeError` arm (the non-JSON cases raise); drop
-    the `isinstance(record, dict)` guard (`"1" * 64` raises on `.get`)."""
+    """Mutations, in `_shipmate.decoded`: parse with `json.loads` (the non-JSON cases raise);
+    drop the `isinstance(record, dict)` guard (`"1" * 64` raises on `.get`)."""
     line = _ext("shipmate / apply / dev-eu / stacks/app", 1, external_id)
     assert ag.plan_records([line], "999") == {}
 

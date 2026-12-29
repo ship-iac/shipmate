@@ -1,7 +1,13 @@
 import json
 
 import pytest
-from _detect_fixtures import APP_ID, forbid_shared_runner, spy_env_config, stub_read_table
+from _detect_fixtures import (
+    APP_ID,
+    check_page,
+    forbid_shared_runner,
+    spy_env_config,
+    stub_read_table,
+)
 from _detect_fixtures import check_run as _check
 from _loader import github_outputs, load_script
 
@@ -60,7 +66,7 @@ def _stub_unlock_tree(monkeypatch, cells, checks=None):
         return stacks_by_env, tags_by_stack
 
     runs = _DEV_EU_PENDING_CHECKS if checks is None else checks
-    monkeypatch.setattr(ud.ad, "_run", lambda args: "\n".join(json.dumps(r) for r in runs))
+    monkeypatch.setattr(ud.ad, "_run", lambda args: check_page(runs, args[-1]))
     forbid_shared_runner(monkeypatch)
     monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
     monkeypatch.setattr(ud.bm, "env_membership", _membership)
@@ -82,7 +88,6 @@ _APP_CELL = {
     "workload": "app",
     "cred": {},
     "tf_vars": {},
-    "config_path": "apply",
     "env_binding": "dev-eu-apply",
     "slug": "stacks-app",
 }
@@ -92,11 +97,11 @@ def test_unlock_queue_is_the_pending_cells_of_the_target_env(monkeypatch, tmp_pa
     """stacks/app has a pending check and is queued; stacks/dns has a completed check and is
     not; stacks/db has no check at all and is not queued either. Every queued cell takes a real
     state lock and may force-break one, so a stack this pull request never planned must not be
-    in range. The foreign-App pending check on stacks/db must not enrol it.
+    in range.
 
     Mutation: pass `require_env_tag=False` to `env_membership` -- TypeError.
     Mutation: pass `"15368"` instead of `os.environ["SHIPMATE_APP_ID"]` to `app_runs` --
-    stacks/db is queued and stacks/app is not."""
+    stacks/app is not queued."""
     out = _unlock_env(monkeypatch, tmp_path)
     seen = _stub_unlock_tree(
         monkeypatch,
@@ -106,12 +111,6 @@ def test_unlock_queue_is_the_pending_cells_of_the_target_env(monkeypatch, tmp_pa
                 name="shipmate / apply / dev-eu / stacks/app", status="in_progress", conclusion=None
             ),
             _check(name="shipmate / apply / dev-eu / stacks/dns"),
-            _check(
-                name="shipmate / apply / dev-eu / stacks/db",
-                status="in_progress",
-                conclusion=None,
-                app={"id": 15368},
-            ),
         ],
     )
     ud.main()
@@ -383,11 +382,9 @@ def test_main_validates_its_inputs_before_any_read(monkeypatch, tmp_path, name, 
 
 
 def _stub_one_pending_check(monkeypatch):
-    """One pending App-authored check, for `stacks/app / dev-eu`, as the raw JSONL `gh` emits."""
-    line = json.dumps(
-        _check(name="shipmate / apply / dev-eu / stacks/app", status="queued", conclusion=None)
-    )
-    monkeypatch.setattr(ud.ad, "_run", lambda args: line)
+    """One pending App-authored check, for `stacks/app / dev-eu`."""
+    check = _check(name="shipmate / apply / dev-eu / stacks/app", status="queued", conclusion=None)
+    monkeypatch.setattr(ud.ad, "_run", lambda args: check_page([check]))
     forbid_shared_runner(monkeypatch)
     monkeypatch.setenv("SHIPMATE_APP_ID", APP_ID)
 

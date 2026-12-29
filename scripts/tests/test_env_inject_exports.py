@@ -58,6 +58,8 @@ RESERVED_NAMES = {
     "SSH_ASKPASS",
     "TAR_OPTIONS",
     "TERRAFORM_CONFIG",
+    "STORAGE_EMULATOR_HOST",
+    "AZURESUBSCRIPTION_SERVICE_CONNECTION_ID",
 }
 RESERVED_PREFIXES = (
     "TF_",
@@ -73,6 +75,11 @@ RESERVED_PREFIXES = (
     "OPENSSL_",
     "NODE_",
     "XDG_",
+    "GOOGLE_",
+    "GCLOUD_",
+    "CLOUDSDK_",
+    "ARM_",
+    "AZURE_",
 )
 CONSUMER_TF_PREFIXES = ("TF_VAR_", "TF_TOKEN_")
 CONSUMER_TF_NAMES = {
@@ -119,6 +126,13 @@ STEERING_NAMES = [
     "NODE_DEBUG",
     "NODE_TLS_REJECT_UNAUTHORIZED",
     "NODE_V8_COVERAGE",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "GOOGLE_PROJECT",
+    "GCLOUD_PROJECT",
+    "CLOUDSDK_CORE_PROJECT",
+    "ARM_CLIENT_SECRET",
+    "AZURE_CLIENT_ID",
+    "AZURESUBSCRIPTION_SERVICE_CONNECTION_ID",
 ]
 
 #: Names whose silent absence changes where or how a cell stores state.
@@ -127,6 +141,17 @@ STATE_NAMES = [
     "TF_HTTP_ADDRESS",
     "TF_HTTP_LOCK_ADDRESS",
     "TF_HTTP_UNLOCK_ADDRESS",
+    "GOOGLE_ENCRYPTION_KEY",
+    "GOOGLE_KMS_ENCRYPTION_KEY",
+    "GOOGLE_BACKEND_STORAGE_CUSTOM_ENDPOINT",
+    "GOOGLE_STORAGE_CUSTOM_ENDPOINT",
+    "GOOGLE_BACKEND_UNIVERSE_DOMAIN",
+    "STORAGE_EMULATOR_HOST",
+    "ARM_ENVIRONMENT",
+    "ARM_METADATA_HOST",
+    "ARM_CUSTOMER_PROVIDED_KEY",
+    "ARM_ENCYRPTION_SCOPE",
+    "ARM_SNAPSHOT",
 ]
 
 
@@ -165,18 +190,20 @@ def test_a_steering_variable_is_dropped_from_the_enumeration(name):
     starts run code, load configuration, or act on another state or path.
 
     Mutations: remove `"BASH_ENV"` from `_RESERVED_NAMES`; remove `"PYTHON"` from
-    `_RESERVED_PREFIXES`; `"XDG_"` -> `"XDG_CONFIG_"`; `"NODE_"` -> `"NODE_DEBUG"`.
+    `_RESERVED_PREFIXES`; `"XDG_"` -> `"XDG_CONFIG_"`; `"NODE_"` -> `"NODE_DEBUG"`; remove
+    `"GOOGLE_"`, `"GCLOUD_"`, `"CLOUDSDK_"`, `"ARM_"` or `"AZURE_"`.
     """
     assert _compose(ENUM, name) == ({}, {}, {})
 
 
 @pytest.mark.parametrize("name", STATE_NAMES)
 def test_a_variable_that_configures_state_storage_is_refused(name):
-    """Dropped, the cell would write state unencrypted, or without the lock of an `http`
-    backend, and stay green.
+    """Dropped, the cell would write state unencrypted, without the lock of an `http` backend, or
+    under another key or endpoint of a `gcs` or `azurerm` backend, or without the snapshot
+    `azurerm` takes first, and stay green.
 
-    Mutations: delete the refusal in `filter_enumeration`; add `"TF_HTTP_"` to
-    `_CONSUMER_TF_PREFIXES`; make the remedy "Delete the variable and set it in
+    Mutations: delete the refusal in `filter_enumeration`; remove one name from `_STATE_NAMES`;
+    add `"TF_HTTP_"` to `_CONSUMER_TF_PREFIXES`; make the remedy "Delete the variable and set it in
     terramate.config.run.env", which puts a passphrase in Git and lets a cell run without the
     setting until the merge.
     """
@@ -185,9 +212,9 @@ def test_a_variable_that_configures_state_storage_is_refused(name):
     assert str(excinfo.value) == (
         f"::error::your GitHub variable {name} configures how OpenTofu stores state, and "
         "shipmate does not export it to a cell. Without it this cell could write state "
-        "unencrypted, unlocked or to another place. Copy the value to another name, into "
-        "SHIPMATE_SECRETS if it holds a secret, merge a terramate.config.run.env that sets "
-        f"{name} from env.<that name>, update every open pull request, and only then delete "
+        "unencrypted, unlocked, without a snapshot or to another place. Copy the value to another "
+        "name, into SHIPMATE_SECRETS if it holds a secret, merge a terramate.config.run.env that "
+        f"sets {name} from env.<that name>, update every open pull request, and only then delete "
         f"{name}. "
         "See CONTRACT.md §Export policy."
     )
@@ -209,12 +236,14 @@ def test_the_log_names_the_dropped_variables(capsys):
         "GITHUB_REF": "refs/heads/main",
         "RUNNER_DEBUG": "1",
         "AWS_REGION": "eu-west-1",
+        "AZURE_CLIENT_ID": "s3cr3t",
         "TF_VAR_ENV": "prod",
         "TF_VAR_SIZE": "small",
     }
     env_inject.compose({"SHIPMATE_TF_VARS": json.dumps(DRY_TABLE), ENUM: json.dumps(enumerated)})
     assert capsys.readouterr().out == (
-        "Not exported to this cell, reserved: BASH_ENV, PYTHONPATH (CONTRACT.md §Export policy)\n"
+        "Not exported to this cell, reserved: AZURE_CLIENT_ID, BASH_ENV, PYTHONPATH "
+        "(CONTRACT.md §Export policy)\n"
     )
 
 

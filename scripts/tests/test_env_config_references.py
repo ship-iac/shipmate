@@ -269,3 +269,43 @@ def test_a_reference_resolves_in_flow_and_block_form(written):
     assert ec.parse_table(text, {"DEV_PLAN_ROLE": "arn:aws:iam::1:role/plan"}) == {
         "identities": {"dev": {"aws": {"plan": "arn:aws:iam::1:role/plan"}}}
     }
+
+
+_AZURE_REFS = """\
+layout: folder
+identities:
+  dev:
+    azure:
+      tenant: {vars: TENANT}
+      subscription: {vars: SUBSCRIPTION}
+      plan: {vars: PLAN}
+      apply: {vars: APPLY}
+environments:
+  dev-eu:
+    identity: dev
+"""
+
+
+def test_every_azure_id_may_come_from_a_variable():
+    """The checks read the resolved values, and quote none.
+
+    Mutation: validate the raw `load_config` result."""
+    names = ("TENANT", "SUBSCRIPTION", "PLAN", "APPLY")
+    variables = {name: f"{n}1111111-1111-1111-1111-111111111111" for n, name in enumerate(names)}
+    table = ec.validate_structure(ec.parse_table(_AZURE_REFS, variables))
+    assert [ec.resolve(table, "dev-eu", path, "")["cred"] for path in ("plan", "apply")] == [
+        {
+            "client_id": f"{n}1111111-1111-1111-1111-111111111111",
+            "subscription_id": "11111111-1111-1111-1111-111111111111",
+            "tenant_id": "01111111-1111-1111-1111-111111111111",
+        }
+        for n in (2, 3)
+    ]
+    for name in names:
+        bad = ec.parse_table(_AZURE_REFS, {**variables, name: "s3cr3t"})
+        with pytest.raises(SystemExit) as exc:
+            ec.validate_structure(bad)
+        assert str(exc.value) == (
+            f"::error::identities.dev.azure.{name.lower()} is not a UUID, the form of every "
+            "Azure id."
+        )

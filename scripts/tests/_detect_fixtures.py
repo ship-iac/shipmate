@@ -123,14 +123,25 @@ def plan_listing_urls(repo):
     return [f"repos/{repo}{_PLAN_LISTING}{s}&per_page=100&page=1" for s in PLAN_STATUSES]
 
 
+def check_page(checks, url="page=1"):
+    """The page `url` asks for of a counted App check-run listing holding `checks`. GitHub's ids
+    are distinct, so a check repeating an earlier one's id gets one of its own."""
+    seen, rows = set(), []
+    for n, check in enumerate(checks, 1_000_000):
+        rows.append({**check, "id": n} if check.get("id") in seen else check)
+        seen.add(rows[-1].get("id"))
+    end = int(url.rpartition("page=")[2]) * 100
+    return json.dumps({"total_count": len(rows), "check_runs": rows[end - 100 : end]})
+
+
 def routed(answers, default):
     """A `gh api` body source: the body `answers` maps a request's `repos/` path to (raised when
     it is an exception, called when it is callable); else `EMPTY_PLAN_LISTING` for a plan-run
-    status listing, else `default()`."""
+    status listing, else `default(url)`."""
 
     def body(url):
         if url not in answers:
-            return EMPTY_PLAN_LISTING if _PLAN_LISTING in url else default()
+            return EMPTY_PLAN_LISTING if _PLAN_LISTING in url else default(url)
         answer = answers[url]
         if isinstance(answer, BaseException):
             raise answer
@@ -599,10 +610,10 @@ HELD_CASES = {
         _ENDED,
         [cell_job("apply")],
         (
-            "::error::apply refused: stacks/app / dev-eu may have been applied by run 77 without "
-            "saving their state; follow docs/troubleshooting.md section The apply step ran and its "
-            "state was not saved, then return or complete each check as in docs/troubleshooting.md "
-            "section Return an in-progress apply check by hand."
+            "::error::apply refused: stacks/app / dev-eu may have been applied by run 77 and "
+            "their state is not confirmed; follow docs/troubleshooting.md section The apply step "
+            "ran and its state is not confirmed, then return or complete each check as in "
+            "docs/troubleshooting.md section Return an in-progress apply check by hand."
         ),
     ),
     "ended saved": (
@@ -611,7 +622,7 @@ HELD_CASES = {
         [cell_job("apply"), cell_job("save", steps=())],
         (
             "::error::apply refused: stacks/app / dev-eu were left in progress by run 77, which "
-            "may have applied them and saved any state their apply left. Follow "
+            "may have applied them; their state is confirmed. Follow "
             f"{_BY_HAND}, then re-run `shipmate apply`."
         ),
     ),
@@ -620,10 +631,10 @@ HELD_CASES = {
         _ENDED,
         [{**cell_job("apply"), "name": "apply / run / waves / L0-W0 / dev-eu / stacks/app"}],
         (
-            "::error::apply refused: stacks/app / dev-eu may have been applied by run 77 without "
-            "saving their state; follow docs/troubleshooting.md section The apply step ran and its "
-            "state was not saved, then return or complete each check as in docs/troubleshooting.md "
-            "section Return an in-progress apply check by hand."
+            "::error::apply refused: stacks/app / dev-eu may have been applied by run 77 and "
+            "their state is not confirmed; follow docs/troubleshooting.md section The apply step "
+            "ran and its state is not confirmed, then return or complete each check as in "
+            "docs/troubleshooting.md section Return an in-progress apply check by hand."
         ),
     ),
     "level job shape": (
@@ -634,10 +645,10 @@ HELD_CASES = {
             for p in ("apply", "save")
         ],
         (
-            "::error::apply refused: stacks/app / dev-eu may have been applied by run 77 without "
-            "saving their state; follow docs/troubleshooting.md section The apply step ran and its "
-            "state was not saved, then return or complete each check as in docs/troubleshooting.md "
-            "section Return an in-progress apply check by hand."
+            "::error::apply refused: stacks/app / dev-eu may have been applied by run 77 and "
+            "their state is not confirmed; follow docs/troubleshooting.md section The apply step "
+            "ran and its state is not confirmed, then return or complete each check as in "
+            "docs/troubleshooting.md section Return an in-progress apply check by hand."
         ),
     ),
     "ended never applied": (
@@ -696,10 +707,10 @@ HELD_CASES = {
             }
         ],
         (
-            "::error::apply refused: stacks/app / dev-eu may have been applied by run 77 without "
-            "saving their state; follow docs/troubleshooting.md section The apply step ran and its "
-            "state was not saved, then return or complete each check as in docs/troubleshooting.md "
-            "section Return an in-progress apply check by hand."
+            "::error::apply refused: stacks/app / dev-eu may have been applied by run 77 and "
+            "their state is not confirmed; follow docs/troubleshooting.md section The apply step "
+            "ran and its state is not confirmed, then return or complete each check as in "
+            "docs/troubleshooting.md section Return an in-progress apply check by hand."
         ),
     ),
     "unreadable": (

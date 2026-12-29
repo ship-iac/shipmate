@@ -1,19 +1,17 @@
-"""Compose cell summary and Upload apply summary must not be able to strand an
-otherwise-successful apply's check pending.
+"""Compose cell summary and Upload apply summary must not be able to fail an otherwise-successful
+apply.
 
-Both are `if: always()` steps between `Apply the stored plan` and `Complete the apply check`. GHA
-semantics: a failed step, even one gated by `if: always()`, sets the job to failure, and every
-later step whose `if` defaults to `success()` is skipped. A purely cosmetic failure here -- a
-transient artifact-service hiccup, a disk-full write -- would leave `Complete the apply check`
-never running while `Save state` has already advanced past the reviewed `.otplan`, which is
-unrecoverable without a re-plan. `continue-on-error: true` on both steps covers that without
-weakening the failed-apply case: the apply step's own failure still makes `success()` false for
-the completion steps regardless of these two.
+Both are `if: always()` steps after `Apply the stored plan`. A failed step fails the `apply` job,
+even one gated by `if: always()`, and the cell's `save` job completes the apply check only when
+`apply` succeeded. A purely cosmetic failure here -- a transient artifact-service hiccup, a
+disk-full write -- would return the check of an applied cell to `queued` as `Failed`, while the
+state has already advanced past the reviewed `.otplan`, which only a re-plan recovers.
+`continue-on-error: true` on both steps covers that; a failed apply step still fails the job.
 
 `cell.json` and `apply.txt` are written under `$RUNNER_TEMP`, never into the repo tree, which is
 the consumer's checkout and which the sibling fail-safe steps also avoid. The files a run must
-materialize in the tree -- `stack.otplan`, `fingerprint.txt`, `.terraform/`, the state path --
-are covered by CONTRACT.md's gitignore requirement instead.
+materialize in the tree -- `stack.otplan`, `fingerprint.txt`, `.terraform/` -- are covered by
+CONTRACT.md's gitignore requirement instead.
 """
 
 from _loader import SCRIPTS, step_by

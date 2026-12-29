@@ -56,7 +56,6 @@ open check is what `start`'s sweep ends. The check is display only: nothing read
 import json
 import os
 import sys
-import time
 
 from _shipmate import (
     PLAN_RUN_CHECK,
@@ -72,6 +71,7 @@ from _shipmate import (
     listed_jobs,
     run,
     run_annotated,
+    sleep,
     validate_head_sha,
     warn,
 )
@@ -81,7 +81,6 @@ ag = _load("apply-gate")
 JQ = ".check_runs[] | {id, name, status, details_url, app: {id: .app.id}}"
 #: A check-run read lagged its write by about 1 s when probed.
 RELIST_DELAY = 10
-_sleep = time.sleep
 _USAGE = (
     "::error::usage: apply-run-check start|finish <sha> [--kind apply|plan] "
     "[--conclusion success|failure|cancelled|neutral] [--superseded true|false] "
@@ -105,8 +104,7 @@ def _open(repo, sha, kind):
 
 
 def _warn(check, exc):
-    text = exit_text(exc) if isinstance(exc, SystemExit) else repr(exc)
-    warn(f"check run {check['id']} left open: {(text.splitlines() or [''])[0]}")
+    warn(f"check run {check['id']} left open: {(exit_text(exc).splitlines() or [''])[0]}")
 
 
 def _complete(repo, check, body):
@@ -297,7 +295,7 @@ def start(repo, sha, kind):
     late, lagging = _summary_ended(repo, *_attempt(), "the check stays open")
     # One re-read, never a loop: the finisher may have run before the check existed.
     if late is None and lagging:
-        _sleep(STEP_LAG)
+        sleep(STEP_LAG)
         late, _ = _summary_ended(repo, *_attempt(), "the check stays open")
     if late:
         _end_late(repo, created, url, late)
@@ -334,7 +332,7 @@ def finish(repo, sha, kind, conclusion, superseded, unpublished, unposted):
     # A plan finish runs inside `summary`, which holds the gate group; `start`'s recheck ends a
     # check created after this listing.
     if not mine and kind == "apply":
-        _sleep(RELIST_DELAY)
+        sleep(RELIST_DELAY)
         mine = _mine(repo, sha, kind, url)
     ending = _ending(noun, superseded, unpublished, unposted)
     body = {

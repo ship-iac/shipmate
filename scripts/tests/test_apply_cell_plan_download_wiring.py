@@ -30,8 +30,8 @@ INPUTS = {
     "slug": {
         "description": (
             "The matrix row's `slug`, the stack path with `/` as `-` (`_shipmate.stack_slug`), "
-            "which names the cell's artifacts and state key. Empty, or any character outside "
-            "[A-Za-z0-9._-], refuses."
+            "which names the cell's artifacts. Empty, or any character outside [A-Za-z0-9._-], "
+            "refuses."
         ),
         "required": True,
     },
@@ -49,8 +49,7 @@ INPUTS = {
     },
     "encryption-key": {
         "description": (
-            "Encryption key to decrypt the .otplan artifact and the cached local state, and to "
-            "seal the state the cell hands to its save job; must match plan-cell's. Required; "
+            "Encryption key to decrypt the .otplan artifact; must match plan-cell's. Required; "
             "empty refuses the apply."
         ),
         "required": False,

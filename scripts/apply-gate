@@ -66,10 +66,12 @@ DONE_CONCLUSIONS = {"success", "neutral"}
 #: check, whose failure makes `apply-cell` refuse before it applies, and the step running it.
 PRE_APPLY_STEP = "Pre-apply check"
 APPLY_STEP = "Apply the cell"
-#: The `save` job's step that saves the cell's state, as `cell.yml` names it (`state_safe`).
-STATE_STEP = "Save the cell's state"
-#: The title of an apply check held `in_progress` because its cell's state may not be saved.
-HELD_TITLE = "State not saved"
+#: The runner's own first step of every job, before any step the workflow declares.
+SETUP_STEP = "Set up job"
+#: The `save` job's step that confirms the cell's state, as `cell.yml` names it (`state_safe`).
+STATE_STEP = "Confirm the cell's state"
+#: The title of an apply check held `in_progress` because its cell's state is not confirmed.
+HELD_TITLE = "State not confirmed"
 
 
 def check_name(stack, env):
@@ -111,7 +113,12 @@ def cell_part(job_name, stack, env):
     names; else None. The stage segment keeps out any other job ending in the cell's name, and the
     boundary keeps env `eu` from matching a job of env `dev-eu`. The prefix before the stage
     segment is not read."""
-    pattern = rf"(?:.* / )?{STAGE} / {re.escape(cell_job_name(stack, env))} / (apply|save)"
+    cell = cell_job_name(stack, env)
+    # Nearly every job is another cell's, and the pattern backtracks over each: seconds per run on
+    # a full jobs listing.
+    if f"{cell} / " not in job_name:
+        return None
+    pattern = rf"(?:.* / )?{STAGE} / {re.escape(cell)} / (apply|save)"
     match = re.fullmatch(pattern, job_name)
     return match.group(1) if match else None
 
@@ -233,7 +240,11 @@ def _applied(row):
     other than `success` and was never assigned to a runner (`_no_runner`: `runner_id` 0 or null, as
     on the cell `apply` and the runnerless jobs of sample runs 46268829353 and 46253526552). A
     runner that took the job may have applied before its steps were reported, so a positive or
-    missing `runner_id` is unknown."""
+    missing `runner_id` is unknown. A row that `concluded` `cancelled` and lists exactly one step,
+    `SETUP_STEP`, `cancelled` too, is False: a runner runs the steps in order, so no later one
+    started (testbed run 52114460279). Nor can a runner that lost GitHub in set-up apply unseen:
+    `cell.yml` reads GitHub before the apply (`Pre-apply check`, the checkout, the plan artifact)
+    and each failure stops the cell. Any other conclusion is held, as none was captured."""
     steps = row.get("steps")
     if steps == []:
         unrun = concluded(row) not in (None, "success")
@@ -245,11 +256,13 @@ def _applied(row):
         matches = [s for s in steps if isinstance(s, dict) and s.get("name") == name]
         return matches[0].get("conclusion") if len(matches) == 1 else None
 
+    if concluded(row) == "cancelled" and len(steps) == 1 and conclusion(SETUP_STEP) == "cancelled":
+        return False
     return not (conclusion(APPLY_STEP) == "skipped" or conclusion(PRE_APPLY_STEP) == "failure")
 
 
 def state_safe(save_row):
-    """Whether the `save` row `save_row` saved its cell's state: the job ended `success`
+    """Whether the `save` row `save_row` confirmed its cell's state: the job ended `success`
     (`concluded`), or its step
     named exactly `STATE_STEP` succeeded, so a later step failing in the same job leaves the state
     safe. A row listing no steps (a lost runner) is safe only by its
@@ -268,8 +281,8 @@ def attempts(jobs, stack, env):
     `filter=all` listing. `applied` is the verdict (`_applied`) of the attempt's `apply` rows
     that are no carried copy (`is_carried`): True when any applied, None when the attempt lists
     no `apply` row or any is unknown, False when every row is carried or did not apply. `saved`
-    is True when a `save` row of the attempt or a later one saved its state (`state_safe`): a
-    later save succeeds only after the earlier attempts' state was found. None when no such row
+    is True when a `save` row of the attempt or a later one confirmed its state (`state_safe`):
+    a later `save` succeeds only when every earlier attempt is confirmed. None when no such row
     is listed, else False."""
     rows = {}
     for job in jobs:
@@ -289,7 +302,7 @@ def attempts(jobs, stack, env):
 
 def unsaved(jobs, stack, env, before=None):
     """The sorted attempts of the cell in `jobs` (below `before` when given) that applied or may
-    have, and whose state is not known saved (`attempts`)."""
+    have, and whose state is not confirmed (`attempts`)."""
     return [
         attempt
         for attempt, verdict in sorted(attempts(jobs, stack, env).items())

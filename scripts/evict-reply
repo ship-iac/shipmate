@@ -112,13 +112,11 @@ def _cells(name):
 
 def main():
     pr = env_pr_number("PR_NUMBER")
-    if sys.argv[1:] == ["--failed"]:
-        env = os.environ["SHIPMATE_ENV"]
-        _post(pr, failed(os.environ.get("SHIPMATE_EVICT_REFUSAL", ""), env), "failed")
-        return
-    if sys.argv[1:] == ["--refused"]:
-        env = os.environ["SHIPMATE_ENV"]
-        _post(pr, refused_text(os.environ.get("SHIPMATE_EVICT_REFUSAL", ""), env), "refused")
+    modes = {("--failed",): (failed, "failed"), ("--refused",): (refused_text, "refused")}
+    if mode := modes.get(tuple(sys.argv[1:])):
+        render, outcome = mode
+        refusal = os.environ.get("SHIPMATE_EVICT_REFUSAL", "")
+        _post(pr, render(refusal, os.environ["SHIPMATE_ENV"]), outcome)
         return
     login = os.environ.get("COMMENT_USER", "")
     evicted, refused = _cells("SHIPMATE_EVICTED"), _cells("SHIPMATE_REFUSED")

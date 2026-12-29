@@ -8,6 +8,7 @@ hostile edit to this repository, which is reviewed on every pull request.
 import ast
 import base64
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -195,7 +196,7 @@ def ctx(**over):
         "repo": "o/r",
         "default_branch": "main",
         "app_id": "1",
-        "key": "-----BEGIN-----\npem\n",
+        "key": "-----BEGIN RSA PRIVATE KEY-----\npem\n-----END RSA PRIVATE KEY-----\n",
         "envs": ["dev-eu"],
         "stacks": [],
         "shared": set(),
@@ -234,9 +235,11 @@ def body_of(fake, argv):
 
 
 @pytest.fixture(autouse=True)
-def _reset_module_state():
-    """`REPORT` and `_DRY` are module-level. Without this, one test's dry-run flag or
-    report lines leak into the next and the suite passes or fails on order."""
+def _reset_module_state(monkeypatch):
+    """`REPORT` and `_DRY` are module-level, and `main` sets GH_REPO. Without this, one test's
+    dry-run flag, report lines or repository leak into the next and the suite passes or fails
+    on order."""
+    monkeypatch.setenv("GH_REPO", "other/repo")
     onboard.REPORT.clear()
     onboard._DRY = False
     yield
@@ -285,6 +288,50 @@ def test_empty_key_file_is_refused(tmp_path):
     with pytest.raises(SystemExit) as e:
         onboard._read_key(pem)
     assert "empty" in str(e.value)
+
+
+@pytest.mark.parametrize(
+    "label", ["RSA PRIVATE KEY", "PRIVATE KEY", "CERTIFICATE", "PUBLIC KEY", None]
+)
+def test_only_a_pem_private_key_is_read(tmp_path, label):
+    """GitHub's App key is an RSA one; an `openssl` conversion drops the `RSA`.
+
+    Mutations: drop the `_PEM_RE` check; match `-----BEGIN` alone; require `RSA`."""
+    path = tmp_path / "key.pem"
+    text = f"-----BEGIN {label}-----\nx\n-----END {label}-----\n" if label else "ID=1\n"
+    path.write_text(text, encoding="utf-8", newline="\n")
+    if label in ("RSA PRIVATE KEY", "PRIVATE KEY"):
+        assert onboard._read_key(path) == text
+        return
+    with pytest.raises(SystemExit) as e:
+        onboard._read_key(path)
+    assert e.value.code == (
+        f"--key: {path} is not one `-----BEGIN ... PRIVATE KEY-----` block and nothing else, so "
+        "it is not the App's PEM private key."
+    )
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"private_key": "-----BEGIN PRIVATE KEY-----\\nx\\n-----END PRIVATE KEY-----"}\n',
+        'KEY="\n-----BEGIN RSA PRIVATE KEY-----\nx\n-----END RSA PRIVATE KEY-----\n"\n',
+        "-----BEGIN PRIVATE KEY-----\nx\n-----END PRIVATE KEY-----\nTOKEN=x\n",
+        "-----BEGIN PRIVATE KEY-----\nx\n",
+        "-----BEGIN PRIVATE KEY-----\n\n-----END PRIVATE KEY-----\n",
+        "-----BEGIN PRIVATE KEY----- x -----END PRIVATE KEY-----\n",
+    ],
+    ids=["json", "env", "trailing", "cut-short", "no-key", "one-line"],
+)
+def test_a_key_inside_another_file_is_refused(tmp_path, text):
+    """GitHub would store the whole file as the key. Mutations: `search` for `fullmatch` -- `env`
+    and `trailing` are read; drop the `END` line from `_PEM_RE` -- `cut-short` is;
+    let `\\s+` stand for the key's lines -- `no-key` is; read a space as a line break --
+    `one-line` is."""
+    path = tmp_path / "export"
+    path.write_text(text, encoding="utf-8", newline="\n")
+    with pytest.raises(SystemExit, match="is not one"):
+        onboard._read_key(path)
 
 
 def test_dry_run_issues_no_write(monkeypatch):
@@ -363,20 +410,21 @@ def test_absent_read_returns_none(monkeypatch):
 
 def test_repo_root_is_the_checkout_root_not_the_cwd(monkeypatch):
     """The shims land at `<root>/.github/workflows/`. `gh repo view` resolves the same
-    repository from any subdirectory and `terramate list` enumerates every stack from one, so
-    a run started in a stack directory would otherwise report six files created where GitHub
-    never looks -- exit 0 over a repository nothing was set up in.
+    repository from any subdirectory, so a run started in a stack directory would otherwise
+    report files created where GitHub never looks -- exit 0 over a repository nothing was set
+    up in.
 
-    Mutation: `pathlib.Path.cwd()`, which records no call at all.
+    Mutations: `pathlib.Path.cwd()`, which records no call at all; `.strip()` on git's answer,
+    which names another directory when the checkout's name ends in a space.
     """
     calls = []
 
     def fake(args, secrets=(), stdin=None):
         calls.append(list(args))
-        return "/w/consumer\n"
+        return "/w/consumer \n"
 
     monkeypatch.setattr(onboard, "_run", fake)
-    assert onboard._repo_root() == pathlib.Path("/w/consumer")
+    assert onboard._repo_root() == pathlib.Path("/w/consumer ")
     assert calls == [["git", "rev-parse", "--show-toplevel"]]
 
 
@@ -740,8 +788,8 @@ def test_the_key_reaches_gh_secret_set_on_stdin_and_as_a_secret(monkeypatch):
     assert sets == [
         (
             ["gh", "secret", "set", "SHIPMATE_APP_PRIVATE_KEY", "--env", "shipmate-engine"],
-            "-----BEGIN-----\npem\n",
-            ("-----BEGIN-----\npem\n",),
+            "-----BEGIN RSA PRIVATE KEY-----\npem\n-----END RSA PRIVATE KEY-----\n",
+            ("-----BEGIN RSA PRIVATE KEY-----\npem\n-----END RSA PRIVATE KEY-----\n",),
         )
     ]
 
@@ -1473,6 +1521,7 @@ def run_main(
     key=True,
     membership=ONE_STACK,
     facts=("o/r", "main", False, True),
+    start=None,
 ):
     """Drive `main()` over `FRESH_ROUTES` plus `extra_routes`, returning (fake, SystemExit).
 
@@ -1480,7 +1529,8 @@ def run_main(
     and `gh repo view` reads, each with its own test. Everything below them runs for real
     against the fake, which is what makes the order of the reads and writes observable.
     `key=False` passes no `--key`; `membership=None` leaves `_env_membership` real; `facts` is
-    what `_repo_facts` answers. The run starts in `tmp_path`, the checkout root.
+    what `_repo_facts` answers. The run starts in `start`, by default `tmp_path`, the checkout
+    root.
     """
     fake = make_gh({**FRESH_ROUTES, **extra_routes})
     monkeypatch.setattr(onboard, "_run", fake)
@@ -1489,12 +1539,62 @@ def run_main(
     monkeypatch.setattr(onboard, "_repo_facts", lambda: facts)
     if membership is not None:
         monkeypatch.setattr(onboard, "_env_membership", lambda: membership)
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.chdir(start or tmp_path)
     pem = tmp_path / "key.pem"
-    pem.write_text("-----BEGIN-----\npem\n", encoding="utf-8", newline="\n")
+    pem.write_text(
+        "-----BEGIN RSA PRIVATE KEY-----\npem\n-----END RSA PRIVATE KEY-----\n",
+        encoding="utf-8",
+        newline="\n",
+    )
     with pytest.raises(SystemExit) as excinfo:
         onboard.main(["--app-id", "1", *(["--key", str(pem)] if key else []), *argv])
     return fake, excinfo.value
+
+
+def test_a_run_from_a_subdirectory_acts_on_the_whole_checkout_and_its_repository(
+    monkeypatch, tmp_path
+):
+    """`terramate list` lists only the stacks below its directory, and `gh secret` and
+    `gh variable` write to an inherited GH_REPO. Both are read at the stack listing, which
+    `test_main_calls_every_stage_in_order` puts before the first of those calls.
+
+    Mutations: drop the `os.chdir`; drop the GH_REPO assignment."""
+    seen = []
+
+    def membership():
+        seen.append((pathlib.Path.cwd(), os.environ["GH_REPO"]))
+        return ONE_STACK
+
+    monkeypatch.setattr(onboard, "_env_membership", membership)
+    start = tmp_path / "stacks" / "app"
+    start.mkdir(parents=True)
+    _fake, exit_ = run_main(monkeypatch, tmp_path, {}, [], membership=None, start=start)
+    assert exit_.code == 0
+    assert seen == [(tmp_path.resolve(), "o/r")]
+
+
+def test_a_reviewer_on_the_engine_environment_is_reported_and_left(monkeypatch):
+    """Every gate write would wait for the reviewer. Mutation: drop the engine branch of
+    doctor's `_env_shape_findings` -- the environment reads `ok`."""
+    reviewed = {
+        "deployment_branch_policy": CUSTOM_POLICY,
+        "protection_rules": [{"type": "required_reviewers"}, {"type": "branch_policy"}],
+    }
+    fake = make_gh({**_CONFORMING_ENGINE, ENGINE_PATH: reviewed})
+    monkeypatch.setattr(onboard, "_run", fake)
+    onboard._reconcile_env(ctx(), onboard.ENGINE_ENV, "apply", onboard.ENGINE_ENV)
+    assert [r for r in onboard.REPORT if r[0] == "differs"] == [
+        (
+            "differs",
+            "shipmate-engine",
+            (
+                "GitHub Environment `shipmate-engine` has protection rules (required_reviewers), "
+                "so every job that reads the App private key waits for them, the jobs that write "
+                "the gate included. Remove them and put reviewers on the apply environments "
+                "instead."
+            ),
+        )
+    ]
 
 
 def test_a_key_in_no_placement_is_generated_and_set_once(monkeypatch, tmp_path):
@@ -2061,7 +2161,7 @@ def test_the_gitignore_patterns_are_the_documented_ones():
     page = (ENGINE / "docs" / "setup-reference.md").read_text(encoding="utf-8")
     head = "**A `.gitignore` covering what shipmate writes into your working tree:**"
     start = page.index(head) + len(head)
-    paragraph = page[start : page.index("and a local backend's state path", start)]
+    paragraph = page[start : page.index(". Left untracked", start)]
     assert tuple(re.findall(r"`([^`]+)`", paragraph)) == ALL_PATTERNS
 
 
@@ -2481,7 +2581,15 @@ def _rules(integration_id=1, strict=True):
     ]
 
 
-def test_gate_under_another_integration_id_is_reported_not_edited(monkeypatch):
+@pytest.mark.parametrize(
+    ("pin", "effect"),
+    [
+        (15368, "only a status from that identity satisfies it, never shipmate's"),
+        (None, "a status from another identity satisfies it"),
+    ],
+    ids=["another-app", "unpinned"],
+)
+def test_gate_under_another_integration_id_is_reported_not_edited(monkeypatch, pin, effect):
     """A gate pinned to another identity is satisfied by a status that identity writes,
     so it is real drift -- but editing a ruleset this script did not create is a policy
     change it must not make silently.
@@ -2489,20 +2597,20 @@ def test_gate_under_another_integration_id_is_reported_not_edited(monkeypatch):
     Mutation: make the wrong-`integration_id` branch fall through to the POST; the call
     list gains `repos/o/r/rulesets` and the report loses its `differs` line.
     """
-    fake = make_gh({RULES: _rules(integration_id=15368)})
+    fake = make_gh({RULES: _rules(integration_id=pin)})
     monkeypatch.setattr(onboard, "_run", fake)
     onboard._reconcile_ruleset(ctx(app_id="4326562", shim_on_default=True))
     assert fake.calls == [["gh", "api", RULES]]
-    assert onboard.REPORT == [
+    assert [
         (
             "differs",
             "gate ruleset",
             (
-                "`shipmate / gate` is required under integration_id 15368, not the shipmate "
-                "App (4326562), so a status from another identity satisfies it. Change it by hand."
+                f"`shipmate / gate` is required under integration_id {pin}, not the shipmate "
+                f"App (4326562), so {effect}. Change it by hand."
             ),
         )
-    ]
+    ] == onboard.REPORT
     assert onboard._exit_code() == 2
 
 
@@ -5279,8 +5387,8 @@ def test_a_stack_with_two_workload_tags_is_a_stack_tags_line(monkeypatch, tmp_pa
             (
                 "1 cell(s) carry a workload tag their environment's workloads list does not name: "
                 "b in dev-eu (workload/net; dev-eu lists core). A listed workload is the only one "
-                "the default branch grants a role to. Retag the stack, or add the workload to "
-                "environments.<env>.workloads in .github/shipmate-config.yml on the default "
+                "the default branch grants a credential to. Retag the stack, or add the workload "
+                "to environments.<env>.workloads in .github/shipmate-config.yml on the default "
                 "branch, which is where this table is read from: merge it there on its own pull "
                 "request first."
             ),
@@ -5339,8 +5447,8 @@ def test_a_cell_whose_workload_its_list_does_not_name_is_listed():
             (
                 "1 cell(s) carry a workload tag their environment's workloads list does not name: "
                 "a in dev-eu (workload/net; dev-eu lists core). A listed workload is the only one "
-                "the default branch grants a role to. Retag the stack, or add the workload to "
-                "environments.<env>.workloads in .github/shipmate-config.yml on the default "
+                "the default branch grants a credential to. Retag the stack, or add the workload "
+                "to environments.<env>.workloads in .github/shipmate-config.yml on the default "
                 "branch, which is where this table is read from: merge it there on its own pull "
                 "request first."
             )
@@ -6138,7 +6246,7 @@ def test_a_sweep_refusing_a_workload_gap_covers_no_cell(tmp_path):
             (
                 "drift.yml: 1 cell(s) carry a workload tag their environment's workloads list does "
                 "not name: a in dev-eu (workload/net; dev-eu lists core). A listed workload is the "
-                "only one the default branch grants a role to. Retag the stack, or add the "
+                "only one the default branch grants a credential to. Retag the stack, or add the "
                 "workload "
                 "to environments.<env>.workloads in .github/shipmate-config.yml on the default "
                 "branch, "

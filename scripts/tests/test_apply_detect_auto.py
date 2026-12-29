@@ -15,6 +15,7 @@ from _detect_fixtures import (
     attempted_cell,
     autoplans_read,
     behind_check,
+    check_page,
     deferred_in_progress_jobs,
     deferred_jobs,
     dispatched_plan,
@@ -34,6 +35,7 @@ from _detect_fixtures import (
 from _loader import detect_report, github_outputs, load_script, workflow_jobs
 
 aad = load_script("apply-detect")
+authorize = load_script("authorize")
 
 HEAD = "a" * 40
 BASE = "b" * 40
@@ -130,7 +132,7 @@ def _github(
             for run_id, body in jobs.items()
         ),
         ("repos/o/r/git/ref/heads/main", lambda: _ref(tip)),
-        (f"repos/o/r/commits/{HEAD}/check-runs?", lambda: "\n".join(map(json.dumps, checks))),
+        (f"repos/o/r/commits/{HEAD}/check-runs?", lambda: check_page(checks)),
         (
             "repos/o/r/actions/workflows/shipmate.yml/runs?",
             lambda: "\n".join(map(_listed, listing)),
@@ -248,7 +250,7 @@ def _run_auto(
     )
     stub_read_table(monkeypatch, [aad.bm.ec], base=_table(auto, other), order=order)
     stub_read_locks(monkeypatch, aad.cl, locks)
-    monkeypatch.setattr(aad, "_sleep", (sleeps if sleeps is not None else []).append)
+    monkeypatch.setattr("_shipmate._sleep", (sleeps if sleeps is not None else []).append)
     stub_base_changed(monkeypatch, aad.bm, base_changed, base_reads)
     aad.main()
     return github_outputs(out)
@@ -388,10 +390,7 @@ def test_a_plan_a_push_started_applies(tmp_path, monkeypatch, action):
 
 def test_a_head_without_an_app_check_refuses(tmp_path, monkeypatch):
     """Mutation: drop the `if not slugs` refusal -- the actor refusal fires instead."""
-    other = {"id": 15368, "slug": "github-actions"}
-    code = _refusal(
-        tmp_path, monkeypatch, checks=[_apply_check("stacks/app", "dev-eu", cells=1, app=other)]
-    )
+    code = _refusal(tmp_path, monkeypatch, checks=[])
     assert code == (
         "::error::auto apply refused: no check run on the head is authored by the shipmate "
         f"App, so its bot login is unknown. {REMEDY}"
@@ -516,7 +515,9 @@ def test_changes_requested_holds_every_environment(tmp_path, monkeypatch):
     assert _applied(parsed) == []
     assert (parsed["provenance_run"], parsed["base_sha"]) == ("", "")
     assert detect_report()["pusher"] == ""
-    assert calls == [f"repos/o/r/commits/{HEAD}/check-runs?filter=all&per_page=100"]
+    assert calls == [
+        f"repos/o/r/commits/{HEAD}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page=1"
+    ]
     assert detect_report()["held_cells"] == []
 
 
@@ -657,6 +658,22 @@ def test_a_pusher_login_that_cannot_be_read_refuses_as_unreadable(tmp_path, monk
         "repository, so `shipmate apply` was not run. This run's log has the API response; push "
         "again, or a writer comments `shipmate apply`."
     )
+
+
+@pytest.mark.parametrize("login", ["mona_acme", "mona-cat_acme"])
+def test_an_enterprise_managed_users_login_is_read(login):
+    """GitHub names an Enterprise managed user `<name>_<shortcode>`. Mutation: drop `_` from
+    `_LOGIN` -- no call, unreadable, red."""
+    calls = []
+
+    def run(args):
+        calls.append(args)
+        return json.dumps({"permission": "write"})
+
+    user = {"login": login}
+    plan_run = {"actor": user, "triggering_actor": user}
+    assert authorize.pusher_reason("acme/demo", plan_run, run=run) is None
+    assert calls == [["gh", "api", f"repos/acme/demo/collaborators/{login}/permission"]]
 
 
 def test_a_bot_pusher_refuses_naming_the_bot(tmp_path, monkeypatch):

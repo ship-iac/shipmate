@@ -28,6 +28,7 @@ from _shipmate import (
     _load,
     cell_names,
     is_head_sha,
+    json_or_none,
     run_annotated,
     write_outputs,
 )
@@ -99,10 +100,7 @@ def behind_cells(raw):
     `changed` or `conflict`, up to three listed shas (none for a conflict, three when any is
     left out) and a count of the rest, with one row per stack and environment. The one reader
     `pending-checks`, `summary-comment` and `decide` share."""
-    try:
-        report = json.loads(raw)
-    except ValueError:
-        return None
+    report = json_or_none(raw)
     if not isinstance(report, dict) or set(report) != _BEHIND_KEYS:
         return None
     rows, commits = report["cells"], report["commits"]

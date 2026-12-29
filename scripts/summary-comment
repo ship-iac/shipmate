@@ -387,7 +387,7 @@ def state(cell):
         return "no changes"
     if cell["add"] == "?":
         return "+? ~? -?"
-    return tally(*(cell[k] for k in ("add", "change", "destroy", "import", "forget")))
+    return tally(*(cell[k] for k in COUNT_KEYS))
 
 
 def _lock_key(cell, locks):
@@ -1167,15 +1167,15 @@ def load_cells(cells_dir, url):
     out = []
     for p, cell in cell_summaries(cells_dir, PLAN_CELL_KEYS, PLAN_CELL_SKEW):
         txt = pathlib.Path(p).with_name("plan.txt")
-        tally = counts(txt)
-        if tally is None:
+        counted = counts(txt)
+        if counted is None:
             name = f"{cell['stack']} / {cell['environment']}"
             print(
                 f"::warning::plan text for {command_data(name)} has no single OpenTofu tally line; "
                 "its counts render as ?"
             )
-            tally = ("?",) * 5
-        cell["add"], cell["change"], cell["destroy"], cell["import"], cell["forget"] = tally
+            counted = ("?",) * 5
+        cell.update(zip(COUNT_KEYS, counted, strict=True))
         text = None
         if txt.exists():
             # A SIZE_BUDGET text exceeds every section limit, so a cut one renders truncated; the
@@ -1458,6 +1458,12 @@ def main():
     behind = gs.behind_cells(raw) if raw else None
     if raw and behind is None:
         print("::warning::the behind cells could not be read; the plan comment names none")
+    metas = [c for c, _ in cells]
+    trigger = {
+        "event": os.environ.get("GITHUB_EVENT_NAME", ""),
+        "action": event_action(),
+        "is_draft": os.environ.get("SHIPMATE_IS_DRAFT", ""),
+    }
     body, named, lost_named = build_comment(
         cells,
         checks,
@@ -1471,14 +1477,7 @@ def main():
         hints=os.environ.get("SHIPMATE_COMMAND_HINTS") == "true"
         and os.environ.get("SHIPMATE_IS_DRAFT") != "true",
         locks=locks,
-        auto=auto_line(
-            [c for c, _ in cells],
-            auto,
-            locks,
-            event=os.environ.get("GITHUB_EVENT_NAME", ""),
-            action=event_action(),
-            is_draft=os.environ.get("SHIPMATE_IS_DRAFT", ""),
-        ),
+        auto=auto_line(metas, auto, locks, **trigger),
         stacked=stacked,
         default_branch=default_branch,
         targeted=targeted,
@@ -1488,19 +1487,13 @@ def main():
         behind=behind,
         open_holders=open_holders,
         autos=auto_follows(
-            [c for c, _ in cells],
-            auto,
-            locks,
-            event=os.environ.get("GITHUB_EVENT_NAME", ""),
-            action=event_action(),
-            attempt=os.environ.get("GITHUB_RUN_ATTEMPT", ""),
-            is_draft=os.environ.get("SHIPMATE_IS_DRAFT", ""),
+            metas, auto, locks, attempt=os.environ.get("GITHUB_RUN_ATTEMPT", ""), **trigger
         ),
     )
     with open("comment.md", "w", encoding="utf-8") as fh:
         fh.write(body)
-    pending = any(c["changed"] for c, _ in cells)
-    missing = _missing([c for c, _ in cells])
+    pending = any(c["changed"] for c in metas)
+    missing = _missing(metas)
     write_outputs(
         pending=pending,
         count=len(cells),
@@ -1508,8 +1501,8 @@ def main():
         lost=bool(lost_named),
         # `json.dumps` escapes CR and LF, so an author's stack path stays on this one line.
         missing=json.dumps(missing),
-        stacked_hold=stacked_hold([c for c, _ in cells], locks, stacked, default_branch),
-        auto_change=auto_change([c for c, _ in cells], auto_raw),
+        stacked_hold=stacked_hold(metas, locks, stacked, default_branch),
+        auto_change=auto_change(metas, auto_raw),
     )
 
 

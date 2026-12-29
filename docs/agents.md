@@ -13,7 +13,9 @@ Infrastructure changes go through shipmate, on a pull request.
 Before a plan
 - Never run a command that changes infrastructure or state: `tofu apply`,
   `tofu destroy`, `tofu import`, `tofu state`, `tofu taint`, `tofu force-unlock`,
-  directly or through `terramate run`. Never dispatch a shipmate workflow.
+  directly or through `terramate run`. Never delete a state or lock object, or
+  break a lease on a state blob, with `aws`, `gcloud` or `az`. Never dispatch a
+  shipmate workflow.
 - Use a branch of this repository. A fork's pull request is refused.
 - Read apply_mode in .github/shipmate-config.yml on the default branch. An `auto`
   environment applies after a push to a ready pull request, a branch update
@@ -85,7 +87,7 @@ A plan longer than 65,535 bytes is cut there, and ends with a link to the plan r
 | Apply check `queued`, title is the plan's counts | Planned, not applied | As above |
 | Apply check `queued`, title starts `Behind` | Not planned: the branch is behind its base | As for a `behind` gate |
 | Apply check `queued`, title starts `Failed`, `Cancelled`, `Not run` or `Not applied` | The apply did not finish, and can have changed infrastructure | Report the title and the run, and stop |
-| Apply check `in_progress`, title `State not saved` | The apply can have run without saving its state | Stop, and follow [troubleshooting](troubleshooting.md) |
+| Apply check `in_progress`, title `State not confirmed` | The apply can have changed infrastructure that the state does not hold | Stop, and follow [troubleshooting](troubleshooting.md) |
 | Apply check `in_progress`, any other title | An apply runs | Wait |
 | Apply check `success` | Applied | Nothing |
 | Apply check `neutral` | The plan has no change | Nothing |
@@ -122,7 +124,7 @@ the agent uses.
 | Write access, a GitHub App (`[bot]`) | Push and open pull requests, which are planned. Its comments are ignored, and its push applies nothing: an `auto` run it starts refuses the account. A person with write access who marks its pull request ready can start an `auto` apply |
 
 Push access is authority over the engine even without a comment: a workflow file on a branch runs with
-the secrets that branch can reach. These settings limit an agent:
+the secrets and cloud accounts that branch can reach. These settings limit an agent:
 
 - Required reviewers with "Prevent self-review" on the `<env>-apply` environments, where your GitHub
   plan has them ([hardening](hardening.md#plan-prerequisites)).
@@ -131,6 +133,11 @@ the secrets that branch can reach. These settings limit an agent:
   ([branch protection](branch-protection.md)).
 - At least one required approval. With `required_approving_review_count: 0`, a pull request whose
   author owns the code needs no review, so an agent with that owner's token can apply it.
+- A deployment branch policy that admits only the default branch, on every `<env>-apply` and shared
+  `<env>` ([`split: false`](../CONTRACT.md#environment-table)), and on every `<env>-plan` that holds a secret or that a cloud account trusts. Without one, a workflow on any
+  branch can name that environment and use its secrets and its account
+  ([hardening](hardening.md#checklist), [Google Cloud](gcp.md#github-environments),
+  [Azure](azure.md#github-environments)).
 - No `apply_mode: auto` where an agent pushes with a person's token.
 
 A drift pull request changes no file, so no code owner is asked. The approval count and the

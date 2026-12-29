@@ -84,9 +84,7 @@ runs:
         PROBE_STATUS: ${{ steps.probe.outputs.probe_status }}
       run: |
         set -euo pipefail
-        # A clean probe proves no lock is held. That is also every local-backend cell, where a
-        # lock dies with the process that took it, so this action is structurally a graceful
-        # no-op there, and that path succeeds.
+        # A clean probe proves no lock is held.
         if [ "$PROBE_STATUS" = "0" ]; then
           echo "::notice::no state lock held for $STACK / $ENV"
         else
@@ -127,9 +125,9 @@ runs:
           echo ""
           echo "Released lock \`$LOCK_ID\`."
           echo ""
-          echo "Releasing a lock is not recovery: the run that held it may have left"
-          echo "the environment part-changed. Inspect this cell's state first. On an open"
-          echo "pull request, apply it again (\`shipmate apply\`, or \`shipmate apply <env>\`"
-          echo "for a targeted environment), re-planning first if its plan is now stale;"
-          echo "for a merged pull request, open a new pull request that changes the stack."
+          echo "Releasing a lock is not recovery: the run that held it can have changed"
+          echo "infrastructure the state does not hold, and applying the reviewed plan can"
+          echo "then create the same resources again. Before you apply this cell again,"
+          echo "follow this section of docs/troubleshooting.md:"
+          echo "\`The apply step ran and its state is not confirmed\`."
         } >> "$GITHUB_STEP_SUMMARY"

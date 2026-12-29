@@ -21,6 +21,7 @@ Both steps run for real: `Create/refresh gate` through `_loader.run_with_gate_gh
 through `run_with_gh_recorder`.
 """
 
+import functools
 import json
 import os
 
@@ -34,6 +35,7 @@ from _loader import (
     run_step,
     run_with_gate_gh,
     run_with_gh_recorder,
+    status_argv,
     step_by,
     write_python3_shim,
 )
@@ -67,20 +69,7 @@ DONE = json.dumps(
 )
 
 
-def _write_argv(state, description):
-    return [
-        "api",
-        f"repos/acme/demo/statuses/{HEAD_SHA}",
-        "-f",
-        f"state={state}",
-        "-f",
-        "context=shipmate / gate",
-        "-f",
-        f"description={description}",
-        "-f",
-        f"target_url={RUN_URL}",
-        *API_VERSION_ARGS,
-    ]
+_write_argv = functools.partial(status_argv, HEAD_SHA, RUN_URL)
 
 
 _DRAFT_NOT_WRITTEN = (
@@ -126,6 +115,7 @@ def _run_gate(
         "GITHUB_SERVER_URL": "https://example.invalid",
         "GITHUB_RUN_ID": "999",
         "FAKE_CHECKS_STDERR": checks_stderr,
+        "PYTHON3_SHIM_NO_SLEEP": "1",
     }
     return run_with_gate_gh(
         tmp_path,

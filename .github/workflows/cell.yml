@@ -40,8 +40,8 @@ on:
 # Floor, not a default to inherit from: see plan.yml. Without it, a lost block would inherit
 # id-token: write.
 permissions: {}
-# Held from `apply` through `save`, so no other run restores this cell's state before this run
-# saves it. Without `queue: max`, a third arrival evicts the run already waiting.
+# Held from `apply` through `save`, so a waiting run of this cell starts only after both ended.
+# Without `queue: max`, a third arrival evicts the run already waiting.
 concurrency:
   group: apply-${{ inputs.environment }}-${{ inputs.stack }}
   cancel-in-progress: false
@@ -49,7 +49,7 @@ concurrency:
 jobs:
   apply:
     runs-on: ${{ inputs.runs_on }}
-    # Pull-request code runs here, so it saves nothing: `save` writes the state entry.
+    # Pull-request code runs here, so it saves no cache entry.
     cache-mode: read
     permissions: { contents: read, actions: read, checks: read, pull-requests: read, id-token: write }
     environment: ${{ fromJSON(inputs.cell).env_binding }}
@@ -111,25 +111,24 @@ jobs:
           pre-apply-refusal: ${{ steps.pre-apply.outputs.refusal }}
           auto: ${{ inputs.auto }}
 
-  # No pull-request code. The only writer of the cell's state entry, it runs however `apply` ended,
-  # since a cancelled or failed apply may have changed the state. Same runner as `apply`: a cache
-  # entry's version includes its compression method.
+  # No pull-request code. It runs however `apply` ended, since a cancelled or failed apply may have
+  # changed infrastructure that the state does not hold.
   save:
     needs: [apply]
     if: ${{ always() }}
     runs-on: ${{ inputs.runs_on }}
-    cache-mode: write
+    cache-mode: read
     permissions: { actions: read }
     # For the App key, which only the completion and result comment steps read, after the state
-    # is saved.
+    # is confirmed.
     environment: { name: shipmate-engine, deployment: false }
     outputs:
       posted: ${{ steps.reply.outputs.posted }}
       unwritten: ${{ steps.complete.outputs.unwritten }}
     steps:
       # apply-gate reads this step's name (STATE_STEP): keep them in step.
-      - name: Save the cell's state
-        uses: $/actions/state-save
+      - name: Confirm the cell's state
+        uses: $/actions/state-confirm
         with:
           job-id: ${{ job.check_run_id }}
           stack: ${{ inputs.stack }}
@@ -151,7 +150,7 @@ jobs:
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
       # A one-cell run's result comment, from complete evidence only (`strict`). Reviewer-facing
       # only: a miss leaves `posted` empty and `summary` posts it, where a red `save` would fail
-      # the stage over an applied, saved cell. `inputs.reply` leads: `fromJSON('')` fails a step.
+      # the stage over an applied, confirmed cell. `inputs.reply` leads: `fromJSON('')` fails a step.
       - name: Download apply cell summaries for the result comment
         if: ${{ inputs.reply != '' && github.run_attempt == '1' && needs.apply.result == 'success' && steps.complete.outcome == 'success' && steps.complete.outputs.unwritten == '' }}
         continue-on-error: true

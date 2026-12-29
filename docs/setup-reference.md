@@ -77,13 +77,11 @@ resolve for the cell is yours to set. [`../CONTRACT.md`](../CONTRACT.md)
 
 **A `.gitignore` covering what shipmate writes into your working tree:**
 `*.otplan`, `fingerprint.txt`, `planned-head.txt`, `plan.txt`, `plan.json`,
-`cell.json`, `.terraform/`, and a local backend's state path. Left
-untracked, they show up as something to commit, and a `terramate run` of
+`cell.json` and `.terraform/`. Left untracked, they show up as something to commit, and a `terramate run` of
 your own that omits `--no-recursive` refuses on them (`git-untracked`).
 `scripts/onboard` appends each of these patterns the file lacks; a file holding
 any `!` line gets nothing appended, and the missing patterns come back as a
-`todo` to place yourself. Add the state path yourself.
-[`../CONTRACT.md`](../CONTRACT.md) §Terramate safeguards states the rule.
+`todo` to place yourself. [`../CONTRACT.md`](../CONTRACT.md) §Terramate safeguards states the rule.
 
 ## What `scripts/onboard` writes and checks
 
@@ -127,8 +125,8 @@ It writes:
   [`getting-started.md`](getting-started.md#the-workflow-file) and pinned to the engine checkout's release.
 
 It then prints a checklist of what it does not set, because those values are
-yours: the table with the cloud role, credentials region and the variables each
-environment sets, adding the repository to the App installation, an approving review
+yours: the table with each identity's cloud role and region, service account and
+provider, or Azure client, tenant and subscription, and the variables each environment sets, adding the repository to the App installation, an approving review
 before apply, a `CODEOWNERS` entry, a git-tracked `.terraform.lock.hcl` in each
 stack, the repository's Actions settings ([`hardening.md`](hardening.md) §10–12
 and 20 lists the rows it checks), on a public repository an Actions event
@@ -164,9 +162,10 @@ fixing env and region by path. Under `tf_vars`, detect refuses an environment
 the run checks when it has no entry, or an entry with no non-empty `vars`, and
 every structural validation of the file refuses two entries with the same
 non-empty effective `vars` (empty values dropped); which variables the backend
-key reads stays yours to check. The credentials region is the identity's
-`aws.region`. `scripts/env-inject` is the cell's one writer of the job
-environment: it writes what the table resolved under the names OpenTofu reads,
+key reads stays yours to check. The credentials region of an `aws` identity is its
+`aws.region`; a `gcp` or `azure` identity sets none. `scripts/env-inject` is the one writer
+of the table's variables and yours into the job environment; the credentials step
+writes its own. It writes what the table resolved under the names OpenTofu reads,
 and composes your own variables and secrets (§Variables and secrets your stacks
 need) into the same write, refusing any name two channels supply.
 [`../CONTRACT.md`](../CONTRACT.md) §Env model is the per-layout table;
@@ -174,9 +173,9 @@ need) into the same write, refusing any name two channels supply.
 
 The OIDC subject names only the environment (`environment:<env>-apply`, or
 the bare `<env>` when shared), never the workload, so every workload role
-whose trust policy accepts that subject is reachable from every apply cell of
-that environment, and for a shared environment from every plan cell too.
-Choose how finely to split environments before writing those trust policies
+whose trust policy accepts that subject, every service account bound to it and every Azure
+client with a federated credential for it, is reachable from every apply cell of that environment, and for a shared environment from every plan cell too.
+Choose how finely to split environments before writing those trust policies, bindings or credentials
 ([`hardening.md`](hardening.md) §7–9).
 
 **A value can come from a GitHub variable.** Write `{vars: NAME}` in
@@ -280,14 +279,17 @@ creates all of them, including `shipmate-engine` and its branch policy:
   branch. A protected-branches policy refuses the plan cells when the default
   branch has no branch protection rules while another branch has
   ([`hardening.md`](hardening.md) #8). Plan-time cloud credentials are not
-  configured here: a plan cell's role is the `aws.plan` of the identity the
-  environment names in the table (`aws.apply` for an entry holding `split: false`)
-  ([`aws.md`](aws.md) §"The environment
+  configured here: a plan cell's role, service account or Azure client is the `plan` of the identity the
+  environment names in the table (`apply` for an entry holding `split: false`)
+  ([`aws.md`](aws.md), [`gcp.md`](gcp.md) and [`azure.md`](azure.md), each in §"The environment
   table"), and nothing but that table, a literal or a variable reference in it,
   can supply one. A plan
   environment can have no approval rules, and plan-time code from the pull
   request head runs in it, so anyone who can push a branch can reach whatever
-  role a plan cell resolves; what refuses it is that role's own trust-policy claim condition ([`hardening.md`](hardening.md) §7–9).
+  account a plan cell resolves; what refuses it is the role's own trust-policy claim condition, the service
+  account's binding or the client's federated credential ([`hardening.md`](hardening.md) §7–9). An
+  environment a Google service account or an Azure client is bound to needs a policy that admits only
+  the default branch ([`gcp.md`](gcp.md) §GitHub Environments, [`azure.md`](azure.md) §GitHub Environments).
 
 `.github/shipmate-config.yml` names these environments and what each cell runs
 as: §The environment table.
@@ -365,7 +367,7 @@ In `entry.yml`'s `plan`, `release`, `comment` and `post-merge` callees and in
 each drift file's `drift.yml`, the jobs that write as the App bind
 `shipmate-engine` and take the App key. The plan and drift cells bind
 `<env>-plan` (the bare `<env>` under `split: false`) and take
-`SHIPMATE_ENCRYPTION_KEY` and `SHIPMATE_SECRETS`; `release`, `comment` and
+`SHIPMATE_SECRETS`, and the plan cells `SHIPMATE_ENCRYPTION_KEY`; `release`, `comment` and
 `post-merge` bind no `<env>-plan`, and `post-merge` takes `SHIPMATE_SECRETS`
 for its `warm` job. `release` runs when a pull request closes, merged or not,
 and releases the cell locks its applies took.
@@ -451,25 +453,26 @@ run naming the actual value. Declare a new input `{}` for the same reason: a
 `entry.yml` grants `id-token: write` to `plan`, `apply`, `auto` and `unlock`,
 whose callees run cells, and not to `release`, `comment` or `post-merge`. Keep
 it on the `shipmate` job even with no cloud credentials: the cell jobs request
-it whether or not a role resolves
-([`../CONTRACT.md`](../CONTRACT.md) §AWS OIDC (optional),
-[`aws.md`](aws.md) §Where the credentials step goes).
+it whether or not a role, service account or Azure client resolves
+([`../CONTRACT.md`](../CONTRACT.md) §Cloud credentials (optional),
+[`aws.md`](aws.md) §Where the credentials step goes,
+[`gcp.md`](gcp.md) §What the credentials step does,
+[`azure.md`](azure.md) §What the credentials step does).
 
 ## The encryption key
 
-`SHIPMATE_ENCRYPTION_KEY` is required: it encrypts the machine plan file and a
-local backend's cached state, and a cell without it refuses. `scripts/onboard`
-generates one and sets it as a repository secret when it finds the key in no
-placement. That key has no copy, because GitHub never returns a secret's value:
-moving it later to an organization or environment placement means a new key,
-which makes every open pull request re-plan and loses a local backend's cached
-state ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact encryption,
-"Rotation"). To keep a copy, set it yourself before running onboard: generate it
-with `openssl rand -base64 32`, a random value rather than a human passphrase,
-because anyone who can read the repository's Actions runs can download the
-ciphertext ([`hardening.md`](hardening.md) §What none of this fixes). onboard
-first reads, in order, the repository's variables and its repository,
-organization and environment secrets, stopping at the first read that fails or
+`SHIPMATE_ENCRYPTION_KEY` is required: it encrypts the machine plan file, and
+a plan or apply cell without it refuses. `scripts/onboard` generates one and
+sets it as a repository secret when it finds the key in no placement. That key
+has no copy, because GitHub never returns a secret's value: moving it later to
+an organization or environment placement means a new key, which makes every open
+pull request re-plan ([`../CONTRACT.md`](../CONTRACT.md) §Plan artifact
+encryption, "Rotation"). To keep a copy, set it yourself before running onboard:
+generate it with `openssl rand -base64 32`, a random value rather than a human
+passphrase, because anyone who can read the repository's Actions runs can
+download the ciphertext ([`hardening.md`](hardening.md) §What none of this
+fixes). onboard first reads, in order, the repository's variables and its
+repository, organization and environment secrets, stopping at the first read that fails or
 is incomplete: a repository or organization secret found before that reports
 `ok`; otherwise the failed read reports `cannot check` and nothing is set. A key
 held only on environments reports `todo`: every environment a cell binds needs
@@ -577,8 +580,8 @@ their secrets by name, and neither uses
 `secrets: inherit`.
 Two reasons, and the second one is a hard failure:
 
-- `inherit` hands the engine every secret your repository can see, not the three
-  it names ([`hardening.md`](hardening.md) §What the engine receives).
+- `inherit` hands the engine every secret your repository can see, not only the
+  ones the file names ([`hardening.md`](hardening.md) §What the engine receives).
 - **`inherit` works only within one organization or enterprise.** Called from a
   repository outside the engine's organization it delivers nothing. It does
   not fall back, it *suppresses*: the callee job binds
@@ -589,7 +592,9 @@ Two reasons, and the second one is a hard failure:
   surface silently fails to exist — no `shipmate / gate`, no pending
   `shipmate / apply / <env> / <stack>` checks, no plan comment.
 
-Pass exactly the three secrets `entry.yml` and `drift.yml` declare. Naming a
+Pass exactly the secrets the called file declares: `SHIPMATE_APP_PRIVATE_KEY`
+and `SHIPMATE_SECRETS` to both `entry.yml` and `drift.yml`, and
+`SHIPMATE_ENCRYPTION_KEY` to `entry.yml` alone. Naming a
 secret the callee does not declare is a load-time error that kills the run with
 no job and no log; `entry.yml` passes each engine workflow only the ones it
 declares. A job that still gets no `SHIPMATE_APP_PRIVATE_KEY` binds no environment
@@ -687,7 +692,7 @@ a secret on `shipmate-engine`; choose a new encryption key and set it as a
 repository or organization secret; and, because a `SHIPMATE_PLAN_PASSPHRASE`
 variable can hold an encryption key, delete it and choose a new
 `SHIPMATE_ENCRYPTION_KEY` if it holds that value. In both encryption-key cases
-the new key cannot decrypt cached local state ([`../CONTRACT.md`](../CONTRACT.md)
+the new key cannot decrypt an outstanding plan ([`../CONTRACT.md`](../CONTRACT.md)
 §Plan artifact encryption, "Rotation"). The other direction cannot be
 caught: `SHIPMATE_VARS` set as a secret is never read — nothing maps it into a
 cell — so the keys simply never appear, with no error anywhere.
