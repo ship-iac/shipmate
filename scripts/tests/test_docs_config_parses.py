@@ -64,7 +64,7 @@ _ADDRESS_POSITION = re.compile(r"\.gcp\.(plan|apply)(\.|$)")
 
 #: An id a consumer's variable would hold.
 _UUID_PLACEHOLDER = "11111111-1111-1111-1111-111111111111"
-_UUID_POSITION = re.compile(r"^identities\.[^.]+\.azure\.")
+_UUID_POSITION = re.compile(r"^identities\..+\.azure\.")
 
 _VARS_POSITION = re.compile(r"^environments\.[^.]+\.vars\.")
 
@@ -216,15 +216,16 @@ def test_an_azure_reference_resolves_to_a_value_its_position_accepts():
 
     Mutations, each red: `_PLACEHOLDER` at every `azure` position; `_UUID_POSITION` narrowed to
     `tenant`; anchored at its end, so that a map value misses it; not anchored at its start, so
-    that the `vars` of an environment named `azure` get an id.
+    that the `vars` of an environment named `azure` get an id; `[^.]+` for the identity name,
+    which can hold a dot.
     """
     body = (
-        "layout: tf_vars\nidentities:\n  a:\n    azure:\n"
+        "layout: tf_vars\nidentities:\n  a.b:\n    azure:\n"
         "      tenant: {vars: TENANT}\n      subscription: {vars: SUBSCRIPTION}\n"
         "      plan: {vars: PLAN}\n      apply:\n        core: {vars: CORE_APPLY}\n"
         "environments:\n"
         "  azure:\n    vars: {TF_VAR_env: {vars: ENV_NAME}}\n"
-        "    identity: a\n    workloads: [core]\n"
+        "    identity: a.b\n    workloads: [core]\n"
     )
     values = _placeholders(body)
     ids = dict.fromkeys(
