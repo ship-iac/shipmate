@@ -879,8 +879,8 @@ def _engine_environment_warnings(ctx):
         extra += sorted(f"tag `{n}`" for n in tags)
         if default_branch not in branches:
             detail = (
-                f"permits {', '.join(extra) or 'nothing'} and not the branch `{default_branch}`, "
-                "so only a workflow on what it permits can claim the App private key."
+                f"names {', '.join(extra) or 'no ref'}, not the branch `{default_branch}`, so the "
+                "App private key is not scoped to the default branch alone."
             )
         else:
             detail = (

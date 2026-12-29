@@ -1517,17 +1517,17 @@ def test_engine_environment_branch_policy_with_an_extra_entry_warns(monkeypatch)
             ),
         ),
         (
-            [("main", "tag"), ("release", "branch")],
+            [("main", "tag"), ("m*", "branch")],
             (
-                "permits `release`, tag `main` and not the branch `main`, so only a workflow on "
-                "what it permits can claim the App private key."
+                "names `m*`, tag `main`, not the branch `main`, so the App private key is not "
+                "scoped to the default branch alone."
             ),
         ),
         (
             [],
             (
-                "permits nothing and not the branch `main`, so only a workflow on what it permits "
-                "can claim the App private key."
+                "names no ref, not the branch `main`, so the App private key is not scoped to the "
+                "default branch alone."
             ),
         ),
     ],
