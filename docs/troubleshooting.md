@@ -1243,12 +1243,12 @@ text around the code tells which request.
 | The error | What to do |
 | --- | --- |
 | `Error loading state` and `failed to lock azure state`, in `tofu init`, for a blob whose name does not end in `env:<workspace>` | The key of the `backend` block has no state. `tofu init` writes an empty one under a lock, and a plan application that only reads may not write. For a new stack, create the state once per environment ([`azure.md`](azure.md) §The first state of a stack). For a stack that has a state, correct the key or the container. |
-| `Failed getting state manager for workspace <workspace>`, or `failed to lock azure state` for a blob whose name ends in `env:<workspace>`, also in `tofu init` | The workspace does not exist, and creating it writes a state too. Create it with a login that may write ([`azure.md`](azure.md) §The first state of a stack). |
+| `Failed getting state manager for workspace <workspace>`, or `failed to lock azure state` for a blob whose name ends in `env:<workspace>`, also in `tofu init` | The workspace does not exist, and creating it writes a state too. For a new stack or environment, create it with a login that may write ([`azure.md`](azure.md) §The first state of a stack). For a stack that has a state there, correct the workspace's name, the key or the container: a new workspace starts empty. |
 | `Error acquiring the state lock` | The login may read the state and not lock it. In an apply or unlock cell, the apply application lacks `Storage Blob Data Contributor` on the state container ([`azure.md`](azure.md) §State access). In a run by hand, plan with `-lock=false`, or use a login that holds that role. |
 | `Failed to get existing workspaces: error listing blobs` | The container does not exist, or the application the cell logs in as has no role on it. Check the container's name in the `backend` block, then the role ([`azure.md`](azure.md) §State access). A new role assignment [can take up to 10 minutes](https://learn.microsoft.com/en-us/azure/storage/blobs/assign-azure-role-data-access) to work. |
-| An error that names a blob or container a stack manages | The application lacks the storage role for it: to read for a plan, to write for an apply ([`azure.md`](azure.md) §Access to what the stacks manage). |
+| An error that names a blob or container a stack manages | The application lacks the storage role for it: to read for a plan, to write for an apply ([`azure.md`](azure.md) §Access to what the stacks manage). An apply that failed on it may have changed other resources: after the fix, comment `shipmate plan`, review the new plan, then apply. |
 
-After the fix, repeat the run as after a refused Google Cloud login.
+In every other case, repeat the run after the fix as after a refused Google Cloud login.
 
 ### A state lock is held
 
