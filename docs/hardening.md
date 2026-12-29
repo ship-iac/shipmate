@@ -1116,7 +1116,7 @@ cannot reach the key either. What breaks that is adding a tag policy to
 `shipmate-engine` — for release automation, say. Do not: a tag is a ref anyone
 with tag-push access can create at any commit, including one carrying a workflow
 of their choosing. `shipmate doctor` warns about any extra policy here, tag ones
-included, because it compares the policy names against the default branch alone.
+included, one named like the default branch too.
 
 ## What the engine receives from your repository
 
