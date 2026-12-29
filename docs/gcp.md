@@ -88,6 +88,9 @@ generate_hcl "backend.tf" {
 }
 ```
 
+Put the block in a `.tm.hcl` file at the repository root, run `terramate generate` and commit the
+files it writes.
+
 `var.env` is a variable the stack declares. The environment's `vars` in the
 [environment table](#the-environment-table) set it as `TF_VAR_env`. For the stack
 `/stacks/dns` in `dev` the state is

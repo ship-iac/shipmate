@@ -19,7 +19,7 @@ behind each step; [`concepts.md`](concepts.md) explains what the engine does wit
 
 - **A repository with Terramate stacks, every stack shipmate is to run tagged
   `env/<name>`.** The tag is how a stack declares its environment membership —
-  no environment name ever appears in workflow YAML. Tag grammar:
+  no environment name appears in `shipmate.yml`. Tag grammar:
   [`../CONTRACT.md`](../CONTRACT.md) §Tag grammar.
   A stack without the tag stays unmanaged until a pull request tags it
   ([`setup-reference.md`](setup-reference.md) §Untagged stacks and declared environments).

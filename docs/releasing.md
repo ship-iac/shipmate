@@ -485,7 +485,7 @@ previous tag.
 If a release is skipped, the probe is the alarm — but only on
 `example-tfvars-aws`, and only once it moves past the release: its plan
 runs' annotations then warn that the pin differs from the latest release. The
-four `@main` samples carry a standing branch-ref warning instead and never
+five `@main` samples carry a standing branch-ref warning instead and never
 compare against a release. The state in between — engine merged, the sample not
 yet re-pinned, no release cut — is silent, so do not rely on the alarm to
 remember this step for you.

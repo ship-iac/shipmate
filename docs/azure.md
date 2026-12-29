@@ -45,15 +45,15 @@ LOCATION=northeurope      # its location
 ACCOUNT=acmetfstate       # the storage account to create; a global name, 3 to 24 of a-z and 0-9
 STATE=dev-state           # the container to create for the state of dev
 WORKLOAD=dev              # a container to create, in which the stacks manage blobs
-PLAN=shipmate-dev-plan    # the applications to create
-APPLY=shipmate-dev-apply
+PLAN=shipmate-infra-dev-plan     # the applications to create, with names no other one in the tenant has
+APPLY=shipmate-infra-dev-apply
 REPO=acme/infra           # the GitHub repository
 ```
 
 ## State in an azurerm backend
 
-Create one storage account, with shared keys and anonymous blob access off and blob
-versioning on, and one state container per environment:
+Create one storage account, with shared keys and anonymous blob access off, blob versioning
+and container soft delete on, and one state container per environment:
 
 ```bash
 az account set -s "$SUBSCRIPTION"
@@ -61,7 +61,8 @@ az provider register -n Microsoft.Storage --wait
 az group create -n "$GROUP" -l "$LOCATION"
 az storage account create -g "$GROUP" -n "$ACCOUNT" -l "$LOCATION" --sku Standard_LRS --kind StorageV2 \
   --allow-blob-public-access false --allow-shared-key-access false --min-tls-version TLS1_2
-az storage account blob-service-properties update -g "$GROUP" -n "$ACCOUNT" --enable-versioning true
+az storage account blob-service-properties update -g "$GROUP" -n "$ACCOUNT" --enable-versioning true \
+  --enable-container-delete-retention true --container-delete-retention-days 30
 for container in "$STATE" "$WORKLOAD"; do
   az storage container-rm create -g "$GROUP" --storage-account "$ACCOUNT" -n "$container"
 done
@@ -73,7 +74,10 @@ done
   key opens it.
 - The account's endpoint stays reachable from any network, which GitHub's hosted runners need.
 
-Versioning keeps the earlier versions of each state, to recover from a bad write.
+Versioning keeps the earlier versions of each state, to recover from a bad write. A deleted
+container takes its versions with it, and
+[soft delete](https://learn.microsoft.com/en-us/azure/storage/blobs/soft-delete-container-overview)
+keeps the whole container for 30 days.
 A lifecycle rule deletes old ones, in every container of the account:
 
 ```bash
@@ -107,6 +111,9 @@ generate_hcl "backend.tf" {
 }
 ```
 
+Put the block in a `.tm.hcl` file at the repository root, run `terramate generate` and commit the
+files it writes.
+
 `var.env` is a variable the stack declares. The environment's `vars` in the
 [environment table](#the-environment-table) set it as `TF_VAR_env`. For the stack
 `/dns` in `dev` the state is the blob `infra/dns.tfstate` in the container
@@ -119,8 +126,16 @@ shipmate never handles a state file ([`../CONTRACT.md`](../CONTRACT.md) §State 
 
 ## Applications
 
-Register one application per path. Each needs a service principal, which is what
-holds roles in the subscription:
+Register one application per path. First check that the names are free. This must print nothing:
+
+```bash
+az ad app list --filter "displayName eq '$PLAN' or displayName eq '$APPLY'" --query '[].displayName' -o tsv
+```
+
+`az ad app create` does not refuse a name in use: it changes the application that has it and
+returns its id. Two repositories would then log in as one application.
+
+Each application needs a service principal, which is what holds roles in the subscription:
 
 ```bash
 PLAN_APP=$(az ad app create --display-name "$PLAN" --sign-in-audience AzureADMyOrg --query appId -o tsv)
@@ -162,7 +177,7 @@ to work.
 | Read and list every state, and the plaintext secrets in it. An encrypted state also needs its key | yes | yes |
 | Create, overwrite or delete a state | no | yes |
 | Take or break a lock | no | yes |
-| Delete the container | no | yes |
+| Delete the container, which soft delete can undo | no | yes |
 
 A plan needs no lock: shipmate plans with `-lock=false`. It does need the state to
 exist ([The first state of a stack](#the-first-state-of-a-stack)).

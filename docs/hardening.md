@@ -896,7 +896,9 @@ Settings → Actions → General:
   stops at "Set up job". `scripts/onboard` prints both calls in that order.
 
   `ship-iac/shipmate/*@*` covers every shape the engine is referenced in.
-  Consumers reference only `ship-iac/shipmate/.github/workflows/*.yml@<sha>`; the
+  `shipmate.yml` and the drift file reference only `ship-iac/shipmate/.github/workflows/*.yml@<sha>`.
+  The workflow that creates an Azure stack's first state ([`azure.md`](azure.md) §The first state of a
+  stack) references `actions/cloud-credentials`, and needs `opentofu/setup-opentofu@*` in the list too. The
   engine runs its actions through `$/`, and `manifest-load.yml` is its
   one `@main` self-reference. The pattern is stated in that width because GitHub
   does not document whether a pattern reaches an action stored in a
