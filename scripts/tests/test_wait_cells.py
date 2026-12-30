@@ -146,6 +146,14 @@ def test_uploaded_reads_the_jobs_on_the_first_and_then_every_fourth_round(gh):
     assert [call["at"] for call in gh.asked(JOBS)] == [0, 4, 8]
 
 
+def test_ended_jobs_do_not_end_the_wait_for_the_summaries(gh):
+    """Mutation: return on `ended` in either mode."""
+    gh.answers[JOBS] = [ENDED]
+    gh.answers[ARTIFACTS] = [uploads(UPLOADS[0]), uploads(*UPLOADS)]
+    assert gh.go("uploaded") == 0
+    assert [call["path"] for call in gh.calls] == [ARTIFACTS, JOBS, ARTIFACTS]
+
+
 def test_ended_reads_only_the_jobs_and_every_round(gh):
     """Mutation: read the jobs every fourth round."""
     gh.answers[JOBS] = [RUNNING, RUNNING, ENDED]
@@ -175,6 +183,16 @@ def test_an_uploaded_error_stops_the_wait(gh):
             id="cancelled",
         ),
         pytest.param(
+            [job(APP), job(DNS, conclusion="skipped")],
+            f"{DNS} did not end with success",
+            id="skipped",
+        ),
+        pytest.param(
+            [job(APP), job(DNS, conclusion="timed_out")],
+            f"{DNS} did not end with success",
+            id="timed-out",
+        ),
+        pytest.param(
             [job(APP), job(DNS, conclusion=None)],
             f"{DNS} did not end with success",
             id="no-conclusion",
@@ -188,8 +206,8 @@ def test_an_uploaded_error_stops_the_wait(gh):
     ],
 )
 def test_a_job_that_cannot_end_well_stops_both_waits_at_once(gh, mode, rows, reason):
-    """Mutations: drop the rule for a doubled job; drop the rule for another conclusion; count
-    finished rows instead of names."""
+    """Mutations: drop the rule for a doubled job; drop the rule for another conclusion;
+    refuse only `failure`, `cancelled` and none; count finished rows instead of names."""
     gh.answers[JOBS] = [jobs(*rows)]
     gh.assert_stopped(mode, reason)
     assert len(gh.asked(JOBS)) == 1
@@ -232,8 +250,8 @@ def test_a_row_of_another_attempt_does_not_double_a_job(gh):
 @pytest.mark.parametrize(
     ("mode", "reason", "last"),
     [
-        ("uploaded", "the plan cells have not all uploaded after 600 s", 600),
-        ("ended", "the plan cells have not all ended after 120 s", 120),
+        ("uploaded", "the plan cells have not all uploaded within 600 s", 600),
+        ("ended", "the plan cells have not all ended within 120 s", 120),
     ],
 )
 def test_no_call_or_sleep_passes_the_deadline(gh, mode, reason, last):
@@ -248,7 +266,7 @@ def test_no_call_or_sleep_passes_the_deadline(gh, mode, reason, last):
 
 def test_the_pause_grows_to_a_sixtieth_of_the_time_waited(gh):
     """Mutation: sleep 1 s each time."""
-    gh.assert_stopped("uploaded", "the plan cells have not all uploaded after 600 s")
+    gh.assert_stopped("uploaded", "the plan cells have not all uploaded within 600 s")
     assert gh.slept[:61] == [1] * 61
     assert gh.slept[61] == pytest.approx(61 / 60)
     assert gh.slept[-1] == pytest.approx(9.8, abs=0.2)
@@ -257,7 +275,7 @@ def test_the_pause_grows_to_a_sixtieth_of_the_time_waited(gh):
 def test_a_call_that_hangs_at_the_deadline_is_killed_there(gh):
     """The calls hang from about 82 s on. Mutation: drop `gh_deadline`."""
     gh.answers[JOBS] = [RUNNING] * 81 + [("hang", "", "")]
-    gh.assert_stopped("ended", "the plan cells have not all ended after 120 s")
+    gh.assert_stopped("ended", "the plan cells have not all ended within 120 s")
     assert gh.now - 1000 == pytest.approx(120)
 
 
@@ -361,7 +379,7 @@ def test_each_list_sends_back_its_own_last_etag(gh):
 def test_a_malformed_answer_does_not_replace_the_rows(gh):
     """Only the malformed answer shows both jobs ended. Mutation: keep its rows."""
     gh.answers[JOBS] = [RUNNING, jobs(job(APP), job(DNS), total=3), unchanged()]
-    gh.assert_stopped("ended", "the plan cells have not all ended after 120 s")
+    gh.assert_stopped("ended", "the plan cells have not all ended within 120 s")
 
 
 @pytest.mark.parametrize(

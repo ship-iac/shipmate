@@ -207,7 +207,7 @@ def _poll(mode, cells, artifacts, jobs):
             waited = clock() - start
             pause = max(1, waited / 60)
             if waited + pause >= limit:
-                stop(f"the plan cells have not all {mode} after {limit} s")
+                stop(f"the plan cells have not all {mode} within {limit} s")
             sleep(pause)
 
 
