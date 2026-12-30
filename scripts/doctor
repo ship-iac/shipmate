@@ -3207,8 +3207,10 @@ def _loaded_answers(ctx):
     `CODEOWNERS` paths, each read only after the one before it is absent, are left to their
     probes. What the block did not take is dropped on exit, an exception included."""
     try:
-        _load_batch(_first_batch(ctx))
-        _load_batch(_second_batch(ctx))
+        # A runner that cannot start a thread: what is not loaded is read when a probe asks.
+        with contextlib.suppress(RuntimeError):
+            _load_batch(_first_batch(ctx))
+            _load_batch(_second_batch(ctx))
         yield
     finally:
         _loaded.clear()

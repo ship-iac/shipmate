@@ -8526,6 +8526,29 @@ def test_what_the_probes_skip_is_not_loaded(monkeypatch, capsys, tmp_path, runne
     assert batched.shown == plain.shown
 
 
+@pytest.mark.parametrize("batch", ["_first_batch", "_second_batch"])
+def test_doctor_reads_on_demand_when_no_thread_starts(monkeypatch, capsys, tmp_path, batch):
+    """No thread starts from `batch` on: what is not loaded is read by the probe that asks.
+
+    Mutation: drop the `contextlib.suppress(RuntimeError)` in `_loaded_answers`."""
+    plain = _run_main(monkeypatch, capsys, tmp_path, "report", _batch_answers(), batches=False)
+    paths = getattr(doctor, batch)
+
+    def refuse(thread):
+        raise RuntimeError("can't start new thread")
+
+    def exhausted(ctx):
+        monkeypatch.setattr(threading.Thread, "start", refuse)
+        return paths(ctx)
+
+    monkeypatch.setattr(doctor, batch, exhausted)
+    run = _run_main(monkeypatch, capsys, tmp_path, "report", _batch_answers())
+    assert run.shown == plain.shown
+    loaded = [] if batch == "_first_batch" else _FIRST_BATCH
+    assert sorted(path for path, _, in_batch in run.reads if in_batch) == sorted(loaded)
+    assert _tokens(run.reads) == _tokens(plain.reads)
+
+
 def test_no_answer_outlives_its_run(monkeypatch):
     """The first run ends by an exception; the second has another context and loads less.
 
