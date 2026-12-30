@@ -10,16 +10,16 @@ section below names the SHA the release tags.
 
 ## [0.76.0] — 2026-12-31
 
-Re-pin with `python <engine>/scripts/repin <consumer> v0.76.0` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no re-plan.
+Re-pin with `python <engine>/scripts/repin <consumer> v0.76.0` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no manual re-plan.
 
 ### Added
 
-- **A pull request's plan shows its result sooner.** The new job `shipmate / plan / publish` starts with the plan cells and writes the comment, the checks and the gate as soon as they ended. In ten one-cell plans a side the gate came 14 s sooner after the last cell. It publishes the automatic plan of a push, an opened or a ready pull request with fewer than 20 cells and no more than `max_parallel`, on one of GitHub's runner names `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `ubuntu-26.04` and `ubuntu-26.04-arm`. `shipmate / plan / summary` publishes every other plan, and any plan `publish` gave up on, so one of the two is often skipped or did nothing. On a private repository `publish` bills one more job for as long as the cells run (`CONTRACT.md` §Post-plan topology).
+- **A pull request's plan can show its result sooner.** The new job `shipmate / plan / publish` starts beside the plan cells and writes the comment, the apply checks and the final gate once every cell succeeded. In our benchmark, ten one-cell plans a side, the gate came 14 s sooner after the last cell. It takes the first automatic plan of an opened, updated, reopened, retargeted or ready pull request, except shipmate's drift pull requests, with 1 to 19 cells and no more than `max_parallel`, on a GitHub-hosted runner named `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `ubuntu-26.04` or `ubuntu-26.04-arm`. `shipmate / plan / summary` publishes every other plan, and any plan `publish` gave up on; otherwise it is skipped. On a private repository `publish` bills runner minutes while it waits for the cells (`CONTRACT.md` §Post-plan topology).
 
 ### Changed
 
-- **An apply that runs beside an automatic plan of the same commit can report later.** Its gate refresh, and mostly its result comment, wait until `publish` ends: 20 minutes at most, or about 45 when GitHub loses the runner.
-- **A reply can say that an auto apply may have started.** When `publish` fails after it began to publish, `summary` starts no auto apply and asks you to look for one in the Actions tab first (`docs/troubleshooting.md`).
+- **An apply that runs beside an automatic plan of the same commit can report later.** Its gate refresh, and usually its result comment, wait behind `publish`, whose timeout is 20 minutes. GitHub can take about 45 minutes to end a job that lost its runner.
+- **A reply can say that an auto apply may have started.** When an auto apply is due and `summary` cannot tell whether `publish` started it, `summary` starts none and asks you to look in the Actions tab before you comment `shipmate apply` (`docs/troubleshooting.md`).
 
 ### Fixed
 
