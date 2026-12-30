@@ -3983,8 +3983,8 @@ claim"):
   is possible there), or every job was skipped
   (§A dispatched verb produced a run in which every job was skipped). An apply
   run claims only once it leaves its pull request's apply queue: one still
-  waiting behind an earlier apply run shows `pending` in the API and claims when
-  it starts, and one cancelled while it waited never claims and posts nothing
+  waiting behind an earlier apply run shows `pending` in the API and claims once
+  a runner takes its `review` job, and one cancelled while it waited never claims and posts nothing
   (`CONTRACT.md` §Comment-ops, "One apply run per pull request"); comment
   `shipmate apply` again.
 - 👀 and 🚀: a run owns the command, and its `outcome` job shows why it did not
@@ -4258,10 +4258,11 @@ finished cell's result is on its apply check.
 - To let the run finish, bring a runner with the label back.
 - When none comes back, change `runs_on:` on the default branch as above. Once no
   `apply` or `complete` job of the run is in progress, end it with
-  `gh run cancel <run id> --repo <owner>/<repo> --force`, then comment the same
-  `shipmate apply` command again. A plain cancel is not enough: `summary` and `save`
-  run under `always()`, which GitHub keeps through it. For an apply check that
-  stays `in_progress`, follow the next section.
+  `gh run cancel <run id> --repo <owner>/<repo> --force`. A plain cancel is not
+  enough: `summary` and `save` run under `always()`, which GitHub keeps through it.
+  Then follow §The apply step ran and its state is not confirmed for every cell whose
+  `apply` job started and whose `save` did not finish. When there is no such cell,
+  comment the same `shipmate apply` command again.
 
 ### An apply check is titled `Failed: ...`, `Cancelled`, `Not run` or `Not applied (...)`
 

@@ -38,7 +38,7 @@ ag = _load("apply-gate")
 pc = _load("patch-checks")
 
 #: The guard's re-list interval and deadline, in seconds; the deadline keeps `entry` far inside
-#: the slim runner's 15-minute cap.
+#: its job's `timeout-minutes`.
 GUARD_POLL = 10
 GUARD_DEADLINE = 120
 _clock = time.monotonic

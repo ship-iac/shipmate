@@ -2004,8 +2004,8 @@ never retried, and one run of a comment does the work:
 
 An apply run claims in `review`, after its call joined
 `shipmate-apply-<pr_number>` and waited its turn there (§Comment-ops, "One
-apply run per pull request"). So the 🚀 appears when the run starts, not when it
-is dispatched, and the comment belongs to the first run of it to reach
+apply run per pull request"). So the 🚀 appears once a runner takes
+`review`, not when the run is dispatched or starts, and the comment belongs to the first run of it to reach
 `review`: a run cancelled while it waits never claimed it, and a later dispatch
 of the same comment can own it. A run that loses the claim, or whose claim
 refuses its actor, has still waited in the group, and holds it while `detect`
