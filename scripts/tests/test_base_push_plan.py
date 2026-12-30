@@ -8,7 +8,7 @@ import os
 
 import _shipmate
 import pytest
-from _detect_fixtures import APP_ID, _apply_check, behind_check, check_run
+from _detect_fixtures import APP_ID, _apply_check, behind_check, check_run, plan_listing_urls
 from _loader import (
     ACTIONS,
     bash_only,
@@ -30,18 +30,7 @@ PULLS = [
     "--jq",
     ".[] | {number, draft, sha: .head.sha} | tojson",
 ]
-STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
-LIVE_LISTS = [
-    [
-        "gh",
-        "api",
-        (
-            "repos/acme/demo/actions/workflows/shipmate.yml/runs"
-            f"?event=workflow_dispatch&status={status}&per_page=100&page=1"
-        ),
-    ]
-    for status in STATUSES
-]
+LIVE_LISTS = [["gh", "api", url] for url in plan_listing_urls("acme/demo")]
 
 
 def _sha(n):

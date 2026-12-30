@@ -51,13 +51,15 @@ HEAD = "a" * 40
 CHECK_RUNS_URL = (
     f"repos/o/r/commits/{HEAD}/check-runs?filter=all&app_id={APP_ID}&per_page=100&page=1"
 )
-_LISTING = "repos/o/r/actions/workflows/shipmate.yml/runs?event=workflow_dispatch&status="
+_LISTING = "repos/o/r/actions/workflows/shipmate.yml/runs?event=workflow_dispatch"
+_OLDER = "created=%3C%3D2026-12-01T11%3A45%3A00Z&per_page=100&page=1"
 PLAN_LISTINGS = [
-    f"{_LISTING}requested&per_page=100&page=1",
-    f"{_LISTING}pending&per_page=100&page=1",
-    f"{_LISTING}queued&per_page=100&page=1",
-    f"{_LISTING}waiting&per_page=100&page=1",
-    f"{_LISTING}in_progress&per_page=100&page=1",
+    f"{_LISTING}&created=%3E%3D2026-12-01T11%3A45%3A00Z&per_page=100&page=1",
+    f"{_LISTING}&status=requested&{_OLDER}",
+    f"{_LISTING}&status=pending&{_OLDER}",
+    f"{_LISTING}&status=queued&{_OLDER}",
+    f"{_LISTING}&status=waiting&{_OLDER}",
+    f"{_LISTING}&status=in_progress&{_OLDER}",
 ]
 
 
