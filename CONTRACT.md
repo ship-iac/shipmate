@@ -3367,11 +3367,12 @@ pr_number: <n>}` when all of these hold:
   is not`; a failed or
   malformed listing dispatches nothing, warns, and posts one reply, ``🔴 failed:
   auto apply not started: the autoplan runs of this head could not be read;
-  comment `shipmate apply` ``. An autoplan created after this read still makes
+  comment `shipmate apply` ``, or the reply of the next condition when that one
+  does not hold. An autoplan created after this read still makes
   the `auto` run refuse;
 - in `summary`, `publish` cannot have started the `auto` apply: it was skipped,
   or it stopped before it wrote the plan comment. When every other condition
-  holds but `publish` was lost, cancelled or failed later, `summary` dispatches
+  holds, or the autoplan runs could not be read, but `publish` was lost, cancelled or failed later, `summary` dispatches
   nothing and posts one reply, ``🔴 failed: an auto apply may have started: the
   job that publishes this plan early ended before it could tell; check the
   Actions tab for an apply run of this pull request before commenting
@@ -4185,7 +4186,8 @@ writes nothing. The plan comment is left as it is.
   an apply run's `summary` on the same commit, with its gate refresh and result
   comment, waits until `publish` ends. The two waits are at most 12 minutes of that; the
   downloads and the publishing come on top. A one-cell apply's `save` posts its
-  result comment without that wait. A run cancelled after `publish` wrote the hold leaves it
+  result comment without that wait, but only on a successful first attempt with
+  complete evidence (§Apply result comment, "Who posts"). A run cancelled after `publish` wrote the hold leaves it
   `pending`: comment `shipmate plan` or push.
 - **`summary`** — publishes every plan `publish` did not: writes the `shipmate / gate` status, and the pending
   `shipmate / apply / <env> / <stack>` checks and plan comment §Plan comment calls for, and on an `on-demand` run the

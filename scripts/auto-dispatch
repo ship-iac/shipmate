@@ -30,8 +30,8 @@ from the environment:
   `apply-gate.auto_source` instead, whose plan is the run a ready-for-review run
   deferred to, where `newest_autoplan` names that ready-for-review run while it waits or runs.
 - `SHIPMATE_AUTO_SETTLED` is `true`: no other job of this run can have started the auto apply.
-  Judged last, so only a run every other condition admits prints one `::error::` line and exits
-  `MAYBE`; the summary replies that one may have started.
+  Judged last, or once the listing failed, so only a run no other condition refused prints one
+  `::error::` line and exits `MAYBE`; the summary replies that one may have started.
 
 The auto environments come from `SHIPMATE_AUTO_ENVS_TABLE`, build-matrix's `auto_envs` output
 (a JSON list of names); a missing or malformed value exits 1 with `::error::`.
@@ -183,9 +183,14 @@ def newer_autoplan(repo, head, run_id):
     """The id of an autoplan run of `head` newer than this run `run_id` (a str), or None when
     none is listed newer. A listing that holds no run as new as this one lags it: it warns and
     returns None. A failed or malformed listing prints one `::error::` line and exits
-    `UNREAD`."""
+    `UNREAD`, or `MAYBE` with a second line when another job may have started the auto apply
+    (`_require_settled`)."""
     _require_run_id(run_id)
-    newest = _listed(head, lambda: ag.newest_autoplan(repo, head, run=_run))
+    try:
+        newest = _listed(head, lambda: ag.newest_autoplan(repo, head, run=_run))
+    except SystemExit:
+        _require_settled()
+        raise
     if newest is None or newest["id"] < int(run_id):
         print(
             f"::warning::autoplan run {run_id} of {head} is not listed yet; this run is treated "

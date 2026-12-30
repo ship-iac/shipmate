@@ -3148,7 +3148,8 @@ base changed these stacks after this branch left it`).
 The plan run's `publish` or `summary` job found a change for an `auto` environment but could
 not read the head's autoplan runs to check that this run is the newest, so it
 dispatched nothing. A `::warning::` on that run names the cause. The gate is
-unchanged and nothing applied. Comment `shipmate apply`.
+unchanged and nothing applied. Comment `shipmate apply`. When `publish` may have
+started an auto apply, `summary` posts the next entry's reply instead.
 
 ### `an auto apply may have started: the job that publishes this plan early ended before it could tell`
 
@@ -4222,9 +4223,9 @@ such a run.
 | `<directory> holds <n> cell summaries, not the <m> planned, each once`, `a cell summary under <directory> cannot be read: <cause>` | A download came up short or held a broken summary. One such notice is followed by a second download; only two stop the job |
 | `this run publishes only a complete plan (comment mode '<mode>')` | The gate would be held; `summary` writes the hold and its reason |
 
-An apply on the same commit refreshes the gate, and posts its result comment unless it
-applied one cell, only once `publish` ended (`CONTRACT.md` §Post-plan topology,
-`publish`). A `publish` that lost its
+An apply on the same commit refreshes the gate and posts its result comment only once
+`publish` ended (`CONTRACT.md` §Post-plan topology, `publish`). Only a one-cell apply that
+succeeded on its first attempt with complete evidence posts its comment without that wait. A `publish` that lost its
 runner holds them up until GitHub ends the job, about 45 minutes.
 
 A run cancelled while `publish` waited can leave `shipmate / gate` `pending` with

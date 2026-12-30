@@ -1654,6 +1654,14 @@ def test_the_wait_starts_only_for_a_mode_that_publishes(tmp_path, mode, code, re
     assert (proc.returncode, read_calls(calls)) == (code, [_JOBS_READ] * reads), proc.stderr
 
 
+@pytest.mark.parametrize("step_id", ["hold", "gate", "ended"])
+def test_a_step_the_publication_depends_on_stops_the_run_when_it_fails(step_id):
+    """`_act` ends the run at a failed step and does not read `continue-on-error`, which would let
+    a runner go on to publish. Mutation: add `continue-on-error: true` to the step -- its row
+    red."""
+    assert "continue-on-error" not in step_by("summary", id=step_id)
+
+
 def test_the_wait_reads_the_planned_cells_and_the_comment_mode():
     """Mutation: bind `SHIPMATE_CELLS` to `inputs.planned-cells`, the count -- red."""
     assert step_by("summary", id="ended")["env"] == {

@@ -749,14 +749,21 @@ def test_an_unsettled_run_that_starts_no_auto_apply_anyway_does_not_reply(tmp_pa
 
 
 @bash_only
-def test_an_unreadable_listing_of_an_unsettled_run_says_so(tmp_path):
-    """Whether an auto apply was called for is unknown here, so the listing's reply stands.
-    Mutation: exit `MAYBE` before the listing is read -- red."""
-    proc, _, outputs = _run(tmp_path, DECIDE, cells=[("dev", True)], settled="", runs_rc=1)
-    assert (proc.returncode, outputs) == (0, {}), proc.stdout + proc.stderr
-    assert "the autoplan runs of this head could not be read" in (tmp_path / "reply.md").read_text(
-        encoding="utf-8"
+def test_an_unreadable_listing_of_an_unsettled_run_replies_that_one_may_have_started(tmp_path):
+    """The job that publishes early may have started one, whatever this run could read; the log
+    names both causes. Mutations: drop the `_require_settled` call of `newer_autoplan` -- the
+    reply says none started, red; exit `MAYBE` before the listing is read -- no listing call,
+    red."""
+    proc, calls, outputs = _run(tmp_path, DECIDE, cells=[("dev", True)], settled="", runs_rc=1)
+    assert (proc.returncode, outputs, proc.stdout) == (0, {}, ""), proc.stderr
+    assert _paths(calls) == [_LISTING, _COMMENTS]
+    listing, unsettled = proc.stderr.splitlines()
+    assert listing.startswith(f"::warning::the autoplan runs of {HEAD_SHA} could not be read (")
+    assert unsettled == (
+        "::warning::the job that publishes this plan early ended before it could tell whether "
+        "it started an auto apply; this job starts none"
     )
+    assert (tmp_path / "reply.md").read_text(encoding="utf-8").splitlines()[2] == MAYBE_REPLY
 
 
 @bash_only
@@ -1050,6 +1057,7 @@ def test_a_listing_exit_without_text_names_a_fixed_cause(monkeypatch, capsys, co
         raise SystemExit(code)
 
     monkeypatch.setattr(ad.ag, "newest_autoplan", fail)
+    monkeypatch.setenv("SHIPMATE_AUTO_SETTLED", "true")
     with pytest.raises(SystemExit) as exc:
         ad.newer_autoplan("acme/demo", HEAD_SHA, "999")
     assert exc.value.code == ad.UNREAD
