@@ -8,6 +8,19 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.74.2] — 2026-12-30
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.74.2` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no re-plan.
+
+### Fixed
+
+- **An apply waits for a plan run that changes status while the live runs are listed.** The engine listed live runs one status at a time, so a run that moved between two reads could be in no list. An apply could then start beside a plan of the same pull request. Dispatched runs of the last 15 minutes are now listed by creation time, whatever their status. The check that finds other live plan runs, `shipmate unlock <env> --evict`, the re-plan after a merge, the drift jobs and the apply queue read the same list.
+- **An apply keeps waiting for a plan run it saw in an incomplete listing.** It could forget the run when a page failed and the plan ended before the next listing.
+
+### Changed
+
+- **1,000 or more dispatched runs of `shipmate.yml` in 15 minutes, ended ones included, make the listing incomplete.** An apply then refuses after 8 minutes, and an eviction refuses at once (`docs/troubleshooting.md`).
+
 ## [0.74.1] — 2026-12-29
 
 Tags `7e72b9a`.
