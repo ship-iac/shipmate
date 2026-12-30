@@ -6,6 +6,7 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -2197,6 +2198,34 @@ def test_a_completed_check_outranks_a_later_skipped_one_of_the_same_name():
     assert doctor.latest_check_ids(lines) == [(1, "plan / detect")]
 
 
+@pytest.mark.skipif(shutil.which("jq") is None, reason="jq not installed")
+def test_the_listed_projection_ranks_a_skipped_check_below_one_that_ran():
+    """The raw listing passes through the `jq` projection the listing call sends, so the ranking
+    sees only what that projection keeps.
+
+    Mutation: drop `conclusion` from `_CHECK_RUNS_JQ` -- the later, skipped row wins."""
+    name = "shipmate / plan / summary"
+    app = {"id": 15368, "slug": "github-actions"}
+    ran = {
+        "id": 1,
+        "name": name,
+        "status": "completed",
+        "conclusion": "success",
+        "started_at": "2026-07-26T10:00:00Z",
+        "external_id": "",
+        "app": app,
+    }
+    skipped = {**ran, "id": 2, "conclusion": "skipped", "started_at": "2026-07-26T11:00:00Z"}
+    listed = subprocess.run(
+        ["jq", "-c", doctor._CHECK_RUNS_JQ],
+        input=json.dumps({"total_count": 2, "check_runs": [ran, skipped]}),
+        capture_output=True,
+        encoding="utf-8",
+        check=True,
+    ).stdout
+    assert doctor.latest_check_ids(listed.splitlines()) == [(1, name)]
+
+
 def test_two_skipped_checks_of_the_same_name_keep_the_newest():
     """Mutation: rank skipped rows by `id` in `latest_check_ids` -- the older row wins."""
     ga = ', "app_slug": "github-actions", "app": {"id": 15368}}'
@@ -2677,7 +2706,7 @@ _WORKFLOW_KEY = "workflow-token"
 _APP_KEY = "app-token"
 #: The check-runs listing's whole jq projection, hand-written.
 _CHECK_RUNS_PROJECTION = (
-    ".check_runs[] | {id, name, status, started_at, external_id, "
+    ".check_runs[] | {id, name, status, conclusion, started_at, external_id, "
     "app: {id: .app.id}, app_slug: .app.slug}"
 )
 _HEAD_ARGV = ("gh", "api", f"repos/{_REPO}/pulls/{_PR}", "--jq", ".head.sha")
@@ -2923,10 +2952,10 @@ def test_each_call_carries_its_own_token(monkeypatch, tmp_path):
 def test_the_check_runs_listing_carries_the_whole_projection(monkeypatch, tmp_path):
     """One listing answers every question doctor asks about this head, so its projection carries
     all of them: `status` for the harvest-pending flag (without it every run reads as unfinished,
-    forever), `started_at` for check-ids' ranking, `external_id` for the plan record each apply
-    check carries, the nested `app` object apply-gate's fail-closed App filter and doctor's
-    reducer both match the App id on, and `app_slug`, which the reducer reads to keep
-    `github-actions` runs. Mutation: drop `external_id` from `_CHECK_RUNS_JQ` -- red."""
+    forever), `conclusion` and `started_at` for check-ids' ranking, `external_id` for the plan
+    record each apply check carries, the nested `app` object apply-gate's fail-closed App filter
+    and doctor's reducer both match the App id on, and `app_slug`, which the reducer reads to
+    keep `github-actions` runs. Mutation: drop `external_id` from `_CHECK_RUNS_JQ` -- red."""
     calls = _run_check_ids(monkeypatch, tmp_path, {_HEAD_ARGV: _HEAD + "\n", _LISTING_ARGV: ""})
     listing = [argv for argv, _ in calls if "--paginate" in argv]
     assert len(listing) == 1

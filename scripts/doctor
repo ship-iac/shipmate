@@ -2675,7 +2675,7 @@ def harvest_pending(lines, app_id=""):
 #: The check-runs listing's jq projection: every field `latest_check_ids`, `harvest_pending`
 #: and `ag.plan_records` read, the nested `app.id` included.
 _CHECK_RUNS_JQ = (
-    ".check_runs[] | {id, name, status, started_at, external_id, "
+    ".check_runs[] | {id, name, status, conclusion, started_at, external_id, "
     "app: {id: .app.id}, app_slug: .app.slug}"
 )
 
