@@ -125,8 +125,8 @@ _POST_MERGE_DETECT_OUTPUTS = {
 }
 
 #: Every (workflow, job, step) that carries `toJSON(vars)`: five detect steps, four cell steps,
-#: the post-merge `warm` step, the `comment-ops` step, the plan `summary` step and the plan
-#: `defer-auto` step.
+#: the post-merge `warm` step, the `comment-ops` step, the plan `publish` job's two, the plan
+#: `summary` step and the plan `defer-auto` step.
 _VARS_HOLDERS = {
     ("plan.yml", "detect", "$/actions/build-matrix"),
     ("drift.yml", "detect", "$/actions/build-matrix"),
@@ -139,6 +139,8 @@ _VARS_HOLDERS = {
     ("post-merge.yml", "warm", "$/actions/warm"),
     ("cell.yml", "apply", "$/actions/apply-cell"),
     ("comment-ops.yml", "ops", "$/actions/comment-ops"),
+    ("plan.yml", "publish", "$/actions/await-cells"),
+    ("plan.yml", "publish", "$/actions/summary"),
     ("plan.yml", "summary", "$/actions/summary"),
     ("plan.yml", "defer-auto", "$/actions/auto-dispatch"),
 }

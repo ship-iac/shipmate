@@ -400,7 +400,7 @@ def test_a_job_listing_outside_the_re_run_bound_is_not_re_run(
     slept, monkeypatch, capsys, jobs, reason
 ):
     """Re-run failed jobs re-runs failed, cancelled and timed-out jobs and their dependents; the
-    bound is failed cells this run planned plus `shipmate / plan / summary`. Mutations, each
+    bound is failed cells this run planned plus `publish` and `summary`. Mutations, each
     reddening its case: drop the `run_attempt` comparison -- attempt; skip `planned` --
     detect-failed; drop the conclusion rule -- cancelled and timed-out; refuse only `cancelled` --
     timed-out; allow any `shipmate / plan / ` job -- gate-hold; build the allowed set from the job
@@ -411,6 +411,13 @@ def test_a_job_listing_outside_the_re_run_bound_is_not_re_run(
 
 
 _UP_TO_ARTIFACTS = [*_UP_TO_JOBS, artifacts_read(9)]
+
+
+def test_a_failed_publish_job_does_not_stop_the_re_run(slept, monkeypatch, capsys):
+    """Mutation: drop `publish` from `PUBLISHING_JOBS` -- it is `no plan cell this run planned`."""
+    jobs = [*JOBS, job("shipmate / plan / publish", "failure")]
+    calls = stub(monkeypatch, jobs=jobs)
+    assert (cli("decide"), capsys.readouterr(), calls) == (0, ("9\n", ""), happy_calls())
 
 
 @pytest.mark.parametrize(

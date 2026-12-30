@@ -59,6 +59,7 @@ def test_every_job_declares_its_own_permissions():
         "defer-auto": {},
         "detect": {"contents": "read", "pull-requests": "read"},
         "plan": {"contents": "read", "id-token": "write"},
+        "publish": {"contents": "read"},
         "summary": {"contents": "read"},
         "gate-hold": {},
         "outcome": {},
@@ -256,6 +257,7 @@ def test_the_workflow_reads_the_event_payload_only_to_start_a_job():
         "defer-auto": ["github.event.action"],
         "detect": ["github.event.inputs.comment_id", "github.event.pull_request.draft"],
         "plan": [],
+        "publish": [],
         "summary": [],
         "gate-hold": [],
         "outcome": ["github.event.inputs.comment_id", "github.event.inputs.pr_number"],
@@ -266,7 +268,7 @@ def test_the_workflow_reads_the_event_payload_only_to_start_a_job():
 #: `test_engine_drift_workflow.py` pins drift's pair. A substring check over either survives
 #: `||` -> `&&`, which keeps every word and inverts the gate.
 #: The head-match predicate: `detect` planned the head and base branch `facts` names, and that
-#: head is known. `plan`, `summary` and `gate-hold` must carry it identically.
+#: head is known. `plan`, `publish`, `summary` and `gate-hold` must carry it identically.
 HEAD_MATCH = (
     "needs.facts.outputs.head-sha != '' && "
     "needs.detect.outputs.head_sha == needs.facts.outputs.head-sha && "
@@ -289,9 +291,21 @@ _GATED_IF = {
 #: Every `if:` carrying `HEAD_MATCH`, whole.
 _HEAD_MATCH_IF = {
     "plan": _GATED_IF["plan"],
+    "publish": (
+        "${{ !cancelled() && github.event_name == 'pull_request_target' && "
+        "github.run_attempt == '1' && needs.facts.outputs.head-repo != '' && "
+        "needs.facts.outputs.head-repo == github.repository && "
+        "!startsWith(needs.facts.outputs.head-ref, 'shipmate/drift/') && "
+        "needs.detect.result == 'success' && needs.detect.outputs.empty == 'false' && "
+        f"{HEAD_MATCH} && needs.detect.outputs.count < 20 && "
+        "fromJSON(needs.detect.outputs.count) <= fromJSON(needs.detect.outputs.max_parallel) && "
+        'contains(fromJSON(\'["ubuntu-latest", "ubuntu-24.04", "ubuntu-24.04-arm", '
+        '"ubuntu-26.04", "ubuntu-26.04-arm"]\'), inputs.runs_on) }}'
+    ),
     "summary": (
         "${{ !cancelled() && needs.facts.outputs.head-repo != '' && "
         "needs.facts.outputs.head-repo == github.repository && needs.defer.outputs.run == '' && "
+        "needs.publish.outputs.published != github.run_attempt && "
         f"(needs.detect.result != 'success' || ({HEAD_MATCH})) }}}}"
     ),
     "gate-hold": (
@@ -333,7 +347,8 @@ _NEEDS = {
     "defer-auto": ["facts", "defer", "detect"],
     "detect": ["claim", "draft", "defer"],
     "plan": ["facts", "detect"],
-    "summary": ["facts", "draft", "defer", "detect", "plan", "retarget"],
+    "publish": ["facts", "draft", "defer", "detect", "retarget"],
+    "summary": ["facts", "draft", "defer", "detect", "plan", "retarget", "publish"],
     "gate-hold": ["facts", "detect", "summary", "retarget"],
     "outcome": ["claim", "facts", "summary"],
 }
@@ -542,11 +557,13 @@ def test_retarget_starts_only_on_a_base_change_of_a_ready_same_repository_pull_r
     assert bool(evaluate(workflow_jobs(WF)["retarget"]["if"], ctx)) is expected
 
 
-def test_plan_summary_and_gate_hold_carry_one_head_match():
-    """The three `if:`s, whole, each built on the one hand-written `HEAD_MATCH`. Mutations: drop
+def test_plan_publish_summary_and_gate_hold_carry_one_head_match():
+    """The four `if:`s, whole, each built on the one hand-written `HEAD_MATCH`. Mutations: drop
     `head-sha != ''` from any one; drop the head-match clause from `summary`; drop the base
     clause from any one; turn `gate-hold`'s `!(...)` into `(...)`; drop `gate-hold`'s
-    `needs.facts.result` clause."""
+    `needs.facts.result` clause; drop any one clause of `publish`'s; compare `published` with `''`.
+    `publish`'s `empty == 'false'` also keeps an empty plan from `await-cells`, which fails on
+    one. `evaluate` knows no `<`, `<=` or `contains`, so that `if:` is compared only as text."""
     jobs = workflow_jobs(WF)
     assert {j: " ".join(jobs[j]["if"].split()) for j in _HEAD_MATCH_IF} == _HEAD_MATCH_IF
 
@@ -766,6 +783,8 @@ def test_only_the_head_both_jobs_read_publishes(facts_head, detect_head, detect_
         "needs.detect.outputs.empty": "false",
         "needs.detect.outputs.head_sha": detect_head,
         "needs.detect.outputs.base_ref": detect_ref,
+        "needs.publish.outputs.published": "",
+        "github.run_attempt": "1",
     }
     plans, summarizes = (evaluate(jobs[j]["if"], ctx) for j in ("plan", "summary"))
     ctx |= {
@@ -782,6 +801,39 @@ def test_only_the_head_both_jobs_read_publishes(facts_head, detect_head, detect_
         [False, False, not publishes],
         not publishes,
     )
+
+
+@pytest.mark.parametrize(
+    ("published", "attempt", "runs"),
+    [
+        pytest.param("1", "1", False, id="published"),
+        pytest.param("", "1", True, id="skipped-stopped-failed-or-lost"),
+        pytest.param("1", "2", True, id="carried-over-by-a-re-run"),
+        pytest.param("", "2", True, id="re-run-of-all-jobs"),
+    ],
+)
+def test_summary_runs_unless_publish_published_in_this_attempt(published, attempt, runs):
+    """And a `summary` skipped for that reason starts no `gate-hold`: the gate it would hold is this
+    plan's final one. Mutation: `needs.publish.outputs.published == ''` -- the carried-over row
+    red."""
+    jobs = workflow_jobs(WF)
+    ctx = {
+        "cancelled()": False,
+        "github.repository": "acme/demo",
+        "github.run_attempt": attempt,
+        "needs.publish.outputs.published": published,
+        "needs.defer.outputs.run": "",
+        "needs.facts.result": "success",
+        "needs.facts.outputs.head-repo": "acme/demo",
+        "needs.facts.outputs.head-sha": _SHA_A,
+        "needs.facts.outputs.base-ref": "main",
+        "needs.detect.result": "success",
+        "needs.detect.outputs.head_sha": _SHA_A,
+        "needs.detect.outputs.base_ref": "main",
+    }
+    assert evaluate(jobs["summary"]["if"], ctx) is runs
+    ctx["needs.summary.result"] = "success" if runs else "skipped"
+    assert evaluate(jobs["gate-hold"]["if"], ctx) is False
 
 
 def test_gate_hold_skips_beside_a_failed_facts():

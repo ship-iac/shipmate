@@ -144,6 +144,7 @@ def test_no_job_finishes_the_check_after_the_plan_jobs():
         "defer-auto",
         "detect",
         "plan",
+        "publish",
         "summary",
         "gate-hold",
         "outcome",

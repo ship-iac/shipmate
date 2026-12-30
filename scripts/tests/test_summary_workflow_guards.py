@@ -44,6 +44,7 @@ sc = load_script("summary-comment")
 EXPECTED_IF = (
     "${{ !cancelled() && needs.facts.outputs.head-repo != '' && "
     "needs.facts.outputs.head-repo == github.repository && needs.defer.outputs.run == '' && "
+    "needs.publish.outputs.published != github.run_attempt && "
     "(needs.detect.result != 'success' || (needs.facts.outputs.head-sha != '' && "
     "needs.detect.outputs.head_sha == needs.facts.outputs.head-sha && "
     "needs.detect.outputs.base_ref == needs.facts.outputs.base-ref)) }}"
@@ -107,9 +108,118 @@ EXPECTED_SUMMARY_WITH = {
     "auto-envs": "${{ needs.detect.outputs.auto_envs }}",
     "targeted-envs": "${{ needs.detect.outputs.targeted_envs }}",
     "behind": "${{ needs.detect.outputs.behind }}",
+    "auto-settled": (
+        "${{ needs.publish.result == 'skipped' || needs.publish.outputs.stopped == 'true' }}"
+    ),
 }
-#: The action's inputs that `plan.yml` does not pass, each optional and empty by default.
-EXPECTED_UNPASSED_INPUTS = {"early", "doctor-warned", "doctor-warnings", "auto-settled"}
+#: The action's inputs that only `publish` passes, each optional and empty by default.
+EXPECTED_PUBLISH_ONLY_INPUTS = {"early", "doctor-warned", "doctor-warnings"}
+_ENGINE_ENV = {
+    "SHIPMATE_ENGINE_REPO": "${{ job.workflow_repository }}",
+    "SHIPMATE_ENGINE_SHA": "${{ job.workflow_sha }}",
+}
+_READY = "steps.await.outputs.ready == 'true'"
+_SHORT = f"${{{{ {_READY} && steps.first.outputs.accepted != 'true' }}}}"
+
+
+def _download(name, condition, path):
+    return {
+        "name": name,
+        "if": condition,
+        "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
+        "continue-on-error": True,
+        "timeout-minutes": 1,
+        "with": {"pattern": "cell-summary.*", "path": path},
+    }
+
+
+def _accept(name, condition, step_id, path):
+    return {
+        "name": name,
+        "if": condition,
+        "id": step_id,
+        "uses": local_action("accept-cells"),
+        "continue-on-error": True,
+        "with": {"cells": "${{ needs.detect.outputs.cells }}", "from": path},
+    }
+
+
+#: The whole `publish` job but its `if:`, hand-written.
+EXPECTED_PUBLISH = {
+    "needs": ["facts", "draft", "defer", "detect", "retarget"],
+    "runs-on": "${{ inputs.runs_on }}",
+    "timeout-minutes": 20,
+    "concurrency": {
+        "group": "shipmate-gate-${{ needs.facts.outputs.head-sha || github.run_id }}",
+        "cancel-in-progress": False,
+        "queue": "max",
+    },
+    "environment": ENGINE_ENVIRONMENT,
+    "permissions": {"contents": "read"},
+    "outputs": {
+        "published": "${{ steps.summary.outcome == 'success' && github.run_attempt || '' }}",
+        "stopped": (
+            "${{ (steps.summary.outcome == 'skipped' || steps.summary.outputs.stopped == 'true') "
+            "&& 'true' || '' }}"
+        ),
+    },
+    "steps": [
+        {
+            "name": "Wait for the plan cell summaries",
+            "if": "${{ runner.environment == 'github-hosted' }}",
+            "id": "await",
+            "uses": local_action("await-cells"),
+            "continue-on-error": True,
+            "env": _ENGINE_ENV,
+            "with": {
+                "cells": "${{ needs.detect.outputs.cells }}",
+                "head-sha": "${{ needs.facts.outputs.head-sha }}",
+                "app-id": "${{ vars.SHIPMATE_APP_ID }}",
+                "private-key": "${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}",
+                "github-vars": "${{ toJSON(vars) }}",
+            },
+        },
+        _download("Download plan cell summaries", f"${{{{ {_READY} }}}}", "cells-1"),
+        _accept("Compare the download with the plan", f"${{{{ {_READY} }}}}", "first", "cells-1"),
+        {"name": "Wait before the second download", "if": _SHORT, "run": "sleep 1"},
+        _download("Download plan cell summaries again", _SHORT, "cells-2"),
+        _accept("Compare the second download with the plan", _SHORT, "second", "cells-2"),
+        {
+            "uses": local_action("summary"),
+            "if": (
+                "${{ steps.first.outputs.accepted == 'true' || "
+                "steps.second.outputs.accepted == 'true' }}"
+            ),
+            "id": "summary",
+            "continue-on-error": True,
+            "env": _ENGINE_ENV,
+            "with": {
+                **EXPECTED_SUMMARY_WITH,
+                "plan-result": "success",
+                "early": "true",
+                "auto-settled": "true",
+                "doctor-warned": "${{ steps.await.outputs.warned }}",
+                "doctor-warnings": "${{ steps.await.outputs.warnings }}",
+            },
+        },
+        {
+            "name": "An auto environment changed",
+            "if": (
+                "${{ steps.summary.outcome == 'success' && "
+                "steps.summary.outputs.auto-change == 'yes' }}"
+            ),
+            "run": "true",
+        },
+        {
+            "name": "No auto environment changed",
+            "if": (
+                "${{ steps.summary.outcome == 'success' && "
+                "steps.summary.outputs.auto-change == 'no' }}"
+            ),
+            "run": "true",
+        },
+    ],
+}
 #: `detect`'s whole outputs map: `unmanaged`, `refusal` and `cells` are what the `with:` above
 #: passes on; `tools` is the version pair the plan cells install.
 EXPECTED_DETECT_OUTPUTS = {
@@ -143,6 +253,7 @@ EXPECTED_JOB_IDS = [
     "defer-auto",
     "detect",
     "plan",
+    "publish",
     "summary",
     "gate-hold",
     "outcome",
@@ -173,6 +284,7 @@ def test_the_trusted_job_refuses_forks():
     needs.facts.outputs.on-demand == 'true')`. Mutation: drop `needs.defer.outputs.run == ''` (a
     ready run publishes again over the head an earlier autoplan published). Mutation: drop the
     head-match clause (a run whose `detect` planned another head than `facts` names publishes).
+    Mutation: drop the `published` clause (a second comment and gate after every good plan).
     """
     job, _ = _summary_job()
     assert " ".join(job["if"].split()) == EXPECTED_IF
@@ -193,6 +305,65 @@ def test_the_trusted_job_checks_out_nothing_and_runs_exactly_these_steps():
     assert [str(s["uses"]).split("@")[0] if "uses" in s else s["run"] for s in job["steps"]] == (
         EXPECTED_STEPS
     )
+
+
+def test_the_publish_job_is_wired_exactly():
+    """The whole job but its `if:`, which `test_engine_plan_workflow.py` pins. It starts beside the
+    cells on `pull_request_target`, holding the App key, so it checks nothing out; it hands
+    `actions/summary` what `summary` does, but for the plan's result, `early`, `auto-settled` and
+    doctor's answers; and no step runs on a self-hosted runner.
+
+    Mutations: add an `actions/checkout` step; drop the `concurrency` group, `retarget` from
+    `needs`, `timeout-minutes`, any step's `if:` or any `continue-on-error`; bind `published` to
+    `conclusion`, which reads `success` after a failure; bind `stopped` to `outcome != 'success'`;
+    download again into `cells-1`; change one of its inputs; drop `early`."""
+    job = dict(_summary_job()[1]["jobs"]["publish"])
+    del job["if"]
+    assert job == EXPECTED_PUBLISH
+
+
+@pytest.mark.parametrize(
+    ("outcome", "action_stopped", "published", "stopped"),
+    [
+        pytest.param("success", "", "1", "", id="published"),
+        pytest.param("skipped", "", "", "true", id="never-reached"),
+        pytest.param("failure", "true", "", "true", id="second-wait-stopped"),
+        pytest.param("failure", "", "", "", id="failed-while-publishing"),
+        pytest.param("cancelled", "", "", "", id="cancelled-while-publishing"),
+    ],
+)
+def test_publish_reports_what_it_did(outcome, action_stopped, published, stopped):
+    """`stopped` needs evidence: a failure that did not say so may have started the auto apply,
+    and `summary` then starts none. Mutations: `stopped` as `steps.summary.outcome !=
+    'success'` -- both last rows red; `published` as `'true'` -- the first row red."""
+    outputs = workflow_yaml(WF)["jobs"]["publish"]["outputs"]
+    ctx = {
+        "github.run_attempt": "1",
+        "steps.summary.outcome": outcome,
+        "steps.summary.outputs.stopped": action_stopped,
+    }
+    assert {k: evaluate(v, ctx) for k, v in outputs.items()} == {
+        "published": published,
+        "stopped": stopped,
+    }
+
+
+@pytest.mark.parametrize(
+    ("result", "stopped", "settled"),
+    [
+        ("skipped", "", True),
+        ("success", "true", True),
+        ("success", "", False),
+        ("failure", "", False),
+        ("cancelled", "", False),
+    ],
+)
+def test_summary_starts_an_auto_apply_only_when_publish_cannot_have(result, stopped, settled):
+    """Mutations: drop either half -- the first or second row red; `needs.publish.result !=
+    'success'` for the first half -- the last two rows red."""
+    ctx = {"needs.publish.result": result, "needs.publish.outputs.stopped": stopped}
+    (step,) = [s for s in _summary_job()[0]["steps"] if s.get("id") == "summary"]
+    assert evaluate(step["with"]["auto-settled"], ctx) is settled
 
 
 def test_the_auto_environment_steps_follow_the_summary_action_exactly():
@@ -220,13 +391,7 @@ def test_one_pair_of_words_says_whether_an_auto_environment_changed():
     compared = tuple(s["if"].split("'")[1] for s in job["steps"][-4:-2])
 
     def state(name):
-        jobs = [
-            {
-                "name": "shipmate / plan / summary",
-                "steps": [{"name": name, "conclusion": "success"}],
-            }
-        ]
-        return gs._auto_state(jobs)
+        return gs._auto_state({"steps": [{"name": name, "conclusion": "success"}]})
 
     printed = (state(gs.AUTO_STEP_YES), state(gs.AUTO_STEP_NO))
     skipped = re.findall(r"outputs\.auto (..) '(\w+)'", doc["jobs"]["defer-auto"]["if"])
@@ -278,8 +443,8 @@ def test_the_workflow_passes_exactly_these_values_to_the_summary_action():
     assert len(call) == 1
     assert call[0]["with"] == EXPECTED_SUMMARY_WITH
     declared = action_yaml("summary")["inputs"]
-    assert set(declared) == set(EXPECTED_SUMMARY_WITH) | EXPECTED_UNPASSED_INPUTS
-    for name in EXPECTED_UNPASSED_INPUTS:
+    assert set(declared) == set(EXPECTED_SUMMARY_WITH) | EXPECTED_PUBLISH_ONLY_INPUTS
+    for name in EXPECTED_PUBLISH_ONLY_INPUTS | {"auto-settled"}:
         assert {k: v for k, v in declared[name].items() if k != "description"} == {
             "required": False,
             "default": "",

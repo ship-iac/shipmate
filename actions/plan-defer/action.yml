@@ -23,8 +23,9 @@ outputs:
     value: ${{ steps.published.outputs.run }}
   auto:
     description: >-
-      Whether the earlier run's plan changed an auto environment, as its `shipmate / plan / summary` steps
-      published it: `yes`, `no` or `unread`. Empty when `run` is.
+      Whether the earlier run's plan changed an auto environment, as the steps of the job that
+      published it, `shipmate / plan / publish` or `shipmate / plan / summary`, say:
+      `yes`, `no` or `unread`. Empty when `run` is.
     value: ${{ steps.published.outputs.auto }}
 runs:
   using: composite
