@@ -8308,16 +8308,19 @@ def _batch_answers():
 
 def _run_main(monkeypatch, capsys, tmp_path, mode, answers, *, batches=True, **over):
     """What `main()` in `mode` found, printed and wrote, and its reads as (path, GH_TOKEN,
-    whether a batch sent it). `gh` is faked at `subprocess.run`, by path: a tuple is a raw
+    whether a batch sent it), and whether a failure's body was kept
+    at each batched read. `gh` is faked at `subprocess.run`, by path: a tuple is a raw
     (exit, stdout, stderr), an iterator gives one answer per read, anything else is JSON, and
     an absent path is a 404."""
-    reads, found = [], []
+    reads, found, kept = [], [], []
     real = doctor.warnings_and_count
 
     def fake_run(args, **kwargs):
         assert args[:2] == ["gh", "api"]
         in_batch = threading.current_thread() is not threading.main_thread()
         reads.append((args[2], os.environ.get("GH_TOKEN"), in_batch))
+        if in_batch:
+            kept.append(_shipmate._keep_body)
         answer = answers.get(args[2], _failed(404))
         answer = next(answer) if hasattr(answer, "__next__") else answer
         raw = answer if isinstance(answer, tuple) else (0, json.dumps(answer).encode(), b"")
@@ -8343,7 +8346,9 @@ def _run_main(monkeypatch, capsys, tmp_path, mode, answers, *, batches=True, **o
         doctor.main()
     printed = capsys.readouterr()
     return types.SimpleNamespace(
-        shown=(found, printed.out, printed.err, outputs.read_text(encoding="utf-8")), reads=reads
+        shown=(found, printed.out, printed.err, outputs.read_text(encoding="utf-8")),
+        reads=reads,
+        kept=kept,
     )
 
 
@@ -8524,6 +8529,93 @@ def test_what_the_probes_skip_is_not_loaded(monkeypatch, capsys, tmp_path, runne
     plain = _run_main(monkeypatch, capsys, tmp_path, "annotate", answers, batches=False, **over)
     assert sorted(path for path, _, in_batch in batched.reads if in_batch) == sorted(batch)
     assert batched.shown == plain.shown
+
+
+def test_every_batched_read_keeps_a_failures_body(monkeypatch, capsys, tmp_path):
+    """`kept_error_body` is on for both batches and off after the run.
+
+    Mutations: enter it for one batch only; leave `_keep_body` on at its exit."""
+    run = _run_main(monkeypatch, capsys, tmp_path, "annotate", _batch_answers())
+    assert run.kept == [True] * len(_FIRST_BATCH + _SECOND_BATCH)
+    assert _shipmate._keep_body is False
+
+
+def test_a_batch_stops_at_its_first_failed_read(monkeypatch):
+    """The reads in flight finish and keep their failures, the others are not sent, and the next
+    batch starts afresh.
+
+    Mutations: drop the `failed.is_set()` check; one `failed` for all batches."""
+    barrier = threading.Barrier(8, timeout=10)
+
+    def read(path):
+        if path != "next batch":
+            barrier.wait()
+            raise SystemExit(path)
+
+    monkeypatch.setattr(doctor, "_loaded", {})
+    monkeypatch.setattr(doctor, "_read", read)
+    paths = [str(n) for n in range(40)]
+    doctor._load_batch(paths)
+    assert {path: str(e) for path, (_, e) in doctor._loaded.items()} == {p: p for p in paths[:8]}
+    doctor._load_batch(["next batch"])
+    assert doctor._loaded["next batch"] == (None, None)
+
+
+def test_many_unreadable_workflow_files_cost_one_round_of_reads(monkeypatch, capsys, tmp_path):
+    """Beyond the eight in flight, only what a run without batches reads is sent.
+
+    Mutation: drop the `failed.is_set()` check in `_load_batch` -- all 129 are read."""
+    names = [f"w{n}.yml" for n in range(129)]
+    answers = {
+        **_batch_answers(),
+        f"{_WF_DIR}{_REF}": _wf_listing(*names),
+        **{f"{_WF_DIR}/{name}{_REF}": _failed(500) for name in names},
+    }
+    plain = _run_main(monkeypatch, capsys, tmp_path, "annotate", answers, batches=False)
+    run = _run_main(monkeypatch, capsys, tmp_path, "annotate", answers)
+    assert run.shown == plain.shown
+    batched = [path for path, _, in_batch in run.reads if in_batch]
+    assert len(batched) <= len(_FIRST_BATCH) + 8
+    on_demand = {path for path, _, in_batch in run.reads if not in_batch}
+    assert on_demand <= _tokens(plain.reads).keys() - set(batched)
+
+
+@pytest.mark.parametrize("unsent", [_ENVIRONMENTS, _CONFIG_ON_DEFAULT])
+def test_a_read_the_first_batch_did_not_send_is_left_to_the_probes(monkeypatch, unsent):
+    """Mutation: drop the test that both answers are loaded in `_second_batch` -- it reads."""
+    healthy = _batch_answers()
+    loaded = {path: (healthy[path], None) for path in _FIRST_BATCH if path != unsent}
+    monkeypatch.setattr(doctor, "_loaded", loaded)
+    monkeypatch.setattr(doctor, "_read", lambda path: pytest.fail(f"read {path}"))
+    assert doctor._second_batch(_ctx()) == _FILES
+
+
+def test_answers_read_before_a_thread_fails_to_start_are_used(monkeypatch, capsys, tmp_path):
+    """Three threads start and wait, so the fourth read needs a fourth thread, which fails: they
+    answer the four reads queued by then, each used and sent once.
+
+    Mutation: store the answers after the whole batch is submitted -- all are read again."""
+    plain = _run_main(monkeypatch, capsys, tmp_path, "report", _batch_answers(), batches=False)
+    start, read, refused, started = threading.Thread.start, doctor._read, threading.Event(), []
+
+    def three(thread):
+        if len(started) == 3:
+            refused.set()
+            raise RuntimeError("can't start new thread")
+        started.append(thread)
+        start(thread)
+
+    def waiting(path):
+        assert refused.wait(10)
+        return read(path)
+
+    monkeypatch.setattr(threading.Thread, "start", three)
+    monkeypatch.setattr(doctor, "_read", waiting)
+    run = _run_main(monkeypatch, capsys, tmp_path, "report", _batch_answers())
+    assert run.shown == plain.shown
+    batched = sorted(path for path, _, in_batch in run.reads if in_batch)
+    assert batched == sorted(doctor._first_batch(_ctx())[:4])
+    assert _tokens(run.reads) == _tokens(plain.reads)
 
 
 @pytest.mark.parametrize("batch", ["_first_batch", "_second_batch"])

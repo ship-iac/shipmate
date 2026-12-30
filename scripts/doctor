@@ -59,6 +59,7 @@ import json
 import os
 import pathlib
 import re
+import threading
 import urllib.parse
 
 from _shipmate import (
@@ -3177,27 +3178,34 @@ def _second_batch(ctx):
         with contextlib.suppress(Exception):
             names, _ = _workflow_names(listing)
             paths += [_workflow_path(ctx, name, ref) for name in names]
-    with contextlib.suppress(Exception, SystemExit):
-        for _env, name, role in _probed_bindings(scratch):
-            paths.append(_environment_path(ctx, name))
-            if role != "apply":
-                paths.append(_secrets_path(ctx, name))
+    # Unloaded, either would be read here, outside a batch.
+    if {_environments_path(ctx), _contents_path(ctx, CONFIG_PATH)} <= _loaded.keys():
+        with contextlib.suppress(Exception, SystemExit):
+            for _env, name, role in _probed_bindings(scratch):
+                paths.append(_environment_path(ctx, name))
+                if role != "apply":
+                    paths.append(_secrets_path(ctx, name))
     _loaded.update(first)
     return paths
 
 
-def _answer(path):
-    """(path, its `_loaded` entry)."""
-    try:
-        return path, (_read(path), None)
-    except (Exception, SystemExit) as e:  # noqa: BLE001 - raised to the probe that asks
-        return path, (None, e)
-
-
 def _load_batch(paths):
-    # Entered here and not in `_answer`: `kept_error_body` is process-wide, not per thread.
+    """Load `paths`, eight at a time. Once a read fails, those not yet sent are left to the
+    probes: against a GitHub that hangs, each further round would wait out another timeout."""
+    failed = threading.Event()
+
+    def load(path):
+        if failed.is_set():
+            return
+        try:
+            _loaded[path] = _read(path), None
+        except (Exception, SystemExit) as e:  # noqa: BLE001 - raised to the probe that asks
+            _loaded[path] = None, e
+            failed.set()
+
+    # Entered here and not in `load`: `kept_error_body` is process-wide, not per thread.
     with kept_error_body(), concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
-        _loaded.update(pool.map(_answer, paths))
+        pool.map(load, paths)
 
 
 @contextlib.contextmanager
