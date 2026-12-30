@@ -4261,7 +4261,7 @@ finished cell's result is on its apply check.
   `gh run cancel <run id> --repo <owner>/<repo> --force`. A plain cancel is not
   enough: `summary` and `save` run under `always()`, which GitHub keeps through it.
   Then follow §The apply step ran and its state is not confirmed for every cell whose
-  `apply` job started and whose `save` did not finish. When there is no such cell,
+  `apply` job started and whose `save` did not succeed. When there is no such cell,
   comment the same `shipmate apply` command again.
 
 ### An apply check is titled `Failed: ...`, `Cancelled`, `Not run` or `Not applied (...)`
