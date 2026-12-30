@@ -4277,13 +4277,13 @@ App key and why a pull request's own code cannot reach it.
   Self-hosted runners must preinstall these.
 - A consumer calls two engine workflows, each with a `runs_on` input:
   `entry.yml` requires it, and `drift.yml` defaults it to `ubuntu-26.04-arm`.
-  It sets the runner of every engine job but nineteen, which run on
+  It sets the runner of every engine job but seventeen, which run on
   `ubuntu-slim` whatever `runs_on` the caller passes: `plan.yml`'s `claim`, `facts`, `draft`, `retarget`, `progress`,
-  `defer`, `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `review`, `waiters` and `summary`, `post-merge.yml`'s `summary`,
+  `defer`, `defer-auto`, `gate-hold` and `outcome`, `apply.yml`'s `guard`, `queue` and `outcome`, `apply-run.yml`'s `waiters`, `post-merge.yml`'s `summary`,
   `stage.yml`'s `complete`, and `unlock.yml`'s
   `guard` and `result`. `docs/aws.md` §Runner choice lists the jobs per workflow.
   A `runs_on` label the account lacks leaves the jobs that take `runs_on` waiting
-  for a runner. An account that cannot use `ubuntu-slim` leaves the nineteen
+  for a runner. An account that cannot use `ubuntu-slim` leaves the seventeen
   `ubuntu-slim` jobs waiting for a runner.
 - PyYAML is the scripts' one third-party dependency; they parse the config
   and workflow files with it. Before the first step that parses YAML, the

@@ -148,6 +148,7 @@ def _summary_job_step(name):
 
 #: The `summary` job's step names, in order, hand-written.
 _SUMMARY_JOB_STEPS = [
+    "Create the result comment's directory",
     "Download apply cell summaries",
     "Download the apply report",
     "Warn on apply cell summaries download failure",
@@ -196,7 +197,7 @@ _CELL_DOWNLOAD = {
     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
     "with": {
         "pattern": "apply-summary.*",
-        "path": "cells",
+        "path": "${{ runner.temp }}/reply/cells",
         "github-token": "${{ github.token }}",
         "merge-multiple": False,
     },
@@ -212,7 +213,7 @@ def test_the_cell_summaries_download_is_bounded_and_never_blocks_the_comment():
 
     Skipped once a one-cell run's `save` posted the comment.
     Mutations: drop `!cancelled()`; drop `continue-on-error`; drop `timeout-minutes`; download
-    by `name:`; drop the `waves` `posted` clause."""
+    by `name:`; drop the `waves` `posted` clause; `path: cells`."""
     assert _summary_job_step(_CELL_DOWNLOAD["name"]) == _CELL_DOWNLOAD
 
 
@@ -406,6 +407,7 @@ def test_scan_step_uses_the_app_token_not_the_workflow_token():
 
 #: The whole `with:` of `apply-run.yml`'s apply-summary step, hand-written.
 _APPLY_SUMMARY_WITH = {
+    "dir": "${{ runner.temp }}/reply",
     "pr-number": "${{ inputs.pr_number }}",
     "head-sha": "${{ inputs.ref }}",
     "environment": "${{ inputs.environment }}",
@@ -430,6 +432,7 @@ def test_apply_passes_apply_summary_exactly_this_with():
     come from the `apply-report` artifact, not from `with:`.
 
     Mutation: drop `environment:` from the step's `with:` -- red.
+    Mutation: drop `dir:` from the step's `with:` -- red.
     Mutation: restore `held-cells: ${{ needs.detect.outputs.held_cells }}` -- red.
     Mutation: drop `detect-result:` from the step's `with:` -- red.
     Mutation: drop `detect-refusal:` from the step's `with:` -- red.
@@ -444,7 +447,7 @@ def test_apply_passes_apply_summary_exactly_this_with():
 
 def test_the_comment_step_is_bounded_before_the_gate_refresh():
     """`timeout-minutes` ends a hung comment as a failed step, so the `!cancelled()` gate refresh
-    after it still runs, with the rest of `ubuntu-slim`'s 15-minute job cap; the `with:` is
+    after it still runs, with the rest of the job's 15 minutes; the `with:` is
     pinned above. It skips once a one-cell run's `save` posted, or the pull request gets two
     comments. Mutations: drop `timeout-minutes` -- red; `timeout-minutes: 10` -- red; drop
     the `if:` -- red; drop its `waves` `posted` clause -- red."""
@@ -458,6 +461,45 @@ def test_the_comment_step_is_bounded_before_the_gate_refresh():
     }
 
 
+#: The step that creates the directory the comment's files go in, hand-written.
+_REPLY_DIR = {
+    "name": "Create the result comment's directory",
+    "if": "${{ !cancelled() && needs.waves.outputs.posted != 'true' }}",
+    "run": 'mkdir -p "$RUNNER_TEMP/reply"',
+}
+
+
+def test_the_directory_step_runs_whenever_the_comment_does():
+    """`!cancelled()` and the `waves` `posted` clause, the comment step's own condition.
+    Mutation: drop the `if:` -- red."""
+    assert _summary_job_step(_REPLY_DIR["name"]) == _REPLY_DIR
+
+
+@bash_only
+def test_a_reused_workspace_never_reaches_the_comment(tmp_path):
+    """A reused self-hosted runner's workspace can hold another run's files. With both downloads
+    unavailable, the comment step still gets a directory, and an empty one.
+
+    Mutations: remove the step that creates it; drop `dir:` from the comment step -- each red."""
+    workspace, temp = tmp_path / "workspace", tmp_path / "temp"
+    temp.mkdir()
+    for stale in ("cells/apply-summary.dev.other/cell.json", "apply-report/report.json"):
+        path = workspace / stale
+        path.parent.mkdir(parents=True)
+        path.write_text("{}", encoding="utf-8")
+    steps = workflow_jobs("apply-run.yml")["summary"]["steps"]
+    comment = _summary_job_step("Post apply result comment")
+    for step in steps[: steps.index(comment)]:
+        if "run" in step:
+            env = {**os.environ, "RUNNER_TEMP": str(temp)}
+            proc = run_step(tmp_path, step["run"], env, cwd=workspace)
+            assert proc.returncode == 0, proc.stderr
+    default = action_yaml("apply-summary")["inputs"]["dir"]["default"]
+    reads = workspace / comment["with"].get("dir", default).replace("${{ runner.temp }}", str(temp))
+    assert reads.is_dir(), f"the comment step's working directory does not exist: {reads}"
+    assert list(reads.iterdir()) == []
+
+
 #: The report download step, hand-written.
 _REPORT_DOWNLOAD = {
     "name": "Download the apply report",
@@ -468,7 +510,10 @@ _REPORT_DOWNLOAD = {
     "continue-on-error": True,
     "timeout-minutes": 1,
     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
-    "with": {"name": "${{ needs.detect.outputs.report_artifact }}", "path": "apply-report"},
+    "with": {
+        "name": "${{ needs.detect.outputs.report_artifact }}",
+        "path": "${{ runner.temp }}/reply/apply-report",
+    },
 }
 
 
@@ -582,7 +627,7 @@ def test_the_apply_summary_job_passes_posted_on():
 
 
 def test_dir_and_strict_are_optional_and_off_by_default():
-    """`apply-run.yml`'s `summary` passes neither, so its comment keeps today's behavior.
+    """`apply-run.yml`'s `summary` passes no `strict`, so its comment posts on partial evidence.
     Mutations: default `strict` to `"true"`; default `dir` to `reply`; set either `required:
     true` -- each red."""
     inputs = action_yaml("apply-summary")["inputs"]

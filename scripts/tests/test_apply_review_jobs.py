@@ -49,7 +49,8 @@ _CHECKOUT = "actions/checkout"
 #: App key reaches the job only through `shipmate-engine`, whose branch policy admits the default
 #: branch alone. An unmapped output arrives empty, on which detect fails every apply form.
 _REVIEW_JOB = {
-    "runs-on": "ubuntu-slim",
+    "runs-on": "${{ inputs.runs_on }}",
+    "timeout-minutes": 15,
     "environment": ENGINE_ENVIRONMENT,
     "permissions": {},
     "outputs": {

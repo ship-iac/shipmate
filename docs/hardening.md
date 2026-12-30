@@ -1424,6 +1424,10 @@ request on that class. On a GitHub-hosted runner each job gets a fresh machine.
 On a reused self-hosted runner, whatever the `apply` job left on the machine
 runs beside the key.
 
+`apply-run.yml`'s `review` and `summary` bind `shipmate-engine` too and hold the App key on the
+`runs_on` runner. They check out nothing and run no pull-request code. On a reused self-hosted
+runner, whatever an earlier `plan`, `apply` or `unlock` job left on the machine runs beside the key.
+
 | Job | Runs without anyone's approval when | Holds |
 |---|---|---|
 | `plan` | the bound environment has no required reviewers: always for `<env>-plan`, which must have none (row 8); under `split: false` the bare `<env>`'s reviewers hold the plan cells too (§6) | the job token (`contents: read`); an OIDC token for the bound environment's role, service account or Azure client, under `split: false` the apply one (§7–9); `SHIPMATE_SECRETS` and `SHIPMATE_ENCRYPTION_KEY`; the variables the cell is handed ("What the engine receives from your repository"); a cache token that cannot save |

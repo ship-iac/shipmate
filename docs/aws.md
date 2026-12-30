@@ -262,21 +262,21 @@ A consumer calls two engine workflows, each with a `runs_on:` input:
 `entry.yml` requires it, and `drift.yml` defaults it to `ubuntu-26.04-arm`,
 the label both published fences pass. GitHub publishes no
 `ubuntu-latest`-style alias for arm64, so that label is pinned. The input sets the runner of every
-engine job but nineteen:
+engine job but seventeen:
 
 - `plan.yml`: `detect`, `plan` and `summary`.
 - `drift.yml`: `detect`, `drift` and `report`.
-- `apply-run.yml`: `detect`, each apply cell's `apply` and
-  `save` jobs in `cell.yml`, `lock`, and every stage's `entry` in `stage.yml`.
+- `apply-run.yml`: `review`, `detect`, each apply cell's `apply` and
+  `save` jobs in `cell.yml`, `lock`, every stage's `entry` in `stage.yml`, and `summary`.
 - `post-merge.yml`: `detect`, `warm` and `replan`.
 - `unlock.yml`: `detect` and `unlock`.
 - `comment-ops.yml`: `ops`.
 - `release.yml`: `release`.
 
-The input does not reach nineteen jobs, which run on `ubuntu-slim` and run neither
+The input does not reach seventeen jobs, which run on `ubuntu-slim` and run neither
 `tofu` nor `terramate`: `claim`, `facts`, `draft`, `retarget`, `progress`, `defer`, `defer-auto`, `gate-hold` and `outcome` in
 `plan.yml`; `guard`,
-`queue` and `outcome` in `apply.yml`; `review`, `waiters` and `summary` in `apply-run.yml`; `summary` in `post-merge.yml`;
+`queue` and `outcome` in `apply.yml`; `waiters` in `apply-run.yml`; `summary` in `post-merge.yml`;
 `complete` in `stage.yml`; and
 `guard` and `result` in `unlock.yml`.
 
@@ -292,6 +292,10 @@ the critical path between one stage and the next, where the `ubuntu-slim` image'
 time varied from 11 to 67 s per `entry`, and the work of an `entry` that acquires the locks grows
 with the cells the apply runs. On a private repository, each stage's `entry` therefore bills at
 the `runs_on` runner's rate instead of `ubuntu-slim`'s.
+
+`review` and `summary` in `apply-run.yml` run neither tool and take the `runs_on` runner too: both
+are on the apply's critical path, and the `ubuntu-slim` image's start time varies. On a private
+repository both bill at the `runs_on` runner's rate.
 
 The `shipmate.yml` fence in [`getting-started.md`](getting-started.md) §The
 workflow file sets the label once, as `runs_on: ubuntu-26.04-arm` on the

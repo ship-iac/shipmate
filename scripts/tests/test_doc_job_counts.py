@@ -9,7 +9,7 @@ workflow file names dropped, must equal the derived job ids as a multiset; which
 sits under is not checked. Threat model: a job added, moved or relabelled without the prose
 following it.
 
-Mutations, each red: `nineteen` to `eighteen` at each of `CONTRACT.md`'s two sites,
+Mutations, each red: `seventeen` to `sixteen` at each of `CONTRACT.md`'s two sites,
 `docs/aws.md`'s two sites and `docs/getting-started.md`'s; `twenty-two` to `twenty-one` in
 `docs/troubleshooting.md`; drop `complete` from each list; drop `draft` from the
 `CONTRACT.md` and `docs/aws.md` lists; drop `save` from
@@ -59,8 +59,8 @@ ENGINE_BOUND = _jobs(_binds_engine)
 
 def test_the_derived_counts_are_the_documented_ones():
     """The counts the prose states, hand-written. Mutation: count every workflow with
-    `ci.yml`'s job on `ubuntu-slim` -- 20, red."""
-    assert (len(SLIM), len(ENGINE_BOUND)) == (19, 22)
+    `ci.yml`'s job on `ubuntu-slim` -- 19, red."""
+    assert (len(SLIM), len(ENGINE_BOUND)) == (17, 22)
 
 
 def _doc(name):
