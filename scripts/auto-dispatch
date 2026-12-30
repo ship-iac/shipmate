@@ -26,7 +26,8 @@ from the environment:
   holds and an `auto` environment holds a change. A listing with no run as new as this one (the
   listing lagging this run) counts this run as the newest, with a warning; a failed or
   malformed listing exits `UNREAD` with one `::error::` line, and the publishing job
-  replies that no auto apply started. The `auto` run's own provenance check reads
+  replies that no auto apply started; the next condition can turn that into `MAYBE`. The
+  `auto` run's own provenance check reads
   `apply-gate.auto_source` instead, whose plan is the run a ready-for-review run
   deferred to, where `newest_autoplan` names that ready-for-review run while it waits or runs.
 - `SHIPMATE_AUTO_SETTLED` is `true`: no other job of this run can have started the auto apply.
