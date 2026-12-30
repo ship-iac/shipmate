@@ -402,7 +402,7 @@ def test_the_deferred_decision_is_wired_exactly():
 
 @pytest.mark.parametrize(
     ("action", "codes"),
-    [("summary", [ad.UNREAD, ad.MAYBE]), (AD, [ad.REFUSED, ad.UNREAD])],
+    [("summary", [ad.MAYBE, ad.UNREAD]), (AD, [ad.REFUSED, ad.UNREAD])],
 )
 def test_the_decision_replies_on_auto_dispatchs_exit_codes(action, codes):
     """The step keys its replies on bare exit-code literals, which must be `auto-dispatch`'s
@@ -634,8 +634,8 @@ def test_a_listing_that_lags_this_run_decides_to_dispatch_and_warns(tmp_path, ru
     assert (_paths(calls), outputs) == ([_LISTING, *reads], {"envs": "dev"})
     assert proc.stderr.splitlines() == [
         (
-            f"::warning::autoplan run 999 of {HEAD_SHA} is not listed yet; dispatching the auto "
-            "apply, whose own provenance check refuses if this run is not the newest"
+            f"::warning::autoplan run 999 of {HEAD_SHA} is not listed yet; this run is treated "
+            "as the newest, and the auto apply's own provenance check refuses if it is not"
         )
     ]
 
@@ -695,7 +695,8 @@ def test_an_unreadable_autoplan_listing_decides_nothing_warns_and_replies(tmp_pa
 @pytest.mark.parametrize("settled", ["", "false"])
 def test_an_unsettled_auto_apply_starts_none_and_replies(tmp_path, settled):
     """The job that publishes early may have started one. Mutations: test `== "false"` in place
-    of `!= "true"` -- the empty row dispatches, red; give exit 4 the reply of exit 3 -- red."""
+    of `!= "true"` -- the empty row dispatches, red; give exit 4 the reply of exit 3 -- red;
+    print the "no auto apply started" warning on exit 4 too -- red."""
     proc, calls, outputs = _run(tmp_path, DECIDE, cells=[("dev", True)], settled=settled)
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert (_paths(calls), outputs) == ([_LISTING, _jobs(999), _COMMENTS], {})
@@ -705,13 +706,14 @@ def test_an_unsettled_auto_apply_starts_none_and_replies(tmp_path, settled):
             "it started an auto apply; this job starts none"
         )
     ]
+    assert proc.stdout == ""
     assert (tmp_path / "reply.md").read_text(encoding="utf-8").splitlines()[:3] == [
         "### shipmate apply",
         "",
         (
-            "🔴 failed: auto apply not started: the job that publishes this plan early ended "
-            "before it could tell whether it started one; look in the Actions tab, then comment "
-            "`shipmate apply`"
+            "🔴 failed: an auto apply may have started: the job that publishes this plan early "
+            "ended before it could tell; check the Actions tab for an apply run of this pull "
+            "request before commenting `shipmate apply`"
         ),
     ]
 

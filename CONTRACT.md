@@ -3357,9 +3357,10 @@ pr_number: <n>}` when all of these hold:
   decides the `auto` apply of this run's plan when it defers to it (Deferred
   dispatch, below). A newer run logs `autoplan run <id> of <head> is newer than
   this run; no auto apply started; comment shipmate apply to apply`. A listing
-  that holds no run as new as this one lags it and dispatches with the warning
-  `autoplan run <id> of <head> is not listed yet; dispatching the auto apply,
-  whose own provenance check refuses if this run is not the newest`; a failed or
+  that holds no run as new as this one lags it, and this run counts as the newest,
+  with the warning `autoplan run <id> of <head> is not listed yet; this run is
+  treated as the newest, and the auto apply's own provenance check refuses if it
+  is not`; a failed or
   malformed listing dispatches nothing, warns, and posts one reply, ``🔴 failed:
   auto apply not started: the autoplan runs of this head could not be read;
   comment `shipmate apply` ``. An autoplan created after this read still makes

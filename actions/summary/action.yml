@@ -350,7 +350,7 @@ runs:
         fi
 
     - name: Mirror this run's per-cell plan checks onto the head
-      if: ${{ inputs.on-demand == 'true' && steps.hold.outputs.superseded != 'true' }}
+      if: ${{ inputs.on-demand == 'true' && inputs.early != 'true' && steps.hold.outputs.superseded != 'true' }}
       shell: bash
       env:
         GH_TOKEN: ${{ steps.token.outputs.token }}
@@ -853,18 +853,20 @@ runs:
         envs=$(python3 "$GITHUB_ACTION_PATH/../../scripts/auto-dispatch" 2>decide.err) || rc=$?
         if [ "$rc" -ne 0 ]; then
           sed 's/^::error::/::warning::/' decide.err >&2
-          echo "::warning::could not decide whether to dispatch an auto apply; no auto apply started"
-          # Exits 3 and 4 (UNREAD and MAYBE in scripts/auto-dispatch): a change called for an auto
-          # apply, so the pull request gets the same reply as a failed dispatch.
-          why=""
-          if [ "$rc" -eq 3 ]; then
-            why="the autoplan runs of this head could not be read; comment \`shipmate apply\`"
-          elif [ "$rc" -eq 4 ]; then
-            why="the job that publishes this plan early ended before it could tell whether it started one; look in the Actions tab, then comment \`shipmate apply\`"
+          # Exits 4 and 3 (MAYBE and UNREAD in scripts/auto-dispatch): a change called for an auto
+          # apply, so the pull request gets a reply. Only exit 4 leaves open whether one started.
+          text=""
+          if [ "$rc" -eq 4 ]; then
+            text="an auto apply may have started: the job that publishes this plan early ended before it could tell; check the Actions tab for an apply run of this pull request before commenting \`shipmate apply\`"
+          else
+            echo "::warning::could not decide whether to dispatch an auto apply; no auto apply started"
+            if [ "$rc" -eq 3 ]; then
+              text="auto apply not started: the autoplan runs of this head could not be read; comment \`shipmate apply\`"
+            fi
           fi
-          if [ -n "$why" ]; then
+          if [ -n "$text" ]; then
             SHIPMATE_REPLY_VERB=apply SHIPMATE_REPLY_LABEL="plan run" SHIPMATE_REPLY_OUTCOME=failed \
-              SHIPMATE_REPLY_TEXT="auto apply not started: $why" \
+              SHIPMATE_REPLY_TEXT="$text" \
               python3 "$GITHUB_ACTION_PATH/../../scripts/reply-comment" || echo "::warning::could not post the auto apply reply"
           fi
           exit 0

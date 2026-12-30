@@ -743,7 +743,8 @@ NOT_MOVED = (
 #: Every step after the hold, by name (or `uses` for the unnamed one), to its whole `if:`.
 LATER_STEP_IFS = {
     "Mirror this run's per-cell plan checks onto the head": (
-        "${{ inputs.on-demand == 'true' && steps.hold.outputs.superseded != 'true' }}"
+        "${{ inputs.on-demand == 'true' && inputs.early != 'true' && "
+        "steps.hold.outputs.superseded != 'true' }}"
     ),
     "$/actions/plan-doctor": (
         "${{ steps.hold.outputs.superseded != 'true' && inputs.doctor-warned == '' }}"
