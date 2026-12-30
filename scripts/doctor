@@ -51,6 +51,7 @@ Probes:
 
 import base64
 import collections
+import concurrent.futures
 import contextlib
 import functools
 import importlib.util
@@ -97,7 +98,52 @@ from _shipmate import ENGINE_ENV as _ENGINE_ENV
 
 # Each read degrades to a row, and the environment reads run once per binding in every plan
 # summary: a retry would hold the summary for its sleeps.
-_gh_json = functools.partial(gh_json, retry=False)
+_read = functools.partial(gh_json, retry=False)
+
+#: The answers `_loaded_answers` holds, {path: (value, failure)}, one of the two None.
+_loaded = {}
+
+
+def _gh_json(path):
+    """`path`'s loaded answer, a loaded failure raised, or `_read(path)` when none is held.
+    An answer is given once: a probe that asks again on purpose reads GitHub again."""
+    if path not in _loaded:
+        return _read(path)
+    value, error = _loaded.pop(path)
+    if error is not None:
+        raise error
+    return value
+
+
+def _rules_path(ctx):
+    branch = urllib.parse.quote(ctx["default_branch"], safe="")
+    return f"repos/{ctx['repo']}/rules/branches/{branch}?per_page=100"
+
+
+def _environments_path(ctx):
+    return f"repos/{ctx['repo']}/environments?per_page=100"
+
+
+def _environment_path(ctx, name):
+    return f"repos/{ctx['repo']}/environments/{name}"
+
+
+def _engine_policies_path(ctx):
+    return f"{_environment_path(ctx, _ENGINE_ENV)}/deployment-branch-policies"
+
+
+def _secrets_path(ctx, name):
+    return f"{_environment_path(ctx, name)}/secrets?per_page=100"
+
+
+def _contents_path(ctx, path, ref=""):
+    """`ref` is a `?ref=` suffix (`_contents_ref`); "" reads the default branch."""
+    return f"repos/{ctx['repo']}/contents/{path}{ref}"
+
+
+def _workflow_path(ctx, name, ref):
+    return _contents_path(ctx, f"{_WORKFLOWS_DIR}/{name}", ref)
+
 
 ec = _load("env-config")
 sc = _load("summary-comment")
@@ -221,8 +267,7 @@ def _branch_rules(ctx):
     failure is re-raised unchanged; one that kept a body (`kept_error_body`) first writes its
     `_logged_body` to the step log, once per run, since the degrade note carries gh's stderr
     only."""
-    branch = urllib.parse.quote(ctx["default_branch"], safe="")
-    path = f"repos/{ctx['repo']}/rules/branches/{branch}?per_page=100"
+    path = _rules_path(ctx)
     fresh = path not in ctx.get("gh_reads", {})
     try:
         with kept_error_body():
@@ -424,7 +469,7 @@ def _codeowners_warnings(ctx):
 
     def read(path):
         try:
-            blob = _gh_json(f"repos/{ctx['repo']}/contents/{path}")
+            blob = _gh_json(_contents_path(ctx, path))
         except SystemExit as e:
             if "HTTP 404" in str(e):
                 return None
@@ -496,7 +541,7 @@ def _existing_env_names(ctx):
     the names: each environment past the page would read as absent. `total_count` is
     read strictly -- a listing missing the key is a listing whose completeness is
     unknown, and the KeyError degrades every environment probe loudly."""
-    listing = _read_once(ctx, f"repos/{ctx['repo']}/environments?per_page=100")
+    listing = _read_once(ctx, _environments_path(ctx))
     names = {e["name"] for e in listing.get("environments") or []}
     if listing["total_count"] > len(names):
         raise SystemExit(
@@ -735,7 +780,7 @@ def _env_protection_warnings(ctx):
     out = []
     for env, name, role in _probed_bindings(ctx):
         try:
-            data = _gh_json(f"repos/{ctx['repo']}/environments/{name}")
+            data = _gh_json(_environment_path(ctx, name))
         except (Exception, SystemExit) as e:  # noqa: BLE001 - degrade, see docstring
             ec.log_failure(e, f"environment {name}")
             out.append(
@@ -802,7 +847,7 @@ def _engine_environment_warnings(ctx):
     secret conditional.
 
     Existence comes from `_existing_env_names`."""
-    repo, default_branch = ctx["repo"], ctx["default_branch"]
+    default_branch = ctx["default_branch"]
     if _ENGINE_ENV not in _existing_env_names(ctx):
         return [
             (
@@ -818,7 +863,7 @@ def _engine_environment_warnings(ctx):
             )
         ]
     try:
-        env = _gh_json(f"repos/{repo}/environments/{_ENGINE_ENV}")
+        env = _gh_json(_environment_path(ctx, _ENGINE_ENV))
     except (Exception, SystemExit) as e:  # noqa: BLE001 - degrade, see warnings_and_count()
         ec.log_failure(e, f"environment {_ENGINE_ENV}")
         return [
@@ -860,7 +905,7 @@ def _engine_environment_warnings(ctx):
             ),
         ]
     try:
-        policies = _gh_json(f"repos/{repo}/environments/{_ENGINE_ENV}/deployment-branch-policies")
+        policies = _gh_json(_engine_policies_path(ctx))
     except (Exception, SystemExit) as e:  # noqa: BLE001 - degrade, see warnings_and_count()
         ec.log_failure(e, f"environment {_ENGINE_ENV} branch policies")
         return [
@@ -928,7 +973,7 @@ def _env_secret_names(ctx, name):
     `total` comes from the payload, not the list length, because `_gh_json` does
     not multi-page.
     """
-    data = _gh_json(f"repos/{ctx['repo']}/environments/{name}/secrets?per_page=100")
+    data = _gh_json(_secrets_path(ctx, name))
     names = [
         s.get("name")
         for s in (data.get("secrets") or [])
@@ -1178,9 +1223,7 @@ def _workflow_file(ctx, name, ref):
     parse (`_workflow_doc`)."""
     cache = ctx.setdefault("workflow_reads", {})
     if (name, ref) not in cache:
-        text = ec.contents_text(
-            f"repos/{ctx['repo']}/contents/{_WORKFLOWS_DIR}/{name}{ref}", fetch=_gh_json
-        )
+        text = ec.contents_text(_workflow_path(ctx, name, ref), fetch=_gh_json)
         parsed = (None, None) if text is None else _workflow_doc(text, name)
         cache[(name, ref)] = (text, *parsed)
     return cache[(name, ref)]
@@ -1226,7 +1269,7 @@ def _workflow_files(ctx, ref):
     Read once per run, kept on `ctx`."""
     cache = ctx.setdefault("workflow_files", {})
     if ref not in cache:
-        names, readable = _workflow_names(f"repos/{ctx['repo']}/contents/{_WORKFLOWS_DIR}{ref}")
+        names, readable = _workflow_names(_contents_path(ctx, _WORKFLOWS_DIR, ref))
         files = [] if readable else None
         for name in names if readable else ():
             files.append((name, *_workflow_file(ctx, name, ref)))
@@ -2201,7 +2244,7 @@ def _config_table(ctx):
     ref = _contents_ref(ctx)
     if ref is None:
         return None, [CONFIG_NO_COMMIT], []
-    text = ec.contents_text(f"repos/{ctx['repo']}/contents/{CONFIG_PATH}{ref}", fetch=_gh_json)
+    text = ec.contents_text(_contents_path(ctx, CONFIG_PATH, ref), fetch=_gh_json)
     if text is None:
         return None, [CONFIG_UNREADABLE], []
     try:
@@ -2289,7 +2332,7 @@ def _default_branch_table(ctx):
     beside the table for `tool_status`, which reads the unresolved table.
     """
     if "default_branch_table" not in ctx:
-        text = ec.contents_text(f"repos/{ctx['repo']}/contents/{CONFIG_PATH}", fetch=_gh_json)
+        text = ec.contents_text(_contents_path(ctx, CONFIG_PATH), fetch=_gh_json)
         table = None
         if text is not None:
             with contextlib.suppress(SystemExit):
@@ -3104,6 +3147,73 @@ def render_report(findings, annotations, ctx, status=(), tools=()):
     return body
 
 
+def _first_batch(ctx):
+    """The paths known before any answer. A probe that a runner without PyYAML or below the
+    Python floor skips reads nothing, so its path is left out."""
+    paths = [
+        _rules_path(ctx),
+        _environments_path(ctx),
+        _environment_path(ctx, _ENGINE_ENV),
+        _engine_policies_path(ctx),
+    ]
+    ref = _contents_ref(ctx)
+    if ref and importlib.util.find_spec("yaml"):
+        paths.append(_contents_path(ctx, _WORKFLOWS_DIR, ref))
+    if not ec.runner_refusal():
+        paths.append(_contents_path(ctx, CONFIG_PATH))
+        if ref:
+            paths.append(_contents_path(ctx, CONFIG_PATH, ref))
+    return paths
+
+
+def _second_batch(ctx):
+    """The paths the first batch's answers name: each workflow file, and the settings and
+    plan-side secrets of each bound environment. The probes' own readers work them out, on a
+    copy of `ctx`, and the answers they take are put back. One that fails names no path: its
+    probe reports the failure."""
+    first, scratch, paths = dict(_loaded), dict(ctx), []
+    ref = _contents_ref(ctx)
+    if ref and (listing := _contents_path(ctx, _WORKFLOWS_DIR, ref)) in _loaded:
+        with contextlib.suppress(Exception):
+            names, _ = _workflow_names(listing)
+            paths += [_workflow_path(ctx, name, ref) for name in names]
+    with contextlib.suppress(Exception, SystemExit):
+        for _env, name, role in _probed_bindings(scratch):
+            paths.append(_environment_path(ctx, name))
+            if role != "apply":
+                paths.append(_secrets_path(ctx, name))
+    _loaded.update(first)
+    return paths
+
+
+def _answer(path):
+    """(path, its `_loaded` entry)."""
+    try:
+        return path, (_read(path), None)
+    except (Exception, SystemExit) as e:  # noqa: BLE001 - raised to the probe that asks
+        return path, (None, e)
+
+
+def _load_batch(paths):
+    # Entered here and not in `_answer`: `kept_error_body` is process-wide, not per thread.
+    with kept_error_body(), concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+        _loaded.update(pool.map(_answer, paths))
+
+
+@contextlib.contextmanager
+def _loaded_answers(ctx):
+    """Run the block with the probes' reads loaded in two batches of parallel requests, which
+    `_gh_json` then answers from. The release reads, sent under another token, and the
+    `CODEOWNERS` paths, each read only after the one before it is absent, are left to their
+    probes. What the block did not take is dropped on exit, an exception included."""
+    try:
+        _load_batch(_first_batch(ctx))
+        _load_batch(_second_batch(ctx))
+        yield
+    finally:
+        _loaded.clear()
+
+
 def main():
     utf8_output()
     mode = os.environ.get("SHIPMATE_DOCTOR_MODE", "")
@@ -3113,14 +3223,17 @@ def main():
         check_ids()
         return
     ctx = ctx_from_env()
-    found, n = warnings_and_count(ctx)
-    if mode == "annotate":
-        for line in render_annotations(found):
-            print(line)
-        # Last, so a doctor that dies earlier leaves both unset and the action writes its own.
-        write_outputs(warned=n > 0, warnings=n)
-        return
-    print(render_report(found, load_annotations(ctx), ctx, config_status(ctx), tool_status(ctx)))
+    with _loaded_answers(ctx):
+        found, n = warnings_and_count(ctx)
+        if mode == "annotate":
+            for line in render_annotations(found):
+                print(line)
+            # Last, so a doctor that dies earlier leaves both unset and the action writes its own.
+            write_outputs(warned=n > 0, warnings=n)
+            return
+        print(
+            render_report(found, load_annotations(ctx), ctx, config_status(ctx), tool_status(ctx))
+        )
 
 
 if __name__ == "__main__":

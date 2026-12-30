@@ -1,12 +1,16 @@
 import ast
 import base64
+import collections
+import contextlib
 import json
 import os
 import pathlib
 import re
 import subprocess
 import sys
+import threading
 import time
+import types
 
 import _shipmate
 import pytest
@@ -4876,7 +4880,7 @@ def test_annotate_mode_emits_the_missing_drift_file_as_a_notice_line(monkeypatch
 
     Mutation: restore `DRIFT_FILE_MISSING`'s level to WARNING."""
     responses = _fork_responses({"shipmate.yml": _SHIPMATE_WF})
-    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    monkeypatch.setattr(doctor, "_read", lambda path: responses[path])
     monkeypatch.setattr(doctor, "ctx_from_env", _ctx)
     monkeypatch.setattr(doctor, "PROBES", (doctor._drift_file_warnings,))
     monkeypatch.setenv("SHIPMATE_DOCTOR_MODE", "annotate")
@@ -4949,6 +4953,7 @@ def test_annotate_mode_counts_warnings_outside_the_settings_probes(
     Mutation: count `_Uncounted` findings -- red (fifth case)."""
     monkeypatch.setattr(doctor, "ctx_from_env", _ctx)
     monkeypatch.setattr(doctor, "PROBES", probes)
+    monkeypatch.setattr(doctor, "_read", lambda path: {})
     monkeypatch.setenv("SHIPMATE_DOCTOR_MODE", "annotate")
     monkeypatch.setenv("GITHUB_OUTPUT", str(tmp_path / "out.txt"))
     doctor.main()
@@ -4958,7 +4963,7 @@ def test_annotate_mode_counts_warnings_outside_the_settings_probes(
 
 def _annotate_pin_probe(monkeypatch, capsys, tmp_path, responses):
     """(stdout, outputs) of `main()` in `annotate` mode with the real pin probe alone."""
-    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    monkeypatch.setattr(doctor, "_read", lambda path: responses[path])
     monkeypatch.setattr(doctor, "ctx_from_env", _ctx)
     monkeypatch.setattr(doctor, "PROBES", (doctor._pin_warnings,))
     monkeypatch.setenv("SHIPMATE_DOCTOR_MODE", "annotate")
@@ -7827,7 +7832,7 @@ def test_report_mode_renders_the_tool_versions_section(monkeypatch, capsys):
     under `CONFIG_HEADING`."""
     monkeypatch.setattr(doctor.ec, "engine_versions", lambda: _ENGINE)
     responses = _config_responses(CANONICAL, on_default=_DEFAULT_TOOLS)
-    monkeypatch.setattr(doctor, "_gh_json", lambda path: responses[path])
+    monkeypatch.setattr(doctor, "_read", lambda path: responses[path])
     monkeypatch.setenv("SHIPMATE_DOCTOR_MODE", "report")
     monkeypatch.setattr(doctor, "ctx_from_env", _ctx)
     monkeypatch.setattr(doctor, "warnings_and_count", lambda ctx: ([], 0))
@@ -8249,3 +8254,285 @@ def test_a_run_named_only_by_a_behind_record_is_not_downloaded(monkeypatch, tmp_
     )
     _, run_ids = _download_cells(monkeypatch, tmp_path, extra=extra)
     assert run_ids == "plan_run_ids=1281 1290"
+
+
+_SETTINGS_TOKEN, _PUBLIC_TOKEN = "settings-token", "public-token"
+_ENVIRONMENTS = f"repos/{_REPO}/environments?per_page=100"
+_FIRST_BATCH = [
+    _RULES_PATH,
+    _ENVIRONMENTS,
+    f"repos/{_REPO}/environments/shipmate-engine",
+    f"repos/{_REPO}/environments/shipmate-engine/deployment-branch-policies",
+    f"{_WF_DIR}{_REF}",
+    _CONFIG_ON_DEFAULT,
+    _CONFIG_READ,
+]
+_SECOND_BATCH = [
+    f"{_WF_DIR}/shipmate.yml{_REF}",
+    f"{_WF_DIR}/shipmate-drift.yml{_REF}",
+    f"repos/{_REPO}/environments/dev-eu-plan",
+    f"repos/{_REPO}/environments/dev-eu-plan/secrets?per_page=100",
+    f"repos/{_REPO}/environments/dev-eu-apply",
+]
+#: The reads no batch loads: a `CODEOWNERS` path absent before the one present, the release.
+_UNLOADED = [
+    f"repos/{_REPO}/contents/.github/CODEOWNERS",
+    f"repos/{_REPO}/contents/CODEOWNERS",
+    f"repos/{_ENGINE_REPO}/releases/latest",
+    f"repos/{_ENGINE_REPO}/commits/v9.9.9",
+]
+
+
+def _failed(status):
+    """(exit, stdout, stderr) of a failed `gh api`. Synthetic, in the shape of the raw
+    `gh-rules-free-private` capture."""
+    body = json.dumps({"message": f"failure {status}", "status": str(status)})
+    return 1, body.encode(), f"gh: failure {status} (HTTP {status})\n".encode()
+
+
+def _batch_answers():
+    """A repository on which most probes have something to report, {path: answer}: count 0
+    names environments from the default branch's table, the plan environment holds a secret,
+    the apply one has no reviewer and the release moved on."""
+    return {
+        **_healthy_responses(),
+        _RULES_PATH: [_gate_rule()[0], _pull_request_rule(code_owner=True, count=0)],
+        _CONFIG_ON_DEFAULT: _wf_file(_REVIEWED_AND_EXEMPT_TABLE),
+        f"repos/{_REPO}/environments/dev-eu-plan/secrets?per_page=100": _secrets("AWS_KEY"),
+        f"repos/{_REPO}/environments/dev-eu-apply": _env("dev-eu-apply", branch_policy=_SCOPED),
+        f"repos/{_REPO}/contents/.github/CODEOWNERS": _failed(404),
+        f"repos/{_REPO}/contents/CODEOWNERS": _wf_file("* @o/ops\n"),
+        f"repos/{_ENGINE_REPO}/commits/v9.9.9": {"sha": _OTHER_SHA},
+    }
+
+
+def _run_main(monkeypatch, capsys, tmp_path, mode, answers, *, batches=True, **over):
+    """What `main()` in `mode` found, printed and wrote, and its reads as (path, GH_TOKEN,
+    whether a batch sent it). `gh` is faked at `subprocess.run`, by path: a tuple is a raw
+    (exit, stdout, stderr), an iterator gives one answer per read, anything else is JSON, and
+    an absent path is a 404."""
+    reads, found = [], []
+    real = doctor.warnings_and_count
+
+    def fake_run(args, **kwargs):
+        assert args[:2] == ["gh", "api"]
+        in_batch = threading.current_thread() is not threading.main_thread()
+        reads.append((args[2], os.environ.get("GH_TOKEN"), in_batch))
+        answer = answers.get(args[2], _failed(404))
+        answer = next(answer) if hasattr(answer, "__next__") else answer
+        raw = answer if isinstance(answer, tuple) else (0, json.dumps(answer).encode(), b"")
+        return subprocess.CompletedProcess(args, *raw)
+
+    def recorded(ctx):
+        found.append(real(ctx))
+        return found[0]
+
+    outputs = tmp_path / "out.txt"
+    outputs.write_text("", encoding="utf-8")
+    ctx = _ctx(check_ids_path=str(tmp_path / "check-ids.tsv"), **over)
+    with monkeypatch.context() as m:
+        m.setattr(subprocess, "run", fake_run)
+        m.setattr(doctor, "warnings_and_count", recorded)
+        m.setattr(doctor, "ctx_from_env", lambda: ctx)
+        m.setenv("SHIPMATE_DOCTOR_MODE", mode)
+        m.setenv("GITHUB_OUTPUT", str(outputs))
+        m.setenv("GH_TOKEN", _SETTINGS_TOKEN)
+        m.setenv("SHIPMATE_PUBLIC_TOKEN", _PUBLIC_TOKEN)
+        if not batches:
+            m.setattr(doctor, "_loaded_answers", contextlib.nullcontext)
+        doctor.main()
+    printed = capsys.readouterr()
+    return types.SimpleNamespace(
+        shown=(found, printed.out, printed.err, outputs.read_text(encoding="utf-8")), reads=reads
+    )
+
+
+def _tokens(reads):
+    """{path: the GH_TOKEN of each of its reads}."""
+    out = collections.defaultdict(list)
+    for path, token, _ in reads:
+        out[path].append(token)
+    return out
+
+
+@pytest.mark.parametrize("status", [403, 404, 500])
+@pytest.mark.parametrize("mode", ["annotate", "report"])
+def test_the_batches_change_nothing_doctor_reports(monkeypatch, capsys, tmp_path, mode, status):
+    """Findings, count, stdout, stderr, outputs and each read's token equal those of a run
+    without batches, with every read answered and with each read failing in turn. A read only the
+    batches send uses the settings token.
+
+    Mutations, each red: drop one answer in `_load_batch` (its path reads as empty); enter no
+    `kept_error_body` there (the rules read's body leaves the log); load under
+    `_gh_token(SHIPMATE_PUBLIC_TOKEN)`."""
+    failures = [{}] + [{p: _failed(status)} for p in _FIRST_BATCH + _SECOND_BATCH + _UNLOADED]
+    for failure in [*failures, {_RULES_PATH: _free_private_rules()}]:
+        answers = {**_batch_answers(), **failure}
+        plain = _run_main(monkeypatch, capsys, tmp_path, mode, answers, batches=False)
+        batched = _run_main(monkeypatch, capsys, tmp_path, mode, answers)
+        assert batched.shown == plain.shown, failure
+        sent, before = _tokens(batched.reads), _tokens(plain.reads)
+        extra = {path: [_SETTINGS_TOKEN] for path in sent.keys() - before.keys()}
+        assert sent == {**before, **extra}, failure
+
+
+@pytest.mark.parametrize(("mode", "again"), [("annotate", []), ("report", [_CONFIG_READ])])
+def test_each_path_is_read_once_and_in_its_batch(monkeypatch, capsys, tmp_path, mode, again):
+    """`report` reads the head's config a second time on purpose (`config_status`).
+
+    Mutation: misspell one path of `_first_batch` or `_second_batch` -- it is read outside."""
+    reads = _run_main(monkeypatch, capsys, tmp_path, mode, _batch_answers()).reads
+    assert sorted(p for p, _, batch in reads if batch) == sorted(_FIRST_BATCH + _SECOND_BATCH)
+    assert sorted(p for p, _, batch in reads if not batch) == sorted(_UNLOADED + again)
+
+
+def test_the_reads_of_a_batch_overlap(monkeypatch):
+    """Each read waits for every other read of its batch.
+
+    Mutation: `map` for `pool.map` in `_load_batch` -- the first read waits alone."""
+    answers = _batch_answers()
+    first, second = (threading.Barrier(len(b), timeout=10) for b in (_FIRST_BATCH, _SECOND_BATCH))
+
+    def read(path):
+        (first if path in _FIRST_BATCH else second).wait()
+        return answers[path]
+
+    monkeypatch.setattr(doctor, "_read", read)
+    with doctor._loaded_answers(_ctx()):
+        assert sorted(doctor._loaded) == sorted(_FIRST_BATCH + _SECOND_BATCH)
+        assert [error for _, error in doctor._loaded.values() if error] == []
+
+
+@pytest.mark.parametrize(("together", "timeout", "met"), [(8, 10, True), (9, 0.5, False)])
+def test_a_batch_sends_at_most_eight_reads_at_a_time(monkeypatch, together, timeout, met):
+    """Mutation: `max_workers` 7 or 9 -- one case each."""
+    barrier = threading.Barrier(together, timeout=timeout)
+    monkeypatch.setattr(doctor, "_loaded", {})
+    monkeypatch.setattr(doctor, "_read", lambda path: barrier.wait())
+    doctor._load_batch([str(n) for n in range(together)])
+    assert barrier.broken is not met
+
+
+def test_a_path_in_no_batch_is_still_read(monkeypatch):
+    """Mutation: `return None` for the `_read(path)` in `_gh_json`."""
+    monkeypatch.setattr(doctor, "_read", lambda path: {"read": path})
+    with doctor._loaded_answers(_ctx()):
+        assert doctor._gh_json("repos/o/r/elsewhere") == {"read": "repos/o/r/elsewhere"}
+
+
+@pytest.mark.parametrize("fails", ["first", "second"])
+def test_a_second_read_of_the_heads_config_asks_github_again(monkeypatch, capsys, tmp_path, fails):
+    """The probe and the status section each judge their own read: the section shows exactly when
+    the second one works.
+
+    Mutation: `_loaded.get` for `_loaded.pop` -- the section repeats the first answer."""
+
+    def answers():
+        pair = [_failed(500), _wf_file(CANONICAL)]
+        return {**_batch_answers(), _CONFIG_READ: iter(pair if fails == "first" else pair[::-1])}
+
+    batched = _run_main(monkeypatch, capsys, tmp_path, "report", answers())
+    plain = _run_main(monkeypatch, capsys, tmp_path, "report", answers(), batches=False)
+    assert batched.shown == plain.shown
+    assert (doctor.CONFIG_UNREADABLE in batched.shown[0][0][0]) is (fails == "first")
+    assert (doctor.CONFIG_HEADING in batched.shown[1]) is (fails == "first")
+
+
+_FILES, _BOUND = _SECOND_BATCH[:2], _SECOND_BATCH[2:]
+
+
+@pytest.mark.parametrize(
+    ("answers", "paths"),
+    [
+        ({}, _FILES + _BOUND),
+        ({_CONFIG_ON_DEFAULT: (_wf_file("layout: [\n"), None)}, _FILES),
+        ({_CONFIG_ON_DEFAULT: ({"encoding": "base64", "content": "a"}, None)}, _FILES),
+        ({_ENVIRONMENTS: (_environments("dev-eu-plan", total=140), None)}, _FILES),
+        ({_ENVIRONMENTS: (None, SystemExit("::error::no"))}, _FILES),
+        ({f"{_WF_DIR}{_REF}": ([{"name": "sub.yml", "type": "dir"}], None)}, _BOUND),
+        ({f"{_WF_DIR}{_REF}": ([{"type": "file"}], None)}, _BOUND),
+        ({f"{_WF_DIR}{_REF}": (None, SystemExit("::error::no"))}, _BOUND),
+    ],
+    ids=[
+        "healthy",
+        "broken-table",
+        "undecodable-table",
+        "truncated-environments",
+        "unread-environments",
+        "directory-entry",
+        "nameless-entry",
+        "unread-workflows",
+    ],
+)
+def test_working_out_the_second_batch_leaves_no_trace(monkeypatch, capsys, answers, paths):
+    """An answer it cannot use names no path; it raises, prints and reads nothing, and the
+    probes find `ctx` and the first batch's answers as they were.
+
+    Mutations: drop either `contextlib.suppress`; pass `ctx` for `scratch`; drop
+    `_loaded.update(first)`."""
+    healthy = _batch_answers()
+    loaded = {**{path: (healthy[path], None) for path in _FIRST_BATCH}, **answers}
+    monkeypatch.setattr(doctor, "_loaded", dict(loaded))
+    monkeypatch.setattr(doctor, "_read", lambda path: pytest.fail(f"read {path}"))
+    ctx = _ctx()
+    assert doctor._second_batch(ctx) == paths
+    assert (ctx, doctor._loaded) == (_ctx(), loaded)
+    printed = capsys.readouterr()
+    assert (printed.out, printed.err) == ("", "")
+
+
+def test_a_shared_environments_settings_and_secrets_are_loaded(monkeypatch):
+    """Mutation: `role == "plan"` for `role != "apply"` in `_second_batch`."""
+    answers = {
+        **_batch_answers(),
+        _CONFIG_ON_DEFAULT: _wf_file(_SHARED_TABLE),
+        _ENVIRONMENTS: _environments("dev-eu"),
+    }
+    monkeypatch.setattr(doctor, "_loaded", {path: (answers[path], None) for path in _FIRST_BATCH})
+    assert doctor._second_batch(_ctx()) == [
+        *_FILES,
+        f"repos/{_REPO}/environments/dev-eu",
+        f"repos/{_REPO}/environments/dev-eu/secrets?per_page=100",
+    ]
+
+
+def _no_yaml(monkeypatch):
+    monkeypatch.setitem(sys.modules, "yaml", None)
+
+
+def _old_python(monkeypatch):
+    monkeypatch.setattr(sys, "version_info", (3, 11, 9, "final", 0))
+
+
+@pytest.mark.parametrize(
+    ("runner", "over", "batch"),
+    [
+        (_no_yaml, {}, _FIRST_BATCH[:4]),
+        (_old_python, {}, _FIRST_BATCH[:5] + _FILES),
+        (None, {"head_sha": ""}, _FIRST_BATCH[:4] + [_CONFIG_ON_DEFAULT] + _BOUND),
+        (None, {"envs": set()}, _FIRST_BATCH + _FILES),
+    ],
+    ids=["no-yaml", "old-python", "no-head", "no-envs"],
+)
+def test_what_the_probes_skip_is_not_loaded(monkeypatch, capsys, tmp_path, runner, over, batch):
+    """Mutations: drop the `find_spec` test, the `runner_refusal` test or either `ref` test in
+    `_first_batch` -- a skipped path is loaded."""
+    if runner:
+        runner(monkeypatch)
+    answers = {**_batch_answers(), _RULES_PATH: _gate_rule()}
+    batched = _run_main(monkeypatch, capsys, tmp_path, "annotate", answers, **over)
+    plain = _run_main(monkeypatch, capsys, tmp_path, "annotate", answers, batches=False, **over)
+    assert sorted(path for path, _, in_batch in batched.reads if in_batch) == sorted(batch)
+    assert batched.shown == plain.shown
+
+
+def test_no_answer_outlives_its_run(monkeypatch):
+    """The first run ends by an exception; the second has another context and loads less.
+
+    Mutation: drop `_loaded.clear()`, or its `finally` -- the first run's answer is served."""
+    monkeypatch.setattr(doctor, "_read", lambda path: "first run")
+    with pytest.raises(KeyboardInterrupt), doctor._loaded_answers(_ctx()):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(doctor, "_read", lambda path: "second run")
+    with doctor._loaded_answers(_ctx(head_sha="", envs=set())):
+        assert doctor._gh_json(_CONFIG_READ) == "second run"
