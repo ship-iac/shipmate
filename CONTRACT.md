@@ -4172,13 +4172,14 @@ writes nothing. The plan comment is left as it is.
     row, or the gate would be held;
   - the run's artifacts or jobs could not be read five times in a row, or fewer
     than 500 API requests are left in the hour;
-  - a wait reached its limit.
+  - a wait reached its limit;
+  - it could not read or build what it needs to publish (an error, not a notice).
 
   A stop fails neither the job nor the run: `summary` publishes. It does so too when
   `publish` failed part way, was cancelled at a full gate-writer queue, reached its
   20-minute `timeout-minutes` or lost its runner, which GitHub can take about 45
-  minutes to end; after these it starts no `auto` apply (§`apply_mode: auto`,
-  Dispatch).
+  minutes to end; after these it starts no `auto` apply unless `publish` stopped
+  before it wrote the plan comment (§`apply_mode: auto`, Dispatch).
 
   `publish` holds the head's `shipmate-gate-<head sha>` group from its start, so
   an apply run's `summary` on the same commit, with its gate refresh and result

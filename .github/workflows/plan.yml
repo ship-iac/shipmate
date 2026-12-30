@@ -20,7 +20,7 @@ permissions: {}
 cache-mode: read
 jobs:
   # Claims the comment before any work, so a retried dispatch whose first landed reads `taken` and
-  # does nothing. A run with no `comment_id` (autoplan, the summary's, post-merge run's or drift report's
+  # does nothing. A run with no `comment_id` (autoplan, a plan run's, post-merge run's or drift report's
   # replan) skips this job, and the gates below admit it by that empty input, never by the claim's result.
   claim:
     if: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.comment_id != '' }}

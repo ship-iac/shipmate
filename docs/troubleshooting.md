@@ -2560,7 +2560,9 @@ plan comment, and nothing on the run page saying why. The pull request cannot
 merge, which is the intended direction. The head repository comes from the
 `facts` job in the same engine file, so a `summary` skipped with no gate written is not
 a wiring mistake: check the pull request's head repository. Beside a successful
-`shipmate / plan / publish` a skipped `summary` is normal: `publish` wrote the gate. A pull request whose head is
+`shipmate / plan / publish` a skipped `summary` is normal: `publish` wrote the gate,
+unless its log says that the pull request moved, closed or changed base, or that a
+newer plan run holds the gate. A pull request whose head is
 in a fork is refused earlier still, at `detect` ("Fork pull request
 refused", below). A dispatched plan whose `detect` succeeded on a head or base
 branch other than the one `facts` resolved writes no gate either: the head moved
@@ -3152,9 +3154,9 @@ unchanged and nothing applied. Comment `shipmate apply`.
 
 The pull request carries ``🔴 failed: an auto apply may have started: the job that
 publishes this plan early ended before it could tell; check the Actions tab for
-an apply run of this pull request before commenting `shipmate apply` ``. The plan
-run's `publish` job failed after it began to publish, was cancelled or lost its
-runner, and the plan changed a cell of an `auto` environment. `summary`
+an apply run of this pull request before commenting `shipmate apply` ``. A
+publishing step of the plan run's `publish` job failed (the job still shows green),
+or the job was cancelled, timed out or lost its runner, and the plan changed a cell of an `auto` environment. `summary`
 published the plan and started no `auto` run, because `publish` may have.
 
 In the Actions tab, find a run whose title starts `shipmate · auto`
@@ -4220,8 +4222,9 @@ such a run.
 | `<directory> holds <n> cell summaries, not the <m> planned, each once`, `a cell summary under <directory> cannot be read: <cause>` | A download came up short or held a broken summary. One such notice is followed by a second download; only two stop the job |
 | `this run publishes only a complete plan (comment mode '<mode>')` | The gate would be held; `summary` writes the hold and its reason |
 
-An apply on the same commit posts its result comment and refreshes the gate only once
-`publish` ended (`CONTRACT.md` §Post-plan topology, `publish`). A `publish` that lost its
+An apply on the same commit refreshes the gate, and posts its result comment unless it
+applied one cell, only once `publish` ended (`CONTRACT.md` §Post-plan topology,
+`publish`). A `publish` that lost its
 runner holds them up until GitHub ends the job, about 45 minutes.
 
 A run cancelled while `publish` waited can leave `shipmate / gate` `pending` with
