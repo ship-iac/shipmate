@@ -110,8 +110,9 @@ runs:
         USER: ${{ inputs.comment-user }}
       run: |
         set -euo pipefail
-        # The job's first `gh` call: load the program from the cold disk in one go beside it.
-        cat "$(command -v gh)" > /dev/null 2>&1 &
+        # The job's first `gh` call: load the program from the cold disk in one go beside it. A
+        # group, because Bash expands `$(...)` before it applies `cat`'s own redirections.
+        { cat "$(command -v gh)"; } > /dev/null 2>&1 &
         # The commenter's repository permission is read with the workflow token, into a variable
         # because a pipe under pipefail turns SIGPIPE into a failure. A failed read or a value
         # outside [a-z]+ is written empty, which authorize refuses, and stderr stays in the log.

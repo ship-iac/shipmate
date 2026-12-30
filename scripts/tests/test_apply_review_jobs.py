@@ -88,8 +88,9 @@ _RD_STEP = {
             "# writes `unbound`, so `outcome` replies to every other failed read. `read` collapses",
             "# adjacent tabs, so every @tsv field is non-empty.",
             "rc=0",
-            "# Load `gh` from the cold disk in one go beside its first call.",
-            'cat "$(command -v gh)" > /dev/null 2>&1 &',
+            "# Load `gh` from the cold disk in one go beside its first call. A group, because Bash",
+            "# expands `$(...)` before it applies `cat`'s own redirections.",
+            '{ cat "$(command -v gh)"; } > /dev/null 2>&1 &',
             "# shellcheck disable=SC2016 # $owner/$repo/$pr are GraphQL variables bound via -F.",
             (
                 "pr=$(gh api graphql -f query='query($owner:String!,$repo:String!,$pr:Int!)"

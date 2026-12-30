@@ -6,11 +6,13 @@ writes it rather than an importable script. The read must fail closed: a failed 
 unexpected shape writes an empty value, which authorize refuses as unreadable.
 """
 
+import os
 import re
 import shlex
+import time
 
 import pytest
-from _loader import action_steps, bash_only, run_lines, run_step
+from _loader import action_steps, bash_only, run_lines, run_step, step_by, write_stub
 
 _END = 'echo "permission=$perm" >> "$GITHUB_OUTPUT"'
 _PIPE = re.compile(r"(?<!\|)\|(?!\|)")
@@ -43,13 +45,39 @@ def test_the_permission_call_runs_on_the_workflow_token():
 
 #: The `gh` program read into the page cache beside the call, which then does not wait for each
 #: piece of it from a cold disk.
-_LOAD = 'cat "$(command -v gh)" > /dev/null 2>&1 &'
+_LOAD = '{ cat "$(command -v gh)"; } > /dev/null 2>&1 &'
 
 
 def test_the_step_starts_loading_gh_before_its_first_call():
     """Mutations: delete the line; move it below the call; drop its `&`."""
     (step,) = [s for s in action_steps("comment-ops") if s.get("id") == "permission"]
     assert run_lines(step)[:3] == ["set -euo pipefail", _LOAD, _CALL]
+
+
+@bash_only
+@pytest.mark.parametrize(
+    ("action", "step", "rc"),
+    [("comment-ops", "permission", 0), ("apply-pr-read", "rd", 1)],
+)
+def test_a_slow_gh_lookup_holds_neither_the_steps_log_nor_its_end(tmp_path, action, step, rc):
+    """Bash expands `$(command -v gh)` before it applies `cat`'s own redirections, so only a
+    redirected group keeps the lookup off the step's pipes. `rd` refuses the stub's answer.
+    Mutation: remove the braces (the step's output closes after 10 s and holds `lookup`)."""
+    write_stub(tmp_path, "gh", "echo admin")
+    env = {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "GITHUB_OUTPUT": str(tmp_path / "gh_output"),
+        "GITHUB_REPOSITORY": "o/r",
+        "USER": "someone",
+        "OWNER": "o",
+        "PR_NUMBER": "7",
+        "REF": "x",
+    }
+    slow = "command() { echo lookup >&2; sleep 10; }\n"
+    start = time.monotonic()
+    r = run_step(tmp_path, slow + step_by(action, id=step)["run"], env)
+    waited = time.monotonic() - start > 5
+    assert (r.returncode, waited, r.stderr) == (rc, False, "")
 
 
 def test_permission_read_is_not_a_pipeline():
