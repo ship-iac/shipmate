@@ -13,6 +13,7 @@ import urllib.parse
 
 import _shipmate
 import pytest
+from _detect_fixtures import plan_listing_urls
 from _loader import (
     action_steps,
     action_yaml,
@@ -498,6 +499,7 @@ class _GitHub:
         return json.dumps({"total_count": total, field.split()[0]: rows[end - 100 : end]})
 
     def _read(self, path):
+        recent, *older = plan_listing_urls(_REPO)
         for pattern, answer in {
             rf"{_API}": lambda: "R_1\n",
             r"users/shipmate-test%5Bbot%5D": lambda: '{"id": 306306466}',
@@ -518,12 +520,9 @@ class _GitHub:
             rf"{_API}/commits/{_HEAD}/statuses\?per_page=100": lambda: "".join(
                 json.dumps(g) + "\n" for g in self.gates
             ),
-            rf"{_LISTED_RUNS}workflow_dispatch&status=(\w+)&.*": (
-                lambda status: self._listed(
-                    path,
-                    "workflow_runs dispatched",
-                    self.runs if status == "in_progress" else [],
-                )
+            re.escape(recent): lambda: self._listed(path, "workflow_runs dispatched", self.runs),
+            "|".join(map(re.escape, older)): lambda: self._listed(
+                path, "workflow_runs dispatched", []
             ),
             rf"{_LISTED_RUNS}pull_request_target&head_sha={_HEAD}&.*": (
                 lambda: self._listed(path, "workflow_runs auto", self.autoplans)

@@ -1773,17 +1773,20 @@ every cause.
   run whose title is not a shipmate run title, which could be `#<h>`'s. Evicting under a live `apply` or `auto` run would let that
   run apply over this pull request's plan.
   A `could not` line means a read the check needs
-  failed or answered malformed, or a listing ran past ten pages.
+  failed or answered malformed, or a listing ran past ten pages: 1,000 or more
+  dispatched runs of `shipmate.yml` in the last 15 minutes, ended ones included,
+  do that.
 - Effect: Nothing is released and no holder is told.
 - Remedy: Wait for each linked run to end, or cancel it if it should not
   apply, then comment `shipmate unlock <env> --evict` again; for a `could not`
-  line, comment again. A run waiting on an environment's approval counts as
+  line, comment again, after 15 minutes when the log's warning says `runs past
+  10 pages`. A run waiting on an environment's approval counts as
   live: approve or reject it.
 
 The check reads the runs once, at the comment: a run dispatched in the last
-few seconds, one that changes status between its listings, or one a page shift
-skips (another run leaving the listed status between two page reads) may be
-missed.
+few seconds, or a run older than 15 minutes that changes status between its
+listings or that a page shift skips (another run leaving the listed status
+between two page reads), may be missed.
 
 ### `could not map <sha> to the pull request that merged it (commits/<sha>/pulls listed <listed>, and none of the 100 most recently updated merged pull requests into <branch> has it as its merge commit); reading it as a push to <branch>`
 
@@ -3027,9 +3030,11 @@ the plan of run `<m>`, then comment the same `shipmate apply` command.
 
 `detect` could not tell whether a `shipmate plan` run of this pull request was
 still live: the last listing before its 8-minute deadline had a failed or
-malformed page, disagreed with its `total_count`, or ran past 10 pages. The
-listing logs a warning naming the cause. Nothing applied. Comment the same
-`shipmate apply` command again.
+malformed page, disagreed with its `total_count`, or ran past 10 pages: 1,000 or
+more dispatched runs of `shipmate.yml` in the last 15 minutes, ended ones
+included, do that. The listing logs a warning naming the cause. Nothing applied.
+Comment the same `shipmate apply` command again, after 15 minutes when the
+warning says `runs past 10 pages`.
 
 ### `apply aborted: shipmate plan run <m> of this pull request could not be read for 8 minutes`
 
@@ -3179,7 +3184,7 @@ requests this push may put behind` step logs why a pull request got no plan:
 | Line | Cause |
 | --- | --- |
 | `pull request #<n> was not re-planned: its <verb> run <id> is live, and a plan now would republish the apply checks it applies from` | That pull request was applying. A plan now would replace the checks the run completes. |
-| `the live shipmate.yml run listing is incomplete, so no open pull request was re-planned after this push` | A page of the live run listing failed, or an App run's title does not parse, so a live apply could not be ruled out. |
+| `the live shipmate.yml run listing is incomplete, so no open pull request was re-planned after this push` | A page of the live run listing failed, a listing disagreed with its `total_count`, an App run's title does not parse, or `shipmate.yml` had 1,000 or more dispatched runs in the last 15 minutes, ended ones included (the log says `runs past 10 pages`), so a live apply could not be ruled out. In the last case, re-run the job when the 15 minutes have passed. |
 | `post-merge detect did not report the changed stacks, so no open pull request was re-planned after this push` | `detect` failed or refused before it read the changed stacks, or its `git diff` failed (`the push's changed paths could not be read` in its log). |
 | `the App id or slug is empty, so no open pull request was re-planned after this push` | `SHIPMATE_APP_ID` is unset, or the token mint returned no slug. |
 | `the re-plan token mint failed, so no open pull request was re-planned after this push` | The App mint (`actions: write`, `pull-requests: read`, `checks: read`) failed; see the mint step's error. |
@@ -4069,14 +4074,17 @@ the current head's, which carries its own apply checks.
 
 ### `may wait for an earlier apply run of this pull request; its apply runs could not all be listed`
 
-The list of this pull request's apply runs failed or came back malformed, or a
+The list of this pull request's apply runs failed or came back malformed,
+`shipmate.yml` had 1,000 or more dispatched runs in the last 15 minutes, ended
+ones included (the log warns `runs past 10 pages`), or a
 run the shipmate App dispatched carries a title outside the grammar in
 `CONTRACT.md` §Check names, so this run cancelled nothing and cannot say what it
 waits behind. A warning in the `queue` job's log is one clue, not the whole
 answer: compare the titles of the live `shipmate.yml` runs the App dispatched
 with that grammar. If the App's runs keep leaving it, `shipmate.yml`'s
-`run-name` is not the published one; re-pin it as §shipmate doctor says. The run still starts once the
-apply queue frees.
+`run-name` is not the published one; re-pin it as §shipmate doctor says. After
+1,000 runs, the next apply lists them again when the 15 minutes have passed. The
+run still starts once the apply queue frees.
 Open the Actions tab and filter the runs whose title starts `shipmate · apply`
 or `shipmate · auto` (`CONTRACT.md` §Check names) to see the others.
 

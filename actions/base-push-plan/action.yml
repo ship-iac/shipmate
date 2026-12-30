@@ -2,10 +2,9 @@ name: shipmate base-push-plan
 description: >-
   Dispatch shipmate plan for each open pull request a push to the default branch may have put
   behind (scripts/base-push-plan selects them), so its plan shows the cells the push changed.
-  A pull request with an App apply or auto run listed live is skipped; a run that starts, or
-  changes status between or after the status listings, can still get a plan dispatched into it,
-  and then leaves the new apply checks pending, so the gate stays pending until the pull request
-  applies again.
+  A pull request with an App apply or auto run listed live is skipped; a run that starts
+  after the listings, or that they miss, can still get a plan dispatched into it, and then leaves
+  the new apply checks pending, so the gate stays pending until the pull request applies again.
   Display-only: every failure warns and the action succeeds. Mints its own App token with actions
   write, pull-requests read and checks read.
 inputs:

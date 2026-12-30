@@ -1,14 +1,15 @@
 """Suite-wide hooks: the `bash_only` marker, whose bash probe runs only when a marked test does,
 a `_shipmate._sleep` that fails any test reaching a retry without patching it, a fresh
-rate-limit wait budget and deferred-run cache per test, a per-test path for `apply-detect`'s
-report, a `sleeps` fixture recording the delays of a patched `_shipmate._sleep`, the `git_env` and
-`git_repo` fixtures, and the `stop_mark` and `whole_block` fixtures pinning the stop-commands
-token."""
+rate-limit wait budget and deferred-run cache per test, a fixed `_shipmate._wall_clock`,
+a per-test path for `apply-detect`'s report, a `sleeps` fixture recording the delays of a patched
+`_shipmate._sleep`, the `git_env` and `git_repo` fixtures, and the `stop_mark` and `whole_block`
+fixtures pinning the stop-commands token."""
 
 import subprocess
 
 import _shipmate
 import pytest
+from _detect_fixtures import WALL_CLOCK
 from _loader import usable_bash
 
 
@@ -31,6 +32,12 @@ def _no_unpatched_retry_sleep(monkeypatch):
     monkeypatch.setitem(_shipmate.rate_limit_spent, "waits", 0)
     # `apply-gate` binds the dict at import, so it is emptied, not replaced.
     _shipmate.deferred_runs.clear()
+
+
+@pytest.fixture(autouse=True)
+def _fixed_wall_clock(monkeypatch):
+    """The live-run listings carry a timestamp. Child processes do not see it."""
+    monkeypatch.setattr(_shipmate, "_wall_clock", lambda: WALL_CLOCK)
 
 
 @pytest.fixture

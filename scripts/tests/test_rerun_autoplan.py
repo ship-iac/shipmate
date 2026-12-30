@@ -9,7 +9,7 @@ import pathlib
 
 import _shipmate
 import pytest
-from _detect_fixtures import autoplans_read, dispatched_plan, listed_autoplan
+from _detect_fixtures import autoplans_read, dispatched_plan, listed_autoplan, plan_listing_urls
 from _loader import load_script
 
 ra = load_script("rerun-autoplan")
@@ -29,17 +29,8 @@ ENV = {
 }
 
 AUTOPLANS = autoplans_read(REPO, HEAD)
-DISPATCH = [
-    [
-        "gh",
-        "api",
-        (
-            f"repos/{REPO}/actions/workflows/shipmate.yml/runs"
-            f"?event=workflow_dispatch&status={status}&per_page=100&page=1"
-        ),
-    ]
-    for status in ("requested", "pending", "queued", "waiting", "in_progress")
-]
+#: The recent runs' listing, then the older ones'.
+DISPATCH = [["gh", "api", url] for url in plan_listing_urls(REPO)]
 POST = ["gh", "api", "-X", "POST", f"repos/{REPO}/actions/runs/9/rerun-failed-jobs"]
 NOTICE = "::notice title=rerun::re-ran the failed jobs of autoplan run 9, superseded by this plan\n"
 WARNING = (
@@ -114,11 +105,10 @@ def artifact_pages(names):
 
 def dispatch_page(dispatched, i):
     """The page answering `DISPATCH[i]`: `dispatched[i]` for a dict of whole pages, else the runs
-    of `dispatched` listed in that read's status."""
+    `dispatched` for the first and no run for the others."""
     if isinstance(dispatched, dict):
         return dispatched.get(i, {"total_count": 0, "workflow_runs": []})
-    status = DISPATCH[i][2].split("status=")[1].split("&")[0]
-    listed = [r for r in dispatched if r["status"] == status]
+    listed = [] if i else list(dispatched)
     return {"total_count": len(listed), "workflow_runs": listed}
 
 
@@ -320,8 +310,9 @@ def test_this_run_listed_alone_blocks_nothing(slept, monkeypatch, capsys):
 _INCOMPLETE = notice(
     "a read failed: the live shipmate plan runs of pull request #7 could not be listed"
 )
-_REQUESTED = (
-    "repos/acme/demo/actions/workflows/shipmate.yml/runs?event=workflow_dispatch&status=requested"
+_RECENT = (
+    "repos/acme/demo/actions/workflows/shipmate.yml/runs?event=workflow_dispatch"
+    "&created=%253E%253D2026-12-01T11%253A45%253A00Z"
 )
 
 
@@ -331,7 +322,7 @@ _REQUESTED = (
         pytest.param(
             {0: {"total_count": 1, "workflow_runs": []}},
             [],
-            f"::warning::{_REQUESTED} advertised [1] entries and returned 0\n",
+            f"::warning::{_RECENT} advertised [1] entries and returned 0\n",
             id="short-count",
         ),
         pytest.param(
@@ -691,7 +682,7 @@ def test_post_sends_nothing_when_a_run_appeared_since_decide(slept, monkeypatch,
         pytest.param(
             {0: {"total_count": 1, "workflow_runs": []}},
             [],
-            f"::warning::{_REQUESTED} advertised [1] entries and returned 0\n",
+            f"::warning::{_RECENT} advertised [1] entries and returned 0\n",
             id="short-count",
         ),
         pytest.param(

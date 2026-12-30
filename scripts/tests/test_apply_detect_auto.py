@@ -1259,7 +1259,7 @@ def test_a_live_newer_shipmate_plan_run_refuses(tmp_path, monkeypatch, plan, sta
 
 def test_the_auto_form_refuses_a_live_plan_run_without_waiting(tmp_path, monkeypatch):
     """The commanded forms' wait is not the auto form's: a live newer plan run refuses at once.
-    Mutation: drop the `auto` guard on `bare_main`'s `wait_for_plans` call (the status listings
+    Mutation: drop the `auto` guard on `bare_main`'s `wait_for_plans` call (the live-run listings
     are read, and the wait times out on the fake clock)."""
     clock = fake_clock(monkeypatch, aad)
     calls = []
