@@ -8,6 +8,24 @@ by tag (see `CONTRACT.md`), so a release only reaches a repository when that
 repository re-pins — and every engine reference must move in one change. Each
 section below names the SHA the release tags.
 
+## [0.76.0] — 2026-12-31
+
+Re-pin with `python <engine>/scripts/repin <consumer> v0.76.0` in a pull request that changes no stack: the published `shipmate.yml` fence is unchanged, and open pull requests need no re-plan.
+
+### Added
+
+- **A pull request's plan shows its result sooner.** The new job `shipmate / plan / publish` starts with the plan cells and writes the comment, the checks and the gate as soon as they ended. In ten one-cell plans a side the gate came 14 s sooner after the last cell. It publishes the automatic plan of a push, an opened or a ready pull request with fewer than 20 cells and no more than `max_parallel`, on one of GitHub's runner names `ubuntu-latest`, `ubuntu-24.04`, `ubuntu-24.04-arm`, `ubuntu-26.04` and `ubuntu-26.04-arm`. `shipmate / plan / summary` publishes every other plan, and any plan `publish` gave up on, so one of the two is often skipped or did nothing. On a private repository `publish` bills one more job for as long as the cells run (`CONTRACT.md` §Post-plan topology).
+
+### Changed
+
+- **An apply that runs beside an automatic plan of the same commit can report later.** Its gate refresh, and mostly its result comment, wait until `publish` ends: 20 minutes at most, or about 45 when GitHub loses the runner.
+- **A reply can say that an auto apply may have started.** When `publish` fails after it began to publish, `summary` starts no auto apply and asks you to look for one in the Actions tab first (`docs/troubleshooting.md`).
+
+### Fixed
+
+- **A planned cell without a summary holds the gate, also when the number of summaries is right.** Two summaries of one cell and none of another counted as complete.
+- **`shipmate doctor` reads the annotations of the check that ran.** A newer skipped check of the same name hid them.
+
 ## [0.75.0] — 2026-12-30
 
 Tags `c8a80e0`.
