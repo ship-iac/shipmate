@@ -41,8 +41,6 @@ SCRIPT = ENGINE / "scripts" / "apply-comment"
 
 # Ambient in every GHA step, so excluded from the "fed by render step" assertion below.
 _AMBIENT_GHA_VARS = frozenset({"GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"})
-# Read with a default equal to the directory the download step writes, so the step feeds none.
-_SCRIPT_DEFAULTED = frozenset({"CELLS"})
 
 _SUBSCRIPT_RE = re.compile(r'os\.environ\[\s*([\'"])([A-Za-z0-9_]+)\1\s*\]')
 _GET_RE = re.compile(r'os\.environ\.get\(\s*([\'"])([A-Za-z0-9_]+)\1')
@@ -76,7 +74,7 @@ def test_render_step_feeds_every_env_var_the_script_reads():
     render_step = _render_step()
 
     fed = set((render_step.get("env") or {}).keys())
-    required = read_names - _AMBIENT_GHA_VARS - _SCRIPT_DEFAULTED
+    required = read_names - _AMBIENT_GHA_VARS
 
     missing = required - fed
     assert not missing, (
@@ -94,6 +92,7 @@ def test_render_step_feeds_every_env_var_the_script_reads():
 # Hand-written, never derived from the action; asserted whole by
 # test_render_step_env_block_matches_the_expected_mapping.
 _RENDER_ENV = {
+    "CELLS": "cells",
     "SHIPMATE_ENVIRONMENT": "${{ inputs.environment }}",
     "SHIPMATE_CELLS": "${{ inputs.cells }}",
     "SHIPMATE_RESULTS": "${{ inputs.results }}",
@@ -187,6 +186,9 @@ def test_the_gate_refreshes_after_a_failed_comment():
     assert _summary_job_step(_GATE_REFRESH["name"]) == _GATE_REFRESH
 
 
+#: The directory of the `summary` job's comment files, one per run attempt, hand-written.
+_REPLY = "${{ runner.temp }}/reply-${{ github.run_id }}-${{ github.run_attempt }}"
+
 #: The cell summaries download step, hand-written.
 _CELL_DOWNLOAD = {
     "name": "Download apply cell summaries",
@@ -197,7 +199,7 @@ _CELL_DOWNLOAD = {
     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
     "with": {
         "pattern": "apply-summary.*",
-        "path": "${{ runner.temp }}/reply/cells",
+        "path": f"{_REPLY}/cells",
         "github-token": "${{ github.token }}",
         "merge-multiple": False,
     },
@@ -407,7 +409,7 @@ def test_scan_step_uses_the_app_token_not_the_workflow_token():
 
 #: The whole `with:` of `apply-run.yml`'s apply-summary step, hand-written.
 _APPLY_SUMMARY_WITH = {
-    "dir": "${{ runner.temp }}/reply",
+    "dir": _REPLY,
     "pr-number": "${{ inputs.pr_number }}",
     "head-sha": "${{ inputs.ref }}",
     "environment": "${{ inputs.environment }}",
@@ -465,7 +467,7 @@ def test_the_comment_step_is_bounded_before_the_gate_refresh():
 _REPLY_DIR = {
     "name": "Create the result comment's directory",
     "if": "${{ !cancelled() && needs.waves.outputs.posted != 'true' }}",
-    "run": 'mkdir -p "$RUNNER_TEMP/reply"',
+    "run": 'mkdir -p "$RUNNER_TEMP/reply-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"',
 }
 
 
@@ -476,26 +478,41 @@ def test_the_directory_step_runs_whenever_the_comment_does():
 
 
 @bash_only
-def test_a_reused_workspace_never_reaches_the_comment(tmp_path):
-    """A reused self-hosted runner's workspace can hold another run's files. With both downloads
-    unavailable, the comment step still gets a directory, and an empty one.
+def test_another_runs_files_never_reach_the_comment(tmp_path):
+    """On a reused self-hosted runner the workspace and `runner.temp` can hold another run's
+    files. With both downloads unavailable, the comment step still gets a directory, and an empty
+    one.
 
-    Mutations: remove the step that creates it; drop `dir:` from the comment step -- each red."""
+    Mutations: remove the step that creates it; drop `dir:` from the comment step; name the
+    directory `reply` in both -- each red."""
     workspace, temp = tmp_path / "workspace", tmp_path / "temp"
-    temp.mkdir()
-    for stale in ("cells/apply-summary.dev.other/cell.json", "apply-report/report.json"):
-        path = workspace / stale
-        path.parent.mkdir(parents=True)
-        path.write_text("{}", encoding="utf-8")
+    for root in (workspace, temp / "reply"):
+        for stale in ("cells/apply-summary.dev.other/cell.json", "apply-report/report.json"):
+            path = root / stale
+            path.parent.mkdir(parents=True)
+            path.write_text("{}", encoding="utf-8")
+    contexts = {
+        "${{ runner.temp }}": str(temp),
+        "${{ github.run_id }}": "7",
+        "${{ github.run_attempt }}": "2",
+    }
     steps = workflow_jobs("apply-run.yml")["summary"]["steps"]
     comment = _summary_job_step("Post apply result comment")
     for step in steps[: steps.index(comment)]:
         if "run" in step:
-            env = {**os.environ, "RUNNER_TEMP": str(temp)}
+            env = {
+                **os.environ,
+                "RUNNER_TEMP": str(temp),
+                "GITHUB_RUN_ID": "7",
+                "GITHUB_RUN_ATTEMPT": "2",
+            }
             proc = run_step(tmp_path, step["run"], env, cwd=workspace)
             assert proc.returncode == 0, proc.stderr
     default = action_yaml("apply-summary")["inputs"]["dir"]["default"]
-    reads = workspace / comment["with"].get("dir", default).replace("${{ runner.temp }}", str(temp))
+    reads = comment["with"].get("dir", default)
+    for expression, value in contexts.items():
+        reads = reads.replace(expression, value)
+    reads = workspace / reads
     assert reads.is_dir(), f"the comment step's working directory does not exist: {reads}"
     assert list(reads.iterdir()) == []
 
@@ -512,7 +529,7 @@ _REPORT_DOWNLOAD = {
     "uses": "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333",
     "with": {
         "name": "${{ needs.detect.outputs.report_artifact }}",
-        "path": "${{ runner.temp }}/reply/apply-report",
+        "path": f"{_REPLY}/apply-report",
     },
 }
 
@@ -672,6 +689,7 @@ _STRICT_FRAME = {
     "env": {
         "GH_TOKEN": "${{ steps.token.outputs.token }}",
         "HEAD_SHA": "${{ inputs.head-sha }}",
+        "CELLS": "cells",
         "SHIPMATE_CELLS": "${{ inputs.cells }}",
         "SHIPMATE_CHECKS": "checks.jsonl",
         "SHIPMATE_REPORT_PATH": "apply-report/report.json",
@@ -685,6 +703,11 @@ def test_the_strict_step_reads_what_the_render_reads():
     step = step_by("apply-summary", name=_STRICT)
     assert {k: v for k, v in step.items() if k != "run"} == _STRICT_FRAME
     assert "${{" not in step["run"]
+
+
+def _literals(step):
+    """The `env:` entries of `step` that hold no expression, as the runner passes them."""
+    return {k: v for k, v in step["env"].items() if "${{" not in v}
 
 
 def _run_strict(tmp_path, listing, checks_rc=0):
@@ -713,8 +736,7 @@ def _run_strict(tmp_path, listing, checks_rc=0):
         "GITHUB_ACTION_PATH": str(ACTIONS / "apply-summary"),
         "GITHUB_REPOSITORY": "acme/demo",
         "SHIPMATE_CELLS": '[{"stack": "a", "environment": "dev"}]',
-        "SHIPMATE_CHECKS": step["env"]["SHIPMATE_CHECKS"],
-        "SHIPMATE_REPORT_PATH": step["env"]["SHIPMATE_REPORT_PATH"],
+        **_literals(step),
         "SHIPMATE_APP_ID": "7",
         "SLEEPS": str(sleeps),
     }
@@ -738,6 +760,44 @@ def test_strict_passes_on_one_counted_scan_of_complete_evidence(tmp_path):
     """Mutation: scan with today's projection, uncounted -- the stub refuses it, red."""
     proc, calls, sleeps = _run_strict(tmp_path, _SCAN_LISTING)
     assert (proc.returncode, proc.stdout, calls, sleeps) == (0, "", [_COUNTED], []), proc.stderr
+
+
+@bash_only
+def test_strict_ignores_the_runners_own_cells_variable(tmp_path, monkeypatch):
+    """A self-hosted runner's own `CELLS` would point the check outside `dir`.
+    Mutation: drop `CELLS` from the strict step's `env:` -- a miss, red."""
+    monkeypatch.setenv("CELLS", str(tmp_path / "elsewhere"))
+    proc, _, _ = _run_strict(tmp_path, _SCAN_LISTING)
+    assert (proc.returncode, proc.stdout) == (0, ""), proc.stderr
+
+
+@bash_only
+def test_the_render_ignores_the_runners_own_cells_variable(tmp_path):
+    """Mutation: drop `CELLS` from the render step's `env:` -- the comment names the other
+    run's stack, red."""
+    for root, stack in ((tmp_path / "cells", "mine"), (tmp_path / "elsewhere", "theirs")):
+        cell = root / f"apply-summary.dev.{stack}"
+        cell.mkdir(parents=True)
+        (cell / "cell.json").write_text(
+            json.dumps({"stack": stack, "environment": "dev", "result": "applied", "reason": ""}),
+            encoding="utf-8",
+        )
+    for name in ("jobs.jsonl", "checks.jsonl"):
+        (tmp_path / name).write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "CELLS": str(tmp_path / "elsewhere"),
+        "GITHUB_ACTION_PATH": str(ACTIONS / "apply-summary"),
+        "GITHUB_SERVER_URL": "https://github.com",
+        "GITHUB_REPOSITORY": "acme/demo",
+        "GITHUB_RUN_ID": "7",
+        "GITHUB_RUN_NUMBER": "1",
+        **_literals(_render_step()),
+    }
+    proc = run_step(tmp_path, _render_step()["run"], env)
+    assert proc.returncode == 0, proc.stderr
+    body = (tmp_path / "comment.md").read_text(encoding="utf-8")
+    assert ("dev: 1 cell" in body and "mine" in body, "theirs" in body) == (True, False), body
 
 
 @bash_only

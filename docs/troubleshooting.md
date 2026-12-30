@@ -4226,9 +4226,10 @@ removes the rule. List the rules with
 
 ### Engine jobs stay queued with no runner
 
-The run starts, but `detect`, the cells or `ops` stay queued and never start,
-while the run's `ubuntu-slim` jobs, if it has any, complete. No step of the queued jobs
-runs, so nothing reports it.
+The run starts, but `review`, `detect`, the cells or `ops` stay queued and never start.
+Only the `ubuntu-slim` jobs that need none of the queued ones can complete: `claim`, `facts`,
+`draft`, `retarget`, `progress` and `defer` in a plan run, `queue` in an apply run and `guard` in
+an unlock run. No step of the queued jobs runs, so nothing reports it.
 
 The `runs_on` label is one the account or the self-hosted runner pool lacks.
 The fences' label, and `drift.yml`'s default, `ubuntu-26.04-arm`, is a
@@ -4239,6 +4240,25 @@ Cancel the queued run and start a new one once the change is on the default
 branch: a re-run reads the workflow file of the original run's commit, so it
 keeps the old label. [`aws.md`](aws.md) §Runner choice lists the jobs each
 label reaches.
+
+When the runners go away during an apply, its `summary` waits for one too, and so
+can a cell's `save`. Until a runner takes them or GitHub ends the queued jobs (after
+24 hours for a self-hosted label), `summary` posts no result comment and does not refresh
+`shipmate / gate`, and later applies of the pull request wait behind the run. A
+finished cell's result is on its apply check.
+
+- To let the run finish, bring a runner with the label back. The queued jobs then
+  start, and `summary` posts the comment and refreshes the gate.
+- When no such runner comes back, change `runs_on:` on the default branch as above.
+  Once no `apply` or `complete` job of the run is in progress, force the cancel with
+  `gh run cancel <run id> --repo <owner>/<repo> --force`, then comment
+  `shipmate apply` again. A plain cancel is not enough: `summary` and `save` run under `always()`, which
+  GitHub keeps through it. The forced run posts no result comment and no reply,
+  and its `shipmate / apply run` check stays `in_progress` until the next apply of the
+  head. The new apply re-enters the pull request's cell locks and refreshes the gate,
+  even when no cell is pending. A cell whose apply started but whose
+  `save` did not run keeps its apply check `in_progress`; the new apply then refuses and
+  names the section to follow.
 
 ### An apply check is titled `Failed: ...`, `Cancelled`, `Not run` or `Not applied (...)`
 
