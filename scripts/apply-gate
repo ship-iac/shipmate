@@ -413,7 +413,7 @@ def plan_records(check_run_lines, app_id):
     A name is absent when that newest run carries no decodable record: a null/empty/non-JSON
     external_id (a bare hex digest included), or one that decodes to something other than an
     object. No JSONDecodeError escapes. A present name's run is its decimal-digit `plan_run`
-    and its digest the 64-lowercase-hex `plan_sha256` that the trusted summary job published,
+    and its digest the 64-lowercase-hex `plan_sha256` that the plan run's trusted job published,
     and its pull request the `pr` string `_shipmate.is_pr_number` accepts; each is None when
     the record carries no such value. Absence is not an error here: each caller decides per
     cell what a missing run, an unbound plan text or a missing pull request means.
@@ -532,9 +532,9 @@ def incomplete_runs(check_run_lines, app_id):
     Every check run is read, not only the newest per name, so a same-head re-plan that no
     longer plans a cell leaves the older run's names still counted, rather than making that
     run incomplete for good. Within one attempt of run R the wider scan cannot inflate R's
-    names: only R's summary job writes a record naming R. A "Re-run all jobs" attempt that
-    plans a different cell set can add names under the same run id, and then R is incomplete
-    (it fails closed)."""
+    names: only R's `publish` and `summary` jobs write a record naming R, both for the one set
+    `detect` planned. A "Re-run all jobs" attempt that plans a different cell set can add names
+    under the same run id, and then R is incomplete (it fails closed)."""
     names, counts = {}, {}
     for run in app_runs(check_run_lines, app_id):
         if not run["name"].startswith(APPLY_PREFIX):

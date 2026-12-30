@@ -264,7 +264,7 @@ the label both published fences pass. GitHub publishes no
 `ubuntu-latest`-style alias for arm64, so that label is pinned. The input sets the runner of every
 engine job but seventeen:
 
-- `plan.yml`: `detect`, `plan` and `summary`.
+- `plan.yml`: `detect`, `plan`, `publish` and `summary`.
 - `drift.yml`: `detect`, `drift` and `report`.
 - `apply-run.yml`: `review`, `detect`, each apply cell's `apply` and
   `save` jobs in `cell.yml`, `lock`, every stage's `entry` in `stage.yml`, and `summary`.
@@ -296,6 +296,11 @@ the `runs_on` runner's rate instead of `ubuntu-slim`'s.
 `review` and `summary` in `apply-run.yml` run neither tool and take the `runs_on` runner too: both
 are on the apply's critical path, and the `ubuntu-slim` image's start time varies. On a private
 repository both bill at the `runs_on` runner's rate.
+
+`publish` in `plan.yml` runs beside the plan cells and publishes a good plan in place of
+`summary`. On a private repository it bills for the length of the plan, at most its
+20-minute limit. It runs only under GitHub's own Ubuntu labels: under any other
+`runs_on`, `summary` publishes (`CONTRACT.md` §Post-plan topology).
 
 The `shipmate.yml` fence in [`getting-started.md`](getting-started.md) §The
 workflow file sets the label once, as `runs_on: ubuntu-26.04-arm` on the

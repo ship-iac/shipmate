@@ -42,8 +42,9 @@ INPUTS = {
     },
     "plan-sha256": {
         "description": (
-            "sha256 of the reviewed plan text, recorded on the apply check by the trusted summary "
-            "job. The apply re-renders the stored plan and refuses if it does not match."
+            "sha256 of the reviewed plan text, recorded on the apply check by the plan run's "
+            "trusted publishing job. The apply re-renders the stored plan and refuses if it does "
+            "not match."
         ),
         "required": True,
     },

@@ -1,10 +1,11 @@
-"""The prose counts and lists of engine jobs that run on `ubuntu-slim` or bind `shipmate-engine`
-match the workflows.
+"""The prose counts and lists of engine jobs that run on `ubuntu-slim`, take `runs_on` or bind
+`shipmate-engine` match the workflows.
 
 Each count is derived from the reusable engine workflows in `.github/workflows/`, those whose
 `on` holds `workflow_call`, so the repository's own CI does not count: a job runs on
 `ubuntu-slim` when its `runs-on` is exactly that label, and binds `shipmate-engine` when its
-`environment` names it, as a string or as a mapping's `name`. Each list's backticked job ids,
+`environment` names it, as a string or as a mapping's `name`. The lists of the jobs that hold the
+App key on `runs_on` leave `cell.yml`'s `save` to its own paragraph. Each list's backticked job ids,
 workflow file names dropped, must equal the derived job ids as a multiset; which workflow a job
 sits under is not checked. Threat model: a job added, moved or relabelled without the prose
 following it.
@@ -15,8 +16,9 @@ Mutations, each red: `seventeen` to `sixteen` at each of `CONTRACT.md`'s two sit
 `CONTRACT.md` and `docs/aws.md` lists; drop `save` from
 `docs/troubleshooting.md`'s list; drop `and `result`` from the `unlock.yml` entry of the
 `CONTRACT.md` and `docs/aws.md` lists; drop `waiters` from the `apply-run.yml` entry of each
-list; count `waves`, which has no `runs-on`, as slim; with `ci.yml`'s job moved to
-`ubuntu-slim`, drop the `workflow_call` filter.
+list; drop `publish` from the `CONTRACT.md` and `docs/hardening.md` lists, from either
+`docs/github-app.md` list and from `docs/aws.md`'s `runs_on` list; count `waves`, which has no
+`runs-on`, as slim; with `ci.yml`'s job moved to `ubuntu-slim`, drop the `workflow_call` filter.
 """
 
 import collections
@@ -37,8 +39,8 @@ def _words(n):
     return _TENS[tens] + (f"-{_ONES[ones - 1]}" if ones else "")
 
 
-def _jobs(selected):
-    workflows = [workflow_yaml(path) for path in sorted(WORKFLOWS.glob("*.yml"))]
+def _jobs(selected, files="*.yml"):
+    workflows = [workflow_yaml(path) for path in sorted(WORKFLOWS.glob(files))]
     return [
         job
         for workflow in workflows
@@ -55,6 +57,11 @@ def _binds_engine(spec):
 
 SLIM = _jobs(lambda spec: spec.get("runs-on") == "ubuntu-slim")
 ENGINE_BOUND = _jobs(_binds_engine)
+PLAN_ENGINE_BOUND = _jobs(_binds_engine, "plan.yml")
+PLAN_RUNS_ON = _jobs(lambda spec: spec.get("runs-on") == "${{ inputs.runs_on }}", "plan.yml")
+ENGINE_BOUND_RUNS_ON = _jobs(
+    lambda spec: _binds_engine(spec) and spec.get("runs-on") == "${{ inputs.runs_on }}"
+)
 
 
 def test_the_derived_counts_are_the_documented_ones():
@@ -102,6 +109,26 @@ def test_each_count_matches_the_workflows(doc, phrase, jobs):
             "fail before any step runs: ",
             " No `shipmate / gate`",
             ENGINE_BOUND,
+        ),
+        (
+            "CONTRACT.md",
+            "reusable workflows — `plan.yml`'s",
+            " `comment-ops.yml`",
+            PLAN_ENGINE_BOUND,
+        ),
+        ("docs/github-app.md", "is named only in the", " `plan.yml`", PLAN_ENGINE_BOUND),
+        (
+            "docs/github-app.md",
+            "no job in engine `plan.yml` other than",
+            " may reference",
+            PLAN_ENGINE_BOUND,
+        ),
+        ("docs/aws.md", "every engine job but seventeen: - `plan.yml`:", " - ", PLAN_RUNS_ON),
+        (
+            "docs/hardening.md",
+            "hold the App key on the `runs_on` runner:",
+            " None runs pull-request code",
+            [job for job in ENGINE_BOUND_RUNS_ON if job != "save"],
         ),
     ],
 )

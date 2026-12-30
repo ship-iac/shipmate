@@ -73,7 +73,7 @@ outputs:
     description: '"true" when the plan matrix has no cell: no stack changed in any environment, every changed cell is behind, or no cell a drift pull request lists is managed any more.'
     value: ${{ steps.build.outputs.empty }}
   count:
-    description: How many cells the plan matrix has, behind cells excluded. Read by the trusted summary job to check that every planned cell produced a summary.
+    description: How many cells the plan matrix has, behind cells excluded. Read by the trusted `publish` and `summary` jobs to check that every planned cell produced a summary.
     value: ${{ steps.build.outputs.count }}
   max_parallel:
     description: The plan or sweep matrix's `max-parallel`, a whole number from 1 to 256 -- the table's `max_parallel` (10 when unset), the most cell jobs the matrix runs at once. Unset when the step refuses.

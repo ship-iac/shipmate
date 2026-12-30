@@ -40,9 +40,9 @@ jobs:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # The facts `publish` and `summary` publish on. `detect` reads its own beside this job, and neither
-  # they nor `plan` run unless both name one head and base branch. Its own job: `detect` can fail on
-  # an `hcl-check` failure, and `summary` must still be told which head to gate.
+  # The facts `publish` and `summary` publish on. After a successful `detect`, which reads its own,
+  # neither they nor `plan` run unless both name one head and base branch. Its own job: `summary`
+  # must know which head to gate after a failed `detect` too.
   facts:
     needs: [claim]
     # A status function, so a skipped `claim` does not skip this job; a failed one gates it closed.
@@ -118,9 +118,9 @@ jobs:
           app-id: ${{ vars.SHIPMATE_APP_ID }}
           private-key: ${{ secrets.SHIPMATE_APP_PRIVATE_KEY }}
 
-  # Names the push run that already published this ready-for-review head; `detect` and `summary`
-  # skip. Another head repository id skips it (`head.repo.fork` is true in a forked consumer; a
-  # null repository reads 0). Its first step refuses one too, case-sensitively, before the App key.
+  # Names the push run that already published this ready-for-review head, so this run plans nothing.
+  # Another head repository id skips it (`head.repo.fork` is true in a forked consumer; a null
+  # repository reads 0). Its first step refuses one too, case-sensitively, before the App key.
   defer:
     if: ${{ github.event_name == 'pull_request_target' && github.event.action == 'ready_for_review' && toJSON(github.event.pull_request.draft) == 'false' && github.event.pull_request.head.repo.id == github.event.repository.id }}
     runs-on: ubuntu-slim

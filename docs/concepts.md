@@ -131,9 +131,9 @@ whether a cloud role, service account or Azure client is named for that environm
 repository's environment table on the default branch.
 
 A plan cell runs branch-authored code, so it holds no App credential. A
-trusted `summary` job, bound to the `shipmate-engine` GitHub Environment and
-checking out nothing, holds the App key and authors what the pull request
-shows: the pending `shipmate / apply / <env> / <stack>` checks, the plan comment
+trusted job, `publish` for a good plan and `summary` for any other, bound to the
+`shipmate-engine` GitHub Environment and checking out nothing, holds the App key
+and authors what the pull request shows: the pending `shipmate / apply / <env> / <stack>` checks, the plan comment
 and `shipmate / gate` ([`github-app.md`](github-app.md) §Key-exposure
 boundary). Other checkout-free jobs bound the same way hold the key to
 write the gate and the `shipmate / plan run` check, reply, react, defer and
@@ -148,7 +148,7 @@ The rule behind the split: a job that runs the pull request's code never holds t
 | Job | Runs the pull request's code | Holds |
 | --- | --- | --- |
 | Plan cell | Yes | The environment's plan role, service account or Azure client if it names one, or its apply one under `split: false`; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
-| `summary` of a plan run | No | The App key |
+| `publish` and `summary` of a plan run | No | The App key |
 | Apply cell | Yes, at the planned commit | The environment's apply role, service account or Azure client if it names one; `SHIPMATE_ENCRYPTION_KEY`; `SHIPMATE_SECRETS` if set |
 | `save`, after an apply cell | No | The App key |
 

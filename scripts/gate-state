@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Decide the `shipmate / gate` state, and how the plan comment is written.
 
-Runs in the trusted `summary` job of the plan workflow, which `needs:` the
-`detect` and `plan` jobs and is handed their results directly.
+Runs in the trusted `publish` and `summary` jobs of the plan workflow. Both
+`needs:` `detect`. `summary` also `needs:` `plan` and is handed its result.
+`publish` runs beside the cells and passes the literal `success`: nothing decided
+here is written before `wait-cells ended` has read every cell's job as `success`.
 
 Two numbers describe one plan run and the gate greens only when they agree:
 `planned_cells` is how many cells `detect` planned, and `cell_count` is how many

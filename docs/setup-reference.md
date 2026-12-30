@@ -184,9 +184,9 @@ except `split`, `apply_mode`, `review`, `max_parallel`, `command_hints` and `too
 ([`../CONTRACT.md`](../CONTRACT.md) §Variable references), and define the
 name as a repository or organization variable. A resolved value is printed in job
 outputs and logs, so reference variables only, never secrets. Never define it
-on `shipmate-engine`: comment-ops and the plan `summary` and `defer-auto` jobs
+on `shipmate-engine`: comment-ops and the plan `publish`, `summary` and `defer-auto` jobs
 bind that Environment, so a variable of the same name there shadows the
-repository value in those three jobs only. Run `shipmate doctor` on the pull
+repository value in those four jobs only. Run `shipmate doctor` on the pull
 request that adds a reference. [`../CONTRACT.md`](../CONTRACT.md) §Variable
 references has the scope, the shadowing rule and what a changed value does to
 a pending apply.
@@ -358,8 +358,8 @@ Settings → Environments → `<name>` (or the API):
 `shipmate.yml` is a shim: four triggers and one job, `shipmate`, calling
 engine `entry.yml` SHA-pinned. `entry.yml` routes each event to the engine
 reusable workflow for it, by its own jobs' `if:`. A drift file is one job calling engine
-`drift.yml` on its cron or a dispatch. The jobs behind those calls — `facts`, `detect`, `plan` and
-`summary` in engine `plan.yml`, and their equivalents on the other paths — live
+`drift.yml` on its cron or a dispatch. The jobs behind those calls — `facts`, `detect`, `plan`,
+`publish` and `summary` in engine `plan.yml`, and their equivalents on the other paths — live
 in the engine, so none of what they decide is wiring you can get
 wrong.
 

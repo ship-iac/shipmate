@@ -24,6 +24,7 @@ from _detect_fixtures import (
 )
 from _loader import (
     ACTIONS,
+    ENGINE,
     action_yaml,
     bash_only,
     fail_script,
@@ -46,6 +47,12 @@ DECIDE = "Decide whether to dispatch an auto apply"
 MINT = "Mint the auto apply dispatch token"
 DISPATCH = "Dispatch an auto apply"
 HEAD_SHA = "a" * 40
+#: The reply of a plan whose auto apply `publish` may have started.
+MAYBE_REPLY = (
+    "🔴 failed: an auto apply may have started: the job that publishes this plan early ended "
+    "before it could tell; check the Actions tab for an apply run of this pull request before "
+    "commenting `shipmate apply`"
+)
 NOT_PENDING = "the gate is not pending over a complete plan"
 
 
@@ -710,12 +717,14 @@ def test_an_unsettled_auto_apply_starts_none_and_replies(tmp_path, settled):
     assert (tmp_path / "reply.md").read_text(encoding="utf-8").splitlines()[:3] == [
         "### shipmate apply",
         "",
-        (
-            "🔴 failed: an auto apply may have started: the job that publishes this plan early "
-            "ended before it could tell; check the Actions tab for an apply run of this pull "
-            "request before commenting `shipmate apply`"
-        ),
+        MAYBE_REPLY,
     ]
+
+
+@pytest.mark.parametrize("doc", ["CONTRACT.md", "docs/troubleshooting.md"])
+def test_the_docs_quote_the_reply_of_an_unsettled_auto_apply(doc):
+    """Mutation: change one word of the quote in either file -- its row red."""
+    assert MAYBE_REPLY in " ".join((ENGINE / doc).read_text(encoding="utf-8").split())
 
 
 @bash_only

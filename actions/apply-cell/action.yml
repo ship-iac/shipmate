@@ -14,7 +14,7 @@ inputs:
     description: Plan run id holding the reviewed plan artifact.
     required: true
   plan-sha256:
-    description: sha256 of the reviewed plan text, recorded on the apply check by the trusted summary job. The apply re-renders the stored plan and refuses if it does not match.
+    description: sha256 of the reviewed plan text, recorded on the apply check by the plan run's trusted publishing job. The apply re-renders the stored plan and refuses if it does not match.
     required: true
   encryption-key:
     description: Encryption key to decrypt the .otplan artifact; must match plan-cell's. Required; empty refuses the apply.
