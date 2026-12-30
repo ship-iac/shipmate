@@ -110,6 +110,9 @@ runs:
         USER: ${{ inputs.comment-user }}
       run: |
         set -euo pipefail
+        # The job's first `gh` call: load the program from the cold disk in one go beside it. A
+        # group, because Bash expands `$(...)` before it applies `cat`'s own redirections.
+        { cat "$(command -v gh)"; } > /dev/null 2>&1 &
         # The commenter's repository permission is read with the workflow token, into a variable
         # because a pipe under pipefail turns SIGPIPE into a failure. A failed read or a value
         # outside [a-z]+ is written empty, which authorize refuses, and stderr stays in the log.
@@ -512,14 +515,14 @@ runs:
         set -euo pipefail
         # GitHub computes `mergeable` asynchronously, so retry. Not for unlock, which ignores it:
         # a merged pull request, the stranded-lock case, reports null forever, and the retries
-        # would cost 15s and end in a false warning.
+        # would cost 12 s and end in a false warning.
         if [ "$SHIPMATE_VERB" != unlock ]; then
           pr_ok=""
-          for _ in 1 2 3 4 5; do
+          for attempt in 1 2 3 4 5; do
             gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" -H 'X-GitHub-Api-Version: 2026-03-10' > pr.json
             m=$(python3 -c "import json;print(json.load(open('pr.json')).get('mergeable'))")
             if [ "$m" != "None" ]; then pr_ok=1; break; fi
-            sleep 3
+            [ "$attempt" = 5 ] || sleep 3
           done
           [ -n "$pr_ok" ] || echo "::warning::PR mergeable still unknown after retries; treating as not-ready"
         else
