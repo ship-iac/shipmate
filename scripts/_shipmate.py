@@ -389,6 +389,7 @@ RETRY_DELAYS = (2, 5)
 #: `not sent` or times out at once, and that text would hide the failure being retried.
 MIN_RETRY_CALL = 5
 _sleep = time.sleep
+_wall_clock = time.time
 
 
 def sleep(seconds):
@@ -1114,9 +1115,11 @@ READ_ERRORS = (SystemExit, LookupError, TypeError, ValueError, AttributeError)
 
 
 #: The run statuses of a run that has not ended, in the order a new run first moves through them,
-#: so a run moving forward between two per-status listings is in the later one. Any other move
-#: between listings (into or out of `waiting` at an environment rule) can miss the run.
+#: so a run moving forward between two per-status listings is in the later one.
 LIVE_RUN_STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
+#: Seconds a dispatched run is listed by its creation, in any status. It covers a run's status
+#: changes while jobs start; a longer window lists more ended runs, towards the page cap.
+RECENT_RUNS = 15 * 60
 #: GitHub's page size cap; a listing longer than `_MAX_PAGES` pages counts as incomplete.
 _PAGE = 100
 _MAX_PAGES = 10
@@ -1127,16 +1130,18 @@ JOB_PAGES = 78
 PAGINATE_PAGES = JOB_PAGES
 
 
-def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):
+def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0, seen=None):
     """Every item of `field` across the pages of listing `path`, or None when a page fails, is
     malformed, or the listing runs past `max_pages` pages; the cause prints as one warning.
     With `counted`, also None unless every page advertises an int `total_count` equal to the
     items returned, and every item carries a distinct int `id`: a listing that hides an item it
     counts, or repeats one in its place, is incomplete. Such a listing is read again from page 1,
     up to `rereads` more times, each noted on stderr, before it reads None: a run may be writing
-    checks while it is read."""
+    checks while it is read. A list `seen` gets every item of each well-formed page read, also
+    when the answer is None; an item read twice is in it twice."""
+    seen = [] if seen is None else seen
     for left in range(rereads, -1, -1):
-        items, cause, moved = _read_pages(path, field, run, counted, max_pages)
+        items, cause, moved = _read_pages(path, field, run, counted, max_pages, seen)
         if items is not None:
             return items
         if not (moved and left):
@@ -1146,10 +1151,10 @@ def _pages(path, field, run, *, counted=False, max_pages=_MAX_PAGES, rereads=0):
     return None
 
 
-def _read_pages(path, field, run, counted, max_pages):
+def _read_pages(path, field, run, counted, max_pages, seen):
     """One read of `_pages`: `(items, None, False)`, or `(None, cause, moved)` with the
     warning text and whether another read can be complete: the rows and their count disagree, or
-    a row repeats."""
+    a row repeats. `seen` gets the rows of each well-formed page."""
     items, totals = [], []
     for page in range(1, max_pages + 1):
         sep = "&" if "?" in path else "?"
@@ -1162,6 +1167,7 @@ def _read_pages(path, field, run, counted, max_pages):
         if not isinstance(got, list) or not all(isinstance(i, dict) for i in got):
             return None, f"page {page} of {command_data(path)} is malformed", False
         items += got
+        seen += got
         totals.append(body.get("total_count"))
         if len(got) < _PAGE:
             if counted and not all(type(t) is int and t == len(items) for t in totals):
@@ -1196,26 +1202,41 @@ def _login(user):
 
 
 def _live_dispatch_runs(repo, workflow_file, run=None, *, counted=False):
-    """`(runs, complete)`: every run one `workflow_dispatch` listing of workflow
-    `workflow_file` per `LIVE_RUN_STATUSES` value returns, every page, each as listed, once per
-    id, ascending. `complete` is false when a page fails or is malformed, a listing is short of
-    its `total_count` with `counted`, or a run fails `_listed_run` with `display_title` and
-    `event` (that run is left out). A run whose status changes between listings other than
-    forward along that order (into or out of `waiting` at an environment rule) can be missed,
-    and so can one skipped by a page shift: another run leaving the
-    listed status between two page reads moves it to an earlier page."""
+    """`(runs, complete)`: every live `workflow_dispatch` run of workflow `workflow_file`, each as
+    listed, once per id, ascending. Read one after another, every page: the runs created in the
+    last `RECENT_RUNS` seconds, whatever their status, then the older ones per
+    `LIVE_RUN_STATUSES` value. A run listed `completed` has ended and is dropped here; any other
+    status, a non-string one included, is live. A recent run that ends during the later reads
+    still counts as live. `complete` is false when a page fails or is malformed, a listing is short
+    of its `total_count` with `counted`, or a live run fails `_listed_run` with `display_title` and
+    `event` (that run is left out). The live runs an incomplete listing did return are kept: a
+    caller that waits for a run must not lose one it was shown.
+
+    Can be missed: a run older than `RECENT_RUNS` whose status changes between listings other
+    than forward along that order (back to `queued` between two jobs, or into or out of `waiting`
+    at an environment rule), or that a page shift skips (another run leaving the listed status
+    between two page reads moves it to an earlier page); and a run created, or started again,
+    during the reads or seconds before them."""
+    cut = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(_wall_clock() - RECENT_RUNS))
+    recent, older = urllib.parse.quote(f">={cut}"), urllib.parse.quote(f"<={cut}")
+    # In this order and never at once: a run that ends or moves forward meanwhile is still found.
+    filters = [f"created={recent}"]
+    filters += [f"status={status}&created={older}" for status in LIVE_RUN_STATUSES]
     runs, complete = {}, True
-    for status in LIVE_RUN_STATUSES:
+    for query in filters:
+        rows = []
         page = _pages(
-            f"repos/{repo}/actions/workflows/{workflow_file}/runs?event=workflow_dispatch&status={status}",
+            f"repos/{repo}/actions/workflows/{workflow_file}/runs?event=workflow_dispatch&{query}",
             "workflow_runs",
             run,
             counted=counted,
+            seen=rows,
         )
         if page is None:
             complete = False
-            continue
-        for r in page:
+        for r in rows:
+            if r.get("status") == "completed":
+                continue
             if not _listed_run(r, "display_title", "event"):
                 complete = False
                 continue
@@ -1282,10 +1303,8 @@ def live_plan_runs(repo, pr_number, run=None, *, counted=False):
     `pr_number`, a str, any actor, as listed, ascending by id: titled `plan pr=<pr_number>`, or
     titled `shipmate · plan pr=<pr_number> ` and more that does not parse (a hand dispatch that
     names a `ref`, say). Any other unparsed title is ignored: with every actor counted, it says
-    nothing about this pull request. A run listed `completed` has ended. `complete` and
-    `counted` are `_live_dispatch_runs`'."""
+    nothing about this pull request. `complete` and `counted` are `_live_dispatch_runs`'."""
     listed, complete = _live_dispatch_runs(repo, SHIPMATE_WORKFLOW, run, counted=counted)
-    listed = [r for r in listed if r.get("status") != "completed"]
     return _plans_of(listed, pr_number), complete
 
 
@@ -1341,14 +1360,11 @@ def holder_dispatch_runs(repo, holders, run=None):
     """`(runs, complete)`: each live `workflow_dispatch` run of `SHIPMATE_WORKFLOW` that
     may apply a cell of one of `holders` (pull request numbers), any actor: an `apply` or `auto`
     run titled for one, as `{id, verb, holder}`, and a run whose title does not parse, as
-    `{id, verb: None, holder: None}`, since it may be one. A run listed `completed` has ended;
-    any other status, a non-string one included, is live. `complete` is
+    `{id, verb: None, holder: None}`, since it may be one. `complete` is
     `_live_dispatch_runs`'."""
     listed, complete = _live_dispatch_runs(repo, SHIPMATE_WORKFLOW, run, counted=True)
     runs = []
     for r in listed:
-        if r.get("status") == "completed":
-            continue
         parsed = parse_run_title(r["display_title"])
         if parsed is None:
             runs.append({"id": r["id"], "verb": None, "holder": None})

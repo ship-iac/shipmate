@@ -17,6 +17,7 @@ from _detect_fixtures import (
     dispatched_plan,
     listed_autoplan,
     plan_jobs,
+    plan_listing_urls,
 )
 from _loader import github_outputs, jobs_text, jsonl, load_script
 
@@ -2752,14 +2753,15 @@ def pull(base_ref, state="open"):
     return json.dumps({"state": state, "base": {"ref": base_ref, "sha": "feat-a"}})
 
 
-#: `_shipmate.LIVE_RUN_STATUSES`, hand-written.
-STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
+#: The live-run listings by name, in the order they are read, hand-written.
+STATUSES = ("recent", "requested", "pending", "queued", "waiting", "in_progress")
+LISTINGS = dict(zip(STATUSES, plan_listing_urls(REPO), strict=True))
 RUNS = f"repos/{REPO}/actions/workflows/shipmate.yml/runs"
 NO_RUNS = json.dumps({"total_count": 0, "workflow_runs": []})
 
 
 def dispatch_listing(status):
-    return ["gh", "api", f"{RUNS}?event=workflow_dispatch&status={status}&per_page=100&page=1"]
+    return ["gh", "api", LISTINGS[status]]
 
 
 def quiet(gh):

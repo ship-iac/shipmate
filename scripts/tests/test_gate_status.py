@@ -18,7 +18,7 @@ import subprocess
 
 import _shipmate
 import pytest
-from _detect_fixtures import autoplans_read, listed_autoplan
+from _detect_fixtures import autoplans_read, listed_autoplan, plan_listing_urls
 from _loader import (
     API_VERSION_ARGS,
     GATE_USER,
@@ -1158,18 +1158,8 @@ def _pull(sha=_LIVE, draft=False, state="open"):
     )
 
 
-#: The live `workflow_dispatch` listing's one page per live status, hand-written.
-_DISPATCH_READS = [
-    [
-        "gh",
-        "api",
-        (
-            "repos/acme/demo/actions/workflows/shipmate.yml/runs"
-            f"?event=workflow_dispatch&status={status}&per_page=100&page=1"
-        ),
-    ]
-    for status in ("requested", "pending", "queued", "waiting", "in_progress")
-]
+#: The live `workflow_dispatch` listings, the recent runs' first.
+_DISPATCH_READS = [["gh", "api", url] for url in plan_listing_urls("acme/demo")]
 
 
 def _jobs_read(run_id):
@@ -1218,10 +1208,10 @@ def _live_head(
     """`gs.run` answering the pulls read with the text `pull` (default: `_LIVE`, not a draft) and
     the live head's autoplan listing with `runs`; a list of either answers each item in turn,
     the last repeating, raising one that is a `SystemExit`. Each read fails with a multi-line gh
-    error on request (`runs_fail` is the HTTP status). The live dispatch listing answers each
-    status with the runs of `dispatched` listed in it (a run's `listed_as`, else its `status`),
-    plus those of `dispatched_later` from the second listing on, and fails on request; a jobs
-    read of run `i` answers `_jobs_answer(jobs[i])`. Returns the calls."""
+    error on request (`runs_fail` is the HTTP status). The recent runs' listing answers with
+    `dispatched`, plus `dispatched_later` from its second read on, the older ones with no run, and
+    each fails on request; a jobs read of run `i` answers `_jobs_answer(jobs[i])`. Returns the
+    calls."""
     calls = []
 
     pull_failure = SystemExit(
@@ -1239,9 +1229,8 @@ def _live_head(
     def dispatch_read(args):
         if dispatched_fail:
             raise SystemExit("command failed (1): gh api x\nHTTP 404")
-        status = args[2].split("status=")[1].split("&")[0]
         later = dispatched_later if calls.count(_DISPATCH_READS[0]) > 1 else ()
-        listed = [r for r in (*dispatched, *later) if r.get("listed_as", r["status"]) == status]
+        listed = [*dispatched, *later] if args == _DISPATCH_READS[0] else []
         return json.dumps({"workflow_runs": listed})
 
     answers = {
@@ -1951,11 +1940,11 @@ def test_replan_a_dispatched_run_that_does_not_plan_this_pull_request_blocks_not
 
 
 def test_replan_a_dispatched_plan_listed_completed_blocks_nothing(in_process, monkeypatch, capsys):
-    """A run that ended between the listing query and its answer is listed `completed` in a live
-    page; it has ended. Mutation: drop the `completed` filter in `live_plan_runs`."""
+    """The recent runs' listing returns ended runs too. Mutation: drop the `completed` filter in
+    `_live_dispatch_runs` -- the run blocks."""
     calls = _live_head(
         monkeypatch,
-        dispatched=[_dispatch(30, _PLAN_7, status="completed") | {"listed_as": "queued"}],
+        dispatched=[_dispatch(30, _PLAN_7, status="completed")],
     )
     assert _cli("replan", SHA, "7") == 0
     assert capsys.readouterr() == (f"{_LIVE}\n", "")
