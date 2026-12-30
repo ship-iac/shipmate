@@ -1916,8 +1916,9 @@ for a holder: a live `apply` or `auto` run titled for the holder, whoever
 dispatched it, which may still apply its cells; or a live `workflow_dispatch`
 run whose title does not parse, since it may be the holder's. A listed run
 whose status is not `completed` counts as live; `workflow_dispatch` runs are
-read with one listing per live status (`requested`, `pending`, `queued`,
-`waiting`, `in_progress`). A listing that fails or answers malformed, or a runs
+read with one listing of those created in the last 15 minutes, whatever their
+status, then one of the older ones per live status (`requested`, `pending`,
+`queued`, `waiting`, `in_progress`). A listing that fails or answers malformed, or a runs
 listing past ten pages, refuses too. The refusal collects every cause found under ``no cell
 lock in <env> was released: a holder's run may still apply, or the check could
 not tell. Wait for each run below to end, then comment again.``:
@@ -1930,9 +1931,10 @@ environment, so a holder's live apply run in any environment refuses the
 eviction in every environment.
 
 The check is a point in time, not a hold. A run dispatched in the last few
-seconds may not be listed yet, a run that changes status between the
-per-status listings other than forward from `requested` towards `in_progress`
-can be missed (one entering or leaving `waiting` at an environment rule), a run can be
+seconds may not be listed yet, a run older than 15 minutes that changes status
+between the per-status listings other than forward from `requested` towards
+`in_progress` can be missed (one going back to `queued` between two jobs, or
+entering or leaving `waiting` at an environment rule), such an older run can be
 skipped when another run leaves the listed status between two page reads of
 one listing (the rest shift to an earlier page), and a holder can
 start a run right after it. A run dispatched after the lock read re-enters its
@@ -2439,7 +2441,7 @@ requests.
 In a bare or targeted apply, `detect` first waits while a `shipmate plan` run of
 the pull request is live: a `workflow_dispatch` run of `shipmate.yml` by any
 actor whose title is a `shipmate plan` of this pull request (§Check names),
-listed `requested`, `pending`, `queued`, `waiting` or `in_progress`.
+listed in any status but `completed`.
 Autoplans are not listed. It waits after its own pull-request read and before it reads the
 head's checks, sleeping at most 30 seconds between polls for up to 8 minutes of elapsed time; a
 run that starts during the wait joins it within the same 8 minutes. An `auto`
@@ -2500,9 +2502,8 @@ the command again.
 
 `apply.yml`'s `queue` job cancels this pull request's stale apply runs and says which run this one
 waits behind. It runs beside `run`, outside the group, under an App token. It
-lists the live `workflow_dispatch` runs (`requested`, `pending`, `queued`,
-`waiting`, `in_progress`, one listing per status) of `shipmate.yml` whose title (§Check
-names) is an `apply` or `auto` of this pull request. A listed run is trusted
+lists the live `workflow_dispatch` runs (every status but `completed`) of
+`shipmate.yml` whose title (§Check names) is an `apply` or `auto` of this pull request. A listed run is trusted
 when its `actor` is the App's `<slug>[bot]`; any other run's title is
 unauthenticated, and an untrusted run is never cancelled. `queue` reads the pull
 request's live head, then the jobs of each trusted run's latest attempt, and,
@@ -2599,9 +2600,9 @@ These limits are accepted:
 - A stale run's job can start between `queue`'s last jobs read and its cancel, and
   the cancel then stops it mid-run; only a cell whose `ref` is the live head
   passes `pre-apply`, so that window needs a force-push back to the stale head.
-- A run that changes status between two of the per-status listings, or within
-  one listing between its page reads, can be missed, and is then neither
-  cancelled nor named.
+- A run older than 15 minutes that changes status between two of the per-status
+  listings, or within one listing between its page reads, can be missed, and is
+  then neither cancelled nor named.
 - A waiting run whose call joins the group after the holder's `waiters` listed
   the runs is not told by that holder; the next holder's `waiters` tells it if it
   still waits then.

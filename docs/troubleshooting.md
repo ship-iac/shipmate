@@ -1781,9 +1781,9 @@ every cause.
   live: approve or reject it.
 
 The check reads the runs once, at the comment: a run dispatched in the last
-few seconds, one that changes status between its listings, or one a page shift
-skips (another run leaving the listed status between two page reads) may be
-missed.
+few seconds, or a run older than 15 minutes that changes status between its
+listings or that a page shift skips (another run leaving the listed status
+between two page reads), may be missed.
 
 ### `could not map <sha> to the pull request that merged it (commits/<sha>/pulls listed <listed>, and none of the 100 most recently updated merged pull requests into <branch> has it as its merge commit); reading it as a push to <branch>`
 

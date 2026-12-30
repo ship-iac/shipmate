@@ -12,8 +12,10 @@ unset variable. The `gh` stub refuses a call without `GH_TOKEN`.
 import json
 import os
 import pathlib
+import re
 
 import pytest
+from _detect_fixtures import plan_listing_urls
 from _loader import (
     ACTIONS,
     API_VERSION_ARGS,
@@ -50,16 +52,10 @@ RUNS_LIST = [
     ),
     *API_VERSION_ARGS,
 ]
+#: The live-run listings with their timestamp as `_uncut` leaves it.
 DISPATCH_LISTS = [
-    [
-        "api",
-        (
-            "repos/acme/demo/actions/workflows/shipmate.yml/runs"
-            f"?event=workflow_dispatch&status={status}&per_page=100&page=1"
-        ),
-        *API_VERSION_ARGS,
-    ]
-    for status in ("requested", "pending", "queued", "waiting", "in_progress")
+    ["api", url.replace("2026-12-01T11%3A45%3A00Z", "CUT"), *API_VERSION_ARGS]
+    for url in plan_listing_urls("acme/demo")
 ]
 #: Every read of a replan that found nothing blocking: the head, the autoplans, the live plan
 #: runs, three re-lists of the autoplans, the head and the live plan runs again.
@@ -182,6 +178,16 @@ def _step_env(step, expressions):
     }
 
 
+def _uncut(calls):
+    """`calls` with the timestamp of each live-run listing as `CUT`: the step runs in a child
+    process, on the real clock. The six reads of one listing carry one timestamp."""
+    stamp = re.compile(r"(?<==%[34][EC]%3D)[0-9]{4}(-[0-9]{2}){2}T[0-9]{2}(%3A[0-9]{2}){2}Z(?=&)")
+    cuts = [m[0] for c in calls if (m := stamp.search(c[1]))]
+    listings = [set(cuts[i : i + 6]) for i in range(0, len(cuts), 6)]
+    assert all(len(cut) == 1 for cut in listings), listings
+    return [[stamp.sub("CUT", arg) for arg in c] for c in calls]
+
+
 def _run(
     tmp_path,
     *,
@@ -252,7 +258,7 @@ def _run(
         )
         assert proc.returncode == 0, proc.stdout + proc.stderr
         stdout, stderr = stdout + proc.stdout, stderr + proc.stderr
-    return stdout, stderr, read_calls(tmp_path / "calls"), outputs
+    return stdout, stderr, _uncut(read_calls(tmp_path / "calls")), outputs
 
 
 def _sent_body(tmp_path):

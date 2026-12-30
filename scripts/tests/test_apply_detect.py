@@ -1918,13 +1918,15 @@ def test_the_held_check_apply_complete_writes_refuses_the_next_apply(monkeypatch
     assert not out.exists()
 
 
-_LISTING = "repos/acme/iac/actions/workflows/shipmate.yml/runs?event=workflow_dispatch&status="
+_LISTING = "repos/acme/iac/actions/workflows/shipmate.yml/runs?event=workflow_dispatch"
+_OLDER = "created=%3C%3D2026-12-01T11%3A45%3A00Z&per_page=100&page=1"
 _LISTINGS = [
-    f"{_LISTING}requested&per_page=100&page=1",
-    f"{_LISTING}pending&per_page=100&page=1",
-    f"{_LISTING}queued&per_page=100&page=1",
-    f"{_LISTING}waiting&per_page=100&page=1",
-    f"{_LISTING}in_progress&per_page=100&page=1",
+    f"{_LISTING}&created=%3E%3D2026-12-01T11%3A45%3A00Z&per_page=100&page=1",
+    f"{_LISTING}&status=requested&{_OLDER}",
+    f"{_LISTING}&status=pending&{_OLDER}",
+    f"{_LISTING}&status=queued&{_OLDER}",
+    f"{_LISTING}&status=waiting&{_OLDER}",
+    f"{_LISTING}&status=in_progress&{_OLDER}",
 ]
 _LIVE_9 = dispatched_plan(9, PR_NUMBER)
 _LIVE_10 = dispatched_plan(10, PR_NUMBER, status="queued")

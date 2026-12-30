@@ -109,18 +109,26 @@ def base_answers(repo, base="main", tip=BASE_TIP):
     ]
 
 
-#: The statuses apply-detect lists live plan runs under, in its order, hand-written.
+#: The wall clock `conftest.py` gives every in-process test: 2026-12-01T12:00:00.9Z.
+WALL_CLOCK = 1796126400.9
+#: The live-run listings of one read, in order, hand-written: the runs created in the 15 minutes
+#: before `WALL_CLOCK`, then the older ones of each live status.
+_LIVE_RUNS = "/actions/workflows/shipmate.yml/runs?event=workflow_dispatch"
+_OLDER = "&created=%3C%3D2026-12-01T11%3A45%3A00Z&per_page=100&page=1"
 PLAN_STATUSES = ("requested", "pending", "queued", "waiting", "in_progress")
-_PLAN_LISTING = "/actions/workflows/shipmate.yml/runs?event=workflow_dispatch&status="
-#: A plan-run status listing with no run, as a counted read accepts it.
+_LIVE_LISTINGS = (
+    f"{_LIVE_RUNS}&created=%3E%3D2026-12-01T11%3A45%3A00Z&per_page=100&page=1",
+    *(f"{_LIVE_RUNS}&status={status}{_OLDER}" for status in PLAN_STATUSES),
+)
+#: A plan-run listing with no run, as a counted read accepts it.
 EMPTY_PLAN_LISTING = json.dumps({"total_count": 0, "workflow_runs": []})
 #: A listing read failure `gh_json` does not retry.
 GH_FAILED = SystemExit("::error::command failed (1): gh api")
 
 
 def plan_listing_urls(repo):
-    """The five plan-run listing paths apply-detect's wait requests in `repo` per poll."""
-    return [f"repos/{repo}{_PLAN_LISTING}{s}&per_page=100&page=1" for s in PLAN_STATUSES]
+    """The six paths one listing of `repo`'s live dispatched runs reads, the recent runs' first."""
+    return [f"repos/{repo}{listing}" for listing in _LIVE_LISTINGS]
 
 
 def check_page(checks, url="page=1"):
@@ -137,11 +145,11 @@ def check_page(checks, url="page=1"):
 def routed(answers, default):
     """A `gh api` body source: the body `answers` maps a request's `repos/` path to (raised when
     it is an exception, called when it is callable); else `EMPTY_PLAN_LISTING` for a plan-run
-    status listing, else `default(url)`."""
+    listing, else `default(url)`."""
 
     def body(url):
         if url not in answers:
-            return EMPTY_PLAN_LISTING if _PLAN_LISTING in url else default(url)
+            return EMPTY_PLAN_LISTING if url.endswith(_LIVE_LISTINGS) else default(url)
         answer = answers[url]
         if isinstance(answer, BaseException):
             raise answer
@@ -180,18 +188,18 @@ def fake_clock(monkeypatch, module):
 
 
 def _listing_answer(clock, polls, poll, status, cost):
-    """The `plan_polls` answer of the `status` listing; `poll` holds the current poll index."""
+    """The `plan_polls` answer of the `status` listing, None for the recent runs' one; `poll` holds
+    the current poll index."""
 
     def answer():
-        if status == PLAN_STATUSES[0]:
+        if status is None:
             poll[0] += 1
             clock.now += cost
         runs, complete = polls[min(poll[0], len(polls) - 1)]
-        marked = status == "requested"
-        if marked and complete == "failed":
+        if status is None and complete == "failed":
             raise GH_FAILED
         page = [r for r in runs if r["status"] == status]
-        extra = int(marked and complete == "short")
+        extra = int(status is None and complete == "short")
         return json.dumps({"total_count": len(page) + extra, "workflow_runs": page})
 
     return answer
@@ -212,15 +220,15 @@ def _by_id_answer(run_id, seq):
 
 def plan_polls(clock, repo, polls, reads=None, cost=0):
     """`{path: callable}` answering apply-detect's plan-run listings in `repo`, one `polls` entry
-    per poll, the last repeating. Each entry is `(runs, complete)`: `runs` go to the listing of
-    their `status`; `complete` is True, `"short"` (the `requested` listing counts a run it does
-    not return) or `"failed"` (that listing's read fails). Each poll advances `clock` by `cost`
-    seconds. `reads` maps a run id to its successive by-id read answers, the last repeating: a
-    status, or an exception raised."""
+    per poll, the last repeating. Each entry is `(runs, complete)`: `runs` go to the older runs'
+    listing of their `status`; `complete` is True, `"short"` (the recent runs' listing counts a run
+    it does not return) or `"failed"` (that listing's read fails). Each poll advances `clock` by
+    `cost` seconds. `reads` maps a run id to its successive by-id read answers, the last repeating:
+    a status, or an exception raised."""
     poll = [-1]
     answers = {
         url: _listing_answer(clock, polls, poll, status, cost)
-        for url, status in zip(plan_listing_urls(repo), PLAN_STATUSES, strict=True)
+        for url, status in zip(plan_listing_urls(repo), (None, *PLAN_STATUSES), strict=True)
     }
     for run_id, seq in (reads or {}).items():
         answers[f"repos/{repo}/actions/runs/{run_id}"] = _by_id_answer(run_id, seq)
