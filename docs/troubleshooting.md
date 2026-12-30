@@ -451,9 +451,9 @@ probe when it cannot tell which repository the engine is. An environment that
 exists but whose settings cannot be read is likewise a note naming it, rather
 than the silence a nonexistent environment gets — a nonexistent environment is
 the environment-existence probe's finding. The `shipmate-engine` probe degrades the
-same way. The plan-environment secret probe carries two degrade levels of its
-own: an environment whose secret listing fails is a note naming it, so one
-unreadable environment does not silence the ones that could be read; and a
+same way. The plan-environment secret probe warns in both of its degrade
+cases: an environment whose secret listing fails is a warning naming it, and the
+environments that could be read are still reported; and a
 listing too long to read whole warns that whether the environment holds `SHIPMATE_APP_PRIVATE_KEY` could not be
 determined, rather than reading as a routine note about the names it did see.
 

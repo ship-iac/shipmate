@@ -39,8 +39,8 @@ def test_every_gh_json_holder_holds_the_shipmate_definition():
 
 
 def test_doctor_holds_the_shipmate_gh_json_without_retry():
-    """Mutation: `_gh_json = gh_json` in `doctor` -- not a `functools.partial`."""
-    held = doctor._gh_json
+    """Mutation: `_read = gh_json` in `doctor` -- not a `functools.partial`."""
+    held = doctor._read
     assert isinstance(held, functools.partial)
     assert (held.func is _shipmate.gh_json, held.args, held.keywords) == (
         True,
