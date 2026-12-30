@@ -3983,8 +3983,8 @@ claim"):
   is possible there), or every job was skipped
   (§A dispatched verb produced a run in which every job was skipped). An apply
   run claims only once it leaves its pull request's apply queue: one still
-  waiting behind an earlier apply run shows `pending` in the API and claims when
-  it starts, and one cancelled while it waited never claims and posts nothing
+  waiting behind an earlier apply run shows `pending` in the API and claims once
+  a runner takes its `review` job, and one cancelled while it waited never claims and posts nothing
   (`CONTRACT.md` §Comment-ops, "One apply run per pull request"); comment
   `shipmate apply` again.
 - 👀 and 🚀: a run owns the command, and its `outcome` job shows why it did not
@@ -4234,9 +4234,10 @@ removes the rule. List the rules with
 
 ### Engine jobs stay queued with no runner
 
-The run starts, but `detect`, the cells or `ops` stay queued and never start,
-while the run's `ubuntu-slim` jobs, if it has any, complete. No step of the queued jobs
-runs, so nothing reports it.
+The run starts, but `review`, `detect`, the cells or `ops` stay queued and never start.
+Only the `ubuntu-slim` jobs that need none of the queued ones can complete: `claim`, `facts`,
+`draft`, `retarget`, `progress` and `defer` in a plan run, `queue` in an apply run and `guard` in
+an unlock run. No step of the queued jobs runs, so nothing reports it.
 
 The `runs_on` label is one the account or the self-hosted runner pool lacks.
 The fences' label, and `drift.yml`'s default, `ubuntu-26.04-arm`, is a
@@ -4247,6 +4248,21 @@ Cancel the queued run and start a new one once the change is on the default
 branch: a re-run reads the workflow file of the original run's commit, so it
 keeps the old label. [`aws.md`](aws.md) §Runner choice lists the jobs each
 label reaches.
+
+When the runners go away during an apply, its `summary` waits for one too, and so
+can a cell's `save`. Until a runner takes them or GitHub ends the queued jobs (after
+24 hours for a self-hosted label), `shipmate / gate` is not refreshed, the result
+comment can be missing, and later applies of the pull request wait behind the run. A
+finished cell's result is on its apply check.
+
+- To let the run finish, bring a runner with the label back.
+- When none comes back, change `runs_on:` on the default branch as above. Once no
+  `apply` or `complete` job of the run is in progress, end it with
+  `gh run cancel <run id> --repo <owner>/<repo> --force`. A plain cancel is not
+  enough: `summary` and `save` run under `always()`, which GitHub keeps through it.
+  Then follow §The apply step ran and its state is not confirmed for every cell whose
+  `apply` job started and whose `save` did not succeed. When there is no such cell,
+  comment the same `shipmate apply` command again.
 
 ### An apply check is titled `Failed: ...`, `Cancelled`, `Not run` or `Not applied (...)`
 

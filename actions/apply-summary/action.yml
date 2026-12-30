@@ -105,6 +105,8 @@ runs:
       env:
         GH_TOKEN: ${{ steps.token.outputs.token }}
         HEAD_SHA: ${{ inputs.head-sha }}
+        # Set, or a self-hosted runner's own `CELLS` points the script outside `dir`.
+        CELLS: cells
         SHIPMATE_CELLS: ${{ inputs.cells }}
         SHIPMATE_CHECKS: checks.jsonl
         SHIPMATE_REPORT_PATH: apply-report/report.json
@@ -144,6 +146,8 @@ runs:
       shell: bash
       working-directory: ${{ inputs.dir }}
       env:
+        # Set, or a self-hosted runner's own `CELLS` points the script outside `dir`.
+        CELLS: cells
         SHIPMATE_ENVIRONMENT: ${{ inputs.environment }}
         SHIPMATE_CELLS: ${{ inputs.cells }}
         SHIPMATE_RESULTS: ${{ inputs.results }}

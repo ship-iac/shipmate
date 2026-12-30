@@ -271,9 +271,10 @@ def test_every_summary_step_runs_on_every_apply_dispatch():
     posted; drop that clause from the warning -- red. The drift close alone needs every step
     before it to have succeeded."""
     steps = _job(APPLY_RUN, "summary")["steps"]
-    assert len(steps) == 7, f"summary no longer has exactly seven steps: {len(steps)}"
+    assert len(steps) == 8, f"summary no longer has exactly eight steps: {len(steps)}"
     conditions = [s.get("if") for s in steps]
     assert conditions == [
+        "${{ !cancelled() && needs.waves.outputs.posted != 'true' }}",
         "${{ !cancelled() && needs.waves.outputs.posted != 'true' }}",
         (
             "${{ !cancelled() && needs.waves.outputs.posted != 'true' && "
